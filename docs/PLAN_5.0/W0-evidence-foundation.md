@@ -3,6 +3,10 @@
 Role: one agent, serial. Branch `5.0/w0-evidence`. Wave 0. Blocks every other
 workstream, so nothing here is optional and nothing here is a refactor.
 
+This brief says **what must be true**. `W0-action-plan.md` says in what order to
+do it, in which files, and what is already broken in the repo today — read both,
+the plan first.
+
 Outcome: the repo can measure itself honestly — the E2E gate stops producing
 false reds, `/metrics` is correct with N workers, shared state is proven, the
 agent honours the rate limit it is given, and a missing production signing key
