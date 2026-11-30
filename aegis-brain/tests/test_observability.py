@@ -13,7 +13,11 @@ def test_prometheus_render_has_types():
     assert "aegis_events_received_total{agent=\"00000000-0000-0000-0000-000000000\",type=\"PROCESS_CREATED\"} 2" in text
     assert "# TYPE aegis_queue_depth gauge" in text
     assert "aegis_queue_depth{agent=\"x\",stage=\"ingest\"} 7" in text
-    assert "aegis_ingestion_latency_seconds_avg" in text
+    # T1/W0: <hist>_avg e' sparito di proposito (i consumer usano
+    # rate(_sum)/rate(_count)); sum e count restano il contratto.
+    assert "aegis_ingestion_latency_seconds_count" in text
+    assert "aegis_ingestion_latency_seconds_sum" in text
+    assert "aegis_ingestion_latency_seconds_avg" not in text
 
 
 async def test_metrics_endpoint_exposes_prometheus(client: AsyncClient):
@@ -169,17 +173,39 @@ def test_metrics_nonfinite_render_as_valid_literals():
 
 
 def test_metrics_concurrent_increments_are_exact():
+    import re as _re
     import threading
     import app.core.metrics as m
+
+    def value_of(text: str, sample: str) -> float:
+        # Si legge dall'exposition, non da `_counters`: un test che tocca lo
+        # stato privato verifica l'implementazione, non il numero che
+        # Prometheus legge davvero.
+        match = _re.search(rf"^{_re.escape(sample)} (\S+)$", text, _re.MULTILINE)
+        assert match, f"campione assente: {sample}"
+        return float(match.group(1))
+
     m.inc("f3_conc_total", 0)
-    base = m._counters.get("f3_conc_total", 0)
+    before = value_of(m.render_prometheus(), "f3_conc_total")
     threads = [threading.Thread(target=lambda: [m.inc("f3_conc_total", 1) for _ in range(250)])
                for _ in range(8)]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
-    assert m._counters["f3_conc_total"] - base == 2000
+    assert value_of(m.render_prometheus(), "f3_conc_total") - before == 2000
+
+
+def test_missing_label_is_filled_not_dropped():
+    """Una famiglia dichiarata ha una forma sola: il call site che non passa
+    `agent` non crea una serie parallela, e non fa fallire l'import."""
+    import app.core.metrics as m
+    m.inc("aegis_events_dropped_total", 1, 'reason="payload_too_large"')
+    text = m.render_prometheus()
+    # prometheus_client ordina le label nella serie esposta: la forma e'
+    # dichiarata una volta, l'ordine lo decide il client.
+    assert ('aegis_events_dropped_total{agent="",reason="payload_too_large"} 1.0'
+            in text)
 
 
 def test_metrics_output_passes_strict_parser():

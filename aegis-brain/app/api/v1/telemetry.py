@@ -1,10 +1,14 @@
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 from typing import Any, List, Optional
 from datetime import datetime, timezone, timedelta
 from app.database.connection import get_db
-from app.database.models import Alert, Agent, Telemetry, ThreatReport, RemediationAction
+from app.database.models import (
+    Alert, Agent, Telemetry, ThreatReport, RemediationAction, RevokedCert,
+)
 from app.core.deps import get_current_user, require_perm, has_perm
 from app.core.agent_deps import get_current_agent
 from app.api.schemas.common import AlertResponse, ResolveAlertResponse, AgentResponse, StatsResponse, EventSchema
@@ -12,13 +16,24 @@ from app.services import telemetry_service
 from app.services import event_dedup
 from app.core.audit import log_audit
 from app.core.logging import get_logger
-from app.core.metrics import inc, observe_hist, set_gauge
+from app.core.metrics import inc, observe_hist, set_gauge, fmt_labels
 from app.core.rate_guard import ingest_rate_guard
 from app.core.redaction import sanitize_event
 from pydantic import BaseModel, Field, ValidationError
 
 router = APIRouter(tags=["Telemetry"])
 logger = get_logger(__name__)
+
+
+async def _revoked_agent_ids(db: AsyncSession) -> set[str]:
+    """Agenti con certificato revocato (fonte: DB, il file resta fallback).
+
+    Un revocato non e' un agente della flotta: senza questo insieme il suo
+    last_seen continuava a produrre lo stato "online" per 15 minuti dopo la
+    revoca, per poi scivolare in stale/offline restando in lista.
+    """
+    rows = (await db.execute(select(RevokedCert.agent_id))).scalars().all()
+    return {str(row) for row in rows if row}
 
 class ResolveRequest(BaseModel):
     resolved: bool = True
@@ -306,15 +321,19 @@ async def get_agents(
 
     stmt = stmt.order_by(Agent.last_seen.desc()).limit(limit)
     result = await db.execute(stmt)
+    revoked = await _revoked_agent_ids(db)
     out = []
     for a in result.scalars().all():
         if site and get_site(a) != site.strip().lower():
             continue
+        is_revoked = str(a.agent_id) in revoked
         out.append(AgentResponse(
             agent_id=a.agent_id, hostname=a.hostname, ip_address=a.ip_address,
             os_type=a.os_type, agent_type=a.agent_type, agent_version=a.agent_version,
             isolated=bool(a.isolated), is_demo=bool(a.is_demo), last_seen=a.last_seen,
-            site=get_site(a), status=agent_status(a.last_seen),
+            site=get_site(a),
+            status="revoked" if is_revoked else agent_status(a.last_seen),
+            revoked=is_revoked,
             capabilities=a.capabilities,
         ))
     return out
@@ -424,7 +443,16 @@ async def get_stats(
     current_low = (await db.execute(select(func.count(Alert.id)).where(not_resolved, func.upper(Alert.severity) == "LOW"))).scalar() or 0
     
     threshold = datetime.now(timezone.utc) - timedelta(minutes=15)
+    # I revocati sono fuori dalla flotta: non contano come online/stale/offline.
+    revoked_uuids = []
+    for rid in await _revoked_agent_ids(db):
+        try:
+            revoked_uuids.append(uuid.UUID(rid))
+        except ValueError:
+            continue
     agent_query = select(func.count(Agent.agent_id)).where(Agent.last_seen >= threshold)
+    if revoked_uuids:
+        agent_query = agent_query.where(Agent.agent_id.notin_(revoked_uuids))
     if not include_demo:
         agent_query = agent_query.where(Agent.is_demo == False)
     active_agents = (await db.execute(agent_query)).scalar() or 0
@@ -437,10 +465,14 @@ async def get_stats(
     isolated_agents = (await db.execute(
         select(func.count(Agent.agent_id)).where(Agent.isolated == True))).scalar() or 0
     stale_cut = datetime.now(timezone.utc) - timedelta(hours=24)
-    stale_agents = (await db.execute(select(func.count(Agent.agent_id)).where(
-        Agent.last_seen < threshold, Agent.last_seen >= stale_cut))).scalar() or 0
-    offline_agents = (await db.execute(select(func.count(Agent.agent_id)).where(
-        Agent.last_seen < stale_cut))).scalar() or 0
+    stale_query = select(func.count(Agent.agent_id)).where(
+        Agent.last_seen < threshold, Agent.last_seen >= stale_cut)
+    offline_query = select(func.count(Agent.agent_id)).where(Agent.last_seen < stale_cut)
+    if revoked_uuids:
+        stale_query = stale_query.where(Agent.agent_id.notin_(revoked_uuids))
+        offline_query = offline_query.where(Agent.agent_id.notin_(revoked_uuids))
+    stale_agents = (await db.execute(stale_query)).scalar() or 0
+    offline_agents = (await db.execute(offline_query)).scalar() or 0
 
     return StatsResponse(
         total_alerts=total_alerts,
@@ -570,7 +602,11 @@ async def agent_report_batch(
                 logger.exception("Rollback fallito durante l'ingestion batch")
             inc("aegis_agent_errors_total", 1, f'agent="{agent_ref}",error="process_telemetry"')
             logger.warning("Evento scartato nel batch (agent=%s): %s", agent_ref, exc)
-    set_gauge("aegis_queue_depth", accepted, f'agent="{agent_ref}",stage="ingest"')
+    # T1/W0: qui non c'e' una profondita' di coda, e' il numero di eventi
+    # accettati da QUESTO batch. Prima finiva in aegis_queue_depth con
+    # stage="ingest": una "profondita'" che non lo era, e che sommata fra
+    # worker non significava niente. Ora e' un contatore.
+    inc("aegis_events_accepted_total", accepted, fmt_labels(agent=agent_ref))
     return {"status": "ok", "accepted": accepted, "rejected": rejected, "duplicates": duplicates}
 
 @router.post("/heartbeat")
@@ -601,6 +637,10 @@ async def agent_heartbeat(data: dict, db: AsyncSession = Depends(get_db), agent:
                 host.last_seen = datetime.now(timezone.utc)
     except Exception:
         pass  # never break heartbeat on sync errors
+    # T1/W0: unico scrittore di aegis_sensor_state. Emette solo lo stato "1"
+    # (heartbeat ricevuto): il valore 0 richiede un valutatore di staleness,
+    # che appartiene a WS-S e non si improvvisa qui.
+    set_gauge("aegis_sensor_state", 1, fmt_labels(agent=agent.agent_id))
     await db.commit()
     return {"status": "ok"}
 

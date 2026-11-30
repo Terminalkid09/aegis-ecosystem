@@ -93,6 +93,14 @@ services:
       JWT_EXPIRE_MINUTES: ${AEGIS_JWT_EXPIRE_MINUTES:-60}
       JWT_ALGORITHM: ${AEGIS_JWT_ALGORITHM:-HS256}
       AI_RATE_LIMIT_PER_MIN: ${AEGIS_AI_RATE_LIMIT_PER_MIN:-20}
+      # Tetto anti-flood per agente (eventi/min). Era hardcoded a 10000 e non
+      # arrivava al container: un agente con backlog in retry restava bloccato
+      # in 429 per sempre (nessun last_seen, quindi offline).
+      APP_EVENTS_PER_MIN: ${APP_EVENTS_PER_MIN:-10000}
+      # Metriche multiprocesso (W0/T1): senza questo dir ogni worker uvicorn
+      # tiene i contatori in memoria e la scrape vede solo il worker che
+      # risponde. L'entrypoint lo svuota a ogni avvio del container.
+      PROMETHEUS_MULTIPROC_DIR: ${PROMETHEUS_MULTIPROC_DIR:-/tmp/prometheus}
       VIRUSTOTAL_API_KEY: ${VIRUSTOTAL_API_KEY:-}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set}
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set}@aegis-redis:6379
