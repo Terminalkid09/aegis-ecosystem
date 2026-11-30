@@ -16,7 +16,7 @@ Rules:
 
 | Workstream | Tasks done | Tasks open | Blocked | Last update |
 |---|---|---|---|---|
-| W0 | 0 | 8 | — | — |
+| W0 | 6 | 1 | 1 | 2026-11-30 |
 | WS-S | 0 | 6 | — | — |
 | WS-A | 0 | 7 | — | — |
 | WS-G | 0 | 8 | — | — |
@@ -54,7 +54,82 @@ notes: one or two lines — what was surprising, what the next reader must know
 
 ## W0 — evidence foundation
 
-<!-- blocks here -->
+### [W0] T6 — main lint gate green: done
+date: 2026-11-30
+branch: 5.0/w0-evidence
+changed: aegis-brain/app/services/ai_service.py, aegis-brain/tests/test_ai.py
+check: `bash scripts/ws_check.sh c` -> exit 0
+      `pytest aegis-brain/tests -q -k threat_report` -> exit 0
+evidence: none: the proof is the check itself
+notes: Local `import json` shadowed the module import inside `generate_threat_report` (F823, a `NameError` on the first call of that path). The new test calls the function with a stub LLM, so the old code fails and the new one passes.
+
+### [W0] T5 — signing preflight: blocked on operator keys (negative path done)
+date: 2026-11-30
+branch: 5.0/w0-evidence
+changed: scripts/signing_preflight.py, .github/workflows/packaging.yml
+check: `python scripts/signing_preflight.py --profile all` -> exit 1, names every missing variable
+      with dummy values exported -> exit 0
+      `python -c "import ruamel.yaml"` parse of packaging.yml -> ok
+evidence: none
+notes: Preflight reads the names the jobs actually expose; the Linux job uses `GPG_PRIVATE_KEY`/`GPG_KEY_ID` (with `AEGIS_GPG_*` accepted as aliases). Cosign does not exist in `packaging.yml`, so it is not required. Positive path with real keys needs P4.
+
+### [W0] T1 — metrics with N workers: done
+date: 2026-11-30
+branch: 5.0/w0-evidence
+changed: aegis-brain/app/core/metrics.py, aegis-brain/app/api/v1/telemetry.py, aegis-brain/entrypoint.sh, aegis-brain/requirements.txt, docker-compose.yml, aegis-brain/tests/test_observability.py, aegis-brain/tests/test_metrics_multiworker.py
+check: `pytest aegis-brain/tests/test_observability.py aegis-brain/tests/test_metrics_multiworker.py -q` -> exit 0 (19 passed, 3 skipped)
+      4-worker stack: 20 serial requests -> +20, 200 concurrent -> +200, identical family set across scrapes
+      `docker inspect aegis-brain --format '{{json .Config.Cmd}}'` -> `--workers 4`
+evidence: docs/benchmarks/5.0/metrics-multiprocess.md
+notes: First implementation double-counted (family registered both in the collector registry and in the multiprocess collector): 20 requests measured +43 and 200 measured -4. A counter that decreases between scrapes was the tell. `aegis_sensor_state` has a writer on the heartbeat path (value 1 only); the staleness `0` belongs to WS-S and is not improvised here.
+
+### [W0] T2 — smoke asserts the contract: done
+date: 2026-11-30
+branch: 5.0/w0-evidence
+changed: scripts/api_smoke.py
+check: `python scripts/api_smoke.py --base http://127.0.0.1:8000 --public-only` -> ALL PASS (91 righe di exposition)
+evidence: none
+notes: The plain assert became a bounded wait of 10 s (0.5 s steps) and the failure prints the families it saw and the first line, so the next red is diagnosable without a rerun.
+
+### [W0] T3 — shared state: partial (inventory closed, two drills not measured)
+date: 2026-11-30
+branch: 5.0/w0-evidence
+changed: docs/benchmarks/5.0/shared-state.md
+check: 20 concurrent `POST /api/v1/enroll/enroll` from one IP with 4 workers -> 10 x 403 + 10 x 429
+evidence: docs/benchmarks/5.0/shared-state.md, docs/benchmarks/5.0/raw/enroll-drill.json
+notes: The rate limiter is Redis-backed, which the drill proves across four workers. The inventory found one real move (the daily retention purge runs once per worker; it needs a Redis `SET NX EX` lease) and assigned it to WS-A A1; nothing was moved in W0. Not measured: the same `event_id` written by two workers, and the replica-loss drill (the lab has a single Redis).
+
+### [W0] T4 — agent retry under the documented limit: done
+date: 2026-11-30
+branch: 5.0/w0-evidence
+changed: aegis-agent/internal/transport/client.go, aegis-agent/internal/transport/retry_test.go
+check: `go vet ./internal/transport/ && go test ./internal/transport/ -count=1` -> ok
+evidence: none: the fake-Brain tests are the evidence
+notes: Honours `Retry-After` (seconds or HTTP-date) and `X-RateLimit-Reset` (epoch or date), caps at 60 s, jitter ±25 % on locally computed backoff, 429 without headers falls back to exponential, 401/403 still fails on the first attempt. The live 15-agents-from-one-IP run needs enrolled agents (P5).
+
+### [W0] T7 — contracts frozen: done
+date: 2026-11-30
+branch: 5.0/w0-evidence
+changed: docs/PLAN_5.0/STATUS.md
+check: `docs/PLAN_5.0/CONTRACTS.md` is in the branch and unchanged by W0 -> exit 0
+evidence: none
+notes: Frozen as of this commit. Every later workstream reads it before its first commit; a change to it is a gatekeeper decision, not a worker edit.
+
+### [W0] T8 — baseline: partial (static numbers measured, three rows `not measured`)
+date: 2026-11-30
+branch: 5.0/w0-evidence
+changed: docs/benchmarks/5.0/baseline.md
+check: the commands in the file were run on the 4-worker stack -> values in the table
+evidence: docs/benchmarks/5.0/baseline.md
+notes: Image sizes, DB size (3060 MB), hot-table estimates, bundle size (1 098 776 B total, 687 218 B largest chunk, 201 204 B gzipped), Brain RSS 533.9 MiB/1 GiB. `not measured`: slow queries (`shared_preload_libraries` is empty), ingest p95 at 200 rps (`pilot_soak.py` needs a soak window), agent RSS on Linux/Windows (no enrolled agent host).
+
+### [W0] Q0 — evidence tree: done
+date: 2026-11-30
+branch: 5.0/w0-evidence
+changed: docs/benchmarks/5.0/README.md, docs/benchmarks/5.0/index.md
+check: `bash scripts/ws_check.sh q` -> benchmarks-dir ok
+evidence: docs/benchmarks/5.0/index.md
+notes: 14 files listed, one per claim; the three owned by W0 are filled as their tasks land.
 
 ## Decision log
 
