@@ -714,6 +714,11 @@ jobs:
         run: |
           dotnet tool install --tool-path .tmp/wix5 wix --version 5.0.2
           .\.tmp\wix5\wix.exe extension add -g WixToolset.Util.wixext/5.0.2
+      - name: Signing preflight
+        shell: pwsh
+        # W0/T5: un segreto mancante deve fermare il job qui, in un secondo,
+        # invece che a meta' build dentro signtool.
+        run: python scripts/signing_preflight.py --profile windows
       - name: Build and production-sign MSI
         shell: pwsh
         run: |
@@ -754,6 +759,10 @@ jobs:
         run: |
           dotnet tool install --tool-path .tmp/wix5 wix --version 5.0.2
           .\.tmp\wix5\wix.exe extension add -g WixToolset.UI.wixext/5.0.2
+      - name: Signing preflight
+        shell: pwsh
+        # W0/T5: stessa ragione del job MSI agent.
+        run: python scripts/signing_preflight.py --profile windows
       - name: Build and production-sign the three server MSIs
         shell: pwsh
         run: |
@@ -801,6 +810,10 @@ jobs:
         with:
           go-version: '1.27.4'
           cache-dependency-path: aegis-agent/go.sum
+      - name: Signing preflight
+        # W0/T5: senza questo, gpg --import fallisce dopo il checkout con un
+        # messaggio che non nomina la variabile assente.
+        run: python3 scripts/signing_preflight.py --profile linux
       - name: Import registry key and build production deb
         run: |
           set -euo pipefail
