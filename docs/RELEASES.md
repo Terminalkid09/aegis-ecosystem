@@ -328,6 +328,7 @@ that was HEAD when it started.
 |---|---|---|---|
 | 1 | 46465645143 | 3c7a3a8 | success — 13 jobs green, `Compose E2E Gate` green |
 | 2 | 46681520737 | 8e3b76f | success — 13 jobs green, `Compose E2E Gate` green |
+| 3 | 46691858412 | 359f709 | success on attempt 2 — 13 jobs green, `Compose E2E Gate` green. Attempt 1 failed in `Supply Chain` on a Trivy DB download (`429 Too Many Requests` from `mirror.gcr.io`), not on the branch: `gh run rerun --failed` went green |
 
-Remaining: 18. `Release Artifacts` is skipped on branch runs by design; it only
+Remaining: 17. `Release Artifacts` is skipped on branch runs by design; it only
 runs on a tag.
