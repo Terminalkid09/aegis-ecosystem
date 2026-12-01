@@ -56,6 +56,55 @@ _ACCEPTED_AUTH = re.compile(r"(?i)(accepted (password|publickey)|session opened 
 _IPV4 = re.compile(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b")
 
 
+_PRI = re.compile(r"^<(\d{1,3})>")
+
+
+def syslog_row(line: str) -> Optional[Dict[str, Any]]:
+    """Riga per la tabella grezza `syslog_events`, o None se la riga è vuota.
+
+    Perché non riusa `_parse_line`: la tabella grezza conserva facility e
+    severity come **interi** (il PRI è l'unica severità affidabile di un
+    dispositivo che non manda JSON), mentre la pipeline normalizzata lavora su
+    nomi. Una riga senza PRI non viene scartata: entra con facility/severity
+    nulli, perché nella pagina Syslog conta anche ciò che non si è riusciti a
+    interpretare, ed è proprio quello che si va a cercare durante un'indagine.
+    """
+    text = (line or "").strip()
+    if not text:
+        return None
+
+    facility: Optional[int] = None
+    severity: Optional[int] = None
+    pri = _PRI.match(text)
+    if pri:
+        pri_i = int(pri.group(1))
+        facility, severity = pri_i // 8, pri_i % 8
+
+    hostname: Optional[str] = None
+    app_name: Optional[str] = None
+    message = text
+    m = _RFC5424.match(text)
+    if m and m.group("ts") != "-":
+        hostname = m.group("host") if m.group("host") != "-" else None
+        app_name = m.group("app") if m.group("app") != "-" else None
+        message = (m.group("msg") or m.group("sd") or text).strip()
+    else:
+        m = _RFC3164.match(text) or _NO_TS.match(text)
+        if m:
+            hostname = m.groupdict().get("host")
+            app_name = m.groupdict().get("tag")
+            message = (m.groupdict().get("msg") or text).strip()
+
+    return {
+        "facility": facility,
+        "severity": severity,
+        "hostname": (hostname or None) and hostname[:255],
+        "app_name": (app_name or None) and app_name[:255],
+        "message": (message or text)[:4000],
+        "raw": text,
+    }
+
+
 class SyslogParser:
     name = "syslog"
     source_type = "syslog"

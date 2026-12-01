@@ -255,3 +255,25 @@ Schema freeze (block written by WS-S at the end of Wave 1):
 ## WS-GK — Gatekeeper
 
 <!-- merges, contract freezes, changelog entries, route registration, wave gates -->
+
+---
+
+## Wave 1 — legacy removal and the contract window
+
+### [W1] A7 — syslog receiver inside the Brain: done
+date: 2026-12-01
+branch: 5.0/w1-removal
+changed: `aegis-brain/app/services/syslog_events.py` (new), `app/ingest/parsers/syslog.py` (new `syslog_row`), `app/services/syslog_server.py`, `tests/test_syslog_listener.py`, `tests/integration/test_syslog_listener.py`, `frontend/src/components/pages/SyslogViewer.tsx`
+check: `pytest tests/test_syslog_listener.py -q` -> 13 passed
+      `pytest tests -q` -> 673 passed, 264 skipped
+      `TEST_DATABASE_URL=… pytest tests/integration/test_syslog_listener.py -q` -> 4 passed on the real `aegis-postgres` (5432→5444)
+evidence: the integration test asserts the row: facility 16, severity 6, hostname `fw-01`, app `sshd`
+notes: The listener has existed since 4.x but wrote only `SiemEvent`; `syslog_events` had readers (the page, `GET /api/v1/syslog/events`) and **no writer**, which is why the Syslog page was empty and told the operator to enable `aegis-link`. Now the same batch feeds both, and a failure in the raw write cannot stop detection. This is what unblocks L3b: the only future-bearing part of `aegis-link` exists without it.
+
+### [W1] L1 — inventory and burn-down: done
+date: 2026-12-01
+branch: 5.0/w1-removal
+changed: `docs/benchmarks/5.0/legacy-references.md` (new)
+check: `git grep -c -I -E 'aegis-guard|NodeTrace|aegis-link'` -> **333 lines in 89 files**, of which 92 lines in 23 files are Markdown/CSV prose
+      `bash scripts/ws_check.sh l` -> `link-refs 42 lines in 24 files` (the live code counter)
+notes: The brief's figure was 321 lines in 67 files on 2026-11-28; the recount covers one more extension (`*.csv`) and the two commits added since. Every row carries a decision and an owner; the kept rows (archive, 4.3 benchmarks, migrations, `syslog_events`, Redis keys) are named with the reason, so "0" later cannot be reached by deleting history.

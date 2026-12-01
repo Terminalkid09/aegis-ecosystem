@@ -6,6 +6,8 @@ produzione senza toccare il DB: che un syslog storm non accumuli memoria,
 che i datagrammi siano decodificati e accodati, e che lo stato esposto
 dall'health sia coerente.
 """
+from app.ingest.parsers.syslog import syslog_row
+from app.services.syslog_events import build_rows
 from app.services.syslog_server import MAX_QUEUE, SyslogListener, _UdpProtocol
 
 
@@ -97,3 +99,47 @@ async def test_stop_is_safe_without_start():
     listener = _listener()
     await listener.stop()           # non deve sollevare
     assert listener._running is False
+
+
+# ── riga grezza per `syslog_events` (A7) ────────────────────────────────────
+
+def test_rfc5424_row_maps_pri_host_app_and_message():
+    row = syslog_row("<134>1 2026-09-15T12:00:01Z web-01 sshd 42 ID47 - "
+                     "Failed password for root from 203.0.113.9 port 22 ssh2")
+    assert row["facility"] == 16      # 134 // 8 = local0
+    assert row["severity"] == 6       # 134 % 8  = info
+    assert row["hostname"] == "web-01"
+    assert row["app_name"] == "sshd"
+    assert row["message"].startswith("Failed password for root")
+    assert row["raw"].startswith("<134>1")
+
+
+def test_rfc3164_row_maps_tag_and_message():
+    row = syslog_row("<13>Sep 15 12:00:01 host app[1]: hello")
+    assert row["facility"] == 1       # 13 // 8 = user
+    assert row["severity"] == 5       # 13 % 8  = notice
+    assert row["hostname"] == "host"
+    assert row["app_name"] == "app"
+    assert row["message"] == "hello"
+
+
+def test_line_without_pri_is_kept_without_facility():
+    """Durante un'indagine conta anche la riga che non si è capita."""
+    row = syslog_row("relay grammar broken, no PRI here")
+    assert row["facility"] is None
+    assert row["severity"] is None
+    assert row["message"] == "relay grammar broken, no PRI here"
+
+
+def test_blank_line_produces_no_row():
+    assert syslog_row("   ") is None
+    assert syslog_row("") is None
+
+
+def test_build_rows_skips_blanks_and_keeps_order():
+    rows = build_rows(["<13>Sep 15 12:00:01 a app: one", "", "garbage",
+                       "<13>Sep 15 12:00:02 b app: two"])
+    assert len(rows) == 3
+    assert rows[0]["message"] == "one" and rows[-1]["message"] == "two"
+    # La colonna `message` è NOT NULL: nessuna riga può arrivare vuota al DB.
+    assert all(row["message"] for row in rows)

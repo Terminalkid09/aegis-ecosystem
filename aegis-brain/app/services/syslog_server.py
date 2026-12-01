@@ -46,7 +46,7 @@ class SyslogListener:
         self.queue: asyncio.Queue = asyncio.Queue(maxsize=MAX_QUEUE)
         self.stats: Dict[str, Any] = {
             "received": 0, "dropped": 0, "ingested": 0, "stored": 0,
-            "alerts": 0, "errors": 0,
+            "alerts": 0, "errors": 0, "syslog_rows": 0,
         }
         self._transports: List[Any] = []
         self._server: Optional[asyncio.AbstractServer] = None
@@ -136,6 +136,7 @@ class SyslogListener:
         """Consuma la coda a batch e alimenta la pipeline SIEM."""
         from app.database.connection import AsyncSessionLocal
         from app.services.siem_pipeline import ingest_payload
+        from app.services.syslog_events import persist_syslog_rows
 
         batch: List[str] = []
         while self._running or not self.queue.empty():
@@ -151,9 +152,14 @@ class SyslogListener:
             if not batch:
                 continue
             payload = "\n".join(batch)
-            batch = []
+            # Le stesse righe alimentano due letture diverse: la pipeline SIEM
+            # (eventi normalizzati) e la tabella grezza che la pagina Syslog
+            # legge. La seconda non può impedire la prima: se la scrittura
+            # grezza fallisce, il messaggio va comunque in detection.
+            raw_lines, batch = batch, []
             try:
                 async with AsyncSessionLocal() as db:
+                    self.stats["syslog_rows"] += await persist_syslog_rows(db, raw_lines)
                     result = await ingest_payload(
                         db, self.source_name, payload,
                         meta={"source_type": "syslog", "received_at": None},
