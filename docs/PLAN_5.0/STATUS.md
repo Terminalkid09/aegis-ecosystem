@@ -123,6 +123,16 @@ check: the commands in the file were run on the 4-worker stack -> values in the 
 evidence: docs/benchmarks/5.0/baseline.md
 notes: Image sizes, DB size (3060 MB), hot-table estimates, bundle size (1 098 776 B total, 687 218 B largest chunk, 201 204 B gzipped), Brain RSS 533.9 MiB/1 GiB. `not measured`: slow queries (`shared_preload_libraries` is empty), ingest p95 at 200 rps (`pilot_soak.py` needs a soak window), agent RSS on Linux/Windows (no enrolled agent host).
 
+### [W0] gate — trivyignore review renewed: done
+date: 2026-12-01
+branch: 5.0/w0-evidence
+changed: .trivyignore
+check: `bash scripts/ws_check.sh w0` -> exit 0 (2 ok, 0 failed)
+      `pytest aegis-brain/tests/test_trivyignore.py -q` -> 3 passed
+      `aquasec/trivy:0.66.0 image --input caddy.tar` on `caddy:2-alpine` -> 16 of 16 ignored advisories still present, 130 findings total
+evidence: none: the scan is the check
+notes: The gate went red on its own at 2026-12-01: both caddy groups had `expiry: 2026-11-30`, so the expiry test failed by design. Re-scanned instead of re-dating blindly — every one of the 16 advisories is still in the published image (v2.11.4, built with go1.26.3); fixes exist in Go 1.26.11 / grpc 1.83.1 but not in the image. Review moved to 2026-12-01 with expiry 2027-01-31, reason rewritten with the scan date. Rebuilding the image is WS-P work. The `python:3.12-slim` groups expire 2026-12-31: that review is on the Wave 1 checklist.
+
 ### [W0] Q0 — evidence tree: done
 date: 2026-11-30
 branch: 5.0/w0-evidence
