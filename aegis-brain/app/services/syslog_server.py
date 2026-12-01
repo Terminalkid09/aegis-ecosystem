@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.config import settings
@@ -40,7 +41,10 @@ class SyslogListener:
                  source_name: str = "syslog",
                  with_tcp: Optional[bool] = None) -> None:
         self.host = host or settings.SYSLOG_BIND
-        self.port = int(port or settings.SYSLOG_PORT)
+        # `or` qui sarebbe un bug: port=0 significa "porta effimera scelta
+        # dal sistema operativo" (ed e' quello che usano i test), non
+        # "usa il default". Solo None significa default.
+        self.port = int(settings.SYSLOG_PORT if port is None else port)
         self.source_name = source_name
         self.with_tcp = settings.SYSLOG_TCP_ENABLED if with_tcp is None else with_tcp
         self.queue: asyncio.Queue = asyncio.Queue(maxsize=MAX_QUEUE)
@@ -63,7 +67,17 @@ class SyslogListener:
                 lambda: _UdpProtocol(self), local_addr=(self.host, self.port))
             self._transports.append(udp_transport)
         except OSError as exc:
-            logger.error(f"Syslog UDP non avviato su {self.host}:{self.port}: {exc}")
+            # Con più worker uvicorn ogni processo esegue lo startup: il primo
+            # lega la porta, gli altri trovano EADDRINUSE. Un solo listener per
+            # porta è il comportamento corretto, quindi non è un guasto — ma un
+            # ERROR a ogni riavvio fa cercare un difetto che non esiste. Un bind
+            # fallito per un altro motivo (permessi, interfaccia assente) resta
+            # un errore.
+            if exc.errno in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", errno.EADDRINUSE)):
+                logger.info(f"Syslog UDP già in ascolto su {self.host}:{self.port} "
+                            f"in un altro worker: qui si serve solo HTTP")
+            else:
+                logger.error(f"Syslog UDP non avviato su {self.host}:{self.port}: {exc}")
             return
         if self.with_tcp:
             try:

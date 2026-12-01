@@ -74,6 +74,8 @@ services:
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "${BRAIN_WORKERS:-2}"]
     ports:
       - "127.0.0.1:${BRAIN_PORT_EXTERNAL:-8000}:8000"
+      - "127.0.0.1:${SYSLOG_PORT_EXTERNAL:-5514}:${SYSLOG_PORT:-5514}/udp"
+      - "127.0.0.1:${SYSLOG_PORT_EXTERNAL:-5514}:${SYSLOG_PORT:-5514}/tcp"
     environment:
       # Il contenitore vede SOLO le variabili elencate qui: quelle scritte nel
       # .env ma assenti da questo blocco vengono ignorate in silenzio (era il
@@ -180,6 +182,16 @@ services:
       YARA_FEED_TIMEOUT_S: ${YARA_FEED_TIMEOUT_S:-20}
       YARA_FEED_MAX_BYTES: ${YARA_FEED_MAX_BYTES:-8388608}
       YARA_FEED_ALLOW_HTTP: ${YARA_FEED_ALLOW_HTTP:-false}
+      # Syslog UDP+TCP listener (A7). Since 5.0 this is the brain's own
+      # receiver: aegis-link is gone, and this is the only path a firewall
+      # or rsyslog can use. It binds 0.0.0.0 inside the container because
+      # the published port below is bound to 127.0.0.1 on the host, which
+      # is exactly the exposure aegis-link had (1514/udp). A SYSLOG_BIND
+      # of 127.0.0.1 here would make the published port dead.
+      SYSLOG_ENABLED: ${SYSLOG_ENABLED:-true}
+      SYSLOG_BIND: 0.0.0.0
+      SYSLOG_PORT: ${SYSLOG_PORT:-5514}
+      SYSLOG_TCP_ENABLED: ${SYSLOG_TCP_ENABLED:-true}
     volumes:
       # Post-audit: PKI e artefatti persistenti (mai effimeri nel container).
       - pki_data:/app/pki
