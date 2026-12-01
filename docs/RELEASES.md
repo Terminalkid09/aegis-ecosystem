@@ -316,3 +316,18 @@ These are the release version fields for the `v4.3.0` release.
 | NodeTrace legacy | `NodeTrace/agents/python/agent.py` | `4.3.0` |
 | OCSF agent metadata | `aegis-brain/app/services/ocsf.py` | `4.3.0` |
 | Artifact packer | `scripts/pack-artifacts.py` | `v4.3.0` |
+
+## 5.0 Wave 0 gate — `Compose E2E Gate` dispatch series
+
+The Wave 0 exit criterion is 20 consecutive green `Compose E2E Gate` dispatches
+on `5.0/w0-evidence` (`docs/PLAN_5.0/W0-evidence-foundation.md`, T2). Each row is
+a `gh workflow run ci.yml --ref 5.0/w0-evidence` and is recorded with the commit
+that was HEAD when it started.
+
+| # | run | commit | result |
+|---|---|---|---|
+| 1 | 46465645143 | 3c7a3a8 | success — 13 jobs green, `Compose E2E Gate` green |
+| 2 | 46681520737 | 8e3b76f | success — 13 jobs green, `Compose E2E Gate` green |
+
+Remaining: 18. `Release Artifacts` is skipped on branch runs by design; it only
+runs on a tag.
