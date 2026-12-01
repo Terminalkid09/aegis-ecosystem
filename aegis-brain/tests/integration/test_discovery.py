@@ -47,16 +47,15 @@ class TestDiscoveryScanViaAgent:
         assert data["agent_id"] == str(test_agent.agent_id)
         assert data["cidr"] == "192.168.1.0/24"
 
-    async def test_scan_via_agent_fetch_command(self, client: AsyncClient, db_session, admin_auth_headers, test_agent):
+    async def test_scan_via_agent_fetch_command(self, client: AsyncClient, db_session, admin_auth_headers, agent_auth_headers, test_agent):
         await client.post(
             f"/api/v1/discovery/scan-via-agent/{test_agent.agent_id}",
             json={"cidr": "10.0.0.0/24"},
             headers=admin_auth_headers
         )
         resp = await client.get(
-            "/api/v1/commands",
-            params={"device_id": str(test_agent.agent_id)},
-            headers={"Authorization": "Bearer agent-secret"}
+            "/api/v1/telemetry/commands",
+            headers=agent_auth_headers
         )
         assert resp.status_code == 200
         cmd = resp.json()
@@ -287,85 +286,3 @@ class TestDiscoverySyncAgentStatus:
     async def test_sync_requires_auth(self, client: AsyncClient):
         resp = await client.post("/api/v1/discovery/sync-agent-status")
         assert resp.status_code == 401
-
-
-class TestCommands:
-    async def test_fetch_commands_empty(self, client: AsyncClient, db_session, test_agent):
-        resp = await client.get(
-            "/api/v1/commands",
-            params={"device_id": str(test_agent.agent_id)},
-            headers={"Authorization": "Bearer agent-secret"}
-        )
-        assert resp.status_code == 200
-        assert resp.json() is None
-
-    async def test_fetch_commands_after_scan_queued(self, client: AsyncClient, db_session, admin_auth_headers, test_agent):
-        await client.post(
-            f"/api/v1/discovery/scan-via-agent/{test_agent.agent_id}",
-            json={"cidr": "172.16.0.0/24"},
-            headers=admin_auth_headers
-        )
-        resp = await client.get(
-            "/api/v1/commands",
-            params={"device_id": str(test_agent.agent_id)},
-            headers={"Authorization": "Bearer agent-secret"}
-        )
-        assert resp.status_code == 200
-        cmd = resp.json()
-        assert cmd is not None
-        assert cmd["command"] == "NETWORK_SCAN"
-        assert cmd["cidr"] == "172.16.0.0/24"
-
-    async def test_fetch_commands_pop_once(self, client: AsyncClient, db_session, admin_auth_headers, test_agent):
-        await client.post(
-            f"/api/v1/discovery/scan-via-agent/{test_agent.agent_id}",
-            json={"cidr": "10.10.0.0/16"},
-            headers=admin_auth_headers
-        )
-        await client.get(
-            "/api/v1/commands",
-            params={"device_id": str(test_agent.agent_id)},
-            headers={"Authorization": "Bearer agent-secret"}
-        )
-        second = await client.get(
-            "/api/v1/commands",
-            params={"device_id": str(test_agent.agent_id)},
-            headers={"Authorization": "Bearer agent-secret"}
-        )
-        assert second.json() is None
-
-    async def test_fetch_commands_invalid_device_id(self, client: AsyncClient, test_agent):
-        resp = await client.get(
-            "/api/v1/commands",
-            params={"device_id": "not-a-uuid"},
-            headers={"Authorization": "Bearer agent-secret"}
-        )
-        assert resp.status_code == 400
-
-    async def test_fetch_commands_wrong_token(self, client: AsyncClient, test_agent):
-        resp = await client.get(
-            "/api/v1/commands",
-            params={"device_id": str(test_agent.agent_id)},
-            headers={"Authorization": "Bearer wrong-token"}
-        )
-        assert resp.status_code == 401
-
-    async def test_telemetry_commands_endpoint(self, client: AsyncClient, db_session, agent_auth_headers, admin_auth_headers, test_agent):
-        await client.post(
-            f"/api/v1/discovery/scan-via-agent/{test_agent.agent_id}",
-            json={"cidr": "10.20.0.0/24"},
-            headers=admin_auth_headers
-        )
-        resp = await client.get(
-            "/api/v1/telemetry/commands",
-            headers=agent_auth_headers
-        )
-        assert resp.status_code == 200
-        cmd = resp.json()
-        assert cmd is not None
-        assert cmd["command"] == "NETWORK_SCAN"
-        assert cmd["cidr"] == "10.20.0.0/24"
-
-    async def test_telemetry_commands_requires_agent_auth(self, client: AsyncClient, admin_auth_headers):
-        resp = await client.get("/api/v1/telemetry/commands", headers=admin_auth_headers)
-        assert resp.status_code == 422

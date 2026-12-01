@@ -62,3 +62,17 @@ async def test_get_alerts_rejects_api_key_only(client: AsyncClient, monkeypatch)
     monkeypatch.setattr(settings, "AEGIS_API_KEY", "test-secret-key")
     r = await client.get("/api/v1/telemetry/alerts", headers={"X-Api-Key": "test-secret-key"})
     assert r.status_code == 401
+
+
+async def test_legacy_nodetrace_routes_are_gone(client: AsyncClient):
+    """L3: le rotte di compatibilità NodeTrace non esistono più (404 secco).
+
+    Il 5.0 le rimuove invece di rispondere 410 (decisione dell'operatore,
+    2026-12-01): un client legacy riceve ciò che riceverebbe per un URL
+    sbagliato, e il contratto C1 non guadagna uno stub da mantenere.
+    """
+    for path, method in (("/register", "post"), ("/update", "post"),
+                         ("/heartbeat", "post"), ("/commands", "get"),
+                         ("/commands/batch", "get")):
+        r = await getattr(client, method)(path)
+        assert r.status_code == 404, f"{method.upper()} {path} -> {r.status_code}"
