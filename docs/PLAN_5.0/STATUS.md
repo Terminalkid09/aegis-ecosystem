@@ -277,3 +277,12 @@ changed: `docs/benchmarks/5.0/legacy-references.md` (new)
 check: `git grep -c -I -E 'aegis-guard|NodeTrace|aegis-link'` -> **333 lines in 89 files**, of which 92 lines in 23 files are Markdown/CSV prose
       `bash scripts/ws_check.sh l` -> `link-refs 42 lines in 24 files` (the live code counter)
 notes: The brief's figure was 321 lines in 67 files on 2026-11-28; the recount covers one more extension (`*.csv`) and the two commits added since. Every row carries a decision and an owner; the kept rows (archive, 4.3 benchmarks, migrations, `syslog_events`, Redis keys) are named with the reason, so "0" later cannot be reached by deleting history.
+
+### [W1] L2 — CI jobs removed, in the right order: done
+date: 2026-12-01
+branch: 5.0/w1-removal
+changed: `.github/workflows/ci.yml`
+check: `python -c "yaml.safe_load(...)"` -> parses; every `needs:` resolves; every job has steps
+      11 jobs remain: lint, contract, aegis_agent, windows_installers, os_compat, build_and_test, yara_engine, supply_chain, release, kraken, e2e
+      `grep -iE 'NodeTrace|aegis-guard|aegis-link|mvn|setup-java' ci.yml` -> no matches
+notes: The brief's trap was checked before touching the file: the required status checks on `dev` are 8 (`Lint & Analyze`, `Event Contract & Secret Scan`, `Windows Installer Checks`, both `OS Compat`, `Build & Test`, `Supply Chain`, `Kraken Build & Test`) and **none is a legacy job**, so no merge is blocked by the removal. `nodetrace_windows` was removed from `release.needs` — the whole line was restored with the other eight gates, because dropping the line would have let a tag publish without the secret scan and the E2E gate. Removed: the two NodeTrace test steps, the NodeTrace Windows job and its artefact, the two Maven/Java blocks, the guard surefire upload, the NVD cache and the dependency-check step, the guard jar build/upload, the aegis-link image build in the release job, its entry in the Trivy image loop and in the per-image SBOM loop, and the `.jar` private-key scan. Trivy FS still covers `pom.xml` until L7 deletes it.
