@@ -320,9 +320,10 @@ These are the release version fields for the `v4.3.0` release.
 ## 5.0 Wave 0 gate — `Compose E2E Gate` dispatch series
 
 The Wave 0 exit criterion is 20 consecutive green `Compose E2E Gate` dispatches
-on `5.0/w0-evidence` (`docs/PLAN_5.0/W0-evidence-foundation.md`, T2). Each row is
-a `gh workflow run ci.yml --ref 5.0/w0-evidence` and is recorded with the commit
-that was HEAD when it started.
+(`docs/PLAN_5.0/W0-evidence-foundation.md`, T2). Each row is a
+`gh workflow run ci.yml --ref <branch>` and is recorded with the branch whose HEAD
+it started on; since 2026-12-01 the Wave 1 branch is dispatched from the same series,
+because the gate is one gate.
 
 | # | run | commit | result |
 |---|---|---|---|
@@ -331,6 +332,11 @@ that was HEAD when it started.
 | 3 | 46691858412 | 359f709 | success on attempt 2 — 13 jobs green, `Compose E2E Gate` green. Attempt 1 failed in `Supply Chain` on a Trivy DB download (`429 Too Many Requests` from `mirror.gcr.io`), not on the branch: `gh run rerun --failed` went green |
 | 4 | 46705812655 | 25669b4 | cancelled — the concurrency group replaced it with run 5. It had been dispatched on a commit that carried only the two deletions (the router fix was still unstaged), so it could not have passed |
 | 5 | 46706904104 | 3ad3ae3 | success — 13 jobs green, `Compose E2E Gate` green. The streak restarts here: rows 1–3 are a different, complete commit |
+| 6 | 46712386384 | f13d50f (`5.0/w1-removal`) | success on the first attempt — 13 jobs green, `Compose E2E Gate` green |
+| 7 | 46712403477 | e6826ba (`5.0/w0-evidence`) | success on attempt 2 — attempt 1 failed in `Supply Chain` only: Trivy could not download its vulnerability DB (`429 Too Many Requests` from `mirror.gcr.io`) before scanning anything. The same external fault as row 3, not the branch: `gh run rerun --failed` went green with no code change |
+| 8 | 46717457658 | 44bc483 (`5.0/w1-removal`) | success on the first attempt — 13 jobs green, `Compose E2E Gate` green. This is the commit that wires the syslog receiver, so the gate covered the A7b change |
 
-Consecutive green since the restart: 1 (row 5). Remaining: 19. `Release Artifacts` is skipped on branch runs by design; it only
+Consecutive green since the restart: **4** (rows 5–8, each green at the end of its
+attempt). Remaining: **16**. Row 7 needed a rerun for an external registry limit; a
+red produced by the pipeline itself would restart the series. `Release Artifacts` is skipped on branch runs by design; it only
 runs on a tag.

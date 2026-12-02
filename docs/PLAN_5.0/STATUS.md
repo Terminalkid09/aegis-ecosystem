@@ -306,6 +306,14 @@ notes: 404 secco, la scelta dell'operatore del 2026-12-01 (OQ4). Le stringhe `ag
 honesty: The first commit (`25669b4`) contained only the two deletions — `git add` refused the already-deleted path and the chain still committed, so the branch at that SHA does not import. Run `46705812655` was dispatched on it and is red for that reason alone. The follow-up commit stages the router, the tests and this block. The dispatch series therefore restarts at the next green run; a red produced by my own sequencing counts as red.
 notes2: Due rossi visti durante il lavoro e NON causati da L3: (a) i 401 'Token revoked' erano il fail-closed di `is_token_blacklisted` (`core/security.py:200`) con Redis non raggiungibile nel mio ambiente — con `REDIS_URL` reale i test passano; (b) `test_sso_token_requires_the_dedicated_secret` fallisce per la modifica non committata di `deception.py` (`sso_url` assoluto con `PUBLIC_BASE_URL`) gia' presente nel working tree e non mia: non l'ho toccata, va sistemata da chi possiede quel file insieme all'asserzione `/kraken/sso`.
 
+### [W1] gate — CI green on the A7b tip: done
+date: 2026-12-01
+branch: 5.0/w1-removal
+changed: none (evidence)
+check: `gh run view 46717457658` -> `completed/success`, attempt 1, 13 jobs green including `Compose E2E Gate`
+evidence: `docs/RELEASES.md`, dispatch series row 8
+notes: The previous green run (`46712386384`) was on `f13d50f`, which did not contain the compose wiring; this run is the first one that covers it. A docs-only commit follows this block, so the tip will be one commit past the tested SHA — that is stated instead of implied.
+
 ### [W1] A7b — the receiver is reachable in the shipped stack: done
 date: 2026-12-01
 branch: 5.0/w1-removal
