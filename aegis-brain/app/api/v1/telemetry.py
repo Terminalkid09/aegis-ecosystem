@@ -498,7 +498,8 @@ async def agent_report(request: Request, payload: EventSchema, db: AsyncSession 
     inc("aegis_events_received_total", 1, f'agent="{agent.agent_id}",type="{payload.event_type}"')
     if not await ingest_rate_guard.allow_async(str(agent.agent_id)):
         inc("aegis_events_dropped_total", 1, f'reason="rate_limited",agent="{agent.agent_id}"')
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="rate exceeded")
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                            detail="rate exceeded", headers={"Retry-After": "5"})
     if str(agent.agent_id) != payload.agent_id:
         inc("aegis_agent_errors_total", 1, f'agent="{agent.agent_id}",error="agent_id_mismatch"')
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Agent ID mismatch")
@@ -554,9 +555,16 @@ async def agent_report_batch(
     agent_ref = str(agent_id)
     from app.core.age_validation import validate_age_header
     inc("aegis_events_received_total", len(payload), f'agent="{agent_ref}",type="batch"')
+    if ingest_rate_guard.batch_exceeds_budget(len(payload)):
+        inc("aegis_events_dropped_total", len(payload), f'reason="batch_too_large",agent="{agent_ref}"')
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=(f"batch too large: {len(payload)} events, max "
+                    f"{ingest_rate_guard.events_per_min} per report"))
     if not await ingest_rate_guard.allow_async(agent_ref, len(payload)):
         inc("aegis_events_dropped_total", len(payload), f'reason="rate_limited",agent="{agent_ref}"')
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="rate exceeded")
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                            detail="rate exceeded", headers={"Retry-After": "5"})
     for raw in payload:
         try:
             item = EventSchema.model_validate(raw)

@@ -25,6 +25,24 @@ end
 return current
 """
 
+# Finestra atomica per l'ingestione async: decide e incrementa in un solo
+# round-trip. Un rifiuto non consuma budget (contare i rifiuti auto-blinda
+# l'agente in retry) e l'EXPIRE viene impostato sull'incremento che crea la
+# chiave, quindi la finestra non puo' restare senza scadenza.
+_RATE_ALLOW_LUA = """
+local current = tonumber(redis.call("GET", KEYS[1]) or "0")
+local count = tonumber(ARGV[2])
+local ceiling = tonumber(ARGV[3])
+if current + count > ceiling then
+    return 0
+end
+local newv = redis.call("INCRBY", KEYS[1], count)
+if newv == count then
+    redis.call("EXPIRE", KEYS[1], ARGV[1])
+end
+return newv
+"""
+
 
 def _redis_client():
     try:
@@ -97,19 +115,34 @@ class RateGuard:
             return None
 
     async def allow_async(self, agent_id: str, count: int = 1) -> bool:
-        """Variante async: Redis-first (per gli endpoint async)."""
+        """Variante async: Redis-first, decisione atomica.
+
+        Un solo EVAL invece di GET/INCRBY/TTL separati, cosi' due worker non
+        possono superare il tetto insieme. Una chiave senza scadenza trovata in
+        Redis non e' una finestra ma un blocco: un contatore fermo sopra il
+        tetto risponde 429 per sempre (misurato il 2026-12-02: valore 516731,
+        TTL -1, 46023 eventi ricevuti e altrettanti scartati). Qui viene
+        azzerata invece di bloccare l'ingestione.
+        """
         global _REDIS_DOWN_UNTIL
         if agent_id in self.allowlist:
             return True
+        if not self.use_redis:
+            return self._local_allow(agent_id, count)
         import time as _time2
-        if self.use_redis and self._client is None and _time2.monotonic() >= _REDIS_DOWN_UNTIL:
+        if self._client is None and _time2.monotonic() >= _REDIS_DOWN_UNTIL:
             self._client = _redis_client()
-        if self.use_redis and self._client is not None:
+        if self._client is not None:
             try:
-                current = await self._client.eval(_RATE_LUA, 1, f"rg:ingest:{agent_id}", 60)
-                for _ in range(max(0, count - 1)):
-                    current = await self._client.incr(f"rg:ingest:{agent_id}")
-                return int(current) <= self.events_per_min
+                key = f"rg:ingest:{agent_id}"
+                if await self._client.exists(key) and int(await self._client.ttl(key)) < 0:
+                    logger.warning(
+                        "RateGuard: finestra senza TTL per %s, azzerata invece di "
+                        "bloccare l'ingestione", agent_id)
+                    await self._client.delete(key)
+                allowed = await self._client.eval(
+                    _RATE_ALLOW_LUA, 1, key, 60, count, self.events_per_min)
+                return int(allowed) > 0
             except Exception as e:
                 _REDIS_DOWN_UNTIL = _time2.monotonic() + _REDIS_DOWN_COOLDOWN_S
                 if not self._redis_warned:
@@ -117,6 +150,14 @@ class RateGuard:
                     self._redis_warned = True
                 self._client = None
         return self._local_allow(agent_id, count)
+
+    def batch_exceeds_budget(self, count: int) -> bool:
+        """Un batch oltre il tetto non entrera' mai: e' un 413, non un 429.
+
+        Ripetere lo stesso batch non puo' riuscire, e un client che riceve 429
+        lo riprova per sempre: la dimensione va detta, non ritentata.
+        """
+        return count > self.events_per_min
 
     def allow(self, agent_id: str, count: int = 1) -> bool:
         if agent_id in self.allowlist:
@@ -137,9 +178,13 @@ class RateGuard:
             cur, win_start = self._windows[agent_id]
             if now - win_start >= 60.0:
                 cur, win_start = 0, now
+            if cur + count > self.events_per_min:
+                # Stessa regola del path Redis: il rifiuto non consuma budget.
+                self._windows[agent_id] = (cur, win_start)
+                return False
             cur += count
             self._windows[agent_id] = (cur, win_start)
-            return cur <= self.events_per_min
+            return True
 
     def remaining(self, agent_id: str) -> int:
         # Audit: con Redis legge il contatore condiviso (prima leggeva solo
