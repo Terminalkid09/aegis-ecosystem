@@ -1,8 +1,11 @@
 name: Aegis CI/CD Pipeline
 
 on:
+  # Ogni branch esegue la pipeline al push: chi apre una PR deve sapere se
+  # passa prima, non dopo. `pull_request` resta per i fork, dove un push
+  # event non arriva in questo repository.
   push:
-    branches: [ dev, main, "feat/**" ]
+    branches: [ "**" ]
     tags: [ "v*" ]
   pull_request:
   workflow_dispatch:
