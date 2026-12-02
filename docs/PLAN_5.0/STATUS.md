@@ -306,6 +306,17 @@ notes: 404 secco, la scelta dell'operatore del 2026-12-01 (OQ4). Le stringhe `ag
 honesty: The first commit (`25669b4`) contained only the two deletions — `git add` refused the already-deleted path and the chain still committed, so the branch at that SHA does not import. Run `46705812655` was dispatched on it and is red for that reason alone. The follow-up commit stages the router, the tests and this block. The dispatch series therefore restarts at the next green run; a red produced by my own sequencing counts as red.
 notes2: Due rossi visti durante il lavoro e NON causati da L3: (a) i 401 'Token revoked' erano il fail-closed di `is_token_blacklisted` (`core/security.py:200`) con Redis non raggiungibile nel mio ambiente — con `REDIS_URL` reale i test passano; (b) `test_sso_token_requires_the_dedicated_secret` fallisce per la modifica non committata di `deception.py` (`sso_url` assoluto con `PUBLIC_BASE_URL`) gia' presente nel working tree e non mia: non l'ho toccata, va sistemata da chi possiede quel file insieme all'asserzione `/kraken/sso`.
 
+### [W1] gate — Trivy retry, and A7 re-proved on the rebuilt image: done
+date: 2026-12-02
+branch: 5.0/w1-removal
+changed: `.github/workflows/ci.yml`, `docs/RELEASES.md`
+check: `python -c "yaml.safe_load(open('.github/workflows/ci.yml'))"` -> parses, 11 jobs, 4 `retry` wrappers, `release.needs` 9
+      `gh run view 46908113272` -> `success`, 13 jobs green including `Supply Chain` and `Compose E2E Gate`
+      datagram proof repeated on the image rebuilt from `44bc483`: 2 `syslog_events` rows (facility 16/severity 6, facility 1/severity 5), 2 `SiemEvent` (`id 3162` HIGH ocsf 3002, `id 3163` LOW), `api_smoke.py` -> `ALL PASS`
+evidence: `docs/RELEASES.md` rows 9–10
+notes: The 429 hit three times (rows 3, 7, 9) and always before a scan ran, which is why the fix is a retry around the Trivy invocation and not a softer severity threshold. The retry cannot hide a finding: the first successful scan still returns 1 on `HIGH`/`CRITICAL`.
+notes2: The A7 proof was repeated instead of reusing the earlier one because the image that produced the first rows was built from `f13d50f`, before the errno and `port=0` fixes. Same result on `44bc483`, so the wiring survives the follow-up commit.
+
 ### [W1] gate — CI green on the A7b tip: done
 date: 2026-12-01
 branch: 5.0/w1-removal

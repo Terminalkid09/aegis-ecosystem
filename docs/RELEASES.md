@@ -335,8 +335,12 @@ because the gate is one gate.
 | 6 | 46712386384 | f13d50f (`5.0/w1-removal`) | success on the first attempt — 13 jobs green, `Compose E2E Gate` green |
 | 7 | 46712403477 | e6826ba (`5.0/w0-evidence`) | success on attempt 2 — attempt 1 failed in `Supply Chain` only: Trivy could not download its vulnerability DB (`429 Too Many Requests` from `mirror.gcr.io`) before scanning anything. The same external fault as row 3, not the branch: `gh run rerun --failed` went green with no code change |
 | 8 | 46717457658 | 44bc483 (`5.0/w1-removal`) | success on the first attempt — 13 jobs green, `Compose E2E Gate` green. This is the commit that wires the syslog receiver, so the gate covered the A7b change |
+| 9 | 46906337097 | c148b44 (`5.0/w1-removal`) | failure in `Supply Chain` only — Trivy could not fetch its vulnerability DB (`429 Too Many Requests` from `mirror.gcr.io`) before any scan ran. Third occurrence of the same external limit; `ea9adad` answers it with a bounded retry instead of another rerun |
+| 10 | 46908113272 | ea9adad (`5.0/w1-removal`) | success on the first attempt — 13 jobs green, `Supply Chain` and `Compose E2E Gate` green. First run in which the Trivy retry exists |
 
-Consecutive green since the restart: **4** (rows 5–8, each green at the end of its
-attempt). Remaining: **16**. Row 7 needed a rerun for an external registry limit; a
-red produced by the pipeline itself would restart the series. `Release Artifacts` is skipped on branch runs by design; it only
+Consecutive green since the restart: **1** (row 10). Remaining: **19**. Row 7 needed a
+rerun and row 9 was a fresh dispatch that went red, both on the same external registry
+limit, so the series restarts at row 10 rather than counting a red row as green.
+`ea9adad` adds the bounded retry that removes the cause: three attempts, and a scan
+that finds `HIGH`/`CRITICAL` still fails on the first one. `Release Artifacts` is skipped on branch runs by design; it only
 runs on a tag.
