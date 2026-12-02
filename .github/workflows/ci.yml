@@ -339,7 +339,19 @@ jobs:
       - name: Container & FS scan (Trivy, fail on HIGH/CRITICAL)
         # Docker-run pinned (no GitHub-release download flakiness).
         run: |
-          docker run --rm -v $PWD:/scan aquasec/trivy:0.66.0 fs \
+          # mirror.gcr.io risponde 429 quando e' sotto carico, e la
+          # vulnerabilita' DB viene scaricata a ogni run: un limite del registry
+          # non deve leggersi come un finding. Il retry e' limitato e non
+          # ammorbidisce il gate — lo scan resta rosso se trova HIGH/CRITICAL.
+          retry() {
+            for attempt in 1 2 3; do
+              "$@" && return 0
+              echo "::warning::trivy attempt $attempt/3 failed; retrying in $((attempt * 15))s"
+              sleep $((attempt * 15))
+            done
+            return 1
+          }
+          retry docker run --rm -v $PWD:/scan aquasec/trivy:0.66.0 fs \
             --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
             --scanners vuln --ignorefile /scan/.trivyignore \
             --format sarif --output /scan/trivy.sarif /scan
@@ -372,6 +384,18 @@ jobs:
           docker pull ollama/ollama:0.34.2@sha256:da6e0dc5651df159e45686fd663c4dbe1624a52c44d7280eeac1551d8f865532 || true
       - name: Trivy image scan (all images, fail on HIGH/CRITICAL)
         run: |
+          # mirror.gcr.io risponde 429 quando e' sotto carico, e la
+          # vulnerabilita' DB viene scaricata a ogni run: un limite del registry
+          # non deve leggersi come un finding. Il retry e' limitato e non
+          # ammorbidisce il gate — lo scan resta rosso se trova HIGH/CRITICAL.
+          retry() {
+            for attempt in 1 2 3; do
+              "$@" && return 0
+              echo "::warning::trivy attempt $attempt/3 failed; retrying in $((attempt * 15))s"
+              sleep $((attempt * 15))
+            done
+            return 1
+          }
           # Enforcement stretto sulle immagini che costruiamo noi. Caddy e
           # Ollama sono immagini UPSTREAM (non ridefinibili da noi): sono
           # scansionate in modalita' informativa (--exit-code 0) e i risultati
@@ -380,15 +404,27 @@ jobs:
           # tests/test_trivyignore.py).
           for img in aegis-ecosystem-aegis-brain:latest aegis-ecosystem-aegis-frontend:latest; do
             echo "Scanning $img..."
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/scan aquasec/trivy:0.66.0 image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress --ignorefile /scan/.trivyignore "$img" || exit 1
+            retry docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/scan aquasec/trivy:0.66.0 image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress --ignorefile /scan/.trivyignore "$img" || exit 1
           done
           for img in caddy:2-alpine ollama/ollama:0.34.2; do
             echo "Scanning (informational) $img..."
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/scan aquasec/trivy:0.66.0 image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 --no-progress --ignorefile /scan/.trivyignore "$img"
+            retry docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/scan aquasec/trivy:0.66.0 image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 --no-progress --ignorefile /scan/.trivyignore "$img"
           done
       - name: Trivy image scan (brain, sarif for upload)
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/scan \
+          # mirror.gcr.io risponde 429 quando e' sotto carico, e la
+          # vulnerabilita' DB viene scaricata a ogni run: un limite del registry
+          # non deve leggersi come un finding. Il retry e' limitato e non
+          # ammorbidisce il gate — lo scan resta rosso se trova HIGH/CRITICAL.
+          retry() {
+            for attempt in 1 2 3; do
+              "$@" && return 0
+              echo "::warning::trivy attempt $attempt/3 failed; retrying in $((attempt * 15))s"
+              sleep $((attempt * 15))
+            done
+            return 1
+          }
+          retry docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/scan \
             aquasec/trivy:0.66.0 image \
             --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
             --ignorefile /scan/.trivyignore \
