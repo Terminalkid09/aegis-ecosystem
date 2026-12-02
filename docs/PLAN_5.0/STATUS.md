@@ -337,3 +337,13 @@ check: `docker compose -p aegis config -q` -> exit 0
 evidence: the rows above are the live run, not a fixture
 notes: Reviewing A7 found the module complete but **unreachable**: `SYSLOG_ENABLED` was never passed to the container (so it stayed `false`) and no syslog port was published, while `aegis-link` — the only thing listening on 1514/udp — is deleted by L7. The wiring now passes the four `SYSLOG_*` variables and publishes `127.0.0.1:5514` udp+tcp, which is the same exposure `aegis-link` had. The container binds `0.0.0.0` on purpose: a `SYSLOG_BIND=127.0.0.1` from `.env.example` inside the container would make the published port dead.
 notes2: Two smaller defects found while proving it. (a) With `--workers 2` both workers run the startup hook, so the second hits `EADDRINUSE`: one listener per port is correct, but it logged `ERROR` on every restart; it is now an `INFO` line saying this worker serves HTTP only, while a bind failure for any other reason stays an error. (b) `self.port = int(port or settings.SYSLOG_PORT)` turned the tests' `port=0` into 5514 — the ephemeral-port test was only green on a host where 5514 happened to be free; `None` is now the only value that means "use the default". The published port exposed it immediately (`1 failed` locally until fixed).
+
+### [W1] L3b — the last hand-written legacy answer is gone: done
+date: 2026-12-02
+branch: 5.0/w1-removal
+changed: `aegis-brain/app/api/v1/discovery.py`, `tests/test_api.py`, `tests/integration/test_discovery.py`, `.github/workflows/ci.yml`
+check: `POST /api/v1/discovery/deploy` -> 404 anonymous, 404 with a bearer header; `"/api/v1/discovery/deploy" in app.openapi()["paths"]` -> False; `grep -rn "status_code=410" aegis-brain/app aegis-brain/tests` -> no matches
+      `python -c "yaml.safe_load(open('.github/workflows/ci.yml'))"` -> 11 jobs, `push.branches == ["**"]`, `pull_request` still present
+evidence: none: the proof is the removal itself
+notes: The `410` stub was the only legacy path still answering on purpose, and `AutoDeployRequest` carried the `username`/`password` fields with it. With both gone, a removed path returns what any unknown URL returns, so there is no compatibility answer to keep in sync. The two tests now assert the absence and that a removed path does not answer 401 to an anonymous caller.
+notes2: CI now runs on every branch (`push: ["**"]`), so an author knows before opening the pull request; the cost is one 13-job run per push. The verification above ran against the real app object through ASGI; the DB-backed pytest for these two files runs in `Build & Test` on the pushed tip, because the local host cannot reach the lab Redis (the compose network publishes no Redis port) and a run that fakes it would prove nothing.
