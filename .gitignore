@@ -184,3 +184,10 @@ dashboard-local/
 aegis-ebpf/vmlinux.h
 aegis-ebpf/*.o
 aegis-ebpf/aegis-collector
+
+# Skill locali dell agente (istruzioni di lavoro, non parte del prodotto):
+# restano fuori dal repo e non vanno versionate.
+.agents/
+
+# Credenziali del lab locale (generate a mano): mai nel repo.
+LAB_CREDENTIALS.txt
