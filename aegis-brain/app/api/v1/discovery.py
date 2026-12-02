@@ -159,6 +159,37 @@ def _host_out(host: DiscoveredHost) -> Dict[str, Any]:
     }
 
 
+def _agent_host_out(agent: Agent, now: datetime) -> Dict[str, Any]:
+    """Un agente arruolato visto con lo stesso shape dell'inventario.
+
+    Discovery e flotta leggono due tabelle diverse: `discovered_hosts` nasce
+    dalle scansioni, `agents` dagli agenti che si arruolano. Senza una scansione
+    la pagina dell'inventario resta vuota mentre la flotta esiste, e sembra un
+    disallineamento fra dashboard. Qui l'agente entra nell'inventario con
+    `source: "agent"`, cosi' le due viste mostrano la stessa flotta.
+    """
+    online = agent.last_seen is not None and (now - agent.last_seen).total_seconds() < 300
+    return {
+        "id": agent.agent_id,
+        "ip_address": agent.ip_address,
+        "hostname": agent.hostname,
+        "mac_address": None,
+        "vendor": None,
+        "os_guess": agent.os_type,
+        "os_confidence": None,
+        "status": "active" if online else "offline",
+        "open_ports": [],
+        "agent_status": "active" if online else "offline",
+        "guard_status": None,
+        "nodetrace_status": None,
+        "source": "agent",
+        "agent_type": agent.agent_type,
+        "first_seen": agent.created_at,
+        "last_seen": agent.last_seen,
+        "notes": None,
+    }
+
+
 def _reputation_out(rec: IPReputation) -> Dict[str, Any]:
     return {
         "id": rec.id,
@@ -342,8 +373,21 @@ async def scan_network(payload: DiscoveryScanRequest, db: AsyncSession = Depends
 
 @router.get("/hosts")
 async def list_hosts(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    """Inventario delle scansioni piu' la flotta arruolata, senza duplicati."""
     result = await db.execute(select(DiscoveredHost).order_by(DiscoveredHost.last_seen.desc()).limit(250))
-    return {"items": [_host_out(item) for item in result.scalars().all()]}
+    items = [_host_out(item) for item in result.scalars().all()]
+    seen_hosts = {(i["hostname"] or "").lower() for i in items if i.get("hostname")}
+    seen_ips = {i["ip_address"] for i in items if i.get("ip_address")}
+    agents = (await db.execute(
+        select(Agent).order_by(Agent.last_seen.desc()).limit(250))).scalars().all()
+    now = datetime.now(timezone.utc)
+    for agent in agents:
+        if (agent.hostname or "").lower() in seen_hosts:
+            continue
+        if agent.ip_address and agent.ip_address in seen_ips:
+            continue
+        items.append(_agent_host_out(agent, now))
+    return {"items": items}
 
 
 @router.post("/reputation")

@@ -16,6 +16,26 @@ from app.core.config import settings
 from app.services.anomaly_engine import anomaly_engine
 
 logger = get_logger(__name__)
+
+_LAB_ALLOW_CACHE: tuple[str, frozenset[str]] | None = None
+
+
+def _lab_ignored(process_name: str | None) -> bool:
+    """True se il profilo lab dichiara normale questo processo.
+
+    Lista vuota = nessun effetto (default, produzione). Il nome resta nei log
+    e nelle metriche: non si nasconde il traffico, si evita solo che il tooling
+    del lab diventi un alert. La lettura e' cachata per non parsare la stringa
+    a ogni evento.
+    """
+    global _LAB_ALLOW_CACHE
+    raw = (getattr(settings, "LAB_PROCESS_ALLOWLIST", "") or "").strip()
+    if not raw:
+        return False
+    if _LAB_ALLOW_CACHE is None or _LAB_ALLOW_CACHE[0] != raw:
+        _LAB_ALLOW_CACHE = (raw, frozenset(
+            part.strip().lower() for part in raw.split(",") if part.strip()))
+    return (process_name or "").strip().lower() in _LAB_ALLOW_CACHE[1]
 redis_client = redis.from_url(settings.REDIS_URL, decode_responses=True)
 
 # `last_seen` e' un heartbeat, non un contatore: scriverlo a ogni evento
@@ -78,6 +98,8 @@ async def record_triage_mute(agent_id: Any, alert: Alert) -> int:
 
 
 async def _skip_new_alert(agent_id: Any, alert: Alert) -> bool:
+    if _lab_ignored(getattr(alert, "process_name", None)):
+        return True
     from app.services.alert_policy import triage_mute_fingerprint
 
     fp = triage_mute_fingerprint(alert)

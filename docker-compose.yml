@@ -99,6 +99,7 @@ services:
       # arrivava al container: un agente con backlog in retry restava bloccato
       # in 429 per sempre (nessun last_seen, quindi offline).
       APP_EVENTS_PER_MIN: ${APP_EVENTS_PER_MIN:-10000}
+      LAB_PROCESS_ALLOWLIST: ${LAB_PROCESS_ALLOWLIST:-}
       # Metriche multiprocesso (W0/T1): senza questo dir ogni worker uvicorn
       # tiene i contatori in memoria e la scrape vede solo il worker che
       # risponde. L'entrypoint lo svuota a ogni avvio del container.
