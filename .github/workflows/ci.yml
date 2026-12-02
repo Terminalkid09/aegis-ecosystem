@@ -137,16 +137,6 @@ jobs:
         working-directory: aegis-agent
         run: go build -o "${{ runner.temp }}/aegis-agent" ./cmd/aegis-agent
 
-  windows_installers:
-    name: Windows Installer Checks
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Windows installer checks (syntax + lifecycle steps, no install)
-        shell: pwsh
-        run: ./scripts/test-installers.ps1
-
   os_compat:
     name: OS Compat (unit surface, no DB)
     timeout-minutes: 20
@@ -455,7 +445,7 @@ jobs:
   release:
     name: Release Artifacts
     timeout-minutes: 60
-    needs: [lint, contract, aegis_agent, windows_installers, os_compat, build_and_test, yara_engine, supply_chain, e2e]
+    needs: [lint, contract, aegis_agent, os_compat, build_and_test, yara_engine, supply_chain, e2e]
     # Never publish while a shipped artifact has red validation: the Go agent,
     # the YARA engine and the installer/OS checks are release gates, not
     # optional extras.

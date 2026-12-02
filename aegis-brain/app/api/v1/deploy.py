@@ -434,7 +434,7 @@ async def list_artifacts(user=Depends(get_current_user)):
     return {
         "items": items,
         "expected": ["unified-latest.zip", "unified-latest.tar.gz"],
-        "note": "Publish from CI (build.bat/mvn) into ARTIFACT_DIR. Installers pull from here — never compile on target.",
+        "note": "Publish from CI into ARTIFACT_DIR. Installers pull from here — never compile on target.",
     }
 
 

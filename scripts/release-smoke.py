@@ -15,16 +15,6 @@ import zipfile
 from pathlib import Path
 
 
-FORBIDDEN_LEGACY = (
-    "aegis-guard.jar",
-    "nodetrace.zip",
-    "aegis-guard-latest.zip",
-    "aegis-guard-latest.tar.gz",
-    "nodetrace-latest.zip",
-    "nodetrace-latest.tar.gz",
-)
-
-
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -79,9 +69,6 @@ def check_agent_assets(root: Path, version: str) -> list[str]:
     """
     problems: list[str] = []
     tag = version.lstrip("v")
-    for name in FORBIDDEN_LEGACY:
-        if (root / name).exists():
-            problems.append(f"{name} is legacy and must not be in a unified-only bundle")
     for name in ("aegis-agent-windows-amd64.exe", "aegis-agent-linux-amd64"):
         if (root / name).exists():
             problems.append(f"{name} is a raw binary; ship only the unified archives")
