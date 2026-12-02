@@ -195,12 +195,6 @@ class DeploymentPlanRequest(BaseModel):
     job_id: Optional[int] = None
     pin: Optional[str] = None
 
-class AutoDeployRequest(BaseModel):
-    ip_address: str
-    agent_type: str = Field(default="unified", pattern="^unified$")
-    username: Optional[str] = None
-    password: Optional[str] = None
-
 
 async def _check_port(ip: str, port: int, timeout: float) -> Optional[int]:
     try:
@@ -476,23 +470,6 @@ async def deployment_plan(payload: DeploymentPlanRequest, user=Depends(require_p
         },
         "note": "Manual/one-line deploy: generate a token in /deploy/token and paste the command on the target. No credential is requested, stored or used.",
     }
-
-
-@router.post("/deploy")
-async def auto_deploy(payload: AutoDeployRequest, user=Depends(require_perm("deploy"))):
-    """Rimosso di proposito: nessun deploy con password in chiaro.
-
-    Audit L3: il corpo precedente (parsing delle note VaultX `#deploy-creds` +
-    costruzione di comandi sshpass/WinRM, irraggiungibile dal 410) è stato
-    eliminato fisicamente, non solo disattivato: codice di deploy che maneggia
-    credenziali in chiaro non deve restare nel repository. Percorso supportato:
-    `POST /deploy/token` → one-liner firmato (install.sh / install.ps1).
-    """
-    raise HTTPException(
-        status_code=410,
-        detail="Legacy credential-based deployment has been removed; use /deploy/token and signed enrollment",
-    )
-
 
 
 class ManualHostRequest(BaseModel):

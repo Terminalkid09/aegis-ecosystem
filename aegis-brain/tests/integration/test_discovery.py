@@ -247,32 +247,21 @@ class TestDiscoveryDeployment:
         )
         assert resp.status_code == 422
 
-    async def test_deploy_missing_creds(self, client: AsyncClient, admin_auth_headers):
-        # Legacy credential deploy rimosso di proposito (410): rollout via
-        # /deploy/token + signed enrollment (v4.0.0).
+    async def test_removed_credential_deploy_path_is_gone(self, client: AsyncClient, admin_auth_headers):
+        # Il percorso che accettava credenziali e' stato cancellato, non
+        # disattivato: 404 come per qualunque URL inesistente, niente stub.
         resp = await client.post(
             "/api/v1/discovery/deploy",
             json={"ip_address": "192.168.1.100", "agent_type": "unified"},
-            headers=admin_auth_headers
+            headers=admin_auth_headers,
         )
-        assert resp.status_code == 410
-        assert "deploy/token" in resp.json()["detail"]
+        assert resp.status_code == 404, resp.json()
 
-    async def test_deploy_with_creds(self, client: AsyncClient, admin_auth_headers):
-        # Anche con credenziali il legacy è rimosso: niente password in chiaro.
-        resp = await client.post(
-            "/api/v1/discovery/deploy",
-            json={"ip_address": "192.168.1.100", "agent_type": "unified", "username": "admin", "password": "test123"},
-            headers=admin_auth_headers
-        )
-        assert resp.status_code == 410, f"Legacy deploy must stay gone: {resp.json()}"
-
-    async def test_deploy_requires_auth(self, client: AsyncClient):
-        resp = await client.post(
-            "/api/v1/discovery/deploy",
-            json={"ip_address": "10.0.0.1", "agent_type": "unified"}
-        )
-        assert resp.status_code == 401
+    async def test_removed_credential_deploy_path_has_no_auth_challenge(self, client: AsyncClient):
+        # Un percorso rimosso non deve rispondere 401/403: non esiste, quindi
+        # non deve suggerire a un client che le credenziali basterebbero.
+        resp = await client.post("/api/v1/discovery/deploy", json={"ip_address": "10.0.0.1"})
+        assert resp.status_code == 404, resp.json()
 
 
 class TestDiscoverySyncAgentStatus:

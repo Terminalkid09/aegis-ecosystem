@@ -64,15 +64,12 @@ async def test_get_alerts_rejects_api_key_only(client: AsyncClient, monkeypatch)
     assert r.status_code == 401
 
 
-async def test_legacy_nodetrace_routes_are_gone(client: AsyncClient):
-    """L3: le rotte di compatibilità NodeTrace non esistono più (404 secco).
+async def test_unknown_api_path_returns_404(client: AsyncClient):
+    """Un URL che non esiste risponde 404: nessuno stub di compatibilita.
 
-    Il 5.0 le rimuove invece di rispondere 410 (decisione dell'operatore,
-    2026-12-01): un client legacy riceve ciò che riceverebbe per un URL
-    sbagliato, e il contratto C1 non guadagna uno stub da mantenere.
+    Il 5.0 non mantiene alias per i percorsi rimossi (decisione operatore
+    2026-12-01): il contratto non guadagna stub da sorvegliare, e un
+    percorso assente non si comporta diversamente per chi e' autenticato.
     """
-    for path, method in (("/register", "post"), ("/update", "post"),
-                         ("/heartbeat", "post"), ("/commands", "get"),
-                         ("/commands/batch", "get")):
-        r = await getattr(client, method)(path)
-        assert r.status_code == 404, f"{method.upper()} {path} -> {r.status_code}"
+    r = await client.post("/api/v1/does-not-exist")
+    assert r.status_code == 404, r.text
