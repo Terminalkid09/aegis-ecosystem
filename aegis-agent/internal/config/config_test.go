@@ -14,10 +14,10 @@ func clearAgentEnv(t *testing.T) {
 		"AEGIS_AGENT_HOME", "AEGIS_AGENT_PROFILE", "AEGIS_AGENT_MODE", "AEGIS_AGENT_VERSION",
 		"AEGIS_CA_BUNDLE", "AEGIS_ENROLL_KEY", "AEGIS_ENROLL_TOKEN_FILE",
 		"AEGIS_SECRET_FILE", "AEGIS_BRAIN_URL", "AEGIS_GATEWAY_URL", "AEGIS_IDENTITY_DIR",
-		"NODETRACE_CONFIG", "NODETRACE_IDENTITY_DIR", "NODETRACE_TOKEN_FILE",
-		"NODETRACE_DEVICE_NAME", "NODETRACE_SERVER_URL", "NODETRACE_REGISTER_URL",
-		"NODETRACE_UPDATE_URL", "NODETRACE_HEARTBEAT_URL", "NODETRACE_VERSION",
-		"NODETRACE_EBPF", "NODETRACE_AUDITD",
+		"AEGIS_CONFIG", "AEGIS_IDENTITY_DIR", "AEGIS_TOKEN_FILE",
+		"AEGIS_DEVICE_NAME", "AEGIS_SERVER_URL", "AEGIS_REGISTER_URL",
+		"AEGIS_UPDATE_URL", "AEGIS_HEARTBEAT_URL", "AEGIS_VERSION",
+		"AEGIS_EBPF", "AEGIS_AUDITD",
 	} {
 		t.Setenv(key, "")
 	}
@@ -83,8 +83,8 @@ func TestLoadLegacyConfigAndDeriveURLs(t *testing.T) {
 func TestEnvironmentOverridesHeartbeatAndDerivesOrigin(t *testing.T) {
 	clearAgentEnv(t)
 	home := t.TempDir()
-	t.Setenv("NODETRACE_HEARTBEAT_URL", "https://other.example/api/v1/heartbeat")
-	t.Setenv("NODETRACE_DEVICE_NAME", "env-node")
+	t.Setenv("AEGIS_HEARTBEAT_URL", "https://other.example/api/v1/heartbeat")
+	t.Setenv("AEGIS_DEVICE_NAME", "env-node")
 
 	cfg, err := Load(Options{AgentHome: home})
 	if err != nil {
@@ -104,7 +104,7 @@ func TestEnvironmentOverridesHeartbeatAndDerivesOrigin(t *testing.T) {
 	}
 }
 
-func TestLoadGuardSecretResolvesEndpointWithoutNodeTraceConfig(t *testing.T) {
+func TestLoadGuardSecretResolvesEndpointWithoutLegacySensorConfig(t *testing.T) {
 	clearAgentEnv(t)
 	home := t.TempDir()
 	secret := `{"agent_id":"guard-1","agent_secret":"secret","server_url":"https://aegis.local/api/v1"}`
@@ -115,7 +115,7 @@ func TestLoadGuardSecretResolvesEndpointWithoutNodeTraceConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.AgentType() != "aegis-guard" {
+	if cfg.AgentType() != "unified" {
 		t.Fatalf("agent type = %q", cfg.AgentType())
 	}
 	if cfg.GuardEnrollURL != "https://aegis.local/api/v1/enroll/enroll" {

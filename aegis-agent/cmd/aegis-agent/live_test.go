@@ -51,7 +51,7 @@ func TestLiveSensorAgainstFakeBrain(t *testing.T) {
 			http.Error(w, "bad body", http.StatusBadRequest)
 			return
 		}
-		if request["agent_type"] != "nodetrace" || request["enroll_key"] != "live-enroll" {
+		if request["agent_type"] != "unified" || request["enroll_key"] != "live-enroll" {
 			t.Errorf("register payload = %#v", request)
 		}
 		counters.register.Add(1)
@@ -185,7 +185,7 @@ func TestLiveSensorAgainstFakeBrain(t *testing.T) {
 	command.Env = append(os.Environ(),
 		"AEGIS_ENROLL_KEY=live-enroll",
 		"AEGIS_AGENT_HOME="+home,
-		"NODETRACE_IDENTITY_DIR="+home,
+		"AEGIS_IDENTITY_DIR="+home,
 		"GOTOOLCHAIN=auto",
 	)
 	var stderr strings.Builder

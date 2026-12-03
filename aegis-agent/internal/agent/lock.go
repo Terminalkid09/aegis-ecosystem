@@ -15,7 +15,7 @@ type PIDLock struct {
 }
 
 // AcquirePID is deliberately fail-closed: a stale file requires manual
-// removal, matching the visible NodeTrace behavior for an already-running
+// removal, matching the visible unified agent behavior for an already-running
 // agent. It is not a security boundary.
 func AcquirePID(path string) (*PIDLock, error) {
 	if strings.TrimSpace(path) == "" {
@@ -61,7 +61,7 @@ func isOurAgent(pid int) bool {
 		return false
 	}
 	cmdline := strings.ToLower(string(data))
-	return strings.Contains(cmdline, "aegis-agent") || strings.Contains(cmdline, "nodetrace")
+	return strings.Contains(cmdline, "aegis-agent")
 }
 
 func processAlive(pid int) bool {

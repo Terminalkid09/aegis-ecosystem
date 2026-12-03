@@ -133,7 +133,7 @@ The first endpoint run exposed a real regression: polling read WMI
 (cmdline/user) and Authenticode for **every** process every second, saturating a
 core. The fix limits expensive fields to new processes; the measurement above is
 after the fix. Reproduction: `python scripts/bench_agent_ab.py --runs 2
---duration 8`; raw data in `docs/benchmarks/4.3/agents-ab.json`.
+--duration 8`; raw data in `docs/archive/benchmarks-4.3/agents-ab.json`.
 
 ## Live 4.3 profiles (2026-11-19)
 
@@ -161,7 +161,7 @@ the Windows MSI packages. It replays **93 behavioural cases** (39 malicious,
 46 benign, 8 dual-use) with **one dedicated agent per case**, because alert
 suppression is per (agent, rule/severity, process): a shared agent would hide
 real detections. Every case is a constructed event, not malware execution.
-Full tables and per-case evidence: [`benchmarks/4.3/DEEP_SIMULATION.md`](benchmarks/4.3/DEEP_SIMULATION.md)
+Full tables and per-case evidence: [`archive/benchmarks-4.3/DEEP_SIMULATION.md`](archive/benchmarks-4.3/DEEP_SIMULATION.md)
 (JSON next to it).
 
 | Metric | Value |

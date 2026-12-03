@@ -54,7 +54,7 @@ def enroll(base: str, key: str, timeout: float, insecure: bool = False) -> tuple
             "hostname": host,
             "os": "Linux",
             "enroll_key": key,
-            "agent_type": "nodetrace",
+            "agent_type": "unified",
         },
         timeout=timeout,
         verify=not insecure,

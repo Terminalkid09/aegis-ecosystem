@@ -356,7 +356,7 @@ async def get_recent_telemetry(
     stmt = (
         select(Telemetry, Agent)
         .join(Agent, Telemetry.device_id == Agent.agent_id)
-        .filter(Agent.agent_type.in_(["nodetrace", "NodeTrace", "unified"])) # Unified is one host/one agent
+        .filter(Agent.agent_type.in_(["unified"]))  # one host, one agent record
     )
     if agent_id:
         stmt = stmt.where(Telemetry.device_id == agent_id)
@@ -637,12 +637,8 @@ async def agent_heartbeat(data: dict, db: AsyncSession = Depends(get_db), agent:
             r = await db.execute(select(DiscoveredHost).where(DiscoveredHost.ip_address == agent.ip_address))
             host = r.scalars().first()
             if host:
-                threshold_ok = True  # just heartbeated -> active
-                if (agent.agent_type or "").lower() in ("aegis-guard", "unified"):
-                    host.guard_status = "active" if threshold_ok else host.guard_status
-                if (agent.agent_type or "").lower() in ("nodetrace", "unified"):
-                    host.nodetrace_status = "active" if threshold_ok else host.nodetrace_status
                 host.last_seen = datetime.now(timezone.utc)
+                host.status = "reachable"
     except Exception:
         pass  # never break heartbeat on sync errors
     # T1/W0: unico scrittore di aegis_sensor_state. Emette solo lo stato "1"

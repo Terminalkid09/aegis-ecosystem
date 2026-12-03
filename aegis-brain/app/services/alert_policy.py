@@ -73,7 +73,7 @@ def triage_mute_fingerprint(alert: Any) -> str:
         fh = identity.get("hash") or ev.get("file_hash")
         if fh:
             parts.append(str(fh)[:32])
-        # `type` e' il nome del rilevatore NodeTrace, `tag` quello del Guard:
+        # `type` e' il rilevatore del sensore host, `tag` quello dell'endpoint:
         # senza uno dei due il fingerprint cade su event_type+tipo di processo
         # e il resolve silenzierebbe TUTTE le anomalie di quell'host.
         tag = ev.get("tag") or ev.get("type")

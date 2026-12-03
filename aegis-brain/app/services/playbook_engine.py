@@ -261,7 +261,7 @@ async def _execute_action(
         })
 
     elif action_type == "update_agent":
-        # target = "aegis-guard" | "nodetrace" (default nodetrace), params.version
+        # Un solo artefatto: l'agente unificato. params.version sceglie la release.
         from app.api.v1.deploy import (
             ManifestUnavailable, artifact_name_for, build_manifest,
             build_update_command, sha256_file, sign_manifest_bundle,
@@ -270,7 +270,7 @@ async def _execute_action(
         from app.services import pki as _pki
         from pathlib import Path as _Path
         version = str(params.get("version", "latest"))
-        atype = "aegis-guard" if "guard" in str(target).lower() else "nodetrace"
+        atype = "unified"
         fname = artifact_name_for(atype, version)
         path = _Path(_settings.ARTIFACT_DIR) / fname
         if not path.is_file():

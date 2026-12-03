@@ -215,8 +215,6 @@ class DiscoveredHost(Base):
     os_confidence: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     status: Mapped[str] = mapped_column(String(30), default="unknown", nullable=False)
     open_ports: Mapped[Optional[List[int]]] = mapped_column(JSON, nullable=True)
-    guard_status: Mapped[str] = mapped_column(String(30), default="not_deployed", nullable=False)
-    nodetrace_status: Mapped[str] = mapped_column(String(30), default="not_deployed", nullable=False)
     source: Mapped[str] = mapped_column(String(50), default="scan", nullable=False)
     first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -434,7 +432,7 @@ class EnrollToken(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
     label: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    agent_type: Mapped[str] = mapped_column(String(50), default="aegis-guard", nullable=False)
+    agent_type: Mapped[str] = mapped_column(String(50), default="unified", nullable=False)
     created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -453,7 +451,7 @@ class DeployJob(Base):
     """
     __tablename__ = "deploy_jobs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    agent_type: Mapped[str] = mapped_column(String(50), default="nodetrace", nullable=False)
+    agent_type: Mapped[str] = mapped_column(String(50), default="unified", nullable=False)
     agent_version: Mapped[str] = mapped_column(String(50), default="latest", nullable=False)
     targets: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     # per-target status: {ip: {status, log, updated_at}}

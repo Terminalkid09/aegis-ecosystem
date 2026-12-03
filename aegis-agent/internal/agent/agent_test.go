@@ -208,7 +208,7 @@ func TestEnsureGuardIdentityEnrollsAndPersistsSecret(t *testing.T) {
 	if enrollCalls.Load() != 1 {
 		t.Fatalf("enrollment chiamato %d volte", enrollCalls.Load())
 	}
-	if received.AgentType != "aegis-guard" || received.EnrollKey != "guard-enroll-key" {
+	if received.AgentType != "unified" || received.EnrollKey != "guard-enroll-key" {
 		t.Fatalf("payload enrollment = %+v", received)
 	}
 	secret, err := identity.NewSecretStore(cfg.SecretFile).Load()
@@ -221,7 +221,7 @@ func TestEnsureGuardIdentityEnrollsAndPersistsSecret(t *testing.T) {
 	if client.AgentID != "guard-1" || client.Token != "guard-secret" {
 		t.Fatalf("credenziali client = id=%q token=%q", client.AgentID, client.Token)
 	}
-	if cfg.AgentType() != "aegis-guard" {
+	if cfg.AgentType() != "unified" {
 		t.Fatalf("agent type = %q", cfg.AgentType())
 	}
 }
@@ -314,7 +314,7 @@ func TestGuardRunOnceReportsLegacyEvents(t *testing.T) {
 		t.Fatalf("cpu_usage = %v", metrics["cpu_usage"])
 	}
 	capabilities, _ := metrics["capabilities"].(map[string]any)
-	if capabilities["agent_type"] != "aegis-guard" {
+	if capabilities["agent_type"] != "unified" {
 		t.Fatalf("capabilities = %+v", capabilities)
 	}
 }
@@ -436,7 +436,7 @@ func TestEnsureIdentityEnrollsWhenTokenMissing(t *testing.T) {
 	if err := a.EnsureIdentity(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if received.AgentType != "nodetrace" || received.EnrollKey != "enroll-key" {
+	if received.AgentType != "unified" || received.EnrollKey != "enroll-key" {
 		t.Fatalf("register payload = %+v", received)
 	}
 	token, err := identity.NewStore(tokenPath).Load()

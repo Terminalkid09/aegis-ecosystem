@@ -129,7 +129,7 @@ func versionParts(raw string) []int {
 
 // Stage verifies SHA-256 and version, then moves the package into
 // update.pending/ and records update.state. Apply is deliberately deferred to
-// restart, as in NodeTrace.
+// restart, as in unified agent.
 func Stage(downloadedPath, expectedSHA, baseDir, currentVersion, targetVersion string) (string, error) {
 	if targetVersion != "" && !IsNewer(currentVersion, targetVersion) {
 		_ = os.Remove(downloadedPath)

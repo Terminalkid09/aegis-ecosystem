@@ -40,7 +40,7 @@ async def test_alerts_list_exposes_evidence_and_hostname(client: AsyncClient,
     alert = Alert(
         agent_id=test_agent.agent_id, severity="HIGH", process_name="system",
         event_type="behavioral_detection", description="test beacon",
-        evidence={"source": "nodetrace", "ip": "104.16.4.34",
+        evidence={"source": "host-sensor", "ip": "104.16.4.34",
                   "connection_count": 27},
     )
     db_session.add(alert)

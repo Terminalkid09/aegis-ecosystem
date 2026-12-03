@@ -315,9 +315,9 @@ AEGIS_AGENT_MODE=$AGENT_MODE
 EOF
     if [ "$AGENT_MODE" != "endpoint" ] && [ -x "$DIR/aegis-collector" ] && [ -f "$DIR/aegis_exec.bpf.o" ]; then
         cat >> "$DIR/aegis.env" <<EOF
-NODETRACE_EBPF=1
-NODETRACE_EBPF_COLLECTOR=$DIR/aegis-collector
-NODETRACE_EBPF_OBJ=$DIR/aegis_exec.bpf.o
+AEGIS_EBPF=1
+AEGIS_EBPF_COLLECTOR=$DIR/aegis-collector
+AEGIS_EBPF_OBJ=$DIR/aegis_exec.bpf.o
 EOF
     fi
     chmod 600 "$DIR/aegis.env"

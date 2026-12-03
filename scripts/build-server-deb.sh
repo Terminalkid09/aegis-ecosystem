@@ -122,9 +122,6 @@ build_aegis() {
         --exclude=.pytest_cache --exclude=.pytest-temp --exclude=tests \
         --exclude=.ruff_cache --exclude=.mypy_cache --exclude=.coverage \
         --exclude=htmlcov --exclude=.git --exclude=.github
-    copy_tree "$ROOT/aegis-link" "$app/aegis-link" \
-        --exclude=target --exclude=link-test.log --exclude=src/test \
-        --exclude=.git --exclude=.github
     copy_tree "$ROOT/frontend" "$app/frontend" \
         --exclude=node_modules --exclude=dist --exclude=test-results \
         --exclude=e2e --exclude=playwright.config.ts --exclude=.env --exclude=.env.* \

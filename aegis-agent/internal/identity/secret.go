@@ -9,7 +9,7 @@ import (
 )
 
 // Secret is the legacy Guard secret.json format. It is intentionally
-// separate from NodeTrace token.json: cutover B must preserve the existing
+// separate from unified agent token.json: cutover B must preserve the existing
 // Guard agent_id/agent_secret record.
 type Secret struct {
 	AgentID     string `json:"agent_id"`

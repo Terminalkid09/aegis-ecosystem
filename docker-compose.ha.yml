@@ -1,6 +1,5 @@
 # HA overlay (audit P4): prontezza multi-replica per i servizi stateless.
 # Uso: docker compose -f docker-compose.yml -f docker-compose.prod.yml \
-#        -f docker-compose.ha.yml up -d --scale aegis-brain=2 --scale aegis-link=2
 #
 # Cosa fa:
 # - rimuove container_name dai servizi stateless (blocca --scale altrimenti);
@@ -25,19 +24,6 @@ services:
           memory: 2G
         reservations:
           memory: 512M
-
-  aegis-link:
-    container_name: !reset null
-    cpus: !reset null
-    mem_limit: !reset null
-    pids_limit: !reset null
-    deploy:
-      resources:
-        limits:
-          cpus: "1.0"
-          memory: 1G
-        reservations:
-          memory: 256M
 
   aegis-frontend:
     container_name: !reset null

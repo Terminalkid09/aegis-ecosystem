@@ -27,9 +27,6 @@ services:
       # non parte (usare l'overlay mTLS per MTLS_MODE=required).
       ENTERPRISE_STRICT: "true"
 
-  aegis-link:
-    logging: *prod-logging
-
   aegis-frontend:
     logging: *prod-logging
 

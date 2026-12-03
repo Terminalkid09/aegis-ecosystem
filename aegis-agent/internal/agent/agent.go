@@ -60,8 +60,8 @@ func New(cfg config.Config, store *identity.Store, client *transport.Client, col
 	}
 }
 
-// EnsureIdentity loads token.json or performs a legacy NodeTrace enrollment.
-// It deliberately uses agent_type=nodetrace during cutover A.
+// EnsureIdentity loads token.json or enrolls the host for the first time.
+// The record type is always the unified one: one binary, one identity.
 func (a *Agent) EnsureIdentity(ctx context.Context) error {
 	if a.cfg.Profile == config.ProfileEndpoint || a.cfg.Profile == config.ProfileUnified {
 		return a.ensureGuardIdentity(ctx)

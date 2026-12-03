@@ -128,17 +128,6 @@ async def _ping_host(ip: str) -> bool:
 
 
 def _host_out(host: DiscoveredHost) -> Dict[str, Any]:
-    def agent_status() -> str:
-        if host.guard_status == "active" or host.nodetrace_status == "active":
-            parts = []
-            if host.guard_status == "active":
-                parts.append("Guard")
-            if host.nodetrace_status == "active":
-                parts.append("NodeTrace")
-            return f"active ({' + '.join(parts)})"
-        if host.guard_status == "deployed" or host.nodetrace_status == "deployed":
-            return "deployed"
-        return "not_deployed"
     return {
         "id": host.id,
         "ip_address": host.ip_address,
@@ -149,9 +138,7 @@ def _host_out(host: DiscoveredHost) -> Dict[str, Any]:
         "os_confidence": host.os_confidence,
         "status": host.status,
         "open_ports": host.open_ports or [],
-        "agent_status": agent_status(),
-        "guard_status": host.guard_status,
-        "nodetrace_status": host.nodetrace_status,
+        "agent_status": "deployed" if host.status == "reachable" else "not_deployed",
         "source": host.source,
         "first_seen": host.first_seen,
         "last_seen": host.last_seen,
@@ -180,8 +167,6 @@ def _agent_host_out(agent: Agent, now: datetime) -> Dict[str, Any]:
         "status": "active" if online else "offline",
         "open_ports": [],
         "agent_status": "active" if online else "offline",
-        "guard_status": None,
-        "nodetrace_status": None,
         "source": "agent",
         "agent_type": agent.agent_type,
         "first_seen": agent.created_at,
@@ -257,16 +242,13 @@ def _safe_network(cidr: str):
 
 
 async def _sync_agent_status(db: AsyncSession, ip: str, host: DiscoveredHost):
+    """Un host con un agente arruolato e' raggiungibile anche senza ping."""
     result = await db.execute(select(Agent).where(Agent.ip_address == ip))
     agents = result.scalars().all()
-    for agent in agents:
-        threshold = datetime.now(timezone.utc).timestamp() - 600
-        is_active = agent.last_seen.timestamp() > threshold if agent.last_seen else False
-        is_deployed = agent.last_seen is not None
-        if agent.agent_type in ("aegis-guard", "unified"):
-            host.guard_status = "active" if is_active else ("deployed" if is_deployed else "not_deployed")
-        if agent.agent_type in ("nodetrace", "NodeTrace", "unified"):
-            host.nodetrace_status = "active" if is_active else ("deployed" if is_deployed else "not_deployed")
+    newest = max((a.last_seen for a in agents if a.last_seen), default=None)
+    if newest is not None:
+        host.last_seen = newest
+        host.status = "reachable"
 
 
 async def _upsert_host(db: AsyncSession, ip: str, open_ports: List[int], source: str = "scan", mac: Optional[str] = None) -> DiscoveredHost:
@@ -429,9 +411,9 @@ async def start_demo(db: AsyncSession = Depends(get_db), user=Depends(require_pe
         raise HTTPException(status_code=403, detail="Demo endpoints disabled in production (ALLOW_DEMO=false)")
     now = datetime.now(timezone.utc)
     demo_hosts = [
-        {"ip": "10.10.10.21", "hostname": "demo-win-endpoint", "os": "windows", "type": "aegis-guard", "ports": [135, 445, 3389]},
-        {"ip": "10.10.10.42", "hostname": "demo-linux-sensor", "os": "linux", "type": "nodetrace", "ports": [22, 8000]},
-        {"ip": "10.10.10.55", "hostname": "demo-android-device", "os": "android", "type": "nodetrace", "ports": [], "mac": "A4:C3:F0:12:34:56"},
+        {"ip": "10.10.10.21", "hostname": "demo-win-endpoint", "os": "windows", "type": "unified", "ports": [135, 445, 3389]},
+        {"ip": "10.10.10.42", "hostname": "demo-linux-sensor", "os": "linux", "type": "unified", "ports": [22, 8000]},
+        {"ip": "10.10.10.55", "hostname": "demo-android-device", "os": "android", "type": "unified", "ports": [], "mac": "A4:C3:F0:12:34:56"},
     ]
     agents = []
     for item in demo_hosts:
@@ -455,10 +437,6 @@ async def start_demo(db: AsyncSession = Depends(get_db), user=Depends(require_pe
         host = await _upsert_host(db, item["ip"], item.get("ports", []), source="demo", mac=item.get("mac"))
         host.hostname = item["hostname"]
         host.vendor = _mac_to_vendor(item.get("mac", "")) if item.get("mac") else None
-        if item.get("type") == "aegis-guard":
-            host.guard_status = "active"
-        else:
-            host.nodetrace_status = "active"
         agents.append(agent)
 
     await db.commit()
@@ -537,21 +515,16 @@ async def add_manual_host(payload: ManualHostRequest, db: AsyncSession = Depends
 
 @router.post("/sync-agent-status")
 async def sync_agent_status(db: AsyncSession = Depends(get_db), user=Depends(require_perm("deploy"))):
-    # Audit S3: riscrittura stato agenti nell'inventario = permesso operativo.
-    hosts_result = await db.execute(select(DiscoveredHost))
-    hosts = hosts_result.scalars().all()
-    threshold = (datetime.now(timezone.utc).timestamp() - 600)
+    """Riallinea l'inventario con gli agenti: un host che li ha e' raggiungibile."""
+    hosts = (await db.execute(select(DiscoveredHost))).scalars().all()
 
     for host in hosts:
-        result = await db.execute(select(Agent).where(Agent.ip_address == host.ip_address))
-        agents = result.scalars().all()
-        for agent in agents:
-            is_active = agent.last_seen.timestamp() > threshold if agent.last_seen else False
-            is_deployed = agent.last_seen is not None
-            if agent.agent_type in ("aegis-guard", "unified"):
-                host.guard_status = "active" if is_active else ("deployed" if is_deployed else "not_deployed")
-            if agent.agent_type in ("nodetrace", "NodeTrace", "unified"):
-                host.nodetrace_status = "active" if is_active else ("deployed" if is_deployed else "not_deployed")
+        agents = (await db.execute(
+            select(Agent).where(Agent.ip_address == host.ip_address))).scalars().all()
+        newest = max((a.last_seen for a in agents if a.last_seen), default=None)
+        if newest is not None:
+            host.last_seen = newest
+            host.status = "reachable"
 
     await db.commit()
     return {"status": "synced", "count": len(hosts)}

@@ -52,7 +52,7 @@ func TestDeriveURLsFromServerURLOnly(t *testing.T) {
 }
 
 // An explicit heartbeat URL keeps winning, so existing deployments and the
-// legacy NodeTrace contract are unchanged.
+// legacy unified agent contract are unchanged.
 func TestDeriveURLsPrefersHeartbeatURL(t *testing.T) {
 	cfg := Config{HeartbeatURL: "https://legacy.example/api/v1/heartbeat"}
 	cfg.deriveURLs()

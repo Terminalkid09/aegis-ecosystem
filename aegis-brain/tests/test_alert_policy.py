@@ -97,7 +97,7 @@ async def test_resolve_records_triage_mute(monkeypatch):
 
 def test_triage_fingerprint_distinguishes_detector_and_metric():
     """Il muting deve essere MIRATO: risolvere un'anomalia di CPU non deve
-    silenziare quelle di rete, e un rilevatore NodeTrace non deve coprire
+    silenziare quelle di rete, e un rilevatore host non deve coprire
     gli altri (prima il fingerprint cadeva su event_type+processo)."""
     import types
 
@@ -112,9 +112,9 @@ def test_triage_fingerprint_distinguishes_detector_and_metric():
     assert cpu != net, "metriche diverse = rumori diversi: muting separato"
 
     beacon = triage_mute_fingerprint(_mk({
-        "source": "nodetrace", "type": "HIGH_CONNECTION_COUNT_TO_IP", "ip": "1.2.3.4"}))
+        "source": "host-sensor", "type": "HIGH_CONNECTION_COUNT_TO_IP", "ip": "1.2.3.4"}))
     assert "HIGH_CONNECTION_COUNT_TO_IP" in beacon, \
-        "il rilevatore NodeTrace deve entrare nel fingerprint"
+        "il rilevatore host deve entrare nel fingerprint"
     assert beacon != cpu
 
 

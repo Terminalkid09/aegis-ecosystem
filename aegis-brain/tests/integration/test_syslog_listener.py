@@ -186,7 +186,7 @@ async def test_udp_datagram_is_persisted_to_syslog_events():
 
     La pagina Syslog e `GET /api/v1/syslog/events` leggono `syslog_events`:
     senza questa riga la pagina resta vuota anche con il listener attivo, ed
-    era il motivo per cui la UI suggeriva di accendere aegis-link.
+    era il motivo per cui la UI suggeriva di accendere il gateway Java rimosso.
     """
     source = _source("syslog-raw")
     port = _free_dual_port()

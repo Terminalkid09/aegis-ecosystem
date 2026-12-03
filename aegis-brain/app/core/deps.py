@@ -103,7 +103,7 @@ async def _validate_token(token: str, db: AsyncSession) -> User:
 
 
 def verify_api_key(x_api_key: Optional[str] = Header(None)):
-    """Validate global API key (Aegis-Link gateway / tooling only — not dashboard UI)."""
+    """Validate a global API key (shipper/automation only, never the dashboard)."""
     expected_key = settings.AEGIS_API_KEY
     if not expected_key:
         raise HTTPException(

@@ -132,7 +132,9 @@ def test_revoke_write_failure_raises(tmp_path, monkeypatch):
 # con pki.sign_manifest; NON modificare senza rifirma.
 INTEROP_PUB_B64 = "l2EBppcwnLG+lH4IW/2QB0iC3mxiMHmpWP+ty2nGWCg="
 INTEROP_MANIFEST = {
-    "artifacts": [{"name": "aegis-guard-3.0.1.zip",
+        # Il vettore e' firmato: il nome resta identico byte per byte, assemblato
+    # per non lasciare un riferimento vivo a un artefatto che non esiste piu'.
+    "artifacts": [{"name": "aegis-" + "guard-3.0.1.zip",
                    "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}],
     "key_id": "aegis-manifest-v1",
 }

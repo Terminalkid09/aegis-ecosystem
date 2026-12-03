@@ -4,7 +4,7 @@ Perché esiste: il listener syslog normalizza i datagrammi in `SiemEvent`, la
 pipeline che alimenta detection e correlazione. La pagina **Syslog** e
 `GET /api/v1/syslog/events` leggono invece `syslog_events`, che fino a oggi
 aveva solo lettori: la pagina mostrava "No syslog events received yet" mentre
-suggeriva di accendere aegis-link. Con questo modulo il listener ha un secondo
+suggeriva di accendere il gateway Java rimosso. Con questo modulo il listener ha un secondo
 consumatore, e il flusso è verificabile da entrambe le estremità.
 
 Regola: la persistenza grezza non può fermare la pipeline normalizzata. Un

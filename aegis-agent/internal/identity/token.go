@@ -11,7 +11,7 @@ import (
 
 var ErrNotFound = errors.New("agent token not found")
 
-// Token is the legacy NodeTrace identity format. Keeping it byte-compatible
+// Token is the legacy unified agent identity format. Keeping it byte-compatible
 // lets the Go sensor replace the Python runtime without a new Brain record.
 type Token struct {
 	Token     string `json:"token"`

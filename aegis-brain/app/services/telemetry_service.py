@@ -115,7 +115,7 @@ _TELEMETRY_LIST_FIELDS = ("processes", "users", "network_flows")
 _TELEMETRY_LIST_MAX_ITEMS = 500
 _TELEMETRY_JSON_MAX_BYTES = 65536
 _CAPABILITIES_MAX_BYTES = 8192
-# Anomalie NodeTrace strutturate (dict con evidence): l'agente nuovo manda
+# Anomalie host strutturate (dict con evidence): l'agente nuovo manda
 # oggetti, quindi servono bound propri — la lista finisce in Alert.evidence.
 _ANOMALY_MAX_ITEMS = 50
 _ANOMALY_MAX_BYTES = 4096
@@ -235,7 +235,7 @@ async def process_telemetry(
                 hostname=data.get("hostname") or None,
                 ip_address=data.get("ip_address") or None,
                 os_type=data.get("os") or data.get("os_type") or None,
-                agent_type=data.get("agent_type") or "nodetrace",
+                agent_type=data.get("agent_type") or "unified",
                 last_seen=now
             )
             db.add(agent)
@@ -521,7 +521,7 @@ async def process_telemetry(
         except Exception as e:
             logger.error("Failed to process static rules for event: %s", str(e))
 
-    # 5. Agent-Side Behavioral Tags (from Aegis-Guard) & Anomalies (from NodeTrace)
+    # 5. Tag comportamentali dell'endpoint e anomalie del sensore host
     def _looks_like_ip(value: str) -> bool:
         """IPv4/IPv6 riconoscibile: per gli anomaly-as-string decide se il
         payload dopo i ':' e' un endpoint (NON un nome processo — bug per cui
@@ -589,7 +589,7 @@ async def process_telemetry(
                 # Evidence strutturata: il triage legge i fatti (CLI completa,
                 # lineage, path) senza doverli parsare dalla description.
                 evidence={
-                    "source": "aegis-guard",
+                    "source": "endpoint-sensor",
                     "tag": tag,
                     "command_line": cmd_line,
                     "pid": data.get("pid"),
@@ -611,7 +611,7 @@ async def process_telemetry(
         # per HIGH_CONNECTION_COUNT_TO_IP metteva L'IP nel campo process_name.
         if isinstance(anomaly, dict):
             tag_key = str(anomaly.get("type") or "unknown").strip()
-            ev = {"source": "nodetrace", **anomaly}
+            ev = {"source": "host-sensor", **anomaly}
             proc = anomaly.get("process") or anomaly.get("process_name")
             ip = anomaly.get("ip")
             count = anomaly.get("connection_count")
@@ -623,18 +623,18 @@ async def process_telemetry(
                         f"{o.get('name')}({o.get('connections')})" for o in owners[:3])
             else:
                 detail = f"{tag_key}: {proc or anomaly.get('endpoint') or 'system'}"
-            desc = f"[NodeTrace Heuristic] {detail}"
+            desc = f"[Host Sensor] {detail}"
         elif isinstance(anomaly, str):
             tag_key = anomaly.split(":")[0].strip()
             payload = anomaly.split(":", 1)[1].strip() if ":" in anomaly else ""
-            ev = {"source": "nodetrace", "tag": tag_key, "detail": payload}
+            ev = {"source": "host-sensor", "tag": tag_key, "detail": payload}
             proc = payload if payload and not _looks_like_ip(payload) else None
             ip = payload if _looks_like_ip(payload) else None
             if ip:
                 detail = f"{tag_key}: {ip}"
             else:
                 detail = f"{tag_key}: {proc or 'system'}"
-            desc = f"[NodeTrace Heuristic] {anomaly}"
+            desc = f"[Host Sensor] {anomaly}"
         else:
             continue
         mapping = BEHAVIORAL_TAG_MITRE.get(tag_key)
@@ -658,7 +658,7 @@ async def process_telemetry(
             if not await _skip_new_alert(agent_id, alert):
                 db.add(alert)
                 created_alerts.append(alert)
-                logger.warning("NODETRACE_ANOMALY alert: agent=%s | %s", agent_id, detail)
+                logger.warning("HOST_ANOMALY alert: agent=%s | %s", agent_id, detail)
 
     # 6. Eventi file (FIM) e match YARA: stessi effetti della pipeline batch
     # (alert MITRE + evento OCSF in Log Search). Prima non erano gestiti QUI:

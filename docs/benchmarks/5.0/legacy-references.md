@@ -59,8 +59,8 @@ prints it live. This file changes only when a row's decision changes.
 | `docs/HA.md` | 2 | aegis-link | documentation | rewrite the prose in the same PR as the code | WS-D |
 | `docs/OPERATIONS.md` | 2 | NodeTrace, aegis-link | documentation | rewrite the prose in the same PR as the code | WS-D |
 | `docs/PILOT_RUNBOOK.md` | 2 | aegis-guard | documentation | rewrite the prose in the same PR as the code | WS-D |
-| `docs/benchmarks/4.3/agents-ab.json` | 2 | aegis-guard | documentation | keep — a historical measurement is not a live reference | none |
-| `docs/benchmarks/4.3/link-load-50k.md` | 2 | aegis-link | documentation | keep — a historical measurement is not a live reference | none |
+| `docs/archive/benchmarks-4.3/agents-ab.json` | 2 | aegis-guard | documentation | keep — a historical measurement is not a live reference | none |
+| `docs/archive/benchmarks-4.3/link-load-50k.md` | 2 | aegis-link | documentation | keep — a historical measurement is not a live reference | none |
 | `docs/runbooks/agent-compromised.md` | 2 | NodeTrace | documentation | rewrite the prose in the same PR as the code | WS-D |
 | `infra/prometheus/prometheus.yml` | 2 | aegis-link | observability | delete the scrape target | WS-L |
 | `scripts/gen_sbom.py` | 2 | aegis-guard, aegis-link | script | delete the legacy branches inside the script | WS-L (L4) |
@@ -124,7 +124,7 @@ prints it live. This file changes only when a row's decision changes.
 ## What is deliberately kept
 
 - `docs/archive/**` — policy: the archive is history.
-- `docs/benchmarks/4.3/**`, `docs/RELEASE_GATE_4.3.md` — a measurement of what 4.3
+- `docs/archive/benchmarks-4.3/**`, `docs/RELEASE_GATE_4.3.md` — a measurement of what 4.3
   shipped, not a claim about 5.0.
 - `aegis-brain/alembic/versions/**` — migrations are history (C4). No new migration
   drops tables.

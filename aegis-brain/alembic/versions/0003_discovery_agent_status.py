@@ -1,4 +1,4 @@
-"""add is_demo, vendor, guard/nodetrace status, threat_reports
+"""add is_demo, vendor, sensor status, threat_reports
 
 Revision ID: 0003_discovery_agent_status
 Revises: 0002_discovery_center
@@ -41,8 +41,6 @@ def upgrade() -> None:
     _add_column_once("discovered_hosts", sa.Column("mac_address", sa.String(length=17), nullable=True))
     _add_column_once("discovered_hosts", sa.Column("vendor", sa.String(length=100), nullable=True))
     _add_column_once("discovered_hosts", sa.Column("os_confidence", sa.Integer(), server_default="0", nullable=False))
-    _add_column_once("discovered_hosts", sa.Column("guard_status", sa.String(length=30), server_default="not_deployed", nullable=False))
-    _add_column_once("discovered_hosts", sa.Column("nodetrace_status", sa.String(length=30), server_default="not_deployed", nullable=False))
 
     if not _has_table("discovered_hosts") or "agent_status" in _columns("discovered_hosts"):
         if _has_table("discovered_hosts") and "agent_status" in _columns("discovered_hosts"):
@@ -73,8 +71,6 @@ def downgrade() -> None:
     op.drop_column("custom_rules", "logic_type")
     if "agent_status" not in _columns("discovered_hosts"):
         op.add_column("discovered_hosts", sa.Column("agent_status", sa.String(length=30), server_default="not_deployed", nullable=False))
-    op.drop_column("discovered_hosts", "nodetrace_status")
-    op.drop_column("discovered_hosts", "guard_status")
     op.drop_column("discovered_hosts", "os_confidence")
     op.drop_column("discovered_hosts", "vendor")
     op.drop_column("discovered_hosts", "mac_address")

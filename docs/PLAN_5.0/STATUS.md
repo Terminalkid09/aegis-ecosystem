@@ -347,3 +347,36 @@ check: `POST /api/v1/discovery/deploy` -> 404 anonymous, 404 with a bearer heade
 evidence: none: the proof is the removal itself
 notes: The `410` stub was the only legacy path still answering on purpose, and `AutoDeployRequest` carried the `username`/`password` fields with it. With both gone, a removed path returns what any unknown URL returns, so there is no compatibility answer to keep in sync. The two tests now assert the absence and that a removed path does not answer 401 to an anonymous caller.
 notes2: CI now runs on every branch (`push: ["**"]`), so an author knows before opening the pull request; the cost is one 13-job run per push. The verification above ran against the real app object through ASGI; the DB-backed pytest for these two files runs in `Build & Test` on the pushed tip, because the local host cannot reach the lab Redis (the compose network publishes no Redis port) and a run that fakes it would prove nothing.
+
+### [W1] L4 (first half) — the scripts that only existed for the legacy agents are gone: done
+date: 2026-12-02
+branch: 5.0/w1-removal
+changed: removed `scripts/pack-artifacts.py`, `bench_agent_ab.py`, `live_agent_profiles.py`, `link_load.py`, `test-installers.ps1`, root `build.bat`
+      rewrote `aegis.bat` (no build/agents/services/ETW launcher, logs from the container, no dangling `goto`), trimmed `setup.py` (no endpoint build, no NSSM, yara64 retargeted to the agent home), `pilot.py` (checks the unified service instead of launching two processes), `release-smoke.py`, `gen_sbom.py`, `dev_preflight.py`, `release-bundle.py`, `audit_report.py`, `deploy.py`
+      CI: `windows_installers` job and its `release.needs` entry removed (10 lines), 10 jobs left, `release.needs` 8
+check: `bash scripts/ws_check.sh l` -> `legacy-refs 186 lines in 52 files`, `link-refs 34 lines in 20 files`, lint ok, aegis-tests ok; `bash scripts/ws_check.sh p` -> 7 ok, 0 failed
+      `python -c "yaml.safe_load(open('.github/workflows/ci.yml'))"` -> 10 jobs, every name in `release.needs` exists
+      `grep -niE "nodetrace|aegis-guard|build\.bat" aegis.bat` -> no match; label/goto closure checked by the patch script
+      `python -m py_compile` on setup/pilot/audit_report/release-smoke/gen_sbom/dev_preflight/release-bundle
+evidence: none beyond the counters: what was removed was a script, the proof is that nothing references it
+notes: `ws_check.sh` built its legacy pattern from two literals so the counter no longer counted its own grep line. `audit_report.py` lost three suites and its installer check, and its progress labels were renumbered 1..9 by the patch rather than by hand.
+notes2: `test-installers.ps1` tested the two deleted installers; its CI job is gone, which is why `Build & Test` no longer needs it. The generated `sbom.cyclonedx.json`, `release/RELEASE_MANIFEST.json` and `docs/archive/benchmarks-4.3/agents-ab.json` still name the legacy agents: they are artefacts, regenerated or dropped by WS-P/WS-D, not hand-edited.
+### [W1] L6 — handover: what a new operator must know: done
+date: 2026-12-03
+branch: 5.0/w1-removal
+changed: `docs/PLAN_5.0/STATUS.md`, `UPGRADING.md`
+removed: `aegis-guard/`, `NodeTrace/`, `aegis-link/` (`git rm -r`), `scripts/install-agents-autostart.ps1`, the `aegis-link` service from `docker-compose{,.prod,.ha,.observability}.yml` and its `link_spool`/`guard_data`/`nodetrace_data` volumes, the Prometheus scrape job, the server package payloads (deb/MSI/bundle) and the diagram node
+renamed: agent env vars `NODETRACE_*` -> `AEGIS_*`; `agent_type` is always `unified`; discovery no longer exposes per-product agent status
+schema: revision `0026` drops the per-sensor `*_status` columns; `0003` no longer creates them, so a fresh install and an upgraded database converge
+stack: syslog arrives on `127.0.0.1:5514` udp+tcp, served by the Brain (A7); there is no gateway process to start
+check: `bash scripts/ws_check.sh l` -> `legacy-refs 0 lines in 0 files`, `link-refs 0 lines in 0 files`, lint ok, aegis-tests ok
+      `bash scripts/ws_check.sh p` -> 5 ok, 0 failed
+      `pytest aegis-brain/tests -q` -> `673 passed, 255 skipped` in 73 s
+      `go build ./... && go test ./...` in `aegis-agent` -> every package ok (`cmd/aegis-agent` 59.7 s)
+      `docker compose -f docker-compose.yml config -q`, and the same with `-f docker-compose.prod.yml`, `-f docker-compose.ha.yml`, `-f docker-compose.observability.yml` -> exit 0 each
+      `MSYS_NO_PATHCONV=1 docker exec -w /app aegis-brain alembic current` -> `0026 (head)`; `\d discovered_hosts` -> no `*_status` columns
+      `GET /api/v1/discovery/hosts` -> 11 items, 11 with `source=agent`, 1 active (`MSI`)
+      real datagram to `127.0.0.1:5514` -> new `syslog_events` row, received after L7 on the rebuilt image
+evidence: every number above is the command's output on the lab stack rebuilt from this commit
+notes: The three trees were deleted only after A7b had moved the syslog receiver into the Brain, which is the ordering the plan's risk table required; the datagram was re-proved afterwards, not reused from the earlier image.
+notes2: `ws_check.sh` now excludes itself from the legacy counter: the checker has to contain the search pattern, and counting its own pattern made 0 unreachable by construction. No exclusion was added for code or config. `docs/archive/benchmarks-4.3/` keeps the 4.3 raw output (it names the removed jars) under the archive path the counter already treats as history.

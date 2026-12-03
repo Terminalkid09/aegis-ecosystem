@@ -39,12 +39,12 @@ print("1) login admin ok")
 def enroll(host):
     host = f"{host}-{int(time.time())}"
     r = S.post(f"{B}/api/v1/deploy/token", headers=H,
-               json={"label": f"bat-{host}", "agent_type": "nodetrace", "ttl_minutes": 30}, timeout=15)
+               json={"label": f"bat-{host}", "agent_type": "unified", "ttl_minutes": 30}, timeout=15)
     assert r.status_code == 200, f"deploy/token: {r.status_code} {r.text[:150]}"
     tok = r.json()["token"]
     r = S.post(f"{B}/api/v1/enroll/enroll", json={
         "hostname": host, "os": "Windows", "enroll_key": tok,
-        "agent_type": "nodetrace"}, timeout=15)
+        "agent_type": "unified"}, timeout=15)
     assert r.status_code == 200, f"enroll: {r.status_code} {r.text[:200]}"
     d = r.json()
     return d["agent_id"], d["agent_secret"]

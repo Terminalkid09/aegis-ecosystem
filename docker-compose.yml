@@ -184,10 +184,8 @@ services:
       YARA_FEED_MAX_BYTES: ${YARA_FEED_MAX_BYTES:-8388608}
       YARA_FEED_ALLOW_HTTP: ${YARA_FEED_ALLOW_HTTP:-false}
       # Syslog UDP+TCP listener (A7). Since 5.0 this is the brain's own
-      # receiver: aegis-link is gone, and this is the only path a firewall
       # or rsyslog can use. It binds 0.0.0.0 inside the container because
       # the published port below is bound to 127.0.0.1 on the host, which
-      # is exactly the exposure aegis-link had (1514/udp). A SYSLOG_BIND
       # of 127.0.0.1 here would make the published port dead.
       SYSLOG_ENABLED: ${SYSLOG_ENABLED:-true}
       SYSLOG_BIND: 0.0.0.0
@@ -208,35 +206,6 @@ services:
       - aegis_shared
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8000/ || exit 1"]
-      interval: 10s
-      timeout: 10s
-      retries: 5
-
-  aegis-link:
-    build: ./aegis-link
-    container_name: aegis-link
-    restart: unless-stopped
-    mem_limit: ${AEGIS_LINK_MEM_LIMIT:-1g}
-    cpus: "${AEGIS_LINK_CPUS:-1.0}"
-    pids_limit: ${AEGIS_LINK_PIDS:-300}
-    security_opt:
-      - no-new-privileges:true
-    ports:
-      - "127.0.0.1:${LINK_PORT_EXTERNAL:-8080}:8080"
-      - "127.0.0.1:1514:1514/udp"
-    environment:
-      SPRING_DATA_REDIS_HOST: aegis-redis
-      SPRING_DATA_REDIS_PORT: 6379
-      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
-      AEGIS_API_KEY: ${AEGIS_API_KEY:?AEGIS_API_KEY must be set}
-      AEGIS_LINK_SPOOL_DIR: /var/lib/aegis-link/spool
-    volumes:
-      - link_spool:/var/lib/aegis-link/spool
-    depends_on:
-      aegis-redis:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health || exit 1"]
       interval: 10s
       timeout: 10s
       retries: 5
@@ -620,7 +589,6 @@ networks:
     name: aegis_shared
 
 volumes:
-  link_spool:
   postgres_data:
   redis_data:
   ollama_data:
@@ -628,8 +596,6 @@ volumes:
   caddy_config:
   kraken_pgdata:
   kraken_data:
-  guard_data:
-  nodetrace_data:
   postgres_backups:
   pki_data:
   artifact_data:

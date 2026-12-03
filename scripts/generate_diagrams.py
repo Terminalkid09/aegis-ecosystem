@@ -242,8 +242,6 @@ def diagram_one() -> str:
         container("kraken", "KRAKEN  /  DECEPTION & SANDBOX", 820, 148, 740, 690),
         node("agent", "aegis-agent (Go)<br/>endpoint · sensor · unified",
              80, 208, 240, 72, "agent"),
-        node("link", "aegis-link (legacy)<br/>durable spool",
-             80, 312, 240, 64, "agent", dashed=True),
         node("brain", "AEGIS BRAIN<br/><br/>ingest · auth<br/>Sigma · correlation<br/>"
              "alerts · incidents<br/>commands", 390, 202, 300, 218, "brain"),
         node("redis", "Redis<br/>command queues<br/>processing · DLQ",
