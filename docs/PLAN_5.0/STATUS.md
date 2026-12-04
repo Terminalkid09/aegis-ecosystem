@@ -380,3 +380,15 @@ check: `bash scripts/ws_check.sh l` -> `legacy-refs 0 lines in 0 files`, `link-r
 evidence: every number above is the command's output on the lab stack rebuilt from this commit
 notes: The three trees were deleted only after A7b had moved the syslog receiver into the Brain, which is the ordering the plan's risk table required; the datagram was re-proved afterwards, not reused from the earlier image.
 notes2: `ws_check.sh` now excludes itself from the legacy counter: the checker has to contain the search pattern, and counting its own pattern made 0 unreachable by construction. No exclusion was added for code or config. `docs/archive/benchmarks-4.3/` keeps the 4.3 raw output (it names the removed jars) under the archive path the counter already treats as history.
+
+### [W1] telemetry chart — a row without host cpu/ram no longer becomes 0: done
+date: 2026-12-04
+branch: 5.0/w1-removal
+changed: `frontend/src/components/pages/DashboardOverview.tsx`
+check: `cd frontend && ./node_modules/.bin/tsc -b --pretty false` -> exit 0
+      `npx oxlint src/components/pages/DashboardOverview.tsx` -> 0 errors, 4 pre-existing warnings (unused HardDrive/CheckCircle2 imports, unused `text`, exhaustive-deps on `incidents`)
+      real-data simulation on the payload of `GET /api/v1/telemetry/recent?limit=600&slim=true` (real lab): a 10s bucket with mixed cpu/ram samples and nulls showed CPU avg 12.2 when nulls became 0; with the carry-forward it is 24.2 (the real host values); rows whose host never had a known value are still dropped
+      `bash scripts/ws_check.sh p` -> 5 ok, 0 failed
+evidence: the numbers above are computed from the live API payload
+notes: the agent sends interleaved process-only events (no host cpu/ram) and host-metric events. `Number(null)` is 0, so those rows were averaged as 0 and deformed the chart. They now inherit the last known host values; the Live Telemetry list shows `-` instead of a wrong 0% when a row has no host metrics.
+notes2: the Timeline telemetry source already showed `—` for null cpu/ram; this aligns the dashboard chart with that convention.

@@ -74,20 +74,31 @@ export default function DashboardOverview() {
     return { label: 'NORMAL', color: 'text-emerald-400', glow: 'shadow-emerald-500/20', bg: 'from-emerald-950/60 to-emerald-900/20 border-emerald-800/40' }
   }, [stats])
 
-  // Ogni campione con host, in ordine di tempo. Il filtro sul null non basta:
-  // un valore non numerico finiva come "NaN" sulla Y, quindi si valida qui.
-  const telemetryRows = useMemo(() =>
-    (telemetry as any[])
+  // Ogni campione con host, in ordine di tempo. Una riga senza host
+  // cpu/ram (es. un evento di processo) eredita l'ultimo valore noto del
+  // host: Number(null) sarebbe 0, e 0 nelle medie dei bucket deforma la
+  // serie. Il filtro sul null non basta: un valore non numerico finiva come
+  // "NaN" sulla Y, quindi si valida qui.
+  const telemetryRows = useMemo(() => {
+    const rows = (telemetry as any[])
       .map(t => ({
         ts: new Date(t.timestamp).getTime(),
         host: t.hostname || t.agent_id || 'unknown',
-        cpu: Number(t.cpu_usage),
-        ram: Number(t.ram_usage),
+        cpu: t.cpu_usage,
+        ram: t.ram_usage,
       }))
-      .filter(r => Number.isFinite(r.ts) && Number.isFinite(r.cpu) && Number.isFinite(r.ram))
-      .sort((a, b) => a.ts - b.ts),
-    [telemetry]
-  )
+      .filter(r => Number.isFinite(r.ts));
+    const last = new Map<string, { cpu: number | null; ram: number | null }>();
+    for (const r of rows.sort((a, b) => a.ts - b.ts)) {
+      const known = last.get(r.host) || { cpu: null, ram: null };
+      if (typeof r.cpu === 'number') known.cpu = r.cpu;
+      if (typeof r.ram === 'number') known.ram = r.ram;
+      r.cpu = known.cpu;
+      r.ram = known.ram;
+      last.set(r.host, known);
+    }
+    return rows.filter(r => Number.isFinite(r.cpu) && Number.isFinite(r.ram));
+  }, [telemetry])
 
   // Host presenti, dal più attivo: senza questa lista non si può dire a chi
   // appartiene una linea, e con più agenti una serie sola è una bugia.
@@ -417,8 +428,8 @@ export default function DashboardOverview() {
                   <p className="text-[10px] text-[hsl(var(--muted-foreground))] uppercase">{row.agent_type || 'agent'}</p>
                 </div>
                 <div className="flex items-center gap-2 text-xs shrink-0">
-                  <span className="text-cyan-400">{Number(row.cpu_usage ?? 0).toFixed(0)}% CPU</span>
-                  <span className="text-purple-400">{Number(row.ram_usage ?? 0).toFixed(0)}% RAM</span>
+                  <span className="text-cyan-400">{typeof row.cpu_usage === 'number' ? `${row.cpu_usage.toFixed(0)}% CPU` : '-'}</span>
+                  <span className="text-purple-400">{typeof row.ram_usage === 'number' ? `${row.ram_usage.toFixed(0)}% RAM` : '-'}</span>
                   <span className="text-[hsl(var(--muted-foreground))]">{formatDisk(row.disk_free)}</span>
                 </div>
               </div>
