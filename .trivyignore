@@ -10,11 +10,11 @@
 # === group: caddy-go-binary ===
 # package: usr/bin/caddy (gobinary) in caddy:2-alpine
 # image: caddy:2-alpine
-# reason: HIGH nella stdlib Go del binario Caddy upstream (v2.11.4); Caddy qui e' SOLO reverse proxy interno (admin API non esposta, nessun handler custom), i vettori sono DoS via input patologico. Nessuna immagine alpine ricostruita con la fix al 2026-09-19: da rivalutare al prossimo upstream.
-# fix: none upstream (in attesa di rebuild dell'immagine caddy)
+# reason: HIGH nella stdlib Go del binario Caddy upstream (v2.11.4, go1.26.3); Caddy qui e' SOLO reverse proxy interno (admin API non esposta, nessun handler custom), i vettori sono DoS via input patologico. Rieseguito Trivy 0.66.0 il 2026-12-01 sullo stesso digest: tutte le advisory restano presenti nel binario precompilato, la fix esiste in Go 1.26.11/1.27.4 ma l'immagine upstream non e' stata ricostruita. Ricostruire l'immagine e' lavoro WS-P (SBOM), non un edit di questo file.
+# fix: none in the published image (Go 1.26.11 / 1.27.4 exist upstream)
 # owner: platform
-# review: 2026-10-19
-# expiry: 2026-11-30
+# review: 2026-12-01
+# expiry: 2027-01-31
 CVE-2026-27145
 CVE-2026-33818
 CVE-2026-39821
@@ -34,11 +34,11 @@ CVE-2026-84445
 # === group: caddy-grpc-go ===
 # package: google.golang.org/grpc (gobinary) in caddy:2-alpine
 # image: caddy:2-alpine
-# reason: modulo gRPC-Go nel binario Caddy upstream (xDS RBAC/HTTP2, GHSA-hrxh-6v49-42gf); l'admin API gRPC non e' esposta (Caddy e' solo reverse proxy interno). Fix in grpc 1.82.1: da rivalutare quando upstream ricostruisce l'immagine.
-# fix: none upstream (in attesa di rebuild dell'immagine caddy)
+# reason: modulo gRPC-Go nel binario Caddy upstream (xDS RBAC/HTTP2, GHSA-hrxh-6v49-42gf); l'admin API gRPC non e' esposta (Caddy e' solo reverse proxy interno). Scan Trivy 0.66.0 del 2026-12-01: il binario include grpc 1.81.0 e le fix (1.82.1 / 1.83.1 / 1.83.2) restano nella libreria, non nell'immagine pubblicata.
+# fix: none in the published image (grpc 1.83.1+ exist upstream)
 # owner: platform
-# review: 2026-10-19
-# expiry: 2026-11-30
+# review: 2026-12-01
+# expiry: 2027-01-31
 GHSA-hrxh-6v49-42gf
 
 # === group: util-linux ===
