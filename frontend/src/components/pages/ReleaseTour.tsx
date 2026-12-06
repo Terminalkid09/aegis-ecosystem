@@ -32,6 +32,8 @@ interface TourStep {
 
 interface ReleaseTour {
   schema: string
+  // `false` quando la build non contiene un tour (nessun file nell'immagine).
+  available?: boolean
   release: { tag: string; version: string; commit: string; generated_at: string }
   run: {
     service?: string
@@ -96,7 +98,7 @@ export default function ReleaseTour() {
     )
   }
 
-  if (isError) {
+  if (isError || data?.available === false) {
     const status = (error as { response?: { status?: number } })?.response?.status
     return (
       <div className="space-y-6 animate-slide-in">
@@ -110,9 +112,9 @@ export default function ReleaseTour() {
         </div>
         <div className="card p-6 space-y-4">
           <p className="text-sm text-white">
-            {status === 404
-              ? 'This build has no release tour.'
-              : 'The release tour could not be read.'}
+            {isError && status !== 404
+              ? 'The release tour could not be read.'
+              : 'This build has no release tour.'}
           </p>
           <p className="text-sm text-[hsl(var(--muted-foreground))]">
             The tour is a release artifact, not a development fixture: it is produced only

@@ -14,12 +14,12 @@ def run_tour():
     return asyncio.run(demo.release_tour(user=None))
 
 
-def test_missing_tour_is_a_404(monkeypatch, tmp_path):
+def test_missing_tour_is_an_explicit_state(monkeypatch, tmp_path):
     monkeypatch.setattr(demo, "TOUR_PATH", str(tmp_path / "absent.json"))
-    with pytest.raises(HTTPException) as excinfo:
-        run_tour()
-    assert excinfo.value.status_code == 404
-    assert "generated from a tag" in excinfo.value.detail
+    data = run_tour()
+    assert data["available"] is False
+    assert data["schema"] == demo.TOUR_SCHEMA
+    assert "generated from a tag" in data["detail"]
 
 
 def test_tour_is_served_verbatim(monkeypatch, tmp_path):
@@ -32,7 +32,10 @@ def test_tour_is_served_verbatim(monkeypatch, tmp_path):
     path = tmp_path / "release-tour.json"
     path.write_text(json.dumps(tour), encoding="utf-8")
     monkeypatch.setattr(demo, "TOUR_PATH", str(path))
-    assert run_tour() == tour
+    data = run_tour()
+    assert data["available"] is True
+    assert data["release"]["tag"] == "v5.0.0"
+    assert data["steps"][0]["page"] == "alerts"
 
 
 def test_unknown_schema_is_refused(monkeypatch, tmp_path):

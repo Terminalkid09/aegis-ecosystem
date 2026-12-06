@@ -76,7 +76,8 @@ export function Sidebar() {
   })
   const navItems = NAV_ITEMS.filter(item =>
     (!item.adminOnly || (user?.role || '').toLowerCase() === 'admin')
-    && (item.id !== 'demo' || tourQuery.isSuccess))
+    // L'endpoint risponde `available: false` quando la build non ha un tour.
+    && (item.id !== 'demo' || (tourQuery.isSuccess && tourQuery.data?.available !== false)))
 
   async function handleLogout() {
     try { await authAPI.logout() } catch {}
