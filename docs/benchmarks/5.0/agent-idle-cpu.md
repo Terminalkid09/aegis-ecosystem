@@ -1,61 +1,62 @@
-# Agent idle CPU: periodic spikes, measured before and after
+# Agent idle CPU: the periodic spike, measured and removed
 
 date: 2026-12-06
-host: Windows 11, this lab machine; Go 1.27.4 windows/amd64
-commit: current `5.0/w1-removal` working tree vs `57d02e4` (worktree at HEAD)
-binary: `aegis-agent.exe -profile sensor`, same token file, server unreachable
-(`http://127.0.0.1:65500`) so the only variable is the collector.
+host: Windows 11, this lab machine (~430 processes); Go 1.27.4 windows/amd64
+binary: `aegis-agent.exe -profile sensor`, server unreachable
+(`http://127.0.0.1:65500`) so the only work measured is the agent's own.
 
-## Why the graph looked cyclic
+## What the operator saw
 
-The agent was not idle-by-design: every telemetry tick (10 s) ran **two** full
-host collections (heartbeat + report), and each collection resolved `Exe()` and
-`Username()` for every process. On Windows those two calls open a handle and a
-process token each, so a ~300-process host paid ~600 extra syscalls per tick:
-one short spike (12–20 % of one core) followed by near-zero, repeating.
+Near-zero CPU, then a short spike (12–20 % of one core), then back to zero:
+cyclic, every telemetry tick. It was real collection work, not a background
+task or network traffic.
 
-## Method
+## Root cause, after profiling
 
-Same host, same 35 s window, 69 half-second windows. CPU is
-`Get-Process aafter`/`abefore` total CPU seconds sampled every 500 ms; percent is
-`delta_cpu / delta_wall * 100` (one core = 100 %).
+Three separate costs stacked up, and only the last one mattered:
 
-```
-python scripts/... (see the command below)
-git worktree add .tmp/aegis-before HEAD
-go build -o /tmp/abefore.exe ./cmd/aegis-agent   # in the worktree
-go build -o /tmp/aafter.exe  ./cmd/aegis-agent   # current tree
-AEGIS_SERVER_URL=http://127.0.0.1:65500 ... /tmp/abefore.exe -profile sensor
-powershell -File bench.ps1 -Name abefore
-```
+1. **Two full collections per tick** (heartbeat + report); the heartbeat no
+   longer samples.
+2. **`process.Processes()`** creates an object per PID (~60 ms on 430
+   processes). `process.Pids()` is one snapshot (~0.5 ms).
+3. **`Process.Ppid()`** — the real spike. gopsutil on Windows takes a toolhelp
+   snapshot *per call* (~8 ms), so 430 calls cost ~3.4 s of CPU. A CPU profile
+   (`pprof`, 30 s) attributed 87 % of the agent's samples to `Ppid` inside
+   `enrichProcesses`. One toolhelp snapshot for all parents is ~1 ms
+   (`ppid_windows.go`, `golang.org/x/sys/windows`).
 
-## Result
-
-| Window | mean | p95 | max | windows > 5 % | windows > 10 % |
-|---|---|---|---|---|---|
-| before | 0.62 % | 0.00 % | 18.43 % | 2 | 2 |
-| after | 0.30 % | 0.00 % | 15.00 % | 2 | 1 |
-
-The mean halves and one of the two 10 %-class spikes disappears in a 35 s
-window. The remaining peak is the first (cold) collection: with the process
-list cached for 30 s there is one such peak per 30 s instead of one per 10 s.
-The p95 is 0 % because most half-second windows have no work at all.
+The 3.4 s burst arrived with the first send, which is why the graph showed a
+single huge spike at ~36 s of uptime and smaller ones afterwards.
 
 ## What changed
 
-- heartbeat no longer collects a second snapshot (identity/capabilities only);
-- process metadata (`name`, path, user, ppid) cached per PID: 5 min in the host
-  collector, 30 s in the endpoint monitor;
-- the process list itself is collected every 30 s; CPU/RAM/disk/network stay at
-  the telemetry cadence (the dashboard chart only uses those).
+- heartbeat no longer collects a second snapshot;
+- metadata (`name`, path, user, parent) cached per PID for 5 min + jitter, so
+  the per-process handle/token calls happen once per process, not per tick;
+- CPU and memory per process are sampled on a 3-tick rotation (~30 s per PID,
+  new PIDs immediately); the process list stays fresh without one big pass;
+- parent PIDs come from a single toolhelp snapshot.
+
+## Result
+
+60 s steady state after a 45 s warm-up, CPU sampled every 500 ms (87 windows):
+
+| Build | mean | max | windows > 5 % |
+|---|---|---|---|
+| process table every 30 s (previous commit) | 0.35 % | 15.0 % | 2 |
+| + per-PID rotation | 0.21 % | 15.3 % | 2 |
+| + one-snapshot parents | **0.07 %** | **3.1 %** | **0** |
+
+The rotation alone did not help because `Ppid` dominated; the last line is the
+fix. Cold start still pays one pass over the process table (exe path and token
+per new PID, ~0.4 s once), which is a single visible touch at service start.
 
 ## Does not prove
 
-- Anything about a customer fleet or a different process count: this is one
-  host, ~300 processes, Windows only.
-- That 30 s is the right freshness for process forensics; it is the same window
-  the triage view uses, and it is a constant that can be lowered if a detection
-  needs fresher data.
-- The endpoint monitor's per-new-process `Authenticode` and file hash cost:
-  those still run once per new process (correctly), and a compile storm will
-  still produce a visible spike.
+- One host, ~430 processes, Windows only: a fleet with 3 000 processes scales
+  the one-time pass, not the steady state.
+- Detection freshness for a process that is not in the current rotation: its
+  CPU/memory value can be up to ~30 s old. The 1 s endpoint monitor is the
+  real-time path and is unaffected.
+- The cost of Authenticode and file hashing for new processes launched by the
+  endpoint monitor: still per new process, by design.

@@ -53,10 +53,12 @@ the tag audit and the release policy.
   minutes in the host collector and thirty seconds in the endpoint monitor
   instead of being re-read for every process on every tick. On Windows those
   calls open a handle and a token per process: they were the 13% CPU spike the
-  operator saw every ten seconds, with the agent idle in between. Measured on
-  the lab Windows host over 35 s (69 half-second windows): mean 0.62 % → 0.30 %,
-  max spike 18.4 % → 15.0 %, and the process list is now refreshed every 30 s
-  instead of every 10 s.
+  operator saw every ten seconds, with the agent idle in between. Profiling
+  found the dominant cost was also `Process.Ppid()`, which takes a toolhelp
+  snapshot per call (~8 ms): 430 processes meant ~3.4 s. Parents now come from
+  one snapshot and CPU/memory rotate over three ticks. Measured on the lab
+  Windows host, 60 s steady state: mean 0.35 % → 0.07 %, max spike 15.0 % →
+  3.1 %, no window above 5 %.
 - The sensor telemetry payload is sent in the current event contract
   (`agent_id`, `event_type`, `timestamp`) instead of the legacy `device_id`
   shape, which the Brain rejected with `422` after `/update` was removed.
