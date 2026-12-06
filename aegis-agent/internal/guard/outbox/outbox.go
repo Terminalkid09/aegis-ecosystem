@@ -23,7 +23,6 @@ const (
 	DefaultBufferSize   = 2000
 	DefaultFlushEvery   = 500 * time.Millisecond
 	DefaultReplayLimit  = 100
-	spoolReplayAttempts = 3
 )
 
 type Sender interface {
@@ -195,33 +194,76 @@ func (o *Outbox) replaySpool(ctx context.Context) error {
 		return nil
 	}
 	limit := o.replayLimit
-	if limit > len(records) {
-		limit = len(records)
+	if limit <= 0 {
+		limit = DefaultReplayLimit
 	}
-	attempts := 0
-	for {
-		if attempts >= spoolReplayAttempts {
-			return nil
+	// Delivered records are removed from the spool after every batch. The
+	// previous version only cleared the file when the whole spool fitted in one
+	// replay batch, so a larger spool re-sent its head on every flush: the same
+	// events forever, and a spool that could never drain (observed live: 670
+	// duplicate events/s on one host).
+	for len(records) > 0 {
+		n := limit
+		if n > len(records) {
+			n = len(records)
 		}
-		attempts++
-		if err := o.deliver(ctx, records[:limit]); err != nil {
+		if err := o.deliverSpooled(ctx, records[:n]); err != nil {
+			// Keep what was not delivered so the next flush resumes, not restarts.
+			o.failed.Add(uint64(n))
+			if werr := o.spool.Replace(records); werr != nil {
+				o.failed.Add(1)
+			}
 			return err
 		}
-		// All replay records delivered. Clear is safe because Add never writes
-		// to the spool while the queue is healthy.
-		if len(records) <= limit {
+		o.replayed.Add(uint64(n))
+		records = records[n:]
+		if len(records) == 0 {
 			if err := o.spool.Clear(); err != nil {
 				o.failed.Add(1)
-			} else {
-				o.replayed.Add(uint64(len(records)))
 			}
 			return nil
 		}
-		records = records[limit:]
-		if limit > len(records) {
-			limit = len(records)
+		if err := o.spool.Replace(records); err != nil {
+			o.failed.Add(1)
+			return err
 		}
 	}
+	return nil
+}
+
+// deliverSpooled sends records that already live in the spool. A transient
+// failure returns the error and leaves the records to the caller, which
+// rewrites the spool; calling spoolOrDrop here re-appended the same events on
+// every failed flush, so the file grew instead of draining.
+func (o *Outbox) deliverSpooled(ctx context.Context, batch [][]byte) error {
+	if len(batch) == 0 {
+		return nil
+	}
+	err := o.sender.SendBatch(ctx, batch)
+	if err == nil {
+		o.sent.Add(uint64(len(batch)))
+		return nil
+	}
+	if batchUnsupported(err) {
+		for _, event := range batch {
+			if singleErr := o.sender.SendOne(ctx, event); singleErr != nil {
+				if permanent(singleErr) {
+					o.dropped.Add(1)
+					o.failed.Add(1)
+					continue
+				}
+				return singleErr
+			}
+			o.sent.Add(1)
+		}
+		return nil
+	}
+	if permanent(err) {
+		o.dropped.Add(uint64(len(batch)))
+		o.failed.Add(uint64(len(batch)))
+		return nil
+	}
+	return err
 }
 
 func (o *Outbox) deliver(ctx context.Context, batch [][]byte) error {

@@ -9,6 +9,7 @@
 package spool
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -180,6 +181,48 @@ func (s *Spool) readAllLocked() ([][]byte, error) {
 		offset += length
 	}
 	return out, nil
+}
+
+// Replace rewrites the spool with exactly these records, atomically (temp file
+// + rename). The outbox uses it to drop the records it has just delivered:
+// replaying the head of the spool on every flush delivered the same events
+// forever and never drained a spool larger than one replay batch.
+func (s *Spool) Replace(records [][]byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(records) == 0 {
+		if err := os.Truncate(s.path, 0); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	var buf bytes.Buffer
+	for _, payload := range records {
+		record, err := s.seal(payload)
+		if err != nil {
+			return err
+		}
+		buf.Write(record)
+	}
+	if int64(buf.Len()) > s.maxBytes {
+		return ErrFull
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return fmt.Errorf("spool directory: %w", err)
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
+		return fmt.Errorf("spool rewrite: %w", err)
+	}
+	f, err := os.OpenFile(tmp, os.O_WRONLY, 0o600)
+	if err == nil {
+		_ = f.Sync()
+		_ = f.Close()
+	}
+	if err := os.Rename(tmp, s.path); err != nil {
+		return fmt.Errorf("spool rename: %w", err)
+	}
+	return nil
 }
 
 // Clear truncates after all records have been delivered.

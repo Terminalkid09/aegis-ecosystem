@@ -434,11 +434,17 @@ func (c *Config) deriveURLs() {
 	// rest from HeartbeatURL alone left every endpoint empty in that case, so a
 	// properly configured endpoint refused to start with "heartbeat non
 	// configurato". Fall back to the API base the Brain actually serves.
+	derivedFromServer := false
 	if base == "" && c.ServerURL != "" {
 		if api := apiBaseFromServerURL(c.ServerURL); api != "" {
 			base = api
+			derivedFromServer = true
 			if c.HeartbeatURL == "" {
-				c.HeartbeatURL = base + "/heartbeat"
+				// /api/v1/heartbeat e /api/v1/update erano le rotte
+				// NodeTrace, rimosse nella 5.0 (Wave 1/L3): un profilo
+				// sensor con solo AEGIS_SERVER_URL riceveva 404 al primo
+				// ciclo. Il contratto moderno e' sotto /telemetry.
+				c.HeartbeatURL = base + "/telemetry/heartbeat"
 			}
 		}
 	}
@@ -449,7 +455,11 @@ func (c *Config) deriveURLs() {
 	}
 	if base != "" {
 		if c.UpdateURL == "" {
-			c.UpdateURL = base + "/update"
+			if derivedFromServer {
+				c.UpdateURL = base + "/telemetry/report"
+			} else {
+				c.UpdateURL = base + "/update"
+			}
 		}
 		if c.CommandsURL == "" {
 			c.CommandsURL = base + "/commands"

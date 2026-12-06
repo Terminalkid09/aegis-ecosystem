@@ -23,9 +23,11 @@ func TestDeriveURLsFromServerURLOnly(t *testing.T) {
 			cfg := Config{ServerURL: tc.server}
 			cfg.deriveURLs()
 
+			// Solo AEGIS_SERVER_URL: il profilo sensor usa il contratto
+			// moderno. /heartbeat e /update rispondevano 404 dopo la 5.0.
 			want := map[string]string{
-				"HeartbeatURL": tc.wantAPI + "/heartbeat",
-				"UpdateURL":    tc.wantAPI + "/update",
+				"HeartbeatURL": tc.wantAPI + "/telemetry/heartbeat",
+				"UpdateURL":    tc.wantAPI + "/telemetry/report",
 				"CommandsURL":  tc.wantAPI + "/commands",
 				"AckURL":       tc.wantAPI + "/telemetry/commands/ack",
 				"ReportURL":    tc.wantAPI + "/telemetry/report",

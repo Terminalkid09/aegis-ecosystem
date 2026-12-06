@@ -63,8 +63,15 @@ func New(cfg config.Config, store *identity.Store, client *transport.Client, col
 // EnsureIdentity loads token.json or enrolls the host for the first time.
 // The record type is always the unified one: one binary, one identity.
 func (a *Agent) EnsureIdentity(ctx context.Context) error {
+	// Il profilo sensor/router usava la vecchia /api/v1/register, rimossa
+	// nella 5.0 (Wave 1/L3): su un host nuovo l'enrollment rispondeva 404 e
+	// l'agente non partiva. Tutti i profili passano ora dalla stessa
+	// /enroll/enroll moderna e mantengono una sola identita'.
 	if a.cfg.Profile == config.ProfileEndpoint || a.cfg.Profile == config.ProfileUnified {
 		return a.ensureGuardIdentity(ctx)
+	}
+	if a.cfg.Profile == config.ProfileSensor || a.cfg.Profile == config.ProfileRouter {
+		return a.ensureSensorIdentity(ctx)
 	}
 	token, err := a.store.Load()
 	if err == nil {
@@ -118,6 +125,61 @@ func (a *Agent) EnsureIdentity(ctx context.Context) error {
 		a.log.Warn("CSR/mTLS not completed", "error", err)
 	}
 	a.log.Info("enrollment completato", "device_id", token.DeviceID, "status", resp.Status)
+	return nil
+}
+
+// ensureSensorIdentity enrolls a sensor/router host through the modern
+// /enroll/enroll endpoint. It stores the agent secret in the same token file
+// the rest of the sensor path already uses, so one binary keeps one identity
+// without requiring the legacy secret.json.
+func (a *Agent) ensureSensorIdentity(ctx context.Context) error {
+	token, err := a.store.Load()
+	if err == nil {
+		if a.cfg.GuardEnrollURL != "" {
+			if err := identity.CheckServerPinBase(token.ServerURL, a.cfg.GuardEnrollURL); err != nil {
+				return err
+			}
+		}
+		a.client.SetCredentials(token.Token, token.DeviceID, a.client.ClientCert)
+		if err := a.ensureDeviceIdentity(ctx); err != nil {
+			a.log.Warn("device identity unavailable", "error", err)
+		}
+		a.log.Info("identità caricata", "device_id", token.DeviceID)
+		return nil
+	}
+	if !errors.Is(err, identity.ErrNotFound) {
+		return err
+	}
+	if a.cfg.GuardEnrollURL == "" {
+		return fmt.Errorf("enrollment URL is not configured")
+	}
+	enrollToken, err := a.cfg.ReadEnrollToken()
+	if err != nil {
+		return err
+	}
+	resp, err := a.client.EnrollGuard(ctx, a.cfg.GuardEnrollURL, transport.EnrollGuardRequest{
+		Hostname:  a.cfg.DeviceName,
+		OS:        config.OSName(),
+		AgentType: a.cfg.AgentType(),
+		MachineID: identity.MachineID(),
+		EnrollKey: enrollToken,
+	})
+	if err != nil {
+		return fmt.Errorf("enrollment: %w", err)
+	}
+	token = identity.Token{
+		Token:     resp.AgentSecret,
+		DeviceID:  resp.AgentID,
+		ServerURL: strings.TrimSuffix(a.cfg.GuardEnrollURL, "/enroll/enroll"),
+	}
+	if err := a.store.Save(token); err != nil {
+		return fmt.Errorf("salvataggio identità: %w", err)
+	}
+	a.client.SetCredentials(token.Token, token.DeviceID, a.client.ClientCert)
+	if err := a.ensureDeviceIdentity(ctx); err != nil {
+		a.log.Warn("CSR/mTLS not completed", "error", err)
+	}
+	a.log.Info("enrollment completato", "device_id", token.DeviceID, "status", "enrolled")
 	return nil
 }
 
@@ -443,22 +505,21 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 		return a.sendGuardHeartbeat(ctx)
 	}
 	payload := map[string]any{
+		"agent_id":      a.client.AgentID,
 		"device_id":     a.client.AgentID,
 		"agent_version": a.cfg.Version,
 		"capabilities":  a.capabilities(),
 	}
 	sensor := map[string]any{
-		"mode":      "polling",
-		"cpu_usage": 0.0,
-		"ram_usage": 0.0,
+		"mode": "polling",
 	}
 	for key, value := range a.sensorSummary {
 		sensor[key] = value
 	}
-	if snapshot, err := a.collector.Collect(ctx); err == nil {
-		sensor["cpu_usage"] = snapshot.CPUUsage
-		sensor["ram_usage"] = snapshot.RAMUsage
-	}
+	// L'heartbeat NON raccoglie un secondo campione host: il tick di
+	// telemetria ne fa gia' uno completo, e la doppia raccolta (heartbeat +
+	// report) era meta' del costo periodico dell'agente. Il brain usa
+	// l'heartbeat per last_seen/capabilities, non per cpu/ram.
 	payload["sensor"] = sensor
 	if err := a.client.PostJSON(ctx, a.cfg.HeartbeatURL, payload, nil); err != nil {
 		return fmt.Errorf("heartbeat: %w", err)
@@ -474,10 +535,33 @@ func (a *Agent) sendTelemetry(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("raccolta telemetria: %w", err)
 	}
-	snapshot.DeviceID = a.client.AgentID
-	snapshot.AgentVersion = a.cfg.Version
-	snapshot.Capabilities = a.capabilities()
-	if err := a.client.PostJSON(ctx, a.cfg.UpdateURL, snapshot, nil); err != nil {
+	// Il contratto moderno (/telemetry/report, EventSchema) vuole agent_id,
+	// event_type e timestamp: lo snapshot legacy con `device_id` rispondeva
+	// 422 e la telemetria del profilo sensor non arrivava mai.
+	payload := map[string]any{
+		"agent_id":         a.client.AgentID,
+		"device_id":        a.client.AgentID,
+		"event_id":         newEventID(),
+		"event_type":       "METRICS_REPORT",
+		"schema_version":   2,
+		"timestamp":        time.Now().UTC().Format(time.RFC3339Nano),
+		"hostname":         a.cfg.DeviceName,
+		"os":               config.OSName(),
+		"agent_version":    a.cfg.Version,
+		"capabilities":     a.capabilities(),
+		"cpu_usage":        snapshot.CPUUsage,
+		"ram_usage":        snapshot.RAMUsage,
+		"disk_free":        snapshot.DiskFree,
+		"disk_total":       snapshot.DiskTotal,
+		"network_sent":     snapshot.NetworkSent,
+		"network_received": snapshot.NetworkReceived,
+		"ip_local":         snapshot.IPLocal,
+		"processes":        snapshot.Processes,
+		"users":            snapshot.Users,
+		"network_flows":    snapshot.NetworkFlows,
+		"anomalies":        snapshot.Anomalies,
+	}
+	if err := a.client.PostJSON(ctx, a.cfg.UpdateURL, payload, nil); err != nil {
 		return fmt.Errorf("telemetria: %w", err)
 	}
 	return nil
@@ -522,6 +606,7 @@ func (a *Agent) sensorState() map[string]any {
 func (a *Agent) sendGuardHeartbeat(ctx context.Context) error {
 	payload := map[string]any{
 		"agent_id":      a.client.AgentID,
+		"event_id":      newEventID(),
 		"timestamp":     time.Now().UTC().Format(time.RFC3339Nano),
 		"event_type":    "AGENT_HEARTBEAT",
 		"hostname":      a.cfg.DeviceName,
@@ -542,6 +627,7 @@ func (a *Agent) sendGuardTelemetry(ctx context.Context) error {
 	}
 	payload := map[string]any{
 		"agent_id":      a.client.AgentID,
+		"event_id":      newEventID(),
 		"timestamp":     time.Now().UTC().Format(time.RFC3339Nano),
 		"event_type":    "METRICS_REPORT",
 		"cpu_usage":     snapshot.CPUUsage,
@@ -721,6 +807,16 @@ func (a *Agent) emitGuardEvent(ev event.Event) {
 	if err := a.enqueueGuard(ev); err != nil {
 		a.log.Warn("Guard event not queued", "event", ev.EventType, "error", err)
 	}
+}
+
+// newEventID gives the Guard payloads an idempotency key. Without one, a
+// replay from the outbox looked like a brand-new event to the Brain.
+func newEventID() string {
+	id, err := event.NewID()
+	if err != nil {
+		return ""
+	}
+	return id
 }
 
 func (a *Agent) enqueueGuard(value any) error {

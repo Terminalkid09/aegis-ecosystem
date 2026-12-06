@@ -40,7 +40,24 @@ type Monitor struct {
 	cancel context.CancelFunc
 	known  map[string]string // key -> process name
 	start  map[int]int64
+	// Nome/PPID/start di un PID cambiano solo quando il PID viene riusato.
+	// Rileggerli per ~300 processi ogni secondo era la parte periodica del
+	// costo del monitor; la cache li tiene per 30 s (un riuso piu' rapido e'
+	// irrilevante e il processo nuovo viene comunque visto al tick dopo).
+	meta map[int32]processInfoCache
 }
+
+type processInfoCache struct {
+	name    string
+	ppid    int32
+	startNS int64
+	at      time.Time
+}
+
+const (
+	processInfoTTL = 30 * time.Second
+	processInfoMax = 4096
+)
 
 func New(agentID, hostname, osName, agentVersion string, interval time.Duration, emit Emitter, logger *slog.Logger) *Monitor {
 	if interval <= 0 {
@@ -53,6 +70,7 @@ func New(agentID, hostname, osName, agentVersion string, interval time.Duration,
 		agentID: agentID, hostname: hostname, osName: osName, agentVersion: agentVersion,
 		interval: interval, emit: emit, log: logger,
 		known: make(map[string]string), start: make(map[int]int64),
+		meta: make(map[int32]processInfoCache),
 	}
 }
 
@@ -113,20 +131,25 @@ func (m *Monitor) scan(ctx context.Context, emitNew bool) ([]processInfo, error)
 		return nil, err
 	}
 	infos := make([]processInfo, 0, len(processes))
-	names := make(map[int32]string)
-	for _, p := range processes {
-		name, nameErr := p.NameWithContext(ctx)
-		if nameErr != nil || name == "" {
-			continue
-		}
-		names[p.Pid] = name
+	now := time.Now()
+	m.mu.Lock()
+	cached := make(map[int32]processInfoCache, len(m.meta))
+	for pid, entry := range m.meta {
+		cached[pid] = entry
 	}
+	m.mu.Unlock()
 	for _, p := range processes {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		name, ok := names[p.Pid]
-		if !ok {
+		if entry, ok := cached[p.Pid]; ok && now.Sub(entry.at) < processInfoTTL {
+			infos = append(infos, processInfo{
+				PID: p.Pid, PPID: entry.ppid, Name: entry.name, StartNS: entry.startNS,
+			})
+			continue
+		}
+		name, nameErr := p.NameWithContext(ctx)
+		if nameErr != nil || name == "" {
 			continue
 		}
 		ppid, _ := p.PpidWithContext(ctx)
@@ -135,9 +158,22 @@ func (m *Monitor) scan(ctx context.Context, emitNew bool) ([]processInfo, error)
 		if created > 0 {
 			startNS = created * int64(time.Millisecond)
 		}
+		m.mu.Lock()
+		if len(m.meta) >= processInfoMax {
+			m.meta = make(map[int32]processInfoCache, processInfoMax)
+		}
+		m.meta[p.Pid] = processInfoCache{name: name, ppid: ppid, startNS: startNS, at: now}
+		m.mu.Unlock()
 		infos = append(infos, processInfo{
-			PID: p.Pid, PPID: ppid, Name: name, Parent: names[ppid], StartNS: startNS,
+			PID: p.Pid, PPID: ppid, Name: name, StartNS: startNS,
 		})
+	}
+	names := make(map[int32]string, len(infos))
+	for _, info := range infos {
+		names[info.PID] = info.Name
+	}
+	for i := range infos {
+		infos[i].Parent = names[infos[i].PPID]
 	}
 	sort.Slice(infos, func(i, j int) bool { return infos[i].PID < infos[j].PID })
 
@@ -181,9 +217,18 @@ func (m *Monitor) fillDetails(ctx context.Context, info *processInfo) {
 	info.Threads, _ = p.NumThreadsWithContext(ctx)
 }
 
+func newEventID() string {
+	id, err := event.NewID()
+	if err != nil {
+		return ""
+	}
+	return id
+}
+
 func (m *Monitor) makeEvent(info processInfo) event.Event {
 	ev := event.Event{
 		AgentID:           m.agentID,
+		EventID:           newEventID(),
 		Timestamp:         time.Now().UTC(),
 		EventType:         "PROCESS_CREATED",
 		Hostname:          m.hostname,

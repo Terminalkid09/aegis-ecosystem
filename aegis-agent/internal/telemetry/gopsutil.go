@@ -8,11 +8,71 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/shirou/gopsutil/v4/host"
 	gonet "github.com/shirou/gopsutil/v4/net"
 	"github.com/shirou/gopsutil/v4/process"
 )
+
+// Su Windows Exe() e Username() aprono un handle e il token del processo: su
+// ~300 processi a ogni campione erano la parte che faceva salire la CPU a
+// picchi del 13% ogni 10 s, con il processo quasi a zero nel mezzo. Nome, path
+// e utente di un PID non cambiano (cambiano solo se il PID viene riusato),
+// quindi si tengono per 5 minuti; il costo per tick resta su CPU e memoria.
+type processMeta struct {
+	name string
+	path string
+	user string
+	ppid int32
+	at   time.Time
+}
+
+const (
+	processMetaTTL = 5 * time.Minute
+	processMetaMax = 8192
+	usersCacheTTL  = time.Minute
+	// La lista processi serve a detection e forense, non al grafico host
+	// (che usa solo cpu/ram/disco): enumerarla a ogni campione da 10 s
+	// significava ~900 chiamate per tick e un picco visibile ogni volta.
+	// 30 s e' la stessa finestra con cui il triage guarda un host.
+	processListTTL = 30 * time.Second
+)
+
+var (
+	processMetaMu    sync.Mutex
+	processMetaCache = make(map[int32]processMeta)
+
+	usersMu    sync.Mutex
+	usersCache []User
+	usersAt    time.Time
+
+	procListMu sync.Mutex
+	procList   []Process
+	procListAt time.Time
+)
+
+func cachedProcessMeta(pid int32, now time.Time) (processMeta, bool) {
+	processMetaMu.Lock()
+	defer processMetaMu.Unlock()
+	meta, ok := processMetaCache[pid]
+	if !ok || now.Sub(meta.at) >= processMetaTTL {
+		return processMeta{}, false
+	}
+	return meta, true
+}
+
+func storeProcessMeta(pid int32, meta processMeta) {
+	processMetaMu.Lock()
+	defer processMetaMu.Unlock()
+	if len(processMetaCache) >= processMetaMax {
+		// Un PID riusato ha comunque un nome nuovo; svuotare e' piu' sicuro
+		// che crescere senza limite su un host con molti processi brevi.
+		processMetaCache = make(map[int32]processMeta, processMetaMax)
+	}
+	processMetaCache[pid] = meta
+}
 
 func enrichSnapshot(ctx context.Context, snap *Snapshot) {
 	enrichProcesses(ctx, snap)
@@ -25,27 +85,50 @@ func enrichProcesses(ctx context.Context, snap *Snapshot) {
 	if err := ctx.Err(); err != nil {
 		return
 	}
+	procListMu.Lock()
+	if procList != nil && time.Since(procListAt) < processListTTL {
+		cached := append([]Process(nil), procList...)
+		procListMu.Unlock()
+		snap.Processes = cached
+		return
+	}
+	procListMu.Unlock()
 	processes, err := process.Processes()
 	if err != nil {
 		return
 	}
+	now := time.Now()
 	out := make([]Process, 0, len(processes))
 	for _, p := range processes {
-		name, err := p.Name()
-		if err != nil || name == "" {
+		meta, ok := cachedProcessMeta(p.Pid, now)
+		if !ok {
+			name, nameErr := p.Name()
+			if nameErr != nil || name == "" {
+				continue
+			}
+			ppid, _ := p.Ppid()
+			exe, _ := p.Exe()
+			username, _ := p.Username()
+			meta = processMeta{
+				name: name, path: exe, user: username, ppid: int32(ppid),
+				at: now,
+			}
+			storeProcessMeta(p.Pid, meta)
+			cpuPercent, _ := p.CPUPercent()
+			memoryPercent, _ := p.MemoryPercent()
+			out = append(out, Process{
+				Name: meta.name, PID: int(p.Pid), ParentPID: int(ppid),
+				Path: meta.path, User: meta.user,
+				CPUPercent:    round1(cpuPercent),
+				MemoryPercent: round1(float64(memoryPercent)),
+			})
 			continue
 		}
-		ppid, _ := p.Ppid()
-		exe, _ := p.Exe()
-		username, _ := p.Username()
 		cpuPercent, _ := p.CPUPercent()
 		memoryPercent, _ := p.MemoryPercent()
 		out = append(out, Process{
-			Name:          name,
-			PID:           int(p.Pid),
-			ParentPID:     int(ppid),
-			Path:          exe,
-			User:          username,
+			Name: meta.name, PID: int(p.Pid), ParentPID: int(meta.ppid),
+			Path: meta.path, User: meta.user,
 			CPUPercent:    round1(cpuPercent),
 			MemoryPercent: round1(float64(memoryPercent)),
 		})
@@ -57,6 +140,10 @@ func enrichProcesses(ctx context.Context, snap *Snapshot) {
 		out = out[:25]
 	}
 	snap.Processes = out
+	procListMu.Lock()
+	procList = append([]Process(nil), out...)
+	procListAt = time.Now()
+	procListMu.Unlock()
 }
 
 func enrichConnections(ctx context.Context, snap *Snapshot) {
@@ -85,6 +172,14 @@ func enrichConnections(ctx context.Context, snap *Snapshot) {
 }
 
 func enrichUsers(ctx context.Context, snap *Snapshot) {
+	usersMu.Lock()
+	if time.Since(usersAt) < usersCacheTTL && usersCache != nil {
+		cached := append([]User(nil), usersCache...)
+		usersMu.Unlock()
+		snap.Users = cached
+		return
+	}
+	usersMu.Unlock()
 	users, err := host.UsersWithContext(ctx)
 	if err != nil {
 		return
@@ -107,6 +202,10 @@ func enrichUsers(ctx context.Context, snap *Snapshot) {
 		})
 	}
 	snap.Users = out
+	usersMu.Lock()
+	usersCache = append([]User(nil), out...)
+	usersAt = time.Now()
+	usersMu.Unlock()
 }
 
 func detectAnomalies(processes []Process, flows []Flow) []any {

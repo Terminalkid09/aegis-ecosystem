@@ -414,20 +414,23 @@ func TestUnifiedEnrollmentUsesUnifiedAgentType(t *testing.T) {
 	}
 }
 
-func TestEnsureIdentityEnrollsWhenTokenMissing(t *testing.T) {
-	var received transport.RegisterRequest
+func TestEnsureIdentityEnrollsSensorThroughModernEndpoint(t *testing.T) {
+	// Il profilo sensor usava /api/v1/register, rimosso nella 5.0: il test
+	// vecchio certificava una rotta che il brain non serve piu'.
+	var received transport.EnrollGuardRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/register" {
+		if r.URL.Path != "/api/v1/enroll/enroll" {
 			t.Errorf("path = %s", r.URL.Path)
 		}
 		if err := json.NewDecoder(r.Body).Decode(&received); err != nil {
 			t.Fatal(err)
 		}
-		_, _ = w.Write([]byte(`{"device_id":"device-new","device_token":"nt-new","status":"registered"}`))
+		_, _ = w.Write([]byte(`{"agent_id":"device-new","agent_secret":"nt-new"}`))
 	}))
 	defer server.Close()
 
 	cfg := testConfig(server.URL)
+	cfg.GuardEnrollURL = server.URL + "/api/v1/enroll/enroll"
 	cfg.EnrollKey = "enroll-key"
 	tokenPath := filepath.Join(t.TempDir(), "token.json")
 	client := transport.New(server.Client())
@@ -437,7 +440,7 @@ func TestEnsureIdentityEnrollsWhenTokenMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	if received.AgentType != "unified" || received.EnrollKey != "enroll-key" {
-		t.Fatalf("register payload = %+v", received)
+		t.Fatalf("enroll payload = %+v", received)
 	}
 	token, err := identity.NewStore(tokenPath).Load()
 	if err != nil {
