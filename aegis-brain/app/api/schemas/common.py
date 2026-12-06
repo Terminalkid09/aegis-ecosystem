@@ -87,6 +87,8 @@ class AgentResponse(BaseSchema):
     # M7 Fase 8: sito (da meta), stato e capabilities (additivi, default sicuri).
     site: str = "default"
     status: str = "unknown"
+    # Certificato revocato: lo stato diventa "revoked" e non torna piu' online.
+    revoked: bool = False
     capabilities: Optional[Any] = None
 
 class EventSchema(BaseModel):

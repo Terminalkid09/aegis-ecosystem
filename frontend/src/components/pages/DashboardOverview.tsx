@@ -10,6 +10,7 @@ import {
 import { statsAPI, incidentsAPI, healthAPI } from '@/services/api'
 import { useAppStore } from '@/store/appStore'
 import { cn, formatDisk, timeAgo, asArray } from '@/lib/utils'
+import { fleetGroup, GROUP_LABEL } from '@/lib/fleetGroup'
 
 export default function DashboardOverview() {
   const { liveStats } = useAppStore()
@@ -30,7 +31,9 @@ export default function DashboardOverview() {
     // pesa ~8 KB per via dei blob network_flows/processes. Senza slim erano
     // 4,9 MB per richiesta ogni 15s, per dati che qui non si mostrano.
     queryFn: () => statsAPI.getRecentTelemetry({ limit: 600, slim: true }).then(r => asArray(r.data)),
-    refetchInterval: 15000,
+    // 5 s: il campione host arriva ogni 10 s, quindi il ritardo percepito
+    // scende da ~25 s (10 di campione + 15 di polling) a ~15 s.
+    refetchInterval: 5000,
   })
 
   const { data: activity = [] } = useQuery({
@@ -194,17 +197,24 @@ export default function DashboardOverview() {
       return { name, status, color }
     })
   }, [healthData])
-  const riskBySite = useMemo(() => {
+  // Punteggio di rischio per TIPOLOGIA di agente (unified / sensor only /
+  // other), non per un campo "site" che non e' ne' un luogo verificato ne' un
+  // asset: offline/isolato pesa 3, stale 1, incidente aperto 5/3/1 con la
+  // gravita'. E' un indice operativo, non una misura di esposizione.
+  const riskByGroup = useMemo(() => {
     const m: Record<string, number> = {}
     ;(agents as any[]).forEach((a: any) => {
-      const s = a.site || 'default'
-      if (a.status === 'offline' || a.isolated) m[s] = (m[s] || 0) + 3
-      else if (a.status === 'stale') m[s] = (m[s] || 0) + 1
+      const g = GROUP_LABEL[fleetGroup(a)]
+      if (a.status === 'offline' || a.isolated) m[g] = (m[g] || 0) + 3
+      else if (a.status === 'stale') m[g] = (m[g] || 0) + 1
     })
     ;(incidents as any[]).forEach((inc: any) => {
       if (inc.status === 'open' || inc.status === 'investigating') {
-        const s = inc.agent_id ? ((agents as any[]).find((a: any) => a.agent_id === inc.agent_id)?.site || 'default') : 'default'
-        m[s] = (m[s] || 0) + (inc.severity === 'CRITICAL' ? 5 : inc.severity === 'HIGH' ? 3 : 1)
+        const agent = inc.agent_id
+          ? (agents as any[]).find((a: any) => a.agent_id === inc.agent_id)
+          : null
+        const g = agent ? GROUP_LABEL[fleetGroup(agent)] : GROUP_LABEL.other
+        m[g] = (m[g] || 0) + (inc.severity === 'CRITICAL' ? 5 : inc.severity === 'HIGH' ? 3 : 1)
       }
     })
     return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 5)
@@ -280,9 +290,9 @@ export default function DashboardOverview() {
           <p className="text-sm font-mono text-white mt-1">{(incidents as any[]).filter((i: any) => i.status === 'open' || i.status === 'investigating').length}</p>
         </div>
         <div className="card p-3">
-          <p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Risk by site</p>
+          <p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]" title="Indice operativo per tipologia: offline/isolato 3, stale 1, incidente aperto 5/3/1 secondo la gravita'">Risk by group</p>
           <div className="text-xs font-mono text-white mt-1 space-y-0.5">
-            {riskBySite.length === 0 ? <span className="text-[hsl(var(--muted-foreground))]">—</span> : riskBySite.map(([s, v]) => (
+            {riskByGroup.length === 0 ? <span className="text-[hsl(var(--muted-foreground))]">—</span> : riskByGroup.map(([s, v]) => (
               <div key={s} className="flex justify-between"><span>{s}</span><span className={cn(v > 5 ? 'text-red-400' : v > 2 ? 'text-yellow-400' : 'text-emerald-400')}>{v}</span></div>
             ))}
           </div>
