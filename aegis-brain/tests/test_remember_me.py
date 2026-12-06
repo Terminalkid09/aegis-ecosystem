@@ -84,6 +84,10 @@ async def test_remember_flow_issue_silent_login_and_rotation(client, db_session)
     client.cookies.set(REMEMBER_COOKIE, raw_first)
     r = await client.post("/api/v1/auth/remember", headers=ORIGIN)
     assert r.status_code == 401
+    # Un 401 non deve cancellare il cookie: con due schede aperte la seconda
+    # presenta il token appena ruotato dalla prima, e cancellarlo ucciderebbe
+    # il trust nuovo (l'utente tornerebbe al login con la password).
+    assert client.cookies.get(REMEMBER_COOKIE) == raw_first
 
     # Il nuovo token invece funziona ancora.
     client.cookies.set(REMEMBER_COOKIE, raw_second)
