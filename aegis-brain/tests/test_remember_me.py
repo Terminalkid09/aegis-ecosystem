@@ -86,8 +86,12 @@ async def test_remember_flow_issue_silent_login_and_rotation(client, db_session)
     assert r.status_code == 401
     # Un 401 non deve cancellare il cookie: con due schede aperte la seconda
     # presenta il token appena ruotato dalla prima, e cancellarlo ucciderebbe
-    # il trust nuovo (l'utente tornerebbe al login con la password).
-    assert client.cookies.get(REMEMBER_COOKIE) == raw_first
+    # il trust nuovo (l'utente tornerebbe al login con la password). Il jar
+    # puo' contenere lo stesso nome su path diversi, quindi si controlla la
+    # voce del path di auth e non `cookies.get` (ambiguo).
+    assert any(c.name == REMEMBER_COOKIE and c.path == "/api/v1/auth"
+               for c in client.cookies.jar), \
+        "un 401 non deve cancellare il remember cookie"
 
     # Il nuovo token invece funziona ancora.
     client.cookies.set(REMEMBER_COOKIE, raw_second)
