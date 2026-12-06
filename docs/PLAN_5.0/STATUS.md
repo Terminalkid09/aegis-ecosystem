@@ -223,7 +223,7 @@ date: 2026-12-06
 branch: 5.0/w1-removal
 changed: `aegis-agent/internal/agent/agent.go`, `internal/config/config.go`, `internal/agent/agent_test.go`, `internal/config/derive_test.go`, `internal/telemetry/gopsutil.go`, `internal/guard/monitor/monitor.go`
 check: `go test ./internal/config/ ./internal/agent/ ./internal/telemetry/ ./internal/guard/monitor/ -count=1` -> ok (exit 0)
-      live on this Windows host: `aegis-agent.exe -profile sensor -once` -> exit 0; agent `aegis-p5-lab` (unified) enrolled with a device certificate and `telemetry` has `cpu 36.1 / ram 64.0`
+      live on this Windows host: `aegis-agent.exe -profile sensor -once` -> exit 0; agent `aegis-p5-lab` (unified) enrolled with a device certificate, heartbeat and report accepted (`cpu 36.1 / ram 64.0`), test rows removed afterwards
       CPU, 35 s idle, 69 half-second windows, same host: before mean 0.62 %, max 18.43 %, 2 windows > 10 %; after mean 0.30 %, max 15.00 %, 1 window > 10 %
 evidence: docs/benchmarks/5.0/agent-idle-cpu.md
 notes: `sensor`/`router` posted to `/api/v1/register`, `/heartbeat` and `/update` — all removed in 5.0 — and the payload was the legacy `device_id` shape (404, then 422). They now use `/enroll/enroll` + `/telemetry/heartbeat` + `/telemetry/report` with `EventSchema`. The periodic cost was two full collections per tick plus `Exe()`/`Username()` for every process: the heartbeat no longer samples, metadata is cached per PID, and the process list is collected every 30 s.
