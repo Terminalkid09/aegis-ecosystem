@@ -27,17 +27,19 @@ type processMeta struct {
 	user string
 	ppid int32
 	at   time.Time
+	ttl  time.Duration
 }
 
 const (
-	processMetaTTL = 5 * time.Minute
-	processMetaMax = 8192
-	usersCacheTTL  = time.Minute
-	// La lista processi serve a detection e forense, non al grafico host
-	// (che usa solo cpu/ram/disco): enumerarla a ogni campione da 10 s
-	// significava ~900 chiamate per tick e un picco visibile ogni volta.
-	// 30 s e' la stessa finestra con cui il triage guarda un host.
-	processListTTL = 30 * time.Second
+	processMetaTTL    = 5 * time.Minute
+	processMetaJitter = 2 * time.Minute
+	processMetaMax    = 8192
+	usersCacheTTL     = time.Minute
+	// Un PID viene ricampionato (CPU e memoria) ogni 3 tick: a 10 s di
+	// telemetria significa ogni ~30 s, la stessa finestra della lista
+	// precedente, ma il costo e' diviso in tre invece che in un picco solo.
+	// I PID nuovi vengono campionati subito.
+	processSampleGroups = 3
 )
 
 var (
@@ -48,16 +50,16 @@ var (
 	usersCache []User
 	usersAt    time.Time
 
-	procListMu sync.Mutex
-	procList   []Process
-	procListAt time.Time
+	procSampleMu sync.Mutex
+	procSamples  = make(map[int32]Process)
+	procRound    int
 )
 
 func cachedProcessMeta(pid int32, now time.Time) (processMeta, bool) {
 	processMetaMu.Lock()
 	defer processMetaMu.Unlock()
 	meta, ok := processMetaCache[pid]
-	if !ok || now.Sub(meta.at) >= processMetaTTL {
+	if !ok || now.Sub(meta.at) >= meta.ttl {
 		return processMeta{}, false
 	}
 	return meta, true
@@ -85,53 +87,70 @@ func enrichProcesses(ctx context.Context, snap *Snapshot) {
 	if err := ctx.Err(); err != nil {
 		return
 	}
-	procListMu.Lock()
-	if procList != nil && time.Since(procListAt) < processListTTL {
-		cached := append([]Process(nil), procList...)
-		procListMu.Unlock()
-		snap.Processes = cached
-		return
-	}
-	procListMu.Unlock()
-	processes, err := process.Processes()
+	// Pids() e' una sola snapshot (~0,5 ms); process.Processes() crea un
+	// oggetto per ogni PID e costa ~60 ms, ed era il vero picco periodico.
+	pids, err := process.Pids()
 	if err != nil {
 		return
 	}
 	now := time.Now()
-	out := make([]Process, 0, len(processes))
-	for _, p := range processes {
-		meta, ok := cachedProcessMeta(p.Pid, now)
+
+	procSampleMu.Lock()
+	defer procSampleMu.Unlock()
+	group := procRound % processSampleGroups
+	procRound++
+
+	ppids := parentPIDs()
+	out := make([]Process, 0, 25)
+	live := make(map[int32]bool, len(pids))
+	for _, pid := range pids {
+		meta, ok := cachedProcessMeta(pid, now)
+		prev, have := procSamples[pid]
+		// Fuori dal turno di campionamento si riusa l'ultimo valore: nessuna
+		// syscall per quel PID, che verra' ricampionato entro 3 tick (~30 s).
+		if ok && have && int(pid)%processSampleGroups != group {
+			live[pid] = true
+			out = append(out, prev)
+			continue
+		}
+		p, procErr := process.NewProcess(pid)
+		if procErr != nil {
+			continue
+		}
 		if !ok {
 			name, nameErr := p.Name()
 			if nameErr != nil || name == "" {
 				continue
 			}
-			ppid, _ := p.Ppid()
+			ppid := ppids[pid]
 			exe, _ := p.Exe()
 			username, _ := p.Username()
 			meta = processMeta{
 				name: name, path: exe, user: username, ppid: int32(ppid),
 				at: now,
+				// Jitter sul PID: senza, tutti i metadati raccolti nello
+				// stesso tick scadrebbero nello stesso tick 5 minuti dopo,
+				// ricreando il picco che stiamo distribuendo.
+				ttl: processMetaTTL + time.Duration(pid%120)*time.Second,
 			}
-			storeProcessMeta(p.Pid, meta)
-			cpuPercent, _ := p.CPUPercent()
-			memoryPercent, _ := p.MemoryPercent()
-			out = append(out, Process{
-				Name: meta.name, PID: int(p.Pid), ParentPID: int(ppid),
-				Path: meta.path, User: meta.user,
-				CPUPercent:    round1(cpuPercent),
-				MemoryPercent: round1(float64(memoryPercent)),
-			})
-			continue
+			storeProcessMeta(pid, meta)
 		}
 		cpuPercent, _ := p.CPUPercent()
 		memoryPercent, _ := p.MemoryPercent()
-		out = append(out, Process{
-			Name: meta.name, PID: int(p.Pid), ParentPID: int(meta.ppid),
+		prev = Process{
+			Name: meta.name, PID: int(pid), ParentPID: int(meta.ppid),
 			Path: meta.path, User: meta.user,
 			CPUPercent:    round1(cpuPercent),
 			MemoryPercent: round1(float64(memoryPercent)),
-		})
+		}
+		procSamples[pid] = prev
+		live[pid] = true
+		out = append(out, prev)
+	}
+	for pid := range procSamples {
+		if !live[pid] {
+			delete(procSamples, pid)
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		return out[i].CPUPercent > out[j].CPUPercent
@@ -140,10 +159,6 @@ func enrichProcesses(ctx context.Context, snap *Snapshot) {
 		out = out[:25]
 	}
 	snap.Processes = out
-	procListMu.Lock()
-	procList = append([]Process(nil), out...)
-	procListAt = time.Now()
-	procListMu.Unlock()
 }
 
 func enrichConnections(ctx context.Context, snap *Snapshot) {
