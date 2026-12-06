@@ -30,6 +30,7 @@ const AttackCoverage = lazy(() => import('@/components/pages/AttackCoverage'))
 const Suppressions = lazy(() => import('@/components/pages/Suppressions'))
 const Kraken       = lazy(() => import('@/components/pages/Kraken'))
 const YaraManager   = lazy(() => import('@/components/pages/YaraManager'))
+const ReleaseTour   = lazy(() => import('@/components/pages/ReleaseTour'))
 const SettingsPage   = lazy(() => import('@/components/pages/SettingsPage'))
 const UsersPage      = lazy(() => import('@/components/pages/UsersPage'))
 
@@ -136,6 +137,7 @@ function AppShell() {
     suppressions: <Suppressions />,
     kraken:     <Kraken />,
     yara:       <YaraManager />,
+    demo:       <ReleaseTour />,
     settings:   <SettingsPage />,
     users:      (user.role || '').toLowerCase() === 'admin' ? <UsersPage /> : <DashboardOverview />,
   }

@@ -27,17 +27,22 @@ import {
   Clock3,
   ShieldCheck,
   ShieldOff,
+  Clapperboard,
   Users as UsersIcon,
 } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
 import { type Page, useAppStore } from '@/store/appStore'
 import { cn } from '@/lib/utils'
-import { authAPI } from '@/services/api'
+import { authAPI, demoAPI } from '@/services/api'
 
 const NAV_ITEMS: { id: Page; label: string; icon: React.ElementType; section?: string; adminOnly?: boolean }[] = [
   { id: 'dashboard',  label: 'Dashboard',      icon: LayoutDashboard, section: 'MONITOR' },
   { id: 'alerts',     label: 'Alerts',          icon: AlertTriangle },
   { id: 'agents',     label: 'Endpoints',       icon: Monitor },
   { id: 'incidents',  label: 'Incidents',       icon: Zap },
+  // Release tour: visibile solo quando l'immagine della release ne contiene
+  // uno (il tour si genera dai tag, non dai build di sviluppo).
+  { id: 'demo',       label: 'Release Tour',    icon: Clapperboard },
   { id: 'discovery',  label: 'Discovery',       icon: Network,         section: 'INVESTIGATE' },
   { id: 'sentinel',   label: 'SentinelX',       icon: Search },
   { id: 'total',      label: 'Aegis Total',     icon: FileSearch },
@@ -63,7 +68,15 @@ export function Sidebar() {
   const { currentPage, setCurrentPage, user, logout, liveStats, sidebarCollapsed, toggleSidebar } = useAppStore()
 
   const criticalCount = liveStats?.current_critical_alerts ?? 0
-  const navItems = NAV_ITEMS.filter(item => !item.adminOnly || (user?.role || '').toLowerCase() === 'admin')
+  const tourQuery = useQuery({
+    queryKey: ['release-tour'],
+    queryFn: () => demoAPI.tour().then((response) => response.data),
+    retry: false,
+    staleTime: 5 * 60_000,
+  })
+  const navItems = NAV_ITEMS.filter(item =>
+    (!item.adminOnly || (user?.role || '').toLowerCase() === 'admin')
+    && (item.id !== 'demo' || tourQuery.isSuccess))
 
   async function handleLogout() {
     try { await authAPI.logout() } catch {}
