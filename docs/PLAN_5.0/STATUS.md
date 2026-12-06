@@ -16,7 +16,7 @@ Rules:
 
 | Workstream | Tasks done | Tasks open | Blocked | Last update |
 |---|---|---|---|---|
-| W0 | 6 | 1 | 1 | 2026-11-30 |
+| W0 | 8 | 1 | 0 | 2026-12-05 |
 | WS-S | 0 | 6 | — | — |
 | WS-A | 0 | 7 | — | — |
 | WS-G | 0 | 8 | — | — |
@@ -141,6 +141,22 @@ check: `bash scripts/ws_check.sh q` -> benchmarks-dir ok
 evidence: docs/benchmarks/5.0/index.md
 notes: 14 files listed, one per claim; the three owned by W0 are filled as their tasks land.
 
+### [W0] T5 — signing preflight: done (positive path with generated material)
+date: 2026-12-05
+branch: 5.0/w1-removal
+changed: `scripts/generate_signing_keys.py` (new)
+check: `python scripts/generate_signing_keys.py --out <tmp> --verify` -> exit 0; `preflight ok: 4 requisiti soddisfatti per profilo 'all'`
+evidence: none printed: the material is a secret and was generated in a temporary directory, then deleted
+notes: Authenticode RSA-4096 / SHA-256, self-signed; GPG RSA-4096, sign-only, 3 years, SHA-512. The self-signed certificate signs the MSI but Windows does not trust the publisher until the `.cer` is in Trusted Publishers (internal) or the certificate is CA-issued (public OV/EV). The script ends by running the same `signing_preflight.py` the packaging job runs, so the four variables are proven readable and valid, not merely present.
+
+### [W0] T3 — shared state: done (replica drill, both missing properties measured)
+date: 2026-12-05
+branch: 5.0/w1-removal
+changed: `docker-compose.ha.yml`, `scripts/redis_ha_drill.py` (new), `aegis-brain/app/services/event_dedup.py`
+check: `python scripts/redis_ha_drill.py` -> PASS (exit 0)
+evidence: docs/benchmarks/5.0/raw/redis-ha-drill.json, docs/benchmarks/5.0/shared-state.md
+notes: the first run FAILED and found a real defect: Redis `SET ... NX` returns `None`, not `False`, when the key exists, so `is_duplicate()` fell through to the per-process cache and **both** workers accepted the same `event_id`. Fixed, Brain image rebuilt, second run: first worker `false` / second `true`, 1 key on master and replica; 100 accepted before the replica stop, 100 accepted while it was down, 100 of 100 resynced after restart. Container and volume removed at the end.
+
 ## Decision log
 
 ### Decision 5 — `aegis-link` removed (2026-11-28)
@@ -202,7 +218,16 @@ Schema freeze (block written by WS-S at the end of Wave 1):
 
 ## WS-G — Aegis agent
 
-<!-- blocks here -->
+### [W1] WS-G — sensor/router on the 5.0 contract, and a measured idle cost: done
+date: 2026-12-06
+branch: 5.0/w1-removal
+changed: `aegis-agent/internal/agent/agent.go`, `internal/config/config.go`, `internal/agent/agent_test.go`, `internal/config/derive_test.go`, `internal/telemetry/gopsutil.go`, `internal/guard/monitor/monitor.go`
+check: `go test ./internal/config/ ./internal/agent/ ./internal/telemetry/ ./internal/guard/monitor/ -count=1` -> ok (exit 0)
+      live on this Windows host: `aegis-agent.exe -profile sensor -once` -> exit 0; agent `aegis-p5-lab` (unified) enrolled with a device certificate and `telemetry` has `cpu 36.1 / ram 64.0`
+      CPU, 35 s idle, 69 half-second windows, same host: before mean 0.62 %, max 18.43 %, 2 windows > 10 %; after mean 0.30 %, max 15.00 %, 1 window > 10 %
+evidence: docs/benchmarks/5.0/agent-idle-cpu.md
+notes: `sensor`/`router` posted to `/api/v1/register`, `/heartbeat` and `/update` — all removed in 5.0 — and the payload was the legacy `device_id` shape (404, then 422). They now use `/enroll/enroll` + `/telemetry/heartbeat` + `/telemetry/report` with `EventSchema`. The periodic cost was two full collections per tick plus `Exe()`/`Username()` for every process: the heartbeat no longer samples, metadata is cached per PID, and the process list is collected every 30 s.
+
 
 ## WS-K — Kraken backend
 
@@ -392,3 +417,15 @@ check: `cd frontend && ./node_modules/.bin/tsc -b --pretty false` -> exit 0
 evidence: the numbers above are computed from the live API payload
 notes: the agent sends interleaved process-only events (no host cpu/ram) and host-metric events. `Number(null)` is 0, so those rows were averaged as 0 and deformed the chart. They now inherit the last known host values; the Live Telemetry list shows `-` instead of a wrong 0% when a row has no host metrics.
 notes2: the Timeline telemetry source already showed `—` for null cpu/ram; this aligns the dashboard chart with that convention.
+
+### [W1] host telemetry — one row per sample, replay is idempotent: done
+date: 2026-12-05
+branch: 5.0/w1-removal
+changed: `aegis-brain/app/services/telemetry_service.py`, `app/services/event_dedup.py`, `app/api/v1/telemetry.py`, `tests/test_event_pipeline.py`, `aegis-agent/internal/guard/outbox/outbox.go`, `internal/guard/outbox/outbox_test.go`, `internal/guard/spool/spool.go`, `internal/agent/agent.go`, `internal/guard/monitor/monitor.go`
+check: `pytest tests/test_event_pipeline.py tests/test_api.py -q` in the rebuilt image -> 21 passed, 4 skipped
+      `go vet` on the four packages -> exit 0; `go test ./internal/guard/outbox/ ./internal/guard/spool/ ./internal/guard/monitor/ ./internal/agent/ -count=1` -> 4 ok; `go build ./...` -> exit 0
+      live lab stack, `aegis-brain` and `aegis-frontend` rebuilt: telemetry 3,788 rows/min -> 6 rows/min, empty rows 121 -> 0, newest 600 rows 8 s -> 4 min at the first sample, samples `cpu 49.6-53.4`, `ram 89`
+      `python scripts/api_smoke.py --base http://aegis-brain:8000 --public-only` -> ALL PASS
+evidence: the live numbers above come from `aegis-postgres`; the served bundle was checked with `grep '% CPU' /usr/share/nginx/html/assets/index-DBWHzA6J.js` -> `typeof e.cpu_usage=="number"?...:"-"`
+notes: The chart the operator saw (12 % CPU, 34 % RAM) was the old bundle averaging NULL rows as 0: on the newest 600 rows the same average measured cpu 12.3 / ram 35.0, and the rows with metrics alone measured 24.7 / 70.1. The bundle is built inside the `aegis-frontend` image, so rebuilding the host `frontend/dist` changed nothing served; the image was rebuilt.
+notes2: The rows were also starving the chart: every event became a telemetry row, so 600 rows covered 8 s and the 30-minute window was a frozen slice. The installed MSI agent still has the old outbox (283,200 of 284,209 received events were replays, ~670 ev/s): the Brain now drops them as duplicates, and the agent fix in this block reaches a host only with a new MSI.

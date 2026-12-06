@@ -14,11 +14,62 @@ the tag audit and the release policy.
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/generate_signing_keys.py` creates the real signing material the
+  packaging jobs read: an Authenticode code-signing certificate (RSA-4096,
+  SHA-256) exported as PFX, a GPG signing key (RSA-4096, sign-only, SHA-512)
+  and the `env.sh` with the four GitHub secret values. It refuses to print the
+  secrets and ends by running `signing_preflight.py`, so the positives path is
+  proven instead of assumed.
+- `docker-compose.ha.yml` now starts a real Redis replica for the shared-state
+  drills, and `scripts/redis_ha_drill.py` measures both properties the Wave 0
+  evidence was missing: the same `event_id` written by two workers is stored
+  once, and losing the replica loses no accepted event.
+
+### Changed
+
+- The fleet list and the dashboard group agents by typology (unified,
+  sensor-only, other) derived from the profile the agent reports, instead of a
+  free-text `site`. "Risk by site" is now "Risk by group" with its weights
+  stated: the place is the hostname, and a field called "site" suggested the
+  website. No migration: `site` stays in `meta` for compatibility.
+
 ### Fixed
+
+- Redis event deduplication accepted the second copy of an `event_id`.
+  `SET ... NX` returns `None`, not `False`, when the key exists, so the
+  "duplicate" branch never ran and the verdict fell back to the per-process
+  cache: two workers each accepted the same event. The drill below reproduced
+  it (second worker returned "new") and the fix makes any non-`True` reply a
+  duplicate.
+- A `sensor` or `router` profile could not enroll on a new host: it still
+  posted to `/api/v1/register`, removed in 5.0, and got a 404. All profiles now
+  use the modern `/enroll/enroll`, so one binary keeps one identity.
+- The sensor profile collected the host twice per tick: the heartbeat took a
+  full CPU/RAM/process snapshot and the telemetry tick took another one. The
+  heartbeat now carries only identity/capabilities, halving the periodic work.
+- Process metadata (`Exe()`, `Username()`, parent) is cached per PID for five
+  minutes in the host collector and thirty seconds in the endpoint monitor
+  instead of being re-read for every process on every tick. On Windows those
+  calls open a handle and a token per process: they were the 13% CPU spike the
+  operator saw every ten seconds, with the agent idle in between. Measured on
+  the lab Windows host over 35 s (69 half-second windows): mean 0.62 % → 0.30 %,
+  max spike 18.4 % → 15.0 %, and the process list is now refreshed every 30 s
+  instead of every 10 s.
+- The sensor telemetry payload is sent in the current event contract
+  (`agent_id`, `event_type`, `timestamp`) instead of the legacy `device_id`
+  shape, which the Brain rejected with `422` after `/update` was removed.
+- VS Code and other signed IDEs running a normal command (`cmd /c npm test`)
+  produced alerts: the interpreter left System32 without a `signature` field,
+  so signature-based suppression never applied. The new context check requires
+  a known host parent, a system or signed child, and no abuse marker
+  (`-enc`, download, in-memory execution); one marker restores the full weight.
 
 - `aegis-agent` derives the heartbeat, update, command, ack and report
   endpoints from `AEGIS_BRAIN_URL` / `BRAIN_URL` when only the server URL is
-  configured. Previously every endpoint stayed empty and a correctly configuredendpoint refused to start
+  configured. Previously every endpoint stayed empty and a correctly configured
+  endpoint refused to start
   with `endpoint heartbeat is not configured`; the
   register URL no longer doubles the `/api/v1` prefix.
 - `aegis-agent -check` is a real pre-flight check: it exits 1 for a missing
@@ -28,6 +79,17 @@ the tag audit and the release policy.
   `deploy.resources` while the base kept the legacy `cpus`, `mem_limit` and
   `pids_limit` keys, which Compose rejects with `can't set distinct values`; the
   overlay now resets those keys before applying the HA limits.
+- The Activity Stream summary for a telemetry row without host CPU/RAM (a
+  process event) no longer reports `CPU 0.0% / RAM 0.0%`; it reports `n/a`
+  for the missing values.
+- Host Telemetry showed a flat line at about half the real CPU/RAM. A row is
+  now written only for a real host sample, it keeps the time the sample was
+  taken instead of the time it arrived, and a replayed Guard event is
+  recognised as a duplicate even when the agent sends no `event_id`.
+- A Guard spool larger than one replay batch was re-sent from its head on every
+  flush: one host produced 670 duplicate events per second and 2.3 million
+  telemetry rows a day. Delivered records are removed from the spool after each
+  batch, and heartbeat/metrics/process events carry an `event_id`.
 
 ### CI
 

@@ -1,0 +1,54 @@
+{
+  "date": "20261205T130637Z",
+  "commit": "57d02e4891098ceb5ddecfa135a2192ea41ea47c",
+  "agent": "drill-20261205T130637Z",
+  "commands": [
+    "docker compose -p aegis -f docker-compose.yml -f docker-compose.ha.yml up -d aegis-redis-replica"
+  ],
+  "results": {
+    "replica_link": {
+      "role": "slave",
+      "master_host": "aegis-redis",
+      "master_port": "6379",
+      "master_link_status": "up",
+      "master_last_io_seconds_ago": "0",
+      "master_sync_in_progress": "0",
+      "slave_read_repl_offset": "15150675",
+      "slave_repl_offset": "15150675",
+      "slave_priority": "100",
+      "slave_read_only": "1",
+      "replica_announced": "1",
+      "connected_slaves": "0",
+      "master_failover_state": "no-failover",
+      "master_replid": "f878f5c911ca3956ae6820894ce29a501dca02fb",
+      "master_replid2": "0000000000000000000000000000000000000000",
+      "master_repl_offset": "15150675",
+      "second_repl_offset": "-1",
+      "repl_backlog_active": "1",
+      "repl_backlog_size": "1048576",
+      "repl_backlog_first_byte_offset": "15144468",
+      "repl_backlog_histlen": "6208"
+    },
+    "same_event_id": {
+      "first_worker": [
+        false
+      ],
+      "second_worker": [
+        true
+      ],
+      "master_keys": 1,
+      "replica_keys": 1
+    },
+    "replica_loss": {
+      "accepted_before": 100,
+      "accepted_while_replica_down": 100,
+      "master_keys_while_replica_down": 100
+    },
+    "replica_resync": {
+      "link": "up",
+      "replica_keys": 100,
+      "master_keys": 100
+    }
+  },
+  "passed": true
+}
