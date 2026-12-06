@@ -144,6 +144,22 @@ def _bound_telemetry_data(data: Dict[str, Any]) -> Dict[str, Any]:
     return data
 
 
+def _sample_timestamp(value: Any) -> Any:
+    """Timestamp del campione, se l'evento lo porta con sé.
+
+    Una riga Telemetry deve descrivere QUANDO il campione è stato preso, non
+    quando è arrivato. Senza questo, un evento ri-giocato dall'outbox sembra
+    telemetria fresca e il grafico mostra sempre lo stesso punto.
+    """
+    from datetime import datetime, timezone
+
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
+    return None
+
+
 def _proc_str(entry: Any, *keys: str, default: str = "unknown") -> str:
     """Stringa sicura da entry processo di forma qualsiasi (audit: vecchi
     agent inviano {"name": {...}} annidato e il dict finiva in Alert
@@ -168,6 +184,9 @@ def _proc_str(entry: Any, *keys: str, default: str = "unknown") -> str:
 async def process_telemetry(
     db: AsyncSession, agent_id: Any, data: Dict[str, Any], agent: Any = None
 ):
+    # I tag comportamentali sono gestiti anche per eventi senza
+    # event_type=PROCESS_CREATED: l'import deve stare qui, non dentro quel ramo.
+    from app.services.execution_trust import should_skip_behavioral_tag
     # Audit L1: solo gli alert creati DA QUESTO evento alimentano i playbook.
     # Prima si ripescavano i 5 alert più recenti dell'agente a ogni telemetria:
     # un alert non risolto ri-attivava il playbook ogni 60s (cooldown scaduto),
@@ -176,23 +195,35 @@ async def process_telemetry(
 
     # 1. Store raw telemetry (bounded: vedi _bound_telemetry_data)
     data = _bound_telemetry_data(data)
-    telemetry = Telemetry(
-        device_id=agent_id,
-        cpu_usage=data.get("cpu_usage"),
-        ram_usage=data.get("ram_usage"),
-        disk_free=data.get("disk_free"),
-        disk_total=data.get("disk_total"),
-        network_sent=data.get("network_sent"),
-        network_received=data.get("network_received"),
-        processes={"list": data.get("processes")} if isinstance(data.get("processes"), list) else data.get("processes"),
-        ip_local=data.get("ip_local"),
-        ip_public=data.get("ip_public"),
-        geo_country=data.get("geo_country"),
-        geo_city=data.get("geo_city"),
-        users=data.get("users"),
-        network_flows=data.get("network_flows")
-    )
-    db.add(telemetry)
+    # Una riga Telemetry è un campione host. Heartbeat ed eventi di processo
+    # non portano cpu/ram: salvarli come righe vuote riempiva la tabella
+    # (2,28 M righe/giorno, 11 GB su un solo host) e faceva scadere la
+    # finestra di /telemetry/recent a pochi secondi, perché quella query legge
+    # le righe più recenti senza guardare il contenuto. Il consumatore Redis
+    # applica già la stessa regola; qui mancava.
+    sample = None
+    if data.get("cpu_usage") is not None or data.get("ram_usage") is not None:
+        fields = dict(
+            device_id=agent_id,
+            cpu_usage=data.get("cpu_usage"),
+            ram_usage=data.get("ram_usage"),
+            disk_free=data.get("disk_free"),
+            disk_total=data.get("disk_total"),
+            network_sent=data.get("network_sent"),
+            network_received=data.get("network_received"),
+            processes={"list": data.get("processes")} if isinstance(data.get("processes"), list) else data.get("processes"),
+            ip_local=data.get("ip_local"),
+            ip_public=data.get("ip_public"),
+            geo_country=data.get("geo_country"),
+            geo_city=data.get("geo_city"),
+            users=data.get("users"),
+            network_flows=data.get("network_flows"),
+        )
+        sample_ts = _sample_timestamp(data.get("timestamp"))
+        if sample_ts is not None:
+            fields["timestamp"] = sample_ts
+        sample = Telemetry(**fields)
+        db.add(sample)
 
     # 1.b Update or create Agent record so UI list and stats remain consistent.
     # L'endpoint ha già autenticato l'Agent nella stessa sessione: riusarlo
@@ -424,6 +455,9 @@ async def process_telemetry(
                 should_skip_known_signed_app_path,
                 should_skip_trusted_noisy_rule,
             )
+            from app.services.execution_trust import (
+                should_skip_dev_host_activity,
+            )
             trusted = is_signed_verified(event)
 
             for rule in ALL_RULES:
@@ -447,6 +481,14 @@ async def process_telemetry(
                         ):
                             logger.info(
                                 "Trusted-suppressed %s su %s (firmato)",
+                                rule_result.rule_id, event.process_name)
+                        elif should_skip_dev_host_activity(
+                            rule_result.rule_id, event
+                        ):
+                            # IDE firmato che lancia una shell con un
+                            # comando normale: evidenza log-only, non alert.
+                            logger.debug(
+                                "Dev-host suppressed %s su %s",
                                 rule_result.rule_id, event.process_name)
                         else:
                             triggered_rules.append(rule_result)
@@ -567,6 +609,10 @@ async def process_telemetry(
                        _ANOMALY_MAX_ITEMS, len(_raw_anomalies))
 
     for tag in behavioral_tags:
+        if should_skip_behavioral_tag(tag, data):
+            logger.debug("Dev-host behavioral tag ignored: %s on %s",
+                         tag, data.get('process_name'))
+            continue
         mapping = BEHAVIORAL_TAG_MITRE.get(tag)
         severity, tactic, technique_id, technique_name = mapping if mapping else ("MEDIUM", "Unknown", None, tag)
         sup_key = f"btag:{tag}:{data.get('process_name', 'unknown')}"

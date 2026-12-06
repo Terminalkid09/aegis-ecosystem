@@ -438,3 +438,73 @@ async def test_consumer_requeues_orphans_on_boot(monkeypatch):
     assert moved == 2
     assert await fake.llen("aegis:events:processing") == 0
     assert await fake.llen("aegis:events") == 2
+
+
+# ── Telemetria: un campione host per riga, con l'ora del campione ─────────
+
+def test_fingerprint_identifies_a_replayed_guard_event():
+    """Gli eventi Guard non hanno `event_id`: due replay dello stesso payload
+    devono produrre la stessa chiave, due campioni diversi no. Senza questa
+    chiave ogni replay era un evento nuovo."""
+    from app.services.event_dedup import fingerprint
+
+    payload = {
+        "agent_id": "agent-1",
+        "event_type": "METRICS_REPORT",
+        "timestamp": datetime(2026, 12, 5, 10, 0, 0, tzinfo=timezone.utc),
+        "cpu_usage": 24.7,
+        "ram_usage": 70.0,
+    }
+    assert fingerprint(dict(payload)) == fingerprint(dict(payload))
+    later = {**payload, "timestamp": datetime(2026, 12, 5, 10, 0, 10, tzinfo=timezone.utc)}
+    assert fingerprint(later) != fingerprint(payload)
+
+
+@pytest.mark.asyncio
+async def test_process_telemetry_skips_rows_without_host_metrics(monkeypatch):
+    """Un heartbeat non è un campione host: salvarlo come riga Telemetry
+    riempiva la tabella e faceva scadere la finestra del grafico."""
+    from app.services import telemetry_service as ts
+    from app.database.models import Telemetry
+    import app.services.anomaly_engine as ae
+
+    async def fake_analyze(agent_id, metrics):
+        return []
+
+    monkeypatch.setattr(ae.anomaly_engine, "analyze", fake_analyze)
+
+    db = FakeDB2()
+    await ts.process_telemetry(db, "agent-1", {
+        "event_type": "AGENT_HEARTBEAT",
+        "timestamp": datetime(2026, 12, 5, 10, 0, 0, tzinfo=timezone.utc),
+        "hostname": "MSI",
+    })
+    assert [o for o in db.added if isinstance(o, Telemetry)] == []
+
+
+@pytest.mark.asyncio
+async def test_process_telemetry_keeps_the_sample_time(monkeypatch):
+    """La riga porta l'ora del campione, non quella dell'inserimento: così un
+    replay dell'outbox non può sembrare telemetria appena arrivata."""
+    from app.services import telemetry_service as ts
+    from app.database.models import Telemetry
+    import app.services.anomaly_engine as ae
+
+    async def fake_analyze(agent_id, metrics):
+        return []
+
+    monkeypatch.setattr(ae.anomaly_engine, "analyze", fake_analyze)
+
+    sample = datetime(2026, 12, 5, 10, 0, 30, tzinfo=timezone.utc)
+    db = FakeDB2()
+    await ts.process_telemetry(db, "agent-1", {
+        "event_type": "METRICS_REPORT",
+        "timestamp": sample,
+        "cpu_usage": 24.7,
+        "ram_usage": 70.0,
+    })
+    rows = [o for o in db.added if isinstance(o, Telemetry)]
+    assert len(rows) == 1
+    assert rows[0].timestamp == sample
+    assert rows[0].cpu_usage == 24.7
+    assert rows[0].ram_usage == 70.0

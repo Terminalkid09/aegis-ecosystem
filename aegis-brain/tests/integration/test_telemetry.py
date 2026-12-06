@@ -95,6 +95,8 @@ class TestTelemetry:
         db_session.add(Telemetry(
             device_id=test_agent.agent_id, cpu_usage=10.0, ram_usage=20.0
         ))
+        # Riga di processo senza cpu/ram: il summary non deve misurarla come 0.0
+        db_session.add(Telemetry(device_id=test_agent.agent_id))
         db_session.add(Alert(
             agent_id=test_agent.agent_id, severity="MEDIUM",
             process_name="test", event_type="TEST", description="Test"
@@ -108,6 +110,9 @@ class TestTelemetry:
         types = {item["type"] for item in data}
         assert "telemetry" in types
         assert "alert" in types
+        telemetry_summaries = [item["summary"] for item in data if item["type"] == "telemetry"]
+        assert "Telemetry OK: CPU 10.0% / RAM 20.0%" in telemetry_summaries
+        assert "Telemetry OK: CPU n/a / RAM n/a" in telemetry_summaries
 
     async def test_get_stats(self, client: AsyncClient, admin_auth_headers, db_session, test_agent):
         for i in range(5):

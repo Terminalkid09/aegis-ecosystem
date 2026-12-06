@@ -409,12 +409,14 @@ async def get_activity(
 
     activity = []
     for telemetry, agent in telemetry_result.all():
+        cpu_s = f"{telemetry.cpu_usage:.1f}%" if telemetry.cpu_usage is not None else "n/a"
+        ram_s = f"{telemetry.ram_usage:.1f}%" if telemetry.ram_usage is not None else "n/a"
         activity.append({
             "type": "telemetry",
             "timestamp": telemetry.timestamp,
             "agent_id": str(telemetry.device_id),
             "hostname": agent.hostname,
-            "summary": f"Telemetry OK: CPU {telemetry.cpu_usage or 0:.1f}% / RAM {telemetry.ram_usage or 0:.1f}%"
+            "summary": f"Telemetry OK: CPU {cpu_s} / RAM {ram_s}"
         })
     for alert, agent in alert_result.all():
         activity.append({
@@ -509,7 +511,12 @@ async def agent_report(request: Request, payload: EventSchema, db: AsyncSession 
     validate_age_header(request, payload.timestamp)
     # M1/M4: dedup persistita (Redis + memoria) sopravvive a reboot/worker.
     event_dedup.SEQ.observe(payload.agent_id, payload.boot_id, payload.seq)
-    if await event_dedup.is_duplicate(payload.agent_id, payload.event_id):
+    # Gli eventi Guard (heartbeat, METRICS_REPORT) non portano event_id e
+    # l'outbox li rigioca identici quando la rete cade: senza una chiave
+    # stabile ogni replay era un evento nuovo, salvato con l'ora
+    # dell'inserimento invece di quella del campione.
+    event_key = payload.event_id or event_dedup.fingerprint(payload.model_dump())
+    if await event_dedup.is_duplicate(payload.agent_id, event_key):
         inc("aegis_events_duplicate_total", 1, f'agent="{agent.agent_id}"')
         return {"status": "duplicate"}
     try:
@@ -586,7 +593,8 @@ async def agent_report_batch(
             inc("aegis_events_dropped_total", 1, f'reason="stale_event",agent="{agent_ref}"')
             continue
         event_dedup.SEQ.observe(item.agent_id, item.boot_id, item.seq)
-        if await event_dedup.is_duplicate(item.agent_id, item.event_id):
+        event_key = item.event_id or event_dedup.fingerprint(item.model_dump())
+        if await event_dedup.is_duplicate(item.agent_id, event_key):
             duplicates += 1
             inc("aegis_events_duplicate_total", 1, f'agent="{agent_ref}"')
             continue
