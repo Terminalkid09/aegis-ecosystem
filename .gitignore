@@ -160,6 +160,9 @@ aegis-guard/install/windows/install_log.txt
 
 # Generated release bundles (AP-50)
 release/
+# Tour della release: generato dal tag (scripts/demo.py) e spedito dentro
+# l'immagine brain, mai versionato.
+aegis-brain/demo/release-tour.json
 # Local Go build output (do not commit the 12 MB binary)
 /aegis-agent/aegis-agent
 /aegis-agent/aegis-agent.exe

@@ -5,6 +5,7 @@ import { useAppStore } from '@/store/appStore'
 import { cn } from '@/lib/utils'
 
 const LAST_EMAIL_KEY = 'aegis-last-email'
+const REMEMBER_KEY = 'aegis-remember-device'
 
 export default function LoginModal() {
   const { login } = useAppStore()
@@ -16,7 +17,13 @@ export default function LoginModal() {
   })
   const [password, setPassword] = useState('')
   const [username, setUsername] = useState('')
-  const [remember, setRemember] = useState(false)
+  // L'ultima scelta e' ricordata come l'email: quando una sessione scade e il
+  // form riappare, la casella non riparte vuota. Prima succedeva proprio
+  // questo: un login senza spunta non emetteva un nuovo trust e l'utente
+  // tornava a digitare la password a ogni scadenza.
+  const [remember, setRemember] = useState(() => {
+    try { return localStorage.getItem(REMEMBER_KEY) === '1' } catch { return false }
+  })
   const [showPass, setShowPass] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -223,7 +230,10 @@ export default function LoginModal() {
                   type="checkbox"
                   className="accent-[hsl(var(--primary))] w-3.5 h-3.5"
                   checked={remember}
-                  onChange={e => setRemember(e.target.checked)}
+                  onChange={e => {
+                    setRemember(e.target.checked)
+                    try { localStorage.setItem(REMEMBER_KEY, e.target.checked ? '1' : '0') } catch {}
+                  }}
                 />
                 Mantieni l&apos;accesso su questo dispositivo (30 giorni)
               </label>

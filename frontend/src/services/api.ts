@@ -326,6 +326,11 @@ export const deceptionAPI = {
   ssoToken: () => apiClient.post('/deception/token'),
 }
 
+// ─── Release tour (generato da un tag, servito dall'immagine della release) ──
+export const demoAPI = {
+  tour: () => apiClient.get('/demo/tour'),
+}
+
 // ─── Rules ───────────────────────────────────────────────────────────────────
 export const rulesAPI = {
   getCoverage: () => apiClient.get('/rules/coverage'),

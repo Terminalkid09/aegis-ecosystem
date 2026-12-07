@@ -1,5 +1,6 @@
 from fastapi import APIRouter
-from app.api.v1 import auth, vault, osint, ai, telemetry, enroll, history, rules, discovery, ws, playbooks, syslog, audit, deploy, total, incidents, ocsf, ingest, search, integrations, fim, yara, users, telegram, deception, timeline, detections, suppressions
+from app.api.v1 import auth, vault, osint, ai, telemetry, enroll, history, rules, discovery, ws, playbooks, syslog, audit, deploy, total, incidents, ocsf, ingest, search, integrations, fim, yara, users, telegram, deception, timeline, detections, suppressions, demo
+from app.api.v1 import auth, vault, osint, ai, telemetry, nodetrace, enroll, history, rules, discovery, ws, playbooks, syslog, audit, deploy, total, incidents, ocsf, ingest, search, integrations, fim, yara, users, telegram, deception, timeline, detections, suppressions, demo
 
 api_router = APIRouter()
 
@@ -36,6 +37,8 @@ api_router.include_router(telegram.router, prefix="/telegram")
 # Gestione account (admin): il flag `active` ora è enforcement, non decorazione.
 api_router.include_router(users.router, prefix="/users")
 api_router.include_router(ws.router, prefix="/ws")
+# Tour della release: read-only, presente solo nelle immagini costruite da un tag.
+api_router.include_router(demo.router, prefix="/demo")
 
 
 @api_router.get("/health")

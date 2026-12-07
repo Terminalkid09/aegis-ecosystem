@@ -23,6 +23,7 @@ export type Page =
   | 'suppressions'
   | 'kraken'
   | 'yara'
+  | 'demo'
   | 'settings'
   | 'users'
 
