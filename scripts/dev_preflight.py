@@ -31,10 +31,6 @@ def main() -> int:
           "installare Python 3.15+ (CI usa 3.15)")
     check("node", shutil.which("node") is not None,
           "installare Node.js 26+ (frontend build/lint)")
-    check("java", shutil.which("java") is not None,
-          "installare JDK 25+ (Temurin) per aegis-guard")
-    check("mvn", shutil.which("mvn") is not None,
-          "installare Maven 3.9+ (oppure ./mvnw se presente)")
     check("docker", shutil.which("docker") is not None,
           "installare Docker 24+ (stack locale e Trivy)")
     check(".env presente", os.path.isfile(os.path.join(REPO, ".env")),

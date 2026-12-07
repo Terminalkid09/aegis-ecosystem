@@ -67,7 +67,34 @@ list above, so A1 starts from evidence instead of a search.
   this session. It is a database uniqueness property, and the drill needs two
   workers writing the same `event_id` with a real agent token; the test to add
   is `aegis-brain/tests/test_multiworker_state.py`.
-- Losing a replica during ingestion loses no accepted event: not measured. It
-  needs `scripts/ha_failure_drill.sh` against a stack that can lose a Redis
-  replica; the lab stack has a single Redis, so the drill would measure the
-  absence of redundancy, not the property.
+- Losing a replica during ingestion loses no accepted event: **measured on
+  2026-12-05** with `scripts/redis_ha_drill.py` and the replica defined in
+  `docker-compose.ha.yml`. The raw output is
+  `docs/benchmarks/5.0/raw/redis-ha-drill.json`.
+
+## Drill 2026-12-05 — real replica, both properties
+
+command: `python scripts/redis_ha_drill.py` (starts `aegis-redis-replica`,
+runs the dedup path inside the `aegis-brain` container, stops the replica,
+restarts it, removes container and volume at the end)
+host: Windows 11, Docker Desktop; stack `-p aegis`, `aegis-redis` as master
+
+result:
+
+| Property | Measured |
+|---|---|
+| same `event_id`, two distinct worker processes | first `false`, second `true`; 1 key on master, 1 on replica |
+| 100 new keys accepted before replica loss | 100 accepted, 100 replicated |
+| replica stopped | 100 more keys accepted, 100 present on master (no loss) |
+| replica restarted | `master_link_status: up`, 100 of 100 keys present on replica |
+
+The first run of this drill **failed** and found a defect: Redis `SET ... NX`
+returns `None` when the key already exists, but `is_duplicate()` compared
+against `False`, so the duplicate verdict fell to the per-process memory cache
+and both workers accepted the same event. Fixed in
+`aegis-brain/app/services/event_dedup.py`; the run above is after the fix, on
+the rebuilt Brain image.
+
+does not prove: automatic failover. The replica is a second copy, not Sentinel;
+with the master down ingestion still stops. That is the WS-A A2 item, and it
+needs three Sentinel nodes, not this overlay.

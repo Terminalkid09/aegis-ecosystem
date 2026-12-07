@@ -86,7 +86,7 @@ func HasEBPFCaps(mask int64) bool {
 	return mask&CAPBPF != 0 && mask&CAPPerfMon != 0
 }
 
-// Probe returns a NodeTrace-shaped kernel profile and never panics.
+// Probe returns a unified agent-shaped kernel profile and never panics.
 func Probe() map[string]any {
 	if runtime.GOOS != "linux" {
 		return map[string]any{"profile": Absent, "reason": "not-linux", "kernel": runtime.GOOS}

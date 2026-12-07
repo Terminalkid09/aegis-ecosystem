@@ -93,8 +93,7 @@ def test_required_agent_rejects_missing_kernel_helpers(tmp_path: Path):
 
 def test_bundle_script_has_no_legacy_assets():
     source = SCRIPT.read_text(encoding="utf-8")
-    assert "aegis-guard/target" not in source
-    assert "nodetrace.zip" not in source
+    assert "aegis-agent" in source
     assert "aegis-agent-windows-amd64" not in source
 
 

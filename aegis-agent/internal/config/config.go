@@ -64,8 +64,8 @@ func modeForProfile(p Profile) Mode {
 	}
 }
 
-// fileConfig mirrors the legacy NodeTrace config.json. The new agent accepts
-// it unchanged so a NodeTrace host can be migrated without rewriting config.
+// fileConfig mirrors the legacy unified agent config.json. The new agent accepts
+// it unchanged so a unified agent host can be migrated without rewriting config.
 type fileConfig struct {
 	ServerURL         string `json:"server_url"`
 	DeviceName        string `json:"device_name"`
@@ -184,13 +184,13 @@ func Load(opts Options) (Config, error) {
 
 	if opts.Version != "" {
 		cfg.Version = opts.Version
-	} else if v := firstEnv("AEGIS_AGENT_VERSION", "NODETRACE_VERSION"); v != "" {
+	} else if v := firstEnv("AEGIS_AGENT_VERSION", "AEGIS_VERSION"); v != "" {
 		cfg.Version = v
 	}
 
 	cfg.ConfigFile = opts.ConfigFile
 	if cfg.ConfigFile == "" {
-		cfg.ConfigFile = os.Getenv("NODETRACE_CONFIG")
+		cfg.ConfigFile = os.Getenv("AEGIS_CONFIG")
 	}
 	if cfg.ConfigFile == "" {
 		cfg.ConfigFile = filepath.Join(home, "config.json")
@@ -306,25 +306,25 @@ func resolveMode(cfg *Config, cliMode, fileMode string) error {
 }
 
 func applyEnv(cfg *Config) {
-	if v := os.Getenv("NODETRACE_DEVICE_NAME"); v != "" {
+	if v := os.Getenv("AEGIS_DEVICE_NAME"); v != "" {
 		cfg.DeviceName = v
 	}
-	if v := os.Getenv("NODETRACE_SERVER_URL"); v != "" {
+	if v := os.Getenv("AEGIS_SERVER_URL"); v != "" {
 		cfg.ServerURL = v
 	}
-	if v := os.Getenv("NODETRACE_REGISTER_URL"); v != "" {
+	if v := os.Getenv("AEGIS_REGISTER_URL"); v != "" {
 		cfg.RegisterURL = v
 	}
-	if v := os.Getenv("NODETRACE_UPDATE_URL"); v != "" {
+	if v := os.Getenv("AEGIS_UPDATE_URL"); v != "" {
 		cfg.UpdateURL = v
 	}
-	if v := os.Getenv("NODETRACE_HEARTBEAT_URL"); v != "" {
+	if v := os.Getenv("AEGIS_HEARTBEAT_URL"); v != "" {
 		cfg.HeartbeatURL = v
 	}
-	if v := os.Getenv("NODETRACE_TOKEN_FILE"); v != "" {
+	if v := os.Getenv("AEGIS_TOKEN_FILE"); v != "" {
 		cfg.TokenFile = v
 	}
-	if v := os.Getenv("NODETRACE_IDENTITY_DIR"); v != "" {
+	if v := os.Getenv("AEGIS_IDENTITY_DIR"); v != "" {
 		cfg.IdentityDir = v
 	}
 	if v := os.Getenv("AEGIS_SECRET_FILE"); v != "" {
@@ -354,19 +354,19 @@ func applyEnv(cfg *Config) {
 	if v := os.Getenv("AEGIS_MANIFEST_PUBKEY"); v != "" {
 		cfg.ManifestPubKey = v
 	}
-	if v := os.Getenv("NODETRACE_EBPF_COLLECTOR"); v != "" {
+	if v := os.Getenv("AEGIS_EBPF_COLLECTOR"); v != "" {
 		cfg.EBPFCollector = v
 	}
-	if v := os.Getenv("NODETRACE_EBPF_OBJ"); v != "" {
+	if v := os.Getenv("AEGIS_EBPF_OBJ"); v != "" {
 		cfg.EBPFObj = v
 	}
-	if v := os.Getenv("NODETRACE_AUDIT_LOG"); v != "" {
+	if v := os.Getenv("AEGIS_AUDIT_LOG"); v != "" {
 		cfg.AuditLog = v
 	}
-	if v, ok := envBool("NODETRACE_EBPF"); ok {
+	if v, ok := envBool("AEGIS_EBPF"); ok {
 		cfg.EBPFEnabled = v
 	}
-	if v, ok := envBool("NODETRACE_AUDITD"); ok {
+	if v, ok := envBool("AEGIS_AUDITD"); ok {
 		cfg.AuditdEnabled = v
 	}
 	if v := os.Getenv("AEGIS_ETW_PATH"); v != "" {
@@ -434,11 +434,17 @@ func (c *Config) deriveURLs() {
 	// rest from HeartbeatURL alone left every endpoint empty in that case, so a
 	// properly configured endpoint refused to start with "heartbeat non
 	// configurato". Fall back to the API base the Brain actually serves.
+	derivedFromServer := false
 	if base == "" && c.ServerURL != "" {
 		if api := apiBaseFromServerURL(c.ServerURL); api != "" {
 			base = api
+			derivedFromServer = true
 			if c.HeartbeatURL == "" {
-				c.HeartbeatURL = base + "/heartbeat"
+				// /api/v1/heartbeat e /api/v1/update erano le rotte
+				// NodeTrace, rimosse nella 5.0 (Wave 1/L3): un profilo
+				// sensor con solo AEGIS_SERVER_URL riceveva 404 al primo
+				// ciclo. Il contratto moderno e' sotto /telemetry.
+				c.HeartbeatURL = base + "/telemetry/heartbeat"
 			}
 		}
 	}
@@ -449,7 +455,11 @@ func (c *Config) deriveURLs() {
 	}
 	if base != "" {
 		if c.UpdateURL == "" {
-			c.UpdateURL = base + "/update"
+			if derivedFromServer {
+				c.UpdateURL = base + "/telemetry/report"
+			} else {
+				c.UpdateURL = base + "/update"
+			}
 		}
 		if c.CommandsURL == "" {
 			c.CommandsURL = base + "/commands"
@@ -475,7 +485,7 @@ func (c *Config) deriveURLs() {
 
 // deriveGuardURLs preserves the legacy Guard BRAIN_URL contract. Guard's
 // server_url is already the API base (for example https://host/api/v1), so it
-// is not the NodeTrace heartbeat origin.
+// is not the unified agent heartbeat origin.
 func (c *Config) deriveGuardURLs() {
 	base := apiBaseFromServerURL(c.ServerURL)
 	if base == "" {
@@ -518,7 +528,7 @@ func guardBaseFromReportURL(raw string) string {
 }
 
 // ResolveGuardSecret reads the legacy secret.json before the network gate. A
-// Guard host can run with no NodeTrace config.json at all; its persisted
+// Guard host can run with no unified agent config.json at all; its persisted
 // server_url is the only source for report and command endpoints.
 func (c *Config) ResolveGuardSecret() error {
 	if (c.Profile != ProfileEndpoint && c.Profile != ProfileUnified) || strings.TrimSpace(c.SecretFile) == "" {
@@ -696,16 +706,11 @@ func (c Config) EndpointEnabled() bool {
 }
 
 // AgentType is the legacy record type used during the cutover. Guard and
-// NodeTrace keep distinct Brain records until unified arrives.
+// unified agent keep distinct Brain records until unified arrives.
 func (c Config) AgentType() string {
-	switch c.Profile {
-	case ProfileEndpoint:
-		return "aegis-guard"
-	case ProfileUnified:
-		return "unified"
-	default:
-		return "nodetrace"
-	}
+	// Un solo binario: il Brain registra un record unificato, non un tipo
+	// per prodotto. Il profilo decide le capability, non l'identita'.
+	return "unified"
 }
 
 // OSName returns the OS label used by the Brain's existing agent records.
@@ -726,7 +731,7 @@ func resolveHome(explicit string) (string, error) {
 	for _, candidate := range []string{
 		explicit,
 		os.Getenv("AEGIS_AGENT_HOME"),
-		os.Getenv("NODETRACE_IDENTITY_DIR"),
+		os.Getenv("AEGIS_IDENTITY_DIR"),
 	} {
 		if strings.TrimSpace(candidate) != "" {
 			return absPath(candidate), nil

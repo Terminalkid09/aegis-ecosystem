@@ -164,7 +164,7 @@ check_legacy_refs() {
     out="$(grep -rniE 'aegis-guard|nodetrace' \
         --include='*.yml' --include='*.yaml' --include='*.ps1' --include='*.sh' \
         --include='*.py' --include='*.go' --include='*.ts' --include='*.tsx' \
-        --include='*.json' --include='*.toml' . 2>/dev/null \
+        --include='*.json' --include='*.toml' --exclude='ws_check.sh' . 2>/dev/null \
         | grep -viE '^\./(\.tmp|aegis-guard|NodeTrace|docs/archive)/' || true)"
     count="$(printf '%s' "$out" | grep -c . || true)"
     files="$(printf '%s' "$out" | cut -d: -f1 | sort -u | grep -c . || true)"
@@ -333,7 +333,7 @@ targets:
   g   Aegis agent          (go vet + go test, WS-S packages excluded)
   r   Flow visibility      (agent tests incl. internal/flow + the metadata-only guard)
   k   Kraken backend       (kraken tests)
-  l   Legacy removal       (legacy and aegis-link counts + lint + brain tests)
+  l   Legacy removal       (legacy counts + lint + brain tests)
   u   Frontend             (oxlint + vite build)
   dt  Detection quality    (lint + brain tests; numbers live in WS-Q files)
   sa  Security, Aegis      (lint + brain tests)

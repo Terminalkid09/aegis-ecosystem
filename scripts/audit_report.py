@@ -258,17 +258,6 @@ def run_scans(skip_slow=False):
 
     return results
 
-def run_installer_checks():
-    stdout, stderr, rc, dt = run(
-        f"powershell -ExecutionPolicy Bypass -File {REPO / 'scripts' / 'test-installers.ps1'}",
-        timeout=120,
-    )
-    return {
-        "status": "pass" if rc == 0 else "fail",
-        "return_code": rc,
-        "output": stdout.strip()[:500],
-        "real": True,
-    }
 
 def corpus_info():
     """Info sui dataset detection (corpus)."""
@@ -308,35 +297,13 @@ def main():
     print()
 
     # Brain integration tests
-    print("[1/12] Brain integration tests...")
+    print("[1/9] Brain integration tests...")
     suites["brain"] = run_pytest("brain", "tests --tb=no")
     b = suites["brain"]
     print(f"  {b['passed']} passed, {b['failed']} failed, {b['skipped']} skipped ({b['duration_s']}s)")
 
-    # Guard tests
-    print("[2/12] Guard tests (Maven)...")
-    suites["guard"] = run_maven(REPO / "aegis-guard")
-    g = suites["guard"]
-    print(f"  {g['passed']} passed, {g['failed']} failed, {g['skipped']} skipped ({g['duration_s']}s)")
-
-    # Link tests
-    print("[3/12] Link tests (Maven)...")
-    suites["link"] = run_maven(REPO / "aegis-link")
-    lk = suites["link"]
-    print(f"  {lk['passed']} passed, {lk['failed']} failed, {lk['skipped']} skipped ({lk['duration_s']}s)")
-
-    # NodeTrace tests
-    print("[4/12] NodeTrace tests...")
-    suites["nodetrace"] = run_pytest(
-        "nodetrace",
-        "--rootdir=. tests --tb=no",
-        cwd=REPO / "NodeTrace" / "agents" / "python",
-    )
-    nt = suites["nodetrace"]
-    print(f"  {nt['passed']} passed, {nt['failed']} failed, {nt['skipped']} skipped ({nt['duration_s']}s)")
-
     # eBPF contract
-    print("[5/12] eBPF contract...")
+    print("[2/9] eBPF contract...")
     stdout, stderr, rc, dt = run(f"{sys.executable} aegis-ebpf/check-contract.py")
     contract_passes = sum(1 for line in (stdout + stderr).splitlines() if line.startswith("PASS"))
     suites["contract"] = {
@@ -352,19 +319,19 @@ def main():
     print(f"  {c['status']} ({c['duration_s']}s)")
 
     # Frontend build + lint
-    print("[6/12] Frontend build + lint...")
+    print("[3/9] Frontend build + lint...")
     suites["frontend"] = run_frontend()
     for label, r in suites["frontend"].items():
         print(f"  {label}: {r['status']} ({r['duration_s']}s)")
 
     # Compose configs
-    print("[7/12] Compose config validation...")
+    print("[4/9] Compose config validation...")
     suites["compose"] = run_compose_config()
     for name, r in suites["compose"].items():
         print(f"  {name}: {r['status']}")
 
     # Replay
-    print("[8/12] Detection replay...")
+    print("[5/9] Detection replay...")
     suites["replay"] = run_replay()
     r = suites["replay"].get("data", {})
     if isinstance(r, dict) and "training" in r:
@@ -375,25 +342,25 @@ def main():
 
     # Benchmark
     if not args.skip_slow:
-        print("[9/12] Benchmark...")
+        print("[6/9] Benchmark...")
         suites["benchmark"] = run_benchmark()
     else:
         suites["benchmark"] = {"status": "skipped", "real": False, "note": "skipped with --skip-slow"}
     print(f"  {suites['benchmark']['status']}")
 
     # Security scans
-    print("[10/12] Security scans...")
+    print("[7/9] Security scans...")
     suites["scans"] = run_scans(skip_slow=args.skip_slow)
     for label, r in suites["scans"].items():
         print(f"  {label}: {r['status']}")
 
     # Installer checks
-    print("[11/12] Installer checks...")
-    suites["installers"] = run_installer_checks()
+    print("[8/9] Installer checks...")
+
     print(f"  {suites['installers']['status']}")
 
     # git diff
-    print("[12/12] git diff --check...")
+    print("[9/9] git diff --check...")
     suites["git_diff"] = run_git_diff_check()
     print(f"  {suites['git_diff']['status']}")
 

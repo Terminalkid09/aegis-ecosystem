@@ -23,7 +23,7 @@ import pytest
 from sqlalchemy import delete, func, select
 
 from app.database.connection import AsyncSessionLocal
-from app.database.models import Agent, Alert, LogSource, SiemEvent
+from app.database.models import Agent, Alert, LogSource, SiemEvent, SyslogEvent
 from app.services.siem_pipeline import LOGS_SOURCE_AGENT_TYPE
 from app.services.syslog_server import SyslogListener
 
@@ -178,6 +178,56 @@ async def test_tcp_line_is_ingested_and_stored():
     finally:
         await listener.stop()
         await _cleanup(source)
+
+
+@pytest.mark.usefixtures("require_db")
+async def test_udp_datagram_is_persisted_to_syslog_events():
+    """A7: la tabella grezza ha un writer, non solo lettori.
+
+    La pagina Syslog e `GET /api/v1/syslog/events` leggono `syslog_events`:
+    senza questa riga la pagina resta vuota anche con il listener attivo, ed
+    era il motivo per cui la UI suggeriva di accendere il gateway Java rimosso.
+    """
+    source = _source("syslog-raw")
+    port = _free_dual_port()
+    listener = SyslogListener(host="127.0.0.1", port=port, source_name=source,
+                              with_tcp=False)
+    await listener.start()
+    token = f"a7-{uuid.uuid4().hex[:10]}"
+    try:
+        loop = asyncio.get_running_loop()
+        transport, _ = await loop.create_datagram_endpoint(
+            asyncio.DatagramProtocol, remote_addr=("127.0.0.1", port))
+        try:
+            transport.sendto(
+                f"<134>1 2026-09-15T12:00:03Z fw-01 sshd 9 ID9 - {token}".encode())
+        finally:
+            transport.close()
+
+        deadline = loop.time() + 25.0
+        row = None
+        while loop.time() < deadline:
+            async with AsyncSessionLocal() as db:
+                row = (await db.execute(select(SyslogEvent).where(
+                    SyslogEvent.raw.like(f"%{token}%")))).scalars().first()
+            if row is not None:
+                break
+            await asyncio.sleep(0.5)
+
+        assert row is not None, "il datagramma non è finito in syslog_events"
+        # Il PRI è l'unica severità affidabile di un device senza JSON.
+        assert row.facility == 16          # 134 // 8 = local0
+        assert row.severity == 6           # 134 % 8  = info
+        assert row.hostname == "fw-01"
+        assert row.app_name == "sshd"
+        assert token in (row.message or "")
+        assert await _wait_for_stat(listener, "syslog_rows", 1) >= 1
+    finally:
+        await listener.stop()
+        async with AsyncSessionLocal() as db:
+            await db.execute(delete(SyslogEvent).where(
+                SyslogEvent.raw.like(f"%{token}%")))
+            await db.commit()
 
 
 async def test_listener_health_is_exposed_while_running():

@@ -16,6 +16,26 @@ from app.core.config import settings
 from app.services.anomaly_engine import anomaly_engine
 
 logger = get_logger(__name__)
+
+_LAB_ALLOW_CACHE: tuple[str, frozenset[str]] | None = None
+
+
+def _lab_ignored(process_name: str | None) -> bool:
+    """True se il profilo lab dichiara normale questo processo.
+
+    Lista vuota = nessun effetto (default, produzione). Il nome resta nei log
+    e nelle metriche: non si nasconde il traffico, si evita solo che il tooling
+    del lab diventi un alert. La lettura e' cachata per non parsare la stringa
+    a ogni evento.
+    """
+    global _LAB_ALLOW_CACHE
+    raw = (getattr(settings, "LAB_PROCESS_ALLOWLIST", "") or "").strip()
+    if not raw:
+        return False
+    if _LAB_ALLOW_CACHE is None or _LAB_ALLOW_CACHE[0] != raw:
+        _LAB_ALLOW_CACHE = (raw, frozenset(
+            part.strip().lower() for part in raw.split(",") if part.strip()))
+    return (process_name or "").strip().lower() in _LAB_ALLOW_CACHE[1]
 redis_client = redis.from_url(settings.REDIS_URL, decode_responses=True)
 
 # `last_seen` e' un heartbeat, non un contatore: scriverlo a ogni evento
@@ -78,6 +98,8 @@ async def record_triage_mute(agent_id: Any, alert: Alert) -> int:
 
 
 async def _skip_new_alert(agent_id: Any, alert: Alert) -> bool:
+    if _lab_ignored(getattr(alert, "process_name", None)):
+        return True
     from app.services.alert_policy import triage_mute_fingerprint
 
     fp = triage_mute_fingerprint(alert)
@@ -93,7 +115,7 @@ _TELEMETRY_LIST_FIELDS = ("processes", "users", "network_flows")
 _TELEMETRY_LIST_MAX_ITEMS = 500
 _TELEMETRY_JSON_MAX_BYTES = 65536
 _CAPABILITIES_MAX_BYTES = 8192
-# Anomalie NodeTrace strutturate (dict con evidence): l'agente nuovo manda
+# Anomalie host strutturate (dict con evidence): l'agente nuovo manda
 # oggetti, quindi servono bound propri — la lista finisce in Alert.evidence.
 _ANOMALY_MAX_ITEMS = 50
 _ANOMALY_MAX_BYTES = 4096
@@ -122,6 +144,22 @@ def _bound_telemetry_data(data: Dict[str, Any]) -> Dict[str, Any]:
     return data
 
 
+def _sample_timestamp(value: Any) -> Any:
+    """Timestamp del campione, se l'evento lo porta con sé.
+
+    Una riga Telemetry deve descrivere QUANDO il campione è stato preso, non
+    quando è arrivato. Senza questo, un evento ri-giocato dall'outbox sembra
+    telemetria fresca e il grafico mostra sempre lo stesso punto.
+    """
+    from datetime import datetime, timezone
+
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
+    return None
+
+
 def _proc_str(entry: Any, *keys: str, default: str = "unknown") -> str:
     """Stringa sicura da entry processo di forma qualsiasi (audit: vecchi
     agent inviano {"name": {...}} annidato e il dict finiva in Alert
@@ -146,6 +184,9 @@ def _proc_str(entry: Any, *keys: str, default: str = "unknown") -> str:
 async def process_telemetry(
     db: AsyncSession, agent_id: Any, data: Dict[str, Any], agent: Any = None
 ):
+    # I tag comportamentali sono gestiti anche per eventi senza
+    # event_type=PROCESS_CREATED: l'import deve stare qui, non dentro quel ramo.
+    from app.services.execution_trust import should_skip_behavioral_tag
     # Audit L1: solo gli alert creati DA QUESTO evento alimentano i playbook.
     # Prima si ripescavano i 5 alert più recenti dell'agente a ogni telemetria:
     # un alert non risolto ri-attivava il playbook ogni 60s (cooldown scaduto),
@@ -154,23 +195,35 @@ async def process_telemetry(
 
     # 1. Store raw telemetry (bounded: vedi _bound_telemetry_data)
     data = _bound_telemetry_data(data)
-    telemetry = Telemetry(
-        device_id=agent_id,
-        cpu_usage=data.get("cpu_usage"),
-        ram_usage=data.get("ram_usage"),
-        disk_free=data.get("disk_free"),
-        disk_total=data.get("disk_total"),
-        network_sent=data.get("network_sent"),
-        network_received=data.get("network_received"),
-        processes={"list": data.get("processes")} if isinstance(data.get("processes"), list) else data.get("processes"),
-        ip_local=data.get("ip_local"),
-        ip_public=data.get("ip_public"),
-        geo_country=data.get("geo_country"),
-        geo_city=data.get("geo_city"),
-        users=data.get("users"),
-        network_flows=data.get("network_flows")
-    )
-    db.add(telemetry)
+    # Una riga Telemetry è un campione host. Heartbeat ed eventi di processo
+    # non portano cpu/ram: salvarli come righe vuote riempiva la tabella
+    # (2,28 M righe/giorno, 11 GB su un solo host) e faceva scadere la
+    # finestra di /telemetry/recent a pochi secondi, perché quella query legge
+    # le righe più recenti senza guardare il contenuto. Il consumatore Redis
+    # applica già la stessa regola; qui mancava.
+    sample = None
+    if data.get("cpu_usage") is not None or data.get("ram_usage") is not None:
+        fields = dict(
+            device_id=agent_id,
+            cpu_usage=data.get("cpu_usage"),
+            ram_usage=data.get("ram_usage"),
+            disk_free=data.get("disk_free"),
+            disk_total=data.get("disk_total"),
+            network_sent=data.get("network_sent"),
+            network_received=data.get("network_received"),
+            processes={"list": data.get("processes")} if isinstance(data.get("processes"), list) else data.get("processes"),
+            ip_local=data.get("ip_local"),
+            ip_public=data.get("ip_public"),
+            geo_country=data.get("geo_country"),
+            geo_city=data.get("geo_city"),
+            users=data.get("users"),
+            network_flows=data.get("network_flows"),
+        )
+        sample_ts = _sample_timestamp(data.get("timestamp"))
+        if sample_ts is not None:
+            fields["timestamp"] = sample_ts
+        sample = Telemetry(**fields)
+        db.add(sample)
 
     # 1.b Update or create Agent record so UI list and stats remain consistent.
     # L'endpoint ha già autenticato l'Agent nella stessa sessione: riusarlo
@@ -213,7 +266,7 @@ async def process_telemetry(
                 hostname=data.get("hostname") or None,
                 ip_address=data.get("ip_address") or None,
                 os_type=data.get("os") or data.get("os_type") or None,
-                agent_type=data.get("agent_type") or "nodetrace",
+                agent_type=data.get("agent_type") or "unified",
                 last_seen=now
             )
             db.add(agent)
@@ -402,6 +455,9 @@ async def process_telemetry(
                 should_skip_known_signed_app_path,
                 should_skip_trusted_noisy_rule,
             )
+            from app.services.execution_trust import (
+                should_skip_dev_host_activity,
+            )
             trusted = is_signed_verified(event)
 
             for rule in ALL_RULES:
@@ -425,6 +481,14 @@ async def process_telemetry(
                         ):
                             logger.info(
                                 "Trusted-suppressed %s su %s (firmato)",
+                                rule_result.rule_id, event.process_name)
+                        elif should_skip_dev_host_activity(
+                            rule_result.rule_id, event
+                        ):
+                            # IDE firmato che lancia una shell con un
+                            # comando normale: evidenza log-only, non alert.
+                            logger.debug(
+                                "Dev-host suppressed %s su %s",
                                 rule_result.rule_id, event.process_name)
                         else:
                             triggered_rules.append(rule_result)
@@ -499,7 +563,7 @@ async def process_telemetry(
         except Exception as e:
             logger.error("Failed to process static rules for event: %s", str(e))
 
-    # 5. Agent-Side Behavioral Tags (from Aegis-Guard) & Anomalies (from NodeTrace)
+    # 5. Tag comportamentali dell'endpoint e anomalie del sensore host
     def _looks_like_ip(value: str) -> bool:
         """IPv4/IPv6 riconoscibile: per gli anomaly-as-string decide se il
         payload dopo i ':' e' un endpoint (NON un nome processo — bug per cui
@@ -545,6 +609,10 @@ async def process_telemetry(
                        _ANOMALY_MAX_ITEMS, len(_raw_anomalies))
 
     for tag in behavioral_tags:
+        if should_skip_behavioral_tag(tag, data):
+            logger.debug("Dev-host behavioral tag ignored: %s on %s",
+                         tag, data.get('process_name'))
+            continue
         mapping = BEHAVIORAL_TAG_MITRE.get(tag)
         severity, tactic, technique_id, technique_name = mapping if mapping else ("MEDIUM", "Unknown", None, tag)
         sup_key = f"btag:{tag}:{data.get('process_name', 'unknown')}"
@@ -567,7 +635,7 @@ async def process_telemetry(
                 # Evidence strutturata: il triage legge i fatti (CLI completa,
                 # lineage, path) senza doverli parsare dalla description.
                 evidence={
-                    "source": "aegis-guard",
+                    "source": "endpoint-sensor",
                     "tag": tag,
                     "command_line": cmd_line,
                     "pid": data.get("pid"),
@@ -589,7 +657,7 @@ async def process_telemetry(
         # per HIGH_CONNECTION_COUNT_TO_IP metteva L'IP nel campo process_name.
         if isinstance(anomaly, dict):
             tag_key = str(anomaly.get("type") or "unknown").strip()
-            ev = {"source": "nodetrace", **anomaly}
+            ev = {"source": "host-sensor", **anomaly}
             proc = anomaly.get("process") or anomaly.get("process_name")
             ip = anomaly.get("ip")
             count = anomaly.get("connection_count")
@@ -601,18 +669,18 @@ async def process_telemetry(
                         f"{o.get('name')}({o.get('connections')})" for o in owners[:3])
             else:
                 detail = f"{tag_key}: {proc or anomaly.get('endpoint') or 'system'}"
-            desc = f"[NodeTrace Heuristic] {detail}"
+            desc = f"[Host Sensor] {detail}"
         elif isinstance(anomaly, str):
             tag_key = anomaly.split(":")[0].strip()
             payload = anomaly.split(":", 1)[1].strip() if ":" in anomaly else ""
-            ev = {"source": "nodetrace", "tag": tag_key, "detail": payload}
+            ev = {"source": "host-sensor", "tag": tag_key, "detail": payload}
             proc = payload if payload and not _looks_like_ip(payload) else None
             ip = payload if _looks_like_ip(payload) else None
             if ip:
                 detail = f"{tag_key}: {ip}"
             else:
                 detail = f"{tag_key}: {proc or 'system'}"
-            desc = f"[NodeTrace Heuristic] {anomaly}"
+            desc = f"[Host Sensor] {anomaly}"
         else:
             continue
         mapping = BEHAVIORAL_TAG_MITRE.get(tag_key)
@@ -636,7 +704,7 @@ async def process_telemetry(
             if not await _skip_new_alert(agent_id, alert):
                 db.add(alert)
                 created_alerts.append(alert)
-                logger.warning("NODETRACE_ANOMALY alert: agent=%s | %s", agent_id, detail)
+                logger.warning("HOST_ANOMALY alert: agent=%s | %s", agent_id, detail)
 
     # 6. Eventi file (FIM) e match YARA: stessi effetti della pipeline batch
     # (alert MITRE + evento OCSF in Log Search). Prima non erano gestiti QUI:

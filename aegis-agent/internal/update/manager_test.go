@@ -7,6 +7,9 @@ import (
 )
 
 const interopPub = "l2EBppcwnLG+lH4IW/2QB0iC3mxiMHmpWP+ty2nGWCg="
+// Stesso vettore gold di aegis-brain/tests/test_pki.py: il nome dell'artefatto
+// e' "aegis-guard-3.0.1.zip" e la firma copre quei byte esatti. Rinomare qui
+// senza rifirmare rende il vettore invalido (era il test rosso).
 const interopManifest = `{"artifacts":[{"name":"aegis-guard-3.0.1.zip","sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}],"key_id":"aegis-manifest-v1"}`
 const interopSig = "2c39d931ed3accac06e98b5d55a0d726d21eadc7727f0f79aa2a7fcb1d69fcaf96f4627fef934b595bca1842733b4261d891beb18b3bb336d12e7a31bcb1d606"
 

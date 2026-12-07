@@ -15,16 +15,23 @@ import (
 )
 
 type fakeSender struct {
-	mu       sync.Mutex
-	batches  [][][]byte
-	ones     [][]byte
-	err      error
-	failNext int
+	mu            sync.Mutex
+	batches       [][][]byte
+	ones          [][]byte
+	err           error
+	failNext      int
+	failFromBatch int // >0: ritarda l'errore fino al batch numero N
 }
 
 func (f *fakeSender) SendBatch(ctx context.Context, events [][]byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.failFromBatch > 0 {
+		f.failFromBatch--
+		if f.failFromBatch == 0 {
+			return f.err
+		}
+	}
 	if f.failNext > 0 {
 		f.failNext--
 		return f.err
@@ -96,6 +103,87 @@ func TestTransientFailureSpoolsAndReplays(t *testing.T) {
 	}
 	if o.Stats().Replayed != 1 || o.Stats().Sent != 1 || len(sender.batches) != 1 {
 		t.Fatalf("stats=%+v batches=%d", o.Stats(), len(sender.batches))
+	}
+}
+
+func TestSpoolReplayDrainsLargerThanOneBatch(t *testing.T) {
+	// Regressione: lo spool veniva svuotato solo quando entrava tutto in un
+	// batch di replay. Con più record, ogni flush rimandava la STESSA testa per
+	// sempre (misurato live: 670 eventi duplicati al secondo su un host).
+	path := filepath.Join(t.TempDir(), "events.spool")
+	sp, err := spool.New(path, "secret", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const total = 250
+	for i := 0; i < total; i++ {
+		if err := sp.Append([]byte(fmt.Sprintf(`{"n":%d}`, i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sender := &fakeSender{}
+	o := New(sender, sp, nil)
+	o.replayLimit = 100
+	if err := o.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	delivered := 0
+	for _, batch := range sender.batches {
+		delivered += len(batch)
+	}
+	if delivered != total {
+		t.Fatalf("delivered = %d, want %d", delivered, total)
+	}
+	remaining, err := sp.ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 0 {
+		t.Fatalf("spool still holds %d records", len(remaining))
+	}
+	before := len(sender.batches)
+	if err := o.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(sender.batches) != before {
+		t.Fatalf("second flush resent %d batches", len(sender.batches)-before)
+	}
+}
+
+func TestSpoolReplayKeepsUndeliveredRecords(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.spool")
+	sp, err := spool.New(path, "secret", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 250; i++ {
+		if err := sp.Append([]byte(fmt.Sprintf(`{"n":%d}`, i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sender := &fakeSender{err: &transport.HTTPError{StatusCode: http.StatusInternalServerError}, failFromBatch: 2}
+	o := New(sender, sp, nil)
+	o.replayLimit = 100
+	if err := o.Flush(context.Background()); err == nil {
+		t.Fatal("atteso l'errore del secondo batch")
+	}
+	remaining, err := sp.ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 150 {
+		t.Fatalf("remaining = %d, want 150 (solo i primi 100 consegnati)", len(remaining))
+	}
+	sender.err = nil
+	if err := o.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	remaining, err = sp.ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 0 {
+		t.Fatalf("spool still holds %d records after resume", len(remaining))
 	}
 }
 

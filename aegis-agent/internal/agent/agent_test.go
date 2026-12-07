@@ -208,7 +208,7 @@ func TestEnsureGuardIdentityEnrollsAndPersistsSecret(t *testing.T) {
 	if enrollCalls.Load() != 1 {
 		t.Fatalf("enrollment chiamato %d volte", enrollCalls.Load())
 	}
-	if received.AgentType != "aegis-guard" || received.EnrollKey != "guard-enroll-key" {
+	if received.AgentType != "unified" || received.EnrollKey != "guard-enroll-key" {
 		t.Fatalf("payload enrollment = %+v", received)
 	}
 	secret, err := identity.NewSecretStore(cfg.SecretFile).Load()
@@ -221,7 +221,7 @@ func TestEnsureGuardIdentityEnrollsAndPersistsSecret(t *testing.T) {
 	if client.AgentID != "guard-1" || client.Token != "guard-secret" {
 		t.Fatalf("credenziali client = id=%q token=%q", client.AgentID, client.Token)
 	}
-	if cfg.AgentType() != "aegis-guard" {
+	if cfg.AgentType() != "unified" {
 		t.Fatalf("agent type = %q", cfg.AgentType())
 	}
 }
@@ -314,7 +314,7 @@ func TestGuardRunOnceReportsLegacyEvents(t *testing.T) {
 		t.Fatalf("cpu_usage = %v", metrics["cpu_usage"])
 	}
 	capabilities, _ := metrics["capabilities"].(map[string]any)
-	if capabilities["agent_type"] != "aegis-guard" {
+	if capabilities["agent_type"] != "unified" {
 		t.Fatalf("capabilities = %+v", capabilities)
 	}
 }
@@ -414,20 +414,23 @@ func TestUnifiedEnrollmentUsesUnifiedAgentType(t *testing.T) {
 	}
 }
 
-func TestEnsureIdentityEnrollsWhenTokenMissing(t *testing.T) {
-	var received transport.RegisterRequest
+func TestEnsureIdentityEnrollsSensorThroughModernEndpoint(t *testing.T) {
+	// Il profilo sensor usava /api/v1/register, rimosso nella 5.0: il test
+	// vecchio certificava una rotta che il brain non serve piu'.
+	var received transport.EnrollGuardRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/register" {
+		if r.URL.Path != "/api/v1/enroll/enroll" {
 			t.Errorf("path = %s", r.URL.Path)
 		}
 		if err := json.NewDecoder(r.Body).Decode(&received); err != nil {
 			t.Fatal(err)
 		}
-		_, _ = w.Write([]byte(`{"device_id":"device-new","device_token":"nt-new","status":"registered"}`))
+		_, _ = w.Write([]byte(`{"agent_id":"device-new","agent_secret":"nt-new"}`))
 	}))
 	defer server.Close()
 
 	cfg := testConfig(server.URL)
+	cfg.GuardEnrollURL = server.URL + "/api/v1/enroll/enroll"
 	cfg.EnrollKey = "enroll-key"
 	tokenPath := filepath.Join(t.TempDir(), "token.json")
 	client := transport.New(server.Client())
@@ -436,8 +439,8 @@ func TestEnsureIdentityEnrollsWhenTokenMissing(t *testing.T) {
 	if err := a.EnsureIdentity(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if received.AgentType != "nodetrace" || received.EnrollKey != "enroll-key" {
-		t.Fatalf("register payload = %+v", received)
+	if received.AgentType != "unified" || received.EnrollKey != "enroll-key" {
+		t.Fatalf("enroll payload = %+v", received)
 	}
 	token, err := identity.NewStore(tokenPath).Load()
 	if err != nil {

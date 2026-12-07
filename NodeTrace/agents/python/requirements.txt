@@ -1,4 +1,0 @@
-psutil==7.2.2
-requests==2.34.2
-# mTLS device identity (chiave/CSR/TLS client). Obbligatoria per MTLS_MODE=required.
-cryptography==50.0.2

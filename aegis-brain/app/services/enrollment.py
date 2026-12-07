@@ -16,7 +16,8 @@ def token_target_hostname(token: EnrollToken | None) -> str:
 
 def _allowed_agent_types(token: EnrollToken) -> set[str]:
     if token.agent_type == "both":
-        return {"aegis-guard", "nodetrace"}
+        # Un solo binario: "both" resta accettato per i token gia' emessi.
+        return {"unified"}
     return {token.agent_type}
 
 

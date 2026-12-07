@@ -32,7 +32,7 @@ class AegisBrainUser(HttpUser):
     @task(7)
     def telemetry_report(self):
         """
-        Simulate Agent Telemetry Ingestion (NodeTrace).
+        Simulate Agent Telemetry Ingestion (unified agent).
         Stress tests Async DB and AnomalyEngine concurrency.
         """
         # Generate random metrics with occasional spikes

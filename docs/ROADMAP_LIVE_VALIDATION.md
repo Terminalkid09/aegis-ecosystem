@@ -226,6 +226,6 @@ delivery and not a claim that the current package starts before login.
 
 - `docs/RELEASE_GATE_4.3.md`
 - `docs/RELEASE_POLICY.md`
-- `docs/benchmarks/4.3/detection-quality.md`
+- `docs/archive/benchmarks-4.3/detection-quality.md`
 - `docs/archive/ARCHITECTURE_AEGIS_KRAKEN.md`
 - AP-126, AP-127 in YouTrack

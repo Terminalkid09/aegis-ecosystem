@@ -1,7 +1,7 @@
 """Endpoint di ingestione multi-sorgente.
 
 Due modi di autenticarsi, entrambi espliciti:
-- **X-Api-Key** (la stessa chiave usata da Aegis-Link) per shipper e
+- **X-Api-Key** (la stessa chiave usata dagli shipper) per shipper e
   integrazioni server-to-server;
 - **Bearer JWT** per la dashboard e per l'operatore che fa una prova.
 

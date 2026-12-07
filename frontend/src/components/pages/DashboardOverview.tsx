@@ -10,6 +10,7 @@ import {
 import { statsAPI, incidentsAPI, healthAPI } from '@/services/api'
 import { useAppStore } from '@/store/appStore'
 import { cn, formatDisk, timeAgo, asArray } from '@/lib/utils'
+import { fleetGroup, GROUP_LABEL } from '@/lib/fleetGroup'
 
 export default function DashboardOverview() {
   const { liveStats } = useAppStore()
@@ -30,7 +31,9 @@ export default function DashboardOverview() {
     // pesa ~8 KB per via dei blob network_flows/processes. Senza slim erano
     // 4,9 MB per richiesta ogni 15s, per dati che qui non si mostrano.
     queryFn: () => statsAPI.getRecentTelemetry({ limit: 600, slim: true }).then(r => asArray(r.data)),
-    refetchInterval: 15000,
+    // 5 s: il campione host arriva ogni 10 s, quindi il ritardo percepito
+    // scende da ~25 s (10 di campione + 15 di polling) a ~15 s.
+    refetchInterval: 5000,
   })
 
   const { data: activity = [] } = useQuery({
@@ -74,20 +77,31 @@ export default function DashboardOverview() {
     return { label: 'NORMAL', color: 'text-emerald-400', glow: 'shadow-emerald-500/20', bg: 'from-emerald-950/60 to-emerald-900/20 border-emerald-800/40' }
   }, [stats])
 
-  // Ogni campione con host, in ordine di tempo. Il filtro sul null non basta:
-  // un valore non numerico finiva come "NaN" sulla Y, quindi si valida qui.
-  const telemetryRows = useMemo(() =>
-    (telemetry as any[])
+  // Ogni campione con host, in ordine di tempo. Una riga senza host
+  // cpu/ram (es. un evento di processo) eredita l'ultimo valore noto del
+  // host: Number(null) sarebbe 0, e 0 nelle medie dei bucket deforma la
+  // serie. Il filtro sul null non basta: un valore non numerico finiva come
+  // "NaN" sulla Y, quindi si valida qui.
+  const telemetryRows = useMemo(() => {
+    const rows = (telemetry as any[])
       .map(t => ({
         ts: new Date(t.timestamp).getTime(),
         host: t.hostname || t.agent_id || 'unknown',
-        cpu: Number(t.cpu_usage),
-        ram: Number(t.ram_usage),
+        cpu: t.cpu_usage,
+        ram: t.ram_usage,
       }))
-      .filter(r => Number.isFinite(r.ts) && Number.isFinite(r.cpu) && Number.isFinite(r.ram))
-      .sort((a, b) => a.ts - b.ts),
-    [telemetry]
-  )
+      .filter(r => Number.isFinite(r.ts));
+    const last = new Map<string, { cpu: number | null; ram: number | null }>();
+    for (const r of rows.sort((a, b) => a.ts - b.ts)) {
+      const known = last.get(r.host) || { cpu: null, ram: null };
+      if (typeof r.cpu === 'number') known.cpu = r.cpu;
+      if (typeof r.ram === 'number') known.ram = r.ram;
+      r.cpu = known.cpu;
+      r.ram = known.ram;
+      last.set(r.host, known);
+    }
+    return rows.filter(r => Number.isFinite(r.cpu) && Number.isFinite(r.ram));
+  }, [telemetry])
 
   // Host presenti, dal più attivo: senza questa lista non si può dire a chi
   // appartiene una linea, e con più agenti una serie sola è una bugia.
@@ -183,17 +197,24 @@ export default function DashboardOverview() {
       return { name, status, color }
     })
   }, [healthData])
-  const riskBySite = useMemo(() => {
+  // Punteggio di rischio per TIPOLOGIA di agente (unified / sensor only /
+  // other), non per un campo "site" che non e' ne' un luogo verificato ne' un
+  // asset: offline/isolato pesa 3, stale 1, incidente aperto 5/3/1 con la
+  // gravita'. E' un indice operativo, non una misura di esposizione.
+  const riskByGroup = useMemo(() => {
     const m: Record<string, number> = {}
     ;(agents as any[]).forEach((a: any) => {
-      const s = a.site || 'default'
-      if (a.status === 'offline' || a.isolated) m[s] = (m[s] || 0) + 3
-      else if (a.status === 'stale') m[s] = (m[s] || 0) + 1
+      const g = GROUP_LABEL[fleetGroup(a)]
+      if (a.status === 'offline' || a.isolated) m[g] = (m[g] || 0) + 3
+      else if (a.status === 'stale') m[g] = (m[g] || 0) + 1
     })
     ;(incidents as any[]).forEach((inc: any) => {
       if (inc.status === 'open' || inc.status === 'investigating') {
-        const s = inc.agent_id ? ((agents as any[]).find((a: any) => a.agent_id === inc.agent_id)?.site || 'default') : 'default'
-        m[s] = (m[s] || 0) + (inc.severity === 'CRITICAL' ? 5 : inc.severity === 'HIGH' ? 3 : 1)
+        const agent = inc.agent_id
+          ? (agents as any[]).find((a: any) => a.agent_id === inc.agent_id)
+          : null
+        const g = agent ? GROUP_LABEL[fleetGroup(agent)] : GROUP_LABEL.other
+        m[g] = (m[g] || 0) + (inc.severity === 'CRITICAL' ? 5 : inc.severity === 'HIGH' ? 3 : 1)
       }
     })
     return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 5)
@@ -269,9 +290,9 @@ export default function DashboardOverview() {
           <p className="text-sm font-mono text-white mt-1">{(incidents as any[]).filter((i: any) => i.status === 'open' || i.status === 'investigating').length}</p>
         </div>
         <div className="card p-3">
-          <p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Risk by site</p>
+          <p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]" title="Indice operativo per tipologia: offline/isolato 3, stale 1, incidente aperto 5/3/1 secondo la gravita'">Risk by group</p>
           <div className="text-xs font-mono text-white mt-1 space-y-0.5">
-            {riskBySite.length === 0 ? <span className="text-[hsl(var(--muted-foreground))]">—</span> : riskBySite.map(([s, v]) => (
+            {riskByGroup.length === 0 ? <span className="text-[hsl(var(--muted-foreground))]">—</span> : riskByGroup.map(([s, v]) => (
               <div key={s} className="flex justify-between"><span>{s}</span><span className={cn(v > 5 ? 'text-red-400' : v > 2 ? 'text-yellow-400' : 'text-emerald-400')}>{v}</span></div>
             ))}
           </div>
@@ -417,8 +438,8 @@ export default function DashboardOverview() {
                   <p className="text-[10px] text-[hsl(var(--muted-foreground))] uppercase">{row.agent_type || 'agent'}</p>
                 </div>
                 <div className="flex items-center gap-2 text-xs shrink-0">
-                  <span className="text-cyan-400">{Number(row.cpu_usage ?? 0).toFixed(0)}% CPU</span>
-                  <span className="text-purple-400">{Number(row.ram_usage ?? 0).toFixed(0)}% RAM</span>
+                  <span className="text-cyan-400">{typeof row.cpu_usage === 'number' ? `${row.cpu_usage.toFixed(0)}% CPU` : '-'}</span>
+                  <span className="text-purple-400">{typeof row.ram_usage === 'number' ? `${row.ram_usage.toFixed(0)}% RAM` : '-'}</span>
                   <span className="text-[hsl(var(--muted-foreground))]">{formatDisk(row.disk_free)}</span>
                 </div>
               </div>

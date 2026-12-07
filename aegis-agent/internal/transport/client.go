@@ -251,7 +251,7 @@ func (c *Client) commandsURL(ctx context.Context, endpoint, deviceID string) ([]
 		return nil, fmt.Errorf("device_id mancante")
 	}
 	q := u.Query()
-	// Guard's legacy endpoint uses X-Agent-Id; NodeTrace needs device_id.
+	// Guard's legacy endpoint uses X-Agent-Id; unified agent needs device_id.
 	if q.Get("agent_id") == "" {
 		q.Set("device_id", deviceID)
 	}

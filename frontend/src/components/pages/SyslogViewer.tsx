@@ -21,7 +21,7 @@ export default function SyslogViewer() {
           <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
             <Activity className="text-purple-400" /> Syslog Events
           </h1>
-          <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">Centralized network telemetry via UDP 1514.</p>
+          <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">Centralized network telemetry from devices that speak syslog (RFC 5424/3164).</p>
         </div>
         <button 
           onClick={() => qc.invalidateQueries({ queryKey: ['syslog-events'] })}
@@ -42,7 +42,7 @@ export default function SyslogViewer() {
         ) : events.length === 0 ? (
           <div className="py-16 text-center text-[hsl(var(--muted-foreground))] italic border border-dashed border-[hsl(var(--border))] rounded-lg m-4 bg-[hsl(var(--secondary)/0.5)]">
             <Activity size={32} className="mx-auto mb-3 opacity-20 text-purple-400" />
-            No syslog events received yet. Ensure aegis-link is forwarding syslog on UDP 1514.
+            No syslog events received yet. Enable SYSLOG_ENABLED in the Brain and point the device at its syslog port.
           </div>
         ) : (
           <div className="overflow-x-auto">

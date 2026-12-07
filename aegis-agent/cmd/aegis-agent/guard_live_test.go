@@ -224,7 +224,7 @@ func TestLiveGuardAgainstFakeBrain(t *testing.T) {
 		}
 	}
 	if _, err := os.Stat(filepath.Join(home, "config.json")); !os.IsNotExist(err) {
-		t.Fatalf("il test deve partire senza config.json NodeTrace (err=%v)", err)
+		t.Fatalf("il test deve partire senza config.json unified agent (err=%v)", err)
 	}
 	t.Logf("guard live: csr=%d heartbeats=%d metrics=%d reports=%d commands=%d acks=%d cert=%d",
 		counters.csr.Load(), counters.heartbeats.Load(), counters.metrics.Load(),

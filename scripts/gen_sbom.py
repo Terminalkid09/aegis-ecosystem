@@ -2,8 +2,7 @@
 """SBOM manifest-derived (audit F5).
 
 Genera sbom.cyclonedx.json (CycloneDX 1.6 minimale, stdlib-only) dai manifest
-dichiarati: requirements.txt (pip), package.json (npm), pom.xml (maven, solo
-dipendenze dirette con versione letterale).
+dichiarati: requirements.txt (pip) e package.json (npm).
 
 Limite onesto: questa SBOM descrive i manifest, NON gli image layer.
 La SBOM image-layer richiede `trivy image --format cyclonedx` (Trivy non
@@ -56,38 +55,12 @@ def npm_components():
     return comps
 
 
-def maven_components():
-    comps = []
-    for mod in ("aegis-guard", "aegis-link"):
-        path = os.path.join(REPO, mod, "pom.xml")
-        try:
-            with open(path, encoding="utf-8") as f:
-                pom = f.read()
-        except FileNotFoundError:
-            continue
-        props = dict(re.findall(r"<([\w.\-]+)>([^<>]+)</\1>", pom))
-        for group, artifact, version in re.findall(
-                r"<dependency>.*?<groupId>(.*?)</groupId>.*?<artifactId>(.*?)</artifactId>"
-                r".*?<version>(.*?)</version>.*?</dependency>", pom, re.S):
-            v = version.strip()
-            if v.startswith("${") and v.endswith("}"):
-                v = props.get(v[2:-1], v)
-            if "$" in v:  # versione non risolvibile offline: skip onesto
-                continue
-            comps.append({
-                "type": "library", "name": f"{group.strip()}:{artifact.strip()}",
-                "version": v.strip(),
-                "purl": f"pkg:maven/{group.strip()}/{artifact.strip()}@{v.strip()}",
-                "scope": "required", "evidence": f"{mod}/pom.xml",
-            })
-    return comps
-
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.join(REPO, "sbom.cyclonedx.json"))
     args = ap.parse_args()
-    components = pip_components() + npm_components() + maven_components()
+    components = pip_components() + npm_components()
     # Dedup per (name, version)
     seen, uniq = set(), []
     for c in components:

@@ -166,10 +166,6 @@ function Build-AegisPayload {
                        ".ruff_cache", ".mypy_cache", "htmlcov", ".git", ".github") `
         -ExcludeFiles @(".coverage")
 
-    Copy-Tree (Join-Path $root "aegis-link") (Join-Path $aegis "aegis-link") `
-        -ExcludeDirs @("target", "test", ".git", ".github") `
-        -ExcludeFiles @("link-test.log")
-
     Copy-Tree (Join-Path $root "frontend") (Join-Path $aegis "frontend") `
         -ExcludeDirs @("node_modules", "dist", "test-results", "e2e", ".vite", ".cache",
                        "coverage", ".git", ".github") `

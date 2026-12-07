@@ -377,7 +377,7 @@ async def test_agent(db_session):
         agent_id=uuid.uuid4(),
         hostname="test-host",
         os_type="linux",
-        agent_type="nodetrace",
+        agent_type="unified",
         device_token_hash=hash_password("agent-secret"),
     )
     db_session.add(agent)

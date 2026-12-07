@@ -356,7 +356,7 @@ async def get_recent_telemetry(
     stmt = (
         select(Telemetry, Agent)
         .join(Agent, Telemetry.device_id == Agent.agent_id)
-        .filter(Agent.agent_type.in_(["nodetrace", "NodeTrace", "unified"])) # Unified is one host/one agent
+        .filter(Agent.agent_type.in_(["unified"]))  # one host, one agent record
     )
     if agent_id:
         stmt = stmt.where(Telemetry.device_id == agent_id)
@@ -409,12 +409,14 @@ async def get_activity(
 
     activity = []
     for telemetry, agent in telemetry_result.all():
+        cpu_s = f"{telemetry.cpu_usage:.1f}%" if telemetry.cpu_usage is not None else "n/a"
+        ram_s = f"{telemetry.ram_usage:.1f}%" if telemetry.ram_usage is not None else "n/a"
         activity.append({
             "type": "telemetry",
             "timestamp": telemetry.timestamp,
             "agent_id": str(telemetry.device_id),
             "hostname": agent.hostname,
-            "summary": f"Telemetry OK: CPU {telemetry.cpu_usage or 0:.1f}% / RAM {telemetry.ram_usage or 0:.1f}%"
+            "summary": f"Telemetry OK: CPU {cpu_s} / RAM {ram_s}"
         })
     for alert, agent in alert_result.all():
         activity.append({
@@ -498,7 +500,8 @@ async def agent_report(request: Request, payload: EventSchema, db: AsyncSession 
     inc("aegis_events_received_total", 1, f'agent="{agent.agent_id}",type="{payload.event_type}"')
     if not await ingest_rate_guard.allow_async(str(agent.agent_id)):
         inc("aegis_events_dropped_total", 1, f'reason="rate_limited",agent="{agent.agent_id}"')
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="rate exceeded")
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                            detail="rate exceeded", headers={"Retry-After": "5"})
     if str(agent.agent_id) != payload.agent_id:
         inc("aegis_agent_errors_total", 1, f'agent="{agent.agent_id}",error="agent_id_mismatch"')
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Agent ID mismatch")
@@ -508,7 +511,12 @@ async def agent_report(request: Request, payload: EventSchema, db: AsyncSession 
     validate_age_header(request, payload.timestamp)
     # M1/M4: dedup persistita (Redis + memoria) sopravvive a reboot/worker.
     event_dedup.SEQ.observe(payload.agent_id, payload.boot_id, payload.seq)
-    if await event_dedup.is_duplicate(payload.agent_id, payload.event_id):
+    # Gli eventi Guard (heartbeat, METRICS_REPORT) non portano event_id e
+    # l'outbox li rigioca identici quando la rete cade: senza una chiave
+    # stabile ogni replay era un evento nuovo, salvato con l'ora
+    # dell'inserimento invece di quella del campione.
+    event_key = payload.event_id or event_dedup.fingerprint(payload.model_dump())
+    if await event_dedup.is_duplicate(payload.agent_id, event_key):
         inc("aegis_events_duplicate_total", 1, f'agent="{agent.agent_id}"')
         return {"status": "duplicate"}
     try:
@@ -554,9 +562,16 @@ async def agent_report_batch(
     agent_ref = str(agent_id)
     from app.core.age_validation import validate_age_header
     inc("aegis_events_received_total", len(payload), f'agent="{agent_ref}",type="batch"')
+    if ingest_rate_guard.batch_exceeds_budget(len(payload)):
+        inc("aegis_events_dropped_total", len(payload), f'reason="batch_too_large",agent="{agent_ref}"')
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=(f"batch too large: {len(payload)} events, max "
+                    f"{ingest_rate_guard.events_per_min} per report"))
     if not await ingest_rate_guard.allow_async(agent_ref, len(payload)):
         inc("aegis_events_dropped_total", len(payload), f'reason="rate_limited",agent="{agent_ref}"')
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="rate exceeded")
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                            detail="rate exceeded", headers={"Retry-After": "5"})
     for raw in payload:
         try:
             item = EventSchema.model_validate(raw)
@@ -578,7 +593,8 @@ async def agent_report_batch(
             inc("aegis_events_dropped_total", 1, f'reason="stale_event",agent="{agent_ref}"')
             continue
         event_dedup.SEQ.observe(item.agent_id, item.boot_id, item.seq)
-        if await event_dedup.is_duplicate(item.agent_id, item.event_id):
+        event_key = item.event_id or event_dedup.fingerprint(item.model_dump())
+        if await event_dedup.is_duplicate(item.agent_id, event_key):
             duplicates += 1
             inc("aegis_events_duplicate_total", 1, f'agent="{agent_ref}"')
             continue
@@ -629,12 +645,8 @@ async def agent_heartbeat(data: dict, db: AsyncSession = Depends(get_db), agent:
             r = await db.execute(select(DiscoveredHost).where(DiscoveredHost.ip_address == agent.ip_address))
             host = r.scalars().first()
             if host:
-                threshold_ok = True  # just heartbeated -> active
-                if (agent.agent_type or "").lower() in ("aegis-guard", "unified"):
-                    host.guard_status = "active" if threshold_ok else host.guard_status
-                if (agent.agent_type or "").lower() in ("nodetrace", "unified"):
-                    host.nodetrace_status = "active" if threshold_ok else host.nodetrace_status
                 host.last_seen = datetime.now(timezone.utc)
+                host.status = "reachable"
     except Exception:
         pass  # never break heartbeat on sync errors
     # T1/W0: unico scrittore di aegis_sensor_state. Emette solo lo stato "1"

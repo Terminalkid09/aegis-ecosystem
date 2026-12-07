@@ -10,10 +10,9 @@ Fa tutto, nell'ordine:
   3. avvio piattaforma (compose) + attesa readiness + smoke API
   4. bootstrap admin: crea/promuove l'utente admin e stampa le credenziali
 
-Gli agenti endpoint non vengono piu' compilati o installati da questo script:
+Gli agenti endpoint non vengono compilati ne' installati da questo script:
 la 4.3 li installa dalla Deployment Manager con un token monouso e l'archivio
-unified pubblicato. Guard/NodeTrace restano solo nel sorgente per i 4.2.1
-gia' installati.
+unified pubblicato.
 
 Aggiornamento (dopo un git pull, o direttamente):
     python scripts/setup.py update
@@ -210,27 +209,6 @@ def ensure_env() -> str:
 
 # ------------------------------------------------------------------- build
 
-def agents_built() -> bool:
-    exe = os.path.join(REPO, "NodeTrace", "agents", "python", "dist",
-                       "nodetrace-agent", "nodetrace-agent.exe")
-    jar = os.path.join(REPO, "aegis-guard", "target", "aegis-guard.jar")
-    return os.path.isfile(exe) and os.path.isfile(jar)
-
-
-def build_agents() -> int:
-    if agents_built():
-        log("artefatti agenti gia' presenti: build saltata (usa --force-build per rifarla)")
-        return 0
-    if not IS_NT:
-        log("host non-Windows: salto la build degli agenti endpoint (Guard/NodeTrace girano su Windows)")
-        return 0
-    log("build agenti (PyInstaller + Maven + JRE + ETW): qualche minuto...")
-    r = run(["cmd", "/c", os.path.join(REPO, "build.bat")], timeout=1800)
-    if r.returncode != 0:
-        log(f"build.bat fallito:\n{(r.stdout or '')[-800:]}\n{(r.stderr or '')[-800:]}", "!")
-        return 1
-    return 0
-
 
 # ---------------------------------------------------------------- binaries
 # Due binari Windows che servono a due feature precise:
@@ -246,31 +224,18 @@ def build_agents() -> int:
 # Gli .exe sono in .gitignore: chi clona non li prende dal repo, li prende da
 # qui (o a mano). Vedi README, "optional extras".
 VENDOR_BINARIES: dict[str, dict] = {
-    "nssm": {
-        "url": "https://nssm.cc/release/nssm-2.24.zip",
-        "sha256": "727d1e42275c605e0f04aba98095c38a8e1e46def453cdffce42869428aa6743",
-        "member": "nssm-2.24/win64/nssm.exe",
-        "exe_sha256": "f689ee9af94b00e9e3f0bb072b34caaf207f32dcb4f5782fc9ca351df9a06c97",
-        "targets": [os.path.join(REPO, "aegis-guard", "install", "windows", "nssm.exe")],
-        "why": "servizi Windows per Guard e NodeTrace (autostart al boot)",
-        "manual": ("scarica https://nssm.cc/download, prendi win64/nssm.exe "
-                   "e copialo in aegis-guard/install/windows/"),
-    },
     "yara64": {
         "url": ("https://github.com/VirusTotal/yara/releases/download/v4.5.5/"
                 "yara-4.5.5-2368-win64.zip"),
         "sha256": "352396c8a3d9b31b157a4820abd3b9347fc934a2314cdda8a4f566a5570163e4",
         "member": "yara64.exe",
         "exe_sha256": "1c45eb279d820aba81fd41c22384428ebe44037cf5793be4b52a9d3b3df62b33",
-        # Sorgente per l'installer + copia nel workdir di Guard gia' in uso.
-        "targets": [
-            os.path.join(REPO, "aegis-guard", "install", "windows", "bin", "yara64.exe"),
-            os.path.join(REPO, "aegis-guard", "bin", "yara64.exe"),
-        ],
-        "why": "scansioni YARA on-demand sugli endpoint",
+        # L'agente cerca il motore in <home>/bin/yara64.exe.
+        "targets": [os.path.join(REPO, "aegis-agent", "bin", "yara64.exe")],
+        "why": "scansioni YARA on-demand dell'agente",
         "manual": ("scarica yara64.exe (win64, 4.5.x) da "
                    "https://github.com/VirusTotal/yara/releases e mettilo in "
-                   "aegis-guard/install/windows/bin/"),
+                   "aegis-agent/bin/"),
     },
 }
 
@@ -426,73 +391,6 @@ def bootstrap_pki() -> int:
     return 0
 
 
-def start_agents() -> int:
-    sys.path.insert(0, SCRIPTS)
-    import pilot
-    ok, detail = pilot.start_agents()
-    log(detail, "+" if ok else "!")
-    return 0 if ok else 1
-
-
-def is_elevated() -> bool:
-    """True solo se il processo puo' installare servizi Windows."""
-    if not IS_NT:
-        return False
-    try:
-        import ctypes
-        return bool(ctypes.windll.shell32.IsUserAnAdmin())
-    except Exception:
-        return False
-
-
-def install_agent_services() -> bool:
-    """Registra NodeTrace e Guard come SERVIZI Windows (autostart al boot).
-
-    Perche' qui e non nel .ps1 a parte: l'autostart e' una proprieta'
-    dell'installazione, non un passo manuale da ricordare. Il processo che
-    avvia gli agenti e' lo stesso che li rende persistenti — come per Guard,
-    che era gia' un servizio NSSM installato dall'installer.
-
-    Ritorna True se i servizi sono stati registrati e avviati (in quel caso
-    gli agenti NON vanno lanciati in modalita' dev, altrimenti si avrebbero
-    due istanze per endpoint). Senza privilegi: False + istruzioni.
-    """
-    if not IS_NT:
-        return False
-
-    installers = [
-        ("NodeTrace", os.path.join(REPO, "NodeTrace", "install", "windows", "install.ps1")),
-        ("Guard", os.path.join(REPO, "aegis-guard", "install", "windows", "install.ps1")),
-    ]
-    available = [(name, path) for name, path in installers if os.path.isfile(path)]
-    if not available:
-        return False
-
-    if not is_elevated():
-        log("autostart: servizi agenti NON registrati (serve PowerShell elevato)", "!")
-        print("  Per renderli persistenti (una volta sola, da shell admin):")
-        for name, path in available:
-            print(f"    powershell -ExecutionPolicy Bypass -File {os.path.relpath(path, REPO)}")
-        print("  Alternativa senza admin (Scheduled Task al logon):")
-        print("    powershell -ExecutionPolicy Bypass -File "
-              "scripts\\install-agents-autostart.ps1")
-        return False
-
-    registered = True
-    for name, path in available:
-        log(f"registro il servizio {name} (autostart al boot)...")
-        r = run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path],
-                timeout=600)
-        tail = (r.stdout or "").strip().splitlines()[-3:]
-        for line in tail:
-            print(f"    {line}")
-        if r.returncode != 0:
-            log(f"servizio {name}: registrazione fallita (exit {r.returncode})", "!")
-            registered = False
-        else:
-            log(f"servizio {name}: installato e avviato", "+")
-    return registered
-
 
 def run_smoke(base: str, email: str, password: str) -> int:
     if not email or not password:
@@ -617,7 +515,7 @@ def cmd_update(args) -> int:
         return die(f"git pull fallito:\n{(pull.stderr or '')[-500:]}")
 
     log("rebuild immagini (il database NON viene toccato)...")
-    b = run(["docker", "compose", "build", "aegis-brain", "aegis-link", "aegis-frontend"],
+    b = run(["docker", "compose", "build", "aegis-brain", "aegis-frontend"],
             timeout=1800)
     if b.returncode != 0:
         return die(f"build immagini fallita:\n{(b.stderr or '')[-800:]}")

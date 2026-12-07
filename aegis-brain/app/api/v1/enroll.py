@@ -30,7 +30,7 @@ class EnrollRequest(BaseModel):
     hostname: str
     os: str
     enroll_key: str
-    agent_type: str = "aegis-guard"
+    agent_type: str = "unified"
     machine_id: str = Field(default="", max_length=512)
 
 class EnrollResponse(BaseModel):

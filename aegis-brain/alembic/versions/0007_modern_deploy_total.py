@@ -28,7 +28,7 @@ def upgrade() -> None:
             sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
             sa.Column("token_hash", sa.String(length=128), nullable=False),
             sa.Column("label", sa.String(length=255), nullable=True),
-            sa.Column("agent_type", sa.String(length=50), nullable=False, server_default="aegis-guard"),
+            sa.Column("agent_type", sa.String(length=50), nullable=False, server_default="unified"),
             sa.Column("created_by", sa.Integer(), nullable=True),
             sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
             sa.Column("used_at", sa.DateTime(timezone=True), nullable=True),
@@ -44,7 +44,7 @@ def upgrade() -> None:
         op.create_table(
             "deploy_jobs",
             sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
-            sa.Column("agent_type", sa.String(length=50), nullable=False, server_default="nodetrace"),
+            sa.Column("agent_type", sa.String(length=50), nullable=False, server_default="unified"),
             sa.Column("agent_version", sa.String(length=50), nullable=False, server_default="latest"),
             sa.Column("targets", sa.JSON(), nullable=False, server_default="[]"),
             sa.Column("status", sa.String(length=30), nullable=False, server_default="queued"),

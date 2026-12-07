@@ -533,7 +533,7 @@ async def _cmd_status(db: AsyncSession) -> str:
         host = getattr(a, "hostname", None) or str(a.agent_id)[:8]
         kind = getattr(a, "agent_type", None) or "?"
         os_type = getattr(a, "os_type", None) or "?"
-        # Una riga per dispositivo: host, che agente e' (Guard/NodeTrace),
+        # Una riga per dispositivo: host, tipo di agente, ultimo contatto.
         # sistema operativo e stato con l'ultimo contatto. "Chi e' online e su
         # cosa" e' l'unica domanda da telefono; il resto e' dashboard.
         rows.append(f"{icon} <b>{_esc(host)}</b> \u00b7 {_esc(kind)} \u00b7 "

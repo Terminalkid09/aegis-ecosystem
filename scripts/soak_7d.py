@@ -229,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sample-interval", type=float, default=300,
                         help="seconds between samples (default 300)")
     parser.add_argument("--out-dir", type=Path, default=Path("artifacts/soak"))
-    parser.add_argument("--containers", default="aegis-brain,aegis-link",
+    parser.add_argument("--containers", default="aegis-brain",
                         help="comma-separated Docker containers for RSS sampling")
     parser.add_argument("--max-rss-growth-mb", type=float, default=128.0,
                         help="fail if a container grows more than this; 0 disables")

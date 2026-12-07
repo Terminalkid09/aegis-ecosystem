@@ -49,7 +49,7 @@ def _token(*, target=None, used=None):
         config["target_hostname"] = target
     return EnrollToken(
         token_hash=hashlib.sha256(_raw_token().encode()).hexdigest(),
-        agent_type="nodetrace",
+        agent_type="unified",
         expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
         install_config=config,
         used_agent_types=used or [],
@@ -60,7 +60,7 @@ def _token(*, target=None, used=None):
 async def test_host_bound_token_rejects_another_host():
     token = _token(target="host-a")
     with pytest.raises(HTTPException) as exc:
-        await validate_enroll_token(_FakeDB(token), _raw_token(), "nodetrace", "host-b")
+        await validate_enroll_token(_FakeDB(token), _raw_token(), "unified", "host-b")
     assert exc.value.status_code == 403
     assert token_target_hostname(token) == "host-a"
 
@@ -71,7 +71,7 @@ async def test_token_without_target_is_not_a_reenroll_proof():
     # Il token resta valido per un primo enrollment, ma non ha un target da
     # usare come prova di possesso per un host già registrato.
     validated = await validate_enroll_token(
-        _FakeDB(token), _raw_token(), "nodetrace", "host-a")
+        _FakeDB(token), _raw_token(), "unified", "host-a")
     assert validated is token
     assert token_target_hostname(validated) == ""
 
@@ -80,7 +80,7 @@ async def test_token_without_target_is_not_a_reenroll_proof():
 async def test_consume_marks_token_used_for_agent_type():
     token = _token(target="host-a")
     consumed = await consume_enroll_token(
-        _FakeDB(token), _raw_token(), "nodetrace", "host-a")
-    assert consumed.used_agent_types == ["nodetrace"]
+        _FakeDB(token), _raw_token(), "unified", "host-a")
+    assert consumed.used_agent_types == ["unified"]
     assert consumed.used_by_hostname == "host-a"
     assert consumed.used_at is not None

@@ -1,14 +1,15 @@
 # HA overlay (audit P4): prontezza multi-replica per i servizi stateless.
 # Uso: docker compose -f docker-compose.yml -f docker-compose.prod.yml \
-#        -f docker-compose.ha.yml up -d --scale aegis-brain=2 --scale aegis-link=2
+#      -f docker-compose.ha.yml up -d
 #
 # Cosa fa:
 # - rimuove container_name dai servizi stateless (blocca --scale altrimenti);
 # - limiti di memoria/CPU anti-OOM a cascata;
-# - restart confermato.
-# Caddy risolve "aegis-brain" via DNS round-robin: nessun cambio Caddyfile.
-# PG/Redis restano single-instance qui: per produzione vera usare Postgres
-# managed (replica) + Redis Sentinel/Cluster (vedi docs/HA.md).
+# - restart confermato;
+# - una REPLICA Redis reale, per i drill di stato condiviso (W0/T3). Il master
+#   resta single-instance: la replica serve a provare che un worker non ha
+#   stato locale, non a sostituire Redis Sentinel. Il failover automatico
+#   richiede Sentinel (tre nodi) ed e' WS-A A2, non questo file.
 services:
   aegis-brain:
     container_name: !reset null
@@ -26,19 +27,6 @@ services:
         reservations:
           memory: 512M
 
-  aegis-link:
-    container_name: !reset null
-    cpus: !reset null
-    mem_limit: !reset null
-    pids_limit: !reset null
-    deploy:
-      resources:
-        limits:
-          cpus: "1.0"
-          memory: 1G
-        reservations:
-          memory: 256M
-
   aegis-frontend:
     container_name: !reset null
     cpus: !reset null
@@ -49,3 +37,32 @@ services:
         limits:
           cpus: "1.0"
           memory: 1G
+
+  aegis-redis-replica:
+    image: redis:7-alpine@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf
+    container_name: aegis-redis-replica
+    restart: unless-stopped
+    mem_limit: ${AEGIS_REDIS_MEM_LIMIT:-512m}
+    cpus: "${AEGIS_REDIS_CPUS:-0.50}"
+    pids_limit: 200
+    security_opt:
+      - no-new-privileges:true
+    # Stessa password del master: la replica si autentica con `masterauth` e
+    # accetta i client con `requirepass`. AOF attivo come sul master, cosi' un
+    # riavvio non richiede un full sync per forza.
+    command: ["sh", "-c", "redis-server --appendonly yes --requirepass \"$${REDIS_PASSWORD}\" --replicaof aegis-redis 6379 --masterauth \"$${REDIS_PASSWORD}\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
+    volumes:
+      - redis_replica_data:/data
+    depends_on:
+      aegis-redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  redis_replica_data:

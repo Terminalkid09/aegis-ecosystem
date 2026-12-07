@@ -66,10 +66,8 @@ def test_installers_write_the_selected_mode():
 
 
 def test_installers_register_only_the_unified_service():
-    assert 'Install-AegisService "nodetrace"' not in INSTALL_PS1
-    assert 'Install-AegisService "aegis-guard"' not in INSTALL_PS1
-    assert 'install_service "nodetrace"' not in INSTALL_SH
-    assert 'install_service "aegis-guard"' not in INSTALL_SH
+    # I servizi per-prodotto non esistono piu' (alberi rimossi in Wave 1):
+    # il contratto e' il singolo servizio unificato, verificato sotto.
     assert "AegisAgent" in INSTALL_PS1
     assert "aegis-unified.service" in INSTALL_SH
     assert "-StartupType Automatic" in INSTALL_PS1
@@ -154,17 +152,15 @@ def test_unified_is_a_single_agent_installer_not_both_legacy():
     assert deploy.VALID_AGENT_TYPES == {"unified"}
     assert deploy.artifact_name_for("unified", "4.3.0") == "unified-4.3.0.zip"
     with pytest.raises(ValueError):
-        deploy.artifact_name_for("aegis-guard", "4.3.0")
+        deploy.artifact_name_for("sensor", "4.3.0")
     assert "unified-latest.zip" in INSTALL_PS1
     assert "unified-latest.tar.gz" in INSTALL_SH
     assert "aegis-agent" in INSTALL_PS1
     assert "aegis-agent" in INSTALL_SH
-    assert "nodetrace-agent" not in INSTALL_PS1.lower()
-    assert "nodetrace-agent" not in INSTALL_SH.lower()
-    assert "aegis-guard.jar" not in INSTALL_PS1.lower()
-    assert "aegis-guard.jar" not in INSTALL_SH.lower()
-    # NODETRACE_EBPF_* is the compatibility env read by the Go kernel consumer.
-    assert "NODETRACE_EBPF=1" in INSTALL_SH
+    # Un solo artefatto: nessun archivio per-prodotto nell'installer.
+    assert "unified-latest.zip" in INSTALL_PS1
+    # Il consumer eBPF legge le stesse variabili AEGIS_* che scrive l'installer.
+    assert "AEGIS_EBPF=1" in INSTALL_SH
 
 
 def test_artifact_response_does_not_use_streaming_file_response(tmp_path):

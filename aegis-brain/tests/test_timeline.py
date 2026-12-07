@@ -17,7 +17,7 @@ async def test_timeline_merges_five_sources_in_descending_order(db_session):
     now = datetime.now(timezone.utc)
     agent_id = uuid4()
     db_session.add(Agent(
-        agent_id=agent_id, hostname="sensor-e2e", os_type="linux", agent_type="nodetrace",
+        agent_id=agent_id, hostname="sensor-e2e", os_type="linux", agent_type="unified",
         last_seen=now,
     ))
     db_session.add_all([

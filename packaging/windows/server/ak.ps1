@@ -35,7 +35,7 @@ $UpdateBaseUrl = if ($env:AEGIS_UPDATE_BASE_URL) { $env:AEGIS_UPDATE_BASE_URL } 
 }
 
 $AegisServices = @(
-    "aegis-postgres", "aegis-redis", "aegis-brain", "aegis-link",
+    "aegis-postgres", "aegis-redis", "aegis-brain",
     "aegis-frontend", "aegis-caddy"
 )
 $KrakenServices = @(

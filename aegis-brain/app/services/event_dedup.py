@@ -7,6 +7,7 @@
 """
 from collections import OrderedDict
 import asyncio
+import hashlib
 import threading
 import os
 import weakref
@@ -110,6 +111,38 @@ class SeqTracker:
             }
 
 
+# Campi che identificano un evento quando l'agente non manda un event_id.
+# Gli eventi Guard (heartbeat e METRICS_REPORT) non lo portano, e l'outbox li
+# rigioca identici dopo un errore di rete: senza una chiave stabile ogni replay
+# era un evento nuovo, salvato con l'ora dell'inserimento. Il timestamp del
+# campione fa parte della chiave, quindi due campioni diversi restano distinti.
+_FINGERPRINT_FIELDS = (
+    "agent_id", "timestamp", "event_type", "boot_id", "seq",
+    "pid", "proc_start_ns", "process_name", "process_path", "file_hash",
+    "cpu_usage", "ram_usage", "disk_free", "disk_total",
+    "network_sent", "network_received", "command_line",
+)
+
+
+def fingerprint(payload: dict) -> str:
+    """Chiave di idempotenza stabile per un evento senza `event_id`.
+
+    `event_id` resta la chiave preferita; questa è il fallback per gli agenti
+    che non lo inviano. Due replay dello stesso payload producono la stessa
+    chiave, due campioni diversi no.
+    """
+    parts = []
+    for field in _FINGERPRINT_FIELDS:
+        value = payload.get(field)
+        if value is None:
+            continue
+        if hasattr(value, "isoformat"):
+            value = value.isoformat()
+        parts.append(f"{field}={value}")
+    digest = hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+    return "fp:" + digest[:40]
+
+
 DEDUP = EventDedup()
 SEQ = SeqTracker()
 
@@ -172,15 +205,19 @@ async def is_duplicate(agent_id, event_id, ttl: int | None = None) -> bool:
         _ttl = int(ttl) if ttl is not None else int(getattr(settings, "DEDUP_TTL_SECONDS", 86400))
         client = _redis_for_loop()
         key = f"dedup:{agent_id}:{event_id}"
-        # SETNX con TTL: True = nuovo, False = duplicato
+        # SET ... NX con TTL: redis-py restituisce True se la chiave e' stata
+        # scritta e **None** (non False) se esisteva gia'. Il vecchio
+        # `if ok is False` non scattava mai con le versioni che usano None,
+        # quindi il duplicato cadeva nel fallback in memoria e veniva
+        # accettato: il drill T3 lo ha riprodotto (secondo worker -> False).
+        # Qualsiasi valore diverso da True significa "chiave gia' presente".
         ok = await client.set(key, "1", ex=_ttl, nx=True)
-        if ok is False:  # chiave già presente → duplicato
+        if not ok:
             DEDUP.duplicates += 1
             return True
-        if ok is True:
-            # Aggiorna anche la LRU in memoria per letture veloci sincrone
-            DEDUP.check(agent_id, event_id)
-            return False
+        # Aggiorna anche la LRU in memoria per letture veloci sincrone
+        DEDUP.check(agent_id, event_id)
+        return False
     except Exception:
         if client is not None:
             await _drop_redis_client(loop, client)

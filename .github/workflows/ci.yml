@@ -1,8 +1,11 @@
 name: Aegis CI/CD Pipeline
 
 on:
+  # Ogni branch esegue la pipeline al push: chi apre una PR deve sapere se
+  # passa prima, non dopo. `pull_request` resta per i fork, dove un push
+  # event non arriva in questo repository.
   push:
-    branches: [ dev, main, "feat/**" ]
+    branches: [ "**" ]
     tags: [ "v*" ]
   pull_request:
   workflow_dispatch:
@@ -59,10 +62,6 @@ jobs:
           cd frontend
           npm audit --audit-level=high
 
-      - name: Setup Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: '3.15'
       - name: Compose resource limits are configurable
         run: python scripts/check_compose_limits.py
       - name: Compose overlays merge into valid projects
@@ -108,12 +107,6 @@ jobs:
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.15'
-      - name: NodeTrace unit tests
-        run: |
-          cd NodeTrace/agents/python
-          pip install -r requirements.txt
-          python -m unittest tests.test_ebpf tests.test_update tests.test_linux_probe -v
-
 
   aegis_agent:
     name: Aegis Agent Go (${{ matrix.os }})
@@ -144,16 +137,6 @@ jobs:
         working-directory: aegis-agent
         run: go build -o "${{ runner.temp }}/aegis-agent" ./cmd/aegis-agent
 
-  windows_installers:
-    name: Windows Installer Checks
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Windows installer checks (syntax + lifecycle steps, no install)
-        shell: pwsh
-        run: ./scripts/test-installers.ps1
-
   os_compat:
     name: OS Compat (unit surface, no DB)
     timeout-minutes: 20
@@ -169,31 +152,14 @@ jobs:
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.15'
-      # Superficie unitaria portabile: contract stdlib + replay detection +
-      # NodeTrace stdlib. Niente DB/rete: deve passare su ogni OS supportato.
+      # Superficie unitaria portabile: contract stdlib + replay detection.
       - name: Event contract (stdlib only)
         run: python aegis-ebpf/check-contract.py
-      - name: Install NodeTrace deps (pinned, wheels on win+linux)
-        run: pip install -r NodeTrace/agents/python/requirements.txt
-      - name: NodeTrace unit tests
-        run: |
-          cd NodeTrace/agents/python
-          python -m unittest tests.test_ebpf tests.test_update tests.test_linux_probe
       - name: Install Brain (for portable replay)
         run: pip install -r aegis-brain/requirements.txt
       - name: Detection replay on all splits
         run: python scripts/replay_report.py --all
 
-      - name: Setup Java
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: 'temurin'
-          java-version: '25'
-          cache: maven
-      - name: Guard unit tests (OS-gated, never crash off-Windows)
-        run: |
-          cd aegis-guard
-          mvn -B test
 
   build_and_test:
     name: Build & Test
@@ -292,108 +258,6 @@ jobs:
         run: |
           python scripts/run_integration_tests.py --import-mode=importlib -v
 
-      # Build Java Guard
-      - name: Setup Java
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: 'temurin'
-          java-version: '25'
-          cache: maven
-      - name: Test Aegis Guard (unit, incl. interop Ed25519)
-        run: |
-          cd aegis-guard
-          mvn -B test
-      - name: Test Aegis Link
-        run: |
-          cd aegis-link
-          mvn -B test
-
-      - name: Upload Guard surefire reports on failure
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: guard-surefire
-          path: aegis-guard/target/surefire-reports/
-          if-no-files-found: warn
-      # Il database NVD scaricato da dependency-check e' la ragione per cui la
-      # prima run di un ref e' lentissima (decine di minuti) e le successive no:
-      # senza cache ogni push riparte da zero. Chiave con run_id + restore-keys
-      # per prefisso = si riusa sempre la cache piu' recente disponibile; le
-      # voci vecchie vengono poi sfrattate da GitHub.
-      - name: Cache NVD data (dependency-check)
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.m2/repository/org/owasp/dependency-check-data
-          key: nvd-data-${{ runner.os }}-${{ github.run_id }}
-          restore-keys: |
-            nvd-data-${{ runner.os }}-
-
-      - name: Audit Guard (Maven, fail on high)
-        env:
-          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
-        run: |
-          cd aegis-guard
-          if [ -z "$NVD_API_KEY" ]; then
-            if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-              echo "::error::NVD_API_KEY is required for release dependency scanning"
-              exit 1
-            fi
-            # Audit F-06: skip esplicito e visibile (non silenzioso). Le dipendenze
-            # Java restano coperte dal Trivy FS scan (pom.xml, senza chiave).
-            echo "::notice::NVD_API_KEY not configured; OWASP Dependency-Check skipped on branch builds (Trivy covers pom.xml)"
-            echo "Configure the protected NVD_API_KEY secret to enable the fail-on-high dependency scan."
-            exit 0
-          fi
-          # Due cause di fallimento molto diverse, trattate diversamente:
-          #  * la mirror NVD risponde "UpdateException"/"No documents exist"
-          #    quando e' sotto pressione (visto su una run di release: il gate
-          #    e' rimasto rosso per un guasto del feed, non per una CVE) ->
-          #    li' ritentare e' corretto;
-          #  * un finding reale NON si ritenta: il gate resta chiuso al primo
-          #    colpo, perche' un retry non deve ammorbidire un audit di
-          #    sicurezza.
-          # Il datafeed scaricato vive in ~/.m2/repository (dentro il path
-          # cachato da setup-java `cache: maven`): la prima run e' lenta (decine
-          # di minuti), le successive sullo stesso pom hash riusano la cache.
-          #
-          # Ogni tentativo ha un tetto di 75 minuti (`timeout`, exit 124): senza,
-          # un feed che risponde a singhiozzo teneva la run appesa finche' non
-          # scadeva il timeout del job (6 ore) — una release non puo' restare in
-          # attesa di un feed lento. Con il tetto il fallimento e' rapido e dice
-          # il motivo. Il valore e' sopra la durata reale di un primo
-          # scaricamento (40-60 min) per non interrompere lavoro utile.
-          for attempt in 1 2 3; do
-            rc=0
-            timeout 75m mvn -B org.owasp:dependency-check-maven:check -DfailBuildOnCVSS=7 \
-              -Dnvd.api.key="$NVD_API_KEY" > dependency-check.log 2>&1 || rc=$?
-            tail -40 dependency-check.log
-            if [ "$rc" -eq 0 ]; then
-              echo "dependency-check clean (no dependency with CVSS >= 7)"
-              exit 0
-            fi
-            if grep -qi "dependencies were identified with vulnerabilities" dependency-check.log; then
-              echo "::error::Dependency-Check: dependency with CVSS >= 7 (known vulnerability, not an NVD feed failure)"
-              exit 1
-            fi
-            if [ "$rc" -eq 124 ]; then
-              echo "::warning::dependency-check attempt $attempt/3 hit the 75-minute cap (NVD feed too slow)"
-            else
-              echo "::warning::dependency-check attempt $attempt/3 failed on the NVD feed (rc=$rc); retrying in 60s"
-            fi
-            sleep 60
-          done
-          echo "::error::dependency-check failed after 3 attempts (NVD feed unreachable or too slow)"
-          exit 1
-      - name: Build Aegis Guard
-        run: |
-          cd aegis-guard
-          mvn -B clean package -DskipTests
-
-      - name: Upload Guard Artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: aegis-guard-jar
-          path: aegis-guard/target/*.jar
 
   yara_engine:
     name: YARA Engine (Python 3.12)
@@ -453,7 +317,7 @@ jobs:
       # Docker e' un'infrastruttura diversa, ed e' la stessa scelta gia' fatta
       # per Trivy in questo file. La SBOM continua a uscire in SPDX JSON con lo
       # stesso nome, quindi artefatto e attachment della release non cambiano.
-      - name: SBOM (brain + guard)
+      - name: SBOM (brain, frontend, kraken)
         run: |
           docker run --rm -v "$PWD:/scan" \
             anchore/syft:v1.42.3@sha256:5999d209a342e55e9edf70bf8930fb5b86d8f2a783fa401178372c50e21b1d36 \
@@ -468,7 +332,19 @@ jobs:
       - name: Container & FS scan (Trivy, fail on HIGH/CRITICAL)
         # Docker-run pinned (no GitHub-release download flakiness).
         run: |
-          docker run --rm -v $PWD:/scan aquasec/trivy:0.66.0 fs \
+          # mirror.gcr.io risponde 429 quando e' sotto carico, e la
+          # vulnerabilita' DB viene scaricata a ogni run: un limite del registry
+          # non deve leggersi come un finding. Il retry e' limitato e non
+          # ammorbidisce il gate — lo scan resta rosso se trova HIGH/CRITICAL.
+          retry() {
+            for attempt in 1 2 3; do
+              "$@" && return 0
+              echo "::warning::trivy attempt $attempt/3 failed; retrying in $((attempt * 15))s"
+              sleep $((attempt * 15))
+            done
+            return 1
+          }
+          retry docker run --rm -v $PWD:/scan aquasec/trivy:0.66.0 fs \
             --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
             --scanners vuln --ignorefile /scan/.trivyignore \
             --format sarif --output /scan/trivy.sarif /scan
@@ -494,33 +370,54 @@ jobs:
           KRAKEN_SSO_SECRET: ci-dummy-kraken-sso-secret-32-chars-min
           SANDBOX_BROKER_TOKEN: ci-dummy-sandbox-broker-token-32-chars-min
         run: |
-          # Niente aegis-guard qui: e' un agente Windows, non un servizio
-          # compose (il suo Dockerfile non e' referenziato; le sue dipendenze
-          # sono coperte da Trivy FS su pom.xml + NVD sui tag).
-          docker compose build aegis-brain aegis-link
+          docker compose build aegis-brain
           docker compose build aegis-frontend
           # Caddy e Ollama sono immagini esterne pinnate per digest; le scansioniamo via fs già, ma per completezza
           docker pull caddy:2-alpine@sha256:5f5c8640aae01df9654968d946d8f1a56c497f1dd5c5cda4cf95ab7c14d58648 || true
           docker pull ollama/ollama:0.34.2@sha256:da6e0dc5651df159e45686fd663c4dbe1624a52c44d7280eeac1551d8f865532 || true
       - name: Trivy image scan (all images, fail on HIGH/CRITICAL)
         run: |
+          # mirror.gcr.io risponde 429 quando e' sotto carico, e la
+          # vulnerabilita' DB viene scaricata a ogni run: un limite del registry
+          # non deve leggersi come un finding. Il retry e' limitato e non
+          # ammorbidisce il gate — lo scan resta rosso se trova HIGH/CRITICAL.
+          retry() {
+            for attempt in 1 2 3; do
+              "$@" && return 0
+              echo "::warning::trivy attempt $attempt/3 failed; retrying in $((attempt * 15))s"
+              sleep $((attempt * 15))
+            done
+            return 1
+          }
           # Enforcement stretto sulle immagini che costruiamo noi. Caddy e
           # Ollama sono immagini UPSTREAM (non ridefinibili da noi): sono
           # scansionate in modalita' informativa (--exit-code 0) e i risultati
           # restano nei log; i residui non-fixabili sono documentati in
           # .trivyignore con owner/review/expiry (verificato da
           # tests/test_trivyignore.py).
-          for img in aegis-ecosystem-aegis-brain:latest aegis-ecosystem-aegis-link:latest aegis-ecosystem-aegis-frontend:latest; do
+          for img in aegis-ecosystem-aegis-brain:latest aegis-ecosystem-aegis-frontend:latest; do
             echo "Scanning $img..."
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/scan aquasec/trivy:0.66.0 image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress --ignorefile /scan/.trivyignore "$img" || exit 1
+            retry docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/scan aquasec/trivy:0.66.0 image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress --ignorefile /scan/.trivyignore "$img" || exit 1
           done
           for img in caddy:2-alpine ollama/ollama:0.34.2; do
             echo "Scanning (informational) $img..."
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/scan aquasec/trivy:0.66.0 image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 --no-progress --ignorefile /scan/.trivyignore "$img"
+            retry docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/scan aquasec/trivy:0.66.0 image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 --no-progress --ignorefile /scan/.trivyignore "$img"
           done
       - name: Trivy image scan (brain, sarif for upload)
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/scan \
+          # mirror.gcr.io risponde 429 quando e' sotto carico, e la
+          # vulnerabilita' DB viene scaricata a ogni run: un limite del registry
+          # non deve leggersi come un finding. Il retry e' limitato e non
+          # ammorbidisce il gate — lo scan resta rosso se trova HIGH/CRITICAL.
+          retry() {
+            for attempt in 1 2 3; do
+              "$@" && return 0
+              echo "::warning::trivy attempt $attempt/3 failed; retrying in $((attempt * 15))s"
+              sleep $((attempt * 15))
+            done
+            return 1
+          }
+          retry docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/scan \
             aquasec/trivy:0.66.0 image \
             --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
             --ignorefile /scan/.trivyignore \
@@ -532,7 +429,6 @@ jobs:
           grep -q "sha256:" docker-compose.yml || (echo "::error::images not pinned by digest" && exit 1)
           grep -q "sha256:" .github/workflows/ci.yml || (echo "::error::actions not pinned by digest" && exit 1)
           test -f sbom.spdx.json || (echo "::error::SBOM missing" && exit 1)
-          if grep -r "PRIVATE KEY" --include="*.jar" aegis-guard/target/ 2>/dev/null; then echo "::error::private key in artifact" && exit 1; fi
           echo "digests and artifact checks passed"
 
       - name: Upload Trivy SARIF
@@ -546,41 +442,13 @@ jobs:
           name: aegis-trivy-image
           path: trivy-image.sarif
 
-  nodetrace_windows:
-    name: NodeTrace Windows Package
-    timeout-minutes: 20
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Setup Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: '3.15'
-          cache: pip
-
-      - name: Build NodeTrace Windows bundle
-        working-directory: NodeTrace/agents/python
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
-          python -m pip install pyinstaller==6.22.3
-          python -m PyInstaller --clean --noconfirm nodetrace-agent.spec
-
-      - name: Upload NodeTrace Windows bundle
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: nodetrace-windows
-          path: NodeTrace/agents/python/dist/nodetrace-agent
-          if-no-files-found: error
-
   release:
     name: Release Artifacts
     timeout-minutes: 60
+    needs: [lint, contract, aegis_agent, os_compat, build_and_test, yara_engine, supply_chain, e2e]
     # Never publish while a shipped artifact has red validation: the Go agent,
     # the YARA engine and the installer/OS checks are release gates, not
     # optional extras.
-    needs: [lint, contract, aegis_agent, windows_installers, os_compat, build_and_test, yara_engine, supply_chain, nodetrace_windows, e2e]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     # Il minimo indispensabile per creare la release, caricare i file e
@@ -660,7 +528,6 @@ jobs:
         run: |
           set -euo pipefail
           docker build -t "aegis-brain:${GITHUB_REF_NAME}" aegis-brain
-          docker build -t "aegis-link:${GITHUB_REF_NAME}" aegis-link
           docker build -t "aegis-frontend:${GITHUB_REF_NAME}" frontend
           docker build -t "kraken:${GITHUB_REF_NAME}" services/kraken
           docker build -f services/kraken/Dockerfile.broker -t "kraken-broker:${GITHUB_REF_NAME}" services/kraken
@@ -675,7 +542,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-image-sboms
-          for name in aegis-brain aegis-link aegis-frontend kraken kraken-broker; do
+          for name in aegis-brain aegis-frontend kraken kraken-broker; do
             echo "SBOM $name..."
             docker run --rm \
               -v /var/run/docker.sock:/var/run/docker.sock \
@@ -712,7 +579,6 @@ jobs:
           # e, se ancora troppo grande, lo dividiamo in parti riassemblabili.
           docker save \
             "aegis-brain:${GITHUB_REF_NAME}" \
-            "aegis-link:${GITHUB_REF_NAME}" \
             "aegis-frontend:${GITHUB_REF_NAME}" \
             "kraken:${GITHUB_REF_NAME}" \
             "kraken-broker:${GITHUB_REF_NAME}" \

@@ -130,8 +130,8 @@ def _agent_assets(agent_dir: Path, out: Path, version: str,
                   required: bool) -> list[str]:
     """Ship only the unified Go agent and its kernel helpers.
 
-    4.3 is the unified-only release: Guard and NodeTrace are not copied into
-    the bundle. The four archives are the complete install set:
+    4.3 is the unified-only release: the four archives below are the complete
+    install set:
 
       * Windows: `aegis-agent.exe` + `aegis-etw.exe`
       * Linux: `aegis-agent` + `aegis-collector` + `aegis_exec.bpf.o`
@@ -322,7 +322,7 @@ def main() -> int:
         "created_at": datetime.now(timezone.utc).isoformat(),
         "git_commit": _git("rev-parse", "HEAD"),
         "git_branch": _git("rev-parse", "--abbrev-ref", "HEAD"),
-        "components": ["aegis-brain", "aegis-link", "frontend",
+        "components": ["aegis-brain", "frontend",
                        "aegis-agent", "aegis-ebpf", "services/kraken"],
         "files": files,
         "agent_files": agent_files,

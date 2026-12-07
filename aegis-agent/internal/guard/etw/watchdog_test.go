@@ -49,7 +49,10 @@ func TestSupervisorRestartsAfterStreamEnds(t *testing.T) {
 	defer cancel()
 	s.Start(ctx)
 
-	deadline := time.Now().Add(500 * time.Millisecond)
+	// Il backoff massimo e' 20 ms: 5 s non rende il test piu' lento quando
+	// funziona, ma evita che una macchina carica (CI, container in parallelo)
+	// faccia scadere il watchdog solo per scheduling.
+	deadline := time.Now().Add(5 * time.Second)
 	for {
 		mu.Lock()
 		n := starts

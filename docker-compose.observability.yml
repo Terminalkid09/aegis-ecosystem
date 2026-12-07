@@ -14,7 +14,6 @@ services:
       - prometheus_data:/prometheus
     depends_on:
       - aegis-brain
-      - aegis-link
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:9090/-/ready || exit 1"]
       interval: 10s

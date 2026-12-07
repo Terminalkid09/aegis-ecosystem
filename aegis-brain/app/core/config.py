@@ -222,6 +222,12 @@ class Settings(BaseSettings):
     # ordini di grandezza sopra il tasso reale di un sensore, sotto una tempesta.
     APP_EVENTS_PER_MIN: int = 10000
 
+    # Profilo lab (opt-in): processi considerati normali su questa macchina.
+    # Vuoto per default: in produzione il comportamento e' identico e nessuna
+    # regola viene disabilitata. Popolato solo dove il tooling di sviluppo
+    # (shell, grep, WSL, compressione memoria) genererebbe alert a raffica.
+    LAB_PROCESS_ALLOWLIST: str = ""
+
     # ── SIEM v4: ingestione multi-sorgente ──────────────────────────────────
     # `SIEM_ENABLED` spegne l'intero percorso di ingestione esterna (parser,
     # store, detection Sigma) lasciando intatta la pipeline degli agenti.

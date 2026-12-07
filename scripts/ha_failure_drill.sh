@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# Single-host HA failure drill. It proves that two Brain/Link replicas survive
+# Single-host HA failure drill. It proves that two Brain replicas survive
 # the loss of one replica and that readiness recovers. It does NOT claim
 # PostgreSQL/Redis multi-host failover: those are external managed services or
 # Sentinel/Patroni and require a separate lab (see docs/HA.md).
@@ -12,7 +12,7 @@
 #
 # The stack must already be running with the HA overlay:
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
-#     -f docker-compose.ha.yml up -d --scale aegis-brain=2 --scale aegis-link=2
+#     -f docker-compose.ha.yml up -d --scale aegis-brain=2
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -48,11 +48,9 @@ wait_ready() {
 }
 
 brain_ids="$(docker compose ps -q aegis-brain 2>/dev/null || true)"
-link_ids="$(docker compose ps -q aegis-link 2>/dev/null || true)"
 brain_count="$(printf '%s\n' "$brain_ids" | sed '/^$/d' | wc -l | tr -d ' ')"
-link_count="$(printf '%s\n' "$link_ids" | sed '/^$/d' | wc -l | tr -d ' ')"
-if [ "$brain_count" -lt 2 ] || [ "$link_count" -lt 2 ]; then
-  echo "REFUSING: need 2 running aegis-brain and 2 aegis-link replicas (got $brain_count/$link_count)." >&2
+if [ "$brain_count" -lt 2 ]; then
+  echo "REFUSING: need 2 running aegis-brain replicas (got $brain_count)." >&2
   echo "Start the HA overlay first; see docs/HA.md." >&2
   exit 2
 fi
@@ -81,8 +79,6 @@ kill_and_recover() {
 
 echo "== Brain replica failure =="
 kill_and_recover aegis-brain
-echo "== Link replica failure =="
-kill_and_recover aegis-link
 
 cat > "$EVIDENCE" <<JSON
 {
@@ -90,9 +86,7 @@ cat > "$EVIDENCE" <<JSON
   "timestamp_utc": "$STAMP",
   "base": "$BASE",
   "brain_replicas": $brain_count,
-  "link_replicas": $link_count,
   "brain_replica_loss_recovered": true,
-  "link_replica_loss_recovered": true,
   "postgres_failover": "NOT_TESTED_SINGLE_HOST",
   "redis_failover": "NOT_TESTED_SINGLE_HOST",
   "passed": true,

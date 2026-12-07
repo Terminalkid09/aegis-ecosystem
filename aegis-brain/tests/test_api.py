@@ -40,7 +40,7 @@ async def test_alerts_list_exposes_evidence_and_hostname(client: AsyncClient,
     alert = Alert(
         agent_id=test_agent.agent_id, severity="HIGH", process_name="system",
         event_type="behavioral_detection", description="test beacon",
-        evidence={"source": "nodetrace", "ip": "104.16.4.34",
+        evidence={"source": "host-sensor", "ip": "104.16.4.34",
                   "connection_count": 27},
     )
     db_session.add(alert)
@@ -62,3 +62,14 @@ async def test_get_alerts_rejects_api_key_only(client: AsyncClient, monkeypatch)
     monkeypatch.setattr(settings, "AEGIS_API_KEY", "test-secret-key")
     r = await client.get("/api/v1/telemetry/alerts", headers={"X-Api-Key": "test-secret-key"})
     assert r.status_code == 401
+
+
+async def test_unknown_api_path_returns_404(client: AsyncClient):
+    """Un URL che non esiste risponde 404: nessuno stub di compatibilita.
+
+    Il 5.0 non mantiene alias per i percorsi rimossi (decisione operatore
+    2026-12-01): il contratto non guadagna stub da sorvegliare, e un
+    percorso assente non si comporta diversamente per chi e' autenticato.
+    """
+    r = await client.post("/api/v1/does-not-exist")
+    assert r.status_code == 404, r.text

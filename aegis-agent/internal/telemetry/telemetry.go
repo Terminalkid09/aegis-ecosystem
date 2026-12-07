@@ -29,7 +29,7 @@ type Flow struct {
 	Status     string `json:"status,omitempty"`
 }
 
-// Snapshot is the legacy NodeTrace /update payload plus the fields needed by
+// Snapshot is the legacy unified agent /update payload plus the fields needed by
 // the unified agent. It intentionally keeps snake_case JSON names.
 type Snapshot struct {
 	DeviceID          string         `json:"device_id"`

@@ -87,6 +87,8 @@ class AgentResponse(BaseSchema):
     # M7 Fase 8: sito (da meta), stato e capabilities (additivi, default sicuri).
     site: str = "default"
     status: str = "unknown"
+    # Certificato revocato: lo stato diventa "revoked" e non torna piu' online.
+    revoked: bool = False
     capabilities: Optional[Any] = None
 
 class EventSchema(BaseModel):
@@ -128,14 +130,14 @@ class EventSchema(BaseModel):
     # Security signals
     network_connections: Optional[List[Dict[str, Any]]] = Field(None, alias="networkConnections")
 
-    # Fleet management (Guard sends camelCase agentVersion, NodeTrace snake_case)
+    # Fleet management: accepted in camelCase and snake_case for compatibility.
     agent_version: Optional[str] = Field(None, max_length=50, alias="agentVersion")
     capabilities: Optional[Any] = None
 
     # Agent-side behavioral detection (Phase 5)
     command_line: Optional[str] = Field(None, max_length=4096, alias="commandLine")
     behavioral_tags: Optional[List[str]] = Field(None, alias="behavioralTags")
-    # Anomalie NodeTrace: gli agenti nuovi mandano dict strutturati
+    # Anomalie host: gli agenti mandano dict strutturati
     # ({"type": "HIGH_CONNECTION_COUNT_TO_IP", "ip": ..., "connection_count":
     # ..., "processes": [...]}) per popolare Alert.evidence; gli agenti già
     # installati mandano stringhe. Qui serve Any: con List[str] il dict veniva
@@ -181,7 +183,7 @@ class EventSchema(BaseModel):
 
         Perché: con la validazione stretta bastava UNA command line lunga —
         un processo che si rilancia con un JSON di 12 KB in argv, esattamente
-        ciò che fa l'agente NodeTrace con curl — per far fallire con 422
+        ciò che faceva il vecchio agente con curl — per far fallire con 422
         l'INTERO batch. L'outbox dell'agente rigioca il batch, quindi falliva
         per sempre: la telemetria di quell'endpoint non arrivava più al brain,
         nessun processo, nessun alert, in silenzio.

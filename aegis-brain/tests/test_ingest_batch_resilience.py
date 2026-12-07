@@ -5,7 +5,7 @@ brain rispondeva `422` a OGNI chiamata a `/api/v1/telemetry/report/batch`, lo
 spool cifrato dell'agente cresceva e la telemetria del sensore non arrivava
 mai. Causa: `payload: List[EventSchema]` fa convalidare la lista in blocco,
 quindi UN evento fuori schema (una command line oltre 4096 caratteri — nel caso
-reale l'agente NodeTrace che invocava curl con un JSON in argv) faceva
+reale il vecchio agente che invocava curl con un JSON in argv) faceva
 respingere l'intera richiesta, prima ancora di entrare nell'handler. E poiché
 l'outbox rigioca il batch respinto partendo dalle righe più vecchie, quel
 singolo evento restava in testa alla coda e bloccava tutto per sempre.

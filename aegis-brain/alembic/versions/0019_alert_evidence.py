@@ -2,7 +2,7 @@
 
 Perche' esiste
 --------------
-Gli alert comportamentali (soprattutto le anomalie NodeTrace) nascevano con
+Gli alert comportamentali (soprattutto le anomalie host) nascevano con
 solo il tag nella description: PID/path/utente/network sempre N/A in UI, e
 l'IP della connessione finiva nel campo process_name. Con `evidence` (JSON)
 ogni alert porta con se' i fatti che lo hanno generato: endpoint remoto,

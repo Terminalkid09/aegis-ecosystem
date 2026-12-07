@@ -14,7 +14,7 @@ that proves it. Nothing here is "probably still true".
 | Fact | Verified with | Consequence for Wave 1 |
 |---|---|---|
 | The Wave 0 gate is green again: `w0` → 2 ok (lint, aegis-tests) | `bash scripts/ws_check.sh w0` → exit 0 | A red here is now a real regression, not inherited noise |
-| CI green **including** `Compose E2E Gate` (13 jobs success, `Release Artifacts` skipped) | `gh run view 46465645143` | That is **2 of the 20** dispatches (`46465645143` on `3c7a3a8`, `46681520737` on `8e3b76f`). The other 18 are wall clock and start today |
+| CI green **including** `Compose E2E Gate` (13 jobs success, `Release Artifacts` skipped) | `gh run view 46465645143` | That is **3 of the 20** dispatches (`46465645143`, `46681520737`, `46691858412`), then a restart after a partial commit of mine forced run 4 to be cancelled: rows 4-5 in `docs/RELEASES.md` are the honest record of it. The other 18 are wall clock and start today |
 | `.trivyignore` was red this morning: both caddy groups had `expiry: 2026-11-30`, so `test_trivyignore_expiry_forces_review` failed by design on 2026-12-01 | `pytest aegis-brain/tests/test_trivyignore.py -q` before the fix → 1 failed | Calendar-driven gates exist. The **next one is 2026-12-31** (`python:3.12-slim` groups: util-linux, parsers, perl-base, wget) and it lands inside Wave 1 |
 | The 16 caddy advisories are all still real: image `caddy:2-alpine` is v2.11.4 built with `go1.26.3`, 130 findings total; fixes exist in Go 1.26.11 / grpc 1.83.1 but not in the published image | Trivy 0.66.0 on a saved `caddy.tar` (`docker save` + `image --input`) | The renewal is honest (kept, re-dated to 2027-01-31 with the scan date). Rebuilding the image is WS-P work, not an edit to the ignore file |
 | `aegis-link` still has **42 reference lines in 24 files** (target 0) | `bash scripts/ws_check.sh l` → `link-refs 42 lines in 24 files` | L1's burn-down target is a real number, not the 44/94 of Decision 5 |
@@ -190,7 +190,7 @@ has one row per claim with the command.
 - [ ] `pytest aegis-brain/tests -q` and `(cd aegis-agent && go test ./...)` → green.
 - [ ] `docs/HA.md` states shared vs per-process per component, each with its test.
 - [ ] `scripts/ha_failure_drill.sh` output and `pilot_soak.py` before/after rows in `docs/benchmarks/5.0/`.
-- [ ] 20 green `Compose E2E Gate` dispatches recorded in `docs/RELEASES.md` (2 so far: `46465645143`, `46681520737`).
+- [ ] 20 green `Compose E2E Gate` dispatches recorded in `docs/RELEASES.md` (3 so far: `46465645143`, `46681520737`, `46691858412`).
 - [ ] `.trivyignore` reviewed again before **2026-12-31** (the `python:3.12-slim` groups expire that day).
 - [ ] `docs/PLAN_5.0/STATUS.md`: one block per task, `check:` with real exit status, `state:` done or blocked with the input named.
 
@@ -215,7 +215,7 @@ bash scripts/ws_check.sh l                    # link-refs 42 lines in 24 files
 git ls-files aegis-guard | wc -l              # 64 (re-check the brief's number)
 git ls-files NodeTrace  | wc -l               # 30
 rg SyslogEvent aegis-brain/app                # readers only: A7 has no writer yet
-gh workflow run ci.yml --ref 5.0/w1-removal   # dispatch #3 of the 20
+gh workflow run ci.yml --ref 5.0/w1-removal   # dispatch #4 of the 20
 ```
 
 The last line is the point: the wave gate is already running while the first

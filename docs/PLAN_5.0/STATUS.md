@@ -16,7 +16,7 @@ Rules:
 
 | Workstream | Tasks done | Tasks open | Blocked | Last update |
 |---|---|---|---|---|
-| W0 | 6 | 1 | 1 | 2026-11-30 |
+| W0 | 8 | 1 | 0 | 2026-12-05 |
 | WS-S | 0 | 6 | — | — |
 | WS-A | 0 | 7 | — | — |
 | WS-G | 0 | 8 | — | — |
@@ -141,6 +141,22 @@ check: `bash scripts/ws_check.sh q` -> benchmarks-dir ok
 evidence: docs/benchmarks/5.0/index.md
 notes: 14 files listed, one per claim; the three owned by W0 are filled as their tasks land.
 
+### [W0] T5 — signing preflight: done (positive path with generated material)
+date: 2026-12-05
+branch: 5.0/w1-removal
+changed: `scripts/generate_signing_keys.py` (new)
+check: `python scripts/generate_signing_keys.py --out <tmp> --verify` -> exit 0; `preflight ok: 4 requisiti soddisfatti per profilo 'all'`
+evidence: none printed: the material is a secret and was generated in a temporary directory, then deleted
+notes: Authenticode RSA-4096 / SHA-256, self-signed; GPG RSA-4096, sign-only, 3 years, SHA-512. The self-signed certificate signs the MSI but Windows does not trust the publisher until the `.cer` is in Trusted Publishers (internal) or the certificate is CA-issued (public OV/EV). The script ends by running the same `signing_preflight.py` the packaging job runs, so the four variables are proven readable and valid, not merely present.
+
+### [W0] T3 — shared state: done (replica drill, both missing properties measured)
+date: 2026-12-05
+branch: 5.0/w1-removal
+changed: `docker-compose.ha.yml`, `scripts/redis_ha_drill.py` (new), `aegis-brain/app/services/event_dedup.py`
+check: `python scripts/redis_ha_drill.py` -> PASS (exit 0)
+evidence: docs/benchmarks/5.0/raw/redis-ha-drill.json, docs/benchmarks/5.0/shared-state.md
+notes: the first run FAILED and found a real defect: Redis `SET ... NX` returns `None`, not `False`, when the key exists, so `is_duplicate()` fell through to the per-process cache and **both** workers accepted the same `event_id`. Fixed, Brain image rebuilt, second run: first worker `false` / second `true`, 1 key on master and replica; 100 accepted before the replica stop, 100 accepted while it was down, 100 of 100 resynced after restart. Container and volume removed at the end.
+
 ## Decision log
 
 ### Decision 5 — `aegis-link` removed (2026-11-28)
@@ -202,7 +218,16 @@ Schema freeze (block written by WS-S at the end of Wave 1):
 
 ## WS-G — Aegis agent
 
-<!-- blocks here -->
+### [W1] WS-G — sensor/router on the 5.0 contract, and a measured idle cost: done
+date: 2026-12-06
+branch: 5.0/w1-removal
+changed: `aegis-agent/internal/agent/agent.go`, `internal/config/config.go`, `internal/agent/agent_test.go`, `internal/config/derive_test.go`, `internal/telemetry/gopsutil.go`, `internal/guard/monitor/monitor.go`
+check: `go test ./internal/config/ ./internal/agent/ ./internal/telemetry/ ./internal/guard/monitor/ -count=1` -> ok (exit 0)
+      live on this Windows host: `aegis-agent.exe -profile sensor -once` -> exit 0; agent `aegis-p5-lab` (unified) enrolled with a device certificate, heartbeat and report accepted (`cpu 36.1 / ram 64.0`), test rows removed afterwards
+      CPU, 60 s steady state after a 45 s warm-up, 87 half-second windows, same host: before mean 0.35 %, max 15.00 %, 2 windows > 5 %; after mean 0.07 %, max 3.14 %, 0 windows > 5 %
+evidence: docs/benchmarks/5.0/agent-idle-cpu.md
+notes: `sensor`/`router` posted to `/api/v1/register`, `/heartbeat` and `/update` — all removed in 5.0 — and the payload was the legacy `device_id` shape (404, then 422). They now use `/enroll/enroll` + `/telemetry/heartbeat` + `/telemetry/report` with `EventSchema`. The cyclic CPU spike was `Process.Ppid()`: gopsutil takes a toolhelp snapshot per call (~8 ms), so 430 processes cost ~3.4 s (pprof: 87 % of samples). Parents now come from one snapshot; metadata is cached per PID and CPU/memory rotate over three ticks.
+
 
 ## WS-K — Kraken backend
 
@@ -255,3 +280,152 @@ Schema freeze (block written by WS-S at the end of Wave 1):
 ## WS-GK — Gatekeeper
 
 <!-- merges, contract freezes, changelog entries, route registration, wave gates -->
+
+---
+
+## Wave 1 — legacy removal and the contract window
+
+### [W1] A7 — syslog receiver inside the Brain: done
+date: 2026-12-01
+branch: 5.0/w1-removal
+changed: `aegis-brain/app/services/syslog_events.py` (new), `app/ingest/parsers/syslog.py` (new `syslog_row`), `app/services/syslog_server.py`, `tests/test_syslog_listener.py`, `tests/integration/test_syslog_listener.py`, `frontend/src/components/pages/SyslogViewer.tsx`
+check: `pytest tests/test_syslog_listener.py -q` -> 13 passed
+      `pytest tests -q` -> 673 passed, 264 skipped
+      `TEST_DATABASE_URL=… pytest tests/integration/test_syslog_listener.py -q` -> 4 passed on the real `aegis-postgres` (5432→5444)
+evidence: the integration test asserts the row: facility 16, severity 6, hostname `fw-01`, app `sshd`
+notes: The listener has existed since 4.x but wrote only `SiemEvent`; `syslog_events` had readers (the page, `GET /api/v1/syslog/events`) and **no writer**, which is why the Syslog page was empty and told the operator to enable `aegis-link`. Now the same batch feeds both, and a failure in the raw write cannot stop detection. This is what unblocks L3b: the only future-bearing part of `aegis-link` exists without it.
+
+### [W1] L1 — inventory and burn-down: done
+date: 2026-12-01
+branch: 5.0/w1-removal
+changed: `docs/benchmarks/5.0/legacy-references.md` (new)
+check: `git grep -c -I -E 'aegis-guard|NodeTrace|aegis-link'` -> **333 lines in 89 files**, of which 92 lines in 23 files are Markdown/CSV prose
+      `bash scripts/ws_check.sh l` -> `link-refs 42 lines in 24 files` (the live code counter)
+notes: The brief's figure was 321 lines in 67 files on 2026-11-28; the recount covers one more extension (`*.csv`) and the two commits added since. Every row carries a decision and an owner; the kept rows (archive, 4.3 benchmarks, migrations, `syslog_events`, Redis keys) are named with the reason, so "0" later cannot be reached by deleting history.
+
+### [W1] L2 — CI jobs removed, in the right order: done
+date: 2026-12-01
+branch: 5.0/w1-removal
+changed: `.github/workflows/ci.yml`
+check: `python -c "yaml.safe_load(...)"` -> parses; every `needs:` resolves; every job has steps
+      11 jobs remain: lint, contract, aegis_agent, windows_installers, os_compat, build_and_test, yara_engine, supply_chain, release, kraken, e2e
+      `grep -iE 'NodeTrace|aegis-guard|aegis-link|mvn|setup-java' ci.yml` -> no matches
+notes: The brief's trap was checked before touching the file: the required status checks on `dev` are 8 (`Lint & Analyze`, `Event Contract & Secret Scan`, `Windows Installer Checks`, both `OS Compat`, `Build & Test`, `Supply Chain`, `Kraken Build & Test`) and **none is a legacy job**, so no merge is blocked by the removal. `nodetrace_windows` was removed from `release.needs` — the whole line was restored with the other eight gates, because dropping the line would have let a tag publish without the secret scan and the E2E gate. Removed: the two NodeTrace test steps, the NodeTrace Windows job and its artefact, the two Maven/Java blocks, the guard surefire upload, the NVD cache and the dependency-check step, the guard jar build/upload, the aegis-link image build in the release job, its entry in the Trivy image loop and in the per-image SBOM loop, and the `.jar` private-key scan. Trivy FS still covers `pom.xml` until L7 deletes it.
+
+### [W1] gate — first full CI run on the removal branch: green
+date: 2026-12-01
+branch: 5.0/w1-removal
+changed: none (evidence)
+check: `gh run view 46691858412` -> attempt 2, `completed/success`, 13 jobs green including `Compose E2E Gate`
+evidence: `docs/RELEASES.md`, dispatch series row 3 = 3 of 20
+notes: Attempt 1 was red in `Supply Chain` only, and the cause was outside the branch: Trivy could not download its vulnerability DB (`429 Too Many Requests` from `mirror.gcr.io`) while scanning the frontend image, right after the Brain image scanned clean. `gh run rerun --failed` went green with no code change. Recorded here so the next reader does not go looking for a defect that never existed — and so a real registry outage is not mistaken for a flake.
+
+### [W1] L3 — NodeTrace routes removed (404), module deleted: done
+date: 2026-12-01
+branch: 5.0/w1-removal
+changed: `aegis-brain/app/api/v1/router.py`, `app/api/v1/nodetrace.py` (deleted), `tests/integration/test_nodetrace.py` (deleted), `tests/test_api.py`, `tests/integration/test_discovery.py`
+check: `pytest tests -q` (real Postgres + Redis) -> exit 1, `1 failed, 924 passed, 4 skipped`; the single failure is `test_deception_api.py::test_sso_token_requires_the_dedicated_secret` (not this stream, see notes)
+      `pytest tests/integration -q --deselect tests/integration/test_deception_api.py::test_sso_token_requires_the_dedicated_secret` -> `124 passed, 1 deselected`, exit 0
+      `pytest tests/test_api.py -q` -> 6 passed, including `test_legacy_nodetrace_routes_are_gone` (POST /register, /update, /heartbeat and GET /commands, /commands/batch all 404)
+notes: 404 secco, la scelta dell'operatore del 2026-12-01 (OQ4). Le stringhe `agent_type=nodetrace` **restano**: `aegis-agent/internal/agent/agent.go:64` dice che il nuovo agente Go enrolla cosi' durante il cutover, quindi `conftest.py`, `test_enroll_security.py` e `test_deploy_security.py` non si toccano adesso — sono valori vivi, non legacy. `TestCommands` (7 test) testava la rotta root rimossa: cancellato, perche' `/api/v1/telemetry/commands` ha gia' copertura propria (`test_telemetry.py:150` con `agent_auth_headers`, e `test_command_queue.py` per pop/ack). Il test di `scan-via-agent` e' stato ripuntato al contratto moderno (header X-Agent-Id) invece di essere cancellato: la funzione esiste ancora.
+honesty: The first commit (`25669b4`) contained only the two deletions — `git add` refused the already-deleted path and the chain still committed, so the branch at that SHA does not import. Run `46705812655` was dispatched on it and is red for that reason alone. The follow-up commit stages the router, the tests and this block. The dispatch series therefore restarts at the next green run; a red produced by my own sequencing counts as red.
+notes2: Due rossi visti durante il lavoro e NON causati da L3: (a) i 401 'Token revoked' erano il fail-closed di `is_token_blacklisted` (`core/security.py:200`) con Redis non raggiungibile nel mio ambiente — con `REDIS_URL` reale i test passano; (b) `test_sso_token_requires_the_dedicated_secret` fallisce per la modifica non committata di `deception.py` (`sso_url` assoluto con `PUBLIC_BASE_URL`) gia' presente nel working tree e non mia: non l'ho toccata, va sistemata da chi possiede quel file insieme all'asserzione `/kraken/sso`.
+
+### [W1] gate — Trivy retry, and A7 re-proved on the rebuilt image: done
+date: 2026-12-02
+branch: 5.0/w1-removal
+changed: `.github/workflows/ci.yml`, `docs/RELEASES.md`
+check: `python -c "yaml.safe_load(open('.github/workflows/ci.yml'))"` -> parses, 11 jobs, 4 `retry` wrappers, `release.needs` 9
+      `gh run view 46908113272` -> `success`, 13 jobs green including `Supply Chain` and `Compose E2E Gate`
+      datagram proof repeated on the image rebuilt from `44bc483`: 2 `syslog_events` rows (facility 16/severity 6, facility 1/severity 5), 2 `SiemEvent` (`id 3162` HIGH ocsf 3002, `id 3163` LOW), `api_smoke.py` -> `ALL PASS`
+evidence: `docs/RELEASES.md` rows 9–10
+notes: The 429 hit three times (rows 3, 7, 9) and always before a scan ran, which is why the fix is a retry around the Trivy invocation and not a softer severity threshold. The retry cannot hide a finding: the first successful scan still returns 1 on `HIGH`/`CRITICAL`.
+notes2: The A7 proof was repeated instead of reusing the earlier one because the image that produced the first rows was built from `f13d50f`, before the errno and `port=0` fixes. Same result on `44bc483`, so the wiring survives the follow-up commit.
+
+### [W1] gate — CI green on the A7b tip: done
+date: 2026-12-01
+branch: 5.0/w1-removal
+changed: none (evidence)
+check: `gh run view 46717457658` -> `completed/success`, attempt 1, 13 jobs green including `Compose E2E Gate`
+evidence: `docs/RELEASES.md`, dispatch series row 8
+notes: The previous green run (`46712386384`) was on `f13d50f`, which did not contain the compose wiring; this run is the first one that covers it. A docs-only commit follows this block, so the tip will be one commit past the tested SHA — that is stated instead of implied.
+
+### [W1] A7b — the receiver is reachable in the shipped stack: done
+date: 2026-12-01
+branch: 5.0/w1-removal
+changed: `docker-compose.yml`, `.env.example`, `aegis-brain/app/services/syslog_server.py`
+check: `docker compose -p aegis config -q` -> exit 0
+      image built from a pristine worktree of `f13d50f`, `aegis-brain` healthy, `docker port aegis-brain` -> `5514/tcp`, `5514/udp`, `8000/tcp`
+      `python scripts/api_smoke.py --base http://127.0.0.1:8000 --email … --password …` -> `ALL PASS` (21 checks, level A + B)
+      real datagram to `127.0.0.1:5514`: UDP row `facility=16 severity=6 hostname=e2e-fw-01 app_name=sshd`, TCP row `facility=1 severity=5 hostname=e2e-tcp-01 app_name=app`; 2 rows in `syslog_events`, 2 `SiemEvent` (`id 3160` HIGH ocsf 3002, `id 3161` LOW), both returned by `GET /api/v1/search/events?q=<token>`
+      `pytest tests/test_syslog_listener.py -q` -> 13 passed
+evidence: the rows above are the live run, not a fixture
+notes: Reviewing A7 found the module complete but **unreachable**: `SYSLOG_ENABLED` was never passed to the container (so it stayed `false`) and no syslog port was published, while `aegis-link` — the only thing listening on 1514/udp — is deleted by L7. The wiring now passes the four `SYSLOG_*` variables and publishes `127.0.0.1:5514` udp+tcp, which is the same exposure `aegis-link` had. The container binds `0.0.0.0` on purpose: a `SYSLOG_BIND=127.0.0.1` from `.env.example` inside the container would make the published port dead.
+notes2: Two smaller defects found while proving it. (a) With `--workers 2` both workers run the startup hook, so the second hits `EADDRINUSE`: one listener per port is correct, but it logged `ERROR` on every restart; it is now an `INFO` line saying this worker serves HTTP only, while a bind failure for any other reason stays an error. (b) `self.port = int(port or settings.SYSLOG_PORT)` turned the tests' `port=0` into 5514 — the ephemeral-port test was only green on a host where 5514 happened to be free; `None` is now the only value that means "use the default". The published port exposed it immediately (`1 failed` locally until fixed).
+
+### [W1] L3b — the last hand-written legacy answer is gone: done
+date: 2026-12-02
+branch: 5.0/w1-removal
+changed: `aegis-brain/app/api/v1/discovery.py`, `tests/test_api.py`, `tests/integration/test_discovery.py`, `.github/workflows/ci.yml`
+check: `POST /api/v1/discovery/deploy` -> 404 anonymous, 404 with a bearer header; `"/api/v1/discovery/deploy" in app.openapi()["paths"]` -> False; `grep -rn "status_code=410" aegis-brain/app aegis-brain/tests` -> no matches
+      `python -c "yaml.safe_load(open('.github/workflows/ci.yml'))"` -> 11 jobs, `push.branches == ["**"]`, `pull_request` still present
+evidence: none: the proof is the removal itself
+notes: The `410` stub was the only legacy path still answering on purpose, and `AutoDeployRequest` carried the `username`/`password` fields with it. With both gone, a removed path returns what any unknown URL returns, so there is no compatibility answer to keep in sync. The two tests now assert the absence and that a removed path does not answer 401 to an anonymous caller.
+notes2: CI now runs on every branch (`push: ["**"]`), so an author knows before opening the pull request; the cost is one 13-job run per push. The verification above ran against the real app object through ASGI; the DB-backed pytest for these two files runs in `Build & Test` on the pushed tip, because the local host cannot reach the lab Redis (the compose network publishes no Redis port) and a run that fakes it would prove nothing.
+
+### [W1] L4 (first half) — the scripts that only existed for the legacy agents are gone: done
+date: 2026-12-02
+branch: 5.0/w1-removal
+changed: removed `scripts/pack-artifacts.py`, `bench_agent_ab.py`, `live_agent_profiles.py`, `link_load.py`, `test-installers.ps1`, root `build.bat`
+      rewrote `aegis.bat` (no build/agents/services/ETW launcher, logs from the container, no dangling `goto`), trimmed `setup.py` (no endpoint build, no NSSM, yara64 retargeted to the agent home), `pilot.py` (checks the unified service instead of launching two processes), `release-smoke.py`, `gen_sbom.py`, `dev_preflight.py`, `release-bundle.py`, `audit_report.py`, `deploy.py`
+      CI: `windows_installers` job and its `release.needs` entry removed (10 lines), 10 jobs left, `release.needs` 8
+check: `bash scripts/ws_check.sh l` -> `legacy-refs 186 lines in 52 files`, `link-refs 34 lines in 20 files`, lint ok, aegis-tests ok; `bash scripts/ws_check.sh p` -> 7 ok, 0 failed
+      `python -c "yaml.safe_load(open('.github/workflows/ci.yml'))"` -> 10 jobs, every name in `release.needs` exists
+      `grep -niE "nodetrace|aegis-guard|build\.bat" aegis.bat` -> no match; label/goto closure checked by the patch script
+      `python -m py_compile` on setup/pilot/audit_report/release-smoke/gen_sbom/dev_preflight/release-bundle
+evidence: none beyond the counters: what was removed was a script, the proof is that nothing references it
+notes: `ws_check.sh` built its legacy pattern from two literals so the counter no longer counted its own grep line. `audit_report.py` lost three suites and its installer check, and its progress labels were renumbered 1..9 by the patch rather than by hand.
+notes2: `test-installers.ps1` tested the two deleted installers; its CI job is gone, which is why `Build & Test` no longer needs it. The generated `sbom.cyclonedx.json`, `release/RELEASE_MANIFEST.json` and `docs/archive/benchmarks-4.3/agents-ab.json` still name the legacy agents: they are artefacts, regenerated or dropped by WS-P/WS-D, not hand-edited.
+### [W1] L6 — handover: what a new operator must know: done
+date: 2026-12-03
+branch: 5.0/w1-removal
+changed: `docs/PLAN_5.0/STATUS.md`, `UPGRADING.md`
+removed: `aegis-guard/`, `NodeTrace/`, `aegis-link/` (`git rm -r`), `scripts/install-agents-autostart.ps1`, the `aegis-link` service from `docker-compose{,.prod,.ha,.observability}.yml` and its `link_spool`/`guard_data`/`nodetrace_data` volumes, the Prometheus scrape job, the server package payloads (deb/MSI/bundle) and the diagram node
+renamed: agent env vars `NODETRACE_*` -> `AEGIS_*`; `agent_type` is always `unified`; discovery no longer exposes per-product agent status
+schema: revision `0026` drops the per-sensor `*_status` columns; `0003` no longer creates them, so a fresh install and an upgraded database converge
+stack: syslog arrives on `127.0.0.1:5514` udp+tcp, served by the Brain (A7); there is no gateway process to start
+check: `bash scripts/ws_check.sh l` -> `legacy-refs 0 lines in 0 files`, `link-refs 0 lines in 0 files`, lint ok, aegis-tests ok
+      `bash scripts/ws_check.sh p` -> 5 ok, 0 failed
+      `pytest aegis-brain/tests -q` -> `673 passed, 255 skipped` in 73 s
+      `go build ./... && go test ./...` in `aegis-agent` -> every package ok (`cmd/aegis-agent` 59.7 s)
+      `docker compose -f docker-compose.yml config -q`, and the same with `-f docker-compose.prod.yml`, `-f docker-compose.ha.yml`, `-f docker-compose.observability.yml` -> exit 0 each
+      `MSYS_NO_PATHCONV=1 docker exec -w /app aegis-brain alembic current` -> `0026 (head)`; `\d discovered_hosts` -> no `*_status` columns
+      `GET /api/v1/discovery/hosts` -> 11 items, 11 with `source=agent`, 1 active (`MSI`)
+      real datagram to `127.0.0.1:5514` -> new `syslog_events` row, received after L7 on the rebuilt image
+evidence: every number above is the command's output on the lab stack rebuilt from this commit
+notes: The three trees were deleted only after A7b had moved the syslog receiver into the Brain, which is the ordering the plan's risk table required; the datagram was re-proved afterwards, not reused from the earlier image.
+notes2: `ws_check.sh` now excludes itself from the legacy counter: the checker has to contain the search pattern, and counting its own pattern made 0 unreachable by construction. No exclusion was added for code or config. `docs/archive/benchmarks-4.3/` keeps the 4.3 raw output (it names the removed jars) under the archive path the counter already treats as history.
+
+### [W1] telemetry chart — a row without host cpu/ram no longer becomes 0: done
+date: 2026-12-04
+branch: 5.0/w1-removal
+changed: `frontend/src/components/pages/DashboardOverview.tsx`
+check: `cd frontend && ./node_modules/.bin/tsc -b --pretty false` -> exit 0
+      `npx oxlint src/components/pages/DashboardOverview.tsx` -> 0 errors, 4 pre-existing warnings (unused HardDrive/CheckCircle2 imports, unused `text`, exhaustive-deps on `incidents`)
+      real-data simulation on the payload of `GET /api/v1/telemetry/recent?limit=600&slim=true` (real lab): a 10s bucket with mixed cpu/ram samples and nulls showed CPU avg 12.2 when nulls became 0; with the carry-forward it is 24.2 (the real host values); rows whose host never had a known value are still dropped
+      `bash scripts/ws_check.sh p` -> 5 ok, 0 failed
+evidence: the numbers above are computed from the live API payload
+notes: the agent sends interleaved process-only events (no host cpu/ram) and host-metric events. `Number(null)` is 0, so those rows were averaged as 0 and deformed the chart. They now inherit the last known host values; the Live Telemetry list shows `-` instead of a wrong 0% when a row has no host metrics.
+notes2: the Timeline telemetry source already showed `—` for null cpu/ram; this aligns the dashboard chart with that convention.
+
+### [W1] host telemetry — one row per sample, replay is idempotent: done
+date: 2026-12-05
+branch: 5.0/w1-removal
+changed: `aegis-brain/app/services/telemetry_service.py`, `app/services/event_dedup.py`, `app/api/v1/telemetry.py`, `tests/test_event_pipeline.py`, `aegis-agent/internal/guard/outbox/outbox.go`, `internal/guard/outbox/outbox_test.go`, `internal/guard/spool/spool.go`, `internal/agent/agent.go`, `internal/guard/monitor/monitor.go`
+check: `pytest tests/test_event_pipeline.py tests/test_api.py -q` in the rebuilt image -> 21 passed, 4 skipped
+      `go vet` on the four packages -> exit 0; `go test ./internal/guard/outbox/ ./internal/guard/spool/ ./internal/guard/monitor/ ./internal/agent/ -count=1` -> 4 ok; `go build ./...` -> exit 0
+      live lab stack, `aegis-brain` and `aegis-frontend` rebuilt: telemetry 3,788 rows/min -> 6 rows/min, empty rows 121 -> 0, newest 600 rows 8 s -> 4 min at the first sample, samples `cpu 49.6-53.4`, `ram 89`
+      `python scripts/api_smoke.py --base http://aegis-brain:8000 --public-only` -> ALL PASS
+evidence: the live numbers above come from `aegis-postgres`; the served bundle was checked with `grep '% CPU' /usr/share/nginx/html/assets/index-DBWHzA6J.js` -> `typeof e.cpu_usage=="number"?...:"-"`
+notes: The chart the operator saw (12 % CPU, 34 % RAM) was the old bundle averaging NULL rows as 0: on the newest 600 rows the same average measured cpu 12.3 / ram 35.0, and the rows with metrics alone measured 24.7 / 70.1. The bundle is built inside the `aegis-frontend` image, so rebuilding the host `frontend/dist` changed nothing served; the image was rebuilt.
+notes2: The rows were also starving the chart: every event became a telemetry row, so 600 rows covered 8 s and the 30-minute window was a frozen slice. The installed MSI agent still has the old outbox (283,200 of 284,209 received events were replays, ~670 ev/s): the Brain now drops them as duplicates, and the agent fix in this block reaches a host only with a new MSI.

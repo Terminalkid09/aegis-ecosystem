@@ -11,7 +11,3 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ["aegis-brain:8000"]
-  - job_name: aegis-link
-    metrics_path: /actuator/prometheus
-    static_configs:
-      - targets: ["aegis-link:8080"]

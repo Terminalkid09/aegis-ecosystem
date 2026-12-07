@@ -46,85 +46,33 @@ def wait_ready(base, deadline_s):
     return False, last
 
 
-def procs_running():
-    """True per (nodetrace, guard-jvm). Solo Windows: altrove solo nodetrace."""
-    out = {"nodetrace": False, "guard": False}
-    try:
-        if os.name != "nt":
-            return out
-        # Via tasklist (semplice e robusto su Windows).
-        ps = subprocess.run(["tasklist", "/FO", "CSV", "/NH"],
-                            capture_output=True, text=True, timeout=30)
-        low = ps.stdout.lower()
-        out["nodetrace"] = "nodetrace-agent.exe" in low
-        out["guard"] = False
-        for line in low.splitlines():
-            if '"java.exe"' in line or line.startswith('"java.exe"'):
-                out["guard"] = True
-                break
-    except Exception:
-        pass
-    return out
+AGENT_SERVICE = "AegisAgent"
 
 
-def start_agents():
-    """Lancia gli agenti host come fa aegis.bat agents (stessi env/paths)."""
-    import shutil
-    root = REPO
-    node_exe = os.path.join(root, "NodeTrace", "agents", "python",
-                            "dist", "nodetrace-agent", "nodetrace-agent.exe")
-    guard_jar = os.path.join(root, "aegis-guard", "target", "aegis-guard.jar")
-    if not os.path.isfile(node_exe):
-        return False, f"manca {node_exe} (build agenti prima)"
-    if not os.path.isfile(guard_jar):
-        return False, f"manca {guard_jar} (build agenti prima)"
-    env = dict(os.environ)
-    try:
-        with open(os.path.join(root, ".env"), encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if line and not line.startswith("#") and "=" in line:
-                    k, v = line.split("=", 1)
-                    env.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-    except OSError:
-        pass
-    env["AEGIS_ENROLL_KEY"] = env.get("AGENT_ENROLL_KEY", "")
-    for base in ("http://127.0.0.1:8000/api/v1",):
-        env["NODETRACE_BASE"] = base
-        env["NODETRACE_REGISTER_URL"] = base + "/register"
-        env["NODETRACE_UPDATE_URL"] = base + "/update"
-        env["NODETRACE_HEARTBEAT_URL"] = base + "/heartbeat"
-        env["AEGIS_BRAIN_URL"] = base
-        env["AEGIS_GATEWAY_URL"] = base + "/telemetry/report"
-    env["AEGIS_SCAN_INTERVAL_MS"] = "10000"
-    env["PYTHONUNBUFFERED"] = "1"
-    logs = os.path.join(root, "logs")
-    os.makedirs(logs, exist_ok=True)
-    # Stop precedenti istanze note (best-effort).
+def agent_running():
+    """True quando l'agente unificato e' vivo su questo host.
+
+    Il vecchio pilot lanciava a mano due processi legacy. Oggi l'agente e' un
+    servizio Windows installato dall'MSI e riavviato dal sistema: il pilot non
+    deve duplicarlo, deve solo verificare che ci sia e, se il servizio esiste
+    ma e' fermo, provare ad avviarlo.
+    """
     if os.name == "nt":
-        for img in ("nodetrace-agent.exe",):
-            subprocess.run(["taskkill", "/f", "/im", img],
-                           capture_output=True, timeout=30)
-    node_log = open(os.path.join(logs, "nodetrace.txt"), "ab")
-    subprocess.Popen([node_exe], env=env, stdout=node_log, stderr=subprocess.STDOUT,
-                     cwd=os.path.dirname(node_exe))
-    # Audit: JRE bundled prima del java di sistema (su PATH c'e' spesso un
-    # Java 8 che non apre i jar compilati per Java 25).
-    java = None
-    for cand in (os.path.join(root, "aegis-guard", "jre-new", "bin", "java.exe"),
-                 os.path.join(root, "aegis-guard", "jre", "bin", "java.exe")):
-        if os.path.isfile(cand):
-            java = cand
-            break
-    if java is None:
-        java = shutil.which("java")
-    if java:
-        guard_log = open(os.path.join(logs, "guard.txt"), "ab")
-        subprocess.Popen([java, "-jar", guard_jar], env=env,
-                         stdout=guard_log, stderr=subprocess.STDOUT,
-                         cwd=os.path.join(root, "aegis-guard"))
-        return True, "nodetrace+guard lanciati (log in logs/)"
-    return True, "nodetrace lanciato; java non trovato per guard"
+        ps = subprocess.run(["tasklist", "/FI", "IMAGENAME eq aegis-agent.exe", "/NH"],
+                            capture_output=True, text=True, timeout=30)
+        if "aegis-agent.exe" in ps.stdout.lower():
+            return True, "agente gia' in esecuzione (aegis-agent.exe)"
+        start = subprocess.run(["sc", "start", AGENT_SERVICE],
+                               capture_output=True, text=True, timeout=60)
+        if start.returncode == 0:
+            time.sleep(3)
+            return True, f"servizio {AGENT_SERVICE} avviato"
+        return False, (f"agente non in esecuzione e servizio {AGENT_SERVICE} non "
+                       "avviabile: installa l'MSI o avvia il servizio a mano")
+    binary = os.path.join(REPO, "aegis-agent", "aegis-agent")
+    if os.path.isfile(binary):
+        return True, f"binario presente: {os.path.relpath(binary, REPO)} (avvialo come servizio di sistema)"
+    return False, "agente non installato: usa il pacchetto del bundle (MSI/deb)"
 
 
 def read_env_file() -> dict:
@@ -165,13 +113,10 @@ def main() -> int:
         return 1
     log("backend ready.")
     if not args.no_agents:
-        ok, detail = start_agents()
+        ok, detail = agent_running()
         log(detail, "+" if ok else "!")
         if not ok:
             return 1
-        time.sleep(8)
-        procs = procs_running()
-        log(f"processi agenti: nodetrace={procs['nodetrace']} guard-jvm={procs['guard']}")
     log("smoke API...")
     # Audit: lo smoke senza credenziali esce 2 (run incompleto) e prima il pilot
     # lo trattava come fallimento: PILOT UP era irraggiungibile senza passare
@@ -208,7 +153,6 @@ def main() -> int:
     print("  Dashboard (dev):       http://localhost:5173  (npm run dev in frontend/)")
     print("  API:                   http://127.0.0.1:8000/api/v1")
     print("  Health:                http://127.0.0.1:8000/health/ready")
-    print("  Logs:                  logs/nodetrace.txt, logs/guard.txt")
     return 0
 
 

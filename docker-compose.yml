@@ -74,6 +74,8 @@ services:
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "${BRAIN_WORKERS:-2}"]
     ports:
       - "127.0.0.1:${BRAIN_PORT_EXTERNAL:-8000}:8000"
+      - "127.0.0.1:${SYSLOG_PORT_EXTERNAL:-5514}:${SYSLOG_PORT:-5514}/udp"
+      - "127.0.0.1:${SYSLOG_PORT_EXTERNAL:-5514}:${SYSLOG_PORT:-5514}/tcp"
     environment:
       # Il contenitore vede SOLO le variabili elencate qui: quelle scritte nel
       # .env ma assenti da questo blocco vengono ignorate in silenzio (era il
@@ -97,6 +99,7 @@ services:
       # arrivava al container: un agente con backlog in retry restava bloccato
       # in 429 per sempre (nessun last_seen, quindi offline).
       APP_EVENTS_PER_MIN: ${APP_EVENTS_PER_MIN:-10000}
+      LAB_PROCESS_ALLOWLIST: ${LAB_PROCESS_ALLOWLIST:-}
       # Metriche multiprocesso (W0/T1): senza questo dir ogni worker uvicorn
       # tiene i contatori in memoria e la scrape vede solo il worker che
       # risponde. L'entrypoint lo svuota a ogni avvio del container.
@@ -180,6 +183,14 @@ services:
       YARA_FEED_TIMEOUT_S: ${YARA_FEED_TIMEOUT_S:-20}
       YARA_FEED_MAX_BYTES: ${YARA_FEED_MAX_BYTES:-8388608}
       YARA_FEED_ALLOW_HTTP: ${YARA_FEED_ALLOW_HTTP:-false}
+      # Syslog UDP+TCP listener (A7). Since 5.0 this is the brain's own
+      # or rsyslog can use. It binds 0.0.0.0 inside the container because
+      # the published port below is bound to 127.0.0.1 on the host, which
+      # of 127.0.0.1 here would make the published port dead.
+      SYSLOG_ENABLED: ${SYSLOG_ENABLED:-true}
+      SYSLOG_BIND: 0.0.0.0
+      SYSLOG_PORT: ${SYSLOG_PORT:-5514}
+      SYSLOG_TCP_ENABLED: ${SYSLOG_TCP_ENABLED:-true}
     volumes:
       # Post-audit: PKI e artefatti persistenti (mai effimeri nel container).
       - pki_data:/app/pki
@@ -195,35 +206,6 @@ services:
       - aegis_shared
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8000/ || exit 1"]
-      interval: 10s
-      timeout: 10s
-      retries: 5
-
-  aegis-link:
-    build: ./aegis-link
-    container_name: aegis-link
-    restart: unless-stopped
-    mem_limit: ${AEGIS_LINK_MEM_LIMIT:-1g}
-    cpus: "${AEGIS_LINK_CPUS:-1.0}"
-    pids_limit: ${AEGIS_LINK_PIDS:-300}
-    security_opt:
-      - no-new-privileges:true
-    ports:
-      - "127.0.0.1:${LINK_PORT_EXTERNAL:-8080}:8080"
-      - "127.0.0.1:1514:1514/udp"
-    environment:
-      SPRING_DATA_REDIS_HOST: aegis-redis
-      SPRING_DATA_REDIS_PORT: 6379
-      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
-      AEGIS_API_KEY: ${AEGIS_API_KEY:?AEGIS_API_KEY must be set}
-      AEGIS_LINK_SPOOL_DIR: /var/lib/aegis-link/spool
-    volumes:
-      - link_spool:/var/lib/aegis-link/spool
-    depends_on:
-      aegis-redis:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health || exit 1"]
       interval: 10s
       timeout: 10s
       retries: 5
@@ -607,7 +589,6 @@ networks:
     name: aegis_shared
 
 volumes:
-  link_spool:
   postgres_data:
   redis_data:
   ollama_data:
@@ -615,8 +596,6 @@ volumes:
   caddy_config:
   kraken_pgdata:
   kraken_data:
-  guard_data:
-  nodetrace_data:
   postgres_backups:
   pki_data:
   artifact_data:
