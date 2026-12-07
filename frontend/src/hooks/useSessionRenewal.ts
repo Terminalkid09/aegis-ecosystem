@@ -53,18 +53,22 @@ export function useSessionRenewal() {
 
   // Remember-me: se non c'e' sessione ma il browser ha un dispositivo fidato
   // ("Mantieni l'accesso"), rientra in silenzio senza chiedere le credenziali.
-  // Un solo tentativo per montaggio: 401 = nessun trust valido, caso normale.
-  const rememberTriedRef = useRef(false)
+  //
+  // Un tentativo per EPOCA, non per montaggio: ogni scadenza chiude la sessione
+  // (l'epoca cambia) e il remember deve poter riprovare anche nella stessa
+  // scheda. Un 401 non cambia l'epoca, quindi non c'e' loop: se non esiste un
+  // trust valido si passa al login e basta.
+  const rememberTriedEpochRef = useRef<number | null>(null)
   useEffect(() => {
-    if (user || rememberTriedRef.current) return
-    rememberTriedRef.current = true
+    if (user || rememberTriedEpochRef.current === sessionEpoch) return
+    rememberTriedEpochRef.current = sessionEpoch
     authAPI.rememberLogin()
       .then((res: any) => {
         const { access_token: token, user: u } = res.data
         if (u) useAppStore.getState().login(token || 'cookie-session', u)
       })
       .catch(() => { /* nessun dispositivo fidato: si passa dal login */ })
-  }, [user?.id])
+  }, [user?.id, sessionEpoch])
 
   useEffect(() => {
     if (!user) return

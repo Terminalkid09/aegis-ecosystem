@@ -86,6 +86,22 @@ Update without touching the database volume:
 python scripts/setup.py update
 ```
 
+### Live demo: the release tour
+
+Tagged releases ship a self-playing walkthrough of the console (**Release Tour**
+in the sidebar). It is not a screen recording and it has no mock data: on the
+tag, `scripts/demo.py` drives the real stack with the same SIEM corpus the tests
+use, records what the API actually answered, and the brain image serves that
+JSON at `/api/v1/demo/tour`. A working-tree build has no tour by design, so the
+page appears only when a release produced one — and a new tag produces a new
+tour with that release's numbers.
+
+```bash
+# HEAD must be the release tag; needs a running stack and AEGIS_API_KEY
+python scripts/demo.py --tag v5.0.0 --dry-run   # plan only
+python scripts/demo.py --tag v5.0.0             # measure and write the tour
+```
+
 | Profile | Command | Notes |
 |---|---|---|
 | **Lab** | `docker compose up -d --build` | Internal TLS, localhost ports, local login. |
@@ -174,6 +190,7 @@ Not verified locally: hosted CI/tag workflow, bare-metal Linux, Windows Server l
 | [Persistence](docs/PERSISTENCE.md) | What restarts after a reboot, what does not, and the Docker daemon prerequisite. |
 | [Threat model](docs/THREAT_MODEL.md) | Assets, trust boundaries and mitigations. |
 | [Benchmarks](docs/BENCHMARK.md) | Load methodology and measured numbers. |
+| [Demo](docs/DEMO.md) | Isolated test tenant and the tag-only release tour. |
 | [YARA feeds](docs/YARA_FEEDS.md) | Signed rule bundles, key rotation and fail-closed import. |
 
 ## Development

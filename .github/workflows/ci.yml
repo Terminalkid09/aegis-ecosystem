@@ -648,6 +648,14 @@ jobs:
           npm ci
           npm run build
 
+      - name: Download release tour
+        # Dentro il contesto di build del brain: `COPY . .` lo porta in
+        # /app/demo/release-tour.json, dove lo serve /api/v1/demo/tour.
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: aegis-release-tour
+          path: aegis-brain/demo
+
       - name: Build release images
         run: |
           set -euo pipefail
@@ -689,6 +697,12 @@ jobs:
             --sbom-dir release-image-sboms \
             --agent-dir release-agent \
             --require-agent
+
+      - name: Include the release tour in the bundle
+        run: |
+          set -euo pipefail
+          cp aegis-brain/demo/release-tour.json release/release-tour.json
+          python scripts/release-bundle.py --out release --append-archive "release-tour.json"
 
       - name: Save release images
         run: |
@@ -909,6 +923,26 @@ jobs:
         run: |
           set -euo pipefail
           docker compose exec -T aegis-kraken python scripts/seed_e2e.py
+
+      - name: Release tour (tag only, measured on the running stack)
+        # La pagina `Release Tour` e' un artefatto della release: viene
+        # rigenerata a ogni tag da questo run reale, quindi un build di
+        # sviluppo non mostra numeri che non ha misurato.
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          AEGIS_API_KEY: ci-aegis-api-key-32-characters-minimum
+        run: |
+          set -euo pipefail
+          python scripts/demo.py --tag "$GITHUB_REF_NAME" \
+            --base-url http://127.0.0.1:8000 \
+            --out aegis-brain/demo/release-tour.json
+
+      - name: Upload release tour
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: aegis-release-tour
+          path: aegis-brain/demo/release-tour.json
 
       - name: API smoke (authenticated end-to-end)
         run: |
