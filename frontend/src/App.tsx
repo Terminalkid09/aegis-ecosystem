@@ -100,14 +100,26 @@ function AppShell() {
   // one harmless 401; keeping the probe unconditional is what makes SSO and
   // sessions restored after localStorage was cleared actually visible.
   // The ref keeps it to one request per load (StrictMode runs effects twice).
+  //
+  // La prova gira anche quando localStorage contiene gia' un utente: prima
+  // `user` la saltava, quindi un utente "persistito" con cookie scaduto apriva
+  // la dashboard con ogni richiesta in 401. Un 401 qui chiude solo la sessione
+  // locale (mai per un errore di rete) e sblocca il tentativo remember, che
+  // rientra in silenzio senza chiedere la password.
   const probed = useRef(false)
   useEffect(() => {
-    if (probed.current || user) return
+    if (probed.current) return
     probed.current = true
     authAPI.me()
       .then(r => login('cookie-session', r.data))
-      .catch(() => {})
-  }, [user, login])
+      .catch((err) => {
+        const status = (err as { response?: { status?: number } })?.response?.status
+        if (status === 401) {
+          const store = useAppStore.getState()
+          if (store.user) store.logout()
+        }
+      })
+  }, [login])
 
   // Start live WS stats
   useLiveStats()
