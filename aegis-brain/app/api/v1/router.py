@@ -1,6 +1,5 @@
 from fastapi import APIRouter
 from app.api.v1 import auth, vault, osint, ai, telemetry, enroll, history, rules, discovery, ws, playbooks, syslog, audit, deploy, total, incidents, ocsf, ingest, search, integrations, fim, yara, users, telegram, deception, timeline, detections, suppressions, demo
-from app.api.v1 import auth, vault, osint, ai, telemetry, nodetrace, enroll, history, rules, discovery, ws, playbooks, syslog, audit, deploy, total, incidents, ocsf, ingest, search, integrations, fim, yara, users, telegram, deception, timeline, detections, suppressions, demo
 
 api_router = APIRouter()
 
