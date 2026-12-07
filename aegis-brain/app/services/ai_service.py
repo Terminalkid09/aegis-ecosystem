@@ -367,7 +367,10 @@ Respond in JSON format: {{"summary": "...", "confidence": "...", "recommended_ac
         response = await call_llm(prompt, respect_automatic=True)
         text = response.get("answer", "")
         try:
-            import json
+            # `json` e' importato a livello di modulo: un import locale qui lo
+            # rendeva locale per TUTTA la funzione, quindi l'f-string del
+            # contesto (che usa json.dumps) sollevava UnboundLocalError prima
+            # di arrivare a questa riga (ruff F823).
             start = text.find("{")
             end = text.rfind("}") + 1
             if start >= 0 and end > start:

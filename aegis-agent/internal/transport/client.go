@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -100,6 +102,14 @@ type Client struct {
 	ClientCert     string // SHA-256 fingerprint, sent as X-Client-Cert-Hash
 	MaxAttempts    int
 	RetryBaseDelay time.Duration
+	// MaxRetryDelay e' il tetto che il client accetta di aspettare, anche se
+	// il server chiede di piu': un Retry-After assurdo non deve bloccare un
+	// agente per ore.
+	MaxRetryDelay time.Duration
+	// RetryJitter e' la frazione di rumore applicata ai backoff calcolati in
+	// locale (0.25 = +-25%), cosi' 15 agenti che ricevono 429 insieme non
+	// ripartono nello stesso istante.
+	RetryJitter float64
 }
 
 func New(httpClient *http.Client) *Client {
@@ -110,6 +120,8 @@ func New(httpClient *http.Client) *Client {
 		HTTP:           httpClient,
 		MaxAttempts:    5,
 		RetryBaseDelay: time.Second,
+		MaxRetryDelay:  60 * time.Second,
+		RetryJitter:    0.25,
 	}
 }
 
@@ -212,7 +224,10 @@ func (c *Client) DoJSON(ctx context.Context, method, endpoint string, payload, o
 			return httpErr
 		}
 		lastErr = httpErr
-		if err := wait(ctx, c.retryDelay(attempt)); err != nil {
+		// 429 e 503 dicono quando tornare: ignorare l'header e' il motivo per
+		// cui 15 agenti in enroll dallo stesso IP finivano in retry
+		// sincronizzato e nessuno entrava.
+		if err := wait(ctx, c.retryDelayFor(attempt, resp.Header, time.Now())); err != nil {
 			return err
 		}
 	}
@@ -278,6 +293,67 @@ func (c *Client) Register(ctx context.Context, endpoint string, req RegisterRequ
 
 func retryableStatus(status int) bool {
 	return status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status >= 500
+}
+
+// rateLimitDelay legge l'attesa chiesta dal server. (0, true) significa "il
+// server ha parlato e l'istante e' gia' passato": riprova subito, che e'
+// diverso da "nessuna indicazione" (false), dove vale il backoff locale.
+func rateLimitDelay(header http.Header, now time.Time) (time.Duration, bool) {
+	if header == nil {
+		return 0, false
+	}
+	if raw := strings.TrimSpace(header.Get("Retry-After")); raw != "" {
+		if secs, err := strconv.Atoi(raw); err == nil {
+			if secs < 0 {
+				secs = 0
+			}
+			return time.Duration(secs) * time.Second, true
+		}
+		if when, err := http.ParseTime(raw); err == nil {
+			d := when.Sub(now)
+			if d < 0 {
+				d = 0
+			}
+			return d, true
+		}
+	}
+	if raw := strings.TrimSpace(header.Get("X-RateLimit-Reset")); raw != "" {
+		if epoch, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			d := time.Unix(epoch, 0).Sub(now)
+			if d < 0 {
+				d = 0
+			}
+			return d, true
+		}
+		if when, err := http.ParseTime(raw); err == nil {
+			d := when.Sub(now)
+			if d < 0 {
+				d = 0
+			}
+			return d, true
+		}
+	}
+	return 0, false
+}
+
+// retryDelayFor decide quanto aspettare prima del prossimo tentativo: la
+// richiesta del server se c'e', altrimenti il backoff esponenziale con jitter.
+func (c *Client) retryDelayFor(attempt int, header http.Header, now time.Time) time.Duration {
+	delay, fromServer := rateLimitDelay(header, now)
+	if !fromServer {
+		delay = c.retryDelay(attempt)
+		if c.RetryJitter > 0 {
+			spread := 1 + c.RetryJitter*(2*rand.Float64()-1)
+			delay = time.Duration(float64(delay) * spread)
+		}
+	}
+	if ceiling := c.MaxRetryDelay; ceiling > 0 && delay > ceiling {
+		delay = ceiling
+	}
+	if delay < 0 {
+		return 0
+	}
+	return delay
 }
 
 func (c *Client) retryDelay(attempt int) time.Duration {

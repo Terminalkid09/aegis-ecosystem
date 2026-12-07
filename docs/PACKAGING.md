@@ -211,6 +211,14 @@ sudoedit /etc/aegis-agent/aegis-agent.env
 sudo systemctl enable --now aegis-agent
 ```
 
+Before enabling the unit, `aegis-agent -check` runs the same validation the
+service does without touching the network: it exits 1 when the server URL is
+missing or malformed and when an explicitly passed `-config` file does not
+exist, so it can gate an MDM or Ansible step. A missing enrollment token is
+reported as a warning because that is the expected state before the first
+start. `AEGIS_BRAIN_URL` (or `BRAIN_URL` in the MSI) is enough: the heartbeat,
+update, command, ack and report endpoints are derived from it.
+
 The package enables but does not start the unit in `postinst`. The unit runs as
 root because eBPF/auditd require it; `ProtectHome` and `PrivateTmp` are enabled
 and `NoNewPrivileges` is deliberately not forced until the eBPF path has a
@@ -430,6 +438,10 @@ runs:
 - **RPM install/uninstall** in a disposable `rockylinux:9` container;
 - **ipk structure** validation (`debian-binary`, `control.tar.gz`,
   `data.tar.gz`);
+- **compose overlays** (`prod`, `ha`, `mtls`, `observability`,
+  `kraken-honeypot`) merged with the base file through `docker compose config`
+  in the lint job, so an overlay that cannot be merged fails the pull request
+  instead of the operator's first `up`;
 - **server packages** build, metadata/signature/checksum verification, dashboard
   and Kraken payload checks, and bundle inspection on a clean `ubuntu-latest`
   runner. Actual Docker start/reboot remains a host test.
@@ -446,6 +458,15 @@ runs:
   server MSI is built with the operator certificate, no MSI is attached and
   `ak update` on Windows fails closed with a 404 rather than installing a test
   certificate. `ci.yml` remains the only job that creates the release.
+- **pilot tag releases** (`v*`) with the repository variable
+  `PILOT_SIGNED_PACKAGES=true` and `PRODUCTION_SIGNING` unset: job
+  `pilot_release_assets` attaches the test-signed MSI and the self-signed deb,
+  RPM and ipk that the `packaging_*` jobs already built, together with
+  `PILOT_SIGNING.txt` (the signing mode of every package) and
+  `PILOT_PACKAGES_SHA256SUMS.txt`. It never overwrites an existing asset and it
+  does not touch the signed bundle produced by `ci.yml`. The default stays
+  fail-closed: without the variable nothing is attached, so `ak update` returns
+  404 instead of installing a test certificate.
 
 `workflow_dispatch` with `production_signing=true` runs optional jobs that
 consume the operator's repository secrets (`AEGIS_WINDOWS_PFX_BASE64`,

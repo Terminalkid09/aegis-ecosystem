@@ -133,12 +133,35 @@ def main() -> int:
             f"{k}={v.get('status')}" for k, v in checks.items())
 
     def metrics():
-        status, body = get(base, "/metrics")
-        assert status == 200, f"HTTP {status}"
-        text = body.decode("utf-8", errors="replace")
-        assert "aegis_http_requests_total" in text, "metrica http assente"
+        # T2/W0: /metrics e' servito da worker diversi e il middleware conta
+        # DOPO l'handler, quindi su un processo fresco la prima scrape e'
+        # legittimamente vuota. Un assert secco era un test di gara: verde o
+        # rosso a seconda di quale worker rispondeva. Attesa limitata e
+        # messaggio che dice cosa si e' visto davvero.
+        import time
+        deadline = time.monotonic() + 10.0
+        attempts = 0
+        while True:
+            attempts += 1
+            status, body = get(base, "/metrics")
+            assert status == 200, f"HTTP {status}"
+            text = body.decode("utf-8", errors="replace")
+            if "aegis_http_requests_total" in text:
+                break
+            if time.monotonic() >= deadline:
+                families = sorted({
+                    line.split("{")[0].split(" ")[0]
+                    for line in text.splitlines()
+                    if line and not line.startswith("#")
+                })
+                first = text.splitlines()[0] if text else "<vuoto>"
+                raise AssertionError(
+                    "metrica http assente dopo 10s (/metrics mai popolato): "
+                    f"famiglie viste={families or 'nessuna'}, prima riga={first!r}"
+                )
+            time.sleep(0.5)
         assert "# TYPE " in text and "# HELP " in text, "directive Prometheus assenti"
-        return f"{len(text.splitlines())} righe exposition"
+        return f"{len(text.splitlines())} righe exposition ({attempts} scrape)"
 
     check("liveness alive-only", live, level="A")
     check("readiness full checks", ready, level="A")
