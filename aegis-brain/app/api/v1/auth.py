@@ -538,12 +538,6 @@ async def _issue_remember_device(
     )
 
 
-def _clear_remember_cookie(response: Response) -> None:
-    response.delete_cookie(
-        key=REMEMBER_COOKIE, path=REMEMBER_COOKIE_PATH, httponly=True,
-        samesite="strict", secure=settings.COOKIE_SECURE)
-
-
 @router.post("/remember", response_model=TokenResponse)
 @limiter.limit("10/minute")
 async def remember_login(
@@ -564,13 +558,16 @@ async def remember_login(
         select(RememberDevice).where(RememberDevice.token_hash == _remember_hash(raw)))
     device = res.scalars().first()
     if not device or device.revoked or device.expires_at < now:
-        # Token scaduto/revocato/sconosciuto: il cookie non vale piu', va via.
-        _clear_remember_cookie(response)
+        # Token scaduto/revocato/sconosciuto: si rifiuta, ma il cookie NON si
+        # cancella qui. Ogni uso ruota il token, e con due schede aperte la
+        # seconda presenta quello appena consumato dalla prima: cancellarlo
+        # distruggerebbe il trust nuovo appena emesso e l'utente tornerebbe al
+        # login con la password. Lo cancella solo il logout (o la revoca del
+        # dispositivo), che sono azioni esplicite dell'utente.
         raise HTTPException(status_code=401, detail="Remember token invalid or expired")
     ures = await db.execute(select(User).where(User.id == device.user_id))
     user = ures.scalars().first()
     if not user or not user.active:
-        _clear_remember_cookie(response)
         raise HTTPException(status_code=401, detail="Account disabled")
 
     device.last_used_at = now
