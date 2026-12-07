@@ -45,6 +45,26 @@ curl -sk http://localhost:8000/api/v1/audit/logs?exclude_test=true | jq length
 - `app/api/v1/audit.py` filters by `is_test`.
 - `conftest.py` sets `AEGIS_TENANT=test` for tests.
 
+## Release tour (live demo, tags only)
+
+The console page **Release Tour** (`/api/v1/demo/tour`) is generated, never
+recorded: every number on it is what the API answered during a real run of the
+SIEM corpus, and it exists only for a tagged release.
+
+1. Tag the release commit: `git tag vX.Y.Z` (or pass `--tag`).
+2. With the stack running and `AEGIS_API_KEY` set:
+   `python scripts/demo.py --tag vX.Y.Z`.
+   The script sends the same corpus used by the SIEM tests
+   (`aegis-brain/tests/corpus/logs`), measures `stored`, `sigma`, `correlation`,
+   `alerts` and writes `aegis-brain/demo/release-tour.json`.
+3. The tag workflow runs the same script on its ephemeral stack, uploads the
+   file, and the release job ships it inside the brain image and in the release
+   bundle. The page is then available at that tag with no manual step.
+
+`GET /api/v1/demo/tour` returns **404** when the image has no tour: a
+development build never shows numbers it did not measure. `--dry-run` prints
+the plan without sending payloads or writing files.
+
 ## Limits
 
 - Without `AEGIS_TENANT=test`, a manual event with a normal username is written
