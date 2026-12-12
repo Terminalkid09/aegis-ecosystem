@@ -167,9 +167,13 @@ async def issue_kraken_sso_token(
         details={"ttl_seconds": ttl, "audience": KRAKEN_SSO_AUDIENCE},
         ip_address=request.client.host if request.client else None,
     )
+    # URL assoluto: la console puo' essere servita da un'origine diversa da
+    # Caddy (dev server Vite): un path relativo ricadrebbe sulla SPA Aegis e la
+    # finestra di Kraken mostrerebbe la dashboard sbagliata.
+    public_base = (settings.PUBLIC_BASE_URL or "").strip().rstrip("/")
     return {
         "token": token,
         "expires_in": ttl,
         "audience": KRAKEN_SSO_AUDIENCE,
-        "sso_url": "/kraken/sso",
+        "sso_url": f"{public_base}/kraken/sso" if public_base else "/kraken/sso",
     }
