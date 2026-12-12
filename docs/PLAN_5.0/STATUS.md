@@ -17,7 +17,7 @@ Rules:
 | Workstream | Tasks done | Tasks open | Blocked | Last update |
 |---|---|---|---|---|
 | W0 | 8 | 1 | 0 | 2026-12-12 |
-| WS-S | 0 | 6 | — | — |
+| WS-S | 1 | 6 | 0 | 2026-12-12 |
 | WS-A | 1 | 6 | — | 2026-12-12 |
 | WS-G | 0 | 8 | — | — |
 | WS-K | 0 | 7 | — | — |
@@ -210,6 +210,14 @@ that every OS has every feature. macOS as a supported endpoint is **OQ5** (~10 P
 plus an Apple identity).
 
 ## WS-S — Sensors
+
+### [WS-S] S1 — sensor inventory: done
+date: 2026-12-12
+branch: 5.0/ws-s-schema
+changed: `docs/benchmarks/5.0/sensor-inventory.md` (new)
+check: coverage loop over the 22 non-test `.go` files in the eight owned packages -> `sensor-inventory ok: 22/22 files` (exit 0); `bash scripts/ws_check.sh s` -> `sensors ok`, `1 ok, 0 failed, 0 skipped` (exit 0)
+evidence: the document; measurements taken 2026-12-12 on Windows 11 10.0.26300 (non-elevated) and WSL2 Ubuntu 24.04 / kernel 6.6.87.2; the temporary harness was removed
+notes: every non-test file has a row. Measured: `METRICS_REPORT` 9,896 B Windows / 3,598 B Linux at the 25-process and 50-flow caps (6/min); monitor 114/min Windows / 8/min Linux idle (435.5 / 592.5 B); eBPF raw 126.92 B, report 395–397 B, 402/min idle, 50/50 burst; ETW parse 334–458 B; FIM 423.5–459.75 B; scan 138–155 B for one host. Not measured: live ETW (filtered administrator token, helper exit 2), auditd (not installed), YARA (binary absent), bare-metal eBPF (WSL2 only). The 50-process burst is 0/50 recovered by Linux polling vs 50/50 by eBPF, and 5/50 by Windows polling; the Windows ETW proof is blocked by the non-elevated session.
 
 <!-- blocks here -->
 
