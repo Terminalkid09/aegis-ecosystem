@@ -12,6 +12,16 @@ const SchemaVersion = 2
 
 const EventTypeMetricsReport = "METRICS_REPORT"
 
+// ParentProcess is one link of the ancestor chain carried by a process event.
+// ProcStartNS is the process start time and lets a consumer tell two processes
+// with the same PID apart; 0 means the start time could not be read.
+type ParentProcess struct {
+	PID         int    `json:"pid"`
+	ProcessName string `json:"process_name,omitempty"`
+	ProcessPath string `json:"process_path,omitempty"`
+	ProcStartNS int64  `json:"proc_start_ns,omitempty"`
+}
+
 // Event is the canonical schema-v2 envelope. JSON names intentionally match
 // the Brain's existing snake_case fields; the Brain also accepts camelCase
 // aliases for legacy agents.
@@ -44,10 +54,12 @@ type Event struct {
 	Users        []map[string]any `json:"users,omitempty"`
 	NetworkFlows []map[string]any `json:"network_flows,omitempty"`
 
-	CommandLine    string   `json:"command_line,omitempty"`
-	BehavioralTags []string `json:"behavioral_tags,omitempty"`
-	Anomalies      []any    `json:"anomalies,omitempty"`
-	Capabilities   any      `json:"capabilities,omitempty"`
+	CommandLine    string          `json:"command_line,omitempty"`
+	CommandLineRaw string          `json:"command_line_raw,omitempty"`
+	ParentChain    []ParentProcess `json:"parent_chain,omitempty"`
+	BehavioralTags []string        `json:"behavioral_tags,omitempty"`
+	Anomalies      []any           `json:"anomalies,omitempty"`
+	Capabilities   any             `json:"capabilities,omitempty"`
 
 	EventID        string `json:"event_id,omitempty"`
 	SchemaVersion  int    `json:"schema_version,omitempty"`

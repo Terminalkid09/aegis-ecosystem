@@ -253,6 +253,12 @@ func ParseLine(agentID, osName, agentVersion, line string) (event.Event, bool) {
 	ev.NetNamespace = stringValue(raw["namespace"])
 	ev.Provenance = stringValue(raw["provenance"])
 	ev.Quality = stringValue(raw["quality"])
+	// Authenticode is not available on the ETW path (it would add a
+	// PowerShell call per event). Say "unknown" instead of omitting the field.
+	ev.Signature = stringValue(raw["signature"])
+	if ev.Signature == "" {
+		ev.Signature = "unknown"
+	}
 	if eventType == "CONNECTION_ESTABLISHED" {
 		remote := stringValue(raw["remote"])
 		if remote != "" {

@@ -122,7 +122,16 @@ func enrichProcesses(ctx context.Context, snap *Snapshot) {
 			if nameErr != nil || name == "" {
 				continue
 			}
-			ppid := ppids[pid]
+			ppid, known := ppids[pid]
+			if !known {
+				// parentPIDs() returns nil on Linux on purpose: reading
+				// /proc/<pid>/stat here costs one syscall per new PID and
+				// covers the OS without a pre-built map. Windows still uses
+				// the single Toolhelp snapshot.
+				if value, ppidErr := p.Ppid(); ppidErr == nil {
+					ppid = value
+				}
+			}
 			exe, _ := p.Exe()
 			username, _ := p.Username()
 			meta = processMeta{
