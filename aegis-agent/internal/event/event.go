@@ -1,8 +1,10 @@
 package event
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -81,6 +83,15 @@ type Event struct {
 	Quality        string `json:"quality,omitempty"`
 	Sampling       string `json:"sampling,omitempty"`
 	DropReason     string `json:"drop_reason,omitempty"`
+
+	// DECOY_ACCESS fields (S7). The kind is reserved in the Wave 1 window so the
+	// timeline is built once; no collector in this stream emits it. WS-H fills
+	// these in Wave 2. AccessMechanism is a closed set including "none", so a
+	// host that cannot see reads says so instead of looking healthy.
+	CanaryID        string `json:"canary_id,omitempty"`
+	DecoyPath       string `json:"decoy_path,omitempty"`
+	AccessMechanism string `json:"access_mechanism,omitempty"`
+	AccessProcess   string `json:"access_process,omitempty"`
 }
 
 func (e Event) Validate() error {
@@ -100,6 +111,19 @@ func (e Event) Validate() error {
 		return fmt.Errorf("seq negativa")
 	}
 	return nil
+}
+
+// DecodeStrict decodes an event envelope and rejects any top-level field that is
+// not in the frozen contract. It is the enforcement point for the schema freeze:
+// a producer that invents a field fails here instead of having it silently
+// dropped by every consumer downstream.
+//
+// It is exported so the Brain-side ingest and the contract tests can use the
+// same rule rather than each writing their own validator that disagrees.
+func DecodeStrict(data []byte, out *Event) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	return dec.Decode(out)
 }
 
 // NewID returns a UUIDv4-shaped identifier without an external dependency.

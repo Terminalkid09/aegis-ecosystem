@@ -18,6 +18,15 @@ GOLDEN = os.path.join(HERE, "tests", "golden.jsonl")
 REQUIRED = {"pid", "event_type"}
 TYPES = {"PROCESS_CREATED", "PROCESS_EXITED", "CONNECTION_ESTABLISHED"}
 
+# Event kinds reserved in the contract but not yet produced. A producer that
+# emits one of these is a bug; a validator that rejects the kind outright would
+# make the reservation untestable. S7 reserves DECOY_ACCESS for WS-H.
+RESERVED_TYPES = {"DECOY_ACCESS", "NETWORK_FLOW"}
+
+# S7: the DECOY_ACCESS field set, all optional, with a closed mechanism enum.
+DECOY_FIELDS = ("canary_id", "decoy_path", "access_mechanism", "access_process")
+DECOY_MECHANISMS = {"audit-4663", "etw-file", "open-inotify", "none"}
+
 # v2 fields: all optional (v1 compatibility), but typed when present.
 V2_INT_FIELDS = ("schema_version", "seq", "ts_wall_ns", "proc_start_ns", "ppid_start_ns")
 V2_STR_FIELDS = ("event_id", "agent_id", "boot_id", "session", "integrity",
@@ -47,7 +56,7 @@ def validate_event(ev, origin):
     for k in REQUIRED:
         if k not in ev:
             return f"{origin}: missing {k}"
-    if ev["event_type"] not in TYPES:
+    if ev["event_type"] not in TYPES and ev["event_type"] not in RESERVED_TYPES:
         return f"{origin}: invalid event_type {ev.get('event_type')}"
     if not isinstance(ev["pid"], int) or ev["pid"] < 1:
         return f"{origin}: invalid pid"
@@ -75,6 +84,15 @@ def validate_event(ev, origin):
         return f"{origin}: invalid direction"
     if "seq" in ev and "boot_id" not in ev:
         return f"{origin}: seq without boot_id (cannot be anchored)"
+    # S7: a reserved DECOY_ACCESS event must carry the reserved field set, and
+    # access_mechanism must be inside the closed enum when present.
+    if ev["event_type"] == "DECOY_ACCESS":
+        for k in DECOY_FIELDS:
+            if k in ev and not isinstance(ev[k], str):
+                return f"{origin}: {k} is not a string"
+        mech = ev.get("access_mechanism")
+        if mech is not None and mech not in DECOY_MECHANISMS:
+            return f"{origin}: invalid access_mechanism {mech}"
     return None
 
 
@@ -140,6 +158,18 @@ def main():
     # negative v2: seq without boot_id must fail (cannot be anchored).
     bad_seq = json.loads('{"pid":9,"event_type":"PROCESS_CREATED","comm":"x","seq":3}')
     check("seq without boot_id rejected", validate_event(bad_seq, "seq-orphan") is not None)
+
+    # S7: the reserved DECOY_ACCESS kind is accepted with its field set, and its
+    # access_mechanism is a closed enum.
+    decoy = json.loads(
+        '{"pid":9,"event_type":"DECOY_ACCESS","comm":"explorer.exe",'
+        '"canary_id":"c-1","decoy_path":"/srv/share/backup.docx",'
+        '"access_mechanism":"open-inotify","access_process":"explorer.exe"}')
+    check("reserved DECOY_ACCESS accepted", validate_event(decoy, "decoy") is None,
+          validate_event(decoy, "decoy") or "")
+    bad_mech = json.loads(
+        '{"pid":9,"event_type":"DECOY_ACCESS","comm":"x","access_mechanism":"magic"}')
+    check("invalid access_mechanism rejected", validate_event(bad_mech, "decoy-bad") is not None)
 
     print()
     if fails:
