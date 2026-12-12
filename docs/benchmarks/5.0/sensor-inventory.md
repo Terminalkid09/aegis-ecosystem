@@ -57,12 +57,12 @@ The payload is one `METRICS_REPORT` every `telemetry_interval`, default 10 s
 | File | Event / role | Fields | Cadence | Bytes/event (measured) | Events/host/min | Notes |
 |---|---|---|---|---|---:|---|
 | `telemetry.go` | Snapshot types and `Collector` interface; defines the `METRICS_REPORT` body | `processes` (≤25), `users`, `network_flows` (≤50), CPU/RAM/disk/network counters, `anomalies` | 10 s (default) | Windows **9,896 B** at 25 processes + 50 flows; Linux **3,598 B** at 25 processes + 0 flows | **6/min** | Collection time 102 ms Windows, 32 ms Linux. |
-| `gopsutil.go` | Active enrichment: process metadata cache, connections, users, anomalies | process list sorted by CPU (cap 25), flows (cap 50), user list | included in snapshot | included above | 6/min | Metadata cache TTL 30 s; process sampling rotates in 3 groups. On Linux `parentPIDs()` is nil, so `parent_pid` is absent (0/25 measured) — see §5.4. |
+| `gopsutil.go` | Active enrichment: process metadata cache, connections, users, anomalies | process list sorted by CPU (cap 25), flows (cap 50), user list | included in snapshot | included above | 6/min | Metadata cache TTL 30 s; process sampling rotates in 3 groups. On Linux `parentPIDs()` is nil and `enrichProcesses` fills `parent_pid` with `Ppid()` per new PID (S2); the 0/25 glitch is the pre-S2 baseline (§5.4). |
 | `collector_windows.go` | Windows `NewCollector` | CPU, RAM, disk, network counters, then `enrichSnapshot` | 10 s | **9,896 B** | 6/min | 25 processes, 50 flows, 0 users on this host. |
 | `collector_linux.go` | Linux `NewCollector` | `/proc` CPU/RAM/disk/network, then `enrichSnapshot` | 10 s | **3,598 B** | 6/min | 25 processes, 0 flows (no ESTABLISHED TCP at measurement time), 1 user. |
 | `collector_other.go` | Unsupported-OS collector | No snapshot fields | — | — | — | **Not measured, reason:** not built for Windows/Linux; no event kind. |
 | `ppid_windows.go` | Toolhelp snapshot → `parent_pid` map | PID→PPID map | per snapshot | included in payload | 6/min | One snapshot for all PIDs (~1 ms), avoids per-process `Ppid()`. |
-| `ppid_other.go` | Non-Windows stub | returns nil | per snapshot | — | — | **Defect, see §5.4:** the comment says `/proc/<pid>/stat` is read per process, but no code does it, so Linux `parent_pid` is always 0. |
+| `ppid_other.go` | Non-Windows stub | returns nil | per snapshot | — | — | Linux no longer depends on the stub: `enrichProcesses` calls `Ppid()` when the map has no entry (S2). Before S2 the comment claimed `/proc` was read but nothing did it, so Linux `parent_pid` was always 0. |
 | `system_gopsutil.go` | `SystemInfo()` control payload (not an event) | `cpu_model`, `os`, `os_version`, `total_ram` | on demand | **99 B** Linux, **117 B** Windows | — | Used by the control/heartbeat path, not the event stream. |
 | `util.go` | Helpers (`round1`, path/format helpers) | — | — | — | — | **Not measured, reason:** no event kind; volume is included in the snapshot. |
 
@@ -87,7 +87,7 @@ The payload is one `METRICS_REPORT` every `telemetry_interval`, default 10 s
 
 | File | Event / role | Fields | Cadence | Bytes/event (measured) | Events/host/min | Notes |
 |---|---|---|---|---|---:|---|
-| `event.go` | Canonical schema-v2 envelope and `Validate` | all optional v2 fields (`boot_id`, `session_id`, `signature`, `provenance`, `quality`, `sampling`, `drop_reason`, …) | per event | **165 B** minimal event; **435.5 B** mean / **807 B** max in the monitor run; **592.5 B** mean Linux monitor | — | Maximum observed is below the Brain `command_line` cap (4,096), but the agent itself does not cap the command line (§5.6). |
+| `event.go` | Canonical schema-v2 envelope and `Validate` | all optional v2 fields (`boot_id`, `session_id`, `signature`, `provenance`, `quality`, `sampling`, `drop_reason`, …) plus `command_line_raw` and `parent_chain` (S2) | per event | **165 B** minimal event; **435.5 B** mean / **807 B** max in the monitor run; **592.5 B** mean Linux monitor | — | The agent caps `command_line` and `command_line_raw` at 4,096 bytes on a rune boundary (S2, §5.6). |
 
 ### 2.5 `internal/guard/etw` — Windows kernel telemetry
 
@@ -106,7 +106,7 @@ The payload is one `METRICS_REPORT` every `telemetry_interval`, default 10 s
 
 | File | Event / role | Fields | Cadence | Bytes/event (measured) | Events/host/min | Notes |
 |---|---|---|---|---|---:|---|
-| `monitor.go` | 1 s process poll; dedupe by PID+start time; heuristics | `pid`, `parent_pid`, `parent_process_name`, `process_name`, `process_path`, `user`, `file_hash`, `thread_count`, `command_line`, `proc_start_ns`, `signature` (Windows), `provenance=toolhelp`, `quality` | 1 s | **435.5 B** mean / **788 B** max Windows idle; **592.5 B** mean / **595 B** max Linux idle | **114/min** Windows idle; **8/min** Linux idle | Path/command line/user are filled only for newly seen processes (`fillDetails`); exits reuse cached identity. Metadata TTL 30 s, cache max 4,096. Short-lived recovery: **5/50** Windows, **0/50** Linux (§6). |
+| `monitor.go` | 1 s process poll; dedupe by PID+start time; heuristics | `pid`, `parent_pid`, `parent_process_name`, `process_name`, `process_path`, `user`, `file_hash`, `thread_count`, `command_line`, `command_line_raw`, `parent_chain`, `session_id`, `proc_start_ns`, `signature` (Windows), `provenance=polling`, `quality` | 1 s | **435.5 B** mean / **788 B** max Windows idle; **592.5 B** mean / **595 B** max Linux idle | **114/min** Windows idle; **8/min** Linux idle | Path/command line/user/session are captured in one pass before signature lookup, so a slow PowerShell cannot strip them from a later event (S2). `signature` is `authenticode-trusted`, `unsigned:not-signed`, `invalid:*` or `unknown`, never a merged value. Short-lived recovery: **5/50** Windows, **0/50** Linux (§6). |
 
 ### 2.8 `internal/guard/yara` — on-demand scanner
 
@@ -139,10 +139,10 @@ dedupe rule must account for that, not just sum the rows.
 | Capability | Windows | Linux | Gap |
 |---|---|---|---|
 | Process create/exit | Toolhelp poll 1 s (`monitor`) or ETW when elevated | `/proc` poll 1 s (`monitor`) or eBPF `do_exit`/exec | Polling is 1 s on both; eBPF/ETW are the only sub-second sources. |
-| Parent chain | `parent_pid` + `parent_process_name` (25/25 telemetry, 114/114 monitor) | Monitor 55/55; **telemetry 0/25** | Linux telemetry PPID defect (§5.4); eBPF exit has `ppid=0`. |
+| Parent chain | `parent_pid` + `parent_process_name` (25/25 telemetry, 114/114 monitor) | Monitor 55/55; telemetry filled by the S2 `Ppid()` fallback (**pre-S2: 0/25**) | eBPF exit still has `ppid=0` (S3); polling now carries the chain on both OSes. |
 | Command line | Monitor on first sight; ETW carries `cmdline` | Monitor first sight; eBPF has no command line | eBPF cannot answer "what arguments"; auditd can, if installed. |
-| User / session | `user` from token; no session id | `user` from `/proc`; no session id | `session_id` is never populated by either collector. |
-| Binary signature | `signature` (Authenticode; this host reports `unsigned:Unknown`) | not available | Expected OS gap; `unknown` and `unsigned` are conflated today (§5.6). |
+| User / session | `user` from token; `session_id` via `ProcessIdToSessionId` (S2) | `user` from `/proc`; `session_id` from `/proc/<pid>/sessionid` (S2) | The value is `unknown` when the process already exited; ETW/eBPF streams do not carry a session id. |
+| Binary signature | `authenticode-trusted` / `unsigned:not-signed` / `invalid:*` / distinct `unknown` (S2) | not available (`unknown`) | Expected OS gap. The PowerShell 7 module-shadowing defect that turned signed binaries into `Unknown` is fixed in S2. |
 | File events | fsnotify (ReadDirectoryChangesW) | fsnotify (inotify) | Same schema and hash; path syntax differs. |
 | Network flows | gopsutil, 50 flows observed | gopsutil, 0 flows observed (no ESTABLISHED TCP) | Same code path; Linux flow attribution still unproven on a busy host. |
 | Network scan | ICMP + TCP, 648 ms for 1 host | ICMP + TCP, 24 ms for 1 host | Same result shape; Windows latency dominated by DNS/ICMP. |
@@ -168,11 +168,13 @@ Each item is a candidate for S2–S5, not a claim that the sensor is healthy.
    **50 created + 50 exited**. On Windows process creation costs ~0.2–0.7 s
    per process on this host, so the same 50-process burst spread over
    11–16 s and polling still recovered only **5/50** created and **0/50**
-   exited. S2.
+   exited. S2 leaves the poll interval alone: eBPF is the Linux answer and
+   ETW the Windows one.
 4. **Linux telemetry loses the parent.** `ppid_other.go` returns nil and
    `enrichProcesses` replaces the `/proc` list, so `parent_pid` was **0/25**
    on Linux while Windows was 25/25. The monitor path is not affected
-   (55/55). S2.
+   (55/55). **Fixed in S2:** `enrichProcesses` calls `Ppid()` when the map has
+   no entry. The 0/25 number is the pre-S2 baseline.
 5. **The exit stream is noisy and parentless.** `do_exit` fires per thread;
    idle 10 s produced 4 created vs 63 exited, all with `ppid=0`, and
    `EventToReport` drops `exit_code`. The consumer cannot correlate an exit
@@ -181,7 +183,11 @@ Each item is a candidate for S2–S5, not a claim that the sensor is healthy.
    command line with no declared cap (Brain caps at 4,096); path/command line
    are only present on the first event; `signature` is
    `unsigned:Unknown`, so "not signed", "signature check failed" and
-   "unknown" are one value. S2.
+   "unknown" are one value. **Fixed in S2:** the raw line is kept in
+   `command_line_raw`, both fields are capped at 4,096 bytes on a rune
+   boundary, the normalised form is `command_line`, and the signature values
+   are distinct (`authenticode-trusted`, `unsigned:not-signed`, `invalid:*`,
+   `unknown`). Path/command line still describe the creation event, by design.
 7. **Telemetry caps are silent.** 25 processes and 50 flows are hard cuts
    (`gopsutil.go`), with no `sampling`/`drop_reason` marker. S6.
 8. **Scan results have no event contract.** The payload is
@@ -221,6 +227,8 @@ A 50-process burst, same binary, measured separately from the steady state.
 Consequence for S2: on Linux the eBPF path already satisfies "fully recoverable";
 on Windows the ETW path is the only candidate and it cannot be proven in this
 non-elevated session. The inventory states the limit instead of claiming parity.
+S2 did not change the polling interval; it added the provenance fields and the
+signature values (see §9).
 
 ## 7. Not measured, with reason
 
@@ -236,11 +244,11 @@ non-elevated session. The inventory states the limit instead of claiming parity.
 
 ## 8. What this means for the next tasks
 
-- **S2** must add the provenance fields that are missing (session, Linux PPID,
-  exit correlation), normalise and cap the command line with the original in a
-  second field, make `unknown` a distinct signature value, and prove PID reuse
-  with a test. The Windows burst remains blocked until ETW can run elevated;
-  the document records 5/50 instead of claiming 50/50.
+- **S2** (done in code, partial evidence; §9): provenance fields, a complete
+  parent chain with start times, Linux PPID, session, normalised and capped
+  command line with the original in a second field, distinct signature values,
+  and PID-reuse tests. The Windows burst remains blocked until ETW can run
+  elevated; the document records 5/50 instead of claiming 50/50.
 - **S3** must turn a failed eBPF start into one warning, one metric and an
   honest C5 value, and add the eBPF/auditd parity test. Module diffing needs a
   schema/consumer decision before it can be an event (no `MODULE_*` kind exists
@@ -250,3 +258,29 @@ non-elevated session. The inventory states the limit instead of claiming parity.
   `internal/flow/`. No second producer will be added.
 - **S5/S6** need approval; S5 is the only place where the schema is promoted
   and frozen, and S6 owns the budget number derived from §3.
+
+## 9. S2 delta (2026-12-12)
+
+Code and tests landed after the measurements above; the byte and rate columns
+were not re-measured and remain the S1 numbers.
+
+- `monitor` now emits `command_line_raw`, `parent_chain` (PID, name, path,
+  start time per link, bounded at eight links), `session_id` and a distinct
+  `signature`. A process is identified by `(pid, start time)` with an explicit
+  fallback when the start time is not readable yet; PID reuse and reappearance
+  have tests.
+- Details (path, user, command line, session) are captured in a first pass over
+  the new processes, before the Authenticode lookup. The probe that started
+  `PING.EXE` produced all of them with `session_id=1`, `provenance=polling` and
+  `quality=degraded:parent-chain-incomplete` (the chain stopped at
+  `opencode-pty.exe`, whose parent was already gone). A second pass resolves
+  signatures with a 5 s timeout and a 10 min per-path cache.
+- `platform.Authenticode` prepends the Windows PowerShell module path. On this
+  host, a PowerShell 7 `Microsoft.PowerShell.Security` shadowed the 5.1 module
+  and every signed binary came back `Unknown`; after the fix `cmd.exe` and
+  `PING.EXE` return `Valid` with a Microsoft publisher.
+- Linux telemetry reads `Ppid()` per new PID when the toolhelp map is absent;
+  the WSL2 test asserts a non-zero parent.
+- Still open: the Windows 50/50 burst needs an elevated ETW session. Polling
+  remains 5/50 on this host and the doc says so.
+

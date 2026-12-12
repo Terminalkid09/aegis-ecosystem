@@ -17,7 +17,7 @@ Rules:
 | Workstream | Tasks done | Tasks open | Blocked | Last update |
 |---|---|---|---|---|
 | W0 | 8 | 1 | 0 | 2026-12-12 |
-| WS-S | 1 | 6 | 0 | 2026-12-12 |
+| WS-S | 1 | 5 | 1 | 2026-12-12 |
 | WS-A | 1 | 6 | — | 2026-12-12 |
 | WS-G | 0 | 8 | — | — |
 | WS-K | 0 | 7 | — | — |
@@ -218,6 +218,14 @@ changed: `docs/benchmarks/5.0/sensor-inventory.md` (new)
 check: coverage loop over the 22 non-test `.go` files in the eight owned packages -> `sensor-inventory ok: 22/22 files` (exit 0); `bash scripts/ws_check.sh s` -> `sensors ok`, `1 ok, 0 failed, 0 skipped` (exit 0)
 evidence: the document; measurements taken 2026-12-12 on Windows 11 10.0.26300 (non-elevated) and WSL2 Ubuntu 24.04 / kernel 6.6.87.2; the temporary harness was removed
 notes: every non-test file has a row. Measured: `METRICS_REPORT` 9,896 B Windows / 3,598 B Linux at the 25-process and 50-flow caps (6/min); monitor 114/min Windows / 8/min Linux idle (435.5 / 592.5 B); eBPF raw 126.92 B, report 395–397 B, 402/min idle, 50/50 burst; ETW parse 334–458 B; FIM 423.5–459.75 B; scan 138–155 B for one host. Not measured: live ETW (filtered administrator token, helper exit 2), auditd (not installed), YARA (binary absent), bare-metal eBPF (WSL2 only). The 50-process burst is 0/50 recovered by Linux polling vs 50/50 by eBPF, and 5/50 by Windows polling; the Windows ETW proof is blocked by the non-elevated session.
+
+### [WS-S] S2 — process telemetry that survives triage: partial (code and tests done; Windows 50/50 burst blocked on an elevated ETW token)
+date: 2026-12-12
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/event/event.go` (`ParentProcess`, `command_line_raw`, `parent_chain`); `aegis-agent/internal/guard/monitor/{monitor,identity,parents,commandline,signature,session_linux,session_windows,session_other}.go` and tests; `aegis-agent/internal/guard/etw/etw.go`; `aegis-agent/internal/guard/platform/{platform,live_test}.go`; `aegis-agent/internal/telemetry/{gopsutil,gopsutil_linux_test}.go`; `docs/benchmarks/5.0/sensor-inventory.md`
+check: `go vet ./internal/telemetry/... ./internal/kernel/... ./internal/networkscan/... ./internal/event/... ./internal/guard/{etw,fim,monitor,yara,platform}/...` -> exit 0; the same nine packages with `go test -count=1` -> exit 0 (Windows, 2026-12-12); `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go vet` on the eight WS-S packages -> exit 0; `monitor-linux.test` and `telemetry-linux.test` in WSL2 Ubuntu 24.04 -> PASS; `bash scripts/ws_check.sh s` -> `sensors ok`, `1 ok, 0 failed, 0 skipped` (exit 0)
+evidence: the tests; the live probe event for `PING.EXE` carried `process_path`, `user`, `file_hash`, `command_line` = `command_line_raw` = `ping -n 5 127.0.0.1`, `session_id=1`, `signature=authenticode-trusted`, `publisher=CN=Microsoft Windows, O=Microsoft Corporation, ...`, `provenance=polling`, `parent_chain` with three links and their start times, `quality=degraded:parent-chain-incomplete`; `TestLiveAuthenticodeOnSystemBinary` proves `cmd.exe` -> `Valid` with a publisher
+notes: The platform fix matters on a host with PowerShell 7: its Core `Microsoft.PowerShell.Security` was earlier in `PSModulePath`, so Windows PowerShell 5.1 could not autoload `Get-AuthenticodeSignature` and every signed binary was reported `Unknown`; the script now prepends the 5.1 module path. Path, user, command line, session and chain are read in a first pass over new processes, so a slow signature lookup cannot empty a later event. The Windows burst is still open: `aegis-etw.exe` exits 2 with a filtered administrator token, and polling recovered 5/50 created and 0/50 exited. Linux eBPF recovered 50/50 created and 50/50 exited in 11 ms (S1 §6). Missing input for the last acceptance row: an elevated Windows session (ETW).
 
 <!-- blocks here -->
 
