@@ -16,13 +16,13 @@ Rules:
 
 | Workstream | Tasks done | Tasks open | Blocked | Last update |
 |---|---|---|---|---|
-| W0 | 8 | 1 | 0 | 2026-12-05 |
+| W0 | 8 | 1 | 0 | 2026-12-12 |
 | WS-S | 0 | 6 | — | — |
-| WS-A | 0 | 7 | — | — |
+| WS-A | 1 | 6 | — | 2026-12-12 |
 | WS-G | 0 | 8 | — | — |
 | WS-K | 0 | 7 | — | — |
 | WS-R | 0 | 9 | — | — |
-| WS-L | 0 | 7 | — | — |
+| WS-L | 7 | 0 | — | 2026-12-12 |
 | WS-U | 0 | 6 | — | — |
 | WS-DT | 0 | 6 | — | — |
 | WS-SA | 0 | — | — | — |
@@ -38,6 +38,11 @@ Counts are the numbered tasks in each brief; `—` means the stream has no numbe
 task list (appraisal-only or continuous). Recount with
 `grep -cE '^## [A-Z]+[0-9]+ —' docs/PLAN_5.0/WS-*.md docs/PLAN_5.0/W0-*.md`
 before trusting this table.
+
+Snapshot note (2026-12-12): W0 is 8/9 with the 20-dispatch gate open. The W1
+removal blocks are recorded in the "Wave 1" section below (L1–L7, A7/A7b); the
+WS-L and WS-A rows above count those merged blocks. The measured current state,
+including the gate series at 1/20, is in `ACTION-PLAN-REMAINING.md` §1.
 
 ## Block template
 
