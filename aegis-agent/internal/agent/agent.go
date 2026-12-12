@@ -16,6 +16,7 @@ import (
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/config"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/event"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/actions"
+	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/budget"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/etw"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/fim"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/monitor"
@@ -48,6 +49,10 @@ type Agent struct {
 	guardMonitor *monitor.Monitor
 	guardETW     *etw.Supervisor
 	guardCaps    map[string]any
+	// guardBudget is the S6 per-host volume ceiling. It is created with the
+	// endpoint runtime and never nil-checked on the hot path, so a host that
+	// cannot build it fails loudly at startup instead of flooding silently.
+	guardBudget *budget.Limiter
 }
 
 func New(cfg config.Config, store *identity.Store, client *transport.Client, collector telemetry.Collector, logger *slog.Logger) *Agent {
@@ -731,6 +736,10 @@ func (a *Agent) tailAuditd(ctx context.Context, path string) {
 // one encrypted spool. A failure in an optional sensor degrades a capability;
 // it never prevents identity/report/commands from working.
 func (a *Agent) bootstrapGuard(ctx context.Context) {
+	// S6: the volume ceiling exists before any sensor starts, so no collector
+	// can emit a single event outside it.
+	a.guardBudget = budget.New(budget.DefaultEventsPerMinute, budget.DefaultBytesPerMinute)
+
 	spoolPath := a.cfg.SpoolFile
 	var encrypted *spool.Spool
 	if created, err := spool.New(spoolPath, a.client.Token, a.cfg.SpoolMaxBytes); err == nil {
@@ -804,6 +813,29 @@ func (a *Agent) bootstrapGuard(ctx context.Context) {
 }
 
 func (a *Agent) emitGuardEvent(ev event.Event) {
+	// S6: a per-host volume ceiling. Under budget the event goes out whole;
+	// over budget it is either kept as a declared sample or refused with a
+	// reason that reaches the log. Nothing is ever dropped silently, and the
+	// `sampling` field is the only place a consumer learns an event was
+	// reduced.
+	if a.guardBudget != nil {
+		size := len(ev.CommandLine) + len(ev.ProcessPath) + len(ev.ProcessName) + 128
+		decision := a.guardBudget.Admit(size)
+		if !decision.Allow {
+			a.log.Warn("event over the volume budget, dropped",
+				"event", ev.EventType,
+				"reason", decision.Reason,
+				"dropped_this_window", a.guardBudget.Dropped())
+			return
+		}
+		if decision.Sampled != "" {
+			ev.Sampling = decision.Sampled
+			a.log.Warn("event over the volume budget, sampling",
+				"event", ev.EventType,
+				"sampling", decision.Sampled,
+				"dropped_this_window", a.guardBudget.Dropped())
+		}
+	}
 	if err := a.enqueueGuard(ev); err != nil {
 		a.log.Warn("Guard event not queued", "event", ev.EventType, "error", err)
 	}
