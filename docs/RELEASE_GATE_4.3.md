@@ -1,16 +1,33 @@
 # Aegis 4.3 — Release Gate
 
-Status: 2026-11-22. **No `v4.3.0` tag has been cut and nothing is published.**
-The 4.3 production-path work is on `release/4.3.0` (PR #18):
+Status: 2026-11-24. **`v4.3.0` is published** at `0c92ce5` with 70 assets; the
+tag run `45433766631` is green, so Gate 5 is closed. The sections below keep the
+gate history that led to it. The 4.3 production-path work was on
+`release/4.3.0` (PR #18):
 provider-agnostic Authenticode signing, production GPG mode, cosign keyless
 release signing, RPM and ipk packages, xrdp log forwarding and AP-126/AP-127
 harnesses. PR #18 is `MERGEABLE/CLEAN`; its branch CI and packaging runs are
 green. The production validation harnesses are documented in
 [PRODUCTION_VALIDATION.md](PRODUCTION_VALIDATION.md); they are not release
 evidence until executed with the operator's certificate, tenant, lab, corpus
-and a future scheduled soak. The hosted tag run, including the tag-only `release` job, is still
-required before calling the release published. There is no `4.3.0-rc1`: the
-release is cut directly as `v4.3.0`.
+and a future scheduled soak. The hosted tag run, including the tag-only `release`
+job, was the final requirement; it ran green on 2026-11-23/24 and the release is
+published. There is no `4.3.0-rc1`: the release was cut directly as `v4.3.0`.
+
+## 2026-11-24 — publication and what remains
+
+`v4.3.0` was published from `0c92ce5` (the head of `main`) with 70 assets:
+the signed bundle, the installable packages with their sidecars, SBOMs and the
+pilot signing key. The tag run and the packaging run are green.
+
+Closed by this release: Gate 5, the `ak update` path against real GitHub assets
+(the release now contains the packages), and the tag-only packaging job.
+
+Still open and tracked in [PLAN_4.4.md](PLAN_4.4.md): production
+certificate/GPG keys (the packages stay pilot-signed), the AP-126 authorized
+lab, the AP-127 real corpus, the 7-day soak, bare-metal Linux, Windows Server
+live validation, the pre-login Windows service and true multi-host failover.
+The `Compose E2E Gate` false red on a tag run is WP-01 there.
 
 ## 2026-11-20 local verification update
 
@@ -66,15 +83,16 @@ YARA engine has a dedicated Python 3.12 CI job (`yara_engine`) because
 `yara-python` has no 3.15 wheel. The 3.15 suite still reports the three declared
 skips; the new job is not a substitute for the hosted tag gate.
 
-Still open: **Gate 5** (hosted tag workflow), macOS CI execution (the
+At the time of this local run, still open: **Gate 5** (hosted tag workflow,
+closed on 2026-11-24), macOS CI execution (the
 `macos-latest` build/test job is configured, but no live Mac hardware or
 endpoint telemetry is supported), bare-metal Linux, the server-package first
 start/reboot on a real Linux Docker host, the Windows server MSI pre-login
 service, Windows Server live validation, the production
 certificate/key and MDM
 tenant, the AP-126 isolated lab with an authorized sample, the AP-127 real
-corpus, and true multi-host failover. **Do not publish/tag/push as a
-release on the strength of this local run alone.**
+corpus, and true multi-host failover. **That local run alone was not sufficient
+to publish/tag/push; the hosted tag run above is what closed the gate.**
 
 ## 2026-11-22 packaging and update verification
 
@@ -101,18 +119,16 @@ touched, and no release was published.
 - **`ak start --wait`** and the `ak doctor` resource report are covered by
   `scripts/tests/ak_smoke.sh` (PASS in WSL Ubuntu).
 
-Still open after this run: a real `ak update` against GitHub assets (no published
-release contains packages yet; the tag job is wired but has never executed), the
-first start/reboot on a real Linux Docker host, and the Windows pre-login
-service.
+At the time of this run, still open: a real `ak update` against GitHub assets
+(closed by `v4.3.0`, which contains the packages), the first start/reboot on a
+real Linux Docker host, and the Windows pre-login service.
 
-## Decision
 ## Decision
 
 **4.3.0 is a product-complete controlled-pilot release, not a certified
 malware-analysis release and not production GA.** The live install, enrollment,
 event, detection, upgrade, bundle and clean-install paths have real evidence.
-The tag may be created only after the hosted tag workflow is green.
+The tag was created only after the hosted tag workflow ran green.
 
 The bundle ships only the 4.3 unified Go agent. Guard and NodeTrace remain in
 the source tree for 4.2.1 compatibility, but they are not in the bundle and are
@@ -155,7 +171,7 @@ contains `aegis-agent`, `aegis-collector` and `aegis_exec.bpf.o`. The live test
 downloads the agent from the bundle through the same bootstrap endpoint the
 one-liner uses, so the installer path is exercised, not only a local binary.
 
-The 50k run is documented in `docs/benchmarks/4.3/link-load-50k.md`. It proves
+The 50k run is documented in `docs/archive/benchmarks-4.3/link-load-50k.md`. It proves
 the Link HTTP + Redis Lua boundary on one Docker Desktop host; it does not
 prove a multi-host cluster, TLS throughput or 50,000 independent agent
 processes. The clean-install test proves the Compose/API path, not the native
@@ -203,16 +219,18 @@ one-liner could fetch its agent. The endpoint now returns the bounded
 artifact bytes directly; a 14-byte probe and the 3.4 MB `unified-latest.zip`
 both came back byte-identical, and a regression test covers it.
 
-**Gate 5 is the only remaining gate in this document**, but it is not the only
-production input: the real Authenticode certificate, GPG key, MDM tenant and
-authorized AP-126/AP-127 lab/corpus are operator-supplied evidence (see
-“Production gaps in 4.3”). Do not publish the tag or call 4.3.0 released until
-the hosted run is green and its artifacts are verified. The branch CI at
-`a6b0343` (run 44936999687) is green for every non-release job: lint, contract,
-Go on Linux/Windows/macOS, Windows installers, OS compatibility, build/test,
-YARA, supply chain, NodeTrace Windows, Kraken and Compose E2E. `Release
-Artifacts` was skipped because it is tag-only. A green branch run does **not**
-prove the publishing job; the tag is still required.
+At the time of this run, **Gate 5 was the only remaining gate in this
+document**, but it was not the only production input: the real Authenticode
+certificate, GPG key, MDM tenant and authorized AP-126/AP-127 lab/corpus are
+operator-supplied evidence (see “Production gaps in 4.3”). The instruction was
+not to publish the tag or call 4.3.0 released until the hosted run was green and
+its artifacts verified; that run is `45433766631`, and the release is published.
+The branch CI at `a6b0343` (run 44936999687) is green for every non-release job:
+lint, contract, Go on Linux/Windows/macOS, Windows installers, OS compatibility,
+build/test, YARA, supply chain, NodeTrace Windows, Kraken and Compose E2E.
+`Release Artifacts` was skipped because it is tag-only. A green branch run did
+**not** prove the publishing job; the tag was still required at that point, and
+the tag run above is what closed it.
 
 ## Production gaps in 4.3
 
@@ -277,6 +295,9 @@ for the pilot. AWS is not certified.
 - “no data loss” without the process-kill test and restore drill.
 
 ## Release sequence
+
+> Historical sequence, executed for `v4.3.0` on 2026-11-23/24. It is kept as the
+> record of what was done, not as an instruction for 5.0.
 
 1. Merge PR #18 into `dev`, then open and merge the release PR into `main`.
 2. Create the annotated `v4.3.0` tag from `main` and push it only as the release action.
