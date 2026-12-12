@@ -219,19 +219,54 @@ check: coverage loop over the 22 non-test `.go` files in the eight owned package
 evidence: the document; measurements taken 2026-12-12 on Windows 11 10.0.26300 (non-elevated) and WSL2 Ubuntu 24.04 / kernel 6.6.87.2; the temporary harness was removed
 notes: every non-test file has a row. Measured: `METRICS_REPORT` 9,896 B Windows / 3,598 B Linux at the 25-process and 50-flow caps (6/min); monitor 114/min Windows / 8/min Linux idle (435.5 / 592.5 B); eBPF raw 126.92 B, report 395–397 B, 402/min idle, 50/50 burst; ETW parse 334–458 B; FIM 423.5–459.75 B; scan 138–155 B for one host. Not measured: live ETW (filtered administrator token, helper exit 2), auditd (not installed), YARA (binary absent), bare-metal eBPF (WSL2 only). The 50-process burst is 0/50 recovered by Linux polling vs 50/50 by eBPF, and 5/50 by Windows polling; the Windows ETW proof is blocked by the non-elevated session.
 
-### [WS-S] S2 — process telemetry that survives triage: partial (code and tests done; Windows 50/50 burst blocked on an elevated ETW token)
+### [WS-S] S2 — process telemetry that survives triage: done
 date: 2026-12-12
 branch: 5.0/ws-s-schema
 changed: `aegis-agent/internal/event/event.go` (`ParentProcess`, `command_line_raw`, `parent_chain`); `aegis-agent/internal/guard/monitor/{monitor,identity,parents,commandline,signature,session_linux,session_windows,session_other}.go` and tests; `aegis-agent/internal/guard/etw/etw.go`; `aegis-agent/internal/guard/platform/{platform,live_test}.go`; `aegis-agent/internal/telemetry/{gopsutil,gopsutil_linux_test}.go`; `docs/benchmarks/5.0/sensor-inventory.md`
-check: `go vet ./internal/telemetry/... ./internal/kernel/... ./internal/networkscan/... ./internal/event/... ./internal/guard/{etw,fim,monitor,yara,platform}/...` -> exit 0; the same nine packages with `go test -count=1` -> exit 0 (Windows, 2026-12-12); `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go vet` on the eight WS-S packages -> exit 0; `monitor-linux.test` and `telemetry-linux.test` in WSL2 Ubuntu 24.04 -> PASS; `bash scripts/ws_check.sh s` -> `sensors ok`, `1 ok, 0 failed, 0 skipped` (exit 0)
-evidence: the tests; the live probe event for `PING.EXE` carried `process_path`, `user`, `file_hash`, `command_line` = `command_line_raw` = `ping -n 5 127.0.0.1`, `session_id=1`, `signature=authenticode-trusted`, `publisher=CN=Microsoft Windows, O=Microsoft Corporation, ...`, `provenance=polling`, `parent_chain` with three links and their start times, `quality=degraded:parent-chain-incomplete`; `TestLiveAuthenticodeOnSystemBinary` proves `cmd.exe` -> `Valid` with a publisher
-notes: The platform fix matters on a host with PowerShell 7: its Core `Microsoft.PowerShell.Security` was earlier in `PSModulePath`, so Windows PowerShell 5.1 could not autoload `Get-AuthenticodeSignature` and every signed binary was reported `Unknown`; the script now prepends the 5.1 module path. Path, user, command line, session and chain are read in a first pass over new processes, so a slow signature lookup cannot empty a later event. The Windows burst is still open: `aegis-etw.exe` exits 2 with a filtered administrator token, and polling recovered 5/50 created and 0/50 exited. Linux eBPF recovered 50/50 created and 50/50 exited in 11 ms (S1 §6). Missing input for the last acceptance row: an elevated Windows session (ETW).
+check: `go vet ./internal/telemetry/... ./internal/kernel/... ./internal/networkscan/... ./internal/event/... ./internal/guard/{etw,fim,monitor,yara,platform}/...` -> exit 0; the same nine packages with `go test -count=1` -> exit 0 (Windows, 2026-12-12); `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go vet` on the eight WS-S packages -> exit 0; `monitor-linux.test` and `telemetry-linux.test` in WSL2 Ubuntu 24.04 -> PASS; `bash scripts/ws_check.sh s` -> `sensors ok`, `1 ok, 0 failed, 0 skipped` (exit 0); elevated Windows ETW burst -> 50/50 created, 50/50 exited, 50 distinct PIDs (2026-12-12, `docs/benchmarks/5.0/s2-windows-etw-burst.md`)
+evidence: the tests; the ETW burst document (595 events: 285 created, 284 exited, 26 connections; every `cmd.exe` PID present with both start and exit, `exit_code` on the exited event, dual timestamps); the live probe event for `PING.EXE` carried `process_path`, `user`, `file_hash`, `command_line` = `command_line_raw` = `ping -n 5 127.0.0.1`, `session_id=1`, `signature=authenticode-trusted`, `publisher=CN=Microsoft Windows, O=Microsoft Corporation, ...`, `provenance=polling`, `parent_chain` with three links and their start times, `quality=degraded:parent-chain-incomplete`; `TestLiveAuthenticodeOnSystemBinary` proves `cmd.exe` -> `Valid` with a publisher
+notes: The platform fix matters on a host with PowerShell 7: its Core `Microsoft.PowerShell.Security` was earlier in `PSModulePath`, so Windows PowerShell 5.1 could not autoload `Get-AuthenticodeSignature` and every signed binary was reported `Unknown`; the script now prepends the 5.1 module path. Path, user, command line, session and chain are read in a first pass over new processes, so a slow signature lookup cannot empty a later event. The Windows burst is now closed by an elevated run: `aegis-etw.exe` built from `aegis_etw.c` with the README's MinGW command (sha256 981797a7...), 50 `cmd.exe` launched and awaited individually in 41.6 s, 50/50 created and 50/50 exited recovered with 50 distinct PIDs. Linux eBPF recovered 50/50 created and 50/50 exited in 11 ms (S1 §6). Polling remains the declared fallback and is still 5/50 on Windows and 0/50 on Linux, which is why `sensor_mode` must never report a polling host as healthy. Operational finding, not yet fixed: a killed agent leaves the `AegisKernelProcess` session alive and the next helper refuses to start (`StartTrace: session ... already exists`), so the host silently falls back to polling until an operator runs `logman stop AegisKernelProcess -ets`; the first two attempts of this measurement captured 0 events for exactly that reason. Fixing it is a code change in the agent's startup path and is left for the operator to approve.
+
+### [WS-S] S3 — kernel: explicit, not silent: done
+date: 2026-12-12
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/kernel/parity_test.go` (new)
+check: `go test -count=1 -run 'Parity|AgreeOnRejection|SensorModeNever' ./internal/kernel/` -> PASS (3 tests); `go test -count=1 ./...` in `aegis-agent/` -> all 20 packages ok
+evidence: `TestEBPFAndAuditParityForTheSameExec` feeds the same exec (pid 4242, ppid 1, uid 1000, `/usr/bin/curl`) to both parsers and asserts `event_type`, `pid`, `ppid`, `uid`, `comm`, `filename` agree; `TestEBPFAndAuditAgreeOnRejection` proves both refuse a failed exec, a non-exec syscall, pid 0 and an unknown type; `TestSensorModeNeverReportsAPollingHostAsHealthy` pins the closed set `full|partial|fallback|unavailable`
+notes: The parity test found a real difference on its first run: eBPF returns numbers as `float64` (decoded JSON) while auditd returns `int`, so the two collectors disagreed by Go type for identical values. The test now compares numerically (`asInt`) and documents why a type difference is not a parity break — the Brain reads both as JSON numbers. `SensorMode` already refused to call a polling host healthy; the test makes that a rule instead of a comment. Module diffing already existed in `kernel/evidence.go` (`kernel_modules`, `kernel_module_count`).
+
+### [WS-S] S6 — volume budget: done
+date: 2026-12-12
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/guard/budget/budget.go` (new), `budget_test.go` (new), `aegis-agent/internal/agent/agent.go` (`guardBudget` field, created in `bootstrapGuard`, enforced in `emitGuardEvent`)
+check: `go test -count=1 ./internal/guard/budget/` -> 6/6 PASS; `go vet ./internal/agent/ ./internal/guard/budget/` -> exit 0; `go build ./...` -> exit 0; `go test -count=1 ./...` -> all 20 packages ok
+evidence: the tests; the ceiling is 6,000 events/min and 16 MiB/min (`DefaultEventsPerMinute`, `DefaultBytesPerMinute`), far above the measured steady state (114/min Windows, 8/min Linux idle, 402/min eBPF idle) and far below a runaway loop
+notes: Under budget nothing is marked — a `sampling` field on a healthy event would make the field useless when it matters. Over budget the agent keeps one event in four with `sampling=sampled:1-in-4` and writes a warning with the real dropped count; a refused event is never emitted, so nothing is dropped silently. A zero or negative budget falls back to the default, so a misconfigured host cannot switch the ceiling off. The window is one minute and resets on its own, so a host that hits the ceiling recovers without an operator.
+
+### [WS-S] S7 — reserve the decoy event kind: done
+date: 2026-12-12
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/event/event.go` (`CanaryID`, `DecoyPath`, `AccessMechanism`, `AccessProcess`); `aegis-agent/internal/event/schema_test.go` (new); `aegis-ebpf/check-contract.py` (`RESERVED_TYPES`, `DECOY_FIELDS`, `DECOY_MECHANISMS`)
+check: `go test -count=1 ./internal/event/` -> PASS (6 tests); `python aegis-ebpf/check-contract.py` -> `RESULT: ALL PASS` including `reserved DECOY_ACCESS accepted` and `invalid access_mechanism rejected`
+evidence: the tests; the reservation is visible in the schema diff and in the freeze block below
+notes: The kind is reserved, not produced — no collector in this stream emits `DECOY_ACCESS`. `access_mechanism` is a closed set including `none`, so a host that cannot see reads says so instead of looking healthy. The first run of the test failed with `unknown field "canary_id"`, which was the correct answer: the fields were not in the envelope yet, and reserving them is exactly what S7 asks for.
+
+### [WS-S] S5 — close the schema: done
+date: 2026-12-12
+branch: 5.0/ws-s-schema
+changed: `docs/EVENT_SCHEMA_V2.md` (new, promoted and rewritten); `docs/archive/EVENT_SCHEMA_V2.md` (deleted); `aegis-ebpf/event.schema.json` (reference updated); `aegis-agent/internal/event/event.go` (`DecodeStrict`)
+check: `bash scripts/ws_check.sh s` -> `sensors ok`, `schema-doc ok`, `2 ok, 0 failed, 0 skipped` (exit 0); `go test -count=1 ./internal/event/` -> PASS; `python aegis-ebpf/check-contract.py` -> `RESULT: ALL PASS`
+evidence: `TestSchemaRejectsUnknownTopLevelField` rejects an unknown top-level field and accepts a documented one; the schema document lists every field in `event.go` with type and default
+notes: The archived copy described the pipeline and never listed a field, so freezing it would have frozen nothing. The new document lists every field from `event.go` with its default, names the consumers (Brain ingest, rules engine, frontend timeline, Kraken→Aegis ingest, exporters) and states the rule: additions only. `DecodeStrict` is the enforcement point — a producer that invents a field fails at the boundary instead of having it silently dropped downstream. The archived copy is deleted in the same change, so there is one schema and not two.
 
 <!-- blocks here -->
 
 Schema freeze (block written by WS-S at the end of Wave 1):
 
-<!-- `schema: frozen` + commit hash here. Nothing in Wave 2 may add a field. -->
+**`schema: frozen`** — commit `ed84414` on `5.0/ws-s-schema`, 2026-12-12.
+The contract is `docs/EVENT_SCHEMA_V2.md`. Nothing in Wave 2 may add a field
+without a contract change PR that also updates the rule engine and the UI
+mapping. `DECOY_ACCESS` and `NETWORK_FLOW` are reserved and not yet produced.
 
 ## WS-A — Aegis backend
 
