@@ -313,7 +313,12 @@ func Authenticode(ctx context.Context, runner CommandRunner, path string) (AuthR
 		return AuthResult{}, fmt.Errorf("authenticode: path vuoto")
 	}
 	encoded := base64.StdEncoding.EncodeToString([]byte(path))
-	script := `$p=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('` + encoded + `')); ` +
+	// A host that also has PowerShell 7 installed can expose its Core-only
+	// Microsoft.PowerShell.Security earlier in PSModulePath; Windows PowerShell
+	// then cannot autoload Get-AuthenticodeSignature and silently reports
+	// Unknown. Prepend the built-in module path so the 5.1 module wins.
+	script := `$env:PSModulePath=(Join-Path $env:SystemRoot 'system32\WindowsPowerShell\v1.0\Modules')+';'+$env:PSModulePath; ` +
+		`$p=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('` + encoded + `')); ` +
 		`$s=Get-AuthenticodeSignature -LiteralPath $p; if ($null -eq $s) { 'status=Unknown'; exit 0 }; ` +
 		`'status=' + $s.Status; if ($s.SignerCertificate) { 'publisher=' + $s.SignerCertificate.Subject }`
 	output, err := runner.Output(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", script)
