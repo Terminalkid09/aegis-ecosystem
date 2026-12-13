@@ -24,12 +24,13 @@ async def test_sso_token_requires_the_dedicated_secret(client, user_auth_headers
     monkeypatch.setattr(settings, "KRAKEN_SSO_ENABLED", True)
     monkeypatch.setattr(settings, "KRAKEN_SSO_SECRET", "x" * 40)
     monkeypatch.setattr(settings, "KRAKEN_SSO_TTL_SECONDS", 30)
+    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://aegis.local/")
 
     response = await client.post("/api/v1/deception/token", headers=user_auth_headers)
     assert response.status_code == status.HTTP_200_OK
     body = response.json()
     assert body["expires_in"] == 30
-    assert body["sso_url"] == "/kraken/sso"
+    assert body["sso_url"] == "https://aegis.local/kraken/sso"
 
     claims = jwt.decode(
         body["token"],
@@ -41,6 +42,19 @@ async def test_sso_token_requires_the_dedicated_secret(client, user_auth_headers
     assert claims["role"] == "user"
     assert claims["username"] == "testuser"
     assert claims["jti"]
+
+
+@pytest.mark.asyncio
+async def test_sso_url_falls_back_to_relative_when_public_base_is_empty(
+    client, user_auth_headers, monkeypatch
+):
+    monkeypatch.setattr(settings, "KRAKEN_SSO_ENABLED", True)
+    monkeypatch.setattr(settings, "KRAKEN_SSO_SECRET", "x" * 40)
+    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "")
+
+    response = await client.post("/api/v1/deception/token", headers=user_auth_headers)
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["sso_url"] == "/kraken/sso"
 
 
 @pytest.mark.asyncio

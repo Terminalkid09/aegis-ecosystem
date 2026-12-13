@@ -63,3 +63,46 @@ def test_invalid_ip_is_rejected():
     )
     assert record is None
     assert shipper.build_event({"attacker_ip": "not-an-ip"}) is None
+
+
+def test_connection_is_not_a_command_and_dedupes_across_source_ports():
+    first = shipper.parse_log_line(
+        "[20261121-17:00:00] [INFO ] Socket 12: AF_INET6 connection received "
+        "from ::ffff:192.0.2.10 port 33333"
+    )
+    second = shipper.parse_log_line(
+        "[20261121-17:00:01] [INFO ] Socket 13: AF_INET6 connection received "
+        "from ::ffff:192.0.2.10 port 44444"
+    )
+    event_a = shipper.build_event(first, sensor_port=3389)
+    event_b = shipper.build_event(second, sensor_port=3389)
+
+    assert event_a["commands"] == []
+    assert event_b["commands"] == []
+    assert event_a["session_id"] == event_b["session_id"]
+
+
+def test_authentication_ports_are_distinct_sessions():
+    first = shipper.parse_log_line(
+        "Failed password for kraken from 203.0.113.50 port 2222 ssh2"
+    )
+    second = shipper.parse_log_line(
+        "Failed password for kraken from 203.0.113.50 port 3333 ssh2"
+    )
+
+    assert shipper.build_event(first)["session_id"] != shipper.build_event(second)["session_id"]
+
+
+def test_session_event_keeps_its_command():
+    event = shipper.build_event(
+        {
+            "attacker_ip": "203.0.113.50",
+            "attacker_port": 1,
+            "username": "kraken",
+            "result": "success",
+            "source": "xrdp-sesman",
+            "raw_kind": "session",
+        }
+    )
+
+    assert event["commands"] == ["RDP session success"]

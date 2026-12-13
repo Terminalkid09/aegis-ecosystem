@@ -90,14 +90,55 @@ readable through the API.
 
 ### Phase 1.2 — flow visibility starts (WS-R, 24–30 PD)
 
-R0 inventory → R1 `NETWORK_FLOW` (metadata only) → R2 conntrack/AF_PACKET →
-R3 Windows ETW reuse → R4 DNS qname → R5 bounded capture (≤300 s, ≤64 MB, ≤100k
-packets, audited) → R6 host budget → R7 `nftables` applier → R8 `advfirewall`
-applier.
+WS-R runs inside the agent. Its job is to see traffic and to enforce rules on the
+device where the traffic passes. Two separate parts of the same stream:
+
+**Part A — see the traffic (R0–R6):**
+
+- **R0** design (no code): data source per OS, flow state machine, exact event
+  field list as literal JSON, every cap with a number, capture session lifecycle,
+  retention, volume budget per host profile.
+- **R1** `NETWORK_FLOW` event enters C2 before the freeze. Fields: 5-tuple,
+  direction, counters, state, optional DNS qname, optional owning process,
+  sensor tag. Parity test on Linux and Windows in the existing `contract` CI job.
+- **R2** Linux source: **conntrack events over netlink** as primary (no packet
+  copy), and **AF_PACKET** as the fallback when the conntrack module is missing.
+  Bounded flow table with counted LRU eviction; one event per closed flow,
+  never one per packet; per-protocol timeouts.
+- **R3** Windows source: reuse the existing **ETW** `Microsoft-Windows-Kernel-Network`
+  stream (`aegis_etw.c` already emits TcpIp 12), complete the local leg from
+  `GetExtendedTcpTable`. No Npcap, no driver, no new service.
+- **R4** DNS: read **qnames only**. On a managed resolver, read the
+  `dnsmasq`/`Unbound` query source. On an endpoint, parse the DNS header and
+  question section on UDP/53 only. No answers, no payload.
+- **R5** packet capture, the only place packets are copied, and only inside a
+  session: operator asks for one host and one duration, the agent writes a pcap
+  ring buffer, uploads it once, then deletes it. Caps, whichever is first:
+  duration ≤ 300 s, size ≤ 64 MB, packets ≤ 100 000, plus a storage watermark
+  refusal, audit row, and deletion at expiry (default 7 days). Never decrypted,
+  never content-inspected.
+- **R6** host budget: up to 2 000 new flows/s and 10 000 concurrent per host at
+  ≤ 5% CPU, with counted drops and 1:N sampling above the ceiling, never an
+  unbounded queue.
+
+**Part B — enforce on the device (R7–R8):**
+
+- **R7** Linux applier: receives a policy command, validates it against the closed
+  schema, runs `nft -c -f` (check) before apply, applies into the fixed table
+  `inet aegis` with the `policy_id` in a rule comment so removal is surgical.
+  Reports back the applied ruleset hash. Re-applies after a reboot or reconnect
+  before declaring healthy. At boot with the Brain unreachable the operator ruleset
+  stays and a counter says `policy_pending` (fail-open, counted, never silent).
+- **R8** Windows applier: one rule per `policy_id` inside the group named `Aegis`,
+  built from arguments never a shell string, verified with
+  `Get-NetFirewallRule`. **WFP is the better API and is NOT implemented in 5.0**;
+  it needs a callout driver, a different release with a different threat model.
 
 Acceptance: `bash scripts/ws_check.sh r` exit 0; one row per claim in
 `docs/benchmarks/5.0/flow-capture.md`; R7 and R8 proven on a real interface and a
-real Windows host, or `not executed` with the missing device named (P5).
+real Windows host, or `not executed` with the missing device named (P5);
+R5 stops at each cap in three tests; R6 leaves the agent alive at 2x ceiling
+with flat RSS and Brain ingest p95 no worse than the Wave 0 baseline.
 
 ### Phase 1.3 — backend and agent in parallel with WS-R (WS-A, WS-G)
 
@@ -140,7 +181,57 @@ Order matters three times, not once:
    it earlier means doing it twice. Six tasks, 12–15 PD.
 2. **WS-DT** records the FP/FN baseline on the labelled corpus **before** tuning.
    A tuning claim without the baseline is unfalsifiable.
-3. **WS-N before WS-H**: the bait's containment is N7/N8's device wire, not a
+3. **WS-N (firewall + DNS policy) (10–13 PD):** the Brain-side half of the
+   enforcement described in R7/R8. WS-N owns the rule store, the approval step,
+   expiry and the provider connectors; WS-R owns the code that runs on the
+   device. Tasks in order:
+   - **N0 design first** (no code): rule model, state machine, approval step, TTL
+     bound, control-plane allowlist, shared-infrastructure refusal, and the exact
+     dry-run output for each provider, written to
+     `docs/benchmarks/5.0/network-policy.md`.
+   - **N1** store and model: migration, validation against the invariants, expiry
+     job that rolls expired rules back and confirms provider state, metrics.
+     Invariants: nothing applies without approval and a TTL (60..604800 s); dry-run
+     is the default and `apply` is an explicit separate call; every apply has a
+     one-call rollback token; the Brain's control-plane allowlist can never be
+     blocked by a rule; shared infrastructure (CDN, major resolvers, public mail)
+     is refused unless an explicit logged `force_shared_ip=true` is set; every
+     state transition is audited.
+   - **N2** provider `nftables`/`ipset` on the Brain's own Linux host: small audited
+     command builder, never a shell string, fixed table and chain names. This is
+     one provider only; router and laptop traffic does not pass through the Brain's
+     host (N7/N8 cover that).
+   - **N3** providers `pfsense` and `aws_sg`: HTTP API connectors, credentials kept
+     out of argv and out of logs, a timeout leaves the rule `failed` with a valid
+     rollback token, never half-applied.
+   - **N4** DNS sinkhole: only where the resolver is managed (`dnsmasq`/`Unbound`
+     snippet at a fixed include path, one file per rule for surgical removal,
+     `A`/`AAAA` to a sinkhole address, `domain_suffix` for wildcards, syntax check
+     before reload). RPZ is documented as the enterprise alternative.
+   - **N5** API and contract: `/api/v1/policy/rules` (list, create,
+     propose/approve, dry-run, apply, rollback) plus a per-device status endpoint
+     returning `pending | applied | failed | pending_rollback | expired` with the
+     applied ruleset hash. Published to WS-U early so the triage screen can offer
+     "contain this address" with the approval step visible and show that the rule
+     reached device A and not device B.
+   - **N6** evidence per provider: what actually ran against what; a mocked
+     connector is labelled "mocked"; one subsection per device provider (device,
+     OS version, applied ruleset hash).
+   - **N7** provider `aegis_agent` on Linux (the brain-side half of decision 7):
+     deliver over the authenticated command channel (wire C11), never by opening a
+     port on the device and never by holding SSH credentials for it. The device
+     replies with the applied ruleset hash and the literal rule; a mismatch is
+     `failed`, not "probably fine". An offline device shows `failed` or
+     `pending_rollback` and is never counted as applied. Dry-run prints the exact
+     `nft` invocation.
+   - **N8** provider `aegis_agent` on Windows: one rule per policy id in the `Aegis`
+     group, `remoteip`/`localport`/`protocol`/direction from the rule, verified
+     with `Get-NetFirewallRule`, removal by policy id only. WFP documented, not
+     implemented in 5.0.
+
+   WS-N consumes `NETWORK_FLOW` events from WS-R; it must not grow a second
+   collector.
+4. **WS-H after WS-N**: the bait's containment is N7/N8's device wire, not a
    second implementation.
 4. **WS-K** is independent and can run from day one (8–10 PD).
 5. **WS-D** edits `README.md`, `docs/ARCHITECTURE.md` (new), the diagrams and the
@@ -150,6 +241,26 @@ Wave 2 gate: every screen in the audit's ranked list rebuilt or explicitly
 deleted; FP/FN baseline recorded; one firewall rule dry-run and one rule applied
 on a real device; one bait file read on real Windows **and** real Linux produced
 a `DECOY_ACCESS` alert.
+
+### Firewall + DNS + packet capture — what this actually builds
+
+These three parts fit together and span two streams:
+
+| Part | Who | What | Wire/contract |
+|---|---|---|---|
+| Firewall rule store | WS-N (N0–N6) | rule model, approval step, TTL (60..604800 s), dry-run by default, one-call rollback token, control-plane allowlist, shared-IP refusal, full audit | `/api/v1/policy/rules` |
+| Firewall providers | WS-N (N2, N3, N7, N8) | `nftables` on the Brain host; `pfsense` and `aws_sg` HTTP API connectors; `aegis_agent` delivered to the device on Linux and Windows | **C11** (authenticated command channel; no device port, no SSH credentials held) |
+| On-device applier | WS-R (R7, R8) | the agent runs the rule where the traffic passes: `inet aegis` table on Linux, `Aegis` group on Windows; reports back the applied ruleset hash; re-applies after reboot | **C11** |
+| DNS sinkhole | WS-N (N4) | only where the resolver is managed (`dnsmasq`/`Unbound` snippet, one file per rule); `A`/`AAAA` to a sinkhole address, `domain_suffix` for wildcards, syntax check before reload; RPZ documented, not built blind | — |
+| DNS qnames | WS-R (R4) | qname only, from the managed resolver source or from UDP/53 header parsing on endpoints; no answers stored; correlated to the flow by 5-tuple | `NETWORK_FLOW.dns_qname` |
+| Packet capture | WS-R (R5) | the only place packets are copied, and only in a session: one host, one duration, caps 300 s / 64 MB / 100 000 packets (first cap wins), audit row, ring buffer in the spool, storage-watermark refusal, one upload then delete at expiry (default 7 days) | session lifecycle on the Brain |
+| Flow source | WS-R (R2, R3) | continuous capture is metadata only: conntrack netlink primary + AF_PACKET fallback on Linux; ETW reuse on Windows (no Npcap, no driver) | `NETWORK_FLOW` in **C2** |
+| Volume budget | WS-R (R6) | 2 000 new flows/s and 10 000 concurrent per host at ≤ 5% CPU, adaptive sampling with drops counted | `flow-capture.md` |
+
+Explicitly out of scope for 5.0: continuous full-packet capture, TLS decryption,
+payload storage, a WFP callout driver, an Npcap dependency, NetFlow/IPFIX
+collector ingestion (the agent sees what the host sees), kernel DPI, and any rule
+type beyond `block | allow | sinkhole`.
 
 ---
 

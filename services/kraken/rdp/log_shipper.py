@@ -133,8 +133,21 @@ def build_event(record: dict, sensor_port: int = SENSOR_PORT) -> dict | None:
     port = int(record.get("attacker_port") or 1)
     if port < 1 or port > 65535:
         port = 1
+    raw_kind = str(record.get("raw_kind") or "")
+    # Solo le righe di autenticazione sono un comando. Una connessione TCP
+    # (healthcheck compreso) non e' un comando post-auth: emetterla come tale
+    # produceva un alert "Deception Commands After Authentication" per ogni probe.
+    commands: list[str] = []
+    if raw_kind == "authentication":
+        commands = [f"RDP authentication {result}"]
+    elif raw_kind == "session":
+        commands = [f"RDP session {result}"]
+    # La porta sorgente e' effimera: tenerla nel session_id rende ogni probe una
+    # sessione nuova (niente dedupe). Per le connessioni la sessione e' per IP;
+    # per le autenticazioni la tupla completa distingue i tentativi veri.
+    session_port = "" if raw_kind == "connection" else str(port)
     session_basis = "|".join(
-        [ip, str(port), str(username or ""), result, str(record.get("source") or "")]
+        [ip, session_port, str(username or ""), result, str(record.get("source") or "")]
     )
     digest = hashlib.sha1(session_basis.encode("utf-8")).hexdigest()[:32]
     return {
@@ -144,7 +157,7 @@ def build_event(record: dict, sensor_port: int = SENSOR_PORT) -> dict | None:
         "sensor_port": sensor_port,
         "session_id": f"rdp-{digest}",
         "username": str(username)[:128] if username else None,
-        "commands": [f"RDP authentication {result}"],
+        "commands": commands,
         "context": "sensor",
     }
 
