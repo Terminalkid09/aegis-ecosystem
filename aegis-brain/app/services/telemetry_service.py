@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from datetime import datetime, timezone
-from app.database.models import Telemetry, Alert, Agent, CustomRule
+from app.database.models import Telemetry, Alert, Agent, CustomRule, FlowRecord
 from app.core.logging import get_logger
 from app.api.schemas.common import EventSchema
 from app.rules.heuristic_engine import HeuristicEngine, SEVERITY_WEIGHT
@@ -610,6 +610,29 @@ async def process_telemetry(
                     logger.warning("KERNEL_MODULE_CHANGE alert: %s", key)
         except Exception:
             logger.exception("Failed to process KERNEL_MODULE_CHANGE event")
+
+    # 4.c NETWORK_FLOW (WS-R producer / WS-NF collector): metadata rows in
+    # flow_records, never telemetry rows and never alerts by themselves.
+    # Retention owns their lifetime (RETENTION_FLOWS_DAYS).
+    if event_type == "NETWORK_FLOW":
+        try:
+            ts = _sample_timestamp(data.get("timestamp"))
+            db.add(FlowRecord(
+                agent_id=str(agent_id),
+                exporter=data.get("flow_exporter"),
+                flow_id=data.get("flow_id"),
+                timestamp=ts or datetime.now(timezone.utc),
+                src_ip=data.get("src_ip"), src_port=data.get("src_port"),
+                dst_ip=data.get("dst_ip"), dst_port=data.get("dst_port"),
+                flow_proto=data.get("flow_proto"), direction=data.get("direction"),
+                flow_state=data.get("flow_state"),
+                flow_bytes=data.get("flow_bytes"), flow_packets=data.get("flow_packets"),
+                owner_process=data.get("owner_process"), dns_qname=data.get("dns_qname"),
+                flow_sensor=data.get("flow_sensor"),
+                flow_truncated=bool(data.get("flow_truncated")),
+            ))
+        except Exception:
+            logger.exception("Failed to persist NETWORK_FLOW event")
 
     # 5. Tag comportamentali dell'endpoint e anomalie del sensore host
     def _looks_like_ip(value: str) -> bool:

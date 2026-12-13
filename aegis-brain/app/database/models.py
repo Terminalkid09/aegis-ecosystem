@@ -133,6 +133,34 @@ class Telemetry(Base):
     users: Mapped[Optional[List[Dict[str, Any]]]] = mapped_column(JSON, nullable=True)
     network_flows: Mapped[Optional[List[Dict[str, Any]]]] = mapped_column(JSON, nullable=True)
 
+class FlowRecord(Base):
+    """One NETWORK_FLOW observation (WS-R producer or WS-NF collector).
+
+    Metadata only by contract: 5-tuple, direction, state, counters,
+    optional owner/DNS/exporter. There is no content column and there
+    never will be one on this table.
+    """
+    __tablename__ = "flow_records"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    agent_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    exporter: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, index=True)
+    flow_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    src_ip: Mapped[Optional[str]] = mapped_column(String(45), nullable=True, index=True)
+    src_port: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    dst_ip: Mapped[Optional[str]] = mapped_column(String(45), nullable=True, index=True)
+    dst_port: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    flow_proto: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    direction: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    flow_state: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    flow_bytes: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    flow_packets: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    owner_process: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    dns_qname: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    flow_sensor: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    flow_truncated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
 class OSINTReport(Base):
     __tablename__ = "osint_reports"
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)

@@ -497,6 +497,14 @@ check: `pytest tests/test_netflow_collector.py -q` -> 7 passed; `ruff check … 
 evidence: synthetic-but-wire-exact datagrams: v5 record (48 B struct asserted) maps to tuple/counters/`netflow` sensor/exporter; IPFIX template-then-data maps IE 8/12/4/7/11/2/1 correctly; unlisted source drops counted; replayed datagram stores once; **live UDP roundtrip** — real socket send to the collector bound on an ephemeral localhost port -> accepted==1 with exporter 127.0.0.1
 notes: The sink is the storage seam: default is count-only (observe mode), because Brain has no flow storage table yet — that is WS-A work in this same wave sequence, and until it lands no flow row is claimed stored. v9 field numbers follow RFC 3954 with the field-4 length disambiguation (interface 2 B vs protocol 1 B); IPFIX follows IANA IE numbers selected by datagram version. Plain UDP remains ACL-only and spoofable inside the ACL boundary, exactly as designed in R0 §8; IPFIX-over-TLS transport is not in this iteration.
 
+### [WS-A] flow storage — flow_records, ingest branch, /flows API, retention: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-brain/app/database/models.py` (`FlowRecord`, metadata-only by contract), `alembic/versions/0027_flow_records.py` (new head), `app/services/telemetry_service.py` (NETWORK_FLOW branch persists a flow row — no telemetry row, no alert), `app/services/fleet.py` + `retention.py` + `config.py` (`RETENTION_FLOWS_DAYS`, default 30, in cutoffs/purge/preview), `app/api/v1/flows.py` (new read API, hours 1..720 / limit 1..500 clamp, src/dst/exporter/sensor filters) + router registration, `app/services/netflow_collector.py` (`DBSink`: bounded queue -> batched inserts, overflow counted), `app/main.py` lifespan (collector start when `NETFLOW_COLLECTOR_ENABLED`, gatekeeper-hat wiring noted here)
+check: `pytest tests/test_event_pipeline.py tests/test_netflow_collector.py tests/test_retention_lease.py tests/test_arp_parser.py tests/test_command_queue.py -q` -> `38 passed, 5 skipped` (real-Redis tests skip without an authenticated Redis); ruff CI select -> clean
+evidence: live on the rebuilt lab stack — container restart applied migration `0027 (head)` via lifespan (`alembic current` confirms); one real UDP v5 datagram from the host to the collector (ACL source = docker gateway 172.21.0.1) -> `GET /api/v1/flows` authenticated returns the row (id=1, tuple/counters/exporter/netflow sensor exact); pipeline unit test proves agent flows persist as FlowRecord with no Telemetry row
+notes: This closes the WS-NF storage seam declared open in the collector block: sink is now the DB sink when the collector is enabled, count-only load-shedding remains the overflow behaviour (counted `queue_full`). Agent-produced flows (WS-R) ingest through the same branch. Capture-session upload/storage (R5 Brain half) remains WS-N and is not claimed by this table.
+
 ## WS-P — Packaging
 
 <!-- blocks here -->

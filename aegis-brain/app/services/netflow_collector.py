@@ -344,3 +344,60 @@ async def serve(collector: Collector, host: str, port: int) -> asyncio.AbstractE
     transport, _protocol = await loop.create_datagram_endpoint(
         lambda: _Endpoint(collector), local_addr=(host, port))
     return transport  # type: ignore[return-value]
+
+
+class DBSink:
+    """Bounded async sink: Collector (sync) -> queue -> batched DB inserts.
+
+    The datagram path never awaits the database. A full queue drops
+    counted (`queue_full`), the same declared-overflow rule as the
+    command queue; batches commit once per drain window.
+    """
+
+    def __init__(self, max_queue: int = 8192) -> None:
+        self._queue: asyncio.Queue[dict] = asyncio.Queue(maxsize=max_queue)
+        self.dropped = 0
+
+    def sink(self, ev: dict) -> None:
+        try:
+            self._queue.put_nowait(ev)
+        except asyncio.QueueFull:
+            self.dropped += 1
+            inc("aegis_netflow_dropped_total", 1, 'reason="queue_full"')
+
+    async def run(self) -> None:
+        from app.database.connection import AsyncSessionLocal
+        from app.database.models import FlowRecord
+
+        while True:
+            first = await self._queue.get()
+            batch = [first]
+            try:
+                while len(batch) < 100:
+                    batch.append(self._queue.get_nowait())
+            except asyncio.QueueEmpty:
+                pass
+            try:
+                async with AsyncSessionLocal() as db:
+                    for ev in batch:
+                        db.add(FlowRecord(
+                            agent_id=ev.get("agent_id", "")[:64],
+                            exporter=ev.get("flow_exporter"),
+                            flow_id=ev.get("flow_id"),
+                            timestamp=ev.get("timestamp"),
+                            src_ip=ev.get("src_ip"), src_port=ev.get("src_port"),
+                            dst_ip=ev.get("dst_ip"), dst_port=ev.get("dst_port"),
+                            flow_proto=ev.get("flow_proto"), direction=ev.get("direction"),
+                            flow_state=ev.get("flow_state"),
+                            flow_bytes=ev.get("flow_bytes"), flow_packets=ev.get("flow_packets"),
+                            owner_process=ev.get("owner_process"), dns_qname=ev.get("dns_qname"),
+                            flow_sensor=ev.get("flow_sensor"),
+                            flow_truncated=bool(ev.get("flow_truncated")),
+                        ))
+                    await db.commit()
+            except Exception:
+                logger.exception("netflow DB sink batch failed (%d flows)", len(batch))
+                inc("aegis_netflow_dropped_total", len(batch), 'reason="db_error"')
+            finally:
+                for _ in batch:
+                    self._queue.task_done()

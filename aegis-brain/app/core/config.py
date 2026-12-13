@@ -210,6 +210,7 @@ class Settings(BaseSettings):
     RETENTION_ALERTS_DAYS: int = 90
     RETENTION_AUDIT_DAYS: int = 365
     RETENTION_SYSLOG_DAYS: int = 30
+    RETENTION_FLOWS_DAYS: int = 30
     # Audit F-05: retention attiva di default (con guardie: backup verificato
     # e audit mai auto-purgati in run_retention_purge). Disattivare solo in lab.
     RETENTION_ENABLED: bool = True

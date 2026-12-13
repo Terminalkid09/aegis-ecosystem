@@ -29,13 +29,14 @@ logger = get_logger(__name__)
 
 async def preview_retention(db: AsyncSession) -> Dict[str, Any]:
     """Conta le righe che verrebbero purgate (dry-run)."""
-    from app.database.models import Telemetry, Alert, AuditLog, SyslogEvent
+    from app.database.models import Telemetry, Alert, AuditLog, SyslogEvent, FlowRecord
     from app.services.fleet import retention_cutoffs, purge_statements
     cutoffs = retention_cutoffs(
         telemetry_days=settings.RETENTION_TELEMETRY_DAYS,
         alerts_days=settings.RETENTION_ALERTS_DAYS,
         audit_days=settings.RETENTION_AUDIT_DAYS,
         syslog_days=settings.RETENTION_SYSLOG_DAYS,
+        flows_days=settings.RETENTION_FLOWS_DAYS,
     )
     counts = {}
     for table, stmt in purge_statements(cutoffs):
@@ -45,6 +46,7 @@ async def preview_retention(db: AsyncSession) -> Dict[str, Any]:
             "alerts": Alert,
             "audit": AuditLog,
             "syslog": SyslogEvent,
+            "flows": FlowRecord,
         }
         model = model_map[table]
         # Estrai la condizione where dallo statement di delete
@@ -111,6 +113,7 @@ async def run_retention_purge(db: AsyncSession, confirmed: bool = False, backup_
         alerts_days=settings.RETENTION_ALERTS_DAYS,
         audit_days=settings.RETENTION_AUDIT_DAYS,
         syslog_days=settings.RETENTION_SYSLOG_DAYS,
+        flows_days=settings.RETENTION_FLOWS_DAYS,
     )
     purged = {}
     for table, stmt in purge_statements(cutoffs):

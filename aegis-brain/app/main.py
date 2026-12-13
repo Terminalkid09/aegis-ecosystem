@@ -154,6 +154,20 @@ async def lifespan(app: FastAPI):
                 logger.info("Retention scheduler avviato (dry-run=False, backup check attivo)")
         except Exception as e:
             logger.warning(f"Retention scheduler non avviato: {e}")
+        # WS-NF collector: solo se abilitato esplicitamente, ACL vuota = nega tutto.
+        try:
+            if getattr(settings, "NETFLOW_COLLECTOR_ENABLED", False):
+                from app.services.netflow_collector import Collector, DBSink, serve
+                _sink = DBSink()
+                _collector = Collector(
+                    settings.NETFLOW_ALLOW_SOURCES.split(","),
+                    sink=_sink.sink,
+                )
+                await serve(_collector, "0.0.0.0", int(settings.NETFLOW_PORT))
+                asyncio.create_task(_sink.run())
+                logger.info("NetFlow collector avviato (porta %s)", settings.NETFLOW_PORT)
+        except Exception as e:
+            logger.warning(f"NetFlow collector non avviato: {e}")
         # Signed YARA feed sync: off by default; when enabled it is
         # single-flight across workers thanks to a PostgreSQL advisory lock.
         try:
