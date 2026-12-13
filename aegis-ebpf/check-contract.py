@@ -15,8 +15,20 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 GOLDEN = os.path.join(HERE, "tests", "golden.jsonl")
 
-REQUIRED = {"pid", "event_type"}
-TYPES = {"PROCESS_CREATED", "PROCESS_EXITED", "CONNECTION_ESTABLISHED"}
+REQUIRED = {"event_type"}
+TYPES = {"PROCESS_CREATED", "PROCESS_EXITED", "CONNECTION_ESTABLISHED",
+         "KERNEL_MODULE_CHANGE"}
+
+# Every kind except the host-level module diff is process-scoped and must carry
+# a real pid. KERNEL_MODULE_CHANGE comes from /proc/modules, which exposes the
+# module list but not the loader, so a pid there would be fabricated.
+PROCESS_SCOPED_TYPES = {"PROCESS_CREATED", "PROCESS_EXITED",
+                        "CONNECTION_ESTABLISHED", "DECOY_ACCESS", "NETWORK_FLOW"}
+
+# S3: the host-level module diff field set. load_path is optional because Linux
+# does not expose it through /proc/modules; an empty value is honest.
+MODULE_STR_FIELDS = ("module_name", "module_action", "module_load_path")
+MODULE_ACTIONS = {"added", "removed"}
 
 # Event kinds reserved in the contract but not yet produced. A producer that
 # emits one of these is a bug; a validator that rejects the kind outright would
@@ -69,8 +81,25 @@ def validate_event(ev, origin):
             return f"{origin}: missing {k}"
     if ev["event_type"] not in TYPES and ev["event_type"] not in RESERVED_TYPES:
         return f"{origin}: invalid event_type {ev.get('event_type')}"
-    if not isinstance(ev["pid"], int) or ev["pid"] < 1:
+    if ev["event_type"] in PROCESS_SCOPED_TYPES and "pid" not in ev:
+        return f"{origin}: missing pid"
+    if "pid" in ev and (not isinstance(ev["pid"], int) or ev["pid"] < 1):
         return f"{origin}: invalid pid"
+    if ev["event_type"] == "KERNEL_MODULE_CHANGE":
+        # The absence of pid is part of the contract: this is a host
+        # observation, not a process creation. Fabricating the observer's pid
+        # would make a rootkit's module load look like a normal process event.
+        if "pid" in ev:
+            return f"{origin}: KERNEL_MODULE_CHANGE must not carry pid"
+        for k in MODULE_STR_FIELDS:
+            if k in ev and not isinstance(ev[k], str):
+                return f"{origin}: {k} is not a string"
+        if not ev.get("module_name"):
+            return f"{origin}: module event without module_name"
+        if ev.get("module_action") not in MODULE_ACTIONS:
+            return f"{origin}: invalid module_action {ev.get('module_action')}"
+        if "module_count" in ev and (not isinstance(ev["module_count"], int) or ev["module_count"] < 0):
+            return f"{origin}: invalid module_count"
     if "ppid" in ev and (not isinstance(ev["ppid"], int) or ev["ppid"] < 0):
         return f"{origin}: invalid ppid"
     if "ts_ns" in ev and (not isinstance(ev["ts_ns"], int) or ev["ts_ns"] < 0):
@@ -221,6 +250,30 @@ def main():
         '"src_ip":"1.1.1.1","dst_ip":"2.2.2.2","flow_proto":"tcp","payload":"GET /"}')
     check("flow payload field rejected",
           validate_event(flow_payload, "flow-payload") is not None)
+
+    # S3: the host-level module diff is valid without a pid, and a fabricated
+    # pid is rejected because /proc/modules has no loader.
+    module = json.loads(
+        '{"event_type":"KERNEL_MODULE_CHANGE","agent_id":"agent-001",'
+        '"module_name":"tun","module_action":"added","module_count":42,'
+        '"provenance":"proc-modules"}')
+    check("KERNEL_MODULE_CHANGE validates without pid",
+          validate_event(module, "module") is None,
+          validate_event(module, "module") or "")
+    module_pid = json.loads(
+        '{"pid":9,"event_type":"KERNEL_MODULE_CHANGE","module_name":"tun",'
+        '"module_action":"added"}')
+    check("KERNEL_MODULE_CHANGE rejects a fabricated pid",
+          validate_event(module_pid, "module-pid") is not None)
+    module_bad = json.loads(
+        '{"event_type":"KERNEL_MODULE_CHANGE","module_name":"tun",'
+        '"module_action":"renamed"}')
+    check("invalid module_action rejected",
+          validate_event(module_bad, "module-action") is not None)
+    module_unnamed = json.loads(
+        '{"event_type":"KERNEL_MODULE_CHANGE","module_action":"added"}')
+    check("module event without module_name rejected",
+          validate_event(module_unnamed, "module-name") is not None)
 
     print()
     if fails:

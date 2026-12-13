@@ -508,3 +508,48 @@ async def test_process_telemetry_keeps_the_sample_time(monkeypatch):
     assert rows[0].timestamp == sample
     assert rows[0].cpu_usage == 24.7
     assert rows[0].ram_usage == 70.0
+
+
+@pytest.mark.asyncio
+async def test_kernel_module_change_creates_a_host_level_alert(monkeypatch):
+    """S3: un modulo aggiunto produce un alert senza PID inventato.
+
+    /proc/modules non espone il loader, quindi il campo pid resta vuoto: il
+    nome del modulo e' il soggetto vero e l'evidenza dice da dove arriva il
+    fatto (proc-modules).
+    """
+    from app.services import telemetry_service as ts
+    from app.database.models import Alert
+    import app.services.anomaly_engine as ae
+
+    async def fake_analyze(agent_id, metrics):
+        return []
+
+    async def no_suppress(agent_id, key):
+        return False
+
+    monkeypatch.setattr(ae.anomaly_engine, "analyze", fake_analyze)
+    monkeypatch.setattr(ts, "_suppressed", no_suppress)
+
+    db = FakeDB2()
+    await ts.process_telemetry(db, "agent-1", {
+        "event_type": "KERNEL_MODULE_CHANGE",
+        "timestamp": datetime(2026, 12, 13, 10, 0, 0, tzinfo=timezone.utc),
+        "module_name": "tun",
+        "module_action": "added",
+        "module_count": 42,
+        "provenance": "proc-modules",
+    })
+
+    alerts = [o for o in db.added if isinstance(o, Alert)]
+    assert len(alerts) == 1, "un cambio modulo deve produrre un alert"
+    alert = alerts[0]
+    assert alert.event_type == "KERNEL_MODULE_CHANGE"
+    assert alert.process_name == "tun"
+    assert alert.pid is None, "il loader PID non esiste: non va inventato"
+    assert alert.severity == "MEDIUM"
+    assert alert.mitre_technique_id == "T1547.006"
+    assert alert.evidence["source"] == "proc-modules"
+    assert alert.evidence["module_name"] == "tun"
+    assert alert.evidence["module_action"] == "added"
+    assert alert.evidence["module_count"] == 42

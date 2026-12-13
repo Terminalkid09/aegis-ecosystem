@@ -148,6 +148,15 @@ class EventSchema(BaseModel):
     # process_path; i sensori futuri popolano questa lista).
     loaded_modules: Optional[List[str]] = Field(None, max_length=256, alias="loadedModules")
 
+    # Kernel module diff (S3). A /proc/modules observation is host-level: it
+    # has no loader PID and no process scope. module_action is the closed set
+    # added|removed; module_load_path stays empty when Linux does not expose
+    # where the module was loaded from.
+    module_name: Optional[str] = Field(None, max_length=255)
+    module_action: Optional[str] = Field(None, max_length=16)
+    module_load_path: Optional[str] = Field(None, max_length=1024)
+    module_count: Optional[int] = Field(None, ge=0)
+
     # Event identity + sequencing (schema v2, M1 Fase 2 — tutti opzionali:
     # gli agenti legacy v1 continuano a funzionare senza questi campi).
     event_id: Optional[str] = Field(

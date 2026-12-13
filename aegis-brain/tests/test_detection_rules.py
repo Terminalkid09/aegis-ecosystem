@@ -12,6 +12,7 @@ from app.rules.rule_definitions import (
     rule_autorun_registry_write, rule_scheduled_task_creation,
     rule_discovery_commands, rule_security_control_tampering,
     rule_event_log_clearing, rule_recovery_destruction,
+    rule_kernel_module_change,
     CREDENTIAL_TOOLS, SCANNER_TOOLS, EXPLOIT_TOOLS, POST_EXPLOIT_TOOLS,
     RAT_TOOLS, RANSOMWARE, EVASION_TOOLS, INFO_STEALERS,
     SUSPICIOUS_PATHS, SCRIPT_INTERPRETERS, SUSPICIOUS_PARENT_CHILD,
@@ -849,12 +850,45 @@ class TestParentChildInjectionBranch:
             "svchost.exe", parent_process_name="services.exe")).triggered
 
 
+class TestKernelModuleChangeBranch:
+    """S3: un diff /proc/modules e' un fatto host, non un processo."""
+
+    def test_added_module_is_medium(self):
+        r = rule_kernel_module_change(make_event(
+            "kernel", event_type="KERNEL_MODULE_CHANGE",
+            module_name="tun", module_action="added", module_count=42))
+        assert r.triggered and r.severity == "MEDIUM"
+        assert r.mitre_technique_id == "T1547.006"
+        assert "load_path unavailable" in r.description
+
+    def test_removed_module_is_high(self):
+        r = rule_kernel_module_change(make_event(
+            "kernel", event_type="KERNEL_MODULE_CHANGE",
+            module_name="nf_tables", module_action="removed", module_count=41))
+        assert r.triggered and r.severity == "HIGH"
+
+    def test_load_path_is_reported_when_present(self):
+        r = rule_kernel_module_change(make_event(
+            "kernel", event_type="KERNEL_MODULE_CHANGE",
+            module_name="tun", module_action="added",
+            module_load_path="/lib/modules/6.6.0/kernel/drivers/net/tun.ko"))
+        assert "load_path=/lib/modules" in r.description
+
+    def test_process_event_is_ignored(self):
+        assert not rule_kernel_module_change(make_event("tun")).triggered
+
+    def test_invalid_action_is_ignored(self):
+        assert not rule_kernel_module_change(make_event(
+            "kernel", event_type="KERNEL_MODULE_CHANGE",
+            module_name="tun", module_action="renamed")).triggered
+
+
 class TestNewRulesAreRegistered:
     def test_new_rule_ids_present(self):
         from app.rules.rule_definitions import STATIC_RULES, RULE_NOTES
         ids = {s.rule_id for s in STATIC_RULES}
         for rid in ("AEGIS-S016", "AEGIS-S017", "AEGIS-S018",
-                    "AEGIS-S019", "AEGIS-S020", "AEGIS-S021"):
+                    "AEGIS-S019", "AEGIS-S020", "AEGIS-S021", "AEGIS-S022"):
             assert rid in ids, f"{rid} non registrata"
             assert rid in RULE_NOTES, f"{rid} senza note/eccezioni per la UI"
 

@@ -1153,6 +1153,41 @@ def rule_recovery_destruction(event: EventSchema) -> RuleResult:
     )
 
 
+def rule_kernel_module_change(event: EventSchema) -> RuleResult:
+    """Cambio nella lista dei moduli del kernel (S3, T1547.006).
+
+    L'evento e' un'osservazione host del poll su /proc/modules, non un evento
+    di processo: non ha loader PID. Un modulo che compare e' persistenza
+    potenziale; un modulo che sparisce dalla lista e' piu' raro e puo' essere
+    uno scaricamento legittimo o un rootkit che si nasconde, quindi pesa HIGH.
+    La regola non inventa il percorso: se il kernel non lo espone, lo dice.
+    """
+    if event.event_type != "KERNEL_MODULE_CHANGE":
+        return RuleResult(triggered=False)
+    name = (event.module_name or "").strip()
+    action = (event.module_action or "").strip().lower()
+    if not name or action not in ("added", "removed"):
+        return RuleResult(triggered=False)
+    count = event.module_count
+    snapshot = f"snapshot={count} modules" if count else "snapshot size unavailable"
+    path = (event.module_load_path or "").strip()
+    path_note = (f"load_path={path}" if path else
+                 "load_path unavailable (not exposed by /proc/modules)")
+    if action == "removed":
+        severity = "HIGH"
+        detail = "disappeared from /proc/modules (unload or list tampering)"
+    else:
+        severity = "MEDIUM"
+        detail = "loaded into the kernel"
+    return RuleResult(
+        triggered=True, severity=severity,
+        description=(f"Kernel module '{name}' {detail} ({snapshot}); {path_note}."),
+        mitre_tactic_id="TA0003", mitre_tactic="Persistence",
+        mitre_technique="Kernel Modules and Extensions",
+        mitre_technique_id="T1547.006",
+    )
+
+
 # ═══════════════════════════════════════════════════════════════════
 #  HELPERS
 # ═══════════════════════════════════════════════════════════════════
@@ -1281,6 +1316,11 @@ STATIC_RULES = [
                description="Backup catalog, shadow copies or Windows recovery disabled/deleted (ransomware preparation).",
                mitre_tactic_id="TA0040", mitre_tactic="Impact", mitre_technique="Inhibit System Recovery",
                mitre_technique_id="T1490", fn=rule_recovery_destruction),
+    StaticRule(rule_id="AEGIS-S022", version="1.0", confidence="medium",
+               name="Kernel Module Change", severity="MEDIUM",
+               description="Kernel module added or removed (/proc/modules diff); removal is HIGH because it can hide a rootkit.",
+               mitre_tactic_id="TA0003", mitre_tactic="Persistence", mitre_technique="Kernel Modules and Extensions",
+               mitre_technique_id="T1547.006", fn=rule_kernel_module_change),
 ]
 
 ALL_RULES = [s.fn for s in STATIC_RULES]
@@ -1433,6 +1473,12 @@ RULE_NOTES: dict[str, dict] = {
                        "Lab rebuild scripts that drop shadow copies before imaging"),
         "allowlist": ("Signed backup agent with a documented retention policy",
                       "Hosts in the lab pool, excluded by site policy"),
+    },
+    "AEGIS-S022": {
+        "exceptions": ("Container/VPN/VM tooling that loads a module on demand (overlay, br_netfilter, tun, vboxdrv)",
+                       "Removable-media filesystem modules loaded by the desktop session (vfat, exfat, fuse)"),
+        "allowlist": ("Module names and hashes approved by the platform team for the host role",
+                      "Hosts whose baseline is captured before the maintenance window"),
     },
     "custom": {
         "exceptions": ("No standard exceptions for custom rules"),

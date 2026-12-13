@@ -128,23 +128,38 @@ func TestEBPFAndAuditAgreeOnRejection(t *testing.T) {
 // collector must not look like a working one. Polling is a declared fallback,
 // never "full" and never "partial".
 func TestSensorModeNeverReportsAPollingHostAsHealthy(t *testing.T) {
-	if got := SensorMode("linux", false, false); got != "fallback" {
+	if got := SensorMode("linux", false, false, false); got != SensorFallback {
 		t.Fatalf("no eBPF and no auditd: got %q, want fallback", got)
 	}
-	if got := SensorMode("linux", true, false); got != Full {
-		t.Fatalf("eBPF active: got %q, want %q", got, Full)
+	if got := SensorMode("linux", true, false, false); got != SensorEBPF {
+		t.Fatalf("eBPF active: got %q, want %q", got, SensorEBPF)
 	}
-	if got := SensorMode("linux", false, true); got != Partial {
-		t.Fatalf("auditd only: got %q, want %q", got, Partial)
+	if got := SensorMode("linux", false, true, false); got != SensorFallback {
+		t.Fatalf("auditd only: got %q, want %q", got, SensorFallback)
 	}
-	// A non-Linux host has no kernel collector at all; it must say so.
-	if got := SensorMode("windows", true, true); got != Unavailable {
-		t.Fatalf("windows: got %q, want %q", got, Unavailable)
+	if got := SensorMode("windows", false, false, true); got != SensorETW {
+		t.Fatalf("etw: got %q, want %q", got, SensorETW)
 	}
-	// The three values are a closed set: nothing else may escape.
-	for _, mode := range []string{Full, Partial, "fallback", Unavailable} {
-		if mode == "" {
-			t.Fatal("empty sensor mode")
+	// A non-Linux, non-Windows host has no kernel collector at all; it must
+	// say so instead of pretending polling is a kernel sensor.
+	if got := SensorMode("darwin", false, false, false); got != SensorNone {
+		t.Fatalf("darwin: got %q, want %q", got, SensorNone)
+	}
+	// The four values are a closed set: nothing else may escape.
+	allowed := map[string]bool{
+		SensorEBPF: true, SensorFallback: true, SensorETW: true, SensorNone: true,
+	}
+	for _, system := range []string{"linux", "windows", "darwin", ""} {
+		for _, ebpfOn := range []bool{false, true} {
+			for _, auditdOn := range []bool{false, true} {
+				for _, etwOn := range []bool{false, true} {
+					mode := SensorMode(system, ebpfOn, auditdOn, etwOn)
+					if !allowed[mode] {
+						t.Fatalf("SensorMode(%q,%v,%v,%v) = %q, outside the C5 set",
+							system, ebpfOn, auditdOn, etwOn, mode)
+					}
+				}
+			}
 		}
 	}
 }

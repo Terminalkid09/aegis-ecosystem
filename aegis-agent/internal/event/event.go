@@ -14,6 +14,10 @@ const SchemaVersion = 2
 
 const EventTypeMetricsReport = "METRICS_REPORT"
 
+// EventTypeKernelModuleChange is the S3 host-level event. It is emitted by the
+// agent's /proc/modules poll, not by a process collector, so it has no pid.
+const EventTypeKernelModuleChange = "KERNEL_MODULE_CHANGE"
+
 // ParentProcess is one link of the ancestor chain carried by a process event.
 // ProcStartNS is the process start time and lets a consumer tell two processes
 // with the same PID apart; 0 means the start time could not be read.
@@ -88,19 +92,19 @@ type Event struct {
 	// these fields are frozen with it so the timeline and the rule engine are
 	// built once. All optional except the 5-tuple, which the producer always
 	// fills: no field is required that an OS cannot supply.
-	FlowID       string `json:"flow_id,omitempty"`
-	SrcIP        string `json:"src_ip,omitempty"`
-	SrcPort      int    `json:"src_port,omitempty"`
-	DstIP        string `json:"dst_ip,omitempty"`
-	DstPort      int    `json:"dst_port,omitempty"`
-	FlowProto    string `json:"flow_proto,omitempty"`
-	FlowState    string `json:"flow_state,omitempty"`
-	FlowBytes    int64  `json:"flow_bytes,omitempty"`
-	FlowPackets  int64  `json:"flow_packets,omitempty"`
-	OwnerProcess string `json:"owner_process,omitempty"`
-	DNSQname     string `json:"dns_qname,omitempty"`
-	FlowSensor   string `json:"flow_sensor,omitempty"`
-	FlowTruncated bool  `json:"flow_truncated,omitempty"`
+	FlowID        string `json:"flow_id,omitempty"`
+	SrcIP         string `json:"src_ip,omitempty"`
+	SrcPort       int    `json:"src_port,omitempty"`
+	DstIP         string `json:"dst_ip,omitempty"`
+	DstPort       int    `json:"dst_port,omitempty"`
+	FlowProto     string `json:"flow_proto,omitempty"`
+	FlowState     string `json:"flow_state,omitempty"`
+	FlowBytes     int64  `json:"flow_bytes,omitempty"`
+	FlowPackets   int64  `json:"flow_packets,omitempty"`
+	OwnerProcess  string `json:"owner_process,omitempty"`
+	DNSQname      string `json:"dns_qname,omitempty"`
+	FlowSensor    string `json:"flow_sensor,omitempty"`
+	FlowTruncated bool   `json:"flow_truncated,omitempty"`
 
 	// DECOY_ACCESS fields (S7). The kind is reserved in the Wave 1 window so the
 	// timeline is built once; no collector in this stream emits it. WS-H fills
@@ -110,6 +114,16 @@ type Event struct {
 	DecoyPath       string `json:"decoy_path,omitempty"`
 	AccessMechanism string `json:"access_mechanism,omitempty"`
 	AccessProcess   string `json:"access_process,omitempty"`
+
+	// KERNEL_MODULE_CHANGE fields (S3). A module diff is a host observation:
+	// /proc/modules has no loader PID, so the event deliberately carries no
+	// pid. ModuleAction is a closed set (added|removed); ModuleLoadPath is
+	// empty when Linux does not expose where the module was loaded from, and
+	// ModuleCount is the size of the snapshot after the change.
+	ModuleName     string `json:"module_name,omitempty"`
+	ModuleAction   string `json:"module_action,omitempty"`
+	ModuleLoadPath string `json:"module_load_path,omitempty"`
+	ModuleCount    int    `json:"module_count,omitempty"`
 }
 
 func (e Event) Validate() error {

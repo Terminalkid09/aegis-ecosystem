@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/config"
@@ -40,6 +41,7 @@ type Agent struct {
 	client        *transport.Client
 	collector     telemetry.Collector
 	log           *slog.Logger
+	sensorMu      sync.RWMutex
 	sensorSummary map[string]any
 	streamsReady  bool
 
@@ -347,6 +349,49 @@ func (a *Agent) bootstrapSensors(ctx context.Context) {
 	}
 }
 
+func (a *Agent) sensorSnapshot() map[string]any {
+	a.sensorMu.RLock()
+	defer a.sensorMu.RUnlock()
+	if a.sensorSummary == nil {
+		return nil
+	}
+	out := make(map[string]any, len(a.sensorSummary))
+	for key, value := range a.sensorSummary {
+		out[key] = value
+	}
+	return out
+}
+
+func (a *Agent) setSensorSummary(summary map[string]any) {
+	a.sensorMu.Lock()
+	a.sensorSummary = summary
+	a.sensorMu.Unlock()
+}
+
+// declareSensorFailure is the S3 failure path: one warning, one counter
+// increment and an honest sensor_mode. A collector that died must never keep
+// the host looking like a healthy eBPF/ETW sensor with zero events.
+func (a *Agent) declareSensorFailure(sensor string, err error) {
+	detail := fmt.Sprintf("%s: %v", sensor, err)
+	if len(detail) > 240 {
+		detail = detail[:240]
+	}
+	a.sensorMu.Lock()
+	if a.sensorSummary == nil {
+		a.sensorSummary = map[string]any{}
+	}
+	failures, _ := a.sensorSummary["sensor_start_failures"].(int)
+	a.sensorSummary["sensor_start_failures"] = failures + 1
+	a.sensorSummary["last_error"] = detail
+	a.sensorSummary["mode"] = kernel.SensorFallback
+	if sensor == "ebpf" {
+		a.sensorSummary["ebpf"] = false
+	}
+	a.sensorMu.Unlock()
+	a.log.Warn("sensor unavailable; declaring fallback",
+		"sensor", sensor, "sensor_mode", kernel.SensorFallback, "error", err)
+}
+
 func (a *Agent) bootstrapSensorStreams(ctx context.Context) {
 	probe := kernel.Probe()
 	auditPath := strings.TrimSpace(a.cfg.AuditLog)
@@ -355,24 +400,101 @@ func (a *Agent) bootstrapSensorStreams(ctx context.Context) {
 	}
 	ebpfActive := runtime.GOOS == "linux" && a.cfg.EBPFEnabled && a.cfg.EBPFCollector != "" && probe["profile"] != kernel.Absent
 	auditActive := runtime.GOOS == "linux" && a.cfg.AuditdEnabled && auditPath != "" && !ebpfActive
-	mode := kernel.SensorMode(config.OSName(), ebpfActive, auditActive)
-	a.sensorSummary = map[string]any{
-		"mode":           mode,
-		"kernel_profile": probe["profile"],
-		"kernel_reason":  probe["reason"],
-		"auditd":         auditActive,
-		"ebpf":           ebpfActive,
+	etwActive := runtime.GOOS == "windows" && a.guardETW != nil && a.guardETW.Running()
+	mode := kernel.SensorMode(config.OSName(), ebpfActive, auditActive, etwActive)
+
+	summary := a.sensorSnapshot()
+	if summary == nil {
+		summary = map[string]any{}
 	}
+	summary["mode"] = mode
+	summary["kernel_profile"] = probe["profile"]
+	summary["kernel_reason"] = probe["reason"]
+	summary["auditd"] = auditActive
+	summary["ebpf"] = ebpfActive
 	if runtime.GOOS == "linux" {
 		for key, value := range kernel.EvidenceSummary() {
-			a.sensorSummary[key] = value
+			summary[key] = value
 		}
 	}
+	a.setSensorSummary(summary)
+
 	if ebpfActive {
 		go a.streamEBPF(ctx)
 	}
 	if auditActive {
 		go a.tailAuditd(ctx, auditPath)
+	}
+	// S3: /proc/modules is cheap, and a module load is a kernel trust-boundary
+	// change. Polling it is the honest way to see a change on a host where the
+	// eBPF object does not trace module loads.
+	if runtime.GOOS == "linux" {
+		go a.pollKernelModules(ctx)
+	}
+}
+
+const kernelModulePollInterval = 30 * time.Second
+
+func (a *Agent) pollKernelModules(ctx context.Context) {
+	previous, err := kernel.ReadModuleSnapshot("/proc/modules")
+	initialized := err == nil
+	if err != nil {
+		a.log.Warn("lettura /proc/modules fallita; il diff moduli partira' al prossimo giro", "error", err)
+	}
+	ticker := time.NewTicker(kernelModulePollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		current, err := kernel.ReadModuleSnapshot("/proc/modules")
+		if err != nil {
+			a.log.Warn("lettura /proc/modules fallita", "error", err)
+			continue
+		}
+		if !initialized {
+			// The first successful read is the baseline. Emitting every
+			// module as "added" because the first read failed would be noise,
+			// not telemetry.
+			previous = current
+			initialized = true
+			continue
+		}
+		changes := kernel.DiffModules(previous, current)
+		previous = current
+		if len(changes) == 0 {
+			continue
+		}
+		a.emitKernelModuleChanges(ctx, changes, len(current))
+	}
+}
+
+func (a *Agent) emitKernelModuleChanges(ctx context.Context, changes []kernel.ModuleChange, count int) {
+	now := time.Now().UTC()
+	for _, change := range changes {
+		ev := event.Event{
+			AgentID:        a.client.AgentID,
+			Timestamp:      now,
+			EventType:      event.EventTypeKernelModuleChange,
+			Hostname:       a.cfg.DeviceName,
+			OS:             config.OSName(),
+			AgentVersion:   a.cfg.Version,
+			SchemaVersion:  event.SchemaVersion,
+			ModuleName:     change.Name,
+			ModuleAction:   change.Action,
+			ModuleLoadPath: change.LoadPath,
+			ModuleCount:    count,
+			Provenance:     "proc-modules",
+		}
+		if id, err := event.NewID(); err == nil {
+			ev.EventID = id
+		}
+		if err := a.client.PostJSON(ctx, a.cfg.ReportURL, ev, nil); err != nil {
+			a.log.Warn("invio KERNEL_MODULE_CHANGE fallito",
+				"module", change.Name, "action", change.Action, "error", err)
+		}
 	}
 }
 
@@ -516,9 +638,9 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 		"capabilities":  a.capabilities(),
 	}
 	sensor := map[string]any{
-		"mode": "polling",
+		"mode": kernel.SensorFallback,
 	}
-	for key, value := range a.sensorSummary {
+	for key, value := range a.sensorSnapshot() {
 		sensor[key] = value
 	}
 	// L'heartbeat NON raccoglie un secondo campione host: il tick di
@@ -593,8 +715,9 @@ func mapInt64(value any) int64 {
 }
 
 func (a *Agent) sensorState() map[string]any {
-	out := make(map[string]any, len(a.sensorSummary)+4)
-	for key, value := range a.sensorSummary {
+	snapshot := a.sensorSnapshot()
+	out := make(map[string]any, len(snapshot)+4)
+	for key, value := range snapshot {
 		out[key] = value
 	}
 	if a.guardETW != nil {
@@ -603,6 +726,12 @@ func (a *Agent) sensorState() map[string]any {
 		out["etw_restarts"] = a.guardETW.Restarts()
 		if reason := a.guardETW.LastReason(); reason != "" {
 			out["etw_last_reason"] = reason
+		}
+		if a.cfg.SensorEnabled() && runtime.GOOS == "windows" {
+			// The bootstrap summary samples ETW once; this field is sent on
+			// every heartbeat and must not outlive the collector it names.
+			out["mode"] = kernel.ReconcileETWMode(
+				mapString(out["mode"]), a.guardETW.Running())
 		}
 	}
 	return out
@@ -692,17 +821,23 @@ func (a *Agent) capabilities() map[string]any {
 		}
 	}
 	if a.cfg.SensorEnabled() {
-		mode := "fallback"
-		if value, ok := a.sensorSummary["mode"].(string); ok && value != "" {
+		sensor := a.sensorSnapshot()
+		mode := kernel.SensorFallback
+		if value, ok := sensor["mode"].(string); ok && value != "" {
 			mode = value
 		}
+		if runtime.GOOS == "windows" {
+			// ETW starts asynchronously in its supervisor. The bootstrap
+			// sample can be one beat early; liveness at send time wins.
+			mode = kernel.ReconcileETWMode(mode, a.guardETW != nil && a.guardETW.Running())
+		}
 		caps["sensor_mode"] = mode
-		caps["kernel_profile"] = a.sensorSummary["kernel_profile"]
-		caps["kernel_reason"] = a.sensorSummary["kernel_reason"]
-		caps["auditd"] = a.sensorSummary["auditd"]
-		caps["ebpf"] = a.sensorSummary["ebpf"]
+		caps["kernel_profile"] = sensor["kernel_profile"]
+		caps["kernel_reason"] = sensor["kernel_reason"]
+		caps["auditd"] = sensor["auditd"]
+		caps["ebpf"] = sensor["ebpf"]
 	} else {
-		caps["sensor_mode"] = "disabled"
+		caps["sensor_mode"] = kernel.SensorNone
 	}
 	caps["update"] = a.cfg.ManifestPubKey != ""
 	return caps
@@ -806,10 +941,10 @@ func (a *Agent) bootstrapGuard(ctx context.Context) {
 	if a.guardETW != nil && a.guardETW.Running() {
 		a.guardCaps["process_provenance"] = "etw+toolhelp"
 	}
-	a.sensorSummary = map[string]any{
+	a.setSensorSummary(map[string]any{
 		"mode": "endpoint", "fim": a.guardCaps["fim"],
 		"yara": a.guardCaps["yara_scan"], "etw": a.guardCaps["etw_kernel_telemetry"],
-	}
+	})
 }
 
 func (a *Agent) emitGuardEvent(ev event.Event) {
@@ -925,11 +1060,11 @@ func (a *Agent) streamEBPF(ctx context.Context) {
 	cmd.Stderr = os.Stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		a.log.Warn("stdout collector eBPF", "error", err)
+		a.declareSensorFailure("ebpf", err)
 		return
 	}
 	if err := cmd.Start(); err != nil {
-		a.log.Warn("avvio collector eBPF fallito", "error", err)
+		a.declareSensorFailure("ebpf", err)
 		return
 	}
 	lines := make(chan string, 256)
@@ -983,7 +1118,13 @@ func (a *Agent) streamEBPF(ctx context.Context) {
 		case line, ok := <-lines:
 			if !ok {
 				flush()
-				_ = cmd.Wait()
+				waitErr := cmd.Wait()
+				if ctx.Err() == nil {
+					if waitErr == nil {
+						waitErr = fmt.Errorf("collector terminato senza errore")
+					}
+					a.declareSensorFailure("ebpf", waitErr)
+				}
 				return
 			}
 			event, err := kernel.ParseLine(line)

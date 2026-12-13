@@ -55,7 +55,7 @@ that also updates the rule engine and the UI mapping.
 | `integrity_level` | string | `""` | Windows integrity level. |
 | `signature` | string | `""` | `authenticode-trusted`, `authenticode-untrusted`, `unknown`. |
 | `publisher` | string | `""` | Signer subject when signed. |
-| `provenance` | string | `""` | Which collector produced it: `ebpf`, `auditd`, `etw`, `polling`. |
+| `provenance` | string | `""` | Which collector produced it: `ebpf`, `auditd`, `etw`, `polling`, `proc-modules` (module diff only). |
 | `quality` | string | `""` | `full`, or `degraded:<reason>` when a field could not be read. |
 
 `ParentProcess` is `{pid, process_name, process_path, proc_start_ns}`, all
@@ -75,6 +75,7 @@ never silently omits it while claiming `quality=full`.
 | `CONNECTION_ESTABLISHED` | eBPF, ETW | Requires `remote` as `ip:port`. |
 | `METRICS_REPORT` | telemetry collector | Host CPU/RAM/disk/network snapshot. |
 | `NETWORK_FLOW` | **WS-R, Wave 1** | Metadata only. Fields in §4a. Reserved here so the producer exists exactly once. |
+| `KERNEL_MODULE_CHANGE` | agent host poll, Linux | Host-level `/proc/modules` diff. **No `pid` by design**; fields in §4b. |
 | `DECOY_ACCESS` | **WS-H, not yet implemented** | Reserved by S7, §4. |
 
 ## 4. `DECOY_ACCESS` — reserved, not produced
@@ -120,6 +121,39 @@ field may be required that an OS cannot supply.
 One event per closed flow, never one per packet. A flow that hits its timeout
 emits `flow_state=expired`, not nothing.
 
+## 4b. `KERNEL_MODULE_CHANGE` — host-level module diff (WS-S S3)
+
+Produced by the unified agent on Linux: it reads `/proc/modules` every 30
+seconds, keeps the first successful read as the baseline, and emits one event per
+name that appeared or disappeared. The event is a **host observation**, not a
+process event.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `module_name` | string | **required** | Module name as listed in `/proc/modules`. |
+| `module_action` | string | **required** | Closed set: `added`, `removed`. |
+| `module_load_path` | string | `""` | Path the module was loaded from, when the kernel exposes it. `/proc/modules` does not, so an empty value is the honest answer — never a guessed path. |
+| `module_count` | int | absent | Modules in the snapshot *after* the change. |
+| `provenance` | string | `"proc-modules"` | Reuses the provenance field from §2; this event's only source today is the poller. |
+
+**No `pid`.** `/proc/modules` exposes name, size, refcount, dependencies, state
+and address — not the process that called `init_module`. Copying the polling
+process's pid (or the agent's) would make a rootkit load look like a normal
+process event and would poison every rule that reads `pid`. The contract
+therefore *forbids* `pid` on this kind: `aegis-ebpf/check-contract.py` rejects
+`KERNEL_MODULE_CHANGE` with a pid and accepts every other kind only with one.
+
+Detection mapping is part of the same change: rule `AEGIS-S022`
+(`T1547.006`, Persistence) rates `added` MEDIUM and `removed` HIGH — a module
+that vanishes from the list can hide a rootkit. Brain stores it as an `Alert`
+with `pid` empty and the module name as the subject, since `Telemetry` rows
+require CPU/RAM and cannot carry a host event.
+
+Known limit, documented rather than hidden: polling sees the list, not the
+syscall, so a module loaded and unloaded inside one 30-second window is
+invisible. The eBPF sensor is not extended to cover module load in WS-S; that is
+a separate, privileged change.
+
 ## 5. Network and container fields
 
 | Field | Type | Default | Meaning |
@@ -148,7 +182,7 @@ line with the real dropped count. **Nothing is dropped silently**, and the
 
 | Who | v1 (legacy) | v2 |
 |---|---|---|
-| `aegis-ebpf/check-contract.py` | valid forever (`pid` + `event_type` required) | `schema_version=2` plus typed optional fields; `seq` requires `boot_id` |
+| `aegis-ebpf/check-contract.py` | valid forever (`event_type` required, `pid` required on process kinds) | `schema_version=2` plus typed optional fields; `seq` requires `boot_id`; `KERNEL_MODULE_CHANGE` must not carry `pid` |
 | Brain `EventSchema` | unchanged | every v2 field optional, camelCase aliases accepted |
 | Rules engine | unchanged | reads the v2 fields when present |
 | Frontend timeline | unchanged | renders `sampling` and `quality` badges |
