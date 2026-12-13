@@ -7,6 +7,10 @@ import { test, expect } from '@playwright/test';
 // verifica il COMPORTAMENTO, non si rifa' il login a ogni test.
 const EMAIL = process.env.E2E_EMAIL ?? '';
 const PASSWORD = process.env.E2E_PASSWORD ?? '';
+// API reachable from the test runner. Default is the historical assumption
+// (brain published on host :8000); lab hosts where another service owns
+// :8000 pass E2E_API_BASE=http://127.0.0.1:<published-port> instead.
+const API_BASE = process.env.E2E_API_BASE ?? 'http://localhost:8000';
 
 // ------------------------------------------------ senza sessione
 // Questi test verificano cosa succede a chi NON e' autenticato: la sessione
@@ -36,7 +40,7 @@ test.describe('unauthenticated', () => {
   });
 
   test('registration UI follows the server policy', async ({ page, request }) => {
-    const cfg = await request.get('http://localhost:8000/api/v1/auth/config');
+    const cfg = await request.get(`${API_BASE}/api/v1/auth/config`);
     expect(cfg.ok()).toBeTruthy();
     const { open_registration: openRegistration } = await cfg.json();
     await page.goto('/');
@@ -54,7 +58,7 @@ test.describe('unauthenticated', () => {
     // cookie del contesto, quindi con la sessione admin la registrazione
     // sarebbe legittimamente permessa e il test non proverebbe nulla.
     const stamp = Date.now().toString(36);
-    const res = await request.post('http://localhost:8000/api/v1/auth/register', {
+    const res = await request.post(`${API_BASE}/api/v1/auth/register`, {
       data: {
         username: `probe${stamp}`,
         email: `probe-${stamp}@aegis.local`,
@@ -86,7 +90,7 @@ test.describe('authenticated', () => {
 });
 
 test('backend liveness is alive-only', async ({ request }) => {
-  const res = await request.get('http://localhost:8000/health/live');
+  const res = await request.get(`${API_BASE}/health/live`);
   expect(res.ok()).toBeTruthy();
   const body = await res.json();
   expect(body.status).toBe('alive');
