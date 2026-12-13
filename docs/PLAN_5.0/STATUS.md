@@ -21,7 +21,7 @@ Rules:
 | WS-A | 1 | 6 | — | 2026-12-12 |
 | WS-G | 0 | 8 | — | — |
 | WS-K | 0 | 7 | — | — |
-| WS-R | 0 | 9 | — | — |
+| WS-R | 2 | 7 | — | 2026-12-13 |
 | WS-L | 7 | 0 | — | 2026-12-12 |
 | WS-U | 0 | 6 | — | — |
 | WS-DT | 0 | 6 | — | — |
@@ -355,7 +355,13 @@ notes: `sensor`/`router` posted to `/api/v1/register`, `/heartbeat` and `/update
 
 ## WS-R — Flow visibility and on-device enforcement
 
-<!-- blocks here -->
+### [WS-R] R0 — design before code: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `docs/benchmarks/5.0/flow-capture.md` (new, §design + §evidence)
+check: `bash scripts/ws_check.sh r` -> `agent-tests ok`, `flow-guard info: missing, WS-R R2 creates aegis-agent/internal/flow`, `1 ok, 0 failed, 0 skipped` (exit 0)
+evidence: the design file; every cap carries a number (table 2 048/4 096/10 000 per profile, new-flows ceilings 200/1 000/2 000 per s, timeouts TCP 300 s / UDP 60 s / ICMP 30 s, capture session 300 s / 64 MiB / 100 000 packets, watermark 85% or <2x cap); every drop names its counter (§5); literal Linux and Windows `NETWORK_FLOW` JSON lines use the frozen §4a field names; session lifecycle `proposed → running → completed → expired` with starter = operator holding `deploy`, mandatory reason, Brain audit row, retention default 7 days
+notes: Operator decisions of 2026-12-13 recorded in the design: maximum perimeter (R5 bounded capture in, G7 router profile in, NetFlow/IPFIX collector as separate stream WS-NF per the recorded A1/B1/C1/D1 answers). This deviates from the WS-R brief's out-of-scope line and is stated as such in §8. WS-NF has one freeze consequence: `flow_sensor=netflow` is not in the frozen §4a set, so WS-NF needs a contract-change PR (new enum value + optional `flow_exporter`) before it may emit rows; the design names the cost instead of smuggling the value in. Phase-1 verification evidence (full Go/Brain/Kraken suites, contract, frontend build, Docker `api_smoke` ALL PASS, Playwright smoke+session 9 passed on the canonical Caddy topology) is in the design file's §evidence; `pages`/`users`/`kraken`/`sso` Playwright specs were not run in that pass.
 
 ## WS-P — Packaging
 
