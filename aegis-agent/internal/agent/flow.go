@@ -2,9 +2,11 @@ package agent
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/config"
+	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/event"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/flow"
 )
 
@@ -34,20 +36,46 @@ func (a *Agent) startFlowProducer(ctx context.Context) {
 }
 
 func (a *Agent) runFlowSender(ctx context.Context) {
+	batchURL := a.cfg.ReportBatchURL
+	if batchURL == "" {
+		batchURL = strings.TrimRight(a.cfg.ReportURL, "/") + "/batch"
+	}
+	var batch []event.Event
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+		if err := a.client.PostJSON(ctx, batchURL, batch, nil); err != nil {
+			a.log.Warn("batch NETWORK_FLOW rifiutato, ripiego sui singoli", "error", err, "count", len(batch))
+			for _, ev := range batch {
+				if err := a.client.PostJSON(ctx, a.cfg.ReportURL, ev, nil); err != nil {
+					a.log.Warn("invio NETWORK_FLOW fallito", "error", err)
+				}
+			}
+		}
+		batch = batch[:0]
+	}
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			flush()
 			return
+		case <-ticker.C:
+			flush()
 		case rec := <-a.flowCh:
 			ev := rec.ToEvent(a.client.AgentID, a.cfg.DeviceName, config.OSName(), a.cfg.Version, time.Now().UTC())
 			if a.cfg.EndpointEnabled() && a.guardOutbox != nil {
+				// The outbox already batches and spools; stay out of its way.
 				if err := a.enqueueGuard(ev); err != nil {
 					a.log.Warn("invio NETWORK_FLOW (outbox) fallito", "error", err)
 				}
 				continue
 			}
-			if err := a.client.PostJSON(ctx, a.cfg.ReportURL, ev, nil); err != nil {
-				a.log.Warn("invio NETWORK_FLOW fallito", "error", err)
+			batch = append(batch, ev)
+			if len(batch) >= 100 {
+				flush()
 			}
 		}
 	}

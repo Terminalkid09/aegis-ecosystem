@@ -21,7 +21,7 @@ Rules:
 | WS-A | 1 | 6 | — | 2026-12-12 |
 | WS-G | 0 | 8 | — | — |
 | WS-K | 0 | 7 | — | — |
-| WS-R | 5 | 4 | — | 2026-12-13 |
+| WS-R | 7 | 2 | — | 2026-12-13 |
 | WS-L | 7 | 0 | — | 2026-12-12 |
 | WS-U | 0 | 6 | — | — |
 | WS-DT | 0 | 6 | — | — |
@@ -386,6 +386,22 @@ changed: `aegis-agent/internal/flow/dns.go` (wire question parser + dnsmasq log-
 check: `go test -count=1 ./internal/flow/...` -> ok (`TestParseDNSQuestionAndResolverLine`, table DNS orphan path via `TestTableExpiresByProtocolTimeout` window logic); `bash scripts/ws_check.sh r` -> exit 0
 evidence: unit fixtures for a wire question (`example.com`), a dnsmasq `query[AAAA]` line, and rejection of non-query lines; answers/TXT sections are never read by construction (parser stops after the question)
 notes: Not live-proven here (no dnsmasq/Unbound and no CAP_NET_RAW in this lab): the endpoint AF_PACKET DNS hook and the resolver-log tail are parser- and wiring-tested only. Correlation is client-address + 120 s window because the resolver answer IP is deliberately never observed on this path; a qname with no flow in the window is dropped and counted (`DNSOrphan`), and adoption above the pending cap counts `DNSSampled`.
+
+### [WS-R] R5 — bounded capture sessions, device half: done, Brain upload half open (WS-N)
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/capture/` (new): `capture.go` session/manager (pcap writer, three caps first-hit-wins, watermark refusal, retention sweep, one active session), `free_unix.go`, `free_windows.go` (GetDiskFreeSpaceExW), `capture_test.go`; wire fields on `transport.Command` (`session_id`, `iface`, `actor`, `reason`, `max_bytes`, `max_packets`); agent handling `CAPTURE_START`/`CAPTURE_STOP` in both execute paths (`internal/agent/capture.go`, Linux AF_PACKET tap in `capture_linux.go`, honest unsupported refusal elsewhere)
+check: `go test -count=1 ./internal/capture/...` -> ok (`TestSessionStopsAtPacketCap`, `TestSessionStopsAtByteCap`, `TestSessionStopsAtDurationCap`, `TestManagerRefusesWatermarkAndBusy`, `TestManagerRequiresAttribution`, `TestClampConfigBounds`, `TestSweepExpiresAndDeletes`, `TestPcapHeaderWritten`); `go vet` Windows + Linux -> exit 0; `bash scripts/ws_check.sh r` -> exit 0
+evidence: the three caps each stop a session with nothing partial written (byte-cap test: second frame refused, packet count stays 1); watermark refusal at 87.5% used carries the numbers in the error; busy second-start refused; sweep deletes the file after retention and expires the session; pcap magic verified byte-exact
+notes: Caps are clamped at the device to the design maxima (300 s / 64 MiB / 100 000 packets) whatever the sender asks; actor + reason are mandatory at both layers. Open by design split, not by omission: the Brain-side session API, upload-dedup and custody record belong to WS-N (N5); until it lands the finished file stays in the spool capture directory and `CAPTURE_STOP`'s ack names it. The tap needs CAP_NET_RAW on Linux, so on an unprivileged host a start is refused with the socket error instead of producing an empty file. Windows tap: not implemented (refusal, not a stub file).
+
+### [WS-R] R6 — host budget: done at producer level, formal soak open (WS-Q)
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `internal/agent/flow.go` sender now batches direct-post flow events (100 events or 1 s, whichever first; batch endpoint with per-event fallback on rejection; endpoint mode keeps the spooling outbox path); sampler and caps landed with R2
+check: `go test -count=1 ./internal/capture/... ./internal/flow/... ./internal/agent/... ./internal/transport/...` -> all ok; live load run (temporary harness, removed): 4 000 new tuples/s for 4 s against server profile (cap 10 000, ceiling 2 000/s) -> generated 16 000, sampled 4 000, admitted 12 000 (10 000 active + 2 000 evicted-and-emitted), expiry tick emitted the remaining 10 000, heap 4.0 MB at peak -> 0.2 MB after drain
+evidence: the load numbers above; `TestSamplerAdmitsCeilingThenSamples` (unit) and `TestTableEvictsOldestAtCapWithTruncation`
+notes: The brief's formal acceptance (≤5% CPU and ingest p95 vs the Wave 0 baseline over a soak) is WS-Q work on a real noisy host and is not claimed here: what is proven is the mechanism (ceiling sampling with counted drops, bounded table, batched emission, flat return of memory after drain), not the soak numbers. Brain ingest p95 for flow batches must be measured when WS-A lands flow storage.
 
 ## WS-P — Packaging
 

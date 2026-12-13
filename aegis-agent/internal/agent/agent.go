@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/capture"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/config"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/event"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/flow"
@@ -64,6 +65,8 @@ type Agent struct {
 	flowCh      chan flow.Record
 	flowDropped atomic.Int64
 	flowDNSOff  int64
+	captureMu   sync.Mutex
+	captureMgr  *capture.Manager
 }
 
 func New(cfg config.Config, store *identity.Store, client *transport.Client, collector telemetry.Collector, logger *slog.Logger) *Agent {
@@ -541,6 +544,13 @@ func (a *Agent) execute(ctx context.Context, command transport.Command) error {
 			return err
 		}
 		return a.ack(ctx, command.Command, "ok", "", command.DeliveryID)
+	case "CAPTURE_START", "CAPTURE_STOP":
+		detail, err := a.handleCaptureCommand(ctx, command)
+		if err != nil {
+			_ = a.ack(ctx, command.Command, "failed", err.Error(), command.DeliveryID)
+			return err
+		}
+		return a.ack(ctx, command.Command, "ok", detail, command.DeliveryID)
 	case "NETWORK_SCAN":
 		go a.runNetworkScan(context.Background(), command)
 		return a.ack(ctx, command.Command, "ok", "scan started", command.DeliveryID)
@@ -1048,6 +1058,13 @@ func (a *Agent) executeGuard(ctx context.Context, command transport.Command) err
 			return err
 		}
 		return a.ackWithAlert(ctx, command.Command, "ok", "telemetry queued", command.AlertID, command.DeliveryID)
+	case "CAPTURE_START", "CAPTURE_STOP":
+		detail, err := a.handleCaptureCommand(ctx, command)
+		if err != nil {
+			_ = a.ackWithAlert(ctx, command.Command, "failed", err.Error(), command.AlertID, command.DeliveryID)
+			return err
+		}
+		return a.ackWithAlert(ctx, command.Command, "ok", detail, command.AlertID, command.DeliveryID)
 	case "NETWORK_SCAN":
 		go a.runNetworkScan(context.Background(), command)
 		return a.ackWithAlert(ctx, command.Command, "ok", "scan started", command.AlertID, command.DeliveryID)

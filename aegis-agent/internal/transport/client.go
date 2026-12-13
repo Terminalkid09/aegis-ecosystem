@@ -52,6 +52,14 @@ type Command struct {
 	Manifest        string   `json:"manifest,omitempty"`
 	ManifestSig     string   `json:"manifest_sig,omitempty"`
 	Version         string   `json:"version,omitempty"`
+	// Bounded capture session (WS-R R5). Additive wire fields: the
+	// sender (WS-N) fills them, the device clamps to design maxima.
+	SessionID  string `json:"session_id,omitempty"`
+	Iface      string `json:"iface,omitempty"`
+	Actor      string `json:"actor,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	MaxBytes   int64  `json:"max_bytes,omitempty"`
+	MaxPackets int    `json:"max_packets,omitempty"`
 }
 
 type Ack struct {
