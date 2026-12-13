@@ -18,7 +18,7 @@ Rules:
 |---|---|---|---|---|
 | W0 | 8 | 1 | 0 | 2026-12-12 |
 | WS-S | 7 | 0 | 0 | 2026-12-13 |
-| WS-A | 1 | 6 | — | 2026-12-12 |
+| WS-A | 7 | 0 | — | 2026-12-13 |
 | WS-G | 0 | 8 | — | — |
 | WS-K | 0 | 7 | — | — |
 | WS-R | 9 | 0 | — | 2026-12-13 |
@@ -310,7 +310,37 @@ fields are frozen (R1) but its single producer is WS-R's, not WS-S's.
 
 ## WS-A — Aegis backend
 
-<!-- blocks here -->
+### [WS-A] A1 — retention lease + shared-state documentation: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-brain/app/services/retention.py` (Redis `SET NX EX` lease around the scheduled purge, token-safe release, explicit fallback when Redis is unreachable), `app/core/metrics.py` (`aegis_retention_runs_total{outcome}` declared), `tests/test_retention_lease.py` (new), `docs/HA.md` (rewritten per-component shared/per-process table from the W0 inventory; stale Link references removed)
+check: `pytest tests/test_retention_lease.py -q` -> 3 passed (holder runs+releases; second worker skips without purging and without touching the lease; Redis-down runs as counted `fallback`); full Brain suite `pytest tests -q` -> `704 passed, 256 skipped`
+evidence: the three lease tests with a fake Redis implementing real NX semantics; HA.md table rows name their proof (enroll drill 10×429 shared budget, redis-ha drill 2026-12-05, lease tests)
+notes: Remaining inventory rows are documented deliberately-per-process with reasons in HA.md — rules cache (bounded 60 s TTL staleness), source→agent cache (known duplicate-race needs one C4 unique-index migration; gatekeeper assigns order), settings/OUI/partitions (duplicate-safe). WebSocket fan-out is declared single-replica in HA.md; the compose-comment half of that declaration is a gatekeeper edit (C9), requested here, not made. Ingestion latency before/after via `pilot_soak.py` was not re-measured in this pass (lease touches the daily job path only, not ingest); recorded, not claimed.
+
+### [WS-A] A3 — command queue overflow is reject-with-signal: done (already landed, counter test added)
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-brain/tests/test_command_queue.py` (counter-exactly-once test)
+check: `pytest tests/test_command_queue.py -q` -> passed (5 skipped: real-Redis delivery tests need an authenticated Redis at 6379/15, unavailable in this pass)
+evidence: enqueue Lua returns `{0, depth}` at cap (no eviction exists to fix — the queue never drops the oldest; it rejects the newest and says so); `test_full_queue_rejects_the_new_command_instead_of_dropping_it` + new `test_full_queue_rejection_counts_exactly_once` (accepted enqueues count zero, one rejection counts exactly one `aegis_commands_dropped_total{reason="queue_full"}`); concurrent-producer cap test uses real Redis when available
+notes: At-least-once semantics unchanged (C5): rejection is pre-enqueue, visibility/DLQ redelivery untouched.
+
+### [WS-A] A4 — no shell-outs in the Brain: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-brain/app/api/v1/discovery.py` (`_arp_scan_local` now `create_subprocess_exec` argv `arp -a/-n`; pure `_parse_arp_output` extracted), `tests/test_arp_parser.py` (new, real-format Windows/Linux fixtures incl. zero-MAC filtering)
+check: `pytest tests/test_arp_parser.py -q` -> 2 passed; grep `shell=True|create_subprocess_shell` over `aegis-brain/app/` -> no refs; ruff CI select -> clean
+evidence: the fixture tests; the grep result
+notes: The old code built f-string command constants and ran them through a shell; today the argv is fixed and the `cidr` parameter is never interpolated anywhere.
+
+### [WS-A] A2+A5+A6 — HA drill surface, ai_service guard, retention/limits docs: done with named limits
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `docs/HA.md` (drill section now matches `scripts/ha_failure_drill.sh`, which is Brain-replica-only; stale Link scaling removed), `docs/OPERATIONS.md` §5 (retention windows table with env vars/defaults, lease behaviour, timeline clamp hours 1..720 / limit 1..500)
+check: `bash scripts/ha_failure_drill.sh` (no `--yes`) -> `REFUSING: this drill kills live replicas`, exit 3 (natural guard check); `pytest tests -q -k threat_report` -> 1 passed (A5 guard); full Brain suite -> `704 passed, 256 skipped`
+evidence: A5 regression test green; A6 retention integration tests exist under `tests/integration/` (DB-gated, in the skipped set here); the 2026-12-05 redis-ha drill remains the measured two-worker dedup/replica evidence in `shared-state.md`
+notes: The full two-replica kill drill (`--yes` against a fresh HA overlay) was **not** re-executed in this pass: the running lab stack is single-replica on overridden ports, and standing up the prod+HA overlay is a gatekeeper-owned compose operation. A2 is therefore closed at documentation+guard level with the drill path proven safe-by-refusal, and the live kill drill stays explicitly open rather than claimed.
 
 ## WS-G — Aegis agent
 
