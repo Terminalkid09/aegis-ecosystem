@@ -84,6 +84,24 @@ type Event struct {
 	Sampling       string `json:"sampling,omitempty"`
 	DropReason     string `json:"drop_reason,omitempty"`
 
+	// NETWORK_FLOW fields (WS-R R1). The kind is produced by WS-R in Wave 1;
+	// these fields are frozen with it so the timeline and the rule engine are
+	// built once. All optional except the 5-tuple, which the producer always
+	// fills: no field is required that an OS cannot supply.
+	FlowID       string `json:"flow_id,omitempty"`
+	SrcIP        string `json:"src_ip,omitempty"`
+	SrcPort      int    `json:"src_port,omitempty"`
+	DstIP        string `json:"dst_ip,omitempty"`
+	DstPort      int    `json:"dst_port,omitempty"`
+	FlowProto    string `json:"flow_proto,omitempty"`
+	FlowState    string `json:"flow_state,omitempty"`
+	FlowBytes    int64  `json:"flow_bytes,omitempty"`
+	FlowPackets  int64  `json:"flow_packets,omitempty"`
+	OwnerProcess string `json:"owner_process,omitempty"`
+	DNSQname     string `json:"dns_qname,omitempty"`
+	FlowSensor   string `json:"flow_sensor,omitempty"`
+	FlowTruncated bool  `json:"flow_truncated,omitempty"`
+
 	// DECOY_ACCESS fields (S7). The kind is reserved in the Wave 1 window so the
 	// timeline is built once; no collector in this stream emits it. WS-H fills
 	// these in Wave 2. AccessMechanism is a closed set including "none", so a

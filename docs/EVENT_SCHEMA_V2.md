@@ -74,7 +74,7 @@ never silently omits it while claiming `quality=full`.
 | `PROCESS_EXITED` | eBPF, ETW | Carries `exit_code` where the OS provides it. |
 | `CONNECTION_ESTABLISHED` | eBPF, ETW | Requires `remote` as `ip:port`. |
 | `METRICS_REPORT` | telemetry collector | Host CPU/RAM/disk/network snapshot. |
-| `NETWORK_FLOW` | **WS-R, not yet implemented** | Metadata only: 5-tuple, direction, byte counts, owning process. Reserved here so the producer exists exactly once. |
+| `NETWORK_FLOW` | **WS-R, Wave 1** | Metadata only. Fields in §4a. Reserved here so the producer exists exactly once. |
 | `DECOY_ACCESS` | **WS-H, not yet implemented** | Reserved by S7, §4. |
 
 ## 4. `DECOY_ACCESS` — reserved, not produced
@@ -93,6 +93,32 @@ kind.** The reservation is visible here and in the freeze block.
 `access_mechanism` is a closed set including `none`, so a host that cannot see
 reads says so instead of looking healthy. The same value is carried in the
 heartbeat's `sensor_mode` companion field (WS-G).
+
+## 4a. `NETWORK_FLOW` — the flow event (WS-R R1)
+
+Produced by WS-R in Wave 1. Metadata only: never payload, never a content hash,
+never a decrypted TLS record. All fields optional except the 5-tuple, because no
+field may be required that an OS cannot supply.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `flow_id` | string | `""` | Stable hash of (5-tuple, start). Not a UUID per packet. |
+| `src_ip` | string | `""` | Source address. |
+| `src_port` | int | `0` | Source port. |
+| `dst_ip` | string | `""` | Destination address. |
+| `dst_port` | int | `0` | Destination port. |
+| `flow_proto` | string | `""` | `tcp`, `udp`, `icmp`. |
+| `direction` | string | `"unknown"` | Closed set: `inbound`, `outbound`, `transit`, `unknown`. |
+| `flow_state` | string | `""` | `new`, `established`, `closed`, `expired`. |
+| `flow_bytes` | int64 | `0` | Byte counter as observed at close. |
+| `flow_packets` | int64 | `0` | Packet counter as observed at close. |
+| `owner_process` | string | absent | Owning process. Absent means unknown — never an empty string pretending to be a name. |
+| `dns_qname` | string | `""` | Queried name, only from R4. Never an answer, never a payload. |
+| `flow_sensor` | string | `""` | Which source produced it: `conntrack`, `af_packet`, `etw`, `proc`, `unknown`. |
+| `flow_truncated` | bool | `false` | True when a cap shortened the record. A truncated record says so instead of looking complete. |
+
+One event per closed flow, never one per packet. A flow that hits its timeout
+emits `flow_state=expired`, not nothing.
 
 ## 5. Network and container fields
 

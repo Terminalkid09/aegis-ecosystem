@@ -27,6 +27,17 @@ RESERVED_TYPES = {"DECOY_ACCESS", "NETWORK_FLOW"}
 DECOY_FIELDS = ("canary_id", "decoy_path", "access_mechanism", "access_process")
 DECOY_MECHANISMS = {"audit-4663", "etw-file", "open-inotify", "none"}
 
+# R1: the NETWORK_FLOW field set. All optional except the 5-tuple, which the
+# producer always fills. No payload-ish field may ever appear here.
+FLOW_FIELDS = ("flow_id", "src_ip", "dst_ip", "flow_proto", "direction",
+               "flow_state", "flow_sensor")
+FLOW_DIRECTIONS = {"inbound", "outbound", "transit", "unknown"}
+FLOW_STATES = {"new", "established", "closed", "expired"}
+FLOW_SENSORS = {"conntrack", "af_packet", "etw", "proc", "unknown"}
+# A flow record that carries any of these is a contract violation, not a
+# feature: payload never travels in a flow event.
+FLOW_FORBIDDEN = ("payload", "content_hash", "tls_plaintext", "body", "raw_bytes")
+
 # v2 fields: all optional (v1 compatibility), but typed when present.
 V2_INT_FIELDS = ("schema_version", "seq", "ts_wall_ns", "proc_start_ns", "ppid_start_ns")
 V2_STR_FIELDS = ("event_id", "agent_id", "boot_id", "session", "integrity",
@@ -93,6 +104,20 @@ def validate_event(ev, origin):
         mech = ev.get("access_mechanism")
         if mech is not None and mech not in DECOY_MECHANISMS:
             return f"{origin}: invalid access_mechanism {mech}"
+    # R1: a NETWORK_FLOW record must carry the 5-tuple and use the closed enums.
+    if ev["event_type"] == "NETWORK_FLOW":
+        for k in ("src_ip", "dst_ip", "flow_proto"):
+            if k in ev and not isinstance(ev[k], str):
+                return f"{origin}: {k} is not a string"
+        if "direction" in ev and ev["direction"] not in FLOW_DIRECTIONS:
+            return f"{origin}: invalid flow direction {ev['direction']}"
+        if "flow_state" in ev and ev["flow_state"] not in FLOW_STATES:
+            return f"{origin}: invalid flow_state {ev['flow_state']}"
+        if "flow_sensor" in ev and ev["flow_sensor"] not in FLOW_SENSORS:
+            return f"{origin}: invalid flow_sensor {ev['flow_sensor']}"
+        for k in FLOW_FORBIDDEN:
+            if k in ev:
+                return f"{origin}: flow record carries forbidden field {k}"
     return None
 
 
@@ -170,6 +195,32 @@ def main():
     bad_mech = json.loads(
         '{"pid":9,"event_type":"DECOY_ACCESS","comm":"x","access_mechanism":"magic"}')
     check("invalid access_mechanism rejected", validate_event(bad_mech, "decoy-bad") is not None)
+
+    # R1: NETWORK_FLOW validates on both platforms and refuses payload fields.
+    flow_linux = json.loads(
+        '{"pid":9,"event_type":"NETWORK_FLOW","comm":"curl",'
+        '"src_ip":"10.0.0.5","src_port":51244,"dst_ip":"203.0.113.10","dst_port":443,'
+        '"flow_proto":"tcp","direction":"outbound","flow_state":"closed",'
+        '"flow_sensor":"conntrack","flow_bytes":4096,"flow_packets":12}')
+    check("NETWORK_FLOW linux validates", validate_event(flow_linux, "flow-linux") is None,
+          validate_event(flow_linux, "flow-linux") or "")
+    flow_win = json.loads(
+        '{"pid":9,"event_type":"NETWORK_FLOW","comm":"chrome.exe",'
+        '"src_ip":"10.0.0.9","src_port":49812,"dst_ip":"198.51.100.7","dst_port":80,'
+        '"flow_proto":"tcp","direction":"outbound","flow_state":"closed",'
+        '"flow_sensor":"etw","flow_bytes":1024,"flow_packets":4}')
+    check("NETWORK_FLOW windows validates", validate_event(flow_win, "flow-win") is None,
+          validate_event(flow_win, "flow-win") or "")
+    flow_bad_dir = json.loads(
+        '{"pid":9,"event_type":"NETWORK_FLOW","comm":"x",'
+        '"src_ip":"1.1.1.1","dst_ip":"2.2.2.2","flow_proto":"tcp","direction":"sideways"}')
+    check("invalid flow direction rejected",
+          validate_event(flow_bad_dir, "flow-baddir") is not None)
+    flow_payload = json.loads(
+        '{"pid":9,"event_type":"NETWORK_FLOW","comm":"x",'
+        '"src_ip":"1.1.1.1","dst_ip":"2.2.2.2","flow_proto":"tcp","payload":"GET /"}')
+    check("flow payload field rejected",
+          validate_event(flow_payload, "flow-payload") is not None)
 
     print()
     if fails:

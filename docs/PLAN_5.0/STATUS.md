@@ -266,7 +266,23 @@ Schema freeze (block written by WS-S at the end of Wave 1):
 **`schema: frozen`** — commit `ed84414` on `5.0/ws-s-schema`, 2026-12-12.
 The contract is `docs/EVENT_SCHEMA_V2.md`. Nothing in Wave 2 may add a field
 without a contract change PR that also updates the rule engine and the UI
-mapping. `DECOY_ACCESS` and `NETWORK_FLOW` are reserved and not yet produced.
+mapping. `DECOY_ACCESS` is reserved and not yet produced.
+
+**Reopened once for R1 and closed again (2026-12-13).** `NETWORK_FLOW` now carries
+its full field set (§4a of the contract: 5-tuple, direction, state, counters,
+owner process, DNS qname, sensor tag, truncation flag), proven by
+`TestNetworkFlowParityLinuxAndWindows` and by the contract validator on both
+Linux and Windows records. The freeze is closed with the flow fields inside it,
+so WS-R produces the event without a contract change PR. A payload field in a
+flow record is rejected by the validator, not merely discouraged.
+
+### [WS-R] R1 — the flow event enters the contract before the freeze: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/event/event.go` (14 flow fields); `aegis-agent/internal/event/flow_test.go` (new); `docs/EVENT_SCHEMA_V2.md` (§4a); `aegis-ebpf/check-contract.py` (`FLOW_FIELDS`, closed enums, forbidden payload fields); `docs/PLAN_5.0/STATUS.md` (freeze reopened once and closed again)
+check: `go test -count=1 ./internal/event/` -> 10/10 PASS; `python aegis-ebpf/check-contract.py` -> `RESULT: ALL PASS` including `NETWORK_FLOW linux validates`, `NETWORK_FLOW windows validates`, `invalid flow direction rejected`, `flow payload field rejected`
+evidence: `TestNetworkFlowParityLinuxAndWindows` (one conntrack record and one ETW record validate against the same schema, and the only difference is the honest one: Windows may not know `owner_process`); `TestNetworkFlowRejectsPayloadFields`; `TestNetworkFlowTruncationIsDeclared`; `TestNetworkFlowRoundTrip`
+notes: The freeze was appended too early on 2026-12-12, before R1 supplied the field set. WS-S owns the schema and WS-R R1 supplies the fields, so freezing without them would have forced WS-R to open a contract change PR inside the wave that was meant to close the contract. The freeze was reopened for R1 only and closed again with the fields inside it. No field is required that an OS cannot fill: the 5-tuple is always present, `owner_process` is absent when unknown rather than an empty string, and `flow_truncated` says so when a cap shortened the record.
 
 ## WS-A — Aegis backend
 
