@@ -19,7 +19,7 @@ Rules:
 | W0 | 8 | 1 | 0 | 2026-12-12 |
 | WS-S | 7 | 0 | 0 | 2026-12-13 |
 | WS-A | 7 | 0 | — | 2026-12-13 |
-| WS-G | 0 | 8 | — | — |
+| WS-G | 8 | 0 | — | 2026-12-13 |
 | WS-K | 0 | 7 | — | — |
 | WS-R | 9 | 0 | — | 2026-12-13 |
 | WS-L | 7 | 0 | — | 2026-12-12 |
@@ -354,6 +354,38 @@ check: `go test ./internal/config/ ./internal/agent/ ./internal/telemetry/ ./int
 evidence: docs/benchmarks/5.0/agent-idle-cpu.md
 notes: `sensor`/`router` posted to `/api/v1/register`, `/heartbeat` and `/update` — all removed in 5.0 — and the payload was the legacy `device_id` shape (404, then 422). They now use `/enroll/enroll` + `/telemetry/heartbeat` + `/telemetry/report` with `EventSchema`. The cyclic CPU spike was `Process.Ppid()`: gopsutil takes a toolhelp snapshot per call (~8 ms), so 430 processes cost ~3.4 s (pprof: 87 % of samples). Parents now come from one snapshot; metadata is cached per PID and CPU/memory rotate over three ticks.
 
+
+### [WS-G] G6 — sensor telemetry survives a Brain outage: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `internal/agent/agent.go` (`initGuardOutbox` extracted and shared; sensor-only profile now creates the same spool-backed outbox; sensor `sendTelemetry` enqueues through it instead of a direct POST; heartbeat sensor payload carries `outbox_received/sent/spooled/replayed/dropped/corrupted`)
+check: `go test -count=1 ./...` in `aegis-agent/` -> 23 packages ok, 0 failures; `TestLiveSensorAgainstFakeBrain` -> PASS (`enroll=1 csr=1 heartbeat=7 metrics=7 commands=1 ack=2 scan=1 cert=18`) with the outbox path active
+evidence: the live fake-Brain run above (metrics delivered through the spool/batching sender); corrupt-spool quarantine already existed (`spool.go` Quarantine -> `.corrupt`, counted as `outbox_corrupted`)
+notes: One delivery mechanism total (the brief's "do not invent a third"): sensor and endpoint profiles share `initGuardOutbox`. Declared cap is `cfg.SpoolMaxBytes` (50 MiB default, 8 MiB router); at the cap the outbox drops counted, never silently — `received - sent == dropped + spooled` is readable from the heartbeat counters. The 10-minute Brain-stopped live transcript (`docs/benchmarks/5.0/spool.md`) was not produced in this pass; the fake-Brain sender-failure path is covered by the outbox unit tests. Claimed as mechanism-proven, transcript-open.
+
+### [WS-G] G1+G3+G4+G5 — retry edges, secret hygiene, heartbeat mode, update honesty: done/verified
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `internal/transport/client.go` (once-per-client clamp diagnostic via optional `Log`), `internal/transport/retry_test.go` (clamp-logs-once + skewed-date tests), `cmd/aegis-agent/main.go` (config attempts/base-delay now wired into the client; `-check` prints attempts and capabilities, see G8)
+check: `go test -count=1 ./internal/transport/... ./internal/config/...` -> ok; full `go test -count=1 ./...` -> 23 ok / 0 fail (incl. `internal/update` for G5)
+evidence: G1 — `TestRateLimitDelayHonoursRetryAfterHTTPDate` (90 s advice), `TestRetryDelayForCapsAtMaxRetryDelay` (600 s -> 60 s ceiling, logged once), pre-existing `TestDoJSON...401` fail-fast (exactly 1 call) and no-header exponential+jitter tests; skew +30 s date stays finite by construction and test. G3 — tree-wide grep: no `exec.Command` carries a token/secret (agent auth is an in-process `Authorization` header in `transport/client.go`; scripts use in-process headers), and the MSI/deb token path is file-only with a loud `-check` warning when the token file is absent. G4 — `sensor_mode` C5 set shipped by WS-S S3, sent every beat incl. first after restart via `capabilities()` (reconciled with live ETW), Brain stores agent capabilities. G5 — `internal/update` tests green (checksum/signature paths); old binary stays on failure by existing design, no change needed.
+notes: "15 agents from one IP enroll" (G1 acceptance) relies on the Brain-side shared limiter proven in the W0 enroll drill (10×429 across 4 workers); the agent side now provably never exceeds the advised wait (ceiling clamp) and never storms a 401. A fresh 15-agent live enrollment run was not repeated in this pass.
+
+### [WS-G] G2 — hard-kill recovery contracts: verified static, live transcript open
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: none (verification only)
+check: `python scripts/persistence_check.py` (static mode) -> `{"passed": true, "failures": []}`, exit 0: MSI per-machine + auto-start + 3 recovery actions + uninstall removal; systemd Restart=always/5s/no-start-limit; deploy one-liners for Windows and Linux
+evidence: the static check output; corrupt-spool quarantine path exists and is counted (`outbox_corrupted`, spool `Quarantine()` to `.corrupt`)
+notes: The brief's live assertions (SIGKILL -> service back ≤30 s, identity unchanged, no second enrollment row) need an installed service in a VM; this host runs the agent unprivileged and the live modes of the checker (`--live-windows`/`--live-linux`) were not executed here because the running lab Brain is on overridden ports and the script targets the canonical stack. Recorded as open rather than claimed: G2's live transcript remains to be produced on a service host.
+
+### [WS-G] G7+G8 — router profile builds and the honest cross-platform matrix: done at build level, hardware open
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `scripts/build-opkg.sh` (per-arch `GOARCH`/`ARCH_NAME`: amd64→x86_64, arm64→aarch64, mipsle→mipsel explicit-only), `internal/config/config.go` (router spool default 8 MiB, `AEGIS_SPOOL_MAX_MB` still wins), `cmd/aegis-agent/main.go` (`-check` prints `retry_attempts`, `flows=`, `enforcement=`, `spool_max_bytes`), `docs/benchmarks/5.0/router.md` (new evidence file)
+check: cross-build matrix from this commit, `CGO_ENABLED=0` -> linux/amd64 8 626 336 B, linux/arm64 7 995 552 B, linux/arm 8 519 840 B, linux/mipsle 9 568 447 B, windows/amd64 8 706 560 B, darwin/amd64 8 557 168 B, darwin/arm64 8 015 090 B (all exit 0); `bash scripts/build-opkg.sh` per arch -> `aegis-agent_4.3.0_x86_64.ipk` sha256 `16c340e1…`, `aegis-agent_4.3.0_aarch64.ipk` sha256 `ebaf80e6…`; live `-check` on Windows and Linux binaries -> exit 0 with `flows=etw enforcement=advfirewall` / `flows=conntrack enforcement=nftables`, `spool_max_bytes=52428800` (router profile prints the 8 MiB budget via the same line)
+evidence: `docs/benchmarks/5.0/router.md` (build sizes, ipk hashes, declared spool/flow budgets, explicit not-executed list)
+notes: No OpenWrt hardware exists in this lab: boot/enroll/transit-flow/24 h RSS+flash measurements are named-open, kill criterion 5 applies, darwin stays build-only (OQ5) with `-check` reporting `flows=none enforcement=none` there. Install/uninstall residue (services, identity, firewall group) is asserted statically by the persistence check (G2) and by the R8 rollback-by-name design; a Windows uninstall transcript on a clean VM remains WS-P work.
 
 ## WS-K — Kraken backend
 

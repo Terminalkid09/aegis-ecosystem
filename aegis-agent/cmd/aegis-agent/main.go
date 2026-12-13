@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/agent"
@@ -95,6 +96,35 @@ func runAgent(ctx context.Context, serviceMode bool) (err error) {
 		fmt.Printf("profile=%s mode=%s sensor=%t endpoint=%t version=%s home=%s server=%s token=%s\n",
 			cfg.Profile, cfg.Mode, cfg.SensorEnabled(), cfg.EndpointEnabled(),
 			cfg.Version, cfg.AgentHome, cfg.ServerURL, cfg.TokenFile)
+		// G8: capabilities are printed, never omitted. A capability
+		// this build/platform cannot provide says "none" out loud.
+		probe := transport.New(nil)
+		flows := "none"
+		if cfg.SensorEnabled() {
+			switch runtime.GOOS {
+			case "linux":
+				flows = "conntrack"
+			case "windows":
+				flows = "etw"
+			}
+		}
+		enforcement := "none"
+		switch runtime.GOOS {
+		case "linux":
+			enforcement = "nftables"
+		case "windows":
+			enforcement = "advfirewall"
+		}
+		attempts := cfg.RetryMaxAttempts
+		if attempts < 1 {
+			attempts = probe.MaxAttempts
+		}
+		baseDelay := cfg.RetryBaseDelay
+		if baseDelay <= 0 {
+			baseDelay = probe.RetryBaseDelay
+		}
+		fmt.Printf("retry_attempts=%d retry_base_delay=%s retry_max_delay=%s flows=%s enforcement=%s spool_max_bytes=%d\n",
+			attempts, baseDelay, probe.MaxRetryDelay, flows, enforcement, cfg.SpoolMaxBytes)
 		return nil
 	}
 	if err := cfg.ValidateNetwork(); err != nil {
@@ -130,6 +160,13 @@ func runAgent(ctx context.Context, serviceMode bool) (err error) {
 	}
 	client := transport.New(httpClient)
 	client.ClientCert = certHeader
+	client.Log = logger
+	if cfg.RetryMaxAttempts > 0 {
+		client.MaxAttempts = cfg.RetryMaxAttempts
+	}
+	if cfg.RetryBaseDelay > 0 {
+		client.RetryBaseDelay = cfg.RetryBaseDelay
+	}
 
 	lock, err := agent.AcquirePID(filepath.Join(cfg.AgentHome, "agent.pid"))
 	if err != nil {

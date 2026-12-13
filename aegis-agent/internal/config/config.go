@@ -181,6 +181,12 @@ func Load(opts Options) (Config, error) {
 	if !cfg.Profile.Valid() {
 		return Config{}, fmt.Errorf("invalid agent profile: %q", cfg.Profile)
 	}
+	// G7: a router's flash is small and wears out. The declared spool
+	// budget for the router profile is 8 MiB unless the operator sets
+	// AEGIS_SPOOL_MAX_MB explicitly (applied later, wins over this).
+	if cfg.Profile == ProfileRouter && os.Getenv("AEGIS_SPOOL_MAX_MB") == "" {
+		cfg.SpoolMaxBytes = 8 * 1024 * 1024
+	}
 
 	if opts.Version != "" {
 		cfg.Version = opts.Version

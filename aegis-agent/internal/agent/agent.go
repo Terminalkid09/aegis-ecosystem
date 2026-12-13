@@ -446,6 +446,12 @@ func (a *Agent) bootstrapSensorStreams(ctx context.Context) {
 	// WS-R: the single NETWORK_FLOW producer. Started last so the
 	// sensor summary it annotates (flow_sensor) already exists.
 	a.startFlowProducer(ctx)
+	// G6: a sensor-only host has no endpoint runtime, but its
+	// telemetry still needs the spool-backed path so a Brain outage
+	// spools instead of losing snapshots.
+	if a.guardOutbox == nil {
+		a.initGuardOutbox(ctx)
+	}
 }
 
 const kernelModulePollInterval = 30 * time.Second
@@ -722,6 +728,16 @@ func (a *Agent) sendTelemetry(ctx context.Context) error {
 		"network_flows":    snapshot.NetworkFlows,
 		"anomalies":        snapshot.Anomalies,
 	}
+	// G6: sensor snapshots ride the same spool-backed outbox as guard
+	// events. A Brain outage then spools instead of losing every
+	// snapshot produced while it is down; the declared cap is the
+	// spool size (cfg.SpoolMaxBytes) with counted drops in Stats.
+	if a.guardOutbox != nil {
+		if err := a.enqueueGuard(payload); err != nil {
+			return fmt.Errorf("telemetria (spool): %w", err)
+		}
+		return nil
+	}
 	if err := a.client.PostJSON(ctx, a.cfg.UpdateURL, payload, nil); err != nil {
 		return fmt.Errorf("telemetria: %w", err)
 	}
@@ -776,6 +792,15 @@ func (a *Agent) sensorState() map[string]any {
 		out["flow_evicted"] = stats.Evicted
 		out["flow_sampled"] = stats.Sampled
 		out["flow_dropped"] = a.flowDropped.Load()
+	}
+	if a.guardOutbox != nil {
+		stats := a.guardOutbox.Stats()
+		out["outbox_received"] = stats.Received
+		out["outbox_sent"] = stats.Sent
+		out["outbox_spooled"] = stats.Spooled
+		out["outbox_replayed"] = stats.Replayed
+		out["outbox_dropped"] = stats.Dropped
+		out["outbox_corrupted"] = stats.Corrupted
 	}
 	return out
 }
@@ -909,15 +934,13 @@ func (a *Agent) tailAuditd(ctx context.Context, path string) {
 	}
 }
 
-// bootstrapGuard starts the endpoint runtime once. The outbox is created
-// before sensors so process/FIM/ETW events have exactly one delivery path and
-// one encrypted spool. A failure in an optional sensor degrades a capability;
-// it never prevents identity/report/commands from working.
-func (a *Agent) bootstrapGuard(ctx context.Context) {
-	// S6: the volume ceiling exists before any sensor starts, so no collector
-	// can emit a single event outside it.
-	a.guardBudget = budget.New(budget.DefaultEventsPerMinute, budget.DefaultBytesPerMinute)
-
+// initGuardOutbox creates the single spool-backed delivery path
+// (encrypted spool + batching outbox). Shared by the endpoint runtime
+// and the sensor-only profile (G6) so both have exactly one mechanism.
+func (a *Agent) initGuardOutbox(ctx context.Context) {
+	if a.guardOutbox != nil {
+		return
+	}
 	spoolPath := a.cfg.SpoolFile
 	var encrypted *spool.Spool
 	if created, err := spool.New(spoolPath, a.client.Token, a.cfg.SpoolMaxBytes); err == nil {
@@ -933,6 +956,18 @@ func (a *Agent) bootstrapGuard(ctx context.Context) {
 		client: a.client, reportURL: a.cfg.ReportURL, batchURL: batchURL,
 	}, encrypted, a.log)
 	go a.guardOutbox.Run(ctx)
+}
+
+// bootstrapGuard starts the endpoint runtime once. The outbox is created
+// before sensors so process/FIM/ETW events have exactly one delivery path and
+// one encrypted spool. A failure in an optional sensor degrades a capability;
+// it never prevents identity/report/commands from working.
+func (a *Agent) bootstrapGuard(ctx context.Context) {
+	// S6: the volume ceiling exists before any sensor starts, so no collector
+	// can emit a single event outside it.
+	a.guardBudget = budget.New(budget.DefaultEventsPerMinute, budget.DefaultBytesPerMinute)
+
+	a.initGuardOutbox(ctx)
 
 	if monitorFIM, err := fim.New(a.client.AgentID, config.OSName(), a.cfg.Version,
 		a.cfg.DeviceName, a.emitGuardEvent, a.log); err == nil {

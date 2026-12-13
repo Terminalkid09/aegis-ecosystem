@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/policyapply"
@@ -121,6 +123,11 @@ type Client struct {
 	// locale (0.25 = +-25%), cosi' 15 agenti che ricevono 429 insieme non
 	// ripartono nello stesso istante.
 	RetryJitter float64
+	// Log, when set, receives the once-per-client clamp diagnostic
+	// (G1): a server-advised wait beyond the ceiling is usually clock
+	// skew, and the operator should hear about it exactly once.
+	Log       *slog.Logger
+	clampOnce sync.Once
 }
 
 func New(httpClient *http.Client) *Client {
@@ -359,6 +366,12 @@ func (c *Client) retryDelayFor(attempt int, header http.Header, now time.Time) t
 		}
 	}
 	if ceiling := c.MaxRetryDelay; ceiling > 0 && delay > ceiling {
+		if c.Log != nil {
+			c.clampOnce.Do(func() {
+				c.Log.Warn("retry delay clamped to ceiling (server clock skew or absurd Retry-After)",
+					"requested", delay.String(), "ceiling", ceiling.String())
+			})
+		}
 		delay = ceiling
 	}
 	if delay < 0 {
