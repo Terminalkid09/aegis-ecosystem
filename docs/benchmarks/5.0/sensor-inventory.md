@@ -284,3 +284,45 @@ were not re-measured and remain the S1 numbers.
 - Still open: the Windows 50/50 burst needs an elevated ETW session. Polling
   remains 5/50 on this host and the doc says so.
 
+## 10. S3/S4 delta (2026-12-13)
+
+Code and tests landed after the S1 measurements; the byte columns are not
+re-measured unless stated.
+
+### 10.1 S3 — kernel source, module diff, honest mode
+
+| File | Event / role | Fields | Cadence | Bytes/event | Events/host/min | Notes |
+|---|---|---|---|---|---|---|
+| `modules.go` | Parse `/proc/modules`, diff two snapshots, deterministic ordering | `module_name`, `module_action` (`added`/`removed`), `module_load_path` (empty: not exposed), `module_count`, `provenance=proc-modules` | 30 s poll | **not measured** (new file; parser/diff unit-tested on Windows and Linux; an event is a small fixed object, no process payload) | 0/min idle; one per changed module | The first successful read is the baseline; a failed first read is retried and does not emit every module as "added". A module loaded and unloaded inside one 30 s window is invisible. **No `pid`**: `/proc/modules` does not expose the loader. |
+
+- A failed eBPF start now produces one warning, one `sensor_start_failures`
+  increment, `last_error` in the sensor payload and `sensor_mode=fallback`
+  (blind spots §5.1 and §5.2 closed in code; the warning/counter is covered by
+  `TestEBPFFailureDeclaresFallback`).
+- `SensorMode` now speaks the C5 closed set `ebpf | fallback | etw | none`;
+  `kernel_profile` (`full | partial | absent`) stays a separate field and is
+  documented in `docs/KERNEL_AND_DRIVERS.md`.
+- The eBPF/auditd parity test exists and runs in CI (`parity_test.go`).
+- ETW start failure is visible as `sensor_mode=fallback` plus
+  `etw_last_reason`, but it does **not** increment `sensor_start_failures`:
+  that counter is wired to the eBPF spawn path only. The helper's exit 2 with a
+  filtered token remains a documented limitation (§5.9), not a claimed fix.
+
+### 10.2 S4 — scan payload
+
+`scan.go` now returns, per host, the existing `open_ports` array **plus**
+`ports[{port,state}]` with the closed states `open | closed | filtered |
+unknown`, and `name_resolution` (`reverse-dns | none`) from a bounded 500 ms
+lookup. The report gains `hosts_total` and `truncated`; a 1 MiB cap drops hosts
+from the tail and sets `truncated=true`, so a capped report cannot look complete.
+`open_ports` is unchanged for consumers that only read it.
+
+The Windows refused-port defect is fixed: Go's `syscall.ECONNREFUSED` is
+`536870934`, the Winsock stack reports `10061`, and the classifier now matches
+the numeric values (plus `10054` for a reset peer) instead of one constant, so a
+refusal is `closed` and not `unknown`.
+
+The flow seam is still blocked: `internal/flow/` does not exist yet, so S4
+imports nothing and adds no second `NETWORK_FLOW` producer. The scan is a
+command result, not an event kind; `event_type` was not invented for it.
+

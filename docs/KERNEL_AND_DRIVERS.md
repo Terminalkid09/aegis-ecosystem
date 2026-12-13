@@ -1,6 +1,6 @@
 # Aegis — Kernel sensors and driver feasibility
 
-Version 1.1 — 2026-11-20.
+Version 1.2 — 2026-12-13.
 
 This document defines:
 
@@ -17,8 +17,9 @@ live hardware validation.
 
 A kernel sensor receives events from the operating system when they happen,
 instead of polling a process list. Aegis normalizes the events into one contract
-(`PROCESS_CREATED`, `PROCESS_EXITED`, `CONNECTION_ESTABLISHED`) and sends them to
-the Brain with the same schema.
+(`PROCESS_CREATED`, `PROCESS_EXITED`, `CONNECTION_ESTABLISHED`, plus the
+host-level `KERNEL_MODULE_CHANGE` described below) and sends them to the Brain
+with the same schema.
 
 | Platform | Source | How it is loaded | Required privilege |
 |---|---|---|---|
@@ -79,6 +80,65 @@ coverage; the degraded state is visible and intentional.
 
 Ubuntu benchmark: **300/300 exec created, 300/300 exited, 0 lost**,
 `BENCH_PASS`. This is a WSL2 micro-measurement, not a bare-metal certification.
+
+### `kernel_profile` and `sensor_mode`
+
+Two different fields answer two different questions. `kernel_profile` says what
+the host *could* support; `sensor_mode` says what is *actually running*.
+
+`kernel_profile` is computed once at sensor bootstrap and sent in the heartbeat
+capabilities:
+
+| Value | Meaning |
+|---|---|
+| `full` | Linux, kernel >= 5.8, `/sys/kernel/btf/vmlinux` present, `CAP_BPF`+`CAP_PERFMON` or root. |
+| `partial` | Linux with a supported kernel but exactly one of BTF or the capabilities missing; the eBPF path does not start. |
+| `absent` | Linux with an old kernel, or neither BTF nor the capabilities; or a non-Linux platform. `kernel_reason` names the failed checks (`kernel-<release>-too-old`, `no-btf`, `no-caps`, `not-linux`). |
+
+`sensor_mode` is the C5 closed set and is what a fleet operator reads:
+
+| Value | Meaning |
+|---|---|
+| `ebpf` | The Linux eBPF collector is running. |
+| `fallback` | Linux polling/auditd only, or Windows without a running ETW helper. A collector still observes the host. |
+| `etw` | The Windows ETW helper is running. |
+| `none` | The sensor subsystem is disabled; this host is not a sensor. Distinct fleet state, not a healthy host with zero events. |
+
+On Windows the value is reconciled with the ETW supervisor at heartbeat time,
+not frozen at bootstrap: a helper that comes up after the first sample is
+reported as `etw`, and a helper that dies or is restarted drops to `fallback`.
+A failed eBPF start is never silent: the agent logs one warning, increments
+`sensor_start_failures`, records `last_error` in the sensor payload, and reports
+`sensor_mode=fallback`.
+
+### Kernel module list diff (S3)
+
+On Linux the agent reads `/proc/modules` every **30 seconds** and emits one
+`KERNEL_MODULE_CHANGE` event per module name that appeared (`added`) or
+disappeared (`removed`) since the previous read. The first successful read is the
+baseline; it emits nothing, otherwise a normal boot would look like hundreds of
+loads. If the first read fails, the next successful read becomes the baseline
+instead of flooding the Brain with every module as "added".
+
+| Field | Meaning |
+|---|---|
+| `module_name` | Name from `/proc/modules`. |
+| `module_action` | `added` or `removed`. |
+| `module_load_path` | Empty: `/proc/modules` does not expose the file path, so Aegis does not guess it. |
+| `module_count` | Modules in the snapshot after the change. |
+| `provenance` | `proc-modules`. |
+
+The event carries **no `pid`**. `/proc/modules` does not expose the process that
+called `init_module`; copying the agent's pid would turn a rootkit load into a
+normal-looking process event. The event contract forbids `pid` on this kind and
+the Brain stores it as a host-level alert with an empty pid, rule `AEGIS-S022`
+(`T1547.006`): `added` is MEDIUM, `removed` is HIGH because a module that
+vanishes can be hiding.
+
+Limits, stated rather than hidden: polling sees the list, not the syscall, so a
+module loaded and unloaded inside one 30-second window is invisible; the load
+path and loader identity are unavailable on this source. Tracing module loads in
+eBPF is a separate, privileged change and is not part of WS-S.
 
 ## 3. Why Windows ETW is not universal
 
