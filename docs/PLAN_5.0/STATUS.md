@@ -17,7 +17,7 @@ Rules:
 | Workstream | Tasks done | Tasks open | Blocked | Last update |
 |---|---|---|---|---|
 | W0 | 8 | 1 | 0 | 2026-12-12 |
-| WS-S | 1 | 5 | 1 | 2026-12-12 |
+| WS-S | 7 | 0 | 0 | 2026-12-13 |
 | WS-A | 1 | 6 | — | 2026-12-12 |
 | WS-G | 0 | 8 | — | — |
 | WS-K | 0 | 7 | — | — |
@@ -283,6 +283,30 @@ changed: `aegis-agent/internal/event/event.go` (14 flow fields); `aegis-agent/in
 check: `go test -count=1 ./internal/event/` -> 10/10 PASS; `python aegis-ebpf/check-contract.py` -> `RESULT: ALL PASS` including `NETWORK_FLOW linux validates`, `NETWORK_FLOW windows validates`, `invalid flow direction rejected`, `flow payload field rejected`
 evidence: `TestNetworkFlowParityLinuxAndWindows` (one conntrack record and one ETW record validate against the same schema, and the only difference is the honest one: Windows may not know `owner_process`); `TestNetworkFlowRejectsPayloadFields`; `TestNetworkFlowTruncationIsDeclared`; `TestNetworkFlowRoundTrip`
 notes: The freeze was appended too early on 2026-12-12, before R1 supplied the field set. WS-S owns the schema and WS-R R1 supplies the fields, so freezing without them would have forced WS-R to open a contract change PR inside the wave that was meant to close the contract. The freeze was reopened for R1 only and closed again with the fields inside it. No field is required that an OS cannot fill: the 5-tuple is always present, `owner_process` is absent when unknown rather than an empty string, and `flow_truncated` says so when a cap shortened the record.
+
+### [WS-S] S3 — kernel: explicit, not silent: done (correction of the 2026-12-12 block)
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `fb34844` — `aegis-agent/internal/kernel/modules.go` (new), `modules_test.go` (new), `probe.go` (`SensorMode` C5 set, `ReconcileETWMode`), `kernel_test.go`, `parity_test.go`; `internal/event/event.go` + `module_test.go` (new); `internal/agent/agent.go` (failure path, 30 s module poll, thread-safe sensor summary), `agent_test.go`; `aegis-ebpf/event.schema.json`, `check-contract.py`; `docs/EVENT_SCHEMA_V2.md` §4b, `docs/PLAN_5.0/CONTRACTS.md` C2; Brain `EventSchema` module fields, rule `AEGIS-S022` + `RULE_NOTES`, `telemetry_service.py` host-alert branch, Brain tests
+check: `go vet` on the nine WS-S packages -> exit 0; the same nine with `go test -count=1` -> all ok; `go test -count=1 ./...` in `aegis-agent/` -> every package ok (`cmd/aegis-agent` 38.066 s, includes `TestLiveSensorAgainstFakeBrain` scan=1); `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go vet` on the eight WS-S packages -> exit 0; `python aegis-ebpf/check-contract.py` -> `RESULT: ALL PASS` including `KERNEL_MODULE_CHANGE validates without pid` and `KERNEL_MODULE_CHANGE rejects a fabricated pid`; in `aegis-brain/`, `python -m pytest tests/test_rule_catalog.py tests/test_detection_rules.py tests/test_event_pipeline.py -q` -> `170 passed`; `python -m ruff check app tests --select E9,F63,F7,F82` -> `All checks passed!`; `bash scripts/ws_check.sh s` -> `2 ok, 0 failed, 0 skipped` (exit 0)
+evidence: `TestKernelModuleChangeNeedsNoPID` + round-trip in `internal/event`; `TestEBPFFailureDeclaresFallback` (one increment per failure, `last_error` set, mode `fallback`); `TestETWModeDoesNotOutliveItsCollector`; Brain `test_kernel_module_change_creates_a_host_level_alert` asserts `pid is None` and MEDIUM/`T1547.006`; Linux binary in WSL2 read `/proc/modules` -> 33 modules, diff against itself -> 0 changes
+notes: Correction: the S3 block dated 2026-12-12 above is retracted in part. Its parity portion stands (`parity_test.go`); its claim that module diffing "already existed" pointed at `kernel/evidence.go` (`kernel_modules` inventory summary), which is not an event producer — no module-diff event, no failure path and no C5 `sensor_mode` existed then. All three land here. `KERNEL_MODULE_CHANGE` deliberately has no `pid`: `/proc/modules` exposes no loader, so a pid would be fabricated; the contract validator and JSON schema reject one. The first successful read is the baseline (a failed first read emits nothing). Known limits, stated not hidden: a module loaded and unloaded inside one 30 s window is invisible; `module_load_path` is empty on this source. ETW start failures show as `fallback` + `etw_last_reason` and do **not** increment `sensor_start_failures` — that counter is wired to the eBPF spawn path only, and it travels in the heartbeat sensor payload, not a Prometheus exposition. Frontend `AgentsList.tsx` already renders `capabilities.sensor_mode` raw, so the C5 values need no UI enum.
+
+### [WS-S] S4 — network: observation, bounded scan report: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `fdb71c5` — `aegis-agent/internal/networkscan/scan.go` (per-port states, bounded reverse DNS, `Result`, `BuildPayload` 1 MiB cap), `scan_test.go`; `internal/agent/agent.go` (`runNetworkScan` posts the capped payload)
+check: `go test -count=1 ./internal/networkscan/` -> ok (`TestPortStatesIncludeOpenAndClosed`, `TestBuildPayloadKeepsOpenPortsAndStates`, `TestBuildPayloadCapTruncatesAndDeclares`); `go test -count=1 ./...` in `aegis-agent/` -> every package ok; `bash scripts/ws_check.sh s` -> `2 ok, 0 failed, 0 skipped` (exit 0)
+evidence: live scan of `127.0.0.1/32` against this host's lab containers -> 423 bytes, `hosts_total=1`, `truncated=false`, ports 4280/4281/4282/4283/3000 `open`, port 1 `closed`, `name_resolution=reverse-dns`; cap test asserts the serialized payload fits the cap and sets `truncated=true` with the real `hosts_total`
+notes: `open_ports` is unchanged, so existing consumers (Brain `AgentScanResultItem`, OS guessing) keep working; the Brain ingest model does not yet store `ports`/`name_resolution` — they are additive payload fields it ignores, not a silent schema break. Windows refused ports now classify `closed`: Go's `syscall.ECONNREFUSED` is `536870934` while Winsock reports `10061` (plus `10054` for a reset peer). Flow seam, honestly open: `aegis-agent/internal/flow/` and `internal/capture/` do not exist and no `NETWORK_FLOW` producer exists anywhere in `aegis-agent` (grep: only the R1 schema tests) — S4 adds no second producer, and the acceptance clause "imported from `internal/flow/`" remains WS-R's to satisfy when it lands the single producer. Bare-metal Linux eBPF evidence remains WSL2-only.
+
+**Correction and final freeze (2026-12-13).** The freeze block above cited commit `ed84414`, which is the S2 delta doc (`docs(benchmarks): record the S2 process-telemetry delta`), not the freeze; the freeze itself landed in `b74c004`. It was also appended before S3/S4 existed. Append-only rule: nothing above is rewritten. The freeze is reopened here for the S3 field set (`KERNEL_MODULE_CHANGE`, `fb34844`, with rule `AEGIS-S022` and the timeline mapping in the same change) — S4 adds no event field, only additive scan-report payload fields — and closed again with those fields inside it. The S5 promotion block above stands as the record of the document move; its timing claim ("close the schema" on 2026-12-12) is corrected by this block.
+
+**`schema: frozen`** — commit `7575321` on `5.0/ws-s-schema`, 2026-12-13.
+The contract is `docs/EVENT_SCHEMA_V2.md`. Nothing in Wave 2 may add a field
+without a contract change PR that also updates the rule engine and the UI
+mapping. `DECOY_ACCESS` is reserved and not yet produced; `NETWORK_FLOW`
+fields are frozen (R1) but its single producer is WS-R's, not WS-S's.
 
 ## WS-A — Aegis backend
 
