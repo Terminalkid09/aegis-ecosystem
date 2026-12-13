@@ -228,6 +228,14 @@ class Settings(BaseSettings):
     # (shell, grep, WSL, compressione memoria) genererebbe alert a raffica.
     LAB_PROCESS_ALLOWLIST: str = ""
 
+    # WS-NF NetFlow/IPFIX collector (opt-in): spento di default. Quando
+    # attivo ascolta UDP su NETFLOW_PORT e accetta export solo dagli IP
+    # in NETFLOW_ALLOW_SOURCES (CSV) — NetFlow è UDP non firmato, la ACL
+    # è il confine di autenticazione (R0 §8).
+    NETFLOW_COLLECTOR_ENABLED: bool = False
+    NETFLOW_PORT: int = 2055
+    NETFLOW_ALLOW_SOURCES: str = ""
+
     # ── SIEM v4: ingestione multi-sorgente ──────────────────────────────────
     # `SIEM_ENABLED` spegne l'intero percorso di ingestione esterna (parser,
     # store, detection Sigma) lasciando intatta la pipeline degli agenti.

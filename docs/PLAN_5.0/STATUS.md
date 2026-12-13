@@ -427,6 +427,14 @@ check: `python aegis-ebpf/check-contract.py` -> `RESULT: ALL PASS` including `NE
 evidence: the validator sample (collector flow with exporter, no owner pid) and the Go/Brain schema acceptance of the new optional field
 notes: This is the post-freeze contract-change PR the R0 design (§8) priced in: one enum value and one optional field, nothing removed or retyped, defaults documented. Frontend types: the timeline renders alerts generically and no flow-specific TS type exists yet (WS-U owns the flow screens); recorded here so the amendment is not claimed as UI-complete.
 
+### [WS-NF] collector core (v5 + v9/IPFIX templates, ACL, dedup, UDP): done, storage open (WS-A)
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-brain/app/services/netflow_collector.py` (new): v5 parser, v9/IPFIX template cache with R0 bounds (1 024/exporter, 4 096 total), ACL-gated `Collector.handle_datagram`, replay dedup (120 s window), per-exporter rate gate, mapping onto the frozen NETWORK_FLOW shape with stable flow_id; asyncio UDP endpoint `serve`; config opt-in `NETFLOW_COLLECTOR_ENABLED`/`NETFLOW_PORT`/`NETFLOW_ALLOW_SOURCES` (default off, empty ACL denies all); `tests/test_netflow_collector.py` (new)
+check: `pytest tests/test_netflow_collector.py -q` -> 7 passed; `ruff check … --select E9,F63,F7,F82` -> clean
+evidence: synthetic-but-wire-exact datagrams: v5 record (48 B struct asserted) maps to tuple/counters/`netflow` sensor/exporter; IPFIX template-then-data maps IE 8/12/4/7/11/2/1 correctly; unlisted source drops counted; replayed datagram stores once; **live UDP roundtrip** — real socket send to the collector bound on an ephemeral localhost port -> accepted==1 with exporter 127.0.0.1
+notes: The sink is the storage seam: default is count-only (observe mode), because Brain has no flow storage table yet — that is WS-A work in this same wave sequence, and until it lands no flow row is claimed stored. v9 field numbers follow RFC 3954 with the field-4 length disambiguation (interface 2 B vs protocol 1 B); IPFIX follows IANA IE numbers selected by datagram version. Plain UDP remains ACL-only and spoofable inside the ACL boundary, exactly as designed in R0 §8; IPFIX-over-TLS transport is not in this iteration.
+
 ## WS-P — Packaging
 
 <!-- blocks here -->
