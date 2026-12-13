@@ -104,6 +104,7 @@ type Event struct {
 	OwnerProcess  string `json:"owner_process,omitempty"`
 	DNSQname      string `json:"dns_qname,omitempty"`
 	FlowSensor    string `json:"flow_sensor,omitempty"`
+	FlowExporter  string `json:"flow_exporter,omitempty"`
 	FlowTruncated bool   `json:"flow_truncated,omitempty"`
 
 	// DECOY_ACCESS fields (S7). The kind is reserved in the Wave 1 window so the

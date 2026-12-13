@@ -55,6 +55,8 @@
     "module_name": { "type": "string", "minLength": 1, "maxLength": 255, "description": "KERNEL_MODULE_CHANGE only: module name from /proc/modules" },
     "module_action": { "type": "string", "enum": ["added", "removed"], "description": "KERNEL_MODULE_CHANGE only: diff direction" },
     "module_load_path": { "type": "string", "maxLength": 1024, "description": "KERNEL_MODULE_CHANGE only: empty when /proc/modules does not expose it" },
-    "module_count": { "type": "integer", "minimum": 0, "description": "KERNEL_MODULE_CHANGE only: modules in the snapshot after the change" }
+    "module_count": { "type": "integer", "minimum": 0, "description": "KERNEL_MODULE_CHANGE only: modules in the snapshot after the change" },
+    "flow_sensor": { "type": "string", "enum": ["conntrack", "af_packet", "etw", "proc", "netflow", "unknown"], "description": "NETWORK_FLOW only: producing source (netflow added by WS-NF amendment 2026-12-13)" },
+    "flow_exporter": { "type": "string", "maxLength": 255, "description": "NETWORK_FLOW collector flows only: exporter host/IP that sent the flow (WS-NF)" }
   }
 }

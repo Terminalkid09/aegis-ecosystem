@@ -157,6 +157,25 @@ class EventSchema(BaseModel):
     module_load_path: Optional[str] = Field(None, max_length=1024)
     module_count: Optional[int] = Field(None, ge=0)
 
+    # NETWORK_FLOW (WS-R R1 field set; WS-NF amendment adds flow_exporter).
+    # All optional: a flow with no owner still ingests, owner absent is
+    # unknown, never an invented name.
+    flow_id: Optional[str] = Field(None, max_length=64)
+    src_ip: Optional[str] = Field(None, max_length=45)
+    src_port: Optional[int] = Field(None, ge=0, le=65535)
+    dst_ip: Optional[str] = Field(None, max_length=45)
+    dst_port: Optional[int] = Field(None, ge=0, le=65535)
+    flow_proto: Optional[str] = Field(None, max_length=16)
+    direction: Optional[str] = Field(None, max_length=16)
+    flow_state: Optional[str] = Field(None, max_length=16)
+    flow_bytes: Optional[int] = Field(None, ge=0)
+    flow_packets: Optional[int] = Field(None, ge=0)
+    owner_process: Optional[str] = Field(None, max_length=255)
+    dns_qname: Optional[str] = Field(None, max_length=255)
+    flow_sensor: Optional[str] = Field(None, max_length=64)
+    flow_exporter: Optional[str] = Field(None, max_length=255)
+    flow_truncated: Optional[bool] = None
+
     # Event identity + sequencing (schema v2, M1 Fase 2 — tutti opzionali:
     # gli agenti legacy v1 continuano a funzionare senza questi campi).
     event_id: Optional[str] = Field(

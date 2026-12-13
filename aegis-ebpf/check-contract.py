@@ -48,7 +48,7 @@ FLOW_FIELDS = ("flow_id", "src_ip", "dst_ip", "flow_proto", "direction",
                "flow_state", "flow_sensor")
 FLOW_DIRECTIONS = {"inbound", "outbound", "transit", "unknown"}
 FLOW_STATES = {"new", "established", "closed", "expired"}
-FLOW_SENSORS = {"conntrack", "af_packet", "etw", "proc", "unknown"}
+FLOW_SENSORS = {"conntrack", "af_packet", "etw", "proc", "netflow", "unknown"}
 # A flow record that carries any of these is a contract violation, not a
 # feature: payload never travels in a flow event.
 FLOW_FORBIDDEN = ("payload", "content_hash", "tls_plaintext", "body", "raw_bytes")
@@ -253,6 +253,17 @@ def main():
         '"src_ip":"1.1.1.1","dst_ip":"2.2.2.2","flow_proto":"tcp","payload":"GET /"}')
     check("flow payload field rejected",
           validate_event(flow_payload, "flow-payload") is not None)
+    # WS-NF contract amendment (2026-12-13): collector flows carry
+    # flow_sensor=netflow plus the exporter identity, still no owner pid.
+    flow_nf = json.loads(
+        '{"event_type":"NETWORK_FLOW","agent_id":"collector-1",'
+        '"src_ip":"10.0.0.5","src_port":51244,"dst_ip":"203.0.113.10","dst_port":443,'
+        '"flow_proto":"tcp","direction":"unknown","flow_state":"closed",'
+        '"flow_sensor":"netflow","flow_exporter":"192.0.2.1",'
+        '"flow_bytes":4096,"flow_packets":12}')
+    check("NETWORK_FLOW netflow validates",
+          validate_event(flow_nf, "flow-netflow") is None,
+          validate_event(flow_nf, "flow-netflow") or "")
 
     # S3: the host-level module diff is valid without a pid, and a fabricated
     # pid is rejected because /proc/modules has no loader.

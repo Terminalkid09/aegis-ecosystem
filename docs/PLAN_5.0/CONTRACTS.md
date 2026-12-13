@@ -49,6 +49,14 @@ timeline mappings ship in the same change. It closes when WS-S appends
 no longer moves: a later addition needs WS-S, WS-A, WS-DT and WS-U in the same
 PR, with the schema document and the frontend types updated together.
 
+**Amendment (2026-12-13, WS-NF):** the `NETWORK_FLOW` collector stream adds
+`netflow` to the `flow_sensor` closed set and one optional field
+`flow_exporter` (exporter host/IP, absent for agent flows). Operator
+decision recorded before the freeze (A1/B1/C1/D1) and designed in R0 §8;
+the implementing change updates the schema document, the Go envelope, the
+JSON schema, the contract validator and the Brain ingest model together.
+No other field moves.
+
 Consumers: Brain ingest, Kraken→Aegis ingest, frontend timeline, rules engine,
 exporters.
 

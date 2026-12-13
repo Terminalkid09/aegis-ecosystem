@@ -115,7 +115,8 @@ field may be required that an OS cannot supply.
 | `flow_packets` | int64 | `0` | Packet counter as observed at close. |
 | `owner_process` | string | absent | Owning process. Absent means unknown — never an empty string pretending to be a name. |
 | `dns_qname` | string | `""` | Queried name, only from R4. Never an answer, never a payload. |
-| `flow_sensor` | string | `""` | Which source produced it: `conntrack`, `af_packet`, `etw`, `proc`, `unknown`. |
+| `flow_sensor` | string | `""` | Which source produced it: `conntrack`, `af_packet`, `etw`, `proc`, `netflow`, `unknown`. (`netflow` added by the WS-NF contract amendment, 2026-12-13.) |
+| `flow_exporter` | string | absent | WS-NF collector flows only: exporter host/IP that sent the flow. Absent for agent-produced flows. |
 | `flow_truncated` | bool | `false` | True when a cap shortened the record. A truncated record says so instead of looking complete. |
 
 One event per closed flow, never one per packet. A flow that hits its timeout

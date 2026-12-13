@@ -24,6 +24,7 @@ const (
 	SensorAFPacket  = "af_packet"
 	SensorETW       = "etw"
 	SensorProc      = "proc"
+	SensorNetflow   = "netflow"
 	SensorUnknown   = "unknown"
 )
 
@@ -83,6 +84,7 @@ type Record struct {
 	OwnerProcess string
 	DNSQname     string
 	Sensor       string
+	Exporter     string
 	Truncated    bool
 
 	// CloseSeen is set by push sources when the closing flags of a
@@ -506,6 +508,7 @@ func (r Record) ToEvent(agentID, hostname, osName, agentVersion string, firstSee
 		OwnerProcess:  r.OwnerProcess,
 		DNSQname:      r.DNSQname,
 		FlowSensor:    r.Sensor,
+		FlowExporter:  r.Exporter,
 		FlowTruncated: r.Truncated,
 	}
 	if ev.Direction == "" {

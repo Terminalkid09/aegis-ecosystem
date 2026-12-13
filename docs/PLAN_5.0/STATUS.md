@@ -419,6 +419,14 @@ check: `go test -count=1 ./internal/policyapply/...` -> ok including `TestWindow
 evidence: the skip is the live result on this host, recorded not hidden; builder argv asserted byte-shape in `TestNetshArgsAreArgvNotShell`
 notes: WFP remains documented-not-implemented for 5.0 (callout driver, different threat model) per the brief. The live apply→block→verify→delete cycle needs one elevated run on a Windows host; until then R8 acceptance is builder-proven only. Direction is fixed `dir=in` in this iteration (endpoint inbound policy); outbound policy is a WS-N model decision, not silently assumed here.
 
+### [WS-NF] contract amendment — `netflow` sensor tag + `flow_exporter`: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `docs/EVENT_SCHEMA_V2.md` §4a (`flow_sensor` set + `netflow`, new `flow_exporter` row); `docs/PLAN_5.0/CONTRACTS.md` C2 amendment note; `aegis-agent/internal/event/event.go` (`FlowExporter`); `internal/flow/flow.go` (`SensorNetflow`, `Exporter`); `aegis-ebpf/event.schema.json` (`flow_sensor` enum + `flow_exporter` property); `aegis-ebpf/check-contract.py` (`netflow` in `FLOW_SENSORS`, netflow sample check); Brain `EventSchema` NETWORK_FLOW field set incl. `flow_exporter`
+check: `python aegis-ebpf/check-contract.py` -> `RESULT: ALL PASS` including `NETWORK_FLOW netflow validates`; `go test -count=1 ./internal/flow/... ./internal/event/...` -> ok; Brain `pytest tests/test_event_pipeline.py tests/test_rule_catalog.py -q` -> 25 passed
+evidence: the validator sample (collector flow with exporter, no owner pid) and the Go/Brain schema acceptance of the new optional field
+notes: This is the post-freeze contract-change PR the R0 design (§8) priced in: one enum value and one optional field, nothing removed or retyped, defaults documented. Frontend types: the timeline renders alerts generically and no flow-specific TS type exists yet (WS-U owns the flow screens); recorded here so the amendment is not claimed as UI-complete.
+
 ## WS-P — Packaging
 
 <!-- blocks here -->
