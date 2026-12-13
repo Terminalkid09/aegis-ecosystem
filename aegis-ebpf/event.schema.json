@@ -7,7 +7,7 @@
   "allOf": [
     {
       "if": {
-        "properties": {"event_type": {"enum": ["PROCESS_CREATED", "PROCESS_EXITED", "CONNECTION_ESTABLISHED", "DECOY_ACCESS", "NETWORK_FLOW"]}},
+        "properties": {"event_type": {"enum": ["PROCESS_CREATED", "PROCESS_EXITED", "CONNECTION_ESTABLISHED", "DECOY_ACCESS"]}},
         "required": ["event_type"]
       },
       "then": {"required": ["pid"]}

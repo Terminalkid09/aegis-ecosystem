@@ -22,8 +22,11 @@ TYPES = {"PROCESS_CREATED", "PROCESS_EXITED", "CONNECTION_ESTABLISHED",
 # Every kind except the host-level module diff is process-scoped and must carry
 # a real pid. KERNEL_MODULE_CHANGE comes from /proc/modules, which exposes the
 # module list but not the loader, so a pid there would be fabricated.
+# NETWORK_FLOW is the exception beside it: §4a makes the owner optional
+# because conntrack/AF_PACKET/proc sources cannot name it, so pid is
+# present only when a source observed the owner (still type-checked).
 PROCESS_SCOPED_TYPES = {"PROCESS_CREATED", "PROCESS_EXITED",
-                        "CONNECTION_ESTABLISHED", "DECOY_ACCESS", "NETWORK_FLOW"}
+                        "CONNECTION_ESTABLISHED", "DECOY_ACCESS"}
 
 # S3: the host-level module diff field set. load_path is optional because Linux
 # does not expose it through /proc/modules; an empty value is honest.

@@ -12,10 +12,12 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/config"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/event"
+	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/flow"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/actions"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/budget"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/etw"
@@ -55,6 +57,13 @@ type Agent struct {
 	// endpoint runtime and never nil-checked on the hot path, so a host that
 	// cannot build it fails loudly at startup instead of flooding silently.
 	guardBudget *budget.Limiter
+
+	// WS-R flow producer: one table fed by the platform source,
+	// emitting NETWORK_FLOW records through flowCh to a sender loop.
+	flowTable   *flow.Table
+	flowCh      chan flow.Record
+	flowDropped atomic.Int64
+	flowDNSOff  int64
 }
 
 func New(cfg config.Config, store *identity.Store, client *transport.Client, collector telemetry.Collector, logger *slog.Logger) *Agent {
@@ -431,6 +440,9 @@ func (a *Agent) bootstrapSensorStreams(ctx context.Context) {
 	if runtime.GOOS == "linux" {
 		go a.pollKernelModules(ctx)
 	}
+	// WS-R: the single NETWORK_FLOW producer. Started last so the
+	// sensor summary it annotates (flow_sensor) already exists.
+	a.startFlowProducer(ctx)
 }
 
 const kernelModulePollInterval = 30 * time.Second
@@ -739,6 +751,15 @@ func (a *Agent) sensorState() map[string]any {
 				mapString(out["mode"]), a.guardETW.Running())
 		}
 	}
+	if a.flowTable != nil {
+		stats := a.flowTable.Stats()
+		out["flow_sensor"] = stats.Sensor
+		out["flow_active"] = stats.Active
+		out["flow_emitted"] = stats.Emitted
+		out["flow_evicted"] = stats.Evicted
+		out["flow_sampled"] = stats.Sampled
+		out["flow_dropped"] = a.flowDropped.Load()
+	}
 	return out
 }
 
@@ -953,6 +974,25 @@ func (a *Agent) bootstrapGuard(ctx context.Context) {
 }
 
 func (a *Agent) emitGuardEvent(ev event.Event) {
+	// WS-R R3: an ETW connection event names the owner of a remote
+	// endpoint but no local tuple. Enrich the matching live flow
+	// entry instead of inventing a tuple the helper never sent.
+	if a.flowTable != nil && ev.EventType == "CONNECTION_ESTABLISHED" && len(ev.NetworkFlows) > 0 {
+		if remote, ok := ev.NetworkFlows[0]["remote"].(string); ok && remote != "" {
+			if host, portStr, splitOK := strings.Cut(remote, ":"); splitOK {
+				var port int
+				for _, ch := range portStr {
+					if ch < '0' || ch > '9' {
+						break
+					}
+					port = port*10 + int(ch-'0')
+				}
+				if port > 0 {
+					a.flowTable.EnrichByDst(host, port, ev.PID, ev.ProcessName)
+				}
+			}
+		}
+	}
 	// S6: a per-host volume ceiling. Under budget the event goes out whole;
 	// over budget it is either kept as a declared sample or refused with a
 	// reason that reaches the log. Nothing is ever dropped silently, and the

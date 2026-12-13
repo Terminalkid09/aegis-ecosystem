@@ -21,7 +21,7 @@ Rules:
 | WS-A | 1 | 6 | — | 2026-12-12 |
 | WS-G | 0 | 8 | — | — |
 | WS-K | 0 | 7 | — | — |
-| WS-R | 2 | 7 | — | 2026-12-13 |
+| WS-R | 5 | 4 | — | 2026-12-13 |
 | WS-L | 7 | 0 | — | 2026-12-12 |
 | WS-U | 0 | 6 | — | — |
 | WS-DT | 0 | 6 | — | — |
@@ -362,6 +362,30 @@ changed: `docs/benchmarks/5.0/flow-capture.md` (new, §design + §evidence)
 check: `bash scripts/ws_check.sh r` -> `agent-tests ok`, `flow-guard info: missing, WS-R R2 creates aegis-agent/internal/flow`, `1 ok, 0 failed, 0 skipped` (exit 0)
 evidence: the design file; every cap carries a number (table 2 048/4 096/10 000 per profile, new-flows ceilings 200/1 000/2 000 per s, timeouts TCP 300 s / UDP 60 s / ICMP 30 s, capture session 300 s / 64 MiB / 100 000 packets, watermark 85% or <2x cap); every drop names its counter (§5); literal Linux and Windows `NETWORK_FLOW` JSON lines use the frozen §4a field names; session lifecycle `proposed → running → completed → expired` with starter = operator holding `deploy`, mandatory reason, Brain audit row, retention default 7 days
 notes: Operator decisions of 2026-12-13 recorded in the design: maximum perimeter (R5 bounded capture in, G7 router profile in, NetFlow/IPFIX collector as separate stream WS-NF per the recorded A1/B1/C1/D1 answers). This deviates from the WS-R brief's out-of-scope line and is stated as such in §8. WS-NF has one freeze consequence: `flow_sensor=netflow` is not in the frozen §4a set, so WS-NF needs a contract-change PR (new enum value + optional `flow_exporter`) before it may emit rows; the design names the cost instead of smuggling the value in. Phase-1 verification evidence (full Go/Brain/Kraken suites, contract, frontend build, Docker `api_smoke` ALL PASS, Playwright smoke+session 9 passed on the canonical Caddy topology) is in the design file's §evidence; `pages`/`users`/`kraken`/`sso` Playwright specs were not run in that pass.
+
+### [WS-R] R2 — Linux capture (conntrack → AF_PACKET → proc): done, NAT acceptance clause open
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/flow/` (new): `flow.go` bounded table/state machine/sampler/event conversion, `conntrack.go` netlink parser, `packet.go` frame parser, `proc.go` + `proc_source.go` snapshot parsers, `source_linux.go` conntrack listener + AF_PACKET listener, `flow_test.go`; agent wiring in `internal/agent/{agent.go,flow.go,flow_linux.go}`
+check: `go vet ./internal/flow/... ./internal/agent/...` -> exit 0 (Windows and `GOOS=linux`); `go test -count=1 ./internal/flow/... ./internal/agent/...` -> ok; `bash scripts/ws_check.sh r` -> `agent-tests ok`, `flow-guard ok`, exit 0; live in WSL2 (unprivileged): `StartSources` -> `sensor=proc push_started=false` (conntrack and AF_PACKET sockets refused without CAP_NET_ADMIN/CAP_NET_RAW, fallback exercised for real), three proc polls over a held loopback connection -> both legs of the held tuple present, `Tick(+10m)` -> 5 `expired` NETWORK_FLOW events with frozen field names
+evidence: unit tests `TestParseConntrackMessage`, `TestParseFrameTCPAndUDP`, `TestParseNfConntrack`, `TestParseProcNet`, `TestTableEvictsOldestAtCapWithTruncation`, `TestSamplerAdmitsCeilingThenSamples`, `TestSnapshotClosesVanishedFlows`; the WSL live run above (temporary harness, removed)
+notes: Not yet proven, stated plainly: the brief's "500 flows across a NAT boundary" acceptance needs a privileged Linux host (this WSL2 user has neither CAP_NET_ADMIN nor CAP_NET_RAW and no passwordless sudo), and the ctnetlink group mask is best-effort wide (0xFF) with parser drops for everything else — if the mask is wrong on a real host the listener receives nothing and the chain falls through to AF_PACKET/proc instead of emitting garbage. Counters are cumulative-max merged for poll sources and additive for AF_PACKET pushes; reverse legs merge into the original entry. The contract validator and JSON schema no longer require `pid` on `NETWORK_FLOW` (owner is optional per frozen §4a; a present pid is still type-checked) — enforcement aligned to the frozen text, not a schema widening.
+
+### [WS-R] R3 — Windows flow source (ETW enrichment + TCP owner table): done, elevated ETW clause open
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/flow/tcptable.go` (pure MIB_TCPROW_OWNER_PID parser), `source_windows.go` (`GetExtendedTcpTable` fetch via iphlpapi, no new dependency), `source_windows_test.go` (live test, permanent); agent wiring in `internal/agent/{flow_windows.go,agent.go}` (ETW `CONNECTION_ESTABLISHED` enriches live entries by destination via `EnrichByDst`)
+check: `go test -count=1 -v -run TestWindowsTCPTableSeesLiveConnection ./internal/flow/` -> PASS (3.01 s); `go test -count=1 ./internal/flow/...` -> ok; `go vet` Windows + Linux -> exit 0
+evidence: on this Windows host a held `net.Listen`+`net.Dial` connection appears in the fetched table with correct tuple, `state=established` and a real owner pid; the LISTEN socket is skipped (a socket is not a flow)
+notes: The ETW C helper emits only `remote` (connect-attempt, outbound — `aegis-ebpf/aegis_etw.c:275`), so tuples cannot come from ETW alone; the table poller supplies them and ETW enriches owner identity, exactly the R3 split. Fields Windows cannot fill here: byte/packet counters (not in the owner table) stay zero, direction is outbound for established rows, UDP ownership is not in this table. The R3 "same corpus parity" clause is proven at parser/shape level (`TestParseTCPTable` + conntrack fixture), not by a live elevated ETW burst in this pass; the S2 elevated burst remains the ETW process-events proof.
+
+### [WS-R] R4 — DNS qname only: done, live dnsmasq clause open
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/flow/dns.go` (wire question parser + dnsmasq log-line parser), correlation pending-map in `flow.go` (`ObserveDNS`, 120 s window, cap 4 096, orphan counter), endpoint hook in the AF_PACKET loop (`ParseFrameDNS`, queries to :53 only), router hook in `internal/agent/flow_linux.go` (incremental `/var/log/dnsmasq.log` tail with rotation reset)
+check: `go test -count=1 ./internal/flow/...` -> ok (`TestParseDNSQuestionAndResolverLine`, table DNS orphan path via `TestTableExpiresByProtocolTimeout` window logic); `bash scripts/ws_check.sh r` -> exit 0
+evidence: unit fixtures for a wire question (`example.com`), a dnsmasq `query[AAAA]` line, and rejection of non-query lines; answers/TXT sections are never read by construction (parser stops after the question)
+notes: Not live-proven here (no dnsmasq/Unbound and no CAP_NET_RAW in this lab): the endpoint AF_PACKET DNS hook and the resolver-log tail are parser- and wiring-tested only. Correlation is client-address + 120 s window because the resolver answer IP is deliberately never observed on this path; a qname with no flow in the window is dropped and counted (`DNSOrphan`), and adoption above the pending cap counts `DNSSampled`.
 
 ## WS-P — Packaging
 
