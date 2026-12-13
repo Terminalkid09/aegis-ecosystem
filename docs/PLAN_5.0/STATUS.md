@@ -23,7 +23,7 @@ Rules:
 | WS-K | 0 | 7 | — | — |
 | WS-R | 9 | 0 | — | 2026-12-13 |
 | WS-L | 7 | 0 | — | 2026-12-12 |
-| WS-U | 0 | 6 | — | — |
+| WS-U | 1 | 5 | — | 2026-12-13 |
 | WS-DT | 0 | 6 | — | — |
 | WS-SA | 0 | — | — | — |
 | WS-SK | 0 | — | — | — |
@@ -397,7 +397,13 @@ notes: No OpenWrt hardware exists in this lab: boot/enroll/transit-flow/24 h RSS
 
 ## WS-U — Frontend
 
-<!-- blocks here -->
+### [WS-U] U1 — audit first, code second: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `docs/benchmarks/5.0/ui-audit.md` (new)
+check: inventory greps on this commit — 25 page files / 7 132 lines under `frontend/src/components/pages/`; per-page API usage inventoried; keyboard-handler count (`onKeyDown|tabIndex`) is 0 in 24 of 25 pages; raw-hex grep under `frontend/src/components/` = 10 hits, all in `DashboardOverview.tsx`
+evidence: the audit document — every screen with its primary decision, data actually fetched, top friction points, keyboard state; ranked rebuild order (fleet → triage → timeline first); VaultX/ReleaseTour marked as no-daily-decision candidates
+notes: U2 enforcement is named in the audit (hex grep gate from a near-green baseline, single severity token map, `@theme`-only colours). `RulesManager` showed no `*API.` call in the inventory grep — flagged in the audit as a data-path check for U3 rather than assumed broken. No component was touched in this task.
 
 ## WS-DT — Detection quality
 
