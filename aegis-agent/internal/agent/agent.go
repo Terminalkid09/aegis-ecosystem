@@ -544,6 +544,13 @@ func (a *Agent) execute(ctx context.Context, command transport.Command) error {
 			return err
 		}
 		return a.ack(ctx, command.Command, "ok", "", command.DeliveryID)
+	case "POLICY_APPLY", "POLICY_ROLLBACK", "POLICY_STATE":
+		detail, err := a.handlePolicyCommand(ctx, command)
+		if err != nil {
+			_ = a.ack(ctx, command.Command, "failed", err.Error(), command.DeliveryID)
+			return err
+		}
+		return a.ack(ctx, command.Command, "ok", detail, command.DeliveryID)
 	case "CAPTURE_START", "CAPTURE_STOP":
 		detail, err := a.handleCaptureCommand(ctx, command)
 		if err != nil {
@@ -1058,6 +1065,13 @@ func (a *Agent) executeGuard(ctx context.Context, command transport.Command) err
 			return err
 		}
 		return a.ackWithAlert(ctx, command.Command, "ok", "telemetry queued", command.AlertID, command.DeliveryID)
+	case "POLICY_APPLY", "POLICY_ROLLBACK", "POLICY_STATE":
+		detail, err := a.handlePolicyCommand(ctx, command)
+		if err != nil {
+			_ = a.ackWithAlert(ctx, command.Command, "failed", err.Error(), command.AlertID, command.DeliveryID)
+			return err
+		}
+		return a.ackWithAlert(ctx, command.Command, "ok", detail, command.AlertID, command.DeliveryID)
 	case "CAPTURE_START", "CAPTURE_STOP":
 		detail, err := a.handleCaptureCommand(ctx, command)
 		if err != nil {

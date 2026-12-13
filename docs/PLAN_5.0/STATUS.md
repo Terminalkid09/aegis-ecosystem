@@ -21,7 +21,7 @@ Rules:
 | WS-A | 1 | 6 | — | 2026-12-12 |
 | WS-G | 0 | 8 | — | — |
 | WS-K | 0 | 7 | — | — |
-| WS-R | 7 | 2 | — | 2026-12-13 |
+| WS-R | 9 | 0 | — | 2026-12-13 |
 | WS-L | 7 | 0 | — | 2026-12-12 |
 | WS-U | 0 | 6 | — | — |
 | WS-DT | 0 | 6 | — | — |
@@ -402,6 +402,22 @@ changed: `internal/agent/flow.go` sender now batches direct-post flow events (10
 check: `go test -count=1 ./internal/capture/... ./internal/flow/... ./internal/agent/... ./internal/transport/...` -> all ok; live load run (temporary harness, removed): 4 000 new tuples/s for 4 s against server profile (cap 10 000, ceiling 2 000/s) -> generated 16 000, sampled 4 000, admitted 12 000 (10 000 active + 2 000 evicted-and-emitted), expiry tick emitted the remaining 10 000, heap 4.0 MB at peak -> 0.2 MB after drain
 evidence: the load numbers above; `TestSamplerAdmitsCeilingThenSamples` (unit) and `TestTableEvictsOldestAtCapWithTruncation`
 notes: The brief's formal acceptance (≤5% CPU and ingest p95 vs the Wave 0 baseline over a soak) is WS-Q work on a real noisy host and is not claimed here: what is proven is the mechanism (ceiling sampling with counted drops, bounded table, batched emission, flat return of memory after drain), not the soak numbers. Brain ingest p95 for flow batches must be measured when WS-A lands flow storage.
+
+### [WS-R] R7 — device applier Linux (nftables): done at builder/dry-run level, live apply open
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/policyapply/` (new): closed C11 validation (`Validate`, `ParseRequest` with unknown-key rejection, TTL 60..604800), `BuildNFTScript` (fixed `inet aegis` table, comment carries `policy_id`, never a flush), `ApplyLinux` (`nft -c -f` before `nft -f`, dry-run executes nothing and returns the exact invocations), `RollbackLinux` (delete by numeric handle parsed from `nft list` output, `FindRuleHandle`); agent `POLICY_APPLY`/`POLICY_ROLLBACK`/`POLICY_STATE` handling in `internal/agent/policy.go`, wire field `transport.Command.Policy`
+check: `go test -count=1 ./internal/policyapply/...` -> ok (`TestValidateClosedSchema`, `TestParseRequestRejectsUnknownKeys`, `TestBuildNFTScriptShape`, `TestDryRunExecutesNothing`, `TestApplyLinuxRunsCheckBeforeApply`, `TestRollbackLinuxDeletesByHandle`); `go vet` Windows + Linux -> exit 0; `bash scripts/ws_check.sh r` -> exit 0
+evidence: the tests above; script shape asserts table/chain/match/comment and the absence of any flush token
+notes: Not live-proven: no privileged Linux host exists in this lab (WSL2 user without CAP_NET_ADMIN or passwordless sudo; `/usr/sbin/nft` present but unusable), so "apply blocks a test address, second host proves it, reboot re-applies" remains named-open for a real host. Sinkhole on nftables needs a DNAT target (`sinkhole_ip`); without one the builder refuses instead of guessing. Expiry/TTL enforcement is the Brain's decision per C11; the device deletes on rollback command and reports `pending` when unreachable at boot (counter `aegis_policy_pending` is WS-N/Brain-side exposition, not claimed here).
+
+### [WS-R] R8 — device applier Windows (advfirewall): done at builder level, live apply pending elevation
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `internal/policyapply` Windows half: `BuildNetshAddArgs` (argv only, one rule per policy named `Aegis-<policy_id>`), `BuildNetshDeleteArgs` (by name only), `BuildNetshShowArgs` (verify by name), `ApplyWindows` (add then verify-by-name; dry-run executes nothing), `RollbackWindows` (delete then verify absence); sinkhole refused explicitly (advfirewall cannot redirect)
+check: `go test -count=1 ./internal/policyapply/...` -> ok including `TestWindowsLiveApplyRollback` -> SKIP with netsh's own answer: "Per l'operazione richiesta è necessaria l'elevazione dei privilegi" (this session is non-elevated, verified via token); `TestNetshArgsAreArgvNotShell` asserts no shell metacharacters in any argv element
+evidence: the skip is the live result on this host, recorded not hidden; builder argv asserted byte-shape in `TestNetshArgsAreArgvNotShell`
+notes: WFP remains documented-not-implemented for 5.0 (callout driver, different threat model) per the brief. The live apply→block→verify→delete cycle needs one elevated run on a Windows host; until then R8 acceptance is builder-proven only. Direction is fixed `dir=in` in this iteration (endpoint inbound policy); outbound policy is a WS-N model decision, not silently assumed here.
 
 ## WS-P — Packaging
 

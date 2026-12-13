@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/policyapply"
 )
 
 // HTTPError preserves the status and a bounded body for actionable logs.
@@ -54,12 +56,13 @@ type Command struct {
 	Version         string   `json:"version,omitempty"`
 	// Bounded capture session (WS-R R5). Additive wire fields: the
 	// sender (WS-N) fills them, the device clamps to design maxima.
-	SessionID  string `json:"session_id,omitempty"`
-	Iface      string `json:"iface,omitempty"`
-	Actor      string `json:"actor,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-	MaxBytes   int64  `json:"max_bytes,omitempty"`
-	MaxPackets int    `json:"max_packets,omitempty"`
+	SessionID  string               `json:"session_id,omitempty"`
+	Iface      string               `json:"iface,omitempty"`
+	Actor      string               `json:"actor,omitempty"`
+	Reason     string               `json:"reason,omitempty"`
+	MaxBytes   int64                `json:"max_bytes,omitempty"`
+	MaxPackets int                  `json:"max_packets,omitempty"`
+	Policy     *policyapply.Request `json:"policy,omitempty"`
 }
 
 type Ack struct {
