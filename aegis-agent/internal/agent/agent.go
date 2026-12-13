@@ -556,12 +556,16 @@ func (a *Agent) runNetworkScan(ctx context.Context, command transport.Command) {
 	if timeout == 0 {
 		timeout = 100 * time.Millisecond
 	}
-	hosts, err := networkscan.New().Scan(ctx, cidr, command.Ports, timeout)
+	hosts, err := networkscan.New().ScanResult(ctx, cidr, command.Ports, timeout)
 	if err != nil {
 		a.log.Warn("network scan fallito", "cidr", cidr, "error", err)
 		return
 	}
-	payload := map[string]any{"cidr": cidr, "scan_hosts": hosts}
+	payload, err := networkscan.BuildPayload(cidr, hosts, networkscan.MaxPayloadBytes)
+	if err != nil {
+		a.log.Warn("payload scan non costruibile", "cidr", cidr, "error", err)
+		return
+	}
 	if err := a.client.PostJSON(ctx, a.cfg.ScanResultURL, payload, nil); err != nil {
 		a.log.Warn("invio scan fallito, provo fallback update", "error", err)
 		fallback := map[string]any{"device_id": a.client.AgentID, "scan_result": payload}
@@ -570,7 +574,8 @@ func (a *Agent) runNetworkScan(ctx context.Context, command transport.Command) {
 			return
 		}
 	}
-	a.log.Info("network scan completato", "cidr", cidr, "hosts", len(hosts))
+	a.log.Info("network scan completato", "cidr", cidr, "hosts", len(hosts.Hosts),
+		"hosts_total", hosts.HostsTotal, "truncated", payload["truncated"])
 }
 
 func (a *Agent) handleUpdate(ctx context.Context, command transport.Command) error {
