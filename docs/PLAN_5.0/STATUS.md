@@ -410,7 +410,7 @@ notes: U2 enforcement is named in the audit (hex grep gate from a near-green bas
 ### [WS-DT] DQ1 — baseline before tuning: done
 date: 2026-12-16
 branch: 5.0/ws-dt-detection
-pr: pending
+pr: #36
 changed: scripts/detection_quality_corpus.py, docs/benchmarks/5.0/detection-baseline.md, docs/benchmarks/5.0/raw/detection-quality-training.json, docs/benchmarks/5.0/raw/detection-quality-validation.json, docs/benchmarks/5.0/raw/detection-quality-regression.json, docs/benchmarks/5.0/raw/detection-rule-stats.json
 check: `PYTHONPATH=aegis-brain python scripts/detection_quality_corpus.py aegis-brain/tests/corpus/validation --json-out docs/benchmarks/5.0/raw/detection-quality-validation.json` -> exit 0 (25 samples: TP 16, FP 0, FN 0, TN 9, P/R/F1 1.0); static replay `score_corpus` training 12/0/0, validation 16/0/0, regression 7/0/0, P/R/F1 1.0 each
 evidence: docs/benchmarks/5.0/detection-baseline.md
@@ -419,7 +419,7 @@ notes: corpus-v2 is a constructed fixture across all three splits (zero FP), so 
 ### [WS-DT] DQ2 — rule quality, one rule at a time: done
 date: 2026-12-16
 branch: 5.0/ws-dt-detection
-pr: pending
+pr: #36
 changed: docs/benchmarks/5.0/detection-baseline.md
 check: `cd aegis-brain && python -c "from app.services.replay import score_all_splits; score_all_splits()"` -> exit 0; 966 passed, 4 skipped (`python -m pytest tests -q`)
 evidence: docs/benchmarks/5.0/detection-baseline.md (per-rule table, 22 static rules, 20 Sigma YAML files, 6 correlation YAML files)
@@ -428,7 +428,7 @@ notes: no static rule fired on a benign row in any split; S016–S022 have zero 
 ### [WS-DT] DQ3 — suppressions and dedupe must not hide a critical: done
 date: 2026-12-16
 branch: 5.0/ws-dt-detection
-pr: pending
+pr: #36
 changed: aegis-brain/app/services/suppressions.py, aegis-brain/app/services/siem_pipeline.py, aegis-brain/app/services/telemetry_service.py, aegis-brain/tests/test_detection_quality.py
 check: `cd aegis-brain && python -m pytest tests/test_detection_quality.py -q` -> 8 passed (includes critical-not-suppressed, expired suppression inert, dedupe severity key + TTL 3600)
 evidence: docs/benchmarks/5.0/detection-baseline.md#dq3--suppressions-and-dedupe
@@ -437,7 +437,7 @@ notes: critical severity returns None before the DB query in find_matching_suppr
 ### [WS-DT] DQ4 — one severity, computed once: done
 date: 2026-12-16
 branch: 5.0/ws-dt-detection
-pr: pending
+pr: #36
 changed: aegis-brain/app/core/severity.py, aegis-brain/app/**/*.py (27 consumer files), aegis-brain/tests/test_detection_quality.py
 check: `grep -rnE '"(LOW|MEDIUM|HIGH|CRITICAL|INFO)"' aegis-brain/app --include='*.py' | grep -v 'core/severity.py' | wc -l` -> 0; `cd aegis-brain && python -m pytest tests -q` -> 966 passed, 4 skipped
 evidence: docs/benchmarks/5.0/detection-baseline.md#dq4--one-severity-source
@@ -446,7 +446,7 @@ notes: app/core/severity.py owns values, rank, weight, parser label maps and hel
 ### [WS-DT] DQ5 — correlation and incident grouping, deterministically: done
 date: 2026-12-16
 branch: 5.0/ws-dt-detection
-pr: pending
+pr: #36
 changed: aegis-brain/tests/test_detection_quality.py
 check: `cd aegis-brain && python -m pytest tests/test_detection_quality.py -q` -> 8 passed (order-independence over 10 shuffles, assets never merged)
 evidence: docs/benchmarks/5.0/detection-baseline.md#dq5--deterministic-grouping-and-correlation
@@ -455,7 +455,7 @@ notes: suggest_groups is order-independent and separates agents; correlation thr
 ### [WS-DT] DQ6 — real corpus requirement: blocked on operator corpus
 date: 2026-12-16
 branch: 5.0/ws-dt-detection
-pr: pending
+pr: #36
 changed: docs/benchmarks/5.0/detection-baseline.md (section DQ6)
 check: requirement section present; no real labelled corpus exists in the repo (corpus-v2 is constructed)
 evidence: docs/benchmarks/5.0/detection-baseline.md#dq6--real-corpus-requirement
