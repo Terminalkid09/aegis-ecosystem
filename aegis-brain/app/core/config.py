@@ -265,7 +265,7 @@ class Settings(BaseSettings):
     POLICY_DNSMASQ_DIR: str = "/app/dnsmasq-policy"
     POLICY_DNSMASQ_BIN: str = "/usr/sbin/dnsmasq"
     POLICY_DNSMASQ_RELOAD_CMD: str = ""
-    POLICY_DNSMASQ_SINKHOLE_IPV4: str = "0.0.0.0"
+    POLICY_DNSMASQ_SINKHOLE_IPV4: str = "0.0.0.0"  # nosec B104 - DNS answer, not a bind address
     POLICY_DNSMASQ_SINKHOLE_IPV6: str = "::"
     # aegis_agent delivery (N7/N8).
     POLICY_AGENT_DELIVERY_TIMEOUT_S: int = 30

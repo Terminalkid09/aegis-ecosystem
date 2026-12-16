@@ -224,7 +224,7 @@ class DnsSinkholeProvider:
     def render(self, rule: RuleView) -> str:
         if rule.action != "sinkhole" or rule.selector not in ("domain", "domain_suffix"):
             raise PolicyError("dns_sinkhole provider requires action sinkhole and domain/domain_suffix selector")
-        v4 = getattr(settings, "POLICY_DNSMASQ_SINKHOLE_IPV4", "0.0.0.0") or "0.0.0.0"
+        v4 = getattr(settings, "POLICY_DNSMASQ_SINKHOLE_IPV4", "0.0.0.0") or "0.0.0.0"  # nosec B104 - DNS answer
         v6 = getattr(settings, "POLICY_DNSMASQ_SINKHOLE_IPV6", "::") or "::"
         ipaddress.ip_address(v4)
         ipaddress.ip_address(v6)
