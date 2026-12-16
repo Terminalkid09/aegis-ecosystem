@@ -1,10 +1,13 @@
 package transport
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -147,5 +150,30 @@ func TestDoJSONStopsAtMaxAttempts(t *testing.T) {
 	}
 	if got := calls.Load(); got != 3 {
 		t.Fatalf("chiamate = %d, want 3 (MaxAttempts)", got)
+	}
+}
+
+func TestRetryDelayClampLogsOnce(t *testing.T) {
+	var buf bytes.Buffer
+	c := &Client{
+		RetryBaseDelay: time.Second, MaxRetryDelay: time.Minute,
+		Log: slog.New(slog.NewTextHandler(&buf, nil)),
+	}
+	h := http.Header{}
+	h.Set("Retry-After", "600") // server clock far ahead / absurd advice
+	for i := 0; i < 3; i++ {
+		if got := c.retryDelayFor(1, h, time.Unix(0, 0)); got != time.Minute {
+			t.Fatalf("delay = %s, want ceiling 1m", got)
+		}
+	}
+	if n := strings.Count(buf.String(), "clamped to ceiling"); n != 1 {
+		t.Fatalf("clamp diagnostic logged %d times, want exactly once:\n%s", n, buf.String())
+	}
+	// Skew +30 s beyond an advised wait stays clamped and finite.
+	h2 := http.Header{}
+	h2.Set("Retry-After", time.Date(2026, 12, 13, 12, 0, 30, 0, time.UTC).Format(http.TimeFormat))
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	if got := c.retryDelayFor(1, h2, now); got != 30*time.Second {
+		t.Fatalf("skewed Retry-After delay = %s, want 30s (advised, under ceiling)", got)
 	}
 }

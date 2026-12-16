@@ -7,8 +7,18 @@ import (
 )
 
 func TestSensorModeAndKernelVersion(t *testing.T) {
-	if SensorMode("Linux", true, false) != Full || SensorMode("linux", false, true) != Partial || SensorMode("windows", true, true) != Unavailable {
+	if SensorMode("Linux", true, false, false) != SensorEBPF ||
+		SensorMode("linux", false, true, false) != SensorFallback ||
+		SensorMode("windows", false, false, true) != SensorETW ||
+		SensorMode("windows", false, false, false) != SensorFallback ||
+		SensorMode("darwin", false, false, false) != SensorNone {
 		t.Fatal("matrice sensor mode errata")
+	}
+	if ReconcileETWMode(SensorFallback, true) != SensorETW ||
+		ReconcileETWMode(SensorETW, false) != SensorFallback ||
+		ReconcileETWMode(SensorFallback, false) != SensorFallback ||
+		ReconcileETWMode(SensorEBPF, false) != SensorEBPF {
+		t.Fatal("riconciliazione ETW errata")
 	}
 	if !KernelSupportsEBPF("5.15.0-1-amd64") || KernelSupportsEBPF("4.19.0") {
 		t.Fatal("versione kernel errata")

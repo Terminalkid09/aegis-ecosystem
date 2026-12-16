@@ -8,13 +8,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/config"
+	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/etw"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/identity"
+	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/kernel"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/telemetry"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/transport"
 )
@@ -329,16 +332,35 @@ func TestUnifiedCapabilitiesMergeBothProfiles(t *testing.T) {
 		"agent_type": "unified", "fim": true, "response_actions": true,
 	}
 	a.sensorSummary = map[string]any{
-		"mode": "auditd", "kernel_profile": "partial", "auditd": true, "ebpf": false,
+		"mode": "fallback", "kernel_profile": "partial", "auditd": true, "ebpf": false,
 	}
 	caps := a.capabilities()
 	if caps["agent_type"] != "unified" || caps["mode"] != "full" ||
 		caps["telemetry"] != true || caps["network_scan"] != true ||
-		caps["sensor_mode"] != "auditd" {
+		caps["sensor_mode"] != "fallback" {
 		t.Fatalf("capabilities unified = %+v", caps)
 	}
 	if caps["fim"] != true || caps["response_actions"] != true {
 		t.Fatalf("capabilities endpoint perse: %+v", caps)
+	}
+}
+
+func TestETWModeDoesNotOutliveItsCollector(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("ETW is Windows-only")
+	}
+	cfg := testConfig("http://127.0.0.1:1")
+	cfg.Profile = config.ProfileUnified
+	a := New(cfg, identity.NewStore(filepath.Join(t.TempDir(), "token.json")),
+		transport.New(nil), fakeCollector{}, testLogger())
+	a.sensorSummary = map[string]any{"mode": "etw"}
+	a.guardETW = etw.NewSupervisor(nil, nil, testLogger())
+	caps := a.capabilities()
+	if caps["sensor_mode"] != "fallback" || caps["etw_kernel_telemetry"] != false {
+		t.Fatalf("sensor_mode etw sopravvive al collector morto: %+v", caps)
+	}
+	if state := a.sensorState(); state["mode"] != "fallback" {
+		t.Fatalf("sensor state incoerente: %+v", state)
 	}
 }
 
@@ -348,7 +370,7 @@ func TestUnifiedSensorModeHidesEndpointCapabilities(t *testing.T) {
 	cfg.Mode = config.ModeSensor
 	a := New(cfg, identity.NewStore(filepath.Join(t.TempDir(), "token.json")),
 		transport.New(nil), fakeCollector{}, testLogger())
-	a.sensorSummary = map[string]any{"mode": "auditd"}
+	a.sensorSummary = map[string]any{"mode": "fallback"}
 	caps := a.capabilities()
 	if caps["agent_type"] != "unified" || caps["mode"] != "sensor" ||
 		caps["telemetry"] != true || caps["network_scan"] != true {
@@ -371,7 +393,7 @@ func TestUnifiedEndpointModeHidesSensorCapabilities(t *testing.T) {
 	caps := a.capabilities()
 	if caps["agent_type"] != "unified" || caps["mode"] != "endpoint" ||
 		caps["telemetry"] != false || caps["network_scan"] != false ||
-		caps["sensor_mode"] != "disabled" {
+		caps["sensor_mode"] != "none" {
 		t.Fatalf("capabilities endpoint = %+v", caps)
 	}
 }
@@ -448,5 +470,37 @@ func TestEnsureIdentityEnrollsSensorThroughModernEndpoint(t *testing.T) {
 	}
 	if token.DeviceID != "device-new" || token.Token != "nt-new" {
 		t.Fatalf("token salvato = %+v", token)
+	}
+}
+
+// TestEBPFFailureDeclaresFallback is the S3 acceptance test for the failure
+// path: a failed collector produces one counter increment, one last_error and
+// an honest fallback mode, never a healthy sensor with zero events.
+func TestEBPFFailureDeclaresFallback(t *testing.T) {
+	a := New(testConfig("http://127.0.0.1:1"), identity.NewStore(filepath.Join(t.TempDir(), "token.json")),
+		transport.New(nil), fakeCollector{}, testLogger())
+	a.setSensorSummary(map[string]any{
+		"mode": kernel.SensorEBPF, "ebpf": true, "kernel_profile": "full",
+	})
+
+	a.declareSensorFailure("ebpf", context.DeadlineExceeded)
+
+	sensor := a.sensorSnapshot()
+	if sensor["mode"] != kernel.SensorFallback {
+		t.Fatalf("mode = %v, want %s", sensor["mode"], kernel.SensorFallback)
+	}
+	if sensor["ebpf"] != false {
+		t.Fatalf("ebpf = %v, want false", sensor["ebpf"])
+	}
+	if sensor["sensor_start_failures"] != 1 {
+		t.Fatalf("sensor_start_failures = %v, want 1", sensor["sensor_start_failures"])
+	}
+	if sensor["last_error"] == "" || sensor["last_error"] == nil {
+		t.Fatalf("last_error missing: %+v", sensor)
+	}
+
+	a.declareSensorFailure("ebpf", context.DeadlineExceeded)
+	if got := a.sensorSnapshot()["sensor_start_failures"]; got != 2 {
+		t.Fatalf("sensor_start_failures = %v after a second failure, want 2", got)
 	}
 }

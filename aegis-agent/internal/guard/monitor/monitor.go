@@ -12,7 +12,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"runtime"
 	"sort"
 	"sync"
 	"time"
@@ -111,15 +110,18 @@ func (m *Monitor) Stop() {
 }
 
 type processInfo struct {
-	PID     int32
-	PPID    int32
-	Name    string
-	Parent  string
-	Path    string
-	User    string
-	Command string
-	Threads int32
-	StartNS int64
+	PID           int32
+	PPID          int32
+	Name          string
+	Parent        string
+	Path          string
+	User          string
+	Command       string
+	Threads       int32
+	StartNS       int64
+	Session       string
+	Chain         []event.ParentProcess
+	ChainComplete bool
 }
 
 func (m *Monitor) scan(ctx context.Context, emitNew bool) ([]processInfo, error) {
@@ -176,37 +178,45 @@ func (m *Monitor) scan(ctx context.Context, emitNew bool) ([]processInfo, error)
 		infos[i].Parent = names[infos[i].PPID]
 	}
 	sort.Slice(infos, func(i, j int) bool { return infos[i].PID < infos[j].PID })
+	byPID := make(map[int32]processInfo, len(infos))
+	for _, info := range infos {
+		byPID[info.PID] = info
+	}
 
 	m.mu.Lock()
 	previous := m.known
-	current := make(map[string]string, len(infos))
-	for _, info := range infos {
-		key := platform.ProcessKey(int(info.PID), info.StartNS)
-		current[key] = info.Name
-		m.start[int(info.PID)] = info.StartNS
+	lastStart := make(map[int]int64, len(m.start))
+	for pid, start := range m.start {
+		lastStart[pid] = start
 	}
+	m.mu.Unlock()
+	current, starts, created := diffProcesses(previous, lastStart, infos)
+	m.mu.Lock()
 	m.known = current
+	m.start = starts
 	m.mu.Unlock()
 
 	if !emitNew || m.emit == nil {
 		return infos, nil
 	}
-	for i := range infos {
-		info := &infos[i]
-		key := platform.ProcessKey(int(info.PID), info.StartNS)
-		if _, existed := previous[key]; existed {
-			continue
-		}
-		// Expensive fields (WMI cmdline/user and Authenticode) are fetched
-		// only for processes that actually need an event. Doing this for every
-		// process on every one-second poll burned a full core on Windows.
+	// Phase 1 is cheap and time-critical: provenance and the fields that stop
+	// existing when the process exits (path, user, command line, session).
+	// Phase 2 resolves signatures, which spawn PowerShell on Windows; doing it
+	// inside the same loop delayed every later process and made short-lived
+	// children arrive with empty details.
+	for i := range created {
+		info := &created[i]
+		info.Chain, info.ChainComplete = buildParentChain(info.PPID, byPID)
 		m.fillDetails(ctx, info)
-		m.emit(m.makeEvent(*info))
+	}
+	for i := range created {
+		m.emit(m.makeEvent(created[i]))
 	}
 	return infos, nil
 }
 
 func (m *Monitor) fillDetails(ctx context.Context, info *processInfo) {
+	info.Session = sessionID(info.PID)
 	p, err := process.NewProcessWithContext(ctx, info.PID)
 	if err != nil {
 		return
@@ -226,6 +236,12 @@ func newEventID() string {
 }
 
 func (m *Monitor) makeEvent(info processInfo) event.Event {
+	normalized, normalizedTruncated := NormalizeCommandLine(info.Command)
+	raw, rawTruncated := CapCommandLine(info.Command)
+	session := info.Session
+	if session == "" {
+		session = "unknown"
+	}
 	ev := event.Event{
 		AgentID:           m.agentID,
 		EventID:           newEventID(),
@@ -240,35 +256,40 @@ func (m *Monitor) makeEvent(info processInfo) event.Event {
 		ProcessName:       info.Name,
 		ProcessPath:       info.Path,
 		User:              info.User,
-		CommandLine:       info.Command,
+		CommandLine:       normalized,
+		CommandLineRaw:    raw,
+		ParentChain:       info.Chain,
 		ThreadCount:       int(info.Threads),
-		Provenance:        "toolhelp",
+		SessionID:         session,
+		Signature:         "",
+		Provenance:        "polling",
 		Quality:           "full",
 		SchemaVersion:     event.SchemaVersion,
 	}
 	if info.StartNS > 0 {
 		ev.ProcStartNS = &info.StartNS
 	} else {
-		ev.Quality = "degraded:pid-reuse-unknown"
+		ev.Quality = degrade(ev.Quality, "pid-reuse-unknown")
+	}
+	if normalizedTruncated || rawTruncated {
+		ev.Quality = degrade(ev.Quality, "command-line-truncated")
+	}
+	if !info.ChainComplete {
+		ev.Quality = degrade(ev.Quality, "parent-chain-incomplete")
 	}
 	if info.Path != "" {
 		ev.FileHash = hashFile(info.Path)
 	}
-	if runtime.GOOS == "windows" && info.Path != "" {
-		if result, err := platform.Authenticode(context.Background(), platform.ExecRunner{}, info.Path); err == nil {
-			if result.Signed {
-				ev.Signature = "authenticode-trusted"
-				ev.Publisher = result.Publisher
-			} else if result.Status != "" && result.Status != "not-windows" && result.Status != "NotFound" {
-				ev.Signature = "unsigned:" + result.Status
-			}
-		}
-	}
+	ev.Signature, ev.Publisher = signatureFor(info.Path)
 	ev.BehavioralTags = platform.HeuristicTags(info.Name, info.Parent, info.Command)
-	if id, err := event.NewID(); err == nil {
-		ev.EventID = id
-	}
 	return ev
+}
+
+func degrade(quality, reason string) string {
+	if quality == "" || quality == "full" {
+		return "degraded:" + reason
+	}
+	return quality + "+" + reason
 }
 
 func hashFile(path string) string {

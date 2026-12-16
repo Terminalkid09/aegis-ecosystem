@@ -74,10 +74,11 @@ def agent_status(last_seen: Any, now: Optional[datetime] = None,
 
 def retention_cutoffs(telemetry_days: int = 14, alerts_days: int = 90,
                       audit_days: int = 365, syslog_days: int = 30,
+                      flows_days: int = 30,
                       now: Optional[datetime] = None) -> Dict[str, datetime]:
     """Cutoff puri: tutto ciò che è più vecchio va purgato."""
     now = now or datetime.now(timezone.utc)
-    for v in (telemetry_days, alerts_days, audit_days, syslog_days):
+    for v in (telemetry_days, alerts_days, audit_days, syslog_days, flows_days):
         if int(v) <= 0:
             raise ValueError("retention days must be positive")
     return {
@@ -85,16 +86,18 @@ def retention_cutoffs(telemetry_days: int = 14, alerts_days: int = 90,
         "alerts": now - timedelta(days=alerts_days),
         "audit": now - timedelta(days=audit_days),
         "syslog": now - timedelta(days=syslog_days),
+        "flows": now - timedelta(days=flows_days),
     }
 
 
 def purge_statements(cutoffs: Dict[str, datetime]):
     """Statement DELETE per tabella (compilabili senza DB, wiring Fase 9)."""
     from sqlalchemy import delete
-    from app.database.models import Telemetry, Alert, AuditLog, SyslogEvent
+    from app.database.models import Telemetry, Alert, AuditLog, SyslogEvent, FlowRecord
     return [
         ("telemetry", delete(Telemetry).where(Telemetry.timestamp < cutoffs["telemetry"])),
         ("alerts", delete(Alert).where(Alert.timestamp < cutoffs["alerts"])),
         ("audit", delete(AuditLog).where(AuditLog.created_at < cutoffs["audit"])),
         ("syslog", delete(SyslogEvent).where(SyslogEvent.timestamp < cutoffs["syslog"])),
+        ("flows", delete(FlowRecord).where(FlowRecord.timestamp < cutoffs["flows"])),
     ]

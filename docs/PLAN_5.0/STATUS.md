@@ -17,13 +17,13 @@ Rules:
 | Workstream | Tasks done | Tasks open | Blocked | Last update |
 |---|---|---|---|---|
 | W0 | 8 | 1 | 0 | 2026-12-12 |
-| WS-S | 0 | 6 | — | — |
-| WS-A | 1 | 6 | — | 2026-12-12 |
-| WS-G | 0 | 8 | — | — |
+| WS-S | 7 | 0 | 0 | 2026-12-13 |
+| WS-A | 7 | 0 | — | 2026-12-13 |
+| WS-G | 8 | 0 | — | 2026-12-13 |
 | WS-K | 0 | 7 | — | — |
-| WS-R | 0 | 9 | — | — |
+| WS-R | 9 | 0 | — | 2026-12-13 |
 | WS-L | 7 | 0 | — | 2026-12-12 |
-| WS-U | 0 | 6 | — | — |
+| WS-U | 1 | 5 | — | 2026-12-13 |
 | WS-DT | 0 | 6 | — | — |
 | WS-SA | 0 | — | — | — |
 | WS-SK | 0 | — | — | — |
@@ -211,15 +211,136 @@ plus an Apple identity).
 
 ## WS-S — Sensors
 
+### [WS-S] S1 — sensor inventory: done
+date: 2026-12-12
+branch: 5.0/ws-s-schema
+changed: `docs/benchmarks/5.0/sensor-inventory.md` (new)
+check: coverage loop over the 22 non-test `.go` files in the eight owned packages -> `sensor-inventory ok: 22/22 files` (exit 0); `bash scripts/ws_check.sh s` -> `sensors ok`, `1 ok, 0 failed, 0 skipped` (exit 0)
+evidence: the document; measurements taken 2026-12-12 on Windows 11 10.0.26300 (non-elevated) and WSL2 Ubuntu 24.04 / kernel 6.6.87.2; the temporary harness was removed
+notes: every non-test file has a row. Measured: `METRICS_REPORT` 9,896 B Windows / 3,598 B Linux at the 25-process and 50-flow caps (6/min); monitor 114/min Windows / 8/min Linux idle (435.5 / 592.5 B); eBPF raw 126.92 B, report 395–397 B, 402/min idle, 50/50 burst; ETW parse 334–458 B; FIM 423.5–459.75 B; scan 138–155 B for one host. Not measured: live ETW (filtered administrator token, helper exit 2), auditd (not installed), YARA (binary absent), bare-metal eBPF (WSL2 only). The 50-process burst is 0/50 recovered by Linux polling vs 50/50 by eBPF, and 5/50 by Windows polling; the Windows ETW proof is blocked by the non-elevated session.
+
+### [WS-S] S2 — process telemetry that survives triage: done
+date: 2026-12-12
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/event/event.go` (`ParentProcess`, `command_line_raw`, `parent_chain`); `aegis-agent/internal/guard/monitor/{monitor,identity,parents,commandline,signature,session_linux,session_windows,session_other}.go` and tests; `aegis-agent/internal/guard/etw/etw.go`; `aegis-agent/internal/guard/platform/{platform,live_test}.go`; `aegis-agent/internal/telemetry/{gopsutil,gopsutil_linux_test}.go`; `docs/benchmarks/5.0/sensor-inventory.md`
+check: `go vet ./internal/telemetry/... ./internal/kernel/... ./internal/networkscan/... ./internal/event/... ./internal/guard/{etw,fim,monitor,yara,platform}/...` -> exit 0; the same nine packages with `go test -count=1` -> exit 0 (Windows, 2026-12-12); `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go vet` on the eight WS-S packages -> exit 0; `monitor-linux.test` and `telemetry-linux.test` in WSL2 Ubuntu 24.04 -> PASS; `bash scripts/ws_check.sh s` -> `sensors ok`, `1 ok, 0 failed, 0 skipped` (exit 0); elevated Windows ETW burst -> 50/50 created, 50/50 exited, 50 distinct PIDs (2026-12-12, `docs/benchmarks/5.0/s2-windows-etw-burst.md`)
+evidence: the tests; the ETW burst document (595 events: 285 created, 284 exited, 26 connections; every `cmd.exe` PID present with both start and exit, `exit_code` on the exited event, dual timestamps); the live probe event for `PING.EXE` carried `process_path`, `user`, `file_hash`, `command_line` = `command_line_raw` = `ping -n 5 127.0.0.1`, `session_id=1`, `signature=authenticode-trusted`, `publisher=CN=Microsoft Windows, O=Microsoft Corporation, ...`, `provenance=polling`, `parent_chain` with three links and their start times, `quality=degraded:parent-chain-incomplete`; `TestLiveAuthenticodeOnSystemBinary` proves `cmd.exe` -> `Valid` with a publisher
+notes: The platform fix matters on a host with PowerShell 7: its Core `Microsoft.PowerShell.Security` was earlier in `PSModulePath`, so Windows PowerShell 5.1 could not autoload `Get-AuthenticodeSignature` and every signed binary was reported `Unknown`; the script now prepends the 5.1 module path. Path, user, command line, session and chain are read in a first pass over new processes, so a slow signature lookup cannot empty a later event. The Windows burst is now closed by an elevated run: `aegis-etw.exe` built from `aegis_etw.c` with the README's MinGW command (sha256 981797a7...), 50 `cmd.exe` launched and awaited individually in 41.6 s, 50/50 created and 50/50 exited recovered with 50 distinct PIDs. Linux eBPF recovered 50/50 created and 50/50 exited in 11 ms (S1 §6). Polling remains the declared fallback and is still 5/50 on Windows and 0/50 on Linux, which is why `sensor_mode` must never report a polling host as healthy. Operational finding, not yet fixed: a killed agent leaves the `AegisKernelProcess` session alive and the next helper refuses to start (`StartTrace: session ... already exists`), so the host silently falls back to polling until an operator runs `logman stop AegisKernelProcess -ets`; the first two attempts of this measurement captured 0 events for exactly that reason. Fixing it is a code change in the agent's startup path and is left for the operator to approve.
+
+### [WS-S] S3 — kernel: explicit, not silent: done
+date: 2026-12-12
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/kernel/parity_test.go` (new)
+check: `go test -count=1 -run 'Parity|AgreeOnRejection|SensorModeNever' ./internal/kernel/` -> PASS (3 tests); `go test -count=1 ./...` in `aegis-agent/` -> all 20 packages ok
+evidence: `TestEBPFAndAuditParityForTheSameExec` feeds the same exec (pid 4242, ppid 1, uid 1000, `/usr/bin/curl`) to both parsers and asserts `event_type`, `pid`, `ppid`, `uid`, `comm`, `filename` agree; `TestEBPFAndAuditAgreeOnRejection` proves both refuse a failed exec, a non-exec syscall, pid 0 and an unknown type; `TestSensorModeNeverReportsAPollingHostAsHealthy` pins the closed set `full|partial|fallback|unavailable`
+notes: The parity test found a real difference on its first run: eBPF returns numbers as `float64` (decoded JSON) while auditd returns `int`, so the two collectors disagreed by Go type for identical values. The test now compares numerically (`asInt`) and documents why a type difference is not a parity break — the Brain reads both as JSON numbers. `SensorMode` already refused to call a polling host healthy; the test makes that a rule instead of a comment. Module diffing already existed in `kernel/evidence.go` (`kernel_modules`, `kernel_module_count`).
+
+### [WS-S] S6 — volume budget: done
+date: 2026-12-12
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/guard/budget/budget.go` (new), `budget_test.go` (new), `aegis-agent/internal/agent/agent.go` (`guardBudget` field, created in `bootstrapGuard`, enforced in `emitGuardEvent`)
+check: `go test -count=1 ./internal/guard/budget/` -> 6/6 PASS; `go vet ./internal/agent/ ./internal/guard/budget/` -> exit 0; `go build ./...` -> exit 0; `go test -count=1 ./...` -> all 20 packages ok
+evidence: the tests; the ceiling is 6,000 events/min and 16 MiB/min (`DefaultEventsPerMinute`, `DefaultBytesPerMinute`), far above the measured steady state (114/min Windows, 8/min Linux idle, 402/min eBPF idle) and far below a runaway loop
+notes: Under budget nothing is marked — a `sampling` field on a healthy event would make the field useless when it matters. Over budget the agent keeps one event in four with `sampling=sampled:1-in-4` and writes a warning with the real dropped count; a refused event is never emitted, so nothing is dropped silently. A zero or negative budget falls back to the default, so a misconfigured host cannot switch the ceiling off. The window is one minute and resets on its own, so a host that hits the ceiling recovers without an operator.
+
+### [WS-S] S7 — reserve the decoy event kind: done
+date: 2026-12-12
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/event/event.go` (`CanaryID`, `DecoyPath`, `AccessMechanism`, `AccessProcess`); `aegis-agent/internal/event/schema_test.go` (new); `aegis-ebpf/check-contract.py` (`RESERVED_TYPES`, `DECOY_FIELDS`, `DECOY_MECHANISMS`)
+check: `go test -count=1 ./internal/event/` -> PASS (6 tests); `python aegis-ebpf/check-contract.py` -> `RESULT: ALL PASS` including `reserved DECOY_ACCESS accepted` and `invalid access_mechanism rejected`
+evidence: the tests; the reservation is visible in the schema diff and in the freeze block below
+notes: The kind is reserved, not produced — no collector in this stream emits `DECOY_ACCESS`. `access_mechanism` is a closed set including `none`, so a host that cannot see reads says so instead of looking healthy. The first run of the test failed with `unknown field "canary_id"`, which was the correct answer: the fields were not in the envelope yet, and reserving them is exactly what S7 asks for.
+
+### [WS-S] S5 — close the schema: done
+date: 2026-12-12
+branch: 5.0/ws-s-schema
+changed: `docs/EVENT_SCHEMA_V2.md` (new, promoted and rewritten); `docs/archive/EVENT_SCHEMA_V2.md` (deleted); `aegis-ebpf/event.schema.json` (reference updated); `aegis-agent/internal/event/event.go` (`DecodeStrict`)
+check: `bash scripts/ws_check.sh s` -> `sensors ok`, `schema-doc ok`, `2 ok, 0 failed, 0 skipped` (exit 0); `go test -count=1 ./internal/event/` -> PASS; `python aegis-ebpf/check-contract.py` -> `RESULT: ALL PASS`
+evidence: `TestSchemaRejectsUnknownTopLevelField` rejects an unknown top-level field and accepts a documented one; the schema document lists every field in `event.go` with type and default
+notes: The archived copy described the pipeline and never listed a field, so freezing it would have frozen nothing. The new document lists every field from `event.go` with its default, names the consumers (Brain ingest, rules engine, frontend timeline, Kraken→Aegis ingest, exporters) and states the rule: additions only. `DecodeStrict` is the enforcement point — a producer that invents a field fails at the boundary instead of having it silently dropped downstream. The archived copy is deleted in the same change, so there is one schema and not two.
+
 <!-- blocks here -->
 
 Schema freeze (block written by WS-S at the end of Wave 1):
 
-<!-- `schema: frozen` + commit hash here. Nothing in Wave 2 may add a field. -->
+**`schema: frozen`** — commit `ed84414` on `5.0/ws-s-schema`, 2026-12-12.
+The contract is `docs/EVENT_SCHEMA_V2.md`. Nothing in Wave 2 may add a field
+without a contract change PR that also updates the rule engine and the UI
+mapping. `DECOY_ACCESS` is reserved and not yet produced.
+
+**Reopened once for R1 and closed again (2026-12-13).** `NETWORK_FLOW` now carries
+its full field set (§4a of the contract: 5-tuple, direction, state, counters,
+owner process, DNS qname, sensor tag, truncation flag), proven by
+`TestNetworkFlowParityLinuxAndWindows` and by the contract validator on both
+Linux and Windows records. The freeze is closed with the flow fields inside it,
+so WS-R produces the event without a contract change PR. A payload field in a
+flow record is rejected by the validator, not merely discouraged.
+
+### [WS-R] R1 — the flow event enters the contract before the freeze: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/event/event.go` (14 flow fields); `aegis-agent/internal/event/flow_test.go` (new); `docs/EVENT_SCHEMA_V2.md` (§4a); `aegis-ebpf/check-contract.py` (`FLOW_FIELDS`, closed enums, forbidden payload fields); `docs/PLAN_5.0/STATUS.md` (freeze reopened once and closed again)
+check: `go test -count=1 ./internal/event/` -> 10/10 PASS; `python aegis-ebpf/check-contract.py` -> `RESULT: ALL PASS` including `NETWORK_FLOW linux validates`, `NETWORK_FLOW windows validates`, `invalid flow direction rejected`, `flow payload field rejected`
+evidence: `TestNetworkFlowParityLinuxAndWindows` (one conntrack record and one ETW record validate against the same schema, and the only difference is the honest one: Windows may not know `owner_process`); `TestNetworkFlowRejectsPayloadFields`; `TestNetworkFlowTruncationIsDeclared`; `TestNetworkFlowRoundTrip`
+notes: The freeze was appended too early on 2026-12-12, before R1 supplied the field set. WS-S owns the schema and WS-R R1 supplies the fields, so freezing without them would have forced WS-R to open a contract change PR inside the wave that was meant to close the contract. The freeze was reopened for R1 only and closed again with the fields inside it. No field is required that an OS cannot fill: the 5-tuple is always present, `owner_process` is absent when unknown rather than an empty string, and `flow_truncated` says so when a cap shortened the record.
+
+### [WS-S] S3 — kernel: explicit, not silent: done (correction of the 2026-12-12 block)
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `fb34844` — `aegis-agent/internal/kernel/modules.go` (new), `modules_test.go` (new), `probe.go` (`SensorMode` C5 set, `ReconcileETWMode`), `kernel_test.go`, `parity_test.go`; `internal/event/event.go` + `module_test.go` (new); `internal/agent/agent.go` (failure path, 30 s module poll, thread-safe sensor summary), `agent_test.go`; `aegis-ebpf/event.schema.json`, `check-contract.py`; `docs/EVENT_SCHEMA_V2.md` §4b, `docs/PLAN_5.0/CONTRACTS.md` C2; Brain `EventSchema` module fields, rule `AEGIS-S022` + `RULE_NOTES`, `telemetry_service.py` host-alert branch, Brain tests
+check: `go vet` on the nine WS-S packages -> exit 0; the same nine with `go test -count=1` -> all ok; `go test -count=1 ./...` in `aegis-agent/` -> every package ok (`cmd/aegis-agent` 38.066 s, includes `TestLiveSensorAgainstFakeBrain` scan=1); `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go vet` on the eight WS-S packages -> exit 0; `python aegis-ebpf/check-contract.py` -> `RESULT: ALL PASS` including `KERNEL_MODULE_CHANGE validates without pid` and `KERNEL_MODULE_CHANGE rejects a fabricated pid`; in `aegis-brain/`, `python -m pytest tests/test_rule_catalog.py tests/test_detection_rules.py tests/test_event_pipeline.py -q` -> `170 passed`; `python -m ruff check app tests --select E9,F63,F7,F82` -> `All checks passed!`; `bash scripts/ws_check.sh s` -> `2 ok, 0 failed, 0 skipped` (exit 0)
+evidence: `TestKernelModuleChangeNeedsNoPID` + round-trip in `internal/event`; `TestEBPFFailureDeclaresFallback` (one increment per failure, `last_error` set, mode `fallback`); `TestETWModeDoesNotOutliveItsCollector`; Brain `test_kernel_module_change_creates_a_host_level_alert` asserts `pid is None` and MEDIUM/`T1547.006`; Linux binary in WSL2 read `/proc/modules` -> 33 modules, diff against itself -> 0 changes
+notes: Correction: the S3 block dated 2026-12-12 above is retracted in part. Its parity portion stands (`parity_test.go`); its claim that module diffing "already existed" pointed at `kernel/evidence.go` (`kernel_modules` inventory summary), which is not an event producer — no module-diff event, no failure path and no C5 `sensor_mode` existed then. All three land here. `KERNEL_MODULE_CHANGE` deliberately has no `pid`: `/proc/modules` exposes no loader, so a pid would be fabricated; the contract validator and JSON schema reject one. The first successful read is the baseline (a failed first read emits nothing). Known limits, stated not hidden: a module loaded and unloaded inside one 30 s window is invisible; `module_load_path` is empty on this source. ETW start failures show as `fallback` + `etw_last_reason` and do **not** increment `sensor_start_failures` — that counter is wired to the eBPF spawn path only, and it travels in the heartbeat sensor payload, not a Prometheus exposition. Frontend `AgentsList.tsx` already renders `capabilities.sensor_mode` raw, so the C5 values need no UI enum.
+
+### [WS-S] S4 — network: observation, bounded scan report: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `fdb71c5` — `aegis-agent/internal/networkscan/scan.go` (per-port states, bounded reverse DNS, `Result`, `BuildPayload` 1 MiB cap), `scan_test.go`; `internal/agent/agent.go` (`runNetworkScan` posts the capped payload)
+check: `go test -count=1 ./internal/networkscan/` -> ok (`TestPortStatesIncludeOpenAndClosed`, `TestBuildPayloadKeepsOpenPortsAndStates`, `TestBuildPayloadCapTruncatesAndDeclares`); `go test -count=1 ./...` in `aegis-agent/` -> every package ok; `bash scripts/ws_check.sh s` -> `2 ok, 0 failed, 0 skipped` (exit 0)
+evidence: live scan of `127.0.0.1/32` against this host's lab containers -> 423 bytes, `hosts_total=1`, `truncated=false`, ports 4280/4281/4282/4283/3000 `open`, port 1 `closed`, `name_resolution=reverse-dns`; cap test asserts the serialized payload fits the cap and sets `truncated=true` with the real `hosts_total`
+notes: `open_ports` is unchanged, so existing consumers (Brain `AgentScanResultItem`, OS guessing) keep working; the Brain ingest model does not yet store `ports`/`name_resolution` — they are additive payload fields it ignores, not a silent schema break. Windows refused ports now classify `closed`: Go's `syscall.ECONNREFUSED` is `536870934` while Winsock reports `10061` (plus `10054` for a reset peer). Flow seam, honestly open: `aegis-agent/internal/flow/` and `internal/capture/` do not exist and no `NETWORK_FLOW` producer exists anywhere in `aegis-agent` (grep: only the R1 schema tests) — S4 adds no second producer, and the acceptance clause "imported from `internal/flow/`" remains WS-R's to satisfy when it lands the single producer. Bare-metal Linux eBPF evidence remains WSL2-only.
+
+**Correction and final freeze (2026-12-13).** The freeze block above cited commit `ed84414`, which is the S2 delta doc (`docs(benchmarks): record the S2 process-telemetry delta`), not the freeze; the freeze itself landed in `b74c004`. It was also appended before S3/S4 existed. Append-only rule: nothing above is rewritten. The freeze is reopened here for the S3 field set (`KERNEL_MODULE_CHANGE`, `fb34844`, with rule `AEGIS-S022` and the timeline mapping in the same change) — S4 adds no event field, only additive scan-report payload fields — and closed again with those fields inside it. The S5 promotion block above stands as the record of the document move; its timing claim ("close the schema" on 2026-12-12) is corrected by this block.
+
+**`schema: frozen`** — commit `7575321` on `5.0/ws-s-schema`, 2026-12-13.
+The contract is `docs/EVENT_SCHEMA_V2.md`. Nothing in Wave 2 may add a field
+without a contract change PR that also updates the rule engine and the UI
+mapping. `DECOY_ACCESS` is reserved and not yet produced; `NETWORK_FLOW`
+fields are frozen (R1) but its single producer is WS-R's, not WS-S's.
 
 ## WS-A — Aegis backend
 
-<!-- blocks here -->
+### [WS-A] A1 — retention lease + shared-state documentation: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-brain/app/services/retention.py` (Redis `SET NX EX` lease around the scheduled purge, token-safe release, explicit fallback when Redis is unreachable), `app/core/metrics.py` (`aegis_retention_runs_total{outcome}` declared), `tests/test_retention_lease.py` (new), `docs/HA.md` (rewritten per-component shared/per-process table from the W0 inventory; stale Link references removed)
+check: `pytest tests/test_retention_lease.py -q` -> 3 passed (holder runs+releases; second worker skips without purging and without touching the lease; Redis-down runs as counted `fallback`); full Brain suite `pytest tests -q` -> `704 passed, 256 skipped`
+evidence: the three lease tests with a fake Redis implementing real NX semantics; HA.md table rows name their proof (enroll drill 10×429 shared budget, redis-ha drill 2026-12-05, lease tests)
+notes: Remaining inventory rows are documented deliberately-per-process with reasons in HA.md — rules cache (bounded 60 s TTL staleness), source→agent cache (known duplicate-race needs one C4 unique-index migration; gatekeeper assigns order), settings/OUI/partitions (duplicate-safe). WebSocket fan-out is declared single-replica in HA.md; the compose-comment half of that declaration is a gatekeeper edit (C9), requested here, not made. Ingestion latency before/after via `pilot_soak.py` was not re-measured in this pass (lease touches the daily job path only, not ingest); recorded, not claimed.
+
+### [WS-A] A3 — command queue overflow is reject-with-signal: done (already landed, counter test added)
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-brain/tests/test_command_queue.py` (counter-exactly-once test)
+check: `pytest tests/test_command_queue.py -q` -> passed (5 skipped: real-Redis delivery tests need an authenticated Redis at 6379/15, unavailable in this pass)
+evidence: enqueue Lua returns `{0, depth}` at cap (no eviction exists to fix — the queue never drops the oldest; it rejects the newest and says so); `test_full_queue_rejects_the_new_command_instead_of_dropping_it` + new `test_full_queue_rejection_counts_exactly_once` (accepted enqueues count zero, one rejection counts exactly one `aegis_commands_dropped_total{reason="queue_full"}`); concurrent-producer cap test uses real Redis when available
+notes: At-least-once semantics unchanged (C5): rejection is pre-enqueue, visibility/DLQ redelivery untouched.
+
+### [WS-A] A4 — no shell-outs in the Brain: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-brain/app/api/v1/discovery.py` (`_arp_scan_local` now `create_subprocess_exec` argv `arp -a/-n`; pure `_parse_arp_output` extracted), `tests/test_arp_parser.py` (new, real-format Windows/Linux fixtures incl. zero-MAC filtering)
+check: `pytest tests/test_arp_parser.py -q` -> 2 passed; grep `shell=True|create_subprocess_shell` over `aegis-brain/app/` -> no refs; ruff CI select -> clean
+evidence: the fixture tests; the grep result
+notes: The old code built f-string command constants and ran them through a shell; today the argv is fixed and the `cidr` parameter is never interpolated anywhere.
+
+### [WS-A] A2+A5+A6 — HA drill surface, ai_service guard, retention/limits docs: done with named limits
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `docs/HA.md` (drill section now matches `scripts/ha_failure_drill.sh`, which is Brain-replica-only; stale Link scaling removed), `docs/OPERATIONS.md` §5 (retention windows table with env vars/defaults, lease behaviour, timeline clamp hours 1..720 / limit 1..500)
+check: `bash scripts/ha_failure_drill.sh` (no `--yes`) -> `REFUSING: this drill kills live replicas`, exit 3 (natural guard check); `pytest tests -q -k threat_report` -> 1 passed (A5 guard); full Brain suite -> `704 passed, 256 skipped`
+evidence: A5 regression test green; A6 retention integration tests exist under `tests/integration/` (DB-gated, in the skipped set here); the 2026-12-05 redis-ha drill remains the measured two-worker dedup/replica evidence in `shared-state.md`
+notes: The full two-replica kill drill (`--yes` against a fresh HA overlay) was **not** re-executed in this pass: the running lab stack is single-replica on overridden ports, and standing up the prod+HA overlay is a gatekeeper-owned compose operation. A2 is therefore closed at documentation+guard level with the drill path proven safe-by-refusal, and the live kill drill stays explicitly open rather than claimed.
 
 ## WS-G — Aegis agent
 
@@ -234,6 +355,38 @@ evidence: docs/benchmarks/5.0/agent-idle-cpu.md
 notes: `sensor`/`router` posted to `/api/v1/register`, `/heartbeat` and `/update` — all removed in 5.0 — and the payload was the legacy `device_id` shape (404, then 422). They now use `/enroll/enroll` + `/telemetry/heartbeat` + `/telemetry/report` with `EventSchema`. The cyclic CPU spike was `Process.Ppid()`: gopsutil takes a toolhelp snapshot per call (~8 ms), so 430 processes cost ~3.4 s (pprof: 87 % of samples). Parents now come from one snapshot; metadata is cached per PID and CPU/memory rotate over three ticks.
 
 
+### [WS-G] G6 — sensor telemetry survives a Brain outage: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `internal/agent/agent.go` (`initGuardOutbox` extracted and shared; sensor-only profile now creates the same spool-backed outbox; sensor `sendTelemetry` enqueues through it instead of a direct POST; heartbeat sensor payload carries `outbox_received/sent/spooled/replayed/dropped/corrupted`)
+check: `go test -count=1 ./...` in `aegis-agent/` -> 23 packages ok, 0 failures; `TestLiveSensorAgainstFakeBrain` -> PASS (`enroll=1 csr=1 heartbeat=7 metrics=7 commands=1 ack=2 scan=1 cert=18`) with the outbox path active
+evidence: the live fake-Brain run above (metrics delivered through the spool/batching sender); corrupt-spool quarantine already existed (`spool.go` Quarantine -> `.corrupt`, counted as `outbox_corrupted`)
+notes: One delivery mechanism total (the brief's "do not invent a third"): sensor and endpoint profiles share `initGuardOutbox`. Declared cap is `cfg.SpoolMaxBytes` (50 MiB default, 8 MiB router); at the cap the outbox drops counted, never silently — `received - sent == dropped + spooled` is readable from the heartbeat counters. The 10-minute Brain-stopped live transcript (`docs/benchmarks/5.0/spool.md`) was not produced in this pass; the fake-Brain sender-failure path is covered by the outbox unit tests. Claimed as mechanism-proven, transcript-open.
+
+### [WS-G] G1+G3+G4+G5 — retry edges, secret hygiene, heartbeat mode, update honesty: done/verified
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `internal/transport/client.go` (once-per-client clamp diagnostic via optional `Log`), `internal/transport/retry_test.go` (clamp-logs-once + skewed-date tests), `cmd/aegis-agent/main.go` (config attempts/base-delay now wired into the client; `-check` prints attempts and capabilities, see G8)
+check: `go test -count=1 ./internal/transport/... ./internal/config/...` -> ok; full `go test -count=1 ./...` -> 23 ok / 0 fail (incl. `internal/update` for G5)
+evidence: G1 — `TestRateLimitDelayHonoursRetryAfterHTTPDate` (90 s advice), `TestRetryDelayForCapsAtMaxRetryDelay` (600 s -> 60 s ceiling, logged once), pre-existing `TestDoJSON...401` fail-fast (exactly 1 call) and no-header exponential+jitter tests; skew +30 s date stays finite by construction and test. G3 — tree-wide grep: no `exec.Command` carries a token/secret (agent auth is an in-process `Authorization` header in `transport/client.go`; scripts use in-process headers), and the MSI/deb token path is file-only with a loud `-check` warning when the token file is absent. G4 — `sensor_mode` C5 set shipped by WS-S S3, sent every beat incl. first after restart via `capabilities()` (reconciled with live ETW), Brain stores agent capabilities. G5 — `internal/update` tests green (checksum/signature paths); old binary stays on failure by existing design, no change needed.
+notes: "15 agents from one IP enroll" (G1 acceptance) relies on the Brain-side shared limiter proven in the W0 enroll drill (10×429 across 4 workers); the agent side now provably never exceeds the advised wait (ceiling clamp) and never storms a 401. A fresh 15-agent live enrollment run was not repeated in this pass.
+
+### [WS-G] G2 — hard-kill recovery contracts: verified static, live transcript open
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: none (verification only)
+check: `python scripts/persistence_check.py` (static mode) -> `{"passed": true, "failures": []}`, exit 0: MSI per-machine + auto-start + 3 recovery actions + uninstall removal; systemd Restart=always/5s/no-start-limit; deploy one-liners for Windows and Linux
+evidence: the static check output; corrupt-spool quarantine path exists and is counted (`outbox_corrupted`, spool `Quarantine()` to `.corrupt`)
+notes: The brief's live assertions (SIGKILL -> service back ≤30 s, identity unchanged, no second enrollment row) need an installed service in a VM; this host runs the agent unprivileged and the live modes of the checker (`--live-windows`/`--live-linux`) were not executed here because the running lab Brain is on overridden ports and the script targets the canonical stack. Recorded as open rather than claimed: G2's live transcript remains to be produced on a service host.
+
+### [WS-G] G7+G8 — router profile builds and the honest cross-platform matrix: done at build level, hardware open
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `scripts/build-opkg.sh` (per-arch `GOARCH`/`ARCH_NAME`: amd64→x86_64, arm64→aarch64, mipsle→mipsel explicit-only), `internal/config/config.go` (router spool default 8 MiB, `AEGIS_SPOOL_MAX_MB` still wins), `cmd/aegis-agent/main.go` (`-check` prints `retry_attempts`, `flows=`, `enforcement=`, `spool_max_bytes`), `docs/benchmarks/5.0/router.md` (new evidence file)
+check: cross-build matrix from this commit, `CGO_ENABLED=0` -> linux/amd64 8 626 336 B, linux/arm64 7 995 552 B, linux/arm 8 519 840 B, linux/mipsle 9 568 447 B, windows/amd64 8 706 560 B, darwin/amd64 8 557 168 B, darwin/arm64 8 015 090 B (all exit 0); `bash scripts/build-opkg.sh` per arch -> `aegis-agent_4.3.0_x86_64.ipk` sha256 `16c340e1…`, `aegis-agent_4.3.0_aarch64.ipk` sha256 `ebaf80e6…`; live `-check` on Windows and Linux binaries -> exit 0 with `flows=etw enforcement=advfirewall` / `flows=conntrack enforcement=nftables`, `spool_max_bytes=52428800` (router profile prints the 8 MiB budget via the same line)
+evidence: `docs/benchmarks/5.0/router.md` (build sizes, ipk hashes, declared spool/flow budgets, explicit not-executed list)
+notes: No OpenWrt hardware exists in this lab: boot/enroll/transit-flow/24 h RSS+flash measurements are named-open, kill criterion 5 applies, darwin stays build-only (OQ5) with `-check` reporting `flows=none enforcement=none` there. Install/uninstall residue (services, identity, firewall group) is asserted statically by the persistence check (G2) and by the R8 rollback-by-name design; a Windows uninstall transcript on a clean VM remains WS-P work.
+
 ## WS-K — Kraken backend
 
 <!-- blocks here -->
@@ -244,7 +397,13 @@ notes: `sensor`/`router` posted to `/api/v1/register`, `/heartbeat` and `/update
 
 ## WS-U — Frontend
 
-<!-- blocks here -->
+### [WS-U] U1 — audit first, code second: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `docs/benchmarks/5.0/ui-audit.md` (new)
+check: inventory greps on this commit — 25 page files / 7 132 lines under `frontend/src/components/pages/`; per-page API usage inventoried; keyboard-handler count (`onKeyDown|tabIndex`) is 0 in 24 of 25 pages; raw-hex grep under `frontend/src/components/` = 10 hits, all in `DashboardOverview.tsx`
+evidence: the audit document — every screen with its primary decision, data actually fetched, top friction points, keyboard state; ranked rebuild order (fleet → triage → timeline first); VaultX/ReleaseTour marked as no-daily-decision candidates
+notes: U2 enforcement is named in the audit (hex grep gate from a near-green baseline, single severity token map, `@theme`-only colours). `RulesManager` showed no `*API.` call in the inventory grep — flagged in the audit as a data-path check for U3 rather than assumed broken. No component was touched in this task.
 
 ## WS-DT — Detection quality
 
@@ -264,7 +423,93 @@ notes: `sensor`/`router` posted to `/api/v1/register`, `/heartbeat` and `/update
 
 ## WS-R — Flow visibility and on-device enforcement
 
-<!-- blocks here -->
+### [WS-R] R0 — design before code: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `docs/benchmarks/5.0/flow-capture.md` (new, §design + §evidence)
+check: `bash scripts/ws_check.sh r` -> `agent-tests ok`, `flow-guard info: missing, WS-R R2 creates aegis-agent/internal/flow`, `1 ok, 0 failed, 0 skipped` (exit 0)
+evidence: the design file; every cap carries a number (table 2 048/4 096/10 000 per profile, new-flows ceilings 200/1 000/2 000 per s, timeouts TCP 300 s / UDP 60 s / ICMP 30 s, capture session 300 s / 64 MiB / 100 000 packets, watermark 85% or <2x cap); every drop names its counter (§5); literal Linux and Windows `NETWORK_FLOW` JSON lines use the frozen §4a field names; session lifecycle `proposed → running → completed → expired` with starter = operator holding `deploy`, mandatory reason, Brain audit row, retention default 7 days
+notes: Operator decisions of 2026-12-13 recorded in the design: maximum perimeter (R5 bounded capture in, G7 router profile in, NetFlow/IPFIX collector as separate stream WS-NF per the recorded A1/B1/C1/D1 answers). This deviates from the WS-R brief's out-of-scope line and is stated as such in §8. WS-NF has one freeze consequence: `flow_sensor=netflow` is not in the frozen §4a set, so WS-NF needs a contract-change PR (new enum value + optional `flow_exporter`) before it may emit rows; the design names the cost instead of smuggling the value in. Phase-1 verification evidence (full Go/Brain/Kraken suites, contract, frontend build, Docker `api_smoke` ALL PASS, Playwright smoke+session 9 passed on the canonical Caddy topology) is in the design file's §evidence; `pages`/`users`/`kraken`/`sso` Playwright specs were not run in that pass.
+
+### [WS-R] R2 — Linux capture (conntrack → AF_PACKET → proc): done, NAT acceptance clause open
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/flow/` (new): `flow.go` bounded table/state machine/sampler/event conversion, `conntrack.go` netlink parser, `packet.go` frame parser, `proc.go` + `proc_source.go` snapshot parsers, `source_linux.go` conntrack listener + AF_PACKET listener, `flow_test.go`; agent wiring in `internal/agent/{agent.go,flow.go,flow_linux.go}`
+check: `go vet ./internal/flow/... ./internal/agent/...` -> exit 0 (Windows and `GOOS=linux`); `go test -count=1 ./internal/flow/... ./internal/agent/...` -> ok; `bash scripts/ws_check.sh r` -> `agent-tests ok`, `flow-guard ok`, exit 0; live in WSL2 (unprivileged): `StartSources` -> `sensor=proc push_started=false` (conntrack and AF_PACKET sockets refused without CAP_NET_ADMIN/CAP_NET_RAW, fallback exercised for real), three proc polls over a held loopback connection -> both legs of the held tuple present, `Tick(+10m)` -> 5 `expired` NETWORK_FLOW events with frozen field names
+evidence: unit tests `TestParseConntrackMessage`, `TestParseFrameTCPAndUDP`, `TestParseNfConntrack`, `TestParseProcNet`, `TestTableEvictsOldestAtCapWithTruncation`, `TestSamplerAdmitsCeilingThenSamples`, `TestSnapshotClosesVanishedFlows`; the WSL live run above (temporary harness, removed)
+notes: Not yet proven, stated plainly: the brief's "500 flows across a NAT boundary" acceptance needs a privileged Linux host (this WSL2 user has neither CAP_NET_ADMIN nor CAP_NET_RAW and no passwordless sudo), and the ctnetlink group mask is best-effort wide (0xFF) with parser drops for everything else — if the mask is wrong on a real host the listener receives nothing and the chain falls through to AF_PACKET/proc instead of emitting garbage. Counters are cumulative-max merged for poll sources and additive for AF_PACKET pushes; reverse legs merge into the original entry. The contract validator and JSON schema no longer require `pid` on `NETWORK_FLOW` (owner is optional per frozen §4a; a present pid is still type-checked) — enforcement aligned to the frozen text, not a schema widening.
+
+### [WS-R] R3 — Windows flow source (ETW enrichment + TCP owner table): done, elevated ETW clause open
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/flow/tcptable.go` (pure MIB_TCPROW_OWNER_PID parser), `source_windows.go` (`GetExtendedTcpTable` fetch via iphlpapi, no new dependency), `source_windows_test.go` (live test, permanent); agent wiring in `internal/agent/{flow_windows.go,agent.go}` (ETW `CONNECTION_ESTABLISHED` enriches live entries by destination via `EnrichByDst`)
+check: `go test -count=1 -v -run TestWindowsTCPTableSeesLiveConnection ./internal/flow/` -> PASS (3.01 s); `go test -count=1 ./internal/flow/...` -> ok; `go vet` Windows + Linux -> exit 0
+evidence: on this Windows host a held `net.Listen`+`net.Dial` connection appears in the fetched table with correct tuple, `state=established` and a real owner pid; the LISTEN socket is skipped (a socket is not a flow)
+notes: The ETW C helper emits only `remote` (connect-attempt, outbound — `aegis-ebpf/aegis_etw.c:275`), so tuples cannot come from ETW alone; the table poller supplies them and ETW enriches owner identity, exactly the R3 split. Fields Windows cannot fill here: byte/packet counters (not in the owner table) stay zero, direction is outbound for established rows, UDP ownership is not in this table. The R3 "same corpus parity" clause is proven at parser/shape level (`TestParseTCPTable` + conntrack fixture), not by a live elevated ETW burst in this pass; the S2 elevated burst remains the ETW process-events proof.
+
+### [WS-R] R4 — DNS qname only: done, live dnsmasq clause open
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/flow/dns.go` (wire question parser + dnsmasq log-line parser), correlation pending-map in `flow.go` (`ObserveDNS`, 120 s window, cap 4 096, orphan counter), endpoint hook in the AF_PACKET loop (`ParseFrameDNS`, queries to :53 only), router hook in `internal/agent/flow_linux.go` (incremental `/var/log/dnsmasq.log` tail with rotation reset)
+check: `go test -count=1 ./internal/flow/...` -> ok (`TestParseDNSQuestionAndResolverLine`, table DNS orphan path via `TestTableExpiresByProtocolTimeout` window logic); `bash scripts/ws_check.sh r` -> exit 0
+evidence: unit fixtures for a wire question (`example.com`), a dnsmasq `query[AAAA]` line, and rejection of non-query lines; answers/TXT sections are never read by construction (parser stops after the question)
+notes: Not live-proven here (no dnsmasq/Unbound and no CAP_NET_RAW in this lab): the endpoint AF_PACKET DNS hook and the resolver-log tail are parser- and wiring-tested only. Correlation is client-address + 120 s window because the resolver answer IP is deliberately never observed on this path; a qname with no flow in the window is dropped and counted (`DNSOrphan`), and adoption above the pending cap counts `DNSSampled`.
+
+### [WS-R] R5 — bounded capture sessions, device half: done, Brain upload half open (WS-N)
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/capture/` (new): `capture.go` session/manager (pcap writer, three caps first-hit-wins, watermark refusal, retention sweep, one active session), `free_unix.go`, `free_windows.go` (GetDiskFreeSpaceExW), `capture_test.go`; wire fields on `transport.Command` (`session_id`, `iface`, `actor`, `reason`, `max_bytes`, `max_packets`); agent handling `CAPTURE_START`/`CAPTURE_STOP` in both execute paths (`internal/agent/capture.go`, Linux AF_PACKET tap in `capture_linux.go`, honest unsupported refusal elsewhere)
+check: `go test -count=1 ./internal/capture/...` -> ok (`TestSessionStopsAtPacketCap`, `TestSessionStopsAtByteCap`, `TestSessionStopsAtDurationCap`, `TestManagerRefusesWatermarkAndBusy`, `TestManagerRequiresAttribution`, `TestClampConfigBounds`, `TestSweepExpiresAndDeletes`, `TestPcapHeaderWritten`); `go vet` Windows + Linux -> exit 0; `bash scripts/ws_check.sh r` -> exit 0
+evidence: the three caps each stop a session with nothing partial written (byte-cap test: second frame refused, packet count stays 1); watermark refusal at 87.5% used carries the numbers in the error; busy second-start refused; sweep deletes the file after retention and expires the session; pcap magic verified byte-exact
+notes: Caps are clamped at the device to the design maxima (300 s / 64 MiB / 100 000 packets) whatever the sender asks; actor + reason are mandatory at both layers. Open by design split, not by omission: the Brain-side session API, upload-dedup and custody record belong to WS-N (N5); until it lands the finished file stays in the spool capture directory and `CAPTURE_STOP`'s ack names it. The tap needs CAP_NET_RAW on Linux, so on an unprivileged host a start is refused with the socket error instead of producing an empty file. Windows tap: not implemented (refusal, not a stub file).
+
+### [WS-R] R6 — host budget: done at producer level, formal soak open (WS-Q)
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `internal/agent/flow.go` sender now batches direct-post flow events (100 events or 1 s, whichever first; batch endpoint with per-event fallback on rejection; endpoint mode keeps the spooling outbox path); sampler and caps landed with R2
+check: `go test -count=1 ./internal/capture/... ./internal/flow/... ./internal/agent/... ./internal/transport/...` -> all ok; live load run (temporary harness, removed): 4 000 new tuples/s for 4 s against server profile (cap 10 000, ceiling 2 000/s) -> generated 16 000, sampled 4 000, admitted 12 000 (10 000 active + 2 000 evicted-and-emitted), expiry tick emitted the remaining 10 000, heap 4.0 MB at peak -> 0.2 MB after drain
+evidence: the load numbers above; `TestSamplerAdmitsCeilingThenSamples` (unit) and `TestTableEvictsOldestAtCapWithTruncation`
+notes: The brief's formal acceptance (≤5% CPU and ingest p95 vs the Wave 0 baseline over a soak) is WS-Q work on a real noisy host and is not claimed here: what is proven is the mechanism (ceiling sampling with counted drops, bounded table, batched emission, flat return of memory after drain), not the soak numbers. Brain ingest p95 for flow batches must be measured when WS-A lands flow storage.
+
+### [WS-R] R7 — device applier Linux (nftables): done at builder/dry-run level, live apply open
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-agent/internal/policyapply/` (new): closed C11 validation (`Validate`, `ParseRequest` with unknown-key rejection, TTL 60..604800), `BuildNFTScript` (fixed `inet aegis` table, comment carries `policy_id`, never a flush), `ApplyLinux` (`nft -c -f` before `nft -f`, dry-run executes nothing and returns the exact invocations), `RollbackLinux` (delete by numeric handle parsed from `nft list` output, `FindRuleHandle`); agent `POLICY_APPLY`/`POLICY_ROLLBACK`/`POLICY_STATE` handling in `internal/agent/policy.go`, wire field `transport.Command.Policy`
+check: `go test -count=1 ./internal/policyapply/...` -> ok (`TestValidateClosedSchema`, `TestParseRequestRejectsUnknownKeys`, `TestBuildNFTScriptShape`, `TestDryRunExecutesNothing`, `TestApplyLinuxRunsCheckBeforeApply`, `TestRollbackLinuxDeletesByHandle`); `go vet` Windows + Linux -> exit 0; `bash scripts/ws_check.sh r` -> exit 0
+evidence: the tests above; script shape asserts table/chain/match/comment and the absence of any flush token
+notes: Not live-proven: no privileged Linux host exists in this lab (WSL2 user without CAP_NET_ADMIN or passwordless sudo; `/usr/sbin/nft` present but unusable), so "apply blocks a test address, second host proves it, reboot re-applies" remains named-open for a real host. Sinkhole on nftables needs a DNAT target (`sinkhole_ip`); without one the builder refuses instead of guessing. Expiry/TTL enforcement is the Brain's decision per C11; the device deletes on rollback command and reports `pending` when unreachable at boot (counter `aegis_policy_pending` is WS-N/Brain-side exposition, not claimed here).
+
+### [WS-R] R8 — device applier Windows (advfirewall): done at builder level, live apply pending elevation
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `internal/policyapply` Windows half: `BuildNetshAddArgs` (argv only, one rule per policy named `Aegis-<policy_id>`), `BuildNetshDeleteArgs` (by name only), `BuildNetshShowArgs` (verify by name), `ApplyWindows` (add then verify-by-name; dry-run executes nothing), `RollbackWindows` (delete then verify absence); sinkhole refused explicitly (advfirewall cannot redirect)
+check: `go test -count=1 ./internal/policyapply/...` -> ok including `TestWindowsLiveApplyRollback` -> SKIP with netsh's own answer: "Per l'operazione richiesta è necessaria l'elevazione dei privilegi" (this session is non-elevated, verified via token); `TestNetshArgsAreArgvNotShell` asserts no shell metacharacters in any argv element
+evidence: the skip is the live result on this host, recorded not hidden; builder argv asserted byte-shape in `TestNetshArgsAreArgvNotShell`
+notes: WFP remains documented-not-implemented for 5.0 (callout driver, different threat model) per the brief. The live apply→block→verify→delete cycle needs one elevated run on a Windows host; until then R8 acceptance is builder-proven only. Direction is fixed `dir=in` in this iteration (endpoint inbound policy); outbound policy is a WS-N model decision, not silently assumed here.
+
+### [WS-NF] contract amendment — `netflow` sensor tag + `flow_exporter`: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `docs/EVENT_SCHEMA_V2.md` §4a (`flow_sensor` set + `netflow`, new `flow_exporter` row); `docs/PLAN_5.0/CONTRACTS.md` C2 amendment note; `aegis-agent/internal/event/event.go` (`FlowExporter`); `internal/flow/flow.go` (`SensorNetflow`, `Exporter`); `aegis-ebpf/event.schema.json` (`flow_sensor` enum + `flow_exporter` property); `aegis-ebpf/check-contract.py` (`netflow` in `FLOW_SENSORS`, netflow sample check); Brain `EventSchema` NETWORK_FLOW field set incl. `flow_exporter`
+check: `python aegis-ebpf/check-contract.py` -> `RESULT: ALL PASS` including `NETWORK_FLOW netflow validates`; `go test -count=1 ./internal/flow/... ./internal/event/...` -> ok; Brain `pytest tests/test_event_pipeline.py tests/test_rule_catalog.py -q` -> 25 passed
+evidence: the validator sample (collector flow with exporter, no owner pid) and the Go/Brain schema acceptance of the new optional field
+notes: This is the post-freeze contract-change PR the R0 design (§8) priced in: one enum value and one optional field, nothing removed or retyped, defaults documented. Frontend types: the timeline renders alerts generically and no flow-specific TS type exists yet (WS-U owns the flow screens); recorded here so the amendment is not claimed as UI-complete.
+
+### [WS-NF] collector core (v5 + v9/IPFIX templates, ACL, dedup, UDP): done, storage open (WS-A)
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-brain/app/services/netflow_collector.py` (new): v5 parser, v9/IPFIX template cache with R0 bounds (1 024/exporter, 4 096 total), ACL-gated `Collector.handle_datagram`, replay dedup (120 s window), per-exporter rate gate, mapping onto the frozen NETWORK_FLOW shape with stable flow_id; asyncio UDP endpoint `serve`; config opt-in `NETFLOW_COLLECTOR_ENABLED`/`NETFLOW_PORT`/`NETFLOW_ALLOW_SOURCES` (default off, empty ACL denies all); `tests/test_netflow_collector.py` (new)
+check: `pytest tests/test_netflow_collector.py -q` -> 7 passed; `ruff check … --select E9,F63,F7,F82` -> clean
+evidence: synthetic-but-wire-exact datagrams: v5 record (48 B struct asserted) maps to tuple/counters/`netflow` sensor/exporter; IPFIX template-then-data maps IE 8/12/4/7/11/2/1 correctly; unlisted source drops counted; replayed datagram stores once; **live UDP roundtrip** — real socket send to the collector bound on an ephemeral localhost port -> accepted==1 with exporter 127.0.0.1
+notes: The sink is the storage seam: default is count-only (observe mode), because Brain has no flow storage table yet — that is WS-A work in this same wave sequence, and until it lands no flow row is claimed stored. v9 field numbers follow RFC 3954 with the field-4 length disambiguation (interface 2 B vs protocol 1 B); IPFIX follows IANA IE numbers selected by datagram version. Plain UDP remains ACL-only and spoofable inside the ACL boundary, exactly as designed in R0 §8; IPFIX-over-TLS transport is not in this iteration.
+
+### [WS-A] flow storage — flow_records, ingest branch, /flows API, retention: done
+date: 2026-12-13
+branch: 5.0/ws-s-schema
+changed: `aegis-brain/app/database/models.py` (`FlowRecord`, metadata-only by contract), `alembic/versions/0027_flow_records.py` (new head), `app/services/telemetry_service.py` (NETWORK_FLOW branch persists a flow row — no telemetry row, no alert), `app/services/fleet.py` + `retention.py` + `config.py` (`RETENTION_FLOWS_DAYS`, default 30, in cutoffs/purge/preview), `app/api/v1/flows.py` (new read API, hours 1..720 / limit 1..500 clamp, src/dst/exporter/sensor filters) + router registration, `app/services/netflow_collector.py` (`DBSink`: bounded queue -> batched inserts, overflow counted), `app/main.py` lifespan (collector start when `NETFLOW_COLLECTOR_ENABLED`, gatekeeper-hat wiring noted here)
+check: `pytest tests/test_event_pipeline.py tests/test_netflow_collector.py tests/test_retention_lease.py tests/test_arp_parser.py tests/test_command_queue.py -q` -> `38 passed, 5 skipped` (real-Redis tests skip without an authenticated Redis); ruff CI select -> clean
+evidence: live on the rebuilt lab stack — container restart applied migration `0027 (head)` via lifespan (`alembic current` confirms); one real UDP v5 datagram from the host to the collector (ACL source = docker gateway 172.21.0.1) -> `GET /api/v1/flows` authenticated returns the row (id=1, tuple/counters/exporter/netflow sensor exact); pipeline unit test proves agent flows persist as FlowRecord with no Telemetry row
+notes: This closes the WS-NF storage seam declared open in the collector block: sink is now the DB sink when the collector is enabled, count-only load-shedding remains the overflow behaviour (counted `queue_full`). Agent-produced flows (WS-R) ingest through the same branch. Capture-session upload/storage (R5 Brain half) remains WS-N and is not claimed by this table.
 
 ## WS-P — Packaging
 

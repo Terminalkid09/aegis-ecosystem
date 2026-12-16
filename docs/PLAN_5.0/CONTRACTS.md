@@ -36,13 +36,26 @@ rule-engine mapping in the same change.
 
 **Wave 1 is the only window in 5.0 for additive schema change** (WS-S, plus
 Kraken's ingest needs, plus the `NETWORK_FLOW` kind that WS-R R1 defines, plus
-the `DECOY_ACCESS` kind that decision 9 reserves and WS-H implements in Wave 2).
-`DECOY_ACCESS` carries `canary_id`, `decoy_path`, `access_mechanism`
-(`audit-4663 | etw-file | open-inotify`) and `access_process`, all optional with
-documented defaults. It closes when WS-S appends `schema: frozen` to
-`STATUS.md`. After that, the UI is built on a contract that no longer moves: a
-later addition needs WS-S, WS-A, WS-DT and WS-U in the same PR, with the schema
-document and the frontend types updated together.
+the `KERNEL_MODULE_CHANGE` host event that WS-S S3 adds for `/proc/modules`
+diffing, plus the `DECOY_ACCESS` kind that decision 9 reserves and WS-H
+implements in Wave 2). `DECOY_ACCESS` carries `canary_id`, `decoy_path`,
+`access_mechanism` (`audit-4663 | etw-file | open-inotify`) and
+`access_process`, all optional with documented defaults. `KERNEL_MODULE_CHANGE`
+carries `module_name` and `module_action` (`added | removed`) plus the optional
+`module_load_path`, `module_count` and `provenance`; it deliberately has **no
+`pid`**, because `/proc/modules` does not expose the loader. Its rule-engine and
+timeline mappings ship in the same change. It closes when WS-S appends
+`schema: frozen` to `STATUS.md`. After that, the UI is built on a contract that
+no longer moves: a later addition needs WS-S, WS-A, WS-DT and WS-U in the same
+PR, with the schema document and the frontend types updated together.
+
+**Amendment (2026-12-13, WS-NF):** the `NETWORK_FLOW` collector stream adds
+`netflow` to the `flow_sensor` closed set and one optional field
+`flow_exporter` (exporter host/IP, absent for agent flows). Operator
+decision recorded before the freeze (A1/B1/C1/D1) and designed in R0 §8;
+the implementing change updates the schema document, the Go envelope, the
+JSON schema, the contract validator and the Brain ingest model together.
+No other field moves.
 
 Consumers: Brain ingest, Kraken→Aegis ingest, frontend timeline, rules engine,
 exporters.

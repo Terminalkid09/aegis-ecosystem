@@ -1,32 +1,40 @@
 # High availability — runbook (audit P4)
 
-## Verified code state (multi-replica safe)
+Rewritten 2026-12-13 (WS-A A1/A2) from the closed inventory in
+`docs/benchmarks/5.0/shared-state.md`. Every row below states whether
+the component is shared between Brain workers/replicas or deliberately
+per-process, and names the test or drill that proves the claim. There
+is no "unknown" column left; known races are written down as races.
 
-- **Event dedup**: Redis SETNX + in-memory LRU (`event_dedup.py`); two consumers
-  do not duplicate alerts.
-- **Ingest rate limit**: Redis-first with local fallback (`rate_guard.py`).
-- **JWT blacklist / correlation / anomaly**: shared through Redis.
-- **SEQ tracker**: per-worker memory; with two consumers, gaps can be counted
-  twice (metrics only, never data loss). Accepted and documented.
-- **Redis consumer**: `BRPOPLPUSH` + processing + DLQ; killing a worker with
-  `-9` requeues at boot, with no loss.
-- **Commands**: Brain and Link use atomic claim, processing list, visibility
-  timeout, idempotent ack and DLQ. The guarantee is at-least-once: a crash
-  between execution and ack can duplicate the action; it is not exactly-once.
-  **AP-122 and AP-123 are PASS in the 4.3 release gate**: the Link check+push is
-  atomic, the 50k boundary is measured, and the restart test recovers a claimed
-  command with a second delivery attempt. The at-least-once boundary remains a
-  design property, not a failure.
+## Component state: shared or per-process
+
+| Component | State | Proof / reason |
+|---|---|---|
+| Event dedup (`event_id`) | **Shared** via Redis SETNX, in-memory LRU only as fast path | `tests/test_event_pipeline.py`; redis-ha drill 2026-12-05 (`docs/benchmarks/5.0/raw/redis-ha-drill.json`): same `event_id` on two workers stored once, replica loss lost no accepted event |
+| Ingest rate limit | **Shared** via Redis (slowapi storage) | Enroll drill in `shared-state.md`: 20 concurrent enrollments on 4 workers -> exactly 10×429, i.e. one shared 10/min budget, not four |
+| JWT blacklist, correlation, anomaly features | **Shared** through Redis | Existing Redis-backed paths; per-worker copies are fast paths only and revocation is re-checked against the DB/Redis on every request |
+| Agent secret cache (`_AGENT_SECRET_CACHE`) | Per-process, duplicate-safe | Pure fast path around Argon2; revocation is checked on every request, so a worker that never saw a revoke still denies the token |
+| Rules list cache (`_rules_cache`, TTL 60 s) | Per-process, **deliberate bounded staleness** | A write invalidates only the serving worker; others converge within 60 s. Bounded and visible (worst case: stale rules for one TTL), documented here instead of silently wrong forever. Moving invalidation cross-worker (Redis pub/sub) is future work, not a correctness hole today |
+| Source→agent cache (`_SOURCE_AGENT_CACHE`) | Per-process, **known race** | Two workers can both miss and both create a synthetic agent for one source name. Closing this needs a unique index on the synthetic source name (one C4 migration, gatekeeper assigns order) — recorded here as an open item, not smoothed over |
+| App settings cache (`_TG_CACHE`) | Per-process, duplicate-safe | Read-mostly; writes invalidate the writer, others converge on next read; no security decision rests on a cached value without a DB check |
+| OUI vendor table (`_OUI_CACHE`) | Per-process, identical | Static table loaded per worker; every copy is the same data |
+| SIEM partition flags (`_partitions_ready`) | Per-process, duplicate-safe | Caches a DB fact; a miss costs one idempotent re-check |
+| Retention purge scheduler | **Once per deployment** via Redis lease (`SET NX EX`, token-safe release) since WS-A A1 | `tests/test_retention_lease.py`: holder runs+releases, second worker skips, Redis-down runs anyway as counted `fallback`. Outcome series: `aegis_retention_runs_total{outcome}` |
+| Background consumers (ingest pipeline workers) | Per-process by design | Each worker must consume independently; sharing them would serialise ingestion |
+| SEQ gap tracker | Per-worker memory, metrics only | With two consumers gaps can be counted twice; never data loss. Accepted and documented |
+| WebSocket live fan-out | **Single-replica only** | Declared, not proven multi-replica. Run one Brain replica where live push matters, or accept per-replica streams. (Compose comment update requested from gatekeeper under C9.) |
+| Commands | **Shared** via Redis atomic claim + processing list + visibility timeout + DLQ | At-least-once (C5): crash between execution and ack can duplicate the action; idempotent ack, never exactly-once. Overflow is an explicit `queue_full` rejection counted once (`aegis_commands_dropped_total{reason}`), never a silent eviction — `tests/test_command_queue.py` |
 
 ## Scaling (same host, available today)
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
-  -f docker-compose.ha.yml up -d --scale aegis-brain=2 --scale aegis-link=2
+  -f docker-compose.ha.yml up -d --scale aegis-brain=2
 ```
 
-Caddy balances through DNS round-robin on `aegis-brain`/`aegis-link` (no
-Caddyfile change). Verify `GET /health/ready` on both and `docker compose ps`.
+Caddy balances through DNS round-robin on `aegis-brain` (no Caddyfile
+change). Verify `GET /health/ready` on both replicas and
+`docker compose ps`.
 
 ## True production (multi-host, still to do)
 
@@ -34,7 +42,7 @@ Caddyfile change). Verify `GET /health/ready` on both and `docker compose ps`.
    verified encrypted backups (purge already requires them).
 2. **Redis Sentinel or Cluster** and `REDIS_URL` on the Brain pointing to the
    VIP.
-3. **Brain/Link on 2+ nodes** (Swarm/K8s or Compose on separate hosts) with
+3. **Brain on 2+ nodes** (Swarm/K8s or Compose on separate hosts) with
    Caddy configured for both upstreams.
 4. **Shared backup directory** (`BACKUP_DIR` on a shared volume/S3).
 5. **Alerts**: `sendFailed>0`, growing DLQ, `not_ready`, p99 latency.
@@ -47,10 +55,16 @@ After starting the HA overlay, run the guarded same-host drill:
 ./scripts/ha_failure_drill.sh --yes
 ```
 
-It kills one Brain and one Link replica, requires both to return to two running
-replicas and readiness to recover, and writes `dist/drills/ha-*.json`. It records
-Postgres and Redis failover as **NOT_TESTED_SINGLE_HOST**. See
-[PRODUCTION_VALIDATION.md](PRODUCTION_VALIDATION.md) for the full boundary.
+It kills one of two Brain replicas, requires the service to return to
+two running replicas and readiness to recover, and writes
+`dist/drills/ha-*.json`. The script refuses to run without `--yes`
+(exit 3) and without 2 replicas (exit 2). It records Postgres and
+Redis failover as **NOT_TESTED_SINGLE_HOST**. See
+[PRODUCTION_VALIDATION.md](PRODUCTION_VALIDATION.md) for the full
+boundary. A full two-replica kill run against a fresh HA overlay was
+not re-executed in the 2026-12-13 WS-A pass (the lab stack is a
+single-replica stack on overridden ports); the 2026-12-05 redis-ha
+drill evidence above stands for the dedup/replica-loss properties.
 
 ## Non-HA by decision (documented)
 

@@ -229,6 +229,30 @@ DRY_RUN=0 I_CONFIRM_PURGE=yes ./scripts/purge-retention.sh
 Run only **after a verified backup**. The alert→(remediation, threat, incident,
 playbook) foreign keys are CASCADE/SET NULL: the purge does not orphan rows.
 
+### Retention windows and query limits (WS-A A6)
+
+Scheduled purge (`RETENTION_ENABLED=true`) runs daily, once per
+deployment under a Redis lease (see `docs/HA.md`); if Redis is
+unreachable it runs on one worker anyway and counts
+`aegis_retention_runs_total{outcome="fallback"}` — never silently
+skipped. Windows are config, not constants:
+
+| Data | Env var | Default |
+|---|---|---|
+| Telemetry | `RETENTION_TELEMETRY_DAYS` | 14 |
+| Alerts | `RETENTION_ALERTS_DAYS` | 90 |
+| Audit log | `RETENTION_AUDIT_DAYS` | 365 |
+| Syslog events | `RETENTION_SYSLOG_DAYS` | 30 |
+| SIEM normalized events | `SIEM_RETENTION_DAYS` | 30 |
+
+Query limits are clamped server-side, not advisory: the unified
+timeline accepts `hours` in 1..720 and `limit` in 1..500 (larger
+values are clamped, not honoured). A deep timeline query therefore
+costs at most one 500-row window scan of the indexed sources; there
+is no unbounded-read path behind the timeline API. Enforced-by-test:
+`tests/test_retention_lease.py` (schedule/lease) and the retention
+integration tests under `tests/integration/`.
+
 ## 6. Daily health
 
 - `GET /telemetry/stats`: `active/stale/offline/isolated_agents`,

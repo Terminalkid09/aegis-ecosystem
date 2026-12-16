@@ -75,39 +75,41 @@ def _guess_os_from_ports(open_ports: List[int]) -> str:
     return "unknown"
 
 
-async def _arp_scan_local(cidr: str) -> List[Dict[str, str]]:
+def _parse_arp_output(stdout: bytes, is_windows: bool) -> List[Dict[str, str]]:
+    """Parse real `arp -a` (Windows) / `arp -n` (Linux) output.
+
+    Pure function so the parser is tested against captured fixtures
+    instead of a live ARP table (A4).
+    """
     results = []
-    is_windows = platform.system() == "Windows"
-    try:
+    for line in stdout.decode("utf-8", errors="ignore").splitlines():
+        parts = line.split()
         if is_windows:
-            cmd = f"arp -a"
-            proc = await asyncio.create_subprocess_shell(
-                cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-            )
-            stdout, _ = await proc.communicate()
-            for line in stdout.decode("utf-8", errors="ignore").splitlines():
-                parts = line.split()
-                if len(parts) >= 2 and re.match(r"\d+\.\d+\.\d+\.\d+", parts[0]):
-                    ip = parts[0]
-                    mac = parts[1].replace("-", ":") if "-" in parts[1] else parts[1]
-                    if mac.count(":") == 5 and mac != "00:00:00:00:00:00":
-                        results.append({"ip": ip, "mac": mac.upper()})
+            if len(parts) >= 2 and re.match(r"\d+\.\d+\.\d+\.\d+", parts[0]):
+                mac = parts[1].replace("-", ":") if "-" in parts[1] else parts[1]
+                if mac.count(":") == 5 and mac != "00:00:00:00:00:00":
+                    results.append({"ip": parts[0], "mac": mac.upper()})
         else:
-            cmd = f"arp -n"
-            proc = await asyncio.create_subprocess_shell(
-                cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-            )
-            stdout, _ = await proc.communicate()
-            for line in stdout.decode("utf-8", errors="ignore").splitlines():
-                parts = line.split()
-                if len(parts) >= 3 and re.match(r"\d+\.\d+\.\d+\.\d+", parts[0]):
-                    ip = parts[0]
-                    mac = parts[2] if len(parts[2].split(":")) == 6 else ""
-                    if mac and mac != "00:00:00:00:00:00":
-                        results.append({"ip": ip, "mac": mac.upper()})
-    except Exception:
-        pass
+            if len(parts) >= 3 and re.match(r"\d+\.\d+\.\d+\.\d+", parts[0]):
+                mac = parts[2] if len(parts[2].split(":")) == 6 else ""
+                if mac and mac != "00:00:00:00:00:00":
+                    results.append({"ip": parts[0], "mac": mac.upper()})
     return results
+
+
+async def _arp_scan_local(cidr: str) -> List[Dict[str, str]]:
+    # Argument vector only (A4): no shell, no formatted command line.
+    # The cidr argument is intentionally not interpolated anywhere.
+    is_windows = platform.system() == "Windows"
+    argv = ["arp", "-a"] if is_windows else ["arp", "-n"]
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+        stdout, _ = await proc.communicate()
+        return _parse_arp_output(stdout, is_windows)
+    except Exception:
+        return []
 
 
 async def _ping_host(ip: str) -> bool:

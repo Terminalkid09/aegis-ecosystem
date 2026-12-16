@@ -210,6 +210,7 @@ class Settings(BaseSettings):
     RETENTION_ALERTS_DAYS: int = 90
     RETENTION_AUDIT_DAYS: int = 365
     RETENTION_SYSLOG_DAYS: int = 30
+    RETENTION_FLOWS_DAYS: int = 30
     # Audit F-05: retention attiva di default (con guardie: backup verificato
     # e audit mai auto-purgati in run_retention_purge). Disattivare solo in lab.
     RETENTION_ENABLED: bool = True
@@ -227,6 +228,17 @@ class Settings(BaseSettings):
     # regola viene disabilitata. Popolato solo dove il tooling di sviluppo
     # (shell, grep, WSL, compressione memoria) genererebbe alert a raffica.
     LAB_PROCESS_ALLOWLIST: str = ""
+
+    # WS-NF NetFlow/IPFIX collector (opt-in): spento di default. Quando
+    # attivo ascolta UDP su NETFLOW_PORT e accetta export solo dagli IP
+    # in NETFLOW_ALLOW_SOURCES (CSV) — NetFlow è UDP non firmato, la ACL
+    # è il confine di autenticazione (R0 §8).
+    NETFLOW_COLLECTOR_ENABLED: bool = False
+    NETFLOW_PORT: int = 2055
+    # 127.0.0.1 = solo locale (default sicuro). Dentro il container va 0.0.0.0
+    # solo perche' la porta pubblicata e' gia' legata a 127.0.0.1 sull'host.
+    NETFLOW_BIND: str = "127.0.0.1"
+    NETFLOW_ALLOW_SOURCES: str = ""
 
     # ── SIEM v4: ingestione multi-sorgente ──────────────────────────────────
     # `SIEM_ENABLED` spegne l'intero percorso di ingestione esterna (parser,

@@ -508,3 +508,91 @@ async def test_process_telemetry_keeps_the_sample_time(monkeypatch):
     assert rows[0].timestamp == sample
     assert rows[0].cpu_usage == 24.7
     assert rows[0].ram_usage == 70.0
+
+
+@pytest.mark.asyncio
+async def test_kernel_module_change_creates_a_host_level_alert(monkeypatch):
+    """S3: un modulo aggiunto produce un alert senza PID inventato.
+
+    /proc/modules non espone il loader, quindi il campo pid resta vuoto: il
+    nome del modulo e' il soggetto vero e l'evidenza dice da dove arriva il
+    fatto (proc-modules).
+    """
+    from app.services import telemetry_service as ts
+    from app.database.models import Alert
+    import app.services.anomaly_engine as ae
+
+    async def fake_analyze(agent_id, metrics):
+        return []
+
+    async def no_suppress(agent_id, key):
+        return False
+
+    monkeypatch.setattr(ae.anomaly_engine, "analyze", fake_analyze)
+    monkeypatch.setattr(ts, "_suppressed", no_suppress)
+
+    db = FakeDB2()
+    await ts.process_telemetry(db, "agent-1", {
+        "event_type": "KERNEL_MODULE_CHANGE",
+        "timestamp": datetime(2026, 12, 13, 10, 0, 0, tzinfo=timezone.utc),
+        "module_name": "tun",
+        "module_action": "added",
+        "module_count": 42,
+        "provenance": "proc-modules",
+    })
+
+    alerts = [o for o in db.added if isinstance(o, Alert)]
+    assert len(alerts) == 1, "un cambio modulo deve produrre un alert"
+    alert = alerts[0]
+    assert alert.event_type == "KERNEL_MODULE_CHANGE"
+    assert alert.process_name == "tun"
+    assert alert.pid is None, "il loader PID non esiste: non va inventato"
+    assert alert.severity == "MEDIUM"
+    assert alert.mitre_technique_id == "T1547.006"
+    assert alert.evidence["source"] == "proc-modules"
+    assert alert.evidence["module_name"] == "tun"
+    assert alert.evidence["module_action"] == "added"
+    assert alert.evidence["module_count"] == 42
+
+
+@pytest.mark.asyncio
+async def test_network_flow_persists_flow_record_not_telemetry(monkeypatch):
+    """WS-R/WS-NF: un NETWORK_FLOW diventa una riga flow_records, senza
+    riga Telemetry (niente cpu/ram inventati) e senza alert."""
+    from app.services import telemetry_service as ts
+    from app.database.models import FlowRecord, Telemetry
+    import app.services.anomaly_engine as ae
+
+    async def fake_analyze(agent_id, metrics):
+        return []
+
+    monkeypatch.setattr(ae.anomaly_engine, "analyze", fake_analyze)
+    db = FakeDB2()
+    await ts.process_telemetry(db, "agent-1", {
+        "event_type": "NETWORK_FLOW",
+        "timestamp": datetime(2026, 12, 13, 10, 0, 0, tzinfo=timezone.utc),
+        "src_ip": "10.0.0.5", "src_port": 51244,
+        "dst_ip": "203.0.113.10", "dst_port": 443,
+        "flow_proto": "tcp", "direction": "outbound", "flow_state": "closed",
+        "flow_bytes": 4096, "flow_packets": 12,
+        "owner_process": "curl", "dns_qname": "example.com",
+        "flow_sensor": "conntrack", "flow_id": "abc123",
+    })
+    flows = [o for o in db.added if isinstance(o, FlowRecord)]
+    assert len(flows) == 1
+    row = flows[0]
+    assert row.agent_id == "agent-1"
+    assert row.src_ip == "10.0.0.5" and row.dst_port == 443
+    assert row.flow_bytes == 4096 and row.owner_process == "curl"
+    assert row.flow_sensor == "conntrack" and row.dns_qname == "example.com"
+    assert [o for o in db.added if isinstance(o, Telemetry)] == []
+
+
+def test_flow_retention_cutoff_and_statement():
+    """A6: flows have their own retention window in the purge set."""
+    from app.services.fleet import retention_cutoffs, purge_statements
+    cutoffs = retention_cutoffs(telemetry_days=14, alerts_days=90, audit_days=365,
+                                syslog_days=30, flows_days=30)
+    assert set(cutoffs) == {"telemetry", "alerts", "audit", "syslog", "flows"}
+    tables = [name for name, _stmt in purge_statements(cutoffs)]
+    assert tables[-1] == "flows"

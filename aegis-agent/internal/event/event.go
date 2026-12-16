@@ -1,8 +1,10 @@
 package event
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -11,6 +13,20 @@ import (
 const SchemaVersion = 2
 
 const EventTypeMetricsReport = "METRICS_REPORT"
+
+// EventTypeKernelModuleChange is the S3 host-level event. It is emitted by the
+// agent's /proc/modules poll, not by a process collector, so it has no pid.
+const EventTypeKernelModuleChange = "KERNEL_MODULE_CHANGE"
+
+// ParentProcess is one link of the ancestor chain carried by a process event.
+// ProcStartNS is the process start time and lets a consumer tell two processes
+// with the same PID apart; 0 means the start time could not be read.
+type ParentProcess struct {
+	PID         int    `json:"pid"`
+	ProcessName string `json:"process_name,omitempty"`
+	ProcessPath string `json:"process_path,omitempty"`
+	ProcStartNS int64  `json:"proc_start_ns,omitempty"`
+}
 
 // Event is the canonical schema-v2 envelope. JSON names intentionally match
 // the Brain's existing snake_case fields; the Brain also accepts camelCase
@@ -44,10 +60,12 @@ type Event struct {
 	Users        []map[string]any `json:"users,omitempty"`
 	NetworkFlows []map[string]any `json:"network_flows,omitempty"`
 
-	CommandLine    string   `json:"command_line,omitempty"`
-	BehavioralTags []string `json:"behavioral_tags,omitempty"`
-	Anomalies      []any    `json:"anomalies,omitempty"`
-	Capabilities   any      `json:"capabilities,omitempty"`
+	CommandLine    string          `json:"command_line,omitempty"`
+	CommandLineRaw string          `json:"command_line_raw,omitempty"`
+	ParentChain    []ParentProcess `json:"parent_chain,omitempty"`
+	BehavioralTags []string        `json:"behavioral_tags,omitempty"`
+	Anomalies      []any           `json:"anomalies,omitempty"`
+	Capabilities   any             `json:"capabilities,omitempty"`
 
 	EventID        string `json:"event_id,omitempty"`
 	SchemaVersion  int    `json:"schema_version,omitempty"`
@@ -69,6 +87,44 @@ type Event struct {
 	Quality        string `json:"quality,omitempty"`
 	Sampling       string `json:"sampling,omitempty"`
 	DropReason     string `json:"drop_reason,omitempty"`
+
+	// NETWORK_FLOW fields (WS-R R1). The kind is produced by WS-R in Wave 1;
+	// these fields are frozen with it so the timeline and the rule engine are
+	// built once. All optional except the 5-tuple, which the producer always
+	// fills: no field is required that an OS cannot supply.
+	FlowID        string `json:"flow_id,omitempty"`
+	SrcIP         string `json:"src_ip,omitempty"`
+	SrcPort       int    `json:"src_port,omitempty"`
+	DstIP         string `json:"dst_ip,omitempty"`
+	DstPort       int    `json:"dst_port,omitempty"`
+	FlowProto     string `json:"flow_proto,omitempty"`
+	FlowState     string `json:"flow_state,omitempty"`
+	FlowBytes     int64  `json:"flow_bytes,omitempty"`
+	FlowPackets   int64  `json:"flow_packets,omitempty"`
+	OwnerProcess  string `json:"owner_process,omitempty"`
+	DNSQname      string `json:"dns_qname,omitempty"`
+	FlowSensor    string `json:"flow_sensor,omitempty"`
+	FlowExporter  string `json:"flow_exporter,omitempty"`
+	FlowTruncated bool   `json:"flow_truncated,omitempty"`
+
+	// DECOY_ACCESS fields (S7). The kind is reserved in the Wave 1 window so the
+	// timeline is built once; no collector in this stream emits it. WS-H fills
+	// these in Wave 2. AccessMechanism is a closed set including "none", so a
+	// host that cannot see reads says so instead of looking healthy.
+	CanaryID        string `json:"canary_id,omitempty"`
+	DecoyPath       string `json:"decoy_path,omitempty"`
+	AccessMechanism string `json:"access_mechanism,omitempty"`
+	AccessProcess   string `json:"access_process,omitempty"`
+
+	// KERNEL_MODULE_CHANGE fields (S3). A module diff is a host observation:
+	// /proc/modules has no loader PID, so the event deliberately carries no
+	// pid. ModuleAction is a closed set (added|removed); ModuleLoadPath is
+	// empty when Linux does not expose where the module was loaded from, and
+	// ModuleCount is the size of the snapshot after the change.
+	ModuleName     string `json:"module_name,omitempty"`
+	ModuleAction   string `json:"module_action,omitempty"`
+	ModuleLoadPath string `json:"module_load_path,omitempty"`
+	ModuleCount    int    `json:"module_count,omitempty"`
 }
 
 func (e Event) Validate() error {
@@ -88,6 +144,19 @@ func (e Event) Validate() error {
 		return fmt.Errorf("seq negativa")
 	}
 	return nil
+}
+
+// DecodeStrict decodes an event envelope and rejects any top-level field that is
+// not in the frozen contract. It is the enforcement point for the schema freeze:
+// a producer that invents a field fails here instead of having it silently
+// dropped by every consumer downstream.
+//
+// It is exported so the Brain-side ingest and the contract tests can use the
+// same rule rather than each writing their own validator that disagrees.
+func DecodeStrict(data []byte, out *Event) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	return dec.Decode(out)
 }
 
 // NewID returns a UUIDv4-shaped identifier without an external dependency.

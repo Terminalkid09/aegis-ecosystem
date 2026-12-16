@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api.v1 import auth, vault, osint, ai, telemetry, enroll, history, rules, discovery, ws, playbooks, syslog, audit, deploy, total, incidents, ocsf, ingest, search, integrations, fim, yara, users, telegram, deception, timeline, detections, suppressions, demo
+from app.api.v1 import auth, vault, osint, ai, telemetry, enroll, history, rules, discovery, ws, playbooks, syslog, audit, deploy, total, incidents, ocsf, ingest, search, integrations, fim, yara, users, telegram, deception, timeline, detections, suppressions, demo, flows
 
 api_router = APIRouter()
 
@@ -22,6 +22,7 @@ api_router.include_router(ocsf.router, prefix="/ocsf")
 api_router.include_router(ingest.router, prefix="/ingest")
 api_router.include_router(search.router, prefix="/search")
 api_router.include_router(timeline.router, prefix="/timeline")
+api_router.include_router(flows.router, prefix="/flows")
 api_router.include_router(detections.router, prefix="/detections")
 api_router.include_router(suppressions.router, prefix="/suppressions")
 # Kraken remains a separate service: the Brain only exposes a read-only

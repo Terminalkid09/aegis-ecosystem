@@ -75,6 +75,26 @@ async def test_full_queue_rejects_the_new_command_instead_of_dropping_it():
 
 
 @pytest.mark.asyncio
+async def test_full_queue_rejection_counts_exactly_once(monkeypatch):
+    """A3: the caller-visible rejection moves the counter once."""
+    calls = []
+    monkeypatch.setattr(
+        "app.core.metrics.inc",
+        lambda name, amount=1, labels="": calls.append((name, amount, labels)))
+    redis = FakeRedis()
+    agent = "agent-counter"
+    for i in range(2):
+        await enqueue_command(redis, agent, {"command": f"CMD-{i}"}, max_length=2)
+    assert calls == []  # accepted enqueues never count as drops
+
+    result = await enqueue_command(redis, agent, {"command": "CMD-2"}, max_length=2)
+
+    assert result["queued"] is False and result["reason"] == "queue_full"
+    drops = [c for c in calls if c[0] == "aegis_commands_dropped_total"]
+    assert drops == [("aegis_commands_dropped_total", 1, 'reason="queue_full"')]
+
+
+@pytest.mark.asyncio
 async def test_enqueue_is_one_atomic_redis_call():
     redis = FakeRedis()
     agent = "agent-atomic"

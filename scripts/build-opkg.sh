@@ -6,7 +6,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="${VERSION:-4.3.0}"
 OUT_DIR="${OUT_DIR:-$ROOT/dist}"
-AGENT_BIN="${AGENT_BIN:-$ROOT/.tmp/packaging/aegis-agent-linux}"
+# Target architecture (G7/B1 matrix): GOARCH=amd64 (x86_64) and
+# GOARCH=arm64 (aarch64) are the supported router builds; mipsle
+# builds only when GOARCH=mipsle is set explicitly for a device that
+# exists to test on.
+GOARCH_TARGET="${GOARCH:-amd64}"
+case "$GOARCH_TARGET" in
+    amd64) ARCH_NAME="${ARCH_NAME:-x86_64}" ;;
+    arm64) ARCH_NAME="${ARCH_NAME:-aarch64}" ;;
+    mipsle) ARCH_NAME="${ARCH_NAME:-mipsel}" ;;
+    *) echo "unsupported GOARCH $GOARCH_TARGET (amd64|arm64|mipsle)" >&2; exit 2 ;;
+esac
+AGENT_BIN="${AGENT_BIN:-$ROOT/.tmp/packaging/aegis-agent-linux-$GOARCH_TARGET}"
 
 if ! command -v ar >/dev/null 2>&1; then
     echo "ar not found. Install binutils on the packaging host." >&2
@@ -14,7 +25,7 @@ if ! command -v ar >/dev/null 2>&1; then
 fi
 if [ ! -f "$AGENT_BIN" ]; then
     mkdir -p "$(dirname "$AGENT_BIN")"
-    (cd "$ROOT/aegis-agent" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+    (cd "$ROOT/aegis-agent" && CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH_TARGET" go build \
         -trimpath -ldflags "-s -w -X main.buildVersion=$VERSION" \
         -o "$AGENT_BIN" ./cmd/aegis-agent)
 fi
@@ -75,7 +86,7 @@ Source: https://github.com/Terminalkid09/aegis-ecosystem
 Section: admin
 Priority: optional
 Maintainer: Aegis <ops@aegis.local>
-Architecture: x86_64
+Architecture: ${ARCH_NAME}
 Installed-Size: ${SIZE}
 Description: Aegis unified endpoint and sensor agent
  One binary with explicit full, sensor and endpoint modes. Enrollment is
@@ -98,7 +109,7 @@ mkdir -p "$OUT_DIR"
 (cd "$STAGE/control" && tar -czf "$STAGE/control.tar.gz" .)
 (cd "$STAGE/data" && tar -czf "$STAGE/data.tar.gz" .)
 printf '2.0\n' > "$STAGE/debian-binary"
-IPK="$OUT_DIR/aegis-agent_${VERSION}_x86_64.ipk"
+IPK="$OUT_DIR/aegis-agent_${VERSION}_${ARCH_NAME}.ipk"
 (cd "$STAGE" && ar r "$IPK" debian-binary control.tar.gz data.tar.gz >/dev/null)
 ar t "$IPK" > "$STAGE/ipk.members"
 grep -qx debian-binary "$STAGE/ipk.members"

@@ -194,3 +194,6 @@ aegis-ebpf/aegis-collector
 
 # Credenziali del lab locale (generate a mano): mai nel repo.
 LAB_CREDENTIALS.txt
+
+# Export di sessioni di lavoro (contesto locale, non parte del prodotto).
+session-*.md

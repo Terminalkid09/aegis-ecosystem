@@ -16,6 +16,7 @@ via FK CASCADE/SET NULL già modellate.
 """
 import asyncio
 import os
+import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any
 from sqlalchemy import delete, select, func
@@ -28,13 +29,14 @@ logger = get_logger(__name__)
 
 async def preview_retention(db: AsyncSession) -> Dict[str, Any]:
     """Conta le righe che verrebbero purgate (dry-run)."""
-    from app.database.models import Telemetry, Alert, AuditLog, SyslogEvent
+    from app.database.models import Telemetry, Alert, AuditLog, SyslogEvent, FlowRecord
     from app.services.fleet import retention_cutoffs, purge_statements
     cutoffs = retention_cutoffs(
         telemetry_days=settings.RETENTION_TELEMETRY_DAYS,
         alerts_days=settings.RETENTION_ALERTS_DAYS,
         audit_days=settings.RETENTION_AUDIT_DAYS,
         syslog_days=settings.RETENTION_SYSLOG_DAYS,
+        flows_days=settings.RETENTION_FLOWS_DAYS,
     )
     counts = {}
     for table, stmt in purge_statements(cutoffs):
@@ -44,6 +46,7 @@ async def preview_retention(db: AsyncSession) -> Dict[str, Any]:
             "alerts": Alert,
             "audit": AuditLog,
             "syslog": SyslogEvent,
+            "flows": FlowRecord,
         }
         model = model_map[table]
         # Estrai la condizione where dallo statement di delete
@@ -110,6 +113,7 @@ async def run_retention_purge(db: AsyncSession, confirmed: bool = False, backup_
         alerts_days=settings.RETENTION_ALERTS_DAYS,
         audit_days=settings.RETENTION_AUDIT_DAYS,
         syslog_days=settings.RETENTION_SYSLOG_DAYS,
+        flows_days=settings.RETENTION_FLOWS_DAYS,
     )
     purged = {}
     for table, stmt in purge_statements(cutoffs):
@@ -162,6 +166,64 @@ async def run_retention_purge(db: AsyncSession, confirmed: bool = False, backup_
 # Task schedulato giornaliero (chiamato da lifespan se RETENTION_ENABLED)
 _retention_task = None
 
+# A1 (shared-state inventory): the purge must run once per deployment,
+# not once per worker. A Redis SET NX EX lease enforces that; if Redis
+# is unreachable the purge still runs on this worker and says so (a
+# maintenance job must not be silently skipped), counted as fallback.
+RETENTION_LEASE_KEY = "aegis:retention:lease"
+RETENTION_LEASE_TTL_S = 3600
+_RELEASE_LUA = """
+if redis.call('get', KEYS[1]) == ARGV[1] then
+  return redis.call('del', KEYS[1])
+end
+return 0
+"""
+
+
+async def _scheduled_purge_once() -> str:
+    """Run today's purge under the cross-worker lease.
+
+    Returns the outcome: "ran", "skipped" (another worker holds the
+    lease) or "fallback" (Redis unreachable, purge ran anyway).
+    """
+    import redis.asyncio as redis_lib
+
+    from app.core.metrics import fmt_labels, inc
+    from app.core.redis_utils import get_redis_url
+    from app.database.connection import AsyncSessionLocal
+
+    client = redis_lib.from_url(get_redis_url(), decode_responses=True)
+    token = uuid.uuid4().hex
+    outcome = "ran"
+    acquired = False
+    try:
+        try:
+            acquired = bool(await client.set(
+                RETENTION_LEASE_KEY, token, nx=True, ex=RETENTION_LEASE_TTL_S))
+        except Exception as exc:
+            outcome = "fallback"
+            logger.warning(
+                "Retention lease unavailable (%s); running purge on this "
+                "worker without the lease (explicit fallback)", exc)
+        if outcome == "ran" and not acquired:
+            inc("aegis_retention_runs_total", 1, fmt_labels(outcome="skipped"))
+            logger.info("Retention purge skipped: another worker holds the lease")
+            return "skipped"
+        async with AsyncSessionLocal() as db:
+            # Audit: backup check REALE + audit log mai toccati in automatico.
+            await run_retention_purge(db, confirmed=True, backup_verified=False,
+                                      include_audit=False)
+        inc("aegis_retention_runs_total", 1, fmt_labels(outcome=outcome))
+        return outcome
+    finally:
+        if acquired:
+            try:
+                await client.eval(_RELEASE_LUA, 1, RETENTION_LEASE_KEY, token)
+            except Exception:
+                pass  # lease expires on its own; never block the job on release
+        await client.aclose()
+
+
 async def retention_scheduler():
     while True:
         try:
@@ -172,12 +234,8 @@ async def retention_scheduler():
                 continue
             if os.getenv("PYTEST_CURRENT_TEST"):
                 continue
-            from app.database.connection import AsyncSessionLocal
-            async with AsyncSessionLocal() as db:
-                # Audit: backup check REALE + audit log mai toccati in automatico.
-                await run_retention_purge(db, confirmed=True, backup_verified=False,
-                                          include_audit=False)
-                logger.info("Retention purge schedulata completata")
+            outcome = await _scheduled_purge_once()
+            logger.info("Retention purge schedulata completata (outcome=%s)", outcome)
         except asyncio.CancelledError:
             break
         except Exception as e:

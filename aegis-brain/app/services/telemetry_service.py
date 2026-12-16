@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from datetime import datetime, timezone
-from app.database.models import Telemetry, Alert, Agent, CustomRule
+from app.database.models import Telemetry, Alert, Agent, CustomRule, FlowRecord
 from app.core.logging import get_logger
 from app.api.schemas.common import EventSchema
 from app.rules.heuristic_engine import HeuristicEngine, SEVERITY_WEIGHT
@@ -562,6 +562,77 @@ async def process_telemetry(
                             logger.warning(f"THREAT DETECTED on {agent_id}: {alert.description} | evidence={evidence}")
         except Exception as e:
             logger.error("Failed to process static rules for event: %s", str(e))
+
+    # 4.b Kernel module changes (S3). A /proc/modules diff is host-level: there
+    # is no loader PID and no process collector to attribute it to. It still
+    # goes through the rule catalogue (S022) so the alert, the catalog and the
+    # UI cannot disagree about the severity or the MITRE mapping.
+    if event_type == "KERNEL_MODULE_CHANGE":
+        try:
+            event = EventSchema(**{
+                **data,
+                "agent_id": data.get("agent_id") or str(agent_id),
+                "timestamp": data.get("timestamp") or datetime.now(timezone.utc),
+            })
+            from app.rules.rule_definitions import rule_kernel_module_change
+            result = rule_kernel_module_change(event)
+            if result.triggered:
+                stamp_result(rule_kernel_module_change, result)
+                alert = Alert(
+                    agent_id=agent_id,
+                    severity=result.severity,
+                    # No pid: /proc/modules does not expose the loader. The
+                    # module name is the only honest subject.
+                    pid=None,
+                    process_name=(event.module_name or "kernel")[:255],
+                    event_type="KERNEL_MODULE_CHANGE",
+                    description=result.description,
+                    mitre_tactic_id=result.mitre_tactic_id,
+                    mitre_technique_id=result.mitre_technique_id,
+                    mitre_tactic_name=result.mitre_tactic,
+                    mitre_technique_name=result.mitre_technique,
+                    evidence={
+                        "source": "proc-modules",
+                        "rule_id": result.rule_id,
+                        "module_name": event.module_name,
+                        "module_action": event.module_action,
+                        "module_load_path": event.module_load_path or None,
+                        "module_count": event.module_count,
+                        "provenance": event.provenance,
+                    },
+                )
+                key = f"kernel-module:{event.module_action}:{event.module_name}"
+                if await _suppressed(agent_id, key):
+                    logger.debug("Kernel module alert suppressed (cooldown): %s", key)
+                elif not await _skip_new_alert(agent_id, alert):
+                    db.add(alert)
+                    created_alerts.append(alert)
+                    logger.warning("KERNEL_MODULE_CHANGE alert: %s", key)
+        except Exception:
+            logger.exception("Failed to process KERNEL_MODULE_CHANGE event")
+
+    # 4.c NETWORK_FLOW (WS-R producer / WS-NF collector): metadata rows in
+    # flow_records, never telemetry rows and never alerts by themselves.
+    # Retention owns their lifetime (RETENTION_FLOWS_DAYS).
+    if event_type == "NETWORK_FLOW":
+        try:
+            ts = _sample_timestamp(data.get("timestamp"))
+            db.add(FlowRecord(
+                agent_id=str(agent_id),
+                exporter=data.get("flow_exporter"),
+                flow_id=data.get("flow_id"),
+                timestamp=ts or datetime.now(timezone.utc),
+                src_ip=data.get("src_ip"), src_port=data.get("src_port"),
+                dst_ip=data.get("dst_ip"), dst_port=data.get("dst_port"),
+                flow_proto=data.get("flow_proto"), direction=data.get("direction"),
+                flow_state=data.get("flow_state"),
+                flow_bytes=data.get("flow_bytes"), flow_packets=data.get("flow_packets"),
+                owner_process=data.get("owner_process"), dns_qname=data.get("dns_qname"),
+                flow_sensor=data.get("flow_sensor"),
+                flow_truncated=bool(data.get("flow_truncated")),
+            ))
+        except Exception:
+            logger.exception("Failed to persist NETWORK_FLOW event")
 
     # 5. Tag comportamentali dell'endpoint e anomalie del sensore host
     def _looks_like_ip(value: str) -> bool:

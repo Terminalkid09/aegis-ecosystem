@@ -9,27 +9,61 @@ import (
 )
 
 const (
-	Full        = "full"
-	Partial     = "partial"
-	Absent      = "absent"
-	Unavailable = "unavailable"
+	Full    = "full"
+	Partial = "partial"
+	Absent  = "absent"
+
+	// C5: the heartbeat's sensor_mode is a closed set. It names the source
+	// that is actually running, never the quality of a source that is not.
+	SensorEBPF     = "ebpf"
+	SensorFallback = "fallback"
+	SensorETW      = "etw"
+	SensorNone     = "none"
 
 	CAPSysAdmin = 1 << 21
 	CAPPerfMon  = 1 << 38
 	CAPBPF      = 1 << 39
 )
 
-func SensorMode(system string, ebpfOn, auditdOn bool) string {
-	if !strings.Contains(strings.ToLower(system), "linux") {
-		return Unavailable
-	}
+// SensorMode maps the running collectors to the C5 closed set
+// ebpf | fallback | etw | none.
+//
+// A Linux host with neither eBPF nor auditd is still observed by the polling
+// collector, so it reports fallback, not none. none means no sensor at all
+// (the sensor subsystem is disabled) and is a distinct fleet state, not a
+// healthy host with zero events.
+func SensorMode(system string, ebpfOn, auditdOn, etwOn bool) string {
 	if ebpfOn {
-		return Full
+		return SensorEBPF
+	}
+	if etwOn {
+		return SensorETW
 	}
 	if auditdOn {
-		return Partial
+		return SensorFallback
 	}
-	return "fallback"
+	switch strings.ToLower(strings.TrimSpace(system)) {
+	case "linux", "windows":
+		return SensorFallback
+	default:
+		return SensorNone
+	}
+}
+
+// ReconcileETWMode corrects a sampled sensor mode with the ETW supervisor's
+// live state. The supervisor starts the helper asynchronously, so a snapshot
+// taken immediately after Start may not see it; the reverse happens when the
+// helper dies or is restarted. A heartbeat that repeats the bootstrap sample
+// would keep saying fallback on a healthy ETW host (or etw on a dead one),
+// which is the silent lie C5 exists to prevent. Liveness at send time wins.
+func ReconcileETWMode(sampled string, etwRunning bool) string {
+	if etwRunning {
+		return SensorETW
+	}
+	if sampled == SensorETW {
+		return SensorFallback
+	}
+	return sampled
 }
 
 func ParseKernelRelease(release string) []int {

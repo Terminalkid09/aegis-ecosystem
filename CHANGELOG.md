@@ -16,6 +16,27 @@ the tag audit and the release policy.
 
 ### Added
 
+- `KERNEL_MODULE_CHANGE` is a new host-level event: the Linux agent reads
+  `/proc/modules` every 30 seconds, keeps the first read as the baseline, and
+  emits one event per module added or removed. It carries `module_name`,
+  `module_action`, the optional `module_load_path`/`module_count` and
+  `provenance=proc-modules`, and deliberately **no `pid`** because the kernel
+  does not expose the loader. Rule `AEGIS-S022` (`T1547.006`) rates an addition
+  MEDIUM and a removal HIGH, and the Brain stores it as an alert with an empty
+  pid. The live contract, the JSON schema and the stdlib validator enforce the
+  no-pid rule; the timeline, rule catalog and evidence ship together.
+- Agent scan reports now carry a per-host `ports[{port,state}]` list with the
+  closed states `open | closed | filtered | unknown`, bounded reverse-DNS in
+  `name_resolution`, and the top-level `hosts_total`/`truncated` metadata. The
+  existing `open_ports` array is unchanged for consumers that only read it, and
+  a 1 MiB cap drops hosts from the tail rather than sending a truncated report
+  that looks complete.
+- `docs/KERNEL_AND_DRIVERS.md` documents `kernel_profile`
+  (`full | partial | absent`), the C5 `sensor_mode` values
+  (`ebpf | fallback | etw | none`) and the module poller's limits: a module
+  loaded and unloaded inside one 30-second window is invisible, and the load
+  path is unavailable on that source.
+
 - `scripts/generate_signing_keys.py` creates the real signing material the
   packaging jobs read: an Authenticode code-signing certificate (RSA-4096,
   SHA-256) exported as PFX, a GPG signing key (RSA-4096, sign-only, SHA-512)
@@ -29,6 +50,12 @@ the tag audit and the release policy.
 
 ### Changed
 
+- A failed eBPF start is no longer a healthy sensor with zero events: the agent
+  logs one warning, increments `sensor_start_failures`, records `last_error` in
+  the sensor payload and reports `sensor_mode=fallback`. On Windows the mode is
+  reconciled with the ETW supervisor at heartbeat time, so a helper that starts
+  after bootstrap is reported as `etw` and one that dies drops to `fallback`
+  instead of leaving a stale value in the heartbeat.
 - The fleet list and the dashboard group agents by typology (unified,
   sensor-only, other) derived from the profile the agent reports, instead of a
   free-text `site`. "Risk by site" is now "Risk by group" with its weights
@@ -37,6 +64,11 @@ the tag audit and the release policy.
 
 ### Fixed
 
+- Windows network scans classified every refused TCP port as `unknown`. Go's
+  `syscall.ECONNREFUSED` is the pseudo-errno `536870934`, while the Winsock
+  stack reports `10061`; the classifier now matches both numeric values (and
+  `10054` for a reset peer) and reports `closed`, which is the truth when the
+  host answered with a refusal.
 - Redis event deduplication accepted the second copy of an `event_id`.
   `SET ... NX` returns `None`, not `False`, when the key exists, so the
   "duplicate" branch never ran and the verdict fell back to the per-process

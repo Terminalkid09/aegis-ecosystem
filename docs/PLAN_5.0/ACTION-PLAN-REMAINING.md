@@ -1,335 +1,253 @@
 # 5.0 — action plan for the waves still open
 
-Written 2026-12-07 on `dev` at `6864462`, after Wave 0 and Wave 1 landed. This
-file answers three questions only: what is already merged, what is left before
-`5.0.0`, and in what order one serial agent closes it. `PLAN_5.0.md` remains the
-scope and the budget; the briefs remain the per-task detail. This is the
-execution order and the measured starting point.
-
-Every number below comes from a command run on this commit, not from a brief.
+Rewritten 2026-12-16 on `5.0/ws-s-schema` (HEAD `a0b6866`, PR #35 open, 26 commits
+ahead of `dev` at `99b3f5b`). Every number below was produced by a command on this
+branch, not copied from a brief. `PLAN_5.0.md` remains the scope and the budget;
+the briefs remain the per-task detail. This file is the execution order.
 
 ---
 
-## 1. Where the tree actually is
-
-Merged on 2026-12-07, all green on `dev` (`Aegis CI/CD Pipeline` 47784447106,
-`Endpoint Packaging` 47784447063):
-
-| PR | Branch | What it closed |
-|---|---|---|
-| #32 | `5.0/remember-me` | remember-me trust across tabs, expirations and the login form |
-| #31 | `5.0/release-tour` | tag-gated release tour, measured on the live stack |
-| #29 | `5.0/w0-evidence` | Wave 0: metrics at N workers, shared state, retry, preflight, baseline |
-| #30 | `5.0/w1-removal` | Wave 1 legacy removal, syslog in the Brain, agent on the 5.0 contract |
-
-Measured state:
+## 1. Where the tree actually is (measured 2026-12-16)
 
 | Probe | Command | Result |
 |---|---|---|
-| Legacy references | `bash scripts/ws_check.sh l` | `legacy-refs 4 lines in 2 files`, `link-refs 0` |
-| Are those real? | `git grep -niE 'aegis-guard\|nodetrace'` | 1 comment in `internal/config/config.go`, 3 lines of an Ed25519 interop vector in `internal/update/manager_test.go` — fixtures, not code |
-| Brain suite | `pytest aegis-brain/tests -q` | `935 passed, 4 skipped` (the one red is the uncommitted `deception.py` in the operator's tree) |
-| Live stack | `python scripts/api_smoke.py` | `ALL PASS`, 13 parsers, Sigma 20/20, correlation 6/6, MITRE alert, RBAC |
-| Agent | `bash scripts/ws_check.sh g` | `go vet` + `go test` ok |
-| Schema freeze | `grep 'schema: frozen' docs/PLAN_5.0/STATUS.md` | **not frozen** — the Wave 1 exit criterion is still open |
-| Evidence files | `ls docs/benchmarks/5.0/` | baseline, agent-idle-cpu, shared-state, metrics-multiprocess, legacy-references |
-| Flow packages | `ls aegis-agent/internal/flow` | **missing** — WS-R has not started |
-| Policy / bait | `ls aegis-brain/app/services/policy`, `.../honeytoken` | **missing** — WS-N and WS-H have not started |
-| Architecture doc | `ls docs/ARCHITECTURE.md` | **missing** — WS-D task |
-| Gate series | `docs/RELEASES.md` §5 | **1 of 20** consecutive green dispatches (row 10) |
+| Branch / PR | `gh pr list --state open` | #35 `5.0/ws-s-schema`, merge state CLEAN, not merged |
+| Commits on the branch | `git rev-list --count origin/dev..HEAD` | 26 |
+| Legacy references | `bash scripts/ws_check.sh l` | 0 real references (fixtures only) |
+| Schema freeze | `grep 'schema: frozen' docs/PLAN_5.0/STATUS.md` | frozen: `7575321`, reopened once for R1 and closed again; `netflow` + `flow_exporter` amendment recorded |
+| WS-S / WS-A / WS-G / WS-R | `docs/PLAN_5.0/STATUS.md` | 7/7, 7/7, 8/8, 9/9 recorded done, with the live clauses named in §3 |
+| Flow storage | `alembic/versions/0027_flow_records.py`; `app/api/v1/flows.py` | `flow_records` table, `NETWORK_FLOW` ingest branch, bounded `GET /api/v1/flows` |
+| NetFlow collector | `app/services/netflow_collector.py` | v5 and v9/IPFIX parser, ACL, replay dedup, DB sink; opt-in, default off |
+| WS-U | `git log --oneline -1`; `docs/benchmarks/5.0/ui-audit.md` | U1 done (`a0b6866`): 25 pages, 7 132 lines audited; U2–U6 open |
+| WS-DT | `ls aegis-brain/app/rules`; `docs/benchmarks/5.0/` | 0/6: rules exist, no `detection-baseline.md` yet |
+| WS-N | `ls aegis-brain/app/services/policy`; `app/api/v1/policy.py` | 0/9: no policy store, no Brain API |
+| WS-H | `ls aegis-brain/app/services/honeytoken` | 0/6: not started; `DECOY_ACCESS` reserved in the schema |
+| WS-K | `ls services/kraken/profiles` | 0/7: Kraken runs as 4.x, no scenario file or profiles |
+| WS-D | `ls docs/ARCHITECTURE.md docs/DOCS_MAP.md` | 0/7: both missing; 4 diagram sets exist under `docs/diagrams/` |
+| Frontend build | `cd frontend && npm run lint && tsc -b` | lint 0 errors / 24 warnings; `tsc -b` exit 0 |
+| E2E coverage | `frontend/e2e/pages.spec.ts` | 23 of 24 routed screens (missing `demo`, which is tag-gated); 559 lines across 7 specs |
+| Agent capabilities | `go run ./cmd/aegis-agent -profile unified -check` | `flows=etw enforcement=advfirewall server=https://aegis.local`; profiles: sensor, endpoint, unified, router |
+| Gate series | `docs/RELEASES.md` §5 | 1 of 20 consecutive green dispatches |
+| Lab stack | `docker compose -p aegis up -d --build` | build/recreate attempted on 2026-12-16; result recorded at the end of §1 |
+
+**What this means for the order.** Wave 1 is complete on the branch inside PR #35
+but is not on `dev` yet. Wave 2 work must not be merged ahead of #35: every
+stream in Wave 2 reads the frozen schema and the flow/collector/storage code that
+#35 carries.
 
 ---
 
-## 2. What is open, stream by stream
+## 2. What is open, stream by stream (measured)
 
-Counts are the numbered tasks in each brief; "open" is what the probe above
-proves is not there yet.
-
-| Stream | Wave | Tasks | Open | Effort left (PD) | Blocking risk |
+| Stream | Wave | Done | Open | Effort left (PD) | Blocked by |
 |---|---|---|---|---|---|
-| WS-S | 1 | 7 | S1–S7 (schema additions, parity, volume, freeze) | 10–12 | critical path: freezes C2 |
-| WS-A | 1 | 7 | A1–A6 (A7 and A7b landed) | 9–11 | HA and ingestion claims |
-| WS-G | 1 | 8 | remainder of G1–G8 (outbox/spool/platform/commands exist; `-check` matrix not proven) | 8–12 | fleet-wide |
-| WS-R | 1 | 9 | R0–R8, all of them | 24–30 | largest stream of the cycle |
-| WS-U | 2 | 6 | all: 25 pages exist, none rebuilt on the frozen schema | 12–15 | it is the product |
-| WS-DT | 2 | 6 | all: no FP/FN baseline file yet | 8–10 | detection claim |
-| WS-N | 2 | 9 | all: no `services/policy`, no rule store | 10–13 | touches the operator's network |
-| WS-H | 2 | 6 | all, and only after N7/N8 | 10–12 | needs WS-N's wire |
-| WS-K | 2 | 7 | all (Kraken runs, but as 4.x) | 8–10 | independent |
-| WS-D | 0–3 | 7 | ARCHITECTURE, diagrams, README pass, config inventory, runbooks | 6–8 | continuous |
-| WS-SA / WS-SK | 3 | appraisal | all | 8 | published vulnerability |
-| WS-P | 3 | 7 | MSI/deb/ipk matrix from one commit, install/uninstall | 7–8 | blocks the tag |
-| WS-C | 3 | 5 | all | 3 | low |
-| WS-Q | 0–3 | 7 | 7-day soak, corpus request, final evidence | continuous | claims rest on it |
-
-**Remaining effort: ~123–152 PD**, i.e. the roster's 138–171 minus W0 (4–5),
-WS-L (4–5) and the WS-A/WS-G tasks already merged.
+| WS-U | 2 | U1 | U2–U6 (tokens, rebuilt screens, bundle, Kraken tokens, keyboard) | 12–15 | — |
+| WS-DT | 2 | — | DQ1–DQ6 | 8–10 | labelled corpus for a real FP/FN claim (fixture only today) |
+| WS-N | 2 | — | N0–N8 | 10–13 | R5 Brain upload half is N5; R7/R8 live apply needs a privileged host |
+| WS-H | 2 | — | H1–H6 | 10–12 | WS-N N7/N8 wire; real Windows + Linux read evidence |
+| WS-K | 2 | — | K1–K7 | 8–10 | — |
+| WS-D | 0–3 | — | D1–D7 | 6–8 | continuous |
+| WS-SA / WS-SK | 3 | — | audits | 8 | feature freeze of Wave 2 |
+| WS-P | 3 | — | P1–P7 | 7–8 | signing material (P4), Wave 3 |
+| WS-C | 3 | — | C1–C5 | 3 | — |
+| WS-Q | 0–3 | — | 7-day soak, corpus request, final evidence | continuous | wall clock |
+| Gate (P8) | 0–1 | row 10 | 19 more daily dispatches | wall clock | one per day |
 
 ---
 
-## 3. Wave 1 — close the contract or nothing else starts
+## 3. Wave 1 — complete on the branch, closed live clauses still named
 
-Order is fixed by the schema rule: C2 opens once and closes once, and the UI
-cannot start before the freeze is recorded.
+Done and recorded in `STATUS.md` with their commands (not repeated here):
 
-### Phase 1.1 — schema window (WS-S, serial, 10–12 PD)
+- **S1–S7**: sensor inventory, S2 ETW burst delta, kernel explicit fallback with
+  `KERNEL_MODULE_CHANGE`, bounded network scan, schema promoted to
+  `docs/EVENT_SCHEMA_V2.md`, `DECOY_ACCESS` reserved, volume budget, schema
+  frozen twice (final `7575321`).
+- **A1, A3, A4, A2+A5+A6**: retention lease, queue overflow signal, argv-only
+  `arp`, HA doc/drill surface, AI import guard, retention/limit docs.
+- **G1–G8**: retry edges, secret hygiene, heartbeat sensor mode, update honesty,
+  sensor-only outbox, router profile spool budget, `-check` capability line.
+- **R0–R8**: design, `NETWORK_FLOW` frozen, Linux conntrack/AF_PACKET/proc
+  sources, Windows ETW + TCP owner table, DNS qname only, bounded capture
+  device half, host budget, Linux nftables and Windows advfirewall appliers.
+- **WS-NF + flow storage**: `netflow` enum + `flow_exporter`, collector core,
+  `flow_records` migration 0027, ingest branch, `/api/v1/flows`, retention.
+- **L1–L7, A7/A7b**: legacy removal and syslog in the Brain (already on `dev`).
 
-1. **S1–S4**: measure the eight sensor packages before changing them
-   (`bash scripts/ws_check.sh s`, one row per package in
-   `docs/benchmarks/5.0/sensors.md`).
-2. **S5**: promote `docs/archive/EVENT_SCHEMA_V2.md` to `docs/EVENT_SCHEMA_V2.md`,
-   reconcile it with what `aegis-agent` actually emits, then write
-   `schema: frozen` plus the commit hash into `STATUS.md`.
-3. **S7**: reserve `DECOY_ACCESS` before the freeze (WS-H implements it later).
-4. **S6**: record the volume budget for the high-volume kinds.
+Named live clauses that stay open inside the evidence files (not hidden, not
+claimed as done):
 
-Acceptance: `bash scripts/ws_check.sh s` exit 0; the frozen marker contains a
-hash that `git cat-file -t` resolves; `pytest aegis-brain/tests -q` green; a real
-agent binary emits one event of each new kind into the real Brain and the row is
-readable through the API.
+| Clause | File that names it | Needed to close |
+|---|---|---|
+| R2 NAT boundary 500 flows | `flow-capture.md` | privileged Linux host with CAP_NET_ADMIN |
+| R3 elevated ETW burst | `s2-windows-etw-burst.md` | elevated Windows session |
+| R4 live dnsmasq/unbound | `flow-capture.md` | a managed resolver host |
+| R7/R8 live apply + reboot hash | `flow-capture.md` | privileged Linux and elevated Windows host |
+| G2 hard-kill transcript, G6 10-minute outage transcript | `router.md`, `spool.md` (not yet created) | service-host VM |
+| A2 two-replica kill drill | `HA.md` | two Brain replicas up |
+| 20 green gate dispatches | `RELEASES.md` §5 | 19 daily manual dispatches |
 
-### Phase 1.2 — flow visibility starts (WS-R, 24–30 PD)
-
-WS-R runs inside the agent. Its job is to see traffic and to enforce rules on the
-device where the traffic passes. Two separate parts of the same stream:
-
-**Part A — see the traffic (R0–R6):**
-
-- **R0** design (no code): data source per OS, flow state machine, exact event
-  field list as literal JSON, every cap with a number, capture session lifecycle,
-  retention, volume budget per host profile.
-- **R1** `NETWORK_FLOW` event enters C2 before the freeze. Fields: 5-tuple,
-  direction, counters, state, optional DNS qname, optional owning process,
-  sensor tag. Parity test on Linux and Windows in the existing `contract` CI job.
-- **R2** Linux source: **conntrack events over netlink** as primary (no packet
-  copy), and **AF_PACKET** as the fallback when the conntrack module is missing.
-  Bounded flow table with counted LRU eviction; one event per closed flow,
-  never one per packet; per-protocol timeouts.
-- **R3** Windows source: reuse the existing **ETW** `Microsoft-Windows-Kernel-Network`
-  stream (`aegis_etw.c` already emits TcpIp 12), complete the local leg from
-  `GetExtendedTcpTable`. No Npcap, no driver, no new service.
-- **R4** DNS: read **qnames only**. On a managed resolver, read the
-  `dnsmasq`/`Unbound` query source. On an endpoint, parse the DNS header and
-  question section on UDP/53 only. No answers, no payload.
-- **R5** packet capture, the only place packets are copied, and only inside a
-  session: operator asks for one host and one duration, the agent writes a pcap
-  ring buffer, uploads it once, then deletes it. Caps, whichever is first:
-  duration ≤ 300 s, size ≤ 64 MB, packets ≤ 100 000, plus a storage watermark
-  refusal, audit row, and deletion at expiry (default 7 days). Never decrypted,
-  never content-inspected.
-- **R6** host budget: up to 2 000 new flows/s and 10 000 concurrent per host at
-  ≤ 5% CPU, with counted drops and 1:N sampling above the ceiling, never an
-  unbounded queue.
-
-**Part B — enforce on the device (R7–R8):**
-
-- **R7** Linux applier: receives a policy command, validates it against the closed
-  schema, runs `nft -c -f` (check) before apply, applies into the fixed table
-  `inet aegis` with the `policy_id` in a rule comment so removal is surgical.
-  Reports back the applied ruleset hash. Re-applies after a reboot or reconnect
-  before declaring healthy. At boot with the Brain unreachable the operator ruleset
-  stays and a counter says `policy_pending` (fail-open, counted, never silent).
-- **R8** Windows applier: one rule per `policy_id` inside the group named `Aegis`,
-  built from arguments never a shell string, verified with
-  `Get-NetFirewallRule`. **WFP is the better API and is NOT implemented in 5.0**;
-  it needs a callout driver, a different release with a different threat model.
-
-Acceptance: `bash scripts/ws_check.sh r` exit 0; one row per claim in
-`docs/benchmarks/5.0/flow-capture.md`; R7 and R8 proven on a real interface and a
-real Windows host, or `not executed` with the missing device named (P5);
-R5 stops at each cap in three tests; R6 leaves the agent alive at 2x ceiling
-with flat RSS and Brain ingest p95 no worse than the Wave 0 baseline.
-
-### Phase 1.3 — backend and agent in parallel with WS-R (WS-A, WS-G)
-
-WS-A: A1 retention behind a Redis `SET NX EX` lease with a metric; A2 HA drill
-with two replicas; A3 the real drop point in `command_queue.py`; A4 argument
-vector instead of the `arp -a` f-string; A5 import order in `ai_service.py`; A6
-configurable retention and page caps documented in `docs/HA.md` and `.env.example`.
-
-WS-G: G3 (secret out of `argv`) first, then G2 (recovery after hard kill), G6
-(Brain down 10 minutes, nothing lost), G1 (15 agents from one IP, P5), G4, G5,
-G7 (router scope, hard floor: honest `not executed`), G8 (one binary, four OS
-families, `-check` output).
-
-Acceptance: `bash scripts/ws_check.sh a`, `g`, `r` exit 0; `go test ./...` in
-`aegis-agent/`; one recorded live run per task.
-
-### Phase 1.4 — the gate series, running from day one (P8)
-
-19 consecutive green `Compose E2E Gate` **dispatches** remain, one per day:
-
-```bash
-gh workflow run ci.yml --ref dev
-gh run list --event workflow_dispatch --limit 1   # record id, commit, conclusion
-```
-
-`docs/RELEASES.md` §5 takes one row per day; a red with a code cause restarts the
-count, an external registry `429` is recorded as such and does not.
-
-**Wave 1 is closed when**: `ws_check.sh l` 0 real references, `s`/`a`/`g`/`r`
-green, `schema: frozen` recorded, `docs/HA.md` with no unknown row, and the
-dispatch series green.
+**Wave 1 exit gate**: PR #35 merged to `dev` with full CI green, then the 19
+remaining daily dispatches. Nothing in Wave 2 may merge before #35.
 
 ---
 
-## 4. Wave 2 — the product on the frozen schema (54–68 PD, 4 streams)
+## 4. Wave 2 audit (measured on this branch)
 
-Order matters three times, not once:
+### WS-U U1 audit — what the screen verification covers
 
-1. **WS-U first among equals**, because every screen is rebuilt on C2 and doing
-   it earlier means doing it twice. Six tasks, 12–15 PD.
-2. **WS-DT** records the FP/FN baseline on the labelled corpus **before** tuning.
-   A tuning claim without the baseline is unfalsifiable.
-3. **WS-N (firewall + DNS policy) (10–13 PD):** the Brain-side half of the
-   enforcement described in R7/R8. WS-N owns the rule store, the approval step,
-   expiry and the provider connectors; WS-R owns the code that runs on the
-   device. Tasks in order:
-   - **N0 design first** (no code): rule model, state machine, approval step, TTL
-     bound, control-plane allowlist, shared-infrastructure refusal, and the exact
-     dry-run output for each provider, written to
-     `docs/benchmarks/5.0/network-policy.md`.
-   - **N1** store and model: migration, validation against the invariants, expiry
-     job that rolls expired rules back and confirms provider state, metrics.
-     Invariants: nothing applies without approval and a TTL (60..604800 s); dry-run
-     is the default and `apply` is an explicit separate call; every apply has a
-     one-call rollback token; the Brain's control-plane allowlist can never be
-     blocked by a rule; shared infrastructure (CDN, major resolvers, public mail)
-     is refused unless an explicit logged `force_shared_ip=true` is set; every
-     state transition is audited.
-   - **N2** provider `nftables`/`ipset` on the Brain's own Linux host: small audited
-     command builder, never a shell string, fixed table and chain names. This is
-     one provider only; router and laptop traffic does not pass through the Brain's
-     host (N7/N8 cover that).
-   - **N3** providers `pfsense` and `aws_sg`: HTTP API connectors, credentials kept
-     out of argv and out of logs, a timeout leaves the rule `failed` with a valid
-     rollback token, never half-applied.
-   - **N4** DNS sinkhole: only where the resolver is managed (`dnsmasq`/`Unbound`
-     snippet at a fixed include path, one file per rule for surgical removal,
-     `A`/`AAAA` to a sinkhole address, `domain_suffix` for wildcards, syntax check
-     before reload). RPZ is documented as the enterprise alternative.
-   - **N5** API and contract: `/api/v1/policy/rules` (list, create,
-     propose/approve, dry-run, apply, rollback) plus a per-device status endpoint
-     returning `pending | applied | failed | pending_rollback | expired` with the
-     applied ruleset hash. Published to WS-U early so the triage screen can offer
-     "contain this address" with the approval step visible and show that the rule
-     reached device A and not device B.
-   - **N6** evidence per provider: what actually ran against what; a mocked
-     connector is labelled "mocked"; one subsection per device provider (device,
-     OS version, applied ruleset hash).
-   - **N7** provider `aegis_agent` on Linux (the brain-side half of decision 7):
-     deliver over the authenticated command channel (wire C11), never by opening a
-     port on the device and never by holding SSH credentials for it. The device
-     replies with the applied ruleset hash and the literal rule; a mismatch is
-     `failed`, not "probably fine". An offline device shows `failed` or
-     `pending_rollback` and is never counted as applied. Dry-run prints the exact
-     `nft` invocation.
-   - **N8** provider `aegis_agent` on Windows: one rule per policy id in the `Aegis`
-     group, `remoteip`/`localport`/`protocol`/direction from the rule, verified
-     with `Get-NetFirewallRule`, removal by policy id only. WFP documented, not
-     implemented in 5.0.
+- `frontend/e2e/pages.spec.ts` clicks all 23 sidebar entries and fails on any
+  HTTP >= 400, on the error boundary, or on a `<main>` body under 40 chars.
+- `smoke.spec.ts` covers unauthenticated behaviour, registration policy and the
+  readiness strip; `session.spec.ts`, `users.spec.ts`, `kraken.spec.ts`,
+  `sso.spec.ts` cover their flows.
+- Not covered by the suite: `demo` (`ReleaseTour`, tag-gated by design) and the
+  `LoginModal` happy path is exercised by the setup, not by an assertion inside
+  `pages.spec.ts`.
+- U1 ranked VaultX and ReleaseTour as removal/demotion candidates; that decision
+  belongs to U3 kickoff.
 
-   WS-N consumes `NETWORK_FLOW` events from WS-R; it must not grow a second
-   collector.
-4. **WS-H after WS-N**: the bait's containment is N7/N8's device wire, not a
-   second implementation.
-4. **WS-K** is independent and can run from day one (8–10 PD).
-5. **WS-D** edits `README.md`, `docs/ARCHITECTURE.md` (new), the diagrams and the
-   runbooks in the same commit as the behaviour change.
+### WS-DT (0/6) — real starting point
 
-Wave 2 gate: every screen in the audit's ranked list rebuilt or explicitly
-deleted; FP/FN baseline recorded; one firewall rule dry-run and one rule applied
-on a real device; one bait file read on real Windows **and** real Linux produced
-a `DECOY_ACCESS` alert.
+- Rules live in `aegis-brain/app/rules/` (12 Python files, including the Sigma
+  compiler/engine/matcher and `rule_definitions.py`) and the service engines at
+  `app/services/{heuristic_engine,anomaly_engine,correlation,incident_grouping,suppressions,detection_context}.py`.
+- Corpus: `aegis-brain/tests/corpus/` with `benign.jsonl` (12), `suspicious.jsonl`
+  (12), `malformed.jsonl` (6) plus `regression/` and `validation/` splits, each
+  with a `manifest.json` and sha256. `scripts/detection_quality_corpus.py`
+  measures TP/FN/FP per host-day and enforces `--min-recall 0.95 --max-fpr 0.05`.
+- Missing: `docs/benchmarks/5.0/detection-baseline.md` (DQ1), per-rule table
+  (DQ2), suppression/dedupe guarantee tests (DQ3), single severity source (DQ4),
+  deterministic correlation tests (DQ5), corpus requirement section (DQ6).
+- Honest limit: the fixture has 12 benign and 12 malicious rows; it can prove
+  engine regression, not a production FP/FN claim. DQ1 must say so and name the
+  corpus checksum; a real claim needs the operator's labelled corpus (WS-Q).
 
-### Firewall + DNS + packet capture — what this actually builds
+### WS-N (0/9) — agent readiness check before policy code
 
-These three parts fit together and span two streams:
+Verified on the agent (`5.0/ws-s-schema`) with `-check` and tests:
 
-| Part | Who | What | Wire/contract |
-|---|---|---|---|
-| Firewall rule store | WS-N (N0–N6) | rule model, approval step, TTL (60..604800 s), dry-run by default, one-call rollback token, control-plane allowlist, shared-IP refusal, full audit | `/api/v1/policy/rules` |
-| Firewall providers | WS-N (N2, N3, N7, N8) | `nftables` on the Brain host; `pfsense` and `aws_sg` HTTP API connectors; `aegis_agent` delivered to the device on Linux and Windows | **C11** (authenticated command channel; no device port, no SSH credentials held) |
-| On-device applier | WS-R (R7, R8) | the agent runs the rule where the traffic passes: `inet aegis` table on Linux, `Aegis` group on Windows; reports back the applied ruleset hash; re-applies after reboot | **C11** |
-| DNS sinkhole | WS-N (N4) | only where the resolver is managed (`dnsmasq`/`Unbound` snippet, one file per rule); `A`/`AAAA` to a sinkhole address, `domain_suffix` for wildcards, syntax check before reload; RPZ documented, not built blind | — |
-| DNS qnames | WS-R (R4) | qname only, from the managed resolver source or from UDP/53 header parsing on endpoints; no answers stored; correlated to the flow by 5-tuple | `NETWORK_FLOW.dns_qname` |
-| Packet capture | WS-R (R5) | the only place packets are copied, and only in a session: one host, one duration, caps 300 s / 64 MB / 100 000 packets (first cap wins), audit row, ring buffer in the spool, storage-watermark refusal, one upload then delete at expiry (default 7 days) | session lifecycle on the Brain |
-| Flow source | WS-R (R2, R3) | continuous capture is metadata only: conntrack netlink primary + AF_PACKET fallback on Linux; ETW reuse on Windows (no Npcap, no driver) | `NETWORK_FLOW` in **C2** |
-| Volume budget | WS-R (R6) | 2 000 new flows/s and 10 000 concurrent per host at ≤ 5% CPU, adaptive sampling with drops counted | `flow-capture.md` |
+| What WS-N needs | Where it exists now | State |
+|---|---|---|
+| Flow data to select source/destination | `NETWORK_FLOW` frozen §4a: 5-tuple, direction, state, counters, owner, `dns_qname`, `flow_sensor`, `flow_exporter` | available |
+| DNS qname for domain rules | R4 parser + dnsmasq tail + correlation window 120 s | available (live resolver clause open) |
+| Rule delivery channel | C11 wire; `transport.Command` carries the policy payload | available |
+| Linux applier | R7 `BuildNFTScript`, `ApplyLinux`, `RollbackLinux`, fixed `inet aegis` table, `nft -c -f` before apply | builder/dry-run tested; live apply open |
+| Windows applier | R8 `BuildNetshAddArgs/`Delete`/`ShowArgs`, `Aegis-<policy_id>`, argv only | builder tested; live apply needs elevation |
+| Packet capture session | R5 device half: three caps, watermark refusal, sweep | Brain upload half open (belongs to WS-N N5) |
+| Profiles | `sensor`, `endpoint`, `unified`, `router`; `-check` prints `flows=` and `enforcement=` | available; `unified` on this host: `flows=etw enforcement=advfirewall` |
 
-Explicitly out of scope for 5.0: continuous full-packet capture, TLS decryption,
-payload storage, a WFP callout driver, an Npcap dependency, NetFlow/IPFIX
-collector ingestion (the agent sees what the host sees), kernel DPI, and any rule
-type beyond `block | allow | sinkhole`.
+Conclusion: the agent has the profiles and the fields WS-N needs. Two gaps are
+WS-N's own work: the Brain-side capture session/upload (R5 second half) and the
+rule store + approval + provider connectors. No second collector is needed.
 
----
+Missing: everything in `aegis-brain/app/services/policy/**`, `app/api/v1/policy.py`,
+`app/models/policy*.py`, migration, provider connectors (`nftables` host,
+`pfsense`, `aws_sg`, DNS sinkhole, `aegis_agent`), and the evidence file
+`docs/benchmarks/5.0/network-policy.md`.
 
-## 5. Wave 3 — freeze, audit, ship (18–19 PD + 7 calendar days)
+### WS-H (0/6) — real starting point
 
-1. **WS-SA + WS-SK** audits, read-only and parallel, on the frozen tree.
-2. Fixes for every Critical, serial; anything accepted carries an owner and a
-   date in `STATUS.md`.
-3. **WS-P**: MSI + deb + ipk from one commit, the install/uninstall matrix, the
-   4.3.0 → 5.0.0 upgrade path with data in place.
-4. **WS-C**: build output, stale `release/` artefacts, config inventory.
-5. **RC freeze**: `5.0.0-rc`, nothing merges.
-6. **Formal 7-day soak** on the RC, recorded in `docs/benchmarks/5.0/soak-7d.md`.
-   It is never compressed: if the date slips, the artefact stays `-rc`.
-7. Tag run green on the **first attempt**, then the release bundle and the
-   tour, which is generated only on a tag.
+Missing `aegis-agent/internal/guard/honeytoken/**`, `app/services/honeytoken/**`,
+`app/api/v1/honeytoken.py`, `app/models/honeytoken*.py`, the `DECOY_ACCESS`
+producer, the registry table and the evidence file
+`docs/benchmarks/5.0/honeytoken-mechanisms.md`. It must wait for N7/N8 for
+containment, and consumes the FIM watch primitive instead of duplicating it.
+
+### WS-K (0/7) — real starting point
+
+Kraken exists under `services/kraken/` with `app/{api,core,db,models,schemas,services,templates}`,
+templates `base/dashboard/events/login/operations/plugins/reports/sso`, a
+`tests/` tree with unit and integration sets, and its own compose service.
+Missing: C6 scenario schema + runner (K1), `profiles/{smb-ad,web-api,office-appliance}.yaml`,
+profile-only listeners (K2), Linux source-IP preservation proof (K3), retention
+job (K4), bounded label cardinality (K5), pagination envelope (K6), multi-host
+design-only section (K7). K1 and K2 are the foundation: everything else reads
+the profile the runner loads.
+
+### WS-U (U2–U6) — real starting point
+
+- Tokens: `frontend/src/index.css` is the Tailwind entry; there is no `@theme`
+  block yet and no `frontend/src/lib/design-tokens.ts` / `.json` (U5 input).
+- Raw hex: 10 hits, all in `DashboardOverview.tsx`; severity colour is local to
+  `Timeline.tsx` (`SEVERITY` record) — U2's single map is not defined yet.
+- Bundle: the audit tracks a 682 kB chunk (U4); no `React.lazy` split has been
+  measured yet — the current bundle numbers must be re-measured before/after.
+- Screens: 24 routed screens in `App.tsx` `PAGE_MAP`; 23 covered by
+  `pages.spec.ts`. Rebuild order is ranked in `docs/benchmarks/5.0/ui-audit.md`
+  (fleet → triage → timeline → dashboard → …).
+- Not in the user's requested order for this pass, but required before the
+  Wave 2 gate: U2–U6. Recorded here so it is not lost.
+
+### WS-D (0/7) — real starting point
+
+- `docs/DOCS_MAP.md` and `docs/ARCHITECTURE.md` do not exist.
+- `docs/diagrams/` has multiple `.drawio`/`.png`/`.svg` sets; the D5 rule says
+  `.drawio` is the only edit point and `.svg` is embedded.
+- Existing docs to keep true in place: `README.md`, `docs/OPERATIONS.md`,
+  `docs/HA.md`, `docs/PILOT_RUNBOOK.md`, `docs/EVENT_SCHEMA_V2.md`,
+  `docs/THREAT_MODEL.md`, `UPGRADING.md`, `CHANGELOG.md` (gatekeeper).
+- D6 runbooks must gain: scenario profiles, policy approval flow with dry-run
+  and TTL, new metrics, the two soak modes, the "wrong scope rule" incident path,
+  the capture session from the operator side.
 
 ---
 
-## 6. Calendar and kill criteria
+## 5. Wave 3 audit (design only, not started)
 
-The roster's calendar is 16–19 weeks with four streams in flight. Two items are
-wall clock and cannot be compressed: the 19 remaining daily dispatches and the
-7-day soak. The plan's own kill criteria still apply unchanged
-(`PLAN_5.0.md` §"Kill criteria"), in particular:
-
-- schema not closed by day 34 → drop the lowest-value WS-S task and freeze anyway;
-- capture above the CPU budget by day 61 → metadata-only flows, R5 to 5.1;
-- R7/R8 not surviving a reboot by day 81 → dry-run only, DoD item stays unticked;
-- bait not proven on a real host by day 74 → detection-only, mechanism named;
-- soak never compressed, only renamed.
-
----
-
-## 7. Prerequisites and what blocks what
-
-| id | Input | State on this commit | Blocks |
-|---|---|---|---|
-| P4 | signing keys | `scripts/generate_signing_keys.py --verify` exists; production keys are the operator's | WS-P, tag |
-| P5 | Windows host able to run the agent | available per the 2026-12-02 decision | T4/G1/G2/R8/H evidence |
-| P6 | second Redis replica | `docker-compose.ha.yml` + `scripts/redis_ha_drill.py` exist and pass | A2 |
-| P7 | `pg_stat_statements` | not loaded (`SHOW shared_preload_libraries` empty) | T8 slow queries, A6 budget |
-| P8 | wall clock | 1 of 20 dispatches recorded | Wave 0 and Wave 1 exit gate |
-
-A blocked row is a `blocked` block in `STATUS.md` naming the missing input. It is
-never a fabricated number.
+- **WS-SA / WS-SK**: read-only audits after the feature freeze; no code yet.
+- **WS-P**: packaging not started (`packaging/` work, MSI/deb/ipk matrix,
+  install/uninstall, 4.3.0 → 5.0.0 upgrade); signing preflight exists
+  (`scripts/generate_signing_keys.py --verify`), production keys are the
+  operator's (P4).
+- **WS-C**: cleanup not started; no build-output inventory yet.
+- **WS-Q**: evidence directory exists (`docs/benchmarks/5.0/`); 7-day formal soak
+  and the labelled corpus request are open; the corpus available today is the
+  24-row synthetic fixture plus splits.
+- **Gate**: 1 of 20 consecutive manual dispatches recorded; 19 daily dispatches
+  remain and cannot be compressed. The formal soak (7 days) and the dispatches
+  are the two wall-clock items.
+- **Prereqs**: P4 signing keys (operator), P5 Windows host (available), P6
+  second Redis replica (`docker-compose.ha.yml` + drill script), P7
+  `pg_stat_statements` (not loaded), P8 wall clock.
 
 ---
 
-## 8. How one PR is done, every time
+## 6. Execution order for Wave 2
 
-1. Branch from `dev`: `5.0/<stream>-<slug>`.
+1. **Merge PR #35** (Wave 1 on `dev`), then the 19 daily dispatches continue.
+2. **WS-DT**: DQ1 baseline first (fixture labelled as regression only, checksum
+   recorded), then DQ2 rule table, DQ3 guarantees, DQ4 single severity, DQ5
+   deterministic grouping, DQ6 corpus request. Verify with `ws_check.sh dt`
+   (needs `AEGIS_ENROLL_TOKEN_FILE` readable in the shell or the container
+   env used by the CI matrix).
+3. **WS-N**: N0 design, N1 store + TTL, N2 nftables host provider, N3 pfsense and
+   aws_sg connectors, N4 DNS sinkhole, N5 API + capture-session upload + device
+   status, N6 evidence, N7/N8 `aegis_agent` delivery. The agent-side R7/R8 and
+   the C11 command fields already exist; do not add a second wire.
+4. **WS-H**: H1 registry, H2 generation, H3 read detection (4663 / ETW file /
+   inotify open, honest `none`), H4 alert + proposal, H5 bounded response, H6
+   evidence. Needs N7/N8 in place.
+5. **WS-K**: K1 scenario runner + profiles, K2 profile-only listeners, K3 Linux
+   source IP, K4 retention job, K5 bounded labels, K6 pagination, K7 design-only
+   multi-host.
+6. **WS-D**: D1 DOCS_MAP, D2 single source of truth + ARCHITECTURE, D3 commands
+   run, D4 honest claims, D5 diagrams `.svg` + captions, D6 runbooks, D7 release
+   notes draft.
+7. **WS-U U2–U6** remain part of Wave 2 and must not be dropped from the wave
+   gate; the audit is the input, the rebuild is still open.
+
+---
+
+## 7. How one PR is done, every time
+
+1. Branch from the Wave 1 branch (or `dev` after #35 merges): `5.0/<stream>-<slug>`.
 2. Read `docs/PLAN_5.0/CONTRACTS.md` and the brief before the first commit.
 3. One logical change per commit, English, no attribution trailers.
-4. The verification named in the brief runs **before** the PR, and its output is
-   the `check:` line in `STATUS.md`.
+4. Run the verification named in the brief before the PR; its output is the
+   `check:` line in `STATUS.md`.
 5. Documentation that the change made untrue is edited in the same PR.
-6. PR, full CI green, merge commit into `dev`, `STATUS.md` block updated.
-7. If the change is measurable, one row in `docs/benchmarks/5.0/` with date,
-   commit, host, command and a `does not prove` line.
-
----
-
-## 9. Next five actions
-
-```bash
-bash scripts/ws_check.sh s && bash scripts/ws_check.sh a      # the Wave 1 entry point
-gh workflow run ci.yml --ref dev                              # gate row for today
-# WS-S S1..S4 measurements, then S5 promotes and freezes the schema
-# WS-A A1: Redis SET NX EX lease around the retention purge
-# WS-R R0/R1: the flow inventory and the metadata-only event
-```
+6. PR, full CI green, merge commit; if a merge is blocked only by an external
+   registry timeout, record it and rerun the failed job — do not weaken a gate.
+7. Measurable claims go in `docs/benchmarks/5.0/` with date, commit, host,
+   command and a `does not prove` line.
