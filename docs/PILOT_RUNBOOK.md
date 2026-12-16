@@ -165,3 +165,42 @@ done
 Do not move to 1,000 agents before running `scripts/benchmark.py --agents 1000
 --events 10`, verifying DB <5 GB and p99 <1 s on pilot hardware (2 vCPU/4 GB),
 and testing RHEL/kernel 5.14 in a dedicated lab.
+
+## 12. 5.0 pilot additions
+
+Full procedures are in [`OPERATIONS.md`](OPERATIONS.md) §13; this is the pilot
+checklist.
+
+- **Kraken scenario profiles:** select the sensor profile with
+  `SENSOR_PROFILE` (`web-api` default, `smb-ad`, `office-appliance`); legacy
+  `SENSOR_PROTOCOLS` is ignored. Run a bounded scenario such as
+  `services/kraken/scenarios/web-api-smoke.yaml`; a miss prints expected vs
+  observed counts and exits non-zero. Compose does not pass `SENSOR_PROFILE`
+  yet (WS-K PR #39 gap).
+- **Policy approval:** create a rule (`proposed`), approve as admin, run
+  `POST /api/v1/policy/rules/{id}/dry-run` and read the literal command, then
+  `apply`. `ttl_s` is mandatory (60..604800 s); expiry rolls back automatically
+  and an unreachable device stays `pending_rollback`. Check
+  `GET /api/v1/policy/rules/{id}/devices` before telling anyone a block is live.
+- **New metrics:** `aegis_policy_*`, `aegis_capture_*`, `aegis_flow_*`,
+  `aegis_netflow_*` (design) and `aegis_retention_runs_total{outcome}`; see
+  OPERATIONS §13.3.
+- **Two soak modes:** short `scripts/pilot_soak.py` for a bounded smoke/load
+  window; formal `scripts/soak_7d.py` for the uncompressed seven-day endurance
+  run with daily evidence and gap detection. Both are internal harnesses, not
+  customer install steps.
+- **Wrong-scope firewall rule:** follow OPERATIONS §13.6: inspect
+  `/api/v1/policy/rules/{id}/devices`, roll back through the Brain, and if the
+  device is unreachable delete only the matching rule locally (`nft -a list
+  table inet aegis` + handle delete on Linux; `netsh advfirewall firewall
+  delete rule name=Aegis-<policy_id>` on Windows). Never flush the table.
+- **Packet capture session:** `POST /api/v1/policy/capture/sessions` with the
+  `deploy` permission, one device and a reason; caps are 300 s, 64 MiB and
+  100 000 packets, first reached wins; the file uploads once and expires after
+  7 days by default (1–30 days). It is not decrypted and has no chain of
+  custody. Live capture from an enrolled agent is still open in the WS-N
+  evidence.
+- **Evidence:** `docs/benchmarks/5.0/network-policy.md` (WS-N PR #37),
+  `docs/benchmarks/5.0/kraken-lab.md` (WS-K PR #39),
+  [`benchmarks/5.0/flow-capture.md`](benchmarks/5.0/flow-capture.md) and
+  [`benchmarks/5.0/index.md`](benchmarks/5.0/index.md).

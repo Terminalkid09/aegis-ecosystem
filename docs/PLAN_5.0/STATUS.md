@@ -29,7 +29,7 @@ Rules:
 | WS-SK | 0 | — | — | — |
 | WS-N | 0 | 9 | — | — |
 | WS-P | 0 | 7 | — | — |
-| WS-D | 0 | 7 | — | — |
+| WS-D | 6 | 1 | — | 2026-12-16 |
 | WS-C | 0 | 5 | — | — |
 | WS-Q | 0 | 7 | — | — |
 | WS-GK | 0 | — | — | — |
@@ -516,6 +516,69 @@ notes: This closes the WS-NF storage seam declared open in the collector block: 
 <!-- blocks here -->
 
 ## WS-D — Docs
+
+### [WS-D] D1 — build the map first: done
+date: 2026-12-16
+branch: 5.0/ws-d-docs
+pr: pending
+changed: `docs/DOCS_MAP.md` (new)
+check: `bash scripts/ws_check.sh d` -> docs-links ok (exit 0)
+evidence: docs/DOCS_MAP.md — every file under `docs/` with audience, question and last verified date; D2 single-source decisions, D3 verified commands, D5 diagram inventory and D7 draft pointer
+notes: Last verified is the last git change date unless marked `2026-12-16 (WS-D)` for files read/run/edited in this pass. `docs/PLAN_5.0/**` is outside WS-D ownership and was not edited.
+
+### [WS-D] D2 — one source of truth per topic: done
+date: 2026-12-16
+branch: 5.0/ws-d-docs
+pr: pending
+changed: `docs/ARCHITECTURE.md` (new), `docs/archive/ARCH_REVIEW.md`, `docs/archive/ARCHITECTURE_AEGIS_KRAKEN.md`, `docs/ROADMAP_LIVE_VALIDATION.md`, `docs/PRODUCTION_VALIDATION.md`, `docs/PACKAGING.md`, `docs/RELEASES.md`, `docs/HA.md`, `docs/DOCS_MAP.md`
+check: `bash scripts/ws_check.sh d` -> docs-links ok (exit 0)
+evidence: docs/DOCS_MAP.md §7; docs/ARCHITECTURE.md
+notes: Promoted stable parts of the archived review/workspace description into `docs/ARCHITECTURE.md` and linked both archive files to it; ROADMAP Phase 4 now points to PLAN_5.0 instead of restating it; PRODUCTION_VALIDATION links the 5.0 evidence index; PACKAGING and RELEASES name each other's role; HA states the proven same-host topology.
+
+### [WS-D] D3 — every command runs: partial (safe subset verified, rest marked not runnable)
+date: 2026-12-16
+branch: 5.0/ws-d-docs
+pr: pending
+changed: `docs/DOCS_MAP.md` §8
+check: `bash scripts/ws_check.sh d` -> exit 0; `python scripts/generate_diagrams.py --render` -> exit 0; `python scripts/check_compose_limits.py` -> exit 0; `python scripts/persistence_check.py` -> exit 0; `python scripts/signing_preflight.py --profile all` -> exit 1 (4 operator secrets missing, expected)
+evidence: docs/DOCS_MAP.md §8 (verified commands with exit status and not-run categories with reasons)
+notes: Verified the safe/static commands and `--help` paths; destructive/live commands (compose up, HA drill, restore/purge, live curl, MDM, real signing, AP-126/127, live device policy/capture, multi-host failover) are marked not runnable here with the missing input. Named gap: not every code fence in every document was executed individually; the verified subset is explicit, not a blanket claim.
+
+### [WS-D] D4 — honest claims: done
+date: 2026-12-16
+branch: 5.0/ws-d-docs
+pr: pending
+changed: `README.md`, `docs/PRODUCTION_VALIDATION.md`, `docs/RELEASE_NOTES_5.0.0_DRAFT.md` (new)
+check: `bash scripts/ws_check.sh d` -> docs-links ok (exit 0)
+evidence: README Verification table links each number to `docs/benchmarks/5.0/`; PRODUCTION_VALIDATION evidence index and not-allowed claims; DRAFT notes list proven/not proven/operator input
+notes: Removed unlinked 4.3 verification numbers from README and pointed to RELEASE_GATE_4.3.md as history; every remaining 5.0 number has an evidence path (or is marked open/operator input). Not-allowed list follows RELEASE_POLICY.md and PLAN_5.0.md.
+
+### [WS-D] D5 — diagrams maintained, not decorated: done (re-export obligation named)
+date: 2026-12-16
+branch: 5.0/ws-d-docs
+pr: pending
+changed: `docs/diagrams/README.md`, `docs/diagrams/*.drawio`, `docs/diagrams/*.svg`, `docs/diagrams/01-aegis-kraken.png`, `docs/ARCHITECTURE.md`, `docs/archive/ARCHITECTURE_AEGIS_KRAKEN.md`
+check: `python scripts/generate_diagrams.py --render` -> exit 0 (4 drawio written, 4 SVG + 4 PNG rendered); `grep -rn "!\[.*\](.*\.png" docs README.md UPGRADING.md SECURITY.md` -> 0 hits
+evidence: docs/DOCS_MAP.md §9; docs/diagrams/README.md inventory (question, source, embedded-in, not-shown)
+notes: `.drawio` is the only edit point; SVG is embedded; PNG kept only as 2× raster fallback with the reason stated. No diagram contains a measured number. Open obligation: re-run the generator after WS-L/S/R/N/K merges; diagram 01 generator still emits a legacy Link edge after the node removal (cleanup with WS-L).
+
+### [WS-D] D6 — operator runbook: done
+date: 2026-12-16
+branch: 5.0/ws-d-docs
+pr: pending
+changed: `docs/OPERATIONS.md` §13, `docs/PILOT_RUNBOOK.md` §12
+check: `bash scripts/ws_check.sh d` -> docs-links ok (exit 0)
+evidence: OPERATIONS §13.1–13.6 (scenario profiles, policy approval/dry-run/TTL, new metrics, two soak modes, wrong-scope firewall incident path, capture session caps/retention); PILOT_RUNBOOK §12 checklist
+notes: Includes the compose gap for `SENSOR_PROFILE` (WS-K PR #39), mocked vs live provider limits, local rollback commands for unreachable devices (nft handle delete / netsh delete by name, never flush), and capture caps 300 s / 64 MiB / 100 000 packets with 7-day default retention and no chain-of-custody claim.
+
+### [WS-D] D7 — release notes draft: done (draft pending gatekeeper approval)
+date: 2026-12-16
+branch: 5.0/ws-d-docs
+pr: pending
+changed: `docs/RELEASE_NOTES_5.0.0_DRAFT.md` (new)
+check: `bash scripts/ws_check.sh d` -> docs-links ok (exit 0)
+evidence: docs/RELEASE_NOTES_5.0.0_DRAFT.md — 4.3-style structure: proven, not proven, operator input, changes from CHANGELOG `[Unreleased]`, not-allowed claims
+notes: Draft only; `CHANGELOG.md` was not modified. Gatekeeper approves final wording and writes the changelog entries as PRs merge.
 
 <!-- blocks here -->
 

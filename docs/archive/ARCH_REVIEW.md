@@ -1,5 +1,9 @@
 # Review architetturale Aegis — modular monolith (Fase 9)
 
+> Dated history (2026-11-20). The current reference is
+> [`../ARCHITECTURE.md`](../ARCHITECTURE.md); this review is kept as the record
+> of the decision and its measurements, not as the live architecture map.
+
 **Decisione**: mantenere `aegis-brain` come **modular monolith** su FastAPI.
 Nessun split in microservizi ora: non c'è un collo di bottiglia misurato che
 lo giustifichi per pilot ≤100 agent (vedi `docs/BENCHMARK.md`).

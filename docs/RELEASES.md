@@ -1,5 +1,9 @@
 # Release audit — Aegis Ecosystem
 
+This document records **what was published and why each asset exists**. How to
+build and install the packages is in [`PACKAGING.md`](PACKAGING.md); the two
+documents do not duplicate each other.
+
 Status: 2026-11-24. This document audits the tags that already exist, including
 the published `v4.1.0`, `v4.2.1` and `v4.3.0` releases. It does not move history
 for the older tags. `v4.3.0` was re-cut once, on 2026-11-24, onto the final
