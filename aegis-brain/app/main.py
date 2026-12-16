@@ -163,7 +163,7 @@ async def lifespan(app: FastAPI):
                     settings.NETFLOW_ALLOW_SOURCES.split(","),
                     sink=_sink.sink,
                 )
-                await serve(_collector, "0.0.0.0", int(settings.NETFLOW_PORT))
+                await serve(_collector, settings.NETFLOW_BIND, int(settings.NETFLOW_PORT))
                 asyncio.create_task(_sink.run())
                 logger.info("NetFlow collector avviato (porta %s)", settings.NETFLOW_PORT)
         except Exception as e:

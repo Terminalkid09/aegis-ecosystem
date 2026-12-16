@@ -235,6 +235,9 @@ class Settings(BaseSettings):
     # è il confine di autenticazione (R0 §8).
     NETFLOW_COLLECTOR_ENABLED: bool = False
     NETFLOW_PORT: int = 2055
+    # 127.0.0.1 = solo locale (default sicuro). Dentro il container va 0.0.0.0
+    # solo perche' la porta pubblicata e' gia' legata a 127.0.0.1 sull'host.
+    NETFLOW_BIND: str = "127.0.0.1"
     NETFLOW_ALLOW_SOURCES: str = ""
 
     # ── SIEM v4: ingestione multi-sorgente ──────────────────────────────────

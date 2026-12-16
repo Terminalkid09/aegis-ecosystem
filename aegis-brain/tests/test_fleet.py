@@ -77,6 +77,7 @@ def test_retention_cutoffs_match_decisions():
     assert (now - c["alerts"]).days == 90
     assert (now - c["audit"]).days == 365
     assert (now - c["syslog"]).days == 30
+    assert (now - c["flows"]).days == 30
     try:
         retention_cutoffs(telemetry_days=0, now=now)
         raise AssertionError("retention 0 accettata")
@@ -87,7 +88,7 @@ def test_retention_cutoffs_match_decisions():
 def test_purge_statements_compile():
     c = retention_cutoffs(now=datetime(2026, 9, 11, tzinfo=timezone.utc))
     stmts = purge_statements(c)
-    assert [t for t, _s in stmts] == ["telemetry", "alerts", "audit", "syslog"]
+    assert [t for t, _s in stmts] == ["telemetry", "alerts", "audit", "syslog", "flows"]
     for table, stmt in stmts:
         sql = str(stmt.compile(compile_kwargs={"literal_binds": True}))
         assert "DELETE" in sql.upper()
