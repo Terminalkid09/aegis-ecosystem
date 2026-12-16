@@ -501,6 +501,55 @@ evidence: docs/benchmarks/5.0/network-policy.md §2.6
 notes: No live Windows run: missing input is an enrolled elevated agent host and operator approval to change this host's firewall. No host firewall rule was applied. `Get-NetFirewallRule` live verification remains open.
 
 
+### [WS-H] H1 — registry and lifecycle: done
+date: 2026-12-16
+branch: 5.0/ws-h-honeytoken
+changed: aegis-brain/app/models/honeytoken.py (new), aegis-brain/alembic/versions/0029_honeytoken.py (new), aegis-brain/app/services/honeytoken/{__init__,service}.py (new), aegis-brain/app/api/v1/honeytoken.py (new), aegis-brain/tests/test_honeytoken_registry.py (new)
+check: `docker compose -p aegis run ... aegis-brain -lc 'cd /repo/aegis-brain && python -m pytest tests/test_honeytoken_registry.py tests/test_honeytoken_events.py -q'` -> `8 passed`; registry tests assert distinct ids/paths, `.invalid`-only fake content, no valid key/AWS syntax, sha256 match, idempotent generate, retire never re-issued, missing file marked `lost` by inventory ACK
+evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §1.1, §2.1
+notes: Migration 0029 down_revision 0028 (stacked on WS-N); `canary_id` is PK and every event is checked against `HoneytokenFile.agent_id`, so a canary cannot be claimed by two hosts. Retired rows stay forever. `app/api/v1/router.py` registration is the gatekeeper wiring edit.
+
+### [WS-H] H2 — generation and distribution: done (indexer exclusion documented gap)
+date: 2026-12-16
+branch: 5.0/ws-h-honeytoken
+changed: aegis-brain/app/services/honeytoken/service.py, aegis-agent/internal/guard/honeytoken/honeytoken.go (new), aegis-agent/internal/agent/{honeytoken.go,agent.go}, aegis-agent/internal/transport/client.go
+check: Go `go test ./internal/guard/honeytoken/... ./internal/agent/...` -> ok (install idempotent, inventory present/missing, remove only decoy, refusal to overwrite/delete operator file, path/sha/marker/extension rejections); Brain registry tests assert C5 `DECOY_INSTALL` carries five decoys with content+sha256; agent `DECOY_*` handler test asserts JSON ACK detail
+evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §1.2, §2.1-§2.2
+notes: Five fixed entries per profile (windows/linux) with agent-side expansion of `%USERPROFILE%` and `~` and root allowlist. Windows Search exclusion registry and FIM watchlist guard are not coded; WS-D must document that decoy paths must not be added to FIM watchlists. The files are plain text and survive reboot because they live in normal home folders; no reboot test was run.
+
+### [WS-H] H3 — read detection and capability: done live on Linux and Windows (ETW B named gap)
+date: 2026-12-16
+branch: 5.0/ws-h-honeytoken
+changed: aegis-agent/internal/guard/honeytoken/{detect_linux.go,detect_windows.go,detect_other.go,honeytoken_test.go,detect_linux_test.go,detect_windows_test.go} (new), aegis-agent/internal/agent/{agent.go,honeytoken.go}, aegis-brain/app/api/schemas/common.py (four DECOY_ACCESS fields), aegis-brain/app/api/v1/telemetry.py, aegis-brain/app/services/telemetry_service.py
+check: Linux WSL2 Ubuntu 24.04.3 LTS kernel `6.6.87.2-microsoft-standard-WSL2`: cross-compiled `honeytoken_linux.test -test.v -test.run TestLinuxInotifyRealRead` -> `LIVE_LINUX_INOTIFY PASS ... process=ht.test`, exactly one event, decoy unchanged. Windows elevated via UAC with operator approval: `TEST_EXIT=0`, `LIVE_WINDOWS_4663 PASS mechanism=audit-4663 ... process=honeytoken_win.test.exe`, audit policy temporarily enabled then restored (`AFTER_AUDITPOL ... Nessun controllo`). Go `go vet` clean; `GOOS=linux` and `GOOS=darwin` builds ok
+evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §2.3
+notes: Mechanism A (SACL + Security 4663) is chosen and measured; the capability is reported on heartbeat only when auditpol says File System success auditing is on, otherwise `none` (`TestMechanismNoneWhenPolicyOff`). Mechanism B (`etw-file`) was evaluated only at code level (existing guard/etw helper covers PROCESS/CONNECTION, not Kernel-File) and is not implemented or claimed; fanotify is not implemented. `access_user` is not emitted: schema v2 §4 frozen fields are the four implemented (`canary_id`, `decoy_path`, `access_mechanism`, `access_process`). Windows 4663 polling uses `wevtutil` argv (no shell); the XML decoder handles wevtutil's concatenated `<Event>` roots.
+
+### [WS-H] H4 — one event, one alert, one proposal: done (container API evidence)
+date: 2026-12-16
+branch: 5.0/ws-h-honeytoken
+changed: aegis-brain/app/services/honeytoken/service.py, aegis-brain/app/api/v1/telemetry.py, aegis-brain/app/services/telemetry_service.py, aegis-brain/app/core/config.py, aegis-brain/.env.example, aegis-brain/tests/test_honeytoken_events.py (new)
+check: `pytest tests/test_honeytoken_registry.py tests/test_honeytoken_events.py -q` -> `8 passed`: known hit creates 1 HIGH Alert + 1 incident with C11 proposal/dry-run, elapsed assertion `< 10 s`; scanner `MsMpEng.exe` creates annotation only (no Alert/proposal); unknown and foreign canaries refused with metric; `SiemEvent` 4625 with decoy username escalates next hit to CRITICAL; auto-containment queues exactly 3 `POLICY_APPLY` rules in a 20-hit burst with budget 3; manual contain applies once and stores rollback path
+evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §1.4, §2.1
+notes: Containment calls WS-N `aegis_agent` provider through `create_rule`/`approve_rule`/`apply_rule` with actor `honeytoken:<canary_id>`; provider functions and policy files were not modified. Live lab-compose HTTP/Caddy end-to-end was not run separately (same app exercised via ASGI inside the compose Brain container against real Postgres/Redis); no real host firewall rule was applied because WS-N device live delivery remains blocked (N7/N8).
+
+### [WS-H] H5 — the bait must not become the attack: done (uninstall/FIM/indexer gaps named)
+date: 2026-12-16
+branch: 5.0/ws-h-honeytoken
+changed: aegis-agent/internal/guard/honeytoken/honeytoken.go, aegis-brain/app/services/honeytoken/service.py, aegis-brain/app/models/honeytoken.py, aegis-brain/tests/test_honeytoken_events.py
+check: burst of 20 synthetic hits with `HONEYTOKEN_AUTO_CONTAIN=true`, budget 3 -> exactly 3 PolicyRules, 17 incidents `budget_exceeded`, 20 Alerts, 3 `POLICY_APPLY` commands, metrics `aegis_honeytoken_budget_exceeded_total`/`aegis_honeytoken_containment_total` exposed; Go `TestReadDoesNotModifyDecoy` and `TestInstallSafetyRejections` -> pass
+evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §1.4, §2.1, §2.4
+notes: Isolation is network-only (no kill/delete/shutdown); read never modifies bait; operator file is never overwritten or removed. `ak uninstall` cleanup is not implemented because no uninstall path exists in this codebase; FIM watchlist exclusion and Windows Search index exclusion are not coded (documented gaps for WS-D OPERATIONS).
+
+### [WS-H] H6 — evidence file: done (with named gaps)
+date: 2026-12-16
+branch: 5.0/ws-h-honeytoken
+changed: docs/benchmarks/5.0/honeytoken-mechanisms.md (new)
+check: benchmark contains a measured row for every claimed mechanism (`open-inotify`, `audit-4663`, `none` fallback) with literal outputs; unmeasured `etw-file`/`fanotify` rows are explicitly not claimed; gaps listed in §2.4
+evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §2
+notes: Mechanism table, UAC approval flow (temporary audit enable + restore), exact live test commands and evidence output are recorded. WS-D still owns EVENT_SCHEMA_V2 producer notes, OPERATIONS indexer/FIM notes and ARCHITECTURE/DOCS_MAP updates.
+
+
 ## WS-R — Flow visibility and on-device enforcement
 
 ### [WS-R] R0 — design before code: done
