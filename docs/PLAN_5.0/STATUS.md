@@ -422,7 +422,7 @@ notes: U2 enforcement is named in the audit (hex grep gate from a near-green bas
 ### [WS-N] N0 — design before code: done
 date: 2026-12-16
 branch: 5.0/ws-n-network
-pr: pending
+pr: #37
 changed: docs/benchmarks/5.0/network-policy.md (new)
 check: `docs/benchmarks/5.0/network-policy.md` §1 names the rule model, every state transition, approval, TTL bound 60..604800, control-plane allowlist, shared-infra refusal, every rejection literal and literal dry-run output for all five providers
 evidence: docs/benchmarks/5.0/network-policy.md
@@ -431,7 +431,7 @@ notes: Design written before final fixes; live checks then corrected the nft cha
 ### [WS-N] N1 — store, validation, TTL expiry: done
 date: 2026-12-16
 branch: 5.0/ws-n-network
-pr: pending
+pr: #37
 changed: aegis-brain/app/models/policy.py (new), aegis-brain/alembic/versions/0028_policy_rules.py (new), aegis-brain/app/services/policy/{constants,validation,service}.py (new), aegis-brain/tests/test_policy_validation.py (new)
 check: `docker compose -p aegis run --rm --no-deps ... aegis-brain -lc 'cd /repo/aegis-brain && python -m pytest tests/test_policy_*.py -q'` -> `25 passed` (exit 0); `python -m ruff check aegis-brain/app aegis-brain/tests --select E9,F63,F7,F82` -> `All checks passed!`
 evidence: docs/benchmarks/5.0/network-policy.md §2.1
@@ -440,7 +440,7 @@ notes: TTL outside 60..604800 or wrong type rejected before DB write; control-pl
 ### [WS-N] N2 — provider nftables on the Brain host: done
 date: 2026-12-16
 branch: 5.0/ws-n-network
-pr: pending
+pr: #37
 changed: aegis-brain/app/services/policy/providers.py (new), infra/policy/nftables_live_check.py (new), aegis-agent/internal/policyapply/{policyapply.go,policyapply_test.go}, aegis-agent/internal/agent/policy.go
 check: privileged container, kernel `6.6.87.2-microsoft-standard-WSL2`: `python infra/policy/nftables_live_check.py` -> `PASS: baseline connected, rule applied, connection blocked, rollback restored`, `ruleset_hash: f0b1ae3536736b337e3dfdce1e9e8503` (exit 0); `go test ./internal/policyapply ./internal/agent` -> ok
 evidence: docs/benchmarks/5.0/network-policy.md §2.2
@@ -449,7 +449,7 @@ notes: First live runs failed and exposed three real defects: chain `policy` is 
 ### [WS-N] N3 — providers pfsense and aws_sg: done (contract tests MOCKED)
 date: 2026-12-16
 branch: 5.0/ws-n-network
-pr: pending
+pr: #37
 changed: aegis-brain/app/services/policy/providers.py, aegis-brain/tests/test_policy_providers.py (new)
 check: `pytest tests/test_policy_*.py -q` in container -> `25 passed` including pfsense contract apply/rollback/dry-run redaction, pfsense timeout -> failed with valid rollback token, aws_sg SigV4 format + authorize/revoke, `ruff` -> `All checks passed!`
 evidence: docs/benchmarks/5.0/network-policy.md §2.3
@@ -458,7 +458,7 @@ notes: Mocked only (local HTTP server); no real pfSense or AWS endpoint/credenti
 ### [WS-N] N4 — DNS sinkhole: done
 date: 2026-12-16
 branch: 5.0/ws-n-network
-pr: pending
+pr: #37
 changed: aegis-brain/app/services/policy/providers.py, aegis-brain/Dockerfile, aegis-brain/app/core/config.py, .env.example, docker-compose.yml, infra/dnsmasq/{Dockerfile,entrypoint.sh} (new), aegis-brain/tests/test_policy_dnsmasq.py (new)
 check: real dnsmasq unit test + live compose stack: API create/approve/dry-run/apply/rollback of `example.com`: baseline `104.20.23.154, 172.66.147.243` -> applied `0.0.0.0` -> rollback restores `104.20.23.154, 172.66.147.243` on `127.0.0.1:5353`; `pytest tests/test_policy_dnsmasq.py` -> passed
 evidence: docs/benchmarks/5.0/network-policy.md §2.4
@@ -467,7 +467,7 @@ notes: Live run fixed the root-owned named volume (now `/app/dnsmasq-policy` own
 ### [WS-N] N5 — API and capture sessions: done
 date: 2026-12-16
 branch: 5.0/ws-n-network
-pr: pending
+pr: #37
 changed: aegis-brain/app/api/v1/policy.py (new), aegis-brain/app/api/v1/router.py (wiring request under C9), aegis-brain/app/main.py, aegis-brain/app/api/v1/telemetry.py, aegis-brain/tests/test_policy_api.py (new)
 check: `pytest tests/test_policy_api.py -q` in container -> passed (included in 25 policy tests): admin/analyst permissions, apply-before-approve 409, shared-IP refusal 422, dry-run text, devices shape, DNS apply/rollback, capture create/upload/stop with real Redis/Postgres
 evidence: docs/benchmarks/5.0/network-policy.md §2.5
@@ -476,7 +476,7 @@ notes: Gatekeeper wiring edits in `router.py`, `main.py`, `telemetry.py`, `confi
 ### [WS-N] N6 — evidence file: done (with named live gaps)
 date: 2026-12-16
 branch: 5.0/ws-n-network
-pr: pending
+pr: #37
 changed: docs/benchmarks/5.0/network-policy.md
 check: full Brain suite in container: `pytest tests -q` -> `983 passed, 4 skipped` (exit 0); focused policy suite after final edits -> `25 passed`; `ruff --select E9,F63,F7,F82` -> `All checks passed!`; `go test ./internal/policyapply ./internal/agent` -> ok
 evidence: docs/benchmarks/5.0/network-policy.md §2
@@ -485,7 +485,7 @@ notes: One subsection per provider; mocked pfsense/aws_sg are labelled mocked; d
 ### [WS-N] N7 — provider aegis_agent (Linux): blocked on live enrolled device
 date: 2026-12-16
 branch: 5.0/ws-n-network
-pr: pending
+pr: #37
 changed: aegis-brain/app/services/policy/aegis_agent.py (new), aegis-brain/app/services/policy/service.py, aegis-brain/tests/test_policy_agent.py (new), aegis-brain/app/api/v1/policy.py, aegis-agent/internal/agent/{agent.go,policy.go}, aegis-agent/internal/policyapply/policyapply.go
 check: `pytest tests/test_policy_agent.py -q` in container with real Redis -> passed (C11 queue, ack, hash match/mismatch, offline expiry pending_rollback, dry-run); `go test ./internal/policyapply ./internal/agent` -> ok
 evidence: docs/benchmarks/5.0/network-policy.md §2.6
@@ -494,7 +494,7 @@ notes: Brain half and device applier unit tests are green; the live acceptance (
 ### [WS-N] N8 — provider aegis_agent (Windows): blocked on elevated live Windows run
 date: 2026-12-16
 branch: 5.0/ws-n-network
-pr: pending
+pr: #37
 changed: aegis-brain/app/services/policy/aegis_agent.py, aegis-agent/internal/policyapply/policyapply.go, aegis-brain/tests/test_policy_agent.py
 check: `go test ./internal/policyapply ./internal/agent` -> ok (argv-only `netsh` args, rollback by rule name, no shell metacharacters); Go/brain ack tests pass
 evidence: docs/benchmarks/5.0/network-policy.md §2.6
