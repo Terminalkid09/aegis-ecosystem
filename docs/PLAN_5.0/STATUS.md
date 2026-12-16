@@ -23,7 +23,7 @@ Rules:
 | WS-K | 0 | 7 | — | — |
 | WS-R | 9 | 0 | — | 2026-12-13 |
 | WS-L | 7 | 0 | — | 2026-12-12 |
-| WS-U | 1 | 5 | — | 2026-12-13 |
+| WS-U | 4 | 2 | — | 2026-12-16 |
 | WS-DT | 0 | 6 | — | — |
 | WS-SA | 0 | — | — | — |
 | WS-SK | 0 | — | — | — |
@@ -404,6 +404,51 @@ changed: `docs/benchmarks/5.0/ui-audit.md` (new)
 check: inventory greps on this commit — 25 page files / 7 132 lines under `frontend/src/components/pages/`; per-page API usage inventoried; keyboard-handler count (`onKeyDown|tabIndex`) is 0 in 24 of 25 pages; raw-hex grep under `frontend/src/components/` = 10 hits, all in `DashboardOverview.tsx`
 evidence: the audit document — every screen with its primary decision, data actually fetched, top friction points, keyboard state; ranked rebuild order (fleet → triage → timeline first); VaultX/ReleaseTour marked as no-daily-decision candidates
 notes: U2 enforcement is named in the audit (hex grep gate from a near-green baseline, single severity token map, `@theme`-only colours). `RulesManager` showed no `*API.` call in the inventory grep — flagged in the audit as a data-path check for U3 rather than assumed broken. No component was touched in this task.
+
+### [WS-U] U2 — design tokens, defined once: done
+date: 2026-12-16
+branch: 5.0/ws-u-frontend
+pr: pending
+changed: `frontend/src/index.css`, `frontend/src/lib/design-tokens.json` (new), `frontend/src/lib/design-tokens.ts` (new), `frontend/src/lib/utils.ts`, `frontend/tsconfig.app.json`, `frontend/scripts/check-contrast.mjs` (new)
+check: `cd frontend && node scripts/check-contrast.mjs` -> PASS: 38 pairs meet WCAG AA (exit 0); `grep -rn "#[0-9a-fA-F]\{6\}" src/components/ src/lib/` -> 0 hits; `npm run lint` -> 0 errors, 23 warnings; `npm run build` -> exit 0
+evidence: docs/benchmarks/5.0/ui-audit.md §U2–U6 implementation record
+notes: Tailwind 4 `@theme inline` + dark/light CSS variables; severity palette single-source in `design-tokens.json`/`.ts`; first contrast run failed 6 pairs and dark `critical`/`info` plus light `high`/`medium`/`ok` were adjusted until all 38 pairs passed. No raw hex remains under `src/components/` or `src/lib/`.
+
+### [WS-U] U3 — every screen the audit keeps: partial (top screens rebuilt, rest token-restyled)
+date: 2026-12-16
+branch: 5.0/ws-u-frontend
+pr: pending
+changed: `frontend/src/components/pages/AgentsList.tsx`, `AlertsTable.tsx`, `Timeline.tsx`, `Incidents.tsx`, `DashboardOverview.tsx`, `frontend/src/App.tsx`, `frontend/src/components/layout/Sidebar.tsx`, `frontend/e2e/keyboard.spec.ts` (new)
+check: `npx playwright test e2e/keyboard.spec.ts` -> 6 passed (exit 0); `cd frontend && npm run lint` -> 0 errors, 23 warnings; `npm run build` -> exit 0
+evidence: docs/benchmarks/5.0/ui-audit.md §U3
+notes: Fleet, alerts triage, timeline, incidents and dashboard rebuilt with loading/empty/error states and keyboard paths; all 23 kept screens are keyboard-reachable without the error boundary and inherit tokens via CSS aliases. Named gap: the remaining ranked screens (Discovery, Search/Syslog/LogSources, Rules/YARA/Playbooks, Users/Settings, Deploy, reference screens, Kraken wrapper, SentinelX/AIChat, AegisTotal) were not individually rebuilt; VaultX/ReleaseTour kept pending the gatekeeper decision; no route removed. `RulesManager` data path confirmed to use `useQuery`.
+
+### [WS-U] U4 — bundle: no chunk above 250 kB gzipped: done
+date: 2026-12-16
+branch: 5.0/ws-u-frontend
+pr: pending
+changed: `frontend/src/App.tsx` (lazy routes incl. Dashboard/Alerts/Login), `frontend/vite.config.ts` (dev proxy), `frontend/scripts/measure-fcp.mjs` (new)
+check: `cd frontend && npm run build` -> largest gzip chunk `DashboardOverview-C5X5yyhJ.js` 114.33 kB, entry `index-CgoMTe21.js` 85.29 kB, 0 chunks above 250 kB gzip; FCP median 344 ms -> 76 ms, JS transfer 759,199 B -> 349,531 B (same local nginx/Chromium method, 3 runs)
+evidence: docs/benchmarks/5.0/ui-audit.md §U4 (before/after table)
+notes: Baseline built from `dev` (`ce07cc1`) in a temporary worktree; Recharts is now in the lazy DashboardOverview chunk. Local lab measurement, not a production-network claim.
+
+### [WS-U] U5 — Kraken UI on the same tokens: partial (export ready, templates not wired)
+date: 2026-12-16
+branch: 5.0/ws-u-frontend
+pr: pending
+changed: `frontend/src/lib/design-tokens.json` (version 1), `frontend/src/lib/design-tokens.ts`
+check: `cd frontend && npm run build` -> exit 0; TS imports the JSON so there is one palette (no duplicate severity map)
+evidence: docs/benchmarks/5.0/ui-audit.md §U5
+notes: Named gap: Kraken standalone templates were not changed to read the JSON because WS-U must not touch `services/kraken/templates/**`; follow-up belongs to WS-K / gatekeeper.
+
+### [WS-U] U6 — accessibility and keyboard: done
+date: 2026-12-16
+branch: 5.0/ws-u-frontend
+pr: pending
+changed: `frontend/src/index.css` (focus-visible, skip-link, reduced motion), `frontend/src/App.tsx` (skip-link, live region), `frontend/src/components/layout/Sidebar.tsx` (aria labels, theme toggle), keyboard handlers in `AgentsList.tsx`, `AlertsTable.tsx`, `Timeline.tsx`, `Incidents.tsx`
+check: `npx playwright test e2e/keyboard.spec.ts` -> 6 passed (exit 0); `cd frontend && node scripts/check-contrast.mjs` -> PASS 38 pairs; `npm run lint` -> 0 errors, 23 warnings
+evidence: docs/benchmarks/5.0/ui-audit.md §U6
+notes: Keyboard-only paths cover fleet, timeline, alerts triage, incidents and navigation to all 23 kept screens; live region announces new critical alerts without stealing focus; focus ring is global and `prefers-reduced-motion` is honoured.
 
 ## WS-DT — Detection quality
 
