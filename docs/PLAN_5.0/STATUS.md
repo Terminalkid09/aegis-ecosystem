@@ -520,7 +520,7 @@ notes: This closes the WS-NF storage seam declared open in the collector block: 
 ### [WS-D] D1 — build the map first: done
 date: 2026-12-16
 branch: 5.0/ws-d-docs
-pr: pending
+pr: #41
 changed: `docs/DOCS_MAP.md` (new)
 check: `bash scripts/ws_check.sh d` -> docs-links ok (exit 0)
 evidence: docs/DOCS_MAP.md — every file under `docs/` with audience, question and last verified date; D2 single-source decisions, D3 verified commands, D5 diagram inventory and D7 draft pointer
@@ -529,7 +529,7 @@ notes: Last verified is the last git change date unless marked `2026-12-16 (WS-D
 ### [WS-D] D2 — one source of truth per topic: done
 date: 2026-12-16
 branch: 5.0/ws-d-docs
-pr: pending
+pr: #41
 changed: `docs/ARCHITECTURE.md` (new), `docs/archive/ARCH_REVIEW.md`, `docs/archive/ARCHITECTURE_AEGIS_KRAKEN.md`, `docs/ROADMAP_LIVE_VALIDATION.md`, `docs/PRODUCTION_VALIDATION.md`, `docs/PACKAGING.md`, `docs/RELEASES.md`, `docs/HA.md`, `docs/DOCS_MAP.md`
 check: `bash scripts/ws_check.sh d` -> docs-links ok (exit 0)
 evidence: docs/DOCS_MAP.md §7; docs/ARCHITECTURE.md
@@ -538,7 +538,7 @@ notes: Promoted stable parts of the archived review/workspace description into `
 ### [WS-D] D3 — every command runs: partial (safe subset verified, rest marked not runnable)
 date: 2026-12-16
 branch: 5.0/ws-d-docs
-pr: pending
+pr: #41
 changed: `docs/DOCS_MAP.md` §8
 check: `bash scripts/ws_check.sh d` -> exit 0; `python scripts/generate_diagrams.py --render` -> exit 0; `python scripts/check_compose_limits.py` -> exit 0; `python scripts/persistence_check.py` -> exit 0; `python scripts/signing_preflight.py --profile all` -> exit 1 (4 operator secrets missing, expected)
 evidence: docs/DOCS_MAP.md §8 (verified commands with exit status and not-run categories with reasons)
@@ -547,7 +547,7 @@ notes: Verified the safe/static commands and `--help` paths; destructive/live co
 ### [WS-D] D4 — honest claims: done
 date: 2026-12-16
 branch: 5.0/ws-d-docs
-pr: pending
+pr: #41
 changed: `README.md`, `docs/PRODUCTION_VALIDATION.md`, `docs/RELEASE_NOTES_5.0.0_DRAFT.md` (new)
 check: `bash scripts/ws_check.sh d` -> docs-links ok (exit 0)
 evidence: README Verification table links each number to `docs/benchmarks/5.0/`; PRODUCTION_VALIDATION evidence index and not-allowed claims; DRAFT notes list proven/not proven/operator input
@@ -556,7 +556,7 @@ notes: Removed unlinked 4.3 verification numbers from README and pointed to RELE
 ### [WS-D] D5 — diagrams maintained, not decorated: done (re-export obligation named)
 date: 2026-12-16
 branch: 5.0/ws-d-docs
-pr: pending
+pr: #41
 changed: `docs/diagrams/README.md`, `docs/diagrams/*.drawio`, `docs/diagrams/*.svg`, `docs/diagrams/01-aegis-kraken.png`, `docs/ARCHITECTURE.md`, `docs/archive/ARCHITECTURE_AEGIS_KRAKEN.md`
 check: `python scripts/generate_diagrams.py --render` -> exit 0 (4 drawio written, 4 SVG + 4 PNG rendered); `grep -rn "!\[.*\](.*\.png" docs README.md UPGRADING.md SECURITY.md` -> 0 hits
 evidence: docs/DOCS_MAP.md §9; docs/diagrams/README.md inventory (question, source, embedded-in, not-shown)
@@ -565,7 +565,7 @@ notes: `.drawio` is the only edit point; SVG is embedded; PNG kept only as 2× r
 ### [WS-D] D6 — operator runbook: done
 date: 2026-12-16
 branch: 5.0/ws-d-docs
-pr: pending
+pr: #41
 changed: `docs/OPERATIONS.md` §13, `docs/PILOT_RUNBOOK.md` §12
 check: `bash scripts/ws_check.sh d` -> docs-links ok (exit 0)
 evidence: OPERATIONS §13.1–13.6 (scenario profiles, policy approval/dry-run/TTL, new metrics, two soak modes, wrong-scope firewall incident path, capture session caps/retention); PILOT_RUNBOOK §12 checklist
@@ -574,7 +574,7 @@ notes: Includes the compose gap for `SENSOR_PROFILE` (WS-K PR #39), mocked vs li
 ### [WS-D] D7 — release notes draft: done (draft pending gatekeeper approval)
 date: 2026-12-16
 branch: 5.0/ws-d-docs
-pr: pending
+pr: #41
 changed: `docs/RELEASE_NOTES_5.0.0_DRAFT.md` (new)
 check: `bash scripts/ws_check.sh d` -> docs-links ok (exit 0)
 evidence: docs/RELEASE_NOTES_5.0.0_DRAFT.md — 4.3-style structure: proven, not proven, operator input, changes from CHANGELOG `[Unreleased]`, not-allowed claims
