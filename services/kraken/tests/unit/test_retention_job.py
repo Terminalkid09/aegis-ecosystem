@@ -1,5 +1,7 @@
 import asyncio
 import os
+import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -179,3 +181,19 @@ async def test_retention_worker_runs_scheduled_cycle(
         stop.set()
         await asyncio.wait_for(task, timeout=2.0)
         await _cleanup(db_session)
+
+
+def test_retention_imports_without_sqlalchemy_for_broker():
+    """The sandbox broker imports prune_malware without SQLAlchemy installed."""
+    code = (
+        "import sys\n"
+        "sys.modules['sqlalchemy'] = None\n"
+        "sys.modules['sqlalchemy.ext'] = None\n"
+        "sys.modules['sqlalchemy.ext.asyncio'] = None\n"
+        "import app.services.retention as r\n"
+        "assert callable(r.prune_malware)\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr

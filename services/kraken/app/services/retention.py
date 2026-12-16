@@ -1,15 +1,16 @@
+from __future__ import annotations
+
 import asyncio
 import os
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from loguru import logger
-from sqlalchemy import delete, select
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 
 def _secure_unlink(path: Path) -> None:
@@ -109,6 +110,10 @@ async def enforce_event_retention(
     """
     if retention_days < 1:
         raise ValueError("retention_days must be >= 1")
+    # Lazy imports keep prune_malware importable by the sandbox broker, whose
+    # requirements-broker.txt intentionally has no SQLAlchemy or app settings.
+    from sqlalchemy import delete, select
+
     from app.models.models import (
         AttackCommand,
         AttackEvent,
@@ -189,6 +194,8 @@ async def run_retention_cycle(
     session_factory=None,
 ) -> dict[str, Any]:
     """Run one scheduled cycle: DB event retention + sample age/disk quota."""
+    from app.core.config import settings
+
     current = now or datetime.now(timezone.utc)
     if current.tzinfo is None:
         current = current.replace(tzinfo=timezone.utc)
@@ -228,6 +235,8 @@ async def retention_worker_loop(
     session_factory=None,
 ) -> None:
     """Run retention at startup and then every RETENTION_INTERVAL_S."""
+    from app.core.config import settings
+
     interval = float(interval_s if interval_s is not None else settings.RETENTION_INTERVAL_S)
     while not stop_event.is_set():
         try:
