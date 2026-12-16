@@ -17,10 +17,13 @@ assertion; the Brain receives only signed events and a read-only view.
 
 ## Sensors and real engines
 
-The base profile keeps every listener internal, but all six are enabled by
-default; exposure is still an explicit overlay. SMB and RDP use unprivileged
-container ports (`4445`/`33890`), so a client connecting to host 445/3389 is
-proxied by Compose without requiring a privileged sensor process.
+Every listener is internal by default; exposure is still an explicit overlay.
+The selected profile (`profiles/*.yaml`) is the only source of services, ports
+and protocol settings (K2). The default profile is `web-api` (SSH 2222, HTTP
+8080); the legacy `SENSOR_PROTOCOLS` environment variable is no longer read by
+`honeypot/runner.py`. SMB and RDP use unprivileged container ports
+(`4445`/`33890`), mapped by the overlay from host 445/3389, so no privileged
+sensor process is needed.
 
 | Protocol | Engine | Behavior |
 |---|---|---|
@@ -46,7 +49,6 @@ For a disposable honeypot host, use the explicit overlay:
 
 ```bash
 KRAKEN_HONEYPOT_BIND_IP=0.0.0.0 \
-KRAKEN_SENSOR_PROTOCOLS=ssh,http,ftp,telnet,smb,rdp \
 KRAKEN_SSH_PORT=22 KRAKEN_HTTP_PORT=80 KRAKEN_FTP_PORT=21 \
 KRAKEN_TELNET_PORT=23 KRAKEN_SMB_PORT=445 KRAKEN_RDP_PORT=3389 \
 KRAKEN_FTP_PASV_ADVERTISE_HOST=<host-ip> \
@@ -57,11 +59,75 @@ docker compose --profile kraken \
 - The overlay binds to `127.0.0.1` unless `KRAKEN_HONEYPOT_BIND_IP=0.0.0.0` is
   set explicitly.
 - Use a dedicated host/VLAN with no sensitive data and egress filtering.
-- If a standard port is already in use, change `KRAKEN_*_PORT` rather than
-  exposing an obvious high port just to make it fit.
+- If a standard port is already in use, publish it on a different host port
+  with `KRAKEN_*_PORT` rather than exposing an obvious high port.
 - `KRAKEN_FTP_PASV_ADVERTISE_HOST` is the address the client can reach; the
   container's `172.x` address is not routable from the attacker. The passive
   range defaults to `30000-30009` and must match the published range.
+- The compose service has no `SENSOR_PROFILE` environment entry, so it uses
+  the default `web-api` profile (SSH/HTTP). To run another profile inside the
+  container without editing compose:
+  `docker compose --profile kraken run --rm -e SENSOR_PROFILE=office-appliance aegis-kraken-sensors python honeypot/runner.py`
+  (or `-e SENSOR_PROFILE=smb-ad`).
+
+## Sensor profiles and scenarios (K1/K2)
+
+Profiles are closed YAML data under `profiles/`:
+
+| Profile | Services (container ports) |
+|---|---|
+| `web-api` | SSH 2222, HTTP 8080 |
+| `smb-ad` | SSH 2222, HTTP 8080, SMB 4445 (`impacket`, share `Finance$`, server `FILESERVER01`), RDP 33890 |
+| `office-appliance` | SSH 2222, HTTP 8080, FTP 2121 (PASV 30000-30009), Telnet 2323 |
+
+The runner refuses any service not declared by the active profile and never
+starts an undeclared listener. Run standalone with:
+
+```bash
+SENSOR_PROFILE=smb-ad python honeypot/runner.py
+```
+
+Scenarios use `scenario_version: 1`, a closed schema
+(`name`, `scenario_version`, `profile`, `duration_s`, `sensors[]`, `faults[]`,
+`expect[]`). Unknown keys, a missing/empty `expect[]`, a sensor not declared
+by the profile, and `duration_s` outside 1-300 seconds fail validation. The
+runner starts exactly the scenario sensors, waits `duration_s`, compares
+observed event counts with `expect[]`, prints a per-kind diff, and exits
+non-zero on a miss. `faults[]` supports `{"sensor": ..., "kind": "stop", "at_s": ...}`
+to stop a declared sensor mid-scenario.
+
+```bash
+python -m app.services.scenario scenarios/web-api-smoke.yaml --bind-host 127.0.0.1
+```
+
+## API reference — list pagination (K6)
+
+List endpoints keep returning a JSON array (C1: additive only); the limit and
+position are declared in response headers: `X-Total-Count` (matching rows),
+`X-Page-Size` (maximum rows in this response), `X-Page` (1-based page for
+`offset`/`limit`). CORS exposes these headers to the browser.
+
+| Endpoint | Query parameters | Default / max page size |
+|---|---|---|
+| `GET /api/v1/events/` | `skip`, `limit`, `sensor_type`, `attacker_ip` | 50 / 200 |
+| `GET /api/v1/ops/analysis-jobs` | `offset`, `limit` | 200 / 200 |
+| `GET /api/v1/ops/campaigns` | `offset`, `limit` | 200 / 200 |
+| `GET /api/v1/ops/sensors` | `offset`, `limit` | 500 / 500 |
+| `GET /api/v1/ops/topologies` | `offset`, `limit` | 200 / 200 |
+| `GET /api/v1/ops/lab-runs` | `offset`, `limit` | 200 / 200 |
+| `GET /api/v1/ops/samples` | `limit`, `offset`, `sha256`, `sensor_type` | 100 / 500 |
+
+## Scheduled retention (K4)
+
+The FastAPI lifespan starts a retention worker that runs at startup and every
+`RETENTION_INTERVAL_S` (default 3600). It deletes `attack_events` older than
+`EVENT_RETENTION_DAYS` (default 90) with their commands/credentials/sample
+rows, and old or over-quota sample files under `MALWARE_DIR` using
+`MALWARE_RETENTION_DAYS` and `MALWARE_MAX_TOTAL_BYTES`. Rows referenced by a
+lab run's `evidence` JSON (`event_id`/`event_ids` or
+`session_id`/`session_ids`) and lab runs themselves are never deleted: a
+scenario assertion keeps its evidence. Each deleted event id and file path is
+logged.
 
 ## Sandbox
 
@@ -110,6 +176,21 @@ The live audit also verified 13 attack events, 13 deception alerts, 4
 incidents, signed outbox delivery **1/1**, SSO exchange **200**, replay **401**
 and all Kraken pages **200**.
 
+## Source IP on Linux (K3)
+
+On a Linux host running Docker Engine on Linux, published honeypot ports use
+DNAT and each sensor reads the real peer address from the accepted socket; the
+ingest event carries that host's address. The Linux-only test
+`tests/unit/test_source_ip_linux.py` connects from a distinct loopback address
+and asserts the captured payload carries it (ignoring `X-Forwarded-For`).
+
+Limitation on other platforms: with Docker Desktop for Windows/macOS, or when
+a userland proxy/reverse proxy stands in front of the listener, the peer
+address collapses to the bridge gateway (for example `172.x.0.1`) or the proxy
+address. Do not trust GeoIP or source attribution from those deployments;
+run the sensor on a Linux host or preserve the real source address with Linux
+DNAT before using attribution in a real lab.
+
 ## Security notes
 
 - Secrets are required; the app refuses placeholders and weak values.
@@ -117,9 +198,8 @@ and all Kraken pages **200**.
 - The broker is now non-root; the Docker socket group is added explicitly.
 - Sensors do not receive the Docker socket.
 - Honeypot ports are internal by default; exposure is an explicit overlay.
-- Source-IP attribution on Docker Desktop collapses to the bridge gateway
-  (`172.21.0.1`). Validate source-IP preservation on a Linux host before using
-  GeoIP or attribution in a real lab; this is part of the advanced-lab roadmap.
+- Source-IP attribution is Linux-only; see the limitation above for Docker
+  Desktop and proxied deployments.
 
 ## License
 
