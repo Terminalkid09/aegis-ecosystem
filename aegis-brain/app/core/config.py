@@ -240,6 +240,40 @@ class Settings(BaseSettings):
     NETFLOW_BIND: str = "127.0.0.1"
     NETFLOW_ALLOW_SOURCES: str = ""
 
+    # ── WS-N network policy (firewall + DNS sinkhole) ───────────────────────
+    # Control-plane and shared-infrastructure refusal lists (C8, invariant 4/5).
+    POLICY_PROTECTED_CIDRS: str = "127.0.0.0/8,::1/128"
+    POLICY_SHARED_INFRA_CIDRS: str = (
+        "8.8.8.0/24,8.8.4.0/24,1.1.1.0/24,1.0.0.0/24,9.9.9.0/24,"
+        "208.67.222.0/24,151.101.0.0/16,104.16.0.0/13,"
+        "2606:4700::/32,2001:4860:4860::/48"
+    )
+    # nftables provider (Brain host, N2).
+    POLICY_NFT_BIN: str = "nft"
+    POLICY_PFSENSE_URL: str = ""
+    POLICY_PFSENSE_API_KEY: str = ""
+    POLICY_PFSENSE_TIMEOUT_S: float = 5.0
+    POLICY_PFSENSE_INTERFACE: str = "wan"
+    POLICY_AWS_REGION: str = ""
+    POLICY_AWS_ENDPOINT: str = ""
+    POLICY_AWS_ACCESS_KEY_ID: str = ""
+    POLICY_AWS_SECRET_ACCESS_KEY: str = ""
+    POLICY_AWS_SESSION_TOKEN: str = ""
+    POLICY_AWS_SG_ID: str = ""
+    POLICY_AWS_TIMEOUT_S: float = 5.0
+    # dnsmasq sinkhole provider (N4).
+    POLICY_DNSMASQ_DIR: str = "/app/dnsmasq-policy"
+    POLICY_DNSMASQ_BIN: str = "/usr/sbin/dnsmasq"
+    POLICY_DNSMASQ_RELOAD_CMD: str = ""
+    POLICY_DNSMASQ_SINKHOLE_IPV4: str = "0.0.0.0"
+    POLICY_DNSMASQ_SINKHOLE_IPV6: str = "::"
+    # aegis_agent delivery (N7/N8).
+    POLICY_AGENT_DELIVERY_TIMEOUT_S: int = 30
+    POLICY_EXPIRY_TASK_ENABLED: bool = True
+    # Capture session uploads (N5).
+    POLICY_CAPTURE_DIR: str = "/app/artifacts/captures"
+    POLICY_CAPTURE_MAX_BYTES: int = 52428800
+
     # ── SIEM v4: ingestione multi-sorgente ──────────────────────────────────
     # `SIEM_ENABLED` spegne l'intero percorso di ingestione esterna (parser,
     # store, detection Sigma) lasciando intatta la pipeline degli agenti.

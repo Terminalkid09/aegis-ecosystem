@@ -553,7 +553,7 @@ func (a *Agent) execute(ctx context.Context, command transport.Command) error {
 	case "POLICY_APPLY", "POLICY_ROLLBACK", "POLICY_STATE":
 		detail, err := a.handlePolicyCommand(ctx, command)
 		if err != nil {
-			_ = a.ack(ctx, command.Command, "failed", err.Error(), command.DeliveryID)
+			_ = a.ack(ctx, command.Command, "failed", policyFailureDetail(command, err.Error()), command.DeliveryID)
 			return err
 		}
 		return a.ack(ctx, command.Command, "ok", detail, command.DeliveryID)
@@ -1103,7 +1103,7 @@ func (a *Agent) executeGuard(ctx context.Context, command transport.Command) err
 	case "POLICY_APPLY", "POLICY_ROLLBACK", "POLICY_STATE":
 		detail, err := a.handlePolicyCommand(ctx, command)
 		if err != nil {
-			_ = a.ackWithAlert(ctx, command.Command, "failed", err.Error(), command.AlertID, command.DeliveryID)
+			_ = a.ackWithAlert(ctx, command.Command, "failed", policyFailureDetail(command, err.Error()), command.AlertID, command.DeliveryID)
 			return err
 		}
 		return a.ackWithAlert(ctx, command.Command, "ok", detail, command.AlertID, command.DeliveryID)
