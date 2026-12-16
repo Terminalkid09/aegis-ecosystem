@@ -1,3 +1,4 @@
+from app.core.severity import SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL
 import asyncio
 from datetime import datetime, timezone, timedelta
 
@@ -16,9 +17,9 @@ async def _overview_snapshot():
     async with AsyncSessionLocal() as db:
         not_resolved = or_(Alert.is_resolved == False, Alert.is_resolved == None)
         unresolved = (await db.execute(select(func.count(Alert.id)).where(not_resolved))).scalar() or 0
-        critical = (await db.execute(select(func.count(Alert.id)).where(not_resolved, func.upper(Alert.severity) == "CRITICAL"))).scalar() or 0
-        high = (await db.execute(select(func.count(Alert.id)).where(not_resolved, func.upper(Alert.severity) == "HIGH"))).scalar() or 0
-        medium = (await db.execute(select(func.count(Alert.id)).where(not_resolved, func.upper(Alert.severity) == "MEDIUM"))).scalar() or 0
+        critical = (await db.execute(select(func.count(Alert.id)).where(not_resolved, func.upper(Alert.severity) == SEV_CRITICAL))).scalar() or 0
+        high = (await db.execute(select(func.count(Alert.id)).where(not_resolved, func.upper(Alert.severity) == SEV_HIGH))).scalar() or 0
+        medium = (await db.execute(select(func.count(Alert.id)).where(not_resolved, func.upper(Alert.severity) == SEV_MEDIUM))).scalar() or 0
         threshold = datetime.now(timezone.utc) - timedelta(minutes=15)
         active_agents = (await db.execute(select(func.count(Agent.agent_id)).where(Agent.last_seen >= threshold, Agent.is_demo == False))).scalar() or 0
         demo_agents = (await db.execute(select(func.count(Agent.agent_id)).where(Agent.last_seen >= threshold, Agent.is_demo == True))).scalar() or 0

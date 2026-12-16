@@ -14,6 +14,7 @@ agenti: ogni sorgente ha un agente "logsource" sintetico, così UI, triage,
 dedup, suppression e SOAR funzionano senza modifiche ai consumer.
 """
 from __future__ import annotations
+from app.core.severity import SEV_MEDIUM
 
 import uuid
 from datetime import datetime, timezone
@@ -81,8 +82,8 @@ async def get_or_create_source_agent(db: AsyncSession, source_name: str,
 
 
 def _severity_rank(severity: str) -> int:
-    return {"INFO": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}.get(
-        (severity or "INFO").upper(), 0)
+    from app.core.severity import rank
+    return rank(severity)
 
 
 def _alert_from_sigma(event: UnifiedEvent, match: Any, agent_id: uuid.UUID) -> Alert:
@@ -93,9 +94,10 @@ def _alert_from_sigma(event: UnifiedEvent, match: Any, agent_id: uuid.UUID) -> A
     # produce two alerts and the UI shows a duplicate.
     event_type = ("DECEPTION" if event.source_type == "kraken"
                   else str(event.extra.get("event_type") or event.source_type))
+    from app.core.severity import level_to_severity
     return Alert(
         agent_id=agent_id,
-        severity=match.level.upper() if match.level else "MEDIUM",
+        severity=level_to_severity(match.level),
         pid=event.pid,
         parent_pid=event.parent_pid,
         parent_process_name=event.parent_process_name,
@@ -144,9 +146,10 @@ def _alert_from_kraken(event: UnifiedEvent, agent_id: uuid.UUID) -> Alert:
     src_ip = event.src_ip or event.ip or "unknown"
     sensor = raw.get("sensor") or event.source_type
     command = event.command_line or ""
+    from app.core.severity import normalize as normalize_severity
     return Alert(
         agent_id=agent_id,
-        severity=event.severity if event.severity in {"LOW", "MEDIUM", "HIGH", "CRITICAL"} else "MEDIUM",
+        severity=normalize_severity(event.severity, default=SEV_MEDIUM),
         pid=event.pid,
         process_name=(event.process_name or f"kraken:{sensor}")[:255],
         event_type="DECEPTION",
@@ -195,13 +198,16 @@ async def _detect_and_alert(db: AsyncSession, source_name: str, source_type: str
     # Governed suppressions are evaluated before alert creation. A matching
     # row increments its own counter; the rule remains enabled and the
     # suppression expires on its mandatory TTL.
+    from app.core.severity import level_to_severity
     from app.services.suppressions import is_suppressed
     for event, match in sigma_matches:
-        if await is_suppressed(db, match.rule_id, event):
+        if await is_suppressed(db, match.rule_id, event,
+                               severity=level_to_severity(match.level)):
             continue
         new_alerts.append(_alert_from_sigma(event, match, agent.agent_id))
     for match in correlation_matches:
-        if await is_suppressed(db, match.rule_id, match.event):
+        if await is_suppressed(db, match.rule_id, match.event,
+                               severity=match.severity):
             continue
         new_alerts.append(_alert_from_correlation(match, agent.agent_id))
     matched_ids = {e.event_id for e, _ in sigma_matches}

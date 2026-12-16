@@ -6,6 +6,7 @@ integration_settings (cifrato col KEK). Scrittura riservata a `manage`
 come le altre scelte di postura: decide se il contenuto degli alert esce
 dalla rete.
 """
+from app.core.severity import SEV_HIGH
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,7 +24,7 @@ def _payload(db_state: dict) -> dict:
     return {
         "enabled": db_state.get("telegram.enabled", "false").lower() == "true",
         "chat_id": db_state.get("telegram.chat_id", ""),
-        "min_severity": (db_state.get("telegram.min_severity") or "HIGH").upper(),
+        "min_severity": (db_state.get("telegram.min_severity") or SEV_HIGH).upper(),
         "heartbeat_minutes": int(db_state.get("telegram.heartbeat_minutes") or 60),
         "bot_token_configured": None,  # riempito dal chiamante
     }

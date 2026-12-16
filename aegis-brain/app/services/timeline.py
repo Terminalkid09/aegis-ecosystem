@@ -7,6 +7,7 @@ forme diverse e un errore su una sorgente non deve svuotare le altre. Il limite
 caricare 10.000 righe per mostrarne 200.
 """
 from __future__ import annotations
+from app.core.severity import SEV_INFO
 
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional
@@ -37,7 +38,7 @@ def _item(
         "source": source,
         "time": _iso(moment),
         "_moment": moment,
-        "severity": (severity or "INFO").upper(),
+        "severity": (severity or SEV_INFO).upper(),
         "title": title[:300],
         "detail": detail[:1000],
         "host": host,
@@ -140,7 +141,7 @@ async def query_timeline(
         for row, hostname in rows:
             items.append(_item(
                 source="telemetry", item_id=str(row.id), moment=row.timestamp,
-                severity="INFO", title=f"Heartbeat {hostname or row.device_id}",
+                severity=SEV_INFO, title=f"Heartbeat {hostname or row.device_id}",
                 detail=f"cpu={row.cpu_usage if row.cpu_usage is not None else '—'}% · "
                        f"ram={row.ram_usage if row.ram_usage is not None else '—'}%",
                 host=hostname or str(row.device_id), ip=row.ip_local,

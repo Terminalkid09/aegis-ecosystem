@@ -6,6 +6,7 @@ severity, ed è l'unica fonte affidabile di severità per un dispositivo che non
 manda JSON.
 """
 from __future__ import annotations
+from app.core.severity import SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH
 
 import re
 from datetime import datetime, timezone
@@ -175,7 +176,7 @@ class SyslogParser:
             event_type = "auth"
             category = "authentication"
             if _FAILED_AUTH.search(message):
-                severity = "HIGH" if severity in ("INFO", "LOW", "MEDIUM") else severity
+                severity = SEV_HIGH if severity in (SEV_INFO, SEV_LOW, SEV_MEDIUM) else severity
                 event_type = "auth_failure"
             elif _ACCEPTED_AUTH.search(message):
                 event_type = "auth_success"

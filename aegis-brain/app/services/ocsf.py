@@ -14,6 +14,7 @@ Mappa:
 Tutto è funzione pura e deterministica: nessun DB, nessuna rete, nessun tempo
 se non quello dell'evento. Testabile con un dizionario.
 """
+from app.core.severity import SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -32,8 +33,8 @@ PRODUCT = {
 # OCSF Severity ID: 0 Unknown, 1 Informational, 2 Low, 3 Medium, 4 High,
 # 5 Critical, 6 Fatal.
 _SEVERITY_IDS = {
-    "INFO": 1, "INFORMATIONAL": 1, "LOW": 2, "MEDIUM": 3,
-    "HIGH": 4, "CRITICAL": 5, "FATAL": 6,
+    SEV_INFO: 1, "INFORMATIONAL": 1, SEV_LOW: 2, SEV_MEDIUM: 3,
+    SEV_HIGH: 4, SEV_CRITICAL: 5, "FATAL": 6,
 }
 _SEVERITY_NAMES = {
     0: "Unknown", 1: "Informational", 2: "Low", 3: "Medium",
@@ -280,7 +281,7 @@ def process_activity_to_ocsf(event: Any, agent: Any = None) -> Dict[str, Any]:
         "activity_name": activity["activity_name"],
         "type_uid": 1007 * 100 + activity["activity_id"],
         "type_name": f"Process Activity: {activity['activity_name']}",
-        "severity_id": severity_to_ocsf(g("severity") or "INFO"),
+        "severity_id": severity_to_ocsf(g("severity") or SEV_INFO),
         "time": _epoch_ms(g("timestamp")),
         "time_dt": _iso(g("timestamp")),
         "device": _device(agent),

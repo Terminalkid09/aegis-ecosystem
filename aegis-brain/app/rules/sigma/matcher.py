@@ -194,6 +194,5 @@ def compile_field_match(
 
 def level_to_severity(level: Optional[str]) -> str:
     """Sigma level → severità interna (usata quando la detection crea un alert)."""
-    return {"informational": "INFO", "low": "LOW", "medium": "MEDIUM",
-            "high": "HIGH", "critical": "CRITICAL"}.get(
-        str(level or "").strip().lower(), "MEDIUM")
+    from app.core.severity import level_to_severity as _level_to_severity
+    return _level_to_severity(level)

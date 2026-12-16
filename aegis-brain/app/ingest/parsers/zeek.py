@@ -9,6 +9,7 @@ Due formati reali:
 - **JSON** (`Zeek JSON output`, una riga per record: `id.orig_h`, `query`, …).
 """
 from __future__ import annotations
+from app.core.severity import SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL
 
 import json
 import re
@@ -189,13 +190,13 @@ class ZeekParser:
             extra["answers"] = ",".join(map(str, answers))[:500]
 
         # notice.log: la `note` di Zeek è la detection, con priorità propria.
-        severity = "INFO"
+        severity = SEV_INFO
         signature = None
         if path == "notice":
             signature = r.get("note")
             priority = str(r.get("priority", "") or "").lower()
-            severity = {"1": "CRITICAL", "2": "HIGH", "3": "MEDIUM",
-                        "4": "LOW", "5": "INFO"}.get(priority, "MEDIUM")
+            severity = {"1": SEV_CRITICAL, "2": SEV_HIGH, "3": SEV_MEDIUM,
+                        "4": SEV_LOW, "5": SEV_INFO}.get(priority, SEV_MEDIUM)
             severity = normalize_severity(r.get("severity") or severity)
 
         proto = normalize_protocol(r.get("proto"))

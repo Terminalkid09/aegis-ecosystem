@@ -9,6 +9,7 @@ Supportati:
 - combined (nginx/apache): `%h %l %u %t "%r" %>s %b "%{Referer}i" "%{User-Agent}i"`.
 """
 from __future__ import annotations
+from app.core.severity import SEV_INFO, SEV_LOW, SEV_MEDIUM
 
 import re
 from typing import Any, Dict, List, Optional
@@ -92,7 +93,7 @@ class WebProxyParser:
         g = m.groupdict()
         status = as_int(g["status"])
         denied = any(g["result"].startswith(d) or d in g["result"] for d in _SQUID_DENIED)
-        severity = "MEDIUM" if denied else ("LOW" if status and status >= 400 else "INFO")
+        severity = SEV_MEDIUM if denied else (SEV_LOW if status and status >= 400 else SEV_INFO)
         url = g["url"] if g["url"] != "-" else None
         return finalize(UnifiedEvent(
             time=parse_timestamp(g["ts"], default=fallback_ts),
@@ -125,7 +126,7 @@ class WebProxyParser:
         method = req.group("method") if req else None
         target = req.group("target") if req else g["request"]
         status = as_int(g["status"])
-        severity = "LOW" if status and status >= 400 else "INFO"
+        severity = SEV_LOW if status and status >= 400 else SEV_INFO
         host = self._host_of(target)
         return finalize(UnifiedEvent(
             time=parse_timestamp(g["ts"], default=fallback_ts),

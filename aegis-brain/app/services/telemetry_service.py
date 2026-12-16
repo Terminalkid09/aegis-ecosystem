@@ -1,3 +1,4 @@
+from app.core.severity import SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL
 import ipaddress
 import json
 import re
@@ -63,6 +64,13 @@ ALERT_SUPPRESS_TTL = 3600
 # Dopo resolve: l'analista ha accettato il rumore — non ricreare lo stesso alert
 # per giorni (cooldown ingest resta 1h per storm non triati).
 TRIAGE_MUTE_TTL = 86400 * 7
+
+
+def _dedupe_key(severity: Any, key: str) -> str:
+    # DQ3: severity is part of the dedupe key so a LOW alert can never hide a
+    # later CRITICAL alert for the same rule/process within the TTL window.
+    from app.core.severity import normalize as normalize_severity
+    return f"{normalize_severity(severity)}:{key}"
 
 
 async def _suppressed(agent_id: Any, key: str) -> bool:
@@ -354,7 +362,8 @@ async def process_telemetry(
                 "process": top_proc,
             },
         )
-        if await _suppressed(agent_id, f"anomaly:{anomaly['metric']}:{top_proc}"):
+        if await _suppressed(agent_id, _dedupe_key(
+                alert.severity, f"anomaly:{anomaly['metric']}:{top_proc}")):
             logger.debug(f"Anomaly alert suppressed (cooldown): {anomaly['metric']} on {top_proc}")
         elif not await _skip_new_alert(agent_id, alert):
             db.add(alert)
@@ -396,7 +405,8 @@ async def process_telemetry(
                     if value and compiled.search(value):
                         rule.trigger_count = (rule.trigger_count or 0) + 1
                         rule.last_triggered = datetime.now(timezone.utc)
-                        if await _suppressed(agent_id, f"custom:{rule.id}:{proc_name}"):
+                        if await _suppressed(agent_id, _dedupe_key(
+                                rule.severity, f"custom:{rule.id}:{proc_name}")):
                             logger.debug(f"Custom rule '{rule.name}' suppressed (cooldown) on '{proc_name}'")
                             break
                         alert = Alert(
@@ -502,7 +512,7 @@ async def process_telemetry(
                     ctx = await fetch_context(db, event)
                 except Exception:
                     ctx = {}
-                score_map = {"CRITICAL": 100, "HIGH": 50, "MEDIUM": 25, "LOW": 10}
+                score_map = {SEV_CRITICAL: 100, SEV_HIGH: 50, SEV_MEDIUM: 25, SEV_LOW: 10}
                 # Le regole a bassa confidenza (rumore noto: interpreti di script,
                 # LOLBin, beacon) contano come LOW nel punteggio cumulativo:
                 # N regole deboli non devono fabbricare un HIGH.
@@ -512,16 +522,17 @@ async def process_telemetry(
                 )
 
                 if total_score >= 100:
-                    overall_severity = "CRITICAL"
+                    overall_severity = SEV_CRITICAL
                 elif total_score >= 50:
-                    overall_severity = "HIGH"
+                    overall_severity = SEV_HIGH
                 elif total_score >= 25:
-                    overall_severity = "MEDIUM"
+                    overall_severity = SEV_MEDIUM
                 else:
-                    overall_severity = "LOW"
+                    overall_severity = SEV_LOW
                 # Suppressione per severity massima: un LOW non deve mai
                 # nascondere un CRITICAL successivo (buco di detection).
-                if await _suppressed(agent_id, f"static:{overall_severity}:{event.process_name}"):
+                if await _suppressed(agent_id, _dedupe_key(
+                        overall_severity, f"static:{event.process_name}")):
                     logger.debug("Multi-static rule suppressed (cooldown)")
                 else:
                         descriptions = " | ".join(res.description for res in triggered_rules)
@@ -602,7 +613,7 @@ async def process_telemetry(
                     },
                 )
                 key = f"kernel-module:{event.module_action}:{event.module_name}"
-                if await _suppressed(agent_id, key):
+                if await _suppressed(agent_id, _dedupe_key(alert.severity, key)):
                     logger.debug("Kernel module alert suppressed (cooldown): %s", key)
                 elif not await _skip_new_alert(agent_id, alert):
                     db.add(alert)
@@ -646,14 +657,14 @@ async def process_telemetry(
             return False
 
     BEHAVIORAL_TAG_MITRE = {
-        "SUSPICIOUS_SVCHOST_PARENT":      ("HIGH",     "Defense Evasion",      "T1055",  "Process Injection"),
-        "OFFICE_SPAWNED_SHELL":           ("CRITICAL", "Execution",            "T1566",  "Phishing / Macro Execution"),
-        "SUSPICIOUS_POWERSHELL_ARGS":     ("HIGH",     "Execution",            "T1059.001", "PowerShell"),
-        "HIDDEN_OR_BYPASS_EXECUTION":     ("HIGH",     "Defense Evasion",      "T1562",  "Impair Defenses"),
-        "CREDENTIAL_DUMPING_TOOL_DETECTED": ("CRITICAL","Credential Access",  "T1003",  "OS Credential Dumping"),
-        "POSSIBLE_CRYPTOMINER":           ("HIGH",     "Impact",               "T1496",  "Resource Hijacking"),
-        "SUSPICIOUS_LOLBIN_MEMORY":       ("MEDIUM",   "Execution",            "T1218",  "System Binary Proxy Execution"),
-        "HIGH_CONNECTION_COUNT_TO_IP":    ("HIGH",     "Command and Control",  "T1071",  "Application Layer Protocol"),
+        "SUSPICIOUS_SVCHOST_PARENT":      (SEV_HIGH,     "Defense Evasion",      "T1055",  "Process Injection"),
+        "OFFICE_SPAWNED_SHELL":           (SEV_CRITICAL, "Execution",            "T1566",  "Phishing / Macro Execution"),
+        "SUSPICIOUS_POWERSHELL_ARGS":     (SEV_HIGH,     "Execution",            "T1059.001", "PowerShell"),
+        "HIDDEN_OR_BYPASS_EXECUTION":     (SEV_HIGH,     "Defense Evasion",      "T1562",  "Impair Defenses"),
+        "CREDENTIAL_DUMPING_TOOL_DETECTED": (SEV_CRITICAL,"Credential Access",  "T1003",  "OS Credential Dumping"),
+        "POSSIBLE_CRYPTOMINER":           (SEV_HIGH,     "Impact",               "T1496",  "Resource Hijacking"),
+        "SUSPICIOUS_LOLBIN_MEMORY":       (SEV_MEDIUM,   "Execution",            "T1218",  "System Binary Proxy Execution"),
+        "HIGH_CONNECTION_COUNT_TO_IP":    (SEV_HIGH,     "Command and Control",  "T1071",  "Application Layer Protocol"),
     }
 
     behavioral_tags = data.get("behavioral_tags") or data.get("behavioralTags") or []
@@ -685,8 +696,8 @@ async def process_telemetry(
                          tag, data.get('process_name'))
             continue
         mapping = BEHAVIORAL_TAG_MITRE.get(tag)
-        severity, tactic, technique_id, technique_name = mapping if mapping else ("MEDIUM", "Unknown", None, tag)
-        sup_key = f"btag:{tag}:{data.get('process_name', 'unknown')}"
+        severity, tactic, technique_id, technique_name = mapping if mapping else (SEV_MEDIUM, "Unknown", None, tag)
+        sup_key = _dedupe_key(severity, f"btag:{tag}:{data.get('process_name', 'unknown')}")
         if await _suppressed(agent_id, sup_key):
             continue
         cmd_line = data.get("command_line") or data.get("commandLine") or ""
@@ -755,8 +766,8 @@ async def process_telemetry(
         else:
             continue
         mapping = BEHAVIORAL_TAG_MITRE.get(tag_key)
-        severity, tactic, technique_id, technique_name = mapping if mapping else ("MEDIUM", "Unknown", None, tag_key)
-        sup_key = f"anomaly_nt:{str(anomaly)[:80]}"
+        severity, tactic, technique_id, technique_name = mapping if mapping else (SEV_MEDIUM, "Unknown", None, tag_key)
+        sup_key = _dedupe_key(severity, f"anomaly_nt:{str(anomaly)[:80]}")
         if not await _suppressed(agent_id, sup_key):
             alert = Alert(
                 agent_id=agent_id,

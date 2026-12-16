@@ -12,6 +12,7 @@ la chiave unica dovrebbe contenere la chiave di partizione, e comunque un
 già l'infrastruttura e il TTL che serve.
 """
 from __future__ import annotations
+from app.core.severity import SEV_INFO
 
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Sequence
@@ -401,7 +402,7 @@ async def event_stats(db: AsyncSession, hours: int = 24) -> Dict[str, Any]:
         "window_hours": hours,
         "total": int(total),
         "events_per_second": round(total / window_seconds, 4),
-        "by_severity": {sev or "INFO": int(count) for sev, count in by_severity.all()},
+        "by_severity": {sev or SEV_INFO: int(count) for sev, count in by_severity.all()},
         "by_source": [{"source": s, "count": int(c)} for s, c in by_source.all()],
         "by_source_type": {t or "unknown": int(c) for t, c in by_source_type.all()},
         "top_src_ips": [{"ip": ip, "count": int(c)} for ip, c in top_hosts.all()],

@@ -2,6 +2,9 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 from app.api.schemas.common import EventSchema
+from app.core.severity import (
+    SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL,
+)
 
 # Default di RuleResult.confidence: usato come sentinel da stamp_result per
 # distinguere "la regola non ha pesato il contesto" da "l'ha pesato lei".
@@ -11,7 +14,7 @@ _DEFAULT_CONFIDENCE = "medium"
 @dataclass
 class RuleResult:
     triggered: bool
-    severity: str = "LOW"
+    severity: str = SEV_LOW
     description: str = ""
     mitre_tactic_id: Optional[str] = None
     mitre_tactic: Optional[str] = None
@@ -261,33 +264,33 @@ SUSPICIOUS_PARENT_CHILD = [
      ("powershell", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe",
       "rundll32.exe", "sh", "bash", "python", "wmic.exe", "regsvr32.exe",
       "certutil.exe", "bitsadmin.exe"),
-     "CRITICAL", "Office process spawning script interpreter: '{parent}' -> '{child}'.",
+     SEV_CRITICAL, "Office process spawning script interpreter: '{parent}' -> '{child}'.",
      "TA0002", "Execution", "User Execution", "T1204"),
 
     (("chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "brave.exe",
       "iexplore.exe", "safari.exe", "safari"),
      ("powershell", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe",
       "sh", "bash", "python", "rundll32.exe"),
-     "HIGH", "Browser spawning script interpreter: '{parent}' -> '{child}'.",
+     SEV_HIGH, "Browser spawning script interpreter: '{parent}' -> '{child}'.",
      "TA0002", "Execution", "User Execution", "T1204"),
 
     (("acrord32.exe", "acrord64.exe", "pdf", "reader", "foxit"),
      ("powershell", "cmd.exe", "wscript.exe", "mshta.exe",
       "sh", "bash", "python"),
-     "CRITICAL", "PDF reader spawning script interpreter: '{parent}' -> '{child}'.",
+     SEV_CRITICAL, "PDF reader spawning script interpreter: '{parent}' -> '{child}'.",
      "TA0002", "Execution", "User Execution", "T1204"),
 
     (("outlook.exe", "thebat.exe", "thunderbird.exe", "mail"),
      ("powershell", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe",
       "sh", "bash"),
-     "CRITICAL", "Email client spawning script interpreter: '{parent}' -> '{child}'.",
+     SEV_CRITICAL, "Email client spawning script interpreter: '{parent}' -> '{child}'.",
      "TA0002", "Execution", "User Execution", "T1204"),
 
     (("svchost.exe", "services.exe", "lsass.exe", "wininit.exe", "system",
       "winlogon.exe"),
      ("powershell", "cmd.exe", "wscript.exe", "cscript.exe",
       "sh", "bash", "python"),
-     "CRITICAL", "System process spawning script interpreter: '{parent}' -> '{child}'.",
+     SEV_CRITICAL, "System process spawning script interpreter: '{parent}' -> '{child}'.",
      "TA0004", "Privilege Escalation", "Process Injection", "T1055"),
 
     # Un browser che lancia un binario di SISTEMA e' la firma di un'iniezione o
@@ -300,7 +303,7 @@ SUSPICIOUS_PARENT_CHILD = [
       "iexplore.exe", "winword.exe", "excel.exe", "powerpnt.exe",
       "acrord32.exe", "acrord64.exe", "outlook.exe"),
      ("lsass.exe",),
-     "CRITICAL", "User application spawning lsass.exe: '{parent}' -> '{child}'.",
+     SEV_CRITICAL, "User application spawning lsass.exe: '{parent}' -> '{child}'.",
      "TA0004", "Privilege Escalation", "Process Injection", "T1055"),
 
     (("chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "brave.exe",
@@ -308,7 +311,7 @@ SUSPICIOUS_PARENT_CHILD = [
       "acrord32.exe", "acrord64.exe", "outlook.exe"),
      ("svchost.exe", "services.exe", "wininit.exe", "winlogon.exe",
       "csrss.exe", "smss.exe", "lsaiso.exe"),
-     "HIGH", "User application spawning a system process: '{parent}' -> '{child}'.",
+     SEV_HIGH, "User application spawning a system process: '{parent}' -> '{child}'.",
      "TA0004", "Privilege Escalation", "Process Injection", "T1055"),
 
     # `cmd.exe` e `powershell` sono stati tolti da questa coppia: la
@@ -320,53 +323,53 @@ SUSPICIOUS_PARENT_CHILD = [
     (("explorer.exe", "explorer"),
      ("wscript.exe", "mshta.exe", "regsvr32.exe", "rundll32.exe",
       "certutil.exe"),
-     "MEDIUM", "Explorer spawning LOLBin: '{parent}' -> '{child}'.",
+     SEV_MEDIUM, "Explorer spawning LOLBin: '{parent}' -> '{child}'.",
      "TA0005", "Defense Evasion", "Signed Binary Proxy Execution", "T1218"),
 
     (("notepad.exe", "wordpad.exe", "mspaint.exe", "calc.exe"),
      ("powershell", "cmd.exe", "sh", "bash"),
-     "HIGH", "Utility process spawning script interpreter: '{parent}' -> '{child}'.",
+     SEV_HIGH, "Utility process spawning script interpreter: '{parent}' -> '{child}'.",
      "TA0002", "Execution", "User Execution", "T1204"),
 ]
 
 # — Known malware families (name substring match)
 MALWARE_FAMILIES = [
     # Backdoors / Trojans
-    ("lockbit", "HIGH", "Possible LockBit ransomware detected: process name '{name}'.",
+    ("lockbit", SEV_HIGH, "Possible LockBit ransomware detected: process name '{name}'.",
      "TA0040", "Impact", "T1486"),
-    ("trojan", "HIGH", "Possible trojan detected: process name '{name}'.",
+    ("trojan", SEV_HIGH, "Possible trojan detected: process name '{name}'.",
      "TA0002", "Execution", "T1204"),
-    ("backdoor", "HIGH", "Possible backdoor detected: process name '{name}'.",
+    ("backdoor", SEV_HIGH, "Possible backdoor detected: process name '{name}'.",
      "TA0002", "Execution", "T1204"),
-    ("dropper", "HIGH", "Possible dropper detected: process name '{name}'.",
+    ("dropper", SEV_HIGH, "Possible dropper detected: process name '{name}'.",
      "TA0005", "Defense Evasion", "T1204"),
-    ("downloader", "HIGH", "Possible downloader detected: process name '{name}'.",
+    ("downloader", SEV_HIGH, "Possible downloader detected: process name '{name}'.",
      "TA0011", "Command and Control", "T1105"),
-    ("loader", "MEDIUM", "Possible loader detected: process name '{name}'.",
+    ("loader", SEV_MEDIUM, "Possible loader detected: process name '{name}'.",
      "TA0005", "Defense Evasion", "T1218"),
-    ("worm", "MEDIUM", "Possible worm detected: process name '{name}'.",
+    ("worm", SEV_MEDIUM, "Possible worm detected: process name '{name}'.",
      "TA0008", "Lateral Movement", "T1210"),
-    ("rootkit", "HIGH", "Possible rootkit detected: process name '{name}'.",
+    ("rootkit", SEV_HIGH, "Possible rootkit detected: process name '{name}'.",
      "TA0005", "Defense Evasion", "T1014"),
-    ("spyware", "MEDIUM", "Possible spyware detected: process name '{name}'.",
+    ("spyware", SEV_MEDIUM, "Possible spyware detected: process name '{name}'.",
      "TA0009", "Collection", "T1056"),
-    ("adware", "LOW", "Possible adware detected: process name '{name}'.",
+    ("adware", SEV_LOW, "Possible adware detected: process name '{name}'.",
      "TA0009", "Collection", "T1056"),
-    ("ransom", "HIGH", "Possible ransomware detected: process name '{name}'.",
+    ("ransom", SEV_HIGH, "Possible ransomware detected: process name '{name}'.",
      "TA0040", "Impact", "T1486"),
-    ("keylogger", "HIGH", "Keylogger detected: process name '{name}'.",
+    ("keylogger", SEV_HIGH, "Keylogger detected: process name '{name}'.",
      "TA0009", "Collection", "T1056"),
-    ("miner", "MEDIUM", "Possible cryptocurrency miner: process name '{name}'.",
+    ("miner", SEV_MEDIUM, "Possible cryptocurrency miner: process name '{name}'.",
      "TA0040", "Impact", "T1496"),
-    ("coin", "MEDIUM", "Possible cryptocurrency mining process: process name '{name}'.",
+    ("coin", SEV_MEDIUM, "Possible cryptocurrency mining process: process name '{name}'.",
      "TA0040", "Impact", "T1496"),
-    (" inject", "HIGH", "Possible process injection indicator: process name '{name}'.",
+    (" inject", SEV_HIGH, "Possible process injection indicator: process name '{name}'.",
      "TA0005", "Defense Evasion", "T1055"),
-    ("injector", "HIGH", "Process injector detected: process name '{name}'.",
+    ("injector", SEV_HIGH, "Process injector detected: process name '{name}'.",
      "TA0005", "Defense Evasion", "T1055"),
-    ("steal", "HIGH", "Possible information stealer: process name '{name}'.",
+    ("steal", SEV_HIGH, "Possible information stealer: process name '{name}'.",
      "TA0009", "Collection", "T1056"),
-    ("password", "MEDIUM", "Password-related process: process name '{name}'.",
+    ("password", SEV_MEDIUM, "Password-related process: process name '{name}'.",
      "TA0006", "Credential Access", "T1003"),
 ]
 
@@ -471,7 +474,7 @@ def rule_known_attack_tool(event: EventSchema) -> RuleResult:
     candidates = {_stem(name), _stem(_base(event.process_path or ""))}
     if name in combined or name_noexe in combined or candidates & combined_stems:
         return RuleResult(
-            triggered=True, severity="CRITICAL",
+            triggered=True, severity=SEV_CRITICAL,
             description=f"Known attack tool / malware detected: '{event.process_name}'.",
             mitre_tactic_id="TA0002", mitre_tactic="Execution", mitre_technique="User Execution",
             mitre_technique_id="T1204"
@@ -480,7 +483,7 @@ def rule_known_attack_tool(event: EventSchema) -> RuleResult:
         tokens = set(re.findall(r"[a-z0-9][a-z0-9_.\-]*", event.command_line.lower()))
         if tokens & {t.lower() for t in combined}:
             return RuleResult(
-                triggered=True, severity="CRITICAL",
+                triggered=True, severity=SEV_CRITICAL,
                 description=f"Known attack tool invoked via command line: '{event.process_name}'.",
                 mitre_tactic_id="TA0002", mitre_tactic="Execution", mitre_technique="User Execution",
                 mitre_technique_id="T1204"
@@ -503,7 +506,7 @@ def rule_suspicious_execution_path(event: EventSchema) -> RuleResult:
             trusted = is_signed_verified(event)
             return RuleResult(
                 triggered=True,
-                severity="LOW" if trusted else "HIGH",
+                severity=SEV_LOW if trusted else SEV_HIGH,
                 confidence="low" if trusted else "medium",
                 description=f"Process '{event.process_name}' executing from suspicious path: '{event.process_path}'.",
                 mitre_tactic_id="TA0002", mitre_tactic="Execution", mitre_technique="Command and Scripting Interpreter",
@@ -541,7 +544,7 @@ def rule_script_interpreter_abuse(event: EventSchema) -> RuleResult:
                 and not any(m in cmd for m in _INTERPRETER_SUSPICIOUS_CONTEXT):
             return RuleResult(triggered=False)
         return RuleResult(
-            triggered=True, severity="MEDIUM",
+            triggered=True, severity=SEV_MEDIUM,
             description=f"Script interpreter '{event.process_name}' detected.",
             mitre_tactic_id="TA0002", mitre_tactic="Execution", mitre_technique="Command and Scripting Interpreter",
             mitre_technique_id="T1059"
@@ -558,7 +561,7 @@ def rule_privilege_escalation(event: EventSchema) -> RuleResult:
     is_desktop_app = name in NON_ROOT_PROCESSES
     if is_privileged and is_desktop_app:
         return RuleResult(
-            triggered=True, severity="HIGH",
+            triggered=True, severity=SEV_HIGH,
             description=f"Privilege escalation indicator: '{event.process_name}' running as '{event.user}'.",
             mitre_tactic_id="TA0004", mitre_tactic="Privilege Escalation", mitre_technique="Access Token Manipulation",
             mitre_technique_id="T1134"
@@ -572,7 +575,7 @@ def rule_double_extension(event: EventSchema) -> RuleResult:
     name = event.process_name.lower()
     if re.search(r'\.(pdf|doc|docx|xls|xlsx|jpg|png|txt|rtf|ppt|pptx)\.(exe|bat|ps1|vbs|js|com|scr|pif|jar|wsf|hta)$', name):
         return RuleResult(
-            triggered=True, severity="HIGH",
+            triggered=True, severity=SEV_HIGH,
             description=f"Double extension detected in '{event.process_name}'.",
             mitre_tactic_id="TA0005", mitre_tactic="Defense Evasion", mitre_technique="Masquerading",
             mitre_technique_id="T1036"
@@ -589,7 +592,7 @@ def rule_encoded_command(event: EventSchema) -> RuleResult:
     for pattern in ENCODED_PATTERNS:
         if re.search(pattern, hay):
             return RuleResult(
-                triggered=True, severity="HIGH",
+                triggered=True, severity=SEV_HIGH,
                 description=f"Encoded/obfuscated command detected in '{event.process_name}': possible payload.",
                 mitre_tactic_id="TA0005", mitre_tactic="Defense Evasion", mitre_technique="Obfuscated Files or Information",
                 mitre_technique_id="T1027"
@@ -610,7 +613,7 @@ def rule_network_tool(event: EventSchema) -> RuleResult:
         for suspicious in SUSPICIOUS_PATHS:
             if suspicious in path_lower:
                 return RuleResult(
-                    triggered=True, severity="MEDIUM",
+                    triggered=True, severity=SEV_MEDIUM,
                     description=f"Network tool '{event.process_name}' from suspicious path: '{event.process_path}'.",
                     mitre_tactic_id="TA0007", mitre_tactic="Discovery", mitre_technique="System Network Configuration Discovery",
                     mitre_technique_id="T1016"
@@ -682,7 +685,7 @@ def rule_persistence_path(event: EventSchema) -> RuleResult:
     for p_path in PERSISTENCE_PATHS:
         if p_path in path_lower:
             return RuleResult(
-                triggered=True, severity="HIGH",
+                triggered=True, severity=SEV_HIGH,
                 description=f"Process '{event.process_name}' installed persistence at: '{event.process_path}'.",
                 mitre_tactic_id="TA0003", mitre_tactic="Persistence", mitre_technique="Boot or Logon Autostart Execution",
                 mitre_technique_id="T1547"
@@ -709,7 +712,7 @@ def rule_dll_hijack_path(event: EventSchema) -> RuleResult:
     for mod in event.loaded_modules or []:
         if _susp_dll(mod):
             return RuleResult(
-                triggered=True, severity="HIGH",
+                triggered=True, severity=SEV_HIGH,
                 description=f"Possible DLL hijacking: '{mod}' loaded from suspicious path.",
                 mitre_tactic_id="TA0005", mitre_tactic="Defense Evasion", mitre_technique="DLL Side-Loading",
                 mitre_technique_id="T1574"
@@ -717,7 +720,7 @@ def rule_dll_hijack_path(event: EventSchema) -> RuleResult:
     # Via legacy: processo .dll in esecuzione da path sospetto.
     if event.process_path and _susp_dll(event.process_path):
         return RuleResult(
-            triggered=True, severity="HIGH",
+            triggered=True, severity=SEV_HIGH,
             description=f"Possible DLL hijacking: '{event.process_name}' loaded from suspicious path.",
             mitre_tactic_id="TA0005", mitre_tactic="Defense Evasion", mitre_technique="DLL Side-Loading",
             mitre_technique_id="T1574"
@@ -741,7 +744,7 @@ def rule_lolbin_usage(event: EventSchema) -> RuleResult:
     # LOLBin in non-standard path
     if not is_standard:
         return RuleResult(
-            triggered=True, severity="HIGH",
+            triggered=True, severity=SEV_HIGH,
             description=f"LOLBin '{event.process_name}' executed from non-standard path: '{event.process_path}'.",
             mitre_tactic_id="TA0005", mitre_tactic="Defense Evasion", mitre_technique="Signed Binary Proxy Execution",
             mitre_technique_id="T1218"
@@ -757,7 +760,7 @@ def rule_lolbin_usage(event: EventSchema) -> RuleResult:
         markers = _NETWORK_CLIENT_ABUSE_MARKERS
     if any(a in cmd for a in markers):
         return RuleResult(
-            triggered=True, severity="HIGH",
+            triggered=True, severity=SEV_HIGH,
             description=f"LOLBin '{event.process_name}' with suspicious arguments: '{event.command_line}'.",
             mitre_tactic_id="TA0005", mitre_tactic="Defense Evasion", mitre_technique="Signed Binary Proxy Execution",
             mitre_technique_id="T1218"
@@ -768,7 +771,7 @@ def rule_lolbin_usage(event: EventSchema) -> RuleResult:
 def rule_high_thread_count(event: EventSchema) -> RuleResult:
     if event.thread_count is not None and event.thread_count > HIGH_THREAD_COUNT_THRESHOLD:
         return RuleResult(
-            triggered=True, severity="MEDIUM",
+            triggered=True, severity=SEV_MEDIUM,
             description=f"Process '{event.process_name}' has abnormally high thread count: {event.thread_count}. Possible injection.",
             mitre_tactic_id="TA0005", mitre_tactic="Defense Evasion", mitre_technique="Process Injection",
             mitre_technique_id="T1055"
@@ -827,7 +830,7 @@ def rule_network_beacon(event: EventSchema) -> RuleResult:
     if outbound:
         remote_str = "; ".join(outbound[:3])
         return RuleResult(
-            triggered=True, severity="MEDIUM",
+            triggered=True, severity=SEV_MEDIUM,
             description=f"High-risk process '{event.process_name}' has {len(outbound)} outbound connections: {remote_str}.",
             mitre_tactic_id="TA0011", mitre_tactic="Command and Control", mitre_technique="Application Layer Protocol",
             mitre_technique_id="T1071"
@@ -848,7 +851,7 @@ def rule_persistence_autorun(event: EventSchema) -> RuleResult:
     }
     if name in persistence_names:
         return RuleResult(
-            triggered=True, severity="HIGH",
+            triggered=True, severity=SEV_HIGH,
             description=f"Suspicious persistence-like process name: '{event.process_name}'.",
             mitre_tactic_id="TA0003", mitre_tactic="Persistence", mitre_technique="Boot or Logon Autostart Execution",
             mitre_technique_id="T1547"
@@ -869,7 +872,7 @@ def rule_persistence_autorun(event: EventSchema) -> RuleResult:
         for bad in {_stem(b) for b in persistence_names} | {"svchost", "scvhosts"}:
             if _lev(stem, bad) <= 1:
                 return RuleResult(
-                    triggered=True, severity="HIGH",
+                    triggered=True, severity=SEV_HIGH,
                     description=f"Suspicious persistence-like process name (variant of '{bad}'): '{event.process_name}'.",
                     mitre_tactic_id="TA0003", mitre_tactic="Persistence", mitre_technique="Boot or Logon Autostart Execution",
                     mitre_technique_id="T1547"
@@ -931,7 +934,7 @@ def rule_autorun_registry_write(event: EventSchema) -> RuleResult:
     if not any(w in cmd for w in _REG_WRITE_MARKERS):
         return RuleResult(triggered=False)
     return RuleResult(
-        triggered=True, severity="HIGH",
+        triggered=True, severity=SEV_HIGH,
         description=(f"Autorun registry key written by '{event.process_name}': "
                      f"'{event.command_line[:200]}'."),
         mitre_tactic_id="TA0003", mitre_tactic="Persistence",
@@ -963,7 +966,7 @@ def rule_scheduled_task_creation(event: EventSchema) -> RuleResult:
         return RuleResult(triggered=False)
     return RuleResult(
         triggered=True,
-        severity="CRITICAL" if script_action else "HIGH",
+        severity=SEV_CRITICAL if script_action else SEV_HIGH,
         description=(f"Scheduled task created by '{event.process_name}'"
                      f"{' running a script interpreter' if script_action else ''}: "
                      f"'{event.command_line[:200]}'."),
@@ -996,7 +999,7 @@ def rule_discovery_commands(event: EventSchema) -> RuleResult:
     for needle, technique_id, technique in _DISCOVERY_COMMANDS:
         if needle in cmd:
             return RuleResult(
-                triggered=True, severity="MEDIUM",
+                triggered=True, severity=SEV_MEDIUM,
                 description=(f"Reconnaissance command '{needle}' executed by "
                              f"'{event.process_name}': '{event.command_line[:200]}'."),
                 mitre_tactic_id="TA0007", mitre_tactic="Discovery",
@@ -1069,7 +1072,7 @@ def rule_security_control_tampering(event: EventSchema) -> RuleResult:
     if not cmd:
         return RuleResult(triggered=False)
 
-    def _fire(reason: str, severity: str = "HIGH") -> RuleResult:
+    def _fire(reason: str, severity: str = SEV_HIGH) -> RuleResult:
         return RuleResult(
             triggered=True, severity=severity,
             description=(f"Security control tampering ({reason}) by "
@@ -1081,14 +1084,14 @@ def rule_security_control_tampering(event: EventSchema) -> RuleResult:
     touches_security_product = any(s in cmd for s in _SECURITY_SERVICES)
     if touches_security_product:
         if any(m in cmd for m in _SERVICE_STOP_MARKERS):
-            return _fire("security service stopped/disabled", "CRITICAL")
+            return _fire("security service stopped/disabled", SEV_CRITICAL)
         if "sc config" in cmd and any(w in cmd for w in ("disabled", "demand")):
-            return _fire("security service set to disabled", "CRITICAL")
+            return _fire("security service set to disabled", SEV_CRITICAL)
         if any(k in cmd for k in _SECURITY_PROCESS_KILL):
-            return _fire("security product process terminated", "CRITICAL")
+            return _fire("security product process terminated", SEV_CRITICAL)
 
     if "mppreference" in cmd and any(m in cmd for m in _DEFENDER_TAMPER_MARKERS):
-        return _fire("Defender protection disabled or exclusion added", "CRITICAL")
+        return _fire("Defender protection disabled or exclusion added", SEV_CRITICAL)
 
     # Firewall: `netsh advfirewall set ... state off`, `netsh firewall set
     # opmode disable`, `Set-NetFirewallProfile -Enabled false`.
@@ -1100,7 +1103,7 @@ def rule_security_control_tampering(event: EventSchema) -> RuleResult:
     # Criteri di audit azzerati: senza audit policy gli eventi non vengono
     # nemmeno generati (T1562.002), quindi è più grave di cancellarli.
     if "auditpol" in cmd and ("/clear" in cmd or "remove" in cmd):
-        return _fire("audit policy cleared", "CRITICAL")
+        return _fire("audit policy cleared", SEV_CRITICAL)
 
     return RuleResult(triggered=False)
 
@@ -1117,7 +1120,7 @@ def rule_event_log_clearing(event: EventSchema) -> RuleResult:
     if not cmd or not any(m in cmd for m in _LOG_CLEAR_MARKERS):
         return RuleResult(triggered=False)
     return RuleResult(
-        triggered=True, severity="CRITICAL",
+        triggered=True, severity=SEV_CRITICAL,
         description=(f"Windows event log cleared or disabled by "
                      f"'{event.process_name}': '{event.command_line[:200]}'."),
         mitre_tactic_id="TA0005", mitre_tactic="Defense Evasion",
@@ -1145,7 +1148,7 @@ def rule_recovery_destruction(event: EventSchema) -> RuleResult:
     if not wmi_shadow_delete and not any(m in cmd for m in _RECOVERY_DESTRUCTION):
         return RuleResult(triggered=False)
     return RuleResult(
-        triggered=True, severity="CRITICAL",
+        triggered=True, severity=SEV_CRITICAL,
         description=(f"System recovery destroyed (backup/shadow copy/recovery) by "
                      f"'{event.process_name}': '{event.command_line[:200]}'."),
         mitre_tactic_id="TA0040", mitre_tactic="Impact",
@@ -1174,10 +1177,10 @@ def rule_kernel_module_change(event: EventSchema) -> RuleResult:
     path_note = (f"load_path={path}" if path else
                  "load_path unavailable (not exposed by /proc/modules)")
     if action == "removed":
-        severity = "HIGH"
+        severity = SEV_HIGH
         detail = "disappeared from /proc/modules (unload or list tampering)"
     else:
-        severity = "MEDIUM"
+        severity = SEV_MEDIUM
         detail = "loaded into the kernel"
     return RuleResult(
         triggered=True, severity=severity,
@@ -1212,112 +1215,112 @@ def _is_private_ip(ip: str) -> bool:
 
 STATIC_RULES = [
     StaticRule(rule_id="AEGIS-S001", version="1.0", confidence="high",
-               name="Known Attack Tool", severity="CRITICAL",
+               name="Known Attack Tool", severity=SEV_CRITICAL,
                description="Detects 200+ known attack tools, credential dumpers, scanners, RATs, ransomware, etc.",
                mitre_tactic_id="TA0002", mitre_tactic="Execution", mitre_technique="User Execution",
                mitre_technique_id="T1204", fn=rule_known_attack_tool),
     StaticRule(rule_id="AEGIS-S002", version="1.0", confidence="high",
-               name="Suspicious Parent-Child", severity="CRITICAL",
+               name="Suspicious Parent-Child", severity=SEV_CRITICAL,
                description="Anomalous process lineage: Office, browser, PDF reader spawning script interpreters.",
                mitre_tactic_id="TA0002", mitre_tactic="Execution", mitre_technique="User Execution",
                mitre_technique_id="T1204", fn=rule_suspicious_parent_child),
     StaticRule(rule_id="AEGIS-S003", version="1.0", confidence="high",
-               name="Malware Family", severity="HIGH",
+               name="Malware Family", severity=SEV_HIGH,
                description="Process names matching known malware family patterns (trojan, backdoor, miner, ransomware, etc.). MITRE varies per matched family at runtime (see alert fields).",
                mitre_tactic_id="TA0002", mitre_tactic="Execution", mitre_technique="Varies by family",
                mitre_technique_id="T1204", fn=rule_malware_family),
     StaticRule(rule_id="AEGIS-S004", version="1.0", confidence="medium",
-               name="Suspicious Execution Path", severity="HIGH",
+               name="Suspicious Execution Path", severity=SEV_HIGH,
                description="Processes executing from temp, downloads, cache, public, or other suspicious paths.",
                mitre_tactic_id="TA0002", mitre_tactic="Execution", mitre_technique="Command and Scripting Interpreter",
                mitre_technique_id="T1059", fn=rule_suspicious_execution_path),
     StaticRule(rule_id="AEGIS-S005", version="1.0", confidence="medium",
-               name="Privilege Escalation", severity="HIGH",
+               name="Privilege Escalation", severity=SEV_HIGH,
                description="Desktop/user apps running with SYSTEM/root privileges.",
                mitre_tactic_id="TA0004", mitre_tactic="Privilege Escalation", mitre_technique="Access Token Manipulation",
                mitre_technique_id="T1134", fn=rule_privilege_escalation),
     StaticRule(rule_id="AEGIS-S006", version="1.0", confidence="high",
-               name="Double Extension", severity="HIGH",
+               name="Double Extension", severity=SEV_HIGH,
                description="Files with double extensions indicating masquerading attacks.",
                mitre_tactic_id="TA0005", mitre_tactic="Defense Evasion", mitre_technique="Masquerading",
                mitre_technique_id="T1036", fn=rule_double_extension),
     StaticRule(rule_id="AEGIS-S007", version="1.0", confidence="high",
-               name="Encoded Command", severity="HIGH",
+               name="Encoded Command", severity=SEV_HIGH,
                description="Base64 encoded or obfuscated commands indicating payload delivery.",
                mitre_tactic_id="TA0005", mitre_tactic="Defense Evasion", mitre_technique="Obfuscated Files or Information",
                mitre_technique_id="T1027", fn=rule_encoded_command),
     StaticRule(rule_id="AEGIS-S008", version="1.0", confidence="medium",
-               name="Persistence Path", severity="HIGH",
+               name="Persistence Path", severity=SEV_HIGH,
                description="Process executing from persistence locations (startup, cron, systemd, launchd).",
                mitre_tactic_id="TA0003", mitre_tactic="Persistence", mitre_technique="Boot or Logon Autostart Execution",
                mitre_technique_id="T1547", fn=rule_persistence_path),
     StaticRule(rule_id="AEGIS-S009", version="1.0", confidence="low",
-               name="Script Interpreter Abuse", severity="MEDIUM",
+               name="Script Interpreter Abuse", severity=SEV_MEDIUM,
                description="Script interpreters like PowerShell, cmd, bash, Python, Perl, etc. detected.",
                mitre_tactic_id="TA0002", mitre_tactic="Execution", mitre_technique="Command and Scripting Interpreter",
                mitre_technique_id="T1059", fn=rule_script_interpreter_abuse),
     StaticRule(rule_id="AEGIS-S010", version="1.0", confidence="low",
-               name="Network Tool in Suspicious Path", severity="MEDIUM",
+               name="Network Tool in Suspicious Path", severity=SEV_MEDIUM,
                description="Network reconnaissance tools executed from suspicious directories.",
                mitre_tactic_id="TA0007", mitre_tactic="Discovery", mitre_technique="System Network Configuration Discovery",
                mitre_technique_id="T1016", fn=rule_network_tool),
     StaticRule(rule_id="AEGIS-S011", version="1.0", confidence="medium",
-               name="DLL Hijacking", severity="HIGH",
+               name="DLL Hijacking", severity=SEV_HIGH,
                description="DLL loaded from suspicious/user-writable path indicating possible DLL hijacking.",
                mitre_tactic_id="TA0005", mitre_tactic="Defense Evasion", mitre_technique="DLL Side-Loading",
                mitre_technique_id="T1574", fn=rule_dll_hijack_path),
     StaticRule(rule_id="AEGIS-S012", version="1.0", confidence="medium",
-               name="LOLBin Abuse", severity="HIGH",
+               name="LOLBin Abuse", severity=SEV_HIGH,
                description="Living-off-the-land binary executed from non-standard path.",
                mitre_tactic_id="TA0005", mitre_tactic="Defense Evasion", mitre_technique="Signed Binary Proxy Execution",
                mitre_technique_id="T1218", fn=rule_lolbin_usage),
     StaticRule(rule_id="AEGIS-S013", version="1.0", confidence="low",
-               name="High Thread Count", severity="MEDIUM",
+               name="High Thread Count", severity=SEV_MEDIUM,
                description="Process with abnormally high thread count indicating possible injection.",
                mitre_tactic_id="TA0005", mitre_tactic="Defense Evasion", mitre_technique="Process Injection",
                mitre_technique_id="T1055", fn=rule_high_thread_count),
     StaticRule(rule_id="AEGIS-S014", version="1.0", confidence="low",
-               name="Network Beacon", severity="MEDIUM",
+               name="Network Beacon", severity=SEV_MEDIUM,
                description="Process with outbound connections to public IPs — possible C2 beacon.",
                mitre_tactic_id="TA0011", mitre_tactic="Command and Control", mitre_technique="Application Layer Protocol",
                mitre_technique_id="T1071", fn=rule_network_beacon),
     StaticRule(rule_id="AEGIS-S015", version="1.0", confidence="medium",
-               name="Persistence Autorun", severity="HIGH",
+               name="Persistence Autorun", severity=SEV_HIGH,
                description="Process name mimics common persistence or masquerades as legitimate software.",
                mitre_tactic_id="TA0003", mitre_tactic="Persistence", mitre_technique="Boot or Logon Autostart Execution",
                mitre_technique_id="T1547", fn=rule_persistence_autorun),
     StaticRule(rule_id="AEGIS-S016", version="1.0", confidence="high",
-               name="Autorun Registry Write", severity="HIGH",
+               name="Autorun Registry Write", severity=SEV_HIGH,
                description="Run/RunOnce registry key written (runtime persistence, invisible to the startup snapshot).",
                mitre_tactic_id="TA0003", mitre_tactic="Persistence", mitre_technique="Registry Run Keys / Startup Folder",
                mitre_technique_id="T1547.001", fn=rule_autorun_registry_write),
     StaticRule(rule_id="AEGIS-S017", version="1.0", confidence="high",
-               name="Scheduled Task Creation", severity="HIGH",
+               name="Scheduled Task Creation", severity=SEV_HIGH,
                description="Scheduled task created; CRITICAL when the action runs a script interpreter or LOLBin.",
                mitre_tactic_id="TA0003", mitre_tactic="Persistence", mitre_technique="Scheduled Task/Job",
                mitre_technique_id="T1053.005", fn=rule_scheduled_task_creation),
     StaticRule(rule_id="AEGIS-S018", version="1.0", confidence="medium",
-               name="Discovery Commands", severity="MEDIUM",
+               name="Discovery Commands", severity=SEV_MEDIUM,
                description="Local account/group/privilege enumeration (whoami /all, net user, net localgroup, quser).",
                mitre_tactic_id="TA0007", mitre_tactic="Discovery", mitre_technique="System Owner/User Discovery",
                mitre_technique_id="T1033", fn=rule_discovery_commands),
     StaticRule(rule_id="AEGIS-S019", version="1.0", confidence="high",
-               name="Security Control Tampering", severity="CRITICAL",
+               name="Security Control Tampering", severity=SEV_CRITICAL,
                description="Security product/service disabled or killed, Defender exclusions added, host firewall turned off, audit policy cleared.",
                mitre_tactic_id="TA0005", mitre_tactic="Defense Evasion", mitre_technique="Impair Defenses",
                mitre_technique_id="T1562", fn=rule_security_control_tampering),
     StaticRule(rule_id="AEGIS-S020", version="1.0", confidence="high",
-               name="Event Log Clearing", severity="CRITICAL",
+               name="Event Log Clearing", severity=SEV_CRITICAL,
                description="Windows event log cleared or disabled (wevtutil cl, Clear-EventLog, wevtutil sl /e:false).",
                mitre_tactic_id="TA0005", mitre_tactic="Defense Evasion", mitre_technique="Indicator Removal: Clear Windows Event Logs",
                mitre_technique_id="T1070.001", fn=rule_event_log_clearing),
     StaticRule(rule_id="AEGIS-S021", version="1.0", confidence="high",
-               name="Recovery Destruction", severity="CRITICAL",
+               name="Recovery Destruction", severity=SEV_CRITICAL,
                description="Backup catalog, shadow copies or Windows recovery disabled/deleted (ransomware preparation).",
                mitre_tactic_id="TA0040", mitre_tactic="Impact", mitre_technique="Inhibit System Recovery",
                mitre_technique_id="T1490", fn=rule_recovery_destruction),
     StaticRule(rule_id="AEGIS-S022", version="1.0", confidence="medium",
-               name="Kernel Module Change", severity="MEDIUM",
+               name="Kernel Module Change", severity=SEV_MEDIUM,
                description="Kernel module added or removed (/proc/modules diff); removal is HIGH because it can hide a rootkit.",
                mitre_tactic_id="TA0003", mitre_tactic="Persistence", mitre_technique="Kernel Modules and Extensions",
                mitre_technique_id="T1547.006", fn=rule_kernel_module_change),

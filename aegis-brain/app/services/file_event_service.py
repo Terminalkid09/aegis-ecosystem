@@ -14,6 +14,7 @@ vicino onesto per modifiche file generiche). I match YARA sono HIGH.
 """
 
 from __future__ import annotations
+from app.core.severity import SEV_MEDIUM, SEV_HIGH
 
 import time
 import uuid
@@ -97,7 +98,7 @@ async def handle_file_event(db, event: EventSchema) -> None:
     if kind == "yara":
         alert = Alert(
             agent_id=agent_uuid,
-            severity="HIGH",
+            severity=SEV_HIGH,
             process_name=event.process_name,  # nome della regola YARA
             event_type="yara_match",
             description=f"YARA match '{event.process_name}': {path}",
@@ -109,7 +110,7 @@ async def handle_file_event(db, event: EventSchema) -> None:
         tactic, tech_id, tech_name = classify_fim_mitre(path)
         alert = Alert(
             agent_id=agent_uuid,
-            severity="MEDIUM",
+            severity=SEV_MEDIUM,
             event_type="fim_file_change",
             description=f"FIM: file {change}: {path}",
             process_name=event.process_name or "file",
@@ -140,7 +141,7 @@ async def handle_file_event(db, event: EventSchema) -> None:
                 uuid.NAMESPACE_DNS, f"{event.agent_id}:{event.timestamp}:{path}"
             ),
             ocsf_class_uid=1001,
-            severity="NOTICE" if kind == "fim" else "HIGH",
+            severity="NOTICE" if kind == "fim" else SEV_HIGH,
             hostname=event.hostname,
             user=event.user,
             process_name=event.process_name,

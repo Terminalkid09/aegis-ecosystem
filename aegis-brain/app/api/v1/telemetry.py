@@ -1,3 +1,4 @@
+from app.core.severity import SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Header, Request
@@ -439,10 +440,10 @@ async def get_stats(
     total_alerts = (await db.execute(select(func.count(Alert.id)))).scalar() or 0
     not_resolved = or_(Alert.is_resolved == False, Alert.is_resolved == None)
     unresolved = (await db.execute(select(func.count(Alert.id)).where(not_resolved))).scalar() or 0
-    current_critical = (await db.execute(select(func.count(Alert.id)).where(not_resolved, func.upper(Alert.severity) == "CRITICAL"))).scalar() or 0
-    current_high = (await db.execute(select(func.count(Alert.id)).where(not_resolved, func.upper(Alert.severity) == "HIGH"))).scalar() or 0
-    current_medium = (await db.execute(select(func.count(Alert.id)).where(not_resolved, func.upper(Alert.severity) == "MEDIUM"))).scalar() or 0
-    current_low = (await db.execute(select(func.count(Alert.id)).where(not_resolved, func.upper(Alert.severity) == "LOW"))).scalar() or 0
+    current_critical = (await db.execute(select(func.count(Alert.id)).where(not_resolved, func.upper(Alert.severity) == SEV_CRITICAL))).scalar() or 0
+    current_high = (await db.execute(select(func.count(Alert.id)).where(not_resolved, func.upper(Alert.severity) == SEV_HIGH))).scalar() or 0
+    current_medium = (await db.execute(select(func.count(Alert.id)).where(not_resolved, func.upper(Alert.severity) == SEV_MEDIUM))).scalar() or 0
+    current_low = (await db.execute(select(func.count(Alert.id)).where(not_resolved, func.upper(Alert.severity) == SEV_LOW))).scalar() or 0
     
     threshold = datetime.now(timezone.utc) - timedelta(minutes=15)
     # I revocati sono fuori dalla flotta: non contano come online/stale/offline.

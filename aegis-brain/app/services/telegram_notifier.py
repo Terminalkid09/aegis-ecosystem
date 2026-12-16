@@ -24,6 +24,7 @@ Testabilita': `_send()` e' l'unico punto I/O, iniettato: i test passano un
 fake e verificano Che cosa SAREBBE stato inviato, senza rete.
 """
 from __future__ import annotations
+from app.core.severity import SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL
 
 import asyncio
 import logging
@@ -50,9 +51,9 @@ _last_sent: Dict[str, float] = {}
 # era cablata a HIGH/CRITICAL e nessuna impostazione poteva aprirla: ora la
 # scelta e' dell'operatore, il default resta HIGH (zero rumore nuovo).
 SEVERITY_RANK: Dict[str, int] = {
-    "INFO": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4,
+    SEV_INFO: 0, SEV_LOW: 1, SEV_MEDIUM: 2, SEV_HIGH: 3, SEV_CRITICAL: 4,
 }
-DEFAULT_MIN_SEVERITY = "HIGH"
+DEFAULT_MIN_SEVERITY = SEV_HIGH
 VALID_MIN_SEVERITIES = tuple(SEVERITY_RANK)
 
 _enabled: Optional[bool] = None
@@ -98,8 +99,8 @@ def _is_enabled() -> bool:
 
 
 SEVERITY_EMOJI = {
-    "CRITICAL": "\U0001F534", "HIGH": "\U0001F7E0", "MEDIUM": "\U0001F7E1",
-    "LOW": "\U0001F535", "INFO": "\u26AA",
+    SEV_CRITICAL: "\U0001F534", SEV_HIGH: "\U0001F7E0", SEV_MEDIUM: "\U0001F7E1",
+    SEV_LOW: "\U0001F535", SEV_INFO: "\u26AA",
 }
 
 

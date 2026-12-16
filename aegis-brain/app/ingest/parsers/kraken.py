@@ -9,6 +9,7 @@ Regola di privacy: password, token e segreti non entrano mai in `raw`, `extra`,
 redatto ricorsivamente prima di essere conservato.
 """
 from __future__ import annotations
+from app.core.severity import SEV_MEDIUM
 
 from datetime import datetime, timezone
 from typing import Any, Dict, List
@@ -121,7 +122,7 @@ class KrakenParser:
             source_type=self.source_type,
             event_id=event_id,
             ocsf_class_uid=3002,  # OCSF Authentication
-            severity=str(row.get("severity") or raw.get("threat_level") or "MEDIUM"),
+            severity=str(row.get("severity") or raw.get("threat_level") or SEV_MEDIUM),
             hostname=host.get("hostname"),
             ip=host.get("ip"),
             user=user.get("name"),

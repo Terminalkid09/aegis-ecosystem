@@ -12,6 +12,7 @@ severità MEDIUM: è il segnale grezzo su cui la correlazione costruisce
 `port_sweep` (molte destinazioni bloccate dallo stesso mittente in poco tempo).
 """
 from __future__ import annotations
+from app.core.severity import SEV_INFO, SEV_MEDIUM
 
 import re
 from typing import Any, Dict, List, Optional
@@ -120,7 +121,7 @@ class FirewallParser:
             source_type=self.source_type,
             event_id=make_event_id(source, line),
             ocsf_class_uid=4001,
-            severity="MEDIUM" if blocked else "INFO",
+            severity=SEV_MEDIUM if blocked else SEV_INFO,
             ip=g["src_ip"],
             src_ip=g["src_ip"],
             src_port=as_int(g["src_port"]),
@@ -152,7 +153,7 @@ class FirewallParser:
             source_type=self.source_type,
             event_id=make_event_id(source, line),
             ocsf_class_uid=4001,
-            severity="MEDIUM" if blocked else "INFO",
+            severity=SEV_MEDIUM if blocked else SEV_INFO,
             ip=src,
             src_ip=src,
             src_port=as_int(fields.get("SPT")),
@@ -193,7 +194,7 @@ class FirewallParser:
             source_type=self.source_type,
             event_id=make_event_id(source, line),
             ocsf_class_uid=4001,
-            severity="MEDIUM" if blocked else "INFO",
+            severity=SEV_MEDIUM if blocked else SEV_INFO,
             ip=src_ip,
             src_ip=src_ip,
             src_port=as_int(cols[20]) if len(cols) > 20 else None,

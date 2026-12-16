@@ -6,6 +6,7 @@ chiave per un SIEM: è qui che la rete produce detection pronte e metadati
 (app_proto, JA3, hash dei file) che l'endpoint non vede.
 """
 from __future__ import annotations
+from app.core.severity import SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH
 
 import json
 from typing import Any, Dict, List
@@ -16,7 +17,7 @@ from app.ingest.base import (
 )
 
 # Suricata alert.severity: 1 = più importante (high), 3 = meno.
-_SURICATA_SEVERITY = {1: "HIGH", 2: "MEDIUM", 3: "LOW"}
+_SURICATA_SEVERITY = {1: SEV_HIGH, 2: SEV_MEDIUM, 3: SEV_LOW}
 
 _EVENT_TYPES = {"alert", "flow", "dns", "http", "tls", "fileinfo", "ssh",
                 "smb", "ftp", "smtp", "dhcp", "anomaly", "stats", "drop"}
@@ -75,10 +76,10 @@ class SuricataParser:
         fileinfo = r.get("fileinfo") if isinstance(r.get("fileinfo"), dict) else {}
         ssh = r.get("ssh") if isinstance(r.get("ssh"), dict) else {}
 
-        severity = "INFO"
+        severity = SEV_INFO
         if etype == "alert":
             sev = alert.get("severity")
-            severity = _SURICATA_SEVERITY.get(sev if isinstance(sev, int) else as_int(sev), "MEDIUM")
+            severity = _SURICATA_SEVERITY.get(sev if isinstance(sev, int) else as_int(sev), SEV_MEDIUM)
             severity = normalize_severity(alert.get("severity_label") or severity)
 
         extra: Dict[str, Any] = {"suricata_event_type": etype}
