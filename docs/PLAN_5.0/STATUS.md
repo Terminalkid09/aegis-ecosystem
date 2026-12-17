@@ -498,9 +498,9 @@ date: 2026-12-17
 branch: 5.0/ws-u-final
 pr: #44
 changed: `frontend/src/lib/design-tokens.json` (adds console colors/charts mirroring index.css), `services/kraken/app/main.py` (loads JSON from DESIGN_TOKENS_PATH / /app/design-tokens.json / repo path, renders --k-* CSS vars), `services/kraken/app/templates/base.html`, `services/kraken/app/templates/dashboard.html`, `services/kraken/app/static/js/base.js`, `services/kraken/app/static/js/dashboard.js`, `docker-compose.yml` (read-only mount + DESIGN_TOKENS_PATH for aegis-kraken), `services/kraken/tests/unit/test_design_tokens.py` (new)
-check: `grep -rnE '#[0-9a-fA-F]{3,6}|rgba?\(' services/kraken/app/templates services/kraken/app/static/js | grep -v vendor` -> 0 hits; `node --check` on base.js and dashboard.js -> exit 0; Kraken unit test in aegis-kraken:local `python -m pytest tests/unit/test_design_tokens.py -q --no-cov` -> 4 passed
+check: `grep -rnE '#[0-9a-fA-F]{3,6}|rgba?\(' services/kraken/app/templates services/kraken/app/static/js | grep -v vendor` -> 0 hits; `node --check` on base.js and dashboard.js -> exit 0; Kraken unit test in aegis-kraken:local `python -m pytest tests/unit/test_design_tokens.py -q --no-cov` -> 5 passed (added shallow-path regression test for `/app/app/main.py`; Compose E2E exposed `IndexError` from fixed-depth `parents[3]` at container import, fixed by iterating `Path.parents`)
 evidence: docs/benchmarks/5.0/ui-audit.md §U5
-notes: Kraken no longer re-declares a palette: severity, surface and chart tokens come from the shared JSON; Tailwind brand and Chart.js resolve CSS variables at runtime; compose mounts the frontend token file read-only into aegis-kraken.
+notes: Kraken no longer re-declares a palette: severity, surface and chart tokens come from the shared JSON; Tailwind brand and Chart.js resolve CSS variables at runtime; compose mounts the frontend token file read-only into aegis-kraken. Compose E2E failure on PR #44 was this import-time bug and is fixed in the follow-up commit.
 
 ### [WS-U] U6 — accessibility and keyboard: done
 date: 2026-12-16

@@ -178,6 +178,19 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 templates = Jinja2Templates(directory="app/templates")
 
 
+def _source_checkout_token_candidates(module_file: Path | str) -> list[Path]:
+    """Return checkout-relative token paths for every parent of ``module_file``.
+
+    Iterating parents avoids indexing a fixed depth: the container path
+    ``/app/app/main.py`` has fewer parents than a repository checkout and an
+    index like ``parents[3]`` raised IndexError at import time in Compose CI.
+    """
+    return [
+        parent / "frontend" / "src" / "lib" / "design-tokens.json"
+        for parent in Path(module_file).resolve().parents
+    ]
+
+
 def _load_design_tokens() -> dict:
     """Read the one versioned palette shared with the React console (WS-U U5).
 
@@ -189,10 +202,8 @@ def _load_design_tokens() -> dict:
     env_path = os.environ.get("DESIGN_TOKENS_PATH")
     if env_path:
         candidates.append(Path(env_path))
-    candidates.extend([
-        Path("/app/design-tokens.json"),
-        Path(__file__).resolve().parents[3] / "frontend" / "src" / "lib" / "design-tokens.json",
-    ])
+    candidates.append(Path("/app/design-tokens.json"))
+    candidates.extend(_source_checkout_token_candidates(__file__))
     for candidate in candidates:
         if candidate.is_file():
             data = json.loads(candidate.read_text(encoding="utf-8"))

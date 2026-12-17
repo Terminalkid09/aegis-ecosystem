@@ -4,7 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from app.main import DESIGN_TOKENS, DESIGN_TOKENS_CSS, _load_design_tokens
+from app.main import (
+    DESIGN_TOKENS,
+    DESIGN_TOKENS_CSS,
+    _load_design_tokens,
+    _source_checkout_token_candidates,
+)
 
 
 def test_tokens_come_from_frontend_export():
@@ -37,3 +42,9 @@ def test_design_tokens_path_override_is_honoured(tmp_path, monkeypatch):
     monkeypatch.setenv("DESIGN_TOKENS_PATH", str(bad))
     with pytest.raises(RuntimeError):
         _load_design_tokens()
+
+
+def test_source_checkout_candidates_handle_shallow_container_path():
+    candidates = _source_checkout_token_candidates(Path("/app/app/main.py"))
+    assert candidates
+    assert all(path.name == "design-tokens.json" for path in candidates)
