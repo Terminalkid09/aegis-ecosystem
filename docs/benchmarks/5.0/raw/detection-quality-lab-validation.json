@@ -1,0 +1,2140 @@
+{
+  "schema": "aegis-detection-quality-corpus-v1",
+  "samples": 240,
+  "metrics": {
+    "tp": 120,
+    "fn": 0,
+    "fp": 6,
+    "tn": 114,
+    "recall": 1.0,
+    "false_positive_rate": 0.05,
+    "precision": 0.9524
+  },
+  "host_day": {
+    "lab-val-linux-01/2026-11-17": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-01/2026-11-18": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-04/2026-11-18": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-02/2026-11-16": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-network-01/2026-11-18": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-val-linux-01/2026-11-16": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-linux-00/2026-11-16": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-network-03/2026-11-18": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-network-00/2026-11-17": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-val-windows-03/2026-11-20": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-03/2026-11-18": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-linux-03/2026-11-18": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-linux-01/2026-11-19": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-val-linux-01/2026-11-20": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-05/2026-11-17": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-network-00/2026-11-18": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-val-network-00/2026-11-19": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-linux-00/2026-11-18": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-val-windows-03/2026-11-16": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-05/2026-11-19": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-02/2026-11-20": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-linux-00/2026-11-19": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-04/2026-11-19": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-network-02/2026-11-18": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-03/2026-11-19": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-04/2026-11-17": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-01/2026-11-20": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-network-01/2026-11-19": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-val-windows-02/2026-11-19": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-linux-03/2026-11-19": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-00/2026-11-16": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-network-03/2026-11-19": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-linux-02/2026-11-18": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-linux-00/2026-11-20": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-00/2026-11-20": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-00/2026-11-17": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-00/2026-11-18": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-linux-03/2026-11-17": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-val-linux-02/2026-11-19": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-val-network-01/2026-11-17": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-04/2026-11-16": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-03/2026-11-17": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-linux-02/2026-11-16": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-val-windows-02/2026-11-17": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-02/2026-11-18": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-network-01/2026-11-20": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 2,
+      "tn": 0
+    },
+    "lab-val-windows-01/2026-11-19": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-network-00/2026-11-16": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-01/2026-11-17": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-01/2026-11-16": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-network-03/2026-11-17": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-val-network-02/2026-11-17": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-network-00/2026-11-20": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 2,
+      "tn": 0
+    },
+    "lab-val-network-03/2026-11-20": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 1,
+      "tn": 0
+    },
+    "lab-val-windows-05/2026-11-18": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-linux-02/2026-11-17": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-04/2026-11-20": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-network-03/2026-11-16": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-val-network-02/2026-11-20": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 1,
+      "tn": 0
+    },
+    "lab-val-windows-05/2026-11-16": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-network-01/2026-11-16": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-linux-00/2026-11-17": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-val-linux-01/2026-11-18": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-val-linux-03/2026-11-20": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-val-windows-00/2026-11-19": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-windows-05/2026-11-20": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-val-network-02/2026-11-16": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-val-network-02/2026-11-19": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-val-linux-03/2026-11-16": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-val-linux-02/2026-11-20": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    }
+  },
+  "results": [
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-01/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-01/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-04/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-02/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-01/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-01/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-00/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-03/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-00/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-03/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-03/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-03/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-03/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-01/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-01/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-05/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-00/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-00/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-00/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-03/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-05/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-02/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-01/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-00/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-04/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-02/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-03/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-04/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-01/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-01/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-01/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-03/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-02/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-03/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-00/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-03/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-02/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-00/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-00/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-00/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-00/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-03/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-02/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-01/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-04/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-03/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-02/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-02/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-02/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": true,
+      "outcome": "fp",
+      "host_day": "lab-val-network-01/2026-11-20",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-01/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-00/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-03/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-01/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-03/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-01/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-01/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-00/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-05/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-03/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-04/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-02/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-00/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-05/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-01/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": true,
+      "outcome": "fp",
+      "host_day": "lab-val-network-00/2026-11-20",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-00/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-02/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-04/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": true,
+      "outcome": "fp",
+      "host_day": "lab-val-network-01/2026-11-20",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-00/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": true,
+      "outcome": "fp",
+      "host_day": "lab-val-network-03/2026-11-20",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-03/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-05/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-03/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-01/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-01/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-02/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-02/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-02/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-04/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-03/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": true,
+      "outcome": "fp",
+      "host_day": "lab-val-network-02/2026-11-20",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-00/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-05/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": true,
+      "outcome": "fp",
+      "host_day": "lab-val-network-00/2026-11-20",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-00/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-01/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-00/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-00/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-02/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-03/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-03/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-01/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-05/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-01/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-03/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-00/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-05/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-00/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-01/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-02/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-05/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-04/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-02/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-02/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-02/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-01/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-02/2026-11-18",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-05/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-03/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-00/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-04/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-03/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-network-02/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-02/2026-11-17",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-01/2026-11-16",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-linux-02/2026-11-20",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-04/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "lab-val-windows-00/2026-11-19",
+      "severity": "NONE"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-03/2026-11-18",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-00/2026-11-16",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-02/2026-11-17",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-01/2026-11-16",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-02/2026-11-20",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-00/2026-11-20",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-01/2026-11-18",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-02/2026-11-16",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-05/2026-11-20",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-00/2026-11-16",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-04/2026-11-16",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-02/2026-11-18",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-02/2026-11-17",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-05/2026-11-17",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-00/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-01/2026-11-17",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-01/2026-11-18",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-05/2026-11-18",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-00/2026-11-16",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-03/2026-11-20",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-02/2026-11-18",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-00/2026-11-17",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-03/2026-11-16",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-02/2026-11-20",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-04/2026-11-20",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-04/2026-11-18",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-05/2026-11-19",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-04/2026-11-16",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-02/2026-11-17",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-03/2026-11-19",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-03/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-01/2026-11-17",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-00/2026-11-16",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-00/2026-11-16",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-05/2026-11-18",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-04/2026-11-17",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-02/2026-11-20",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-03/2026-11-20",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-01/2026-11-18",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-00/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-02/2026-11-17",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-03/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-00/2026-11-18",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-03/2026-11-18",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-01/2026-11-20",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-00/2026-11-17",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-00/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-02/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-00/2026-11-20",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-03/2026-11-18",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-04/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-04/2026-11-17",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-01/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-00/2026-11-20",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-05/2026-11-16",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-01/2026-11-16",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-03/2026-11-17",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-01/2026-11-20",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-01/2026-11-17",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-02/2026-11-18",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-02/2026-11-18",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-02/2026-11-18",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-01/2026-11-16",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-03/2026-11-20",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-00/2026-11-18",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-01/2026-11-18",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-00/2026-11-16",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-03/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-04/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-03/2026-11-16",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-00/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-00/2026-11-17",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-01/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-01/2026-11-20",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-01/2026-11-16",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-03/2026-11-16",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-03/2026-11-18",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-00/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-00/2026-11-20",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-03/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-05/2026-11-20",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-04/2026-11-18",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-00/2026-11-18",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-04/2026-11-20",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-00/2026-11-18",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-05/2026-11-16",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-02/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-03/2026-11-18",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-02/2026-11-17",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-00/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-03/2026-11-20",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-02/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-02/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-03/2026-11-16",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-00/2026-11-20",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-01/2026-11-17",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-01/2026-11-20",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-01/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-01/2026-11-17",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-01/2026-11-20",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-02/2026-11-20",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-00/2026-11-20",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-03/2026-11-18",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-03/2026-11-17",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-03/2026-11-17",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-03/2026-11-19",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-05/2026-11-17",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-02/2026-11-16",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-01/2026-11-16",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-03/2026-11-17",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-01/2026-11-17",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-01/2026-11-20",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-02/2026-11-18",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-02/2026-11-17",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-05/2026-11-19",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-02/2026-11-16",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-01/2026-11-16",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-linux-02/2026-11-16",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-windows-00/2026-11-17",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "lab-val-network-01/2026-11-19",
+      "severity": "HIGH"
+    }
+  ],
+  "corpus_sha256": "9eb04b96f2ee1eca5cb59fc61a5295256c189a873372423ce969db3c3a9ccd43",
+  "corpus_files": {
+    "benign.jsonl": {
+      "lines": 120,
+      "sha256": "98964ba56ae47a632d4ccb7f0b16c91bc39937f40705581f4bf03d61131b25c1",
+      "bytes": 48793
+    },
+    "suspicious.jsonl": {
+      "lines": 120,
+      "sha256": "ca9aa49addad6b0589553a589602f308fd1e4770bf118d756254c848ae8c9319",
+      "bytes": 55043
+    },
+    "malformed.jsonl": {
+      "lines": 24,
+      "sha256": "1f0bfbf0fc9685b78f420ab739e7978db4da949db8d9f6bd9654bbe26e61db81",
+      "bytes": 2408
+    }
+  },
+  "corpus": "docs\\benchmarks\\5.0\\corpus\\lab-v1\\validation",
+  "thresholds": {
+    "min_recall": 0.95,
+    "max_fpr": 0.05
+  }
+}

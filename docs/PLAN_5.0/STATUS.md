@@ -24,7 +24,7 @@ Rules:
 | WS-R | 9 | 0 | — | 2026-12-13 |
 | WS-L | 7 | 0 | — | 2026-12-12 |
 | WS-U | 4 | 2 | — | 2026-12-16 |
-| WS-DT | 5 | 0 | 1 | 2026-12-16 |
+| WS-DT | 6 | 0 | 0 | 2026-12-17 |
 | WS-SA | 0 | — | — | — |
 | WS-SK | 0 | — | — | — |
 | WS-N | 7 | 0 | 2 | 2026-12-16 |
@@ -558,14 +558,14 @@ check: `cd aegis-brain && python -m pytest tests/test_detection_quality.py -q` -
 evidence: docs/benchmarks/5.0/detection-baseline.md#dq5--deterministic-grouping-and-correlation
 notes: suggest_groups is order-independent and separates agents; correlation thresholds/windows remain declared in app/rules/correlation/*.yml with Redis TTL; loss of in-flight Redis state on consumer restart is documented (not reconstructed); ARCHITECTURE.md naming is WS-D D2.
 
-### [WS-DT] DQ6 — real corpus requirement: blocked on operator corpus
-date: 2026-12-16
-branch: 5.0/ws-dt-detection
-pr: #36
-changed: docs/benchmarks/5.0/detection-baseline.md (section DQ6)
-check: requirement section present; no real labelled corpus exists in the repo (corpus-v2 is constructed)
-evidence: docs/benchmarks/5.0/detection-baseline.md#dq6--real-corpus-requirement
-notes: blocked on operator-supplied real benign/malicious traffic (JSONL/split format, ≥200 scored rows/split with ≥100 benign and ≥100 malicious, Windows/Linux/network mix, malformed rows, operational FP definition, provenance and disjoint splits). Until supplied, every metric stays a fixture regression number.
+### [WS-DT] DQ6 — real corpus requirement: done (lab-generated corpus; operator real corpus still open for production claim)
+date: 2026-12-17
+branch: 5.0/ws-dt-dq6
+pr: #45
+changed: `scripts/generate_lab_corpus.py` (new), `docs/benchmarks/5.0/corpus/lab-v1/` (new: per-split benign.jsonl/suspicious.jsonl/malformed.jsonl/manifest.json + dataset manifest.json), `docs/benchmarks/5.0/raw/detection-quality-lab-{training,validation,regression}.json` (new), `docs/benchmarks/5.0/detection-baseline.md` (DQ6 update)
+check: `python scripts/generate_lab_corpus.py` -> exit 0, dataset_sha256 258872086b50a7ceb940b59372e3442b42ab60c6dc2e9cbc931187a68472bdf3; `PYTHONPATH=aegis-brain .venv315/Scripts/python.exe scripts/detection_quality_corpus.py docs/benchmarks/5.0/corpus/lab-v1/{training,validation,regression} --enforce --json-out docs/benchmarks/5.0/raw/detection-quality-lab-{split}.json` -> all 3 exit 0 (240 samples each: TP 120, FP 6, FN 0, TN 114, precision 0.9524, recall 1.0, FPR 0.05); corpus verification script -> exit 0 (120 benign + 120 malicious + 24 malformed per split, manifest sha256 matches, EventSchema valid, disjoint hosts/days); `python -m py_compile scripts/generate_lab_corpus.py` -> exit 0; `scripts/ws_check.sh dt` -> lint ok, aegis-tests blocked on host env (`AEGIS_ENROLL_TOKEN_FILE is not readable`; CI/container run required)
+evidence: docs/benchmarks/5.0/detection-baseline.md §DQ6; docs/benchmarks/5.0/corpus/lab-v1/manifest.json; docs/benchmarks/5.0/raw/detection-quality-lab-*.json
+notes: Lab-generated corpus only (provenance.kind=lab-generated, production_claim=false; templates from corpus-v2 fixtures with new hosts/timestamps/network enrichment), not operator/pilot/production telemetry. Splits are disjoint by host prefix and day windows, labels are exactly benign/malicious, malformed rows mix 4 categories (>=20/split). Measured 6 FP/split are benign lab curl network rows caught by AEGIS-S014; reported honestly, not a production rate. Production claim still requires operator corpus with real source provenance; requirement stays in baseline.
 
 ## WS-SA — Security, Aegis
 
