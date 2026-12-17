@@ -1,0 +1,201 @@
+{
+  "dataset_version": "lab-corpus-v1",
+  "generated_at": "2026-12-17T00:00:00+00:00",
+  "provenance": {
+    "kind": "lab-generated",
+    "production_claim": false,
+    "description": "Lab-generated labelled corpus for DQ6 format, split-disjointness and tooling verification. It is not operator/pilot/production telemetry and must not be cited as a production detection claim.",
+    "generator": "scripts/generate_lab_corpus.py"
+  },
+  "label_vocabulary": [
+    "malicious",
+    "benign"
+  ],
+  "counts_per_split": {
+    "benign": 120,
+    "malicious": 120,
+    "malformed": 24,
+    "scored_total": 240
+  },
+  "sensor_family_mix_per_split": {
+    "windows": 120,
+    "linux": 60,
+    "network": 60
+  },
+  "disjointness": {
+    "hosts": "unique lab-<split-code>-* prefixes per split",
+    "days": {
+      "training": [
+        "2026-11-02",
+        "2026-11-03",
+        "2026-11-04",
+        "2026-11-05",
+        "2026-11-06"
+      ],
+      "validation": [
+        "2026-11-16",
+        "2026-11-17",
+        "2026-11-18",
+        "2026-11-19",
+        "2026-11-20"
+      ],
+      "regression": [
+        "2026-11-30",
+        "2026-12-01",
+        "2026-12-02",
+        "2026-12-03",
+        "2026-12-04"
+      ]
+    }
+  },
+  "dataset_sha256": "258872086b50a7ceb940b59372e3442b42ab60c6dc2e9cbc931187a68472bdf3",
+  "splits": {
+    "training": {
+      "path": "docs/benchmarks/5.0/corpus/lab-v1/training",
+      "manifest_sha256": "e450fa7ef06099fe1278ad2603491f1979909fc48dccbb57c0829acc321432b5",
+      "scored_rows": {
+        "benign": 120,
+        "malicious": 120,
+        "malformed": 24
+      },
+      "hosts": [
+        "lab-trn-windows-00",
+        "lab-trn-windows-01",
+        "lab-trn-windows-02",
+        "lab-trn-windows-03",
+        "lab-trn-windows-04",
+        "lab-trn-windows-05",
+        "lab-trn-linux-00",
+        "lab-trn-linux-01",
+        "lab-trn-linux-02",
+        "lab-trn-linux-03",
+        "lab-trn-network-00",
+        "lab-trn-network-01",
+        "lab-trn-network-02",
+        "lab-trn-network-03"
+      ],
+      "days": [
+        "2026-11-02",
+        "2026-11-03",
+        "2026-11-04",
+        "2026-11-05",
+        "2026-11-06"
+      ],
+      "files": {
+        "benign.jsonl": {
+          "sha256": "987c3132429c2183b2db019ff8fc170af60c1dfce810e7b9ecd01791c215d603",
+          "bytes": 48793,
+          "lines": 120
+        },
+        "suspicious.jsonl": {
+          "sha256": "dcab23d960e2c176d04fab88da8fc7973b1b23fa90a01672590d1f2277dca3b6",
+          "bytes": 55043,
+          "lines": 120
+        },
+        "malformed.jsonl": {
+          "sha256": "cff9ce646d9adc295f9f919573613fdc3f203899b4110a5599d970bad89e7a6a",
+          "bytes": 2408,
+          "lines": 24
+        }
+      }
+    },
+    "validation": {
+      "path": "docs/benchmarks/5.0/corpus/lab-v1/validation",
+      "manifest_sha256": "f19985f3bf95fd0ea67cb6dc850ab589dea2e1b83584ae38c5b1c7288f660d3f",
+      "scored_rows": {
+        "benign": 120,
+        "malicious": 120,
+        "malformed": 24
+      },
+      "hosts": [
+        "lab-val-windows-00",
+        "lab-val-windows-01",
+        "lab-val-windows-02",
+        "lab-val-windows-03",
+        "lab-val-windows-04",
+        "lab-val-windows-05",
+        "lab-val-linux-00",
+        "lab-val-linux-01",
+        "lab-val-linux-02",
+        "lab-val-linux-03",
+        "lab-val-network-00",
+        "lab-val-network-01",
+        "lab-val-network-02",
+        "lab-val-network-03"
+      ],
+      "days": [
+        "2026-11-16",
+        "2026-11-17",
+        "2026-11-18",
+        "2026-11-19",
+        "2026-11-20"
+      ],
+      "files": {
+        "benign.jsonl": {
+          "sha256": "98964ba56ae47a632d4ccb7f0b16c91bc39937f40705581f4bf03d61131b25c1",
+          "bytes": 48793,
+          "lines": 120
+        },
+        "suspicious.jsonl": {
+          "sha256": "ca9aa49addad6b0589553a589602f308fd1e4770bf118d756254c848ae8c9319",
+          "bytes": 55043,
+          "lines": 120
+        },
+        "malformed.jsonl": {
+          "sha256": "1f0bfbf0fc9685b78f420ab739e7978db4da949db8d9f6bd9654bbe26e61db81",
+          "bytes": 2408,
+          "lines": 24
+        }
+      }
+    },
+    "regression": {
+      "path": "docs/benchmarks/5.0/corpus/lab-v1/regression",
+      "manifest_sha256": "6eec622e003919ab687ba09903860fa32f63465c852cc13daceb53a6474b178c",
+      "scored_rows": {
+        "benign": 120,
+        "malicious": 120,
+        "malformed": 24
+      },
+      "hosts": [
+        "lab-reg-windows-00",
+        "lab-reg-windows-01",
+        "lab-reg-windows-02",
+        "lab-reg-windows-03",
+        "lab-reg-windows-04",
+        "lab-reg-windows-05",
+        "lab-reg-linux-00",
+        "lab-reg-linux-01",
+        "lab-reg-linux-02",
+        "lab-reg-linux-03",
+        "lab-reg-network-00",
+        "lab-reg-network-01",
+        "lab-reg-network-02",
+        "lab-reg-network-03"
+      ],
+      "days": [
+        "2026-11-30",
+        "2026-12-01",
+        "2026-12-02",
+        "2026-12-03",
+        "2026-12-04"
+      ],
+      "files": {
+        "benign.jsonl": {
+          "sha256": "9d783648e069bfd7cde6d2cabcc8b3446ea182e79b21bf9d8decb083449821f6",
+          "bytes": 48793,
+          "lines": 120
+        },
+        "suspicious.jsonl": {
+          "sha256": "ae490613426836c88d3e9cddbed424fba3c2a22906f00d11c236b6c3f820cead",
+          "bytes": 55043,
+          "lines": 120
+        },
+        "malformed.jsonl": {
+          "sha256": "bac4b5138d44200db8759e41db9044528fe77b45959f5b4568479fd973ae9108",
+          "bytes": 2408,
+          "lines": 24
+        }
+      }
+    }
+  }
+}

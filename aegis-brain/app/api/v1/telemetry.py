@@ -506,6 +506,16 @@ async def agent_report(request: Request, payload: EventSchema, db: AsyncSession 
     if str(agent.agent_id) != payload.agent_id:
         inc("aegis_agent_errors_total", 1, f'agent="{agent.agent_id}",error="agent_id_mismatch"')
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Agent ID mismatch")
+    # Keep the agent address usable for containment proposals (H4): fill a
+    # missing address from the authenticated request source, never overwrite an
+    # address already recorded (tests and multi-homed hosts keep theirs).
+    if request.client and request.client.host and not agent.ip_address:
+        try:
+            from ipaddress import ip_address
+            ip_address(request.client.host)
+            agent.ip_address = request.client.host
+        except ValueError:
+            pass
     data = sanitize_event(payload.model_dump())
     # Fase 5: valida Age header se presente (rifiuta negativi/enormi/non numerici/incoerenti)
     from app.core.age_validation import validate_age_header

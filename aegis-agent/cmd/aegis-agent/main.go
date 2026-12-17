@@ -33,6 +33,7 @@ var (
 	flagOnce    bool
 	flagCheck   bool
 	flagVersion bool
+	flagCleanupDecoys bool
 )
 
 func main() {
@@ -43,7 +44,15 @@ func main() {
 	flag.BoolVar(&flagOnce, "once", false, "send one cycle and exit")
 	flag.BoolVar(&flagCheck, "check", false, "check configuration and identity without network")
 	flag.BoolVar(&flagVersion, "version", false, "print the version")
+	flag.BoolVar(&flagCleanupDecoys, "cleanup-decoys", false, "remove installed honeytoken decoy files and exit (uninstall hook)")
 	flag.Parse()
+
+	if flagCleanupDecoys {
+		if err := runCleanupDecoys(); err != nil {
+			fatal("cleanup-decoys", err)
+		}
+		return
+	}
 
 	// The MSI and the Deployment Manager one-liner register AegisAgent as a
 	// Windows service. A process started by the SCM must call

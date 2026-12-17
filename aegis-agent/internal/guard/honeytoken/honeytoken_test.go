@@ -164,3 +164,36 @@ func TestReadDoesNotModifyDecoy(t *testing.T) {
 		t.Fatalf("read modified the decoy file")
 	}
 }
+
+func TestCleanupInstalledRemovesOnlyMarkedDecoys(t *testing.T) {
+	home := t.TempDir()
+	mgr := NewManager("agent-1", home, nil, nil)
+	defer mgr.Close()
+	first := makeDecoyFile("canary_cleanup_one", `~/Desktop/passwords.txt`)
+	second := makeDecoyFile("canary_cleanup_two", `~/Documents/credenziali_vpn.txt`)
+	if res := mgr.Install([]File{first, second}); res[0].Error != "" || res[1].Error != "" {
+		t.Fatalf("install failed: %+v", res)
+	}
+	secondPath := filepath.Join(home, "Documents", "credenziali_vpn.txt")
+	if err := os.WriteFile(secondPath, []byte("operator replaced this file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stateDir := filepath.Join(home, ".aegis")
+	results, err := CleanupInstalled(stateDir)
+	if err != nil {
+		t.Fatalf("cleanup: %v", err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("cleanup results = %+v", results)
+	}
+	firstPath := filepath.Join(home, "Desktop", "passwords.txt")
+	if _, err := os.Stat(firstPath); !os.IsNotExist(err) {
+		t.Fatalf("decoy file survived cleanup: %v", err)
+	}
+	if data, err := os.ReadFile(secondPath); err != nil || string(data) != "operator replaced this file" {
+		t.Fatalf("non-decoy file changed or removed: %q err=%v", string(data), err)
+	}
+	if _, err := os.Stat(ManifestPath(stateDir)); err != nil {
+		t.Fatalf("manifest should keep the kept entry: %v", err)
+	}
+}

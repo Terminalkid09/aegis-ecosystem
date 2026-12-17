@@ -498,3 +498,32 @@ Do this immediately; do not wait for TTL expiry.
    If a rule was applied to the wrong scope because of a shared-IP override,
    review `force_shared_ip` and the protected/shared CIDR settings before the
    next apply. Evidence and provider limits: `docs/benchmarks/5.0/network-policy.md`.
+
+### 13.7 Honeytoken decoys: indexer exclusion, FIM and uninstall
+
+- **Windows Search exclusion (H2).** The elevated Windows agent writes each
+  installed decoy path into the Windows Search policy key
+  `HKLM\SOFTWARE\Policies\Microsoft\Windows\Windows Search\PreventIndexingCertainPaths`
+  as a `REG_SZ` value whose name and data are the decoy path. Retire, remove and
+  uninstall cleanup delete only that value. Do not add decoy paths to an
+  indexing inclusion list.
+- **FIM exclusion (H5).** The agent passes decoy paths to the FIM monitor's
+  exclusion predicate (`SetExclude` / `Manager.IsDecoyPath`). A decoy that is
+  listed in `agents.meta["fim_watchlist"]` is skipped: no baseline hash and no
+  `FILE_MODIFIED` event. Keep watchlist paths on operator data, not on
+  `Desktop`/`Documents` that contain decoys.
+- **Uninstall cleanup (H5).** Installed decoys are recorded in
+  `<identity dir>/honeytokens.json`. Before uninstall, the CLI hook
+  `aegis-agent -cleanup-decoys -home <identity dir>` removes only files that
+  still contain the matching `# canary_id:` marker, deletes their Windows
+  Search policy values, and keeps/rewrites any non-decoy entry with a warning.
+  It is called by `deploy/mdm/Uninstall-Aegis.ps1` before `msiexec /x`, by the
+  MSI `CleanupDecoys` custom action before `RemoveFiles` (skipped on major
+  upgrade), and by the Debian `prerm` with `/var/lib/aegis-agent`. Retire the
+  Brain registry rows first (`POST /api/v1/honeytoken/files/{canary_id}/retire`)
+  so they are marked `retired`; rows are never deleted. If an uninstall skips
+  the API, the next inventory marks missing files `lost`.
+- **Live evidence:** `docs/benchmarks/5.0/honeytoken-mechanisms.md` §2.4–2.5
+  (Linux compose read → alert → auto-containment in 0.263 s; rule applied and
+  removed by policy id). The Windows Search HKLM write and a full clean-host
+  MSI uninstall with a decoy present are not yet measured live.

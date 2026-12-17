@@ -1,7 +1,7 @@
 # WS-H — Decoy files and read detection: design and evidence
 
-Date: 2026-12-16
-Branch: `5.0/ws-h-honeytoken` (stacked on WS-N `5.0/ws-n-network`)
+Date: 2026-12-16, live gap closure 2026-12-17
+Branch: `5.0/ws-h-honeytoken` (stacked on WS-N `5.0/ws-n-network`); gap closure `5.0/ws-h-gaps`
 
 This file records what WS-H implements, what was measured on real operating
 systems, and what remains a named gap. Only rows labelled **measured** below
@@ -257,26 +257,96 @@ is covered by `TestMechanismNoneWhenPolicyOff` (`mechanism == "none"`).
 | any | `none` | fallback | yes (Windows policy off) | PASS | `TestMechanismNoneWhenPolicyOff`; Linux inotify init failure falls back to the same detector; no event is invented |
 | Linux | `fanotify` `FAN_ACCESS` | no | no | not implemented | optional brief item; attribution is via `/proc/*/fd`; named gap |
 
-### 2.4 Gaps and deviations (named, not hidden)
+### 2.4 Gaps and deviations (updated 2026-12-17)
+
+Resolved in the `5.0/ws-h-gaps` follow-up:
+
+- **Windows Search index exclusion (H2)**: on Windows the elevated agent writes
+  each decoy path as a `REG_SZ` value (name = path, data = path) under
+  `HKLM\SOFTWARE\Policies\Microsoft\Windows\Windows Search\PreventIndexingCertainPaths`
+  (`indexer_windows.go`, the Search.admx policy key). Remove and uninstall
+  cleanup delete the value for that path. The registry helper is covered by
+  `TestWindowsSearchIndexerExclusion` against a temporary `HKCU` key; the live
+  `HKLM` write requires an elevated agent run and was not separately executed
+  in this pass.
+- **FIM watchlist exclusion (H5)**: `fim.Monitor.SetExclude` is wired to
+  `honeytoken.Manager.IsDecoyPath`; decoy paths never enter the FIM baseline and
+  emit no `FILE_MODIFIED` events. Test `TestFIMExcludesDecoyPath` passed
+  (`go test ./internal/guard/fim`: ok).
+- **Uninstall cleanup (H5)**: the manager persists a manifest at
+  `<identity dir>/honeytokens.json`; `aegis-agent -cleanup-decoys -home <dir>`
+  removes only files whose content still carries the matching canary marker,
+  deletes their Windows Search exclusions, and keeps/rewrites any non-decoy
+  entry. Live Windows binary run on a temp manifest: removed=1, kept=1,
+  non-decoy file untouched, manifest retained only the kept entry. Hooks:
+  `deploy/mdm/Uninstall-Aegis.ps1` (before `msiexec /x`), MSI custom action
+  `CleanupDecoys` before `RemoveFiles` (skipped on major upgrade), and the
+  Debian `prerm`. The MSI builds with WiX 5.0.2 (`scripts/build-msi.ps1`,
+  unsigned local build); a full clean-host MSI uninstall with a decoy present
+  was not executed in this pass.
+- **Live H4 path**: see §2.5. The Brain now stores the enroll/report source IP
+  on the agent so the C11 containment proposal is applyable on a real host.
+
+Still open and not hidden:
 
 - **ETW mechanism B** was not implemented or measured; only mechanism A
-  (`audit-4663`) is claimed on Windows. Choosing A over B is therefore based on
-  A's live pass plus the code-level inspection of `guard/etw`, not on a real
-  side-by-side volume benchmark.
-- **Windows Search index exclusion** (brief H2) and **FIM watchlist
-  exclusion** (brief H5) are not coded in WS-H: the decoy directories are not
-  in default FIM watch paths, but nothing prevents an operator from adding
-  them to `meta.fim_watchlist`; this needs the WS-D `OPERATIONS.md` note and
-  an installer registry exclusion for Windows Search.
-- **`ak uninstall` cleanup** (brief H5) is not implemented: the current agent
-  codebase has no uninstall command to hook. Retirement through
-  `POST /files/{id}/retire` queues `DECOY_REMOVE`, and the registry keeps the
-  retired row forever; removing the agent binary/installer leaves installed
-  decoys unless retired/delivered first.
-- **Live lab-compose HTTP/Caddy path** was not run as a separate end-to-end
-  script for WS-H. Brain evidence uses the same FastAPI app in the compose
-  Brain image against real Postgres/Redis through ASGI; live OS detector tests
-  are standalone Go test binaries, not an enrolled agent process connected to
-  a running Brain. No rule was applied to a real host firewall by WS-H tests:
-  auto/manual containment queues `POLICY_APPLY` and stops at WS-N's device
-  delivery (the WS-N N7/N8 live-device gap still applies).
+  (`audit-4663`) is claimed on Windows. Choosing A over B is based on A's live
+  pass plus code-level inspection of `guard/etw`, not a volume benchmark.
+- **Windows Search HKLM live write** and **full MSI uninstall runtime** are not
+  separately measured; the helper test (HKCU) and local cleanup CLI test pass.
+- **Incident status after external rollback**: in the live run the policy rule
+  moved to `rolled_back` and the device row to `expired`, while the honeytoken
+  incident kept `containment_status=queued`; it is not auto-updated by the
+  policy rollback path.
+- **Residual policy device status**: the rollback ACK detail reported
+  `state=pending`; the rule reached `rolled_back` and the nft rule was removed,
+  but the device row shows `expired` (same evidence §2.5).
+
+### 2.5 Live H4/H5 gap closure (2026-12-17)
+
+Setup: Brain compose image rebuilt from `5.0/ws-h-gaps` with
+`HONEYTOKEN_AUTO_CONTAIN=true` (`docker compose -p aegis up -d aegis-brain`);
+disposable privileged container `aegis-h4b-linux` (Ubuntu 24.04, agent built
+from the branch, profile `endpoint`, `-home /home/aegis`, hostname
+`h4b-linux-lab`, agent_id `78621ece-b259-46fe-aedd-f3e06d8b7a02`, IP
+`172.21.0.10`).
+
+1. `POST /api/v1/honeytoken/agents/{id}/generate` (profile `linux`) created 5
+   decoys; `distribute` queued `DECOY_INSTALL`; `/root/Desktop/passwords.txt`
+   appeared in the container; `/home/aegis/honeytokens.json` listed the 5
+   entries.
+2. A reader `bash -c 'exec 3< /root/Desktop/passwords.txt; sleep 2'` opened
+   the decoy and held the descriptor. Measuring from `docker exec` start to
+   the incident visible via `GET /api/v1/honeytoken/incidents` (100 ms poll):
+   **0.263 s** (< 10 s acceptance). Incident id 3: canary
+   `canary_b9fadc63272a53b4`, severity `HIGH`, `access_mechanism=open-inotify`,
+   `access_process=sleep` (the bash child holding the inherited descriptor),
+   `decoy_path=/root/Desktop/passwords.txt`, `scanner=false`.
+3. Alert id 4078 (`event_type=DECOY_ACCESS`, severity `HIGH`) evidence JSON:
+   `hostname=h4b-linux-lab`, `canary_id=canary_b9fadc63272a53b4`,
+   `decoy_path=/root/Desktop/passwords.txt`, `access_mechanism=open-inotify`,
+   `access_process=sleep`, `scanner=false`.
+4. Proposal: `applyable=true`, `host_ip=172.21.0.10`, rule `action=block`,
+   `selector=ip`, `value=172.21.0.10`, `match.src_cidr=172.21.0.10/32`,
+   `ttl_s=600`, `scope=egress`, `provider=aegis_agent`, `target_type=agent`,
+   `target=78621ece-b259-46fe-aedd-f3e06d8b7a02`; literal dry-run printed the
+   C11 `POLICY_APPLY` envelope and the exact `nft` script.
+5. Auto-containment applied exactly one rule for the incident:
+   `pol_c7e1753be8014743b15d` state `applied`, device hash
+   `384075c3df8277b6160818099ff7c0d6`; `nft -a list table inet aegis` showed
+   `ip saddr 172.21.0.10 counter packets 0 bytes 0 drop comment
+   "pol_c7e1753be8014743b15d"`. A subsequent `sha256sum` integrity read created
+   a second hit (incident id 4, process `unknown`) and its own auto rule
+   `pol_5a7c350f643940f69b7c` (hash `cf567a36317dbec0a78565aadfe8b6e5`); both
+   rules were rolled back by policy id (`rolled_back`, rollback ACK detail
+   `state=applied ... deleted handle 2/4`), the nft chain went back to empty
+   policy accept, and the decoy hash matched the registry value.
+6. `POST /api/v1/honeytoken/files/{canary}/retire` for all 5 rows returned
+   `retired` and all decoy files were gone from the container after the
+   `DECOY_REMOVE` ACK.
+
+The live run used `h4b-linux-lab` because the first agent (`h4-linux-lab`) had
+its paths retired by a previous attempt and generation is idempotent by
+`(agent_id, path)`; a retired path is not re-issued. The second hit also
+confirmed the per-agent hourly budget counts containment attempts (2 of 3 used
+in this run).

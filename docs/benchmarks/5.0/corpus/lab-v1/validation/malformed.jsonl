@@ -1,0 +1,24 @@
+{"label": "malicious", "event": {"agent_id": "trunc-val-0", "timestamp": "2026-11-
+{"label": "malicious", "event": {"agent_id": "trunc-val-1", "timestamp": "2026-11-
+{"label": "malicious", "event": {"agent_id": "trunc-val-2", "timestamp": "2026-11-
+{"label": "malicious", "event": {"agent_id": "trunc-val-3", "timestamp": "2026-11-
+{"label": "malicious", "event": {"agent_id": "trunc-val-4", "timestamp": "2026-11-
+{"label": "malicious", "event": {"agent_id": "trunc-val-5", "timestamp": "2026-11-
+{"label":"malicious","event":"[\"not\", \"an\", \"object\"]"}
+{"label":"benign","event":"\"not-an-event\""}
+{"label":"malicious","event":"null"}
+{"label":"benign","event":"42"}
+{"label":"malicious","event":"{\"agent_id\": 123, \"timestamp\": [], \"event_type\": {}}"}
+{"label":"benign","event":"{\"hostname\": [\"x\"], \"event_type\": true}"}
+{"label":"benign","event":{"hostname":"broken-val-0"}}
+{"label":"benign","event":{"hostname":"broken-val-1","event_type":"PROCESS_CREATED","timestamp":"2026-11-02T10:00:00+00:00"}}
+{"label":"benign","event":{"hostname":"broken-val-2","event_type":"PROCESS_CREATED","agent_id":"broken-val-2"}}
+{"label":"benign","event":{"hostname":"broken-val-3"}}
+{"label":"benign","event":{"hostname":"broken-val-4","event_type":"PROCESS_CREATED","timestamp":"2026-11-02T10:00:00+00:00"}}
+{"label":"benign","event":{"hostname":"broken-val-5","event_type":"PROCESS_CREATED","agent_id":"broken-val-5"}}
+{"label":"benign","event":{"agent_id":"unknown-val-0","timestamp":"2026-11-02T10:00:00+00:00","hostname":"unknown-val-0","event_type":["UNKNOWN_EVENT_TYPE"]}}
+{"label":"malicious","event":{"agent_id":"unknown-val-1","timestamp":"2026-11-02T10:00:00+00:00","hostname":"unknown-val-1","event_type":["UNKNOWN_EVENT_TYPE"]}}
+{"label":"benign","event":{"agent_id":"unknown-val-2","timestamp":"2026-11-02T10:00:00+00:00","hostname":"unknown-val-2","event_type":["UNKNOWN_EVENT_TYPE"]}}
+{"label":"malicious","event":{"agent_id":"unknown-val-3","timestamp":"2026-11-02T10:00:00+00:00","hostname":"unknown-val-3","event_type":"UNKNOWN_EVENT_TYPE"}}
+{"label":"benign","event":{"agent_id":"unknown-val-4","timestamp":"2026-11-02T10:00:00+00:00","hostname":"unknown-val-4","event_type":"UNKNOWN_EVENT_TYPE"}}
+{"label":"malicious","event":{"agent_id":"unknown-val-5","timestamp":"2026-11-02T10:00:00+00:00","hostname":"unknown-val-5","event_type":"UNKNOWN_EVENT_TYPE"}}
