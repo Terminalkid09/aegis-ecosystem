@@ -6,6 +6,11 @@ if [ "$1" = "remove" ] || [ "$1" = "deconfigure" ]; then
         systemctl stop aegis-agent.service || true
         systemctl disable aegis-agent.service || true
     fi
+    # WS-H H5: remove installed honeytoken decoys (marker-checked) before the
+    # package files disappear; the manifest lives in the service home.
+    if [ -x /usr/local/bin/aegis-agent ]; then
+        /usr/local/bin/aegis-agent -cleanup-decoys -home /var/lib/aegis-agent || true
+    fi
 fi
 
 exit 0

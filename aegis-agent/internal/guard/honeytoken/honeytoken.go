@@ -74,6 +74,7 @@ type Manager struct {
 	mu         sync.Mutex
 	agentID    string
 	home       string
+	stateDir   string
 	files      map[string]File // canary_id -> expanded File
 	suppressed map[string]time.Time
 	det        detector
@@ -82,6 +83,16 @@ type Manager struct {
 }
 
 func NewManager(agentID, home string, emit func(AccessEvent), log *slog.Logger) *Manager {
+	stateDir := ""
+	if strings.TrimSpace(home) != "" {
+		stateDir = filepath.Join(home, ".aegis")
+	}
+	return NewManagerWithState(agentID, home, stateDir, emit, log)
+}
+
+// NewManagerWithState is the agent-facing constructor: the manifest lives in
+// the identity directory, not in a user-visible folder.
+func NewManagerWithState(agentID, home, stateDir string, emit func(AccessEvent), log *slog.Logger) *Manager {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -90,9 +101,13 @@ func NewManager(agentID, home string, emit func(AccessEvent), log *slog.Logger) 
 			home = h
 		}
 	}
+	if strings.TrimSpace(stateDir) == "" {
+		stateDir = filepath.Join(home, ".aegis")
+	}
 	m := &Manager{
 		agentID:    agentID,
 		home:       home,
+		stateDir:   stateDir,
 		files:      map[string]File{},
 		suppressed: map[string]time.Time{},
 		emit:       emit,
@@ -100,6 +115,30 @@ func NewManager(agentID, home string, emit func(AccessEvent), log *slog.Logger) 
 	}
 	m.det = newDetector(m, log)
 	return m
+}
+
+// IsDecoyPath reports whether path is an installed decoy file; FIM and the
+// indexer consult it so bait content does not become telemetry noise.
+func (m *Manager) IsDecoyPath(path string) bool {
+	if m == nil {
+		return false
+	}
+	clean := filepath.Clean(path)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, f := range m.files {
+		if samePath(filepath.Clean(f.Path), clean) {
+			return true
+		}
+	}
+	return false
+}
+
+func samePath(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }
 
 // Mechanism is the capability value reported in the heartbeat.
@@ -255,6 +294,7 @@ func (m *Manager) Install(files []File) []EntryResult {
 		results = append(results, m.installOne(f))
 	}
 	m.refreshDetector()
+	m.persistManifest()
 	return results
 }
 
@@ -316,6 +356,9 @@ func (m *Manager) installOne(f File) EntryResult {
 	if err := os.WriteFile(path, []byte(f.Content), 0o600); err != nil {
 		res.Error = fmt.Sprintf("write decoy file: %v", err)
 		return res
+	}
+	if err := excludeIndexerPath(path); err != nil {
+		m.log.Warn("honeytoken Windows Search exclusion failed", "path", path, "error", err)
 	}
 	res.State = "installed"
 	res.Present = true
@@ -395,6 +438,7 @@ func (m *Manager) Remove(files []File) []EntryResult {
 		results = append(results, m.removeOne(f))
 	}
 	m.refreshDetector()
+	m.persistManifest()
 	return results
 }
 
@@ -427,6 +471,9 @@ func (m *Manager) removeOne(f File) EntryResult {
 		res.Present = true
 		res.Error = fmt.Sprintf("remove decoy file: %v", err)
 		return res
+	}
+	if err := unexcludeIndexerPath(path); err != nil {
+		m.log.Warn("honeytoken Windows Search exclusion cleanup failed", "path", path, "error", err)
 	}
 	m.unregister(f.CanaryID, path)
 	res.State = "removed"

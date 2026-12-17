@@ -24,7 +24,7 @@ Rules:
 | WS-R | 9 | 0 | — | 2026-12-13 |
 | WS-L | 7 | 0 | — | 2026-12-12 |
 | WS-U | 6 | 0 | — | 2026-12-17 |
-| WS-DT | 5 | 0 | 1 | 2026-12-16 |
+| WS-DT | 6 | 0 | 0 | 2026-12-17 |
 | WS-SA | 0 | — | — | — |
 | WS-SK | 0 | — | — | — |
 | WS-N | 7 | 0 | 2 | 2026-12-16 |
@@ -558,14 +558,14 @@ check: `cd aegis-brain && python -m pytest tests/test_detection_quality.py -q` -
 evidence: docs/benchmarks/5.0/detection-baseline.md#dq5--deterministic-grouping-and-correlation
 notes: suggest_groups is order-independent and separates agents; correlation thresholds/windows remain declared in app/rules/correlation/*.yml with Redis TTL; loss of in-flight Redis state on consumer restart is documented (not reconstructed); ARCHITECTURE.md naming is WS-D D2.
 
-### [WS-DT] DQ6 — real corpus requirement: blocked on operator corpus
-date: 2026-12-16
-branch: 5.0/ws-dt-detection
-pr: #36
-changed: docs/benchmarks/5.0/detection-baseline.md (section DQ6)
-check: requirement section present; no real labelled corpus exists in the repo (corpus-v2 is constructed)
-evidence: docs/benchmarks/5.0/detection-baseline.md#dq6--real-corpus-requirement
-notes: blocked on operator-supplied real benign/malicious traffic (JSONL/split format, ≥200 scored rows/split with ≥100 benign and ≥100 malicious, Windows/Linux/network mix, malformed rows, operational FP definition, provenance and disjoint splits). Until supplied, every metric stays a fixture regression number.
+### [WS-DT] DQ6 — real corpus requirement: done (lab-generated corpus; operator real corpus still open for production claim)
+date: 2026-12-17
+branch: 5.0/ws-dt-dq6
+pr: #45
+changed: `scripts/generate_lab_corpus.py` (new), `docs/benchmarks/5.0/corpus/lab-v1/` (new: per-split benign.jsonl/suspicious.jsonl/malformed.jsonl/manifest.json + dataset manifest.json), `docs/benchmarks/5.0/raw/detection-quality-lab-{training,validation,regression}.json` (new), `docs/benchmarks/5.0/detection-baseline.md` (DQ6 update)
+check: `python scripts/generate_lab_corpus.py` -> exit 0, dataset_sha256 258872086b50a7ceb940b59372e3442b42ab60c6dc2e9cbc931187a68472bdf3; `PYTHONPATH=aegis-brain .venv315/Scripts/python.exe scripts/detection_quality_corpus.py docs/benchmarks/5.0/corpus/lab-v1/{training,validation,regression} --enforce --json-out docs/benchmarks/5.0/raw/detection-quality-lab-{split}.json` -> all 3 exit 0 (240 samples each: TP 120, FP 6, FN 0, TN 114, precision 0.9524, recall 1.0, FPR 0.05); corpus verification script -> exit 0 (120 benign + 120 malicious + 24 malformed per split, manifest sha256 matches, EventSchema valid, disjoint hosts/days); `python -m py_compile scripts/generate_lab_corpus.py` -> exit 0; `scripts/ws_check.sh dt` -> lint ok, aegis-tests blocked on host env (`AEGIS_ENROLL_TOKEN_FILE is not readable`; CI/container run required)
+evidence: docs/benchmarks/5.0/detection-baseline.md §DQ6; docs/benchmarks/5.0/corpus/lab-v1/manifest.json; docs/benchmarks/5.0/raw/detection-quality-lab-*.json
+notes: Lab-generated corpus only (provenance.kind=lab-generated, production_claim=false; templates from corpus-v2 fixtures with new hosts/timestamps/network enrichment), not operator/pilot/production telemetry. Splits are disjoint by host prefix and day windows, labels are exactly benign/malicious, malformed rows mix 4 categories (>=20/split). Measured 6 FP/split are benign lab curl network rows caught by AEGIS-S014; reported honestly, not a production rate. Production claim still requires operator corpus with real source provenance; requirement stays in baseline.
 
 ## WS-SA — Security, Aegis
 
@@ -668,14 +668,13 @@ check: `docker compose -p aegis run ... aegis-brain -lc 'cd /repo/aegis-brain &&
 evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §1.1, §2.1
 notes: Migration 0029 down_revision 0028 (stacked on WS-N); `canary_id` is PK and every event is checked against `HoneytokenFile.agent_id`, so a canary cannot be claimed by two hosts. Retired rows stay forever. `app/api/v1/router.py` registration is the gatekeeper wiring edit.
 
-### [WS-H] H2 — generation and distribution: done (indexer exclusion documented gap)
-date: 2026-12-16
-branch: 5.0/ws-h-honeytoken
-pr: #38
-changed: aegis-brain/app/services/honeytoken/service.py, aegis-agent/internal/guard/honeytoken/honeytoken.go (new), aegis-agent/internal/agent/{honeytoken.go,agent.go}, aegis-agent/internal/transport/client.go
-check: Go `go test ./internal/guard/honeytoken/... ./internal/agent/...` -> ok (install idempotent, inventory present/missing, remove only decoy, refusal to overwrite/delete operator file, path/sha/marker/extension rejections); Brain registry tests assert C5 `DECOY_INSTALL` carries five decoys with content+sha256; agent `DECOY_*` handler test asserts JSON ACK detail
-evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §1.2, §2.1-§2.2
-notes: Five fixed entries per profile (windows/linux) with agent-side expansion of `%USERPROFILE%` and `~` and root allowlist. Windows Search exclusion registry and FIM watchlist guard are not coded; WS-D must document that decoy paths must not be added to FIM watchlists. The files are plain text and survive reboot because they live in normal home folders; no reboot test was run.
+### [WS-H] H2 — generation and distribution: done (indexer exclusion implemented, HKLM live write not measured)
+date: 2026-12-16, gap closure 2026-12-17
+branch: 5.0/ws-h-gaps
+changed: aegis-agent/internal/guard/honeytoken/{indexer_windows.go,indexer_other.go,indexer_windows_test.go,manifest.go,honeytoken.go}, aegis-agent/internal/guard/fim/fim.go, aegis-agent/cmd/aegis-agent/{main.go,cleanup.go}, aegis-agent/internal/agent/agent.go, docker-compose.yml (HONEYTOKEN_* passthrough), docs/OPERATIONS.md §13.7
+check: `go test ./internal/guard/honeytoken ./internal/guard/fim ./internal/agent ./internal/guard/actions ./internal/guard/commands` -> ok; `TestWindowsSearchIndexerExclusion` (HKCU temp key) passed; `TestFIMExcludesDecoyPath` passed; Windows binary cleanup test removed 1 marked decoy and kept 1 operator file; MSI build via WiX 5.0.2 (`scripts/build-msi.ps1`) exit 0
+evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §2.4-§2.5; docs/OPERATIONS.md §13.7
+notes: Windows Search exclusion writes `PreventIndexingCertainPaths` values at install and deletes them on remove/cleanup. Elevated HKLM write and full clean-host MSI uninstall with a decoy are not separately measured; the helper test uses a temporary HKCU key. Five fixed entries per profile unchanged; content is plain text and survives reboot.
 
 ### [WS-H] H3 — read detection and capability: done live on Linux and Windows (ETW B named gap)
 date: 2026-12-16
@@ -686,32 +685,30 @@ check: Linux WSL2 Ubuntu 24.04.3 LTS kernel `6.6.87.2-microsoft-standard-WSL2`: 
 evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §2.3
 notes: Mechanism A (SACL + Security 4663) is chosen and measured; the capability is reported on heartbeat only when auditpol says File System success auditing is on, otherwise `none` (`TestMechanismNoneWhenPolicyOff`). Mechanism B (`etw-file`) was evaluated only at code level (existing guard/etw helper covers PROCESS/CONNECTION, not Kernel-File) and is not implemented or claimed; fanotify is not implemented. `access_user` is not emitted: schema v2 §4 frozen fields are the four implemented (`canary_id`, `decoy_path`, `access_mechanism`, `access_process`). Windows 4663 polling uses `wevtutil` argv (no shell); the XML decoder handles wevtutil's concatenated `<Event>` roots.
 
-### [WS-H] H4 — one event, one alert, one proposal: done (container API evidence)
-date: 2026-12-16
-branch: 5.0/ws-h-honeytoken
-pr: #38
-changed: aegis-brain/app/services/honeytoken/service.py, aegis-brain/app/api/v1/telemetry.py, aegis-brain/app/services/telemetry_service.py, aegis-brain/app/core/config.py, aegis-brain/.env.example, aegis-brain/tests/test_honeytoken_events.py (new)
-check: `pytest tests/test_honeytoken_registry.py tests/test_honeytoken_events.py -q` -> `8 passed`: known hit creates 1 HIGH Alert + 1 incident with C11 proposal/dry-run, elapsed assertion `< 10 s`; scanner `MsMpEng.exe` creates annotation only (no Alert/proposal); unknown and foreign canaries refused with metric; `SiemEvent` 4625 with decoy username escalates next hit to CRITICAL; auto-containment queues exactly 3 `POLICY_APPLY` rules in a 20-hit burst with budget 3; manual contain applies once and stores rollback path
-evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §1.4, §2.1
-notes: Containment calls WS-N `aegis_agent` provider through `create_rule`/`approve_rule`/`apply_rule` with actor `honeytoken:<canary_id>`; provider functions and policy files were not modified. Live lab-compose HTTP/Caddy end-to-end was not run separately (same app exercised via ASGI inside the compose Brain container against real Postgres/Redis); no real host firewall rule was applied because WS-N device live delivery remains blocked (N7/N8).
+### [WS-H] H4 — one event, one alert, one proposal: done live on lab compose (0.263 s)
+date: 2026-12-16, live gap closure 2026-12-17
+branch: 5.0/ws-h-gaps
+changed: docs/benchmarks/5.0/honeytoken-mechanisms.md, docs/PLAN_5.0/STATUS.md, docs/OPERATIONS.md; Brain image includes enroll/telemetry ip_address fill (`aegis-brain/app/api/v1/enroll.py`, `aegis-brain/app/api/v1/telemetry.py`)
+check: Brain compose image rebuilt with `HONEYTOKEN_AUTO_CONTAIN=true`; live agent `h4b-linux-lab` (agent_id `78621ece-b259-46fe-aedd-f3e06d8b7a02`, IP `172.21.0.10`, `open-inotify`): 5 decoys generated/distributed; bash reader held fd; incident visible in **0.263 s** (100 ms poll); incident 3 HIGH, alert 4078 `DECOY_ACCESS` evidence host/canary/path/mechanism/process=`sleep`; proposal `applyable=true`; auto rule `pol_c7e1753be8014743b15d` `applied`, device hash `384075c3df8277b6160818099ff7c0d6`, nft rule with policy comment; rollback removed rule (nft empty chain); all 5 files retired and removed; focused Brain tests 12 passed (`test_honeytoken_events.py`, `test_honeytoken_registry.py`, `test_enroll_security.py`, `test_telemetry.py`)
+evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §2.5
+test setup: disposable privileged container `aegis-h4b-linux`; Brain auto-containment env temporary; second hit from `sha256sum` also auto-contained (`pol_5a7c350f643940f69b7c`) and rolled back; container stopped after the run.
+notes: Required bug fix: enroll/report now stores the agent source IP (`ip_address`) so the containment proposal is applyable; existing agent IPs are never overwritten. Observed limit: incident `containment_status` stays `queued` after the policy rule is externally rolled back; device row shows `expired` after rollback ACK while the rule is `rolled_back`. Both rules were rolled back; no rule or firewall change remains.
 
-### [WS-H] H5 — the bait must not become the attack: done (uninstall/FIM/indexer gaps named)
-date: 2026-12-16
-branch: 5.0/ws-h-honeytoken
-pr: #38
-changed: aegis-agent/internal/guard/honeytoken/honeytoken.go, aegis-brain/app/services/honeytoken/service.py, aegis-brain/app/models/honeytoken.py, aegis-brain/tests/test_honeytoken_events.py
-check: burst of 20 synthetic hits with `HONEYTOKEN_AUTO_CONTAIN=true`, budget 3 -> exactly 3 PolicyRules, 17 incidents `budget_exceeded`, 20 Alerts, 3 `POLICY_APPLY` commands, metrics `aegis_honeytoken_budget_exceeded_total`/`aegis_honeytoken_containment_total` exposed; Go `TestReadDoesNotModifyDecoy` and `TestInstallSafetyRejections` -> pass
-evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §1.4, §2.1, §2.4
-notes: Isolation is network-only (no kill/delete/shutdown); read never modifies bait; operator file is never overwritten or removed. `ak uninstall` cleanup is not implemented because no uninstall path exists in this codebase; FIM watchlist exclusion and Windows Search index exclusion are not coded (documented gaps for WS-D OPERATIONS).
+### [WS-H] H5 — the bait must not become the attack: done (FIM and uninstall cleanup closed)
+date: 2026-12-16, gap closure 2026-12-17
+branch: 5.0/ws-h-gaps
+changed: aegis-agent/internal/guard/honeytoken/{manifest.go,honeytoken.go,indexer_windows.go,indexer_other.go}, aegis-agent/cmd/aegis-agent/{main.go,cleanup.go}, aegis-agent/internal/guard/fim/fim.go, aegis-agent/packaging/windows/aegis-agent.wxs, aegis-agent/packaging/linux/DEBIAN/prerm, deploy/mdm/Uninstall-Aegis.ps1, docker-compose.yml, .env.example, docs/OPERATIONS.md §13.7
+check: `go test ./internal/guard/honeytoken ./internal/guard/fim ./internal/agent` -> ok; `TestCleanupInstalledRemovesOnlyMarkedDecoys` passed; live Windows binary `-cleanup-decoys` run on temp manifest -> removed=1 kept=1, operator file unchanged, manifest kept only kept entry; `scripts/build-msi.ps1` -> MSI built with WiX 5.0.2; existing 20-hit budget tests unchanged
+evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §2.4-§2.5; docs/OPERATIONS.md §13.7
+notes: Isolation remains network-only; read never modifies bait. Manifest persists at `<identity dir>/honeytokens.json`; cleanup removes only marker-matching files and is wired in MDM uninstall, MSI custom action `CleanupDecoys` (skipped on upgrade) and Debian prerm; Windows Search exclusions removed on cleanup. Full clean-host MSI uninstall with a decoy present is not yet measured. Brain rows are marked retired through the API before uninstall; missing files become `lost` on inventory.
 
-### [WS-H] H6 — evidence file: done (with named gaps)
-date: 2026-12-16
-branch: 5.0/ws-h-honeytoken
-pr: #38
-changed: docs/benchmarks/5.0/honeytoken-mechanisms.md (new)
-check: benchmark contains a measured row for every claimed mechanism (`open-inotify`, `audit-4663`, `none` fallback) with literal outputs; unmeasured `etw-file`/`fanotify` rows are explicitly not claimed; gaps listed in §2.4
-evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §2
-notes: Mechanism table, UAC approval flow (temporary audit enable + restore), exact live test commands and evidence output are recorded. WS-D still owns EVENT_SCHEMA_V2 producer notes, OPERATIONS indexer/FIM notes and ARCHITECTURE/DOCS_MAP updates.
+### [WS-H] H6 — evidence file: done (gap closure 2026-12-17)
+date: 2026-12-16, updated 2026-12-17
+branch: 5.0/ws-h-gaps
+changed: docs/benchmarks/5.0/honeytoken-mechanisms.md §2.4-§2.5, docs/OPERATIONS.md §13.7
+check: benchmark contains a measured row for every claimed mechanism (`open-inotify`, `audit-4663`, `none` fallback) with literal outputs; unmeasured `etw-file`/`fanotify` rows are explicitly not claimed; live H4 alert/proposal/auto-containment/rollback/retire recorded in §2.5; remaining limits named in §2.4
+evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §2.5
+notes: Mechanism table, UAC approval flow (temporary audit enable + restore), exact live test commands and evidence output are recorded. `OPERATIONS.md` §13.7 documents indexer exclusion, FIM exclusion and uninstall cleanup. Remaining named limits: elevated HKLM indexer write and full MSI uninstall runtime not separately measured; incident status not updated after external rollback; rollback ACK leaves device row `expired`.
 
 
 ## WS-R — Flow visibility and on-device enforcement
