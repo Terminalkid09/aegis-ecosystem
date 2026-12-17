@@ -574,7 +574,9 @@ services:
       SMB_SENSOR_ENGINE: ${KRAKEN_SMB_ENGINE:-impacket}
       SMB_SHARE_NAME: ${KRAKEN_SMB_SHARE:-Finance$}
       SMB_SERVER_NAME: ${KRAKEN_SMB_SERVER_NAME:-FILESERVER01}
-      SENSOR_PROTOCOLS: ${KRAKEN_SENSOR_PROTOCOLS:-ssh,http,ftp,telnet,smb,rdp}
+      # Active listeners are chosen by the closed YAML profile (web-api,
+      # office-appliance, smb-ad); SENSOR_PROTOCOLS is legacy and ignored.
+      SENSOR_PROFILE: ${KRAKEN_SENSOR_PROFILE:-web-api}
       FTP_PASV_MIN_PORT: ${KRAKEN_FTP_PASV_MIN:-30000}
       FTP_PASV_MAX_PORT: ${KRAKEN_FTP_PASV_MAX:-30009}
       FTP_PASV_ADVERTISE_HOST: ${KRAKEN_FTP_PASV_ADVERTISE_HOST:-}

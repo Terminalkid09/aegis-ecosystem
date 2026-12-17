@@ -20,7 +20,7 @@ Rules:
 | WS-S | 7 | 0 | 0 | 2026-12-13 |
 | WS-A | 7 | 0 | — | 2026-12-13 |
 | WS-G | 8 | 0 | — | 2026-12-13 |
-| WS-K | 7 | 0 | — | 2026-12-16 |
+| WS-K | 7 | 0 | — | 2026-12-17 |
 | WS-R | 9 | 0 | — | 2026-12-13 |
 | WS-L | 7 | 0 | — | 2026-12-12 |
 | WS-U | 4 | 2 | — | 2026-12-16 |
@@ -451,6 +451,15 @@ branch: 5.0/ws-k-kraken-backend
 changed: `docs/benchmarks/5.0/kraken-lab.md` (new design-only document with section `not implemented`)
 check: document review; no code or schema changed for multi-host
 notes: Design covers addressing, shared scenario across decoys, cross-host assertions and preconditions (two hosts, source-IP proof, clock sync, gatekeeper approval for future scenario v2). Not built by request; scenario v1 stays closed and unchanged.
+
+### [WS-K] K2-follow-up — compose passes SENSOR_PROFILE: done
+date: 2026-12-17
+branch: 5.0/ws-k-compose
+pr: #46
+changed: `docker-compose.yml` (aegis-kraken-sensors: `SENSOR_PROFILE: ${KRAKEN_SENSOR_PROFILE:-web-api}`, removed legacy `SENSOR_PROTOCOLS`), `docker-compose.kraken-honeypot.yml` (profile selection note), `packaging/server/kraken/docker-compose.yml` (same env fix), `services/kraken/docker-compose.yml` (`kraken_sensors` passes `SENSOR_PROFILE`), `scripts/check_compose_limits.py` (dummy env `KRAKEN_SENSOR_PROFILE`), `services/kraken/README.md`, `docs/OPERATIONS.md` §13.1, `docs/PILOT_RUNBOOK.md` (removed stale compose-gap notes)
+check: `python scripts/check_compose_limits.py` -> PASS (exit 0); `docker compose --profile kraken -f docker-compose.yml config --format json` with and without `docker-compose.kraken-honeypot.yml` -> `aegis-kraken-sensors` env has `SENSOR_PROFILE=web-api`, `SENSOR_PROTOCOLS` absent; with `KRAKEN_SENSOR_PROFILE=smb-ad` -> `SENSOR_PROFILE=smb-ad`; `bash scripts/ws_check.sh p` -> 5 ok (docs-links, compose, 3 shell syntax; exit 0); Kraken container `aegis-kraken:local` `pytest tests/unit/test_profiles_and_scenarios.py -q --no-cov` -> 16 passed (exit 0)
+evidence: `docker compose config` values above; `test_profiles_and_scenarios.py` covers runner profile selection/default and omitted-service closure
+notes: Compose default stays `web-api` (runner default); the honeypot overlay publishes all ports but only listeners declared in the selected profile start. Operators selecting FTP/Telnet or SMB/RDP set `KRAKEN_SENSOR_PROFILE=office-appliance` or `smb-ad`. Legacy `SENSOR_PROTOCOLS` is no longer passed. K3 multi-host host-level proof remains blocked on Docker Desktop Windows.
 
 ## WS-L — Legacy removal
 
