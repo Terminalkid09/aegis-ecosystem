@@ -32,7 +32,8 @@ not accept SVG; it is not embedded in current documentation.
 **Question:** which components exist in the two deployable services and which
 single channel connects Kraken to Aegis? **Deliberately not shown:** internal
 Brain modules, API routes, ports, authentication handshakes, deployment
-topology and the legacy Link path removed in 5.0.
+topology, the legacy Link path removed in 5.0, and the flow-capture/device-applier
+and policy modules.
 
 [Editable source](./01-aegis-kraken.drawio) · [SVG](./01-aegis-kraken.svg) ·
 [PNG fallback](./01-aegis-kraken.png)
@@ -77,10 +78,10 @@ idempotency rules.
 
 | Diagram | Source | Question | Embedded in | Last re-export |
 |---|---|---|---|---|
-| 01 Aegis + Kraken | `01-aegis-kraken.drawio` | Components and the single Kraken → Aegis channel | `docs/ARCHITECTURE.md`, this gallery | 2026-12-16 |
-| 02 Kraken standalone | `02-kraken-standalone.drawio` | Upload → static/detonated report without Aegis | `docs/ARCHITECTURE.md`, this gallery | 2026-12-16 |
-| 03 Kraken → Aegis | `03-kraken-to-aegis.drawio` | Signed event delivery with Brain down | `docs/ARCHITECTURE.md`, this gallery | 2026-12-16 |
-| 04 Command queue | `04-command-queue.drawio` | Enqueue → ack, crash before ack | `docs/ARCHITECTURE.md`, this gallery | 2026-12-16 |
+| 01 Aegis + Kraken | `01-aegis-kraken.drawio` | Components and the single Kraken → Aegis channel | `docs/ARCHITECTURE.md`, this gallery | 2026-12-17 |
+| 02 Kraken standalone | `02-kraken-standalone.drawio` | Upload → static/detonated report without Aegis | `docs/ARCHITECTURE.md`, this gallery | 2026-12-17 |
+| 03 Kraken → Aegis | `03-kraken-to-aegis.drawio` | Signed event delivery with Brain down | `docs/ARCHITECTURE.md`, this gallery | 2026-12-17 |
+| 04 Command queue | `04-command-queue.drawio` | Enqueue → ack, crash before ack | `docs/ARCHITECTURE.md`, this gallery | 2026-12-17 |
 
 No diagram contains a measured number; the only numbers are document IDs and
 the date/version header. Any future number must come from a file in
@@ -122,8 +123,11 @@ the SVG remains vector, so both are readable when GitHub scales the gallery.
 ## Re-export obligations
 
 WS-L (agent topology), WS-S (sensor flow), WS-R (flow capture and device
-applier), WS-N (policy path) and WS-K (lab) change the subjects of these
-diagrams. The sources and exports were regenerated on 2026-12-16 from the
-current `scripts/generate_diagrams.py`; after each of those streams merges, the
-owner must update the generator and run `python scripts/generate_diagrams.py
---render` again. The multi-host Kraken lab is design-only and is not drawn.
+applier), WS-N (policy path) and WS-K (lab) changed the system in 5.0. The
+sources and exports were regenerated on 2026-12-17 from the current
+`scripts/generate_diagrams.py`; the generator no longer emits the legacy Link
+edge or note (the removed 4.3 gateway). Flow capture/device applier and policy
+modules, and the multi-host Kraken lab (design-only), are deliberately not
+drawn and are listed under "deliberately not shown" above. Future changes to a
+diagram subject must edit the generator and run `python
+scripts/generate_diagrams.py --render` again.

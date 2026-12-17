@@ -22,8 +22,8 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "docs" / "diagrams"
 
-VERSION = "4.3.0"
-DATE = "2026-11-19"
+VERSION = "5.0.0"
+DATE = "2026-12-17"
 OWNER = "Aegis Platform"
 PAGE_W = 1600
 PAGE_H = 1000
@@ -269,8 +269,6 @@ def diagram_one() -> str:
              "external", dashed=True),
         edge("e1", "agent", "brain", "HTTPS + mTLS / API key",
              exit_x=1, exit_y=0.5, entry_x=0, entry_y=0.3),
-        edge("e2", "link", "brain", "legacy events", dashed=True,
-             exit_x=1, exit_y=0.5, entry_x=0, entry_y=0.75),
         edge("e3", "brain", "pg", "alert / incident",
              exit_x=0.5, exit_y=1, entry_x=0.5, entry_y=0),
         edge("e4", "pg", "ui", "query / state",
@@ -422,7 +420,7 @@ def diagram_four() -> str:
         "Atomic claim, processing list, visibility timeout, idempotent ack, requeue and DLQ. At-least-once, not exactly-once.",
     )
     cells += [
-        container("flow", "COMMAND PATH  /  BRAIN AND LINK", 40, 148, 1520, 650),
+        container("flow", "COMMAND PATH  /  BRAIN AND AGENT", 40, 148, 1520, 650),
         node("producer", "Brain / playbook<br/>enqueue",
              80, 210, 210, 70, "brain"),
         node("queue", "Redis queue<br/>aegis:commands:&lt;agent&gt;",
@@ -444,9 +442,6 @@ def diagram_four() -> str:
         node("note", "Crash between execution and ack<br/>"
              "→ the command is redelivered.<br/>The action may run again.",
              80, 660, 500, 70, "external", dashed=True),
-        node("note2", "Legacy Link uses the same contract<br/>"
-             "and returns delivery_id to the agent.",
-             680, 660, 450, 70, "external", dashed=True),
         edge("c1", "producer", "queue", "envelope",
              exit_x=1, exit_y=0.5, entry_x=0, entry_y=0.5),
         edge("c2", "queue", "claim", "LPOP",

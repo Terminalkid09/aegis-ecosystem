@@ -62,10 +62,10 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | File | Audience | Question it answers | Last verified |
 |---|---|---|---|
 | `docs/diagrams/README.md` | developer, auditor | Which diagrams exist, what question does each answer, what is deliberately not shown, and how are they exported? | 2026-12-16 (WS-D) |
-| `docs/diagrams/01-aegis-kraken.drawio` + `.svg` + `.png` | developer, auditor | Components of Aegis + Kraken and the single Kraken → Aegis channel | 2026-12-16 (WS-D, re-exported) |
-| `docs/diagrams/02-kraken-standalone.drawio` + `.svg` + `.png` | developer, auditor | Kraken upload → static/detonated report without Aegis | 2026-12-16 (WS-D, re-exported) |
-| `docs/diagrams/03-kraken-to-aegis.drawio` + `.svg` + `.png` | developer, auditor | Signed event delivery with Brain down | 2026-12-16 (WS-D, re-exported) |
-| `docs/diagrams/04-command-queue.drawio` + `.svg` + `.png` | developer, auditor | Enqueue → ack and crash-before-ack redelivery | 2026-12-16 (WS-D, re-exported) |
+| `docs/diagrams/01-aegis-kraken.drawio` + `.svg` + `.png` | developer, auditor | Components of Aegis + Kraken and the single Kraken → Aegis channel | 2026-12-17 (WS-D, re-exported) |
+| `docs/diagrams/02-kraken-standalone.drawio` + `.svg` + `.png` | developer, auditor | Kraken upload → static/detonated report without Aegis | 2026-12-17 (WS-D, re-exported) |
+| `docs/diagrams/03-kraken-to-aegis.drawio` + `.svg` + `.png` | developer, auditor | Signed event delivery with Brain down | 2026-12-17 (WS-D, re-exported) |
+| `docs/diagrams/04-command-queue.drawio` + `.svg` + `.png` | developer, auditor | Enqueue → ack and crash-before-ack redelivery | 2026-12-17 (WS-D, re-exported) |
 
 ## 4. 5.0 evidence (`docs/benchmarks/5.0/`)
 
@@ -112,7 +112,7 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 
 | File | Audience | Question it answers | Last verified |
 |---|---|---|---|
-| `docs/PLAN_5.0/STATUS.md` | all | Which tasks are done/blocked and what is the exact check? | 2026-12-13 (WS-U PR #40 adds U2–U6) |
+| `docs/PLAN_5.0/STATUS.md` | all | Which tasks are done/blocked and what is the exact check? | 2026-12-17 (WS-D/WS-K/DQ6 updates on PRs #43–#46) |
 | `docs/PLAN_5.0/CONTRACTS.md` | developer, gatekeeper | What are the frozen contracts C1–C11? | 2026-12-13 |
 | `docs/PLAN_5.0/ACTION-PLAN-REMAINING.md` | gatekeeper | What remains across streams and waves? | 2026-12-16 |
 | `docs/PLAN_5.0/CLOSE-W0-W1.md` | gatekeeper | What closed W0/W1 and what evidence is required? | 2026-12-02 |
@@ -151,13 +151,13 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 
 ## 8. D3 — commands verified in this pass
 
-Run on Windows 11 / Git Bash, repo root, 2026-12-16, on branch
-`5.0/ws-d-docs` unless noted. Exit status is the actual command status.
+Run on Windows 11 / Git Bash, repo root, 2026-12-17, on branch
+`5.0/ws-d-final` unless noted. Exit status is the actual command status.
 
 | Command | Exit | Result / note |
 |---|---|---|
 | `bash scripts/ws_check.sh d` | 0 | `docs-links ok`; 1 ok, 0 failed, 0 skipped |
-| `python scripts/generate_diagrams.py --render` | 0 | 4 `.drawio` written, 4 SVG + 4 PNG rendered with draw.io CLI |
+| `python scripts/generate_diagrams.py --render` | 0 | 4 `.drawio` written, 4 SVG + 4 PNG rendered with draw.io CLI; Link edge/note gone |
 | `python scripts/generate_diagrams.py --help` | 0 | usage printed |
 | `python scripts/check_compose_limits.py` | 0 | `compose limits check PASS (env overrides + RDP overlay port)` |
 | `python scripts/persistence_check.py` | 0 | `{"passed": true, "failures": []}` (static mode; live reboot not run) |
@@ -166,56 +166,94 @@ Run on Windows 11 / Git Bash, repo root, 2026-12-16, on branch
 | `python scripts/pilot_soak.py --help` | 0 | usage printed; live soak not run |
 | `python scripts/demo.py --help` | 0 | usage printed; tag-only tour not run |
 | `python scripts/api_smoke.py --help` | 0 | usage printed; live smoke not run in this pass |
-| `python scripts/detection_quality_corpus.py --help` | 0 | usage printed; no labelled corpus supplied |
+| `python scripts/detection_quality_corpus.py --help` | 0 | usage printed; lab corpus run recorded on WS-DT PR #45 |
 | `python scripts/ap126_evidence.py --help` | 0 | usage printed; no authorized sample/lab supplied |
-| `node frontend/scripts/check-contrast.mjs` | 0 | run on WS-U branch `5.0/ws-u-frontend` (PR #40): PASS 38 pairs WCAG AA |
+| `node frontend/scripts/check-contrast.mjs` | 0 | PASS 38 pairs WCAG AA |
+| `grep -rnE '!\[.*\]\([^)]*\.png' docs README.md UPGRADING.md SECURITY.md` | 1 | 0 embedded PNGs (no matches) |
 
-Commands in docs that were **not** run here and why: `docker compose up` /
-`install.sh` / `install.ps1` (would start or rebuild the lab stack and need
-secrets), `docker compose ... --scale` HA drill (needs a fresh HA overlay and
-is guarded), `scripts/dr_drill.sh` / `restore-db.sh` / `purge-retention.sh`
-(destructive/needs real backups), live `curl` calls with credentials, Windows
-PowerShell/MDM scripts (need a managed tenant/host), real signing with operator
-keys, AP-126/AP-127 with real sample/corpus, live device policy apply and
-packet capture (no enrolled/elevated device), multi-host failover (no managed
-PostgreSQL/Redis), and `python scripts/generate_diagrams.py --render` on a
-machine without draw.io (this host has `/c/Program Files/draw.io/draw.io.exe`).
-A command that has never been run is a guess with a code fence; the list above
-is the verified subset, not a claim that every fence in every document was
-executed.
+### Command-block inventory
+
+Every fenced command block in owned current docs (`docs/` excluding
+`docs/archive/` and `docs/PLAN_5.0/`, plus `README.md`, `UPGRADING.md`,
+`SECURITY.md`) is counted below: 111 blocks across 28 files. Blocks were
+executed in this pass when the table above lists the command; every other
+block is deliberately marked **not runnable here** with the missing host,
+credential, destructive action or artifact. Blocks in code languages
+(`json`/`yaml`/`http` etc.) are configuration or protocol payloads, not
+commands, and are not counted.
+
+| Document | Blocks | Status in this pass |
+|---|---|---|
+| `README.md` | 4 | Not runnable here: clone/setup update need network/live install; demo needs a running stack + API key; Brain tests need disposable Postgres/Redis (CI covers) |
+| `UPGRADING.md` | 3 | Not runnable: requires published 5.0 release artifacts/tag (5.0 not released) |
+| `docs/AK_CLI.md` | 11 | Not runnable: needs installed `.deb`/`.msi`, root/systemd or UAC Windows host |
+| `docs/BENCHMARK.md` | 1 | Not run here: lab benchmark, needs running stack; measurements belong to benchmark evidence |
+| `docs/DEMO.md` | 1 | Not runnable: destructive cleanup against a live database |
+| `docs/HA.md` | 2 | Not runnable: guarded HA overlay and failure drill (destructive, needs lab stack) |
+| `docs/OPERATIONS.md` | 11 | Not runnable: live stack/secrets/backups; restore/purge are destructive and guarded |
+| `docs/PACKAGING.md` | 17 | Not runnable: Windows wix/UAC, operator signing keys, Linux/RPM/OPKG packaging hosts |
+| `docs/PERSISTENCE.md` | 12 | Not runnable: live kill/reboot/WSL/elevated hosts; static `persistence_check.py` verified above |
+| `docs/PILOT_RUNBOOK.md` | 10 | Not runnable: pilot host, credentials, UAC/MDM/operator inputs |
+| `docs/PRODUCTION_VALIDATION.md` | 5 | Not runnable: DR drill, multi-host HA, authorized AP-126 sample, operator AP-127 corpus |
+| `docs/RELEASES.md` | 1 | Not runnable: no published 5.0 tag/release |
+| `docs/RELEASE_SIGNING.md` | 4 | Not runnable: operator private signing keys absent |
+| `docs/SECRETS.md` | 4 | Not runnable: writes secret files / live Vault / admin bootstrap |
+| `docs/YARA_FEEDS.md` | 3 | Not runnable: signed feed keys and live Brain credentials absent |
+| `docs/benchmarks/5.0/baseline.md` | 1 | Not rerun: live images/lab; evidence already recorded |
+| `docs/benchmarks/5.0/detection-baseline.md` | 1 | Verified on WS-DT PR #45 lab corpus; not rerun here (corpus is on PR #45) |
+| `docs/benchmarks/5.0/honeytoken-mechanisms.md` | 4 | Not rerun: lab stack/image and Windows build host; measurements recorded in WS-H PR #43 |
+| `docs/benchmarks/5.0/legacy-references.md` | 1 | Not rerun: historical recount with placeholder extensions |
+| `docs/benchmarks/5.0/metrics-multiprocess.md` | 1 | Not rerun: needs rebuilt stack and live metrics probe |
+| `docs/benchmarks/5.0/network-policy.md` | 3 | Not rerun: nft/root, live pfsense/AWS endpoints, privileged container; evidence in WS-N PR #42 |
+| `docs/benchmarks/5.0/s2-windows-etw-burst.md` | 2 | Not run: Windows ETW toolchain/elevated `logman` |
+| `docs/benchmarks/5.0/shared-state.md` | 1 | Not rerun: live stack Redis drill |
+| `docs/diagrams/README.md` | 2 | `generate_diagrams.py --render` verified above (exit 0); manual draw.io example uses the same CLI path, not typed separately |
+| `docs/os-validation/README.md` | 2 | Not runnable: preflight needs the target Linux/macOS/Windows host |
+| `docs/runbooks/agent-compromised.md` | 1 | Not runnable: live incident actions |
+| `docs/runbooks/backup-restore.md` | 1 | Not runnable: destructive restore needs disposable DB and backup |
+| `docs/runbooks/brain-compromised.md` | 1 | Not runnable: live incident isolation/backup |
+| `docs/runbooks/kraken-compromised.md` | 1 | Not runnable: live incident stop/quarantine |
+
+`docs/PLAN_5.0/` has 3 further fenced command blocks (CLOSE-W0-W1, W0/W1
+action plans); they are gatekeeper plan records, outside WS-D ownership, and
+are not operator runbooks. `SECURITY.md` has no fenced command block. Archived
+docs under `docs/archive/` are dated history and excluded.
 
 ## 9. D5 — diagram inventory and re-export status
 
 | Diagram | Question | Source | Embedded in | Re-export |
 |---|---|---|---|---|
-| 01 Aegis + Kraken | Which components exist and which single channel connects Kraken to Aegis? | `docs/diagrams/01-aegis-kraken.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-16 |
-| 02 Kraken standalone | How does a sample reach a static/detonated report without Aegis? | `docs/diagrams/02-kraken-standalone.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-16 |
-| 03 Kraken → Aegis | How does a signed event reach Aegis when the Brain is down? | `docs/diagrams/03-kraken-to-aegis.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-16 |
-| 04 Command queue | What happens between enqueue and ack, including crash before ack? | `docs/diagrams/04-command-queue.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-16 |
+| 01 Aegis + Kraken | Which components exist and which single channel connects Kraken to Aegis? | `docs/diagrams/01-aegis-kraken.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-17 |
+| 02 Kraken standalone | How does a sample reach a static/detonated report without Aegis? | `docs/diagrams/02-kraken-standalone.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-17 |
+| 03 Kraken → Aegis | How does a signed event reach Aegis when the Brain is down? | `docs/diagrams/03-kraken-to-aegis.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-17 |
+| 04 Command queue | What happens between enqueue and ack, including crash before ack? | `docs/diagrams/04-command-queue.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-17 |
 
 No current document embeds a `.png`; the PNGs remain as 2× raster fallbacks
 with the reason stated in `docs/diagrams/README.md`. No diagram contains a
-measured number. **Open obligation:** WS-L (agent topology), WS-S (sensor
-flow), WS-R (flow capture/device applier), WS-N (policy path) and WS-K (lab)
-must trigger another `python scripts/generate_diagrams.py --render` after
-their merges; the generator still emits a legacy edge for the removed Link
-node in diagram 01, to be cleaned up with WS-L.
+measured number. The sources and exports were regenerated on 2026-12-17 from
+`scripts/generate_diagrams.py`; the generator no longer emits the legacy Link
+edge/note (removed 4.3 gateway). Flow capture/device applier, policy modules and
+the multi-host Kraken lab remain deliberately not drawn and are listed in each
+diagram's "deliberately not shown" caption. Header version/date updated to
+`5.0.0` / `2026-12-17`. No open re-export obligation for the merged WS-L/S/R/N/K
+streams remains; any future subject change edits the generator and re-exports.
 
 ## 10. D7 — release notes draft
 
 `docs/RELEASE_NOTES_5.0.0_DRAFT.md` is the draft `5.0.0` note with the 4.3
 structure (what is proven, what is not, what needs operator input) plus the
 not-allowed claims list. It is based on `CHANGELOG.md` `[Unreleased]` and the
-open 5.0 PRs; the gatekeeper approves the final wording and writes
-`CHANGELOG.md`. `CHANGELOG.md` was not modified by WS-D.
+5.0 workstream PRs; the 2026-12-17 update adds the WS-DT lab corpus result with
+its explicit lab-only limit (not a production detection rate), updates the
+AP-127 operator input to mean a real operator corpus, and lists WS-N/H/U/D/DT/K
+PRs. The gatekeeper approves the final wording and writes `CHANGELOG.md`;
+`CHANGELOG.md` was not modified by WS-D.
 
 ## 11. Known gaps (named)
 
-- `docs/benchmarks/5.0/network-policy.md` and `kraken-lab.md` are on open PRs
-  #37/#39, not on this branch; links to them are plain code paths until merge.
-- Diagram 01 generator still has a legacy `link` edge after the node removal;
-  re-export after WS-L merge.
 - Live device policy apply, live packet capture, multi-host failover, real
-  signing, MDM tenant, AP-126/AP-127 and the formal seven-day soak remain
-  operator inputs or open gates, not documentation defects.
-- `docs/PLAN_5.0/**` is outside WS-D ownership and was not edited.
+  signing, MDM tenant, AP-126/AP-127 on real samples/corpus and the formal
+  seven-day soak remain operator inputs or open gates, not documentation
+  defects. The WS-DT lab corpus is checked in and is not a production claim.
+- `docs/PLAN_5.0/**` briefs are gatekeeper-owned; stream blocks in
+  `docs/PLAN_5.0/STATUS.md` are updated by the owning stream.
