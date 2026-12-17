@@ -1,6 +1,6 @@
 # Aegis Ecosystem 5.0.0 — draft release notes
 
-Status: **DRAFT for gatekeeper approval (WS-D D7, 2026-12-16).** This file is
+Status: **DRAFT for gatekeeper approval (WS-D D7, 2026-12-17).** This file is
 not the changelog and does not replace `CHANGELOG.md`; the gatekeeper writes
 the final entries and approves the wording. It is drafted from the
 `[Unreleased]` section of `CHANGELOG.md` plus the 5.0 workstream evidence that
@@ -38,6 +38,15 @@ announcement.
   pfsense and aws_sg are mocked contract tests; the Brain-side agent delivery
   and state machine are tested. Evidence:
   `docs/benchmarks/5.0/network-policy.md` (WS-N PR #37).
+- **Detection quality on the lab corpus:** `lab-corpus-v1` is a labelled,
+  lab-generated corpus with a checksum manifest (3 disjoint splits, 120 benign
+  + 120 malicious + 24 malformed rows per split). AP-127 `--enforce` passes on
+  all three splits: precision 0.9524, recall 1.0, FPR 0.05 (6 false positives
+  per split, all benign lab network rows caught by `AEGIS-S014`). Evidence:
+  [`benchmarks/5.0/detection-baseline.md`](benchmarks/5.0/detection-baseline.md)
+  §DQ6, `docs/benchmarks/5.0/corpus/lab-v1/manifest.json` (plain path until
+  PR #45 merges; WS-DT PR #45). This is a lab regression result, not a
+  production rate.
 
 ## What is not proven
 
@@ -50,8 +59,8 @@ announcement.
   command tests exist, the end-to-end capture is open.
 - Bare-metal Linux eBPF, Windows Server live, macOS live, and OpenWrt router
   hardware runs.
-- Production detection rate: no frozen labelled corpus with checksum yet
-  (AP-127); the synthetic baseline is an engine regression test only.
+- Production detection rate: no operator/pilot corpus with real provenance
+  and checksum yet; the lab-generated corpus above is not a production claim.
 - Real malware detonation (AP-126): the evidence validator exists, the
   authorized isolated lab and sample are operator inputs.
 - Production signing: Authenticode/GPG/cosign identities are operator inputs;
@@ -64,8 +73,9 @@ announcement.
 
 - Production Authenticode PFX/password and GPG key/key id (and cosign identity
   where applicable).
-- A frozen labelled corpus with provenance for AP-127, and an authorized
-  isolated lab/sample for AP-126.
+- A real operator/pilot labelled corpus with provenance for a production AP-127
+  claim (the lab corpus is already checked in), and an authorized isolated
+  lab/sample for AP-126.
 - Real pfsense/AWS credentials and endpoints for live provider validation.
 - Enrolled/elevated Linux and Windows agent hosts for live policy apply,
   capture sessions and reboot re-apply evidence.
@@ -87,9 +97,12 @@ announcement.
   preflight verification.
 - `docker-compose.ha.yml` Redis replica and `scripts/redis_ha_drill.py` for
   shared-state drills.
-- 5.0 workstream deliverables in open PRs: network policy and bounded capture
-  (WS-N #37), honeytokens (WS-H #38), Kraken profiles/scenarios/retention
-  (WS-K #39), UI tokens/keyboard/lazy routes (WS-U #40).
+- 5.0 workstream deliverables: network policy and bounded capture (WS-N
+  #37/#42), honeytokens (WS-H #38/#43), Kraken profiles/scenarios/retention
+  (WS-K #39 + compose `SENSOR_PROFILE` #46), UI tokens/keyboard/lazy routes and
+  VaultX/ReleaseTour removal (WS-U #40/#44), docs map/architecture/diagrams/
+  runbooks/release notes (WS-D #41), lab detection corpus and AP-127 lab
+  reports (WS-DT #45).
 
 ### Changed
 
