@@ -176,6 +176,12 @@ class EventSchema(BaseModel):
     flow_exporter: Optional[str] = Field(None, max_length=255)
     flow_truncated: Optional[bool] = None
 
+    # WS-H DECOY_ACCESS (§4 EVENT_SCHEMA_V2, four fields, frozen names).
+    canary_id: Optional[str] = Field(None, max_length=64, alias="canaryId")
+    decoy_path: Optional[str] = Field(None, max_length=1024, alias="decoyPath")
+    access_mechanism: Optional[str] = Field(None, max_length=16, alias="accessMechanism")
+    access_process: Optional[str] = Field(None, max_length=255, alias="accessProcess")
+
     # Event identity + sequencing (schema v2, M1 Fase 2 — tutti opzionali:
     # gli agenti legacy v1 continuano a funzionare senza questi campi).
     event_id: Optional[str] = Field(

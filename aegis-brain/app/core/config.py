@@ -273,6 +273,12 @@ class Settings(BaseSettings):
     # Capture session uploads (N5).
     POLICY_CAPTURE_DIR: str = "/app/artifacts/captures"
     POLICY_CAPTURE_MAX_BYTES: int = 52428800
+    # WS-H honeytokens (decoy files, access decisions, containment budget).
+    HONEYTOKEN_AUTO_CONTAIN: bool = False
+    HONEYTOKEN_CONTAIN_TTL_S: int = 600
+    HONEYTOKEN_CONTAIN_BUDGET_PER_HOUR: int = 3
+    HONEYTOKEN_LOGON_WINDOW_S: int = 300
+    HONEYTOKEN_SCANNER_PROCESSES: str = "msmpeng.exe,searchindexer.exe,backup-agent,veeamagent.exe"
 
     # ── SIEM v4: ingestione multi-sorgente ──────────────────────────────────
     # `SIEM_ENABLED` spegne l'intero percorso di ingestione esterna (parser,
