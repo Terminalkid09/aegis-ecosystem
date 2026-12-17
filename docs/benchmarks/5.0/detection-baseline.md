@@ -260,10 +260,16 @@ values `info | low | medium | high | critical` (C2), `SEVERITY_RANK`,
 
 ## DQ6 — real corpus requirement
 
-Status: **blocked on operator input**. No real labelled corpus exists in the
-repository as of 2026-12-16; `corpus-v2` is the fixture described above and
-must keep being labelled as such in every report. The requirement below is
-precise so the operator/WS-Q can assemble the set.
+Status: **format/size/split requirements met by a lab-generated labelled corpus;
+operator real corpus still not supplied**. `docs/benchmarks/5.0/corpus/lab-v1/`
+(`lab-corpus-v1`, dataset sha256
+`258872086b50a7ceb940b59372e3442b42ab60c6dc2e9cbc931187a68472bdf3`)
+contains 240 scored rows and 24 malformed rows per split with disjoint hosts
+and day ranges. It is synthetic, lab-generated from fixture templates — not
+operator, pilot or production telemetry — and does not support a production
+detection claim. `corpus-v2` remains the fixture described above and is
+labelled as such in every report. The requirement below stays the specification
+for the operator/WS-Q real set.
 
 ### Format and files
 
@@ -321,6 +327,52 @@ is an FN as defined by `score_corpus`. Duplicate alerts for the same
 rule/asset within the declared cooldown window are not counted as new TPs;
 suppressed critical alerts are a defect and count as FN for the suppressed
 rule.
+
+### Lab-generated labelled corpus (`lab-corpus-v1`)
+
+- Location: `docs/benchmarks/5.0/corpus/lab-v1/{training,validation,regression}/`
+  with `benign.jsonl`, `suspicious.jsonl`, `malformed.jsonl`, per-split
+  `manifest.json`, and a dataset-level `manifest.json`.
+- Generator: `scripts/generate_lab_corpus.py` (deterministic seeds 5101/5202/5303;
+  templates from `aegis-brain/tests/corpus`; new hosts, agent ids, timestamps,
+  pids and network enrichment). Every scored row carries `label` and `event`
+  accepted by `EventSchema`; malformed rows mix truncated JSON, invalid JSON
+  types, missing required fields and unknown/non-string event types.
+- Provenance in each manifest: `provenance.kind = "lab-generated"`,
+  `production_claim = false`, template source, generator, capture-date window.
+  Per-file sha256/bytes/lines and the split manifest sha256 are recorded.
+
+| Split | Day window (UTC) | Host prefix | Benign | Malicious | Malformed | Windows / Linux / Network | Manifest sha256 |
+|---|---|---|---:|---:|---:|---|---|
+| training | 2026-11-02..06 | `lab-trn-*` | 120 | 120 | 24 | 120 / 60 / 60 | `e450fa7ef06099fe…` |
+| validation | 2026-11-16..20 | `lab-val-*` | 120 | 120 | 24 | 120 / 60 / 60 | `f19985f3bf95fd0e…` |
+| regression | 2026-11-30..12-04 | `lab-reg-*` | 120 | 120 | 24 | 120 / 60 / 60 | `6eec622e003919ab…` |
+
+Splits share no host (distinct prefixes), no day (disjoint windows) and no event.
+
+Measured with the AP-127 CLI (`--enforce`, raw reports stored under
+`docs/benchmarks/5.0/raw/detection-quality-lab-*.json`):
+
+| Split | Samples | TP | FP | FN | TN | Precision | Recall | FPR | Corpus sha256 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| training | 240 | 120 | 6 | 0 | 114 | 0.9524 | 1.0 | 0.05 | `e700c14d63996574…` |
+| validation | 240 | 120 | 6 | 0 | 114 | 0.9524 | 1.0 | 0.05 | `9eb04b96f2ee1eca…` |
+| regression | 240 | 120 | 6 | 0 | 114 | 0.9524 | 1.0 | 0.05 | `3466cba654f5a6fb…` |
+
+All three runs exit 0 with thresholds `min_recall=0.95`, `max_fpr=0.05`. The
+6 FPs per split are the same benign lab network rows (`curl` from
+`/usr/bin/curl` with an outbound public HTTPS flow) flagged by heuristic
+`AEGIS-S014` (Network Beacon); they are a measured lab finding, not a
+production false-positive rate. Reproduce:
+
+```
+python scripts/generate_lab_corpus.py
+PYTHONPATH=aegis-brain .venv315/Scripts/python.exe scripts/detection_quality_corpus.py docs/benchmarks/5.0/corpus/lab-v1/validation --enforce --json-out docs/benchmarks/5.0/raw/detection-quality-lab-validation.json
+```
+
+These numbers are measured on the lab-generated corpus, not on
+operator/pilot/production traffic. A production claim still requires the
+operator corpus below with valid manifest hashes and provenance.
 
 ### Acceptance for using the real corpus in a claim
 
