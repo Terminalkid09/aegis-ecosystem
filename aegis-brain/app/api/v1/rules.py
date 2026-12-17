@@ -1,3 +1,4 @@
+from app.core.severity import SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL
 import time
 import json
 from fastapi import APIRouter, Depends, HTTPException, status, Body, Request, File, Form, UploadFile
@@ -39,7 +40,7 @@ _RULE_UPDATABLE_FIELDS = frozenset({
     "conditions", "whitelist", "auto_remediation",
 })
 _RULE_REQUIRED_FIELDS = frozenset({"name", "target_field", "pattern", "severity", "is_active"})
-_VALID_SEVERITIES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
+_VALID_SEVERITIES = (SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL)
 
 
 def _invalidate_rules_cache():
@@ -52,7 +53,7 @@ class RuleCreate(BaseModel):
     description: str = ""
     target_field: str = "process_name"
     pattern: str = Field(default="", max_length=200)
-    severity: str = "MEDIUM"
+    severity: str = SEV_MEDIUM
     is_active: bool = True
     mitre_tactic_id: Optional[str] = None
     mitre_tactic: Optional[str] = None
@@ -101,7 +102,7 @@ class RuleTestRequest(BaseModel):
 
 class RuleTestResult(BaseModel):
     matched: bool
-    severity: str = "LOW"
+    severity: str = SEV_LOW
     description: str = ""
     rule_name: str = ""
     mitre_technique_id: Optional[str] = None
@@ -293,7 +294,7 @@ async def replay_import(
 @router.post("/", response_model=RuleOut)
 async def create_rule(rule: RuleCreate, request: Request, db: AsyncSession = Depends(get_db), current_user = Depends(get_current_user)):
     _require_rule_operator(current_user)
-    if rule.severity not in ["LOW", "MEDIUM", "HIGH", "CRITICAL"]:
+    if rule.severity not in [SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL]:
         raise HTTPException(status_code=400, detail="Invalid severity level")
     # Audit ReDoS: il pattern gira nel request-path di ingestione.
     from app.rules.heuristic_engine import is_regex_safe

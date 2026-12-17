@@ -1,3 +1,4 @@
+from app.core.severity import SEV_MEDIUM, SEV_HIGH
 import numpy as np
 import json
 import uuid
@@ -75,7 +76,7 @@ class AnomalyEngine:
                             "value": value,
                             "z_score": round(z_score, 2),
                             "threshold": self.threshold,
-                            "severity": "HIGH" if z_score > self.threshold * 1.5 else "MEDIUM",
+                            "severity": SEV_HIGH if z_score > self.threshold * 1.5 else SEV_MEDIUM,
                             "summary": f"High {metric_name} detected: {value:.1f} (Z-Score: {z_score:.1f})"
                         })
             

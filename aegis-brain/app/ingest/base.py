@@ -7,6 +7,7 @@ http_request) così che l'export OCSF resti immediato; i campi specifici della
 sorgente finiscono in `extra` invece di forzare lo schema.
 """
 from __future__ import annotations
+from app.core.severity import SEV_INFO
 
 import hashlib
 import json
@@ -20,31 +21,17 @@ from app.services.ocsf import severity_to_ocsf
 
 MAX_RAW_CHARS = 8192   # il raw è per debug/forensics, non è lo store primario
 
-# Severità interne, ordinate. Qualsiasi parser deve mappare qui.
-_SEVERITIES = ("INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL")
-
-# Etichette viste nelle sorgenti reali → severità interna.
-_SEVERITY_LABELS: Dict[str, str] = {
-    # generiche
-    "info": "INFO", "informational": "INFO", "debug": "INFO", "trace": "INFO",
-    "notice": "LOW", "low": "LOW", "warning": "MEDIUM", "warn": "MEDIUM",
-    "medium": "MEDIUM", "error": "HIGH", "err": "HIGH", "high": "HIGH",
-    "critical": "CRITICAL", "crit": "CRITICAL", "alert": "CRITICAL",
-    "emergency": "CRITICAL", "emerg": "CRITICAL", "fatal": "CRITICAL",
-    "severe": "CRITICAL", "panic": "CRITICAL",
-    # Zeek / Suricata / IDS
-    "notset": "INFO", "unknown": "INFO",
-    # Windows Event Level (1 critical, 2 error, 3 warning, 4 information, 5 verbose)
-    "1": "CRITICAL", "2": "HIGH", "3": "MEDIUM", "4": "INFO", "5": "INFO",
-}
-
-# Severità syslog numerica (RFC5424): 0 emerg … 7 debug.
-_SYSLOG_SEVERITY = {
-    0: "CRITICAL", 1: "CRITICAL", 2: "CRITICAL", 3: "HIGH",
-    4: "MEDIUM", 5: "LOW", 6: "INFO", 7: "INFO",
-}
-# Severità Windows Event Log (Level): 1 Critical … 5 Verbose.
-_WINDOWS_SEVERITY = {1: "CRITICAL", 2: "HIGH", 3: "MEDIUM", 4: "INFO", 5: "INFO"}
+# Severità: unica fonte in app.core.severity (contratto C2).
+# Gli alias restano esportati qui per i parser e i test esistenti.
+from app.core.severity import (  # noqa: E402
+    SEVERITIES as _SEVERITIES,
+    SEVERITY_RANK,
+    SEVERITY_WEIGHT,
+    _SEVERITY_LABELS,
+    _SYSLOG_SEVERITY,
+    _WINDOWS_SEVERITY,
+    normalize as _normalize_severity_core,
+)
 
 
 class ParserError(Exception):
@@ -58,19 +45,7 @@ def normalize_severity(value: Any, *, kind: str = "label") -> str:
     Sconosciuto → INFO, mai eccezione (una sorgente che manda un valore nuovo
     non deve fermare l'ingestione).
     """
-    if value is None or value == "":
-        return "INFO"
-    if kind == "syslog":
-        try:
-            return _SYSLOG_SEVERITY.get(int(value), "INFO")
-        except (TypeError, ValueError):
-            return "INFO"
-    if kind == "windows":
-        try:
-            return _WINDOWS_SEVERITY.get(int(value), "INFO")
-        except (TypeError, ValueError):
-            return "INFO"
-    return _SEVERITY_LABELS.get(str(value).strip().lower(), "INFO")
+    return _normalize_severity_core(value, kind=kind, default=SEV_INFO)
 
 
 def parse_timestamp(value: Any, *, default: Optional[datetime] = None) -> datetime:
@@ -184,7 +159,7 @@ class UnifiedEvent(BaseModel):
     source_type: str                 # famiglia parser: syslog|windows_event|zeek|…
     event_id: str                    # chiave stabile di dedup (sha256 sorgente+raw)
     ocsf_class_uid: int = 0          # 0 = non determinato
-    severity: str = "INFO"
+    severity: str = SEV_INFO
     severity_id: int = 1             # OCSF Severity ID
 
     # ── attore / device (OCSF device + actor) ───────────────────────────────
@@ -282,7 +257,7 @@ def bounded_raw(raw: Any) -> str:
 
 def finalize(event: UnifiedEvent) -> UnifiedEvent:
     """Chiude le invarianti comuni a ogni parser (severità OCSF + null puliti)."""
-    event.severity = normalize_severity(event.severity) if event.severity else "INFO"
+    event.severity = normalize_severity(event.severity) if event.severity else SEV_INFO
     event.severity_id = severity_to_ocsf(event.severity)
     for field_name in ("hostname", "user", "process_name", "file_path", "src_ip",
                        "dst_ip", "url", "domain", "command_line"):

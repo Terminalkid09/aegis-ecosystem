@@ -1,3 +1,4 @@
+from app.core.severity import SEV_LOW
 from typing import Optional, Any, Dict, List
 import re
 from datetime import datetime, timezone
@@ -37,17 +38,12 @@ def _allowlisted_and_safe(event: Any) -> bool:
     path = (getattr(event, "process_path", None) or "").replace("\\", "/").lower()
     return path.startswith(_ALLOW_SAFE_PATH_PREFIXES)
 
-SEVERITY_WEIGHT = {
-    "LOW":      1,
-    "MEDIUM":   2,
-    "HIGH":     3,
-    "CRITICAL": 4,
-}
+from app.core.severity import SEVERITY_WEIGHT  # noqa: E402  (single source, C2)
 
 class AnalysisResult:
     def __init__(self):
         self.is_threat: bool = False
-        self.severity: str = "LOW"
+        self.severity: str = SEV_LOW
         self.description: str = ""
         self.rule_count: int = 0
         self.mitre_tactic: Optional[str] = None

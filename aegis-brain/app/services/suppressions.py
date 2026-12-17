@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
+from app.core.severity import is_critical
 from app.database.models import Suppression
 
 logger = get_logger(__name__)
@@ -46,8 +47,12 @@ def _matches(scope: Dict[str, Any], event: Any) -> bool:
 
 async def find_matching_suppression(
     db: AsyncSession, rule_id: str, event: Any,
-    now: Optional[datetime] = None,
+    now: Optional[datetime] = None, severity: Optional[str] = None,
 ) -> Optional[Suppression]:
+    # A suppression must never hide a critical detection (DQ3). The check is
+    # before the query so the suppressed counter cannot count it either.
+    if is_critical(severity):
+        return None
     now = now or datetime.now(timezone.utc)
     rows = (await db.execute(
         select(Suppression).where(
@@ -66,9 +71,13 @@ async def find_matching_suppression(
     return None
 
 
-async def is_suppressed(db: AsyncSession, rule_id: str, event: Any) -> bool:
+async def is_suppressed(
+    db: AsyncSession, rule_id: str, event: Any, severity: Optional[str] = None,
+) -> bool:
     try:
-        return await find_matching_suppression(db, rule_id, event) is not None
+        return await find_matching_suppression(
+            db, rule_id, event, severity=severity
+        ) is not None
     except Exception as exc:
         # Hiding an alert because the suppression table is broken would turn a
         # governance feature into a detection bypass. Fail open to visibility.

@@ -1,3 +1,4 @@
+from app.core.severity import SEV_HIGH, SEV_CRITICAL
 import json
 import uuid
 from datetime import datetime, timezone
@@ -49,7 +50,7 @@ class CorrelationEngine:
                     await self._generate_alert(
                         db,
                         agent_id=event.agent_id,
-                        severity="CRITICAL",
+                        severity=SEV_CRITICAL,
                         process_name="syslog_auth",
                         event_type="correlation_bruteforce",
                         description=f"Multiple failed login attempts ({count}) detected within {window} seconds on {event.hostname}."
@@ -74,7 +75,7 @@ class CorrelationEngine:
             await self._generate_alert(
                 db,
                 agent_id=event.agent_id,
-                severity="HIGH",
+                severity=SEV_HIGH,
                 process_name=event.process_name or "unknown",
                 event_type="correlation_lineage",
                 description=f"Child process '{event.process_name}' (PID {event.pid}) spawned by previously flagged parent '{event.parent_process_name}' (PID {event.parent_pid}). Possible ongoing compromise."
@@ -112,7 +113,7 @@ class CorrelationEngine:
             await self._generate_alert(
                 db,
                 agent_id=event.agent_id,
-                severity="CRITICAL",
+                severity=SEV_CRITICAL,
                 process_name=event.process_name or "unknown",
                 event_type="correlation_lineage",
                 description=f"Suspicious child process '{event.process_name}' spawned by '{event.parent_process_name}' — possible macro/document exploit."
@@ -173,7 +174,7 @@ class CorrelationEngine:
                             await self._generate_alert(
                                 db,
                                 agent_id=event.agent_id,
-                                severity="HIGH",
+                                severity=SEV_HIGH,
                                 process_name=event.process_name or "unknown",
                                 event_type="correlation_beacon",
                                 description=f"Potential C2 beacon detected: process '{event.process_name}' (PID {event.pid}) "

@@ -1,4 +1,5 @@
 """SOC incidents — raggruppa alert, triage status, assignee, timeline."""
+from app.core.severity import SEV_MEDIUM
 from datetime import datetime, timezone
 from typing import List, Optional
 
@@ -44,11 +45,11 @@ class IncidentPatch(BaseModel):
 
 
 def _severity_of(alerts) -> str:
-    best, rank = "MEDIUM", -1
+    best, rank = SEV_MEDIUM, -1
     for a in alerts:
         r = SEVERITY_RANK.get((a.severity or "").upper(), 0)
         if r > rank:
-            rank, best = r, (a.severity or "MEDIUM").upper()
+            rank, best = r, (a.severity or SEV_MEDIUM).upper()
     return best
 
 
@@ -110,7 +111,7 @@ async def create_incident(
             raise HTTPException(status_code=400, detail="Assignee not found")
     agent_id = str(alerts[0].agent_id) if alerts and len({str(a.agent_id) for a in alerts}) == 1 else None
     inc = Incident(
-        title=payload.title, severity=_severity_of(alerts) if alerts else "MEDIUM",
+        title=payload.title, severity=_severity_of(alerts) if alerts else SEV_MEDIUM,
         status="open", assignee_id=payload.assignee_id, agent_id=agent_id,
         created_by=user.id,
     )

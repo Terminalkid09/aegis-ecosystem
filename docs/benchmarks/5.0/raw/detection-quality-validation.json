@@ -1,0 +1,227 @@
+{
+  "schema": "aegis-detection-quality-corpus-v1",
+  "samples": 25,
+  "metrics": {
+    "tp": 16,
+    "fn": 0,
+    "fp": 0,
+    "tn": 9,
+    "recall": 1.0,
+    "false_positive_rate": 0.0,
+    "precision": 1.0
+  },
+  "host_day": {
+    "val-ws-01/2026-10-01": {
+      "tp": 13,
+      "fn": 0,
+      "fp": 0,
+      "tn": 6
+    },
+    "val-srv-01/2026-10-01": {
+      "tp": 3,
+      "fn": 0,
+      "fp": 0,
+      "tn": 3
+    }
+  },
+  "results": [
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "val-srv-01/2026-10-01",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "val-srv-01/2026-10-01",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "val-srv-01/2026-10-01",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "NONE"
+    },
+    {
+      "label": "benign",
+      "detected": false,
+      "outcome": "tn",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "NONE"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "val-srv-01/2026-10-01",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "CRITICAL"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "val-srv-01/2026-10-01",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "HIGH"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "val-srv-01/2026-10-01",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "MEDIUM"
+    },
+    {
+      "label": "malicious",
+      "detected": true,
+      "outcome": "tp",
+      "host_day": "val-ws-01/2026-10-01",
+      "severity": "HIGH"
+    }
+  ],
+  "corpus_sha256": "7216049cc0b4aca771ce17912a3fc43131c7f065954e0779f04beb37f5c4671c",
+  "corpus_files": {
+    "benign.jsonl": {
+      "lines": 9,
+      "sha256": "f61e7edbaa7ea3a5a483307da5a9e68c925e9b04dd773260148f7bba323c11db",
+      "bytes": 2987
+    },
+    "suspicious.jsonl": {
+      "lines": 16,
+      "sha256": "90dfba7ce2435d1458974c386e6e9260ed7de9808b522a83c214b818a6b77562",
+      "bytes": 5974
+    },
+    "malformed.jsonl": {
+      "lines": 4,
+      "sha256": "66e01ac9f2af365361d63bf9ba7e16e4114eb8b342bba21862975324b180aeae",
+      "bytes": 446
+    }
+  },
+  "corpus": "aegis-brain/tests/corpus/validation",
+  "thresholds": {
+    "min_recall": 0.95,
+    "max_fpr": 0.05
+  }
+}

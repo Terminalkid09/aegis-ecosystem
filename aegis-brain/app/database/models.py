@@ -1,3 +1,4 @@
+from app.core.severity import SEV_INFO, SEV_MEDIUM
 import uuid
 from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any
@@ -192,7 +193,7 @@ class CustomRule(Base):
     description: Mapped[str] = mapped_column(Text, nullable=True)
     target_field: Mapped[str] = mapped_column(String(100), nullable=False)
     pattern: Mapped[str] = mapped_column(String(500), nullable=False)
-    severity: Mapped[str] = mapped_column(String(20), nullable=False, default="MEDIUM")
+    severity: Mapped[str] = mapped_column(String(20), nullable=False, default=SEV_MEDIUM)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     # MITRE ATT&CK mapping
@@ -540,14 +541,14 @@ class TotalReport(Base):
 # ─── SOC incidents (commercial triage: group alerts, status, assignee) ──
 
 INCIDENT_STATUSES = ("open", "investigating", "contained", "resolved", "closed")
-SEVERITY_RANK = {"LOW": 0, "MEDIUM": 1, "HIGH": 2, "CRITICAL": 3}
+from app.core.severity import SEVERITY_RANK  # noqa: E402  (single source, C2)
 
 
 class Incident(Base):
     __tablename__ = "incidents"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
-    severity: Mapped[str] = mapped_column(String(20), default="MEDIUM", nullable=False)
+    severity: Mapped[str] = mapped_column(String(20), default=SEV_MEDIUM, nullable=False)
     status: Mapped[str] = mapped_column(String(30), default="open", nullable=False)
     assignee_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
     agent_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
@@ -594,7 +595,7 @@ class SiemEvent(Base):
     source: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     source_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     event_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    severity: Mapped[str] = mapped_column(String(16), nullable=False, default="INFO", index=True)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False, default=SEV_INFO, index=True)
     ocsf_class_uid: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     hostname: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)

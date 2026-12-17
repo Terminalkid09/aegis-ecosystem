@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.metrics import inc
+from app.core.severity import SEV_CRITICAL, SEV_HIGH, SEV_INFO
 from app.core.redis_utils import get_redis_url
 from app.database.models import Agent, Alert, SiemEvent
 from app.models.honeytoken import HoneytokenFile, HoneytokenIncident
@@ -563,7 +564,7 @@ async def handle_decoy_access_event(
             canary_id=row.canary_id,
             agent_id=aid,
             alert_id=None,
-            severity="INFO",
+            severity=SEV_INFO,
             scanner=True,
             decoy_path=decoy_path,
             access_mechanism=mechanism,
@@ -576,7 +577,7 @@ async def handle_decoy_access_event(
         _metric("aegis_honeytoken_scanner_annotations_total")
         return {"alerts": [], "auto_incident_ids": []}
     logon = await _has_logon_attempt(db, agent, row, now)
-    severity = "CRITICAL" if logon else "HIGH"
+    severity = SEV_CRITICAL if logon else SEV_HIGH
     alert = Alert(
         agent_id=agent.agent_id,
         severity=severity,

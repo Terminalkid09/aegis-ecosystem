@@ -7,9 +7,15 @@ executed; this reads recorded events. A production claim requires real
 benign/malicious traffic and the operator's labelled corpus; the command can
 run on a synthetic fixture for engine regression only.
 
+The positional argument is either a labelled JSONL file or a corpus split
+directory (``benign.jsonl`` + ``suspicious.jsonl`` in the corpus-v2 layout;
+``malformed.jsonl`` rows are counted separately and not scored).
+
 Run from the repository root with the Brain on PYTHONPATH:
     PYTHONPATH=aegis-brain .venv315/Scripts/python.exe \
       scripts/detection_quality_corpus.py corpus.jsonl --enforce
+    PYTHONPATH=aegis-brain .venv315/Scripts/python.exe \
+      scripts/detection_quality_corpus.py aegis-brain/tests/corpus/validation
 """
 from __future__ import annotations
 
@@ -41,6 +47,44 @@ def _load_rows(path: Path) -> list[dict[str, Any]]:
     if not rows:
         raise SystemExit("corpus is empty")
     return rows
+
+
+def _load_split_dir(path: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Load the corpus-v2 split layout (benign.jsonl / suspicious.jsonl).
+
+    The split files carry ``expect`` (rule ids), not ``label``; the label is
+    the file itself (benign = negative, suspicious = malicious). Malformed
+    rows are not valid events and are reported, never scored.
+    """
+    rows: list[dict[str, Any]] = []
+    files: dict[str, Any] = {}
+    digest = hashlib.sha256()
+    for name, label in (("benign.jsonl", "benign"), ("suspicious.jsonl", "malicious")):
+        part = path / name
+        if not part.exists():
+            raise SystemExit(f"missing {part}")
+        raw = part.read_bytes()
+        files[name] = {"lines": 0, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
+        digest.update(name.encode() + b"\0" + hashlib.sha256(raw).digest())
+        for lineno, line in enumerate(raw.decode("utf-8").splitlines(), 1):
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            event = row.get("event")
+            if not isinstance(event, dict):
+                raise SystemExit(f"{name}:{lineno}: event must be an object")
+            rows.append({"label": label, "event": event})
+            files[name]["lines"] += 1
+    malformed = path / "malformed.jsonl"
+    if malformed.exists():
+        raw = malformed.read_bytes()
+        files["malformed.jsonl"] = {
+            "lines": sum(1 for x in raw.decode("utf-8").splitlines() if x.strip()),
+            "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+        }
+    if not rows:
+        raise SystemExit("corpus split is empty")
+    return rows, {"sha256": digest.hexdigest(), "files": files}
 
 
 def _group_key(event: Any) -> str:
@@ -100,9 +144,15 @@ def main() -> int:
     parser.add_argument("--enforce", action="store_true",
                         help="exit 1 when a threshold is not met")
     args = parser.parse_args()
-    raw = args.corpus.read_bytes()
-    report = asyncio.run(_measure(_load_rows(args.corpus)))
-    report["corpus_sha256"] = hashlib.sha256(raw).hexdigest()
+    if args.corpus.is_dir():
+        rows, corpus_meta = _load_split_dir(args.corpus)
+        report = asyncio.run(_measure(rows))
+        report["corpus_sha256"] = corpus_meta["sha256"]
+        report["corpus_files"] = corpus_meta["files"]
+    else:
+        raw = args.corpus.read_bytes()
+        report = asyncio.run(_measure(_load_rows(args.corpus)))
+        report["corpus_sha256"] = hashlib.sha256(raw).hexdigest()
     report["corpus"] = str(args.corpus)
     report["thresholds"] = {"min_recall": args.min_recall, "max_fpr": args.max_fpr}
     text = json.dumps(report, indent=2, ensure_ascii=False) + "\n"

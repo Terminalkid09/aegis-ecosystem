@@ -13,6 +13,7 @@ Gestisce tre forme reali:
    entità esterna, nessun XXE).
 """
 from __future__ import annotations
+from app.core.severity import SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL
 
 import re
 from typing import Any, Dict, List, Optional, Tuple
@@ -24,73 +25,73 @@ from app.ingest.base import (
 
 # EventID → (event_type, severità base, categoria, campo→nomi EventData)
 WINDOWS_EVENTS: Dict[int, Dict[str, Any]] = {
-    4624: {"event_type": "auth_success", "severity": "INFO", "category": "authentication",
+    4624: {"event_type": "auth_success", "severity": SEV_INFO, "category": "authentication",
            "user": ["TargetUserName"], "user_domain": ["TargetDomainName"],
            "src_ip": ["IpAddress", "SourceNetworkAddress"], "logon_type": ["LogonType"],
            "process_name": ["ProcessName"], "hostname": ["WorkstationName"]},
-    4625: {"event_type": "auth_failure", "severity": "HIGH", "category": "authentication",
+    4625: {"event_type": "auth_failure", "severity": SEV_HIGH, "category": "authentication",
            "user": ["TargetUserName"], "user_domain": ["TargetDomainName"],
            "src_ip": ["IpAddress", "SourceNetworkAddress"], "logon_type": ["LogonType"],
            "process_name": ["ProcessName"], "hostname": ["WorkstationName"]},
-    4634: {"event_type": "logoff", "severity": "INFO", "category": "authentication",
+    4634: {"event_type": "logoff", "severity": SEV_INFO, "category": "authentication",
            "user": ["TargetUserName"], "user_domain": ["TargetDomainName"]},
-    4647: {"event_type": "logoff", "severity": "INFO", "category": "authentication",
+    4647: {"event_type": "logoff", "severity": SEV_INFO, "category": "authentication",
            "user": ["TargetUserName"], "user_domain": ["TargetDomainName"]},
-    4648: {"event_type": "explicit_credentials", "severity": "MEDIUM", "category": "authentication",
+    4648: {"event_type": "explicit_credentials", "severity": SEV_MEDIUM, "category": "authentication",
            "user": ["TargetUserName"], "user_domain": ["TargetDomainName"],
            "src_ip": ["IpAddress"], "process_name": ["ProcessName"]},
-    4672: {"event_type": "special_privileges", "severity": "MEDIUM", "category": "authentication",
+    4672: {"event_type": "special_privileges", "severity": SEV_MEDIUM, "category": "authentication",
            "user": ["SubjectUserName"], "user_domain": ["SubjectDomainName"]},
-    4688: {"event_type": "process_creation", "severity": "INFO", "category": "process",
+    4688: {"event_type": "process_creation", "severity": SEV_INFO, "category": "process",
            "process_name": ["NewProcessName"], "process_path": ["NewProcessName"],
            "command_line": ["CommandLine"], "parent_process_name": ["ParentProcessName"],
            "pid": ["NewProcessId"], "parent_pid": ["ProcessId"],
            "user": ["SubjectUserName"], "user_domain": ["SubjectDomainName"]},
-    4697: {"event_type": "service_installed", "severity": "HIGH", "category": "persistence",
+    4697: {"event_type": "service_installed", "severity": SEV_HIGH, "category": "persistence",
            "process_name": ["ImagePath", "ServiceFileName"],
            "file_path": ["ImagePath", "ServiceFileName"],
            "extra": ["ServiceName", "ServiceType"], "user": ["SubjectUserName"]},
-    4698: {"event_type": "scheduled_task_created", "severity": "HIGH", "category": "persistence",
+    4698: {"event_type": "scheduled_task_created", "severity": SEV_HIGH, "category": "persistence",
            "user": ["SubjectUserName"], "extra": ["TaskName"]},
-    4699: {"event_type": "scheduled_task_deleted", "severity": "MEDIUM", "category": "persistence",
+    4699: {"event_type": "scheduled_task_deleted", "severity": SEV_MEDIUM, "category": "persistence",
            "user": ["SubjectUserName"], "extra": ["TaskName"]},
-    4700: {"event_type": "scheduled_task_enabled", "severity": "MEDIUM", "category": "persistence",
+    4700: {"event_type": "scheduled_task_enabled", "severity": SEV_MEDIUM, "category": "persistence",
            "user": ["SubjectUserName"], "extra": ["TaskName"]},
-    4702: {"event_type": "scheduled_task_updated", "severity": "MEDIUM", "category": "persistence",
+    4702: {"event_type": "scheduled_task_updated", "severity": SEV_MEDIUM, "category": "persistence",
            "user": ["SubjectUserName"], "extra": ["TaskName"]},
-    4720: {"event_type": "user_account_created", "severity": "MEDIUM", "category": "account",
+    4720: {"event_type": "user_account_created", "severity": SEV_MEDIUM, "category": "account",
            "user": ["TargetUserName"], "user_domain": ["TargetDomainName"]},
-    4722: {"event_type": "user_account_enabled", "severity": "MEDIUM", "category": "account",
+    4722: {"event_type": "user_account_enabled", "severity": SEV_MEDIUM, "category": "account",
            "user": ["TargetUserName"], "user_domain": ["TargetDomainName"]},
-    4724: {"event_type": "password_reset", "severity": "MEDIUM", "category": "account",
+    4724: {"event_type": "password_reset", "severity": SEV_MEDIUM, "category": "account",
            "user": ["TargetUserName"], "user_domain": ["TargetDomainName"]},
-    4726: {"event_type": "user_account_deleted", "severity": "MEDIUM", "category": "account",
+    4726: {"event_type": "user_account_deleted", "severity": SEV_MEDIUM, "category": "account",
            "user": ["TargetUserName"], "user_domain": ["TargetDomainName"]},
-    4728: {"event_type": "group_member_added", "severity": "HIGH", "category": "account",
+    4728: {"event_type": "group_member_added", "severity": SEV_HIGH, "category": "account",
            "user": ["MemberName"], "extra": ["TargetUserName", "GroupName"]},
-    4732: {"event_type": "group_member_added", "severity": "HIGH", "category": "account",
+    4732: {"event_type": "group_member_added", "severity": SEV_HIGH, "category": "account",
            "user": ["MemberName"], "extra": ["TargetUserName", "GroupName"]},
-    4756: {"event_type": "group_member_added", "severity": "HIGH", "category": "account",
+    4756: {"event_type": "group_member_added", "severity": SEV_HIGH, "category": "account",
            "user": ["MemberName"], "extra": ["TargetUserName", "GroupName"]},
-    1102: {"event_type": "log_cleared", "severity": "CRITICAL", "category": "defense_evasion",
+    1102: {"event_type": "log_cleared", "severity": SEV_CRITICAL, "category": "defense_evasion",
            "user": ["SubjectUserName"]},
-    104: {"event_type": "log_cleared", "severity": "CRITICAL", "category": "defense_evasion"},
-    7045: {"event_type": "service_installed", "severity": "HIGH", "category": "persistence",
+    104: {"event_type": "log_cleared", "severity": SEV_CRITICAL, "category": "defense_evasion"},
+    7045: {"event_type": "service_installed", "severity": SEV_HIGH, "category": "persistence",
            "process_name": ["ImagePath"], "file_path": ["ImagePath"],
            "extra": ["ServiceName", "ServiceType", "StartType"]},
-    7040: {"event_type": "service_start_type_changed", "severity": "MEDIUM", "category": "persistence",
+    7040: {"event_type": "service_start_type_changed", "severity": SEV_MEDIUM, "category": "persistence",
            "extra": ["ServiceName", "StartType"]},
-    4103: {"event_type": "powershell_module", "severity": "INFO", "category": "script",
+    4103: {"event_type": "powershell_module", "severity": SEV_INFO, "category": "script",
            "command_line": ["CommandLine", "Payload"], "user": ["UserId"]},
-    4104: {"event_type": "powershell_script_block", "severity": "MEDIUM", "category": "script",
+    4104: {"event_type": "powershell_script_block", "severity": SEV_MEDIUM, "category": "script",
            "command_line": ["ScriptBlockText"], "user": ["UserId"]},
-    1: {"event_type": "process_creation", "severity": "INFO", "category": "process",
+    1: {"event_type": "process_creation", "severity": SEV_INFO, "category": "process",
         "process_name": ["Image"], "process_path": ["Image"], "command_line": ["CommandLine"],
         "parent_process_name": ["ParentImage"], "user": ["User"], "file_hash": ["Hashes"]},
-    3: {"event_type": "network_connect", "severity": "INFO", "category": "network",
+    3: {"event_type": "network_connect", "severity": SEV_INFO, "category": "network",
         "process_name": ["Image"], "src_ip": ["SourceIp"], "dst_ip": ["DestinationIp"],
         "dst_port": ["DestinationPort"], "protocol": ["Protocol"]},
-    11: {"event_type": "file_created", "severity": "INFO", "category": "file",
+    11: {"event_type": "file_created", "severity": SEV_INFO, "category": "file",
          "file_path": ["TargetFilename"], "process_name": ["Image"]},
 }
 
@@ -261,13 +262,13 @@ class WindowsEventParser:
         channel = rec.get("Channel") or rec.get("LogName")
         # Livello: prima LevelDisplayName (testo), poi Level numerico (1-5).
         level = rec.get("LevelDisplayName") or rec.get("Level")
-        severity = normalize_severity(spec.get("severity", "INFO"))
+        severity = normalize_severity(spec.get("severity", SEV_INFO))
         if level not in (None, ""):
             sev = normalize_severity(level, kind="windows") if str(level).strip().isdigit() \
                 else normalize_severity(level)
             # Non abbassare la severità semantica dell'EventID (es. un 4625
             # "Information" resta HIGH: è un logon fallito, non un file aperto).
-            order = {"INFO": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
+            order = {SEV_INFO: 0, SEV_LOW: 1, SEV_MEDIUM: 2, SEV_HIGH: 3, SEV_CRITICAL: 4}
             if order[sev] > order[severity]:
                 severity = sev
 

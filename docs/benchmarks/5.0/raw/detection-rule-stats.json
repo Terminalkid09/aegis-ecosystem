@@ -1,0 +1,671 @@
+{
+ "training": {
+  "engine": "static-replay-v1",
+  "dataset_version": "corpus-v2",
+  "split": "training",
+  "seed": null,
+  "rules": 22,
+  "benign_lines": 12,
+  "suspicious_lines": 12,
+  "malformed_lines": 6,
+  "malformed_invalid": 5,
+  "tp": 12,
+  "fp": 0,
+  "fn": 0,
+  "precision": 1.0,
+  "recall": 1.0,
+  "f1": 1.0,
+  "false_positives_per_host_day": 0.0,
+  "host_days_assumption": 1.0,
+  "fn_line_indexes": [],
+  "per_rule": {
+   "AEGIS-S001": {
+    "name": "Known Attack Tool",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 2,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S002": {
+    "name": "Suspicious Parent-Child",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S003": {
+    "name": "Malware Family",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S004": {
+    "name": "Suspicious Execution Path",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S005": {
+    "name": "Privilege Escalation",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S006": {
+    "name": "Double Extension",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S007": {
+    "name": "Encoded Command",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S008": {
+    "name": "Persistence Path",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S009": {
+    "name": "Script Interpreter Abuse",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S010": {
+    "name": "Network Tool in Suspicious Path",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S011": {
+    "name": "DLL Hijacking",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S012": {
+    "name": "LOLBin Abuse",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S013": {
+    "name": "High Thread Count",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S014": {
+    "name": "Network Beacon",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S015": {
+    "name": "Persistence Autorun",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S016": {
+    "name": "Autorun Registry Write",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S017": {
+    "name": "Scheduled Task Creation",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S018": {
+    "name": "Discovery Commands",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S019": {
+    "name": "Security Control Tampering",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S020": {
+    "name": "Event Log Clearing",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S021": {
+    "name": "Recovery Destruction",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S022": {
+    "name": "Kernel Module Change",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   }
+  },
+  "mttd_seconds": null,
+  "triage_seconds": null,
+  "mttd_note": "not measurable in replay; measured live from alert timestamps"
+ },
+ "validation": {
+  "engine": "static-replay-v1",
+  "dataset_version": "corpus-v2",
+  "split": "validation",
+  "seed": null,
+  "rules": 22,
+  "benign_lines": 9,
+  "suspicious_lines": 16,
+  "malformed_lines": 4,
+  "malformed_invalid": 3,
+  "tp": 16,
+  "fp": 0,
+  "fn": 0,
+  "precision": 1.0,
+  "recall": 1.0,
+  "f1": 1.0,
+  "false_positives_per_host_day": 0.0,
+  "host_days_assumption": 1.0,
+  "fn_line_indexes": [],
+  "per_rule": {
+   "AEGIS-S001": {
+    "name": "Known Attack Tool",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 2,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S002": {
+    "name": "Suspicious Parent-Child",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S003": {
+    "name": "Malware Family",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S004": {
+    "name": "Suspicious Execution Path",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 2,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S005": {
+    "name": "Privilege Escalation",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S006": {
+    "name": "Double Extension",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S007": {
+    "name": "Encoded Command",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S008": {
+    "name": "Persistence Path",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S009": {
+    "name": "Script Interpreter Abuse",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S010": {
+    "name": "Network Tool in Suspicious Path",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S011": {
+    "name": "DLL Hijacking",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S012": {
+    "name": "LOLBin Abuse",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S013": {
+    "name": "High Thread Count",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S014": {
+    "name": "Network Beacon",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S015": {
+    "name": "Persistence Autorun",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S016": {
+    "name": "Autorun Registry Write",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S017": {
+    "name": "Scheduled Task Creation",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S018": {
+    "name": "Discovery Commands",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S019": {
+    "name": "Security Control Tampering",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S020": {
+    "name": "Event Log Clearing",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S021": {
+    "name": "Recovery Destruction",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S022": {
+    "name": "Kernel Module Change",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   }
+  },
+  "mttd_seconds": null,
+  "triage_seconds": null,
+  "mttd_note": "not measurable in replay; measured live from alert timestamps"
+ },
+ "regression": {
+  "engine": "static-replay-v1",
+  "dataset_version": "corpus-v2",
+  "split": "regression",
+  "seed": null,
+  "rules": 22,
+  "benign_lines": 6,
+  "suspicious_lines": 7,
+  "malformed_lines": 2,
+  "malformed_invalid": 1,
+  "tp": 7,
+  "fp": 0,
+  "fn": 0,
+  "precision": 1.0,
+  "recall": 1.0,
+  "f1": 1.0,
+  "false_positives_per_host_day": 0.0,
+  "host_days_assumption": 1.0,
+  "fn_line_indexes": [],
+  "per_rule": {
+   "AEGIS-S001": {
+    "name": "Known Attack Tool",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S002": {
+    "name": "Suspicious Parent-Child",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S003": {
+    "name": "Malware Family",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S004": {
+    "name": "Suspicious Execution Path",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S005": {
+    "name": "Privilege Escalation",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S006": {
+    "name": "Double Extension",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S007": {
+    "name": "Encoded Command",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S008": {
+    "name": "Persistence Path",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S009": {
+    "name": "Script Interpreter Abuse",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S010": {
+    "name": "Network Tool in Suspicious Path",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S011": {
+    "name": "DLL Hijacking",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S012": {
+    "name": "LOLBin Abuse",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S013": {
+    "name": "High Thread Count",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S014": {
+    "name": "Network Beacon",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S015": {
+    "name": "Persistence Autorun",
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S016": {
+    "name": "Autorun Registry Write",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S017": {
+    "name": "Scheduled Task Creation",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S018": {
+    "name": "Discovery Commands",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S019": {
+    "name": "Security Control Tampering",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S020": {
+    "name": "Event Log Clearing",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S021": {
+    "name": "Recovery Destruction",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "AEGIS-S022": {
+    "name": "Kernel Module Change",
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   }
+  },
+  "mttd_seconds": null,
+  "triage_seconds": null,
+  "mttd_note": "not measurable in replay; measured live from alert timestamps"
+ }
+}

@@ -11,6 +11,7 @@ Raccoglie evidenze disponibili in modo puro/testabile:
 Tutto best-effort: DB non disponibile o campi assenti => evidenza parziale,
 mai eccezioni. La detection resta deterministica sui dati presenti.
 """
+from app.core.severity import SEV_LOW
 from typing import Any, Dict, Optional
 
 # Publisher fidati (MIcrosoft) che abbassano la confidence se firmati validi.
@@ -96,7 +97,7 @@ def build_evidence(event: Any, triggered: list, ctx: Optional[Dict[str, Any]] = 
             {
                 "id": getattr(r, "rule_id", "unknown"),
                 "version": getattr(r, "version", "1.0"),
-                "severity": getattr(r, "severity", "LOW"),
+                "severity": getattr(r, "severity", SEV_LOW),
                 "confidence": getattr(r, "confidence", "medium"),
                 "description": getattr(r, "description", ""),
                 "mitre": getattr(r, "mitre_technique_id", None),

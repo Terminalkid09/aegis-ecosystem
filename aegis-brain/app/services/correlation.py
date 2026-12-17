@@ -18,6 +18,7 @@ non emette falsi positivi e non blocca l'ingestione: salta la valutazione e lo
 registra.
 """
 from __future__ import annotations
+from app.core.severity import SEV_MEDIUM
 
 import hashlib
 import os
@@ -56,7 +57,7 @@ class CorrelationRule:
     distinct_by: List[str] = field(default_factory=list)
     threshold: int = 5
     window_seconds: int = 300
-    severity: str = "MEDIUM"
+    severity: str = SEV_MEDIUM
     description: str = ""
     mitre: List[str] = field(default_factory=list)
     tags: List[str] = field(default_factory=list)
@@ -195,7 +196,7 @@ def _build_rule(doc: Any, filename: str) -> Optional[CorrelationRule]:
         distinct_by=[str(g) for g in (doc.get("distinct_by") or [])][:2],
         threshold=max(1, int(doc.get("threshold", 5) or 5)),
         window_seconds=max(1, int(doc.get("window_seconds", 300) or 300)),
-        severity=str(doc.get("severity", "MEDIUM")).upper(),
+        severity=str(doc.get("severity", SEV_MEDIUM)).upper(),
         description=str(doc.get("description", "") or ""),
         mitre=[str(t).upper() for t in (doc.get("mitre") or [])][:6],
         tags=[str(t) for t in (doc.get("tags") or [])][:20],

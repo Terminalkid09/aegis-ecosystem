@@ -8,6 +8,7 @@ Due modi di autenticarsi, entrambi espliciti:
 L'ingestione è idempotente per `event_id`: un relay che reinvia la stessa riga
 non produce alert duplicati (vedi `siem_store.claim_event`).
 """
+from app.core.severity import SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL
 import hashlib
 import hmac
 import json
@@ -293,14 +294,14 @@ async def _ensure_kraken_incident(db: AsyncSession, events: List[Dict[str, Any]]
     )
     incident = existing.scalars().first()
     if incident is None:
-        ranks = {"INFO": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
+        ranks = {SEV_INFO: 0, SEV_LOW: 1, SEV_MEDIUM: 2, SEV_HIGH: 3, SEV_CRITICAL: 4}
         severity = max(
-            (str(e.get("severity") or "MEDIUM").upper() for e in events),
+            (str(e.get("severity") or SEV_MEDIUM).upper() for e in events),
             key=lambda s: ranks.get(s, 0),
         )
         incident = Incident(
             title=title,
-            severity=severity if severity in ranks and severity != "INFO" else "MEDIUM",
+            severity=severity if severity in ranks and severity != SEV_INFO else SEV_MEDIUM,
             status="open",
             agent_id="kraken",
         )
