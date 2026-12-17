@@ -219,17 +219,17 @@ func BuildNFTScript(req Request) (string, error) {
 			return "", fmt.Errorf("sinkhole requires sinkhole_ip (DNAT target)")
 		}
 		match := nftMatchParts(req.Match)
-		rule = fmt.Sprintf("add rule inet aegis policy %s counter dnat to %s comment \"%s\"", match, req.SinkholeIP, req.PolicyID)
+		rule = fmt.Sprintf("add rule inet aegis enforce %s counter dnat to %s comment \"%s\"", match, req.SinkholeIP, req.PolicyID)
 	} else {
 		verb, err := nftAction(req.Action)
 		if err != nil {
 			return "", err
 		}
 		match := nftMatchParts(req.Match)
-		rule = fmt.Sprintf("add rule inet aegis policy %s counter %s comment \"%s\"", match, verb, req.PolicyID)
+		rule = fmt.Sprintf("add rule inet aegis enforce %s counter %s comment \"%s\"", match, verb, req.PolicyID)
 	}
 	script := "table inet aegis\n" +
-		"chain inet aegis policy { type filter hook forward priority -100; policy accept; }\n" +
+		"chain inet aegis enforce { type filter hook forward priority -100; policy accept; }\n" +
 		rule + "\n"
 	return script, nil
 }
@@ -295,7 +295,7 @@ func RollbackLinux(ctx context.Context, policyID string, run Runner) (Result, er
 	if run == nil {
 		run = ExecRunner
 	}
-	out, err := run(ctx, []string{"nft", "list", "table", "inet", "aegis"})
+	out, err := run(ctx, []string{"nft", "-a", "list", "table", "inet", "aegis"})
 	if err != nil {
 		return Result{PolicyID: policyID, State: StateFailed, Detail: fmt.Sprintf("nft list: %v %s", err, strings.TrimSpace(out))}, fmt.Errorf("nft list: %w", err)
 	}
@@ -303,7 +303,7 @@ func RollbackLinux(ctx context.Context, policyID string, run Runner) (Result, er
 	if !ok {
 		return Result{PolicyID: policyID, State: StatePending, Detail: "rule not present (already rolled back or never applied)"}, nil
 	}
-	delArgv := []string{"nft", "delete", "rule", "inet", "aegis", "policy", fmt.Sprint(handle)}
+	delArgv := []string{"nft", "delete", "rule", "inet", "aegis", "enforce", "handle", fmt.Sprint(handle)}
 	if out, err := run(ctx, delArgv); err != nil {
 		return Result{PolicyID: policyID, State: StateFailed, Detail: fmt.Sprintf("nft delete: %v %s", err, strings.TrimSpace(out))}, fmt.Errorf("nft delete: %w", err)
 	}

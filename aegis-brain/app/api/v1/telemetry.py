@@ -728,6 +728,13 @@ async def ack_agent_command(
             await rc.aclose()
     except Exception:
         pass
+    # WS-N: policy command replies update rule/device state (C11 ack).
+    try:
+        if (payload.command or "").upper().startswith("POLICY_"):
+            from app.services.policy.service import handle_agent_ack
+            await handle_agent_ack(db, agent.agent_id, payload.command, payload.status, payload.details)
+    except Exception:
+        pass
     if payload.alert_id:
         r = await db.execute(select(RemediationAction).where(RemediationAction.id == payload.alert_id))
         rec = r.scalars().first()

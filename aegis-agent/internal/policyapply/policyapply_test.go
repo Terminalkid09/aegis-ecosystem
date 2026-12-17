@@ -51,7 +51,7 @@ func TestBuildNFTScriptShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"table inet aegis", "ip saddr 203.0.113.7/32", "tcp dport { 443 }", "counter drop", `comment "pol-1"`} {
+	for _, want := range []string{"table inet aegis", "chain inet aegis enforce", "add rule inet aegis enforce", "ip saddr 203.0.113.7/32", "tcp dport { 443 }", "counter drop", `comment "pol-1"`} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("script missing %q:\n%s", want, script)
 		}
@@ -118,7 +118,7 @@ func TestRollbackLinuxDeletesByHandle(t *testing.T) {
 	var calls [][]string
 	runner := func(ctx context.Context, argv []string) (string, error) {
 		calls = append(calls, argv)
-		if argv[1] == "list" {
+		if len(argv) > 1 && argv[1] == "-a" {
 			return ruleset, nil
 		}
 		return "", nil
@@ -129,6 +129,12 @@ func TestRollbackLinuxDeletesByHandle(t *testing.T) {
 	}
 	if res.State != StateApplied || len(calls) != 2 || calls[1][1] != "delete" {
 		t.Fatalf("rollback calls = %v res=%+v", calls, res)
+	}
+	joined := strings.Join(calls[1], " ")
+	for _, want := range []string{"delete rule inet aegis enforce handle 7"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("rollback argv missing %q: %v", want, calls[1])
+		}
 	}
 }
 
