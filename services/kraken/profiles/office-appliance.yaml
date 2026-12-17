@@ -1,0 +1,15 @@
+name: office-appliance
+description: Small-office appliance decoy with SSH, HTTP, FTP and Telnet listeners.
+services:
+  - name: ssh
+    port: 2222
+  - name: http
+    port: 8080
+  - name: ftp
+    port: 2121
+    settings:
+      pasv_min_port: 30000
+      pasv_max_port: 30009
+      pasv_advertise_host: ""
+  - name: telnet
+    port: 2323
