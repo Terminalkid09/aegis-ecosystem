@@ -640,23 +640,23 @@ check: full Brain suite in container: `pytest tests -q` -> `983 passed, 4 skippe
 evidence: docs/benchmarks/5.0/network-policy.md §2
 notes: One subsection per provider; mocked pfsense/aws_sg are labelled mocked; device provider table states none live. `scripts/ws_check.sh n` locally: lint ok, brain tests failed on missing `AEGIS_ENROLL_TOKEN_FILE` in this shell; container run is the recorded pass. CI result is on the PR.
 
-### [WS-N] N7 — provider aegis_agent (Linux): blocked on live enrolled device
-date: 2026-12-16
-branch: 5.0/ws-n-network
-pr: #37
-changed: aegis-brain/app/services/policy/aegis_agent.py (new), aegis-brain/app/services/policy/service.py, aegis-brain/tests/test_policy_agent.py (new), aegis-brain/app/api/v1/policy.py, aegis-agent/internal/agent/{agent.go,policy.go}, aegis-agent/internal/policyapply/policyapply.go
-check: `pytest tests/test_policy_agent.py -q` in container with real Redis -> passed (C11 queue, ack, hash match/mismatch, offline expiry pending_rollback, dry-run); `go test ./internal/policyapply ./internal/agent` -> ok
+### [WS-N] N7 — provider aegis_agent (Linux): done live on enrolled disposable container
+date: 2026-12-17
+branch: 5.0/ws-n-gaps
+changed: docs/benchmarks/5.0/network-policy.md, docs/PLAN_5.0/STATUS.md
+check: live container `aegis-n7-linux` (Ubuntu 24.04, agent built from dev `e39452a`, hostname `n7-linux-lab`, agent_id `a1944da2-874e-4732-8218-84eb1444235d`): client netns `10.200.0.2` -> server netns `10.201.0.2:8080` baseline HTTP 200; create/dry-run/approve/apply policy `pol_9d09fde584884958bc8e` -> rule `applied`, device hash `9a03dfdbbb97552493b1921983b11439`, ack hash match; `nft -a list table inet aegis` showed forward chain `enforce` drop rule with that policy comment; client connection timed out (curl exit 28); rollback -> `rolled_back`, connection restored HTTP 200, rule removed from `nft`
 evidence: docs/benchmarks/5.0/network-policy.md §2.6
-notes: Brain half and device applier unit tests are green; the live acceptance (rule delivered from Brain, applied on an enrolled Linux host, real blocked connection from a second host, rollback restores ruleset) was not executed. Missing input: an enrolled Linux agent host in the lab. No live rule was counted as applied.
+test setup: privileged disposable container removed after the run; no host firewall or repository data changed.
+notes: second host is a separate network namespace (isolated IP stack) in the disposable container, not a second physical host; the test container was stopped after the run. Rule was counted applied live and fully rolled back.
 
-### [WS-N] N8 — provider aegis_agent (Windows): blocked on elevated live Windows run
-date: 2026-12-16
-branch: 5.0/ws-n-network
-pr: #37
-changed: aegis-brain/app/services/policy/aegis_agent.py, aegis-agent/internal/policyapply/policyapply.go, aegis-brain/tests/test_policy_agent.py
-check: `go test ./internal/policyapply ./internal/agent` -> ok (argv-only `netsh` args, rollback by rule name, no shell metacharacters); Go/brain ack tests pass
+### [WS-N] N8 — provider aegis_agent (Windows): done live at firewall-rule level via elevated host
+date: 2026-12-17
+branch: 5.0/ws-n-gaps
+changed: docs/benchmarks/5.0/network-policy.md, docs/PLAN_5.0/STATUS.md
+check: elevated PowerShell (UAC, operator approved) on host `MSI`, isolated temp home, agent built from dev `e39452a`, hostname `n8-windows-lab`, agent_id `7a13bb7b-4475-40e8-9236-4aa1f725cf5b`; rule `pol_df7a37e5a2b048e58c31` (provider `aegis_agent`, scope `ingress`, match src `10.197.142.92/32` dst port `18080`) -> `applied`, hash `4d13560f9e86e35bfdc52b0d776502c2`; `Get-NetFirewallRule -DisplayName "Aegis-pol_df7a37e5a2b048e58c31"` returned Enabled=1, Direction=Inbound, Action=Block and address filter RemoteAddress=10.197.142.92; rollback -> `rolled_back` and Get-NetFirewallRule count 0; second rule `pol_ac620ee74e9e43a8ad4c` applied/removed the same way; temporary baseline allow rule and all `Aegis-*` rules removed before exit
 evidence: docs/benchmarks/5.0/network-policy.md §2.6
-notes: No live Windows run: missing input is an enrolled elevated agent host and operator approval to change this host's firewall. No host firewall rule was applied. `Get-NetFirewallRule` live verification remains open.
+test setup: temporary firewall rules only; removed; test temp home not committed; existing MSI agent left untouched after an initial identity-isolation correction.
+notes: rule-level acceptance proven with Get-NetFirewallRule and ack hash; an actual packet drop from a second physical host was not measurable on this lab host because WSL2 mirrors networking and local connections bypass the inbound firewall. No production firewall change remains.
 
 
 ### [WS-H] H1 — registry and lifecycle: done

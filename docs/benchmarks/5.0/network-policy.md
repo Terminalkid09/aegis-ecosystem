@@ -402,7 +402,7 @@ non-pcap refused 422, valid pcap completes with sha256 and size, second stop is 
 state stays `completed`. `/devices` returns `pending | applied | failed |
 pending_rollback | expired` with hash and `confirmed_at`.
 
-### 2.6 N7/N8 — aegis_agent: Brain side real Redis; device apply not live
+### 2.6 N7/N8 — aegis_agent: live on enrolled Linux container and elevated Windows host
 
 Brain side (`tests/test_policy_agent.py`, real Redis command queue, real Postgres):
 unknown target rejected at create; create -> approve -> apply leaves `delivering`;
@@ -420,19 +420,54 @@ calls, the literal `add rule inet aegis enforce ... comment "pol-1"`, rollback b
 via `nft -a list ...` and `delete rule ... handle 7`, and argv-only `netsh` arguments with
 no shell metacharacters.
 
+Live device runs (2026-12-17, agent built from `dev` `e39452a`, enrolled through
+`POST /api/v1/enroll` with the static lab key, profile `endpoint`, Brain at
+`http://127.0.0.1:8000`; every rule was rolled back and removed after the run):
+
+- **N7 Linux**: disposable privileged container `aegis-n7-linux` (Ubuntu 24.04,
+  `nftables` + `iproute2`), hostname `n7-linux-lab`, agent_id
+  `a1944da2-874e-4732-8218-84eb1444235d`. A client network namespace
+  (`10.200.0.2`) reached an HTTP server in a server network namespace
+  (`10.201.0.2:8080`) through the container's forwarded path (`baseline=200`).
+  `POST /api/v1/policy/rules` (provider `aegis_agent`, target that agent, scope
+  `egress`, match `dst_cidr=10.201.0.2/32 proto=tcp dst_ports=[8080]`) -> dry-run
+  200 -> approve 200 -> apply 200; rule `pol_9d09fde584884958bc8e` reached
+  `applied` with device hash `9a03dfdbbb97552493b1921983b11439` and ack
+  `policy_id=pol_9d09fde584884958bc8e state=applied ruleset_hash=...`. Inside
+  the container `nft -a list table inet aegis` showed chain `enforce` hook
+  `forward priority -100` with `ip daddr 10.201.0.2 tcp dport 8080 counter
+  packets 3 bytes 180 drop comment "pol_9d09fde584884958bc8e"`. The client
+  connection failed (`curl` exit 28, timeout). Rollback returned
+  `rolled_back`, the client received HTTP 200 again, and the rule with that
+  comment was gone from `nft`.
+- **N8 Windows**: elevated PowerShell session launched through UAC (operator
+  approved) on the lab Windows host (`MSI`), isolated temp home, hostname
+  `n8-windows-lab`, agent_id `7a13bb7b-4475-40e8-9236-4aa1f725cf5b`. Rule
+  `pol_df7a37e5a2b048e58c31` (provider `aegis_agent`, scope `ingress`, target
+  that agent, match `src_cidr=10.197.142.92/32 proto=tcp dst_ports=[18080]`)
+  reached `applied` with hash `4d13560f9e86e35bfdc52b0d776502c2`.
+  `Get-NetFirewallRule -DisplayName "Aegis-pol_df7a37e5a2b048e58c31"` returned
+  `Enabled=1, Direction=1 (Inbound), Action=4 (Block)` and the associated
+  address filter returned `RemoteAddress=10.197.142.92`. After rollback the
+  rule was `rolled_back` and `Get-NetFirewallRule` count for that display name
+  was `0`; a second run (`pol_ac620ee74e9e43a8ad4c`) repeated apply/remove with
+the same result. The temporary baseline allow rule (`Aegis-N8-Baseline-Allow`)
+  and all `Aegis-*` firewall rules were removed before the session closed.
+
 Device provider evidence (N6 requires device, OS version and hash per device provider):
 
 | device provider | device / OS | applied ruleset hash | status |
 |---|---|---|---|
-| `aegis_agent` Linux | none enrolled in lab | none | **live run not executed**; Brain delivery + Go unit tests only |
-| `aegis_agent` Windows | none enrolled/elevated | none | **live run not executed**; no host firewall rule applied (operator approval required) |
+| `aegis_agent` Linux | `n7-linux-lab`, Ubuntu 24.04 container, agent from `dev` `e39452a` | `9a03dfdbbb97552493b1921983b11439` (rolled back) | **live**: apply, real blocked connection, rollback restored HTTP 200 |
+| `aegis_agent` Windows | `n8-windows-lab`, Windows 11 host `MSI`, elevated agent from `dev` `e39452a` | `4d13560f9e86e35bfdc52b0d776502c2` (rolled back) | **live at firewall-rule level**: `Get-NetFirewallRule` shows Block/Inbound/RemoteAddress, removed by rollback |
 
-Not proven here: the N7 acceptance "delivered from the brain, applied on a Linux host,
-verified by a real blocked connection from a second host, rollback restores the previous
-ruleset" and the N8 acceptance "one live Windows run blocking a test address and removed
-by policy id with `Get-NetFirewallRule`". These need an enrolled agent host; the Brain
-half (queue, ack, hash verification, states) and the real nftables engine (N2) are
-individually proven, but the full device path is not.
+Measured limits: N7's "second host" is a separate network namespace (isolated IP
+stack) inside the disposable container, not a second physical machine. N8 was
+verified through `Get-NetFirewallRule` and Brain/device acks; an actual packet
+drop from a second physical host was not measured because this lab's WSL2 uses
+mirrored networking (local connections are treated as loopback and bypass the
+inbound firewall). No production host firewall was changed; every temporary
+rule was removed.
 
 ### 2.7 N6 — what is real, what is mocked, what is open
 
@@ -443,9 +478,9 @@ individually proven, but the full device path is not.
 | `pfsense` | local HTTP contract test + timeout path | **mocked**, no live endpoint |
 | `aws_sg` | local HTTP contract test + SigV4 format check, allow-only | **mocked**, no live AWS |
 | `aegis_agent` Brain side | real Redis queue + Postgres + ack/hash/expiry tests | real |
-| `aegis_agent` device (Linux/Windows) | none | **not executed live** (no enrolled device; elevation for Windows) |
+| `aegis_agent` device Linux | `n7-linux-lab` container: apply, nft rule, blocked TCP, rollback restored | real |
+| `aegis_agent` device Windows | `n8-windows-lab` host: apply/rollback, `Get-NetFirewallRule` Block + remote address | real at firewall-rule level; second-host packet drop not measured (mirrored WSL loopback) |
 
-Open limits: N3 live endpoints/credentials; N7/N8 live device runs; Unbound/RPZ not
-implemented (dnsmasq only per brief); the frontend triage action is a WS-U item (contract
-only here); `capture_sessions` commands are queued/acked in tests, no live packet capture
-from an agent was run.
+Open limits: N3 live endpoints/credentials; Unbound/RPZ not implemented (dnsmasq only per
+brief); the frontend triage action is a WS-U item (contract only here); `capture_sessions`
+commands are queued/acked in tests, no live packet capture from an agent was run.
