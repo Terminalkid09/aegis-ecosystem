@@ -32,7 +32,7 @@ Rules:
 | WS-P | 0 | 7 | — | — |
 | WS-D | 7 | 0 | — | 2026-12-17 |
 | WS-C | 0 | 5 | — | — |
-| WS-Q | 0 | 7 | — | — |
+| WS-Q | 2 | 5 | — | 2026-12-17 |
 | WS-GK | 0 | — | — | — |
 
 Counts are the numbered tasks in each brief; `—` means the stream has no numbered
@@ -886,6 +886,33 @@ notes: Draft only; `CHANGELOG.md` was not modified. Gatekeeper approves final wo
 <!-- blocks here -->
 
 ## WS-Q — Evidence
+
+### [WS-Q] Q0 — evidence tree and index refreshed: done
+date: 2026-12-17
+branch: 5.0/ws-q-w3
+pr: #49
+changed: `docs/benchmarks/5.0/index.md` (refreshed from the actual tree on `dev` `5ff13a3`; adds `agent-idle-cpu`, `honeytoken-mechanisms`, `s2-windows-etw-burst`, current report; names missing `syslog.md`, `spool.md`, `soak-7d.md`; files without committed raw output marked `draft` with the missing piece named)
+check: `bash scripts/ws_check.sh q` -> benchmarks-dir ok, evidence skip (host-only soak); `bash scripts/ws_check.sh d` -> docs-links ok (exit 0)
+evidence: docs/benchmarks/5.0/index.md; docs/benchmarks/5.0/raw/ listing (10 raw files)
+notes: `detection-baseline.md` is done with committed raw reports for both corpus-v2 fixture and DQ6 lab corpus, explicitly lab-only; legacy-references is an inventory, not a numeric claim. No evidence state is claimed stronger than its file.
+
+### [WS-Q] Q5 — weekly report 2026-12-17: done
+date: 2026-12-17
+branch: 5.0/ws-q-w3
+pr: #49
+changed: `docs/benchmarks/5.0/report-2026-12-17.md` (new)
+check: `bash scripts/ws_check.sh d q` -> docs-links ok, benchmarks-dir ok, evidence skip (exit 0)
+evidence: docs/benchmarks/5.0/report-2026-12-17.md — Wave 2 merged PRs #42–#47, integrated dev results vs isolated results, gate series 2/20, 4 missing signing secret names (no values), open inputs by id, missing evidence named
+notes: First weekly report of Wave 3; records the one Windows-only Brain test path failure (`test_policy_providers.py::test_nft_script_is_literal_argv_and_hash_is_stable`, `/tmp` vs Windows tempdir) and does not hide it behind green Linux CI.
+
+### [WS-Q] Q3 — corpus gate: partial (lab corpus recorded; operator real corpus still required for production claim)
+date: 2026-12-17
+branch: 5.0/ws-q-w3
+pr: #49
+changed: `docs/benchmarks/5.0/report-2026-12-17.md` (corpus gate status recorded); source evidence already in `docs/benchmarks/5.0/detection-baseline.md` §DQ6 and `docs/benchmarks/5.0/corpus/lab-v1/`
+check: `PYTHONPATH=aegis-brain .venv315/Scripts/python.exe scripts/detection_quality_corpus.py docs/benchmarks/5.0/corpus/lab-v1/<split> --enforce --json-out .tmp/dq6-<split>.json` for training/validation/regression -> all 3 exit 0; metrics and corpus_sha256 identical to committed raw reports
+evidence: lab corpus checksum manifest `docs/benchmarks/5.0/corpus/lab-v1/manifest.json`; raw `docs/benchmarks/5.0/raw/detection-quality-lab-*.json`; report §Numbers and §What is blocked
+notes: Lab-generated only (120 benign + 120 malicious + 24 malformed per split, disjoint hosts/days, 6 FP/split from AEGIS-S014 on benign lab network rows); explicit `production_claim=false` and not a production rate. Operator/pilot labelled corpus with real provenance is still missing and stays open as Q-corpus; `scripts/ap127_evidence.py` does not exist yet (Q1 script to create).
 
 <!-- blocks here -->
 
