@@ -389,7 +389,67 @@ notes: No OpenWrt hardware exists in this lab: boot/enroll/transit-flow/24 h RSS
 
 ## WS-K — Kraken backend
 
-<!-- blocks here -->
+### [WS-K] K1 — scenario file and runner: done
+pr: #39
+date: 2026-12-16
+branch: 5.0/ws-k-kraken-backend
+changed: `services/kraken/app/services/scenario.py` (closed C6 `scenario_version: 1` loader/validator, runner with per-kind diff and non-zero exit, CLI), `services/kraken/scenarios/web-api-smoke.yaml`, `services/kraken/profiles/{smb-ad,web-api,office-appliance}.yaml`, `services/kraken/requirements.txt` (PyYAML pinned), `services/kraken/tests/unit/test_profiles_and_scenarios.py`
+check: Linux container `aegis-kraken:local` (Python 3.11): `pytest tests/unit -q --no-cov` -> 148 passed (includes K3 Linux test); `pytest tests/integration -q --no-cov` -> 46 passed; `bash scripts/ws_check.sh k` -> 1 ok, 0 failed (Windows host; K3 skipped by design)
+evidence: unit tests cover valid scenario, unknown top-level/nested key, missing/empty assertion, `duration_s` bounds (1-300), undeclared profile/sensor, `scenario_version != 1`, fault bounds and CLI non-zero with diff; end-to-end test runs shipped `scenarios/web-api-smoke.yaml` for 1 s against a real HTTP listener, sends an HTTP request, ingests it through `/api/v1/events/ingest` (201), counts the DB row and exits 0; miss test exits 1 with expected vs observed diff
+notes: Schema stays closed; `faults[]` supports `stop` at `at_s` for a declared scenario sensor. `scripts/ws_check.sh k` runs unit+integration together on the local host; the reference runs above were separate processes as README requires.
+
+### [WS-K] K2 — sensor profiles instead of hard-coded listeners: done
+pr: #39
+date: 2026-12-16
+branch: 5.0/ws-k-kraken-backend
+changed: `services/kraken/app/services/profiles.py` (closed profile schema, `apply_profile_settings`, service refusal), `services/kraken/honeypot/runner.py` (`SENSOR_PROFILE` default `web-api`, binds only profile services; legacy `SENSOR_PROTOCOLS` ignored), `services/kraken/.env.example`, `services/kraken/README.md`, `services/kraken/tests/unit/test_profiles_and_scenarios.py`
+check: Linux container `pytest tests/unit -q --no-cov` -> 148 passed; `bash scripts/ws_check.sh k` -> ok
+evidence: `test_profile_omitting_service_leaves_port_closed` starts a two-service profile on ephemeral loopback ports and asserts 2121/2323/4445/33890 (omitted FTP/Telnet/SMB/RDP) are closed while declared ports open, then closed after run; `test_undeclared_service_is_refused_by_sensor_factory` (`build_sensor(web-api, smb)` raises); runner rejects unknown profile with exit 2. SMB/RDP keep unprivileged container ports 4445/33890; profile and compose overlay mapping documented in README
+notes: Internal ports 4445/33890 unchanged; `docker-compose.yml` is outside WS-K ownership and still passes legacy `SENSOR_PROTOCOLS`/port env vars, which the runner now ignores (default profile `web-api` means ssh+http in compose until a follow-up passes `SENSOR_PROFILE`). README documents `docker compose run -e SENSOR_PROFILE=...` for other profiles.
+
+### [WS-K] K3 — source IP preserved on Linux: done (Linux test container), multi-host host-level proof open
+pr: #39
+date: 2026-12-16
+branch: 5.0/ws-k-kraken-backend
+changed: `services/kraken/tests/unit/test_source_ip_linux.py`, `services/kraken/README.md` (operator-facing Linux proof + Docker Desktop/proxy limitation)
+check: Linux container `aegis-kraken:local`: `pytest tests/unit -q --no-cov` -> 148 passed (K3 test executed and passed); Windows host test run skips K3 -> 24 passed, 1 skipped on the new tests
+evidence: test connects to the HTTP sensor from source `127.0.0.2` with a spoofed `X-Forwarded-For: 203.0.113.9`; asserts captured payload `attacker_ip == 127.0.0.2`, not `203.0.113.9` and not `172.x` gateway, and validates through `SensorEventIn`; log shows peer `127.0.0.2`
+notes: Proves the sensor reads the real accepted-socket peer on Linux. Not verified on a multi-host Docker Engine Linux deployment or through a published host port; Docker Desktop Windows/macOS and userland-proxy/reverse-proxy deployments collapse to gateway/proxy address, documented in README where operators read it.
+
+### [WS-K] K4 — retention enforced by a scheduled job: done
+pr: #39
+date: 2026-12-16
+branch: 5.0/ws-k-kraken-backend
+changed: `services/kraken/app/services/retention.py` (`enforce_event_retention`, `run_retention_cycle`, `retention_worker_loop`; existing `prune_malware` age+disk quota), `services/kraken/app/main.py` (worker started in lifespan, clean stop), `services/kraken/app/core/config.py` (`RETENTION_ENABLED`, `RETENTION_INTERVAL_S`, `EVENT_RETENTION_DAYS`), `services/kraken/.env.example`, `services/kraken/tests/unit/test_retention_job.py`
+check: Linux container `pytest tests/unit -q --no-cov` -> 148 passed; `bash scripts/ws_check.sh k` -> ok
+evidence: tests assert an event older than 90 days is deleted while a 5-day event survives; old row referenced by `LabRun.evidence.event_ids` survives; child commands/credentials deleted; `run_retention_cycle` deletes an old sample file by age and retains fresh file, disk cap applies through `MALWARE_MAX_TOTAL_BYTES`; scheduled worker deletes the old event after startup; loguru log lines include the deleted event id
+notes: DB cleanup covers `attack_events` plus child rows and `malware_samples`; lab runs and attack rows referenced by evidence (`event_id`/`event_ids` or `session_id`/`session_ids` anywhere in `LabRun.evidence`) are never deleted. AnalysisJob row retention is not claimed. Worker runs at startup then every `RETENTION_INTERVAL_S` (default 3600 s).
+
+### [WS-K] K5 — bounded label cardinality: done (sha256_prefix already removed)
+pr: #39
+date: 2026-12-16
+branch: 5.0/ws-k-kraken-backend
+changed: `services/kraken/app/core/metrics.py` (closed ISO 3166-1 alpha-2 `ALLOWED_COUNTRIES` with `unknown` fallback, closed sensor-type label, docstring on zero-label malware counter), `services/kraken/tests/unit/test_metrics_cardinality.py`
+check: Linux container `pytest tests/unit -q --no-cov` -> 148 passed; `bash scripts/ws_check.sh k` -> ok
+evidence: test feeds 300 random country strings plus valid lowercase/whitespace codes and asserts exported `country` label values are a subset of `ALLOWED_COUNTRIES | {"unknown"}` and count <= 250; feeds 200 random sensor-type strings and asserts closed set; feeds 50 random 64-hex sha256 values to `record_malware_captured` and asserts family has no labels, value increases by 50, and no hash/sha256 text appears in exposition
+notes: `sha256_prefix` is not present in current code (removed by KRAKEN-OPS-001); instead of re-adding a truncated hash label, the metric stays single-series by construction and the test proves the stronger bound and absence. No new label names were added (C3).
+
+### [WS-K] K6 — declared pagination: done
+pr: #39
+date: 2026-12-16
+branch: 5.0/ws-k-kraken-backend
+changed: `services/kraken/app/api/pagination.py`, `services/kraken/app/api/v1/endpoints/events.py`, `services/kraken/app/api/v1/endpoints/ops.py` (analysis-jobs, campaigns, sensors, topologies, lab-runs, samples), `services/kraken/app/main.py` (CORS expose headers), `services/kraken/README.md` (API reference table), `services/kraken/tests/unit/test_pagination.py`
+check: Linux container `pytest tests/unit -q --no-cov` -> 148 passed; `pytest tests/integration -q --no-cov` -> 46 passed; `bash scripts/ws_check.sh k` -> ok
+evidence: events test ingests 3 rows and asserts body remains a list, `X-Total-Count: 3`, `X-Page-Size: 2`, `X-Page: 1` then `2` on skip=2; ops test creates data for all six ops lists and asserts list body plus `X-Total-Count`/`X-Page-Size`/`X-Page` headers and legacy no-param call still returns list
+notes: Bodies stay JSON arrays (C1 additive only); pagination is declared in response headers rather than a new envelope, so existing frontend/Kraken JS consumers keep working. Caps documented: events default 50/max 200; ops lists default=max 200 except sensors 500 and samples default 100/max 500.
+
+### [WS-K] K7 — multi-host lab design only: done
+pr: #39
+date: 2026-12-16
+branch: 5.0/ws-k-kraken-backend
+changed: `docs/benchmarks/5.0/kraken-lab.md` (new design-only document with section `not implemented`)
+check: document review; no code or schema changed for multi-host
+notes: Design covers addressing, shared scenario across decoys, cross-host assertions and preconditions (two hosts, source-IP proof, clock sync, gatekeeper approval for future scenario v2). Not built by request; scenario v1 stays closed and unchanged.
 
 ## WS-L — Legacy removal
 

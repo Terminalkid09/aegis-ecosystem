@@ -5,12 +5,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 from loguru import logger
-from honeypot.sensors.ssh_sensor import SSHSensor
-from honeypot.sensors.http_sensor import HTTPSensor
-from honeypot.sensors.ftp_sensor import FTPSensor
-from honeypot.sensors.telnet_sensor import TelnetSensor
-from honeypot.sensors.smb_sensor import SMBSensor
-from honeypot.sensors.rdp_sensor import RDPSensor
+from app.core.config import settings
+from app.services.profiles import (
+    ProfileError,
+    apply_profile_settings,
+    load_profile,
+)
+from app.services.scenario import build_sensor
 
 
 HEALTH_HOST = "127.0.0.1"
@@ -56,23 +57,31 @@ async def _serve_health() -> None:
 
 async def main():
     logger.info("🦑 Kraken Sensors starting up...")
-    enabled = {
-        item.strip().lower()
-        for item in os.getenv("SENSOR_PROTOCOLS", "ssh,http").split(",")
-        if item.strip()
-    }
-    logger.info(f"Enabled deception protocols: {', '.join(sorted(enabled))}")
+    profile_name = os.getenv("SENSOR_PROFILE", settings.SENSOR_PROFILE)
+    try:
+        profile = load_profile(profile_name)
+    except ProfileError as exc:
+        logger.error(f"Invalid sensor profile: {exc}")
+        raise SystemExit(2)
+    apply_profile_settings(profile)
+    bind_host = os.getenv("SENSOR_BIND_HOST", settings.SENSOR_BIND_HOST)
+    logger.info(
+        "Sensor profile {!r}: {}".format(
+            profile.name,
+            ", ".join(
+                f"{name}:{service.port}"
+                for name, service in profile.services.items()
+            ),
+        )
+    )
     # One failed listener (for example a privileged port already in use) must
     # not silence every other protocol. Each task is supervised independently.
-    factory = {
-        "ssh": SSHSensor,
-        "http": HTTPSensor,
-        "ftp": FTPSensor,
-        "telnet": TelnetSensor,
-        "smb": SMBSensor,
-        "rdp": RDPSensor,
-    }
-    sensors = [cls().start() for name, cls in factory.items() if name in enabled]
+    # Only services declared by the profile are built; anything else is refused
+    # by build_sensor instead of inheriting an implicit default listener.
+    sensors = [
+        build_sensor(profile, name, host=bind_host).start()
+        for name in profile.services
+    ]
     results = await asyncio.gather(
         _serve_health(), *sensors, return_exceptions=True
     )
