@@ -6,14 +6,8 @@ import {
 } from 'lucide-react'
 import { siemAPI } from '@/services/api'
 import { cn } from '@/lib/utils'
-
-const SEVERITY_STYLE: Record<string, string> = {
-  CRITICAL: 'bg-red-500/10 text-red-400 border-red-500/20',
-  HIGH: 'bg-orange-500/10 text-orange-400 border-orange-500/20',
-  MEDIUM: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20',
-  LOW: 'bg-sky-500/10 text-sky-400 border-sky-500/20',
-  INFO: 'bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))]',
-}
+import { severityClass } from '@/lib/design-tokens'
+import { useRovingList } from '@/hooks/useRovingList'
 
 interface SourceRow {
   id: number
@@ -38,8 +32,9 @@ export default function LogSources() {
   const [testPayload, setTestPayload] = useState({ parser: 'auto', payload: '' })
   const [testResult, setTestResult] = useState<any>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<number | null>(null)
 
-  const { data: sources = [], isLoading } = useQuery<SourceRow[]>({
+  const { data: sources = [], isLoading, isError } = useQuery<SourceRow[]>({
     queryKey: ['siem-sources'],
     queryFn: () => siemAPI.getSources().then(r => r.data?.items || []),
     refetchInterval: 20000,
@@ -87,6 +82,16 @@ export default function LogSources() {
     onSuccess: data => setTestResult(data),
     onError: (err: any) => setTestResult({ errors: [err?.response?.data?.detail?.toString() || err.message] }),
   })
+
+  const { containerRef: sourcesRef, getItemProps: sourceItemProps } = useRovingList<HTMLTableSectionElement>({
+    count: sources.length,
+    onActivate: (index) => {
+      const source = sources[index]
+      if (source) setSelectedId(current => current === source.id ? null : source.id)
+    },
+    onEscape: () => setSelectedId(null),
+  })
+  const selectedSource = sources.find(source => source.id === selectedId) ?? null
 
   const totalEvents = stats?.total ?? 0
   const eps = stats?.events_per_second ?? 0
@@ -149,6 +154,62 @@ export default function LogSources() {
           <div className="text-xs text-[hsl(var(--muted-foreground))]">threshold + sequence</div>
         </div>
       </div>
+
+      {/* Sources table */}
+      <div className="card overflow-hidden">
+        {isLoading ? (
+          <div className="py-16 flex items-center justify-center gap-3 text-[hsl(var(--muted-foreground))]">
+            <Loader2 size={24} className="animate-spin text-emerald-400" /> Loading sources…
+          </div>
+        ) : isError ? (
+          <div className="p-8 text-center text-sm text-red-300">Log sources are unavailable.</div>
+        ) : sources.length === 0 ? (
+          <div className="py-16 text-center text-[hsl(var(--muted-foreground))] italic border border-dashed border-[hsl(var(--border))] rounded-lg m-4">
+            <Database size={32} className="mx-auto mb-3 opacity-20 text-emerald-400" />
+            No log sources yet. Point rsyslog, Filebeat or
+            <code className="mx-1">scripts/winevent-collector.ps1</code> at the ingestion endpoint.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <p className="px-4 pt-3 text-[11px] text-[hsl(var(--muted-foreground))]">↑/↓ select a source · Enter reads its health · Esc closes</p>
+            <table className="w-full text-left text-sm" data-testid="log-sources-table">
+              <thead className="bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider">
+                <tr>
+                  <th className="p-4 font-medium">Source</th>
+                  <th className="p-4 font-medium">Type</th>
+                  <th className="p-4 font-medium">Parser</th>
+                  <th className="p-4 font-medium">Events</th>
+                  <th className="p-4 font-medium">Unparsed</th>
+                  <th className="p-4 font-medium">Last event</th>
+                  <th className="p-4 font-medium w-full">Last error</th>
+                </tr>
+              </thead>
+              <tbody ref={sourcesRef} className="divide-y divide-[hsl(var(--border))]">
+                {sources.map((src, index) => (
+                  <tr
+                    key={src.id}
+                    {...sourceItemProps(index)}
+                    onClick={() => setSelectedId(current => current === src.id ? null : src.id)}
+                    aria-selected={selectedId === src.id}
+                    className={cn('hover:bg-[hsl(var(--secondary)/50)] transition-colors cursor-pointer', selectedId === src.id && 'bg-[hsl(var(--primary)/0.08)]')}
+                  >
+                    <td className="p-4 text-white font-medium">{src.name}</td>
+                    <td className="p-4 text-[hsl(var(--muted-foreground))]">{src.source_type}</td>
+                    <td className="p-4 font-mono text-xs text-emerald-400">{src.parser}</td>
+                    <td className="p-4 text-white">{src.events_total.toLocaleString()}</td>
+                    <td className={cn('p-4', src.events_invalid > 0 ? 'text-yellow-400' : 'text-[hsl(var(--muted-foreground))]')}>
+                      {src.events_invalid.toLocaleString()}
+                    </td>
+                    <td className="p-4 text-xs text-[hsl(var(--muted-foreground))] font-mono">{fmt(src.last_event_at)}</td>
+                    <td className="p-4 text-xs text-red-400 max-w-md truncate" title={src.last_error || ''}>
+                      {src.last_error || '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
 
       {/* Parser catalog and source form */}
       <div className="grid lg:grid-cols-2 gap-4">
@@ -258,7 +319,7 @@ Nothing is stored: this only validates the format of a new source.
             <div className="text-xs uppercase tracking-wider text-[hsl(var(--muted-foreground))] mb-2">Sigma by level</div>
             <div className="flex flex-wrap gap-2">
               {Object.entries(coverage?.sigma?.by_level || {}).map(([level, count]) => (
-                <span key={level} className={cn('px-2 py-0.5 rounded text-[10px] font-bold border', SEVERITY_STYLE[level] || SEVERITY_STYLE.INFO)}>
+                <span key={level} className={cn(severityClass(level), 'px-2 py-0.5 rounded text-[10px] font-bold border')}>
                   {level}: {count as number}
                 </span>
               ))}
@@ -283,52 +344,21 @@ Nothing is stored: this only validates the format of a new source.
         )}
       </div>
 
-      {/* Sources table */}
-      <div className="card overflow-hidden">
-        {isLoading ? (
-          <div className="py-16 flex items-center justify-center gap-3 text-[hsl(var(--muted-foreground))]">
-            <Loader2 size={24} className="animate-spin text-emerald-400" /> Loading sources…
+      {selectedSource && (
+        <div data-testid="source-detail" className="card p-4 border-emerald-500/30 bg-emerald-500/5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm font-bold text-white">{selectedSource.name}</span>
+            <span className="text-[10px] uppercase font-bold text-emerald-400">{selectedSource.source_type} · parser {selectedSource.parser}</span>
           </div>
-        ) : sources.length === 0 ? (
-          <div className="py-16 text-center text-[hsl(var(--muted-foreground))] italic border border-dashed border-[hsl(var(--border))] rounded-lg m-4">
-            <Database size={32} className="mx-auto mb-3 opacity-20 text-emerald-400" />
-            No log sources yet. Point rsyslog, Filebeat or
-            <code className="mx-1">scripts/winevent-collector.ps1</code> at the ingestion endpoint.
+          <div className="grid md:grid-cols-4 gap-2 text-xs text-[hsl(var(--muted-foreground))]">
+            <span>Events: <span className="text-white font-mono">{selectedSource.events_total.toLocaleString()}</span></span>
+            <span>Unparsed: <span className={selectedSource.events_invalid > 0 ? 'text-yellow-400 font-mono' : 'text-white font-mono'}>{selectedSource.events_invalid.toLocaleString()}</span></span>
+            <span>Last event: <span className="text-white font-mono">{fmt(selectedSource.last_event_at)}</span></span>
+            <span>Health: <span className={selectedSource.last_error ? 'text-red-400' : 'text-emerald-400'}>{selectedSource.last_error ? 'error' : 'healthy'}</span></span>
           </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider">
-                <tr>
-                  <th className="p-4 font-medium">Source</th>
-                  <th className="p-4 font-medium">Type</th>
-                  <th className="p-4 font-medium">Parser</th>
-                  <th className="p-4 font-medium">Events</th>
-                  <th className="p-4 font-medium">Unparsed</th>
-                  <th className="p-4 font-medium">Last event</th>
-                  <th className="p-4 font-medium w-full">Last error</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[hsl(var(--border))]">
-                {sources.map(src => (
-                  <tr key={src.id} className="hover:bg-[hsl(var(--secondary)/50)] transition-colors">
-                    <td className="p-4 text-white font-medium">{src.name}</td>
-                    <td className="p-4 text-[hsl(var(--muted-foreground))]">{src.source_type}</td>
-                    <td className="p-4 font-mono text-xs text-emerald-400">{src.parser}</td>
-                    <td className="p-4 text-white">{src.events_total.toLocaleString()}</td>
-                    <td className={cn('p-4', src.events_invalid > 0 ? 'text-yellow-400' : 'text-[hsl(var(--muted-foreground))]')}>
-                      {src.events_invalid.toLocaleString()}
-                    </td>
-                    <td className="p-4 text-xs text-[hsl(var(--muted-foreground))] font-mono">{fmt(src.last_event_at)}</td>
-                    <td className="p-4 text-xs text-red-400 max-w-md truncate" title={src.last_error || ''}>
-                      {src.last_error || '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+          {selectedSource.last_error && <p className="text-xs font-mono text-red-300 break-words">{selectedSource.last_error}</p>}
+        </div>
+      )}
       </div>
     </div>
   )

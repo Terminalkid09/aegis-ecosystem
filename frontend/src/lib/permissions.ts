@@ -8,7 +8,7 @@
  * - la LETTURA di ogni pagina (rules, deploy, playbooks, audit, vault...)
  *   è concessa a qualunque utente autenticato: nessuna pagina è nascosta;
  * - le MUTAZIONI sono filtrate qui azione per azione;
- * - VaultX e AI sono read/write per tutti gli autenticati (com'è lato server).
+ * - AI è read/write per tutti gli autenticati (com'è lato server).
  */
 export const ROLE_PERMISSIONS: Record<string, readonly string[]> = {
   viewer:    ['read'],

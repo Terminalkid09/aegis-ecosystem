@@ -37,13 +37,17 @@ function beep() {
 
 export function useAlertNotifications() {
   const { user, settings } = useAppStore()
+  const userId = user?.id
   const settingsRef = useRef(settings)
-  settingsRef.current = settings
   const wsRef = useRef<WebSocket | null>(null)
   const queryClient = useQueryClient()
 
   useEffect(() => {
-    if (!user) return
+    settingsRef.current = settings
+  }, [settings])
+
+  useEffect(() => {
+    if (!userId) return
 
     // Permission la chiediamo solo se l'utente ha acceso il toggle: senza questo,
     // il primo accesso mostrerebbe il prompt del browser senza motivo.
@@ -92,5 +96,5 @@ export function useAlertNotifications() {
 
     connect()
     return () => { stopped = true; wsRef.current?.close() }
-  }, [user?.id, queryClient])
+  }, [userId, queryClient])
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   AlertTriangle, Shield, Activity, TrendingUp,
-  Cpu, HardDrive, Monitor, CheckCircle2,
+  Cpu, Monitor,
 } from 'lucide-react'
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, Brush,
@@ -11,9 +11,10 @@ import { statsAPI, incidentsAPI, healthAPI } from '@/services/api'
 import { useAppStore } from '@/store/appStore'
 import { cn, formatDisk, timeAgo, asArray } from '@/lib/utils'
 import { fleetGroup, GROUP_LABEL } from '@/lib/fleetGroup'
+import { useRovingList } from '@/hooks/useRovingList'
 
 export default function DashboardOverview() {
-  const { liveStats } = useAppStore()
+  const { liveStats, setCurrentPage } = useAppStore()
 
   const { data: statsData } = useQuery({
     queryKey: ['stats'],
@@ -183,7 +184,10 @@ export default function DashboardOverview() {
   }, [])
   const latestAge = telemetryRows.length ? Math.max(0, Math.round((nowTick - telemetryRows[telemetryRows.length - 1]!.ts) / 1000)) : null
 
-  const incidents = (incidentsData as any)?.items ?? (Array.isArray(incidentsData) ? incidentsData : [])
+  const incidents = useMemo(
+    () => (incidentsData as { items?: unknown[] } | undefined)?.items ?? (Array.isArray(incidentsData) ? incidentsData : []),
+    [incidentsData],
+  )
   const degradedCount = (agents as any[]).filter((a: any) => a.status === 'stale' || a.status === 'offline' || (a.quality && String(a.quality).startsWith('degraded'))).length
   const eventsLost = (stats?.events_seq_gaps ?? 0) + (stats?.events_duplicated ?? 0)
 
@@ -221,11 +225,18 @@ export default function DashboardOverview() {
   }, [agents, incidents])
 
   const STAT_CARDS = [
-    { label: 'Total Alerts',    value: stats?.total_alerts ?? 0,            icon: AlertTriangle, gradient: 'from-red-500 to-rose-600',    text: 'text-red-400' },
-    { label: 'Unresolved',      value: stats?.unresolved_alerts ?? 0,        icon: Shield,        gradient: 'from-orange-500 to-amber-600', text: 'text-orange-400' },
-    { label: 'Active Agents',   value: stats?.active_agents ?? 0,            icon: Monitor,       gradient: 'from-emerald-500 to-teal-600', text: 'text-emerald-400' },
-    { label: 'Critical Threats',value: stats?.current_critical_alerts ?? 0,  icon: TrendingUp,    gradient: 'from-purple-500 to-violet-600',text: 'text-purple-400' },
+    { label: 'Total Alerts',    value: stats?.total_alerts ?? 0,            icon: AlertTriangle, gradient: 'from-red-500 to-rose-600',    page: 'alerts' as const },
+    { label: 'Unresolved',      value: stats?.unresolved_alerts ?? 0,        icon: Shield,        gradient: 'from-orange-500 to-amber-600', page: 'alerts' as const },
+    { label: 'Active Agents',   value: stats?.active_agents ?? 0,            icon: Monitor,       gradient: 'from-emerald-500 to-teal-600', page: 'agents' as const },
+    { label: 'Critical Threats',value: stats?.current_critical_alerts ?? 0,  icon: TrendingUp,    gradient: 'from-purple-500 to-violet-600', page: 'alerts' as const },
   ]
+  const { containerRef: statsRef, getItemProps: statItemProps } = useRovingList<HTMLDivElement>({
+    count: STAT_CARDS.length,
+    onActivate: (index) => {
+      const target = STAT_CARDS[index]?.page
+      if (target) setCurrentPage(target)
+    },
+  })
 
   return (
     <div className="space-y-6 animate-slide-in">
@@ -255,9 +266,16 @@ export default function DashboardOverview() {
       </div>
 
       {/* Stat Cards */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-        {STAT_CARDS.map(({ label, value, icon: Icon, gradient, text }) => (
-          <div key={label} className="card p-5 hover:border-[hsl(var(--primary)/0.3)] transition-all duration-200 group">
+      <p className="text-[11px] text-[hsl(var(--muted-foreground))]">←/→ select a posture card · Enter opens the underlying screen</p>
+      <div ref={statsRef} data-testid="dashboard-stats" className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+        {STAT_CARDS.map(({ label, value, icon: Icon, gradient }, index) => (
+          <button
+            key={label}
+            type="button"
+            {...statItemProps(index)}
+            onClick={() => setCurrentPage(STAT_CARDS[index].page)}
+            className="card p-5 text-left hover:border-[hsl(var(--primary)/0.3)] transition-all duration-200 group cursor-pointer"
+          >
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-xs font-medium uppercase tracking-wider text-[hsl(var(--muted-foreground))] mb-2">{label}</p>
@@ -267,7 +285,7 @@ export default function DashboardOverview() {
                 <Icon size={20} className="text-white" />
               </div>
             </div>
-          </div>
+          </button>
         ))}
       </div>
 

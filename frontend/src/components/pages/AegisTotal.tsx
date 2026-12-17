@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { FileSearch, Upload, ShieldAlert, ShieldCheck, FileText, Package, AlertTriangle, X } from 'lucide-react'
 import { totalAPI } from '@/services/api'
 import { cn } from '@/lib/utils'
+import { useRovingList } from '@/hooks/useRovingList'
 
 function verdictBadge(v: string) {
   if (v === 'malicious') return 'bg-red-500/10 text-red-400 border border-red-500/20'
@@ -83,6 +84,15 @@ export default function AegisTotal() {
   }
 
   const activeFile = (selectedReport?.files || []).find((f: any) => f.path === activePath) || (selectedReport?.files || [])[0]
+
+  const { containerRef: reportsRef, getItemProps: reportItemProps } = useRovingList<HTMLDivElement>({
+    count: reports.length,
+    onActivate: (index) => {
+      const report = reports[index] as { sha256?: string } | undefined
+      if (report?.sha256) void openReport(report.sha256)
+    },
+    onEscape: () => setSelectedReport(null),
+  })
 
   return (
     <div className="space-y-6 animate-slide-in">
@@ -168,11 +178,18 @@ export default function AegisTotal() {
         {/* Reports List */}
         <div className="xl:col-span-2 card p-5 space-y-4">
           <h3 className="text-xs font-bold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Recent Reports (dedup sha256)</h3>
+          <p className="text-[10px] text-[hsl(var(--muted-foreground))]">↑/↓ select a report · Enter opens the findings · Esc closes the detail</p>
           
-          <div className="space-y-2 max-h-[300px] overflow-y-auto pr-2">
-            {reports.map((r: any) => (
+          <div ref={reportsRef} className="space-y-2 max-h-[300px] overflow-y-auto pr-2" data-testid="total-reports">
+            {reports.map((r: any, index: number) => (
               <div key={r.sha256} className={cn("flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-lg border transition-colors cursor-pointer group", selectedReport?.sha256 === r.sha256 ? 'bg-[hsl(var(--primary)/0.05)] border-[hsl(var(--primary)/0.5)]' : 'bg-[hsl(var(--secondary))] border-[hsl(var(--border))] hover:border-[hsl(var(--primary)/0.3)]')}>
-                <div className="flex-1 min-w-0" onClick={() => openReport(r.sha256)}>
+                <div
+                  {...reportItemProps(index)}
+                  role="button"
+                  aria-label={`Open report ${r.filename}`}
+                  className="flex-1 min-w-0 rounded"
+                  onClick={() => openReport(r.sha256)}
+                >
                   <div className="flex items-center gap-2 mb-1">
                     {r.verdict === 'clean' ? <ShieldCheck size={14} className="text-emerald-400 shrink-0" /> : <ShieldAlert size={14} className="text-red-400 shrink-0" />}
                     <span className="font-mono text-sm font-semibold text-white truncate">{r.filename}</span>

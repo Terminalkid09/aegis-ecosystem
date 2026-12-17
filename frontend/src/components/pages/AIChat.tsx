@@ -4,10 +4,11 @@ import { Bot, Send, Eraser, User, MessageSquare, Plus, LogIn, Trash2, AlertCircl
 import { aiAPI } from '@/services/api'
 import { useAppStore } from '@/store/appStore'
 import { cn } from '@/lib/utils'
+import { useRovingList } from '@/hooks/useRovingList'
 
 export default function AIChat() {
   const qc = useQueryClient()
-  const { user, currentPage, setCurrentPage } = useAppStore()
+  const { user, setCurrentPage } = useAppStore()
   
   const [messages, setMessages] = useState<any[]>([{ role: 'system', content: 'Aegis AI Security Analyst initialized. How can I assist with your forensic investigation?' }])
   const [input, setInput] = useState('')
@@ -32,10 +33,22 @@ export default function AIChat() {
     } catch {}
   }, [activeThreadId])
 
-  const { data: threads = [] } = useQuery({
+  const { data: threads = [], isLoading: threadsLoading, isError: threadsError } = useQuery({
     queryKey: ['ai-threads'],
     queryFn: () => aiAPI.getThreads().then(r => r.data || []),
     enabled: !!user,
+  })
+
+  const loadMessagesMut = useMutation({
+    mutationFn: (threadId: number) => aiAPI.getMessages(threadId),
+    onSuccess: (res, threadId) => {
+      initialLoadDone.current = true
+      setActiveThreadId(threadId)
+      const loaded = (res.data || []).map((m: any) => ({ role: m.role, content: m.content, model: m.model }))
+      setMessages([{ role: 'system', content: 'Aegis AI Security Analyst initialized.' }, ...loaded])
+      setStatusMsg(null)
+    },
+    onError: () => setStatusMsg('Could not load this investigation thread.')
   })
 
   // Load messages when thread changes
@@ -44,17 +57,17 @@ export default function AIChat() {
       initialLoadDone.current = true
       loadMessagesMut.mutate(activeThreadId)
     }
-  }, [activeThreadId, user])
+  }, [activeThreadId, user, loadMessagesMut])
 
-  const loadMessagesMut = useMutation({
-    mutationFn: (threadId: number) => aiAPI.getMessages(threadId),
-    onSuccess: (res, threadId) => {
-      setActiveThreadId(threadId)
-      const loaded = (res.data || []).map((m: any) => ({ role: m.role, content: m.content, model: m.model }))
-      setMessages([{ role: 'system', content: 'Aegis AI Security Analyst initialized.' }, ...loaded])
-      setStatusMsg(null)
+  const { containerRef: threadsRef, getItemProps: threadItemProps } = useRovingList<HTMLDivElement>({
+    count: threads.length,
+    onActivate: (index) => {
+      const thread = threads[index] as { id?: number } | undefined
+      if (thread?.id !== undefined) {
+        initialLoadDone.current = true
+        loadMessagesMut.mutate(thread.id)
+      }
     },
-    onError: () => setStatusMsg('Could not load this investigation thread.')
   })
 
   const newThread = () => {
@@ -146,26 +159,34 @@ export default function AIChat() {
       <div className="flex-1 card grid grid-cols-1 lg:grid-cols-[260px_1fr] overflow-hidden">
         {/* Sidebar */}
         <aside className="border-r border-[hsl(var(--border))] bg-[hsl(var(--secondary)/0.5)] p-4 overflow-y-auto hidden lg:block">
-          <div className="text-[10px] uppercase font-bold tracking-widest text-[hsl(var(--muted-foreground))] mb-3">Investigations</div>
-          <div className="space-y-1">
-            {threads.map((thread: any) => (
-              <div key={thread.id} className={cn('group flex items-center rounded-lg border transition-all cursor-pointer', activeThreadId === thread.id ? 'bg-[hsl(var(--primary)/0.1)] border-[hsl(var(--primary)/0.3)] text-white' : 'bg-[hsl(var(--secondary))] border-transparent hover:border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:text-white')} onClick={() => loadMessagesMut.mutate(thread.id)}>
-                <div className="flex-1 p-2.5 min-w-0 flex items-center gap-2 text-xs font-medium">
+          <div className="text-[10px] uppercase font-bold tracking-widest text-[hsl(var(--muted-foreground))] mb-1">Investigations</div>
+          <p className="text-[10px] text-[hsl(var(--muted-foreground))] mb-3">↑/↓ select · Enter opens a thread</p>
+          <div ref={threadsRef} className="space-y-1" data-testid="ai-threads">
+            {threadsLoading && <div className="text-xs text-[hsl(var(--muted-foreground))] italic p-2">Loading investigations…</div>}
+            {threadsError && <div className="text-xs text-red-400 p-2">Investigations unavailable.</div>}
+            {threads.map((thread: { id: number; title?: string }, i: number) => (
+              <div key={thread.id} className={cn('group flex items-center rounded-lg border transition-all', activeThreadId === thread.id ? 'bg-[hsl(var(--primary)/0.1)] border-[hsl(var(--primary)/0.3)] text-white' : 'bg-[hsl(var(--secondary))] border-transparent hover:border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:text-white')}>
+                <button
+                  type="button"
+                  {...threadItemProps(i)}
+                  onClick={() => loadMessagesMut.mutate(thread.id)}
+                  className="flex-1 p-2.5 min-w-0 flex items-center gap-2 text-xs font-medium text-left rounded-lg"
+                >
                   <MessageSquare size={14} className="shrink-0" />
-                  <span className="truncate">{thread.title}</span>
-                </div>
-                <button onClick={(e) => { e.stopPropagation(); deleteThreadMut.mutate(thread.id) }} className="p-2 opacity-0 group-hover:opacity-100 text-[hsl(var(--muted-foreground))] hover:text-red-400 transition-colors" title="Delete">
+                  <span className="truncate">{thread.title || `Investigation #${thread.id}`}</span>
+                </button>
+                <button type="button" aria-label={`Delete investigation ${thread.id}`} onClick={() => deleteThreadMut.mutate(thread.id)} className="p-2 opacity-60 group-hover:opacity-100 text-[hsl(var(--muted-foreground))] hover:text-red-400 transition-colors" title="Delete">
                   <Trash2 size={14} />
                 </button>
               </div>
             ))}
-            {threads.length === 0 && <div className="text-xs text-[hsl(var(--muted-foreground))] italic p-2">No saved investigations yet.</div>}
+            {!threadsLoading && !threadsError && threads.length === 0 && <div className="text-xs text-[hsl(var(--muted-foreground))] italic p-2">No saved investigations yet.</div>}
           </div>
         </aside>
 
         {/* Chat Area */}
         <div className="flex flex-col overflow-hidden bg-[hsl(var(--background))]">
-          <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          <div className="flex-1 overflow-y-auto p-6 space-y-6" data-testid="ai-messages">
             {messages.map((m, i) => (
               <div key={i} className={cn('flex', m.role === 'user' ? 'justify-end' : 'justify-start')}>
                 <div className={cn('max-w-[85%] flex gap-4', m.role === 'user' ? 'flex-row-reverse' : '')}>

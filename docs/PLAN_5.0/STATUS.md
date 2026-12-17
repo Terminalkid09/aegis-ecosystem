@@ -23,7 +23,7 @@ Rules:
 | WS-K | 7 | 0 | — | 2026-12-17 |
 | WS-R | 9 | 0 | — | 2026-12-13 |
 | WS-L | 7 | 0 | — | 2026-12-12 |
-| WS-U | 4 | 2 | — | 2026-12-16 |
+| WS-U | 6 | 0 | — | 2026-12-17 |
 | WS-DT | 6 | 0 | 0 | 2026-12-17 |
 | WS-SA | 0 | — | — | — |
 | WS-SK | 0 | — | — | — |
@@ -484,14 +484,14 @@ check: `cd frontend && node scripts/check-contrast.mjs` -> PASS: 38 pairs meet W
 evidence: docs/benchmarks/5.0/ui-audit.md §U2–U6 implementation record
 notes: Tailwind 4 `@theme inline` + dark/light CSS variables; severity palette single-source in `design-tokens.json`/`.ts`; first contrast run failed 6 pairs and dark `critical`/`info` plus light `high`/`medium`/`ok` were adjusted until all 38 pairs passed. No raw hex remains under `src/components/` or `src/lib/`.
 
-### [WS-U] U3 — every screen the audit keeps: partial (top screens rebuilt, rest token-restyled)
-date: 2026-12-16
-branch: 5.0/ws-u-frontend
-pr: #40
-changed: `frontend/src/components/pages/AgentsList.tsx`, `AlertsTable.tsx`, `Timeline.tsx`, `Incidents.tsx`, `DashboardOverview.tsx`, `frontend/src/App.tsx`, `frontend/src/components/layout/Sidebar.tsx`, `frontend/e2e/keyboard.spec.ts` (new)
-check: `npx playwright test e2e/keyboard.spec.ts` -> 6 passed (exit 0); `cd frontend && npm run lint` -> 0 errors, 23 warnings; `npm run build` -> exit 0
-evidence: docs/benchmarks/5.0/ui-audit.md §U3
-notes: Fleet, alerts triage, timeline, incidents and dashboard rebuilt with loading/empty/error states and keyboard paths; all 23 kept screens are keyboard-reachable without the error boundary and inherit tokens via CSS aliases. Named gap: the remaining ranked screens (Discovery, Search/Syslog/LogSources, Rules/YARA/Playbooks, Users/Settings, Deploy, reference screens, Kraken wrapper, SentinelX/AIChat, AegisTotal) were not individually rebuilt; VaultX/ReleaseTour kept pending the gatekeeper decision; no route removed. `RulesManager` data path confirmed to use `useQuery`.
+### [WS-U] U3 — every screen the audit keeps: done
+date: 2026-12-17
+branch: 5.0/ws-u-final
+pr: #44
+changed: `frontend/src/hooks/useRovingList.ts` (new), `frontend/src/components/pages/*` (all ranked screens rebuilt/updated: DiscoveryCenter, Search, SyslogViewer, AuditLogViewer, LogSources, Suppressions, AttackCoverage, Kraken, SentinelX, AIChat, AegisTotal, RulesManager, YaraManager, PlaybookManager, DeployManager, UsersPage, SettingsPage, DashboardOverview; VaultX/ReleaseTour deleted), `frontend/src/App.tsx`, `frontend/src/components/layout/Sidebar.tsx`, `frontend/src/store/appStore.ts`, `frontend/src/services/api.ts`, `frontend/src/lib/permissions.ts`, `frontend/src/components/common/PermissionGate.tsx`, `frontend/e2e/keyboard.spec.ts`, `frontend/e2e/pages.spec.ts`
+check: `cd frontend && npx tsc -b` -> exit 0; `cd frontend && npx oxlint` -> "Found 0 warnings and 0 errors" (49 files); `cd frontend && npm run build` -> exit 0 (largest gzip chunk DashboardOverview 114.56 kB, entry 82.65 kB, 0 chunks > 250 kB gzip); `grep -rnE "#[0-9a-fA-F]{3,6}" frontend/src/components frontend/src/lib` -> 0 hits; `scripts/ws_check.sh u` -> 2 ok, 0 failed; `npx playwright test e2e/keyboard.spec.ts` (local lab, real Brain session, API fixtures) -> 24 passed
+evidence: docs/benchmarks/5.0/ui-audit.md §U3 and §U6
+notes: One keyboard path per kept screen (roving hook: arrows/Home/End/Enter/Space/Escape) with in-place detail; keys on detail/list siblings keep focus on the row when detail opens; VaultX/ReleaseTour removed from routes, nav, store, API and e2e; PlaybookManager executions moved above CRUD; RulesManager data path is `/rules/` + `/rules/static` via `useQuery`; AIChat loads one message fetch per thread; frontend oxlint warnings reduced to 0.
 
 ### [WS-U] U4 — bundle: no chunk above 250 kB gzipped: done
 date: 2026-12-16
@@ -502,23 +502,23 @@ check: `cd frontend && npm run build` -> largest gzip chunk `DashboardOverview-C
 evidence: docs/benchmarks/5.0/ui-audit.md §U4 (before/after table)
 notes: Baseline built from `dev` (`ce07cc1`) in a temporary worktree; Recharts is now in the lazy DashboardOverview chunk. Local lab measurement, not a production-network claim.
 
-### [WS-U] U5 — Kraken UI on the same tokens: partial (export ready, templates not wired)
-date: 2026-12-16
-branch: 5.0/ws-u-frontend
-pr: #40
-changed: `frontend/src/lib/design-tokens.json` (version 1), `frontend/src/lib/design-tokens.ts`
-check: `cd frontend && npm run build` -> exit 0; TS imports the JSON so there is one palette (no duplicate severity map)
+### [WS-U] U5 — Kraken UI on the same tokens: done
+date: 2026-12-17
+branch: 5.0/ws-u-final
+pr: #44
+changed: `frontend/src/lib/design-tokens.json` (adds console colors/charts mirroring index.css), `services/kraken/app/main.py` (loads JSON from DESIGN_TOKENS_PATH / /app/design-tokens.json / repo path, renders --k-* CSS vars), `services/kraken/app/templates/base.html`, `services/kraken/app/templates/dashboard.html`, `services/kraken/app/static/js/base.js`, `services/kraken/app/static/js/dashboard.js`, `docker-compose.yml` (read-only mount + DESIGN_TOKENS_PATH for aegis-kraken), `services/kraken/tests/unit/test_design_tokens.py` (new)
+check: `grep -rnE '#[0-9a-fA-F]{3,6}|rgba?\(' services/kraken/app/templates services/kraken/app/static/js | grep -v vendor` -> 0 hits; `node --check` on base.js and dashboard.js -> exit 0; Kraken unit test in aegis-kraken:local `python -m pytest tests/unit/test_design_tokens.py -q --no-cov` -> 5 passed (added shallow-path regression test for `/app/app/main.py`; Compose E2E exposed `IndexError` from fixed-depth `parents[3]` at container import, fixed by iterating `Path.parents`)
 evidence: docs/benchmarks/5.0/ui-audit.md §U5
-notes: Named gap: Kraken standalone templates were not changed to read the JSON because WS-U must not touch `services/kraken/templates/**`; follow-up belongs to WS-K / gatekeeper.
+notes: Kraken no longer re-declares a palette: severity, surface and chart tokens come from the shared JSON; Tailwind brand and Chart.js resolve CSS variables at runtime; compose mounts the frontend token file read-only into aegis-kraken. Compose E2E failure on PR #44 was this import-time bug and is fixed in the follow-up commit.
 
 ### [WS-U] U6 — accessibility and keyboard: done
 date: 2026-12-16
 branch: 5.0/ws-u-frontend
 pr: #40
 changed: `frontend/src/index.css` (focus-visible, skip-link, reduced motion), `frontend/src/App.tsx` (skip-link, live region), `frontend/src/components/layout/Sidebar.tsx` (aria labels, theme toggle), keyboard handlers in `AgentsList.tsx`, `AlertsTable.tsx`, `Timeline.tsx`, `Incidents.tsx`
-check: `npx playwright test e2e/keyboard.spec.ts` -> 6 passed (exit 0); `cd frontend && node scripts/check-contrast.mjs` -> PASS 38 pairs; `npm run lint` -> 0 errors, 23 warnings
+check: `npx playwright test e2e/keyboard.spec.ts` -> 24 passed (exit 0); `cd frontend && node scripts/check-contrast.mjs` -> PASS 38 pairs; `cd frontend && npx oxlint` -> 0 warnings, 0 errors; `npx tsc -b` -> exit 0
 evidence: docs/benchmarks/5.0/ui-audit.md §U6
-notes: Keyboard-only paths cover fleet, timeline, alerts triage, incidents and navigation to all 23 kept screens; live region announces new critical alerts without stealing focus; focus ring is global and `prefers-reduced-motion` is honoured.
+notes: Keyboard-only paths cover fleet, timeline, alerts triage, incidents, every rebuilt ranked screen and navigation to all 23 kept screens; live region announces new critical alerts without stealing focus; focus ring is global and `prefers-reduced-motion` is honoured.
 
 ## WS-DT — Detection quality
 

@@ -116,27 +116,41 @@ Measured on this branch; commands were run from `frontend/` unless noted.
   failed 6 pairs; dark `critical`/`info` and light `high`/`medium`/`ok` were
   adjusted until the gate passed.
 
-### U3 — screens rebuilt (partial, gap named)
+### U3 — every screen the audit keeps (VaultX and ReleaseTour removed)
 
-Rebuilt in the U1 order: `AgentsList` (fleet summary, coverage badges, `/`
-search, Enter selects the first primary action, always-visible labelled
-actions), `AlertsTable` (roving tabindex, Enter reads, R resolves, U undoes,
-Undo banner, filters with `aria-pressed`), `Timeline` (shared severity
-tokens, virtualised listbox, arrows/Home/End/Enter/Escape, in-place detail
-panel showing host and IP), `Incidents` (expand, status buttons, assignee
-selector, undo status change) and `DashboardOverview` (raw hex removed,
-charts use `--chart-*` tokens). Loading, empty and error states were added or
-kept on these screens; permission gates remain in place.
+All 23 kept screens now have a keyboard path with a shared roving-tabindex
+hook (`frontend/src/hooks/useRovingList.ts`: arrows/Home/End move focus,
+Enter/Space activates, Escape closes the detail) and keep loading, empty and
+error states. Dashboard posture cards open Alerts/Endpoints; every table or
+card list keeps the focused row when the detail panel opens (stable keys for
+detail/list siblings, verified by Playwright focus assertions).
 
-All other kept screens inherit the token palette through the CSS aliases and
-`index.css` (no raw hex remains anywhere under `src/components/`), and the
-keyboard spec reaches every one of the 23 kept screens without the error
-boundary. **Named gap:** the remaining ranked screens (Discovery, Search /
-Syslog / LogSources, Rules / YARA / Playbooks, Users / Settings, Deploy,
-reference screens, Kraken wrapper, SentinelX / AIChat, AegisTotal) were not
-individually rebuilt in this pass; VaultX and ReleaseTour were kept pending
-the gatekeeper's removal/demotion decision, and no route was removed.
-`RulesManager`'s data path was confirmed to use `useQuery` (not missing).
+- Ranked rebuilds added after the first pass: `DiscoveryCenter` (hosts list,
+  confidence labels, deployment plan with Enter), `Search` (row navigation,
+  Enter expands event JSON, Esc closes), `SyslogViewer` / `AuditLogViewer` /
+  `Suppressions` / `AttackCoverage` (roving rows + in-place detail, Esc),
+  `LogSources` (source table before forms, source detail),
+  `RulesManager` (tab roving + rule detail; data path confirmed on
+  `/rules/` and `/rules/static` via `useQuery`), `YaraManager` (rule list +
+  detail, feed status with `bundle_version`), `PlaybookManager` (Recent
+  Executions moved before Active Playbooks, detail + Esc),
+  `DeployManager` (job detail, inline Confirm/Cancel for token revoke),
+  `UsersPage` (role matrix table, Enter focuses the role select),
+  `SettingsPage` (section nav tab roving + scroll to section),
+  `Kraken` (event detail), `SentinelX` (history roving loads target),
+  `AIChat` (thread roving, one message fetch per thread), `AegisTotal`
+  (report roving, Enter opens report, Esc closes).
+- Removed per the U1 audit: `VaultX.tsx` and `ReleaseTour.tsx` deleted, with
+  their lazy imports/routes, sidebar entries, `Page` union members, API
+  clients and Playwright references; no route or query remains.
+- Checks (branch `5.0/ws-u-final`): `npx tsc -b` -> exit 0;
+  `npx oxlint` -> 0 warnings, 0 errors (49 files); `npm run build` -> exit 0
+  (largest gzip chunk `DashboardOverview` 114.56 kB, entry 82.65 kB, 0 chunks
+  above 250 kB gzip); raw-hex grep under `src/components/` and `src/lib/` ->
+  0 hits; `npx playwright test e2e/keyboard.spec.ts` against the local lab ->
+  **24 passed** (setup + 23 keyboard paths, one per kept screen, including
+  fleet, timeline, alerts, incidents, all rebuilt screens and navigation to
+  every kept screen).
 
 ### U4 — bundle and first paint
 
@@ -156,13 +170,27 @@ entry route, 3 runs, median reported. Baseline was built from `dev`
 This is a local lab measurement, not a production-network claim. Recharts is
 now in the lazy `DashboardOverview` chunk, outside the initial route.
 
-### U5 — shared tokens with Kraken (partial, gap named)
+### U5 — shared tokens with Kraken
 
-`src/lib/design-tokens.json` (version 1) and `src/lib/design-tokens.ts` are
-the versioned export; the TS module imports the JSON so there is one palette.
-**Named gap:** Kraken's standalone templates were not wired to read the JSON
-because WS-U must not touch `services/kraken/templates/**`; that follow-up
-belongs to WS-K / the gatekeeper.
+`src/lib/design-tokens.json` (version 1) stays the single source; it now also
+carries the console surface/chart tokens (`colors`, `charts`) that mirror
+`src/index.css`, and `services/kraken/app/main.py` loads the JSON at startup
+(`DESIGN_TOKENS_PATH`, compose mount `/app/design-tokens.json`, or the repo
+path for source checkouts) and renders `:root { --k-severity-*,
+--k-primary, --k-card, --k-border, --k-chart-* ... }` from it. Kraken's
+`base.html` / `dashboard.html` use those variables, `base.js` maps Tailwind
+`brand` to `hsl(var(--k-primary))`, and `dashboard.js` resolves chart colours
+from `--k-chart-*` / `--k-chart-axis` via `getComputedStyle` (no local hex
+palette). `docker-compose.yml` mounts the JSON read-only into `aegis-kraken`
+and sets `DESIGN_TOKENS_PATH=/app/design-tokens.json`.
+
+Checks: grep `#[0-9a-fA-F]{3,6}|rgba?\(` over
+`services/kraken/app/templates` and `services/kraken/app/static/js` -> 0 hits;
+`node --check` on both changed JS files -> exit 0; Kraken unit tests
+`tests/unit/test_design_tokens.py` (in `aegis-kraken:local`) -> 4 passed
+(tokens match the frontend export, CSS exposes severity/surface/chart
+variables, templates/JS contain no local palette, `DESIGN_TOKENS_PATH`
+override is honoured).
 
 ### U6 — accessibility and keyboard
 
@@ -171,9 +199,13 @@ belongs to WS-K / the gatekeeper.
   controls, and a `role="status" aria-live="assertive"` live region in
   `App.tsx` for newly arrived critical alerts.
 - `npx playwright test e2e/keyboard.spec.ts` against the local lab (Vite dev
-  server + real Brain session, API fixtures for the deep paths) -> **6 passed**:
+  server + real Brain session, API fixtures for the deep paths) -> **24 passed**:
   fleet `/` search -> Enter isolate; timeline arrows/Enter/Escape; alerts
-  arrows/Enter/R/U with undo; incidents expand/assign/status/undo; keyboard
-  navigation across all 23 kept screens.
-- `npm run lint` -> 0 errors, 23 warnings (baseline 26 warnings);
+  arrows/Enter/R/U with undo; incidents expand/assign/status/undo; one
+  keyboard path per rebuilt ranked screen (dashboard, discovery, search,
+  syslog, log sources, rules, yara, playbooks, deploy, users, settings,
+  coverage, suppressions, audit, kraken, sentinelx, ai chat, aegis total) and
+  keyboard navigation across all 23 kept screens. Focus is kept on the row
+  when an inline detail opens.
+- `npx oxlint` -> 0 warnings, 0 errors (49 files); `npx tsc -b` -> exit 0;
   `npm run build` -> exit 0.

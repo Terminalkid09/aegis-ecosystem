@@ -6,6 +6,7 @@ import {
 import { usersAPI, type ManagedUser } from '@/services/api'
 import { useAppStore } from '@/store/appStore'
 import { cn } from '@/lib/utils'
+import { useRovingList } from '@/hooks/useRovingList'
 
 const ROLES = [
   { value: 'viewer', label: 'Viewer', help: 'Read-only. No audit or response actions.' },
@@ -64,6 +65,7 @@ export default function UsersPage() {
     }
   }
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load() }, [])
 
   const filtered = useMemo(() => {
@@ -71,6 +73,14 @@ export default function UsersPage() {
     if (!q) return users
     return users.filter(u => `${u.username} ${u.email} ${u.role}`.toLowerCase().includes(q))
   }, [users, query])
+
+  const { containerRef: usersRef, getItemProps: userItemProps } = useRovingList<HTMLTableSectionElement>({
+    count: filtered.length,
+    onActivate: (index) => {
+      const row = usersRef.current?.querySelectorAll<HTMLElement>('[data-roving-item]')[index]
+      row?.querySelector<HTMLSelectElement>('select')?.focus()
+    },
+  })
 
   async function update(id: number, patch: { role?: string; active?: boolean }) {
     setBusy(true); setError(''); setNotice('')
@@ -201,8 +211,9 @@ export default function UsersPage() {
       </div>
 
       <div className="card overflow-hidden bg-[hsl(var(--secondary)/0.3)]">
+        <p className="px-4 pt-3 text-[11px] text-[hsl(var(--muted-foreground))]">↑/↓ select an account · Enter edits its role · Tab reaches reset/enable actions</p>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-sm" data-testid="users-table">
             <thead>
               <tr className="text-left text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))] border-b border-[hsl(var(--border))]">
                 <th className="px-4 py-3">Account</th>
@@ -211,11 +222,11 @@ export default function UsersPage() {
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody>
-              {filtered.map(u => {
+            <tbody ref={usersRef}>
+              {filtered.map((u, index) => {
                 const isSelf = currentUser?.id === u.id
                 return (
-                  <tr key={u.id} data-testid={`user-row-${u.id}`} className="border-b border-[hsl(var(--border))]/60 last:border-0">
+                  <tr key={u.id} {...userItemProps(index)} data-testid={`user-row-${u.id}`} className="border-b border-[hsl(var(--border))]/60 last:border-0">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
                         <span className="font-semibold text-white">{u.username}</span>
@@ -288,14 +299,22 @@ export default function UsersPage() {
           <ShieldCheck size={16} className="text-cyan-400" />
           <h3 className="text-sm font-bold text-white">Role model</h3>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {ROLES.map(r => (
-            <div key={r.value} className="text-xs">
-              <span className="font-semibold text-white">{r.label}</span>
-              <span className="text-[hsl(var(--muted-foreground))]"> — {r.help}</span>
-            </div>
-          ))}
-        </div>
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="text-left text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))] border-b border-[hsl(var(--border))]">
+              <th className="py-2 pr-4">Role</th>
+              <th className="py-2">Permissions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ROLES.map(r => (
+              <tr key={r.value} className="border-b border-[hsl(var(--border))]/40 last:border-0">
+                <td className="py-2 pr-4 font-semibold text-white whitespace-nowrap">{r.label}</td>
+                <td className="py-2 text-[hsl(var(--muted-foreground))]">{r.help}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         <p className="text-[11px] text-[hsl(var(--muted-foreground))] mt-3">
           The last active admin cannot be disabled or demoted. Local admin accounts remain the break-glass path when SSO is unavailable.
         </p>

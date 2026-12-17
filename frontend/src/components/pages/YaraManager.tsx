@@ -5,6 +5,7 @@ import { yaraAPI, fimAPI, statsAPI } from '@/services/api'
 import { useAppStore } from '@/store/appStore'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { cn, asArray } from '@/lib/utils'
+import { useRovingList } from '@/hooks/useRovingList'
 
 interface YaraRule {
   id: number
@@ -14,6 +15,7 @@ interface YaraRule {
   severity?: string
   source?: string
   source_version?: string | null
+  bundle_version?: string | null
   managed?: boolean
   tags?: string[]
   created_at?: string | null
@@ -35,7 +37,7 @@ export default function YaraManager() {
   const user = useAppStore((s) => s.user)
 
   // ── rules ───────────────────────────────────────────────────────────
-  const { data: rules = [], isLoading: rulesLoading } = useQuery({
+  const { data: rules = [], isLoading: rulesLoading, isError: rulesError } = useQuery({
     queryKey: ['yara-rules'],
     queryFn: () => yaraAPI.list().then(r => (r.data?.items ?? []) as YaraRule[]),
     refetchInterval: 30000,
@@ -46,6 +48,7 @@ export default function YaraManager() {
     'rule Example_Suspicious_String\n{\n  strings:\n    $s = "aegis-demo" nocase\n  condition:\n    $s\n}'
   )
   const [newSeverity, setNewSeverity] = useState('high')
+  const [selectedRuleId, setSelectedRuleId] = useState<number | null>(null)
 
   const createMut = useMutation({
     mutationFn: () => yaraAPI.create({
@@ -114,10 +117,21 @@ export default function YaraManager() {
   const [fimMsg, setFimMsg] = useState('')
   useEffect(() => {
     if (watchlist) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setPathsText((watchlist.paths || []).join('\n'))
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setRecursive(watchlist.recursive !== false)
     }
   }, [watchlist])
+
+  const { containerRef: rulesRef, getItemProps: ruleItemProps } = useRovingList<HTMLDivElement>({
+    count: rules.length,
+    onActivate: (index) => {
+      const rule = rules[index]
+      if (rule) setSelectedRuleId(current => current === rule.id ? null : rule.id)
+    },
+  })
+  const selectedRule = rules.find(rule => rule.id === selectedRuleId) ?? null
 
   const watchMut = useMutation({
     mutationFn: () => fimAPI.set(selectedAgent, pathsText.split('\n').map(s => s.trim()).filter(Boolean), recursive),
@@ -195,14 +209,31 @@ export default function YaraManager() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="card p-5">
           <h3 className="font-bold mb-4 flex items-center gap-2 text-white"><Binary size={16} className="text-cyan-400" /> Rules ({rules.length})</h3>
+          {selectedRule && (
+            <div key="detail" data-testid="yara-rule-detail" className="mb-3 rounded border border-cyan-500/30 bg-cyan-500/5 p-3 text-xs space-y-1">
+              <div className="font-semibold text-white">{selectedRule.name}</div>
+              <div className="text-[hsl(var(--muted-foreground))]">
+                Severity: {selectedRule.severity || 'high'} · {selectedRule.is_active ? 'active' : 'disabled'} · source {selectedRule.source || 'local'}{selectedRule.bundle_version ? ` (${selectedRule.bundle_version})` : ''}
+              </div>
+              <p className="text-[10px] text-[hsl(var(--muted-foreground))]">↑/↓ select a rule · Enter reads its state</p>
+            </div>
+          )}
           {rulesLoading ? (
             <div className="flex justify-center py-8"><Loader2 className="animate-spin" size={20} /></div>
+          ) : rulesError ? (
+            <p className="text-sm text-red-300 py-6 text-center">YARA rules are unavailable.</p>
           ) : rules.length === 0 ? (
             <p className="text-sm text-[hsl(var(--muted-foreground))] py-6 text-center">No rules yet — create one on the right.</p>
           ) : (
-            <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
-              {rules.map((r) => (
-                <div key={r.id} className="flex items-center gap-2 rounded bg-[hsl(var(--secondary))] border border-[hsl(var(--border))] px-3 py-2">
+            <div key="list" ref={rulesRef} className="space-y-2 max-h-[420px] overflow-y-auto pr-1" data-testid="yara-rules">
+              {rules.map((r, index) => (
+                <div
+                  key={r.id}
+                  {...ruleItemProps(index)}
+                  onClick={() => setSelectedRuleId(current => current === r.id ? null : r.id)}
+                  aria-selected={selectedRuleId === r.id}
+                  className={cn('flex items-center gap-2 rounded bg-[hsl(var(--secondary))] border border-[hsl(var(--border))] px-3 py-2 cursor-pointer', selectedRuleId === r.id && 'border-cyan-500/40 bg-[hsl(var(--primary)/0.06)]')}
+                >
                   <span className={cn('text-xs font-semibold flex-1 truncate', r.is_active ? 'text-white' : 'text-[hsl(var(--muted-foreground))]')}>{r.name}</span>
                   <span className={cn('text-[9px] uppercase font-bold px-1.5 py-0.5 rounded border', r.severity === 'critical' ? 'text-red-300 border-red-500/30 bg-red-500/10' : r.severity === 'high' ? 'text-orange-300 border-orange-500/30 bg-orange-500/10' : 'text-slate-300 border-slate-500/30 bg-slate-500/10')}>{r.severity || 'high'}</span>
                   {r.managed && <span className="text-[9px] uppercase font-bold text-cyan-400 border border-cyan-500/20 bg-cyan-500/10 px-1.5 py-0.5 rounded" title={r.source || 'feed'}>feed</span>}

@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Network, Search, Play, RefreshCcw, ShieldCheck, Terminal, Upload, Wifi, Monitor, Smartphone, Info, X } from 'lucide-react'
 import { discoveryAPI, agentsAPI } from '@/services/api'
 import { useAppStore } from '@/store/appStore'
 import { cn } from '@/lib/utils'
+import { useRovingList } from '@/hooks/useRovingList'
 
 export default function DiscoveryCenter() {
   const qc = useQueryClient()
@@ -24,7 +25,7 @@ export default function DiscoveryCenter() {
   const [plan, setPlan] = useState<any>(null)
 
   // Queries
-  const { data: hosts = [], isLoading: loadingHosts } = useQuery({
+  const { data: hosts = [], isLoading: loadingHosts, isError: hostsError } = useQuery({
     queryKey: ['discovery-hosts'],
     queryFn: () => discoveryAPI.getHosts().then(r => r.data.items || []),
     refetchInterval: 15000,
@@ -40,12 +41,7 @@ export default function DiscoveryCenter() {
     queryFn: () => agentsAPI.getAgents({ active_only: true }).then(r => r.data || []),
   })
 
-  // Set default agent when agents load
-  useEffect(() => {
-    if (agents.length > 0 && !selectedAgentId) {
-      setSelectedAgentId(agents[0].agent_id)
-    }
-  }, [agents, selectedAgentId])
+  const effectiveAgentId = selectedAgentId || agents[0]?.agent_id || ''
 
   // Mutations
   const scanMut = useMutation({
@@ -58,7 +54,7 @@ export default function DiscoveryCenter() {
   })
 
   const scanViaAgentMut = useMutation({
-    mutationFn: () => discoveryAPI.scanViaAgent(selectedAgentId, { cidr, ports: [22, 80, 135, 139, 443, 445, 3389, 8000, 8080], probe_timeout: probeTimeout }),
+    mutationFn: () => discoveryAPI.scanViaAgent(effectiveAgentId, { cidr, ports: [22, 80, 135, 139, 443, 445, 3389, 8000, 8080], probe_timeout: probeTimeout }),
     onSuccess: () => {
       setMsg(`Scan command sent to agent. Results will populate shortly via polling.`)
     },
@@ -133,6 +129,16 @@ export default function DiscoveryCenter() {
     onError: (e: any) => setMsg(e?.response?.data?.detail || 'Failed to generate plan.')
   })
 
+  const hostList = hosts as { ip_address: string; hostname?: string; status?: string; os_guess?: string; os_confidence?: number; mac_address?: string; vendor?: string; open_ports?: number[] }[]
+  const { containerRef: hostsRef, getItemProps: hostItemProps } = useRovingList<HTMLTableSectionElement>({
+    count: hostList.length,
+    onActivate: (index) => {
+      const host = hostList[index]
+      if (host) planMut.mutate(host)
+    },
+    onEscape: () => { setPlan(null); setDeployModal(null) },
+  })
+
   // Handlers
   const toggleSelect = (ip: string) => {
     const next = new Set(selectedHosts)
@@ -169,7 +175,14 @@ export default function DiscoveryCenter() {
         </div>
       </div>
 
-      {msg && <div className="rounded-lg border border-cyan-500/20 bg-cyan-500/10 px-4 py-3 text-sm text-cyan-400 animate-fade-in">{msg}</div>}
+      {msg && <div role="status" className="rounded-lg border border-cyan-500/20 bg-cyan-500/10 px-4 py-3 text-sm text-cyan-400 animate-fade-in">{msg}</div>}
+
+      <div data-testid="discovery-summary" className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="card p-3"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Discovered hosts</p><p className="text-xl font-bold text-white mt-1">{hostList.length}</p></div>
+        <div className="card p-3"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Reachable</p><p className="text-xl font-bold text-emerald-400 mt-1">{hostList.filter(h => h.status === 'reachable').length}</p></div>
+        <div className="card p-3"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Active agents</p><p className="text-xl font-bold text-cyan-400 mt-1">{agents.length}</p></div>
+        <div className="card p-3"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Selected for deploy</p><p className="text-xl font-bold text-purple-400 mt-1">{selectedHosts.size}</p></div>
+      </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         {/* Scan Panel */}
@@ -183,11 +196,11 @@ export default function DiscoveryCenter() {
           <div className="border-t border-[hsl(var(--border))] pt-3 space-y-2">
             <p className="text-[10px] uppercase font-semibold text-[hsl(var(--muted-foreground))]">Scan via agent (from host network):</p>
             <div className="flex gap-2">
-              <select value={selectedAgentId} onChange={e => setSelectedAgentId(e.target.value)} className="input font-mono text-xs flex-1">
+              <select value={effectiveAgentId} onChange={e => setSelectedAgentId(e.target.value)} className="input font-mono text-xs flex-1">
                 <option value="">Select active agent...</option>
                 {agents.map((a: any) => <option key={a.agent_id} value={a.agent_id}>{a.hostname || a.agent_id.slice(0,12)}</option>)}
               </select>
-              <button disabled={scanViaAgentMut.isPending || !selectedAgentId} onClick={() => scanViaAgentMut.mutate()} className="btn btn-primary bg-purple-600 hover:bg-purple-500 border-purple-500 px-3">
+              <button disabled={scanViaAgentMut.isPending || !effectiveAgentId} onClick={() => scanViaAgentMut.mutate()} className="btn btn-primary bg-purple-600 hover:bg-purple-500 border-purple-500 px-3">
                 <Search size={14}/>
               </button>
             </div>
@@ -281,6 +294,7 @@ export default function DiscoveryCenter() {
       <div className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-[hsl(var(--border))] bg-[hsl(var(--secondary))]">
           <span className="text-xs font-bold text-white">{selectedHosts.size} selected</span>
+          <span className="text-[11px] text-[hsl(var(--muted-foreground))]">↑/↓ select a host · Enter builds the deployment plan · Esc closes</span>
           <button
             disabled={selectedHosts.size === 0}
             onClick={handleMassDeploy}
@@ -292,7 +306,7 @@ export default function DiscoveryCenter() {
         </div>
         
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full text-left text-sm" data-testid="discovery-hosts">
             <thead className="bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider">
               <tr>
                 <th className="p-3 w-10"><input type="checkbox" className="rounded border-[hsl(var(--border))] bg-transparent" checked={hosts.length > 0 && selectedHosts.size === hosts.length} onChange={toggleAll} /></th>
@@ -304,16 +318,26 @@ export default function DiscoveryCenter() {
                 <th className="p-3 font-medium text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[hsl(var(--border))]">
+            <tbody ref={hostsRef} className="divide-y divide-[hsl(var(--border))]">
               {loadingHosts ? (
                 <tr><td colSpan={7} className="p-8 text-center text-[hsl(var(--muted-foreground))]">Loading discovery data...</td></tr>
-              ) : hosts.length === 0 ? (
+              ) : hostsError ? (
+                <tr><td colSpan={7} className="p-8 text-center text-red-300">Discovery hosts are unavailable.</td></tr>
+              ) : hostList.length === 0 ? (
                 <tr><td colSpan={7} className="p-8 text-center text-[hsl(var(--muted-foreground))] italic">No discovered hosts yet. Run a scan.</td></tr>
               ) : (
-                (hosts as any[]).map(host => {
+                hostList.map((host, index) => {
                   const OSIcon = host.os_guess?.includes('windows') ? Monitor : host.os_guess?.includes('android') ? Smartphone : Wifi
+                  const confidence = host.os_confidence ?? 0
+                  const confidenceLabel = confidence >= 80 ? 'high' : confidence >= 50 ? 'medium' : 'low'
+                  const isPlanned = plan?.ip_address === host.ip_address
                   return (
-                    <tr key={host.ip_address} className={cn('hover:bg-[hsl(var(--secondary)/50)] transition-colors', selectedHosts.has(host.ip_address) && 'bg-[hsl(var(--primary)/0.05)]')}>
+                    <tr
+                      key={host.ip_address}
+                      {...hostItemProps(index)}
+                      aria-selected={isPlanned}
+                      className={cn('hover:bg-[hsl(var(--secondary)/50)] transition-colors', selectedHosts.has(host.ip_address) && 'bg-[hsl(var(--primary)/0.05)]', isPlanned && 'bg-[hsl(var(--primary)/0.08)]')}
+                    >
                       <td className="p-3"><input type="checkbox" className="rounded border-[hsl(var(--border))] bg-transparent" checked={selectedHosts.has(host.ip_address)} onChange={() => toggleSelect(host.ip_address)} /></td>
                       <td className="p-3">
                         <div className="font-mono text-cyan-400 font-semibold">{host.ip_address}</div>
@@ -327,7 +351,15 @@ export default function DiscoveryCenter() {
                         <span className={cn('px-2 py-0.5 rounded text-[9px] uppercase font-bold border', host.status === 'reachable' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-slate-500/10 text-slate-400 border-slate-500/20')}>{host.status}</span>
                       </td>
                       <td className="p-3 text-xs text-white">
-                        {host.os_guess || 'unknown'} {host.os_confidence && <span className="text-[hsl(var(--muted-foreground))] ml-1">({host.os_confidence}%)</span>}
+                        {host.os_guess || 'unknown'}
+                        {host.os_confidence ? (
+                          <span className={cn('ml-1 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase border',
+                            confidenceLabel === 'high' ? 'text-emerald-400 border-emerald-500/20 bg-emerald-500/10' :
+                            confidenceLabel === 'medium' ? 'text-yellow-400 border-yellow-500/20 bg-yellow-500/10' :
+                            'text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))]')} title={`OS guess confidence: ${host.os_confidence}%`}>
+                            {confidenceLabel} {host.os_confidence}%
+                          </span>
+                        ) : null}
                       </td>
                       <td className="p-3 font-mono text-[10px] text-[hsl(var(--muted-foreground))] max-w-[120px] truncate" title={(host.open_ports || []).join(', ')}>
                         {(host.open_ports || []).join(', ') || '—'}

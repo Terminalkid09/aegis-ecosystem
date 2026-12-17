@@ -445,6 +445,7 @@ services:
     environment:
       DEBUG: "false"
       PUBLIC_BASE_PATH: /kraken
+      DESIGN_TOKENS_PATH: /app/design-tokens.json
       SECRET_KEY: ${KRAKEN_SECRET_KEY:?KRAKEN_SECRET_KEY must be set for the kraken profile}
       INTERNAL_API_KEY: ${KRAKEN_INTERNAL_API_KEY:?KRAKEN_INTERNAL_API_KEY must be set for the kraken profile}
       ALLOW_REGISTRATION: "false"
@@ -489,6 +490,7 @@ services:
       AEGIS_OUTBOX_STALE_AFTER_S: ${AEGIS_OUTBOX_STALE_AFTER_S:-300}
     volumes:
       - kraken_data:/app/data
+      - ./frontend/src/lib/design-tokens.json:/app/design-tokens.json:ro
     depends_on:
       aegis-kraken-init:
         condition: service_completed_successfully

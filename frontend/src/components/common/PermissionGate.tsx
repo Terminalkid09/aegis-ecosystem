@@ -2,15 +2,6 @@ import type { ReactNode } from 'react'
 import { hasAnyPerm, minRoleLabel } from '@/lib/permissions'
 import { useAppStore } from '@/store/appStore'
 
-/**
- * Hook: `const can = useCan('respond', 'triage')` — basta uno dei permessi.
- * Specchia `require_perm` del backend (OR-semantics).
- */
-export function useCan(...perms: string[]): boolean {
-  const user = useAppStore((s) => s.user)
-  return hasAnyPerm(user?.role, ...perms)
-}
-
 interface PermissionGateProps {
   perms: string[]
   children: ReactNode

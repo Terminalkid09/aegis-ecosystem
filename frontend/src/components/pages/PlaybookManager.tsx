@@ -4,12 +4,15 @@ import { Play, Trash2, Plus, Activity, BookOpen, AlertCircle, CheckCircle2, XCir
 import { playbookAPI } from '@/services/api'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { cn } from '@/lib/utils'
+import { useRovingList } from '@/hooks/useRovingList'
 
 const ACTION_TYPES = ['webhook', 'block_ip', 'kill_process', 'isolate_host']
 
 export default function PlaybookManager() {
   const qc = useQueryClient()
   const [showForm, setShowForm] = useState(false)
+  const [formError, setFormError] = useState('')
+  const [selectedExecutionId, setSelectedExecutionId] = useState<number | null>(null)
   const [form, setForm] = useState({
     name: '', description: '', trigger_severity: '', trigger_event_type: '',
     trigger_process_name: '', is_active: true,
@@ -43,19 +46,31 @@ export default function PlaybookManager() {
 
   const handleCreate = () => {
     try {
+      setFormError('')
       const payload = {
         ...form,
         actions: form.actions.map((a) => ({ ...a, params: JSON.parse(a.params || '{}') })),
       }
       createMut.mutate(payload)
-    } catch (err) {
-      alert("Invalid JSON in params field")
+    } catch {
+      setFormError('Invalid JSON in params field')
     }
   }
 
   const handleDelete = (id: number) => {
     if (confirm('Delete this playbook?')) deleteMut.mutate(id)
   }
+
+  const { containerRef: executionsRef, getItemProps: executionItemProps } = useRovingList<HTMLDivElement>({
+    count: executions.length,
+    onActivate: (index) => {
+      const execution = executions[index] as { id?: number } | undefined
+      const id = execution?.id
+      if (typeof id === 'number') setSelectedExecutionId(current => current === id ? null : id)
+    },
+    onEscape: () => setSelectedExecutionId(null),
+  })
+  const selectedExecution = executions.find((execution: { id: number }) => execution.id === selectedExecutionId) as { id: number; playbook_id?: number; status?: string; alert_id?: number } | undefined
 
   return (
     <div className="space-y-6 animate-slide-in">
@@ -140,14 +155,58 @@ export default function PlaybookManager() {
             </div>
           </div>
           
+          {formError && <p role="alert" className="mt-4 text-xs text-red-400">{formError}</p>}
           <button onClick={handleCreate} disabled={createMut.isPending} className="btn btn-primary bg-cyan-600 hover:bg-cyan-500 w-full mt-6 py-2.5 shadow-cyan-500/20">
             {createMut.isPending ? 'Creating...' : 'Deploy Playbook'}
           </button>
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 card p-5 h-fit">
+      <div className="space-y-6">
+        <div className="card p-5">
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[hsl(var(--muted-foreground))] mb-1 flex items-center gap-2">
+            <Activity size={14} className="text-purple-400" /> Recent Executions
+          </h3>
+          <p className="text-[10px] text-[hsl(var(--muted-foreground))] mb-4">↑/↓ select an execution · Enter reads its outcome · Esc closes</p>
+          {selectedExecution && (
+            <div key="detail" data-testid="playbook-execution-detail" className="mb-3 rounded-lg border border-purple-500/30 bg-purple-500/5 p-3 text-xs space-y-1">
+              <div className="font-mono text-white">Execution #{selectedExecution.id} · Playbook #{selectedExecution.playbook_id ?? '—'}</div>
+              <div className="text-[hsl(var(--muted-foreground))]">Status: <span className="font-bold uppercase text-white">{selectedExecution.status || 'unknown'}</span>{selectedExecution.alert_id ? ` · Alert #${selectedExecution.alert_id}` : ''}</div>
+            </div>
+          )}
+          
+          {loadingExecutions ? (
+            <div className="py-10 text-center text-[hsl(var(--muted-foreground))] italic">Loading executions...</div>
+          ) : executions.length === 0 ? (
+            <div className="py-10 text-center text-[hsl(var(--muted-foreground))] italic border border-dashed border-[hsl(var(--border))] rounded-lg">No executions yet.</div>
+          ) : (
+            <div key="list" ref={executionsRef} className="space-y-2 max-h-[360px] overflow-y-auto pr-2" data-testid="playbook-executions">
+              {executions.map((e: { id: number; playbook_id?: number; status?: string; alert_id?: number }, index: number) => (
+                <div
+                  key={e.id}
+                  {...executionItemProps(index)}
+                  role="button"
+                  onClick={() => setSelectedExecutionId(current => current === e.id ? null : e.id)}
+                  aria-selected={selectedExecutionId === e.id}
+                  className={cn('flex flex-col gap-2 bg-[hsl(var(--secondary))] border border-[hsl(var(--border))] rounded-lg p-3 cursor-pointer', selectedExecutionId === e.id && 'border-purple-500/40 bg-[hsl(var(--primary)/0.06)]')}
+                >
+                  <div className="flex justify-between items-start">
+                    <div className="font-mono text-xs text-white">Playbook #{e.playbook_id}</div>
+                    <div className="flex items-center gap-1.5">
+                      {e.status === 'completed' ? <CheckCircle2 size={12} className="text-emerald-400" /> : e.status === 'failed' ? <XCircle size={12} className="text-red-400" /> : <AlertCircle size={12} className="text-yellow-400" />}
+                      <span className={cn('uppercase text-[9px] font-bold tracking-widest', 
+                        e.status === 'completed' ? 'text-emerald-400' :
+                        e.status === 'failed' ? 'text-red-400' : 'text-yellow-400'
+                      )}>{e.status}</span>
+                    </div>
+                  </div>
+                  {e.alert_id && <div className="text-[10px] text-[hsl(var(--muted-foreground))]">Triggered by Alert <span className="font-mono text-white">#{e.alert_id}</span></div>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="card p-5 h-fit">
           <h3 className="text-xs font-bold uppercase tracking-widest text-[hsl(var(--muted-foreground))] mb-4 flex items-center gap-2">
             <Play size={14} className="text-cyan-400" /> Active Playbooks ({playbooks.length})
           </h3>
@@ -201,35 +260,6 @@ export default function PlaybookManager() {
           )}
         </div>
 
-        <div className="card p-5 h-fit">
-          <h3 className="text-xs font-bold uppercase tracking-widest text-[hsl(var(--muted-foreground))] mb-4 flex items-center gap-2">
-            <Activity size={14} className="text-purple-400" /> Recent Executions
-          </h3>
-          
-          {loadingExecutions ? (
-            <div className="py-10 text-center text-[hsl(var(--muted-foreground))] italic">Loading executions...</div>
-          ) : executions.length === 0 ? (
-            <div className="py-10 text-center text-[hsl(var(--muted-foreground))] italic border border-dashed border-[hsl(var(--border))] rounded-lg">No executions yet.</div>
-          ) : (
-            <div className="space-y-2 max-h-[600px] overflow-y-auto pr-2">
-              {executions.map((e: any) => (
-                <div key={e.id} className="flex flex-col gap-2 bg-[hsl(var(--secondary))] border border-[hsl(var(--border))] rounded-lg p-3">
-                  <div className="flex justify-between items-start">
-                    <div className="font-mono text-xs text-white">Playbook #{e.playbook_id}</div>
-                    <div className="flex items-center gap-1.5">
-                      {e.status === 'completed' ? <CheckCircle2 size={12} className="text-emerald-400" /> : e.status === 'failed' ? <XCircle size={12} className="text-red-400" /> : <AlertCircle size={12} className="text-yellow-400" />}
-                      <span className={cn('uppercase text-[9px] font-bold tracking-widest', 
-                        e.status === 'completed' ? 'text-emerald-400' :
-                        e.status === 'failed' ? 'text-red-400' : 'text-yellow-400'
-                      )}>{e.status}</span>
-                    </div>
-                  </div>
-                  {e.alert_id && <div className="text-[10px] text-[hsl(var(--muted-foreground))]">Triggered by Alert <span className="font-mono text-white">#{e.alert_id}</span></div>}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
       </div>
     </div>
   )

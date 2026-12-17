@@ -3,7 +3,7 @@
 if (window.tailwind) {
   window.tailwind.config = {
     darkMode: 'class',
-    theme: { extend: { colors: { brand: '#6366f1' } } },
+    theme: { extend: { colors: { brand: 'hsl(var(--k-primary))' } } },
   };
 }
 if (localStorage.getItem('theme') !== 'light') {

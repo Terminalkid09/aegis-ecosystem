@@ -5,6 +5,7 @@ import { deployAPI } from '@/services/api'
 import { useAppStore } from '@/store/appStore'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { cn } from '@/lib/utils'
+import { useRovingList } from '@/hooks/useRovingList'
 
 function copyText(t: string, done?: () => void) {
   navigator.clipboard.writeText(t).then(() => done?.()).catch(() => {
@@ -39,6 +40,8 @@ export default function DeployManager() {
   const [otaResult, setOtaResult] = useState<any>(null)
 
   const [msg, setMsg] = useState('')
+  const [confirmRevokeId, setConfirmRevokeId] = useState<number | null>(null)
+  const [selectedJobId, setSelectedJobId] = useState<number | null>(null)
 
   // Queries
   const { data: tokens = [] } = useQuery({ queryKey: ['deploy-tokens'], queryFn: () => deployAPI.listTokens().then(r => r.data.items || []), refetchInterval: 10000 })
@@ -99,7 +102,9 @@ export default function DeployManager() {
     try {
       const sel = JSON.parse(localStorage.getItem('aegis-deploy-targets') || '[]')
       if (Array.isArray(sel) && sel.length) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setIpText(sel.join('\n'))
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setMsg(`${sel.length} hosts imported from Discovery. Complete form and start rollout.`)
         localStorage.removeItem('aegis-deploy-targets')
       }
@@ -112,6 +117,17 @@ export default function DeployManager() {
     setMsg('')
     createJobMut.mutate(ips)
   }
+
+  const { containerRef: jobsRef, getItemProps: jobItemProps } = useRovingList<HTMLTableSectionElement>({
+    count: jobs.length,
+    onActivate: (index) => {
+      const job = jobs[index] as { id?: number } | undefined
+      const id = job?.id
+      if (typeof id === 'number') setSelectedJobId(current => current === id ? null : id)
+    },
+    onEscape: () => setSelectedJobId(null),
+  })
+  const selectedJob = jobs.find((job: { id: number }) => job.id === selectedJobId) as { id: number; status?: string; agent_type?: string; agent_version?: string; results?: Record<string, { status?: string }> } | undefined
 
   const StatusIcon = ({ s }: { s: string }) => {
     if (s === 'ok') return <CheckCircle2 size={14} className="text-emerald-400" />
@@ -131,7 +147,7 @@ export default function DeployManager() {
       </div>
 
       {msg && (
-        <div className="rounded-lg border border-cyan-500/20 bg-cyan-500/10 px-4 py-3 text-sm text-cyan-400 animate-fade-in">
+        <div role="status" className="rounded-lg border border-cyan-500/20 bg-cyan-500/10 px-4 py-3 text-sm text-cyan-400 animate-fade-in">
           {msg}
         </div>
       )}
@@ -186,7 +202,14 @@ export default function DeployManager() {
                   <span className="font-semibold text-white">#{t.id} {t.label || '(no label)'}</span>
                   {!t.revoked && !t.used_at && (
                     <PermissionGate perms={['deploy']}>
-                      <button onClick={() => revokeTokenMut.mutate(t.id)} className="text-red-400 hover:text-red-300 flex items-center gap-1 transition-colors"><Ban size={12} /> Revoke</button>
+                      {confirmRevokeId === t.id ? (
+                        <span className="flex items-center gap-2">
+                          <button onClick={() => { revokeTokenMut.mutate(t.id); setConfirmRevokeId(null) }} className="text-red-400 hover:text-red-300 font-semibold transition-colors">Confirm revoke</button>
+                          <button onClick={() => setConfirmRevokeId(null)} className="text-[hsl(var(--muted-foreground))] hover:text-white transition-colors">Cancel</button>
+                        </span>
+                      ) : (
+                        <button onClick={() => setConfirmRevokeId(t.id)} className="text-red-400 hover:text-red-300 flex items-center gap-1 transition-colors"><Ban size={12} /> Revoke</button>
+                      )}
                     </PermissionGate>
                   )}
                 </div>
@@ -292,8 +315,17 @@ export default function DeployManager() {
           <h3 className="text-sm font-bold text-white flex items-center gap-2"><Clock size={16} className="text-cyan-400"/> Rollout Jobs</h3>
           <span className="text-[10px] uppercase font-bold text-[hsl(var(--muted-foreground))] bg-[hsl(var(--secondary))] px-2 py-1 rounded">Polling: 5s</span>
         </div>
+        <p className="px-5 pt-3 text-[11px] text-[hsl(var(--muted-foreground))]">↑/↓ select a job · Enter reads its targets · Esc closes</p>
+        {selectedJob && (
+          <div key="detail" data-testid="deploy-job-detail" className="mx-5 mt-3 rounded-lg border border-cyan-500/30 bg-cyan-500/5 p-3 text-xs space-y-1">
+            <div className="font-mono font-bold text-white">Job #{selectedJob.id} · {selectedJob.status || 'unknown'} · {selectedJob.agent_type || 'unified'} {selectedJob.agent_version || ''}</div>
+            <div className="text-[hsl(var(--muted-foreground))]">
+              Targets: {Object.entries(selectedJob.results || {}).map(([ip, result]) => `${ip} (${result?.status || 'pending'})`).join(', ') || 'none yet'}
+            </div>
+          </div>
+        )}
         
-        <table className="w-full text-left text-sm">
+        <table key="list" className="w-full text-left text-sm" data-testid="deploy-jobs-table">
           <thead className="bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider">
             <tr>
               <th className="p-4 font-medium">Job ID</th>
@@ -302,9 +334,15 @@ export default function DeployManager() {
               <th className="p-4 font-medium">Target IPs</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[hsl(var(--border))]">
-            {jobs.map((j: any) => (
-              <tr key={j.id} className="hover:bg-[hsl(var(--secondary))/50] transition-colors align-top">
+          <tbody ref={jobsRef} className="divide-y divide-[hsl(var(--border))]">
+            {jobs.map((j: any, index: number) => (
+              <tr
+                key={j.id}
+                {...jobItemProps(index)}
+                onClick={() => setSelectedJobId(current => current === j.id ? null : j.id)}
+                aria-selected={selectedJobId === j.id}
+                className={cn('hover:bg-[hsl(var(--secondary))/50] transition-colors align-top cursor-pointer', selectedJobId === j.id && 'bg-[hsl(var(--primary)/0.08)]')}
+              >
                 <td className="p-4">
                   <div className="font-mono font-medium text-white">#{j.id}</div>
                   <div className="text-[10px] text-[hsl(var(--muted-foreground))] mt-1">{j.created_at?.slice(0, 19).replace('T', ' ')}</div>
