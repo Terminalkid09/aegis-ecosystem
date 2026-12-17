@@ -342,7 +342,9 @@ because the gate is one gate.
 | 9 | 46906337097 | c148b44 (`5.0/w1-removal`) | failure in `Supply Chain` only — Trivy could not fetch its vulnerability DB (`429 Too Many Requests` from `mirror.gcr.io`) before any scan ran. Third occurrence of the same external limit; `ea9adad` answers it with a bounded retry instead of another rerun |
 | 10 | 46908113272 | ea9adad (`5.0/w1-removal`) | success on the first attempt — 13 jobs green, `Supply Chain` and `Compose E2E Gate` green. First run in which the Trivy retry exists |
 
-Consecutive green since the restart: **1** (row 10). Remaining: **19**. Row 7 needed a
+| 11 | 50019667596 | e39452a (`dev`, Wave 2 merge) | success — 13 jobs green including `Compose E2E Gate`; dispatched 2026-12-17T09:22:02Z |
+
+Consecutive green since the restart: **2** (rows 10–11). Remaining: **18**. Row 7 needed a
 rerun and row 9 was a fresh dispatch that went red, both on the same external registry
 limit, so the series restarts at row 10 rather than counting a red row as green.
 `ea9adad` adds the bounded retry that removes the cause: three attempts, and a scan
