@@ -1,6 +1,6 @@
 # Aegis Ecosystem — architecture reference
 
-Status: 2026-12-16, WS-D D2/D5. This is the stable reference promoted from the
+Status: 2026-12-17, WS-D D2/D5. This is the stable reference promoted from the
 dated review in [`archive/ARCH_REVIEW.md`](archive/ARCH_REVIEW.md) and the
 workspace description in
 [`archive/ARCHITECTURE_AEGIS_KRAKEN.md`](archive/ARCHITECTURE_AEGIS_KRAKEN.md).
@@ -17,10 +17,9 @@ database, Redis, sensors and sandbox broker. The only Kraken → Aegis channel
 is the HMAC-signed HTTP outbox; the only Aegis → Kraken channel is delegated
 SSO/UI, not a shared database.
 
-The 4.3 `aegis-link` gateway is legacy: 5.0 removes it (WS-L, PR #36 on the
-5.0 plan) and moves syslog ingestion into the Brain. Until that PR merges,
-`dev` still contains the Link module; the diagrams below show the 5.0 target
-where the generator already removed it.
+The 4.3 `aegis-link` gateway is legacy: 5.0 removed it (WS-L) and moved
+syslog ingestion into the Brain. It is not part of the target architecture and
+the diagrams below no longer draw it.
 
 Why the Brain stays a modular monolith: the measured pilot load is below
 10 ev/s peak with in-process detection replay at 5–6k ev/s and <0.1 ms
@@ -60,7 +59,8 @@ single channel connects Kraken to Aegis?
 
 **Deliberately not shown:** internal Brain modules, individual API routes,
 network ports, authentication handshakes, deployment topology (single host vs
-HA) and the legacy Link path removed in 5.0.
+HA), the legacy Link path removed in 5.0, and the flow-capture/device-applier
+and policy modules.
 
 Source: [`diagrams/01-aegis-kraken.drawio`](diagrams/01-aegis-kraken.drawio).
 

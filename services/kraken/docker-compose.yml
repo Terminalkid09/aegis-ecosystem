@@ -170,6 +170,7 @@ services:
       - TELNET_SENSOR_PORT=2323
       - SMB_SENSOR_PORT=445
       - RDP_SENSOR_PORT=3389
+      - SENSOR_PROFILE=${SENSOR_PROFILE:-web-api}
       - SENSOR_CONFIG_SIGNING_KEY=${SENSOR_CONFIG_SIGNING_KEY:-}
     depends_on:
       kraken_app:

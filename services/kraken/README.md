@@ -64,11 +64,12 @@ docker compose --profile kraken \
 - `KRAKEN_FTP_PASV_ADVERTISE_HOST` is the address the client can reach; the
   container's `172.x` address is not routable from the attacker. The passive
   range defaults to `30000-30009` and must match the published range.
-- The compose service has no `SENSOR_PROFILE` environment entry, so it uses
-  the default `web-api` profile (SSH/HTTP). To run another profile inside the
-  container without editing compose:
-  `docker compose --profile kraken run --rm -e SENSOR_PROFILE=office-appliance aegis-kraken-sensors python honeypot/runner.py`
-  (or `-e SENSOR_PROFILE=smb-ad`).
+- Compose passes `SENSOR_PROFILE: ${KRAKEN_SENSOR_PROFILE:-web-api}` to
+  `aegis-kraken-sensors`; the default profile is `web-api` (SSH/HTTP). The
+  explicit honeypot overlay publishes every port, but only the services in the
+  selected profile listen. Set `KRAKEN_SENSOR_PROFILE=office-appliance` when
+  publishing FTP/Telnet or `KRAKEN_SENSOR_PROFILE=smb-ad` when publishing
+  SMB/RDP. Legacy `SENSOR_PROTOCOLS` is ignored and no longer passed by compose.
 
 ## Sensor profiles and scenarios (K1/K2)
 

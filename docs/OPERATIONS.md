@@ -382,12 +382,12 @@ before start, bounds `duration_s`, prints expected-vs-observed counts on a miss
 and exits non-zero. The scheduled retention job deletes old attack rows and
 captured samples while preserving evidence referenced by a lab run. List
 endpoints declare pagination with `X-Total-Count`, `X-Page` and `X-Page-Size`
-headers while the JSON body remains a list. **Known gap:** `docker-compose.yml`
-does not yet pass `SENSOR_PROFILE` to the sensors container; set it in the
-service environment or use the documented profile runner until the compose
-change lands (see `services/kraken/README.md`, WS-K PR #39). Evidence:
-`docs/benchmarks/5.0/kraken-lab.md` (single-host; multi-host lab is design
-only).
+headers while the JSON body remains a list. `docker-compose.yml` passes
+`SENSOR_PROFILE` to the sensors container from `KRAKEN_SENSOR_PROFILE`
+(default `web-api`); set `KRAKEN_SENSOR_PROFILE=office-appliance` or `smb-ad`
+when the honeypot overlay publishes those services (see
+`services/kraken/README.md`). Evidence: `docs/benchmarks/5.0/kraken-lab.md`
+(single-host; multi-host lab is design only).
 
 ### 13.2 Policy approval, dry-run and TTL
 
