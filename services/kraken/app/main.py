@@ -16,7 +16,7 @@ from app.api.v1.router import api_router, tags_metadata
 from app.db.session import init_db
 from app.db.redis import init_redis, close_redis
 from app.services.plugin_manager import plugin_manager
-from app.services.retention import prune_malware
+from app.services.retention import retention_worker_loop
 from app.services.outbox import start_outbox_worker, stop_outbox_worker
 from app.core.event_bus import event_bus
 
@@ -40,13 +40,16 @@ async def lifespan(app: FastAPI):
     logger.info("Kraken starting up...")
     settings.validate_secrets()
     settings.ensure_dirs()
-    prune_malware(
-        settings.MALWARE_DIR,
-        settings.MALWARE_RETENTION_DAYS,
-        settings.MALWARE_MAX_TOTAL_BYTES,
-    )
     await init_db()
     await init_redis()
+    # Scheduled retention job (KRAKEN-OPS-003): age window + disk quota for
+    # samples, plus DB event rows, run at startup and then periodically.
+    retention_stop = asyncio.Event()
+    retention_task = None
+    if settings.RETENTION_ENABLED:
+        retention_task = asyncio.create_task(
+            retention_worker_loop(retention_stop), name="kraken-retention-worker"
+        )
     from app.services.file_analysis import analysis_worker_loop
     analysis_stop = asyncio.Event()
     analysis_task = asyncio.create_task(
@@ -64,6 +67,13 @@ async def lifespan(app: FastAPI):
     except asyncio.CancelledError:
         pass
     await stop_outbox_worker()
+    if retention_task is not None:
+        retention_stop.set()
+        retention_task.cancel()
+        try:
+            await retention_task
+        except asyncio.CancelledError:
+            pass
     await plugin_manager.shutdown()
     await event_bus.emit_async("system.shutdown")
     await close_redis()
@@ -131,6 +141,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "DELETE", "PUT"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["X-Total-Count", "X-Page", "X-Page-Size"],
 )
 
 # ── Security Headers middleware ────────────────────────────────────────────────

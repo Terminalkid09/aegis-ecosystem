@@ -1,0 +1,15 @@
+name: smb-ad
+description: SMB/AD lab decoy with SMB, RDP, SSH and HTTP listeners.
+services:
+  - name: ssh
+    port: 2222
+  - name: http
+    port: 8080
+  - name: smb
+    port: 4445
+    settings:
+      engine: impacket
+      share_name: Finance$
+      server_name: FILESERVER01
+  - name: rdp
+    port: 33890

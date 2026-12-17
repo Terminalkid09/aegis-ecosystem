@@ -375,24 +375,24 @@ export default function DashboardOverview() {
               <AreaChart data={chartData} margin={{ top: 5, right: 5, bottom: 0, left: 0 }}>
                 <defs>
                   <linearGradient id="cpu" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%"  stopColor="#22d3ee" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#22d3ee" stopOpacity={0} />
+                    <stop offset="5%"  stopColor="hsl(var(--chart-cpu))" stopOpacity={0.3} />
+                    <stop offset="95%" stopColor="hsl(var(--chart-cpu))" stopOpacity={0} />
                   </linearGradient>
                   <linearGradient id="ram" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%"  stopColor="#a855f7" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#a855f7" stopOpacity={0} />
+                    <stop offset="5%"  stopColor="hsl(var(--chart-ram))" stopOpacity={0.3} />
+                    <stop offset="95%" stopColor="hsl(var(--chart-ram))" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(222 47% 14%)" />
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--chart-grid))" />
                 {/* Asse numerico con secondi: i campioni a 10s non si sovrappongono
                     più sull'etichetta del minuto, e il tooltip dice l'istante esatto. */}
                 <XAxis dataKey="time" type="number" scale="time" domain={['dataMin', 'dataMax']}
-                       tickFormatter={fmtClock} tick={{ fill: '#64748b', fontSize: 11 }}
+                       tickFormatter={fmtClock} tick={{ fill: 'hsl(var(--chart-axis))', fontSize: 11 }}
                        tickLine={false} axisLine={false} minTickGap={90} />
-                <YAxis tick={{ fill: '#64748b', fontSize: 11 }} tickLine={false} axisLine={false} unit="%" domain={[0, 100]} width={32} />
+                <YAxis tick={{ fill: 'hsl(var(--chart-axis))', fontSize: 11 }} tickLine={false} axisLine={false} unit="%" domain={[0, 100]} width={32} />
                 <Tooltip
-                  contentStyle={{ background: 'hsl(222,47%,8%)', border: '1px solid hsl(222,47%,14%)', borderRadius: '8px', fontSize: '12px' }}
-                  labelStyle={{ color: '#94a3b8' }}
+                  contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px', fontSize: '12px' }}
+                  labelStyle={{ color: 'hsl(var(--foreground))' }}
                   labelFormatter={(t: any) => new Date(Number(t)).toLocaleString()}
                   formatter={(v: any, name: any) => [`${Number(v).toFixed(1)}%`, name]}
                 />
@@ -401,15 +401,15 @@ export default function DashboardOverview() {
                     grafico una serie di istanze fisse, e il brush che scorre
                     non corrispondeva a nessuno di quei punti. La linea è
                     continua, il valore puntuale lo dà il tooltip al passaggio. */}
-                <Area type="monotone" dataKey="cpu" stroke="#22d3ee" strokeWidth={2} fill="url(#cpu)"
+                <Area type="monotone" dataKey="cpu" stroke="hsl(var(--chart-cpu))" strokeWidth={2} fill="url(#cpu)"
                       dot={false} activeDot={{ r: 3 }} name="CPU" />
-                <Area type="monotone" dataKey="ram" stroke="#a855f7" strokeWidth={2} fill="url(#ram)"
+                <Area type="monotone" dataKey="ram" stroke="hsl(var(--chart-ram))" strokeWidth={2} fill="url(#ram)"
                       dot={false} activeDot={{ r: 3 }} name="RAM" />
                 {/* Brush = lo scroll che mancava: si restringe la finestra e si
                     torna indietro sui punti intermedi invece di vederli
                     compattati in una riga sola. */}
                 <Brush dataKey="time" height={24} travellerWidth={8}
-                       stroke="#475569" fill="hsl(222,47%,8%)"
+                       stroke="hsl(var(--muted-foreground))" fill="hsl(var(--card))"
                        tickFormatter={fmtClock}
                        onChange={r => setZoomRange({ startIndex: r.startIndex ?? 0, endIndex: r.endIndex ?? 0 })} />
               </AreaChart>

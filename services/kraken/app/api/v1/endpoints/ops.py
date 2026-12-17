@@ -11,13 +11,12 @@ import asyncio
 import hashlib
 import hmac
 import json
-import os
 import secrets
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Response, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,6 +28,7 @@ from app.models.models import (
 )
 from app.services.file_analysis import delete_stored_sample, run_analysis_job, store_upload
 from app.api.v1.endpoints.deps import get_current_admin, get_current_user
+from app.api.pagination import set_pagination_headers
 
 router = APIRouter(prefix="/ops", tags=["Operations"])
 
@@ -179,10 +179,20 @@ async def create_analysis_job(
 
 
 @router.get("/analysis-jobs")
-async def list_analysis_jobs(db: AsyncSession = Depends(get_db), _user=Depends(get_current_user)):
+async def list_analysis_jobs(
+    response: Response,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(get_current_user),
+):
+    """List analysis jobs; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
+    total = int((await db.execute(select(func.count(AnalysisJob.id)))).scalar() or 0)
     rows = (await db.execute(
-        select(AnalysisJob).order_by(AnalysisJob.created_at.desc()).limit(200)
+        select(AnalysisJob).order_by(AnalysisJob.created_at.desc())
+        .offset(offset).limit(limit)
     )).scalars().all()
+    set_pagination_headers(response, total=total, offset=offset, limit=limit)
     return [_job_out(job) for job in rows]
 
 
@@ -217,8 +227,19 @@ async def delete_analysis_job(job_id: str, db: AsyncSession = Depends(get_db),
 
 
 @router.get("/campaigns")
-async def list_campaigns(db: AsyncSession = Depends(get_db), _user=Depends(get_current_user)):
-    rows = (await db.execute(select(Campaign).order_by(Campaign.created_at.desc()).limit(200))).scalars().all()
+async def list_campaigns(
+    response: Response,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(get_current_user),
+):
+    """List campaigns; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
+    total = int((await db.execute(select(func.count(Campaign.id)))).scalar() or 0)
+    rows = (await db.execute(
+        select(Campaign).order_by(Campaign.created_at.desc()).offset(offset).limit(limit)
+    )).scalars().all()
+    set_pagination_headers(response, total=total, offset=offset, limit=limit)
     return [{
         "id": row.id, "name": row.name, "description": row.description,
         "status": row.status, "fingerprint": row.fingerprint,
@@ -241,8 +262,20 @@ async def create_campaign(payload: CampaignCreate, db: AsyncSession = Depends(ge
 
 
 @router.get("/sensors")
-async def list_sensors(db: AsyncSession = Depends(get_db), _user=Depends(get_current_user)):
-    rows = (await db.execute(select(SensorNode).order_by(SensorNode.created_at.desc()).limit(500))).scalars().all()
+async def list_sensors(
+    response: Response,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(500, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(get_current_user),
+):
+    """List sensor nodes; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
+    total = int((await db.execute(select(func.count(SensorNode.id)))).scalar() or 0)
+    rows = (await db.execute(
+        select(SensorNode).order_by(SensorNode.created_at.desc())
+        .offset(offset).limit(limit)
+    )).scalars().all()
+    set_pagination_headers(response, total=total, offset=offset, limit=limit)
     return [_node_out(node) for node in rows]
 
 
@@ -302,8 +335,19 @@ async def revoke_sensor(node_id: str, db: AsyncSession = Depends(get_db),
 
 
 @router.get("/topologies")
-async def list_topologies(db: AsyncSession = Depends(get_db), _user=Depends(get_current_user)):
-    rows = (await db.execute(select(Topology).order_by(Topology.created_at.desc()).limit(200))).scalars().all()
+async def list_topologies(
+    response: Response,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(get_current_user),
+):
+    """List topologies; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
+    total = int((await db.execute(select(func.count(Topology.id)))).scalar() or 0)
+    rows = (await db.execute(
+        select(Topology).order_by(Topology.created_at.desc()).offset(offset).limit(limit)
+    )).scalars().all()
+    set_pagination_headers(response, total=total, offset=offset, limit=limit)
     return [{
         "id": row.id, "name": row.name, "description": row.description,
         "spec": row.spec or {}, "active": row.active,
@@ -326,8 +370,19 @@ async def create_topology(payload: TopologyCreate, db: AsyncSession = Depends(ge
 
 
 @router.get("/lab-runs")
-async def list_lab_runs(db: AsyncSession = Depends(get_db), _user=Depends(get_current_user)):
-    rows = (await db.execute(select(LabRun).order_by(LabRun.started_at.desc()).limit(200))).scalars().all()
+async def list_lab_runs(
+    response: Response,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(get_current_user),
+):
+    """List lab runs; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
+    total = int((await db.execute(select(func.count(LabRun.id)))).scalar() or 0)
+    rows = (await db.execute(
+        select(LabRun).order_by(LabRun.started_at.desc()).offset(offset).limit(limit)
+    )).scalars().all()
+    set_pagination_headers(response, total=total, offset=offset, limit=limit)
     return [{
         "run_id": row.run_id, "scenario_id": row.scenario_id, "mode": row.mode,
         "status": row.status, "topology_id": row.topology_id, "evidence": row.evidence or {},
@@ -374,21 +429,30 @@ async def finish_lab_run(run_id: str, payload: LabRunFinish, db: AsyncSession = 
 
 @router.get("/samples")
 async def list_samples(
+    response: Response,
     sha256: Optional[str] = Query(None, max_length=64),
     sensor_type: Optional[str] = Query(None, max_length=32),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
-    db: AsyncSession = Depends(get_db), _user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(get_current_user),
 ):
+    """List malware samples; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
     query = select(MalwareSample, AttackEvent.sensor_type).join(
+        AttackEvent, AttackEvent.id == MalwareSample.event_id)
+    count_query = select(func.count(MalwareSample.id)).join(
         AttackEvent, AttackEvent.id == MalwareSample.event_id)
     if sha256:
         query = query.where(MalwareSample.sha256 == sha256)
+        count_query = count_query.where(MalwareSample.sha256 == sha256)
     if sensor_type:
         query = query.where(AttackEvent.sensor_type == sensor_type)
+        count_query = count_query.where(AttackEvent.sensor_type == sensor_type)
+    total = int((await db.execute(count_query)).scalar() or 0)
     rows = (await db.execute(
         query.order_by(MalwareSample.timestamp.desc()).offset(offset).limit(limit)
     )).all()
+    set_pagination_headers(response, total=total, offset=offset, limit=limit)
     # `path` is deliberately absent: the Aegis UI and Kraken overview must not
     # expose a filesystem location of captured malware.
     return [{

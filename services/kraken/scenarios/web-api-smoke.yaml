@@ -1,0 +1,10 @@
+name: web-api-smoke
+scenario_version: 1
+profile: web-api
+duration_s: 1
+sensors:
+  - http
+faults: []
+expect:
+  - kind: http
+    min_count: 1

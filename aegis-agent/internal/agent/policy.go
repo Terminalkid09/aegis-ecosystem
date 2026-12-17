@@ -61,10 +61,19 @@ func (a *Agent) handlePolicyCommand(ctx context.Context, command transport.Comma
 	return detail, nil
 }
 
+// policyFailureDetail keeps the policy_id on failure acks so the Brain can
+// correlate the reply with the right device rule (C11 reply shape).
+func policyFailureDetail(command transport.Command, msg string) string {
+	if command.Policy != nil {
+		return fmt.Sprintf("policy_id=%s state=failed ruleset_hash= detail=%s", command.Policy.PolicyID, msg)
+	}
+	return msg
+}
+
 func (a *Agent) policyState(ctx context.Context, policyID string) (policyapply.Result, error) {
 	switch runtime.GOOS {
 	case "linux":
-		out, err := policyapply.ExecRunner(ctx, []string{"nft", "list", "table", "inet", "aegis"})
+		out, err := policyapply.ExecRunner(ctx, []string{"nft", "-a", "list", "table", "inet", "aegis"})
 		if err != nil {
 			return policyapply.Result{PolicyID: policyID, State: policyapply.StateFailed,
 				Detail: fmt.Sprintf("nft list: %v %s", err, strings.TrimSpace(out))}, fmt.Errorf("nft list: %w", err)

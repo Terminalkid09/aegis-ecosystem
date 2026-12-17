@@ -35,6 +35,17 @@ func (e *HTTPError) Error() string {
 	return fmt.Sprintf("HTTP %d: %s", e.StatusCode, body)
 }
 
+// DecoyFile is one C5 DECOY_INSTALL / DECOY_REMOVE / DECOY_INVENTORY payload
+// entry (WS-H). Content is only sent on install; inventory/remove carry the
+// canary_id and path so the agent never needs the registry.
+type DecoyFile struct {
+	CanaryID string `json:"canary_id"`
+	Path     string `json:"path"`
+	Kind     string `json:"kind,omitempty"`
+	Content  string `json:"content,omitempty"`
+	SHA256   string `json:"sha256,omitempty"`
+}
+
 type Command struct {
 	Command         string   `json:"command"`
 	DeliveryID      string   `json:"delivery_id,omitempty"`
@@ -65,6 +76,7 @@ type Command struct {
 	MaxBytes   int64                `json:"max_bytes,omitempty"`
 	MaxPackets int                  `json:"max_packets,omitempty"`
 	Policy     *policyapply.Request `json:"policy,omitempty"`
+	Decoys     []DecoyFile          `json:"decoys,omitempty"`
 }
 
 type Ack struct {

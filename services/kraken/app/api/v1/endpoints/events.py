@@ -1,6 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
+from app.api.pagination import set_pagination_headers
+from app.models.models import AttackEvent
 from app.db.session import get_db
 from app.schemas.schemas import AttackEventOut, AttackEventSummary, SensorEventIn, DashboardStats
 from app.services.attack_service import (
@@ -41,6 +44,7 @@ async def stats(
 
 @router.get("/", response_model=List[AttackEventSummary])
 async def list_events(
+    response: Response,
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     sensor_type: Optional[str] = Query(None, max_length=32),
@@ -48,7 +52,23 @@ async def list_events(
     db: AsyncSession = Depends(get_db),
     _user=Depends(get_current_user),
 ):
-    return await get_events(db, skip=skip, limit=limit, sensor_type=sensor_type, attacker_ip=attacker_ip)
+    """List attack events with declared pagination headers.
+
+    The JSON body remains a list (C1 additive only).  ``X-Total-Count``,
+    ``X-Page-Size`` (max 200) and ``X-Page`` declare the position in the
+    full result set.
+    """
+    total_query = select(func.count(AttackEvent.id))
+    if sensor_type:
+        total_query = total_query.where(AttackEvent.sensor_type == sensor_type)
+    if attacker_ip:
+        total_query = total_query.where(AttackEvent.attacker_ip == attacker_ip)
+    total = int((await db.execute(total_query)).scalar() or 0)
+    events = await get_events(
+        db, skip=skip, limit=limit, sensor_type=sensor_type, attacker_ip=attacker_ip
+    )
+    set_pagination_headers(response, total=total, offset=skip, limit=limit)
+    return events
 
 
 @router.get("/{session_id}", response_model=AttackEventOut)

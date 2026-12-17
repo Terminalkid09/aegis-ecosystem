@@ -1,6 +1,5 @@
 from prometheus_client import Counter, Histogram, Gauge, CollectorRegistry, generate_latest, CONTENT_TYPE_LATEST
 from fastapi import Response
-import re
 import time
 
 registry = CollectorRegistry()
@@ -131,18 +130,56 @@ def record_sandbox_destroyed(reason: str):
 def set_active_sandboxes(count: int):
     active_sandboxes.set(count)
 
-def record_attack(sensor_type: str, country: str, is_known_threat: bool):
+# KRAKEN-OPS-001/002: label values are bounded by construction.  Country is
+# restricted to the closed ISO 3166-1 alpha-2 set with ``unknown`` as the only
+# fallback; sensor_type is restricted to the same closed set as the ingest
+# schema.  A random or attacker-controlled value can never create a new label
+# series.
+ALLOWED_COUNTRIES = frozenset(
+    "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ "
+    "BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ "
+    "CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ "
+    "DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR "
+    "GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY "
+    "HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT "
+    "JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ "
+    "LA LB LC LI LK LR LS LT LU LV LY "
+    "MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ "
+    "NA NC NE NF NG NI NL NO NP NR NU NZ OM "
+    "PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW "
+    "SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ "
+    "TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ "
+    "UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW".split()
+)
+ALLOWED_SENSOR_TYPES = frozenset(
+    {"ssh", "http", "ftp", "telnet", "smtp", "rdp", "smb"}
+)
+UNKNOWN_LABEL = "unknown"
+
+
+def normalize_country(country: str | None) -> str:
     normalized = (country or "").strip().upper()
-    if not re.fullmatch(r"[A-Z]{2,3}", normalized):
-        normalized = "unknown"
+    return normalized if normalized in ALLOWED_COUNTRIES else UNKNOWN_LABEL
+
+
+def normalize_sensor_type(sensor_type: str | None) -> str:
+    normalized = (sensor_type or "").strip().lower()
+    return normalized if normalized in ALLOWED_SENSOR_TYPES else UNKNOWN_LABEL
+
+
+def record_attack(sensor_type: str, country: str, is_known_threat: bool):
     attacks_total.labels(
-        sensor_type=sensor_type,
-        country=normalized,
+        sensor_type=normalize_sensor_type(sensor_type),
+        country=normalize_country(country),
         threat_level="known" if is_known_threat else "unknown"
     ).inc()
 
 def record_malware_captured(sha256: str = ""):
-    # No per-sample label: unbounded cardinality is a DoS vector.
+    # No per-sample label: KRAKEN-OPS-001 removed sha256_prefix instead of
+    # truncating it.  Cardinality for this family is therefore 1 by
+    # construction (no label can carry a hash).  The sha256 argument stays for
+    # caller compatibility and is intentionally unused.
+    del sha256
     malware_captured_total.inc()
 
 def set_db_connections(count: int):

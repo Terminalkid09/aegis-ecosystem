@@ -23,6 +23,7 @@ import (
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/budget"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/etw"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/fim"
+	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/honeytoken"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/monitor"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/outbox"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/spool"
@@ -48,12 +49,13 @@ type Agent struct {
 	sensorSummary map[string]any
 	streamsReady  bool
 
-	guardOutbox  *outbox.Outbox
-	guardActions *actions.Executor
-	guardFIM     *fim.Monitor
-	guardMonitor *monitor.Monitor
-	guardETW     *etw.Supervisor
-	guardCaps    map[string]any
+	guardOutbox     *outbox.Outbox
+	guardActions    *actions.Executor
+	guardFIM        *fim.Monitor
+	guardHoneytoken *honeytoken.Manager
+	guardMonitor    *monitor.Monitor
+	guardETW        *etw.Supervisor
+	guardCaps       map[string]any
 	// guardBudget is the S6 per-host volume ceiling. It is created with the
 	// endpoint runtime and never nil-checked on the hot path, so a host that
 	// cannot build it fails loudly at startup instead of flooding silently.
@@ -553,7 +555,7 @@ func (a *Agent) execute(ctx context.Context, command transport.Command) error {
 	case "POLICY_APPLY", "POLICY_ROLLBACK", "POLICY_STATE":
 		detail, err := a.handlePolicyCommand(ctx, command)
 		if err != nil {
-			_ = a.ack(ctx, command.Command, "failed", err.Error(), command.DeliveryID)
+			_ = a.ack(ctx, command.Command, "failed", policyFailureDetail(command, err.Error()), command.DeliveryID)
 			return err
 		}
 		return a.ack(ctx, command.Command, "ok", detail, command.DeliveryID)
@@ -573,6 +575,16 @@ func (a *Agent) execute(ctx context.Context, command transport.Command) error {
 			return err
 		}
 		return a.ack(ctx, command.Command, "ok", "update staged; restart required", command.DeliveryID)
+	case "DECOY_INSTALL", "DECOY_REMOVE", "DECOY_INVENTORY":
+		detail, err := a.handleDecoyCommand(command)
+		if err != nil {
+			if detail == "" {
+				detail = err.Error()
+			}
+			_ = a.ack(ctx, command.Command, "failed", detail, command.DeliveryID)
+			return err
+		}
+		return a.ack(ctx, command.Command, "ok", detail, command.DeliveryID)
 	default:
 		detail := "unsupported command"
 		if err := a.ack(ctx, command.Command, "failed", detail, command.DeliveryID); err != nil {
@@ -907,6 +919,11 @@ func (a *Agent) capabilities() map[string]any {
 	} else {
 		caps["sensor_mode"] = kernel.SensorNone
 	}
+	if a.guardHoneytoken != nil {
+		caps["honeytoken"] = a.guardHoneytoken.Mechanism()
+	} else if _, ok := caps["honeytoken"]; !ok {
+		caps["honeytoken"] = "none"
+	}
 	caps["update"] = a.cfg.ManifestPubKey != ""
 	return caps
 }
@@ -999,6 +1016,9 @@ func (a *Agent) bootstrapGuard(ctx context.Context) {
 		a.log.Info("ETW not active; process polling as the declared fallback", "reason", "disabled")
 	}
 
+	guardHome, _ := os.UserHomeDir()
+	a.guardHoneytoken = honeytoken.NewManager(a.client.AgentID, guardHome, a.handleDecoyAccess, a.log)
+
 	a.guardCaps = map[string]any{
 		"agent_type":           a.cfg.AgentType(),
 		"process_monitor":      true,
@@ -1015,6 +1035,7 @@ func (a *Agent) bootstrapGuard(ctx context.Context) {
 		"authenticode":         runtime.GOOS == "windows",
 		"process_provenance":   "toolhelp",
 		"profile":              string(a.cfg.Profile),
+		"honeytoken":           a.guardHoneytoken.Mechanism(),
 	}
 	if a.guardETW != nil && a.guardETW.Running() {
 		a.guardCaps["process_provenance"] = "etw+toolhelp"
@@ -1103,7 +1124,7 @@ func (a *Agent) executeGuard(ctx context.Context, command transport.Command) err
 	case "POLICY_APPLY", "POLICY_ROLLBACK", "POLICY_STATE":
 		detail, err := a.handlePolicyCommand(ctx, command)
 		if err != nil {
-			_ = a.ackWithAlert(ctx, command.Command, "failed", err.Error(), command.AlertID, command.DeliveryID)
+			_ = a.ackWithAlert(ctx, command.Command, "failed", policyFailureDetail(command, err.Error()), command.AlertID, command.DeliveryID)
 			return err
 		}
 		return a.ackWithAlert(ctx, command.Command, "ok", detail, command.AlertID, command.DeliveryID)
@@ -1111,6 +1132,16 @@ func (a *Agent) executeGuard(ctx context.Context, command transport.Command) err
 		detail, err := a.handleCaptureCommand(ctx, command)
 		if err != nil {
 			_ = a.ackWithAlert(ctx, command.Command, "failed", err.Error(), command.AlertID, command.DeliveryID)
+			return err
+		}
+		return a.ackWithAlert(ctx, command.Command, "ok", detail, command.AlertID, command.DeliveryID)
+	case "DECOY_INSTALL", "DECOY_REMOVE", "DECOY_INVENTORY":
+		detail, err := a.handleDecoyCommand(command)
+		if err != nil {
+			if detail == "" {
+				detail = err.Error()
+			}
+			_ = a.ackWithAlert(ctx, command.Command, "failed", detail, command.AlertID, command.DeliveryID)
 			return err
 		}
 		return a.ackWithAlert(ctx, command.Command, "ok", detail, command.AlertID, command.DeliveryID)
