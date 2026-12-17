@@ -144,6 +144,8 @@ async def enroll_agent(request: Request, payload: EnrollRequest, db: AsyncSessio
         new_secret = secrets.token_urlsafe(32)
         new_hash = hash_password(new_secret)
         existing.device_token_hash = new_hash
+        if request.client and request.client.host:
+            existing.ip_address = request.client.host
         meta["device_token_proof"] = device_token_proof(new_secret, new_hash)
         if machine_hash:
             meta["machine_id_hash"] = machine_hash
@@ -191,6 +193,7 @@ async def enroll_agent(request: Request, payload: EnrollRequest, db: AsyncSessio
     new_agent = Agent(
         agent_id=agent_id,
         hostname=payload.hostname,
+        ip_address=request.client.host if request.client else None,
         os_type=payload.os,
         agent_type=payload.agent_type,
         device_token_hash=secret_hash,
