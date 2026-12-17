@@ -84,5 +84,16 @@
       <ComponentRef Id="AgentEtw" />
       <?endif?>
     </Feature>
+
+    <!-- WS-H H5: remove installed honeytoken decoy files (marker-checked) on
+         uninstall before the binary is deleted. Skipped on major upgrade so
+         decoys survive the upgrade and remain under the new agent. -->
+    <CustomAction Id="CleanupDecoys" FileRef="AgentExe"
+                  ExeCommand="-cleanup-decoys -home &quot;[CommonAppDataFolder]Aegis&quot;"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="CleanupDecoys" Before="RemoveFiles"
+              Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
   </Package>
 </Wix>

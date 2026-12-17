@@ -50,6 +50,7 @@ type Monitor struct {
 	running     bool
 	cancel      context.CancelFunc
 	closed      bool
+	excluded    func(string) bool
 
 	baselineFiles int
 	baselineBytes int64
@@ -126,6 +127,22 @@ func (m *Monitor) Close() {
 	}
 }
 
+// SetExclude installs a predicate for paths that must not enter the baseline or
+// emit FIM events (honeytoken decoys). It is consulted on every watch apply and
+// fsnotify event so later decoy installs are excluded without a restart.
+func (m *Monitor) SetExclude(fn func(string) bool) {
+	m.mu.Lock()
+	m.excluded = fn
+	m.mu.Unlock()
+}
+
+func (m *Monitor) pathExcluded(path string) bool {
+	m.mu.Lock()
+	fn := m.excluded
+	m.mu.Unlock()
+	return fn != nil && fn(path)
+}
+
 // Apply replaces the watchlist atomically from the command's point of view.
 // Paths that do not exist are reported but do not abort the other watches.
 func (m *Monitor) Apply(paths []string, recursive bool) (int, []string, error) {
@@ -157,6 +174,9 @@ func (m *Monitor) Apply(paths []string, recursive bool) (int, []string, error) {
 		absolute, err := filepath.Abs(raw)
 		if err != nil {
 			missing = append(missing, raw)
+			continue
+		}
+		if m.pathExcluded(absolute) {
 			continue
 		}
 		info, err := os.Stat(absolute)
@@ -199,6 +219,12 @@ func (m *Monitor) addTree(root string, recursive bool) (int, error) {
 		if err != nil {
 			return nil
 		}
+		if m.pathExcluded(path) {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		if entry.IsDir() {
 			m.mu.Lock()
 			limit := len(m.watches) >= MaxWatchedDirs
@@ -226,6 +252,9 @@ func (m *Monitor) addTree(root string, recursive bool) (int, error) {
 }
 
 func (m *Monitor) hashBaseline(path string) {
+	if m.pathExcluded(path) {
+		return
+	}
 	m.mu.Lock()
 	if m.baselineFiles >= MaxBaselineFiles || m.closed {
 		m.mu.Unlock()
@@ -280,12 +309,15 @@ func (m *Monitor) loop(ctx context.Context) {
 }
 
 func (m *Monitor) handle(change fsnotify.Event) {
+	path := filepath.Clean(change.Name)
+	if m.pathExcluded(path) {
+		return
+	}
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
 		return
 	}
-	path := filepath.Clean(change.Name)
 	if len(m.singles) > 0 {
 		parent := filepath.Dir(path)
 		matched := m.singles[path]
