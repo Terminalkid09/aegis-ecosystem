@@ -191,10 +191,35 @@ services:
       SYSLOG_BIND: 0.0.0.0
       SYSLOG_PORT: ${SYSLOG_PORT:-5514}
       SYSLOG_TCP_ENABLED: ${SYSLOG_TCP_ENABLED:-true}
+      # WS-N network policy: firewall + DNS sinkhole settings (C8).
+      POLICY_PROTECTED_CIDRS: ${POLICY_PROTECTED_CIDRS:-127.0.0.0/8,::1/128}
+      POLICY_SHARED_INFRA_CIDRS: ${POLICY_SHARED_INFRA_CIDRS:-8.8.8.0/24,8.8.4.0/24,1.1.1.0/24,1.0.0.0/24,9.9.9.0/24,208.67.222.0/24,151.101.0.0/16,104.16.0.0/13,2606:4700::/32,2001:4860:4860::/48}
+      POLICY_NFT_BIN: ${POLICY_NFT_BIN:-nft}
+      POLICY_PFSENSE_URL: ${POLICY_PFSENSE_URL:-}
+      POLICY_PFSENSE_API_KEY: ${POLICY_PFSENSE_API_KEY:-}
+      POLICY_PFSENSE_TIMEOUT_S: ${POLICY_PFSENSE_TIMEOUT_S:-5}
+      POLICY_PFSENSE_INTERFACE: ${POLICY_PFSENSE_INTERFACE:-wan}
+      POLICY_AWS_REGION: ${POLICY_AWS_REGION:-}
+      POLICY_AWS_ENDPOINT: ${POLICY_AWS_ENDPOINT:-}
+      POLICY_AWS_ACCESS_KEY_ID: ${POLICY_AWS_ACCESS_KEY_ID:-}
+      POLICY_AWS_SECRET_ACCESS_KEY: ${POLICY_AWS_SECRET_ACCESS_KEY:-}
+      POLICY_AWS_SESSION_TOKEN: ${POLICY_AWS_SESSION_TOKEN:-}
+      POLICY_AWS_SG_ID: ${POLICY_AWS_SG_ID:-}
+      POLICY_AWS_TIMEOUT_S: ${POLICY_AWS_TIMEOUT_S:-5}
+      POLICY_DNSMASQ_DIR: /app/dnsmasq-policy
+      POLICY_DNSMASQ_BIN: ${POLICY_DNSMASQ_BIN:-/usr/sbin/dnsmasq}
+      POLICY_DNSMASQ_RELOAD_CMD: ${POLICY_DNSMASQ_RELOAD_CMD:-}
+      POLICY_DNSMASQ_SINKHOLE_IPV4: ${POLICY_DNSMASQ_SINKHOLE_IPV4:-0.0.0.0}
+      POLICY_DNSMASQ_SINKHOLE_IPV6: "${POLICY_DNSMASQ_SINKHOLE_IPV6:-::}"
+      POLICY_AGENT_DELIVERY_TIMEOUT_S: ${POLICY_AGENT_DELIVERY_TIMEOUT_S:-30}
+      POLICY_EXPIRY_TASK_ENABLED: ${POLICY_EXPIRY_TASK_ENABLED:-true}
+      POLICY_CAPTURE_DIR: /app/artifacts/captures
+      POLICY_CAPTURE_MAX_BYTES: ${POLICY_CAPTURE_MAX_BYTES:-52428800}
     volumes:
       # Post-audit: PKI e artefatti persistenti (mai effimeri nel container).
       - pki_data:/app/pki
       - artifact_data:/app/artifacts
+      - dnsmasq_policy:/app/dnsmasq-policy
       - ./secrets:/run/secrets:ro
     depends_on:
       aegis-postgres:
@@ -209,6 +234,23 @@ services:
       interval: 10s
       timeout: 10s
       retries: 5
+
+  # WS-N N4: lab DNS sinkhole resolver (reads one snippet per rule from the
+  # shared volume; the brain writes and syntax-checks them).
+  aegis-dnsmasq:
+    build: ./infra/dnsmasq
+    container_name: aegis-dnsmasq
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DNSMASQ_PORT_EXTERNAL:-5353}:53/udp"
+      - "127.0.0.1:${DNSMASQ_PORT_EXTERNAL:-5353}:53/tcp"
+    environment:
+      DNSMASQ_UPSTREAM: ${DNSMASQ_UPSTREAM:-1.1.1.1}
+    volumes:
+      - dnsmasq_policy:/etc/dnsmasq.d/aegis
+    networks:
+      - default
+      - aegis_shared
 
   aegis-frontend:
     build:
@@ -597,5 +639,6 @@ volumes:
   kraken_pgdata:
   kraken_data:
   postgres_backups:
+  dnsmasq_policy:
   pki_data:
   artifact_data:

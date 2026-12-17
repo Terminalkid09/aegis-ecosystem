@@ -25,6 +25,7 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && \
     libpq5 \
     wget \
     gosu \
+    dnsmasq-base \
     && rm -rf /var/lib/apt/lists/*
 
 # Copia le dipendenze installate dall'utente nello stage precedente
@@ -35,7 +36,7 @@ RUN useradd -m --shell /bin/false aegis
 RUN chown -R aegis:aegis /app /home/aegis/.local
 # Le dirs esistono nell'immagine così i volumi named (pki_data/artifact_data)
 # nascono con proprietario `aegis` alla prima creazione (Docker ne copia owner).
-RUN mkdir -p /app/pki /app/artifacts && chown -R aegis:aegis /app/pki /app/artifacts && chmod 700 /app/pki
+RUN mkdir -p /app/pki /app/artifacts /app/dnsmasq-policy && chown -R aegis:aegis /app/pki /app/artifacts /app/dnsmasq-policy && chmod 700 /app/pki
 COPY entrypoint.sh /app/entrypoint.sh
 RUN chmod +x /app/entrypoint.sh
 
