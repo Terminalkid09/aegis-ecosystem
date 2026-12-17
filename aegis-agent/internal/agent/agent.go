@@ -986,8 +986,12 @@ func (a *Agent) bootstrapGuard(ctx context.Context) {
 
 	a.initGuardOutbox(ctx)
 
+	guardHome, _ := os.UserHomeDir()
+	a.guardHoneytoken = honeytoken.NewManagerWithState(a.client.AgentID, guardHome, a.cfg.IdentityDir, a.handleDecoyAccess, a.log)
+
 	if monitorFIM, err := fim.New(a.client.AgentID, config.OSName(), a.cfg.Version,
 		a.cfg.DeviceName, a.emitGuardEvent, a.log); err == nil {
+		monitorFIM.SetExclude(a.guardHoneytoken.IsDecoyPath)
 		a.guardFIM = monitorFIM
 		monitorFIM.Start(ctx)
 	} else {
@@ -1015,9 +1019,6 @@ func (a *Agent) bootstrapGuard(ctx context.Context) {
 	} else {
 		a.log.Info("ETW not active; process polling as the declared fallback", "reason", "disabled")
 	}
-
-	guardHome, _ := os.UserHomeDir()
-	a.guardHoneytoken = honeytoken.NewManager(a.client.AgentID, guardHome, a.handleDecoyAccess, a.log)
 
 	a.guardCaps = map[string]any{
 		"agent_type":           a.cfg.AgentType(),
