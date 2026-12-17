@@ -30,7 +30,7 @@ DUMMY_ENV = {
     "KRAKEN_INTERNAL_API_KEY": "ci-dummy-kraken-internal-key-32-chars-min",
     "KRAKEN_SSO_SECRET": "ci-dummy-kraken-sso-secret-32-chars-min",
     "SANDBOX_BROKER_TOKEN": "ci-dummy-sandbox-broker-token-32-chars-min",
-    "KRAKEN_SENSOR_PROTOCOLS": "ssh,http,ftp,telnet,smb,rdp",
+    "KRAKEN_SENSOR_PROFILE": "web-api",
     "AEGIS_BRAIN_MEM_LIMIT": "750m",
     "AEGIS_BRAIN_CPUS": "0.75",
     "AEGIS_BRAIN_PIDS": "321",

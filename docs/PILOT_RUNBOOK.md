@@ -175,8 +175,8 @@ checklist.
   `SENSOR_PROFILE` (`web-api` default, `smb-ad`, `office-appliance`); legacy
   `SENSOR_PROTOCOLS` is ignored. Run a bounded scenario such as
   `services/kraken/scenarios/web-api-smoke.yaml`; a miss prints expected vs
-  observed counts and exits non-zero. Compose does not pass `SENSOR_PROFILE`
-  yet (WS-K PR #39 gap).
+  observed counts and exits non-zero. Compose passes `SENSOR_PROFILE` from
+  `KRAKEN_SENSOR_PROFILE` (default `web-api`).
 - **Policy approval:** create a rule (`proposed`), approve as admin, run
   `POST /api/v1/policy/rules/{id}/dry-run` and read the literal command, then
   `apply`. `ttl_s` is mandatory (60..604800 s); expiry rolls back automatically

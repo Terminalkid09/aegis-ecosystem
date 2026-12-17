@@ -13,6 +13,10 @@
 #
 # The default bind is loopback; exposing the honeypot to the LAN is an explicit
 # operator decision, not a default.
+#
+# Only listeners in the selected SENSOR_PROFILE start. Compose defaults to
+# web-api (SSH/HTTP); set KRAKEN_SENSOR_PROFILE=office-appliance for FTP/Telnet
+# or KRAKEN_SENSOR_PROFILE=smb-ad for SMB/RDP.
 services:
   aegis-kraken-sensors:
     ports:
