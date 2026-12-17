@@ -362,3 +362,139 @@ handing a pilot workspace to another operator or archiving it:
 
 Never place the YARA feed private key, the manifest private key or a backup
 passphrase in the Brain container or in a release bundle.
+
+## 13. 5.0 operator additions
+
+These procedures cover the 5.0 features. Where a feature lands through an open
+PR, the evidence path is named and the live limits are stated instead of
+assumed.
+
+### 13.1 Kraken scenario profiles and scenarios
+
+Kraken sensors are driven by closed YAML profiles, not by legacy environment
+lists. The runner reads `SENSOR_PROFILE` (default `web-api`) and ignores
+`SENSOR_PROTOCOLS`. Three profiles ship in `services/kraken/profiles/`:
+`web-api.yaml`, `smb-ad.yaml`, `office-appliance.yaml`; a profile declares the
+services, ports and protocol settings, and a service the profile omits stays
+closed. Scenarios use the closed `scenario_version: 1` schema (for example
+`services/kraken/scenarios/web-api-smoke.yaml`); the runner validates the file
+before start, bounds `duration_s`, prints expected-vs-observed counts on a miss
+and exits non-zero. The scheduled retention job deletes old attack rows and
+captured samples while preserving evidence referenced by a lab run. List
+endpoints declare pagination with `X-Total-Count`, `X-Page` and `X-Page-Size`
+headers while the JSON body remains a list. **Known gap:** `docker-compose.yml`
+does not yet pass `SENSOR_PROFILE` to the sensors container; set it in the
+service environment or use the documented profile runner until the compose
+change lands (see `services/kraken/README.md`, WS-K PR #39). Evidence:
+`docs/benchmarks/5.0/kraken-lab.md` (single-host; multi-host lab is design
+only).
+
+### 13.2 Policy approval, dry-run and TTL
+
+Policy rules are data in the Brain; providers are derived. The operator flow is
+`propose -> approve -> dry-run -> apply -> rollback/expire`:
+
+1. `POST /api/v1/policy/rules` creates a rule in `proposed` (admin or analyst);
+   `ttl_s` is mandatory and bounded 60..604800 seconds.
+2. `POST /api/v1/policy/rules/{id}/approve` requires `admin`.
+3. `POST /api/v1/policy/rules/{id}/dry-run` returns the literal command or API
+   call that would run; it changes nothing.
+4. `POST /api/v1/policy/rules/{id}/apply` requires `admin` and an approved (or
+   retryable failed) rule; applying before approval is a 409. `expires_at` is
+   set when apply starts.
+5. `POST /api/v1/policy/rules/{id}/rollback` uses the stored rollback token and
+   works after a failed apply. The expiry loop runs every 15 s and rolls back
+   due rules; an unreachable device leaves the rule in `pending_rollback` until
+   the device confirms, never falsely `expired`.
+
+`POLICY_PROTECTED_CIDRS` protects the Brain management address and operator
+source ranges; a block overlapping them is rejected at validation.
+`POLICY_SHARED_INFRA_CIDRS` refuses blocks overlapping shared resolver/CDN
+ranges; a bare ASN block needs the audited `force_shared_ip=true` override.
+Providers: `nftables` (Brain host), `pfsense` and `aws_sg` (mocked contract
+tests only; live endpoints/credentials are operator input), `dns_sinkhole`
+(dnsmasq), and `aegis_agent` (device applier over the command channel).
+Evidence: `docs/benchmarks/5.0/network-policy.md` (WS-N PR #37); live device
+apply on Linux/Windows is named open there.
+
+### 13.3 New 5.0 metrics
+
+- Policy: `aegis_policy_transitions_total{to}`, `aegis_policy_rules_expired_total{provider}`,
+  `aegis_policy_rules_pending_rollback`, `aegis_policy_pending`.
+- Capture: `aegis_capture_sessions_active`, `aegis_capture_bytes_written_total`,
+  `aegis_capture_sessions_refused_total{reason}`.
+- Flow: `aegis_flow_events_emitted_total`, `aegis_flow_evicted_total`,
+  `aegis_flow_sampled_total`, `aegis_flow_dropped_total{reason}`,
+  `aegis_flow_dns_orphan_total`, `aegis_flow_dns_sampled_total`.
+- NetFlow/IPFIX collector (design): `aegis_netflow_dropped_total{reason}`,
+  `aegis_netflow_duplicates_total`.
+- Retention: `aegis_retention_runs_total{outcome}` (lease holder/fallback).
+
+Metric names and label sets are frozen once shipped; see
+`docs/benchmarks/5.0/flow-capture.md` §5 and `docs/benchmarks/5.0/network-policy.md`.
+
+### 13.4 The two soak modes
+
+Both are internal test harnesses, not product components and not customer
+install steps.
+
+| Mode | Command | Use |
+|---|---|---|
+| Short pilot soak | `python scripts/pilot_soak.py --agents 10 --duration 300 --base http://127.0.0.1:8000` | Synthetic agents against a live stack for a bounded window; smoke/load check. `scripts/load_limits.sh` wraps it and captures `docker stats` before/after. |
+| Formal endurance soak | `python scripts/soak_7d.py --agents 20 --duration 7d --base http://127.0.0.1:8000 --out-dir dist/soak` | Duration test for leaks, queues, retries and nightly jobs; daily evidence, gap detection and sleep guard. The seven-day duration is not compressed; a shorter run is only a smoke test. |
+
+Use a disposable database or remove `soak-*` agents afterwards. The 4.3
+seven-day soak was deferred by decision; see
+[`PRODUCTION_VALIDATION.md`](PRODUCTION_VALIDATION.md).
+
+### 13.5 Packet capture session (operator side)
+
+A capture is a bounded session, not a continuous mode. It requires the `deploy`
+permission, one named device and a reason of at least 8 characters; every
+transition is audited. Only one session may be `running` per device.
+
+- Start: `POST /api/v1/policy/capture/sessions` with the agent id, reason and
+  caps; stop: `POST /api/v1/policy/capture/sessions/{id}/stop`; status:
+  `GET /api/v1/policy/capture/sessions/{id}`.
+- Three caps, first reached ends the capture: **300 s**, **64 MiB**, **100 000
+  packets**. The device refuses to start when its spool filesystem is >= 85%
+  full or has less than 2× the byte cap free (router floor 128 MiB).
+- Storage: pcap ring buffer in the device spool directory; one upload over the
+  authenticated channel when a cap ends the session; the Brain stores it under
+  the capture-session record and deletes the device copy after confirmed
+  upload. The Brain copy expires after **7 days** by default (configurable
+  1–30 days); a session that is never collected still expires and is deleted.
+- Never decrypted or content-inspected; chain-of-custody is **not** claimed.
+  The Brain upload half and device command tests exist; live packet capture
+  from an enrolled agent is named open in `docs/benchmarks/5.0/network-policy.md`.
+
+### 13.6 Incident: a firewall rule was applied to the wrong scope
+
+Do this immediately; do not wait for TTL expiry.
+
+1. **See which devices hold the rule.** `GET /api/v1/policy/rules/{id}` shows
+   the rule state; `GET /api/v1/policy/rules/{id}/devices` returns per-device
+   `pending | applied | failed | pending_rollback | expired`, the applied
+   ruleset hash and `confirmed_at`. `GET /api/v1/policy/rules` lists all rules;
+   the audit trail is in `policy_transitions` (actor, before/after, provider
+   response).
+2. **Roll back through the Brain.** `POST /api/v1/policy/rules/{id}/rollback`
+   uses the stored rollback token. If a device is offline, the rule moves to
+   `pending_rollback` and the rollback command is queued; the expiry loop
+   retries every 15 s. Watch `aegis_policy_rules_pending_rollback` and
+   `aegis_policy_transitions_total`.
+3. **Roll back locally on a device the Brain cannot reach.** On Linux, list
+   only the Aegis table and delete the matching handle; never flush the table:
+   `nft -a list table inet aegis` then
+   `nft delete rule inet aegis enforce handle <n>` (the rule comment carries the
+   `policy_id`). On Windows, delete by name and verify absence:
+   `netsh advfirewall firewall delete rule name=Aegis-<policy_id>` then
+   `netsh advfirewall firewall show rule name=Aegis-<policy_id>`. The device
+   keeps the operator's ruleset if the Brain is unreachable (fail-open, counted
+   by `aegis_policy_pending`).
+4. **Verify and record.** Confirm the blocked test address is reachable again
+   (or the sinkhole answer is gone), confirm the device row is `rolled_back` or
+   `expired`, and attach the audit rows and ruleset hash to the incident.
+   If a rule was applied to the wrong scope because of a shared-IP override,
+   review `force_shared_ip` and the protected/shared CIDR settings before the
+   next apply. Evidence and provider limits: `docs/benchmarks/5.0/network-policy.md`.

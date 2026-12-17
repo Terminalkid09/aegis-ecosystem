@@ -6,6 +6,17 @@ the component is shared between Brain workers/replicas or deliberately
 per-process, and names the test or drill that proves the claim. There
 is no "unknown" column left; known races are written down as races.
 
+## Proven topology
+
+What is proven: the **same-host** overlay with two Brain replicas and one
+Redis replica for the shared-state drills (see
+[`benchmarks/5.0/shared-state.md`](benchmarks/5.0/shared-state.md) and
+[`benchmarks/5.0/raw/redis-ha-drill.json`](benchmarks/5.0/raw/redis-ha-drill.json)),
+plus the unit/integration tests named in the table below. What is **not**
+proven: multi-host PostgreSQL/Redis failover, automatic failover, or HA beyond
+this drilled topology. The 2026-12-13 WS-A pass did not re-run the full
+two-replica kill drill; that limit is stated again under "Failure drill".
+
 ## Component state: shared or per-process
 
 | Component | State | Proof / reason |

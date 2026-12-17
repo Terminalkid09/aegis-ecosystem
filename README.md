@@ -37,7 +37,7 @@ Aegis is a local-first XDR/SIEM platform for security labs, controlled pilots an
 
 The design goal is **honest operation**: deterministic detections, explicit degradation when a kernel source is unavailable, no silent fallback to a fake success, and no secret with a public default.
 
-> **Scope.** 4.3.0 is a controlled-pilot release, not production GA. Detection is deterministic (rules, Sigma, correlation and heuristics; no ML). Single-node Compose is the supported deployment; the HA overlay is documented separately.
+> **Scope.** 4.3.0 is the last published controlled-pilot release, not production GA; 5.0.0 is in development on the 5.0 plan (`docs/PLAN_5.0.md`). Detection is deterministic (rules, Sigma, correlation and heuristics; no ML). Single-node Compose is the supported deployment; the HA overlay is documented separately and is proven only for the drilled same-host topology (`docs/HA.md`).
 
 ## Capabilities
 
@@ -148,34 +148,39 @@ Details: [Secrets](docs/SECRETS.md) · [OIDC](docs/OIDC.md) · [Threat model](do
 
 ## Verification
 
-Latest local verification: **2026-11-21**.
+Every number below has an evidence file; the 4.3 release gate is kept as
+history in [Release gate 4.3](docs/RELEASE_GATE_4.3.md). The 5.0 evidence index
+is [`docs/benchmarks/5.0/index.md`](docs/benchmarks/5.0/index.md).
 
-| Check | Result |
-|---|---|
-| Brain pytest against disposable PostgreSQL + real Redis | **902 passed, 4 skipped** (the skips include YARA engine cases because `yara-python` is unavailable on Python 3.15/Windows; a dedicated CI job runs them on Python 3.12) |
-| Auth hardening, live through Caddy | **PASS**; password reset revokes old JWT and remember devices, SSO-only rejects local login/registration (**403**), OIDC callback without state fails closed, HSTS only on HTTPS, session cookie **HttpOnly/Secure/SameSite=strict** |
-| Command queue on real Redis | **8 passed**, including redelivery and restart recovery |
-| Kraken pytest | **154 passed** |
-| Frontend production build | **PASS** |
-| Frontend lint | **0 errors, 24 warnings** |
-| Playwright pages/session/smoke/Kraken through Caddy | **13 passed**; the `users` spec assumes a single-admin database and was not used for this local run |
-| Playwright OIDC against Keycloak 26.0.7 | **2 passed** |
-| ETW live elevated | **PASS**, 95 events; non-admin **exit 2** |
-| WSL2 Ubuntu / Kali eBPF | **PASS**; benchmark **300/300**, zero lost events |
-| macOS Darwin build (amd64/arm64) | **PASS locally**; `macos-latest` job added to CI; no live hardware |
-| File secrets + real Vault KV v2 | **PASS**, including precedence and fail-closed cases |
-| Clean install from Git clone, core + Kraken | **PASS**; API smoke **21/21**; Kraken healthy |
-| Persistence contracts | `scripts/persistence_check.py` **PASS** (static + container policies); the live Windows service was not installed because this shell is not elevated; a real reboot remains a gate |
-| Unified capability modes | `full`, `sensor`, `endpoint` via token/installer/`--mode`; one `agent_type=unified` record in every mode | **PASS locally** |
-| Docker hardening | Compose valid, CPU/RAM/PID limits, `no-new-privileges`, non-root broker, sensors internal by default | **PASS locally** |
-| Branch/PR CI | CI now runs on `dev`, `main`, `feat/**`, pull requests and tags; release job remains tag-only | **PASS — run 44916543187 (non-release jobs); tag job not run** |
+| Check | Result | Evidence |
+|---|---|---|
+| Baseline sizes, bundle and rows not measured | measured on the lab stack; open rows named | [`benchmarks/5.0/baseline.md`](docs/benchmarks/5.0/baseline.md) |
+| Shared state and Redis replica drill | same `event_id` stored once; replica loss lost no accepted event | [`benchmarks/5.0/shared-state.md`](docs/benchmarks/5.0/shared-state.md) |
+| Sensor inventory and ETW burst | per-file costs; elevated ETW burst 50/50 created and exited | [`benchmarks/5.0/sensor-inventory.md`](docs/benchmarks/5.0/sensor-inventory.md), [`benchmarks/5.0/s2-windows-etw-burst.md`](docs/benchmarks/5.0/s2-windows-etw-burst.md) |
+| Flow capture design and limits | frozen `NETWORK_FLOW` fields, caps and sampling; producer/device live runs named open | [`benchmarks/5.0/flow-capture.md`](docs/benchmarks/5.0/flow-capture.md) |
+| Router profile | cross-build matrix; hardware runs named open | [`benchmarks/5.0/router.md`](docs/benchmarks/5.0/router.md) |
+| Agent idle CPU | before/after measured on the lab Windows host | [`benchmarks/5.0/agent-idle-cpu.md`](docs/benchmarks/5.0/agent-idle-cpu.md) |
+| UI audit, tokens, bundle and first paint | raw-hex gate 0; contrast 38 pairs WCAG AA; largest gzip chunk 114.33 kB; FCP 344 ms -> 76 ms (local lab) | [`benchmarks/5.0/ui-audit.md`](docs/benchmarks/5.0/ui-audit.md) |
+| Persistence contracts (static) | `scripts/persistence_check.py` PASS; live reboot remains a gate | `scripts/persistence_check.py` |
+| Network policy | provider evidence; mocked providers labelled mocked, live device apply open | `docs/benchmarks/5.0/network-policy.md` (WS-N PR #37) |
+| Kraken lab | single-host scenario/profile evidence; multi-host design only | `docs/benchmarks/5.0/kraken-lab.md` (WS-K PR #39) |
 
-Not verified locally: hosted CI/tag workflow, bare-metal Linux, Windows Server live, and macOS live. These are release gates, not claims. See [Release gate 4.3](docs/RELEASE_GATE_4.3.md).
+Not verified locally: hosted CI/tag workflow, bare-metal Linux, Windows Server
+live, macOS live, multi-host PostgreSQL/Redis failover, and live device policy
+apply. These are release gates or operator inputs, not claims. See
+[Production validation](docs/PRODUCTION_VALIDATION.md) and
+[Release policy](docs/RELEASE_POLICY.md).
 
 ## Documentation
 
 | Document | Purpose |
 |---|---|
+| [Docs map](docs/DOCS_MAP.md) | Every document, audience, question, verification date and D2 single-source decisions. |
+| [Architecture](docs/ARCHITECTURE.md) | Current component map, trust boundaries and diagram captions (promoted from the dated review). |
+| [5.0 plan](docs/PLAN_5.0.md) | 5.0 scope, waves, gates and the not-allowed claims list. |
+| [Event schema v2](docs/EVENT_SCHEMA_V2.md) | Frozen event contract and additive fields. |
+| [HA](docs/HA.md) | Shared vs per-process state, proven topology and failure drill boundary. |
+| [5.0 evidence index](docs/benchmarks/5.0/index.md) | Measured evidence files behind every 5.0 number. |
 | [OS compatibility](docs/OS_COMPATIBILITY.md) | Supported versions, sensors, fallbacks and live evidence. |
 | [Kernel and driver feasibility](docs/KERNEL_AND_DRIVERS.md) | Why eBPF/ETW are not universal, and the real cost of a signed driver. |
 | [Secrets](docs/SECRETS.md) | File, Docker/Kubernetes and Vault configuration. |
@@ -213,7 +218,7 @@ E2E_EMAIL=... E2E_PASSWORD=... npx playwright test
 cd aegis-agent && go test -count=1 ./...
 ```
 
-The repository is a monorepo: `aegis-brain` (FastAPI), `aegis-agent` (Go), `aegis-ebpf` (eBPF/ETW), `frontend` (React), `aegis-link` (Spring Boot) and `services/kraken` (deception). CI runs lint, secret scan, tests, Trivy, SBOM and the Compose E2E gate; the release is cut only after the hosted tag workflow is green.
+The repository is a monorepo: `aegis-brain` (FastAPI), `aegis-agent` (Go), `aegis-ebpf` (eBPF/ETW), `frontend` (React), `services/kraken` (deception) and the legacy `aegis-link` (Spring Boot) that 5.0 removes via WS-L. CI runs lint, secret scan, tests, Trivy, SBOM and the Compose E2E gate; the release is cut only after the hosted tag workflow is green.
 
 ## License
 
