@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     MALWARE_MAX_SESSION_BYTES: int = 256 * 1024 * 1024
     MALWARE_RETENTION_DAYS: int = 30
     MALWARE_MAX_TOTAL_BYTES: int = 5 * 1024 * 1024 * 1024
+    # Scheduled retention job (events in DB + captured samples on disk).
+    RETENTION_ENABLED: bool = True
+    RETENTION_INTERVAL_S: int = 3600
+    EVENT_RETENTION_DAYS: int = 90
 
     # Paths — configurabili
     DATA_DIR: str = "/app/data"
@@ -88,9 +92,11 @@ class Settings(BaseSettings):
     SMB_SENSOR_ENGINE: str = "impacket"
     SMB_SHARE_NAME: str = "Finance$"
     SMB_SERVER_NAME: str = "FILESERVER01"
-    # Only these deception listeners start. The base lab exposes SSH and HTTP;
-    # FTP/Telnet/SMB/RDP are opt-in because they add surface and are not all
-    # full protocol implementations.
+    # Profile-only listeners (K2): the profile file declares services, ports
+    # and protocol settings; SENSOR_PROTOCOLS is legacy and no longer read by
+    # the sensor runner.
+    SENSOR_PROFILE: str = "web-api"
+    SENSOR_BIND_HOST: str = "0.0.0.0"
     SENSOR_PROTOCOLS: str = "ssh,http"
     # FTP passive data channel. The range must also be published by the
     # explicit honeypot overlay; the advertised host is the address the client

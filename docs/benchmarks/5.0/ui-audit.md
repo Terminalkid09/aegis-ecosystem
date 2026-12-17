@@ -95,3 +95,85 @@ Global findings (measured):
 Every screen in `frontend/src/components/pages/` appears above with
 a decision attached or a removal candidacy (VaultX, ReleaseTour).
 U2 starts from §U2-enforcement; U3 starts from rank 1.
+
+## U2–U6 implementation record (2026-12-16, branch `5.0/ws-u-frontend`)
+
+Measured on this branch; commands were run from `frontend/` unless noted.
+
+### U2 — tokens defined once
+
+- `src/index.css` now owns the Tailwind 4 `@theme inline` entry, the dark
+  `:root` tokens and the `[data-theme="light"]` overrides: spacing, type,
+  radius, elevation, focus ring, data-table density and the five severity
+  colours (`critical | high | medium | low | info`) plus `ok`.
+- `src/lib/design-tokens.json` (version 1) is the exported palette and
+  `src/lib/design-tokens.ts` imports it; `src/lib/utils.ts` and the rebuilt
+  screens consume the same map. No component declares its own severity map.
+- Raw-hex gate: `grep -rn "#[0-9a-fA-F]\{6\}" src/components/ src/lib/` ->
+  **0 hits** (baseline: 10 hits in `DashboardOverview.tsx`).
+- Contrast gate: `node scripts/check-contrast.mjs` -> **PASS: 38 pairs meet
+  WCAG AA** (dark and light, 4.5:1 minimum for normal text). The first run
+  failed 6 pairs; dark `critical`/`info` and light `high`/`medium`/`ok` were
+  adjusted until the gate passed.
+
+### U3 — screens rebuilt (partial, gap named)
+
+Rebuilt in the U1 order: `AgentsList` (fleet summary, coverage badges, `/`
+search, Enter selects the first primary action, always-visible labelled
+actions), `AlertsTable` (roving tabindex, Enter reads, R resolves, U undoes,
+Undo banner, filters with `aria-pressed`), `Timeline` (shared severity
+tokens, virtualised listbox, arrows/Home/End/Enter/Escape, in-place detail
+panel showing host and IP), `Incidents` (expand, status buttons, assignee
+selector, undo status change) and `DashboardOverview` (raw hex removed,
+charts use `--chart-*` tokens). Loading, empty and error states were added or
+kept on these screens; permission gates remain in place.
+
+All other kept screens inherit the token palette through the CSS aliases and
+`index.css` (no raw hex remains anywhere under `src/components/`), and the
+keyboard spec reaches every one of the 23 kept screens without the error
+boundary. **Named gap:** the remaining ranked screens (Discovery, Search /
+Syslog / LogSources, Rules / YARA / Playbooks, Users / Settings, Deploy,
+reference screens, Kraken wrapper, SentinelX / AIChat, AegisTotal) were not
+individually rebuilt in this pass; VaultX and ReleaseTour were kept pending
+the gatekeeper's removal/demotion decision, and no route was removed.
+`RulesManager`'s data path was confirmed to use `useQuery` (not missing).
+
+### U4 — bundle and first paint
+
+Same method before and after: production build served by the same nginx
+config on `127.0.0.1:3001`, Playwright Chromium 1440x900, unauthenticated
+entry route, 3 runs, median reported. Baseline was built from `dev`
+(`ce07cc1`) in a temporary worktree.
+
+| Metric | Before | After |
+|---|---|---|
+| Largest JS chunk (raw / gzip) | `index-BD2EdX9b.js` 688.82 kB / 204.53 kB | `DashboardOverview-C5X5yyhJ.js` 398.32 kB / 114.33 kB |
+| Entry chunk (raw / gzip) | `index-BD2EdX9b.js` 688.82 kB / 204.53 kB | `index-CgoMTe21.js` 269.30 kB / 85.29 kB |
+| Chunks above 250 kB gzip | 0 | 0 |
+| JS transfer bytes (median) | 759,199 B (2 resources) | 349,531 B (5 resources) |
+| First Contentful Paint (median) | 344 ms (runs 344/344/320) | 76 ms (runs 76/76/60) |
+
+This is a local lab measurement, not a production-network claim. Recharts is
+now in the lazy `DashboardOverview` chunk, outside the initial route.
+
+### U5 — shared tokens with Kraken (partial, gap named)
+
+`src/lib/design-tokens.json` (version 1) and `src/lib/design-tokens.ts` are
+the versioned export; the TS module imports the JSON so there is one palette.
+**Named gap:** Kraken's standalone templates were not wired to read the JSON
+because WS-U must not touch `services/kraken/templates/**`; that follow-up
+belongs to WS-K / the gatekeeper.
+
+### U6 — accessibility and keyboard
+
+- Global `:focus-visible` ring (2 px, 2 px offset), skip-link to
+  `#main-content`, `prefers-reduced-motion` override, labelled navigation and
+  controls, and a `role="status" aria-live="assertive"` live region in
+  `App.tsx` for newly arrived critical alerts.
+- `npx playwright test e2e/keyboard.spec.ts` against the local lab (Vite dev
+  server + real Brain session, API fixtures for the deep paths) -> **6 passed**:
+  fleet `/` search -> Enter isolate; timeline arrows/Enter/Escape; alerts
+  arrows/Enter/R/U with undo; incidents expand/assign/status/undo; keyboard
+  navigation across all 23 kept screens.
+- `npm run lint` -> 0 errors, 23 warnings (baseline 26 warnings);
+  `npm run build` -> exit 0.

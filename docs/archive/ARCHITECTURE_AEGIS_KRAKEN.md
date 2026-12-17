@@ -10,13 +10,18 @@ detonatore malware di produzione.
 Le quattro figure seguenti sono la versione da leggere. I sorgenti modificabili
 sono in `docs/diagrams/*.drawio`; gli export PNG/SVG sono accanto a loro.
 
-![Aegis + Kraken, flusso completo](../diagrams/01-aegis-kraken.png)
+> Dated history (2026-11-19). Current diagrams and captions are in
+> [`../ARCHITECTURE.md`](../ARCHITECTURE.md) and
+> [`../diagrams/README.md`](../diagrams/README.md); the SVG exports are embedded
+> here for readability, with the PNG kept only as a raster fallback.
 
-![Kraken standalone, file analysis](../diagrams/02-kraken-standalone.png)
+![Aegis + Kraken, flusso completo](../diagrams/01-aegis-kraken.svg)
 
-![Kraken → Aegis, sequenza](../diagrams/03-kraken-to-aegis.png)
+![Kraken standalone, file analysis](../diagrams/02-kraken-standalone.svg)
 
-![Coda comandi at-least-once](../diagrams/04-command-queue.png)
+![Kraken → Aegis, sequenza](../diagrams/03-kraken-to-aegis.svg)
+
+![Coda comandi at-least-once](../diagrams/04-command-queue.svg)
 
 I blocchi Mermaid nelle sezioni successive restano il dettaglio tecnico; le
 figure sono il percorso di lettura.

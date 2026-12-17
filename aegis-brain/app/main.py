@@ -35,6 +35,19 @@ async def _auto_enrich_loop():
             logger.error(f"Auto-enrichment loop error: {e}")
         await asyncio.sleep(15)
 
+
+async def _policy_expiry_loop():
+    """WS-N TTL job: roll back due policy rules every 15 seconds."""
+    from app.database.connection import AsyncSessionLocal
+    from app.services.policy.service import expire_due_rules
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                await expire_due_rules(db)
+        except Exception as e:
+            logger.error(f"Policy expiry loop error: {e}")
+        await asyncio.sleep(15)
+
 @asynccontextmanager
 def enforce_enterprise_strict() -> None:
     """Guard production P2.7: deployment enterprise senza mTLS = rifiuto
@@ -128,6 +141,8 @@ async def lifespan(app: FastAPI):
         # Start as background async task
         asyncio.create_task(_consumer.start())
         asyncio.create_task(_auto_enrich_loop())
+        if getattr(settings, "POLICY_EXPIRY_TASK_ENABLED", True):
+            asyncio.create_task(_policy_expiry_loop())
         # SIEM v4: partizioni mensili pronte prima che arrivi il primo evento,
         # poi listener syslog opzionale (default OFF).
         if settings.SIEM_ENABLED:

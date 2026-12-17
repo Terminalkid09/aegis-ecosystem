@@ -1,7 +1,7 @@
 from app.core.severity import SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Header, Request
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 from typing import Any, List, Optional
@@ -522,7 +522,7 @@ async def agent_report(request: Request, payload: EventSchema, db: AsyncSession 
         return {"status": "duplicate"}
     try:
         await telemetry_service.process_telemetry(db, agent.agent_id, data, agent=agent)
-    except Exception as e:
+    except Exception:
         inc("aegis_agent_errors_total", 1, f'agent="{agent.agent_id}",error="process_telemetry"')
         raise
     observe_hist("aegis_ingestion_latency_seconds", _time.perf_counter() - _t0)
@@ -727,6 +727,20 @@ async def ack_agent_command(
             )
         finally:
             await rc.aclose()
+    except Exception:
+        pass
+    # WS-N: policy command replies update rule/device state (C11 ack).
+    try:
+        if (payload.command or "").upper().startswith("POLICY_"):
+            from app.services.policy.service import handle_agent_ack
+            await handle_agent_ack(db, agent.agent_id, payload.command, payload.status, payload.details)
+    except Exception:
+        pass
+    # WS-H: DECOY_* command replies reconcile registry/inventory (H1/H3).
+    try:
+        if (payload.command or "").upper().startswith("DECOY_"):
+            from app.services.honeytoken.service import handle_agent_ack as handle_decoy_ack
+            await handle_decoy_ack(db, agent.agent_id, payload.command, payload.status, payload.details)
     except Exception:
         pass
     if payload.alert_id:

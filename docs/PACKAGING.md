@@ -1,5 +1,9 @@
 # Packaging — endpoints and servers
 
+This document explains **how to build and install** the packages. What was
+published for each tag and why each asset exists is in
+[`RELEASES.md`](RELEASES.md); the two documents do not duplicate each other.
+
 Status: **self-signed pilot packages; production signing remains an operator
 input.** The default server build uses a persistent self-signed GPG key, and
 the MSI uses the existing `-TestSign` self-signed path. A trusted production

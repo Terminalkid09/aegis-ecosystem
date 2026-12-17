@@ -1,22 +1,36 @@
 # Production validation — internal tests, soak, DR, HA and AP-126/127
 
-Status: **the executable harness exists; the external evidence is still an
-operator input.** The 4.3 seven-day soak is deferred by decision; this document
-separates what the repository can prove from what only a real certificate,
-tenant, isolated lab, corpus and a future scheduled soak can prove.
+Status: 2026-12-16 (WS-D D2/D4). This document states **what the repository can
+prove and what remains an operator input**. Measured numbers live in
+[`benchmarks/5.0/index.md`](benchmarks/5.0/index.md) and the evidence files it
+lists; this page links to them instead of restating them. The 4.3 release gate
+is historical and lives in [`RELEASE_GATE_4.3.md`](RELEASE_GATE_4.3.md).
 
 > **The soak is an internal test harness, not a product component.** It is not
 > shipped in the MSI, the agent deb or the server packages; a customer never
-> runs it and it is not a prerequisite for a customer installation. It is kept
-> here for the release team's own endurance testing.
+> runs it and it is not a prerequisite for a customer installation.
+
+## Evidence index (5.0)
+
+| Claim area | Evidence file | What it proves |
+|---|---|---|
+| Baseline sizes and bundle | [`benchmarks/5.0/baseline.md`](benchmarks/5.0/baseline.md) | Image/DB/bundle baseline measured on the lab stack; rows marked `not measured` stay open |
+| Shared state and HA | [`benchmarks/5.0/shared-state.md`](benchmarks/5.0/shared-state.md), [`benchmarks/5.0/raw/redis-ha-drill.json`](benchmarks/5.0/raw/redis-ha-drill.json), [`HA.md`](HA.md) | Redis dedup across workers, replica-loss drill, per-component shared/per-process table |
+| Sensor inventory and modes | [`benchmarks/5.0/sensor-inventory.md`](benchmarks/5.0/sensor-inventory.md), [`benchmarks/5.0/s2-windows-etw-burst.md`](benchmarks/5.0/s2-windows-etw-burst.md) | Per-file sensor costs, ETW burst, explicit fallback modes |
+| Flow capture design and limits | [`benchmarks/5.0/flow-capture.md`](benchmarks/5.0/flow-capture.md) | Frozen `NETWORK_FLOW` fields, caps, sampling and capture-session bounds; design and phase-1 evidence |
+| Router profile | [`benchmarks/5.0/router.md`](benchmarks/5.0/router.md) | Cross-build matrix and declared spool/flow budgets; hardware runs are named open |
+| Agent idle cost | [`benchmarks/5.0/agent-idle-cpu.md`](benchmarks/5.0/agent-idle-cpu.md) | Before/after idle CPU on the lab Windows host |
+| UI audit and bundle | [`benchmarks/5.0/ui-audit.md`](benchmarks/5.0/ui-audit.md) | Screen inventory, token/contrast gate, bundle and first-paint before/after |
+| Legacy references | [`benchmarks/5.0/legacy-references.md`](benchmarks/5.0/legacy-references.md) | Burn-down inventory for removed legacy paths |
+| Network policy | `docs/benchmarks/5.0/network-policy.md` (lands with WS-N PR #37) | Provider evidence; mocked providers are labelled mocked, live device apply is open |
+| Kraken lab | `docs/benchmarks/5.0/kraken-lab.md` (lands with WS-K PR #39) | Single-host scenario/profile evidence; multi-host lab is design-only |
 
 ## 7-day soak — deferred to the next Aegis feature cycle
 
-Decision (2026-11-22): **4.3.0 does not wait for a new seven-day soak.** The
-v4.0.0 soak passed, and the 4.3 delta is small enough that the residual
-endurance risk is accepted for the controlled pilot. The current 4.3 sample
-`fresh-7d-20261122-103335` proves that the harness starts and samples a healthy
-stack; it is **not** a completed soak and is not release evidence.
+Decision (2026-11-22, recorded in [`PLAN_5.0.md`](PLAN_5.0.md)): **4.3.0 does
+not wait for a new seven-day soak.** The v4.0.0 soak passed and the 4.3 delta
+was accepted for the controlled pilot. The 4.3 sample was a harness smoke test,
+not a completed soak, and is not release evidence.
 
 The soak moves to the next Aegis feature cycle, after the firewall/DNS policy
 work and the sensor, telemetry and process improvements. The sequence is:
@@ -30,13 +44,15 @@ The harness remains internal: `scripts/soak_7d.py` is not shipped in the MSI,
 the agent deb or the server packages, a customer never runs it, and it is not a
 4.3 release gate or a customer prerequisite. It is a duration test for leaks,
 queues, retries and nightly jobs; a short run is a smoke test, and the
-seven-day duration is not compressed when the test is scheduled.
+seven-day duration is not compressed when the test is scheduled. The two soak
+modes are documented in [`OPERATIONS.md`](OPERATIONS.md) §13 and
+[`PILOT_RUNBOOK.md`](PILOT_RUNBOOK.md) §12.
 
 ## Backup/restore drill
 
-`scripts/test-restore.sh` already proves an encrypted PostgreSQL dump restores
-into a disposable database. `scripts/dr_drill.sh` adds the PKI and artifact
-bundle and writes evidence:
+`scripts/test-restore.sh` proves an encrypted PostgreSQL dump restores into a
+disposable database. `scripts/dr_drill.sh` adds the PKI and artifact bundle and
+writes evidence:
 
 ```bash
 BACKUP_PASSPHRASE='...' ./scripts/dr_drill.sh
@@ -53,20 +69,24 @@ readiness check. The output is `dist/drills/dr-*.json`.
 
 ## HA and multi-host failure
 
-The same-host HA overlay gives two Brain and two Link replicas. The guarded
-drill kills one replica of each and requires readiness to recover:
+The same-host HA overlay gives two Brain replicas (and, on the 4.3 tree, two
+Link replicas; 5.0 removes Link via WS-L). The guarded drill kills one Brain
+replica and requires readiness to recover:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
-  -f docker-compose.ha.yml up -d --scale aegis-brain=2 --scale aegis-link=2
+  -f docker-compose.ha.yml up -d --scale aegis-brain=2
 ./scripts/ha_failure_drill.sh --yes
 ```
 
 It records `postgres_failover: NOT_TESTED_SINGLE_HOST` and the same for Redis.
 That is deliberate: `aegis-postgres` and `aegis-redis` are single instances in
 Compose. A true multi-host failure test needs managed PostgreSQL with a replica
-and Redis Sentinel/Cluster (or Patroni) and a second host; see `docs/HA.md`.
-The script must not be reported as a multi-host pass.
+and Redis Sentinel/Cluster (or Patroni) and a second host; see [`HA.md`](HA.md).
+The script must not be reported as a multi-host pass. The 2026-12-13 WS-A pass
+did not re-run the full two-replica kill drill; the 2026-12-05 Redis drill in
+[`benchmarks/5.0/shared-state.md`](benchmarks/5.0/shared-state.md) is the
+measured shared-state evidence.
 
 When those services exist, use the external-trigger harness instead:
 
@@ -101,10 +121,10 @@ developer host or in the normal Docker Compose stack.
 
 ## AP-127 — real labelled corpus
 
-`scripts/detection_quality_corpus.py` is the engine gate; it defaults to a
-conservative 0.95 recall / 0.05 FPR. The missing input is a frozen, labelled
-corpus with provenance, not another fixture. Run it against the operator's
-corpus and retain the JSON with `corpus_sha256`:
+`scripts/detection_quality_corpus.py` is the engine gate; its defaults are a
+conservative recall/FPR threshold defined in that script. The missing input is
+a frozen, labelled corpus with provenance, not another fixture. Run it against
+the operator's corpus and retain the JSON with `corpus_sha256`:
 
 ```bash
 PYTHONPATH=aegis-brain python scripts/detection_quality_corpus.py \
@@ -112,7 +132,8 @@ PYTHONPATH=aegis-brain python scripts/detection_quality_corpus.py \
 ```
 
 A synthetic corpus is an engine regression test only. It is not a production
-detection-quality claim.
+detection-quality claim; any production rate must carry the corpus checksum
+(see `docs/PLAN_5.0.md` §"What 5.0 will not claim").
 
 ## Signing and MDM
 
@@ -124,7 +145,7 @@ not in this repository. The paths exist:
   are absent;
 - `.github/workflows/ci.yml` signs `SHA256SUMS.txt` with cosign keyless OIDC on
   a tag;
-- `docs/RELEASE_SIGNING.md` documents verification;
+- [`RELEASE_SIGNING.md`](RELEASE_SIGNING.md) documents verification;
 - `deploy/mdm/` contains Intune/GPO install, detect, uninstall and local
   validation scripts.
 
@@ -141,7 +162,8 @@ provided.
 evidence. It is a **single-host simulation**: shared Docker engine/kernel, no
 network partition, no source-IP preservation, no scheduler failover. The
 evidence says `true_multi_host: false`. A real multi-host lab still needs
-separate hosts and an orchestrator.
+separate hosts and an orchestrator; the multi-host design is in
+`docs/benchmarks/5.0/kraken-lab.md` (WS-K PR #39) and is not implemented.
 
 ## Operator choices and external inputs
 
@@ -185,3 +207,11 @@ These are deliberate boundaries, not hidden defaults:
 | Multi-node Kraken lab | 3-container simulation | true separate hosts and network zones |
 
 No row marked "still needs" is claimed as PASS by this repository.
+
+## Not allowed claims
+
+Per [`RELEASE_POLICY.md`](RELEASE_POLICY.md) and `docs/PLAN_5.0.md`: no
+"exactly-once", no production detection rate without the corpus checksum, no
+"HA proven" beyond the drilled topology, no "network containment certified",
+no "deep packet inspection"/"TLS inspection", no "forensic-grade capture", and
+no "production signing" without the operator's identities.

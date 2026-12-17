@@ -20,16 +20,17 @@ Rules:
 | WS-S | 7 | 0 | 0 | 2026-12-13 |
 | WS-A | 7 | 0 | — | 2026-12-13 |
 | WS-G | 8 | 0 | — | 2026-12-13 |
-| WS-K | 0 | 7 | — | — |
+| WS-K | 7 | 0 | — | 2026-12-16 |
 | WS-R | 9 | 0 | — | 2026-12-13 |
 | WS-L | 7 | 0 | — | 2026-12-12 |
-| WS-U | 1 | 5 | — | 2026-12-13 |
+| WS-U | 4 | 2 | — | 2026-12-16 |
 | WS-DT | 5 | 0 | 1 | 2026-12-16 |
 | WS-SA | 0 | — | — | — |
 | WS-SK | 0 | — | — | — |
-| WS-N | 0 | 9 | — | — |
+| WS-N | 7 | 0 | 2 | 2026-12-16 |
+| WS-H | 6 | 0 | — | 2026-12-16 |
 | WS-P | 0 | 7 | — | — |
-| WS-D | 0 | 7 | — | — |
+| WS-D | 6 | 1 | — | 2026-12-16 |
 | WS-C | 0 | 5 | — | — |
 | WS-Q | 0 | 7 | — | — |
 | WS-GK | 0 | — | — | — |
@@ -389,7 +390,67 @@ notes: No OpenWrt hardware exists in this lab: boot/enroll/transit-flow/24 h RSS
 
 ## WS-K — Kraken backend
 
-<!-- blocks here -->
+### [WS-K] K1 — scenario file and runner: done
+pr: #39
+date: 2026-12-16
+branch: 5.0/ws-k-kraken-backend
+changed: `services/kraken/app/services/scenario.py` (closed C6 `scenario_version: 1` loader/validator, runner with per-kind diff and non-zero exit, CLI), `services/kraken/scenarios/web-api-smoke.yaml`, `services/kraken/profiles/{smb-ad,web-api,office-appliance}.yaml`, `services/kraken/requirements.txt` (PyYAML pinned), `services/kraken/tests/unit/test_profiles_and_scenarios.py`
+check: Linux container `aegis-kraken:local` (Python 3.11): `pytest tests/unit -q --no-cov` -> 148 passed (includes K3 Linux test); `pytest tests/integration -q --no-cov` -> 46 passed; `bash scripts/ws_check.sh k` -> 1 ok, 0 failed (Windows host; K3 skipped by design)
+evidence: unit tests cover valid scenario, unknown top-level/nested key, missing/empty assertion, `duration_s` bounds (1-300), undeclared profile/sensor, `scenario_version != 1`, fault bounds and CLI non-zero with diff; end-to-end test runs shipped `scenarios/web-api-smoke.yaml` for 1 s against a real HTTP listener, sends an HTTP request, ingests it through `/api/v1/events/ingest` (201), counts the DB row and exits 0; miss test exits 1 with expected vs observed diff
+notes: Schema stays closed; `faults[]` supports `stop` at `at_s` for a declared scenario sensor. `scripts/ws_check.sh k` runs unit+integration together on the local host; the reference runs above were separate processes as README requires.
+
+### [WS-K] K2 — sensor profiles instead of hard-coded listeners: done
+pr: #39
+date: 2026-12-16
+branch: 5.0/ws-k-kraken-backend
+changed: `services/kraken/app/services/profiles.py` (closed profile schema, `apply_profile_settings`, service refusal), `services/kraken/honeypot/runner.py` (`SENSOR_PROFILE` default `web-api`, binds only profile services; legacy `SENSOR_PROTOCOLS` ignored), `services/kraken/.env.example`, `services/kraken/README.md`, `services/kraken/tests/unit/test_profiles_and_scenarios.py`
+check: Linux container `pytest tests/unit -q --no-cov` -> 148 passed; `bash scripts/ws_check.sh k` -> ok
+evidence: `test_profile_omitting_service_leaves_port_closed` starts a two-service profile on ephemeral loopback ports and asserts 2121/2323/4445/33890 (omitted FTP/Telnet/SMB/RDP) are closed while declared ports open, then closed after run; `test_undeclared_service_is_refused_by_sensor_factory` (`build_sensor(web-api, smb)` raises); runner rejects unknown profile with exit 2. SMB/RDP keep unprivileged container ports 4445/33890; profile and compose overlay mapping documented in README
+notes: Internal ports 4445/33890 unchanged; `docker-compose.yml` is outside WS-K ownership and still passes legacy `SENSOR_PROTOCOLS`/port env vars, which the runner now ignores (default profile `web-api` means ssh+http in compose until a follow-up passes `SENSOR_PROFILE`). README documents `docker compose run -e SENSOR_PROFILE=...` for other profiles.
+
+### [WS-K] K3 — source IP preserved on Linux: done (Linux test container), multi-host host-level proof open
+pr: #39
+date: 2026-12-16
+branch: 5.0/ws-k-kraken-backend
+changed: `services/kraken/tests/unit/test_source_ip_linux.py`, `services/kraken/README.md` (operator-facing Linux proof + Docker Desktop/proxy limitation)
+check: Linux container `aegis-kraken:local`: `pytest tests/unit -q --no-cov` -> 148 passed (K3 test executed and passed); Windows host test run skips K3 -> 24 passed, 1 skipped on the new tests
+evidence: test connects to the HTTP sensor from source `127.0.0.2` with a spoofed `X-Forwarded-For: 203.0.113.9`; asserts captured payload `attacker_ip == 127.0.0.2`, not `203.0.113.9` and not `172.x` gateway, and validates through `SensorEventIn`; log shows peer `127.0.0.2`
+notes: Proves the sensor reads the real accepted-socket peer on Linux. Not verified on a multi-host Docker Engine Linux deployment or through a published host port; Docker Desktop Windows/macOS and userland-proxy/reverse-proxy deployments collapse to gateway/proxy address, documented in README where operators read it.
+
+### [WS-K] K4 — retention enforced by a scheduled job: done
+pr: #39
+date: 2026-12-16
+branch: 5.0/ws-k-kraken-backend
+changed: `services/kraken/app/services/retention.py` (`enforce_event_retention`, `run_retention_cycle`, `retention_worker_loop`; existing `prune_malware` age+disk quota), `services/kraken/app/main.py` (worker started in lifespan, clean stop), `services/kraken/app/core/config.py` (`RETENTION_ENABLED`, `RETENTION_INTERVAL_S`, `EVENT_RETENTION_DAYS`), `services/kraken/.env.example`, `services/kraken/tests/unit/test_retention_job.py`
+check: Linux container `pytest tests/unit -q --no-cov` -> 148 passed; `bash scripts/ws_check.sh k` -> ok
+evidence: tests assert an event older than 90 days is deleted while a 5-day event survives; old row referenced by `LabRun.evidence.event_ids` survives; child commands/credentials deleted; `run_retention_cycle` deletes an old sample file by age and retains fresh file, disk cap applies through `MALWARE_MAX_TOTAL_BYTES`; scheduled worker deletes the old event after startup; loguru log lines include the deleted event id
+notes: DB cleanup covers `attack_events` plus child rows and `malware_samples`; lab runs and attack rows referenced by evidence (`event_id`/`event_ids` or `session_id`/`session_ids` anywhere in `LabRun.evidence`) are never deleted. AnalysisJob row retention is not claimed. Worker runs at startup then every `RETENTION_INTERVAL_S` (default 3600 s).
+
+### [WS-K] K5 — bounded label cardinality: done (sha256_prefix already removed)
+pr: #39
+date: 2026-12-16
+branch: 5.0/ws-k-kraken-backend
+changed: `services/kraken/app/core/metrics.py` (closed ISO 3166-1 alpha-2 `ALLOWED_COUNTRIES` with `unknown` fallback, closed sensor-type label, docstring on zero-label malware counter), `services/kraken/tests/unit/test_metrics_cardinality.py`
+check: Linux container `pytest tests/unit -q --no-cov` -> 148 passed; `bash scripts/ws_check.sh k` -> ok
+evidence: test feeds 300 random country strings plus valid lowercase/whitespace codes and asserts exported `country` label values are a subset of `ALLOWED_COUNTRIES | {"unknown"}` and count <= 250; feeds 200 random sensor-type strings and asserts closed set; feeds 50 random 64-hex sha256 values to `record_malware_captured` and asserts family has no labels, value increases by 50, and no hash/sha256 text appears in exposition
+notes: `sha256_prefix` is not present in current code (removed by KRAKEN-OPS-001); instead of re-adding a truncated hash label, the metric stays single-series by construction and the test proves the stronger bound and absence. No new label names were added (C3).
+
+### [WS-K] K6 — declared pagination: done
+pr: #39
+date: 2026-12-16
+branch: 5.0/ws-k-kraken-backend
+changed: `services/kraken/app/api/pagination.py`, `services/kraken/app/api/v1/endpoints/events.py`, `services/kraken/app/api/v1/endpoints/ops.py` (analysis-jobs, campaigns, sensors, topologies, lab-runs, samples), `services/kraken/app/main.py` (CORS expose headers), `services/kraken/README.md` (API reference table), `services/kraken/tests/unit/test_pagination.py`
+check: Linux container `pytest tests/unit -q --no-cov` -> 148 passed; `pytest tests/integration -q --no-cov` -> 46 passed; `bash scripts/ws_check.sh k` -> ok
+evidence: events test ingests 3 rows and asserts body remains a list, `X-Total-Count: 3`, `X-Page-Size: 2`, `X-Page: 1` then `2` on skip=2; ops test creates data for all six ops lists and asserts list body plus `X-Total-Count`/`X-Page-Size`/`X-Page` headers and legacy no-param call still returns list
+notes: Bodies stay JSON arrays (C1 additive only); pagination is declared in response headers rather than a new envelope, so existing frontend/Kraken JS consumers keep working. Caps documented: events default 50/max 200; ops lists default=max 200 except sensors 500 and samples default 100/max 500.
+
+### [WS-K] K7 — multi-host lab design only: done
+pr: #39
+date: 2026-12-16
+branch: 5.0/ws-k-kraken-backend
+changed: `docs/benchmarks/5.0/kraken-lab.md` (new design-only document with section `not implemented`)
+check: document review; no code or schema changed for multi-host
+notes: Design covers addressing, shared scenario across decoys, cross-host assertions and preconditions (two hosts, source-IP proof, clock sync, gatekeeper approval for future scenario v2). Not built by request; scenario v1 stays closed and unchanged.
 
 ## WS-L — Legacy removal
 
@@ -404,6 +465,51 @@ changed: `docs/benchmarks/5.0/ui-audit.md` (new)
 check: inventory greps on this commit — 25 page files / 7 132 lines under `frontend/src/components/pages/`; per-page API usage inventoried; keyboard-handler count (`onKeyDown|tabIndex`) is 0 in 24 of 25 pages; raw-hex grep under `frontend/src/components/` = 10 hits, all in `DashboardOverview.tsx`
 evidence: the audit document — every screen with its primary decision, data actually fetched, top friction points, keyboard state; ranked rebuild order (fleet → triage → timeline first); VaultX/ReleaseTour marked as no-daily-decision candidates
 notes: U2 enforcement is named in the audit (hex grep gate from a near-green baseline, single severity token map, `@theme`-only colours). `RulesManager` showed no `*API.` call in the inventory grep — flagged in the audit as a data-path check for U3 rather than assumed broken. No component was touched in this task.
+
+### [WS-U] U2 — design tokens, defined once: done
+date: 2026-12-16
+branch: 5.0/ws-u-frontend
+pr: #40
+changed: `frontend/src/index.css`, `frontend/src/lib/design-tokens.json` (new), `frontend/src/lib/design-tokens.ts` (new), `frontend/src/lib/utils.ts`, `frontend/tsconfig.app.json`, `frontend/scripts/check-contrast.mjs` (new)
+check: `cd frontend && node scripts/check-contrast.mjs` -> PASS: 38 pairs meet WCAG AA (exit 0); `grep -rn "#[0-9a-fA-F]\{6\}" src/components/ src/lib/` -> 0 hits; `npm run lint` -> 0 errors, 23 warnings; `npm run build` -> exit 0
+evidence: docs/benchmarks/5.0/ui-audit.md §U2–U6 implementation record
+notes: Tailwind 4 `@theme inline` + dark/light CSS variables; severity palette single-source in `design-tokens.json`/`.ts`; first contrast run failed 6 pairs and dark `critical`/`info` plus light `high`/`medium`/`ok` were adjusted until all 38 pairs passed. No raw hex remains under `src/components/` or `src/lib/`.
+
+### [WS-U] U3 — every screen the audit keeps: partial (top screens rebuilt, rest token-restyled)
+date: 2026-12-16
+branch: 5.0/ws-u-frontend
+pr: #40
+changed: `frontend/src/components/pages/AgentsList.tsx`, `AlertsTable.tsx`, `Timeline.tsx`, `Incidents.tsx`, `DashboardOverview.tsx`, `frontend/src/App.tsx`, `frontend/src/components/layout/Sidebar.tsx`, `frontend/e2e/keyboard.spec.ts` (new)
+check: `npx playwright test e2e/keyboard.spec.ts` -> 6 passed (exit 0); `cd frontend && npm run lint` -> 0 errors, 23 warnings; `npm run build` -> exit 0
+evidence: docs/benchmarks/5.0/ui-audit.md §U3
+notes: Fleet, alerts triage, timeline, incidents and dashboard rebuilt with loading/empty/error states and keyboard paths; all 23 kept screens are keyboard-reachable without the error boundary and inherit tokens via CSS aliases. Named gap: the remaining ranked screens (Discovery, Search/Syslog/LogSources, Rules/YARA/Playbooks, Users/Settings, Deploy, reference screens, Kraken wrapper, SentinelX/AIChat, AegisTotal) were not individually rebuilt; VaultX/ReleaseTour kept pending the gatekeeper decision; no route removed. `RulesManager` data path confirmed to use `useQuery`.
+
+### [WS-U] U4 — bundle: no chunk above 250 kB gzipped: done
+date: 2026-12-16
+branch: 5.0/ws-u-frontend
+pr: #40
+changed: `frontend/src/App.tsx` (lazy routes incl. Dashboard/Alerts/Login), `frontend/vite.config.ts` (dev proxy), `frontend/scripts/measure-fcp.mjs` (new)
+check: `cd frontend && npm run build` -> largest gzip chunk `DashboardOverview-C5X5yyhJ.js` 114.33 kB, entry `index-CgoMTe21.js` 85.29 kB, 0 chunks above 250 kB gzip; FCP median 344 ms -> 76 ms, JS transfer 759,199 B -> 349,531 B (same local nginx/Chromium method, 3 runs)
+evidence: docs/benchmarks/5.0/ui-audit.md §U4 (before/after table)
+notes: Baseline built from `dev` (`ce07cc1`) in a temporary worktree; Recharts is now in the lazy DashboardOverview chunk. Local lab measurement, not a production-network claim.
+
+### [WS-U] U5 — Kraken UI on the same tokens: partial (export ready, templates not wired)
+date: 2026-12-16
+branch: 5.0/ws-u-frontend
+pr: #40
+changed: `frontend/src/lib/design-tokens.json` (version 1), `frontend/src/lib/design-tokens.ts`
+check: `cd frontend && npm run build` -> exit 0; TS imports the JSON so there is one palette (no duplicate severity map)
+evidence: docs/benchmarks/5.0/ui-audit.md §U5
+notes: Named gap: Kraken standalone templates were not changed to read the JSON because WS-U must not touch `services/kraken/templates/**`; follow-up belongs to WS-K / gatekeeper.
+
+### [WS-U] U6 — accessibility and keyboard: done
+date: 2026-12-16
+branch: 5.0/ws-u-frontend
+pr: #40
+changed: `frontend/src/index.css` (focus-visible, skip-link, reduced motion), `frontend/src/App.tsx` (skip-link, live region), `frontend/src/components/layout/Sidebar.tsx` (aria labels, theme toggle), keyboard handlers in `AgentsList.tsx`, `AlertsTable.tsx`, `Timeline.tsx`, `Incidents.tsx`
+check: `npx playwright test e2e/keyboard.spec.ts` -> 6 passed (exit 0); `cd frontend && node scripts/check-contrast.mjs` -> PASS 38 pairs; `npm run lint` -> 0 errors, 23 warnings
+evidence: docs/benchmarks/5.0/ui-audit.md §U6
+notes: Keyboard-only paths cover fleet, timeline, alerts triage, incidents and navigation to all 23 kept screens; live region announces new critical alerts without stealing focus; focus ring is global and `prefers-reduced-motion` is honoured.
 
 ## WS-DT — Detection quality
 
@@ -471,7 +577,142 @@ notes: blocked on operator-supplied real benign/malicious traffic (JSONL/split f
 
 ## WS-N — Network visibility
 
-<!-- blocks here -->
+### [WS-N] N0 — design before code: done
+date: 2026-12-16
+branch: 5.0/ws-n-network
+pr: #37
+changed: docs/benchmarks/5.0/network-policy.md (new)
+check: `docs/benchmarks/5.0/network-policy.md` §1 names the rule model, every state transition, approval, TTL bound 60..604800, control-plane allowlist, shared-infra refusal, every rejection literal and literal dry-run output for all five providers
+evidence: docs/benchmarks/5.0/network-policy.md
+notes: Design written before final fixes; live checks then corrected the nft chain name (`enforce`, because `policy` is a keyword), handle listing (`nft -a`) and delete syntax (`handle N`), dnsmasq bind flag and the shared volume path. AWS SG is allow-only: a security group cannot express deny, so `block` is rejected rather than silently authorizing.
+
+### [WS-N] N1 — store, validation, TTL expiry: done
+date: 2026-12-16
+branch: 5.0/ws-n-network
+pr: #37
+changed: aegis-brain/app/models/policy.py (new), aegis-brain/alembic/versions/0028_policy_rules.py (new), aegis-brain/app/services/policy/{constants,validation,service}.py (new), aegis-brain/tests/test_policy_validation.py (new)
+check: `docker compose -p aegis run --rm --no-deps ... aegis-brain -lc 'cd /repo/aegis-brain && python -m pytest tests/test_policy_*.py -q'` -> `25 passed` (exit 0); `python -m ruff check aegis-brain/app aegis-brain/tests --select E9,F63,F7,F82` -> `All checks passed!`
+evidence: docs/benchmarks/5.0/network-policy.md §2.1
+notes: TTL outside 60..604800 or wrong type rejected before DB write; control-plane and shared-infra refusal with `force_shared_ip=true` override stored; every state transition writes a `policy_transitions` row; expiry follows the provider rollback and leaves `pending_rollback` on failure, never `expired`.
+
+### [WS-N] N2 — provider nftables on the Brain host: done
+date: 2026-12-16
+branch: 5.0/ws-n-network
+pr: #37
+changed: aegis-brain/app/services/policy/providers.py (new), infra/policy/nftables_live_check.py (new), aegis-agent/internal/policyapply/{policyapply.go,policyapply_test.go}, aegis-agent/internal/agent/policy.go
+check: privileged container, kernel `6.6.87.2-microsoft-standard-WSL2`: `python infra/policy/nftables_live_check.py` -> `PASS: baseline connected, rule applied, connection blocked, rollback restored`, `ruleset_hash: f0b1ae3536736b337e3dfdce1e9e8503` (exit 0); `go test ./internal/policyapply ./internal/agent` -> ok
+evidence: docs/benchmarks/5.0/network-policy.md §2.2
+notes: First live runs failed and exposed three real defects: chain `policy` is an nft keyword, `nft list` needs `-a` for handles, delete needs the `handle` keyword. Provider and Go applier now use chain `enforce`; no host firewall rule was applied outside the disposable privileged container.
+
+### [WS-N] N3 — providers pfsense and aws_sg: done (contract tests MOCKED)
+date: 2026-12-16
+branch: 5.0/ws-n-network
+pr: #37
+changed: aegis-brain/app/services/policy/providers.py, aegis-brain/tests/test_policy_providers.py (new)
+check: `pytest tests/test_policy_*.py -q` in container -> `25 passed` including pfsense contract apply/rollback/dry-run redaction, pfsense timeout -> failed with valid rollback token, aws_sg SigV4 format + authorize/revoke, `ruff` -> `All checks passed!`
+evidence: docs/benchmarks/5.0/network-policy.md §2.3
+notes: Mocked only (local HTTP server); no real pfSense or AWS endpoint/credentials exist in this lab. Secrets stay out of argv/dry-run/logs. aws_sg accepts `allow` only; `block` is refused at validation.
+
+### [WS-N] N4 — DNS sinkhole: done
+date: 2026-12-16
+branch: 5.0/ws-n-network
+pr: #37
+changed: aegis-brain/app/services/policy/providers.py, aegis-brain/Dockerfile, aegis-brain/app/core/config.py, .env.example, docker-compose.yml, infra/dnsmasq/{Dockerfile,entrypoint.sh} (new), aegis-brain/tests/test_policy_dnsmasq.py (new)
+check: real dnsmasq unit test + live compose stack: API create/approve/dry-run/apply/rollback of `example.com`: baseline `104.20.23.154, 172.66.147.243` -> applied `0.0.0.0` -> rollback restores `104.20.23.154, 172.66.147.243` on `127.0.0.1:5353`; `pytest tests/test_policy_dnsmasq.py` -> passed
+evidence: docs/benchmarks/5.0/network-policy.md §2.4
+notes: Live run fixed the root-owned named volume (now `/app/dnsmasq-policy` owned by the Brain user) and missing `--bind-interfaces` in the lab resolver. SIGHUP does not reload conf-dir; the lab entrypoint restarts dnsmasq on directory change, optional reload argv via `POLICY_DNSMASQ_RELOAD_CMD`. Bad syntax snippet fails `dnsmasq --test` and leaves the resolver untouched. Unbound/RPZ not implemented.
+
+### [WS-N] N5 — API and capture sessions: done
+date: 2026-12-16
+branch: 5.0/ws-n-network
+pr: #37
+changed: aegis-brain/app/api/v1/policy.py (new), aegis-brain/app/api/v1/router.py (wiring request under C9), aegis-brain/app/main.py, aegis-brain/app/api/v1/telemetry.py, aegis-brain/tests/test_policy_api.py (new)
+check: `pytest tests/test_policy_api.py -q` in container -> passed (included in 25 policy tests): admin/analyst permissions, apply-before-approve 409, shared-IP refusal 422, dry-run text, devices shape, DNS apply/rollback, capture create/upload/stop with real Redis/Postgres
+evidence: docs/benchmarks/5.0/network-policy.md §2.5
+notes: Gatekeeper wiring edits in `router.py`, `main.py`, `telemetry.py`, `config.py`, compose and Dockerfile requested per C9. Capture uploads validate pcap magic, agent ownership and caps; no live agent packet capture was run.
+
+### [WS-N] N6 — evidence file: done (with named live gaps)
+date: 2026-12-16
+branch: 5.0/ws-n-network
+pr: #37
+changed: docs/benchmarks/5.0/network-policy.md
+check: full Brain suite in container: `pytest tests -q` -> `983 passed, 4 skipped` (exit 0); focused policy suite after final edits -> `25 passed`; `ruff --select E9,F63,F7,F82` -> `All checks passed!`; `go test ./internal/policyapply ./internal/agent` -> ok
+evidence: docs/benchmarks/5.0/network-policy.md §2
+notes: One subsection per provider; mocked pfsense/aws_sg are labelled mocked; device provider table states none live. `scripts/ws_check.sh n` locally: lint ok, brain tests failed on missing `AEGIS_ENROLL_TOKEN_FILE` in this shell; container run is the recorded pass. CI result is on the PR.
+
+### [WS-N] N7 — provider aegis_agent (Linux): blocked on live enrolled device
+date: 2026-12-16
+branch: 5.0/ws-n-network
+pr: #37
+changed: aegis-brain/app/services/policy/aegis_agent.py (new), aegis-brain/app/services/policy/service.py, aegis-brain/tests/test_policy_agent.py (new), aegis-brain/app/api/v1/policy.py, aegis-agent/internal/agent/{agent.go,policy.go}, aegis-agent/internal/policyapply/policyapply.go
+check: `pytest tests/test_policy_agent.py -q` in container with real Redis -> passed (C11 queue, ack, hash match/mismatch, offline expiry pending_rollback, dry-run); `go test ./internal/policyapply ./internal/agent` -> ok
+evidence: docs/benchmarks/5.0/network-policy.md §2.6
+notes: Brain half and device applier unit tests are green; the live acceptance (rule delivered from Brain, applied on an enrolled Linux host, real blocked connection from a second host, rollback restores ruleset) was not executed. Missing input: an enrolled Linux agent host in the lab. No live rule was counted as applied.
+
+### [WS-N] N8 — provider aegis_agent (Windows): blocked on elevated live Windows run
+date: 2026-12-16
+branch: 5.0/ws-n-network
+pr: #37
+changed: aegis-brain/app/services/policy/aegis_agent.py, aegis-agent/internal/policyapply/policyapply.go, aegis-brain/tests/test_policy_agent.py
+check: `go test ./internal/policyapply ./internal/agent` -> ok (argv-only `netsh` args, rollback by rule name, no shell metacharacters); Go/brain ack tests pass
+evidence: docs/benchmarks/5.0/network-policy.md §2.6
+notes: No live Windows run: missing input is an enrolled elevated agent host and operator approval to change this host's firewall. No host firewall rule was applied. `Get-NetFirewallRule` live verification remains open.
+
+
+### [WS-H] H1 — registry and lifecycle: done
+date: 2026-12-16
+branch: 5.0/ws-h-honeytoken
+pr: #38
+changed: aegis-brain/app/models/honeytoken.py (new), aegis-brain/alembic/versions/0029_honeytoken.py (new), aegis-brain/app/services/honeytoken/{__init__,service}.py (new), aegis-brain/app/api/v1/honeytoken.py (new), aegis-brain/tests/test_honeytoken_registry.py (new)
+check: `docker compose -p aegis run ... aegis-brain -lc 'cd /repo/aegis-brain && python -m pytest tests/test_honeytoken_registry.py tests/test_honeytoken_events.py -q'` -> `8 passed`; registry tests assert distinct ids/paths, `.invalid`-only fake content, no valid key/AWS syntax, sha256 match, idempotent generate, retire never re-issued, missing file marked `lost` by inventory ACK
+evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §1.1, §2.1
+notes: Migration 0029 down_revision 0028 (stacked on WS-N); `canary_id` is PK and every event is checked against `HoneytokenFile.agent_id`, so a canary cannot be claimed by two hosts. Retired rows stay forever. `app/api/v1/router.py` registration is the gatekeeper wiring edit.
+
+### [WS-H] H2 — generation and distribution: done (indexer exclusion documented gap)
+date: 2026-12-16
+branch: 5.0/ws-h-honeytoken
+pr: #38
+changed: aegis-brain/app/services/honeytoken/service.py, aegis-agent/internal/guard/honeytoken/honeytoken.go (new), aegis-agent/internal/agent/{honeytoken.go,agent.go}, aegis-agent/internal/transport/client.go
+check: Go `go test ./internal/guard/honeytoken/... ./internal/agent/...` -> ok (install idempotent, inventory present/missing, remove only decoy, refusal to overwrite/delete operator file, path/sha/marker/extension rejections); Brain registry tests assert C5 `DECOY_INSTALL` carries five decoys with content+sha256; agent `DECOY_*` handler test asserts JSON ACK detail
+evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §1.2, §2.1-§2.2
+notes: Five fixed entries per profile (windows/linux) with agent-side expansion of `%USERPROFILE%` and `~` and root allowlist. Windows Search exclusion registry and FIM watchlist guard are not coded; WS-D must document that decoy paths must not be added to FIM watchlists. The files are plain text and survive reboot because they live in normal home folders; no reboot test was run.
+
+### [WS-H] H3 — read detection and capability: done live on Linux and Windows (ETW B named gap)
+date: 2026-12-16
+branch: 5.0/ws-h-honeytoken
+pr: #38
+changed: aegis-agent/internal/guard/honeytoken/{detect_linux.go,detect_windows.go,detect_other.go,honeytoken_test.go,detect_linux_test.go,detect_windows_test.go} (new), aegis-agent/internal/agent/{agent.go,honeytoken.go}, aegis-brain/app/api/schemas/common.py (four DECOY_ACCESS fields), aegis-brain/app/api/v1/telemetry.py, aegis-brain/app/services/telemetry_service.py
+check: Linux WSL2 Ubuntu 24.04.3 LTS kernel `6.6.87.2-microsoft-standard-WSL2`: cross-compiled `honeytoken_linux.test -test.v -test.run TestLinuxInotifyRealRead` -> `LIVE_LINUX_INOTIFY PASS ... process=ht.test`, exactly one event, decoy unchanged. Windows elevated via UAC with operator approval: `TEST_EXIT=0`, `LIVE_WINDOWS_4663 PASS mechanism=audit-4663 ... process=honeytoken_win.test.exe`, audit policy temporarily enabled then restored (`AFTER_AUDITPOL ... Nessun controllo`). Go `go vet` clean; `GOOS=linux` and `GOOS=darwin` builds ok
+evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §2.3
+notes: Mechanism A (SACL + Security 4663) is chosen and measured; the capability is reported on heartbeat only when auditpol says File System success auditing is on, otherwise `none` (`TestMechanismNoneWhenPolicyOff`). Mechanism B (`etw-file`) was evaluated only at code level (existing guard/etw helper covers PROCESS/CONNECTION, not Kernel-File) and is not implemented or claimed; fanotify is not implemented. `access_user` is not emitted: schema v2 §4 frozen fields are the four implemented (`canary_id`, `decoy_path`, `access_mechanism`, `access_process`). Windows 4663 polling uses `wevtutil` argv (no shell); the XML decoder handles wevtutil's concatenated `<Event>` roots.
+
+### [WS-H] H4 — one event, one alert, one proposal: done (container API evidence)
+date: 2026-12-16
+branch: 5.0/ws-h-honeytoken
+pr: #38
+changed: aegis-brain/app/services/honeytoken/service.py, aegis-brain/app/api/v1/telemetry.py, aegis-brain/app/services/telemetry_service.py, aegis-brain/app/core/config.py, aegis-brain/.env.example, aegis-brain/tests/test_honeytoken_events.py (new)
+check: `pytest tests/test_honeytoken_registry.py tests/test_honeytoken_events.py -q` -> `8 passed`: known hit creates 1 HIGH Alert + 1 incident with C11 proposal/dry-run, elapsed assertion `< 10 s`; scanner `MsMpEng.exe` creates annotation only (no Alert/proposal); unknown and foreign canaries refused with metric; `SiemEvent` 4625 with decoy username escalates next hit to CRITICAL; auto-containment queues exactly 3 `POLICY_APPLY` rules in a 20-hit burst with budget 3; manual contain applies once and stores rollback path
+evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §1.4, §2.1
+notes: Containment calls WS-N `aegis_agent` provider through `create_rule`/`approve_rule`/`apply_rule` with actor `honeytoken:<canary_id>`; provider functions and policy files were not modified. Live lab-compose HTTP/Caddy end-to-end was not run separately (same app exercised via ASGI inside the compose Brain container against real Postgres/Redis); no real host firewall rule was applied because WS-N device live delivery remains blocked (N7/N8).
+
+### [WS-H] H5 — the bait must not become the attack: done (uninstall/FIM/indexer gaps named)
+date: 2026-12-16
+branch: 5.0/ws-h-honeytoken
+pr: #38
+changed: aegis-agent/internal/guard/honeytoken/honeytoken.go, aegis-brain/app/services/honeytoken/service.py, aegis-brain/app/models/honeytoken.py, aegis-brain/tests/test_honeytoken_events.py
+check: burst of 20 synthetic hits with `HONEYTOKEN_AUTO_CONTAIN=true`, budget 3 -> exactly 3 PolicyRules, 17 incidents `budget_exceeded`, 20 Alerts, 3 `POLICY_APPLY` commands, metrics `aegis_honeytoken_budget_exceeded_total`/`aegis_honeytoken_containment_total` exposed; Go `TestReadDoesNotModifyDecoy` and `TestInstallSafetyRejections` -> pass
+evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §1.4, §2.1, §2.4
+notes: Isolation is network-only (no kill/delete/shutdown); read never modifies bait; operator file is never overwritten or removed. `ak uninstall` cleanup is not implemented because no uninstall path exists in this codebase; FIM watchlist exclusion and Windows Search index exclusion are not coded (documented gaps for WS-D OPERATIONS).
+
+### [WS-H] H6 — evidence file: done (with named gaps)
+date: 2026-12-16
+branch: 5.0/ws-h-honeytoken
+pr: #38
+changed: docs/benchmarks/5.0/honeytoken-mechanisms.md (new)
+check: benchmark contains a measured row for every claimed mechanism (`open-inotify`, `audit-4663`, `none` fallback) with literal outputs; unmeasured `etw-file`/`fanotify` rows are explicitly not claimed; gaps listed in §2.4
+evidence: docs/benchmarks/5.0/honeytoken-mechanisms.md §2
+notes: Mechanism table, UAC approval flow (temporary audit enable + restore), exact live test commands and evidence output are recorded. WS-D still owns EVENT_SCHEMA_V2 producer notes, OPERATIONS indexer/FIM notes and ARCHITECTURE/DOCS_MAP updates.
+
 
 ## WS-R — Flow visibility and on-device enforcement
 
@@ -568,6 +809,69 @@ notes: This closes the WS-NF storage seam declared open in the collector block: 
 <!-- blocks here -->
 
 ## WS-D — Docs
+
+### [WS-D] D1 — build the map first: done
+date: 2026-12-16
+branch: 5.0/ws-d-docs
+pr: #41
+changed: `docs/DOCS_MAP.md` (new)
+check: `bash scripts/ws_check.sh d` -> docs-links ok (exit 0)
+evidence: docs/DOCS_MAP.md — every file under `docs/` with audience, question and last verified date; D2 single-source decisions, D3 verified commands, D5 diagram inventory and D7 draft pointer
+notes: Last verified is the last git change date unless marked `2026-12-16 (WS-D)` for files read/run/edited in this pass. `docs/PLAN_5.0/**` is outside WS-D ownership and was not edited.
+
+### [WS-D] D2 — one source of truth per topic: done
+date: 2026-12-16
+branch: 5.0/ws-d-docs
+pr: #41
+changed: `docs/ARCHITECTURE.md` (new), `docs/archive/ARCH_REVIEW.md`, `docs/archive/ARCHITECTURE_AEGIS_KRAKEN.md`, `docs/ROADMAP_LIVE_VALIDATION.md`, `docs/PRODUCTION_VALIDATION.md`, `docs/PACKAGING.md`, `docs/RELEASES.md`, `docs/HA.md`, `docs/DOCS_MAP.md`
+check: `bash scripts/ws_check.sh d` -> docs-links ok (exit 0)
+evidence: docs/DOCS_MAP.md §7; docs/ARCHITECTURE.md
+notes: Promoted stable parts of the archived review/workspace description into `docs/ARCHITECTURE.md` and linked both archive files to it; ROADMAP Phase 4 now points to PLAN_5.0 instead of restating it; PRODUCTION_VALIDATION links the 5.0 evidence index; PACKAGING and RELEASES name each other's role; HA states the proven same-host topology.
+
+### [WS-D] D3 — every command runs: partial (safe subset verified, rest marked not runnable)
+date: 2026-12-16
+branch: 5.0/ws-d-docs
+pr: #41
+changed: `docs/DOCS_MAP.md` §8
+check: `bash scripts/ws_check.sh d` -> exit 0; `python scripts/generate_diagrams.py --render` -> exit 0; `python scripts/check_compose_limits.py` -> exit 0; `python scripts/persistence_check.py` -> exit 0; `python scripts/signing_preflight.py --profile all` -> exit 1 (4 operator secrets missing, expected)
+evidence: docs/DOCS_MAP.md §8 (verified commands with exit status and not-run categories with reasons)
+notes: Verified the safe/static commands and `--help` paths; destructive/live commands (compose up, HA drill, restore/purge, live curl, MDM, real signing, AP-126/127, live device policy/capture, multi-host failover) are marked not runnable here with the missing input. Named gap: not every code fence in every document was executed individually; the verified subset is explicit, not a blanket claim.
+
+### [WS-D] D4 — honest claims: done
+date: 2026-12-16
+branch: 5.0/ws-d-docs
+pr: #41
+changed: `README.md`, `docs/PRODUCTION_VALIDATION.md`, `docs/RELEASE_NOTES_5.0.0_DRAFT.md` (new)
+check: `bash scripts/ws_check.sh d` -> docs-links ok (exit 0)
+evidence: README Verification table links each number to `docs/benchmarks/5.0/`; PRODUCTION_VALIDATION evidence index and not-allowed claims; DRAFT notes list proven/not proven/operator input
+notes: Removed unlinked 4.3 verification numbers from README and pointed to RELEASE_GATE_4.3.md as history; every remaining 5.0 number has an evidence path (or is marked open/operator input). Not-allowed list follows RELEASE_POLICY.md and PLAN_5.0.md.
+
+### [WS-D] D5 — diagrams maintained, not decorated: done (re-export obligation named)
+date: 2026-12-16
+branch: 5.0/ws-d-docs
+pr: #41
+changed: `docs/diagrams/README.md`, `docs/diagrams/*.drawio`, `docs/diagrams/*.svg`, `docs/diagrams/01-aegis-kraken.png`, `docs/ARCHITECTURE.md`, `docs/archive/ARCHITECTURE_AEGIS_KRAKEN.md`
+check: `python scripts/generate_diagrams.py --render` -> exit 0 (4 drawio written, 4 SVG + 4 PNG rendered); `grep -rn "!\[.*\](.*\.png" docs README.md UPGRADING.md SECURITY.md` -> 0 hits
+evidence: docs/DOCS_MAP.md §9; docs/diagrams/README.md inventory (question, source, embedded-in, not-shown)
+notes: `.drawio` is the only edit point; SVG is embedded; PNG kept only as 2× raster fallback with the reason stated. No diagram contains a measured number. Open obligation: re-run the generator after WS-L/S/R/N/K merges; diagram 01 generator still emits a legacy Link edge after the node removal (cleanup with WS-L).
+
+### [WS-D] D6 — operator runbook: done
+date: 2026-12-16
+branch: 5.0/ws-d-docs
+pr: #41
+changed: `docs/OPERATIONS.md` §13, `docs/PILOT_RUNBOOK.md` §12
+check: `bash scripts/ws_check.sh d` -> docs-links ok (exit 0)
+evidence: OPERATIONS §13.1–13.6 (scenario profiles, policy approval/dry-run/TTL, new metrics, two soak modes, wrong-scope firewall incident path, capture session caps/retention); PILOT_RUNBOOK §12 checklist
+notes: Includes the compose gap for `SENSOR_PROFILE` (WS-K PR #39), mocked vs live provider limits, local rollback commands for unreachable devices (nft handle delete / netsh delete by name, never flush), and capture caps 300 s / 64 MiB / 100 000 packets with 7-day default retention and no chain-of-custody claim.
+
+### [WS-D] D7 — release notes draft: done (draft pending gatekeeper approval)
+date: 2026-12-16
+branch: 5.0/ws-d-docs
+pr: #41
+changed: `docs/RELEASE_NOTES_5.0.0_DRAFT.md` (new)
+check: `bash scripts/ws_check.sh d` -> docs-links ok (exit 0)
+evidence: docs/RELEASE_NOTES_5.0.0_DRAFT.md — 4.3-style structure: proven, not proven, operator input, changes from CHANGELOG `[Unreleased]`, not-allowed claims
+notes: Draft only; `CHANGELOG.md` was not modified. Gatekeeper approves final wording and writes the changelog entries as PRs merge.
 
 <!-- blocks here -->
 

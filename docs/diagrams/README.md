@@ -1,8 +1,9 @@
 # Diagrams
 
 All public diagrams in this directory are **English-only**. The editable source
-is `*.drawio`; the exported `*.png` and `*.svg` files are generated from it.
-Keep the source and exports in sync when a component is added or renamed.
+is `*.drawio`; the exported `*.svg` and `*.png` files are generated from it.
+The `.drawio` source is the only place a diagram is edited. Never patch an
+export by hand.
 
 ## Visual system
 
@@ -20,38 +21,70 @@ Change them there, then re-export; do not edit a PNG or SVG by hand.
 
 ## Gallery
 
+SVG is embedded because it is searchable, diffable and scales at page width.
+The PNG is kept only as a 2× raster fallback for third-party renderers that do
+not accept SVG; it is not embedded in current documentation.
+
 ### 1. Aegis + Kraken — end-to-end flow
 
-[![Aegis and Kraken end-to-end architecture](./01-aegis-kraken.png)](./01-aegis-kraken.png)
+![Aegis + Kraken end-to-end flow](./01-aegis-kraken.svg)
 
-[Editable source](./01-aegis-kraken.drawio) · [SVG](./01-aegis-kraken.svg)
+**Question:** which components exist in the two deployable services and which
+single channel connects Kraken to Aegis? **Deliberately not shown:** internal
+Brain modules, API routes, ports, authentication handshakes, deployment
+topology and the legacy Link path removed in 5.0.
+
+[Editable source](./01-aegis-kraken.drawio) · [SVG](./01-aegis-kraken.svg) ·
+[PNG fallback](./01-aegis-kraken.png)
 
 ### 2. Kraken standalone — file analysis and deception
 
-[![Kraken standalone file-analysis pipeline](./02-kraken-standalone.png)](./02-kraken-standalone.png)
+![Kraken standalone file-analysis pipeline](./02-kraken-standalone.svg)
 
-[Editable source](./02-kraken-standalone.drawio) · [SVG](./02-kraken-standalone.svg)
+**Question:** how does a sample move from upload to a static or detonated
+report without Aegis? **Deliberately not shown:** sensor protocols, campaign
+scheduling, the multi-host lab (design only), storage backend choices and
+retention timers.
+
+[Editable source](./02-kraken-standalone.drawio) · [SVG](./02-kraken-standalone.svg) ·
+[PNG fallback](./02-kraken-standalone.png)
 
 ### 3. Kraken → Aegis — signed event sequence
 
-[![Kraken to Aegis event sequence](./03-kraken-to-aegis.png)](./03-kraken-to-aegis.png)
+![Kraken to Aegis event sequence](./03-kraken-to-aegis.svg)
 
-[Editable source](./03-kraken-to-aegis.drawio) · [SVG](./03-kraken-to-aegis.svg)
+**Question:** how does a Kraken attack event reach an Aegis alert/incident
+without losing events when the Brain is down? **Deliberately not shown:** exact
+HMAC canonicalisation, retry backoff schedule, database schema and fallback
+alert rule details.
+
+[Editable source](./03-kraken-to-aegis.drawio) · [SVG](./03-kraken-to-aegis.svg) ·
+[PNG fallback](./03-kraken-to-aegis.png)
 
 ### 4. At-least-once command queue
 
-[![At-least-once command queue](./04-command-queue.png)](./04-command-queue.png)
+![At-least-once command queue](./04-command-queue.svg)
 
-[Editable source](./04-command-queue.drawio) · [SVG](./04-command-queue.svg)
+**Question:** what happens to a command between enqueue and ack, including a
+crash before ack? **Deliberately not shown:** Redis key naming beyond the queue
+prefix, Lua script internals, DLQ inspection commands and per-command
+idempotency rules.
 
-## Files
+[Editable source](./04-command-queue.drawio) · [SVG](./04-command-queue.svg) ·
+[PNG fallback](./04-command-queue.png)
 
-| Source | Purpose |
-|---|---|
-| `01-aegis-kraken.drawio` | End-to-end Aegis + Kraken architecture |
-| `02-kraken-standalone.drawio` | Kraken standalone file-analysis pipeline |
-| `03-kraken-to-aegis.drawio` | Kraken → Aegis event sequence |
-| `04-command-queue.drawio` | At-least-once command queue |
+## Inventory
+
+| Diagram | Source | Question | Embedded in | Last re-export |
+|---|---|---|---|---|
+| 01 Aegis + Kraken | `01-aegis-kraken.drawio` | Components and the single Kraken → Aegis channel | `docs/ARCHITECTURE.md`, this gallery | 2026-12-16 |
+| 02 Kraken standalone | `02-kraken-standalone.drawio` | Upload → static/detonated report without Aegis | `docs/ARCHITECTURE.md`, this gallery | 2026-12-16 |
+| 03 Kraken → Aegis | `03-kraken-to-aegis.drawio` | Signed event delivery with Brain down | `docs/ARCHITECTURE.md`, this gallery | 2026-12-16 |
+| 04 Command queue | `04-command-queue.drawio` | Enqueue → ack, crash before ack | `docs/ARCHITECTURE.md`, this gallery | 2026-12-16 |
+
+No diagram contains a measured number; the only numbers are document IDs and
+the date/version header. Any future number must come from a file in
+`docs/benchmarks/5.0/` or be removed.
 
 ## Export
 
@@ -85,3 +118,12 @@ the SVG remains vector, so both are readable when GitHub scales the gallery.
 - **Slate:** neutral actor, boundary or note.
 - A new component must be added to `scripts/generate_diagrams.py` and to this
   table; do not hand-edit only the PNG.
+
+## Re-export obligations
+
+WS-L (agent topology), WS-S (sensor flow), WS-R (flow capture and device
+applier), WS-N (policy path) and WS-K (lab) change the subjects of these
+diagrams. The sources and exports were regenerated on 2026-12-16 from the
+current `scripts/generate_diagrams.py`; after each of those streams merges, the
+owner must update the generator and run `python scripts/generate_diagrams.py
+--render` again. The multi-host Kraken lab is design-only and is not drawn.

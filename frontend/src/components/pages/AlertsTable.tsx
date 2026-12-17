@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Filter, Trash2, RefreshCw, ChevronDown, ChevronUp, Search } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Trash2, RefreshCw, ChevronDown, ChevronUp, Search } from 'lucide-react'
 import { alertsAPI } from '@/services/api'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { cn, severityBadge, timeAgo } from '@/lib/utils'
@@ -14,6 +14,9 @@ export default function AlertsTable() {
   const [filterSeverity, setFilterSeverity] = useState<string>('ALL')
   const [filterResolved, setFilterResolved] = useState<string>('UNRESOLVED')
   const [resolveFeedback, setResolveFeedback] = useState<string | null>(null)
+  const [focusedId, setFocusedId] = useState<number | null>(null)
+  const [lastResolved, setLastResolved] = useState<{ id: number; resolved: boolean } | null>(null)
+  const rowRefs = useRef<Map<number, HTMLButtonElement>>(new Map())
 
   const { data: alerts = [], isLoading, isFetching, isError, refetch } = useQuery({
     queryKey: ['alerts', filterSeverity, filterResolved],
@@ -49,8 +52,9 @@ export default function AlertsTable() {
       }
       return { previous }
     },
-    onSuccess: (res, { resolved }) => {
+    onSuccess: (res, { id, resolved }) => {
       const data = res?.data
+      setLastResolved({ id, resolved })
       if (!resolved) {
         setResolveFeedback('Alert re-opened — similar detections can appear again.')
         return
@@ -122,6 +126,9 @@ export default function AlertsTable() {
       (a.mitre_tactic_name ?? '').toLowerCase().includes(q)
     )
   })
+  const activeId = focusedId !== null && filtered.some(a => a.id === focusedId)
+    ? focusedId
+    : filtered[0]?.id ?? null
 
   const SEVERITIES = ['ALL', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
   const RESOLVED_FILTERS = [
@@ -145,6 +152,7 @@ export default function AlertsTable() {
             onClick={() => refetch()}
             disabled={isFetching}
             className="btn btn-ghost"
+            aria-label="Refresh alerts"
             title="Refresh alerts"
           >
             <RefreshCw size={14} className={isFetching ? 'animate-spin' : undefined} />
@@ -182,13 +190,28 @@ export default function AlertsTable() {
         </div>
       )}
       {resolveFeedback && (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-500/25 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-200">
+        <div role="status" aria-live="polite" className="flex items-center justify-between gap-3 rounded-lg border border-[hsl(var(--severity-ok)/0.35)] bg-[hsl(var(--severity-ok)/0.08)] px-3 py-2 text-xs">
           <span>{resolveFeedback}</span>
-          <button type="button" onClick={() => setResolveFeedback(null)} className="text-emerald-400/80 hover:text-white">
-            Dismiss
-          </button>
+          <span className="flex items-center gap-2">
+            {lastResolved?.resolved && (
+              <button
+                type="button"
+                onClick={() => resolveMut.mutate({ id: lastResolved.id, resolved: false })}
+                className="btn btn-ghost py-1 px-2 text-xs"
+              >
+                Undo
+              </button>
+            )}
+            <button type="button" onClick={() => setResolveFeedback(null)} className="text-muted-foreground hover:text-foreground">
+              Dismiss
+            </button>
+          </span>
         </div>
       )}
+
+      <p className="text-xs text-muted-foreground">
+        Keyboard triage: ↑/↓ select a row · Enter reads the evidence · R resolves/reopens · U undoes the last resolve.
+      </p>
 
       {/* Filters */}
       <div className="card p-4 flex flex-wrap gap-3 items-center">
@@ -202,16 +225,18 @@ export default function AlertsTable() {
           />
         </div>
 
-        <div className="flex gap-1">
+        <div className="flex gap-1" role="group" aria-label="Filter by severity">
           {SEVERITIES.map(s => (
             <button
               key={s}
+              type="button"
+              aria-pressed={filterSeverity === s}
               onClick={() => setFilterSeverity(s)}
               className={cn(
                 'px-3 py-1 rounded text-xs font-semibold uppercase border transition-all',
                 filterSeverity === s
-                  ? s === 'ALL' ? 'bg-white/10 border-white/20 text-white' : cn(severityBadge(s))
-                  : 'border-transparent text-[hsl(var(--muted-foreground))] hover:border-[hsl(var(--border))]'
+                  ? s === 'ALL' ? 'bg-secondary border-border text-foreground' : cn(severityBadge(s))
+                  : 'border-transparent text-muted-foreground hover:border-border'
               )}
             >
               {s}
@@ -219,16 +244,18 @@ export default function AlertsTable() {
           ))}
         </div>
 
-        <div className="flex gap-1">
+        <div className="flex gap-1" role="group" aria-label="Filter by resolution">
           {RESOLVED_FILTERS.map(f => (
             <button
               key={f.value}
+              type="button"
+              aria-pressed={filterResolved === f.value}
               onClick={() => setFilterResolved(f.value)}
               className={cn(
                 'px-3 py-1 rounded text-xs font-medium border transition-all',
                 filterResolved === f.value
-                  ? 'bg-white/10 border-white/20 text-white'
-                  : 'border-transparent text-[hsl(var(--muted-foreground))] hover:border-[hsl(var(--border))]'
+                  ? 'bg-secondary border-border text-foreground'
+                  : 'border-transparent text-muted-foreground hover:border-border'
               )}
             >
               {f.label}
@@ -240,73 +267,124 @@ export default function AlertsTable() {
       {/* Table */}
       <div className="card overflow-hidden">
         {isLoading ? (
-          <div className="p-8 text-center text-[hsl(var(--muted-foreground))]">Loading alerts…</div>
+          <div role="status" aria-live="polite" className="p-8 text-center text-muted-foreground">Loading alerts…</div>
         ) : filtered.length === 0 ? (
           <div className="p-10 text-center">
-            <CheckCircle2 size={32} className="text-emerald-400 mx-auto mb-3 opacity-50" />
-            <p className="text-[hsl(var(--muted-foreground))]">No alerts matching current filters.</p>
+            <CheckCircle2 size={32} className="mx-auto mb-3 opacity-50 text-[hsl(var(--severity-ok))]" aria-hidden="true" />
+            <p className="text-muted-foreground">No alerts matching current filters.</p>
           </div>
         ) : (
-          <div className="divide-y divide-[hsl(var(--border))]">
-            {filtered.map((alert: any) => (
+          <div className="divide-y divide-border">
+            {filtered.map((alert: any, rowIndex: number) => (
               <div key={alert.id} className="group">
                 <div
-                  onClick={() => setExpandedId(expandedId === alert.id ? null : alert.id)}
                   className={cn(
-                    'flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-[hsl(var(--secondary))] transition-colors',
-                    alert.is_resolved && 'opacity-50'
+                    'flex items-center gap-2 px-4 py-3 transition-colors hover:bg-secondary',
+                    alert.is_resolved && 'opacity-60'
                   )}
                 >
-                  {/* Severity */}
-                  <span className={cn('badge shrink-0', severityBadge(alert.severity))}>
-                    {alert.severity}
-                  </span>
-
-                  {/* Process + description */}
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-white truncate">
-                      {alert.process_name || 'Unknown process'}
-                    </p>
-                    <p className="text-xs text-[hsl(var(--muted-foreground))] truncate">
-                      {alert.description}
-                    </p>
-                  </div>
-
-                  {/* MITRE */}
-                  {alert.mitre_technique_id && (
-                    <span className="badge badge-info shrink-0 hidden lg:inline-flex">
-                      {alert.mitre_technique_id}
+                  <button
+                    type="button"
+                    ref={el => {
+                      if (el) rowRefs.current.set(alert.id, el)
+                      else rowRefs.current.delete(alert.id)
+                    }}
+                    aria-expanded={expandedId === alert.id}
+                    aria-controls={`alert-detail-${alert.id}`}
+                    aria-label={`${alert.process_name || 'Unknown process'} alert ${alert.id}`}
+                    tabIndex={activeId === alert.id ? 0 : -1}
+                    onClick={() => {
+                      setFocusedId(alert.id)
+                      setExpandedId(expandedId === alert.id ? null : alert.id)
+                    }}
+                    onFocus={() => setFocusedId(alert.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'ArrowDown') {
+                        event.preventDefault()
+                        const next = filtered[rowIndex + 1]
+                        if (next) { setFocusedId(next.id); rowRefs.current.get(next.id)?.focus() }
+                      } else if (event.key === 'ArrowUp') {
+                        event.preventDefault()
+                        const prev = filtered[rowIndex - 1]
+                        if (prev) { setFocusedId(prev.id); rowRefs.current.get(prev.id)?.focus() }
+                      } else if (event.key === 'Home') {
+                        event.preventDefault()
+                        const first = filtered[0]
+                        if (first) { setFocusedId(first.id); rowRefs.current.get(first.id)?.focus() }
+                      } else if (event.key === 'End') {
+                        event.preventDefault()
+                        const last = filtered[filtered.length - 1]
+                        if (last) { setFocusedId(last.id); rowRefs.current.get(last.id)?.focus() }
+                      } else if (event.key === 'Escape') {
+                        setExpandedId(null)
+                      } else if (event.key.toLowerCase() === 'r') {
+                        event.preventDefault()
+                        resolveMut.mutate({ id: alert.id, resolved: !alert.is_resolved })
+                      } else if (event.key.toLowerCase() === 'u' && lastResolved?.resolved) {
+                        event.preventDefault()
+                        resolveMut.mutate({ id: lastResolved.id, resolved: false })
+                      }
+                    }}
+                    className="flex flex-1 min-w-0 items-center gap-3 text-left bg-transparent border-0 p-0 cursor-pointer"
+                  >
+                    {/* Severity */}
+                    <span className={cn('badge shrink-0', severityBadge(alert.severity))}>
+                      {alert.severity}
                     </span>
-                  )}
 
-                  {/* Time */}
-                  <span className="text-xs text-[hsl(var(--muted-foreground))] shrink-0">
-                    {timeAgo(alert.timestamp)}
-                  </span>
+                    {/* Process + description */}
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-sm font-semibold text-foreground truncate">
+                        {alert.process_name || 'Unknown process'}
+                      </span>
+                      <span className="block text-xs text-muted-foreground truncate">
+                        {alert.description}
+                      </span>
+                    </span>
 
-                  {/* Actions */}
-                  <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                    {/* MITRE */}
+                    {alert.mitre_technique_id && (
+                      <span className="badge badge-info shrink-0 hidden lg:inline-flex">
+                        {alert.mitre_technique_id}
+                      </span>
+                    )}
+
+                    {/* Time */}
+                    <span className="text-xs text-muted-foreground shrink-0">
+                      {timeAgo(alert.timestamp)}
+                    </span>
+                  </button>
+
+                  {/* Actions: always visible and reachable by keyboard. */}
+                  <div className="flex items-center gap-1 shrink-0">
                     <PermissionGate perms={['triage', 'respond']} mode="disable">
                       <button
-                        onClick={e => { e.stopPropagation(); resolveMut.mutate({ id: alert.id, resolved: !alert.is_resolved }) }}
+                        type="button"
+                        onClick={() => resolveMut.mutate({ id: alert.id, resolved: !alert.is_resolved })}
                         className={cn(
-                          'p-1.5 rounded text-xs transition-colors',
+                          'p-1.5 rounded text-xs transition-colors border border-transparent',
                           alert.is_resolved
-                            ? 'text-[hsl(var(--muted-foreground))] hover:text-white hover:bg-[hsl(var(--secondary))]'
-                            : 'text-emerald-400 hover:bg-emerald-400/10'
+                            ? 'text-muted-foreground hover:text-foreground hover:bg-secondary'
+                            : 'severity-text-ok hover:bg-secondary'
                         )}
+                        aria-label={alert.is_resolved ? `Reopen alert ${alert.id}` : `Resolve alert ${alert.id}`}
                         title={alert.is_resolved ? 'Re-open' : 'Resolve'}
                       >
-                        <CheckCircle2 size={14} />
+                        <CheckCircle2 size={14} aria-hidden="true" />
                       </button>
                     </PermissionGate>
                   </div>
-                  {expandedId === alert.id ? <ChevronUp size={14} className="text-[hsl(var(--muted-foreground))] shrink-0" /> : <ChevronDown size={14} className="text-[hsl(var(--muted-foreground))] shrink-0" />}
+                  {expandedId === alert.id ? <ChevronUp size={14} className="text-muted-foreground shrink-0" aria-hidden="true" /> : <ChevronDown size={14} className="text-muted-foreground shrink-0" aria-hidden="true" />}
                 </div>
 
                 {/* Expanded detail */}
                 {expandedId === alert.id && (
-                  <div className="px-4 pb-4 bg-[hsl(var(--secondary))] border-t border-[hsl(var(--border))] animate-fade-in">
+                  <div
+                    id={`alert-detail-${alert.id}`}
+                    role="region"
+                    aria-label={`Alert ${alert.id} details`}
+                    className="px-4 pb-4 bg-secondary border-t border-border animate-fade-in"
+                  >
                     <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 pt-3 text-xs">
                       {[
                         ['Alert ID', alert.id],

@@ -10,7 +10,6 @@ from datetime import datetime, timezone
 from app.database.models import Telemetry, Alert, Agent, CustomRule, FlowRecord
 from app.core.logging import get_logger
 from app.api.schemas.common import EventSchema
-from app.rules.heuristic_engine import HeuristicEngine, SEVERITY_WEIGHT
 from app.rules.rule_definitions import ALL_RULES, stamp_result, is_canary_rule
 import redis.asyncio as redis
 from app.core.config import settings
@@ -800,6 +799,23 @@ async def process_telemetry(
         except Exception:
             logger.exception("Gestione evento file (FIM/YARA) fallita")
 
+    # WS-H: DECOY_ACCESS decided before alerts/notifications; scanner hits and
+    # unknown canaries never create an Alert.
+    decoy_auto_ids: List[int] = []
+    if event_type == "DECOY_ACCESS":
+        from app.services.honeytoken.service import handle_decoy_access_event
+
+        try:
+            agent_obj = agent if agent is not None else await db.get(Agent, agent_id)
+            if agent_obj is None:
+                logger.warning("DECOY_ACCESS received for unknown agent %s", agent_id)
+            else:
+                decoy_ctx = await handle_decoy_access_event(db, agent_obj, data)
+                created_alerts.extend(decoy_ctx.get("alerts") or [])
+                decoy_auto_ids = list(decoy_ctx.get("auto_incident_ids") or [])
+        except Exception:
+            logger.exception("Gestione evento honeytoken fallita")
+
     await db.commit()
 
     # Trigger SOAR playbooks SOLO sugli alert creati da questo evento
@@ -842,6 +858,15 @@ async def process_telemetry(
                 })
         except Exception:
             logger.exception("alert bus publish failed")
+
+    # WS-H: auto-containment runs after the telemetry/alerts transaction is
+    # committed; it calls the WS-N provider (which commits its own rules).
+    if decoy_auto_ids:
+        try:
+            from app.services.honeytoken.service import finalize_auto_containment
+            await finalize_auto_containment(db, decoy_auto_ids)
+        except Exception:
+            logger.exception("Honeytoken auto-containment failed")
 
     # Arricchimento (OSINT + AI) FUORI dal request path: qui siamo nel mezzo
     # di un POST /telemetry/report e ogni enrich fa HTTP esterne + LLM

@@ -163,13 +163,11 @@ Only after the live-validation evidence is acceptable:
 
 ## Phase 4 — 5.0
 
-5.0 remains a measured decision, not a reward for finishing 4.3:
-
-- 500 agents / 2,000 ev/s sustained;
-- Kafka/Redpanda only beyond 50,000 ev/s, 20 independent consumer groups or
-  historical replay > 7 days;
-- Kubernetes/Helm only beyond 5 nodes or real autoscaling/multi-tenant needs;
-- multi-tenancy only for MSSP with isolation and restore tests.
+The 5.0 cycle is planned and tracked in [`PLAN_5.0.md`](PLAN_5.0.md) and
+[`PLAN_5.0/STATUS.md`](PLAN_5.0/STATUS.md); this 4.3 roadmap does not restate
+its scope, thresholds or gates. The scale triggers that motivated 5.0 remain
+the decision record in `PLAN_5.0.md` §"Out of scope" and are not duplicated
+here.
 
 ## Honest claims
 

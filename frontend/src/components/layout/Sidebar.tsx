@@ -1,4 +1,7 @@
+import { useEffect, useState } from 'react'
 import {
+  Sun,
+  Moon,
   Shield,
   LayoutDashboard,
   AlertTriangle,
@@ -16,7 +19,6 @@ import {
   Settings,
   ChevronLeft,
   ChevronRight,
-  Menu,
   LogOut,
   User,
   Zap,
@@ -66,6 +68,14 @@ const NAV_ITEMS: { id: Page; label: string; icon: React.ElementType; section?: s
 
 export function Sidebar() {
   const { currentPage, setCurrentPage, user, logout, liveStats, sidebarCollapsed, toggleSidebar } = useAppStore()
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    if (typeof document === 'undefined') return 'dark'
+    return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'
+  })
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    try { window.localStorage.setItem('aegis-theme', theme) } catch { /* storage off */ }
+  }, [theme])
 
   const criticalCount = liveStats?.current_critical_alerts ?? 0
   const tourQuery = useQuery({
@@ -112,9 +122,10 @@ export function Sidebar() {
         {!sidebarCollapsed && (
           <button
             onClick={toggleSidebar}
-            className="p-1 rounded text-[hsl(var(--muted-foreground))] hover:text-white hover:bg-[hsl(var(--secondary))] transition-colors"
+            aria-label="Collapse sidebar"
+            className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
           >
-            <ChevronLeft size={14} />
+            <ChevronLeft size={14} aria-hidden="true" />
           </button>
         )}
       </div>
@@ -130,7 +141,10 @@ export function Sidebar() {
             )}
             <button
               id={`nav-${item.id}`}
+              type="button"
               onClick={() => setCurrentPage(item.id)}
+              aria-label={item.label}
+              aria-current={currentPage === item.id ? 'page' : undefined}
               className={cn(
                 'sidebar-item w-full text-left',
                 currentPage === item.id && 'active',
@@ -138,7 +152,7 @@ export function Sidebar() {
               )}
               title={sidebarCollapsed ? item.label : undefined}
             >
-              <item.icon size={16} className="shrink-0" />
+              <item.icon size={16} className="shrink-0" aria-hidden="true" />
               {!sidebarCollapsed && <span>{item.label}</span>}
               {!sidebarCollapsed && item.id === 'alerts' && criticalCount > 0 && (
                 <span className="ml-auto badge badge-critical">{criticalCount}</span>
@@ -148,14 +162,31 @@ export function Sidebar() {
         ))}
       </nav>
 
-      {/* User + collapse */}
+      {/* Theme, user + collapse */}
       <div className="border-t border-[hsl(var(--border))] p-2 space-y-1">
+        <button
+          type="button"
+          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          className={cn(
+            'sidebar-item w-full text-left',
+            sidebarCollapsed && 'justify-center px-0'
+          )}
+        >
+          {theme === 'dark'
+            ? <Sun size={16} className="shrink-0" aria-hidden="true" />
+            : <Moon size={16} className="shrink-0" aria-hidden="true" />}
+          {!sidebarCollapsed && <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>}
+        </button>
         {sidebarCollapsed ? (
           <button
+            type="button"
             onClick={toggleSidebar}
-            className="w-full flex justify-center p-2 rounded text-[hsl(var(--muted-foreground))] hover:text-white hover:bg-[hsl(var(--secondary))] transition-colors"
+            aria-label="Expand sidebar"
+            className="w-full flex justify-center p-2 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
           >
-            <ChevronRight size={14} />
+            <ChevronRight size={14} aria-hidden="true" />
           </button>
         ) : user ? (
           <div className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-[hsl(var(--secondary))]">
@@ -167,11 +198,13 @@ export function Sidebar() {
               <p className="text-[10px] text-[hsl(var(--muted-foreground))] truncate uppercase">{user.role}</p>
             </div>
             <button
+              type="button"
               onClick={handleLogout}
+              aria-label="Logout"
               title="Logout"
-              className="p-1 rounded text-[hsl(var(--muted-foreground))] hover:text-red-400 transition-colors"
+              className="p-1 rounded text-muted-foreground hover:text-[hsl(var(--severity-critical))] transition-colors"
             >
-              <LogOut size={12} />
+              <LogOut size={12} aria-hidden="true" />
             </button>
           </div>
         ) : null}
