@@ -6,14 +6,8 @@ import {
 } from 'lucide-react'
 import { siemAPI } from '@/services/api'
 import { cn } from '@/lib/utils'
-
-const SEVERITY_STYLE: Record<string, string> = {
-  CRITICAL: 'bg-red-500/10 text-red-400 border-red-500/20',
-  HIGH: 'bg-orange-500/10 text-orange-400 border-orange-500/20',
-  MEDIUM: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20',
-  LOW: 'bg-sky-500/10 text-sky-400 border-sky-500/20',
-  INFO: 'bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))]',
-}
+import { severityClass } from '@/lib/design-tokens'
+import { useRovingList } from '@/hooks/useRovingList'
 
 const FILTER_FIELDS = ['source', 'source_type', 'severity', 'hostname', 'src_ip', 'dst_ip', 'user', 'process_name'] as const
 
@@ -52,7 +46,7 @@ export default function Search() {
     [filters]
   )
 
-  const { data, isFetching, refetch } = useQuery({
+  const { data, isFetching, isError, refetch } = useQuery({
     queryKey: ['siem-search', text, hours, activeFilters, order, page],
     queryFn: () => siemAPI.search({
       text: text.trim() || undefined,
@@ -79,6 +73,15 @@ export default function Search() {
   const items: EventRow[] = data?.items || []
   const total: number = data?.total || 0
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+
+  const { containerRef: resultsRef, getItemProps: resultItemProps } = useRovingList<HTMLTableSectionElement>({
+    count: items.length,
+    onActivate: (index) => {
+      const event = items[index]
+      if (event) setExpanded(current => current === event.id ? null : event.id)
+    },
+    onEscape: () => setExpanded(null),
+  })
 
   function reset() {
     setText('')
@@ -122,6 +125,8 @@ export default function Search() {
           <div className="relative flex-1">
             <SearchCode size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
             <input
+              data-testid="search-input"
+              aria-label="Search events"
               className="input pl-9"
               placeholder="Free-text search over the message and indexed fields…"
               value={text}
@@ -181,6 +186,7 @@ export default function Search() {
             <span className="flex items-center gap-1"><Database size={12} /> {Object.keys(stats.by_source_type || {}).length} source types</span>
             <span className="flex items-center gap-1"><Activity size={12} /> {stats.events_per_second} eps ({hours}h)</span>
           </>}
+          <span className="ml-auto text-[11px]">↑/↓ select an event · Enter expands JSON · Esc closes</span>
         </div>
       </div>
 
@@ -190,6 +196,8 @@ export default function Search() {
           <div className="py-16 flex items-center justify-center gap-3 text-[hsl(var(--muted-foreground))]">
             <Loader2 size={24} className="animate-spin text-emerald-400" /> Searching…
           </div>
+        ) : isError && items.length === 0 ? (
+          <div className="py-16 text-center text-sm text-red-300">Search backend unavailable. Try again or widen the filters.</div>
         ) : items.length === 0 ? (
           <div className="py-16 text-center text-[hsl(var(--muted-foreground))] italic border border-dashed border-[hsl(var(--border))] rounded-lg m-4">
             <SearchCode size={32} className="mx-auto mb-3 opacity-20 text-emerald-400" />
@@ -198,7 +206,7 @@ No events match the filters. Try widening the time window.
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full text-left text-sm" data-testid="search-results">
                 <thead className="bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider">
                   <tr>
                     <th className="p-3 font-medium w-8"></th>
@@ -210,12 +218,14 @@ No events match the filters. Try widening the time window.
                     <th className="p-3 font-medium w-full">Messaggio</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[hsl(var(--border))]">
-                  {items.map(ev => (
+                <tbody ref={resultsRef} className="divide-y divide-[hsl(var(--border))]">
+                  {items.map((ev, index) => (
                     <Fragment key={ev.id}>
                       <tr
+                        {...resultItemProps(index)}
                         onClick={() => setExpanded(expanded === ev.id ? null : ev.id)}
-                        className="hover:bg-[hsl(var(--secondary)/50)] transition-colors cursor-pointer"
+                        aria-selected={expanded === ev.id}
+                        className={cn('hover:bg-[hsl(var(--secondary)/50)] transition-colors cursor-pointer', expanded === ev.id && 'bg-[hsl(var(--primary)/0.06)]')}
                       >
                         <td className="p-3 text-[hsl(var(--muted-foreground))]">
                           {expanded === ev.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -224,8 +234,7 @@ No events match the filters. Try widening the time window.
                           {ev.time ? new Date(ev.time).toLocaleString() : '—'}
                         </td>
                         <td className="p-3">
-                          <span className={cn('px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-widest border',
-                            SEVERITY_STYLE[ev.severity || 'INFO'] || SEVERITY_STYLE.INFO)}>
+                          <span className={cn(severityClass(ev.severity || 'INFO'), 'px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-widest border')}>
                             {ev.severity || 'INFO'}
                           </span>
                         </td>

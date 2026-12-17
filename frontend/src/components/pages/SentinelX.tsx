@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Globe, Search, History, ShieldAlert, Zap, MapPin, AlertCircle } from 'lucide-react'
 import { osintAPI } from '@/services/api'
+import { useRovingList } from '@/hooks/useRovingList'
 
 export default function SentinelX() {
   const qc = useQueryClient()
@@ -10,7 +11,7 @@ export default function SentinelX() {
   const [result, setResult] = useState<any>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
-  const { data: history = [] } = useQuery({
+  const { data: history = [], isLoading: historyLoading, isError: historyError } = useQuery({
     queryKey: ['osint-history'],
     queryFn: () => osintAPI.getHistory({ limit: 10 }).then(r => r.data.items || []),
   })
@@ -40,6 +41,16 @@ export default function SentinelX() {
     if (!target.trim() || scanMut.isPending) return
     scanMut.mutate({ target, type: scanType })
   }
+
+  const { containerRef: historyRef, getItemProps: historyItemProps } = useRovingList<HTMLDivElement>({
+    count: history.length,
+    onActivate: (index) => {
+      const item = history[index] as { query?: string; source?: string } | undefined
+      if (!item) return
+      setTarget(String(item.query ?? ''))
+      setScanType(item.source === 'domain' ? 'domain' : 'ip')
+    },
+  })
 
   return (
     <div className="space-y-8 animate-slide-in">
@@ -71,7 +82,9 @@ export default function SentinelX() {
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" size={14}/>
                 <input
+                  data-testid="sentinel-target"
                   type="text"
+                  aria-label="Indicator to investigate"
                   placeholder={scanType === 'ip' ? '8.8.8.8' : 'example.com'}
                   className="input pl-9"
                   value={target}
@@ -100,17 +113,26 @@ export default function SentinelX() {
           </div>
 
           <div className="card p-5">
-            <h3 className="text-xs font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest mb-4 flex items-center gap-2">
+            <h3 className="text-xs font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest mb-1 flex items-center gap-2">
               <History size={14}/> Recent Queries
             </h3>
-            <div className="space-y-2">
-              {history.map((h: any, i: number) => (
-                <div key={i} className="flex items-center justify-between p-2 rounded-lg hover:bg-[hsl(var(--secondary))] transition-colors cursor-pointer border border-transparent hover:border-[hsl(var(--border))]" onClick={() => { setTarget(h.query); setScanType(h.source as 'ip'|'domain'); }}>
+            <p className="text-[10px] text-[hsl(var(--muted-foreground))] mb-3">↑/↓ select a query · Enter loads it into the form</p>
+            <div ref={historyRef} className="space-y-2" data-testid="sentinel-history">
+              {historyLoading && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">Loading recent queries…</p>}
+              {historyError && <p className="text-xs text-red-400">Recent queries unavailable.</p>}
+              {history.map((h: { query?: string; source?: string }, i: number) => (
+                <button
+                  type="button"
+                  key={i}
+                  {...historyItemProps(i)}
+                  onClick={() => { setTarget(String(h.query ?? '')); setScanType(h.source === 'domain' ? 'domain' : 'ip') }}
+                  className="w-full text-left flex items-center justify-between p-2 rounded-lg hover:bg-[hsl(var(--secondary))] transition-colors cursor-pointer border border-transparent hover:border-[hsl(var(--border))]"
+                >
                   <span className="text-xs font-mono text-white truncate pr-2">{h.query}</span>
                   <span className="text-[9px] bg-[hsl(var(--background))] border border-[hsl(var(--border))] px-1.5 py-0.5 rounded text-[hsl(var(--muted-foreground))] uppercase font-bold shrink-0">{h.source}</span>
-                </div>
+                </button>
               ))}
-              {history.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No recent history.</p>}
+              {!historyLoading && !historyError && history.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No recent history.</p>}
             </div>
           </div>
         </div>

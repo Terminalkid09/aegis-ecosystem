@@ -58,9 +58,10 @@ export function useSessionRenewal() {
   // (l'epoca cambia) e il remember deve poter riprovare anche nella stessa
   // scheda. Un 401 non cambia l'epoca, quindi non c'e' loop: se non esiste un
   // trust valido si passa al login e basta.
+  const userId = user?.id
   const rememberTriedEpochRef = useRef<number | null>(null)
   useEffect(() => {
-    if (user || rememberTriedEpochRef.current === sessionEpoch) return
+    if (userId || rememberTriedEpochRef.current === sessionEpoch) return
     rememberTriedEpochRef.current = sessionEpoch
     authAPI.rememberLogin()
       .then((res: any) => {
@@ -68,10 +69,10 @@ export function useSessionRenewal() {
         if (u) useAppStore.getState().login(token || 'cookie-session', u)
       })
       .catch(() => { /* nessun dispositivo fidato: si passa dal login */ })
-  }, [user?.id, sessionEpoch])
+  }, [userId, sessionEpoch])
 
   useEffect(() => {
-    if (!user) return
+    if (!userId) return
 
     let stopped = false
     let renewing = false
@@ -118,5 +119,5 @@ export function useSessionRenewal() {
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('pagehide', onHide)
     }
-  }, [user?.id])
+  }, [userId])
 }

@@ -245,13 +245,6 @@ export const aiAPI = {
   deleteThread: (threadId: string | number) => apiClient.delete(`/ai/threads/${threadId}`),
 }
 
-// ─── Vault ───────────────────────────────────────────────────────────────────
-export const vaultAPI = {
-  getNotes: () => apiClient.get('/vault/notes'),
-  createNote: (data: object) => apiClient.post('/vault/notes', data),
-  deleteNote: (id: string | number) => apiClient.delete(`/vault/notes/${id}`),
-}
-
 // ─── Playbooks / SOAR ────────────────────────────────────────────────────────
 export const playbookAPI = {
   getPlaybooks: () => apiClient.get('/soar/playbooks'),
@@ -324,11 +317,6 @@ export const timelineAPI = {
 export const deceptionAPI = {
   overview: (hours = 24) => apiClient.get('/deception/overview', { params: { hours } }),
   ssoToken: () => apiClient.post('/deception/token'),
-}
-
-// ─── Release tour (generato da un tag, servito dall'immagine della release) ──
-export const demoAPI = {
-  tour: () => apiClient.get('/demo/tour'),
 }
 
 // ─── Rules ───────────────────────────────────────────────────────────────────

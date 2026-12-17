@@ -12,14 +12,15 @@
     <script src="static/vendor/leaflet.js"></script>
     <script src="static/js/base.js"></script>
     <style>
-        body { font-family: system-ui, -apple-system, sans-serif; }
+        {{ design_tokens_css|safe }}
+        body { font-family: var(--k-type-font-family); }
+        :focus-visible { outline: var(--k-focus-ring-width) solid var(--k-primary); outline-offset: var(--k-focus-ring-offset); }
         .nav-link { display: flex; align-items: center; gap: .75rem; padding: .625rem 1rem;
-            border-radius: .5rem; font-size: .875rem; font-weight: 500;
-            color: #cbd5e1; transition: background-color .15s, color .15s; }
-        .nav-link:hover { background: rgba(255,255,255,.1); color: #fff; }
-        .nav-link.active { background: #4f46e5; color: #fff; }
-        .card { background: #fff; border: 1px solid #e2e8f0; border-radius: .75rem; padding: 1.25rem; }
-        .dark .card { background: #1e293b; border-color: #334155; }
+            border-radius: var(--k-radius-md); font-size: .875rem; font-weight: 500;
+            color: var(--k-muted-foreground); transition: background-color .15s, color .15s; }
+        .nav-link:hover { background: color-mix(in srgb, var(--k-foreground) 10%, transparent); color: var(--k-foreground); }
+        .nav-link.active { background: var(--k-primary); color: var(--k-primary-foreground); }
+        .card { background: var(--k-card); border: 1px solid var(--k-border); border-radius: var(--k-radius-lg); padding: 1.25rem; color: var(--k-foreground); }
     </style>
 </head>
 <body class="bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-100 min-h-screen flex">

@@ -11,7 +11,6 @@ import {
   Search,
   FileSearch,
   Bot,
-  Lock,
   BookOpen,
   BookMarked,
   FileText,
@@ -29,22 +28,17 @@ import {
   Clock3,
   ShieldCheck,
   ShieldOff,
-  Clapperboard,
   Users as UsersIcon,
 } from 'lucide-react'
-import { useQuery } from '@tanstack/react-query'
 import { type Page, useAppStore } from '@/store/appStore'
 import { cn } from '@/lib/utils'
-import { authAPI, demoAPI } from '@/services/api'
+import { authAPI } from '@/services/api'
 
 const NAV_ITEMS: { id: Page; label: string; icon: React.ElementType; section?: string; adminOnly?: boolean }[] = [
   { id: 'dashboard',  label: 'Dashboard',      icon: LayoutDashboard, section: 'MONITOR' },
   { id: 'alerts',     label: 'Alerts',          icon: AlertTriangle },
   { id: 'agents',     label: 'Endpoints',       icon: Monitor },
   { id: 'incidents',  label: 'Incidents',       icon: Zap },
-  // Release tour: visibile solo quando l'immagine della release ne contiene
-  // uno (il tour si genera dai tag, non dai build di sviluppo).
-  { id: 'demo',       label: 'Release Tour',    icon: Clapperboard },
   { id: 'discovery',  label: 'Discovery',       icon: Network,         section: 'INVESTIGATE' },
   { id: 'sentinel',   label: 'SentinelX',       icon: Search },
   { id: 'total',      label: 'Aegis Total',     icon: FileSearch },
@@ -59,7 +53,6 @@ const NAV_ITEMS: { id: Page; label: string; icon: React.ElementType; section?: s
   { id: 'deploy',     label: 'Deploy',          icon: Rocket,          section: 'MANAGE' },
   { id: 'playbooks',  label: 'Playbooks',       icon: BookOpen },
   { id: 'rules',      label: 'Rules',           icon: BookMarked },
-  { id: 'vault',      label: 'VaultX',          icon: Lock },
   { id: 'audit',      label: 'Audit Log',       icon: FileText,        section: 'LOGS' },
   { id: 'syslog',     label: 'Syslog',          icon: ScrollText },
   { id: 'settings',   label: 'Settings',        icon: Settings,        section: 'SYSTEM' },
@@ -78,16 +71,8 @@ export function Sidebar() {
   }, [theme])
 
   const criticalCount = liveStats?.current_critical_alerts ?? 0
-  const tourQuery = useQuery({
-    queryKey: ['release-tour'],
-    queryFn: () => demoAPI.tour().then((response) => response.data),
-    retry: false,
-    staleTime: 5 * 60_000,
-  })
   const navItems = NAV_ITEMS.filter(item =>
-    (!item.adminOnly || (user?.role || '').toLowerCase() === 'admin')
-    // L'endpoint risponde `available: false` quando la build non ha un tour.
-    && (item.id !== 'demo' || (tourQuery.isSuccess && tourQuery.data?.available !== false)))
+    !item.adminOnly || (user?.role || '').toLowerCase() === 'admin')
 
   async function handleLogout() {
     try { await authAPI.logout() } catch {}

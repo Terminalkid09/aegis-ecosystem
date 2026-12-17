@@ -5,6 +5,8 @@ import {
 } from 'lucide-react'
 import { deceptionAPI } from '@/services/api'
 import { cn, timeAgo } from '@/lib/utils'
+import { severityClass } from '@/lib/design-tokens'
+import { useRovingList } from '@/hooks/useRovingList'
 
 type KrakenEvent = {
   id: number
@@ -34,14 +36,6 @@ type KrakenIncident = {
   updated_at?: string | null
 }
 
-const SEVERITY_COLOR: Record<string, string> = {
-  CRITICAL: 'text-red-400 bg-red-500/10 border-red-500/20',
-  HIGH: 'text-orange-400 bg-orange-500/10 border-orange-500/20',
-  MEDIUM: 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20',
-  LOW: 'text-blue-400 bg-blue-500/10 border-blue-500/20',
-  INFO: 'text-slate-400 bg-slate-500/10 border-slate-500/20',
-}
-
 function StatCard({
   label, value, hint, icon: Icon, tone,
 }: {
@@ -69,6 +63,7 @@ function StatCard({
 
 export default function Kraken() {
   const [msg, setMsg] = useState('')
+  const [selectedEventId, setSelectedEventId] = useState<number | null>(null)
 
   const { data, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ['kraken-overview'],
@@ -80,6 +75,16 @@ export default function Kraken() {
   const events: KrakenEvent[] = data?.events ?? []
   const alerts: KrakenAlert[] = data?.alerts ?? []
   const incidents: KrakenIncident[] = data?.incidents ?? []
+
+  const { containerRef: eventsRef, getItemProps: eventItemProps } = useRovingList<HTMLTableSectionElement>({
+    count: events.length,
+    onActivate: (index) => {
+      const event = events[index]
+      if (event) setSelectedEventId(current => current === event.id ? null : event.id)
+    },
+    onEscape: () => setSelectedEventId(null),
+  })
+  const selectedEvent = events.find(event => event.id === selectedEventId) ?? null
 
   async function openKraken() {
     setMsg('')
@@ -110,6 +115,7 @@ export default function Kraken() {
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
             Read-only correlation of deception events ingested from the separate Kraken service.
+            <span className="ml-2 text-[11px]">↑/↓ select an event · Enter reads it · Esc closes</span>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -133,7 +139,7 @@ export default function Kraken() {
       </div>
 
       {msg && (
-        <div className="rounded-lg border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
+        <div role="status" className="rounded-lg border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
           {msg}
         </div>
       )}
@@ -147,7 +153,20 @@ export default function Kraken() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+          {selectedEvent && (
+            <div key="detail" data-testid="kraken-event-detail" className="card p-4 border-rose-500/30 bg-rose-500/5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-widest text-rose-300">Selected deception event</span>
+                <span className="text-[11px] font-mono text-[hsl(var(--muted-foreground))]">{selectedEvent.time ? timeAgo(selectedEvent.time) : '—'} · {selectedEvent.src_ip || '—'}</span>
+              </div>
+              <p className="text-sm font-mono text-white break-words whitespace-pre-wrap">{selectedEvent.message || '—'}</p>
+              <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
+                Process: {selectedEvent.process_name || '—'} · Category: {selectedEvent.category || '—'} · Event id: {selectedEvent.event_id || '—'}
+              </p>
+            </div>
+          )}
+
+          <div key="stats" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
             <StatCard label="Events 24h" value={stats.events ?? 0} hint="normalised deception events" icon={Radio} tone="text-cyan-400" />
             <StatCard label="Source IPs" value={stats.unique_source_ips ?? 0} hint="distinct attackers" icon={Globe2} tone="text-blue-400" />
             <StatCard label="Deception alerts" value={stats.deception_alerts ?? 0} hint="in the last 24h" icon={ShieldAlert} tone="text-orange-400" />
@@ -155,7 +174,7 @@ export default function Kraken() {
             <StatCard label="Incidents" value={stats.incidents ?? 0} hint="Kraken-linked incidents" icon={Bug} tone="text-purple-400" />
           </div>
 
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+          <div key="panels" className="grid grid-cols-1 xl:grid-cols-3 gap-6">
             <div className="xl:col-span-2 card overflow-hidden">
               <div className="px-4 py-3 border-b border-[hsl(var(--border))] flex items-center justify-between">
                 <h2 className="text-sm font-bold text-white flex items-center gap-2"><Radio size={15} className="text-cyan-400" /> Recent deception events</h2>
@@ -165,7 +184,7 @@ export default function Kraken() {
                 <p className="p-8 text-center text-sm text-[hsl(var(--muted-foreground))] italic">No Kraken events ingested in the last 24 hours.</p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-xs">
+                  <table className="w-full text-xs" data-testid="kraken-events-table">
                     <thead className="bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] uppercase tracking-widest text-[10px]">
                       <tr>
                         <th className="text-left px-4 py-2 font-bold">Time</th>
@@ -175,9 +194,15 @@ export default function Kraken() {
                         <th className="text-left px-4 py-2 font-bold">Message</th>
                       </tr>
                     </thead>
-                    <tbody>
-                      {events.map(e => (
-                        <tr key={e.id} className="border-t border-[hsl(var(--border))] hover:bg-[hsl(var(--secondary)/0.4)]">
+                    <tbody ref={eventsRef}>
+                      {events.map((e, index) => (
+                        <tr
+                          key={e.id}
+                          {...eventItemProps(index)}
+                          onClick={() => setSelectedEventId(current => current === e.id ? null : e.id)}
+                          aria-selected={selectedEventId === e.id}
+                          className={cn('border-t border-[hsl(var(--border))] cursor-pointer hover:bg-[hsl(var(--secondary)/0.4)]', selectedEventId === e.id && 'bg-[hsl(var(--primary)/0.08)]')}
+                        >
                           <td className="px-4 py-2.5 font-mono text-[hsl(var(--muted-foreground))] whitespace-nowrap">{e.time ? timeAgo(e.time) : '—'}</td>
                           <td className="px-4 py-2.5 font-mono text-cyan-400 whitespace-nowrap">{e.src_ip || '—'}</td>
                           <td className="px-4 py-2.5 text-slate-300 whitespace-nowrap">{e.process_name || '—'}</td>
@@ -201,7 +226,7 @@ export default function Kraken() {
                     {alerts.map(a => (
                       <div key={a.id} className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-2.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className={cn('text-[9px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded border', SEVERITY_COLOR[a.severity || 'INFO'] || SEVERITY_COLOR.INFO)}>{a.severity || 'INFO'}</span>
+                          <span className={cn(severityClass(a.severity || 'INFO'), 'text-[9px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded border')}>{a.severity || 'INFO'}</span>
                           <span className="text-[10px] font-mono text-[hsl(var(--muted-foreground))]">{a.timestamp ? timeAgo(a.timestamp) : '—'}</span>
                         </div>
                         <p className="text-xs text-slate-300 mt-1.5 line-clamp-3">{a.description || a.process_name || 'Deception alert'}</p>

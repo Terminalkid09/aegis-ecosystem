@@ -23,7 +23,6 @@ const PAGES: { id: string; label: string }[] = [
   { id: 'sentinel', label: 'SentinelX' },
   { id: 'total', label: 'Aegis Total' },
   { id: 'ai', label: 'AI' },
-  { id: 'vault', label: 'VaultX' },
   { id: 'playbooks', label: 'Playbooks' },
   { id: 'rules', label: 'Rules' },
   { id: 'incidents', label: 'Incidents' },

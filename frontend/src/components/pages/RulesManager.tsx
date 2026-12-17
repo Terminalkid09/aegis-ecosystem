@@ -4,13 +4,8 @@ import { ShieldAlert, Plus, Trash2, CheckCircle, XCircle, Beaker, Swords, Filter
 import { apiClient } from '@/services/api'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { cn, asArray } from '@/lib/utils'
-
-const SEVERITY_COLORS: Record<string, string> = {
-  CRITICAL: 'bg-red-500/10 text-red-400 border border-red-500/20',
-  HIGH: 'bg-orange-500/10 text-orange-400 border border-orange-500/20',
-  MEDIUM: 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20',
-  LOW: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
-}
+import { severityClass } from '@/lib/design-tokens'
+import { useRovingList } from '@/hooks/useRovingList'
 
 const MITRE_TACTICS = [
   'Reconnaissance', 'Resource Development', 'Initial Access', 'Execution',
@@ -28,10 +23,18 @@ const TARGET_FIELDS = [
   { value: 'user', label: 'User' },
 ]
 
+type RulesTab = 'custom' | 'static' | 'test'
+const TABS: { id: RulesTab; icon: React.ElementType; label: string }[] = [
+  { id: 'custom', icon: Filter, label: 'Custom Rules' },
+  { id: 'static', icon: Swords, label: 'MITRE ATT&CK Rules' },
+  { id: 'test', icon: Beaker, label: 'Rule Tester' },
+]
+
 export default function RulesManager() {
   const qc = useQueryClient()
-  const [tab, setTab] = useState<'custom' | 'static' | 'test'>('custom')
+  const [tab, setTab] = useState<RulesTab>('custom')
   const [showForm, setShowForm] = useState(false)
+  const [selectedRuleId, setSelectedRuleId] = useState<string | number | null>(null)
   const [newRule, setNewRule] = useState<any>({
     name: '', description: '', target_field: 'process_name', pattern: '', severity: 'MEDIUM',
     mitre_tactic: '', mitre_technique: '', mitre_technique_id: '',
@@ -51,6 +54,21 @@ export default function RulesManager() {
     queryKey: ['static-rules'],
     queryFn: () => apiClient.get('/rules/static').then(r => asArray(r.data)),
   })
+
+  const { containerRef: tabsRef, getItemProps: tabItemProps } = useRovingList<HTMLDivElement>({
+    count: TABS.length,
+    onActivate: (index) => { const next = TABS[index]; if (next) setTab(next.id) },
+  })
+  const ruleList = rules as { id: string | number; name?: string; description?: string; severity?: string; mitre_tactic?: string; mitre_technique?: string; mitre_technique_id?: string; target_field?: string; pattern?: string; whitelist?: { hostnames?: string[]; ips?: string[] }; auto_remediation?: string; is_active?: boolean; trigger_count?: number; last_triggered?: string }[]
+  const { containerRef: rulesRef, getItemProps: ruleItemProps } = useRovingList<HTMLTableSectionElement>({
+    count: ruleList.length,
+    onActivate: (index) => {
+      const rule = ruleList[index]
+      if (rule) setSelectedRuleId(current => current === rule.id ? null : rule.id)
+    },
+    onEscape: () => { setSelectedRuleId(null); setShowForm(false) },
+  })
+  const selectedRule = ruleList.find(rule => rule.id === selectedRuleId) ?? null
 
   const createMut = useMutation({
     mutationFn: (payload: any) => apiClient.post('/rules/', payload),
@@ -105,15 +123,14 @@ export default function RulesManager() {
         )}
       </div>
 
-      <div className="flex gap-2 border-b border-[hsl(var(--border))] pb-2 overflow-x-auto no-scrollbar shrink-0">
-        {[
-          { id: 'custom', icon: Filter, label: 'Custom Rules' },
-          { id: 'static', icon: Swords, label: 'MITRE ATT&CK Rules' },
-          { id: 'test', icon: Beaker, label: 'Rule Tester' },
-        ].map(t => (
-          <button 
-            key={t.id} 
-            onClick={() => setTab(t.id as any)} 
+      <div ref={tabsRef} data-testid="rules-tabs" className="flex gap-2 border-b border-[hsl(var(--border))] pb-2 overflow-x-auto no-scrollbar shrink-0" role="tablist" aria-label="Rules sections">
+        {TABS.map((t, index) => (
+          <button
+            key={t.id}
+            {...tabItemProps(index)}
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => setTab(t.id)} 
             className={cn(
               "px-4 py-2 rounded-t-lg font-bold text-sm flex items-center gap-2 transition-all whitespace-nowrap",
               tab === t.id ? "bg-[hsl(var(--card))] text-cyan-400 border-t border-l border-r border-[hsl(var(--border))] translate-y-[1px]" : "text-[hsl(var(--muted-foreground))] hover:text-white"
@@ -221,13 +238,38 @@ export default function RulesManager() {
             </div>
           )}
 
+          {selectedRule && (
+            <div data-testid="rule-detail" className="card p-4 border-cyan-500/30 bg-cyan-500/5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-bold text-white">{selectedRule.name}</span>
+                <span className={cn(severityClass(selectedRule.severity), 'px-2 py-0.5 rounded text-[10px] font-bold uppercase border')}>{selectedRule.severity || 'MEDIUM'}</span>
+              </div>
+              <p className="text-xs text-[hsl(var(--muted-foreground))]">{selectedRule.description || 'No description.'}</p>
+              <div className="grid md:grid-cols-3 gap-2 text-xs text-[hsl(var(--muted-foreground))]">
+                <span>Target: <span className="font-mono text-white">{selectedRule.target_field || '—'}</span></span>
+                <span>Pattern: <span className="font-mono text-white break-all">{selectedRule.pattern || '—'}</span></span>
+                <span>Status: <span className={selectedRule.is_active ? 'text-emerald-400' : 'text-yellow-400'}>{selectedRule.is_active ? 'active' : 'paused'}</span></span>
+              </div>
+              <div className="text-xs text-[hsl(var(--muted-foreground))]">
+                MITRE: {selectedRule.mitre_tactic || '—'} {selectedRule.mitre_technique_id || ''} {selectedRule.mitre_technique || ''}
+                {selectedRule.auto_remediation ? ` · Auto-remediation: ${selectedRule.auto_remediation}` : ''}
+              </div>
+              {(selectedRule.whitelist?.hostnames?.length || selectedRule.whitelist?.ips?.length) ? (
+                <div className="text-xs text-[hsl(var(--muted-foreground))]">
+                  Whitelist: {[...(selectedRule.whitelist?.hostnames || []), ...(selectedRule.whitelist?.ips || [])].join(', ')}
+                </div>
+              ) : null}
+              <p className="text-[11px] text-[hsl(var(--muted-foreground))]">↑/↓ select a rule · Enter reads notes before toggling · Esc closes the form</p>
+            </div>
+          )}
+
           {loadingRules ? (
             <div className="text-center py-10 text-[hsl(var(--muted-foreground))] italic flex items-center justify-center gap-3">
               <Loader2 size={24} className="animate-spin text-cyan-400" /> Loading custom rules...
             </div>
           ) : rulesError ? (
             <div className="text-center py-10 text-red-400 font-bold border border-red-500/20 bg-red-500/5 rounded-xl">Error loading custom rules</div>
-          ) : rules.length === 0 ? (
+          ) : ruleList.length === 0 ? (
             <div className="text-center py-16 border-2 border-dashed border-[hsl(var(--border))] bg-[hsl(var(--secondary)/0.3)] rounded-xl text-[hsl(var(--muted-foreground))]">
               <ShieldAlert size={48} className="mx-auto mb-4 opacity-20 text-cyan-400" />
               <p className="text-lg font-bold text-white">No custom rules configured</p>
@@ -248,9 +290,15 @@ export default function RulesManager() {
                       <th className="p-4 font-medium text-center">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[hsl(var(--border))]">
-                    {rules.map((rule: any) => (
-                      <tr key={rule.id} className="hover:bg-[hsl(var(--secondary)/50)] transition-colors">
+                  <tbody ref={rulesRef} className="divide-y divide-[hsl(var(--border))]">
+                    {ruleList.map((rule, index) => (
+                      <tr
+                        key={rule.id}
+                        {...ruleItemProps(index)}
+                        onClick={() => setSelectedRuleId(current => current === rule.id ? null : rule.id)}
+                        aria-selected={selectedRuleId === rule.id}
+                        className={cn('hover:bg-[hsl(var(--secondary)/50)] transition-colors cursor-pointer', selectedRuleId === rule.id && 'bg-[hsl(var(--primary)/0.08)]')}
+                      >
                         <td className="p-4">
                           <div className="font-bold text-cyan-400">{rule.name}</div>
                           {rule.description && <div className="text-xs text-[hsl(var(--muted-foreground))] mt-0.5 truncate max-w-xs">{rule.description}</div>}
@@ -260,7 +308,7 @@ export default function RulesManager() {
                                 {rule.auto_remediation === 'kill_process' ? '⚡ Kill' : rule.auto_remediation === 'block_ip' ? '🔒 Block' : rule.auto_remediation === 'isolate_agent' ? '🛡️ Isolate' : rule.auto_remediation}
                               </span>
                             )}
-                            {(rule.whitelist?.hostnames?.length > 0 || rule.whitelist?.ips?.length > 0) && (
+                            {((rule.whitelist?.hostnames?.length ?? 0) > 0 || (rule.whitelist?.ips?.length ?? 0) > 0) && (
                               <span className="text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-widest bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">✓ Whitelist</span>
                             )}
                           </div>
@@ -277,14 +325,14 @@ export default function RulesManager() {
                         </td>
                         <td className="p-4"><span className="px-2 py-1 rounded bg-[hsl(var(--secondary))] border border-[hsl(var(--border))] text-[10px] font-mono text-[hsl(var(--muted-foreground))]">{rule.target_field}</span></td>
                         <td className="p-4">
-                          <span className={cn('px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-widest', SEVERITY_COLORS[rule.severity] || SEVERITY_COLORS.MEDIUM)}>
+                          <span className={cn(severityClass(rule.severity), 'px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-widest border')}>
                             {rule.severity}
                           </span>
                         </td>
                         <td className="p-4 text-center">
                           <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-[hsl(var(--muted-foreground))]">
-                            <Activity size={14} className={rule.trigger_count > 0 ? 'text-cyan-400' : ''} />
-                            {rule.trigger_count || 0}
+                            <Activity size={14} className={(rule.trigger_count ?? 0) > 0 ? 'text-cyan-400' : ''} />
+                            {rule.trigger_count ?? 0}
                           </div>
                           {rule.last_triggered && <div className="text-[9px] text-[hsl(var(--muted-foreground))] mt-1 font-mono">{new Date(rule.last_triggered).toLocaleTimeString()}</div>}
                         </td>
@@ -297,7 +345,7 @@ export default function RulesManager() {
                         </td>
                         <td className="p-4 text-center">
                           <PermissionGate perms={['rules']}>
-                            <button onClick={() => { if(confirm("Delete rule?")) deleteMut.mutate(rule.id) }} className="p-1.5 text-[hsl(var(--muted-foreground))] hover:text-red-400 hover:bg-red-500/10 rounded transition-colors" title="Delete Rule">
+                            <button onClick={() => { if(confirm("Delete rule?")) deleteMut.mutate(String(rule.id)) }} className="p-1.5 text-[hsl(var(--muted-foreground))] hover:text-red-400 hover:bg-red-500/10 rounded transition-colors" title="Delete Rule">
                               <Trash2 size={16} />
                             </button>
                           </PermissionGate>
@@ -339,7 +387,7 @@ export default function RulesManager() {
                       </div>
                     </td>
                     <td className="p-4">
-                      <span className={cn('px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-widest', SEVERITY_COLORS[rule.severity] || SEVERITY_COLORS.MEDIUM)}>
+                      <span className={cn(severityClass(rule.severity), 'px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-widest border')}>
                         {rule.severity}
                       </span>
                     </td>
@@ -393,7 +441,7 @@ export default function RulesManager() {
                   <div key={i} className={cn('p-4 rounded-xl border', r.severity === 'CRITICAL' ? 'bg-red-500/10 border-red-500/20' : r.severity === 'HIGH' ? 'bg-orange-500/10 border-orange-500/20' : 'bg-yellow-500/10 border-yellow-500/20')}>
                     <div className="flex items-center justify-between mb-2">
                       <span className="font-bold text-sm text-white">{r.rule_name}</span>
-                      <span className={cn('px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-widest', SEVERITY_COLORS[r.severity])}>{r.severity}</span>
+                      <span className={cn(severityClass(r.severity), 'px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-widest border')}>{r.severity}</span>
                     </div>
                     <p className="text-xs text-[hsl(var(--muted-foreground))]">{r.description}</p>
                     {r.mitre_technique_id && <span className="text-[10px] text-blue-400 font-mono font-bold mt-2 inline-block bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20">{r.mitre_technique_id}</span>}

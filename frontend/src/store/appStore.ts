@@ -10,7 +10,6 @@ export type Page =
   | 'sentinel'
   | 'total'
   | 'ai'
-  | 'vault'
   | 'playbooks'
   | 'rules'
   | 'incidents'
@@ -23,7 +22,6 @@ export type Page =
   | 'suppressions'
   | 'kraken'
   | 'yara'
-  | 'demo'
   | 'settings'
   | 'users'
 

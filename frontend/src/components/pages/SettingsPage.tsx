@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Bell, Lock, Zap, Shield, HelpCircle, Network, KeyRound, ExternalLink, RefreshCw, Sparkles, MonitorSmartphone, Send } from 'lucide-react'
 import { useAppStore } from '@/store/appStore'
+import { useRovingList } from '@/hooks/useRovingList'
 import { apiClient, aiAPI, devicesAPI, healthAPI, integrationsAPI } from '@/services/api'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { cn } from '@/lib/utils'
@@ -36,6 +37,7 @@ function ApiKeysSection() {
     }
   }
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load() }, [])
 
   const save = async (p: ProviderSetting) => {
@@ -177,6 +179,7 @@ function AISection() {
     }
   }
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load() }, [])
 
   const save = async () => {
@@ -322,6 +325,7 @@ function TelegramSection() {
     } catch { setCfg(null) }
   }
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load() }, [])
 
   const save = async () => {
@@ -469,6 +473,7 @@ function TrustedDevicesSection() {
     } catch { setDevices([]) }
   }
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load() }, [])
 
   const revoke = async (id: number) => {
@@ -559,8 +564,30 @@ const fmtUptime = (s?: number) => {
   return `${Math.floor(s)}s`
 }
 
+const SETTINGS_SECTIONS = [
+  { id: 'settings-ai', label: 'AI Provider' },
+  { id: 'settings-integrations', label: 'Integrations & Keys' },
+  { id: 'settings-devices', label: 'Trusted Devices' },
+  { id: 'settings-notifications', label: 'Notifications' },
+  { id: 'settings-system', label: 'API & System' },
+]
+
 export default function SettingsPage() {
   const { settings, setSettings, resetSettings } = useAppStore()
+  const [activeSection, setActiveSection] = useState(SETTINGS_SECTIONS[0].id)
+
+  const { containerRef: settingsNavRef, getItemProps: settingsNavItemProps } = useRovingList<HTMLDivElement>({
+    count: SETTINGS_SECTIONS.length,
+    onActivate: (index) => {
+      const section = SETTINGS_SECTIONS[index]
+      if (!section) return
+      setActiveSection(section.id)
+      const target = document.getElementById(section.id)
+      if (target && typeof target.scrollIntoView === 'function') {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }
+    },
+  })
   // Versione e uptime arrivano dal backend: la pagina non li inventa (prima
   // erano stringhe hardcoded, con una versione diversa da quella reale).
   const [backend, setBackend] = useState<{ version?: string; uptime_s?: number } | null>(null)
@@ -585,6 +612,26 @@ export default function SettingsPage() {
       <div>
         <h1 className="text-3xl font-bold text-white tracking-tight">Platform Settings</h1>
         <p className="text-[hsl(var(--muted-foreground))] mt-1">Configure Aegis EDR preferences and system behaviors.</p>
+      </div>
+
+      <div ref={settingsNavRef} data-testid="settings-nav" className="flex flex-wrap gap-2" role="tablist" aria-label="Settings sections">
+        {SETTINGS_SECTIONS.map((section, index) => (
+          <button
+            key={section.id}
+            {...settingsNavItemProps(index)}
+            type="button"
+            role="tab"
+            aria-selected={activeSection === section.id}
+            onClick={() => { setActiveSection(section.id); document.getElementById(section.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}
+            className={cn('px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors',
+              activeSection === section.id
+                ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300'
+                : 'border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:text-white')}
+          >
+            {section.label}
+          </button>
+        ))}
+        <span className="ml-auto self-center text-[10px] text-[hsl(var(--muted-foreground))]">←/→ select · Enter jumps to section</span>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -622,15 +669,15 @@ export default function SettingsPage() {
         </div>
 
         <div className="space-y-6">
-          <AISection />
+          <div id="settings-ai"><AISection /></div>
 
-          <ApiKeysSection />
+          <div id="settings-integrations"><ApiKeysSection /></div>
 
-          <TrustedDevicesSection />
+          <div id="settings-devices"><TrustedDevicesSection /></div>
 
-          <TelegramSection />
+          <div id="settings-notifications"><TelegramSection /></div>
 
-          <div className="card p-6 space-y-6 bg-[hsl(var(--secondary)/0.3)]">
+          <div id="settings-system" className="card p-6 space-y-6 bg-[hsl(var(--secondary)/0.3)]">
             <div className="flex items-center gap-3 border-b border-[hsl(var(--border))] pb-4">
               <Lock size={20} className="text-cyan-400" />
               <h3 className="text-lg font-bold text-white">API Configuration</h3>

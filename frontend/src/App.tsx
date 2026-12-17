@@ -19,7 +19,6 @@ const DeployManager  = lazy(() => import('@/components/pages/DeployManager'))
 const SentinelX      = lazy(() => import('@/components/pages/SentinelX'))
 const AegisTotal     = lazy(() => import('@/components/pages/AegisTotal'))
 const AIChat         = lazy(() => import('@/components/pages/AIChat'))
-const VaultX         = lazy(() => import('@/components/pages/VaultX'))
 const PlaybookManager= lazy(() => import('@/components/pages/PlaybookManager'))
 const RulesManager   = lazy(() => import('@/components/pages/RulesManager'))
 const Incidents      = lazy(() => import('@/components/pages/Incidents'))
@@ -32,7 +31,6 @@ const AttackCoverage = lazy(() => import('@/components/pages/AttackCoverage'))
 const Suppressions   = lazy(() => import('@/components/pages/Suppressions'))
 const Kraken         = lazy(() => import('@/components/pages/Kraken'))
 const YaraManager    = lazy(() => import('@/components/pages/YaraManager'))
-const ReleaseTour    = lazy(() => import('@/components/pages/ReleaseTour'))
 const SettingsPage   = lazy(() => import('@/components/pages/SettingsPage'))
 const UsersPage      = lazy(() => import('@/components/pages/UsersPage'))
 
@@ -152,7 +150,6 @@ function AppShell() {
     sentinel:   <SentinelX />,
     total:      <AegisTotal />,
     ai:         <AIChat />,
-    vault:      <VaultX />,
     playbooks:  <PlaybookManager />,
     rules:      <RulesManager />,
     incidents:  <Incidents />,
@@ -165,7 +162,6 @@ function AppShell() {
     suppressions: <Suppressions />,
     kraken:     <Kraken />,
     yara:       <YaraManager />,
-    demo:       <ReleaseTour />,
     settings:   <SettingsPage />,
     users:      (user.role || '').toLowerCase() === 'admin' ? <UsersPage /> : <DashboardOverview />,
   }

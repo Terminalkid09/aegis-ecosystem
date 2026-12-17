@@ -1,6 +1,17 @@
 requireAuth();
 const TOKEN = localStorage.getItem('kraken_token');
-const PALETTE = ['#6366f1', '#22d3ee', '#f59e0b', '#f43f5e', '#10b981', '#a78bfa'];
+function tokenColor(name) {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return value || 'currentColor';
+}
+function tokenAlpha(color, alpha) {
+  const match = color.match(/^hsla?\(([^)]+)\)$/);
+  if (!match) return color;
+  const parts = match[1].split('/')[0].trim().split(/\s+/);
+  if (parts.length !== 3) return color;
+  return `hsla(${parts.join(', ')}, ${alpha})`;
+}
+const PALETTE = ['--k-chart-1', '--k-chart-2', '--k-chart-3', '--k-chart-4', '--k-chart-5', '--k-chart-6'].map(tokenColor);
 
 const map = L.map('map', { zoomControl: true, attributionControl: false }).setView([20, 0], 2);
 // No external tile layer: markers remain usable in an air-gapped network.
@@ -19,7 +30,7 @@ async function loadStats() {
 
     d.geo_points.forEach(p => {
       L.circleMarker([p.lat, p.lng], {
-        radius: 5, color: '#6366f1', fillColor: '#818cf8', fillOpacity: 0.8, weight: 1,
+        radius: 5, color: tokenColor('--k-chart-1'), fillColor: tokenColor('--k-chart-2'), fillOpacity: 0.8, weight: 1,
       }).bindPopup(`<b>${escapeHtml(p.ip)}</b><br/>${escapeHtml(p.country || '')}`).addTo(map);
     });
 
@@ -31,8 +42,8 @@ async function loadStats() {
         datasets: [{
           label: 'Attacks',
           data: d.attacks_over_time.map(x => x.count),
-          borderColor: '#6366f1',
-          backgroundColor: 'rgba(99,102,241,0.1)',
+          borderColor: tokenColor('--k-chart-1'),
+          backgroundColor: tokenAlpha(tokenColor('--k-chart-1'), 0.1),
           fill: true,
           tension: 0.4,
           pointRadius: 2,
@@ -41,8 +52,8 @@ async function loadStats() {
       options: {
         plugins: { legend: { display: false } },
         scales: {
-          x: { ticks: { maxTicksLimit: 6, color: '#94a3b8' } },
-          y: { ticks: { color: '#94a3b8' } },
+          x: { ticks: { maxTicksLimit: 6, color: tokenColor('--k-chart-axis') } },
+          y: { ticks: { color: tokenColor('--k-chart-axis') } },
         },
       },
     });
@@ -52,12 +63,12 @@ async function loadStats() {
       type: 'bar',
       data: {
         labels: d.top_countries.map(c => c.country),
-        datasets: [{ data: d.top_countries.map(c => c.count), backgroundColor: '#6366f1', borderRadius: 4 }],
+        datasets: [{ data: d.top_countries.map(c => c.count), backgroundColor: tokenColor('--k-chart-1'), borderRadius: 4 }],
       },
       options: {
         indexAxis: 'y',
         plugins: { legend: { display: false } },
-        scales: { x: { ticks: { color: '#94a3b8' } }, y: { ticks: { color: '#94a3b8' } } },
+        scales: { x: { ticks: { color: tokenColor('--k-chart-axis') } }, y: { ticks: { color: tokenColor('--k-chart-axis') } } },
       },
     });
 
@@ -68,7 +79,7 @@ async function loadStats() {
         labels: d.top_sensors.map(s => s.sensor.toUpperCase()),
         datasets: [{ data: d.top_sensors.map(s => s.count), backgroundColor: PALETTE }],
       },
-      options: { plugins: { legend: { position: 'right', labels: { color: '#94a3b8' } } } },
+      options: { plugins: { legend: { position: 'right', labels: { color: tokenColor('--k-chart-axis') } } } },
     });
   } catch (e) {
     console.error('Stats load error:', e);

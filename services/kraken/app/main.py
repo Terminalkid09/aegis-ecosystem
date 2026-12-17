@@ -1,3 +1,7 @@
+import json
+import os
+from pathlib import Path
+
 from fastapi import FastAPI, Request, HTTPException, status, Depends
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -174,11 +178,73 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 templates = Jinja2Templates(directory="app/templates")
 
 
+def _load_design_tokens() -> dict:
+    """Read the one versioned palette shared with the React console (WS-U U5).
+
+    The JSON file is the canonical source; Kraken never re-declares a colour.
+    Compose mounts it at /app/design-tokens.json; a source checkout resolves the
+    repository path directly so local tests and uvicorn need no copy.
+    """
+    candidates = []
+    env_path = os.environ.get("DESIGN_TOKENS_PATH")
+    if env_path:
+        candidates.append(Path(env_path))
+    candidates.extend([
+        Path("/app/design-tokens.json"),
+        Path(__file__).resolve().parents[3] / "frontend" / "src" / "lib" / "design-tokens.json",
+    ])
+    for candidate in candidates:
+        if candidate.is_file():
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+            if data.get("version") != 1:
+                raise RuntimeError(f"unsupported design tokens version in {candidate}")
+            return data
+    raise RuntimeError("design-tokens.json not found; set DESIGN_TOKENS_PATH")
+
+
+def _design_tokens_css(tokens: dict) -> str:
+    lines = [":root {"]
+    severities = tokens["severities"]
+    for key in ("critical", "high", "medium", "low", "info"):
+        lines.append(f"  --k-severity-{key}: hsl({severities[key]['hsl']});")
+    for key, token in tokens["colors"].items():
+        dashed = "".join(f"-{ch.lower()}" if ch.isupper() else ch for ch in key)
+        lines.append(f"  --k-{dashed}: hsl({token['hsl']});")
+    charts = tokens["charts"]
+    lines.append(f"  --k-chart-cpu: hsl({charts['cpu']});")
+    lines.append(f"  --k-chart-ram: hsl({charts['ram']});")
+    for index, value in enumerate(charts["palette"], start=1):
+        lines.append(f"  --k-chart-{index}: hsl({value});")
+    focus = tokens["focusRing"]
+    lines.append(f"  --k-focus-ring-width: {focus['width']};")
+    lines.append(f"  --k-focus-ring-offset: {focus['offset']};")
+    for key, value in tokens["radius"].items():
+        lines.append(f"  --k-radius-{key}: {value};")
+    for key, value in tokens["spacing"].items():
+        dashed = "".join(f"-{ch.lower()}" if ch.isupper() else ch for ch in key)
+        lines.append(f"  --k-spacing{dashed}: {value};")
+    for key, value in tokens["type"].items():
+        dashed = "".join(f"-{ch.lower()}" if ch.isupper() else ch for ch in key)
+        lines.append(f"  --k-type{dashed}: {value};")
+    for key, value in tokens["elevation"].items():
+        dashed = "".join(f"-{ch.lower()}" if ch.isupper() else ch for ch in key)
+        lines.append(f"  --k-elevation{dashed}: {value};")
+    lines.append("}")
+    return "\n".join(lines)
+
+
+DESIGN_TOKENS = _load_design_tokens()
+DESIGN_TOKENS_CSS = _design_tokens_css(DESIGN_TOKENS)
+
+
 def _page(name: str, request: Request):
     # Starlette's current signature is (request, name, context); the old
     # (name, context) form broke every HTML route on this dependency version.
     return templates.TemplateResponse(
-        request, name, {"public_base_path": settings.base_path()})
+        request, name, {
+            "public_base_path": settings.base_path(),
+            "design_tokens_css": DESIGN_TOKENS_CSS,
+        })
 
 # ── API routes ────────────────────────────────────────────────────────────────
 app.include_router(api_router)

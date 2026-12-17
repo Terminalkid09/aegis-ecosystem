@@ -55,5 +55,63 @@
     "flat": "none",
     "raised": "0 1px 2px rgb(0 0 0 / 0.18)",
     "overlay": "0 8px 24px rgb(0 0 0 / 0.32)"
+  },
+  "colors": {
+    "background": {
+      "hsl": "222 47% 5%",
+      "cssVar": "--background"
+    },
+    "foreground": {
+      "hsl": "210 40% 96%",
+      "cssVar": "--foreground"
+    },
+    "card": {
+      "hsl": "222 47% 8%",
+      "cssVar": "--card"
+    },
+    "primary": {
+      "hsl": "199 89% 48%",
+      "cssVar": "--primary"
+    },
+    "primaryForeground": {
+      "hsl": "222 47% 5%",
+      "cssVar": "--primary-foreground"
+    },
+    "secondary": {
+      "hsl": "222 47% 13%",
+      "cssVar": "--secondary"
+    },
+    "muted": {
+      "hsl": "222 47% 11%",
+      "cssVar": "--muted"
+    },
+    "mutedForeground": {
+      "hsl": "215 20% 65%",
+      "cssVar": "--muted-foreground"
+    },
+    "border": {
+      "hsl": "222 47% 18%",
+      "cssVar": "--border"
+    },
+    "chartGrid": {
+      "hsl": "222 47% 18%",
+      "cssVar": "--chart-grid"
+    },
+    "chartAxis": {
+      "hsl": "215 20% 65%",
+      "cssVar": "--chart-axis"
+    }
+  },
+  "charts": {
+    "cpu": "188 86% 53%",
+    "ram": "271 91% 65%",
+    "palette": [
+      "188 86% 53%",
+      "271 91% 65%",
+      "25 95% 55%",
+      "0 90% 65%",
+      "142 71% 45%",
+      "239 84% 76%"
+    ]
   }
 }
