@@ -1,0 +1,54 @@
+{
+  "split": "validation",
+  "dataset_version": "lab-corpus-v1",
+  "seed": 5202,
+  "generated_at": "2026-12-17T00:00:00+00:00",
+  "provenance": {
+    "kind": "lab-generated",
+    "production_claim": false,
+    "source": "Deterministic events derived from aegis-brain/tests/corpus fixture templates; no live pilot, sensor capture or production traffic.",
+    "generator": "scripts/generate_lab_corpus.py",
+    "template_corpus": "corpus-v2 fixture templates (aegis-brain/tests/corpus)",
+    "capture_dates": [
+      "2026-11-16",
+      "2026-11-17",
+      "2026-11-18",
+      "2026-11-19",
+      "2026-11-20"
+    ],
+    "windows": "training 2026-11-02..2026-11-06, validation 2026-11-16..2026-11-20, regression 2026-11-30..2026-12-04"
+  },
+  "labels": [
+    "malicious",
+    "benign"
+  ],
+  "sensor_family_mix": {
+    "windows": 120,
+    "linux": 60,
+    "network": 60
+  },
+  "operational_false_positive": "Benign-labelled row for which the scored detector creates at least one alert; malicious row with no alert is a false negative.",
+  "malformed_categories": [
+    "truncated_json",
+    "invalid_json_types",
+    "missing_required_fields",
+    "unknown_or_non_string_event_type"
+  ],
+  "files": {
+    "benign.jsonl": {
+      "sha256": "98964ba56ae47a632d4ccb7f0b16c91bc39937f40705581f4bf03d61131b25c1",
+      "bytes": 48793,
+      "lines": 120
+    },
+    "suspicious.jsonl": {
+      "sha256": "ca9aa49addad6b0589553a589602f308fd1e4770bf118d756254c848ae8c9319",
+      "bytes": 55043,
+      "lines": 120
+    },
+    "malformed.jsonl": {
+      "sha256": "1f0bfbf0fc9685b78f420ab739e7978db4da949db8d9f6bd9654bbe26e61db81",
+      "bytes": 2408,
+      "lines": 24
+    }
+  }
+}
