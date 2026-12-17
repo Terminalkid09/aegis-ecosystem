@@ -1,5 +1,6 @@
 import { type ClassValue, clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
+import { severityClass, severityTextClass } from '@/lib/design-tokens'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -40,21 +41,9 @@ export function timeAgo(date: string | Date): string {
 }
 
 export function severityColor(severity: string): string {
-  switch (severity?.toUpperCase()) {
-    case 'CRITICAL': return 'text-red-400'
-    case 'HIGH': return 'text-orange-400'
-    case 'MEDIUM': return 'text-yellow-400'
-    case 'LOW': return 'text-blue-400'
-    default: return 'text-slate-400'
-  }
+  return severityTextClass(severity)
 }
 
 export function severityBadge(severity: string): string {
-  switch (severity?.toUpperCase()) {
-    case 'CRITICAL': return 'bg-red-500/15 text-red-400 border-red-500/30'
-    case 'HIGH': return 'bg-orange-500/15 text-orange-400 border-orange-500/30'
-    case 'MEDIUM': return 'bg-yellow-500/15 text-yellow-400 border-yellow-500/30'
-    case 'LOW': return 'bg-blue-500/15 text-blue-400 border-blue-500/30'
-    default: return 'bg-slate-500/15 text-slate-400 border-slate-500/30'
-  }
+  return severityClass(severity)
 }

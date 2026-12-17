@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "severities": {
+    "critical": {
+      "label": "Critical",
+      "hsl": "0 90% 65%",
+      "cssVar": "--severity-critical"
+    },
+    "high": {
+      "label": "High",
+      "hsl": "25 95% 55%",
+      "cssVar": "--severity-high"
+    },
+    "medium": {
+      "label": "Medium",
+      "hsl": "45 93% 55%",
+      "cssVar": "--severity-medium"
+    },
+    "low": {
+      "label": "Low",
+      "hsl": "213 94% 65%",
+      "cssVar": "--severity-low"
+    },
+    "info": {
+      "label": "Info",
+      "hsl": "239 84% 76%",
+      "cssVar": "--severity-info"
+    }
+  },
+  "focusRing": {
+    "width": "2px",
+    "offset": "2px",
+    "cssVar": "--ring"
+  },
+  "radius": {
+    "sm": "0.375rem",
+    "md": "0.5rem",
+    "lg": "0.75rem"
+  },
+  "spacing": {
+    "unit": "0.25rem",
+    "gutter": "1.5rem",
+    "tableRowCompact": "0.375rem",
+    "tableRowComfortable": "0.75rem"
+  },
+  "type": {
+    "fontFamily": "Inter, system-ui, -apple-system, sans-serif",
+    "display": "1.5rem",
+    "title": "1.125rem",
+    "body": "0.875rem",
+    "caption": "0.75rem",
+    "mono": "ui-monospace, SFMono-Regular, Menlo, monospace"
+  },
+  "elevation": {
+    "flat": "none",
+    "raised": "0 1px 2px rgb(0 0 0 / 0.18)",
+    "overlay": "0 8px 24px rgb(0 0 0 / 0.32)"
+  }
+}
