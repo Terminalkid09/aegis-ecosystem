@@ -64,3 +64,33 @@ def test_render_report_html_escapes_attacker_fields():
     ):
         assert payload not in html
     assert "&lt;img src=x onerror=alert(4)&gt;" in html
+
+
+def test_render_report_html_has_no_external_or_inline_scripts():
+    """Report HTML must work offline and under Caddy CSP (no CDN/inline JS)."""
+    service = ReportProService()
+    report = {
+        "id": "r2",
+        "title": "Report",
+        "created_at": "2026-12-18T00:00:00",
+        "event_count": 0,
+        "branding": {},
+        "executive_summary": None,
+        "findings_matrix": [],
+        "recommendations": [],
+        "attack_timeline": [],
+        "geo_summary": [],
+        "sensor_breakdown": [],
+        "events": [],
+        "stats": {"total_attacks": 0, "attacks_today": 0, "unique_ips": 0},
+    }
+
+    html = service.render_report_html(report)
+
+    assert "cdn.tailwindcss.com" not in html
+    assert "https://" not in html and "http://" not in html
+    assert "<script>" not in html
+    assert "onclick=" not in html
+    assert "static/report.css" in html
+    assert "static/js/report.js" in html
+    assert "id='print-report'" in html
