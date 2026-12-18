@@ -1366,3 +1366,21 @@ check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_scale_observe.p
       `.venv315/Scripts/python.exe -m py_compile scripts/scale_observe.py scripts/bench_ingest.py` -> exit 0
 evidence: `docs/benchmarks/5.0/scale-100x5000.md` (60-minute run still **not executed**); no load sent to the `aegis-w3` soak stack
 notes: Observer samples container CPU/RAM/IO, PostgreSQL connections/size/counters and top `pg_stat_statements`, Redis memory/clients/evictions, optional disk paths/spool, Brain health/metrics; `--require-pg-stat-statements` fails closed (exit 3) before sampling when absent. Fixed `bench_ingest.py` `/metrics` scrape ignoring `--host-header` (needed for the Caddy `aegis.local` run). Wave 5 S1/S2/S4 decisions remain not triggered (record in `scale-100x5000.md`); S3 restore half passed locally (`q4-dr-drill-2026-12-18.json`), multi-host failover blocked on 2+ hosts; 60-minute run/S5 blocked on dedicated host, managed PG/Redis, `pg_stat_statements` and wall-clock window.
+
+### [Wave 5] S0 — observer rerun overwrite: done
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch)
+changed: `scripts/scale_observe.py` (opens the JSONL output in write mode so a rerun replaces stale rows instead of appending), `scripts/tests/test_scale_observe.py` (pre-writes a stale row and asserts the output contains only the new samples)
+check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_scale_observe.py scripts/tests/test_bench_ingest_scale.py scripts/tests/test_soak_7d.py -q` -> `18 passed`; `python -m py_compile scripts/scale_observe.py` -> exit 0
+evidence: `docs/benchmarks/5.0/raw/w5-scale-observe-tests.txt`
+notes: A rerun with the same `--out` path now corresponds exactly to its summary JSON instead of mixing samples from two runs.
+
+### [WS-Q] Q4 — disposable restore drill runner: done
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch)
+changed: `scripts/tests/restore_drill_disposable.sh` (new), `docs/benchmarks/5.0/raw/q4-restore-drill-2026-12-18.txt` and `raw/q4-dr-drill-2026-12-18.json` refreshed by the runner, `docs/HA.md`, `docs/OPERATIONS.md`, `docs/benchmarks/5.0/report-2026-12-18.md`
+check: `bash -n scripts/tests/restore_drill_disposable.sh` -> exit 0; `bash scripts/tests/restore_drill_disposable.sh --tag 2026-12-18` -> exit 0; `PASS: backup/restore round-trip restored the probe row`; `PASS: encrypted backup/restore drill (DB restored; PKI restored)`; evidence JSON `database_encrypted_restore: passed`, `pki_encrypted_restore: passed`, `disposable_targets: true`, `passed: true`
+evidence: `docs/benchmarks/5.0/raw/q4-restore-drill-2026-12-18.txt`, `docs/benchmarks/5.0/raw/q4-dr-drill-2026-12-18.json`
+notes: One tracked command reproduces the disposable restore drill. It still does not prove multi-host failover or RTO/RPO; those stay blocked on 2+ hosts and managed PostgreSQL/Redis.

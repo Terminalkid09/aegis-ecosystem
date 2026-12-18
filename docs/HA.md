@@ -60,7 +60,7 @@ change). Verify `GET /health/ready` on both replicas and
 
 ## Restore drill
 
-Executed 2026-12-18 against a disposable `postgres:16-alpine` container, separate from the lab stacks: `scripts/dr_drill.sh` restored an encrypted PostgreSQL backup (probe row verified) and an encrypted PKI/artifact fixture. Evidence: `docs/benchmarks/5.0/raw/q4-restore-drill-2026-12-18.txt` and `raw/q4-dr-drill-2026-12-18.json` (`database_encrypted_restore: passed`, `pki_encrypted_restore: passed`). This proves the backup/restore scripts and encryption path on disposable targets; it does not prove multi-host failover or RTO/RPO targets.
+Executed 2026-12-18 against a disposable `postgres:16-alpine` container, separate from the lab stacks: `bash scripts/tests/restore_drill_disposable.sh --tag 2026-12-18` runs `scripts/dr_drill.sh` and restored an encrypted PostgreSQL backup (probe row verified) and an encrypted PKI/artifact fixture. Evidence: `docs/benchmarks/5.0/raw/q4-restore-drill-2026-12-18.txt` and `raw/q4-dr-drill-2026-12-18.json` (`database_encrypted_restore: passed`, `pki_encrypted_restore: passed`). This proves the backup/restore scripts and encryption path on disposable targets; it does not prove multi-host failover or RTO/RPO targets.
 
 ## Failure drill
 

@@ -239,7 +239,7 @@ The GitHub job `Backup Restore Check` runs the same path nightly with an
 encrypted backup; `restore-db.sh` uses `ON_ERROR_STOP=1`, so a corrupt dump
 cannot finish with exit 0.
 
-Encrypted DB + PKI restore drill executed 2026-12-18 against a disposable PostgreSQL container: `scripts/dr_drill.sh` passed both branches (`docs/benchmarks/5.0/raw/q4-restore-drill-2026-12-18.txt`, `raw/q4-dr-drill-2026-12-18.json`). Disposable targets only; multi-host failover and RTO/RPO still require 2+ hosts and managed services.
+Encrypted DB + PKI restore drill executed 2026-12-18 against a disposable PostgreSQL container: `bash scripts/tests/restore_drill_disposable.sh --tag 2026-12-18` runs `scripts/dr_drill.sh` and passed both branches (`docs/benchmarks/5.0/raw/q4-restore-drill-2026-12-18.txt`, `raw/q4-dr-drill-2026-12-18.json`). Disposable targets only; multi-host failover and RTO/RPO still require 2+ hosts and managed services.
 
 PKI restore: copy `/app/pki` back from the backup before signing again.
 
