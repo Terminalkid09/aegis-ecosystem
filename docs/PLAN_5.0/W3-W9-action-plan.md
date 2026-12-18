@@ -380,3 +380,8 @@ Checkpoints:
   the positive production path cannot be executed until P4 secrets exist and
   the packaging/release preflight wiring still needs review (production jobs
   already call `signing_preflight.py`).
+- **2026-12-18 — WS-C CL3 inventory:** added
+  `docs/PLAN_5.0/W3-cleanup-inventory.md` for `dist/`, `release/`, `.tmp/`,
+  the named stray Caddy files (absent; actual empty `aegis-brain/app;C`
+  directory exists) and local `*.bak`/env backups. Inventory only; no files
+  deleted. Frontend `oxlint` is already 0 warnings / 0 errors.
