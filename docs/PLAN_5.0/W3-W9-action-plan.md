@@ -369,3 +369,14 @@ Checkpoints:
   in `rate_limit.py` is safe for the shipped Caddy topology because Caddy
   ignores incoming `X-Forwarded-*` values by default and sets its own
   (no `trusted_proxies` configured in `Caddyfile`).
+- **2026-12-18 — WS-P P2 (partial):** added
+  `scripts/verify_release_signatures.py` (`--tag` via `gh release download`
+  or `--dir`) checking LF-only `SHA256SUMS.txt`, cosign keyless bundle
+  identity, package sidecar hashes/modes, production MSI timestamp,
+  `gpg --batch --verify` for production deb/rpm, and explicit
+  `PILOT_SIGNING.txt` handling (`--allow-pilot`). Added 8 unit tests
+  including the corrupted-`SHA256SUMS.txt` negative case; wired tests into
+  `scripts/ws_check.sh p` and `ci.yml`. P2 remains partially open because
+  the positive production path cannot be executed until P4 secrets exist and
+  the packaging/release preflight wiring still needs review (production jobs
+  already call `signing_preflight.py`).

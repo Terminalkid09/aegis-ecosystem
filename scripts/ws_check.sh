@@ -301,6 +301,7 @@ ws_u() {
 
 ws_p() {
     check_docs_links
+    run release-signing-tests "$PY" -m pytest scripts/tests/test_verify_release_signatures.py scripts/tests/test_release_signing.py -q
     if need_cmd docker; then check_compose; else skip compose "docker not on PATH"; fi
     for s in scripts/build-deb.sh scripts/build-server-deb.sh install.sh; do
         [ -f "$s" ] || continue

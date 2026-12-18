@@ -216,6 +216,8 @@ jobs:
       # (manifest e checksum che divergono) resta verde su ogni pull request.
       - name: Release bundle contract (manifest + appended archive + smoke)
         run: python scripts/release-bundle-selftest.py
+      - name: Release signature verification contract
+        run: python -m pytest scripts/tests/test_verify_release_signatures.py scripts/tests/test_release_signing.py -q
       - name: Wait for integration services
         env:
           DATABASE_URL: "postgresql://postgres:password@127.0.0.1:5432/aegis_test"
