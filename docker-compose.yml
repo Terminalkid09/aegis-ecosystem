@@ -163,6 +163,7 @@ services:
       # Kraken vertical: disabled unless the operator opts in. The ingest path
       # still requires its own API key + HMAC secret; SSO uses a dedicated key.
       KRAKEN_INGEST_ENABLED: ${KRAKEN_INGEST_ENABLED:-false}
+      KRAKEN_INGEST_KEY: ${KRAKEN_INGEST_KEY:-}
       KRAKEN_INGEST_SECRET: ${KRAKEN_INGEST_SECRET:-}
       KRAKEN_INGEST_MAX_BYTES: ${KRAKEN_INGEST_MAX_BYTES:-1048576}
       KRAKEN_INGEST_MAX_EVENTS: ${KRAKEN_INGEST_MAX_EVENTS:-500}

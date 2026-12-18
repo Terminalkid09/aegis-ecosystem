@@ -296,6 +296,10 @@ class Settings(BaseSettings):
     # both a dedicated API key and the HMAC secret, so a missing secret can
     # never turn into an unauthenticated write path.
     KRAKEN_INGEST_ENABLED: bool = False
+    # Dedicated key sent by Kraken as X-Api-Key (source=kraken,
+    # scope=kraken:write). The global AEGIS_API_KEY remains accepted for
+    # backward compatibility.
+    KRAKEN_INGEST_KEY: Optional[str] = None
     KRAKEN_INGEST_SECRET: Optional[str] = None
     KRAKEN_INGEST_MAX_BYTES: int = 1_048_576
     KRAKEN_INGEST_MAX_EVENTS: int = 500
@@ -351,7 +355,7 @@ class Settings(BaseSettings):
             except Exception as exc:
                 raise ValueError("MASTER_KEY_B64 must decode to exactly 32 bytes") from exc
             insecure_markers = ("change-me", "replace-with", "password", "for_v4.0.0")
-            for name in ("JWT_SECRET", "AGENT_ENROLL_KEY", "AEGIS_API_KEY", "REDIS_PASSWORD"):
+            for name in ("JWT_SECRET", "AGENT_ENROLL_KEY", "AEGIS_API_KEY", "REDIS_PASSWORD", "KRAKEN_INGEST_KEY"):
                 value = getattr(self, name, None)
                 if value and any(marker in value.lower() for marker in insecure_markers):
                     raise ValueError(f"{name} contains an insecure placeholder")
@@ -367,6 +371,11 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "KRAKEN_INGEST_SECRET must be at least 32 characters when "
                     "KRAKEN_INGEST_ENABLED is true"
+                )
+            ingest_key = (self.KRAKEN_INGEST_KEY or "").strip()
+            if ingest_key and len(ingest_key) < 32:
+                raise ValueError(
+                    "KRAKEN_INGEST_KEY must be at least 32 characters when set"
                 )
         if self.KRAKEN_SSO_ENABLED:
             sso_secret = (self.KRAKEN_SSO_SECRET or "").strip()
