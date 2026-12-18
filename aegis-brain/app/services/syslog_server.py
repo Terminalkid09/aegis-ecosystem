@@ -18,6 +18,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import errno
+import time
+from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.config import settings
@@ -27,6 +29,8 @@ logger = get_logger(__name__)
 
 MAX_QUEUE = 20000
 MAX_DATAGRAM = 64 * 1024
+# Bound per-source buckets so spoofed UDP source addresses cannot grow memory.
+MAX_RATE_BUCKETS = 4096
 # Batch di ingestione: si accorpano i messaggi arrivati insieme in una sola
 # transazione (meno commit, meno pressione sul DB) senza aggiungere latenza
 # percepibile.
@@ -39,7 +43,8 @@ class SyslogListener:
 
     def __init__(self, host: Optional[str] = None, port: Optional[int] = None,
                  source_name: str = "syslog",
-                 with_tcp: Optional[bool] = None) -> None:
+                 with_tcp: Optional[bool] = None,
+                 rate_limit_per_min: Optional[int] = None) -> None:
         self.host = host or settings.SYSLOG_BIND
         # `or` qui sarebbe un bug: port=0 significa "porta effimera scelta
         # dal sistema operativo" (ed e' quello che usano i test), non
@@ -47,9 +52,12 @@ class SyslogListener:
         self.port = int(settings.SYSLOG_PORT if port is None else port)
         self.source_name = source_name
         self.with_tcp = settings.SYSLOG_TCP_ENABLED if with_tcp is None else with_tcp
+        configured = getattr(settings, "SYSLOG_RATE_LIMIT_PER_MIN", 600)
+        self.rate_limit_per_min = max(0, int(configured if rate_limit_per_min is None else rate_limit_per_min))
+        self._buckets: "OrderedDict[str, Tuple[float, float]]" = OrderedDict()
         self.queue: asyncio.Queue = asyncio.Queue(maxsize=MAX_QUEUE)
         self.stats: Dict[str, Any] = {
-            "received": 0, "dropped": 0, "ingested": 0, "stored": 0,
+            "received": 0, "dropped": 0, "rate_limited": 0, "ingested": 0, "stored": 0,
             "alerts": 0, "errors": 0, "syslog_rows": 0,
         }
         self._transports: List[Any] = []
@@ -123,9 +131,33 @@ class SyslogListener:
         logger.info("Syslog listener fermato")
 
     # ── ingresso messaggi ───────────────────────────────────────────────────
+    def _allow_source(self, peer: Tuple[str, int] | None) -> bool:
+        """Token bucket per IP sorgente; UDP sources are spoofable by design."""
+        if self.rate_limit_per_min <= 0 or not peer:
+            return True
+        source = str(peer[0])
+        now = time.monotonic()
+        capacity = float(self.rate_limit_per_min)
+        tokens, last = self._buckets.pop(source, (capacity, now))
+        tokens = min(capacity, tokens + max(0.0, now - last) * (capacity / 60.0))
+        if tokens < 1.0:
+            self._buckets[source] = (tokens, now)
+            self._buckets.move_to_end(source)
+            return False
+        self._buckets[source] = (tokens - 1.0, now)
+        self._buckets.move_to_end(source)
+        while len(self._buckets) > MAX_RATE_BUCKETS:
+            self._buckets.popitem(last=False)
+        return True
+
     def offer(self, line: str, peer: Tuple[str, int] | None = None) -> None:
-        """Accoda un messaggio. Se la coda è piena lo scarta contandolo."""
+        """Accoda un messaggio. Se la coda è piena o la sorgente supera il
+        budget per-IP, lo scarta contandolo."""
         self.stats["received"] += 1
+        if not self._allow_source(peer):
+            self.stats["rate_limited"] += 1
+            self.stats["dropped"] += 1
+            return
         try:
             self.queue.put_nowait((line, peer))
         except asyncio.QueueFull:

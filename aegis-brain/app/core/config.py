@@ -315,6 +315,9 @@ class Settings(BaseSettings):
     SYSLOG_BIND: str = "127.0.0.1"
     SYSLOG_PORT: int = 5514
     SYSLOG_TCP_ENABLED: bool = True
+    # Per-source syslog budget (messages/minute). 0 disables the per-source cap;
+    # the global MAX_QUEUE bound still applies.
+    SYSLOG_RATE_LIMIT_PER_MIN: int = 600
 
     @field_validator(
         "RETENTION_TELEMETRY_DAYS",
