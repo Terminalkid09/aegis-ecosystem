@@ -385,3 +385,7 @@ Checkpoints:
   the named stray Caddy files (absent; actual empty `aegis-brain/app;C`
   directory exists) and local `*.bak`/env backups. Inventory only; no files
   deleted. Frontend `oxlint` is already 0 warnings / 0 errors.
+- **2026-12-18 — CI flake fix:** PR #50 Windows agent job hit the 20 s
+  `ExecRunner` cold-start timeout in `TestLiveAuthenticodeOnSystemBinary`
+  (PowerShell exited 1 at 20.01 s). Gave both live platform tests an
+  explicit 60 s context deadline; local Windows run passes in 1.5 s.

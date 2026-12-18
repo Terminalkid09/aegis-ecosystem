@@ -4,13 +4,16 @@ import (
 	"context"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func TestLiveAuthenticodeOnSystemBinary(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows-only live Authenticode")
 	}
-	result, err := Authenticode(context.Background(), ExecRunner{}, `C:\Windows\System32\cmd.exe`)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	result, err := Authenticode(ctx, ExecRunner{}, `C:\Windows\System32\cmd.exe`)
 	if err != nil {
 		t.Fatalf("authenticode: %v", err)
 	}
@@ -23,7 +26,8 @@ func TestLiveWindowsSnapshotsNeverThrow(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows-only live snapshot")
 	}
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
 	runner := ExecRunner{}
 	if _, err := Services(ctx, runner); err != nil {
 		t.Fatalf("services: %v", err)
