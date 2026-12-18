@@ -1279,3 +1279,16 @@ check: `REQUIRE_INTEGRATION=1 env -u AEGIS_ENROLL_TOKEN_FILE .venv315/Scripts/py
       `cd frontend && ... npx playwright test e2e/kraken.spec.ts` -> 2 passed
 evidence: `docs/benchmarks/5.0/consumption.md` and the committed `raw/w4-*.txt` files
 notes: Kraken `docker stats` single samples on dev host (not quiet): off 317.66 MiB, sensors 397.99 MiB, lab 443.57 MiB (sum of displayed samples; optional components 124.69 MiB; control 41.46–41.51 MiB); no service over cap. Open and named: quiet-host Aegis+Kraken-off ≤800 MB/≤3% CPU pair, 1-hour battery, Linux agent CPU, agent ≤60 MB RSS idle (active host sample 192.9 MiB WorkingSet / 230.0 MiB private), clean-host packaged install/upgrade. E2 reviewed Brain workers/Redis/PostgreSQL without tuning; E3 no agent code change; E4 no frontend code change so no new first-paint claim.
+
+
+### [Wave 4] integration — Wave 3 + Wave 4 combined branch: done
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch; PR #50 remains on `5.0/w3-closure`)
+changed: `docs/PLAN_5.0/STATUS.md`, `docs/benchmarks/5.0/raw/w4-integration-playwright.txt`, `raw/w4-integration-api-smoke.txt`, `raw/w4-integration-redteam.txt`, `raw/w4-integration-ws-check.txt`
+check: `cd frontend && ... npx playwright test` -> 38 passed, 1 skipped
+      `python scripts/api_smoke.py --base http://127.0.0.1:18000 --email ... --password ...` -> ALL PASS
+      `python .tmp/redteam_w3.py` -> SUMMARY total=10 passed=10 failed=0
+      `bash scripts/ws_check.sh d p q c` -> 9 ok, 0 failed, 1 skipped
+evidence: `docs/benchmarks/5.0/raw/w4-integration-*.txt`
+notes: Integration branch created from `5.0/w4-efficiency` (`c2c9778`), which includes Wave 3 (`841171d`) and Wave 4 (`b385cfe`, `c2c9778`). Live ephemeral `aegis-w3` stack with the activation controller: full Playwright suite includes the Wave 4 activation panel/cost assertions and Wave 3 Kraken SSO, report and keyboard paths; API smoke 21/21 ALL PASS; red-team re-proves SA-01 rate limit, SK-02 escaping/self-contained report, and Kraken ingest dedicated-key auth after Wave 4 wiring; no integration defect found. Not pushed (local branch).
