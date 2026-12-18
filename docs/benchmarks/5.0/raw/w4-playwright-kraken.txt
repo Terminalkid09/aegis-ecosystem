@@ -1,0 +1,7 @@
+
+Running 2 tests using 1 worker
+
+  ✓  1 [setup] › e2e\global.setup.ts:18:1 › authenticate once and store the session (3.8s)
+  ✓  2 [chromium] › e2e\kraken.spec.ts:16:3 › kraken vertical › Aegis reads Kraken and opens its UI without external assets (1.9s)
+
+  2 passed (7.7s)

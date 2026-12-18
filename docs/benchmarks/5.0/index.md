@@ -25,7 +25,7 @@ the actual tree and `docs/benchmarks/5.0/raw/` contents.
 | `agent-idle-cpu.md` | Agent idle CPU spike root cause and measured removal | WS-G / lab | draft — before/after numbers in file; raw output not committed |
 | `honeytoken-mechanisms.md` | Decoy-file access detection on real hosts | WS-H | draft — measured rows and named live gaps in file; raw output not committed |
 | `soak-7d.md` | Seven-day soak without a sampling gap | WS-Q Q1 | **not executed** — file exists; starts on the frozen RC on a dedicated host; wall clock, never compressed |
-| `consumption.md` | Aegis/Kraken consumption baseline and optimization status | Wave 4 E0/E5 | draft — baseline raw values recorded; host agent load-contaminated, quiet-host rerun required |
+| `consumption.md` | Aegis/Kraken consumption baseline and optimization status | Wave 4 E0/E5 | draft — E1 activation live 11/11 API + 14/14 Chromium; Kraken off/sensors/lab `docker stats` raw recorded; quiet-host combined ≤800 MB/≤3% CPU, battery and agent ≤60 MB RSS idle remain open |
 | `scale-100x5000.md` | 100 hosts / 5,000 ev/s for 60 minutes | Wave 5 S0/S5 | **not executed** — needs dedicated load host, managed PG/Redis, `pg_stat_statements` |
 | `report-2026-12-17.md` | Wave 2 integrated state, numbers, blockers and inputs | WS-Q Q5 | done — historical weekly report |
 | `report-2026-12-18.md` | Wave 3 closure state, findings and blockers | WS-Q Q5 | done — current weekly report |

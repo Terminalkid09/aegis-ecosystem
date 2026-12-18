@@ -59,6 +59,9 @@ AEGIS_BRAIN_PIDS=300          # Linux only
 AEGIS_KRAKEN_SENSORS_MEM_LIMIT=384m
 AEGIS_KRAKEN_SENSORS_CPUS=0.40
 AEGIS_KRAKEN_RDP_MEM_LIMIT=896m
+AEGIS_KRAKEN_CONTROL_MEM_LIMIT=128m
+AEGIS_KRAKEN_CONTROL_CPUS=0.15
+AEGIS_KRAKEN_CONTROL_PIDS=64
 ```
 
 `scripts/check_compose_limits.py` verifies that the overrides reach the rendered
@@ -68,6 +71,40 @@ stack, then run `scripts/load_limits.sh`: it wraps the existing
 `cpus` are Compose v2 fields, not Swarm `deploy.resources`; `pids_limit` is
 Linux-only. Size the Brain/Postgres pair together: lowering only the Brain limit
 moves pressure to the DB and does not increase throughput.
+
+## 1a-bis. Kraken activation (Wave 4)
+
+Packaged Kraken starts **core + activation controller** only. The optional
+containers (`aegis-kraken-sensors`, `aegis-kraken-rdp`,
+`aegis-kraken-broker`) are created stopped by `kraken-up.sh` (which runs
+`docker compose create`, then starts only `aegis-kraken` and
+`aegis-kraken-control`). Windows `ak start kraken` follows the same model.
+
+An admin starts/stops them from the **Kraken Activation** card on the Kraken
+dashboard:
+
+- **Start sensors** starts sensors + RDP (lab stays off); **Stop** returns to
+  off. **Start lab** opens a dialog with the declared resource cost (up to
+  1536 MB / 1.5 CPU for sensors+RDP; 2048 MB / 2.0 CPU including broker; each
+  sandbox up to 128 MB / 0.25 CPU, max 20) before starting the broker.
+- API equivalent (admin JWT in the packaged path `/kraken/api/v1/activation`):
+
+```bash
+TOKEN=...  # Kraken admin access token
+curl -s http://127.0.0.1:8001/api/v1/activation \
+  -H "Authorization: Bearer $TOKEN"
+curl -s -X POST http://127.0.0.1:8001/api/v1/activation \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"mode":"lab"}'
+```
+
+`mode` is `off`, `sensors` or `lab`. Any authenticated Kraken user can read
+status; only an admin can POST. The controller itself is reachable only on
+`kraken_internal` and requires `X-Internal-API-Key`; it only starts/stops the
+three fixed container names and cannot create arbitrary containers. If a
+container was never created, activation returns 409 with the missing names;
+run `docker compose create` (or `kraken-up.sh`) first. Stopping frees the
+optional containers while Kraken core, PostgreSQL and Redis keep running.
 
 ## 1b. First administrator (localhost and remote)
 

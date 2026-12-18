@@ -1,8 +1,9 @@
 # Security review 5.0 — Kraken
 
 Status: **complete for the 5.0.0 Wave 3 gate (2026-12-18, branch
-`5.0/w3-closure`)**. Reviewed against `dev` at `b04d798` plus the Wave 3
-changes in PR #50. No frozen contract was changed.
+`5.0/w3-closure`) and delta-reviewed for Wave 4 (branch `5.0/w4-efficiency`)**.
+Reviewed against `dev` at `b04d798` plus the Wave 3/4 changes in PR #50. No
+frozen contract was changed.
 
 ## 1. Scope
 
@@ -66,3 +67,26 @@ those fixes, the reviewed Kraken surface has no open Critical or High finding.
 Remaining risk is the inherent risk of running a decoy: keep decoys on an
 isolated network, never publish them by default, and keep protocol libraries
 patched.
+
+## 7. Wave 4 delta — activation controller (2026-12-18)
+
+Wave 4 adds `services/kraken/activation/main.py` (`aegis-kraken-control`), a
+sixth Kraken Dockerfile (`Dockerfile.control`), the Kraken API endpoints
+`GET/POST /api/v1/activation`, the `activation.js` dashboard panel, and
+Compose/packaging wiring that starts Kraken core + controller while optional
+sensors/RDP/broker containers stay stopped until activated.
+
+| ID | Severity | Surface | Risk and precondition | Fix / controls | Verification |
+|---|---|---|---|---|---|
+| **SK-04** | Info (accepted residual) | `services/kraken/activation/main.py`, `docker-compose.yml`, `packaging/server/kraken/docker-compose.yml` | The controller mounts `/var/run/docker.sock` as a second socket holder (the broker already has it) and is reachable by other containers on `kraken_internal`; compromise of the controller or shared `KRAKEN_INTERNAL_API_KEY` is Docker-socket-equivalent on the host. Precondition: attacker already has code execution in a Kraken/controller container or the internal key. | Internal network only (`kraken_internal`, no `default`), non-root, `cap_drop: ALL`, `no-new-privileges`, caps 128m/0.15 CPU/64 PIDs; `X-Internal-API-Key` HMAC compare on `/status` and `/activate`; fixed allowlist of the three container names (no arbitrary image/container API); activation lock prevents overlapping transitions; Kraken API requires an authenticated user for GET and admin for POST; missing containers return 409. Residual socket risk is documented in `docs/THREAT_MODEL.md`. | Unit tests: 8 activation tests (401 wrong/missing key, RBAC through live API, modes, missing container 409, invalid mode 422). Live: direct controller no/wrong key → 401/401; Kraken unauth GET/POST → 401/401; viewer GET 200/POST 403; admin off/sensors/lab transitions verified with real containers; `raw/w4-consumption-live.txt` and `raw/w4-ui-live.txt`. |
+
+No new Critical or High finding was introduced in Wave 4. The controller does
+not widen the public network surface: it is not published on any host port,
+and optional decoy/worker containers remain off by default.
+
+## 8. Executive summary after Wave 4
+
+The Wave 3 findings remain fixed (SK-01, SK-02, SK-03). The Wave 4 controller
+adds one accepted Info residual (SK-04: Docker socket inside the private
+Kraken network) with a fixed allowlist and internal-only exposure. No open
+Critical or High finding remains in the reviewed scope.

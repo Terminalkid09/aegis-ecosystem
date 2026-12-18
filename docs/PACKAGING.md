@@ -29,7 +29,7 @@ it is a deferred internal test harness, not a product component.
 | RHEL/Rocky/Fedora | `aegis-agent-<version>-1.x86_64.rpm` | Same files as the deb, systemd unit and `%post` enable-without-start. |
 | OpenWrt | `aegis-agent_<version>_x86_64.ipk` | `/usr/sbin/aegis-agent`, procd init script and UCI config. The token is not packaged. |
 | Debian/Ubuntu server | `aegis_<version>_amd64.deb` | **Complete Aegis**: Brain, Link, dashboard/frontend, PostgreSQL, Redis, Caddy and backup; Compose files; `aegis.service`; generated `/etc/aegis/server.env`. |
-| Debian/Ubuntu server | `kraken_<version>_amd64.deb` | **Complete Kraken**: app, sensors, broker, RDP endpoint, private PostgreSQL and Redis; Compose file; `kraken.service`; generated `/etc/aegis/kraken.env`. |
+| Debian/Ubuntu server | `kraken_<version>_amd64.deb` | **Complete Kraken**: app, activation controller, private PostgreSQL and Redis (core starts by default); sensors, broker and RDP endpoint are created stopped and activated from the Kraken UI/API; Compose file; `kraken.service`; generated `/etc/aegis/kraken.env`. |
 | Debian/Ubuntu server | `aegis-suite_<version>_all.deb` | Combined Aegis + Kraken download: metapackage that installs both complete stacks through `Depends: aegis, kraken` and wires their shared network/SSO/ingest; no duplicated payload. |
 | Debian/Ubuntu server | `aegis-suite-<version>.tar.gz` | One-file pilot bundle: the three debs, agent artifacts for convenience, checksums and `install.sh`; the installer does **not** install the agent. |
 

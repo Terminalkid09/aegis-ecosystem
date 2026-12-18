@@ -1249,3 +1249,33 @@ check: `pytest tests/test_event_pipeline.py tests/test_api.py -q` in the rebuilt
 evidence: the live numbers above come from `aegis-postgres`; the served bundle was checked with `grep '% CPU' /usr/share/nginx/html/assets/index-DBWHzA6J.js` -> `typeof e.cpu_usage=="number"?...:"-"`
 notes: The chart the operator saw (12 % CPU, 34 % RAM) was the old bundle averaging NULL rows as 0: on the newest 600 rows the same average measured cpu 12.3 / ram 35.0, and the rows with metrics alone measured 24.7 / 70.1. The bundle is built inside the `aegis-frontend` image, so rebuilding the host `frontend/dist` changed nothing served; the image was rebuilt.
 notes2: The rows were also starving the chart: every event became a telemetry row, so 600 rows covered 8 s and the 30-minute window was a frozen slice. The installed MSI agent still has the old outbox (283,200 of 284,209 received events were replays, ~670 ev/s): the Brain now drops them as duplicates, and the agent fix in this block reaches a host only with a new MSI.
+
+
+## Wave 4 — efficiency (E0–E5)
+
+### [Wave 4] E1 — Kraken off-by-default activation model: done
+date: 2026-12-18
+branch: 5.0/w4-efficiency
+pr: #50 (open; Wave 3 base)
+changed: `services/kraken/activation/main.py` (new), `services/kraken/Dockerfile.control` (new), `services/kraken/app/services/activation.py` (new), `services/kraken/app/api/v1/endpoints/activation.py` (new), `services/kraken/app/static/js/activation.js` (new), `services/kraken/tests/unit/test_activation.py` (new), `services/kraken/app/templates/dashboard.html`, `services/kraken/app/templates/base.html`, `services/kraken/app/core/config.py`, `services/kraken/app/api/v1/router.py`, `docker-compose.yml`, `packaging/server/kraken/docker-compose.yml`, `packaging/server/kraken/kraken-up.sh`, `packaging/windows/server/ak.ps1`, `scripts/check_compose_limits.py`, `scripts/tests/test_server_packaging.py`, `.github/workflows/ci.yml`, `frontend/e2e/kraken.spec.ts`, `.env.example`
+check: `python .tmp/w4_activation_live.py` -> 11 checks, 0 failed
+      `node .tmp/check_activation_browser.cjs` -> 14 checks, 0 failed
+      `.venv315/Scripts/python.exe -m pytest scripts/tests/test_server_packaging.py -q` -> 10 passed
+      `PYTHONUTF8=1 .venv315/Scripts/python.exe scripts/check_compose_limits.py` -> PASS
+evidence: `docs/benchmarks/5.0/consumption.md`, `raw/w4-consumption-live.txt`, `raw/w4-ui-live.txt`, `raw/w4-playwright-kraken.txt`
+notes: Packaged Kraken creates all containers but starts only `aegis-kraken` + `aegis-kraken-control`; sensors/RDP/broker stay stopped until admin activation. Controller is internal-only, non-root/caps dropped, fixed allowlist of three container names, shared internal key. Live run found a real defect: 5 s client timeout was shorter than sequential stop, causing 503 + overlapping-request race; fixed by parallel transitions, activation lock and 25 s timeout, then live rerun passed. Accepted Info residual SK-04 documented in the security review.
+
+### [Wave 4] E0/E5 — consumption measurement and verification: partial (quiet-host/battery/agent-RSS inputs open)
+date: 2026-12-18
+branch: 5.0/w4-efficiency
+pr: #50 (open)
+changed: `docs/benchmarks/5.0/consumption.md`, `raw/w4-consumption-live.txt`, `raw/w4-ui-live.txt`, `raw/w4-brain-tests.txt`, `raw/w4-kraken-unit.txt`, `raw/w4-agent-go-test.txt`, `raw/w4-agent-process-sample.txt`, `raw/w4-frontend-build.txt`, `raw/w4-ws-check-dpqc.txt`, `raw/w4-ws-check-up.txt`, `docs/PLAN_5.0/W3-W9-action-plan.md`, `docs/benchmarks/5.0/index.md`, `docs/benchmarks/5.0/report-2026-12-18.md`, `docs/OPERATIONS.md`, `docs/PACKAGING.md`, `docs/THREAT_MODEL.md`, `docs/SECURITY_REVIEW_KRAKEN_5.0.md`
+check: `REQUIRE_INTEGRATION=1 env -u AEGIS_ENROLL_TOKEN_FILE .venv315/Scripts/python.exe scripts/run_integration_tests.py tests -q` -> 1003 passed, 7 skipped
+      Kraken unit container -> 165 passed
+      `bash scripts/ws_check.sh d p q c` -> 9 ok, 0 failed, 1 skipped
+      `bash scripts/ws_check.sh u p` -> 8 ok, 0 failed
+      `cd aegis-agent && go test -count=1 ./...` -> exit 0
+      `cd frontend && npm run lint && npx tsc -b && npm run build` -> exit 0 (largest gzip chunk 114.56 kB, entry 82.64 kB, 0 chunks > 250 kB gzip)
+      `cd frontend && ... npx playwright test e2e/kraken.spec.ts` -> 2 passed
+evidence: `docs/benchmarks/5.0/consumption.md` and the committed `raw/w4-*.txt` files
+notes: Kraken `docker stats` single samples on dev host (not quiet): off 317.66 MiB, sensors 397.99 MiB, lab 443.57 MiB (sum of displayed samples; optional components 124.69 MiB; control 41.46–41.51 MiB); no service over cap. Open and named: quiet-host Aegis+Kraken-off ≤800 MB/≤3% CPU pair, 1-hour battery, Linux agent CPU, agent ≤60 MB RSS idle (active host sample 192.9 MiB WorkingSet / 230.0 MiB private), clean-host packaged install/upgrade. E2 reviewed Brain workers/Redis/PostgreSQL without tuning; E3 no agent code change; E4 no frontend code change so no new first-paint claim.

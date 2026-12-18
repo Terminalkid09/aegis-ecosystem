@@ -141,3 +141,12 @@ and untracked).
 - container limits: CPU/RAM/PID limits and `no-new-privileges` are set, but the
   broker still needs the Docker socket to create sandboxes. It is internal-only,
   non-root and capability-dropped, but it remains a high-privilege component.
+- Kraken activation controller (Wave 4): `aegis-kraken-control` is a second
+  Docker-socket holder, needed only to start/stop the three fixed optional
+  containers (`aegis-kraken-sensors`, `aegis-kraken-rdp`,
+  `aegis-kraken-broker`). It is internal-only (`kraken_internal`), non-root,
+  capability-dropped, capped (128m/0.15 CPU/64 PIDs) and authenticated with
+  `X-Internal-API-Key`; the Kraken API exposes POST only to admins. It has no
+  arbitrary container/image API, but compromise of the controller or the
+  shared internal key is still Docker-socket-equivalent on the host; keep the
+  network internal and restrict host access.

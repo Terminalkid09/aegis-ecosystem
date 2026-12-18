@@ -146,6 +146,36 @@ Tasks:
   before/after outputs; no claim without the pair; `ws_check.sh u p` and the
   agent/Brain suites green.
 
+**Status update 2026-12-18 (Wave 4 on `5.0/w4-efficiency`):**
+
+- **E1 done:** `aegis-kraken-control` (internal FastAPI + Docker SDK, fixed
+  allowlist of sensors/RDP/broker containers, `X-Internal-API-Key` on
+  `kraken_internal`) + Kraken `GET/POST /api/v1/activation` + dashboard panel
+  with cost dialog. Packaging `kraken-up.sh` creates all then starts only
+  `aegis-kraken aegis-kraken-control`; Windows `ak.ps1` starts core services
+  only; broker removed from Kraken `depends_on`. Live run found and fixed a
+  timeout/race defect (parallel stop/start, activation lock, 25 s timeout).
+  Live API 11/11 and Chromium UI 14/14 checks pass; raw in
+  `docs/benchmarks/5.0/raw/w4-consumption-live.txt` and `w4-ui-live.txt`.
+- **E0/E5 partial:** Kraken container `docker stats` samples recorded for
+  off/sensors/lab in `docs/benchmarks/5.0/consumption.md` (off sum 317.66 MiB,
+  sensors 397.99 MiB, lab 443.57 MiB; optional components 124.69 MiB; control
+  41.46–41.51 MiB; no container over its cap). Quiet-host combined ≤800 MB RAM,
+  ≤3% CPU idle, 1-hour battery, Linux CPU and agent ≤60 MB RSS idle remain
+  unproven/open (active host agent sample 192.9 MiB WS / 230.0 MiB private).
+- **E2 partial:** controller caps configurable (128m / 0.15 CPU / 64 PIDs),
+  `check_compose_limits.py` PASS; Brain workers/Redis/PostgreSQL reviewed but
+  not tuned without a quiet-host measured pair. `ws_check.sh u p` 8 ok, 0 failed.
+- **E3 partial:** agent `go test -count=1 ./...` exit 0; no agent code change;
+  existing 0.07% idle CPU (one Windows host) cited, no new battery/RSS claim.
+- **E4 verified unchanged:** frontend lint 0/0, build exit 0; largest gzip
+  chunk `DashboardOverview` 114.56 kB, entry 82.64 kB, 0 chunks > 250 kB gzip;
+  no frontend code changed, so no new first-paint delta is claimed.
+- **Checks:** Brain 1003 passed / 7 skipped; Kraken 165 passed; packaging 10
+  passed; `ws_check.sh d p q c` 9 ok / 0 failed / 1 skipped; Playwright Kraken
+  2 passed; agent `go test -count=1 ./...` exit 0. Wave 4 remains partial on
+  the named quiet-host/battery/agent-RSS inputs; no unsupported claim.
+
 ## 5. Wave 5 — Scalability to 100 hosts and 5,000 events/s
 
 Goal: sustain the minimum production target and keep a modular path to more,
@@ -436,3 +466,23 @@ Checkpoints:
   - Final local checks: Brain integration suite **1003 passed, 7 skipped**;
     Kraken unit **157 passed**; `ws_check.sh d p q c` → 9 ok, 0 failed, 1 skipped;
     live report Chromium check `external=0 failed=0 pageErrors=0`.
+- **2026-12-18 — Wave 4 (`5.0/w4-efficiency`):**
+  - E1 Kraken activation implemented: internal `aegis-kraken-control`
+    allowlist controller (fixed sensors/RDP/broker names, internal network,
+    shared key, non-root/caps dropped, 128m/0.15 CPU/64 PIDs configurable),
+    Kraken `GET/POST /api/v1/activation` (user GET/admin POST), dashboard
+    panel with declared cost dialog, packaging default core+control only
+    (`kraken-up.sh` create-all/start-core, Windows `ak.ps1` core-only start),
+    Compose limits check updated. Fixed live timeout/race defect found during
+    stop (parallel transitions + lock + 25 s client timeout).
+  - Live evidence: API 11/11 PASS, Chromium UI 14/14 PASS; `docker stats` for
+    off/sensors/lab Kraken containers recorded in
+    `docs/benchmarks/5.0/consumption.md` and `raw/w4-consumption-live.txt`
+    (off 317.66 MiB, sensors 397.99 MiB, lab 443.57 MiB sum; no service over
+    cap). Full checks: Brain 1003 passed/7 skipped, Kraken 165 passed,
+    packaging 10 passed, `ws_check.sh d p q c` 9 ok/1 skipped, `u p` 8 ok,
+    agent `go test -count=1 ./...` exit 0, Playwright Kraken 2 passed,
+    frontend build exit 0 (largest gzip chunk 114.56 kB).
+  - Open honest limits: quiet-host combined ≤800 MB/≤3% CPU pair, 1-hour
+    battery, Linux agent CPU, agent ≤60 MB RSS idle (active host sample
+    192.9 MiB WS), full packaged install/upgrade on a clean host.
