@@ -468,7 +468,7 @@ func (c *Config) deriveURLs() {
 			}
 		}
 		if c.CommandsURL == "" {
-			c.CommandsURL = base + "/commands"
+			c.CommandsURL = base + "/telemetry/commands"
 		}
 		if c.AckURL == "" {
 			c.AckURL = base + "/telemetry/commands/ack"

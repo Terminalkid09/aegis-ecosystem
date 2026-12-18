@@ -28,7 +28,7 @@ func TestDeriveURLsFromServerURLOnly(t *testing.T) {
 			want := map[string]string{
 				"HeartbeatURL": tc.wantAPI + "/telemetry/heartbeat",
 				"UpdateURL":    tc.wantAPI + "/telemetry/report",
-				"CommandsURL":  tc.wantAPI + "/commands",
+				"CommandsURL":  tc.wantAPI + "/telemetry/commands",
 				"AckURL":       tc.wantAPI + "/telemetry/commands/ack",
 				"ReportURL":    tc.wantAPI + "/telemetry/report",
 				"RegisterURL":  tc.wantAPI + "/register",
