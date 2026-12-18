@@ -203,11 +203,23 @@ Tasks:
   new controller/compose; suite wiring idempotent; uninstall keeps env files
   byte-identical; agent remove/purge behavior. Test packages unsigned, stubs
   for systemctl/docker; real packaged boot and Windows MSI remain blocked.
+- **Soak (2026-12-18):** fixed `pilot_soak.py` enroll 429 retries (62 s
+  exponential backoff until deadline) and network-error counting; 20-agent
+  95 s preflight passed (`raw/soak-6h-preflight20.json`, 0 errors/lost/gaps);
+  6 h confirmation soak running since 16:55 UTC tag `2026-12-18-6h2` (raw live
+  in `raw/soak-6h/`, untracked until complete; final report ~22:59 UTC; at
+  17:05 UTC 612.8 s: healthy true, errors 0, accepted/heartbeat/reports 4809,
+  lost 0, all 20 hosts enrolled). Confirmation only, not the formal 7-day RC
+  soak.
+- **Wave 5 S0 harness:** `scripts/bench_ingest.py` now has sustained
+  multi-host mode (`--hosts/--events-per-second/--duration-minutes`, per-host
+  pacing, batch endpoint, 1 ms histogram p50/p95/p99, `/metrics` queue/lost
+  sampling, dry-run, failure gate); 7 local-stub tests pass; 60-minute
+  100x5000 run still **not executed** (dedicated host, `pg_stat_statements`,
+  managed PG/Redis). No S1/S2 changes until a measured bottleneck.
 - **Still open:** dedicated quiet host, 1 h battery drain (AC-only battery,
   no Linux laptop), active-ETW Windows CPU, Windows MSI elevated clean host,
-  production signing. **Next:** start the 6 h confirmation soak only after
-  final checks, then proceed with Wave 5 on the separate work paths while it
-  runs.
+  production signing, formal 7-day RC soak, 60-minute 100x5000 run.
 
 ## 5. Wave 5 — Scalability to 100 hosts and 5,000 events/s
 

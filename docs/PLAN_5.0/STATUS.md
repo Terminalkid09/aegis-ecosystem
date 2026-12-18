@@ -1306,3 +1306,23 @@ check: `python .tmp/limits/measure_stack.py` (same host, 10 containers Kraken of
       `docker run --rm -i ... debian:bookworm-slim bash /dev/stdin < scripts/tests/linux_package_lifecycle.sh` -> 81 checks, 0 failed
 evidence: `docs/benchmarks/5.0/consumption.md`, `docs/benchmarks/5.0/raw/w4-limits-*.txt`
 notes: Applied measured tuning: healthcheck intervals (DB 15 s, Redis 30 s, Brain/Caddy/Kraken/control 30 s), lighter control socket HTTP probe, Redis `--hz 2` (measured hz10/hz5/hz2/hz1), `MALLOC_ARENA_MAX=2`, Kraken `KRAKEN_WORKERS=1` single process, dnsmasq watcher 1 s+3 processes -> 2 s+one `ls -lai`; `BRAIN_WORKERS=2` unchanged. Fixed sensor/router `CommandsURL` `/commands` -> `/telemetry/commands` (live 404 every 5 s). Built 5.0.0 packages unsigned in a Debian container for the lifecycle test (not release artifacts). Remaining honest blocks: dedicated quiet host, 1 h battery drain (AC-only alike), Windows unified polling >1% one-core (ETW not active in standalone run), Windows MSI elevated clean host, real packaged first boot Docker build/start, production signing keys.
+
+### [Wave 4] soak 6 h confirmation — running (preflight passed, enroll retry fixed)
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch)
+changed: `scripts/pilot_soak.py` (`a28f852`), `docs/benchmarks/5.0/raw/soak-6h-preflight20.json`, `docs/benchmarks/5.0/soak-7d.md`, `docs/benchmarks/5.0/index.md`, `docs/benchmarks/5.0/report-2026-12-18.md`, `docs/PLAN_5.0/W3-W9-action-plan.md`
+check: `python scripts/pilot_soak.py --agents 20 --duration 95 --sample-interval 20 --base http://127.0.0.1:18000 --out-dir .tmp/limits/soak-preflight20 --require-docker --tag preflight20` -> preflight passed (enroll_fail 0, reports 613, accepted 613, heartbeat 613, errors 0, lost_delta 0, health_failures 0, max_gap_s 0.0, sleep_guard true; raw JSON committed)
+      live 6 h run started 2026-12-18 16:55:19 UTC (tag `2026-12-18-6h2`, PID 991); at 17:05:38 UTC elapsed 612.8 s: healthy true, errors 0, accepted/heartbeat/reports 4809, lost 0, sleep_guard true; 20/20 hosts `soak-2026-12-18-6h2-*` enrolled after 429 retries
+evidence: `docs/benchmarks/5.0/soak-7d.md`, `raw/soak-6h-preflight20.json`; live `raw/soak-6h/` untracked until complete; final evaluation pending (~22:59 UTC)
+notes: First 6 h attempt lost 12/20 enrollments (Brain limit 10/min, 429) and was stopped; tooling fixed to retry with 62 s exponential backoff until deadline and count heartbeat/report network exceptions as errors. Brain's enrollment limit unchanged. Confirmation run only; must complete and pass `scripts/soak_7d.py` evaluation before commit; does not replace the formal 7-day RC soak.
+
+### [Wave 5] S0 — sustained 100x5000 load generator: partial (harness done, 60-minute run blocked)
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch)
+changed: `scripts/bench_ingest.py`, `scripts/tests/test_bench_ingest_scale.py` (new), `docs/benchmarks/5.0/scale-100x5000.md`, `docs/benchmarks/5.0/index.md`, `docs/benchmarks/5.0/report-2026-12-18.md`, `docs/PLAN_5.0/W3-W9-action-plan.md`
+check: `python scripts/bench_ingest.py --hosts 100 --events-per-second 5000 --duration-minutes 60 --batch-size 10 --dry-run` -> exit 0 (100 hosts, 18,000,000 planned events, 50 ev/s/host, 500 req/s total, 0.2 s per-host interval)
+      `python -m pytest scripts/tests/test_bench_ingest_scale.py -q` -> 7 passed (local stub HTTP server; no load sent to the aegis-w3 soak stack)
+evidence: `docs/benchmarks/5.0/scale-100x5000.md` (result still **not executed**)
+notes: Added sustained multi-host mode with per-host pacing, batch endpoint/path validation, 1 ms histogram p50/p95/p99, periodic `/metrics` queue/lost sampling, explicit p95<=2000 ms and lost-delta<=0 failure gate, `--dry-run`, pre-enrolled `--agents-file` or retry-aware enrollment. Fixed harness docs/behavior gap: documented flags were absent and fixed mode sent batch bodies to `/report` unless path was set. No S1/S2 code change before a measured bottleneck; 60-minute run remains blocked on dedicated host, `pg_stat_statements`, managed PG/Redis, disk/agent-spool sampling.

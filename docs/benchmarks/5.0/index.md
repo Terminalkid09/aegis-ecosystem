@@ -24,11 +24,11 @@ the actual tree and `docs/benchmarks/5.0/raw/` contents.
 | `legacy-references.md` | No reference to `aegis-link` remains in code, compose, docs or scripts | WS-L L1 | present — historical inventory/burn-down; not a numeric claim (live check is `scripts/ws_check.sh l`) |
 | `agent-idle-cpu.md` | Agent idle CPU spike root cause and measured removal | WS-G / lab | draft — before/after numbers in file; raw output not committed |
 | `honeytoken-mechanisms.md` | Decoy-file access detection on real hosts | WS-H | draft — measured rows and named live gaps in file; raw output not committed |
-| `soak-7d.md` | Seven-day soak without a sampling gap | WS-Q Q1 | **not executed** — file exists; starts on the frozen RC on a dedicated host; wall clock, never compressed |
+| `soak-7d.md` | Seven-day soak without a sampling gap | WS-Q Q1 | running — 6 h confirmation soak started 2026-12-18 16:55 UTC (tag `2026-12-18-6h2`; live raw untracked until complete; 20-agent preflight raw committed); formal seven-day RC gate **not executed** — frozen RC, dedicated host, wall clock |
 | `consumption.md` | Aegis/Kraken consumption baseline and optimization status | Wave 4 E0/E5 | done on dev host — same-run 10-container pair 757.53→516.85 MiB max and 6.524→2.695% one-core / 0.815→0.337% host (≤800 MB & ≤3% met); fresh agent sensor/Linux unified ≤1% one-core, Windows unified polling residual; Linux package lifecycle 81/81; battery, ETW and Windows MSI remain blocked |
-| `scale-100x5000.md` | 100 hosts / 5,000 ev/s for 60 minutes | Wave 5 S0/S5 | **not executed** — needs dedicated load host, managed PG/Redis, `pg_stat_statements` |
+| `scale-100x5000.md` | 100 hosts / 5,000 ev/s for 60 minutes | Wave 5 S0/S5 | harness ready — `scripts/bench_ingest.py` sustained mode, dry-run verified and 7 local-stub tests pass; 60-minute run **not executed** — dedicated load host, managed PG/Redis, `pg_stat_statements` |
 | `report-2026-12-17.md` | Wave 2 integrated state, numbers, blockers and inputs | WS-Q Q5 | done — historical weekly report |
-| `report-2026-12-18.md` | Wave 3 closure state, findings and blockers | WS-Q Q5 | done — current weekly report |
+| `report-2026-12-18.md` | Wave 3 closure state, findings and blockers | WS-Q Q5 | done — current weekly report, includes Wave 4 limits closure, 6 h soak preflight/running and Wave 5 S0 harness |
 
 `report-<date>.md` files are the per-wave summaries owned by WS-Q; historical
 reports are kept in place. The current one is `report-2026-12-18.md`.
