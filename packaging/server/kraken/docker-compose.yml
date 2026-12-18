@@ -104,6 +104,41 @@ services:
       retries: 3
       start_period: 10s
 
+  # Core-only-by-default lifecycle controller. Optional sensors, RDP and
+  # broker containers are created stopped and activated by an admin later.
+  aegis-kraken-control:
+    build:
+      context: ./services/kraken
+      dockerfile: Dockerfile.control
+    image: aegis-kraken-control:local
+    container_name: aegis-kraken-control
+    restart: unless-stopped
+    mem_limit: ${AEGIS_KRAKEN_CONTROL_MEM_LIMIT:-128m}
+    cpus: "${AEGIS_KRAKEN_CONTROL_CPUS:-0.15}"
+    pids_limit: ${AEGIS_KRAKEN_CONTROL_PIDS:-64}
+    group_add:
+      - "${DOCKER_GID:-0}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      INTERNAL_API_KEY: ${KRAKEN_INTERNAL_API_KEY:?KRAKEN_INTERNAL_API_KEY must be set}
+      KRAKEN_SANDBOX_MAX_CONCURRENT: ${SANDBOX_MAX_CONCURRENT:-20}
+      KRAKEN_SENSORS_CONTAINER: ${KRAKEN_SENSORS_CONTAINER:-aegis-kraken-sensors}
+      KRAKEN_RDP_CONTAINER: ${KRAKEN_RDP_CONTAINER:-aegis-kraken-rdp}
+      KRAKEN_BROKER_CONTAINER: ${KRAKEN_BROKER_CONTAINER:-aegis-kraken-broker}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - kraken_internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8200/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
   aegis-kraken:
     build:
       context: ./services/kraken
@@ -135,6 +170,7 @@ services:
       KRAKEN_SSO_SECRET: ${KRAKEN_SSO_SECRET:?KRAKEN_SSO_SECRET must be set}
       SANDBOX_BROKER_URL: http://aegis-kraken-broker:8100
       SANDBOX_BROKER_TOKEN: ${SANDBOX_BROKER_TOKEN:?SANDBOX_BROKER_TOKEN must be set}
+      KRAKEN_ACTIVATION_URL: http://aegis-kraken-control:8200
       SENSOR_CONFIG_SIGNING_KEY: ${KRAKEN_SENSOR_CONFIG_SIGNING_KEY:-}
       FILE_ANALYSIS_ENABLED: ${KRAKEN_FILE_ANALYSIS_ENABLED:-true}
       FILE_ANALYSIS_MAX_BYTES: ${KRAKEN_FILE_ANALYSIS_MAX_BYTES:-67108864}
@@ -162,7 +198,7 @@ services:
         condition: service_healthy
       aegis-kraken-redis:
         condition: service_healthy
-      aegis-kraken-broker:
+      aegis-kraken-control:
         condition: service_healthy
     networks:
       - default

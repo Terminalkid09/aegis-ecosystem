@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     SANDBOX_MAX_CONCURRENT: int = 20
     SANDBOX_BROKER_URL: str = "http://kraken_sandbox_broker:8100"
     SANDBOX_BROKER_TOKEN: str = ""
+    # Internal lifecycle controller for optional sensors/RDP/broker containers.
+    KRAKEN_ACTIVATION_URL: str = "http://aegis-kraken-control:8200"
+    KRAKEN_ACTIVATION_TIMEOUT_S: float = 25.0
     MALWARE_MAX_FILE_BYTES: int = 64 * 1024 * 1024
     MALWARE_MAX_SESSION_BYTES: int = 256 * 1024 * 1024
     MALWARE_RETENTION_DAYS: int = 30

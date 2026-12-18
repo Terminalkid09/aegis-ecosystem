@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import auth, events, export, containers, health, plugins, reports, ops
+from app.api.v1.endpoints import auth, events, export, containers, health, plugins, reports, ops, activation
 
 tags_metadata = [
     {
@@ -35,6 +35,10 @@ tags_metadata = [
         "name": "Operations",
         "description": "Campaigns, sensor fleet, topology and shadow Lab metadata.",
     },
+    {
+        "name": "Activation",
+        "description": "Admin-only start/stop of optional Kraken sensors and lab containers.",
+    },
 ]
 
 api_router = APIRouter(prefix="/api/v1")
@@ -46,3 +50,4 @@ api_router.include_router(health.router, tags=["Health"])
 api_router.include_router(plugins.router, tags=["Plugins"])
 api_router.include_router(reports.router, tags=["Reports"])
 api_router.include_router(ops.router, tags=["Operations"])
+api_router.include_router(activation.router, tags=["Activation"])

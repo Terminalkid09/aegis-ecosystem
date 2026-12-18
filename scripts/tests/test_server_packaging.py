@@ -76,6 +76,33 @@ def test_suite_wires_shared_network_and_cross_stack_secrets() -> None:
     assert "suite-wire.sh" in _text("packaging/server/kraken/postinst")
 
 
+def test_kraken_optional_components_are_off_by_default_with_controller() -> None:
+    import yaml
+
+    root = yaml.safe_load(_text("docker-compose.yml"))
+    kraken = yaml.safe_load(_text("packaging/server/kraken/docker-compose.yml"))
+    up_script = _text("packaging/server/kraken/kraken-up.sh")
+    for compose in (root, kraken):
+        services = compose["services"]
+        assert "aegis-kraken-control" in services
+        control = services["aegis-kraken-control"]
+        assert control["environment"]["INTERNAL_API_KEY"]
+        assert "/var/run/docker.sock:/var/run/docker.sock" in control["volumes"]
+        assert "kraken_internal" in control["networks"]
+        assert "default" not in control["networks"]
+        kraken_app = services["aegis-kraken"]
+        deps = kraken_app["depends_on"]
+        assert "aegis-kraken-broker" not in deps
+        assert "aegis-kraken-control" in deps
+        assert (
+            kraken_app["environment"]["KRAKEN_ACTIVATION_URL"]
+            == "http://aegis-kraken-control:8200"
+        )
+    assert "create" in up_script
+    assert "aegis-kraken aegis-kraken-control" in up_script
+    assert "exec docker compose" in up_script
+
+
 def test_shared_ak_cli_is_installed_without_a_package_file_conflict() -> None:
     cli = _text("packaging/server/ak.sh")
     build = _text("scripts/build-server-deb.sh")

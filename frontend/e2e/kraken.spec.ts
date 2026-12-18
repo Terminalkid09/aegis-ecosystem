@@ -48,6 +48,9 @@ test.describe('kraken vertical', () => {
     await kraken.waitForLoadState('domcontentloaded');
     await expect(kraken).toHaveURL(/\/kraken\/$/, { timeout: 20000 });
     await expect(kraken.getByText('Dashboard', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+    await expect(kraken.locator('#activation-panel')).toBeVisible({ timeout: 20000 });
+    await expect(kraken.locator('#activation-status')).not.toContainText('Loading', { timeout: 20000 });
+    await expect(kraken.locator('#activation-cost')).toContainText('MB RAM');
 
     // Secondary pages must boot from local scripts too (no inline JS).
     await kraken.getByRole('link', { name: 'Attack Events' }).click();

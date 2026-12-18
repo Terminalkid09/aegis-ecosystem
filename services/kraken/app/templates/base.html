@@ -21,6 +21,9 @@
         .nav-link:hover { background: color-mix(in srgb, var(--k-foreground) 10%, transparent); color: var(--k-foreground); }
         .nav-link.active { background: var(--k-primary); color: var(--k-primary-foreground); }
         .card { background: var(--k-card); border: 1px solid var(--k-border); border-radius: var(--k-radius-lg); padding: 1.25rem; color: var(--k-foreground); }
+        .btn-primary { background: var(--k-primary); color: var(--k-primary-foreground); border-radius: var(--k-radius-md); padding: .5rem .875rem; font-weight: 500; }
+        .btn-secondary { background: transparent; color: var(--k-foreground); border: 1px solid var(--k-border); border-radius: var(--k-radius-md); padding: .5rem .875rem; font-weight: 500; }
+        .btn-primary:disabled, .btn-secondary:disabled { opacity: .5; cursor: not-allowed; }
     </style>
 </head>
 <body class="bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-100 min-h-screen flex">

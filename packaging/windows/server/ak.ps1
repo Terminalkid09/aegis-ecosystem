@@ -38,10 +38,13 @@ $AegisServices = @(
     "aegis-postgres", "aegis-redis", "aegis-brain",
     "aegis-frontend", "aegis-caddy"
 )
+$KrakenCoreServices = @(
+    "aegis-kraken", "aegis-kraken-control"
+)
 $KrakenServices = @(
     "aegis-kraken-db", "aegis-kraken-redis", "aegis-kraken-init",
-    "aegis-kraken-broker", "aegis-kraken-sandbox-image", "aegis-kraken",
-    "aegis-kraken-rdp", "aegis-kraken-sensors"
+    "aegis-kraken-control", "aegis-kraken-broker", "aegis-kraken-sandbox-image",
+    "aegis-kraken", "aegis-kraken-rdp", "aegis-kraken-sensors"
 )
 
 function Usage {
@@ -479,12 +482,22 @@ function Start-Component([string]$Component, [int]$WaitTimeout = 300, [bool]$NoW
         "kraken" {
             if (-not (Test-Path -LiteralPath $EnvFile)) { Initialize-Env }
             Build-IfNeeded "kraken"
-            Invoke-Compose -ComposeArgs $upArgs -KrakenProfile:$profile
+            Invoke-Compose -ComposeArgs @("create") -KrakenProfile:$profile
+            Invoke-Compose -ComposeArgs ($upArgs + $KrakenCoreServices) -KrakenProfile:$profile
         }
         "all" {
             if ($HasAegis) { Guard-UiPort }
             Build-IfNeeded "all"
-            Invoke-Compose -ComposeArgs $upArgs -KrakenProfile:$profile
+            if ($HasKraken) {
+                Invoke-Compose -ComposeArgs @("create") -KrakenProfile:$profile
+                if ($HasAegis) {
+                    Invoke-Compose -ComposeArgs ($upArgs + $AegisServices + $KrakenCoreServices) -KrakenProfile:$profile
+                } else {
+                    Invoke-Compose -ComposeArgs ($upArgs + $KrakenCoreServices) -KrakenProfile:$profile
+                }
+            } else {
+                Invoke-Compose -ComposeArgs $upArgs
+            }
         }
     }
     if (-not $NoWait) { Wait-Component $Component $WaitTimeout }

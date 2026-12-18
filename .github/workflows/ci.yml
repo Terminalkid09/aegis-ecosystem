@@ -749,7 +749,7 @@ jobs:
           docker compose --profile kraken up -d --build \
             aegis-postgres aegis-redis aegis-brain aegis-frontend aegis-caddy \
             aegis-kraken-db aegis-kraken-redis aegis-kraken-init \
-            aegis-kraken-broker aegis-kraken aegis-kraken-sensors
+            aegis-kraken-control aegis-kraken-broker aegis-kraken aegis-kraken-sensors
 
       - name: Wait for Brain, Caddy and Kraken
         run: |
