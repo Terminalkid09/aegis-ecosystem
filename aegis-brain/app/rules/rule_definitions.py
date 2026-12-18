@@ -1,9 +1,9 @@
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Optional
 from app.api.schemas.common import EventSchema
 from app.core.severity import (
-    SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL,
+    SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL,
 )
 
 # Default di RuleResult.confidence: usato come sentinel da stamp_result per

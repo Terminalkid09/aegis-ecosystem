@@ -7,8 +7,6 @@ import redis.asyncio as redis
 
 from app.core.config import settings
 from app.core.redis_utils import get_redis_url
-from app.models.policy import PolicyCaptureSession
-from app.services.policy import service
 
 SINKHOLE_BASE = {
     "action": "sinkhole", "selector": "domain", "value": "ads.example",

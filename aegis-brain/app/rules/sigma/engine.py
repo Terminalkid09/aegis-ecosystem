@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import threading
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional
 
 from app.rules.sigma.loader import DEFAULT_RULES_DIR, load_rules
 from app.rules.sigma.matcher import level_to_severity

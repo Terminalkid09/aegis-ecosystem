@@ -98,8 +98,7 @@ need_cmd() {
 # --- individual checks ------------------------------------------------------
 
 check_lint() {
-    run lint "$PY" -m ruff check aegis-brain/app aegis-brain/tests \
-        --select E9,F63,F7,F82
+    run lint "$PY" -m ruff check aegis-brain/app aegis-brain/tests
 }
 
 check_aegis_tests() {

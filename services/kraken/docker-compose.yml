@@ -156,12 +156,15 @@ services:
     restart: unless-stopped
     command: python honeypot/runner.py
     ports:
-      - "2222:2222"
-      - "8080:8080"
-      - "2121:2121"
-      - "2323:2323"
-      - "445:445"
-      - "3389:3389"
+      # Loopback by default: a dev/lab stack must not expose decoys on every
+      # host interface. Set KRAKEN_SENSOR_PUBLISH_IP=0.0.0.0 explicitly only
+      # for an isolated lab network.
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:2222:2222"
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:8080:8080"
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:2121:2121"
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:2323:2323"
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:445:445"
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:3389:3389"
     environment:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY must be set}
       - SSH_SENSOR_PORT=2222

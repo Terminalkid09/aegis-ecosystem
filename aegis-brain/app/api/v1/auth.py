@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete as sa_delete, or_
@@ -9,7 +9,7 @@ from app.core.security import (
     hash_password, verify_password, verify_password_dummy, needs_rehash,
     create_access_token, decode_access_token, blacklist_token,
 )
-from app.api.schemas.common import TokenResponse, UserOut
+from app.api.schemas.common import TokenResponse
 from app.core.rate_limit import limiter
 from app.core.deps import get_current_user
 from app.core.config import settings

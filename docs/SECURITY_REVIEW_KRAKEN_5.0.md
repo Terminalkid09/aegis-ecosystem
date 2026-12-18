@@ -1,0 +1,65 @@
+# Security review 5.0 — Kraken
+
+Status: **complete for the 5.0.0 Wave 3 gate (2026-12-18, branch
+`5.0/w3-closure`)**. Reviewed against `dev` at `b04d798` plus the Wave 3
+changes in PR #50. No frozen contract was changed.
+
+## 1. Scope
+
+In scope: `services/kraken/app/`, `honeypot/`, `broker/` Python source,
+templates (11 files), non-vendor JS (8 files), Dockerfiles (5 files, including
+`Dockerfile.sandbox` and `rdp/Dockerfile`), and Kraken compose/profile
+configuration. The adversary is assumed to already talk to the decoy: every
+protocol engine (`asyncssh`, `pyftpdlib`, `impacket`, `xrdp`, sandbox-backed
+shells) is an attack surface, and a compromised decoy is a foothold on the
+same host as the SOC.
+
+Out of scope: attacking systems not owned by the operator; real malware
+handling; redesigning the honeypot architecture; Aegis Brain surface
+(`docs/SECURITY_REVIEW_5.0.md`).
+
+## 2. Method and rubric
+
+Same severity rubric as the Aegis review. Targeted reads of every checklist
+area, searches for HTML sinks (`innerHTML`, `|safe`), command execution,
+upload paths and compose exposure, plus the Kraken unit/integration suites.
+
+## 3. Checklist and dispositions
+
+| Area | Disposition |
+|---|---|
+| Escape from decoy to host: path traversal in decoy filesystem, command injection in fallback shell, deserialisation, shell reaching mounted volumes or Docker socket (`asyncssh`, `pyftpdlib`, `impacket`, `xrdp`, sandbox shells) | **No new Critical/High finding in the reviewed surface.** Fallback shell commands are fixed literals; sandbox shell work runs through the broker with an allowed-prefix check; no `pickle.loads`/`yaml.load`/shell command construction from request input was found. Residual risk: protocol CVE response is dependency-driven (`pip-audit` runs in CI). |
+| Sandbox boundary: broker reachability from decoy, what a decoy process can do to it, decoy reachability to internal network or Brain | **No new finding.** Broker and decoy share only the internal network; the broker's Docker socket is isolated from Brain; the sandbox container is `network_mode: none` in compose. |
+| Default exposure: base compose keeps listeners internal, overlay publishes explicitly; no default publicly reachable decoy; no profile accidentally publishes a management port | **SK-01 fixed.** The standalone dev compose published all six decoy ports on `0.0.0.0`. They now bind loopback by default through `KRAKEN_SENSOR_PUBLISH_IP=127.0.0.1`; public lab exposure is explicit. The packaged compose already kept sensors internal. |
+| Captured credentials: NetNTLMv2 hashes, SSH passwords, FTP uploads — storage, location, retention, read access, unauthenticated export | **No finding.** Captured credentials are pseudonymised with keyed HMAC; event export requires an authenticated user (admin/analyst as designed) and is rate-limited; no unauthenticated export route was found. |
+| Uploads: file drops/uploads size limits, storage location, content-type trust, never executed/rendered | **No finding.** Uploads are bounded by `FILE_ANALYSIS_MAX_BYTES`, stored under generated job ids through the object-store abstraction, and static analysis never executes or renders the sample. ZIP entries are path-normalised and bounded. |
+| Kraken auth/API: token handling, object-level authorization, stored XSS through captured user-agent/path in UI | **SK-02 fixed.** Report HTML rendered attacker-influenced fields without escaping. All dynamic fields are now HTML-escaped and branding colours are restricted to hex; events/operations JS already escaped display fields. Auth uses HttpOnly/SameSite cookies, allowlisted JWT algorithms, single-use refresh/SSO JTIs and Redis fail-closed checks. |
+| Retention versus evidence: deletion not triggerable by unauthenticated caller; assertions do not depend on deleted data | **No finding.** Delete/retention routes require admin or an authenticated internal caller; deletion verifies object removal. |
+| Supply chain: pinned protocol libraries and documented CVE response for `impacket`/`asyncssh` | **No finding.** Dependencies are pinned in requirements; CI runs `pip-audit`; base images are digest-pinned in the packaged compose. |
+
+## 4. Findings
+
+| ID | Severity | Location | Exploitation path / preconditions | Fix | Verification |
+|---|---|---|---|---|---|
+| **SK-02** | High | `services/kraken/app/services/report_pro.py:254-468` | Stored XSS: a report title, branding fields, findings and captured event fields were concatenated into report HTML without escaping. An admin-created report with an attacker-influenced event/city or title could execute script in a viewer's browser; standalone nginx had no CSP. Precondition: authenticated admin generates a report, another authenticated user opens it. | All dynamic values now go through `html.escape`; branding colours are validated against `^#[0-9A-Fa-f]{3,8}$`; safe defaults apply. Regression test covers script/img/svg/iframe payloads. | `test_report_pro_escaping.py` passes in the Kraken test container (1 passed). |
+| **SK-01** | Medium | `services/kraken/docker-compose.yml:158-164` | Default dev compose published SSH/HTTP/FTP/Telnet/SMB/RDP decoys on every host interface. Precondition: operator runs standalone compose on an untrusted network. | Decoy ports now bind `${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}` loopback by default; `.env.example` documents explicit lab opt-in. Regression test checks all six mappings. | `test_compose_exposure.py` passes (1 passed). |
+
+No Critical finding remains open. SK-02 is High and fixed with a regression
+test.
+
+## 5. Safe to expose publicly: **no by default; explicit lab profile only**
+
+Do not expose the standalone Kraken stack or its decoy ports to the public
+internet without an explicit, isolated lab network and operator review. The
+default dev compose now binds decoy ports to loopback; the UI/TLS surface still
+needs real certificates and network ACLs. Public exposure is an explicit lab
+decision (`KRAKEN_SENSOR_PUBLISH_IP=0.0.0.0` in an isolated network), never a
+silent default.
+
+## 6. Executive summary
+
+The review found and fixed a High stored-XSS flaw in Kraken report HTML and a
+Medium default-exposure flaw in the standalone dev compose. With those fixes,
+the reviewed Kraken surface has no open Critical or High finding. Remaining
+risk is the inherent risk of running a decoy: keep decoys on an isolated
+network, never publish them by default, and keep protocol libraries patched.

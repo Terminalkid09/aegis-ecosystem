@@ -418,14 +418,21 @@ jobs:
           cache-dependency-path: aegis-agent/go.sum
       - name: Install ipk tooling
         run: sudo apt-get update && sudo apt-get install -y binutils
-      - name: Build ipk
-        run: VERSION=4.3.0 ./scripts/build-opkg.sh
+      - name: Build ipk (amd64, arm64, armv7)
+        run: |
+          set -euo pipefail
+          VERSION=4.3.0 GOARCH=amd64 ./scripts/build-opkg.sh
+          VERSION=4.3.0 GOARCH=arm64 ./scripts/build-opkg.sh
+          VERSION=4.3.0 GOARCH=arm GOARM=7 ./scripts/build-opkg.sh
       - name: Verify ipk structure
         run: |
-          ar t dist/aegis-agent_4.3.0_x86_64.ipk
-          tar -tzf <(ar p dist/aegis-agent_4.3.0_x86_64.ipk control.tar.gz) > /tmp/ipk-contents.txt
-          grep -F ./control /tmp/ipk-contents.txt > /dev/null
-          (cd dist && sha256sum -c aegis-agent_4.3.0_x86_64.ipk.sha256)
+          set -euo pipefail
+          for ipk in dist/aegis-agent_4.3.0_*.ipk; do
+            ar t "$ipk"
+            tar -tzf <(ar p "$ipk" control.tar.gz) > /tmp/ipk-contents.txt
+            grep -F ./control /tmp/ipk-contents.txt > /dev/null
+            (cd dist && sha256sum -c "$(basename "$ipk").sha256")
+          done
       - name: Upload ipk artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -618,6 +625,7 @@ jobs:
             echo "PILOT-SIGNED PACKAGES — NOT PRODUCTION SIGNED"
             echo
             echo "Release: $GITHUB_REF_NAME"
+            echo "Commit: $GITHUB_SHA"
             echo
             echo "These packages are built with the repository pilot signing profile:"
             echo "test-signed Authenticode for MSI, self-signed or unsigned GPG for deb."

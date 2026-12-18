@@ -1,6 +1,5 @@
 """WS-N provider tests: nft dry-run, pfsense/AWS contract against a local HTTP
 endpoint (labelled contract tests), and timeout -> failed with valid token."""
-import asyncio
 import json
 import tempfile
 import threading
@@ -13,7 +12,6 @@ import pytest
 from app.core.config import settings
 from app.services.policy import service
 from app.services.policy.aegis_agent import expected_ruleset_hash
-from app.services.policy.constants import PolicyError
 from app.services.policy.providers import (
     NftablesProvider, PfsenseProvider, RuleView, AwsSgProvider, nft_script_for,
 )

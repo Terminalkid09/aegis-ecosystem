@@ -1639,3 +1639,7 @@ Details:
 
 Source: docs/archive/PLAN_AEGIS_KRAKEN_HANDOFF.md §10
 Versioning note: the target release name may change; the work-package ID does not."
+"[SA-01] Syslog per-source rate limit","Medium finding fixed 2026-12-18. A7 UDP listener had a global queue but no per-source limit. Added token bucket SYSLOG_RATE_LIMIT_PER_MIN (default 600/min, max 4096 buckets), rate_limited counter, compose/env wiring and tests. Evidence: docs/SECURITY_REVIEW_5.0.md, docs/benchmarks/5.0/syslog.md."
+"[SA-02] Nftables predictable temp script path","Low accepted risk 2026-12-18 (owner: gatekeeper). Private Brain container, no shared /tmp, script removed in finally. Recheck if /tmp becomes shared."
+"[SK-01] Kraken dev compose publishes decoys on all interfaces","Medium finding fixed 2026-12-18. Decoy ports bind ${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1} loopback by default; explicit opt-in for isolated lab. Regression test test_compose_exposure.py."
+"[SK-02] Kraken report HTML stored XSS","High finding fixed 2026-12-18. report_pro.py escapes all dynamic fields and validates branding colors. Regression test test_report_pro_escaping.py."

@@ -389,3 +389,24 @@ Checkpoints:
   `ExecRunner` cold-start timeout in `TestLiveAuthenticodeOnSystemBinary`
   (PowerShell exited 1 at 20.01 s). Gave both live platform tests an
   explicit 60 s context deadline; local Windows run passes in 1.5 s.
+- **2026-12-18 — Wave 3 closure pass (working tree on `5.0/w3-closure`):**
+  - WS-SA/WS-SK reports finalised with findings/dispositions/executive
+    summaries; SK-02 High stored XSS fixed in `report_pro.py` with required
+    escaping/safe colours and regression test; SK-01 Medium compose exposure
+    fixed to loopback default; YouTrack CSV export extended and parsed by the
+    existing dry-run importer. Kraken unit suite 156 passed; Brain suite 728
+    passed, 277 skipped.
+  - WS-P: P1 commit SHA in PILOT_SIGNING.txt and release body; P4 asset table
+    in `docs/RELEASES.md`; P5 armv7 ipk build added (execution
+    `not executed`, no device); P6 `docs/RELEASE_CHECKLIST_5.0.md` created;
+    P7/P8 evidenced honestly with open host inputs; bundle selftest passed.
+  - WS-C: `pyproject.toml` ruff baseline added; Brain/Kraken lint clean;
+    duplicate Telegram severity map unified on C2 core; frontend lint 0/0;
+    cleanup inventory remains inventory-only (no deletion).
+  - WS-Q: evidence files `syslog.md`, `spool.md`, `soak-7d.md`,
+    `consumption.md`, `scale-100x5000.md` and weekly report 2026-12-18
+    created; `scripts/ap127_evidence.py` + 4 tests added; lab-only gate raw
+    output committed; `ws_check.sh d p q c` -> 9 ok, 0 failed, 1 skipped.
+  - Wave 3 code closure is complete; external-input items (P4 secrets,
+    elevated clean host, managed DB/Redis, OpenWrt devices, real corpus,
+    formal soak wall clock) remain named blocks for the final RC/tag.

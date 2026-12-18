@@ -350,3 +350,30 @@ limit, so the series restarts at row 10 rather than counting a red row as green.
 `ea9adad` adds the bounded retry that removes the cause: three attempts, and a scan
 that finds `HIGH`/`CRITICAL` still fails on the first one. `Release Artifacts` is skipped on branch runs by design; it only
 runs on a tag.
+
+## 5.0.0 asset surface (RC target, table verified against code on 2026-12-18)
+
+Every published 5.0.0 asset has one owner and at least one consumer. The
+current published reference count is **70 assets** on `v4.3.0` (`gh release
+view v4.3.0 --json assets`); the 5.0.0 count is recorded by `release-smoke.py`
+on the tag run and must stay explained by this table.
+
+| Asset group | Why it exists | Consumer |
+|---|---|---|
+| `RELEASE_MANIFEST.json`, `SHA256SUMS.txt`, `SHA256SUMS.sigstore.json` | Integrity, inventory and keyless cosign signature of every published file | `release-smoke.py`, `verify_release_signatures.py`, operator announcement gate |
+| `aegis-source.tar.gz`, `frontend.zip`, `docker-compose*.yml`, `Caddyfile*`, `env.example` | Reproducible source, UI bundle and server deployment configuration | Server install, `ak update`, operator deployments |
+| `unified-latest.zip`, `unified-<tag>.zip`, `unified-latest.tar.gz`, `unified-<tag>.tar.gz` and kernel helpers | Unified agent bootstrap and versioned OTA payload | One-liner installer, bootstrap artifact download, `ak update --latest` |
+| `sbom.cyclonedx.json`, `sbom-<image>.cyclonedx.json` | Repository and per-image SBOMs | Supply-chain review, `release-smoke.py --require-image-sboms` |
+| `aegis-images.tar.gz` or `aegis-images.tar.gz.part-*` | Offline-loadable OCI images for the server components | Offline install, `ak update`, `release-smoke.py` |
+| `release-tour.json` | Demo tour served by `/api/v1/demo/tour` | Product demo, `docs/DEMO.md` |
+| `aegis_<tag>_amd64.deb`, `kraken_<tag>_amd64.deb`, `aegis-suite_<tag>_all.deb`, `aegis-suite-<tag>.tar.gz` | Separate `aegis`, `kraken`, `aegis-suite` server packages | Linux package install, upgrade, uninstall; `ak update` |
+| `aegis-agent-<tag>-x64.msi`, `aegis-server-<tag>-x64.msi`, `kraken-server-<tag>-x64.msi`, `aegis-suite-<tag>-x64.msi` | Windows endpoint and server packages | Windows install/upgrade/uninstall; `ak update` |
+| `aegis-agent-<tag>-1.x86_64.rpm`, `aegis-agent_<tag>_<arch>.ipk` | RPM and OpenWrt delivery | RPM/OpenWrt install channels |
+| `*.sha256`, `*.signing.json`, `*.asc`, `*.deb.signing.json`, `*.msi.signing.json` | Per-package checksum and signature evidence | `ak update`, `release-smoke.py`, `verify_release_signatures.py`, package managers |
+| `PILOT_SIGNING.txt`, `PILOT_PACKAGES_SHA256SUMS.txt`, `aegis-pilot-signing-key.asc` | Explicit pilot label, pilot package checksums and pilot public key; never a production claim | Pilot operators only; `verify_release_signatures.py --allow-pilot` |
+
+The tag workflow refuses test-signed packages in `release_assets`; the pilot
+job adds the `PILOT_*` files only when `PILOT_SIGNED_PACKAGES=true` and
+`PRODUCTION_SIGNING` is not true. `release-bundle-selftest.py` and
+`release-smoke.py --require-agent` are re-run on the tag bundle before
+publication.

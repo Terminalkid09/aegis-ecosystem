@@ -23,7 +23,6 @@ Invarianti cambiate (dichiarate in docs/benchmarks/5.0/metrics-multiprocess.md):
   stato (`aegis_sensor_state`, `aegis_retention_last_run_ts`) prendono il
   massimo, perche' sommare "due worker che sanno lo stesso fatto" produce 2.
 """
-import math
 import os
 import re
 import threading

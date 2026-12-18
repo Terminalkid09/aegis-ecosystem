@@ -25,7 +25,7 @@ from app.models.policy import (
 )
 from app.services.command_queue import enqueue_command
 from app.services.policy.aegis_agent import (
-    build_c11_request, expected_ruleset_hash,
+    expected_ruleset_hash,
 )
 from app.services.policy.constants import (
     ERR_UNKNOWN_TARGET, TRANSITIONS, PolicyError, PolicyStateError,

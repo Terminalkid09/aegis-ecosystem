@@ -1,9 +1,9 @@
 from app.core.severity import SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL
 import time
 import json
-from fastapi import APIRouter, Depends, HTTPException, status, Body, Request, File, Form, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Body, Request, File, Form, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update
+from sqlalchemy import select
 from typing import List, Optional, Dict, Any
 from datetime import datetime
 from pydantic import BaseModel, Field
@@ -14,7 +14,6 @@ from app.core.audit import log_audit
 from app.rules.rule_definitions import (STATIC_RULES, ALL_RULES, EventSchema, stamp_result,
                                         rule_exceptions, rule_allowlist)
 
-from app.rules.heuristic_engine import HeuristicEngine
 from app.core.logging import get_logger
 
 logger = get_logger(__name__)

@@ -1,11 +1,8 @@
-import os
 import pytest
 from httpx import AsyncClient
-from app.main import app
 from app.database.models import User
-from app.core.security import hash_password, create_access_token
+from app.core.security import create_access_token
 from app.services import ai_service
-from unittest.mock import AsyncMock
 
 @pytest.mark.asyncio
 async def test_prompt_injection_blocked(client: AsyncClient, db_session, test_user: User):

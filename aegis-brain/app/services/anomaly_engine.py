@@ -1,11 +1,9 @@
 from app.core.severity import SEV_MEDIUM, SEV_HIGH
 import numpy as np
-import json
 import uuid
 import time
-from typing import Dict, List, Optional
+from typing import Dict, List
 from app.core.logging import get_logger
-from app.core.config import settings
 from app.core.redis_utils import get_redis_url
 import redis.asyncio as redis
 
