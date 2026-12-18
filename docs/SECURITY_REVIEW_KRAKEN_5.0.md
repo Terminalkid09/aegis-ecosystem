@@ -33,7 +33,7 @@ upload paths and compose exposure, plus the Kraken unit/integration suites.
 | Default exposure: base compose keeps listeners internal, overlay publishes explicitly; no default publicly reachable decoy; no profile accidentally publishes a management port | **SK-01 fixed.** The standalone dev compose published all six decoy ports on `0.0.0.0`. They now bind loopback by default through `KRAKEN_SENSOR_PUBLISH_IP=127.0.0.1`; public lab exposure is explicit. The packaged compose already kept sensors internal. |
 | Captured credentials: NetNTLMv2 hashes, SSH passwords, FTP uploads — storage, location, retention, read access, unauthenticated export | **No finding.** Captured credentials are pseudonymised with keyed HMAC; event export requires an authenticated user (admin/analyst as designed) and is rate-limited; no unauthenticated export route was found. |
 | Uploads: file drops/uploads size limits, storage location, content-type trust, never executed/rendered | **No finding.** Uploads are bounded by `FILE_ANALYSIS_MAX_BYTES`, stored under generated job ids through the object-store abstraction, and static analysis never executes or renders the sample. ZIP entries are path-normalised and bounded. |
-| Kraken auth/API: token handling, object-level authorization, stored XSS through captured user-agent/path in UI | **SK-02 fixed.** Report HTML rendered attacker-influenced fields without escaping. All dynamic fields are now HTML-escaped and branding colours are restricted to hex; events/operations JS already escaped display fields. Auth uses HttpOnly/SameSite cookies, allowlisted JWT algorithms, single-use refresh/SSO JTIs and Redis fail-closed checks. |
+| Kraken auth/API: token handling, object-level authorization, stored XSS through captured user-agent/path in UI | **SK-02 fixed; SK-03 fixed.** Report HTML rendered attacker-influenced fields without escaping. All dynamic fields are now HTML-escaped and branding colours are restricted to hex; report HTML now loads only same-origin `report.css`/`js/report.js` (no external CDN, no inline scripts or event handlers), compatible with Caddy CSP and offline use; events/operations JS already escaped display fields. Auth uses HttpOnly/SameSite cookies, allowlisted JWT algorithms, single-use refresh/SSO JTIs and Redis fail-closed checks. |
 | Retention versus evidence: deletion not triggerable by unauthenticated caller; assertions do not depend on deleted data | **No finding.** Delete/retention routes require admin or an authenticated internal caller; deletion verifies object removal. |
 | Supply chain: pinned protocol libraries and documented CVE response for `impacket`/`asyncssh` | **No finding.** Dependencies are pinned in requirements; CI runs `pip-audit`; base images are digest-pinned in the packaged compose. |
 
@@ -41,11 +41,12 @@ upload paths and compose exposure, plus the Kraken unit/integration suites.
 
 | ID | Severity | Location | Exploitation path / preconditions | Fix | Verification |
 |---|---|---|---|---|---|
-| **SK-02** | High | `services/kraken/app/services/report_pro.py:254-468` | Stored XSS: a report title, branding fields, findings and captured event fields were concatenated into report HTML without escaping. An admin-created report with an attacker-influenced event/city or title could execute script in a viewer's browser; standalone nginx had no CSP. Precondition: authenticated admin generates a report, another authenticated user opens it. | All dynamic values now go through `html.escape`; branding colours are validated against `^#[0-9A-Fa-f]{3,8}$`; safe defaults apply. Regression test covers script/img/svg/iframe payloads. | `test_report_pro_escaping.py` passes in the Kraken test container (1 passed). |
-| **SK-01** | Medium | `services/kraken/docker-compose.yml:158-164` | Default dev compose published SSH/HTTP/FTP/Telnet/SMB/RDP decoys on every host interface. Precondition: operator runs standalone compose on an untrusted network. | Decoy ports now bind `${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}` loopback by default; `.env.example` documents explicit lab opt-in. Regression test checks all six mappings. | `test_compose_exposure.py` passes (1 passed). |
+| **SK-02** | High | `services/kraken/app/services/report_pro.py:254-468` | Stored XSS: a report title, branding fields, findings and captured event fields were concatenated into report HTML without escaping. An admin-created report with an attacker-influenced event/city or title could execute script in a viewer's browser; standalone nginx had no CSP. Precondition: authenticated admin generates a report, another authenticated user opens it. | All dynamic values now go through `html.escape`; branding colours are validated against `^#[0-9A-Fa-f]{3,8}$`; safe defaults apply. Regression test covers script/img/svg/iframe payloads. | `test_report_pro_escaping.py` passes in the Kraken test container (2 passed). Live stack report with `<script>`/`<img onerror>` in title, country and city: raw payloads absent, escaped markers present, Chromium `dialogs=0 inlineHandlers=0`, unauthenticated report GET 401 (`raw/w3-live-redteam-2026-12-18.txt`). |
+| **SK-01** | Medium | `services/kraken/docker-compose.yml:158-164` | Default dev compose published SSH/HTTP/FTP/Telnet/SMB/RDP decoys on every host interface. Precondition: operator runs standalone compose on an untrusted network. | Decoy ports now bind `${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}` loopback by default; `.env.example` documents explicit lab opt-in. Regression test checks all six mappings. | `test_compose_exposure.py` passes (1 passed). Live stack ports bind `127.0.0.1` only. |
+| **SK-03** | Low | `services/kraken/app/services/report_pro.py:426-438` | Report HTML loaded Tailwind from `cdn.tailwindcss.com` and relied on inline `<script>`/`onclick`, so viewers contacted a third-party CDN and Caddy CSP blocked the script/handler (broken styling/print and supply-chain exposure). Precondition: authenticated user opens a generated report. | Replaced the external CDN and inline JS with vendored same-origin `app/static/report.css` and `app/static/js/report.js`; print button uses an added event listener, no inline handlers. Regression test forbids external URLs and inline scripts/handlers. | `test_report_pro_escaping.py` 2 passed; live static assets HTTP 200 via Caddy and direct; Chromium `bodyBg=rgb(249,250,251) cardRadius=12px grid=grid printButton=true external=0 failed=0 pageErrors=0` (`raw/w3-live-report-browser-2026-12-18.txt`). |
 
 No Critical finding remains open. SK-02 is High and fixed with a regression
-test.
+test; SK-03 is Low and fixed with a live Chromium check.
 
 ## 5. Safe to expose publicly: **no by default; explicit lab profile only**
 
@@ -58,8 +59,10 @@ silent default.
 
 ## 6. Executive summary
 
-The review found and fixed a High stored-XSS flaw in Kraken report HTML and a
-Medium default-exposure flaw in the standalone dev compose. With those fixes,
-the reviewed Kraken surface has no open Critical or High finding. Remaining
-risk is the inherent risk of running a decoy: keep decoys on an isolated
-network, never publish them by default, and keep protocol libraries patched.
+The review found and fixed a High stored-XSS flaw in Kraken report HTML, a
+Medium default-exposure flaw in the standalone dev compose, and a Low
+self-contained-report/CSP flaw (external CDN and inline scripts removed). With
+those fixes, the reviewed Kraken surface has no open Critical or High finding.
+Remaining risk is the inherent risk of running a decoy: keep decoys on an
+isolated network, never publish them by default, and keep protocol libraries
+patched.

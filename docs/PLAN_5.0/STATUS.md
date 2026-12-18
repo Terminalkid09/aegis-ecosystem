@@ -587,6 +587,15 @@ check: `cd aegis-brain && env -u AEGIS_ENROLL_TOKEN_FILE ../.venv315/Scripts/pyt
 evidence: docs/SECURITY_REVIEW_5.0.md; docs/benchmarks/5.0/syslog.md; docs/youtrack_tickets.csv (SA-01, SA-02)
 notes: SA-01 Medium fixed (per-source syslog token bucket, default 600/min, bounded 4096 buckets and rate_limited counter). SA-02 Low accepted with owner/date/reason (predictable nft temp path inside the private Brain container). X-Forwarded-For hypothesis rejected: shipped Caddy topology does not trust incoming XFF. No open Critical or High finding in the reviewed surface.
 
+### [WS-SA] W3 live integration — dedicated Kraken ingest key accepted and syslog flood re-proven on ephemeral stack: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `aegis-brain/app/core/config.py`, `aegis-brain/app/services/api_keys.py`, `aegis-brain/app/api/v1/ingest.py`, `docker-compose.yml`, `.env.example`, `aegis-brain/tests/integration/test_kraken_ingest.py`, `aegis-brain/tests/test_config_hardening.py`, `scripts/tests/test_server_packaging.py`
+check: `REQUIRE_INTEGRATION=1 env -u AEGIS_ENROLL_TOKEN_FILE .venv315/Scripts/python.exe scripts/run_integration_tests.py tests -q` -> `1003 passed, 7 skipped`; `bash scripts/ws_check.sh d p q c` -> `9 ok, 0 failed, 1 skipped`; `.venv315/Scripts/python.exe -m pytest scripts/tests/test_server_packaging.py -q` -> `9 passed`; live `aegis-w3` stack: Kraken outbox seeded event `sent` via dedicated key; `SYSLOG_RATE_LIMIT_PER_MIN=5 .venv315/Scripts/python.exe .tmp/redteam_w3.py` -> `10 passed, 0 failed` (sa-01: 20 UDP sent, stored_delta=5)
+evidence: docs/benchmarks/5.0/raw/w3-live-redteam-2026-12-18.txt; docs/benchmarks/5.0/syslog.md; docs/benchmarks/5.0/report-2026-12-18.md
+notes: `.env.example`/setup generated a distinct `KRAKEN_INGEST_KEY` that Brain did not accept (only `AEGIS_API_KEY` or DB keys), so seeded Kraken events failed outbox delivery with HTTP 403. Brain now accepts the dedicated key restricted to `source=kraken` and scope `kraken:write`; compose passes the same secret to Brain. Live auth negatives re-confirmed: missing key 401, invalid key 403, bad HMAC 401, wrong source 403.
+
 ## WS-SK — Security, Kraken
 
 ### [WS-SK] full appraisal, findings table and report — done
@@ -597,6 +606,15 @@ changed: `docs/SECURITY_REVIEW_KRAKEN_5.0.md`, `services/kraken/app/services/rep
 check: mounted Kraken unit container (`docker run --rm -v "$PWD:/repo" ... -w /repo/services/kraken aegis-kraken:local python -m pytest tests/unit -q --no-cov`) -> `156 passed`; `cd services/kraken && ../../.venv315/Scripts/python.exe -m ruff check app tests` -> All checks passed; scripts test suite incl. signatures -> `24 passed`
 evidence: docs/SECURITY_REVIEW_KRAKEN_5.0.md; docs/youtrack_tickets.csv (SK-01, SK-02)
 notes: SK-02 High fixed: stored XSS in report HTML (all dynamic fields html-escaped, branding colours restricted to hex; regression test with script/img/svg/iframe payloads). SK-01 Medium fixed: standalone dev compose publishes decoy ports on loopback by default via `KRAKEN_SENSOR_PUBLISH_IP` (regression test checks all six mappings). Public-exposure verdict: not safe by default; explicit isolated lab profile only. No open Critical finding.
+
+### [WS-SK] W3 live red-team — report HTML self-contained and XSS proof: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `services/kraken/app/services/report_pro.py`, `services/kraken/app/static/report.css` (new), `services/kraken/app/static/js/report.js` (new), `services/kraken/tests/unit/test_report_pro_escaping.py`
+check: mounted Kraken unit container (`docker run --rm -v "$PWD:/repo" ... -w /repo/services/kraken aegis-kraken:local python -m pytest tests/unit -q --no-cov`) -> `157 passed`; live Chromium report check (`NODE_PATH=frontend/node_modules node .tmp/check_live_report.cjs`) -> `status=200 bodyBg=rgb(249, 250, 251) cardRadius=12px grid=grid printButton=true external=0 failed=0 pageErrors=0`; Caddy/direct report.css and report.js -> HTTP 200
+evidence: docs/benchmarks/5.0/raw/w3-live-redteam-2026-12-18.txt; docs/benchmarks/5.0/raw/w3-live-report-browser-2026-12-18.txt; docs/benchmarks/5.0/report-2026-12-18.md
+notes: SK-02 live regression injected `<script>`/`<img onerror>` in report title, event country and city: raw payloads absent, escaped markers present, Chromium `dialogs=0 inlineHandlers=0`, unauthenticated report GET 401. Live red-team found SK-03 Low: report HTML loaded Tailwind from `cdn.tailwindcss.com` and used inline `<script>`/`onclick`, blocked by Caddy CSP and requiring an external CDN; replaced by same-origin `report.css`/`js/report.js`, no external URLs or inline scripts/handlers. Live red-team total: 10 passed, 0 failed.
 
 ## WS-N — Network visibility
 

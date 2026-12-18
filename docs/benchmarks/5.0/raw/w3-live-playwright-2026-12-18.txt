@@ -1,0 +1,44 @@
+
+Running 39 tests using 7 workers
+
+[1/39] [setup] › e2e\global.setup.ts:18:1 › authenticate once and store the session
+[2/39] [chromium] › e2e\sso.spec.ts:14:3 › OIDC SSO › a real user logs in through Keycloak and lands in the dashboard
+[3/39] [chromium] › e2e\pages.spec.ts:62:3 › page rendering › every page renders without the error boundary
+[4/39] [chromium] › e2e\keyboard.spec.ts:61:3 › keyboard paths › fleet: / search, Enter selects first action, Enter isolates
+[5/39] [chromium] › e2e\session.spec.ts:34:3 › session › a reload keeps the session and does not ask for credentials again
+[6/39] [chromium] › e2e\kraken.spec.ts:16:3 › kraken vertical › Aegis reads Kraken and opens its UI without external assets
+[7/39] [chromium] › e2e\users.spec.ts:42:3 › users and roles › admin creates, disables, resets and re-enables an account
+[8/39] [chromium] › e2e\smoke.spec.ts:22:3 › unauthenticated › login modal renders and empty submit stays on modal
+[9/39] [chromium] › e2e\smoke.spec.ts:32:3 › unauthenticated › wrong credentials show an error, not the dashboard
+[10/39] [chromium] › e2e\session.spec.ts:69:3 › session › logging out returns to the login and a reload does not restore it
+[11/39] [chromium] › e2e\smoke.spec.ts:42:3 › unauthenticated › registration UI follows the server policy
+[12/39] [chromium] › e2e\users.spec.ts:90:3 › users and roles › a non-admin cannot see Users & Roles or call the admin API
+[13/39] [chromium] › e2e\smoke.spec.ts:56:3 › unauthenticated › self-service registration is refused without an admin
+[14/39] [chromium] › e2e\smoke.spec.ts:83:3 › authenticated › pipeline strip shows five checks with real state
+[15/39] [chromium] › e2e\keyboard.spec.ts:118:3 › keyboard paths › timeline: arrows select, Enter reads details in place, Escape closes
+[16/39] [chromium] › e2e\keyboard.spec.ts:167:3 › keyboard paths › alerts: arrows select, Enter reads, R resolves, U undoes
+[17/39] [chromium] › e2e\pages.spec.ts:100:3 › page rendering › YARA & FIM loads rules and the endpoint watchlist
+[18/39] [chromium] › e2e\pages.spec.ts:116:3 › page rendering › Settings shows the AI provider section with English labels
+[19/39] [chromium] › e2e\smoke.spec.ts:92:1 › backend liveness is alive-only
+[20/39] [chromium] › e2e\keyboard.spec.ts:229:3 › keyboard paths › incidents: expand, assign and change status by keyboard, undo status
+[21/39] [chromium] › e2e\keyboard.spec.ts:285:3 › keyboard paths › dashboard: posture cards move with arrows and Enter opens Alerts
+[22/39] [chromium] › e2e\keyboard.spec.ts:298:3 › keyboard paths › discovery: arrows move across hosts, Enter builds the deployment plan
+[23/39] [chromium] › e2e\keyboard.spec.ts:342:3 › keyboard paths › search: Enter expands event JSON, Escape closes it
+[24/39] [chromium] › e2e\keyboard.spec.ts:381:3 › keyboard paths › syslog: arrows select a row, Enter reads the message, Escape closes
+[25/39] [chromium] › e2e\keyboard.spec.ts:403:3 › keyboard paths › log sources: rows and detail use keyboard; sources lead the page
+[26/39] [chromium] › e2e\keyboard.spec.ts:448:3 › keyboard paths › rules: tabs and rules move with arrows, Enter opens rule details
+[27/39] [chromium] › e2e\keyboard.spec.ts:485:3 › keyboard paths › yara: arrows move across rules, Enter reads rule state
+[28/39] [chromium] › e2e\keyboard.spec.ts:514:3 › keyboard paths › playbooks: executions lead the page and open with keyboard
+[29/39] [chromium] › e2e\keyboard.spec.ts:545:3 › keyboard paths › deploy: jobs move with arrows, Enter reads targets, Escape closes
+[30/39] [chromium] › e2e\keyboard.spec.ts:583:3 › keyboard paths › users: arrows move across rows, Enter focuses the role select
+[31/39] [chromium] › e2e\keyboard.spec.ts:608:3 › keyboard paths › settings: section tabs move with arrows and Enter jumps to the section
+[32/39] [chromium] › e2e\keyboard.spec.ts:621:3 › keyboard paths › coverage: arrows move across techniques, Enter opens rules, Escape closes
+[33/39] [chromium] › e2e\keyboard.spec.ts:650:3 › keyboard paths › suppressions: rows open expiry detail with Enter and close with Escape
+[34/39] [chromium] › e2e\keyboard.spec.ts:674:3 › keyboard paths › audit log: rows open the full record with Enter and close with Escape
+[35/39] [chromium] › e2e\keyboard.spec.ts:696:3 › keyboard paths › kraken: events move with arrows, Enter opens the deception event, Escape closes
+[36/39] [chromium] › e2e\keyboard.spec.ts:724:3 › keyboard paths › sentinelx: history rows load into the form with Enter
+[37/39] [chromium] › e2e\keyboard.spec.ts:746:3 › keyboard paths › ai chat: threads move with arrows and Enter loads messages once
+[38/39] [chromium] › e2e\keyboard.spec.ts:782:3 › keyboard paths › aegis total: reports open with Enter and close with Escape
+[39/39] [chromium] › e2e\keyboard.spec.ts:825:3 › keyboard paths › keyboard reaches every kept screen without the error boundary
+  1 skipped
+  38 passed (2.1m)

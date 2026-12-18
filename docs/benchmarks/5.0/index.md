@@ -3,8 +3,8 @@
 Every file another brief names is listed here, including the ones that do not
 exist yet. `draft` = exists but is missing date, commit, command or raw output
 (the missing piece is named). `missing` = not produced yet, with the stream
-that owns it. Updated by WS-Q on 2026-12-17 on `dev` (`5ff13a3`) from the
-actual tree and `docs/benchmarks/5.0/raw/` contents.
+that owns it. Updated by WS-Q on 2026-12-18 on `5.0/w3-closure` (PR #50) from
+the actual tree and `docs/benchmarks/5.0/raw/` contents.
 
 | File | Claim it will support | Owner | State |
 |---|---|---|---|
@@ -13,7 +13,7 @@ actual tree and `docs/benchmarks/5.0/raw/` contents.
 | `baseline.md` | Pre-5.0 ingest p95, throughput, image sizes, DB size, slow queries, agent RSS/CPU | W0 T8 | draft — raw output not committed; slow queries, 200 rps p95 and agent RSS rows were `not measured` at W0 |
 | `sensor-inventory.md` | What each sensor class collects on each OS, with the command that proves it | WS-S S1 | draft — raw output not committed; commands and host in file |
 | `s2-windows-etw-burst.md` | Windows ETW 50-process burst recovered (same row, canonical name) | WS-S S2 | draft — raw output not committed |
-| `syslog.md` | Syslog ingest works end to end and is rate-limited per source | WS-A A7 | draft — loopback UDP raw check and unit results in file; raw tool output in ignored `.tmp/`, production host parity not executed |
+| `syslog.md` | Syslog ingest works end to end and is rate-limited per source | WS-A A7 | draft — loopback UDP check and ephemeral compose red-team raw committed (`raw/w3-live-redteam-2026-12-18.txt`); production host parity not executed |
 | `spool.md` | Agent spool survives a Brain outage without losing accepted events | WS-G G6 | **not executed** — file exists; needs a host with service-control permission to stop/start the agent without touching operator data |
 | `router.md` | Event routing delivers to the right pipeline stage under load | WS-G G7 | draft — build evidence only, **not executed on hardware** (no OpenWrt device); raw output not committed |
 | `flow-capture.md` | Flow capture covers the declared protocols on the declared interfaces | WS-R R0/R6 | draft — design + measured/live clauses named; raw output not committed |
