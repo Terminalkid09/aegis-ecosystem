@@ -213,12 +213,13 @@ services:
       redis-server
       --maxmemory 128mb
       --maxmemory-policy allkeys-lru
+      --hz 2
       --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
     environment:
       - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set}", "ping"]
-      interval: 5s
+      interval: 30s
       timeout: 3s
       retries: 10
     networks:

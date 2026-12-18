@@ -18,7 +18,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postgres} -d $${POSTGRES_DB:-aegis}"]
-      interval: 5s
+      interval: 15s
       timeout: 5s
       retries: 5
 
@@ -31,7 +31,7 @@ services:
     pids_limit: ${AEGIS_REDIS_PIDS:-200}
     security_opt:
       - no-new-privileges:true
-    command: ["sh", "-c", "redis-server --appendonly yes --requirepass \"$${REDIS_PASSWORD}\""]
+    command: ["sh", "-c", "redis-server --appendonly yes --hz 2 --requirepass \"$${REDIS_PASSWORD}\""]
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
     ports:
@@ -40,7 +40,7 @@ services:
       - redis_data:/data
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep PONG"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
       retries: 5
 
@@ -104,6 +104,8 @@ services:
       # tiene i contatori in memoria e la scrape vede solo il worker che
       # risponde. L'entrypoint lo svuota a ogni avvio del container.
       PROMETHEUS_MULTIPROC_DIR: ${PROMETHEUS_MULTIPROC_DIR:-/tmp/prometheus}
+      # Cap glibc malloc arenas to keep idle RSS bounded without changing workers.
+      MALLOC_ARENA_MAX: ${AEGIS_MALLOC_ARENA_MAX:-2}
       VIRUSTOTAL_API_KEY: ${VIRUSTOTAL_API_KEY:-}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set}
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set}@aegis-redis:6379
@@ -240,7 +242,7 @@ services:
       - aegis_shared
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8000/ || exit 1"]
-      interval: 10s
+      interval: 30s
       timeout: 10s
       retries: 5
 
@@ -311,7 +313,7 @@ services:
       - aegis_shared
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2019/config/ || exit 1"]
-      interval: 10s
+      interval: 30s
       timeout: 10s
       retries: 5
 
@@ -339,7 +341,7 @@ services:
       - kraken_internal
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U kraken -d krakendb"]
-      interval: 5s
+      interval: 15s
       timeout: 5s
       retries: 10
 
@@ -353,14 +355,14 @@ services:
     pids_limit: ${AEGIS_KRAKEN_REDIS_PIDS:-100}
     security_opt:
       - no-new-privileges:true
-    command: ["sh", "-c", "redis-server --requirepass \"$${KRAKEN_REDIS_PASSWORD}\""]
+    command: ["sh", "-c", "redis-server --hz 2 --requirepass \"$${KRAKEN_REDIS_PASSWORD}\""]
     environment:
       KRAKEN_REDIS_PASSWORD: ${KRAKEN_REDIS_PASSWORD:?KRAKEN_REDIS_PASSWORD must be set for the kraken profile}
     networks:
       - kraken_internal
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a \"$${KRAKEN_REDIS_PASSWORD}\" ping | grep PONG"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
       retries: 10
 
@@ -408,6 +410,7 @@ services:
       - ALL
     environment:
       INTERNAL_API_KEY: ${KRAKEN_INTERNAL_API_KEY:?KRAKEN_INTERNAL_API_KEY must be set for the kraken profile}
+      MALLOC_ARENA_MAX: ${AEGIS_MALLOC_ARENA_MAX:-2}
       KRAKEN_SANDBOX_MAX_CONCURRENT: ${SANDBOX_MAX_CONCURRENT:-20}
       KRAKEN_SENSORS_CONTAINER: ${KRAKEN_SENSORS_CONTAINER:-aegis-kraken-sensors}
       KRAKEN_RDP_CONTAINER: ${KRAKEN_RDP_CONTAINER:-aegis-kraken-rdp}
@@ -417,8 +420,8 @@ services:
     networks:
       - kraken_internal
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8200/health')"]
-      interval: 15s
+      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1',8200),2); s.sendall(b'GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n'); d=s.recv(64); s.close(); assert b' 200 ' in d"]
+      interval: 30s
       timeout: 5s
       retries: 3
       start_period: 5s
@@ -483,6 +486,8 @@ services:
       - "127.0.0.1:${KRAKEN_PORT_EXTERNAL:-8001}:8000"
     environment:
       DEBUG: "false"
+      MALLOC_ARENA_MAX: ${AEGIS_MALLOC_ARENA_MAX:-2}
+      KRAKEN_WORKERS: ${KRAKEN_WORKERS:-1}
       PUBLIC_BASE_PATH: /kraken
       DESIGN_TOKENS_PATH: /app/design-tokens.json
       SECRET_KEY: ${KRAKEN_SECRET_KEY:?KRAKEN_SECRET_KEY must be set for the kraken profile}
@@ -546,7 +551,7 @@ services:
       - aegis_shared
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
-      interval: 15s
+      interval: 30s
       timeout: 10s
       retries: 5
       start_period: 20s
