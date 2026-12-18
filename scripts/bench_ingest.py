@@ -257,10 +257,14 @@ def _filter_metrics(metrics: dict) -> dict:
     return {k: metrics[k] for k in TRACKED_METRICS if k in metrics}
 
 
-def scrape_metrics(base: str, timeout: float, insecure: bool = False) -> dict:
+def scrape_metrics(
+    base: str, timeout: float, insecure: bool = False, host_header: str = ""
+) -> dict:
     session = requests.Session()
     session.trust_env = False
     session.verify = not insecure
+    if host_header:
+        session.headers["Host"] = host_header
     try:
         rr = session.get(f"{base}/metrics", timeout=timeout)
         if rr.status_code != 200:
@@ -670,7 +674,10 @@ def run_sustained(args: argparse.Namespace, plan: dict) -> dict:
                 "errors": errs,
             }
         snap["metrics"] = _filter_metrics(
-            scrape_metrics(base, args.timeout, args.insecure))
+            scrape_metrics(
+                base, args.timeout, args.insecure, host_header=args.host_header
+            )
+        )
         return snap
 
     def monitor() -> None:
@@ -679,7 +686,9 @@ def run_sustained(args: argparse.Namespace, plan: dict) -> dict:
                 continue
             snapshots.append(snapshot())
 
-    start_metrics = scrape_metrics(base, args.timeout, args.insecure)
+    start_metrics = scrape_metrics(
+        base, args.timeout, args.insecure, host_header=args.host_header
+    )
     monitor_thread = threading.Thread(target=monitor, daemon=True)
     with ThreadPoolExecutor(max_workers=len(agents)) as pool:
         futures = [pool.submit(worker, agent_id, secret) for agent_id, secret in agents]
@@ -701,7 +710,9 @@ def run_sustained(args: argparse.Namespace, plan: dict) -> dict:
         stop_monitor.set()
         monitor_thread.join(timeout=max(5.0, args.timeout))
     elapsed = time.perf_counter() - start_time[0] if started[0] else 0.0
-    end_metrics = scrape_metrics(base, args.timeout, args.insecure)
+    end_metrics = scrape_metrics(
+        base, args.timeout, args.insecure, host_header=args.host_header
+    )
 
     p50 = round(hist.quantile(50), 1)
     p95 = round(hist.quantile(95), 1)

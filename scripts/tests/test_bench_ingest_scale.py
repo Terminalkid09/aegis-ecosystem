@@ -149,6 +149,38 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(404, {"detail": "not found"})
 
 
+def test_scrape_metrics_sends_explicit_host_header() -> None:
+    class _HostHandler(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):  # noqa: A003
+            return
+
+        def do_GET(self):  # noqa: N802
+            if self.headers.get("Host") != "aegis.local":
+                self.send_response(400)
+                self.end_headers()
+                return
+            body = b"aegis_queue_depth 3\naegis_events_lost_total 0\n"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _HostHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        ok = bench_ingest.scrape_metrics(base, 5.0, host_header="aegis.local")
+        missing = bench_ingest.scrape_metrics(base, 5.0)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert ok["aegis_queue_depth"] == 3.0
+    assert ok["aegis_events_lost_total"] == 0.0
+    assert "error" in missing
+
+
 def test_sustained_mode_runs_two_hosts_against_stub(tmp_path) -> None:
     agents_file = tmp_path / "agents.json"
     agents_file.write_text(json.dumps([
