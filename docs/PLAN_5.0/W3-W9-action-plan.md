@@ -255,6 +255,29 @@ Tasks:
   requests, p95 ingest latency ≤ 2 s, no unbounded queue growth, declared loss
   cap respected; `ws_check.sh a g r k p` green; evidence updated.
 
+**Status update 2026-12-18 (Wave 5 on `5.0/integration-w3-w4`):**
+
+- **S0 partial:** sustained load harness (`scripts/bench_ingest.py`) plus
+  read-only observer (`scripts/scale_observe.py`) ready. Observer covers
+  container CPU/RAM/IO, PostgreSQL connections/database size/counters,
+  `pg_stat_statements` (fails closed with `--require-pg-stat-statements`),
+  Redis memory/clients/evictions, optional disk paths/spool and Brain
+  health/metrics. Fixed `/metrics` scrape to send `--host-header` for Caddy.
+  Tests: `scripts/tests/test_scale_observe.py` + `test_bench_ingest_scale.py`
+  + `test_soak_7d.py` -> **18 passed**; both dry-runs exit 0; no load sent to
+  the soak stack. The 60-minute 100x5000 run is **not executed**.
+- **S1/S2/S4 not triggered:** no measured bottleneck yet. Decision record in
+  `docs/benchmarks/5.0/scale-100x5000.md`: PostgreSQL partitioning/indexes/
+  batch writes not applied (S1), Redis Streams not added (S2), Kubernetes not
+  added (S4). Re-evaluate against the raw run output.
+- **S3 partial:** encrypted PostgreSQL + PKI restore drill passed against a
+  disposable `postgres:16-alpine` container (`raw/q4-restore-drill-2026-12-18.txt`,
+  `raw/q4-dr-drill-2026-12-18.json`); multi-host failover with managed
+  PostgreSQL/Redis and RTO/RPO remains blocked on 2+ hosts.
+- **S5 not executed:** needs dedicated host, `pg_stat_statements`, managed
+  PostgreSQL/Redis, and the 60-minute wall-clock window; the dev host is
+  running the 6 h confirmation soak and must not take load.
+
 ## 6. Wave 6 — UEBA, statistical and explainable
 
 Goal: add behavioural detection without a black box, and measure it on a real
@@ -531,3 +554,21 @@ Checkpoints:
   - Open honest limits: quiet-host combined ≤800 MB/≤3% CPU pair, 1-hour
     battery, Linux agent CPU, agent ≤60 MB RSS idle (active host sample
     192.9 MiB WS), full packaged install/upgrade on a clean host.
+- **2026-12-18 — Wave 5 S0 observer, restore drill and parallel checks (`5.0/integration-w3-w4`):**
+  - Added `scripts/scale_observe.py` + 6 tests (read-only container/PostgreSQL/
+    `pg_stat_statements`/Redis/disk/spool/Brain sampler, JSONL + summary,
+    `--require-pg-stat-statements` exit 3); fixed `bench_ingest.py` `/metrics`
+    scrape to send `--host-header`; combined script/soak tests **18 passed**;
+    both dry-runs exit 0; no load sent to `aegis-w3`. Scale docs updated with
+    combined run commands and S1/S2/S4 decision record (not triggered until
+    measured).
+  - Q4 encrypted restore drill passed in a disposable `postgres:16-alpine`
+    container: DB and PKI restore both passed (raw
+    `docs/benchmarks/5.0/raw/q4-restore-drill-2026-12-18.txt`,
+    `raw/q4-dr-drill-2026-12-18.json`); multi-host failover remains blocked on
+    2+ hosts/managed services. P5/P7 local Linux package lifecycle referenced
+    (81 checks, 0 failed); Windows MSI/real boot still blocked.
+  - Parallel checks during the soak: Brain **1003 passed, 7 skipped**; agent
+    `go test -count=1 ./...` exit 0; frontend lint/tsc/build exit 0. Soak
+    latest sample 18:11:59 UTC: healthy, 43510 accepted/heartbeat/reports,
+    0 errors, 0 lost; final pending (~22:59 UTC).

@@ -1326,3 +1326,43 @@ check: `python scripts/bench_ingest.py --hosts 100 --events-per-second 5000 --du
       `python -m pytest scripts/tests/test_bench_ingest_scale.py -q` -> 7 passed (local stub HTTP server; no load sent to the aegis-w3 soak stack)
 evidence: `docs/benchmarks/5.0/scale-100x5000.md` (result still **not executed**)
 notes: Added sustained multi-host mode with per-host pacing, batch endpoint/path validation, 1 ms histogram p50/p95/p99, periodic `/metrics` queue/lost sampling, explicit p95<=2000 ms and lost-delta<=0 failure gate, `--dry-run`, pre-enrolled `--agents-file` or retry-aware enrollment. Fixed harness docs/behavior gap: documented flags were absent and fixed mode sent batch bodies to `/report` unless path was set. No S1/S2 code change before a measured bottleneck; 60-minute run remains blocked on dedicated host, `pg_stat_statements`, managed PG/Redis, disk/agent-spool sampling.
+
+### [Wave 4] soak 6 h confirmation — running update (command name correction)
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch)
+changed: `docs/benchmarks/5.0/soak-7d.md` (preflight and 6 h commands now name `scripts/soak_7d.py` with `--duration 95s`/`6h`), latest sample recorded
+check: OS process list confirms the running command is `scripts/soak_7d.py --agents 20 --duration 6h --sample-interval 300 ... --tag 2026-12-18-6h2`; latest verified sample 18:11:59 UTC elapsed 4593.9 s: `healthy=true`, `lost=0`, `sleep_guard=true`, accepted/heartbeat/reports **43510**, errors 0, enroll_fail 0, duplicates 0; Brain RSS 329,986,867 B, Postgres 60,513,320 B
+evidence: `docs/benchmarks/5.0/soak-7d.md`; live `raw/soak-6h/soak-2026-12-18-6h2.jsonl` still untracked until complete
+notes: Corrects the previous block's command name (`pilot_soak.py` -> `soak_7d.py`; `soak_7d.py` imports `agent_worker` from `pilot_soak.py`). The run is still in progress; final evaluation and raw-file commit remain pending (~22:59 UTC).
+
+### [WS-Q] Q4 — encrypted restore drill: partial (restore drill passed; multi-host failover blocked on second host)
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch)
+changed: `docs/benchmarks/5.0/raw/q4-restore-drill-2026-12-18.txt`, `docs/benchmarks/5.0/raw/q4-dr-drill-2026-12-18.json`, `docs/HA.md`, `docs/OPERATIONS.md`, `docs/benchmarks/5.0/report-2026-12-18.md`
+check: `scripts/dr_drill.sh` inside a disposable `postgres:16-alpine` container (256 MiB / 0.5 CPU, repo `scripts/` mounted read-only, ephemeral passphrase, disposable DB pair) -> exit 0; `PASS: backup/restore round-trip restored the probe row`; `PASS: encrypted backup/restore drill (DB restored; PKI restored)`; evidence JSON `database_encrypted_restore: passed`, `pki_encrypted_restore: passed`, `disposable_targets: true`, `passed: true`
+evidence: `docs/benchmarks/5.0/raw/q4-restore-drill-2026-12-18.txt`, `docs/benchmarks/5.0/raw/q4-dr-drill-2026-12-18.json`
+does-not-prove: multi-host failover, managed PostgreSQL/Redis, RTO/RPO targets; the disposable container was removed after the drill and no live DB/PKI volume was touched. Q4 failover remains blocked on 2+ operator hosts and managed services.
+notes: Closes the restore half of Q4 on disposable targets; the failover half stays blocked rather than claimed. The PKI drill uses the fixture CA/artifact path of `dr_drill.sh`, not the live PKI volume.
+
+### [WS-P] P5/P7 — Linux package lifecycle local closure: partial (Linux lifecycle passed; Windows MSI and real boot blocked)
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: #50 remains the Wave 3 base
+changed: `scripts/tests/linux_package_lifecycle.sh` (`e3dc3e1`), `docs/benchmarks/5.0/raw/w4-limits-package-lifecycle.txt` (`9ff2b9b`); status recorded here
+check: `docker run --rm -i ... debian:bookworm-slim bash /dev/stdin < scripts/tests/linux_package_lifecycle.sh` -> `LIFECYCLE SUMMARY: 81 checks, 0 failed` (exit 0): 4.3.0 install, 5.0.0 upgrade, suite wiring, uninstall keeps operator env files byte-identical, agent remove keeps state and purge removes it
+evidence: `docs/benchmarks/5.0/raw/w4-limits-package-lifecycle.txt`
+does-not-prove: production-signed packages, real systemd/Docker first boot, Windows MSI install/upgrade/uninstall on an elevated clean host, upgrade from published 4.3.0 assets on CI, Kraken scenario/policy smoke on a Linux runner, OpenWrt device execution. Those remain blocked on the elevated Windows host, published assets/tag, and devices.
+notes: The test packages are unsigned and use stubbed systemctl/docker in a clean Debian container; it proves package scripts and file/config preservation, not service startup on a real host.
+
+### [Wave 5] S0 — read-only scale observer and pg_stat_statements preflight: partial (harness and observer done; 60-minute run blocked)
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch)
+changed: `scripts/scale_observe.py` (new), `scripts/tests/test_scale_observe.py` (new), `scripts/bench_ingest.py` (`/metrics` scrape now sends `--host-header`), `scripts/tests/test_bench_ingest_scale.py`, `docs/benchmarks/5.0/scale-100x5000.md`, `docs/benchmarks/5.0/index.md`, `docs/benchmarks/5.0/report-2026-12-18.md`, `docs/PLAN_5.0/W3-W9-action-plan.md`
+check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_scale_observe.py scripts/tests/test_bench_ingest_scale.py scripts/tests/test_soak_7d.py -q` -> `18 passed`
+      `.venv315/Scripts/python.exe scripts/scale_observe.py --dry-run --base https://aegis.local:18443 --host-header aegis.local --out docs/benchmarks/5.0/raw/scale-100x5000/observe.jsonl` -> exit 0 (read-only plan, no HTTP/Docker/DB call)
+      `.venv315/Scripts/python.exe -m py_compile scripts/scale_observe.py scripts/bench_ingest.py` -> exit 0
+evidence: `docs/benchmarks/5.0/scale-100x5000.md` (60-minute run still **not executed**); no load sent to the `aegis-w3` soak stack
+notes: Observer samples container CPU/RAM/IO, PostgreSQL connections/size/counters and top `pg_stat_statements`, Redis memory/clients/evictions, optional disk paths/spool, Brain health/metrics; `--require-pg-stat-statements` fails closed (exit 3) before sampling when absent. Fixed `bench_ingest.py` `/metrics` scrape ignoring `--host-header` (needed for the Caddy `aegis.local` run). Wave 5 S1/S2/S4 decisions remain not triggered (record in `scale-100x5000.md`); S3 restore half passed locally (`q4-dr-drill-2026-12-18.json`), multi-host failover blocked on 2+ hosts; 60-minute run/S5 blocked on dedicated host, managed PG/Redis, `pg_stat_statements` and wall-clock window.
