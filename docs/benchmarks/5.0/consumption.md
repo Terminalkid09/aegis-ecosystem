@@ -1,10 +1,13 @@
 # Consumption baseline and optimization (Wave 4 E0/E5)
 
-date: 2026-12-18
-branch: `5.0/w4-efficiency` (PR #50 remains open)
-host: Windows 11, Docker Desktop, dev laptop (~430 host processes); the local
-`aegis-agent.exe` service and the pre-existing `aegis` stack are active. This is
-**not a quiet host** and not a production measurement.
+date: 2026-12-18 (limit-closure rerun on `aegis-w3`)
+branch: `5.0/integration-w3-w4` (local integration branch; PR #50 remains the
+Wave 3 base)
+host: Windows 11, Docker Desktop, dev laptop (~430 host processes); the old
+installed `AegisAgent` service and the pre-existing `aegis` stack are active.
+The host is **not a dedicated quiet host** and this is not a production
+measurement; stack numbers below use per-container cgroup CPU, so host load is
+not added to the measured stack, but it can still affect scheduling/sampling.
 
 ## E0 — baseline and targets
 
@@ -21,14 +24,14 @@ Raw samples from earlier local runs (`.tmp/consumption-baseline-1.txt` and
 
 ### Targets and current status
 
-| Target | Status on 2026-12-18 | Evidence or missing input |
+| Target | Status on 2026-12-18 (limit closure) | Evidence or missing input |
 |---|---|---|
-| Aegis stack (Kraken lab off) ≤ 800 MB RAM | **not proven** | Old Aegis-only sample ≈646 MiB plus the Kraken-off sample 317.66 MiB in this file would be 963.66 MiB if the two separate samples were added; they are not a same-run pair and the host is not quiet. A quiet-host combined rerun is required and the target may be missed. |
-| Aegis stack ≤ 3% CPU idle | **not measured** | Host agent/stack load; single `docker stats` CPU samples are noisy and not an idle proof. |
-| Agent ≤ 1% CPU idle | measured earlier on one host, not rerun | `docs/benchmarks/5.0/agent-idle-cpu.md`: 60 s steady state, mean 0.07%, max 3.1%, 0 windows > 5% (Windows only; raw not committed). |
-| Agent ≤ 60 MB RSS idle | **not demonstrated** | Current active-service sample: WorkingSet 192.9 MiB, Private 230.0 MiB (`raw/w4-agent-process-sample.txt`). This is not an idle measurement; the target is above the sample and needs a quiet-host idle run. |
-| Battery drain (1 hour, Windows and Linux) | **not measured** | No 1-hour laptop run; see `scripts/live_battery.py`/`hard_battery.py` as tooling only. |
-| No service exceeds its Compose memory limit | **passed in the samples below** | Every displayed container stayed below its configured cap in off/sensors/lab states. |
+| Aegis stack (Kraken lab off) ≤ 800 MB RAM | **met on this run** | Same-run 10-container pair, 60 s window (`docker stats` MemUsage sum): **757.53 MiB (794.32 MB) before → 516.85 MiB (541.96 MB) max after**, -31.8%. Raw `raw/w4-limits-stack-before.txt`, `raw/w4-limits-stack-after.txt`. Host is still a dev laptop, not a dedicated quiet host. |
+| Aegis stack ≤ 3% CPU idle | **met on this run (both metrics)** | cgroup `cpu.stat` `usage_usec` delta: **6.524% → 2.695%** of one core; **0.815% → 0.337%** host-relative (Docker `NCPU=8`). Raw before/after files above. |
+| Agent ≤ 1% CPU idle | **met for fresh sensor and Linux unified; Windows unified polling residual** | Fresh 5.0.0 sensor (Windows, 30 s window): **0.469% one-core / 0.029% host** (16 vCPU); Linux unified/full: **0.197% one-core**. Windows unified/full polling fallback: **4.479% one-core / 0.280% host** (ETW disabled in standalone run; earlier `AEGIS_SCAN_INTERVAL_MS=5000` sample 1.683% one-core). Raw `raw/w4-limits-agent-sensor.txt`, `raw/w4-limits-agent-linux.txt`, `raw/w4-limits-agent-unified.txt`. ETW path not measured. |
+| Agent ≤ 60 MB RSS idle | **met for fresh 5.0.0 idle samples** | Sensor: WorkingSet **21.15 MiB**, private **54.50 MiB (57.15 MB)**; Windows unified: WS **22.68 MiB**, private **55.57 MiB (58.27 MB)**; Linux unified: VmRSS **14.75 MiB**. The 192.9 MiB sample is the old active 4.3.0 installed service, not a fresh idle run. |
+| Battery drain (1 hour, Windows and Linux) | **not measured (blocked)** | Windows battery present (97%, AC connected); no 1 h unplug run and no Linux laptop. `scripts/live_battery.py`/`hard_battery.py` are detection tests only. |
+| No service exceeds its Compose memory limit | **passed in both stack samples** | Every displayed container stayed below its configured cap; the highest after sample is Brain 289.40 MiB. |
 
 ## E1 — Kraken activation model implemented
 
@@ -118,6 +121,146 @@ Observations:
   confirm, Start lab hidden in lab mode, no external requests, no page errors,
   no CSP errors.
 
+## Limit closure — same-run pair and applied tuning (2026-12-18)
+
+### Method
+
+Ephemeral `aegis-w3` stack, 10 running core containers (Brain, Caddy, dnsmasq,
+frontend, Kraken core, Kraken control, Kraken DB, Kraken Redis, PostgreSQL,
+Redis); optional Kraken sensors/RDP/broker stopped by `POST /api/v1/activation
+{"mode":"off"}`. A 60 s window compares cgroup `cpu.stat` `usage_usec` at start
+and end; memory is the `docker stats --no-stream` MemUsage sum at the same
+start/end points. Docker reports `NCPU=8`, so one-core % is the cgroup value and
+host-relative % divides it by 8. Before sample: stack up ~2 h (pre-tuning images
+and compose). After sample: stack recreated from the tuned compose and images,
+settled 12 s after activation off; host laptop is not dedicated/quiet, but the
+containers' cgroups isolate the stack from the other local stack and host
+agent. Both runs returned health 200. Raw:
+`raw/w4-limits-stack-before.txt` and `raw/w4-limits-stack-after.txt`.
+
+| Container | Before MiB (end) | After MiB (end) | Before CPU one-core % | After CPU one-core % |
+|---|---|---|---|---|
+| `aegis-w3-brain` | 314.10 | 289.40 | 0.843 | 0.675 |
+| `aegis-w3-caddy` | 13.43 | 10.55 | 0.183 | 0.065 |
+| `aegis-w3-dnsmasq` | 0.76 | 0.73 | 0.408 | 0.118 |
+| `aegis-w3-frontend` | 10.60 | 6.82 | 0.025 | 0.020 |
+| `aegis-w3-kraken` | 217.90 | 94.87 | 1.303 | 0.643 |
+| `aegis-w3-kraken-control` | 41.61 | 41.59 | 1.120 | 0.405 |
+| `aegis-w3-kraken-db` | 64.44 | 29.15 | 0.629 | 0.268 |
+| `aegis-w3-kraken-redis` | 3.53 | 3.38 | 0.753 | 0.143 |
+| `aegis-w3-postgres` | 85.96 | 36.52 | 0.496 | 0.181 |
+| `aegis-w3-redis` | 3.70 | 3.84 | 0.765 | 0.178 |
+| **Sum / aggregate** | **757.53 max** | **516.85 max** | **6.524** | **2.695** |
+
+- Memory: -31.8% (`757.53 → 516.85 MiB`, decimal `794.32 → 541.96 MB`), below
+  the 800 MB target with ~258 MiB margin in the displayed unit.
+- CPU: -58.7% one-core (`6.524% → 2.695%`) and host-relative (`0.815% →
+  0.337%`), below the 3% target on both metrics.
+- Representative intermediate points measured with the same 60 s method:
+  after healthchecks/MALLOC/Kraken workers only: 517.53 MiB and 4.115%
+  one-core; after dnsmasq/control-probe/Redis `hz 5`: 505.24 MiB and 3.198%;
+  final after Redis `hz 2`: the row above (516.85 MiB, 2.695%).
+
+### Applied changes (each measured)
+
+- **Healthchecks**: postgres / kraken-db 5 s → 15 s; Redis / Kraken Redis
+  5 s → 30 s; Brain 10 s → 30 s; Caddy 10 s → 30 s; Kraken 15 s → 30 s;
+  control 15 s → 30 s with a lighter Python socket HTTP probe (50 ms CPU per
+  run instead of the urllib import path). Root and packaging Kraken compose
+  updated; dev Kraken Redis healthcheck 5 s → 30 s.
+- **Redis `--hz 2`** (serverCron 500 ms) in root, packaging and dev Kraken
+  compose. Per-instance `INFO CPU` delta at idle: `hz 10` 0.434/0.433%,
+  `hz 5` 0.236/0.223%, `hz 2` 0.109/0.091%, `hz 1` 0.069/0.041%
+  (Redis / Kraken Redis). Chosen `hz 2`: halves idle Redis CPU versus `hz 5`
+  while keeping 500 ms cron/expiry precision.
+- **`MALLOC_ARENA_MAX=2`** for Brain, Kraken core and Kraken control in compose
+  (override `AEGIS_MALLOC_ARENA_MAX`), also `ENV` in Kraken image; Brain
+  ~314 → 289 MiB, Kraken 218 → 95 MiB (combined with worker count; PostgreSQL/
+  Kraken DB lower after fresh recreate, so not attributed to MALLOC alone).
+- **Kraken workers**: `KRAKEN_WORKERS` env override (default 1) in image CMD,
+  root/packaging compose and `.env.example`; `docker top aegis-w3-kraken`
+  shows one uvicorn process (`--workers 1`), down from two. `BRAIN_WORKERS=2`
+  stays unchanged (W0 invariant).
+- **dnsmasq watcher**: `infra/dnsmasq/entrypoint.sh` polling 1 s + `ls | md5sum
+  | cut` (three processes/s) → 2 s + single `ls -lai` inode check; CPU 0.408%
+  → 0.118%.
+- **Agent sensor command URL**: `CommandsURL` derived `/commands` →
+  `/telemetry/commands` (Brain route is `/api/v1/telemetry/commands`), fixing
+  the live `poll comandi fallito HTTP 404` every 5 s. Unit tests updated;
+  fresh 5.0.0 sensor live run logged enrollment and **0** `404` / **0**
+  `poll comandi fallito`.
+- `.env.example` documents `KRAKEN_WORKERS=1` and `AEGIS_MALLOC_ARENA_MAX=2`;
+  `BRAIN_WORKERS=2` remains unchanged.
+
+### Fresh agent idle samples (5.0.0, clean env, fresh token/state)
+
+| Run | Window | CPU | WorkingSet / private (Windows) or VmRSS (Linux) | Raw |
+|---|---|---|---|---|
+| Windows `-profile sensor` | 45 s warm-up + 30 s | 0.469% one-core / 0.029% host (16 vCPU) | 21.15 MiB / 54.50 MiB (57.15 MB) | `raw/w4-limits-agent-sensor.txt` |
+| Windows `-profile unified -mode full` (polling fallback, ETW disabled) | 45 s + 30 s | 4.479% one-core / 0.280% host (16 vCPU) | 22.68 MiB / 55.57 MiB (58.27 MB) | `raw/w4-limits-agent-unified.txt` |
+| Linux unified/full in `postgres:16-alpine` container | 45 s + 30 s | 0.197% one-core | 14.75 MiB VmRSS (VmHWM 14.75 MiB) | `raw/w4-limits-agent-linux.txt` |
+
+Sensor and Linux unified pass ≤1% one-core; all three fresh runs are below
+60 MB idle RSS (sensor/unified Windows private memory, Linux VmRSS). Windows
+unified/full is above 1% **of one core** on this ~430-process host when ETW is
+not active; its share of the 16-vCPU host is 0.280%. Earlier measurement with
+`AEGIS_SCAN_INTERVAL_MS=5000` was 1.683% one-core / 0.105% host. This is a
+named residual, not hidden: the ETW helper path was not active in the
+standalone run, and the dedicated-ETW measurement remains open. The helper
+raw outputs for unified Windows/Linux print `enrolled: False` only because
+the helper grepped the legacy `enrollment completato` text; their `log_tail`
+shows `enrollment Guard completato` and `state_files` includes
+`secret.json`/`device.crt`/`device.key`, so Guard enrollment completed.
+
+Activation live check rerun after tuning: **11 checks, 0 failed**
+(`raw/w4-limits-activation.txt`), final mode returned to `off`.
+
+### Linux package install/upgrade lifecycle (clean Debian container)
+
+Packages 5.0.0 were built from this branch in a disposable
+`debian:bookworm-slim` container (`SIGNING_MODE=unsigned`; **unsigned test
+artifacts, not release artifacts**), with 4.3.0 packages taken from `dist/`.
+`scripts/tests/linux_package_lifecycle.sh` ran in a fresh
+`debian:bookworm-slim` container with dummy `ca-certificates`/`docker.io`
+dependency packages and stub `systemctl`/`docker` binaries; it does not use a
+real Docker daemon or systemd boot:
+
+- **81 checks, 0 failed** (`raw/w4-limits-package-lifecycle.txt`).
+- 4.3.0 install: all three packages 4.3.0; `/etc/aegis/server.env` and
+  `kraken.env` created `0600 root:root`; `ak` alternative resolves to
+  `ak-aegis`; units and `.env` symlinks present; postinsts call `systemctl
+  enable` and `start --no-block` (stub log).
+- Upgrade to 5.0.0: all versions 5.0.0; both env files byte-identical with
+  operator sentinel lines preserved; `images.ok` markers removed; new Kraken
+  activation controller payload and compose (`aegis-kraken-control`,
+  `MALLOC_ARENA_MAX`, `KRAKEN_WORKERS`, Redis `--hz 2`) present; agent reports
+  5.0.0 and keeps `/var/lib/aegis-agent` state.
+- `aegis-suite` install: cross-stack wiring sets shared SSO/ingest secrets,
+  `KRAKEN_INGEST_URL=http://aegis-brain:8000` and ingest key from
+  `AEGIS_API_KEY`; rerunning `suite-wire.sh` is byte-idempotent; sentinels and
+  `0600` modes preserved.
+- Uninstall: removing suite, aegis and kraken keeps both env files
+  byte-identical, removes payloads and the `ak` alternative; removing the
+  agent keeps its state, purge removes `/var/lib/aegis-agent`; env files
+  survive agent purge.
+- Still not executed: real systemd boot and Docker image build/start from the
+  installed packages on a clean host (stubbed here); Windows MSI
+  install/upgrade/uninstall (non-admin shell and existing `AegisAgent`
+  service; needs an elevated clean Windows host). Production signing (P4) is
+  still blocked on operator secrets.
+
+### Still open after this closure
+
+- This is still a dev laptop, not a dedicated quiet host; after-sample
+  containers were freshly recreated, so cache growth is bounded by the 6 h
+  soak rather than by this 60 s pair.
+- Windows unified/full with polling fallback exceeds 1% one-core (0.280% of
+  the 16-vCPU host); an active-ETW measurement on a clean host is missing.
+- 1-hour battery drain on Windows and Linux is blocked by the need to unplug
+  a physical laptop (and a Linux laptop).
+- Windows MSI install/upgrade/uninstall and a real packaged first boot remain
+  open; see the lifecycle paragraph above.
+
 ## E2 — Compose and runtime tuning
 
 - Applied: new activation controller with configurable caps (128m / 0.15 CPU /
@@ -126,24 +269,33 @@ Observations:
   port). Packaging tests: 10 passed, including YAML checks that Kraken does
   not depend on the broker and starts through `kraken-up.sh`/`ak.ps1` with
   core + controller.
-- Reviewed but not changed without a quiet-host before/after pair:
-  `BRAIN_WORKERS` (default 2, overridable), Redis (no maxmemory policy set),
-  PostgreSQL defaults (no shared_buffers/work_mem overrides in compose),
-  healthchecks/log volume, image layers and caches. No runtime tuning claim is
-  made; only the activation change and caps above are applied.
+- Limit-closure tuning applied and measured above: healthcheck intervals,
+  Redis `--hz 2`, `MALLOC_ARENA_MAX=2`, `KRAKEN_WORKERS=1` default, dnsmasq
+  watcher, control healthcheck probe. `BRAIN_WORKERS=2` unchanged.
+- Reviewed but not changed: PostgreSQL defaults (no shared_buffers/work_mem
+  overrides), Redis maxmemory policy, log volume, image layers/caches; no
+  measured idle need in this pair.
 
 ## E3 — Agent efficiency
 
-- Existing measurement in `agent-idle-cpu.md`: Windows 60 s steady state,
-  mean 0.07% CPU, max 3.1%, 0 windows > 5% after single-snapshot parent
-  lookup. Raw not committed; one host only.
+- Earlier measurement in `agent-idle-cpu.md`: Windows 60 s steady state, mean
+  0.07% CPU, max 3.1%, 0 windows > 5% after single-snapshot parent lookup
+  (raw not committed; one host only).
+- Limit-closure change: fixed the sensor/router command endpoint derivation
+  (`/api/v1/commands` 404 → `/api/v1/telemetry/commands`), updated `config`
+  and `agent` tests. Fresh 5.0.0 live runs: Windows sensor **0.469% one-core /
+  0.029% host**, WorkingSet **21.15 MiB**, private **54.50 MiB (57.15 MB)**;
+  Windows unified/full polling fallback **4.479% one-core / 0.280% host**,
+  WS 22.68 MiB, private 55.57 MiB; Linux unified/full **0.197% one-core**,
+  VmRSS 14.75 MiB; all enroll and log **0** `404`/`poll comandi fallito`
+  (raw `raw/w4-limits-agent-*.txt`).
 - `cd aegis-agent && go test -count=1 ./...` -> exit 0, all packages ok
-  (`raw/w4-agent-go-test.txt`).
-- Current host active process sample (not idle): WorkingSet 192.9 MiB, Private
-  230.0 MiB (`raw/w4-agent-process-sample.txt`); no quiet-host idle RSS was
-  measured, so the ≤60 MB RSS idle target is not demonstrated. Battery drain
-  over 1 hour and Linux live CPU remain unmeasured. No agent code change was
-  made in Wave 4; no battery/RSS improvement is claimed.
+  (`raw/w4-limits-agent-go-test.txt`; raw not committed for this rerun; previous
+  `raw/w4-agent-go-test.txt` exists).
+- The old active installed 4.3.0 service sample (192.9 MiB WorkingSet / 230.0
+  MiB private, `raw/w4-agent-process-sample.txt`) is not a fresh 5.0.0 idle
+  run and is superseded by the fresh 5.0.0 idle samples above for the target.
+- Battery drain over 1 hour and active-ETW Windows CPU remain unmeasured.
 
 ## E4 — Frontend efficiency
 
@@ -178,14 +330,31 @@ Commands run on 2026-12-18 from the repository root unless noted:
 | `cd frontend && set -a && . ../.tmp/w3_e2e.env && set +a && npx playwright test e2e/kraken.spec.ts` | 2 passed (including activation panel/cost assertions) | `raw/w4-playwright-kraken.txt` |
 | `.venv315/Scripts/python.exe -m ruff check services/kraken/activation services/kraken/app/services/activation.py services/kraken/app/api/v1/endpoints/activation.py services/kraken/tests/unit/test_activation.py` | All checks passed | command output |
 
+Limit-closure verification commands (2026-12-18):
+
+| Command | Result | Raw |
+|---|---|---|
+| `cd aegis-agent && go test -count=1 ./...` | exit 0, all packages ok | `raw/w4-limits-agent-go-test.txt` |
+| `.venv315/Scripts/python.exe -m pytest scripts/tests/test_server_packaging.py -q` | 10 passed | command output |
+| `PYTHONUTF8=1 .venv315/Scripts/python.exe scripts/check_compose_limits.py` | PASS | command output |
+| `docker run ... debian:bookworm-slim bash /dev/stdin < scripts/tests/linux_package_lifecycle.sh` | 81 checks, 0 failed, exit 0 | `raw/w4-limits-package-lifecycle.txt` |
+| `python .tmp/limits/measure_stack.py` (60 s cgroup + stats) | 10 containers, CPU 2.695% one-core / 0.337% host, mem 516.85 MiB max | `raw/w4-limits-stack-after.txt` |
+| fresh agent runs (Windows sensor/unified, Linux unified) | all enrolled, 0 404; metrics in table above | `raw/w4-limits-agent-*.txt` |
+| `python .tmp/w4_activation_live.py` after tuning | 11 checks, 0 failed | `raw/w4-limits-activation.txt` |
+
 What this does **not** prove:
 
-- no quiet-host combined Aegis + Kraken-off ≤800 MB RAM or ≤3% CPU idle claim;
-  the available samples are not a same-run pair and the host agent is active;
-- no battery-drain or Linux CPU measurement and no agent ≤60 MB RSS idle
-  measurement; the current active Windows agent sample is above 60 MB;
+- no dedicated quiet-host rerun: the limit pair meets ≤800 MB and ≤3% on this
+  dev laptop's cgroup-isolated stack, but the host is not a clean benchmark
+  host and after-sample containers were freshly recreated (cache growth is
+  left to the 6 h soak);
+- Windows unified/full polling fallback is above 1% of one core (0.280% of the
+  16-vCPU host); active-ETW CPU is unmeasured;
+- no 1-hour battery drain on Windows or Linux (needs unplug/Linux laptop);
+- no real packaged systemd boot/Docker build on a clean host (lifecycle test
+  uses systemd/docker stubs) and no Windows MSI install/upgrade/uninstall on
+  an elevated clean host; 5.0.0 packages built for the lifecycle test are
+  unsigned test artifacts;
 - no first-paint change in Wave 4 (no frontend code changed);
-- no full packaged install/upgrade or Windows `ak.ps1` execution on a clean
-  host in this wave (only unit/YAML tests and the ephemeral live stack);
 - live activation measurements are container `docker stats` samples on a dev
   laptop, not production capacity or power measurements.

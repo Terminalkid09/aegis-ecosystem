@@ -407,6 +407,16 @@ until the operator supplies a trusted Authenticode/GPG identity.
   daemon socket are not integrated, so `ak start` fails closed before starting
   the unit. A real Linux host with Docker Engine must still run the first
   `systemctl start`, check the containers and reboot.
+- **Limit closure (2026-12-18):** `scripts/tests/linux_package_lifecycle.sh`
+  passed **81 checks, 0 failed** in a fresh `debian:bookworm-slim` container:
+  4.3.0 install → 5.0.0 upgrade (env bytes and operator sentinels preserved,
+  `images.ok` removed, new controller/compose payload present, agent state and
+  5.0.0 version) → `aegis-suite` install (idempotent shared SSO/ingest wiring)
+  → uninstall keeps env files byte-identical and removes the `ak` alternative;
+  agent remove keeps state, purge removes it. The container test uses stub
+  `systemctl`/`docker` and dummy dependency packages, so a real Linux
+  systemd/Docker first boot and Windows MSI install/upgrade/uninstall (elevated
+  clean host) remain open. Raw: `docs/benchmarks/5.0/raw/w4-limits-package-lifecycle.txt`.
 
 ### Self-signed pilot signing
 

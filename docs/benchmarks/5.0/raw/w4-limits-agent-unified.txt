@@ -1,0 +1,14 @@
+login 200 deploy token 200
+window 30.00s; CPU one-core=4.479% host=0.280% (NCPU=16)
+WorkingSet=22.68 MiB private=55.57 MiB
+enrolled: False
+warn_404: 0
+poll_failed: 0
+log_tail:
+time=2026-12-18T17:41:06.304+01:00 level=INFO msg="identità device rinnovata" dir=C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\.tmp\limits\agent-win-unified-fixed\state
+time=2026-12-18T17:41:06.336+01:00 level=INFO msg="enrollment Guard completato" agent_id=cc62ad61-04d3-4c88-94e9-46e17ea4b148
+time=2026-12-18T17:41:06.336+01:00 level=INFO msg="identità Guard caricata" agent_id=cc62ad61-04d3-4c88-94e9-46e17ea4b148
+time=2026-12-18T17:41:06.411+01:00 level=INFO msg="ETW not active; process polling as the declared fallback" reason=disabled
+time=2026-12-18T17:41:06.411+01:00 level=INFO msg="flow producer avviato" flow_sensor=proc push_source=false cap=0
+state_files: ['agent.pid', 'device.crt', 'device.key', 'secret.json']
+DONE

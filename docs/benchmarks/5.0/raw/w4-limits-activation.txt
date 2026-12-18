@@ -1,0 +1,40 @@
+[PASS] activation_get_unauth_401: status=401
+[PASS] activation_post_unauth_401: status=401
+[PASS] activation_get_viewer_200: status=200 mode=off
+[PASS] activation_post_viewer_403: status=403 body={'detail': 'Admin privileges required.'}
+[PASS] activation_get_admin_200: status=200 mode=off cost={'sensors': {'memory_mb': 1536, 'cpus': 1.5, 'components': ['sensors', 'rdp']}, 'lab': {'memory_mb': 2048, 'cpus': 2.0, 'components': ['sensors', 'rdp', 'broker'], 'per_sandbox_memory_mb': 128, 'per_sandbox_cpus': 0.25, 'max_sandboxes': 20}}
+[PASS] control_internal_auth_401: codes=['401', '401']
+[PASS] activate_off_stops_optional_keeps_core: status=200 mode=off containers={'aegis-w3-kraken-sensors': 'exited', 'aegis-w3-kraken-rdp': 'exited', 'aegis-w3-kraken-broker': 'exited'}
+[PASS] core_health_after_off: GET /api/v1/health = 200
+
+[docker stats: off (core + control only)]
+aegis-w3-kraken	94.9MiB / 1GiB	9.27%	0.34%
+aegis-w3-kraken-db	29.17MiB / 512MiB	5.70%	0.06%
+aegis-w3-kraken-redis	3.383MiB / 256MiB	1.32%	0.06%
+aegis-w3-kraken-control	41.6MiB / 128MiB	32.50%	0.18%
+
+[PASS] activate_sensors_starts_sensors_rdp_only: status=200 mode=sensors containers={'aegis-w3-kraken-sensors': 'running', 'aegis-w3-kraken-rdp': 'running', 'aegis-w3-kraken-broker': 'exited'}
+
+[docker stats: sensors (core + sensors + RDP; broker stopped)]
+aegis-w3-kraken	94.91MiB / 1GiB	9.27%	0.89%
+aegis-w3-kraken-db	29.18MiB / 512MiB	5.70%	2.23%
+aegis-w3-kraken-redis	3.383MiB / 256MiB	1.32%	0.09%
+aegis-w3-kraken-control	41.61MiB / 128MiB	32.51%	0.18%
+aegis-w3-kraken-sensors	66.25MiB / 512MiB	12.94%	0.00%
+aegis-w3-kraken-rdp	13.12MiB / 1GiB	1.28%	0.11%
+
+[PASS] activate_lab_starts_broker: status=200 mode=lab containers={'aegis-w3-kraken-sensors': 'running', 'aegis-w3-kraken-rdp': 'running', 'aegis-w3-kraken-broker': 'running'}
+
+[docker stats: lab (core + sensors + RDP + broker)]
+aegis-w3-kraken	94.91MiB / 1GiB	9.27%	0.84%
+aegis-w3-kraken-db	29.18MiB / 512MiB	5.70%	0.20%
+aegis-w3-kraken-redis	3.383MiB / 256MiB	1.32%	0.06%
+aegis-w3-kraken-control	41.63MiB / 128MiB	32.52%	0.19%
+aegis-w3-kraken-sensors	66.25MiB / 512MiB	12.94%	0.00%
+aegis-w3-kraken-rdp	13.12MiB / 1GiB	1.28%	0.08%
+aegis-w3-kraken-broker	45.34MiB / 512MiB	8.86%	0.17%
+
+[PASS] activate_invalid_mode_422: status=422
+
+TOTAL 11 checks, 0 failed
+wrote C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\docs\benchmarks\5.0\raw\w4-consumption-live.txt

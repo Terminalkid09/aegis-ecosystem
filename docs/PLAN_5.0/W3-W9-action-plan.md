@@ -176,6 +176,39 @@ Tasks:
   2 passed; agent `go test -count=1 ./...` exit 0. Wave 4 remains partial on
   the named quiet-host/battery/agent-RSS inputs; no unsupported claim.
 
+**Status update 2026-12-18 (Wave 4 limit closure on `5.0/integration-w3-w4`):**
+
+- **Consumption pair (same host, 10 containers, Kraken off, 60 s cgroup +
+  docker stats):** max RAM **757.53 → 516.85 MiB** (`794.32 → 541.96 MB`,
+  ≤800 MB target met); CPU **6.524% → 2.695%** one-core and **0.815% →
+  0.337%** host-relative (NCPU=8, both ≤3% met). Raw:
+  `docs/benchmarks/5.0/raw/w4-limits-stack-before.txt` and
+  `w4-limits-stack-after.txt`. Host is a dev laptop, not a dedicated quiet
+  host; after-sample containers recreated fresh, cache growth left to soak.
+- **Tuning applied and measured:** healthcheck intervals (postgres/Kraken DB
+  15 s, Redis/Kraken Redis 30 s, Brain/Caddy/Kraken/control 30 s), control
+  healthcheck socket HTTP probe, Redis `--hz 2`, `MALLOC_ARENA_MAX=2`,
+  `KRAKEN_WORKERS=1` default single uvicorn process, dnsmasq watcher 2 s
+  single inode listing; `BRAIN_WORKERS=2` unchanged.
+- **Agent:** fixed sensor/router `CommandsURL` derivation
+  (`/api/v1/commands` 404 → `/api/v1/telemetry/commands`). Fresh 5.0.0 runs:
+  Windows sensor 0.469% one-core / 0.029% host, WS 21.15 MiB, private 54.50
+  MiB; Linux unified 0.197% one-core, VmRSS 14.75 MiB; Windows unified/full
+  polling fallback 4.479% one-core / 0.280% host (ETW disabled; residual, not
+  hidden), all enrolled with 0 `404`/poll failures. Agent ≤1% passes for
+  sensor and Linux unified; ≤60 MB RSS passes on all fresh idle runs.
+- **Install/upgrade:** `scripts/tests/linux_package_lifecycle.sh` **81 checks,
+  0 failed** in clean `debian:bookworm-slim`: 4.3.0 install → 5.0.0 upgrade
+  preserves env bytes/sentinels and agent state, removes `images.ok`, ships
+  new controller/compose; suite wiring idempotent; uninstall keeps env files
+  byte-identical; agent remove/purge behavior. Test packages unsigned, stubs
+  for systemctl/docker; real packaged boot and Windows MSI remain blocked.
+- **Still open:** dedicated quiet host, 1 h battery drain (AC-only battery,
+  no Linux laptop), active-ETW Windows CPU, Windows MSI elevated clean host,
+  production signing. **Next:** start the 6 h confirmation soak only after
+  final checks, then proceed with Wave 5 on the separate work paths while it
+  runs.
+
 ## 5. Wave 5 — Scalability to 100 hosts and 5,000 events/s
 
 Goal: sustain the minimum production target and keep a modular path to more,
