@@ -45,7 +45,7 @@ async def ingest_auth(
     authorization: Optional[str] = Header(None, alias="Authorization"),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
-    """Accetta API key globale/per-sorgente oppure JWT valido.
+    """Accetta API key globale, chiave Kraken dedicata, per-sorgente oppure JWT valido.
 
     Una chiave DB viene risolta per hash e puo' essere revocata senza toccare
     le altre integrazioni. Il rate limit usa l'identita' della chiave, non

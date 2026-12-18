@@ -23,7 +23,7 @@ MAX_RAW_CHARS = 8192   # il raw è per debug/forensics, non è lo store primario
 
 # Severità: unica fonte in app.core.severity (contratto C2).
 # Gli alias restano esportati qui per i parser e i test esistenti.
-from app.core.severity import (  # noqa: E402
+from app.core.severity import (  # noqa: E402,F401
     SEVERITIES as _SEVERITIES,
     SEVERITY_RANK,
     SEVERITY_WEIGHT,

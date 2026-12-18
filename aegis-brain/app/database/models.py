@@ -541,7 +541,7 @@ class TotalReport(Base):
 # ─── SOC incidents (commercial triage: group alerts, status, assignee) ──
 
 INCIDENT_STATUSES = ("open", "investigating", "contained", "resolved", "closed")
-from app.core.severity import SEVERITY_RANK  # noqa: E402  (single source, C2)
+from app.core.severity import SEVERITY_RANK  # noqa: E402,F401  (re-export for incidents API)
 
 
 class Incident(Base):

@@ -1,8 +1,6 @@
-import pytest
 from httpx import AsyncClient
-from unittest.mock import patch, AsyncMock
+from unittest.mock import patch
 from app.database.models import AIThread, AIMessage
-from datetime import datetime, timezone
 
 
 class TestAI:

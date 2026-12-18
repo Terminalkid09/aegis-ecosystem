@@ -68,6 +68,7 @@ def test_suite_wires_shared_network_and_cross_stack_secrets() -> None:
     assert "KRAKEN_INGEST_SECRET" in suite
     assert "KRAKEN_INGEST_URL http://aegis-brain:8000" in suite
     assert "KRAKEN_INGEST_KEY" in suite
+    assert "KRAKEN_INGEST_KEY: ${KRAKEN_INGEST_KEY:-}" in root
     assert "KRAKEN_PUBLIC_BASE_PATH /kraken" in suite
     assert "aegis-suite/postinst" in _text("scripts/build-server-deb.sh")
     assert "aegis-suite/wire.sh" in _text("scripts/build-server-deb.sh")

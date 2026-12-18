@@ -1,5 +1,4 @@
 from loguru import logger
-from app.core.config import settings
 
 KNOWN_BAD_IPS = {
     "10.0.0.1",

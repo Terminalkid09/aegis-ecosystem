@@ -16,7 +16,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import tempfile
 import urllib.parse
 from dataclasses import dataclass, field

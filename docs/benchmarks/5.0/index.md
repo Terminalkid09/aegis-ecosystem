@@ -3,8 +3,8 @@
 Every file another brief names is listed here, including the ones that do not
 exist yet. `draft` = exists but is missing date, commit, command or raw output
 (the missing piece is named). `missing` = not produced yet, with the stream
-that owns it. Updated by WS-Q on 2026-12-17 on `dev` (`5ff13a3`) from the
-actual tree and `docs/benchmarks/5.0/raw/` contents.
+that owns it. Updated by WS-Q on 2026-12-18 on `5.0/w3-closure` (PR #50) from
+the actual tree and `docs/benchmarks/5.0/raw/` contents.
 
 | File | Claim it will support | Owner | State |
 |---|---|---|---|
@@ -13,8 +13,8 @@ actual tree and `docs/benchmarks/5.0/raw/` contents.
 | `baseline.md` | Pre-5.0 ingest p95, throughput, image sizes, DB size, slow queries, agent RSS/CPU | W0 T8 | draft — raw output not committed; slow queries, 200 rps p95 and agent RSS rows were `not measured` at W0 |
 | `sensor-inventory.md` | What each sensor class collects on each OS, with the command that proves it | WS-S S1 | draft — raw output not committed; commands and host in file |
 | `s2-windows-etw-burst.md` | Windows ETW 50-process burst recovered (same row, canonical name) | WS-S S2 | draft — raw output not committed |
-| `syslog.md` | Syslog ingest works end to end on Linux and on Windows | WS-A A7 | **missing** — no file; syslog listener code and tests are on `dev`, dedicated evidence file not written |
-| `spool.md` | Agent spool survives a Brain outage without losing accepted events | WS-G G6 | **missing** — no file; outage transcript needs a host with service control |
+| `syslog.md` | Syslog ingest works end to end and is rate-limited per source | WS-A A7 | draft — loopback UDP check and ephemeral compose red-team raw committed (`raw/w3-live-redteam-2026-12-18.txt`); production host parity not executed |
+| `spool.md` | Agent spool survives a Brain outage without losing accepted events | WS-G G6 | **not executed** — file exists; needs a host with service-control permission to stop/start the agent without touching operator data |
 | `router.md` | Event routing delivers to the right pipeline stage under load | WS-G G7 | draft — build evidence only, **not executed on hardware** (no OpenWrt device); raw output not committed |
 | `flow-capture.md` | Flow capture covers the declared protocols on the declared interfaces | WS-R R0/R6 | draft — design + measured/live clauses named; raw output not committed |
 | `network-policy.md` | The network policy blocks what it says and allows what it says | WS-N N0/N6 | draft — design + live/mocked rows in file; raw output not committed |
@@ -24,12 +24,14 @@ actual tree and `docs/benchmarks/5.0/raw/` contents.
 | `legacy-references.md` | No reference to `aegis-link` remains in code, compose, docs or scripts | WS-L L1 | present — historical inventory/burn-down; not a numeric claim (live check is `scripts/ws_check.sh l`) |
 | `agent-idle-cpu.md` | Agent idle CPU spike root cause and measured removal | WS-G / lab | draft — before/after numbers in file; raw output not committed |
 | `honeytoken-mechanisms.md` | Decoy-file access detection on real hosts | WS-H | draft — measured rows and named live gaps in file; raw output not committed |
-| `soak-7d.md` | Seven-day soak without a sampling gap | WS-Q Q1 | **missing** — starts on the frozen RC on a dedicated host; wall clock, never compressed |
-| `report-2026-12-17.md` | Wave 2 integrated state, numbers, blockers and inputs | WS-Q Q5 | done — this week's report |
+| `soak-7d.md` | Seven-day soak without a sampling gap | WS-Q Q1 | **not executed** — file exists; starts on the frozen RC on a dedicated host; wall clock, never compressed |
+| `consumption.md` | Aegis/Kraken consumption baseline and optimization status | Wave 4 E0/E5 | draft — baseline raw values recorded; host agent load-contaminated, quiet-host rerun required |
+| `scale-100x5000.md` | 100 hosts / 5,000 ev/s for 60 minutes | Wave 5 S0/S5 | **not executed** — needs dedicated load host, managed PG/Redis, `pg_stat_statements` |
+| `report-2026-12-17.md` | Wave 2 integrated state, numbers, blockers and inputs | WS-Q Q5 | done — historical weekly report |
+| `report-2026-12-18.md` | Wave 3 closure state, findings and blockers | WS-Q Q5 | done — current weekly report |
 
-`report-<date>.md` files are the per-wave summaries owned by WS-Q and are not
-listed individually in the historical rows above; the current one is
-`report-2026-12-17.md`.
+`report-<date>.md` files are the per-wave summaries owned by WS-Q; historical
+reports are kept in place. The current one is `report-2026-12-18.md`.
 
 ## Created in Wave 0
 

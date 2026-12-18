@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_db
-from app.services.attack_service import get_events, get_dashboard_stats, get_event_by_session
+from app.services.attack_service import get_events, get_dashboard_stats
 from app.services.report_pro import report_pro_service
 from app.api.v1.endpoints.deps import get_current_user, get_current_admin
 from app.core.event_bus import event_bus

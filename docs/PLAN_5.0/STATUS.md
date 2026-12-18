@@ -25,14 +25,14 @@ Rules:
 | WS-L | 7 | 0 | — | 2026-12-12 |
 | WS-U | 6 | 0 | — | 2026-12-17 |
 | WS-DT | 6 | 0 | 0 | 2026-12-17 |
-| WS-SA | 0 | — | — | — |
-| WS-SK | 0 | — | — | — |
+| WS-SA | 7 | 0 | 0 | 2026-12-18 |
+| WS-SK | 7 | 0 | 0 | 2026-12-18 |
 | WS-N | 7 | 0 | 2 | 2026-12-16 |
 | WS-H | 6 | 0 | — | 2026-12-16 |
-| WS-P | 0 | 7 | — | — |
+| WS-P | 5 | 1 | 2 | 2026-12-18 |
 | WS-D | 7 | 0 | — | 2026-12-17 |
-| WS-C | 0 | 5 | — | — |
-| WS-Q | 2 | 5 | — | 2026-12-17 |
+| WS-C | 5 | 0 | 0 | 2026-12-18 |
+| WS-Q | 5 | 2 | 1 | 2026-12-18 |
 | WS-GK | 0 | — | — | — |
 
 Counts are the numbered tasks in each brief; `—` means the stream has no numbered
@@ -578,11 +578,43 @@ notes: Lab-generated corpus only (provenance.kind=lab-generated, production_clai
 
 ## WS-SA — Security, Aegis
 
-<!-- blocks here -->
+### [WS-SA] full appraisal, findings table and report — done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `docs/SECURITY_REVIEW_5.0.md`, `aegis-brain/app/services/syslog_server.py`, `aegis-brain/app/core/config.py`, `aegis-brain/tests/test_syslog_server.py`, `docker-compose.yml`, `.env.example`, `docs/youtrack_tickets.csv`
+check: `cd aegis-brain && env -u AEGIS_ENROLL_TOKEN_FILE ../.venv315/Scripts/python.exe -m pytest tests -q` -> `728 passed, 277 skipped`; `.venv315/Scripts/python.exe -m ruff check aegis-brain/app aegis-brain/tests` -> All checks passed; live loopback UDP check -> sent=10 queued=3 rate_limited=7 dropped=7 PASS; `.venv315/Scripts/python.exe scripts/youtrack_import.py` -> exit 0 (dry-run parsed CSV)
+evidence: docs/SECURITY_REVIEW_5.0.md; docs/benchmarks/5.0/syslog.md; docs/youtrack_tickets.csv (SA-01, SA-02)
+notes: SA-01 Medium fixed (per-source syslog token bucket, default 600/min, bounded 4096 buckets and rate_limited counter). SA-02 Low accepted with owner/date/reason (predictable nft temp path inside the private Brain container). X-Forwarded-For hypothesis rejected: shipped Caddy topology does not trust incoming XFF. No open Critical or High finding in the reviewed surface.
+
+### [WS-SA] W3 live integration — dedicated Kraken ingest key accepted and syslog flood re-proven on ephemeral stack: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `aegis-brain/app/core/config.py`, `aegis-brain/app/services/api_keys.py`, `aegis-brain/app/api/v1/ingest.py`, `docker-compose.yml`, `.env.example`, `aegis-brain/tests/integration/test_kraken_ingest.py`, `aegis-brain/tests/test_config_hardening.py`, `scripts/tests/test_server_packaging.py`
+check: `REQUIRE_INTEGRATION=1 env -u AEGIS_ENROLL_TOKEN_FILE .venv315/Scripts/python.exe scripts/run_integration_tests.py tests -q` -> `1003 passed, 7 skipped`; `bash scripts/ws_check.sh d p q c` -> `9 ok, 0 failed, 1 skipped`; `.venv315/Scripts/python.exe -m pytest scripts/tests/test_server_packaging.py -q` -> `9 passed`; live `aegis-w3` stack: Kraken outbox seeded event `sent` via dedicated key; `SYSLOG_RATE_LIMIT_PER_MIN=5 .venv315/Scripts/python.exe .tmp/redteam_w3.py` -> `10 passed, 0 failed` (sa-01: 20 UDP sent, stored_delta=5)
+evidence: docs/benchmarks/5.0/raw/w3-live-redteam-2026-12-18.txt; docs/benchmarks/5.0/syslog.md; docs/benchmarks/5.0/report-2026-12-18.md
+notes: `.env.example`/setup generated a distinct `KRAKEN_INGEST_KEY` that Brain did not accept (only `AEGIS_API_KEY` or DB keys), so seeded Kraken events failed outbox delivery with HTTP 403. Brain now accepts the dedicated key restricted to `source=kraken` and scope `kraken:write`; compose passes the same secret to Brain. Live auth negatives re-confirmed: missing key 401, invalid key 403, bad HMAC 401, wrong source 403.
 
 ## WS-SK — Security, Kraken
 
-<!-- blocks here -->
+### [WS-SK] full appraisal, findings table and report — done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `docs/SECURITY_REVIEW_KRAKEN_5.0.md`, `services/kraken/app/services/report_pro.py`, `services/kraken/docker-compose.yml`, `services/kraken/.env.example`, `services/kraken/tests/unit/test_report_pro_escaping.py`, `services/kraken/tests/unit/test_compose_exposure.py`, `docs/youtrack_tickets.csv`
+check: mounted Kraken unit container (`docker run --rm -v "$PWD:/repo" ... -w /repo/services/kraken aegis-kraken:local python -m pytest tests/unit -q --no-cov`) -> `156 passed`; `cd services/kraken && ../../.venv315/Scripts/python.exe -m ruff check app tests` -> All checks passed; scripts test suite incl. signatures -> `24 passed`
+evidence: docs/SECURITY_REVIEW_KRAKEN_5.0.md; docs/youtrack_tickets.csv (SK-01, SK-02)
+notes: SK-02 High fixed: stored XSS in report HTML (all dynamic fields html-escaped, branding colours restricted to hex; regression test with script/img/svg/iframe payloads). SK-01 Medium fixed: standalone dev compose publishes decoy ports on loopback by default via `KRAKEN_SENSOR_PUBLISH_IP` (regression test checks all six mappings). Public-exposure verdict: not safe by default; explicit isolated lab profile only. No open Critical finding.
+
+### [WS-SK] W3 live red-team — report HTML self-contained and XSS proof: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `services/kraken/app/services/report_pro.py`, `services/kraken/app/static/report.css` (new), `services/kraken/app/static/js/report.js` (new), `services/kraken/tests/unit/test_report_pro_escaping.py`
+check: mounted Kraken unit container (`docker run --rm -v "$PWD:/repo" ... -w /repo/services/kraken aegis-kraken:local python -m pytest tests/unit -q --no-cov`) -> `157 passed`; live Chromium report check (`NODE_PATH=frontend/node_modules node .tmp/check_live_report.cjs`) -> `status=200 bodyBg=rgb(249, 250, 251) cardRadius=12px grid=grid printButton=true external=0 failed=0 pageErrors=0`; Caddy/direct report.css and report.js -> HTTP 200
+evidence: docs/benchmarks/5.0/raw/w3-live-redteam-2026-12-18.txt; docs/benchmarks/5.0/raw/w3-live-report-browser-2026-12-18.txt; docs/benchmarks/5.0/report-2026-12-18.md
+notes: SK-02 live regression injected `<script>`/`<img onerror>` in report title, event country and city: raw payloads absent, escaped markers present, Chromium `dialogs=0 inlineHandlers=0`, unauthenticated report GET 401. Live red-team found SK-03 Low: report HTML loaded Tailwind from `cdn.tailwindcss.com` and used inline `<script>`/`onclick`, blocked by Caddy CSP and requiring an external CDN; replaced by same-origin `report.css`/`js/report.js`, no external URLs or inline scripts/handlers. Live red-team total: 10 passed, 0 failed.
 
 ## WS-N — Network visibility
 
@@ -812,7 +844,80 @@ notes: This closes the WS-NF storage seam declared open in the collector block: 
 
 ## WS-P — Packaging
 
-<!-- blocks here -->
+### [WS-P] P1 — one commit, both packages: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `.github/workflows/packaging.yml` (PILOT_SIGNING.txt records `Commit: $GITHUB_SHA`), `.github/workflows/ci.yml` (release body records `Commit: ${{ github.sha }}`)
+check: `bash scripts/ws_check.sh p` -> 6 ok, 0 failed (docs-links, release-signing-tests, compose, three bash -n); `python -m pytest scripts/tests/test_release_signing.py scripts/tests/test_verify_release_signatures.py -q` -> 11 passed
+evidence: none (workflow diff; tag execution still required in Wave 9)
+notes: Both platform builds run on the tag commit; the same SHA is written into PILOT_SIGNING.txt and the release body. Tag run itself is not executed here.
+
+### [WS-P] P2 — signing preflight and signature verifier: partial (positive path blocked on operator keys)
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `scripts/verify_release_signatures.py`, `scripts/tests/test_verify_release_signatures.py`, `scripts/ws_check.sh` (p runs verifier tests)
+check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_verify_release_signatures.py scripts/tests/test_release_signing.py -q` -> `11 passed`; `python scripts/signing_preflight.py --profile all` -> exit 1 naming the 4 missing operator variables (no values printed)
+evidence: docs/RELEASE_CHECKLIST_5.0.md §0, §4
+notes: Verifier checks SHA256SUMS integrity (negative test with corrupted file), cosign bundle identity, package sidecars/modes, MSI timestamp and GPG for production deb/rpm, plus explicit `--allow-pilot`. Positive production path remains blocked by the 4 P4 secrets; production jobs already run preflight before build.
+
+### [WS-P] P3 — workflow hygiene: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: none (audited `.github/workflows/*.yml`)
+check: `grep -RInE "uses: [^#]+@(v[0-9]|main|master)" .github/workflows` -> no matches; `grep -RIn continue-on-error .github/workflows` -> only ci.yml:60 (non-blocking full frontend audit; runtime audit is blocking)
+evidence: none: audited source
+notes: e2e remains in the release job's needs; no gate uses continue-on-error; Trivy download retry is bounded to the network pull and does not hide scan failures.
+
+### [WS-P] P4 — asset surface: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `docs/RELEASES.md` (5.0.0 asset-surface table with owner/consumer per asset group, reference count 70 on v4.3.0)
+check: `python scripts/release-bundle-selftest.py` -> `[OK] release bundle contract...`; `gh release view v4.3.0 --json assets` -> 70 assets
+evidence: docs/RELEASES.md; docs/RELEASE_CHECKLIST_5.0.md
+does-not-prove: 5.0.0 count is recorded by release-smoke on the final tag; selftest was run on its fixture directory, not on a newly tagged 5.0.0 release.
+notes: Asset groups cover manifest/checksums/signature, source/deploy, unified agent, SBOMs, offline OCI images, release tour, deb/MSI/RPM/ipk packages, sidecars and pilot-only files.
+
+### [WS-P] P5 — clean-host lifecycle and ipk matrix: partial (armv7 added; upgrade/device execution not executed)
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `scripts/build-opkg.sh` (armv7 via GOARCH=arm GOARM=7, OpenWrt arch arm_cortex-a7_neon-vfpv4), `.github/workflows/packaging.yml` (builds amd64+arm64+armv7 ipk and verifies each checksum/control)
+check: `bash -n scripts/build-opkg.sh` -> exit 0; Go cross-build for GOARCH=arm produced binary in `.tmp/packaging/aegis-agent-linux-arm`; local Windows `install -m 0750` on temp failed (Windows chmod limitation, not script syntax)
+evidence: docs/RELEASE_CHECKLIST_5.0.md §2
+does-not-prove: no OpenWrt device or Linux packaging runner was available locally; armv7/arm64 ipk execution is `not executed` (missing device). 4.3.0→5.0.0 upgrade on both platforms and Kraken scenario install smoke need the tag/published assets and are listed in the checklist.
+notes: Existing CI clean-host jobs install/uninstall MSI, deb, RPM and Windows server editions and assert service/binary removal. Kraken scenario/profile smoke and policy dry-run smoke remain to be wired on a Linux runner with published assets.
+
+### [WS-P] P6 — release checklist: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `docs/RELEASE_CHECKLIST_5.0.md` (ordered pre-tag, packaging matrix, tag, post-publication checks with command boxes and explicit blocked inputs)
+check: `bash scripts/ws_check.sh d` -> docs-links ok
+evidence: docs/RELEASE_CHECKLIST_5.0.md
+notes: Checklist is written before the tag; boxes stay unticked until their command output is attached during the tag run.
+
+### [WS-P] P7 — one-command install/uninstall lifecycle: partial (existing clean-host CI verified statically; full fresh-runner lifecycle not executed here)
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: none (audited `packaging/server/`, `aegis-agent/packaging/`, `.github/workflows/packaging.yml`)
+check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_server_packaging.py -q` -> passed inside `24 passed` scripts subset; `bash scripts/ws_check.sh p` -> exit 0
+evidence: docs/RELEASE_CHECKLIST_5.0.md §2
+does-not-prove: full install → `-check` → enrol → stop → upgrade → uninstall on fresh Windows/Linux runners and re-install identity preservation were not run on this host (needs elevated/clean runners); Windows uninstall firewall-group cleanup is not asserted by the current MSI job, so it remains named open in the checklist.
+notes: Existing jobs assert binary/service removal for MSI, deb, RPM and server editions; `ak --check`/`-check` behaviour is unit-tested in the agent and `ak smoke`. Do not claim full P7 acceptance until the fresh-runner lifecycle job is recorded.
+
+### [WS-P] P8 — prebuilt OCI images for offline install: done (contract verified; offline load not executed)
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: none beyond P4 table (CI release job already saves aegis-images.tar.gz and splits at 1.9 GiB, appends archive to manifest/checksums and runs smoke with `--require-image-sboms`)
+check: `python scripts/release-bundle-selftest.py` -> exit 0; workflow inspection of ci.yml release job confirms `docker save ... | gzip`, split and `release-bundle.py --append-archive aegis-images.tar.gz*`
+evidence: docs/RELEASES.md; docs/RELEASE_CHECKLIST_5.0.md §2
+does-not-prove: offline `docker load` on a physically disconnected host was not executed (missing offline host); CI bundle contract is verified by selftest.
 
 ## WS-D — Docs
 
@@ -883,9 +988,85 @@ notes: Draft only; `CHANGELOG.md` was not modified. Gatekeeper approves final wo
 
 ## WS-C — Cleanup
 
-<!-- blocks here -->
+### [WS-C] CL1 — wider lint baseline: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `pyproject.toml` (new ruff config: target py311; select E9,F63,F7,F82,F401,F811,F841; excluded vendored Kraken static and migrations; comment explains why not broader rules), `scripts/ws_check.sh` (uses repo config, no inline selector), `.github/workflows/ci.yml` (Kraken lint uses repo config), 60+ Brain/Kraken files (safe unused-import/redefinition cleanup; three re-exports kept with explicit `# noqa: F401`), `aegis-brain/app/services/retention.py` and `services/kraken/app/services/report_pro.py` (unused local assignments removed)
+check: `.venv315/Scripts/python.exe -m ruff check aegis-brain/app aegis-brain/tests` -> All checks passed; `(cd services/kraken && ../../.venv315/Scripts/python.exe -m ruff check app tests)` -> All checks passed; Brain suite -> `728 passed, 277 skipped`; Kraken unit -> `156 passed`
+evidence: none: proof is the lint gate and suites
+notes: ruff auto-fix exposed three re-export dependencies (models.SEVERITY_RANK, ingest.base severity aliases, docker_manager._safe_extract) caught by tests; restored with explicit noqa. No test assertion was changed by this cleanup. Frontend AEGIS-OPS-004 warnings were already 0/0 before and after.
+
+### [WS-C] CL2 — dead code and duplicate helpers: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `aegis-brain/app/services/telegram_notifier.py` (removed duplicate severity table 0..4; derives ordering from `app.core.severity.SEVERITIES`/`rank`, C2 single source)
+check: `cd aegis-brain && env -u AEGIS_ENROLL_TOKEN_FILE ../.venv315/Scripts/python.exe -m pytest tests/test_telegram_notifier.py tests/test_telegram_ux.py -q` -> passed (7 passed with policy test subset; 31 skips for Redis/env fixtures); ruff repo config -> clean
+evidence: none: source diff and tests
+notes: `sigma.matcher.level_to_severity` and `siem_pipeline._severity_rank` are thin delegates kept for public/test API compatibility, not second mappings. Unused-dependency removal was not done because no dependency is proven unused across Brain + Kraken + packaging.
+
+### [WS-C] CL3 — repository hygiene inventory: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `docs/PLAN_5.0/W3-cleanup-inventory.md`
+check: inventory checked against filesystem; no files deleted
+evidence: docs/PLAN_5.0/W3-cleanup-inventory.md
+notes: named stray `Caddyfile;C`/`Caddyfile.mtls;C` are absent; actual empty `aegis-brain/app;C` directory and ignored dist/release/.tmp/env backups recorded with recommendation. No deletion in this pass.
+
+### [WS-C] CL4 — frontend cleanup: done (no change needed)
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: none
+check: `cd frontend && npm run lint` -> 0 warnings, 0 errors
+notes: oxlint baseline is clean; no unused component or `any` cleanup was required outside the feature streams. No styling changed by cleanup.
+
+### [WS-C] CL5 — comments and naming: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: comments added in new files are English; existing Italian comments left untouched
+check: review of touched diffs
+notes: no local variable/private function rename was needed beyond ruff cleanup.
 
 ## WS-Q — Evidence
+
+### [WS-Q] Q0 — evidence tree and index refreshed (2026-12-18): done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `docs/benchmarks/5.0/index.md`, `docs/benchmarks/5.0/syslog.md`, `spool.md`, `soak-7d.md`, `consumption.md`, `scale-100x5000.md`, `report-2026-12-18.md`
+check: `bash scripts/ws_check.sh q` -> benchmarks-dir ok, evidence SKIP (host-only soak); `bash scripts/ws_check.sh d` -> docs-links ok
+evidence: docs/benchmarks/5.0/index.md; docs/benchmarks/5.0/raw/ap127-lab-gate.json
+notes: Missing files now exist: syslog has live loopback UDP raw output; spool and soak-7d and scale-100x5000 are explicit `not executed` with missing inputs named; consumption records contaminated baseline and Wave 4 status honestly.
+
+### [WS-Q] Q1/Q3 — AP-127 provenance gate script: done (production corpus still blocked)
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `scripts/ap127_evidence.py` (wraps detection_quality_corpus; requires expected SHA-256 + label source/rule for production claim, refuses otherwise; `--lab-only` explicitly marks `production_claim: false`), `scripts/tests/test_ap127_evidence.py` (4 tests incl. checksum mismatch and missing provenance)
+check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_ap127_evidence.py -q` -> 4 passed; `PYTHONPATH=aegis-brain .venv315/Scripts/python.exe scripts/ap127_evidence.py --corpus docs/benchmarks/5.0/corpus/lab-v1/validation --lab-only --enforce --json-out docs/benchmarks/5.0/raw/ap127-lab-gate.json` -> exit 0
+evidence: docs/benchmarks/5.0/raw/ap127-lab-gate.json; docs/benchmarks/5.0/detection-baseline.md
+does-not-prove: lab-only result remains not a production detection rate; operator real corpus with checksum/labels is the missing input.
+
+### [WS-Q] Q4 — failover and restore drill: blocked on second host
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: none
+check: not run: requires 2+ hosts / managed PostgreSQL+Redis
+notes: remains blocked on operator hosts; do not claim HA beyond a drilled topology. Documented in docs/benchmarks/5.0/scale-100x5000.md and docs/RELEASE_CHECKLIST_5.0.md.
+
+### [WS-Q] Q5 — weekly report 2026-12-18: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `docs/benchmarks/5.0/report-2026-12-18.md`
+check: `bash scripts/ws_check.sh q` -> benchmarks-dir ok
+evidence: docs/benchmarks/5.0/report-2026-12-18.md
+notes: Records Wave 3 closure state, audit findings, packaging edits, and all inputs still blocked (keys, hosts, real corpus, soak wall clock).
 
 ### [WS-Q] Q0 — evidence tree and index refreshed: done
 date: 2026-12-17

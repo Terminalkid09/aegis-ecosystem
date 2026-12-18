@@ -1,4 +1,3 @@
-import pytest
 from app.rules.rule_definitions import STATIC_RULES, RULE_BY_FN, rule_catalog, rule_exceptions, rule_allowlist
 
 REQUIRED_ATTRS = ("rule_id", "name", "version", "confidence", "severity", "description",

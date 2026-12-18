@@ -10,7 +10,7 @@ perso e la ricerca libera li vede comunque.
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List
 
 from app.ingest.base import (
     ParserError, UnifiedEvent, as_int, bounded_raw, finalize, make_event_id,

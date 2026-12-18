@@ -72,6 +72,24 @@ def test_prod_rejects_placeholder_markers(field):
         Settings(**_prod_kwargs(**{field: "for_v4.0.0-change-me-aaaaaaaaaaaaaa"}))
 
 
+def test_kraken_ingest_key_rejects_short_value():
+    with pytest.raises(ValidationError):
+        Settings(**_prod_kwargs(
+            KRAKEN_INGEST_ENABLED=True,
+            KRAKEN_INGEST_SECRET="s" * 32,
+            KRAKEN_INGEST_KEY="short",
+        ))
+
+
+def test_kraken_ingest_key_accepts_dedicated_key():
+    s = Settings(**_prod_kwargs(
+        KRAKEN_INGEST_ENABLED=True,
+        KRAKEN_INGEST_SECRET="s" * 32,
+        KRAKEN_INGEST_KEY="k" * 48,
+    ))
+    assert s.KRAKEN_INGEST_KEY == "k" * 48
+
+
 def test_prod_rejects_master_key_of_wrong_size():
     import base64
     bad = base64.b64encode(b"tooshort").decode()

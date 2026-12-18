@@ -20,11 +20,9 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-import sqlalchemy as sa
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.audit import log_audit
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.database.models import Agent, Alert

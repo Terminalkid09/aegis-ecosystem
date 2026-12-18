@@ -11,7 +11,6 @@ Ceiling via APP_EVENTS_PER_MIN (default 10000 eventi/min). Oltre il budget:
 import time
 import threading
 from collections import defaultdict
-from datetime import datetime, timezone, timedelta
 from app.core.config import settings
 from app.core.logging import get_logger
 

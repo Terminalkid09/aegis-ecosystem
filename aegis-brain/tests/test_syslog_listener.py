@@ -60,6 +60,32 @@ def test_udp_empty_datagram_is_ignored():
     assert listener.stats["received"] == 0
 
 
+def test_per_source_rate_limit_drops_excess():
+    listener = _listener(rate_limit_per_min=2)
+    peer = ("203.0.113.7", 514)
+    for i in range(3):
+        listener.offer(f"msg-{i}", peer)
+    assert listener.queue.qsize() == 2
+    assert listener.stats["received"] == 3
+    assert listener.stats["rate_limited"] == 1
+    assert listener.stats["dropped"] == 1
+
+
+def test_rate_limit_is_per_source_and_can_be_disabled():
+    listener = _listener(rate_limit_per_min=1)
+    listener.offer("a-1", ("203.0.113.7", 514))
+    listener.offer("a-2", ("203.0.113.7", 514))
+    listener.offer("b-1", ("203.0.113.8", 514))
+    assert listener.queue.qsize() == 2
+    assert listener.stats["rate_limited"] == 1
+
+    unlimited = _listener(rate_limit_per_min=0)
+    for i in range(5):
+        unlimited.offer(f"m-{i}", ("203.0.113.9", 514))
+    assert unlimited.queue.qsize() == 5
+    assert unlimited.stats["rate_limited"] == 0
+
+
 def test_health_reports_state_before_start():
     listener = _listener(port=5514)
     health = listener.health()

@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any, Dict
 
 import httpx
-from loguru import logger
 
 from app.core.config import settings
 

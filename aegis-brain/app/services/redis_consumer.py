@@ -3,7 +3,6 @@ import asyncio
 import uuid
 import redis.asyncio as redis
 from datetime import datetime, timezone
-from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.redis_utils import get_redis_url
 from app.database.connection import AsyncSessionLocal
