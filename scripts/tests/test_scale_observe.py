@@ -259,6 +259,7 @@ def test_dry_run_and_required_extension_fail_closed(tmp_path, capsys) -> None:
 
 def test_sampling_loop_writes_jsonl_and_summary(tmp_path, capsys) -> None:
     out = tmp_path / "observe.jsonl"
+    out.write_text("stale-row-from-previous-run\n", encoding="utf-8")
     code = scale_observe.main([
         "--base", "", "--pg-container", "probe-pg",
         "--redis-container", "probe-redis",

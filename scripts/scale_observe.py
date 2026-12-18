@@ -781,7 +781,7 @@ def main(
     deadline = started + duration_s
     interrupted = False
     try:
-        with out_path.open("a", encoding="utf-8") as handle:
+        with out_path.open("w", encoding="utf-8") as handle:
             while True:
                 sample = sample_once(
                     args, statements_available, started, runner=runner
