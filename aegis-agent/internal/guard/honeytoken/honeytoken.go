@@ -1,10 +1,11 @@
 // Package honeytoken implements WS-H decoy files on the enrolled host.
 //
 // The Brain owns the registry and sends DECOY_INSTALL / DECOY_REMOVE /
-// DECOY_INVENTORY commands. The agent only writes plain-text files that carry
-// the canary marker, never overwrites a non-decoy file, and watches reads with
-// the OS mechanism it reports in capabilities["honeytoken"]:
-// open-inotify on Linux, audit-4663 on Windows, none when unavailable.
+// DECOY_INVENTORY commands. The agent writes plain-text decoy files, never
+// overwrites a non-decoy file, and watches reads with the OS mechanism it
+// reports in capabilities["honeytoken"]: open-inotify on Linux, audit-4663 on
+// Windows, none when unavailable. Ownership is verified by the manifest hash
+// (defense content carries no visible marker) or by the legacy canary marker.
 package honeytoken
 
 import (
@@ -114,6 +115,22 @@ func NewManagerWithState(agentID, home, stateDir string, emit func(AccessEvent),
 		log:        log,
 	}
 	m.det = newDetector(m, log)
+	if manifest, err := readManifest(stateDir); err == nil {
+		for _, entry := range manifest.Files {
+			if strings.TrimSpace(entry.CanaryID) == "" || strings.TrimSpace(entry.Path) == "" {
+				continue
+			}
+			m.files[entry.CanaryID] = File{
+				CanaryID: entry.CanaryID,
+				Path:     filepath.Clean(entry.Path),
+				Kind:     entry.Kind,
+				SHA256:   entry.SHA256,
+			}
+		}
+		if len(m.files) > 0 {
+			m.refreshDetector()
+		}
+	}
 	return m
 }
 
@@ -219,6 +236,26 @@ func hasMarker(content, canaryID string) bool {
 	return strings.Contains(content, "# canary_id: "+canaryID)
 }
 
+func (m *Manager) knownSHA(canaryID string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if f, ok := m.files[canaryID]; ok {
+		return f.SHA256
+	}
+	return ""
+}
+
+// isOwnDecoy reports whether content is the decoy this agent recorded for the
+// canary: either the legacy visible marker or the SHA-256 in the manifest.
+// Defense-profile files carry no marker, so the hash is the ownership proof.
+func (m *Manager) isOwnDecoy(content, canaryID string) bool {
+	if hasMarker(content, canaryID) {
+		return true
+	}
+	known := m.knownSHA(canaryID)
+	return known != "" && strings.EqualFold(known, hashText(content))
+}
+
 func (m *Manager) suppress(path string, d time.Duration) {
 	m.mu.Lock()
 	m.suppressed[path] = time.Now().Add(d)
@@ -322,10 +359,6 @@ func (m *Manager) installOne(f File) EntryResult {
 		res.Error = "decoy content must be plain text"
 		return res
 	}
-	if !hasMarker(f.Content, f.CanaryID) {
-		res.Error = "decoy content is missing the canary marker"
-		return res
-	}
 	sha := hashText(f.Content)
 	if f.SHA256 != "" && !strings.EqualFold(f.SHA256, sha) {
 		res.Error = "decoy content does not match the declared sha256"
@@ -340,7 +373,7 @@ func (m *Manager) installOne(f File) EntryResult {
 			m.register(f, path, res.SHA256)
 			return res
 		}
-		if !hasMarker(string(existing), f.CanaryID) {
+		if !m.isOwnDecoy(string(existing), f.CanaryID) {
 			res.Error = "refusing to overwrite an existing non-decoy file"
 			return res
 		}
@@ -422,7 +455,8 @@ func (m *Manager) inventoryOne(f File) EntryResult {
 		}
 		m.mu.Unlock()
 	}
-	if hasMarker(content, f.CanaryID) && (expected == "" || strings.EqualFold(expected, sha)) {
+	if (expected != "" && strings.EqualFold(expected, sha)) ||
+		(expected == "" && hasMarker(content, f.CanaryID)) {
 		res.Present = true
 		res.State = "present"
 		return res
@@ -461,7 +495,7 @@ func (m *Manager) removeOne(f File) EntryResult {
 		res.Error = fmt.Sprintf("remove read: %v", err)
 		return res
 	}
-	if !hasMarker(string(data), f.CanaryID) {
+	if !m.isOwnDecoy(string(data), f.CanaryID) {
 		res.Present = true
 		res.State = "kept"
 		res.Error = "refusing to remove a non-decoy file"

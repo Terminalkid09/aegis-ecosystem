@@ -279,6 +279,13 @@ class Settings(BaseSettings):
     HONEYTOKEN_CONTAIN_BUDGET_PER_HOUR: int = 3
     HONEYTOKEN_LOGON_WINDOW_S: int = 300
     HONEYTOKEN_SCANNER_PROCESSES: str = "msmpeng.exe,searchindexer.exe,backup-agent,veeamagent.exe"
+    # Organization domain used in realistic "defense" decoy content. When
+    # empty, a safe internal default is derived from PUBLIC_BASE_URL or
+    # corp.local; set the customer's real domain for production deployments.
+    HONEYTOKEN_ORG_DOMAIN: str = ""
+    # "defense" produces realistic files without visible canary markers;
+    # "lab" keeps obvious markers and .invalid domains for training/demos.
+    HONEYTOKEN_DEFAULT_MODE: str = "defense"
 
     # ── SIEM v4: ingestione multi-sorgente ──────────────────────────────────
     # `SIEM_ENABLED` spegne l'intero percorso di ingestione esterna (parser,

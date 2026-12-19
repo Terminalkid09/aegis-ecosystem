@@ -42,6 +42,7 @@ export default function Honeytokens() {
   const qc = useQueryClient()
   const [selectedAgentId, setSelectedAgentId] = useState('')
   const [profileChoice, setProfileChoice] = useState<'windows' | 'linux' | null>(null)
+  const [modeChoice, setModeChoice] = useState<'defense' | 'lab'>('defense')
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null)
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
@@ -85,7 +86,7 @@ export default function Honeytokens() {
   }
 
   const generate = useMutation({
-    mutationFn: () => honeytokenAPI.generate(effectiveAgentId, profile),
+    mutationFn: () => honeytokenAPI.generate(effectiveAgentId, profile, modeChoice),
     onMutate: () => { setError(''); setMsg('') },
     onSuccess: (res) => {
       const rows = asArray<HoneytokenFile>(res.data)
@@ -169,8 +170,9 @@ export default function Honeytokens() {
             <KeyRound className="text-cyan-400" /> Honeytokens
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
-            Fake decoy credentials per endpoint. Access hits create alerts and governed containment proposals;
-            containment requires an analyst or admin role.
+            Decoy credentials per endpoint. The defense profile writes realistic files with no visible marker;
+            the lab profile keeps obvious markers for training. Access hits create alerts and governed
+            containment proposals; containment requires an analyst or admin role.
           </p>
         </div>
         <button
@@ -212,7 +214,7 @@ export default function Honeytokens() {
           </p>
         ) : (
           <>
-            <div className="grid md:grid-cols-3 gap-3 items-end">
+            <div className="grid md:grid-cols-4 gap-3 items-end">
               <label className="block text-xs font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
                 Endpoint
                 <select
@@ -238,6 +240,18 @@ export default function Honeytokens() {
                 >
                   <option value="windows">Windows (%USERPROFILE% paths)</option>
                   <option value="linux">Linux (home paths)</option>
+                </select>
+              </label>
+              <label className="block text-xs font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+                Content mode
+                <select
+                  data-testid="honeytoken-mode"
+                  className="input mt-1 w-full normal-case tracking-normal font-normal"
+                  value={modeChoice}
+                  onChange={event => setModeChoice(event.target.value === 'lab' ? 'lab' : 'defense')}
+                >
+                  <option value="defense">Defense (realistic, no marker)</option>
+                  <option value="lab">Lab (visible marker, test only)</option>
                 </select>
               </label>
               <div className="flex flex-wrap items-center gap-2">
@@ -282,8 +296,11 @@ export default function Honeytokens() {
               </div>
             </div>
             <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
-              Generate creates the fixed five-file decoy set for the chosen OS profile. Distribute installs all
-              active or lost decoys; inventory asks the agent to reconcile files that are missing or modified.
+              Generate creates the fixed five-file decoy set for the chosen OS profile and content mode.
+              Defense content uses the organization domain and realistic file syntax with no visible canary
+              marker; the agent verifies ownership by manifest and SHA-256. Existing canaries are kept.
+              Distribute installs all active or lost decoys; inventory asks the agent to reconcile files that
+              are missing or modified.
             </p>
           </>
         )}
@@ -297,8 +314,8 @@ export default function Honeytokens() {
           </div>
           <p className="text-sm font-mono text-white break-all">{selectedFile.path}</p>
           <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
-            Kind: {selectedFile.kind} · State: {selectedFile.state} · Mechanism: {selectedFile.mechanism} ·
-            Decoy user: {selectedFile.decoy_username}
+            Kind: {selectedFile.kind} · Mode: {selectedFile.mode ?? 'defense'} · State: {selectedFile.state} ·
+            Mechanism: {selectedFile.mechanism} · Decoy user: {selectedFile.decoy_username}
           </p>
           <p className="text-[11px] font-mono text-slate-300 break-all">SHA-256: {selectedFile.sha256}</p>
           <p className="text-[11px] text-[hsl(var(--muted-foreground))]">

@@ -409,6 +409,7 @@ export interface HoneytokenFile {
   agent_id: string
   path: string
   kind: string
+  mode?: 'defense' | 'lab'
   sha256: string
   decoy_username: string
   state: string
@@ -480,8 +481,8 @@ export const flowsAPI = {
 export const honeytokenAPI = {
   listFiles: (params: { agent_id?: string; state?: string } = {}) =>
     apiClient.get<HoneytokenFile[]>('/honeytoken/files', { params }),
-  generate: (agentId: string, profile: 'windows' | 'linux') =>
-    apiClient.post<HoneytokenFile[]>(`/honeytoken/agents/${encodeURIComponent(agentId)}/generate`, { profile }),
+  generate: (agentId: string, profile: 'windows' | 'linux', mode: 'defense' | 'lab' = 'defense') =>
+    apiClient.post<HoneytokenFile[]>(`/honeytoken/agents/${encodeURIComponent(agentId)}/generate`, { profile, mode }),
   distribute: (agentId: string, canaryIds?: string[]) =>
     apiClient.post(`/honeytoken/agents/${encodeURIComponent(agentId)}/distribute`,
       canaryIds && canaryIds.length ? { canary_ids: canaryIds } : {}),

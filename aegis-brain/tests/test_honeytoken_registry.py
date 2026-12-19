@@ -55,19 +55,34 @@ async def test_generate_is_fixed_idempotent_and_safe(
     paths = [x["path"] for x in rows]
     assert len(set(paths)) == 5
     assert any(p.endswith(r"\.aws\credentials") for p in paths)
+    assert any(p.endswith(r"\.ssh\id_rsa.bak") for p in paths)
     assert all(x["state"] == "active" for x in rows)
+    assert all(x["mode"] == "defense" for x in rows)
 
     db_rows = (await db_session.execute(
         select(HoneytokenFile).where(HoneytokenFile.agent_id == aid)
     )).scalars().all()
     assert len(db_rows) == 5
+    by_kind = {row.kind: row for row in db_rows}
     for row in db_rows:
-        assert f"# canary_id: {row.canary_id}" in row.content
+        assert row.mode == "defense"
         assert row.sha256 == hashlib.sha256(row.content.encode("utf-8")).hexdigest()
-        assert ".invalid" in row.content
-        assert "BEGIN OPENSSH PRIVATE KEY" not in row.content
-        assert "AKIA" + "IOSFODNN7EXAMPLE" not in row.content
-        assert row.decoy_username and row.decoy_username.startswith("aegis-decoy-")
+        assert "canary_id" not in row.content
+        assert ".invalid" not in row.content
+        assert "AEGIS DECOY" not in row.content
+        assert row.decoy_username and not row.decoy_username.startswith("aegis-decoy-")
+        assert row.decoy_username in ("m.rossi", "l.bianchi", "a.verdi", "g.ferrari", "s.conti",
+                                      "d.marino", "f.ricci", "e.gallo", "c.romano", "p.colombo")
+    assert "-----BEGIN RSA PRIVATE KEY-----" in by_kind["ssh_key"].content
+    assert "-----END RSA PRIVATE KEY-----" in by_kind["ssh_key"].content
+    assert "BEGIN OPENSSH PRIVATE KEY" not in by_kind["ssh_key"].content
+    assert "AKIA" in by_kind["aws_creds"].content
+    assert "AKIADECOY" not in by_kind["aws_creds"].content
+    assert "AKIA" + "IOSFODNN7EXAMPLE" not in by_kind["aws_creds"].content
+    assert "aws_secret_access_key = " in by_kind["aws_creds"].content
+    assert "name,url,username,password,note" in by_kind["browser_export"].content
+    assert "corp.local" in by_kind["password_file"].content
+    assert "corp.local" in by_kind["browser_export"].content
 
     again = await client.post(
         f"/api/v1/honeytoken/agents/{aid}/generate",
@@ -84,11 +99,66 @@ async def test_generate_is_fixed_idempotent_and_safe(
         json={"profile": "macos"}, headers=admin_auth_headers,
     )
     assert bad.status_code == 422
+    bad_mode = await client.post(
+        f"/api/v1/honeytoken/agents/{aid}/generate",
+        json={"profile": "windows", "mode": "stealth"}, headers=admin_auth_headers,
+    )
+    assert bad_mode.status_code == 422
     missing = await client.post(
         "/api/v1/honeytoken/agents/00000000-0000-0000-0000-000000000000/generate",
         json={"profile": "linux"}, headers=admin_auth_headers,
     )
     assert missing.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_lab_mode_and_custom_org_domain(
+    client, admin_auth_headers, test_agent, db_session, monkeypatch,
+):
+    from app.database.models import Agent
+    from app.core.config import settings
+
+    lab_agent = Agent(
+        agent_id=__import__("uuid").uuid4(), hostname="lab-host", os_type="linux",
+        agent_type="unified", device_token_hash="x",
+    )
+    db_session.add(lab_agent)
+    await db_session.commit()
+    await db_session.refresh(lab_agent)
+    lab_id = str(lab_agent.agent_id)
+    r = await client.post(
+        f"/api/v1/honeytoken/agents/{lab_id}/generate",
+        json={"profile": "linux", "mode": "lab"}, headers=admin_auth_headers,
+    )
+    assert r.status_code == 201
+    rows = r.json()
+    assert all(x["mode"] == "lab" for x in rows)
+    for row in rows:
+        assert row["decoy_username"].startswith("aegis-decoy-")
+    db_rows = (await db_session.execute(
+        select(HoneytokenFile).where(HoneytokenFile.agent_id == lab_id)
+    )).scalars().all()
+    assert all(f"# canary_id: {row.canary_id}" in row.content for row in db_rows)
+    assert any(".invalid" in row.content for row in db_rows)
+
+    domain_agent = Agent(
+        agent_id=__import__("uuid").uuid4(), hostname="defense-host", os_type="windows",
+        agent_type="unified", device_token_hash="x",
+    )
+    db_session.add(domain_agent)
+    await db_session.commit()
+    await db_session.refresh(domain_agent)
+    monkeypatch.setattr(settings, "HONEYTOKEN_ORG_DOMAIN", "acme-widgets.local")
+    r = await client.post(
+        f"/api/v1/honeytoken/agents/{domain_agent.agent_id}/generate",
+        json={"profile": "windows"}, headers=admin_auth_headers,
+    )
+    assert r.status_code == 201
+    db_rows = (await db_session.execute(
+        select(HoneytokenFile).where(HoneytokenFile.agent_id == str(domain_agent.agent_id))
+    )).scalars().all()
+    assert all(".invalid" not in row.content for row in db_rows)
+    assert any("acme-widgets.local" in row.content for row in db_rows)
 
 
 @pytest.mark.asyncio
