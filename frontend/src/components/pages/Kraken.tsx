@@ -71,6 +71,7 @@ export default function Kraken() {
     refetchInterval: 30000,
   })
 
+  const ssoDisabled = data?.sso_enabled === false
   const stats = data?.stats ?? {}
   const events: KrakenEvent[] = data?.events ?? []
   const alerts: KrakenAlert[] = data?.alerts ?? []
@@ -129,14 +130,31 @@ export default function Kraken() {
           <button
             data-testid="open-kraken"
             onClick={openKraken}
-            disabled={data?.sso_enabled === false}
-            title={data?.sso_enabled === false ? 'Kraken SSO is not configured' : 'Open the Kraken UI with delegated sign-in'}
+            disabled={ssoDisabled || isLoading}
+            aria-describedby={ssoDisabled ? 'kraken-disabled-note' : undefined}
+            title={ssoDisabled ? 'Kraken is not enabled in this installation' : 'Open the Kraken UI with delegated sign-in'}
             className="btn btn-primary py-1.5 px-3 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <ExternalLink size={14} /> Open Kraken UI
           </button>
         </div>
       </div>
+
+      {ssoDisabled && (
+        <div
+          id="kraken-disabled-note"
+          data-testid="kraken-not-enabled"
+          role="status"
+          className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200 space-y-1"
+        >
+          <p className="font-semibold">Kraken is not enabled in this Aegis-only installation.</p>
+          <p className="text-xs text-amber-200/80">
+            This page only shows deception data already ingested into Aegis. Start the optional
+            Kraken service (for example <code className="font-mono">docker compose --profile kraken up</code>)
+            and configure delegated sign-in before opening the standalone Kraken UI.
+          </p>
+        </div>
+      )}
 
       {msg && (
         <div role="status" className="rounded-lg border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
