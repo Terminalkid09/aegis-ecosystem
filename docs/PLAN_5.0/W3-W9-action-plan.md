@@ -431,6 +431,11 @@ Tasks:
 - **X4 — Verification.** Playwright keyboard path per kept screen, contrast
   check, bundle chunk ≤ 250 kB gzipped, lint/typecheck/build green, mobile and
   desktop smoke; before/after measurements in `docs/benchmarks/5.0/ui-audit.md`.
+- **Already landed before the rewrite (2026-12-19):** dedicated Firewall &
+  DNS, Honeytokens, Packet Capture and OCSF Export screens, plus the Kraken
+  Aegis-only callout, built on the shared tokens and roving-list pattern.
+  Keep these screens in the X1 rebuild; live verification against the
+  rebuilt stack remains part of X4.
 
 ## 9. Wave 9 — Delivery, documentation, final soak and 5.0.0 tag
 

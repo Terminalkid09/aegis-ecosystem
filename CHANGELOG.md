@@ -16,6 +16,21 @@ the tag audit and the release policy.
 
 ### Added
 
+- Three console pages are now available: **Honeytokens** (decoy set
+  generation per endpoint/profile, distribute, inventory, retire, access
+  incidents and analyst/admin containment), **Packet Capture** (bounded
+  capture requests, stop, session list/detail, agent-upload tracking; new
+  authenticated `GET /api/v1/policy/capture/sessions` endpoint) and **OCSF
+  Export** (schema mapping, filters, JSON preview, NDJSON download of OCSF
+  1.4.0 Detection Findings). The Kraken page now shows a clear Aegis-only
+  callout and disables the standalone UI button when delegated SSO is off.
+- Kraken's file analysis has a native **CAPEv2** detonation provider
+  (`DETONATION_PROVIDER=cape`, `CAPE_URL`, `CAPE_API_TOKEN`, `CAPE_MACHINE`,
+  `CAPE_POLL_INTERVAL_S`) alongside the existing generic `DETONATION_URL`
+  adapter. CAPEv2 is free/open-source and self-hosted (requires a KVM host
+  and Windows VM); no free public sandbox is suitable for confidential
+  samples. See `docs/KRAKEN_DETONATION.md`. The adapter is tested against a
+  local mock HTTP server, not a live CAPEv2 instance.
 - The console now has a dedicated **Firewall & DNS** page for network policy:
   propose block/allow/sinkhole rules with TTL, reason, selector, scope,
   provider, target and match fields (source/destination CIDR, protocol, source

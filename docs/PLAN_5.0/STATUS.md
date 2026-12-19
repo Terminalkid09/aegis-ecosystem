@@ -1447,3 +1447,21 @@ check: elevated UAC run on host MSI: ETW helper sha256 `981797a75c7f0610ad7a4a30
 evidence: raw files above; `docs/benchmarks/5.0/s2-windows-etw-burst.md` 2026-12-19 rerun
 does-not-prove: production-signed MSI (this build is test-signed), clean-host upgrade/uninstall/firewall group/real packaged first boot, fresh-runner upgrade from published 4.3.0 assets, active-ETW CPU overhead, Linux laptop battery.
 notes: The MSI upgrade preserved `secrets, agent.pid, device.crt, device.key, enroll.token, server.env` and other identity files; service was stopped after install and started successfully. ETW rerun confirms the 50/50 burst but does not measure sustained load or CPU overhead.
+
+### [WS-U/WS-H/WS-N] S1 — Honeytokens, Packet Capture, OCSF Export screens and Kraken Aegis-only state: done (mocked-API browser review; live stack not rebuilt)
+date: 2026-12-19
+branch: 5.0/integration-w3-w4
+pr: none
+changed: `frontend/src/components/pages/Honeytokens.tsx` (new), `CaptureSessions.tsx` (new), `OcsfExport.tsx` (new), `Kraken.tsx`, `frontend/src/App.tsx`, `frontend/src/components/layout/Sidebar.tsx`, `frontend/src/store/appStore.ts`, `frontend/src/services/api.ts`, `frontend/e2e/pages.spec.ts`, `aegis-brain/app/api/v1/policy.py` (GET `/capture/sessions`), `aegis-brain/tests/test_policy_api.py`, `docs/benchmarks/5.0/ui-audit.md`, `docs/PLAN_5.0/W3-W9-action-plan.md`, `CHANGELOG.md`
+check: `cd frontend && npm run lint && npm run build` -> 0 warnings, 0 errors (53 files), `tsc -b` + `vite build` exit 0 (`Honeytokens` 17.70 kB raw / 4.44 kB gzip, `CaptureSessions` 13.09 / 3.77, `OcsfExport` 12.43 / 3.60); temporary Playwright mocked-API spec against Vite dev `127.0.0.1:5179` -> 1 passed (4.9s), 4 screenshots inspected, 0 page errors; `.venv315/Scripts/python.exe -m py_compile aegis-brain/app/api/v1/policy.py aegis-brain/tests/test_policy_api.py` -> exit 0; `pytest tests/test_policy_api.py -q --no-cov` -> 3 skipped (`Database not available`)
+evidence: `docs/benchmarks/5.0/ui-audit.md` (2026-12-19 addendum), local screenshots `.tmp/ui-review-20261219/` (untracked)
+notes: Reads open to authenticated users; honeytoken generate/distribute/inventory/retire/contain and capture create/stop use `PermissionGate` `triage` (analyst/admin, matching the API). Capture upload stays agent-only. Live `aegis-w3` Brain/frontend were not rebuilt, so the pages and the new capture-list route are not live-verified; mocked UI review only, no live mutations. `e2e/pages.spec.ts` was updated with the three page ids but not run against the live stack.
+
+### [WS-K] K1 — free sandbox research and native CAPEv2 detonation provider: done (mock-HTTP tested; no live CAPEv2)
+date: 2026-12-19
+branch: 5.0/integration-w3-w4
+pr: none
+changed: `services/kraken/app/services/detonation.py`, `app/core/config.py`, `app/services/file_analysis.py`, `services/kraken/.env.example`, `services/kraken/tests/unit/test_detonation_cape.py` (new), `docs/KRAKEN_DETONATION.md` (new)
+check: `cd services/kraken && ../../.venv315/Scripts/python.exe -m pytest tests/unit/test_detonation_cape.py tests/unit/test_file_analysis.py -q --no-cov` -> 10 passed
+evidence: `docs/KRAKEN_DETONATION.md`
+notes: No free external provider fits confidential samples: Hybrid Analysis free keys are restricted/public-community, ANY.RUN REST API is paid, Threat.Zone is not a free open service. Chosen path is self-hosted CAPEv2 (free software, needs KVM host + Windows VM). Default `DETONATION_PROVIDER=http` keeps the existing `DETONATION_URL` adapter; `cape` submits, polls status, downloads `/apiv2/tasks/get/report/<id>/json/`, checks SHA-256 and bounds fields. CAPE publishes `malscore` 0–10, so verdict is derived (>=7 malicious, >=3 suspicious, >0 unknown, 0 benign). Not verified against a real CAPEv2 instance.

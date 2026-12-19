@@ -216,3 +216,47 @@ override is honoured).
 - Keyboard path follows the U6 pattern (`useRovingList`, Enter/Esc, focus kept on the row); `e2e/pages.spec.ts` and `e2e/keyboard.spec.ts` include the new screen. Focused Playwright run -> **2 passed** (setup + network policy path); full keyboard suite not re-run.
 - Checks: `npm run lint` 0 warnings / 0 errors (50 files), `npx tsc -b` exit 0, `npm run build` exit 0; `NetworkPolicy` lazy chunk 26.94 kB raw / 6.73 kB gzip; no chunk above 250 kB gzip (largest `DashboardOverview` 114.56 kB gzip, entry 82.73 kB gzip).
 - Live read-only check against the `aegis-w3` Brain in headless Chromium: real login, policy rules 200 `[]`, flows 200 count 100, 0 console/page errors, screenshot inspected. Live browser rule creation/apply was not exercised on the soak stack; the API/device lifecycle is covered by Brain tests and §2.6 evidence.
+
+### 2026-12-19 — Honeytokens, Packet Capture, OCSF Export and Kraken Aegis-only
+
+- Added three screens with lazy routes, sidebar entries, API wrappers and
+  `e2e/pages.spec.ts` entries:
+  - **Honeytokens** (`honeytoken`, INVESTIGATE): endpoint selector, profile
+    (`windows`/`linux`) generation, distribute, request inventory, decoy
+    registry with roving rows and selected-decoy detail (path, kind, state,
+    mechanism, SHA-256, decoy user), retire action, and access incidents with
+    proposal effect/reason and “Contain host”. Reads use
+    `honeytokenAPI.listFiles/listIncidents`; mutations are wrapped in
+    `PermissionGate` (`triage`, i.e. analyst/admin, matching the API).
+  - **Packet Capture** (`capture`, MANAGE): request form (endpoint, iface,
+    reason ≥ 8 chars, duration 1–300 s, max bytes, max packets), validation,
+    stop action, auto-refreshing session list (10 s) with roving rows and
+    detail (reason, actor, limits, pcap SHA-256/bytes, detail). The API had no
+    list endpoint, so `GET /api/v1/policy/capture/sessions` was added
+    (`agent_id`, `state`, `limit` 1–500, authenticated read; newest first) and
+    covered by an assertion in `test_policy_api.py` (the test file skips in
+    this local env: `Database not available`). Upload stays agent-only; the
+    page states that the enrolled agent uploads the pcap.
+  - **OCSF Export** (`ocsf`, SIEM): schema mapping/version/product/endpoints
+    from `/ocsf/schema`; filters severity, unresolved-only, limit 1–1000;
+    JSON preview with roving rows and selected-event JSON; NDJSON download via
+    `/ocsf/alerts?download=true` (blob + anchor, filename
+    `aegis-alerts.ocsf.ndjson`). Preview shows at most 250 rows and tells the
+    operator to download when more are requested.
+- **Kraken** in Aegis-only mode (`sso_enabled === false`): the page now shows
+  an explicit callout that Kraken is not enabled, explains the optional
+  profile/SSO, and disables `Open Kraken UI` with `aria-describedby`; the
+  earlier disabled button had only a tooltip.
+- Checks: `cd frontend && npm run lint && npm run build` -> **0 warnings, 0
+  errors (53 files)**, `tsc -b` + `vite build` exit 0; `Honeytokens` 17.70 kB
+  raw / 4.44 kB gzip, `CaptureSessions` 13.09 / 3.77, `OcsfExport` 12.43 /
+  3.60; largest chunk `DashboardOverview` 114.56 kB gzip; no raw hex in the
+  three new pages.
+- Browser review: temporary Playwright spec against local Vite dev server on
+  `127.0.0.1:5179` with mocked `/api/v1/**` fixtures (no live Brain, no live
+  mutations) -> **1 passed (4.9s)**; exercised Kraken callout + disabled
+  button, decoy list/detail/generate/distribute/contain, capture
+  create/list/detail, OCSF schema/preview/detail/NDJSON download; 0 page
+  errors; 4 full-page screenshots inspected. The live `aegis-w3` stack was
+  not rebuilt, so the new capture-list route and the pages against the real
+  Brain/Postgres are **not** live-verified.
