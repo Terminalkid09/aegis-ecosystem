@@ -53,6 +53,23 @@ the tag audit and the release policy.
   drills, and `scripts/redis_ha_drill.py` measures both properties the Wave 0
   evidence was missing: the same `event_id` written by two workers is stored
   once, and losing the replica loses no accepted event.
+- `docs/FIRMA_GRATIS.txt` is a practical Italian guide to signing without paid
+  certificates: GPG for Linux packages, a self-signed PFX for Windows MSI,
+  cosign keyless provenance, the four CI secret names and a portfolio
+  checklist. It states clearly that self-signed is not publicly trusted
+  Authenticode.
+- `scripts/build_real_detection_corpus.py` builds a reproducible external
+  process-creation corpus from Nextron evtx-baseline goodware and OTRF Atomic
+  Red Team scenario ZIPs with pinned hashes. `scripts/detection_quality_corpus.py`
+  reports F1, MCC, FNR, specificity, severity, per-rule precision, scenario
+  detection and host-day FP/FN, with `--no-results` for a committable summary.
+  The measured replay is in `docs/benchmarks/5.0/detection-quality-real.md` and
+  `raw/detection-quality-real-v1.json`; it is external public data, not an
+  operator production corpus, and the AP-127 gate fails recall honestly.
+- `docs/benchmarks/5.0/kubernetes-vs-compose.md` records the Kubernetes
+  decision: keep Docker Compose as the default and do not ship a K8s bundle
+  until the measured 100x5000 gate or a customer cluster requirement justifies
+  it. No K8s manifest exists and no cluster run was possible.
 
 ### Changed
 
@@ -75,6 +92,13 @@ the tag audit and the release policy.
 
 ### Fixed
 
+- Heuristic rules no longer produce the false positives found by the external
+  real-data replay: normal `wmic OS GET ...` queries are not a known attack
+  tool (`S001` now needs WMI abuse arguments), Windows System32/SysWOW64
+  interpreters need suspicious context for `S009`, Explorer opening
+  `rundll32.exe shell32.dll,OpenAs_RunDLL` is not `S002`, and quoted full-path
+  discovery commands (`"C:\windows\system32\net.exe" user`, `whoami /user`,
+  `net1 user`) are matched by `S018`. The rule suite has 169 passing tests.
 - The soak evidence runner now detects a missing trailing sample (for example
   after a laptop suspend) and rejects a run whose elapsed time does not match
   the requested duration. The ingest benchmark now fails when achieved

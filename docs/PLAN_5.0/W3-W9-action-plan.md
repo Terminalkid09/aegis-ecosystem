@@ -660,3 +660,22 @@ Checkpoints:
     `ui-audit.md` updated.
   - Battery estimate and UEBA public dataset options recorded (`consumption.md`,
     above §6); 1 h unplug and operator corpus authorization remain open.
+  - External detection-quality replay added: `scripts/build_real_detection_corpus.py`
+    (Nextron evtx-baseline v0.8.5 win7-x86 + OTRF Security-Datasets, pinned
+    commit/sha256 manifest `raw/detection-quality-real-sources.json`),
+    `scripts/detection_quality_corpus.py` extended with F1/MCC/FNR/specificity,
+    severity, per-rule precision/FP share, scenario and host-day breakdown,
+    `--no-results`. Corpus 2,099 rows (596 benign, 1,503 malicious, 105
+    scenarios, sha256 `d8dd8f83…`). First run exposed FPs; rule fixes (wmic
+    dual-use, System32 interpreters, quoted-path discovery/OpenAs rundll32) +
+    regression tests (169 passed). After fixes: TP 106, FN 1,397, FP 27, TN
+    569, recall 0.0705, FPR 0.0453, precision 0.7970, F1 0.1296, MCC 0.0467,
+    scenarios 71/105; gate fails recall (expected). Raw report
+    `raw/detection-quality-real-v1.json`; doc `detection-quality-real.md`;
+    lab corpus gate still exits 0 on all three splits. Not a production claim.
+  - Kubernetes decision record `kubernetes-vs-compose.md`: no K8s bundle now,
+    Compose remains default; 100 hosts / 5,000 ev/s implies ~13 Brain replicas
+    at measured ~400 ev/s per 1.0 CPU; K8s runtime untested (no cluster).
+  - Free signing guide `docs/FIRMA_GRATIS.txt` added (GPG, self-signed PFX,
+    cosign keyless, preflight, portfolio checklist); no secrets generated in
+    the repository; `secrets/` ignored.
