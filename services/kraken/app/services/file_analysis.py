@@ -168,7 +168,8 @@ def _merge_detonation(report: Dict[str, Any], detonation: Dict[str, Any]) -> Dic
         "score": detonation.get("score"),
         "provenance": detonation.get("provenance"),
     }
-    report["provenance"] = "static+detonation:http"
+    provenance = str(detonation.get("provenance") or "detonation:http")
+    report["provenance"] = f"static+{provenance}"
     report["confidence"] = "medium" if detonation.get("verdict") in ("malicious", "suspicious") else "low"
     report["limitations"] = []
     return report
