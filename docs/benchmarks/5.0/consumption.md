@@ -30,7 +30,7 @@ Raw samples from earlier local runs (`.tmp/consumption-baseline-1.txt` and
 | Aegis stack ≤ 3% CPU idle | **met on this run (both metrics)** | cgroup `cpu.stat` `usage_usec` delta: **6.524% → 2.695%** of one core; **0.815% → 0.337%** host-relative (Docker `NCPU=8`). Raw before/after files above. |
 | Agent ≤ 1% CPU idle | **met for fresh sensor and Linux unified; Windows unified polling residual** | Fresh 5.0.0 sensor (Windows, 30 s window): **0.469% one-core / 0.029% host** (16 vCPU); Linux unified/full: **0.197% one-core**. Windows unified/full polling fallback: **4.479% one-core / 0.280% host** (ETW disabled in standalone run; earlier `AEGIS_SCAN_INTERVAL_MS=5000` sample 1.683% one-core). Raw `raw/w4-limits-agent-sensor.txt`, `raw/w4-limits-agent-linux.txt`, `raw/w4-limits-agent-unified.txt`. ETW path not measured. |
 | Agent ≤ 60 MB RSS idle | **met for fresh 5.0.0 idle samples** | Sensor: WorkingSet **21.15 MiB**, private **54.50 MiB (57.15 MB)**; Windows unified: WS **22.68 MiB**, private **55.57 MiB (58.27 MB)**; Linux unified: VmRSS **14.75 MiB**. The 192.9 MiB sample is the old active 4.3.0 installed service, not a fresh idle run. |
-| Battery drain (1 hour, Windows and Linux) | **not measured (blocked)** | Windows battery present (97%, AC connected); no 1 h unplug run and no Linux laptop. `scripts/live_battery.py`/`hard_battery.py` are detection tests only. |
+| Battery drain (1 hour, Windows and Linux) | **not measured (blocked); estimate recorded 2026-12-19** | Windows battery present (96%, AC connected; design 37,802 mWh, full charge 33,470 mWh); an order-of-magnitude estimate is in "Battery estimate" below, not a measurement. No 1 h unplug run and no Linux laptop. `scripts/live_battery.py`/`hard_battery.py` are detection tests only. |
 | No service exceeds its Compose memory limit | **passed in both stack samples** | Every displayed container stayed below its configured cap; the highest after sample is Brain 289.40 MiB. |
 
 ## E1 — Kraken activation model implemented
@@ -358,3 +358,37 @@ What this does **not** prove:
 - no first-paint change in Wave 4 (no frontend code changed);
 - live activation measurements are container `docker stats` samples on a dev
   laptop, not production capacity or power measurements.
+
+## 2026-12-19 — idle tuning pair (Brain 1 worker, anomaly engine without numpy)
+
+date: 2026-12-19
+branch: `5.0/integration-w3-w4` (local integration branch; PR #50 remains the Wave 3 base)
+host/method: same Windows 11 dev laptop / Docker Desktop `aegis-w3` stack, 10 core containers, Kraken off, same 60 s cgroup `cpu.stat` + `docker stats` method as the 2026-12-18 pair. Before sample at 09:28 UTC (label `before-workers2`), after sample at 09:32 UTC (label `after-workers1-nonumpy`), stack recreated with the new Brain image and one worker. Raw: `raw/w5-efficiency-before.txt`, `raw/w5-efficiency-after.txt`.
+
+| Metric | Before (2 workers, numpy) | After (1 worker, pure Python) | Change |
+|---|---|---|---|
+| Stack memory max (10 containers) | 536.59 MiB | 373.58 MiB | **-30.4%** (-163.01 MiB) |
+| Stack CPU one-core | 3.624% | 2.682% | **-26.0%** |
+| Stack CPU host-relative (NCPU=8) | 0.453% | 0.335% | -26.0% |
+| Brain memory (end) | 279.60 MiB | 121.40 MiB | **-56.6%** |
+| Postgres memory (end) | 32.78 MiB | 26.82 MiB | -18.2% |
+| Redis memory (end) | 35.01 MiB | 35.12 MiB | ~unchanged (AOF) |
+| Kraken core / control (end) | 95.27 / 41.68 MiB | 96.40 / 43.05 MiB | unchanged (not touched) |
+
+The pair stays below the ≤800 MB RAM and ≤3% one-core/host idle targets on this dev host. Raw per-container rows are in the two files above.
+
+Changes applied:
+- `docker-compose.yml`: Brain default `BRAIN_WORKERS:-1`; `.env.example`: `BRAIN_WORKERS=1`. This supersedes the earlier `BRAIN_WORKERS=2` setting from 2026-12-18. The running `aegis-w3` Brain was recreated and its command verified as `--workers 1`; health remained 200.
+- `aegis-brain/app/services/anomaly_engine.py`: removed the numpy dependency from the anomaly detector; statistics are computed in pure Python. Container test `.venv315/Scripts/python.exe ... pytest tests/test_telemetry.py::test_anomaly_detection_creates_alert -q` -> **1 passed**.
+
+Trade-off and open measurement: the exploratory 20-host ramp (`scale-100x5000.md`) ran before this tuning (`BRAIN_WORKERS=2`, numpy path) and saturated at ~400 ev/s with Brain at the 1.0-core cap. The idle pair proves lower idle consumption, not higher ingest throughput; a single worker may lower ingest capacity. The production Brain worker/CPU budget for 100×5000 must be chosen from a dedicated-host benchmark on the final configuration. Kraken memory is unchanged; Redis remains ~35 MiB because of AOF.
+
+## Battery estimate (declared 2026-12-19; not a measured drain)
+
+Source: Windows battery report generated 2026-12-19 10:23:26 local (`.tmp/battery-report.html`) for battery `BIF0_9` (MSI, LION): design capacity **37,802 mWh** (37.802 Wh), full charge capacity **33,470 mWh** (33.470 Wh), cycle count `-`, state AC connected / 96% remaining (estimated discharge rate 0 while on AC). The battery report writes these values as `37.802 mWh` / `33.470 mWh` with dot grouping. Usable energy at 96% of full charge is about **32 Wh**.
+
+This is a **model estimate**, not a 1-hour unplug measurement:
+- Laptop total idle draw is assumed at 8–12 W (typical for this class of laptop; not measured here): about **25–37%/h** of the ~32 Wh usable battery, i.e. the whole machine would last roughly 2.7–4 h at idle.
+- Aegis stack share: measured idle is 2.682% of one core (0.335% of the 8-vCPU host) and 373.58 MiB RAM, Kraken lab off. If the stack is CPU-dominated and maps roughly to 0.2–0.5 W on this host, its share is about **0.6–1.5%/h** (about 0.2–0.5 Wh/h). The agent idle cost is not added separately because its measured CPU is small relative to the stack (fresh Windows sensor 0.469% one-core / 21.15 MiB WS; Linux unified 0.197% one-core / 14.75 MiB).
+- Raw derived values and assumptions: `docs/benchmarks/5.0/raw/w5-battery-estimate-2026-12-19.txt`.
+- A 1-hour run on battery (screen-on and screen-off, Windows and a Linux laptop) is still required to replace this estimate with a measurement. The device was on AC for this session (`DischargeRate` 0), so no drain sample exists.

@@ -71,7 +71,9 @@ services:
     pids_limit: ${AEGIS_BRAIN_PIDS:-300}
     security_opt:
       - no-new-privileges:true
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "${BRAIN_WORKERS:-2}"]
+    # Default 1 worker keeps the single-host footprint light; set BRAIN_WORKERS=2
+    # or more (with AEGIS_BRAIN_CPUS) for scale runs.
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "${BRAIN_WORKERS:-1}"]
     ports:
       - "127.0.0.1:${BRAIN_PORT_EXTERNAL:-8000}:8000"
       - "127.0.0.1:${SYSLOG_PORT_EXTERNAL:-5514}:${SYSLOG_PORT:-5514}/udp"

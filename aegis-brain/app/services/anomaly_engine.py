@@ -1,5 +1,5 @@
 from app.core.severity import SEV_MEDIUM, SEV_HIGH
-import numpy as np
+import math
 import uuid
 import time
 from typing import Dict, List
@@ -62,8 +62,12 @@ class AnomalyEngine:
             
             # Check for anomaly if we have enough samples
             if len(history_list) >= self.min_samples:
-                mean = np.mean(history_list)
-                std = np.std(history_list, ddof=1)
+                # Pure-Python statistics: importing numpy only for two sums cost
+                # tens of MiB in every Brain worker at startup (Wave 4 E2).
+                n = len(history_list)
+                mean = sum(history_list) / n
+                variance = sum((item - mean) ** 2 for item in history_list) / (n - 1)
+                std = math.sqrt(variance)
                 
                 if std > 0:
                     z_score = abs(value - mean) / std
