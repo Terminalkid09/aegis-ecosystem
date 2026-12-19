@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 
 from app.api.schemas.common import EventSchema
 from app.rules.rule_definitions import (
+    rule_discovery_commands,
     rule_known_attack_tool,
     rule_lolbin_usage,
     rule_recovery_destruction,
@@ -61,6 +62,81 @@ def test_interpreter_outside_standard_path_alerts():
         process_name="bash", process_path="/tmp/.hidden/bash",
         command_line="bash"))
     assert result.triggered is True
+
+
+def test_windows_standard_interpreter_without_context_is_silent():
+    """Replay reale 2026-12-19: powershell.exe in System32 con soli
+    argomenti di versione generava falsi positivi S009."""
+    result = rule_script_interpreter_abuse(ev(
+        process_name="powershell.exe",
+        process_path=r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+        command_line='"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Version'))
+    assert result.triggered is False
+
+
+def test_windows_standard_interpreter_with_encoded_context_alerts():
+    result = rule_script_interpreter_abuse(ev(
+        process_name="powershell.exe",
+        process_path=r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+        command_line="powershell.exe -enc SQBuAHYAbwBrAGUALQBFAHgAcAByAGUAcwBzAGkAbwBuAA=="))
+    assert result.triggered is True
+
+
+def test_windows_rundll32_comsvcs_dump_still_alerts():
+    result = rule_script_interpreter_abuse(ev(
+        process_name="rundll32.exe",
+        process_path=r"C:\Windows\System32\rundll32.exe",
+        command_line=r"rundll32.exe C:\Windows\System32\comsvcs.dll MiniDump 756 C:\Temp\lsass.dmp full"))
+    assert result.triggered is True
+
+
+def test_wmic_os_query_is_not_known_attack_tool():
+    result = rule_known_attack_tool(ev(
+        process_name="WMIC.exe",
+        process_path=r"C:\Windows\System32\wbem\WMIC.exe",
+        command_line="wmic OS GET SystemDrive /VALUE"))
+    assert result.triggered is False
+
+
+def test_wmic_process_call_create_alerts():
+    result = rule_known_attack_tool(ev(
+        process_name="wmic.exe",
+        process_path=r"C:\Windows\System32\wbem\wmic.exe",
+        command_line='wmic /node:10.0.0.5 process call create "cmd.exe /c whoami"'))
+    assert result.triggered is True
+
+
+def test_discovery_quoted_full_path_net_user_alerts():
+    result = rule_discovery_commands(ev(
+        process_name="net.exe",
+        process_path=r"C:\Windows\System32\net.exe",
+        command_line='"C:\\Windows\\system32\\net.exe" user'))
+    assert result.triggered is True
+
+
+def test_discovery_quoted_whoami_user_alerts():
+    result = rule_discovery_commands(ev(
+        process_name="whoami.exe",
+        process_path=r"C:\Windows\System32\whoami.exe",
+        command_line='"C:\\windows\\system32\\whoami.exe" /user'))
+    assert result.triggered is True
+
+
+def test_discovery_net1_user_alerts():
+    result = rule_discovery_commands(ev(
+        process_name="net1.exe",
+        process_path=r"C:\Windows\System32\net1.exe",
+        command_line="C:\\windows\\system32\\net1 user"))
+    assert result.triggered is True
+
+
+def test_explorer_open_with_rundll32_is_not_parent_child_alert():
+    result = rule_suspicious_parent_child(ev(
+        process_name="rundll32.exe",
+        process_path=r"C:\Windows\System32\rundll32.exe",
+        parent_process_name="explorer.exe",
+        command_line=r'"C:\\Windows\\system32\\rundll32.exe" C:\\Windows\\system32\\shell32.dll,OpenAs_RunDLL C:\\Users\\u\\Downloads\\update.msu'))
+    assert result.triggered is False
 
 
 def test_curl_https_is_not_lolbin_abuse():
