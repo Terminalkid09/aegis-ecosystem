@@ -636,9 +636,13 @@ Checkpoints:
     `errors=20`, 42 samples, `lost_delta=0`, `health_failures=0`; raw committed.
     `scripts/soak_7d.py` closes the trailing gap and checks elapsed vs
     requested; tests pass (13 tool tests incl. bench). Rerun `2026-12-19-6h3`
-    started 09:35:02 UTC, healthy at 09:45:14 UTC (lost 0), live raw untracked
-    until final evaluation (~15:35 UTC); no auto notification; lid AC restored
-    after run with elevated `.tmp/restore_lid.ps1` (currently 0, original 2).
+    **passed**: 20 agents, 71 samples, started 09:34:54 UTC / finished
+    15:34:56 UTC, `elapsed_s=21602.0`, `max_gap_s=0.0`, all healthy, lost 0,
+    errors 0, enroll_fail 0, duplicates 0, accepted=heartbeat=reports 210116;
+    Brain RSS max 157,915,545 B (+25.0 MB), stack per-container max sum
+    496.5 MB (max sample sum 486.1 MB) below 800 MB; raw JSONL + report
+    committed; lid AC restored and verified `ACSettingIndex=2`; this is a
+    6 h confirmation on the dev host, not the formal seven-day RC gate.
   - 20-host exploratory ramp: achieved 199.98/433.10/394.93/413.59 ev/s at
     200/500/1000/2000; Brain CPU max 101.82% (1.0 cap), Postgres 23.87%,
     Redis 13.32%; bottleneck Brain CPU; saturation ~400 ev/s; raw

@@ -32,12 +32,11 @@ runner fix (2026-12-19, `scripts/soak_7d.py`):
 
 does not prove: nothing about the stack's stability. The attempt is kept as a failed run and its raw files are committed so the gap-detection fix has evidence.
 
-## 6 h confirmation soak — rerun 2026-12-19 (tag `2026-12-19-6h3`): RUNNING
+## 6 h confirmation soak — rerun 2026-12-19 (tag `2026-12-19-6h3`): PASSED
 
-date: 2026-12-19, started 09:35:02 UTC (expected end ~15:35 UTC)
-commit: working tree on `5.0/integration-w3-w4` (HEAD `ad60710` plus the pending Wave 5 changes)
-image tag: local `aegis-w3` stack with the 2026-12-19 efficiency tuning (Brain one worker, no numpy); 10 core containers
-host: same Windows 11 dev laptop, Docker Desktop/WSL2
+date: 2026-12-19, started 09:34:54 UTC, finished 15:34:56 UTC (elapsed 21,602.0 s vs 21,600 requested)
+commit: local `5.0/integration-w3-w4` working tree with the 2026-12-19 efficiency tuning (Brain one worker, no numpy); 10 core containers
+host: same Windows 11 dev laptop, Docker Desktop/WSL2; not a dedicated quiet host
 command:
 ```bash
 python scripts/soak_7d.py --agents 20 --duration 6h --sample-interval 300 \
@@ -45,18 +44,17 @@ python scripts/soak_7d.py --agents 20 --duration 6h --sample-interval 300 \
   --containers aegis-w3-brain,aegis-w3-caddy,aegis-w3-dnsmasq,aegis-w3-frontend,aegis-w3-kraken,aegis-w3-kraken-control,aegis-w3-kraken-db,aegis-w3-kraken-redis,aegis-w3-postgres,aegis-w3-redis \
   --require-docker --tag 2026-12-19-6h3
 ```
-logs: `.tmp/limits/soak-6h3.log` (no automatic completion notification); live raw output: `docs/benchmarks/5.0/raw/soak-6h/soak-2026-12-19-6h3.jsonl` (untracked until the run completes)
+raw output: `docs/benchmarks/5.0/raw/soak-6h/soak-2026-12-19-6h3.jsonl` (71 samples) and final report `docs/benchmarks/5.0/raw/soak-6h/soak-2026-12-19-6h3.json`, committed together after the run.
 
-status: **running** — verified samples:
-- 09:35:02 UTC, elapsed 0.0 s: `healthy=true`, `lost=0`, Brain RSS 131,701,145 B;
-- 09:40:08 UTC, elapsed 308.1 s: `healthy=true`, `lost=0`, Brain RSS 134,217,728 B;
-- 09:45:14 UTC, elapsed 614.3 s: `healthy=true`, `lost=0`, Brain RSS 136,524,595 B.
+result: **passed** (`passed=true`, `failures=[]`):
+- start `2026-12-19T09:34:54.118354+00:00`, finish `2026-12-19T15:34:56.169830+00:00`; `elapsed_s=21602.0`, `monotonic_elapsed_s=21602.0`, `max_gap_s=0.0`, `sleep_guard=true`, `require_continuous=true`;
+- 20 agents, 71 samples, all `healthy=true`, all `lost=0`; `accepted=heartbeat=reports=210116`, `duplicates=0`, `enroll_fail=0`, `errors=0`; `lost_before=0`, `lost_after=0`, `lost_delta=0`, `health_failures=0`;
+- RSS first-to-max per container: Brain 131,701,145 → 157,915,545 B (+25.0 MB), Redis +29.95 MB, PostgreSQL +16.18 MB, Kraken control +6.73 MB, others ≤0.33 MB; `rss_growth_mb` max observed 29.95 MB per container, below the 128.0 MB limit (`max_rss_growth_mb=128.0` is the limit; `rss_growth_mb` holds the measured values);
+- stack RSS first sample sum 413.9 MB, per-container maximum sum 496.5 MB (max single contemporaneous sample sum 486.1 MB); stays below the ≤800 MB idle target; the stack was running the 20-agent soak load, not idle.
 
-The AC lid-close action is temporarily set to `0` (do nothing) so the laptop does not sleep with the lid closed during the run; the original value is `2` (`.tmp/lid-original.txt`). Restore it after the run with an elevated `.tmp/restore_lid.ps1` and verify `ACSettingIndex=2`; the scheduled `AegisRestoreLid` task is not registered.
+The AC lid-close action was temporarily set to `0` (do nothing) so the laptop did not sleep with the lid closed during the run; original value is `2` (`.tmp/lid-original.txt`). It was restored after the run with elevated `.tmp/restore_lid.ps1`; verified `ACSettingIndex=2`.
 
-result: **pending** — the run must finish, then `scripts/soak_7d.py` must evaluate the JSONL with 0 enroll failures, 0 errors, 0 lost events, no sampling gap (including the trailing interval) and RSS growth ≤128 MiB per container. Commit the live raw file and the final report only after that evaluation. The run does not prove anything until it completes, and even then it is a 6 h confirmation on the dev host, not the formal seven-day RC gate.
-
-does not prove: a completed 6 h run until the final evaluation passes; production stability or a dedicated-host result.
+does not prove: production stability, a dedicated-host result, or the formal seven-day RC soak gate; it is a 6 h confirmation on the dev laptop.
 
 ## Seven-day soak — RC release gate
 

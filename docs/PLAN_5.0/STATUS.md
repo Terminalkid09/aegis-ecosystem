@@ -1420,6 +1420,15 @@ check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_bench_ingest_sc
 evidence: `docs/benchmarks/5.0/soak-7d.md`, failed raw files; live `raw/soak-6h/soak-2026-12-19-6h3.jsonl` untracked until complete
 notes: Host suspended ~12 h after last sample 20:24:46 UTC (18/12); old runner did not include the trailing gap (`max_gap_s=0`, `continuity_gaps_s=[]`) or reject elapsed overrun. Fix closes the gap to end time, checks elapsed vs requested duration and reports `sample_interval_s`; tests cover trailing gap/overrun/early exit. Rerun started 09:35:02 UTC (tag `2026-12-19-6h3`, expected ~15:35 UTC, no automatic notification); AC lid-close action temporarily 0, original 2, restore with elevated `.tmp/restore_lid.ps1` after the run (`AegisRestoreLid` task not registered). Final evaluation/raw commit pending; formal 7-day soak unchanged.
 
+### [WS-Q] Q1 — 6 h soak 2026-12-19-6h3 passed (confirmation only)
+date: 2026-12-19
+branch: 5.0/integration-w3-w4
+pr: none
+changed: `docs/benchmarks/5.0/raw/soak-6h/soak-2026-12-19-6h3.jsonl`, `docs/benchmarks/5.0/raw/soak-6h/soak-2026-12-19-6h3.json`, `docs/benchmarks/5.0/soak-7d.md`, `docs/benchmarks/5.0/consumption.md`, `docs/benchmarks/5.0/index.md`, `docs/benchmarks/5.0/kubernetes-vs-compose.md`, `docs/PLAN_5.0/W3-W9-action-plan.md`
+check: `scripts/soak_7d.py` final report -> `passed=true`, `failures=[]`; 20 agents, 71 samples, `started_at=2026-12-19T09:34:54.118354+00:00`, `finished_at=2026-12-19T15:34:56.169830+00:00`, `elapsed_s=21602.0`, `monotonic_elapsed_s=21602.0`, `max_gap_s=0.0`, `sleep_guard=true`, `require_continuous=true`; `accepted=heartbeat=reports=210116`, `duplicates=0`, `enroll_fail=0`, `errors=0`, `lost_before=0`, `lost_after=0`, `lost_delta=0`, `health_failures=0`; all 71 samples `healthy=true`, `lost=0`; `rss_growth_mb` max 29.95 MB (Redis), Brain +25.0 MB (max RSS 157,915,545 B), limit 128.0 MB; stack RSS first sample 413.9 MB, per-container max sum 496.5 MB, max sample sum 486.1 MB; health after run `GET /api/v1/health` 200; elevated `.tmp/restore_lid.ps1` -> `ACSettingIndex=2`
+evidence: `docs/benchmarks/5.0/soak-7d.md`, `raw/soak-6h/soak-2026-12-19-6h3.json`, `raw/soak-6h/soak-2026-12-19-6h3.jsonl`
+notes: 6 h confirmation on the dev laptop with the tuned stack; proves no sampling gap, 0 errors/lost events, bounded RSS growth under soak load. It is not the formal 7-day RC gate and not a dedicated-host result; the 7-day soak remains not executed. Kraken optional components stayed off in the 10-container stack; stack RSS includes the 20-agent soak load, not idle.
+
 ### [WS-N] N9 — Firewall & DNS policy console page: done (keyboard test with fixtures, live read-only API check)
 date: 2026-12-19
 branch: 5.0/integration-w3-w4

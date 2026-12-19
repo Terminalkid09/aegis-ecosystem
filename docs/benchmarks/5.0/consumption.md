@@ -249,6 +249,28 @@ real Docker daemon or systemd boot:
   service; needs an elevated clean Windows host). Production signing (P4) is
   still blocked on operator secrets.
 
+### 6 h soak RSS observation (2026-12-19, tag `2026-12-19-6h3`, passed)
+
+The 6 h confirmation soak ran on the tuned `aegis-w3` stack (10 containers,
+Kraken optional components off) with 20 simulated agents; it is **not idle**.
+Raw: `raw/soak-6h/soak-2026-12-19-6h3.json` and `.jsonl` (71 samples).
+
+| Quantity | Value |
+|---|---:|
+| Stack RSS first sample (sum) | 413.9 MB decimal (394.7 MiB) |
+| Stack RSS per-container maximum sum | 496.5 MB decimal (473.5 MiB) |
+| Highest single contemporaneous sample sum | 486.1 MB decimal (463.6 MiB) |
+| Brain RSS first → max | 131,701,145 → 157,915,545 B (125.6 → 150.6 MiB; +25.0 MB) |
+| Largest per-container growth | Redis +29.95 MB; PostgreSQL +16.18 MB; Kraken control +6.73 MB; others ≤0.33 MB |
+| RSS growth limit per container | 128.0 MB (`max_rss_growth_mb` in report; measured values in `rss_growth_mb`) |
+| Result | `passed=true`, errors 0, lost 0, health failures 0, max gap 0.0 s, 210,116 accepted/heartbeat/reports |
+
+This confirms bounded growth under 6 h of soak load and stays below the
+≤800 MB target, but it is not a quiet-host idle measurement and the 496.5 MB
+figure includes cache growth from the 20-agent run. The earlier 373.58 MiB
+idle pair remains the idle claim. No further tuning was applied during the
+soak; any further reduction must be measured against this same-load run.
+
 ### Still open after this closure
 
 - This is still a dev laptop, not a dedicated quiet host; after-sample

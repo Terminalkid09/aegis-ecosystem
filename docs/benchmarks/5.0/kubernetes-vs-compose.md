@@ -30,8 +30,11 @@ configuration, and keep a separate Docker-only bundle for smaller customers?
   PostgreSQL/Redis, `pg_stat_statements`).
 - Current single-host Compose stack: 10 containers, idle max **373.58 MiB** /
   **2.682% one-core** after tuning (before/after pair in `consumption.md`).
-  Background: the 6 h confirmation soak is running; its final consumption is
-  recorded separately when it completes.
+  The 6 h confirmation soak `2026-12-19-6h3` **passed** (71 samples, 0 errors,
+  0 lost events, 0 health failures, 20 agents, 210,116 accepted events): stack
+  RSS 413.9 MB decimal first sample, 496.5 MB per-container maximum sum
+  (473.5 MiB), below the 800 MB target; this ran under soak load, not idle.
+  It is not a dedicated-host capacity measurement.
 - Current root `docker-compose.yml` pins `container_name` for `aegis-brain`
   and runs one Brain container. It is a single-node deployment, not a
   horizontally scaled topology.
