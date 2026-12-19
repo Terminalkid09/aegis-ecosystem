@@ -33,6 +33,7 @@ const Kraken         = lazy(() => import('@/components/pages/Kraken'))
 const YaraManager    = lazy(() => import('@/components/pages/YaraManager'))
 const SettingsPage   = lazy(() => import('@/components/pages/SettingsPage'))
 const UsersPage      = lazy(() => import('@/components/pages/UsersPage'))
+const NetworkPolicy  = lazy(() => import('@/components/pages/NetworkPolicy'))
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -160,6 +161,7 @@ function AppShell() {
     timeline:   <Timeline />,
     coverage:   <AttackCoverage />,
     suppressions: <Suppressions />,
+    policy:     <NetworkPolicy />,
     kraken:     <Kraken />,
     yara:       <YaraManager />,
     settings:   <SettingsPage />,

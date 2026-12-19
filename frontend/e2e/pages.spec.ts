@@ -33,6 +33,7 @@ const PAGES: { id: string; label: string }[] = [
   { id: 'timeline', label: 'Timeline' },
   { id: 'coverage', label: 'ATT&CK Coverage' },
   { id: 'suppressions', label: 'Suppressions' },
+  { id: 'policy', label: 'Firewall & DNS' },
   { id: 'kraken', label: 'Kraken' },
   { id: 'yara', label: 'YARA & FIM' },
   { id: 'settings', label: 'Settings' },

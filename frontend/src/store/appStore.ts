@@ -24,6 +24,7 @@ export type Page =
   | 'yara'
   | 'settings'
   | 'users'
+  | 'policy'
 
 interface User {
   id: number

@@ -328,4 +328,78 @@ export const rulesAPI = {
   deleteRule: (id: number) => apiClient.delete(`/rules/${id}`),
 }
 
+// ─── Network policy (firewall + DNS rules) and observed flows ───────────────
+export interface PolicyRule {
+  id: string
+  created_by?: string
+  created_at?: string
+  updated_at?: string
+  action: string
+  selector: string
+  value: string
+  match?: Record<string, unknown>
+  ttl_s: number
+  scope: string
+  reason: string
+  incident_id?: string | null
+  ticket_ref?: string | null
+  state: string
+  provider: string
+  target_type?: string | null
+  target?: string | null
+  force_shared_ip?: boolean
+  approved_by?: string | null
+  applied_at?: string | null
+  expires_at?: string | null
+  last_error?: string | null
+}
+
+export interface PolicyDevice {
+  device_id: string
+  status: string
+  applied_ruleset_hash?: string | null
+  detail?: string | null
+  command?: string | null
+  updated_at?: string | null
+  confirmed_at?: string | null
+}
+
+export interface FlowRecord {
+  id: number
+  agent_id?: string | null
+  exporter?: string | null
+  flow_id?: string | null
+  timestamp?: string | null
+  src_ip?: string
+  src_port?: number | null
+  dst_ip?: string
+  dst_port?: number | null
+  flow_proto?: string | null
+  direction?: string | null
+  flow_state?: string | null
+  flow_bytes?: number | null
+  flow_packets?: number | null
+  owner_process?: string | null
+  dns_qname?: string | null
+  flow_sensor?: string | null
+  flow_truncated?: boolean
+}
+
+export const policyAPI = {
+  listRules: (params: { state?: string; provider?: string } = {}) =>
+    apiClient.get('/policy/rules', { params }),
+  createRule: (payload: Record<string, unknown>) =>
+    apiClient.post('/policy/rules', payload),
+  approve: (id: string) => apiClient.post(`/policy/rules/${id}/approve`),
+  dryRun: (id: string) => apiClient.post(`/policy/rules/${id}/dry-run`),
+  apply: (id: string) => apiClient.post(`/policy/rules/${id}/apply`),
+  rollback: (id: string) => apiClient.post(`/policy/rules/${id}/rollback`),
+  devices: (id: string) => apiClient.get(`/policy/rules/${id}/devices`),
+}
+
+export const flowsAPI = {
+  list: (params: { hours?: number; limit?: number; src_ip?: string; dst_ip?: string; flow_sensor?: string } = {}) =>
+    apiClient.get('/flows', { params }),
+}
+
 export default apiClient
