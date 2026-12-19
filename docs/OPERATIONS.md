@@ -453,8 +453,14 @@ ranges; a bare ASN block needs the audited `force_shared_ip=true` override.
 Providers: `nftables` (Brain host), `pfsense` and `aws_sg` (mocked contract
 tests only; live endpoints/credentials are operator input), `dns_sinkhole`
 (dnsmasq), and `aegis_agent` (device applier over the command channel).
-Evidence: `docs/benchmarks/5.0/network-policy.md` (WS-N PR #37); live device
-apply on Linux/Windows is named open there.
+Console: the **Firewall & DNS** page (route `policy`, sidebar MANAGE) exposes
+the same flow for rules, dry-run output, per-device delivery status and
+observed flows/DNS names with rule prefill; proposing needs `rules`,
+approve/apply/rollback need `manage` (admin). See
+`docs/benchmarks/5.0/network-policy.md` §2.8 for fields and permissions.
+Evidence: `docs/benchmarks/5.0/network-policy.md` (WS-N PR #37); live
+device apply on Linux and Windows is recorded in §2.6, while pfSense/AWS
+remain mocked contract tests.
 
 ### 13.3 New 5.0 metrics
 

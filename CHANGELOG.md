@@ -16,6 +16,12 @@ the tag audit and the release policy.
 
 ### Added
 
+- The console now has a dedicated **Firewall & DNS** page for network policy:
+  propose block/allow/sinkhole rules with TTL, reason, selector, scope,
+  provider, target and match fields (source/destination CIDR, protocol, source
+  and destination ports); admins can approve, dry-run, apply and roll back a
+  rule, see per-device delivery status, inspect flows and DNS names reported
+  by agents, and prefill a rule from a flow or domain.
 - `KERNEL_MODULE_CHANGE` is a new host-level event: the Linux agent reads
   `/proc/modules` every 30 seconds, keeps the first read as the baseline, and
   emits one event per module added or removed. It carries `module_name`,
@@ -50,6 +56,11 @@ the tag audit and the release policy.
 
 ### Changed
 
+- The Brain runs one worker by default and the anomaly detector uses
+  pure-Python statistics instead of numpy. On the lab host the idle stack
+  dropped from 536.59 to 373.58 MiB and from 3.624% to 2.682% of one CPU core.
+  High-throughput deployments can raise `BRAIN_WORKERS` and measure against
+  the 100x5000 load gate.
 - A failed eBPF start is no longer a healthy sensor with zero events: the agent
   logs one warning, increments `sensor_start_failures`, records `last_error` in
   the sensor payload and reports `sensor_mode=fallback`. On Windows the mode is
@@ -64,6 +75,10 @@ the tag audit and the release policy.
 
 ### Fixed
 
+- The soak evidence runner now detects a missing trailing sample (for example
+  after a laptop suspend) and rejects a run whose elapsed time does not match
+  the requested duration. The ingest benchmark now fails when achieved
+  throughput is below target (default 98%) instead of passing on partial load.
 - Windows network scans classified every refused TCP port as `unknown`. Go's
   `syscall.ECONNREFUSED` is the pseudo-errno `536870934`, while the Winsock
   stack reports `10061`; the classifier now matches both numeric values (and

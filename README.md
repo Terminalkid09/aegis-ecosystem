@@ -162,12 +162,13 @@ is [`docs/benchmarks/5.0/index.md`](docs/benchmarks/5.0/index.md).
 | Agent idle CPU | before/after measured on the lab Windows host | [`benchmarks/5.0/agent-idle-cpu.md`](docs/benchmarks/5.0/agent-idle-cpu.md) |
 | UI audit, tokens, bundle and first paint | raw-hex gate 0; contrast 38 pairs WCAG AA; largest gzip chunk 114.33 kB; FCP 344 ms -> 76 ms (local lab) | [`benchmarks/5.0/ui-audit.md`](docs/benchmarks/5.0/ui-audit.md) |
 | Persistence contracts (static) | `scripts/persistence_check.py` PASS; live reboot remains a gate | `scripts/persistence_check.py` |
-| Network policy | provider evidence; mocked providers labelled mocked, live device apply open | `docs/benchmarks/5.0/network-policy.md` (WS-N PR #37) |
+| Network policy | rule lifecycle API and Firewall & DNS console page; provider evidence (live Linux/Windows device apply, pfSense/AWS mocked) | [`benchmarks/5.0/network-policy.md`](docs/benchmarks/5.0/network-policy.md) |
 | Kraken lab | single-host scenario/profile evidence; multi-host design only | `docs/benchmarks/5.0/kraken-lab.md` (WS-K PR #39) |
 
 Not verified locally: hosted CI/tag workflow, bare-metal Linux, Windows Server
-live, macOS live, multi-host PostgreSQL/Redis failover, and live device policy
-apply. These are release gates or operator inputs, not claims. See
+live, macOS live, multi-host PostgreSQL/Redis failover, live pfSense/AWS policy
+endpoints, and a packet-level Windows policy drop from a second physical host.
+These are release gates or operator inputs, not claims. See
 [Production validation](docs/PRODUCTION_VALIDATION.md) and
 [Release policy](docs/RELEASE_POLICY.md).
 

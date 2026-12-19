@@ -209,3 +209,10 @@ override is honoured).
   when an inline detail opens.
 - `npx oxlint` -> 0 warnings, 0 errors (49 files); `npx tsc -b` -> exit 0;
   `npm run build` -> exit 0.
+
+### Wave 5 — Firewall & DNS policy screen (2026-12-19)
+
+- Added the missing dedicated **Firewall & DNS** console screen (`NetworkPolicy.tsx`, route `policy`, sidebar MANAGE) for network policy rules and observed flows/DNS: rule proposal with action/selector/value/scope/provider/target/match CIDR/proto/ports/TTL/reason/incident/ticket/shared-IP override; keyboard rule table with detail, dry-run output, device status and approve/apply/rollback (admin); flows/DNS table from `GET /api/v1/flows` with filters and Dst/Src/DNS prefill. See `network-policy.md` §2.8 for the full field and permission list.
+- Keyboard path follows the U6 pattern (`useRovingList`, Enter/Esc, focus kept on the row); `e2e/pages.spec.ts` and `e2e/keyboard.spec.ts` include the new screen. Focused Playwright run -> **2 passed** (setup + network policy path); full keyboard suite not re-run.
+- Checks: `npm run lint` 0 warnings / 0 errors (50 files), `npx tsc -b` exit 0, `npm run build` exit 0; `NetworkPolicy` lazy chunk 26.94 kB raw / 6.73 kB gzip; no chunk above 250 kB gzip (largest `DashboardOverview` 114.56 kB gzip, entry 82.73 kB gzip).
+- Live read-only check against the `aegis-w3` Brain in headless Chromium: real login, policy rules 200 `[]`, flows 200 count 100, 0 console/page errors, screenshot inspected. Live browser rule creation/apply was not exercised on the soak stack; the API/device lifecycle is covered by Brain tests and §2.6 evidence.

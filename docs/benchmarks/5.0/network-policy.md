@@ -481,6 +481,19 @@ rule was removed.
 | `aegis_agent` device Linux | `n7-linux-lab` container: apply, nft rule, blocked TCP, rollback restored | real |
 | `aegis_agent` device Windows | `n8-windows-lab` host: apply/rollback, `Get-NetFirewallRule` Block + remote address | real at firewall-rule level; second-host packet drop not measured (mirrored WSL loopback) |
 
-Open limits: N3 live endpoints/credentials; Unbound/RPZ not implemented (dnsmasq only per
-brief); the frontend triage action is a WS-U item (contract only here); `capture_sessions`
-commands are queued/acked in tests, no live packet capture from an agent was run.
+### 2.8 Firewall & DNS console page (2026-12-19)
+
+Branch: `5.0/integration-w3-w4` (local integration branch). The console now has a dedicated **Firewall & DNS** page (route `policy`, sidebar under MANAGE, `frontend/src/components/pages/NetworkPolicy.tsx`).
+
+- Rule form fields: `action` (block/allow/sinkhole), `selector` (ip/cidr/asn/domain/domain_suffix), `value`, `scope` (ingress/egress/both), `provider` (aegis_agent/dns_sinkhole/nftables/pfsense/aws_sg), `target_type` + `target` for `aegis_agent`, match fields `src_cidr`, `dst_cidr`, `proto`, `src_ports`, `dst_ports`, `ttl_s` (60–604800), `reason` (min 8 chars), optional `incident_id` / `ticket_ref`, and the audited `force_shared_ip` override. Provider changes adjust the defaults (dns_sinkhole selects sinkhole/domain/both; aws_sg selects allow) and the UI states the provider constraints.
+- Rule actions: propose (`PermissionGate` perm `rules`: analyst/admin), list with roving keyboard rows (arrows/Home/End, Enter opens details, Esc closes), dry-run output shown as literal text, device delivery status per rule (`/policy/rules/{id}/devices`), and approve/apply/rollback gated by `manage` (admin). Labels and error messages are explicit for missing target, short reason, TTL range and invalid ports.
+- Flows & DNS panel: `GET /api/v1/flows?hours=&limit=&src_ip=&dst_ip=` renders the agent/exporter `NETWORK_FLOW` records (5-tuple, proto/state, bytes/packets, owner process, `dns_qname` when present, sensor/direction, truncated flag). Buttons **Dst / Src / DNS** prefill a block rule from the flow's destination or source IP/port/proto, or a DNS sinkhole rule from `dns_qname`. Filters are window hours, source IP and destination IP. If no `dns_qname` is present, the DNS button is not shown; the panel states that DNS names appear when the agent or exporter provides them.
+- API client additions: `policyAPI` (`listRules/createRule/approve/dryRun/apply/rollback/devices`) and `flowsAPI.list` in `frontend/src/services/api.ts`; `'policy'` added to the `Page` union, lazy import and `PAGE_MAP` in `App.tsx`, sidebar item in `Sidebar.tsx`.
+
+Checks run on 2026-12-19:
+- `cd frontend && npm run lint` -> 0 warnings, 0 errors (50 files); `npx tsc -b` -> exit 0; `npm run build` -> exit 0 (`NetworkPolicy` chunk 26.94 kB raw / 6.73 kB gzip).
+- Playwright keyboard spec `e2e/keyboard.spec.ts -g "network policy"` (Vite dev server proxied to the real `aegis-w3` Brain at `127.0.0.1:18000`; real login, policy/flows routes fulfilled with fixtures as the existing keyboard suite does) -> **2 passed** (setup + path): arrows move focus, Enter opens rule detail, device shows `applied`, Esc closes, flows table shows `ads.example`.
+- Live read-only browser check against real `aegis-w3` data (headless Chromium, logged-in storage state): `GET /api/v1/policy/rules` 200 `[]`; `GET /api/v1/flows?hours=24&limit=100` 200 with `count=100`; heading renders, 0 console/page errors; screenshot inspected. No rule was created or applied on the soak stack to avoid changing it.
+- E2E page/keyboard lists updated (`e2e/pages.spec.ts`, `e2e/keyboard.spec.ts`).
+
+Open limits: N3 live pfsense/AWS endpoints and credentials; Unbound/RPZ not implemented (dnsmasq only per brief); no live browser-driven propose/approve/apply/rollback against real Postgres/agents yet (the backend lifecycle is covered by Brain tests and the live device checks in §2.6); `capture_sessions` commands are queued/acked in tests, no live packet capture from an agent was run; DNS qname display depends on producer data and was empty in the fetched live flow rows.

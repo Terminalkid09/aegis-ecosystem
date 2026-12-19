@@ -278,6 +278,33 @@ Tasks:
   PostgreSQL/Redis, and the 60-minute wall-clock window; the dev host is
   running the 6 h confirmation soak and must not take load.
 
+**Status update 2026-12-19 (Wave 5 continuation on `5.0/integration-w3-w4`):**
+
+- **Exploratory ramp (not the gate):** 20 hosts, 1 min per stage on the dev
+  host before the 6 h soak (09:06:59–09:13:06 UTC): 200 ev/s -> 199.98
+  (99.99%), 500 -> 433.10 (86.62%), 1000 -> 394.93 (39.49%), 2000 -> 413.59
+  (20.68%); 0 HTTP errors; p95 456/598/617/620 ms; p99 up to 3071 ms. Raw
+  `docs/benchmarks/5.0/raw/scale-ramp-2026-12-19/` (pre-efficiency config:
+  Brain 2 workers, numpy path).
+- **Measured bottleneck:** Brain CPU max **101.82%** of one core (Compose cap
+  1.0; mean 55.398%), Postgres max 23.87% one-core (DB +14.86 MB, xact_commit
+  86,119 / rollback 86,058, deadlocks 0), Redis max 13.32% one-core (used
+  max 35,480,032 B, evictions 0); `pg_stat_statements` not installed; 37
+  observer samples, 0 health/source errors. Stack saturates at ~400 ev/s;
+  the bottleneck is Brain CPU, not PostgreSQL or Redis.
+- **Harness gate:** added `--min-achieved-ratio` (default 0.98) to
+  `scripts/bench_ingest.py`; sustained run fails with `achieved X% of target
+  throughput` below target; test added. Ramp stage JSONs predate this gate
+  (`rc=0` is not a pass). Focused tool tests: 13 passed (9 bench + 4 soak).
+- **S1/S2/S4 still not triggered:** Postgres and Redis are not the measured
+  bottleneck; Kubernetes is not needed. Next: measure the final Brain
+  configuration (the 2026-12-19 efficiency tuning set 1 worker/no numpy for
+  idle cost), choose the production Brain worker/CPU budget from a new ramp,
+  expose `aegis_events_lost_total`/`aegis_queue_depth` or make the gate fail
+  closed when absent, then run the 60-minute 100x5000 gate on a dedicated
+  host with managed PostgreSQL/Redis and `pg_stat_statements`. S3 failover
+  remains blocked on 2+ hosts/managed services; restore half passed locally.
+
 ## 6. Wave 6 — UEBA, statistical and explainable
 
 Goal: add behavioural detection without a black box, and measure it on a real
@@ -309,6 +336,37 @@ Tasks:
   checksum, per-host/day FP/FN, label distribution and misses list. Keep the
   lab corpus result labelled lab-only. No production detection-rate claim
   without the real corpus.
+
+**Public dataset options (2026-12-19, operator asked for alternatives to own data):**
+
+1. **LANL Comprehensive Multi-Source Cyber-Security Events** (closest to the
+   UEBA need): 58 consecutive days, 1,648,275,307 events, 12,425 users, 17,684
+   computers, 62,974 processes; de-identified auth, process start/stop, DNS,
+   network flows and red-team ground-truth labels; files `auth.txt.gz` 7.2G,
+   `proc.txt.gz` 2.2G, `flows.txt.gz` 1.1G, `dns.txt.gz` 177M,
+   `redteam.txt.gz` 4.8K; license **CC0**; cite Kent 2015, DOI
+   `10.17021/1179829`; page `https://csr.lanl.gov/data/cyber1`. This is a real
+   multi-source dataset with attack labels, suitable for first-seen process,
+   DNS/TCP rate and login-time baselines after mapping to the UEBA schema.
+2. **OTRF / Security Datasets (Mordor)**: replayable JSON security events
+   mapped to ATT&CK techniques and platforms, **MIT** license; source
+   `https://github.com/OTRF/Security-Datasets` and
+   `https://securitydatasets.com`. Good for labelled adversarial process and
+   network events; not a longitudinal per-host benign baseline.
+3. **sbousseaden/EVTX-ATTACK-SAMPLES**: Windows EVTX samples mapped to ATT&CK
+   tactics, **GPL-3.0**; source
+   `https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES`. Useful for EVTX
+   parsing/detection checks; attack-only, no benign baseline, and GPL-3.0
+   must be reviewed before any redistribution or repository inclusion.
+
+Any chosen dataset must be downloaded outside the git tree, pinned by SHA-256
+and license in the evidence manifest, and labelled **public dataset** (not the
+customer's production baseline). The operator must still either provide an
+export of their own hosts (see U0 format) for a customer-production claim, or
+explicitly accept the public dataset as the 5.0 evaluation corpus. If the
+operator has no data, LANL CC0 is the first candidate (start with `proc`,
+`flows`, `dns` and `redteam`; `auth` is large) and OTRF MIT is the lighter
+second candidate for labelled attacks.
 
 ## 7. Wave 7 — Kraken ultra-configurable honeypot and lab
 
@@ -572,3 +630,33 @@ Checkpoints:
     `go test -count=1 ./...` exit 0; frontend lint/tsc/build exit 0. Soak
     latest sample 18:11:59 UTC: healthy, 43510 accepted/heartbeat/reports,
     0 errors, 0 lost; final pending (~22:59 UTC).
+- **2026-12-19 — Soak failure/fix/rerun, ramp, efficiency, UAC checks and policy UI (`5.0/integration-w3-w4`):**
+  - Attempt `2026-12-18-6h2` failed: host suspended ~12 h after last sample
+    20:24:46 UTC; report `passed=false`, `elapsed_s=56386.7` vs 21600,
+    `errors=20`, 42 samples, `lost_delta=0`, `health_failures=0`; raw committed.
+    `scripts/soak_7d.py` closes the trailing gap and checks elapsed vs
+    requested; tests pass (13 tool tests incl. bench). Rerun `2026-12-19-6h3`
+    started 09:35:02 UTC, healthy at 09:45:14 UTC (lost 0), live raw untracked
+    until final evaluation (~15:35 UTC); no auto notification; lid AC restored
+    after run with elevated `.tmp/restore_lid.ps1` (currently 0, original 2).
+  - 20-host exploratory ramp: achieved 199.98/433.10/394.93/413.59 ev/s at
+    200/500/1000/2000; Brain CPU max 101.82% (1.0 cap), Postgres 23.87%,
+    Redis 13.32%; bottleneck Brain CPU; saturation ~400 ev/s; raw
+    `raw/scale-ramp-2026-12-19/`; added `--min-achieved-ratio` 0.98 gate.
+  - Idle tuning pair: 536.59 -> 373.58 MiB max, 3.624% -> 2.682% one-core
+    (host 0.453% -> 0.335%), Brain 279.60 -> 121.40 MiB; default
+    `BRAIN_WORKERS=1` + pure-Python anomaly engine; container anomaly test
+    passed; raw `raw/w5-efficiency-before.txt`/`-after.txt`; throughput on
+    final config not measured.
+  - UAC: ETW burst 50/50 created+exited, 50 PIDs, 301 events, 6503 ms
+    (raw `raw/etw-burst-2026-12-19.*`); test-signed MSI 5.0.0 upgrade over
+    4.3.0 `msiexec_exit=0`, exe version 5.0.0, service Running, identity
+    files preserved (raw `raw/w5-windows-msi-upgrade-2026-12-19.txt`).
+  - Firewall & DNS console page added (`NetworkPolicy.tsx`): rule proposal,
+    dry-run, approve/apply/rollback (admin), device status, flows/DNS table
+    with Dst/Src/DNS prefill; lint 0/0 (50 files), tsc/bld exit 0, Playwright
+    policy keyboard test 2 passed (setup + path), live read-only API check
+    rules `[]`, flows count 100, 0 errors; docs `network-policy.md` §2.8 and
+    `ui-audit.md` updated.
+  - Battery estimate and UEBA public dataset options recorded (`consumption.md`,
+    above §6); 1 h unplug and operator corpus authorization remain open.

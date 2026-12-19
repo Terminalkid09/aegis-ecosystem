@@ -23,16 +23,16 @@ Rules:
 | WS-K | 7 | 0 | — | 2026-12-17 |
 | WS-R | 9 | 0 | — | 2026-12-13 |
 | WS-L | 7 | 0 | — | 2026-12-12 |
-| WS-U | 6 | 0 | — | 2026-12-17 |
+| WS-U | 6 | 0 | — | 2026-12-19 |
 | WS-DT | 6 | 0 | 0 | 2026-12-17 |
 | WS-SA | 7 | 0 | 0 | 2026-12-18 |
 | WS-SK | 7 | 0 | 0 | 2026-12-18 |
-| WS-N | 7 | 0 | 2 | 2026-12-16 |
+| WS-N | 7 | 0 | 2 | 2026-12-19 |
 | WS-H | 6 | 0 | — | 2026-12-16 |
-| WS-P | 5 | 1 | 2 | 2026-12-18 |
+| WS-P | 5 | 1 | 2 | 2026-12-19 |
 | WS-D | 7 | 0 | — | 2026-12-17 |
 | WS-C | 5 | 0 | 0 | 2026-12-18 |
-| WS-Q | 5 | 2 | 1 | 2026-12-18 |
+| WS-Q | 5 | 2 | 1 | 2026-12-19 |
 | WS-GK | 0 | — | — | — |
 
 Counts are the numbered tasks in each brief; `—` means the stream has no numbered
@@ -1384,3 +1384,49 @@ changed: `scripts/tests/restore_drill_disposable.sh` (new), `docs/benchmarks/5.0
 check: `bash -n scripts/tests/restore_drill_disposable.sh` -> exit 0; `bash scripts/tests/restore_drill_disposable.sh --tag 2026-12-18` -> exit 0; `PASS: backup/restore round-trip restored the probe row`; `PASS: encrypted backup/restore drill (DB restored; PKI restored)`; evidence JSON `database_encrypted_restore: passed`, `pki_encrypted_restore: passed`, `disposable_targets: true`, `passed: true`
 evidence: `docs/benchmarks/5.0/raw/q4-restore-drill-2026-12-18.txt`, `docs/benchmarks/5.0/raw/q4-dr-drill-2026-12-18.json`
 notes: One tracked command reproduces the disposable restore drill. It still does not prove multi-host failover or RTO/RPO; those stay blocked on 2+ hosts and managed PostgreSQL/Redis.
+
+### [Wave 4] E2/E5 — idle tuning pair: Brain 1 worker and pure-Python anomaly: done (dev-host pair; throughput on final config not measured)
+date: 2026-12-19
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch; PR #50 remains the Wave 3 base)
+changed: `aegis-brain/app/services/anomaly_engine.py`, `docker-compose.yml` (`BRAIN_WORKERS:-1`), `.env.example` (`BRAIN_WORKERS=1`), `docs/benchmarks/5.0/consumption.md`, `raw/w5-efficiency-before.txt`, `raw/w5-efficiency-after.txt`
+check: same 10-container 60 s cgroup pair on `aegis-w3`: memory max 536.59 -> 373.58 MiB; CPU 3.624% -> 2.682% one-core / 0.453% -> 0.335% host; Brain 279.60 -> 121.40 MiB; container `pytest tests/test_telemetry.py::test_anomaly_detection_creates_alert -q` -> 1 passed; recreated Brain command `--workers 1`, health 200
+evidence: `docs/benchmarks/5.0/consumption.md` (2026-12-19 section), `raw/w5-efficiency-before.txt`, `raw/w5-efficiency-after.txt`
+notes: Removed numpy from the anomaly detector (pure Python statistics) and set the compose default to one Brain worker; supersedes the earlier `BRAIN_WORKERS=2` setting. The exploratory ramp ran before this pair (`scale-100x5000.md`): this proves lower idle consumption, not ingest throughput; the production worker/CPU budget for 100x5000 must be measured on the final configuration.
+
+### [Wave 5] S0 — exploratory 20-host ramp and achieved-ratio gate: done exploratory (official 60-minute gate still not executed)
+date: 2026-12-19
+branch: 5.0/integration-w3-w4
+pr: none
+changed: `scripts/bench_ingest.py` (`--min-achieved-ratio`, default 0.98), `scripts/tests/test_bench_ingest_scale.py`, `docs/benchmarks/5.0/scale-100x5000.md`, raw `docs/benchmarks/5.0/raw/scale-ramp-2026-12-19/`
+check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_bench_ingest_scale.py scripts/tests/test_soak_7d.py -q` -> 13 passed (9 bench + 4 soak); ramp driver `.tmp/run_scale_ramp.py` with 20 hosts and 1 min stages -> achieved 199.98 / 433.10 / 394.93 / 413.59 ev/s at targets 200 / 500 / 1000 / 2000; 0 HTTP errors
+evidence: `docs/benchmarks/5.0/scale-100x5000.md`, `raw/scale-ramp-2026-12-19/{bench-200,bench-500,bench-1000,bench-2000,ramp-summary,observe.summary}.json`, `observe.jsonl`
+notes: 37 observer samples, 0 health/source errors: Brain CPU max 101.82% (Compose 1.0 cap), Postgres max 23.87% one-core (size +14.86 MB, xact_commit 86,119 / rollback 86,058, deadlocks 0), Redis max 13.32% one-core (used max 35,480,032 B, evictions 0), `pg_stat_statements` not_installed. Saturation ~400 ev/s; bottleneck is Brain CPU, not DB/Redis. Ramp ran before the efficiency tuning and before the ratio gate; its stage JSONs carry `rc=0` but are not a pass. `aegis_events_lost_total` and `aegis_queue_depth` are absent from `/metrics` (checked 2026-12-19, 0 series) -> expose 0 or fail closed before the official gate. S1/S2/S4 not triggered; official 60 min 100x5000 still needs dedicated host, managed PG/Redis, `pg_stat_statements`, final-config throughput.
+
+### [WS-Q] Q1 — 6 h soak 2026-12-18-6h2 failed, runner gap/elapsed fix, rerun 2026-12-19-6h3 running
+date: 2026-12-19
+branch: 5.0/integration-w3-w4
+pr: none
+changed: `scripts/soak_7d.py`, `scripts/tests/test_soak_7d.py`, `docs/benchmarks/5.0/soak-7d.md`, `raw/soak-6h/soak-2026-12-18-6h2.json`, `raw/soak-6h/soak-2026-12-18-6h2.jsonl`
+check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_bench_ingest_scale.py scripts/tests/test_soak_7d.py -q` -> 13 passed; failed report read: `passed=false`, `elapsed_s=56386.7` vs `requested_duration_s=21600`, `samples=42`, `errors=20`, `failures=["HTTP errors: 20"]`, `lost_delta=0`, `health_failures=0`; rerun samples at 09:35:02 / 09:40:08 / 09:45:14 UTC healthy true, lost 0
+evidence: `docs/benchmarks/5.0/soak-7d.md`, failed raw files; live `raw/soak-6h/soak-2026-12-19-6h3.jsonl` untracked until complete
+notes: Host suspended ~12 h after last sample 20:24:46 UTC (18/12); old runner did not include the trailing gap (`max_gap_s=0`, `continuity_gaps_s=[]`) or reject elapsed overrun. Fix closes the gap to end time, checks elapsed vs requested duration and reports `sample_interval_s`; tests cover trailing gap/overrun/early exit. Rerun started 09:35:02 UTC (tag `2026-12-19-6h3`, expected ~15:35 UTC, no automatic notification); AC lid-close action temporarily 0, original 2, restore with elevated `.tmp/restore_lid.ps1` after the run (`AegisRestoreLid` task not registered). Final evaluation/raw commit pending; formal 7-day soak unchanged.
+
+### [WS-N] N9 — Firewall & DNS policy console page: done (keyboard test with fixtures, live read-only API check)
+date: 2026-12-19
+branch: 5.0/integration-w3-w4
+pr: none
+changed: `frontend/src/components/pages/NetworkPolicy.tsx` (new), `frontend/src/services/api.ts` (`policyAPI`, `flowsAPI`, types), `frontend/src/store/appStore.ts`, `frontend/src/App.tsx`, `frontend/src/components/layout/Sidebar.tsx`, `frontend/e2e/pages.spec.ts`, `frontend/e2e/keyboard.spec.ts`, `docs/benchmarks/5.0/network-policy.md` §2.8, `docs/benchmarks/5.0/ui-audit.md`
+check: `cd frontend && npm run lint` -> 0 warnings, 0 errors (50 files); `npx tsc -b` -> exit 0; `npm run build` -> exit 0 (`NetworkPolicy` 26.94 kB raw / 6.73 kB gzip); Playwright `keyboard.spec.ts -g "network policy"` -> 2 passed (setup + path); live read-only Chromium check: `GET /api/v1/policy/rules` 200 `[]`, `GET /api/v1/flows?hours=24&limit=100` 200 count 100, 0 console/page errors
+evidence: `docs/benchmarks/5.0/network-policy.md` §2.8, `docs/benchmarks/5.0/ui-audit.md` (Wave 5 section)
+notes: Dedicated page with action/selector/value/scope/provider/target, src/dst CIDR, proto, src/dst ports, TTL, reason, incident/ticket, shared-IP override, dry-run, device status, approve/apply/rollback (admin), flows/DNS table and Dst/Src/DNS prefill. No live browser propose/apply/rollback was run against the soak stack (would mutate it); backend/device lifecycle remains covered by Brain tests and §2.6 live Linux/Windows checks. DNS qname is displayed when supplied by the flow producer and was empty in fetched live rows.
+
+### [WS-P] P5/P7 — elevated Windows ETW burst and MSI 5.0.0 upgrade: partial done (elevated host; clean-host uninstall/firewall group/first boot and production signing open)
+date: 2026-12-19
+branch: 5.0/integration-w3-w4
+pr: none
+changed: evidence `docs/benchmarks/5.0/raw/etw-burst-2026-12-19.txt`, `raw/etw-burst-2026-12-19.jsonl`, `raw/w5-windows-msi-upgrade-2026-12-19.txt`, `docs/benchmarks/5.0/s2-windows-etw-burst.md`, `docs/benchmarks/5.0/consumption.md`
+check: elevated UAC run on host MSI: ETW helper sha256 `981797a75c7f0610ad7a4a309bc36fb457ccd12b0af8414e98943a949a694ca4`, 50 `cmd.exe` created + 50 exited, 50 distinct PIDs, 301 events, 6503 ms; `msiexec /i dist/aegis-agent-5.0.0-x64.msi` (sha256 `7ad95bc2baff2fa96cb44eef56748e07d9a02270e16c2bef842f1336f68791be`) over 4.3.0 -> `msiexec_exit=0`, installed exe `-version` output 5.0.0, service Running after start, products `Aegis Agent 5.0.0` / `Aegis Suite 4.3.0`, identity files preserved under `C:\ProgramData\Aegis`
+evidence: raw files above; `docs/benchmarks/5.0/s2-windows-etw-burst.md` 2026-12-19 rerun
+does-not-prove: production-signed MSI (this build is test-signed), clean-host upgrade/uninstall/firewall group/real packaged first boot, fresh-runner upgrade from published 4.3.0 assets, active-ETW CPU overhead, Linux laptop battery.
+notes: The MSI upgrade preserved `secrets, agent.pid, device.crt, device.key, enroll.token, server.env` and other identity files; service was stopped after install and started successfully. ETW rerun confirms the 50/50 burst but does not measure sustained load or CPU overhead.
