@@ -385,6 +385,73 @@ export interface FlowRecord {
   flow_truncated?: boolean
 }
 
+export interface CaptureSession {
+  id: string
+  agent_id: string
+  iface: string
+  actor: string
+  reason: string
+  duration_s: number
+  max_bytes: number
+  max_packets: number
+  state: string
+  detail?: string | null
+  file_sha256?: string | null
+  file_bytes?: number | null
+  created_by: string
+  created_at?: string | null
+  updated_at?: string | null
+  completed_at?: string | null
+}
+
+export interface HoneytokenFile {
+  canary_id: string
+  agent_id: string
+  path: string
+  kind: string
+  sha256: string
+  decoy_username: string
+  state: string
+  mechanism: string
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface HoneytokenProposal {
+  type?: string
+  provider?: string
+  applyable?: boolean
+  reason?: string
+  effect?: string
+  rollback?: string
+  last_error?: string | null
+}
+
+export interface HoneytokenIncident {
+  id: number
+  canary_id: string
+  agent_id: string
+  alert_id?: number | null
+  severity?: string | null
+  scanner?: boolean
+  decoy_path?: string | null
+  access_mechanism?: string | null
+  access_process?: string | null
+  proposal?: HoneytokenProposal | null
+  containment_status?: string | null
+  containment_attempted?: boolean
+  policy_rule_id?: string | null
+  created_at?: string | null
+}
+
+export type OcsfSchema = {
+  ocsf_version?: string
+  product?: { vendor_name?: string; name?: string; version?: string }
+  mappings?: { source: string; target_class_uid: number; target_class_name: string; target_category: string; fields: string[] }[]
+  endpoints?: Record<string, string>
+  notes?: string
+}
+
 export const policyAPI = {
   listRules: (params: { state?: string; provider?: string } = {}) =>
     apiClient.get('/policy/rules', { params }),
@@ -395,11 +462,57 @@ export const policyAPI = {
   apply: (id: string) => apiClient.post(`/policy/rules/${id}/apply`),
   rollback: (id: string) => apiClient.post(`/policy/rules/${id}/rollback`),
   devices: (id: string) => apiClient.get(`/policy/rules/${id}/devices`),
+  listCaptures: (params: { agent_id?: string; state?: string; limit?: number } = {}) =>
+    apiClient.get<CaptureSession[]>('/policy/capture/sessions', { params }),
+  createCapture: (payload: {
+    agent_id: string; iface: string; reason: string; duration_s: number; max_bytes: number; max_packets: number
+  }) => apiClient.post<CaptureSession>('/policy/capture/sessions', payload),
+  stopCapture: (id: string) =>
+    apiClient.post<CaptureSession>(`/policy/capture/sessions/${encodeURIComponent(id)}/stop`),
 }
 
 export const flowsAPI = {
   list: (params: { hours?: number; limit?: number; src_ip?: string; dst_ip?: string; flow_sensor?: string } = {}) =>
     apiClient.get('/flows', { params }),
+}
+
+// ─── Honeytokens (decoys, distribution, incidents) ──────────────────────────
+export const honeytokenAPI = {
+  listFiles: (params: { agent_id?: string; state?: string } = {}) =>
+    apiClient.get<HoneytokenFile[]>('/honeytoken/files', { params }),
+  generate: (agentId: string, profile: 'windows' | 'linux') =>
+    apiClient.post<HoneytokenFile[]>(`/honeytoken/agents/${encodeURIComponent(agentId)}/generate`, { profile }),
+  distribute: (agentId: string, canaryIds?: string[]) =>
+    apiClient.post(`/honeytoken/agents/${encodeURIComponent(agentId)}/distribute`,
+      canaryIds && canaryIds.length ? { canary_ids: canaryIds } : {}),
+  requestInventory: (agentId: string) =>
+    apiClient.post(`/honeytoken/agents/${encodeURIComponent(agentId)}/inventory`),
+  retire: (canaryId: string) =>
+    apiClient.post<HoneytokenFile>(`/honeytoken/files/${encodeURIComponent(canaryId)}/retire`),
+  listIncidents: (params: { agent_id?: string; canary_id?: string } = {}) =>
+    apiClient.get<HoneytokenIncident[]>('/honeytoken/incidents', { params }),
+  containIncident: (incidentId: number) =>
+    apiClient.post<HoneytokenIncident>(`/honeytoken/incidents/${incidentId}/contain`),
+}
+
+// ─── OCSF export ────────────────────────────────────────────────────────────
+export interface OcsfEvent {
+  class_uid?: number
+  class_name?: string
+  time_dt?: string | null
+  time?: number | null
+  severity?: string | null
+  status?: string | null
+  finding_info?: { title?: string; uid?: string }
+  unmapped?: { aegis?: { hostname?: string | null; agent_id?: string } }
+}
+
+export const ocsfAPI = {
+  schema: () => apiClient.get<OcsfSchema>('/ocsf/schema'),
+  alerts: (params: { limit?: number; severity?: string; unresolved_only?: boolean } = {}) =>
+    apiClient.get<{ ocsf_version?: string; count?: number; events?: OcsfEvent[] }>('/ocsf/alerts', { params }),
+  downloadAlerts: (params: { limit?: number; severity?: string; unresolved_only?: boolean } = {}) =>
+    apiClient.get('/ocsf/alerts', { params: { ...params, download: true }, responseType: 'blob' }),
 }
 
 export default apiClient
