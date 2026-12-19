@@ -80,7 +80,7 @@ async def test_dns_sinkhole_rule_applies_and_rolls_back_via_api(
 
 @pytest.mark.asyncio
 async def test_capture_session_api_and_agent_upload(
-    client, admin_auth_headers, agent_auth_headers, test_agent, monkeypatch, tmp_path,
+    client, admin_auth_headers, user_auth_headers, agent_auth_headers, test_agent, monkeypatch, tmp_path,
 ):
     rc = redis.from_url(get_redis_url(), decode_responses=True)
     try:
@@ -130,3 +130,9 @@ async def test_capture_session_api_and_agent_upload(
     assert stop.status_code == 409  # already completed: refused, never half-stopped
     row = await client.get(f"/api/v1/policy/capture/sessions/{session['id']}", headers=admin_auth_headers)
     assert row.status_code == 200 and row.json()["state"] == "completed"
+    listed = await client.get(
+        f"/api/v1/policy/capture/sessions?agent_id={test_agent.agent_id}",
+        headers=user_auth_headers,
+    )
+    assert listed.status_code == 200
+    assert any(x["id"] == session["id"] for x in listed.json())

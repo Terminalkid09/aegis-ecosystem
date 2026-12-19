@@ -206,6 +206,27 @@ async def stop_capture(
     return _capture_out(session)
 
 
+@router.get("/capture/sessions")
+async def list_captures(
+    agent_id: Optional[str] = Query(None),
+    state: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(get_current_user),
+):
+    stmt = (
+        select(PolicyCaptureSession)
+        .order_by(PolicyCaptureSession.created_at.desc())
+        .limit(limit)
+    )
+    if agent_id:
+        stmt = stmt.where(PolicyCaptureSession.agent_id == agent_id)
+    if state:
+        stmt = stmt.where(PolicyCaptureSession.state == state)
+    rows = (await db.execute(stmt)).scalars().all()
+    return [_capture_out(s) for s in rows]
+
+
 @router.get("/capture/sessions/{session_id}")
 async def get_capture(
     session_id: str, db: AsyncSession = Depends(get_db), _user=Depends(get_current_user),
