@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Bell, Lock, Zap, Shield, HelpCircle, Network, KeyRound, ExternalLink, RefreshCw, Sparkles, MonitorSmartphone, Send } from 'lucide-react'
 import { useAppStore } from '@/store/appStore'
 import { useRovingList } from '@/hooks/useRovingList'
-import { apiClient, aiAPI, devicesAPI, healthAPI, integrationsAPI } from '@/services/api'
+import { apiClient, aiAPI, authAPI, devicesAPI, healthAPI, integrationsAPI } from '@/services/api'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { cn } from '@/lib/utils'
 
@@ -564,7 +564,64 @@ const fmtUptime = (s?: number) => {
   return `${Math.floor(s)}s`
 }
 
+function AccountSection() {
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setMsg('')
+    if (next.length < 12) { setMsg('New password must be at least 12 characters.'); return }
+    if (next !== confirm) { setMsg('New passwords do not match.'); return }
+    setBusy(true)
+    try {
+      await authAPI.changePassword({ current_password: current, new_password: next })
+      setCurrent(''); setNext(''); setConfirm('')
+      setMsg('Password changed. Other sessions and trusted devices were revoked.')
+    } catch (err: any) {
+      setMsg(err?.response?.data?.detail || 'Password change failed.')
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <div id="settings-account" className="card p-6 space-y-4 bg-[hsl(var(--secondary)/0.3)]">
+      <div className="flex items-center gap-3 border-b border-[hsl(var(--border))] pb-4">
+        <Lock size={20} className="text-cyan-400" />
+        <h3 className="text-lg font-bold text-white">Account & Password</h3>
+      </div>
+      <p className="text-xs text-[hsl(var(--muted-foreground))]">
+        Change your own password. All other sessions and trusted devices are revoked.
+      </p>
+      {msg && <p className="text-xs text-cyan-300">{msg}</p>}
+      <form onSubmit={submit} className="space-y-3">
+        <div>
+          <label className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest mb-1 block">Current password</label>
+          <input type="password" className="input w-full bg-[hsl(var(--background))] text-sm"
+            autoComplete="current-password" value={current} onChange={e => setCurrent(e.target.value)} required />
+        </div>
+        <div>
+          <label className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest mb-1 block">New password (min 12)</label>
+          <input type="password" className="input w-full bg-[hsl(var(--background))] text-sm"
+            autoComplete="new-password" minLength={12} value={next} onChange={e => setNext(e.target.value)} required />
+        </div>
+        <div>
+          <label className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest mb-1 block">Confirm new password</label>
+          <input type="password" className="input w-full bg-[hsl(var(--background))] text-sm"
+            autoComplete="new-password" minLength={12} value={confirm} onChange={e => setConfirm(e.target.value)} required />
+        </div>
+        <button type="submit" disabled={busy} className="btn btn-primary bg-cyan-600 hover:bg-cyan-500 border-cyan-500 px-4 text-xs">
+          {busy ? 'Saving…' : 'Change password'}
+        </button>
+      </form>
+    </div>
+  )
+}
+
 const SETTINGS_SECTIONS = [
+  { id: 'settings-account', label: 'Account & Password' },
   { id: 'settings-ai', label: 'AI Provider' },
   { id: 'settings-integrations', label: 'Integrations & Keys' },
   { id: 'settings-devices', label: 'Trusted Devices' },
@@ -669,6 +726,8 @@ export default function SettingsPage() {
         </div>
 
         <div className="space-y-6">
+          <div id="settings-account"><AccountSection /></div>
+
           <div id="settings-ai"><AISection /></div>
 
           <div id="settings-integrations"><ApiKeysSection /></div>

@@ -681,6 +681,10 @@ class LogSource(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+# Register the setup-token table on Base.metadata for Alembic and tests.
+from app.models.setup_token import SetupToken  # noqa: E402,F401
+
+
 class Suppression(Base):
     """Governed rule suppression: mandatory TTL, reason and audit fields.
 

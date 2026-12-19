@@ -33,6 +33,8 @@ export default function LoginModal() {
   // SSO is rendered only after the public policy endpoint confirms it. A
   // failed request fails closed (no orphan "Sign in with SSO" button).
   const [sso, setSso] = useState<{ enabled: boolean; button_label: string; local_login: boolean } | null>(null)
+  const [setupStatus, setSetupStatus] = useState<{ setup_required: boolean; token_available: boolean } | null>(null)
+  const [setupToken, setSetupToken] = useState('')
   const [ssoError, setSsoError] = useState<string | null>(() => {
     try { return new URLSearchParams(window.location.search).get('sso_error') } catch { return null }
   })
@@ -51,6 +53,14 @@ export default function LoginModal() {
         })
       })
       .catch(() => { if (!cancelled) setSso(null) })
+    authAPI.setupStatus()
+      .then(res => {
+        if (!cancelled) setSetupStatus({
+          setup_required: res.data?.setup_required === true,
+          token_available: res.data?.token_available === true,
+        })
+      })
+      .catch(() => { if (!cancelled) setSetupStatus(null) })
     return () => { cancelled = true }
   }, [])
 
@@ -84,6 +94,90 @@ export default function LoginModal() {
     } finally {
       setLoading(false)
     }
+  }
+
+  async function handleSetup(e: React.FormEvent) {
+    e.preventDefault()
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await authAPI.setup({ token: setupToken, username, email, password })
+      const body = res.data
+      const token = body.access_token ?? body.token
+      if (token) {
+        const user = body.user ?? (await authAPI.me().then(r => r.data))
+        try { localStorage.setItem(LAST_EMAIL_KEY, email) } catch {}
+        login(token, user)
+      }
+    } catch (err: any) {
+      const msg = err?.response?.data?.detail ?? err?.message ?? 'Setup failed'
+      setError(typeof msg === 'string' ? msg : JSON.stringify(msg))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (setupStatus?.setup_required) {
+    return (
+      <div className="min-h-screen bg-[hsl(var(--background))] flex items-center justify-center p-4">
+        <div className="relative w-full max-w-md animate-slide-in">
+          <div className="text-center mb-8">
+            <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[hsl(var(--primary)/0.15)] border border-[hsl(var(--primary)/0.25)] mb-4">
+              <Shield size={28} className="text-[hsl(var(--primary))]" />
+            </div>
+            <h1 className="text-2xl font-bold text-white">Aegis Ecosystem</h1>
+            <p className="text-sm text-[hsl(var(--muted-foreground))] mt-1">First-run administrator setup</p>
+          </div>
+          <div className="glass p-8 space-y-5">
+            <p className="text-xs text-[hsl(var(--muted-foreground))]">
+              Create the first administrator with the one-time token printed on the server.
+              No default password exists.
+            </p>
+            {!setupStatus.token_available && (
+              <p className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg p-3">
+                No active setup token. On the server run:{' '}
+                <code className="font-mono">docker exec aegis-brain python -m app.admin setup-token</code>
+              </p>
+            )}
+            <form onSubmit={handleSetup} className="space-y-4">
+              <div>
+                <label className="text-xs text-[hsl(var(--muted-foreground))] font-medium mb-1.5 block uppercase tracking-wider">One-time token</label>
+                <input className="input font-mono" data-testid="setup-token" type="text"
+                  placeholder="Paste the setup token" value={setupToken}
+                  onChange={e => setSetupToken(e.target.value)} required autoComplete="off" />
+              </div>
+              <div>
+                <label className="text-xs text-[hsl(var(--muted-foreground))] font-medium mb-1.5 block uppercase tracking-wider">Username</label>
+                <input className="input" data-testid="setup-username" type="text"
+                  placeholder="admin" value={username}
+                  onChange={e => setUsername(e.target.value)} required autoComplete="username" />
+              </div>
+              <div>
+                <label className="text-xs text-[hsl(var(--muted-foreground))] font-medium mb-1.5 block uppercase tracking-wider">Email</label>
+                <input className="input" data-testid="setup-email" type="email"
+                  placeholder="admin@company.local" value={email}
+                  onChange={e => setEmail(e.target.value)} required autoComplete="email" />
+              </div>
+              <div>
+                <label className="text-xs text-[hsl(var(--muted-foreground))] font-medium mb-1.5 block uppercase tracking-wider">New password (min 12 characters)</label>
+                <input className="input" data-testid="setup-password" type="password"
+                  placeholder="••••••••••••" minLength={12} value={password}
+                  onChange={e => setPassword(e.target.value)} required autoComplete="new-password" />
+              </div>
+              {(error || ssoError) && (
+                <div className="flex items-start gap-2 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
+                  <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                  <span>{error || ssoError}</span>
+                </div>
+              )}
+              <button type="submit" disabled={loading} className="btn btn-primary w-full justify-center py-2.5 text-sm font-semibold">
+                {loading ? 'Creating administrator…' : 'Create administrator'}
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (

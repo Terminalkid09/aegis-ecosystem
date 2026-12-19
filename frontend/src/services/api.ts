@@ -49,6 +49,11 @@ export const authAPI = {
   // Public policy for the login screen: with self-service off, do not show a
   // Register tab that can only end in 403.
   config: () => apiClient.get('/auth/config'),
+  setupStatus: () => apiClient.get('/auth/setup/status'),
+  setup: (data: { token: string; username: string; email: string; password: string }) =>
+    apiClient.post('/auth/setup', data),
+  changePassword: (data: { current_password: string; new_password: string }) =>
+    apiClient.post('/auth/change-password', data),
   oidcConfig: () => apiClient.get('/auth/oidc/config'),
   oidcLoginUrl: (returnTo?: string) =>
     `${API_BASE_URL}/auth/oidc/login${returnTo ? `?return_to=${encodeURIComponent(returnTo)}` : ''}`,
