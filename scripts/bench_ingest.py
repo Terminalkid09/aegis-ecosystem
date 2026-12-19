@@ -325,6 +325,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="secondi tra campioni /metrics in modalita' sustained")
     ap.add_argument("--max-p95-ms", type=float, default=2000.0,
                     help="soglia p95 in ms per il gate sustained")
+    ap.add_argument("--min-achieved-ratio", type=float, default=0.98,
+                    help="rapporto minimo eventi/s raggiunti sul target (default 0.98)")
     ap.add_argument("--max-lost-events", type=float, default=0.0,
                     help="perdite ammesse da aegis_events_lost_total")
     ap.add_argument("--enroll-wait", type=float, default=1800.0,
@@ -343,6 +345,8 @@ def build_plan(args: argparse.Namespace) -> dict:
         raise SystemExit("--hosts deve essere >= 1")
     if args.report_interval <= 0:
         raise SystemExit("--report-interval deve essere > 0")
+    if not (0 < args.min_achieved_ratio <= 1):
+        raise SystemExit("--min-achieved-ratio deve essere in (0, 1]")
     sustained = args.events_per_second > 0 or args.duration_minutes > 0
     if sustained:
         if args.events_per_second <= 0:
@@ -370,6 +374,7 @@ def build_plan(args: argparse.Namespace) -> dict:
             "concurrency": args.hosts,
             "max_p95_ms": args.max_p95_ms,
             "max_lost_events": args.max_lost_events,
+            "min_achieved_ratio": args.min_achieved_ratio,
         }
     if args.hosts > 1:
         raise SystemExit(
@@ -719,6 +724,11 @@ def run_sustained(args: argparse.Namespace, plan: dict) -> dict:
     p99 = round(hist.quantile(99), 1)
     max_ms = round(hist.max_ms, 1)
     request_total = hist.count
+    achieved_eps = (accepted / elapsed) if elapsed else 0.0
+    achieved_ratio = (
+        round(achieved_eps / plan["target_events_per_s"], 4)
+        if elapsed and plan["target_events_per_s"] else 0.0
+    )
     lost_delta = _delta(start_metrics, end_metrics, "aegis_events_lost_total")
     received_delta = _delta(start_metrics, end_metrics, "aegis_events_received_total")
     accepted_delta = _delta(start_metrics, end_metrics, "aegis_events_accepted_total")
@@ -743,6 +753,11 @@ def run_sustained(args: argparse.Namespace, plan: dict) -> dict:
         failures.append(f"{error_requests} non-200/exception requests")
     if p95 > plan["max_p95_ms"]:
         failures.append(f"p95 {p95} ms > {plan['max_p95_ms']} ms")
+    if started[0] and elapsed and achieved_ratio < plan["min_achieved_ratio"]:
+        failures.append(
+            f"achieved {achieved_ratio:.2%} of target throughput "
+            f"(< {plan['min_achieved_ratio']:.0%})"
+        )
     if lost_delta is not None and lost_delta > plan["max_lost_events"]:
         failures.append(
             f"aegis_events_lost_total delta {lost_delta} > {plan['max_lost_events']}")
@@ -763,9 +778,8 @@ def run_sustained(args: argparse.Namespace, plan: dict) -> dict:
         "elapsed_s": round(elapsed, 3),
         "events_per_s": round(accepted / elapsed, 2) if elapsed else 0.0,
         "requests_per_s": round(request_total / elapsed, 2) if elapsed else 0.0,
-        "achieved_ratio": round(
-            (accepted / elapsed) / plan["target_events_per_s"], 4)
-        if elapsed and plan["target_events_per_s"] else 0.0,
+        "achieved_ratio": achieved_ratio,
+        "min_achieved_ratio": plan["min_achieved_ratio"],
         "rejected": rejected,
         "duplicates": duplicates,
         "codes": codes,

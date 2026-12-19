@@ -1,0 +1,101 @@
+{
+  "mode": "sustained",
+  "base": "http://127.0.0.1:18000",
+  "path": "/api/v1/telemetry/report/batch",
+  "hosts": 20,
+  "target_events_per_s": 2000.0,
+  "duration_minutes": 1.0,
+  "planned_events": 120000,
+  "events_requested": 120000,
+  "events_accepted": 25020,
+  "requests": 2502,
+  "batch_size": 10,
+  "duplicate": false,
+  "elapsed_s": 60.495,
+  "events_per_s": 413.59,
+  "requests_per_s": 41.36,
+  "achieved_ratio": 0.2068,
+  "rejected": 0,
+  "duplicates": 0,
+  "codes": {
+    "200": 2502
+  },
+  "error_count": 0,
+  "p50_ms": 480.0,
+  "p95_ms": 620.0,
+  "p99_ms": 708.0,
+  "mean_ms": 481.5,
+  "max_ms": 809.7,
+  "latency_method": "histogram 1 ms buckets, 120000 bins, overflow in last bin",
+  "metrics_start": {
+    "aegis_events_received_total": 185527.0,
+    "aegis_events_accepted_total": 62382.0,
+    "aegis_events_duplicate_total": 52.0,
+    "aegis_ingestion_latency_seconds_count": 123093.0,
+    "aegis_ingestion_latency_seconds_sum": 493.5037242827093
+  },
+  "metrics_end": {
+    "aegis_events_received_total": 210627.0,
+    "aegis_events_accepted_total": 87482.0,
+    "aegis_events_duplicate_total": 52.0,
+    "aegis_ingestion_latency_seconds_count": 123093.0,
+    "aegis_ingestion_latency_seconds_sum": 493.5037242827093
+  },
+  "lost_delta": null,
+  "received_delta": 25100.0,
+  "accepted_delta": 25100.0,
+  "dropped_delta": null,
+  "queue_depth_min": null,
+  "queue_depth_max": null,
+  "queue_depth_last": null,
+  "intervals": [
+    {
+      "elapsed_s": 20.0,
+      "requests": 803,
+      "accepted": 8030,
+      "rejected": 0,
+      "duplicates": 0,
+      "errors": 0,
+      "metrics": {
+        "aegis_events_received_total": 193837.0,
+        "aegis_events_accepted_total": 70492.0,
+        "aegis_events_duplicate_total": 52.0,
+        "aegis_ingestion_latency_seconds_count": 123093.0,
+        "aegis_ingestion_latency_seconds_sum": 493.5037242827093
+      }
+    },
+    {
+      "elapsed_s": 40.1,
+      "requests": 1624,
+      "accepted": 16240,
+      "rejected": 0,
+      "duplicates": 0,
+      "errors": 0,
+      "metrics": {
+        "aegis_events_received_total": 202047.0,
+        "aegis_events_accepted_total": 78702.0,
+        "aegis_events_duplicate_total": 52.0,
+        "aegis_ingestion_latency_seconds_count": 123093.0,
+        "aegis_ingestion_latency_seconds_sum": 493.5037242827093
+      }
+    },
+    {
+      "elapsed_s": 60.1,
+      "requests": 2482,
+      "accepted": 24820,
+      "rejected": 0,
+      "duplicates": 0,
+      "errors": 0,
+      "metrics": {
+        "aegis_events_received_total": 210627.0,
+        "aegis_events_accepted_total": 87372.0,
+        "aegis_events_duplicate_total": 52.0,
+        "aegis_ingestion_latency_seconds_count": 123093.0,
+        "aegis_ingestion_latency_seconds_sum": 493.5037242827093
+      }
+    }
+  ],
+  "errors": [],
+  "failures": [],
+  "passed": true
+}

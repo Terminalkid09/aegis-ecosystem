@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -218,3 +219,35 @@ def test_sustained_mode_runs_two_hosts_against_stub(tmp_path) -> None:
     assert batch_posts and all(item[2] == 2 for item in batch_posts)
     assert "aegis_queue_depth" in result["metrics_start"]
     assert result["queue_depth_last"] == 0
+
+
+def test_sustained_fails_when_throughput_misses_target(tmp_path) -> None:
+    class _SlowHandler(_Handler):
+        def do_POST(self):  # noqa: N802
+            time.sleep(0.05)
+            super().do_POST()
+
+    agents_file = tmp_path / "agents.json"
+    agents_file.write_text(json.dumps([
+        {"agent_id": "00000000-0000-0000-0000-000000000001", "secret": "s1"},
+        {"agent_id": "00000000-0000-0000-0000-000000000002", "secret": "s2"},
+    ]), encoding="utf-8")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _SlowHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        argv = [
+            "--base", f"http://127.0.0.1:{server.server_address[1]}",
+            "--hosts", "2", "--events-per-second", "200",
+            "--duration-minutes", "0.01", "--batch-size", "2",
+            "--agents-file", str(agents_file), "--warmup", "0",
+            "--report-interval", "0.3", "--timeout", "5",
+        ]
+        args = bench_ingest.build_parser().parse_args(argv)
+        result = bench_ingest.run(args)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert result["achieved_ratio"] < result["min_achieved_ratio"]
+    assert result["passed"] is False
+    assert any("achieved" in item for item in result["failures"])
