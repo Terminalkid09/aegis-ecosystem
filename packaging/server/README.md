@@ -31,8 +31,12 @@ systemd units remain independent. The metapackage post-install is the
 integration point: it attaches Brain/Caddy and the Kraken app to the
 `aegis_shared` network, aligns the SSO and signed-ingest secrets, points Kraken
 at `aegis-brain:8000`, enables the integration and routes the UI under
-`/kraken/`. Installing `aegis` and `kraken` separately does not wire those
-secrets; the standalone deployments stay independent.
+`/kraken/`. The standalone `aegis` and `kraken` packages also ship the same
+join helper under package-specific names (`aegis-join.sh`, `kraken-join.sh`),
+so installing one on a host that already runs the other wires SSO and ingest
+automatically when both env files exist. `sudo ak join` repeats the operation
+safely. The helper never changes Aegis data, rules, users or unrelated
+settings; a host with only one package stays standalone.
 
 ## Why the agent is still separate
 
@@ -171,6 +175,7 @@ ak doctor
 ak url kraken
 sudo ak configure --domain soc.example.com --email ops@example.com
 sudo ak configure --port 3005
+sudo ak join                    # connect an existing Kraken install to Aegis
 ```
 
 The CLI uses `systemctl` for the lifecycle and Docker Compose for container

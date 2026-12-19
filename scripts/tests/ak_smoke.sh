@@ -68,6 +68,13 @@ export AK_SERVER_ENV="$ENV_FILE"
 export AK_KRAKEN_ENV="$KRAKEN_ENV_FILE"
 export AK_UI_HELPER="$HELPER"
 export AK_SMOKE_SYSTEMCTL="$TMP/systemctl.log"
+export AK_SMOKE_JOIN_LOG="$TMP/join.log"
+cat > "$TMP/join-helper.sh" <<'EOF'
+#!/bin/sh
+echo "join-helper ran" >> "$AK_SMOKE_JOIN_LOG"
+EOF
+chmod 0755 "$TMP/join-helper.sh"
+export AK_WIRE_SCRIPT="$TMP/join-helper.sh"
 
 # A real listener on 3000 exercises the start-time fallback. If the port is
 # already occupied, the same path is exercised without starting our holder.
@@ -169,6 +176,12 @@ sh "$AK" update --version 4.3.0 --check > "$TMP/update-check.out"
 grep -q "Installed: both 4.3.0" "$TMP/update-check.out"
 grep -q "AEGIS_DOMAIN=soc.example.com" "$ENV_FILE"
 grep -q "ALLOWED_ORIGINS=.*http://localhost:3001" "$ENV_FILE"
+
+sh "$AK" join > "$TMP/join.out"
+grep -q "Joined Aegis and Kraken" "$TMP/join.out"
+grep -q "join-helper ran" "$AK_SMOKE_JOIN_LOG"
+sh "$AK" help join > "$TMP/help-join.out"
+grep -q "Usage: sudo ak join" "$TMP/help-join.out"
 
 sh "$AK" stop aegis > "$TMP/stop.out"
 grep -q "stop aegis.service" "$AK_SMOKE_SYSTEMCTL"

@@ -18,6 +18,7 @@ KRAKEN_ENV="${AK_KRAKEN_ENV:-/etc/aegis/kraken.env}"
 SERVER_UNIT="${AK_SERVER_UNIT:-aegis.service}"
 KRAKEN_UNIT="${AK_KRAKEN_UNIT:-kraken.service}"
 AK_UI_HELPER="${AK_UI_HELPER:-/usr/local/lib/aegis/ui-port.sh}"
+AK_WIRE_SCRIPT="${AK_WIRE_SCRIPT:-}"
 AK_REPO="${AK_REPO:-Terminalkid09/aegis-ecosystem}"
 AK_UPDATE_BASE_URL="${AK_UPDATE_BASE_URL:-https://github.com/$AK_REPO/releases/download}"
 AK_LATEST_URL="${AK_LATEST_URL:-https://github.com/$AK_REPO/releases/latest}"
@@ -56,6 +57,8 @@ Commands:
   doctor      Check systemd, Docker, package files, secrets and memory use.
   url         Print the dashboard/Kraken URLs from the installed env files.
   configure   Set the public hostname, TLS email, dashboard port or URL.
+  join        Connect an already-installed Kraken to an already-installed Aegis
+              (shared SSO and signed ingest) without touching data or rules.
   update      Install a selected release, update the CLI and restart services.
   version     Print the CLI and installed package versions.
   help        Show this help, or detailed help for one command.
@@ -76,6 +79,7 @@ Examples:
   ak logs aegis -f
   sudo ak configure --domain soc.example.com --email ops@example.com
   sudo ak configure --port 3005
+  sudo ak join
   ak update --check
   sudo ak update --version 4.2.1 --allow-downgrade --yes
   ak url
@@ -207,6 +211,17 @@ The command preserves unrelated ALLOWED_ORIGINS entries and adds the new HTTPS
 origin, local dashboard origin and Vite development origin. It never rewrites
 secrets. If the requested port is already in use, the command fails instead of
 silently changing it; use `ak start` to let the start-time fallback choose one.
+EOF
+            ;;
+        join)
+            cat <<'EOF'
+Usage: sudo ak join
+
+Connect an already-installed Kraken stack to an already-installed Aegis stack.
+It reuses the existing /etc/aegis/server.env and /etc/aegis/kraken.env,
+aligns the SSO and signed-ingest secrets, enables the integration and routes
+Kraken under /kraken/. It never changes Aegis data, rules, users or operators
+settings; rerunning it is idempotent. Both packages must be installed.
 EOF
             ;;
         version)
@@ -707,6 +722,40 @@ is_local_domain() {
     return 1
 }
 
+cmd_join() {
+    case "${1:-}" in
+        -h|--help)
+            command_usage join
+            return 0
+            ;;
+        "")
+            ;;
+        *)
+            usage_error "unknown join option: $1"
+            ;;
+    esac
+    require_components aegis
+    require_components kraken
+    [ -s "$SERVER_ENV" ] || die "Aegis env file is missing: $SERVER_ENV"
+    [ -s "$KRAKEN_ENV" ] || die "Kraken env file is missing: $KRAKEN_ENV"
+    helper="$AK_WIRE_SCRIPT"
+    if [ -z "$helper" ]; then
+        for candidate in /usr/local/lib/aegis/suite-wire.sh \
+                         /usr/local/lib/aegis/aegis-join.sh \
+                         /usr/local/lib/aegis/kraken-join.sh; do
+            if [ -x "$candidate" ]; then
+                helper="$candidate"
+                break
+            fi
+        done
+    fi
+    [ -n "$helper" ] && [ -x "$helper" ] \
+        || die "join helper not found; reinstall the aegis and kraken packages"
+    require_root join
+    "$helper" || die "join helper failed"
+    printf 'Joined Aegis and Kraken (SSO + signed ingest). Apply with: sudo ak restart\n'
+}
+
 cmd_configure() {
     require_components aegis
     [ -s "$SERVER_ENV" ] || die "Aegis env file is missing: $SERVER_ENV"
@@ -1176,6 +1225,14 @@ main() {
                     ;;
             esac
             ;;
+        join)
+            case "${1:-}" in
+                -h|--help)
+                    command_usage join
+                    return 0
+                    ;;
+            esac
+            ;;
         update)
             case "${1:-}" in
                 -h|--help)
@@ -1223,6 +1280,9 @@ main() {
             ;;
         configure|config|setup)
             cmd_configure "$@"
+            ;;
+        join)
+            cmd_join "$@"
             ;;
         update)
             [ "$component" = "all" ] \

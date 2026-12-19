@@ -135,8 +135,8 @@ mkdir -p /var/lib/aegis/server /var/lib/aegis/kraken /var/lib/aegis-agent
 touch /var/lib/aegis/server/images.ok /var/lib/aegis/kraken/images.ok
 printf 'keep-agent-state\n' > /var/lib/aegis-agent/operator-sentinel
 chmod 0600 /var/lib/aegis-agent/operator-sentinel
-server_pre="$(file_hash /etc/aegis/server.env)"
-kraken_pre="$(file_hash /etc/aegis/kraken.env)"
+server_api_pre="$(sed -n 's/^AEGIS_API_KEY=//p' /etc/aegis/server.env | head -n1)"
+kraken_db_pre="$(sed -n 's/^KRAKEN_DB_PASSWORD=//p' /etc/aegis/kraken.env | head -n1)"
 
 # --- upgrade to 5.0.0 --------------------------------------------------------
 : > /tmp/systemctl.log
@@ -152,10 +152,15 @@ fi
 for pkg in aegis kraken aegis-agent; do
     assert_eq "$(dpkg-query -W -f='${Version}' "$pkg")" "$NEW_VERSION" "new version $pkg=$NEW_VERSION"
 done
-assert_eq "$(file_hash /etc/aegis/server.env)" "$server_pre" "upgrade preserved server.env bytes"
-assert_eq "$(file_hash /etc/aegis/kraken.env)" "$kraken_pre" "upgrade preserved kraken.env bytes"
+assert_eq "$(sed -n 's/^AEGIS_API_KEY=//p' /etc/aegis/server.env | head -n1)" "$server_api_pre" "upgrade preserved Aegis API key"
+assert_eq "$(sed -n 's/^KRAKEN_DB_PASSWORD=//p' /etc/aegis/kraken.env | head -n1)" "$kraken_db_pre" "upgrade preserved Kraken DB password"
 assert_grep "OPERATOR_SENTINEL=keep-server" /etc/aegis/server.env "upgrade preserved server sentinel"
 assert_grep "OPERATOR_SENTINEL=keep-kraken" /etc/aegis/kraken.env "upgrade preserved kraken sentinel"
+assert_grep "^KRAKEN_INGEST_URL=http://aegis-brain:8000" /etc/aegis/kraken.env "separate packages wired KRAKEN_INGEST_URL on upgrade"
+assert_grep "^KRAKEN_SSO_ENABLED=true" /etc/aegis/server.env "separate packages wired SSO on server"
+assert_grep "^KRAKEN_SSO_ENABLED=true" /etc/aegis/kraken.env "separate packages wired SSO on kraken"
+assert_file /usr/local/lib/aegis/aegis-join.sh "standalone aegis join helper installed"
+assert_file /usr/local/lib/aegis/kraken-join.sh "standalone kraken join helper installed"
 assert_absent /var/lib/aegis/server/images.ok "upgrade removed server images.ok marker"
 assert_absent /var/lib/aegis/kraken/images.ok "upgrade removed kraken images.ok marker"
 assert_file /opt/aegis/kraken/services/kraken/activation/main.py "new kraken activation controller payload present"

@@ -70,10 +70,18 @@ def test_suite_wires_shared_network_and_cross_stack_secrets() -> None:
     assert "KRAKEN_INGEST_KEY" in suite
     assert "KRAKEN_INGEST_KEY: ${KRAKEN_INGEST_KEY:-}" in root
     assert "KRAKEN_PUBLIC_BASE_PATH /kraken" in suite
-    assert "aegis-suite/postinst" in _text("scripts/build-server-deb.sh")
-    assert "aegis-suite/wire.sh" in _text("scripts/build-server-deb.sh")
-    assert "suite-wire.sh" in _text("packaging/server/aegis/postinst")
-    assert "suite-wire.sh" in _text("packaging/server/kraken/postinst")
+    build = _text("scripts/build-server-deb.sh")
+    assert "aegis-suite/postinst" in build
+    assert "aegis-suite/wire.sh" in build
+    assert "aegis-join.sh" in build
+    assert "kraken-join.sh" in build
+    for postinst in ("packaging/server/aegis/postinst", "packaging/server/kraken/postinst"):
+        text = _text(postinst)
+        assert "suite-wire.sh" in text
+        assert "aegis-join.sh" in text
+        assert "kraken-join.sh" in text
+    readme = _text("packaging/server/README.md")
+    assert "ak join" in readme
 
 
 def test_kraken_optional_components_are_off_by_default_with_controller() -> None:
@@ -121,6 +129,8 @@ def test_shared_ak_cli_is_installed_without_a_package_file_conflict() -> None:
     assert "$(require_components" not in cli
     assert "unknown component:" in cli
     assert "cmd_update" in cli
+    assert "cmd_join" in cli
+    assert "aegis-join.sh" in cli
     assert "--allow-downgrade" in cli
     assert "SHA-256 mismatch" in cli
     assert "latest_version" in cli

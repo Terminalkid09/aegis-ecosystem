@@ -34,11 +34,15 @@ if [ "$1" = "configure" ]; then
     fi
     ln -sfn /etc/aegis/server.env /opt/aegis/server/.env
 
-    # aegis-suite may be configured before this package; the helper is
-    # idempotent and wires the shared network/SSO/ingest once both envs exist.
-    if [ -x /usr/local/lib/aegis/suite-wire.sh ]; then
-        /usr/local/lib/aegis/suite-wire.sh || true
-    fi
+    # Wire an existing Kraken install (separate packages, not only the suite).
+    # The helpers are identical and idempotent; each exits 0 until both envs exist.
+    for wire in /usr/local/lib/aegis/suite-wire.sh \
+                /usr/local/lib/aegis/aegis-join.sh \
+                /usr/local/lib/aegis/kraken-join.sh; do
+        if [ -x "$wire" ]; then
+            "$wire" || true
+        fi
+    done
 
     # A package upgrade must rebuild the changed images on the next start.
     rm -f /var/lib/aegis/server/images.ok

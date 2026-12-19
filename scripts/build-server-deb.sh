@@ -150,6 +150,11 @@ build_aegis() {
         "$stage/usr/local/lib/aegis/ui-port.sh"
     install -m 0755 "$ROOT/packaging/server/aegis/ensure-ui-port.sh" \
         "$stage/usr/local/lib/aegis/ensure-ui-port.sh"
+    # Ship the idempotent join helper in the standalone package too, under a
+    # package-specific name so installing aegis and kraken separately never
+    # collides on a shared file. The suite still owns suite-wire.sh.
+    install -m 0755 "$ROOT/packaging/server/aegis-suite/wire.sh" \
+        "$stage/usr/local/lib/aegis/aegis-join.sh"
     sed -e "s/__VERSION__/$VERSION/g" "$ROOT/packaging/server/ak.sh" \
         > "$stage/usr/local/lib/aegis/ak-aegis"
     chmod 0755 "$stage/usr/local/lib/aegis/ak-aegis"
@@ -165,6 +170,7 @@ build_aegis() {
         "$stage/usr/local/lib/aegis/server-env.sh" \
         "$stage/usr/local/lib/aegis/ui-port.sh" \
         "$stage/usr/local/lib/aegis/ensure-ui-port.sh" \
+        "$stage/usr/local/lib/aegis/aegis-join.sh" \
         "$stage/usr/local/lib/aegis/ak-aegis"
 
     local size
@@ -223,6 +229,8 @@ build_kraken() {
         "$stage/usr/local/lib/aegis/kraken-down.sh"
     install -m 0755 "$ROOT/packaging/server/kraken/kraken-env.sh" \
         "$stage/usr/local/lib/aegis/kraken-env.sh"
+    install -m 0755 "$ROOT/packaging/server/aegis-suite/wire.sh" \
+        "$stage/usr/local/lib/aegis/kraken-join.sh"
     sed -e "s/__VERSION__/$VERSION/g" "$ROOT/packaging/server/ak.sh" \
         > "$stage/usr/local/lib/aegis/ak-kraken"
     chmod 0755 "$stage/usr/local/lib/aegis/ak-kraken"
@@ -235,6 +243,7 @@ build_kraken() {
         "$stage/usr/local/lib/aegis/kraken-up.sh" \
         "$stage/usr/local/lib/aegis/kraken-down.sh" \
         "$stage/usr/local/lib/aegis/kraken-env.sh" \
+        "$stage/usr/local/lib/aegis/kraken-join.sh" \
         "$stage/usr/local/lib/aegis/ak-kraken"
 
     local size

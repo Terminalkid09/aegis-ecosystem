@@ -35,6 +35,13 @@ not a third copy of the payload. It depends on both complete packages and wires
 their shared network, SSO and ingest settings. The `.tar.gz` is the single-file
 offline bundle around the same debs.
 
+You do not have to replace an existing Aegis install with the suite to add
+Kraken. Install the `kraken` package on the same host and run `sudo ak join`
+(the package post-install also calls the idempotent helper when both
+`/etc/aegis/server.env` and `/etc/aegis/kraken.env` exist). It aligns SSO and
+signed-ingest secrets, enables the integration and routes Kraken under
+`/kraken/` without touching Aegis data, rules, users or custom settings.
+
 ## Install and first configuration
 
 Install Docker Engine with the Compose v2 plugin first:
@@ -125,6 +132,14 @@ sudo ak restart aegis
 ak url
 ```
 
+To join an Aegis install that already has rules and users to a Kraken install
+on the same host (or vice versa), run:
+
+```bash
+sudo ak join
+sudo ak restart
+```
+
 Example output:
 
 ```text
@@ -166,6 +181,7 @@ that name is lab-only and uses Caddy's internal CA.
 | `ak doctor` | No* | Read-only checks for prerequisites, files and memory budget. |
 | `ak url [component]` | No | Public and local URLs from the env files. |
 | `ak configure [options]` | Yes | Change hostname, email, public URL or local port. |
+| `ak join` | Yes | Wire an existing Kraken install to an existing Aegis install (SSO + signed ingest) without touching data or rules. |
 | `ak update [options]` | Yes* | Install a selected release, update the CLI and restart services. `--check`/`--dry-run` are read-only. |
 | `sudo ak start [component] [--wait]` | Yes | Start through systemd; first start builds images, `--wait` blocks until containers are running. |
 | `sudo ak stop [component]` | Yes | Stop through systemd; keep data and enablement. |
