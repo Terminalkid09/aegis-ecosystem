@@ -1,9 +1,10 @@
-# Kubernetes vs Docker Compose — decision record (2026-12-19)
+# Kubernetes vs Docker Compose — decision record (2026-12-19, updated 2026-12-20)
 
-Status: **analysis and decision; no Kubernetes runtime test and no Kubernetes
-manifests in this change.** The repository has `kubectl` 29.5.3 but no
-cluster/context, and no `kind`, `minikube`, `k3d` or `helm` installed. Do not
-read this document as proof that a cluster deployment works.
+Status: **optional Helm chart added and tested on a local kind cluster on
+2026-12-20; Docker Compose remains the default deployment.** The original
+analysis below was written before the test; see the 2026-12-20 addendum and
+`k8s-helm.md` for measured test results and limits. Do not read the chart test
+as proof of production HA, capacity or the 100×5000 gate.
 
 ## Question
 
@@ -112,3 +113,23 @@ moving the same container into Kubernetes.
 
 See `scale-100x5000.md` for the harness, raw ramp data and observer fields,
 and `consumption.md` for idle resource measurements.
+
+## Addendum 2026-12-20 — optional Helm chart tested on kind
+
+- Added `charts/aegis` (Helm v2 chart, `version: 5.0.0`) with Brain/frontend
+  Deployments and Services, ConfigMap/Secret, optional bundled PostgreSQL and
+  Redis, optional Ingress, service account, probes, resources and a `helm test`
+  pod. The bundled databases are intended for local/test clusters; production
+  uses `brain.databaseUrl` / `brain.redisUrl` with managed services.
+- Tested with kind v0.33.0 (Kubernetes v1.37.0) and Helm v3.16.4 on
+  2026-12-20: `helm lint` 0 failed, `helm template` exit 0, install/upgrade
+  deployed, all four pods Ready, `helm test` Succeeded, Brain health 200,
+  frontend root 200 and nginx proxy to Brain 200, first-run setup token and
+  password change verified (summary and raw output in `k8s-helm.md` and
+  `raw/k8s-helm-test.txt`).
+- Decision update: ship the chart as an **optional** deployment profile;
+  Compose stays the default for single-host/small installs. The chart test
+  does not include multi-replica Brain, ingress/TLS, PVC/StorageClass, managed
+  PG/Redis, Kraken, 100×5000 or HA failover; those remain open. The earlier
+  caveats about Brain CPU (~400 ev/s), S3 shared state and the official gate
+  are unchanged.

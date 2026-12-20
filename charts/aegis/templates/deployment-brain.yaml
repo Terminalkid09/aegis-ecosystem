@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "aegis.fullname" . }}-brain
+  labels:
+    {{- include "aegis.labels" . | nindent 4 }}
+    app.kubernetes.io/component: brain
+spec:
+  replicas: {{ .Values.brain.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: brain
+  template:
+    metadata:
+      labels:
+        {{- include "aegis.labels" . | nindent 8 }}
+        app.kubernetes.io/component: brain
+    spec:
+      serviceAccountName: {{ include "aegis.fullname" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: brain
+          image: "{{ .Values.brain.image.repository }}:{{ .Values.brain.image.tag }}"
+          imagePullPolicy: {{ .Values.brain.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+            runAsUser: {{ .Values.brain.runAsUser }}
+            runAsGroup: {{ .Values.brain.runAsGroup }}
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: {{ include "aegis.fullname" . }}-config
+            - secretRef:
+                name: {{ include "aegis.secretName" . }}
+          volumeMounts:
+            - name: pki
+              mountPath: /app/pki
+            - name: artifacts
+              mountPath: /app/artifacts
+            - name: dnsmasq
+              mountPath: /app/dnsmasq-policy
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 45
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.brain.resources | nindent 12 }}
+      volumes:
+        - name: pki
+          emptyDir: {}
+        - name: artifacts
+          emptyDir: {}
+        - name: dnsmasq
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

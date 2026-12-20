@@ -1,0 +1,12 @@
+Aegis 5.0 chart installed as release {{ .Release.Name }}.
+
+Brain API:   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Values.brain.serviceName }} 8000:{{ .Values.brain.servicePort }}
+Console UI:  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Values.frontend.serviceName }} 3000:{{ .Values.frontend.servicePort }}
+
+First login: create a one-time setup token inside the Brain pod:
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "aegis.fullname" . }}-brain -- python -m app.admin setup-token
+Then open the console and create the first administrator. No default password exists.
+
+Bundled PostgreSQL/Redis are enabled for local/test clusters. For production,
+disable them and set brain.databaseUrl / brain.redisUrl to managed services.
+Set real secrets (or secrets.existingSecret) before exposing the console.
