@@ -84,6 +84,7 @@ def _event(row: dict, index: int) -> SimpleNamespace | None:
         session_id=row.get("session_id"), process_name=row.get("process_name"),
         process_path=row.get("process_path"), command_line=row.get("command_line"),
         dst_ip=row.get("dst_ip"), dns_qname=row.get("dns_qname"),
+        flow_proto=row.get("flow_proto"),
         event_id=str(row.get("event_id") or f"corpus:{index}"), label=row.get("label") or "unlabeled",
     )
 
@@ -101,6 +102,8 @@ async def evaluate(corpus_path: str, corpus_kind: str, min_samples: int,
     engine = UEBAEngine(client=MemoryRedis(), min_samples=min_samples,
                         threshold=threshold, cold_start_events=cold_start_events)
     labels, fired, per_host_day = Counter(), set(), defaultdict(lambda: {"tp": 0, "fp": 0, "fn": 0})
+    per_source = defaultdict(lambda: {"tp": 0, "fp": 0, "fn": 0, "alerts": 0, "unlabeled": 0})
+    alert_kinds: Counter = Counter()
     misses, unlabeled = [], 0
     for index, row in enumerate(rows):
         label = str(row.get("label") or "unlabeled").lower()
@@ -109,25 +112,41 @@ async def evaluate(corpus_path: str, corpus_kind: str, min_samples: int,
         if event is None:
             continue
         alerts = await engine.analyze_event(event)
+        event_id = str(row.get("event_id") or "")
+        parts = event_id.split(":")
+        source = parts[1] if len(parts) >= 2 and parts[0] == "lanl" else "other"
+        if source == "flow":
+            source = "flows"
+        src_bucket = per_source[source]
         if alerts:
             fired.add(index)
+            src_bucket["alerts"] += 1
+            for alert in alerts:
+                alert_kinds[str(alert.get("kind") or "unknown")] += 1
         day = event.timestamp.astimezone(timezone.utc).date().isoformat()
         bucket = per_host_day[f"{event.hostname}|{day}"]
         if label == "malicious":
             if alerts:
                 bucket["tp"] += 1
+                src_bucket["tp"] += 1
             else:
                 bucket["fn"] += 1
+                src_bucket["fn"] += 1
                 misses.append({"index": index, "ts": row.get("ts"), "host": event.hostname,
                                "process_name": event.process_name, "reason": "no UEBA alert"})
         elif label == "benign":
             if alerts:
                 bucket["fp"] += 1
+                src_bucket["fp"] += 1
         else:
             unlabeled += 1
+            src_bucket["unlabeled"] += 1
     tp = sum(v["tp"] for v in per_host_day.values())
     fp = sum(v["fp"] for v in per_host_day.values())
     fn = sum(v["fn"] for v in per_host_day.values())
+    precision = round(tp / (tp + fp), 4) if tp + fp else 0.0
+    recall = round(tp / (tp + fn), 4) if tp + fn else 0.0
+    f1 = round(2 * precision * recall / (precision + recall), 4) if precision + recall else 0.0
     return {
         "corpus": Path(corpus_path).name,
         "corpus_sha256": sha,
@@ -137,6 +156,9 @@ async def evaluate(corpus_path: str, corpus_kind: str, min_samples: int,
         "unlabeled_rows": unlabeled,
         "alerts_events": len(fired),
         "tp": tp, "fp": fp, "fn": fn,
+        "precision": precision, "recall": recall, "f1": f1,
+        "per_source": dict(sorted(per_source.items())),
+        "alert_kinds": dict(sorted(alert_kinds.items())),
         "per_host_day": dict(sorted(per_host_day.items())),
         "misses": misses[:100],
         "config": {"min_samples": min_samples, "threshold": threshold,
@@ -161,7 +183,9 @@ def main(argv=None) -> int:
     Path(args.report).parent.mkdir(parents=True, exist_ok=True)
     Path(args.report).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({k: report[k] for k in ("corpus", "corpus_sha256", "corpus_kind",
-                                              "rows", "label_distribution", "tp", "fp", "fn", "claim")}, indent=2))
+                                              "rows", "label_distribution", "tp", "fp", "fn",
+                                              "precision", "recall", "f1", "per_source",
+                                              "alert_kinds", "claim")}, indent=2))
     return 0
 
 

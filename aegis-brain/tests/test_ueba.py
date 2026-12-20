@@ -76,10 +76,10 @@ def _proc(ts, host="pc-01", user="alice", session="s1", process="powershell.exe"
     )
 
 
-def _flow(ts, host="pc-01", dst="1.1.1.1", dns=None):
+def _flow(ts, host="pc-01", dst="1.1.1.1", dns=None, proto=None):
     return SimpleNamespace(
         timestamp=ts, event_type="NETWORK_FLOW", hostname=host, agent_id="a1",
-        dst_ip=dst, dns_qname=dns, event_id=None,
+        dst_ip=dst, dns_qname=dns, flow_proto=proto, event_id=None,
     )
 
 
@@ -193,6 +193,20 @@ async def test_dns_and_tcp_rate_baseline_and_cooldown():
     for s in range(8):
         more += await engine.analyze_event(_flow(base + timedelta(minutes=3, seconds=30 + s), dns="example.com"))
     assert [a for a in more if a["kind"] == "dns_rate"] == []
+
+
+async def test_dns_flow_proto_without_qname_uses_dns_rate_bucket():
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=3, threshold=3.5, cooldown_s=600)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    for m in range(3):
+        await engine.analyze_event(_flow(base + timedelta(minutes=m), proto="dns"))
+    alerts = []
+    for s in range(8):
+        alerts += await engine.analyze_event(
+            _flow(base + timedelta(minutes=3, seconds=s), proto="dns")
+        )
+    assert [a["kind"] for a in alerts] == ["dns_rate"]
 
 
 async def test_malformed_event_does_not_raise():

@@ -8,7 +8,7 @@ The source files are CSV without headers (see LANL cyber1 documentation):
   proc.txt:  time, user, host, process, action (Start/End)
   flows.txt: time, duration, src_host, src_port, dst_host, dst_port, proto,
              packets, bytes
-  dns.txt:   time, src_host, dst_host
+  dns.txt:   time, src_host, resolved_host
 
 Times are seconds since the start of collection; the mapper anchors them to
 `--anchor` (default 2015-01-01T00:00:00Z) and records the choice in the
@@ -146,14 +146,16 @@ def map_flow(parts: list[str], idx: int, anchor: datetime, label: str) -> dict[s
 def map_dns(parts: list[str], idx: int, anchor: datetime, label: str) -> dict[str, Any] | None:
     if len(parts) < 3:
         return None
-    time_s, src_host, dst_host = parts[:3]
-    # LANL dns.txt has no query name; dst_host is the DNS server pseudonym,
-    # stored in dst_ip and declared as such in the manifest (never as qname).
+    time_s, src_host, resolved_host = parts[:3]
+    # LANL dns.txt is (time, source computer, computer resolved). It has no
+    # query name or DNS server field; resolved_host is kept in dst_ip and
+    # flow_proto=dns lets the rate baseline bucket it as DNS traffic.
     return _base_row(
         "NETWORK_FLOW", src_host, None, _iso_ts(int(time_s), anchor),
         f"lanl:dns:{idx}", label,
         src_ip=src_host.strip() or None,
-        dst_ip=dst_host.strip() or None,
+        dst_ip=resolved_host.strip() or None,
+        flow_proto="dns",
     )
 
 
@@ -239,7 +241,8 @@ def run(args: argparse.Namespace) -> dict:
         "note": ("Labels are LANL redteam ground truth only on exact auth tuples; "
                  "tagged benign rows are a deterministic sample, not a certified negative set."
                  if args.source == "auth" else
-                 "Rows without a redteam match or sample tag stay unlabeled; no labels invented."),
+                 "Labels come from the supplied M/B tags (or stay unlabeled); "
+                 "for proc/flows/dns they are derived around redteam source host/time, not official row-level ground truth."),
         "provenance": {
             "dataset": "LANL Comprehensive Multi-Source Cyber-Security Events (cyber1)",
             "doi": DATASET_DOI,

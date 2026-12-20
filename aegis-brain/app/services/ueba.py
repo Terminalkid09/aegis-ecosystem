@@ -252,7 +252,11 @@ class UEBAEngine:
                     if login_alert:
                         alerts.append(login_alert)
             if event_type in FLOW_EVENTS or getattr(event, "dns_qname", None) or getattr(event, "dst_ip", None):
-                proto = "dns" if getattr(event, "dns_qname", None) else "tcp"
+                is_dns = (
+                    bool(getattr(event, "dns_qname", None))
+                    or str(getattr(event, "flow_proto", "") or "").lower() == "dns"
+                )
+                proto = "dns" if is_dns else "tcp"
                 rate_alert = await self._rate_alert(rc, event, host, ts, proto)
                 if rate_alert:
                     alerts.append(rate_alert)

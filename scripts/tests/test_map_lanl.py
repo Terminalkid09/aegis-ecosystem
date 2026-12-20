@@ -38,3 +38,17 @@ def test_tagged_proc_and_flow_mapping(tmp_path):
     data = json.loads(manifest.read_text(encoding="utf-8"))
     assert data["rows"] == 1 and data["labels"] == {"malicious": 1}
     assert data["provenance"]["dataset"] and data["sha256"]
+
+
+def test_dns_maps_resolved_host_and_marks_dns_protocol():
+    from datetime import datetime, timezone
+    mapped = list(map_rows(
+        "dns", ["10,C1001,C2002\n"],
+        datetime(2015, 1, 1, tzinfo=timezone.utc), set(), False,
+    ))
+    assert len(mapped) == 1
+    assert mapped[0]["kind"] == "NETWORK_FLOW"
+    assert mapped[0]["src_ip"] == "C1001"
+    assert mapped[0]["dst_ip"] == "C2002"
+    assert mapped[0]["flow_proto"] == "dns"
+    assert mapped[0]["label"] == "unlabeled"
