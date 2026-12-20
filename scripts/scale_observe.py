@@ -104,10 +104,13 @@ PG_EXTENSION_SQL = (
 )
 
 REDIS_SHELL = (
-    'if [ -n "${REDIS_PASSWORD:-}" ]; then export REDISCLI_AUTH="$REDIS_PASSWORD"; fi; '
-    "redis-cli INFO memory; echo __AEGIS_CLIENTS__; redis-cli INFO clients; "
-    "echo __AEGIS_STATS__; redis-cli INFO stats; "
-    "echo __AEGIS_DBSIZE__; redis-cli DBSIZE"
+    'if [ -n "${REDIS_PASSWORD:-}" ]; then '
+    'redis-cli --no-auth-warning -a "$REDIS_PASSWORD" INFO memory; '
+    'echo __AEGIS_CLIENTS__; redis-cli --no-auth-warning -a "$REDIS_PASSWORD" INFO clients; '
+    'echo __AEGIS_STATS__; redis-cli --no-auth-warning -a "$REDIS_PASSWORD" INFO stats; '
+    'echo __AEGIS_DBSIZE__; redis-cli --no-auth-warning -a "$REDIS_PASSWORD" DBSIZE; '
+    'else redis-cli INFO memory; echo __AEGIS_CLIENTS__; redis-cli INFO clients; '
+    'echo __AEGIS_STATS__; redis-cli INFO stats; echo __AEGIS_DBSIZE__; redis-cli DBSIZE; fi'
 )
 
 
