@@ -11,6 +11,7 @@ from app.api.schemas.common import EventSchema
 from app.rules.heuristic_engine import HeuristicEngine
 from app.rules.correlation_engine import correlation_engine
 from app.services.anomaly_engine import anomaly_engine
+from app.services.ueba import ueba_engine
 from app.core.metrics import inc, observe_hist, set_gauge
 from sqlalchemy import select
 
@@ -166,6 +167,37 @@ class RedisConsumer:
             
             if analysis.auto_remediation:
                 await self._execute_auto_remediation(db, alert, analysis, event)
+
+        # Wave 6 UEBA: statistical, explainable alerts only. No automatic block,
+        # isolation or remediation. A failure here must never drop the event.
+        try:
+            for item in await ueba_engine.analyze_event(event):
+                db.add(Alert(
+                    agent_id=agent_id_uuid,
+                    severity=item.get("severity") or "MEDIUM",
+                    pid=event.pid,
+                    parent_pid=event.parent_pid,
+                    parent_process_name=event.parent_process_name,
+                    process_name=item.get("process_name") or event.process_name or "unknown",
+                    process_path=event.process_path,
+                    event_type=f"ueba_{item.get('kind', 'signal')}"[:100],
+                    description=str(item.get("description") or "UEBA signal")[:2000],
+                    evidence={
+                        "ueba": True,
+                        "kind": item.get("kind"),
+                        "observed": item.get("observed"),
+                        "baseline": item.get("baseline"),
+                        "score": item.get("score"),
+                        "window": item.get("window"),
+                        "host": item.get("host"),
+                        "user": item.get("user"),
+                        "quality": item.get("quality"),
+                        "source_events": item.get("source_events") or [],
+                    },
+                ))
+            await db.flush()
+        except Exception as exc:
+            logger.warning(f"UEBA skipped for event {event.event_id}: {type(exc).__name__}")
 
     async def _execute_auto_remediation(self, db, alert, analysis, event):
         from app.database.models import RemediationAction
