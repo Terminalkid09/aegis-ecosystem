@@ -111,6 +111,13 @@ sudo apt install ./aegis_4.3.0_amd64.deb
 sudo apt install ./kraken_4.3.0_amd64.deb
 ```
 
+There is no default password. After `sudo ak start`, create a one-time token and
+use it on the dashboard to create the first administrator:
+
+```bash
+sudo ak setup-token aegis
+```
+
 Install both through the small metapackage (keep the three debs in one directory):
 
 ```bash

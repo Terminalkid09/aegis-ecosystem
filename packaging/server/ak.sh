@@ -59,6 +59,7 @@ Commands:
   configure   Set the public hostname, TLS email, dashboard port or URL.
   join        Connect an already-installed Kraken to an already-installed Aegis
               (shared SSO and signed ingest) without touching data or rules.
+  setup-token Create/print a one-time token for the first admin UI setup.
   update      Install a selected release, update the CLI and restart services.
   version     Print the CLI and installed package versions.
   help        Show this help, or detailed help for one command.
@@ -67,7 +68,7 @@ Global options:
   -h, --help       Show help and exit 0.
   --version        Same as: ak version.
   help <command>   Detailed help for start, stop, restart, status, ps, logs,
-                   doctor, url, configure or update.
+                   doctor, url, configure, join, setup-token or update.
 
 Examples:
   sudo ak start
@@ -80,12 +81,13 @@ Examples:
   sudo ak configure --domain soc.example.com --email ops@example.com
   sudo ak configure --port 3005
   sudo ak join
+  sudo ak setup-token aegis
   ak update --check
   sudo ak update --version 4.2.1 --allow-downgrade --yes
   ak url
 
 Privileges:
-  start, stop, restart, configure and update require root. status, ps, logs,
+  start, stop, restart, configure, join, setup-token and update require root. status, ps, logs,
   url, doctor and update --check/--dry-run are read-only and do not require
   root, though the Docker socket may restrict access to logs/ps.
 
@@ -222,6 +224,16 @@ It reuses the existing /etc/aegis/server.env and /etc/aegis/kraken.env,
 aligns the SSO and signed-ingest secrets, enables the integration and routes
 Kraken under /kraken/. It never changes Aegis data, rules, users or operators
 settings; rerunning it is idempotent. Both packages must be installed.
+EOF
+            ;;
+        setup-token)
+            cat <<'EOF'
+Usage: sudo ak setup-token [aegis|kraken|all]
+
+Create and print a single-use token for creating the first administrator in
+the dashboard. Run it after `sudo ak start`; no default password exists. The
+token is valid for 30 minutes and stops working once an admin exists. Only the
+SHA-256 hash is stored, so the token is shown only in this command output.
 EOF
             ;;
         version)
@@ -756,6 +768,30 @@ cmd_join() {
     printf 'Joined Aegis and Kraken (SSO + signed ingest). Apply with: sudo ak restart\n'
 }
 
+cmd_setup_token() {
+    case "${1:-}" in
+        -h|--help)
+            command_usage setup-token
+            return 0
+            ;;
+    esac
+    require_root setup-token
+    require_docker
+    require_components "${1:-all}"
+    for component in $COMPONENTS; do
+        case "$component" in
+            aegis)
+                docker exec aegis-brain python -m app.admin setup-token \
+                    || die "Aegis is not running; start it with: sudo ak start aegis"
+                ;;
+            kraken)
+                docker exec aegis-kraken python scripts/create_admin.py --setup-token \
+                    || die "Kraken is not running; start it with: sudo ak start kraken"
+                ;;
+        esac
+    done
+}
+
 cmd_configure() {
     require_components aegis
     [ -s "$SERVER_ENV" ] || die "Aegis env file is missing: $SERVER_ENV"
@@ -1177,7 +1213,7 @@ main() {
     esac
 
     case "$command" in
-        start|stop|restart|status|ps|url)
+        start|stop|restart|status|ps|url|setup-token)
             if [ "$#" -gt 0 ]; then
                 case "$1" in
                     aegis|kraken|all)
@@ -1233,6 +1269,14 @@ main() {
                     ;;
             esac
             ;;
+        setup-token)
+            case "${1:-}" in
+                -h|--help)
+                    command_usage setup-token
+                    return 0
+                    ;;
+            esac
+            ;;
         update)
             case "${1:-}" in
                 -h|--help)
@@ -1283,6 +1327,9 @@ main() {
             ;;
         join)
             cmd_join "$@"
+            ;;
+        setup-token)
+            cmd_setup_token "$component"
             ;;
         update)
             [ "$component" = "all" ] \

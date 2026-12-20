@@ -182,6 +182,8 @@ grep -q "Joined Aegis and Kraken" "$TMP/join.out"
 grep -q "join-helper ran" "$AK_SMOKE_JOIN_LOG"
 sh "$AK" help join > "$TMP/help-join.out"
 grep -q "Usage: sudo ak join" "$TMP/help-join.out"
+sh "$AK" help setup-token > "$TMP/help-setup-token.out"
+grep -q "Usage: sudo ak setup-token" "$TMP/help-setup-token.out"
 
 sh "$AK" stop aegis > "$TMP/stop.out"
 grep -q "stop aegis.service" "$AK_SMOKE_SYSTEMCTL"
