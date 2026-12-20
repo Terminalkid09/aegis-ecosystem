@@ -2,8 +2,9 @@
 
 Date: 2026-12-20
 Branch: `5.0/integration-w3-w4`
-Status: engine, exporter and evaluator implemented; lab evidence plus a
-LANL cyber1 public-dataset auth baseline (diagnostic, not production).
+Status: engine, exporter and evaluator implemented; lab evidence, a LANL
+cyber1 auth baseline and the full multi-source LANL corpus (auth + proc +
+flows + dns; diagnostic, not production).
 
 ## What is implemented
 
@@ -51,8 +52,10 @@ KiB, `dns` 177 MiB, `flows` 1.1 GiB, `proc` 2.2 GiB, `auth` 7.2 GiB) and all
 five archives passed `sha256sum -c` against the official `SHA256SUMS.txt`.
 Evidence and instructions: `docs/benchmarks/5.0/raw/lanl-cyber1-2026-12-20/`.
 
-Mapping (`scripts/map_lanl_to_ueba.py`) now handles LANL `auth`, `proc`,
-`flows` and `dns` rows; the UEBA engine also evaluates explicit `AUTH_LOGON`
+Mapping (`scripts/map_lanl_to_ueba.py`) handles LANL `auth`, `proc`, `flows`
+and `dns` rows; LANL DNS rows map `resolved_host` to `dst_ip` with
+`flow_proto="dns"`, and the UEBA engine buckets `flow_proto=="dns"` as DNS
+even without a qname. The engine also evaluates explicit `AUTH_LOGON`
 events for the login-hour signal (no fake process event). The full auth
 archive was scanned once (1,051,430,459 lines): 702 exact redteam matches
 (701 `Success` + 1 `Fail`) plus a deterministic 1:50,000 benign sample
@@ -66,6 +69,34 @@ Diagnostic replay with `--corpus-kind public-dataset --min-samples 3
 11.63%, recall 15.41%, F1 13.25%. This is **not a production detection-rate
 claim**: benign rows are a sample (each user has far fewer than the default
 `min_samples=20` history), sampled non-redteam rows are pseudo-negatives, and
-only the auth login-hour signal is exercised. `proc`/`flows`/`dns` window
-labels for a second corpus remain open work; the operator corpus is still
+only the auth login-hour signal is exercised. The operator corpus is still
 needed for a customer-production claim.
+
+## Full multi-source LANL corpus (auth + proc + flows + dns) — diagnostic
+
+`scripts/build_lanl_corpus.py` builds a merged corpus with all four sources
+and `redteam.txt.gz`, reusing the auth selection and deriving labels for the
+other sources around redteam events (declared in the manifest):
+
+- `proc`: `host == redteam source_host` and `|dt| <= 60 s`;
+- `flows`: `(src_host, dst_host) == redteam (src, dst)` and `|dt| <= 60 s`;
+- `dns`: `src_host == redteam source_host` and `|dt| <= 300 s`;
+- `auth`: official redteam exact tuple; benign rows: deterministic 1:50,000
+  sample of non-redteam raw lines.
+
+Result: 20,889 mapped rows (19,165 benign, 1,724 malicious): auth 9,679
+(701 malicious), proc 7,588 (816 derived-malicious), flows 2,792 (193),
+dns 830 (14); 6,024 hosts, 8,506 users; corpus SHA-256
+`6c3bbdc42191427eee3a1ebec9f7475ee215fe05bbb8f6182bf90f2a4d0f1b3d`.
+Evidence and full provenance:
+`docs/benchmarks/5.0/raw/lanl-cyber1-2026-12-20/full/`.
+
+Diagnostic replay (`--corpus-kind public-dataset`, same reduced-history
+settings as the auth baseline): TP 119, FP 5,445, FN 1,605, precision
+2.14%, recall 6.90%, F1 3.27%; per source auth 109/965/592, proc 9/4,478/807,
+flows 1/2/192, dns 0/0/14 (TP/FP/FN); alert kinds `new_process` 3,733,
+`unusual_login_hour` 1,833, `tcp_rate` 21. This is **not a production
+detection-rate claim**: only auth labels are official LANL row-level ground
+truth, the other labels are derived from source host/pair and time windows,
+and the 1:50,000 benign sample destroys minute-rate baselines. The operator
+corpus is still needed for a customer-production claim.

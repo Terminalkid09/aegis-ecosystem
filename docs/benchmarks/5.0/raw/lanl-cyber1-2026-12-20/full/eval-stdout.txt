@@ -1,0 +1,52 @@
+{
+  "corpus": "lanl-cyber1-ueba.jsonl",
+  "corpus_sha256": "6c3bbdc42191427eee3a1ebec9f7475ee215fe05bbb8f6182bf90f2a4d0f1b3d",
+  "corpus_kind": "public-dataset",
+  "rows": 20889,
+  "label_distribution": {
+    "benign": 19165,
+    "malicious": 1724
+  },
+  "tp": 119,
+  "fp": 5445,
+  "fn": 1605,
+  "precision": 0.0214,
+  "recall": 0.069,
+  "f1": 0.0327,
+  "per_source": {
+    "auth": {
+      "tp": 109,
+      "fp": 965,
+      "fn": 592,
+      "alerts": 1074,
+      "unlabeled": 0
+    },
+    "dns": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 14,
+      "alerts": 0,
+      "unlabeled": 0
+    },
+    "flows": {
+      "tp": 1,
+      "fp": 2,
+      "fn": 192,
+      "alerts": 3,
+      "unlabeled": 0
+    },
+    "proc": {
+      "tp": 9,
+      "fp": 4478,
+      "fn": 807,
+      "alerts": 4487,
+      "unlabeled": 0
+    }
+  },
+  "alert_kinds": {
+    "new_process": 3733,
+    "tcp_rate": 21,
+    "unusual_login_hour": 1833
+  },
+  "claim": "public-dataset; see manifest for license and provenance"
+}

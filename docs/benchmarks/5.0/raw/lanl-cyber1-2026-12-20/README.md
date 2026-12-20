@@ -57,7 +57,18 @@ Limits that must be stated with this number:
   matching auth row.
 - Results are a public-dataset replay in memory; no production claim.
 
-## Reproduction
+## Full multi-source corpus (auth + proc + flows + dns)
+
+The auth-only corpus above is superseded for coverage by
+[`full/README.md`](full/README.md): all four sources plus `redteam.txt.gz`
+were selected (derived labels for proc/flows/dns, declared in the manifest),
+merged into 20,889 rows (19,165 benign, 1,724 malicious) with SHA-256
+`6c3bbdc42191427eee3a1ebec9f7475ee215fe05bbb8f6182bf90f2a4d0f1b3d`.
+Diagnostic replay: TP 119, FP 5,445, FN 1,605, precision 2.14%, recall 6.90%,
+F1 3.27%; not a production detection rate (derived labels, 1:50,000 benign
+sample). The auth baseline below remains the official row-level label subset.
+
+## Reproduction (auth baseline)
 
 ```bash
 gzip -dc .tmp/lanl-cyber1/auth.txt.gz \

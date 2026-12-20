@@ -1517,3 +1517,21 @@ changed: evidence only in `docs/benchmarks/5.0/raw/vm-hosts-2026-12-20/` (VMs/im
 check: WSL Ubuntu 24.04 root with `/dev/kvm`; QEMU 8.2.2 installed; Ubuntu 24.04.5 cloud image (607,831,552 B, SHA-256 `8b30889c...f8757`) booted with `-enable-kvm -cpu host -m 2048 -smp 2` -> `systemd-detect-virt=kvm`, cloud-init finished; Windows Server 2022 Evaluation ISO (5,044,094,976 B, SHA-256 `3e4fa6d8...25325`) installed unattended via `Autounattend.xml` ISO, desktop screenshot proves first logon, SSH hostname `aegis-clean-win`, OS caption/version collected; Ubuntu server packages GPG-verified and installed/removed; Windows 5.0.0 agent MSI installed/removed with signature trusted via Root + TrustedPublisher
 evidence: `docs/benchmarks/5.0/raw/vm-hosts-2026-12-20/{README.md,ubuntu-clean-vm.txt,ubuntu-deb-install-uninstall.log,windows-clean-vm.txt,windows-msi-install-uninstall.log,windows-server-2022-desktop.png}`
 notes: Hosts are QEMU/KVM VMs inside WSL, not separate physical machines; Linux package test used existing 4.3.0 artifacts (no 5.0 `.deb`), and CAPEv2 was not installed or verified on the Windows guest. 60-minute 100x5000 gate, dedicated-host 7-day soak, multi-host failover, real CAPEv2 live detonation and public Windows/Linux 5.0 package upgrades remain open.
+
+### [WS-U/WS-Q] Full LANL multi-source UEBA corpus and DNS protocol mapping: done locally (diagnostic, not production)
+date: 2026-12-20
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `scripts/build_lanl_corpus.py` (new), `scripts/tests/test_build_lanl_corpus.py` (new), `scripts/map_lanl_to_ueba.py`, `scripts/eval_ueba_corpus.py`, `aegis-brain/app/services/ueba.py`, `aegis-brain/tests/test_ueba.py`, `scripts/tests/test_map_lanl.py`, `docs/benchmarks/5.0/ueba.md`, `docs/benchmarks/5.0/raw/lanl-cyber1-2026-12-20/README.md`, `docs/benchmarks/5.0/raw/lanl-cyber1-2026-12-20/full/` (new)
+check: `env -u AEGIS_ENROLL_TOKEN_FILE .venv315/Scripts/python.exe -m pytest aegis-brain/tests/test_ueba.py -q` -> 10 passed; `env -u AEGIS_ENROLL_TOKEN_FILE .venv315/Scripts/python.exe -m pytest scripts/tests/test_map_lanl.py scripts/tests/test_build_lanl_corpus.py scripts/tests/test_scale_observe.py scripts/tests/test_ueba_corpus.py -q` -> 14 passed; full corpus 20,889 rows (19,165 benign / 1,724 malicious), SHA-256 `6c3bbdc42191427eee3a1ebec9f7475ee215fe05bbb8f6182bf90f2a4d0f1b3d`; diagnostic replay TP 119 / FP 5,445 / FN 1,605, precision 2.14%, recall 6.90%, F1 3.27%
+evidence: `docs/benchmarks/5.0/raw/lanl-cyber1-2026-12-20/full/lanl-cyber1-ueba.jsonl`, `lanl-cyber1-ueba.manifest.json`, `lanl-cyber1-eval.json`, `full/README.md`; `docs/benchmarks/5.0/ueba.md`
+notes: All four LANL sources are now represented: auth 9,679 rows (official exact redteam tuple labels), proc 7,588, flows 2,792, dns 830. Proc/flows/dns labels are derived from redteam source host/pair and time windows (60 s proc/flows, 300 s dns), not official row-level ground truth. Benign rows remain a deterministic 1:50,000 sample, so minute-rate baselines are not representative. DNS rows map `resolved_host` to `dst_ip` and `flow_proto="dns"`; UEBA groups them in the DNS rate bucket. Result is a diagnostic public-dataset replay, not a production detection rate; operator corpus still required for a customer claim.
+
+### [Wave 5] S0 — observer Redis authentication fix: done
+date: 2026-12-20
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `scripts/scale_observe.py`
+check: `env -u AEGIS_ENROLL_TOKEN_FILE .venv315/Scripts/python.exe -m pytest scripts/tests/test_scale_observe.py -q` -> part of the 14-passed script test run above; live observer on the dedicated gate VM records Redis `ok=true` with memory, clients, stats and dbsize instead of `redis INFO returned no numeric fields`
+evidence: gate raw observer output (`docs/benchmarks/5.0/raw/scale-100x5000-2026-12-20/`, pending run completion)
+notes: Every authenticated `redis-cli` INFO/DBSIZE call now passes `--no-auth-warning -a "$REDIS_PASSWORD"`; the unauthenticated branch is retained for local Redis without a password.
