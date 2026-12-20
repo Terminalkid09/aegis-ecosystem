@@ -1535,3 +1535,12 @@ changed: `scripts/scale_observe.py`
 check: `env -u AEGIS_ENROLL_TOKEN_FILE .venv315/Scripts/python.exe -m pytest scripts/tests/test_scale_observe.py -q` -> part of the 14-passed script test run above; live observer on the dedicated gate VM records Redis `ok=true` with memory, clients, stats and dbsize instead of `redis INFO returned no numeric fields`
 evidence: gate raw observer output (`docs/benchmarks/5.0/raw/scale-100x5000-2026-12-20/`, pending run completion)
 notes: Every authenticated `redis-cli` INFO/DBSIZE call now passes `--no-auth-warning -a "$REDIS_PASSWORD"`; the unauthenticated branch is retained for local Redis without a password.
+
+### [WS-Q/WS-S] Formal 60-minute 100x5000 ingest gate on dedicated VM: done locally (single VM; HA still open)
+date: 2026-12-20
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `docs/benchmarks/5.0/raw/scale-100x5000-2026-12-20/{README.md,bench-60m.json,bench-60m.stderr.log,observe.jsonl,observe.summary.json,observe.log}`, `docs/benchmarks/5.0/scale-100x5000.md`, `docs/benchmarks/5.0/index.md`
+check: `AGENT_ENROLL_KEY=... python scripts/bench_ingest.py --hosts 100 --events-per-second 5000 --duration-minutes 60 --batch-size 20 --path /api/v1/telemetry/report/batch --base https://127.0.0.1.nip.io:18543 --host-header 127.0.0.1.nip.io --insecure --agents-file .tmp/bench-agents.json --report-interval 60 --min-achieved-ratio 0.98` in QEMU/KVM VM (8 vCPU, 7168 MB, WSL2, full Compose Caddy TLS, Brain 8 workers, PG `pg_stat_statements`, Redis AOF-only) -> exit 0; `bench-60m.json`: 17,693,200 accepted / 18,000,000, 4,914.5 ev/s, 98.29%, p95 342 ms, 0 rejected/duplicates/errors, `passed=true`; `observe.summary.json`: 245 samples, 0 health failures, `source_errors=[]`, Redis `ok=true`
+evidence: `docs/benchmarks/5.0/raw/scale-100x5000-2026-12-20/README.md`, `bench-60m.json`, `observe.summary.json`
+notes: Single VM inside WSL on the laptop, not bare-metal/managed PG/Redis and no multi-host HA; `pg_stat_statements` available but observer top-statements list is null; PostgreSQL commit/rollback counts are about equal per batch (no deadlocks, no lost events); CAPEv2 services stopped partway on the same WSL host to free memory. 7-day soak, real CAPEv2 live detonation and multi-host failover remain open.
