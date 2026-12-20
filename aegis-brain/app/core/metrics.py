@@ -275,7 +275,26 @@ def set_gauge(name: str, value: float, labels: str = ""):
     _child(name, "gauge", _parse_labels(labels)).set(float(value))
 
 
+_zero_series_ready: set[str] = set()
+
+
+def _ensure_zero_series() -> None:
+    """Expose the Wave 5 queue/loss families even before the first event.
+
+    The benchmark gate treats missing series as a failure. A fresh worker has
+    never touched these families, so they would be absent from /metrics; these
+    zero samples make "no loss yet" observable without hiding real increments.
+    """
+    if "aegis_queue_depth" not in _zero_series_ready:
+        set_gauge("aegis_queue_depth", 0, 'stage="redis"')
+        _zero_series_ready.add("aegis_queue_depth")
+    if "aegis_events_lost_total" not in _zero_series_ready:
+        inc("aegis_events_lost_total", 0, 'reason="consumer_error"')
+        _zero_series_ready.add("aegis_events_lost_total")
+
+
 def render_prometheus() -> str:
+    _ensure_zero_series()
     text = generate_latest(_registry).decode("utf-8")
     # Sentinella riconoscibile: chi legge /metrics deve poter distinguere
     # "nessun campione" da "risposta vuota per errore".

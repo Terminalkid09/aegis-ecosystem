@@ -26,6 +26,7 @@ from app.db.session import AsyncSessionLocal
 from app.models.models import AnalysisJob
 from app.services import object_store
 from app.services.detonation import DetonationError, detonate_sample
+from app.services.aegis_ingest import enqueue_detonation_event
 
 _IP = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _DOMAIN = re.compile(r"\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}\b", re.I)
@@ -253,6 +254,8 @@ async def run_analysis_job(
                 job.report = report
                 job.status = "completed"
                 job.error = None
+                job.finished_at = datetime.now(timezone.utc)
+                enqueue_detonation_event(db, job, report)
             except asyncio.TimeoutError:
                 job.status = "failed"
                 job.error = "analysis timeout"
