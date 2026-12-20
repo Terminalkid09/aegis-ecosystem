@@ -1,0 +1,14 @@
+{
+  "corpus": "lanl-auth-ueba.jsonl",
+  "corpus_sha256": "0189970fea6812c6baf1ed0c2628689985416deae056b51ae6ee313957b913c6",
+  "corpus_kind": "public-dataset",
+  "rows": 9679,
+  "label_distribution": {
+    "benign": 8978,
+    "malicious": 701
+  },
+  "tp": 108,
+  "fp": 821,
+  "fn": 593,
+  "claim": "public-dataset; see manifest for license and provenance"
+}

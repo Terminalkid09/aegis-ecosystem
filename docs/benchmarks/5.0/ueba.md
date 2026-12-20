@@ -2,7 +2,8 @@
 
 Date: 2026-12-20
 Branch: `5.0/integration-w3-w4`
-Status: engine, exporter and evaluator implemented; lab evidence only.
+Status: engine, exporter and evaluator implemented; lab evidence plus a
+LANL cyber1 public-dataset auth baseline (diagnostic, not production).
 
 ## What is implemented
 
@@ -42,13 +43,29 @@ Status: engine, exporter and evaluator implemented; lab evidence only.
 - Configuration: `min_samples=3`, `threshold=3.5`, `cold_start_events=3`
 - Result: 5 rows (4 benign, 1 malicious), TP 1, FP 0, FN 0, **lab-only**.
 
-## Public dataset (LANL CC0) status
+## Public dataset (LANL cyber1, CC0) — full download verified and auth baseline
 
 LANL Comprehensive Multi-Source Cyber-Security Events (CC0, DOI
-10.17021/1179829) remains the accepted public dataset for a non-lab
-evaluation. It is not downloaded in this change: `proc` + `flows` + `dns` +
-`auth` are about 11 GB. The exporter/evaluator accept a normalized JSONL and
-label windows, so the dataset can be mapped and pinned by SHA-256 outside the
-git tree when the operator downloads it. No production claim is made from the
-lab corpus, and the operator corpus is still needed for a customer-production
-claim.
+10.17021/1179829) was downloaded in full outside the git tree (`redteam` 4.8
+KiB, `dns` 177 MiB, `flows` 1.1 GiB, `proc` 2.2 GiB, `auth` 7.2 GiB) and all
+five archives passed `sha256sum -c` against the official `SHA256SUMS.txt`.
+Evidence and instructions: `docs/benchmarks/5.0/raw/lanl-cyber1-2026-12-20/`.
+
+Mapping (`scripts/map_lanl_to_ueba.py`) now handles LANL `auth`, `proc`,
+`flows` and `dns` rows; the UEBA engine also evaluates explicit `AUTH_LOGON`
+events for the login-hour signal (no fake process event). The full auth
+archive was scanned once (1,051,430,459 lines): 702 exact redteam matches
+(701 `Success` + 1 `Fail`) plus a deterministic 1:50,000 benign sample
+(21,028 rows). The corpus has 9,679 mapped rows (8,978 benign sample, 701
+malicious), 1,585 hosts, 5,719 users and SHA-256
+`0189970fea6812c6baf1ed0c2628689985416deae056b51ae6ee313957b913c6`; 14 unique
+redteam tuples (47 rows) have no matching auth row.
+
+Diagnostic replay with `--corpus-kind public-dataset --min-samples 3
+--threshold 3.5 --cold-start-events 0`: TP 108, FP 821, FN 593, precision
+11.63%, recall 15.41%, F1 13.25%. This is **not a production detection-rate
+claim**: benign rows are a sample (each user has far fewer than the default
+`min_samples=20` history), sampled non-redteam rows are pseudo-negatives, and
+only the auth login-hour signal is exercised. `proc`/`flows`/`dns` window
+labels for a second corpus remain open work; the operator corpus is still
+needed for a customer-production claim.

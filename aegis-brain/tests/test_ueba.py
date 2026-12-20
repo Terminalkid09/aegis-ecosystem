@@ -142,6 +142,26 @@ async def test_login_histogram_uses_utc_and_needs_min_samples():
     assert alerts[0]["baseline"]["samples"] == 3
 
 
+async def test_auth_logon_uses_login_hour_without_new_process():
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=2, cold_start_events=0, cooldown_s=60)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    for i in range(2):
+        await engine.analyze_event(SimpleNamespace(
+            timestamp=base + timedelta(minutes=i), event_type="AUTH_LOGON",
+            hostname="pc-01", user="bob", session_id="s1", process_name=None,
+            event_id=f"a{i}",
+        ))
+    alerts = await engine.analyze_event(SimpleNamespace(
+        timestamp=base.replace(hour=3), event_type="AUTH_LOGON",
+        hostname="pc-02", user="bob", session_id="s2", process_name=None,
+        event_id="a3",
+    ))
+    assert len(alerts) == 1
+    assert alerts[0]["kind"] == "unusual_login_hour"
+    assert alerts[0]["baseline"]["samples"] == 2
+
+
 async def test_redis_restart_resets_to_cold_start():
     base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
     rc = FakeRedis()

@@ -30,6 +30,7 @@ DEFAULT_THRESHOLD = 3.5
 DEFAULT_COOLDOWN_S = 900
 DEFAULT_COLD_START_EVENTS = 50
 PROCESS_EVENT = "PROCESS_CREATED"
+AUTH_EVENTS = {"AUTH_LOGON", "AUTH_SUCCESS", "LOGIN_SUCCESS"}
 FLOW_EVENTS = {"NETWORK_FLOW", "NETWORK_CONNECTION"}
 _RATE_WINDOW = 180  # completed one-minute buckets kept per host/protocol
 
@@ -236,6 +237,15 @@ class UEBAEngine:
                 proc_alert = await self._new_process_alert(rc, event, host, ts)
                 if proc_alert:
                     alerts.append(proc_alert)
+                user = str(getattr(event, "user", None) or "").strip()
+                if user:
+                    login_alert = await self._login_hour_alert(rc, event, host, ts, user)
+                    if login_alert:
+                        alerts.append(login_alert)
+            elif event_type in AUTH_EVENTS:
+                # Autenticazioni esplicite (es. AUTH_LOGON SIEM/LANL): stesso
+                # segnale login-hour, senza first-seen processo (non c'e' un
+                # processo da imparare).
                 user = str(getattr(event, "user", None) or "").strip()
                 if user:
                     login_alert = await self._login_hour_alert(rc, event, host, ts, user)
