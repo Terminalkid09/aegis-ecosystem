@@ -55,10 +55,15 @@ was single-use and consumed) and `docs/benchmarks/5.0/raw/live-api-check-k8s.txt
 
 ## UI verification status
 
-The rebuilt frontend served HTTP 200 and its nginx proxy reached the Brain, but
-the new pages were **not visually inspected** in a browser in this test. The
-`GET /policy/capture/sessions` route was verified live through the API; the
-new screens themselves remain unviewed on this stack.
+The rebuilt frontend served HTTP 200 and its nginx proxy reached the Brain. The
+new pages were **not visually inspected inside the K8s cluster test itself**;
+they were verified later on a separate Docker stack built from the same
+current-branch images (2026-12-20) with headless Chromium: setup token, admin
+creation, Honeytokens, Packet Capture, OCSF Export, Kraken callout, Firewall &
+DNS, Settings password change, login and remember-me restore. Evidence:
+`docs/benchmarks/5.0/raw/ui-live-check.txt`, screenshots in `docs/assets/demo/`.
+The K8s test still verifies only the API route `GET /policy/capture/sessions`
+through the cluster service.
 
 ## Limits of this test
 

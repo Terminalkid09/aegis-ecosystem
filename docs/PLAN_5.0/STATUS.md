@@ -1466,6 +1466,14 @@ check: `cd services/kraken && ../../.venv315/Scripts/python.exe -m pytest tests/
 evidence: `docs/KRAKEN_DETONATION.md`
 notes: No free external provider fits confidential samples: Hybrid Analysis free keys are restricted/public-community, ANY.RUN REST API is paid, Threat.Zone is not a free open service. Chosen path is self-hosted CAPEv2 (free software, needs KVM host + Windows VM). Default `DETONATION_PROVIDER=http` keeps the existing `DETONATION_URL` adapter; `cape` submits, polls status, downloads `/apiv2/tasks/get/report/<id>/json/`, checks SHA-256 and bounds fields. CAPE publishes `malscore` 0–10, so verdict is derived (>=7 malicious, >=3 suspicious, >0 unknown, 0 benign). Not verified against a real CAPEv2 instance.
 
+### [WS-U/Auth] Live UI verification on rebuilt current-branch stack: done (desktop only, dummy endpoint)
+date: 2026-12-20
+branch: 5.0/integration-w3-w4
+pr: 51
+changed: `docs/assets/demo/*.png` (14 screenshots), `docs/assets/demo/README.md`, `docs/benchmarks/5.0/raw/ui-live-check.txt`, `docs/benchmarks/5.0/ui-audit.md`, `docs/benchmarks/5.0/k8s-helm.md`
+check: headless Chromium 1440x1000 against a separate fresh stack (`aegis-ui-*`, current images): setup token -> admin creation -> Honeytokens defense decoys generated (5 files) -> Packet Capture request created and listed -> OCSF Export schema/preview -> Kraken Aegis-only callout -> Firewall & DNS -> Settings password change via UI -> logout/login with new password + remember-me -> trusted device listed -> after deleting only `aegis_token` and reloading, 30-day remember cookie restored the session silently; 0 page errors
+notes: Expected console 401s only on unauthenticated `/auth/me` and `/auth/remember` probes. Desktop only; dummy enrolled endpoint, no real pcap upload/decoy execution/containment. Stack left running locally at `http://127.0.0.1:38101` for operator review (not a repo secret; credentials given out-of-band). Full demo GIF/video and mobile/light-theme captures remain Wave 8/9.
+
 ### [Join + Auth + Kraken events + UEBA + K8s] 5.0 integration closure: done locally (production gates still blocked)
 date: 2026-12-20
 branch: 5.0/integration-w3-w4

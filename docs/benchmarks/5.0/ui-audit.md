@@ -217,6 +217,27 @@ override is honoured).
 - Checks: `npm run lint` 0 warnings / 0 errors (50 files), `npx tsc -b` exit 0, `npm run build` exit 0; `NetworkPolicy` lazy chunk 26.94 kB raw / 6.73 kB gzip; no chunk above 250 kB gzip (largest `DashboardOverview` 114.56 kB gzip, entry 82.73 kB gzip).
 - Live read-only check against the `aegis-w3` Brain in headless Chromium: real login, policy rules 200 `[]`, flows 200 count 100, 0 console/page errors, screenshot inspected. Live browser rule creation/apply was not exercised on the soak stack; the API/device lifecycle is covered by Brain tests and §2.6 evidence.
 
+### 2026-12-20 — Live verification of the new pages and first-run auth
+
+- Rebuilt current-branch images were run as a separate stack (`aegis-ui-*`, not
+  `aegis-w3`) with fresh PostgreSQL/Redis. Headless Chromium 1440x1000 test:
+  first-run setup token form -> admin creation -> dashboard; Honeytokens
+  (defense profile generated 5 decoys for an enrolled test endpoint); Packet
+  Capture (request submitted and shown in the session list); OCSF Export
+  schema/preview controls; Kraken Aegis-only callout; Firewall & DNS; Settings
+  Account & Password (password changed through the UI); logout -> login with
+  new password and remember-me -> trusted device listed; after deleting only
+  the `aegis_token` cookie and reloading, the 30-day `aegis_remember` cookie
+  restored the session silently. 0 page errors; the only console errors were
+  expected 401 responses on the unauthenticated `/auth/me` and `/auth/remember`
+  probes before login.
+- Evidence: `docs/benchmarks/5.0/raw/ui-live-check.txt` and 14 screenshots in
+  `docs/assets/demo/` (index in `docs/assets/demo/README.md`).
+- Limit: desktop view only; the enrolled endpoint was a dummy record, so no
+  agent-side pcap upload, decoy file execution/deletion or live containment
+  was exercised. Mobile/light-theme screenshots and the full demo GIF/video
+  (Wave 8 X3 / Wave 9 D3) are still open.
+
 ### 2026-12-19 — Honeytokens, Packet Capture, OCSF Export and Kraken Aegis-only
 
 - Added three screens with lazy routes, sidebar entries, API wrappers and
