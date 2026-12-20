@@ -37,7 +37,12 @@ capacity proof.
    - `POST /api/v1/auth/change-password` with allowed Origin -> 200;
    - login with the new password -> 200; old password -> 401;
    - reusing the setup token after admin exists -> 409.
-9. During the first install two chart defects were found and fixed:
+9. Live API check on the fresh K8s stack (bearer cookie from login):
+   `GET /api/v1/policy/capture/sessions` -> 200 `[]`;
+   `GET /api/v1/honeytoken/files` -> 200 `[]`;
+   `GET /api/v1/deception/overview` -> 200 with an empty 24 h overview.
+   Raw output: `docs/benchmarks/5.0/raw/live-api-check-k8s.txt`.
+10. During the first install two chart defects were found and fixed:
    - forcing `runAsUser: 1000` broke the frontend nginx image (uid 102);
    - removing the numeric `runAsUser` made kubelet reject the named image
      user (`runAsNonRoot` cannot verify a non-numeric user), so each
@@ -46,7 +51,14 @@ capacity proof.
 ## Raw evidence
 
 `docs/benchmarks/5.0/raw/k8s-helm-test.txt` (token redacted after the test; it
-was single-use and consumed).
+was single-use and consumed) and `docs/benchmarks/5.0/raw/live-api-check-k8s.txt`.
+
+## UI verification status
+
+The rebuilt frontend served HTTP 200 and its nginx proxy reached the Brain, but
+the new pages were **not visually inspected** in a browser in this test. The
+`GET /policy/capture/sessions` route was verified live through the API; the
+new screens themselves remain unviewed on this stack.
 
 ## Limits of this test
 

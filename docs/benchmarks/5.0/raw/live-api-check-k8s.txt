@@ -1,0 +1,11 @@
+== login ==
+login_http=200
+== GET /policy/capture/sessions ==
+[]
+http=200
+== GET /honeytoken/files ==
+[]
+http=200
+== GET /deception/overview ==
+{"hours":24,"generated_at":"2026-12-20T09:36:07.900567+00:00","available":true,"sso_enabled":false,"kraken_ui":"/kraken/","stats":{"events":0,"unique_source_ips":0,"deception_alerts":0,"open_deception_alerts":0,"incidents":0},"events":[],"alerts":[],"incidents":[]}
+http=200
