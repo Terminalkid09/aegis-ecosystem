@@ -7,12 +7,16 @@ checkout of the tagged commit.
 
 ## 0. Inputs that must exist before starting
 
-- [ ] Operator production signing material is present in the GitHub
-      `production-signing` environment: `AEGIS_WINDOWS_PFX_BASE64`,
-      `AEGIS_MSI_PFX_PASSWORD`, `AEGIS_GPG_PRIVATE_KEY`, `AEGIS_GPG_KEY_ID`.
-      Check without printing values:
-      `python scripts/signing_preflight.py --profile all`
-      (exit 0 only with all keys; name the missing variable otherwise).
+- [ ] 5.0 signing profile is **free-only** (decided 2026-12-20): no paid
+      Authenticode certificate is bought or required. The pilot chain uses
+      cosign keyless (tag workflow), self-signed GPG (`SIGNING_MODE=self-signed`
+      in `build-server-deb.sh`), self-signed server MSIs
+      (`build-server-msi.ps1 -SelfSigned`, `mode=self-signed`, `.cer` shipped)
+      and test-signed agent MSIs (`.cer` shipped). No `production-signing`
+      secret is needed for the free pilot; trust is distributed internally via
+      GPO/Intune (Root + Trusted Publishers). The operator PFX/GPG production
+      path stays optional and outside 5.0; only if that paid path is chosen,
+      run `python scripts/signing_preflight.py --profile all` and require exit 0.
 - [ ] Dedicated soak host is reserved, with the RC image digest and a
       sampling gap monitor. Wall clock is not compressed.
 - [ ] `docs/benchmarks/5.0/soak-7d.md`, `scale-100x5000.md` and
@@ -55,6 +59,9 @@ checkout of the tagged commit.
 - [ ] Windows: clean-host MSI install/uninstall passes on `windows-latest`
       (elevated upgrade needs an operator host; record `not executed` with the
       missing UAC host if no runner has the previous published 4.3.0 MSI).
+      For a free pilot install, import the shipped `*-pilot-signing.cer` /
+      `*-test-signing.cer` into `Cert:\LocalMachine\Root` and
+      `Cert:\LocalMachine\TrustedPublisher` first (GPO/Intune on fleets).
 - [ ] Linux: clean-host deb and RPM install/uninstall pass; upgrade from the
       published 4.3.0 package to 5.0.0 preserves data and stays healthy.
       If the published artifact is unreachable, record `not executed` and name
@@ -79,21 +86,25 @@ checkout of the tagged commit.
 - [ ] Wait for `Release Artifacts` and `Endpoint Packaging` on the tag. The tag
       run must be green on the first attempt.
 - [ ] Record the run URL and the commit SHA from the release body.
-- [ ] Confirm `PILOT_SIGNING.txt` is absent from a production release; a pilot
-      release must contain it and every package mode must say test-signed/
-      self-signed with the pilot public key.
+- [ ] Confirm `PILOT_SIGNING.txt` is absent from a paid production release; a
+      free pilot release must contain it and every package mode must say
+      `self-signed`/`test`/`unsigned` (never relabelled `production`) with the
+      pilot public key and `*-pilot-signing.cer` attached.
 
 ## 4. Post-publication verification (last gate before announcing)
 
 - [ ] Download assets into a clean directory:
       `gh release download v5.0.0 --dir verify-v5`
 - [ ] Run:
-      `python scripts/verify_release_signatures.py --tag v5.0.0`
-      (omit `--allow-pilot` for production). It must check LF-only
-      `SHA256SUMS.txt`, the cosign keyless bundle identity, package sidecars
-      and modes, MSI timestamp, and GPG signatures for production deb/rpm.
+      `python scripts/verify_release_signatures.py --tag v5.0.0 --allow-pilot`
+      for the free pilot (omit `--allow-pilot` only for a paid production
+      release). It must check LF-only `SHA256SUMS.txt`, the cosign keyless
+      bundle identity, package sidecars and modes, MSI timestamp, and GPG
+      signatures for deb/rpm.
 - [ ] Run:
-      `python scripts/release-smoke.py verify-v5 --require-agent --require-image-sboms`
+      `python scripts/release-smoke.py verify-v5 --require-agent --require-image-sboms --allow-self-signed`
+      for the free pilot (omit `--allow-self-signed` only for a paid production
+      release).
 - [ ] Run: `python scripts/release-bundle-selftest.py`
 - [ ] Check the release page asset count against `docs/RELEASES.md`; every
       extra/missing asset is explained before announcement.
@@ -103,8 +114,10 @@ checkout of the tagged commit.
 
 ## 5. Known inputs that cannot be supplied by the repository
 
-- Production signing keys (P4): the positive signature path is blocked without
-  operator keys; the preflight reports variable names only.
+- Paid production signing keys (P4, optional and outside 5.0): the paid
+  Authenticode path is blocked without operator keys; the 5.0 free-only pilot
+  does not need them and uses cosign keyless, self-signed GPG and self-signed
+  pilot MSI certificates with internal trust.
 - Elevated Windows host for the 4.3.0 → 5.0.0 MSI upgrade (P5).
 - Second host / managed PostgreSQL+Redis for failover (P6).
 - `pg_stat_statements` on the production database (P7).

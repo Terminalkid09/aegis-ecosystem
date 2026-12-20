@@ -128,7 +128,7 @@ jobs:
           Write-Host "MSI install/uninstall PASS"
 
   packaging_windows_server:
-    name: Packaging Windows server editions (test-signed MSIs)
+    name: Packaging Windows server editions (self-signed pilot MSIs)
     timeout-minutes: 40
     runs-on: windows-latest
     steps:
@@ -142,7 +142,7 @@ jobs:
         shell: pwsh
         run: |
           foreach ($edition in @("aegis", "kraken", "suite")) {
-            .\scripts\build-server-msi.ps1 -Edition $edition -Version 4.3.0 -OutDir dist -TestSign
+            .\scripts\build-server-msi.ps1 -Edition $edition -Version 4.3.0 -OutDir dist -SelfSigned
             if ($LASTEXITCODE -ne 0) { throw "Windows server build failed: $edition" }
           }
       - name: Validate MSI ICEs (only ICE61 suppressed)
@@ -204,6 +204,7 @@ jobs:
             dist/aegis-server-4.3.0-x64.msi*
             dist/kraken-server-4.3.0-x64.msi*
             dist/aegis-suite-4.3.0-x64.msi*
+            dist/*pilot-signing.cer
             dist/*test-signing.cer
           if-no-files-found: error
 
@@ -628,7 +629,7 @@ jobs:
             echo "Commit: $GITHUB_SHA"
             echo
             echo "These packages are built with the repository pilot signing profile:"
-            echo "test-signed Authenticode for MSI, self-signed or unsigned GPG for deb."
+            echo "self-signed pilot Authenticode for server MSIs, test-signed agent MSI, self-signed or unsigned GPG for deb."
             echo "They exist so ak update and manual installs work in a controlled pilot."
             echo "They do not carry the operator certificate and are not a trusted"
             echo "publisher claim; do not redistribute them as a production build."
@@ -682,7 +683,7 @@ jobs:
                       dist/*.rpm dist/*.rpm.sha256 \
                       dist/*.ipk dist/*.ipk.sha256 \
                       dist/aegis-suite-*.tar.gz dist/aegis-suite-*.tar.gz.sha256 \
-                      dist/aegis-pilot-signing-key.asc \
+                      dist/aegis-pilot-signing-key.asc dist/*pilot-signing.cer \
                       dist/PILOT_SIGNING.txt dist/PILOT_PACKAGES_SHA256SUMS.txt; do
             [ -f "$file" ] || continue
             name="$(basename "$file")"

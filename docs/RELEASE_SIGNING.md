@@ -1,6 +1,6 @@
-# Release signing — 4.3.0
+# Release signing — 4.3.0 / 5.0
 
-Status: 2026-11-22. `SHA256SUMS.txt` is signed by the tag workflow with
+Status: 2026-12-20. `SHA256SUMS.txt` is signed by the tag workflow with
 **cosign keyless OIDC**; the signature bundle is published next to the release
 assets. The endpoint packages are signed separately with Authenticode (MSI) and
 GPG (deb). For the 4.3 controlled pilot, the accepted package identity is
@@ -47,6 +47,41 @@ must not force a particular certificate authority. A public CA, an internal CA
 distributed by GPO/Intune, or an HSM-backed key are all valid as long as the
 resulting signature verifies on the target.
 
+## 5.0 free-only profile (decision 2026-12-20)
+
+Aegis 5.0 accepts **free signatures only**. No paid Authenticode certificate is
+bought, requested or required for the 5.0 controlled pilot:
+
+| Artifact | Free signature | Trust model |
+|---|---|---|
+| `SHA256SUMS.txt` | cosign keyless OIDC in the tag workflow | GitHub workflow + tag identity |
+| `.deb` | GPG key generated locally (`SIGNING_MODE=self-signed`), public key `.asc` shipped | import the pilot public key on the host (internal channel) |
+| server `.msi` | `build-server-msi.ps1 -SelfSigned` (3-year self-signed cert, RFC 3161 timestamp, `.cer` shipped) | deploy the `.cer` to **Trusted Root** and **Trusted Publishers** via GPO/Intune; status is `UnknownError` until then |
+| agent `.msi` | `build-msi.ps1 -TestSign` (self-signed cert, `.cer` shipped) | same internal trust distribution for the pilot |
+| RPM | unsigned checksum or operator self-signed GPG | internal channel |
+
+The server MSI command is:
+
+```powershell
+.\scripts\build-server-msi.ps1 -Edition aegis -Version 5.0.0 -OutDir dist -SelfSigned
+# repeat for kraken and suite; ship dist/*-pilot-signing.cer with the MSI
+```
+
+Internal trust (run as administrator on a pilot Windows host; deploy the same
+certificate by GPO or Intune for fleets):
+
+```powershell
+Import-Certificate -FilePath aegis-server-pilot-signing.cer -CertStoreLocation Cert:\LocalMachine\Root
+Import-Certificate -FilePath aegis-server-pilot-signing.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher
+Get-AuthenticodeSignature .\aegis-server-5.0.0-x64.msi | Format-List Status, SignerCertificate
+```
+
+The sidecar of a `-SelfSigned` server MSI records `mode: "self-signed"` and
+`trust_scope: "internal-pilot-root-and-trusted-publishers"`; it is never
+relabelled as `production`. The paid Authenticode path (`-ProductionSign` with a
+purchased/company PFX) stays available for a future production release, but it
+is **outside the 5.0 free-only pilot** and does not block 5.0.
+
 ## Cost and free options
 
 Authenticode is the only paid part of the chain:
@@ -74,20 +109,23 @@ relabelled as production.
 
 ## Self-signed pilot profile (accepted for the 4.3 pilot)
 
-The 4.3 server packages default to a persistent self-signed GPG key:
+The 4.3/5.0 server packages default to a persistent self-signed GPG key:
 
 ```bash
-VERSION=4.3.0 SIGNING_MODE=self-signed ./scripts/build-server-deb.sh
+VERSION=5.0.0 SIGNING_MODE=self-signed ./scripts/build-server-deb.sh
 gpg --import dist/aegis-pilot-signing-key.asc
-gpg --verify dist/aegis_4.3.0_amd64.deb.asc dist/aegis_4.3.0_amd64.deb
+gpg --verify dist/aegis_5.0.0_amd64.deb.asc dist/aegis_5.0.0_amd64.deb
 ```
 
 The private key stays in the local `GNUPGHOME` (default
 `$HOME/.local/share/aegis-gpg`, or the operator's existing `GNUPGHOME`) and is
 not packaged. A target that has not imported the public key sees an untrusted
-signature; that is expected. The MSI uses the existing `-TestSign` self-signed
-path and reports `UnknownError`/unknown publisher until the certificate is
-trusted. This is a pilot trade-off, not a trusted-publisher claim.
+signature; that is expected. Server MSIs use `-SelfSigned` (persistent pilot
+certificate and `.cer` sidecar) and report `UnknownError`/unknown publisher
+until the certificate is trusted through the internal Root and Trusted
+Publishers stores; agent MSIs use `-TestSign` with an ephemeral self-signed
+certificate and `.cer`. This is a pilot trade-off, not a trusted-publisher
+claim.
 
 `scripts/release-smoke.py` still requires `production` by default. The explicit
 pilot override is:

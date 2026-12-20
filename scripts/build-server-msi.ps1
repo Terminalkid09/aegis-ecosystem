@@ -25,7 +25,10 @@ param(
     [string]$Edition = "suite",
     [string]$PayloadDir = "",
     [switch]$TestSign,
+    [switch]$SelfSigned,
     [switch]$ProductionSign,
+    [string]$SelfSignedSubject = "CN=Aegis Pilot Signing",
+    [int]$SelfSignedDays = 1095,
     [string]$PfxPath = "",
     [string]$PfxPasswordEnv = "AEGIS_MSI_PFX_PASSWORD",
     [switch]$AllowEmptyPfxPassword,
@@ -361,11 +364,11 @@ function Resolve-SignTool([string]$ExplicitPath) {
     throw "signtool.exe not found. Install the Windows SDK or pass -SignToolPath."
 }
 
-if ($TestSign -and $ProductionSign) {
-    throw "Use either -TestSign or -ProductionSign, not both."
+if (($TestSign -and $ProductionSign) -or ($TestSign -and $SelfSigned) -or ($ProductionSign -and $SelfSigned)) {
+    throw "Use only one of -TestSign, -SelfSigned or -ProductionSign."
 }
 
-$productionSigning = $ProductionSign -or (-not $TestSign -and $PfxPath)
+$productionSigning = $ProductionSign -or (-not $TestSign -and -not $SelfSigned -and $PfxPath)
 if ($productionSigning) {
     if (-not $PfxPath) {
         throw "Production signing requires -PfxPath (or -ProductionSign with a PFX)."
@@ -395,6 +398,34 @@ if ($productionSigning) {
         throw "MSI signature has no RFC 3161 timestamp."
     }
     Write-Host "Authenticode production signature: Valid, signer=$($signature.SignerCertificate.Subject)"
+} elseif ($SelfSigned) {
+    # Free pilot profile: no paid Authenticode certificate. The certificate is
+    # self-signed and remains valid for the pilot; trust is distributed inside
+    # the organisation (GPO/Intune: Root + Trusted Publishers).
+    if ($SelfSignedDays -lt 30) { throw "SelfSignedDays must be at least 30." }
+    $cert = New-SelfSignedCertificate `
+        -Type CodeSigningCert `
+        -Subject $SelfSignedSubject `
+        -FriendlyName "Aegis Server Pilot Signing" `
+        -CertStoreLocation "Cert:\CurrentUser\My" `
+        -KeyUsage DigitalSignature `
+        -NotAfter (Get-Date).AddDays($SelfSignedDays)
+    Export-Certificate -Cert $cert -FilePath (Join-Path $out "$stem-pilot-signing.cer") | Out-Null
+    $pilotSign = @{
+        FilePath = $msi
+        Certificate = $cert
+        HashAlgorithm = "SHA256"
+        ErrorAction = "Stop"
+    }
+    if ($TimestampUrl -and $TimestampUrl -match '^https?://') {
+        $pilotSign.TimestampServer = $TimestampUrl
+    }
+    Set-AuthenticodeSignature @pilotSign | Out-Null
+    $signature = Get-AuthenticodeSignature -FilePath $msi
+    if ($signature.Status -eq "NotSigned") { throw "MSI is still unsigned after Set-AuthenticodeSignature" }
+    $thumb = $cert.Thumbprint
+    Write-Host "Authenticode pilot self-signed status: $($signature.Status) thumbprint=$thumb"
+    Write-Host "Trust this certificate internally (Root + Trusted Publishers): $stem-pilot-signing.cer"
 } elseif ($TestSign) {
     $cert = New-SelfSignedCertificate `
         -Type CodeSigningCert `
@@ -415,7 +446,7 @@ $hash = Get-FileHash -Algorithm SHA256 -LiteralPath $msi
 "$($hash.Hash.ToLower())  $(Split-Path -Leaf $msi)" |
     Set-Content -LiteralPath "${msi}.sha256" -Encoding ascii
 $sig = Get-AuthenticodeSignature -FilePath $msi
-$mode = if ($productionSigning) { "production" } elseif ($TestSign) { "test" } else { "unsigned" }
+$mode = if ($productionSigning) { "production" } elseif ($SelfSigned) { "self-signed" } elseif ($TestSign) { "test" } else { "unsigned" }
 $info = [ordered]@{
     schema = "aegis-package-signing-v1"
     package = Split-Path -Leaf $msi
@@ -424,6 +455,7 @@ $info = [ordered]@{
     status = [string]$sig.Status
     signer = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { $null }
     timestamp = if ($sig.TimeStamperCertificate) { $sig.TimeStamperCertificate.Subject } else { $null }
+    trust_scope = if ($SelfSigned) { "internal-pilot-root-and-trusted-publishers" } else { $null }
     sha256 = $hash.Hash.ToLower()
 }
 $info | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "${msi}.signing.json" -Encoding ascii

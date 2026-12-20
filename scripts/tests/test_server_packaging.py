@@ -297,3 +297,21 @@ def test_start_wait_doctor_resources_and_release_publication() -> None:
     assert "gh release upload" in workflow
     assert "already has $name" in workflow
     assert "pattern:" in workflow
+
+
+def test_free_pilot_server_msi_self_signed_profile() -> None:
+    msi = _text("scripts/build-server-msi.ps1")
+    workflow = _text(".github/workflows/packaging.yml")
+    signing_doc = _text("docs/RELEASE_SIGNING.md")
+    checklist = _text("docs/RELEASE_CHECKLIST_5.0.md")
+
+    assert "[switch]$SelfSigned" in msi
+    assert "pilot-signing.cer" in msi
+    assert 'elseif ($SelfSigned) { "self-signed" }' in msi
+    assert "internal-pilot-root-and-trusted-publishers" in msi
+    assert "TimestampServer" in msi
+    assert "-SelfSigned" in workflow
+    assert "*pilot-signing.cer" in workflow
+    assert "free-only" in signing_doc
+    assert "free-only" in checklist
+    assert "--allow-pilot" in checklist and "--allow-self-signed" in checklist
