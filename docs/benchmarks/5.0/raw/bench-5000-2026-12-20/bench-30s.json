@@ -1,0 +1,83 @@
+{
+  "mode": "sustained",
+  "base": "http://127.0.0.1:38100",
+  "path": "/api/v1/telemetry/report/batch",
+  "hosts": 100,
+  "target_events_per_s": 5000.0,
+  "duration_minutes": 0.5,
+  "planned_events": 150000,
+  "events_requested": 150000,
+  "events_accepted": 149840,
+  "requests": 14984,
+  "batch_size": 10,
+  "duplicate": false,
+  "elapsed_s": 30.036,
+  "events_per_s": 4988.76,
+  "requests_per_s": 498.88,
+  "achieved_ratio": 0.9978,
+  "min_achieved_ratio": 0.98,
+  "rejected": 0,
+  "duplicates": 0,
+  "codes": {
+    "200": 14984
+  },
+  "error_count": 0,
+  "p50_ms": 84.0,
+  "p95_ms": 171.0,
+  "p99_ms": 221.0,
+  "mean_ms": 87.9,
+  "max_ms": 305.5,
+  "latency_method": "histogram 1 ms buckets, 120000 bins, overflow in last bin",
+  "metrics_start": {
+    "aegis_events_lost_total": 0.0,
+    "aegis_events_received_total": 226370.0,
+    "aegis_events_accepted_total": 226370.0,
+    "aegis_queue_depth": 0.0
+  },
+  "metrics_end": {
+    "aegis_events_lost_total": 0.0,
+    "aegis_events_received_total": 376410.0,
+    "aegis_events_accepted_total": 376410.0,
+    "aegis_queue_depth": 0.0
+  },
+  "lost_delta": 0.0,
+  "received_delta": 150040.0,
+  "accepted_delta": 150040.0,
+  "dropped_delta": null,
+  "queue_depth_min": 0.0,
+  "queue_depth_max": 0.0,
+  "queue_depth_last": 0.0,
+  "intervals": [
+    {
+      "elapsed_s": 10.0,
+      "requests": 5004,
+      "accepted": 50040,
+      "rejected": 0,
+      "duplicates": 0,
+      "errors": 0,
+      "metrics": {
+        "aegis_events_lost_total": 0.0,
+        "aegis_events_received_total": 276890.0,
+        "aegis_events_accepted_total": 276700.0,
+        "aegis_queue_depth": 0.0
+      }
+    },
+    {
+      "elapsed_s": 20.1,
+      "requests": 9994,
+      "accepted": 99940,
+      "rejected": 0,
+      "duplicates": 0,
+      "errors": 0,
+      "metrics": {
+        "aegis_events_lost_total": 0.0,
+        "aegis_events_received_total": 326910.0,
+        "aegis_events_accepted_total": 326650.0,
+        "aegis_queue_depth": 0.0
+      }
+    }
+  ],
+  "errors": [],
+  "failures": [],
+  "passed": true
+}
