@@ -7,18 +7,23 @@ non numerici o incoerenti con il timestamp dell'evento sono rifiutati
 from fastapi import Request, HTTPException
 
 MAX_AGE_SECONDS = 7 * 24 * 3600  # 7 giorni, oltre è sicuramente stale o replay
+TEMPORAL_HEADERS = ("age", "x-event-age", "x-created-at", "x-event-timestamp")
 
 def validate_age_header(request: Request, event_timestamp=None):
     """Valida Age/X-Event-Age/X-Created-At se presenti. Solleva 400 se invalidi."""
-    # Cerca header case-insensitive
-    headers = {k.lower(): v for k, v in request.headers.items()} if hasattr(request, "headers") else {}
+    # Starlette Headers.get è case-insensitive: niente dict ricostruita a ogni
+    # evento del batch (era un costo misurabile nell'ingestion).
+    headers = getattr(request, "headers", None)
     raw = None
-    for name in ("age", "x-event-age", "x-created-at", "x-event-timestamp"):
-        if name in headers:
-            raw = headers[name]
-            header_name = name
-            break
-    else:
+    header_name = ""
+    if headers is not None:
+        for name in TEMPORAL_HEADERS:
+            value = headers.get(name)
+            if value is not None:
+                raw = value
+                header_name = name
+                break
+    if raw is None:
         return  # nessun header temporale -> ok (compatibilità v1)
 
     # Deve essere numerico

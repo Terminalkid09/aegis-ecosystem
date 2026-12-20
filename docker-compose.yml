@@ -12,6 +12,9 @@ services:
       POSTGRES_DB:       ${POSTGRES_DB:-aegis}
       POSTGRES_USER:     ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+    # Con più worker Brain i pool SQL si sommano: default 300 evita il
+    # "too many clients" già osservato con 4 worker sul default 100.
+    command: ["postgres", "-c", "max_connections=${AEGIS_POSTGRES_MAX_CONNECTIONS:-300}"]
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -31,7 +34,11 @@ services:
     pids_limit: ${AEGIS_REDIS_PIDS:-200}
     security_opt:
       - no-new-privileges:true
-    command: ["sh", "-c", "redis-server --appendonly yes --hz 2 --requirepass \"$${REDIS_PASSWORD}\""]
+    # RDB snapshot ogni 60 s con >10k chiavi dedup causava pause di ~3 s e
+    # cali di throughput al minuto: persistenza solo AOF (everysec). Per il
+    # gate 100x5000 alzare AEGIS_REDIS_MEM_LIMIT (circa 3 GB per 60 min di
+    # dedup TTL 86400s) e, se serve, il rewrite AOF minimo.
+    command: ["sh", "-c", "exec redis-server --appendonly yes --save \"\" --hz ${AEGIS_REDIS_HZ:-10} --auto-aof-rewrite-min-size ${AEGIS_REDIS_AOF_REWRITE_MIN_SIZE:-64mb} --auto-aof-rewrite-percentage ${AEGIS_REDIS_AOF_REWRITE_PERCENTAGE:-100} --requirepass \"$${REDIS_PASSWORD}\""]
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
     ports:
@@ -71,8 +78,11 @@ services:
     pids_limit: ${AEGIS_BRAIN_PIDS:-300}
     security_opt:
       - no-new-privileges:true
-    # Default 1 worker keeps the single-host footprint light; set BRAIN_WORKERS=2
-    # or more (with AEGIS_BRAIN_CPUS) for scale runs.
+    # Default 1 worker keeps the single-host footprint light; per il carico
+    # 100x5000: BRAIN_WORKERS=8, AEGIS_BRAIN_CPUS=8, AEGIS_BRAIN_MEM_LIMIT=2g,
+    # AEGIS_DB_POOL_SIZE=14, AEGIS_DB_MAX_OVERFLOW=8,
+    # AEGIS_POSTGRES_MAX_CONNECTIONS=300, AEGIS_POSTGRES_MEM_LIMIT=6g,
+    # AEGIS_REDIS_MEM_LIMIT=4g (vedi docs/benchmarks/5.0/scale-100x5000.md).
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "${BRAIN_WORKERS:-1}"]
     ports:
       - "127.0.0.1:${BRAIN_PORT_EXTERNAL:-8000}:8000"
@@ -110,6 +120,10 @@ services:
       MALLOC_ARENA_MAX: ${AEGIS_MALLOC_ARENA_MAX:-2}
       VIRUSTOTAL_API_KEY: ${VIRUSTOTAL_API_KEY:-}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set}
+      DB_POOL_SIZE: ${AEGIS_DB_POOL_SIZE:-30}
+      DB_MAX_OVERFLOW: ${AEGIS_DB_MAX_OVERFLOW:-50}
+      DB_POOL_TIMEOUT: ${AEGIS_DB_POOL_TIMEOUT:-60}
+      DB_POOL_RECYCLE: ${AEGIS_DB_POOL_RECYCLE:-300}
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set}@aegis-redis:6379
       REDIS_HOST: aegis-redis
       REDIS_PORT: 6379

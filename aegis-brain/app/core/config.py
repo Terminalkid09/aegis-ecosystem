@@ -28,6 +28,13 @@ class Settings(BaseSettings):
     # Database & Redis
     DATABASE_URL: str = "postgresql+asyncpg://postgres@localhost:5432/aegis"
     DB_BOOTSTRAP_CREATE_ALL: bool = False
+    # Pool per processo/worker. Con più worker uvicorn il default 30+50 va
+    # ridotto per non superare max_connections di PostgreSQL (es. 8 worker ×
+    # (10+10) = 160 con max_connections=300).
+    DB_POOL_SIZE: int = 30
+    DB_MAX_OVERFLOW: int = 50
+    DB_POOL_TIMEOUT: float = 60.0
+    DB_POOL_RECYCLE: int = 300
     
     @field_validator("DATABASE_URL", mode="before")
     @classmethod

@@ -126,8 +126,15 @@ async def test_rate_guard_redis_first_then_local():
             self.counts = {}
 
         async def eval(self, *a, **k):
+            # Stessa semantica della Lua _RATE_ALLOW_LUA: chiave, TTL,
+            # count (ARGV[2]) e tetto (ARGV[3]); rifiuto = 0.
             key = a[2]
-            self.counts[key] = self.counts.get(key, 0) + 1
+            count = int(a[4])
+            ceiling = int(a[5])
+            cur = self.counts.get(key, 0)
+            if cur + count > ceiling:
+                return 0
+            self.counts[key] = cur + count
             return self.counts[key]
 
         async def incr(self, key):
