@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api.v1 import auth, vault, osint, ai, telemetry, enroll, history, rules, discovery, ws, playbooks, syslog, audit, deploy, total, incidents, ocsf, ingest, search, integrations, fim, yara, users, telegram, deception, timeline, detections, suppressions, demo, flows, policy, honeytoken
+from app.api.v1 import auth, vault, osint, ai, telemetry, enroll, history, rules, discovery, ws, playbooks, syslog, audit, deploy, repoint, total, incidents, ocsf, ingest, search, integrations, fim, yara, users, telegram, deception, timeline, detections, suppressions, demo, flows, policy, honeytoken
 
 api_router = APIRouter()
 
@@ -13,6 +13,8 @@ api_router.include_router(enroll.router, prefix="/enroll")
 api_router.include_router(rules.router, prefix="/rules")
 api_router.include_router(discovery.router, prefix="/discovery")
 api_router.include_router(deploy.router, prefix="/deploy")
+# Signed two-person Brain re-point for Go agents.
+api_router.include_router(repoint.router, prefix="/deploy")
 api_router.include_router(total.router, prefix="/total")
 api_router.include_router(incidents.router, prefix="/soc")
 api_router.include_router(playbooks.router, prefix="/soar")

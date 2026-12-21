@@ -33,7 +33,7 @@ limits.
 
 | Component | Responsibility | State / boundary |
 |---|---|---|
-| `aegis-agent` (Go) | One binary, profiles `full`, `sensor`, `endpoint`, `router`; process/ETW/eBPF/FIM/YARA telemetry; bounded flow events; policy applier (`nftables` on Linux, `netsh advfirewall` on Windows) | One identity per host; mTLS/device certificate; local spool bounded (50 MiB default, 8 MiB router); never a firewall replacement |
+| `aegis-agent` (Go) | One binary, profiles `full`, `sensor`, `endpoint`, `router`; process/ETW/eBPF/FIM/YARA telemetry; bounded flow events; policy applier (`nftables` on Linux, `netsh advfirewall` on Windows) | One identity per host; mTLS/device certificate; local spool bounded (50 MiB default, 8 MiB router); never a firewall replacement; Brain URL pinned, moved only through signed two-person re-point ([AGENT_REPOINT.md](AGENT_REPOINT.md)) |
 | `aegis-brain` (FastAPI) | Auth, ingest, Sigma/correlation detection, alerts/incidents, command queue, policy store/approval/expiry, retention, PKI | Postgres + Redis; no Docker socket; no untrusted sample execution |
 | `frontend` (React) | Operator console: fleet, timeline, triage, policy visibility, Kraken wrapper | Consumes Brain API; design tokens shared with Kraken via `frontend/src/lib/design-tokens.json` |
 | `services/kraken` | Deception sensors, campaigns, lab, file analysis, sandbox broker | Own DB/Redis/object store; sensors internal by default; honeypot overlay is explicit lab-only exposure |

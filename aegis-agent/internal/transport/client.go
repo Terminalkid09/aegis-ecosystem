@@ -67,6 +67,10 @@ type Command struct {
 	Manifest        string   `json:"manifest,omitempty"`
 	ManifestSig     string   `json:"manifest_sig,omitempty"`
 	Version         string   `json:"version,omitempty"`
+	// Signed Brain re-point (REPOINT_BRAIN). The canonical payload is signed by
+	// the old Brain's Ed25519 manifest key; no enrollment token is in the payload.
+	RepointPayload string `json:"repoint_payload,omitempty"`
+	RepointSig     string `json:"repoint_sig,omitempty"`
 	// Bounded capture session (WS-R R5). Additive wire fields: the
 	// sender (WS-N) fills them, the device clamps to design maxima.
 	SessionID  string               `json:"session_id,omitempty"`

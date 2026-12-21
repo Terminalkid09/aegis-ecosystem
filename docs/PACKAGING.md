@@ -122,6 +122,12 @@ MSI does not grant broad write access to ProgramData. Uninstall stops and
 removes the service, then removes the installed binaries; the state directory is
 retained unless the operator removes it.
 
+The Brain URL is pinned in the enrolled identity, so a later env/MSI change to
+`BRAIN_URL` or `AEGIS_BRAIN_URL` alone fails closed instead of silently
+redirecting telemetry. For enterprise estates, point agents at a stable DNS/LB
+name and use the signed, two-person `REPOINT_BRAIN` workflow to move them to a
+different Brain: [AGENT_REPOINT.md](AGENT_REPOINT.md).
+
 Intune/GPO templates and the local post-deployment validator are in
 [`deploy/mdm/`](../deploy/mdm/README.md). They are not tenant evidence; the
 validator reports `tenant_validation: "not_performed"`.

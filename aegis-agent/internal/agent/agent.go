@@ -81,9 +81,33 @@ func New(cfg config.Config, store *identity.Store, client *transport.Client, col
 	}
 }
 
-// EnsureIdentity loads token.json or enrolls the host for the first time.
-// The record type is always the unified one: one binary, one identity.
+// EnsureIdentity applies a staged signed repoint (if any) and then loads
+// token.json or enrolls the host for the first time. The record type is
+// always the unified one: one binary, one identity.
 func (a *Agent) EnsureIdentity(ctx context.Context) error {
+	pending, err := a.preparePendingRepoint()
+	if err != nil {
+		return err
+	}
+	if pending == nil {
+		return a.ensureIdentity(ctx)
+	}
+	if err := a.ensureIdentity(ctx); err != nil {
+		if rbErr := pending.Rollback(a); rbErr != nil {
+			return fmt.Errorf("repoint failed (%v); restore failed: %w", err, rbErr)
+		}
+		return fmt.Errorf("repoint: enrollment on new Brain failed; old identity restored: %w", err)
+	}
+	if err := pending.Commit(a); err != nil {
+		if rbErr := pending.Rollback(a); rbErr != nil {
+			return fmt.Errorf("repoint commit failed (%v); restore failed: %w", err, rbErr)
+		}
+		return fmt.Errorf("repoint commit failed; old identity restored: %w", err)
+	}
+	return nil
+}
+
+func (a *Agent) ensureIdentity(ctx context.Context) error {
 	// Il profilo sensor/router usava la vecchia /api/v1/register, rimossa
 	// nella 5.0 (Wave 1/L3): su un host nuovo l'enrollment rispondeva 404 e
 	// l'agente non partiva. Tutti i profili passano ora dalla stessa
@@ -575,6 +599,12 @@ func (a *Agent) execute(ctx context.Context, command transport.Command) error {
 			return err
 		}
 		return a.ack(ctx, command.Command, "ok", "update staged; restart required", command.DeliveryID)
+	case "REPOINT_BRAIN":
+		if err := a.handleRepoint(command); err != nil {
+			_ = a.ack(ctx, command.Command, "failed", err.Error(), command.DeliveryID)
+			return err
+		}
+		return a.ack(ctx, command.Command, "ok", "repoint staged; restart required", command.DeliveryID)
 	case "DECOY_INSTALL", "DECOY_REMOVE", "DECOY_INVENTORY":
 		detail, err := a.handleDecoyCommand(command)
 		if err != nil {
@@ -1155,6 +1185,12 @@ func (a *Agent) executeGuard(ctx context.Context, command transport.Command) err
 			return err
 		}
 		return a.ackWithAlert(ctx, command.Command, "ok", "update staged; restart required", command.AlertID, command.DeliveryID)
+	case "REPOINT_BRAIN":
+		if err := a.handleRepoint(command); err != nil {
+			_ = a.ackWithAlert(ctx, command.Command, "failed", err.Error(), command.AlertID, command.DeliveryID)
+			return err
+		}
+		return a.ackWithAlert(ctx, command.Command, "ok", "repoint staged; restart required", command.AlertID, command.DeliveryID)
 	}
 	if a.guardActions == nil {
 		err := fmt.Errorf("Guard runtime not initialized")

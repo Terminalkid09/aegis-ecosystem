@@ -146,6 +146,15 @@ existing host. Agents also send the machine-id (`MachineGuid` on Windows,
 `/etc/machine-id` on Linux); the Brain stores only its hash and records an
 identity change in the audit log.
 
+To **move an enrolled agent to a different Brain URL**, do not edit only
+`AEGIS_BRAIN_URL`: the identity pin refuses a silent server change. Use the
+signed two-person `REPOINT_BRAIN` workflow documented in
+[`AGENT_REPOINT.md`](AGENT_REPOINT.md) (old Brain request + different admin
+approval, Ed25519 signature verified by `AEGIS_MANIFEST_PUBKEY`, host-bound
+token on the new Brain delivered by MDM, restart to re-enroll). For HA/upgrades,
+prefer a stable enterprise DNS/LB name in front of Brain so agents do not need
+re-pointing when backends change. `aegisctl` does not manage endpoint agents.
+
 The generated command:
 
 - requires the target to reach the Aegis URL: it downloads

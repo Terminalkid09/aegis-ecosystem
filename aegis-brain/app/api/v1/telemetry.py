@@ -815,6 +815,38 @@ async def ack_agent_command(
             if payload.details:
                 rec.details = (payload.details or "")[:2000]
             await db.commit()
+    # Signed re-point workflow: reconcile the Brain request with the agent ack.
+    try:
+        if (payload.command or "").upper() == "REPOINT_BRAIN":
+            from app.database.models import AgentRepointRequest
+            row = (await db.execute(
+                select(AgentRepointRequest).where(
+                    AgentRepointRequest.agent_id == str(agent.agent_id),
+                    AgentRepointRequest.status == "queued",
+                ).order_by(AgentRepointRequest.id.desc()).limit(1)
+            )).scalars().first()
+            if row:
+                row.status = "staged" if (payload.status or "").lower() == "ok" else "failed"
+                row.acked_at = datetime.now(timezone.utc)
+                row.ack_details = ((payload.details or payload.status or "")[:500])
+                meta = dict(agent.meta) if isinstance(agent.meta, dict) else {}
+                meta["repoint"] = {
+                    "request_id": row.id,
+                    "status": row.status,
+                    "new_brain_url": row.new_brain_url,
+                    "at": row.acked_at.isoformat(),
+                }
+                agent.meta = meta
+                await log_audit(
+                    db, action="agent_repoint_ack", resource="agent_repoint",
+                    resource_id=str(row.id),
+                    details={"agent_id": str(agent.agent_id), "status": row.status,
+                             "details": row.ack_details},
+                    username=agent.hostname,
+                )
+                await db.commit()
+    except Exception:
+        pass
     # Contain/release tracking: SOC sees at a glance which hosts are isolated.
     try:
         cmd = (payload.command or "").upper()

@@ -482,6 +482,13 @@ upgrade an endpoint, install the newer package over the old one (`sudo dpkg -i`,
 sidecar; there is no `aegisctl update` path for endpoints. Build, install and
 verification commands for every format are in [PACKAGING.md](PACKAGING.md).
 
+`aegisctl` cannot change an endpoint's Brain URL either: endpoint agents are
+not server containers. The URL is supplied by the installer/MDM
+(`BRAIN_URL`/`AEGIS_BRAIN_URL`) and pinned in the agent identity; changing the
+env alone fails closed. Use the signed, two-person `REPOINT_BRAIN` flow in
+[AGENT_REPOINT.md](AGENT_REPOINT.md) (or the MDM break-glass re-enroll path in
+that document) instead of editing endpoint configuration by hand.
+
 ## Update and version selection
 
 `aegisctl update` installs a published release package, which updates both the CLI and

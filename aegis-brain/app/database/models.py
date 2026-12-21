@@ -494,6 +494,40 @@ class DeployJob(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
+class AgentRepointRequest(Base):
+    """Two-person approved, signed Brain re-point for a Go agent.
+
+    The request captures the URL agents currently pin; a second admin approves
+    it and the Brain signs the canonical REPOINT_BRAIN payload with the Ed25519
+    manifest key. The agent verifies the signature with its pinned manifest
+    public key, stages the change and re-enrolls on restart using a host-bound
+    single-use token from the target Brain.
+    """
+    __tablename__ = "agent_repoint_requests"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    agent_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    hostname: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    current_brain_url: Mapped[str] = mapped_column(String(512), nullable=False)
+    new_brain_url: Mapped[str] = mapped_column(String(512), nullable=False)
+    new_manifest_pubkey: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    reason: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False, index=True)
+    requested_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    requested_by_username: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    approved_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    approved_by_username: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    nonce: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    signed_payload: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    signature: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    ack_details: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    command_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    queued_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    acked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class DeployCredential(Base):
     """Ephemeral credential reference for a DeployJob.
 
