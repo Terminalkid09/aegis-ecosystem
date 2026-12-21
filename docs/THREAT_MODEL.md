@@ -28,7 +28,7 @@ Verified against code (not descriptions): `aegis-brain/app/main.py`,
 | A6 | Agent artifacts / OTA | `ARTIFACT_DIR` (`/app/artifacts`) | Ed25519 manifest required; HMAC OTA removed in 4.1.0 |
 | A7 | Agent commands (including `UPDATE_AGENT`, isolate) | Redis queue through `telemetry_service.send_command_to_agent` | Queue with 202 fallback if Redis is down |
 | A8 | Audit log | PG `audit_logs` | 365-day target retention |
-| A9 | Syslog | PG `syslog_events`, UDP 1514 through aegis-link | 30-day target retention |
+| A9 | Syslog | PG `syslog_events`, syslog listener in Brain (UDP/TCP 1514, disabled by default in 5.0) | 30-day target retention |
 | A10 | Dashboard sessions (JWT) | Redis `bl:{jti}` blacklist | Fail-closed if Redis is down |
 | A11 | PostgreSQL backup | `postgres_backups` volume, 6 h cron, `RETENTION_DAYS=7` | Encrypted when `BACKUP_PASSPHRASE` is configured |
 | A12 | Server keys (JWT, API, enroll, master) | External env/file only, never in repo | Placeholder validation in `config.py` |
@@ -64,7 +64,7 @@ browser --HttpOnly cookie `aegis_token` + Bearer--> Brain
   (CSRF origin check on cookie mutations, security headers,
    CORS allowlist, rate limit)
 
-aegis-link/syslog --X-Api-Key / UDP 1514--> Redis --> Brain consumer --> PG
+syslog --UDP/TCP 1514--> Brain syslog listener --> PG (disabled by default in 5.0)
 Brain --> external OSINT (VT/Shodan/AbuseIPDB, optional) / local Ollama
 deploy: admin/analyst -> short token -> ps1/sh one-liner (TLS transport)
         -> enroll -> OTA Ed25519 (manifest key)

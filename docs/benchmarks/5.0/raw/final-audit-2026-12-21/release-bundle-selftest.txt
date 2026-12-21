@@ -1,0 +1,1 @@
+[OK] release bundle contract: manifest, checksums and smoke test agree

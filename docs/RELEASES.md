@@ -367,6 +367,8 @@ on the tag run and must stay explained by this table.
 | `aegis-images.tar.gz` or `aegis-images.tar.gz.part-*` | Offline-loadable OCI images for the server components | Offline install, `aegisctl update`, `release-smoke.py` |
 | `release-tour.json` | Demo tour served by `/api/v1/demo/tour` | Product demo, `docs/DEMO.md` |
 | `aegis_<tag>_amd64.deb`, `kraken_<tag>_amd64.deb`, `aegis-suite_<tag>_all.deb`, `aegis-suite-<tag>.tar.gz` | Separate `aegis`, `kraken`, `aegis-suite` server packages | Linux package install, upgrade, uninstall; `aegisctl update` |
+| `aegis-cape-<tag>.tar.gz` | Separate optional CAPEv2 integration bundle for Kraken (no ISO/KVM host, no server payload) | Kraken operators attaching a dedicated CAPEv2 host |
+| `aegis-chart-<tag>.tgz` | Helm chart for Kubernetes (also present inside `aegis-source.tar.gz`) | Kubernetes operators, 3-node kind HA demo, release bundle |
 | `aegis-agent-<tag>-x64.msi`, `aegis-server-<tag>-x64.msi`, `kraken-server-<tag>-x64.msi`, `aegis-suite-<tag>-x64.msi` | Windows endpoint and server packages | Windows install/upgrade/uninstall; `aegisctl update` |
 | `aegis-agent-<tag>-1.x86_64.rpm`, `aegis-agent_<tag>_<arch>.ipk` | RPM and OpenWrt delivery | RPM/OpenWrt install channels |
 | `*.sha256`, `*.signing.json`, `*.asc`, `*.deb.signing.json`, `*.msi.signing.json` | Per-package checksum and signature evidence | `aegisctl update`, `release-smoke.py`, `verify_release_signatures.py`, package managers |

@@ -219,7 +219,7 @@ E2E_EMAIL=... E2E_PASSWORD=... npx playwright test
 cd aegis-agent && go test -count=1 ./...
 ```
 
-The repository is a monorepo: `aegis-brain` (FastAPI), `aegis-agent` (Go), `aegis-ebpf` (eBPF/ETW), `frontend` (React), `services/kraken` (deception) and the legacy `aegis-link` (Spring Boot) that 5.0 removes via WS-L. CI runs lint, secret scan, tests, Trivy, SBOM and the Compose E2E gate; the release is cut only after the hosted tag workflow is green.
+The repository is a monorepo: `aegis-brain` (FastAPI), `aegis-agent` (Go), `aegis-ebpf` (eBPF/ETW), `frontend` (React), `services/kraken` (deception) and the deployment/packaging charts (`charts/aegis/`, `packaging/`). 5.0 removed the legacy `aegis-guard`, `aegis-link` and `NodeTrace` components. CI runs lint, secret scan, tests, Trivy, SBOM and the Compose E2E gate; the release is cut only after the hosted tag workflow is green.
 
 ## License
 

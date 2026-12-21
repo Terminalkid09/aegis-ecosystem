@@ -5,15 +5,15 @@ published for each tag and why each asset exists is in
 [`RELEASES.md`](RELEASES.md); the two documents do not duplicate each other.
 
 Status: **self-signed pilot packages; production signing remains an operator
-input.** The default server build uses a persistent self-signed GPG key, and
-the MSI uses the existing `-TestSign` self-signed path. A trusted production
+input.** The default server build uses a persistent self-signed GPG key on Linux
+and `-SelfSigned` on Windows (the endpoint MSI keeps `-TestSign`). A trusted production
 artifact still requires the operator's Authenticode certificate and protected
 GPG key; self-signed is never relabelled as production. The tag workflow signs
 the release checksums with cosign keyless OIDC; the endpoint packages are
 signed separately with the platform-native tools.
 
 The endpoint MSI and the agent deb install **only the endpoint**. The Windows
-server MSI and the Linux server packages install the dashboard, Brain, Link,
+server MSI and the Linux server packages install the dashboard, Brain, frontend,
 PostgreSQL, Redis, Caddy and Kraken. A customer never installs the soak runner:
 it is a deferred internal test harness, not a product component.
 
@@ -24,13 +24,13 @@ it is a deferred internal test harness, not a product component.
 | Windows endpoint | `aegis-agent-<version>-x64.msi` | `aegis-agent.exe`, optional `aegis-etw.exe`, Windows service `AegisAgent`, system environment for unified mode, `C:\ProgramData\Aegis`. |
 | Windows server | `aegis-server-<version>-x64.msi` | Aegis-only Compose payload, dashboard, `aegisctl.cmd` on the machine `PATH`, wizard for FQDN/ACME email/port; uses Docker Desktop. |
 | Windows server | `kraken-server-<version>-x64.msi` | Kraken-only Compose payload, private database/Redis, `aegisctl.cmd` on the machine `PATH`; uses Docker Desktop. |
-| Windows server | `aegis-suite-<version>-x64.msi` | Combined Aegis + Kraken Compose payload, dashboard, `aegisctl.cmd` and wizard; uses Docker Desktop. |
+| Windows server | `aegis-suite-<version>-x64.msi` | Combined Aegis + Kraken Compose payload plus the shared monitoring stack (`monitoring`), dashboard, `aegisctl.cmd` and wizard; uses Docker Desktop. |
 | Debian/Ubuntu | `aegis-agent_<version>_amd64.deb` | `/usr/local/bin/aegis-agent`, optional eBPF collector/object, `aegis-agent.service`, `/etc/aegis-agent/aegis-agent.env.example`, state directory `/var/lib/aegis-agent`. |
 | RHEL/Rocky/Fedora | `aegis-agent-<version>-1.x86_64.rpm` | Same files as the deb, systemd unit and `%post` enable-without-start. |
 | OpenWrt | `aegis-agent_<version>_x86_64.ipk` | `/usr/sbin/aegis-agent`, procd init script and UCI config. The token is not packaged. |
 | Debian/Ubuntu server | `aegis_<version>_amd64.deb` | **Complete Aegis**: Brain, Link, dashboard/frontend, PostgreSQL, Redis, Caddy and backup; Compose files; `aegis.service`; generated `/etc/aegis/server.env`. |
 | Debian/Ubuntu server | `kraken_<version>_amd64.deb` | **Complete Kraken**: app, activation controller, private PostgreSQL and Redis (core starts by default); sensors, broker and RDP endpoint are created stopped and activated from the Kraken UI/API; Compose file; `kraken.service`; generated `/etc/aegis/kraken.env`. |
-| Debian/Ubuntu server | `aegis-suite_<version>_all.deb` | Combined Aegis + Kraken download: metapackage that installs both complete stacks through `Depends: aegis, kraken` and wires their shared network/SSO/ingest; no duplicated payload. |
+| Debian/Ubuntu server | `aegis-suite_<version>_all.deb` | Combined Aegis + Kraken download: metapackage that installs both complete stacks through `Depends: aegis, kraken`, wires their shared network/SSO/ingest and installs one shared monitoring stack (`/opt/aegis/monitoring`, `aegisctl monitoring`); no duplicated server payload. |
 | Debian/Ubuntu server | `aegis-suite-<version>.tar.gz` | One-file pilot bundle: the three debs, agent artifacts for convenience, checksums and `install.sh`; the installer does **not** install the agent. |
 
 All endpoint packages install the agent and **do not contain an enrollment token**. The
@@ -125,15 +125,15 @@ validator reports `tenant_validation: "not_performed"`.
 Build the Windows server package on Windows with WiX 5 and PowerShell 5.1+:
 
 ```powershell
-.\scripts\build-server-msi.ps1 -Version 5.0.0 -OutDir dist -TestSign
+.\scripts\build-server-msi.ps1 -Version 5.0.0 -OutDir dist -SelfSigned
 ```
 
 The Windows matrix mirrors the Linux packages:
 
 ```powershell
-.\scripts\build-server-msi.ps1 -Edition aegis  -Version 5.0.0 -TestSign
-.\scripts\build-server-msi.ps1 -Edition kraken -Version 5.0.0 -TestSign
-.\scripts\build-server-msi.ps1 -Edition suite  -Version 5.0.0 -TestSign
+.\scripts\build-server-msi.ps1 -Edition aegis  -Version 5.0.0 -OutDir dist -SelfSigned
+.\scripts\build-server-msi.ps1 -Edition kraken -Version 5.0.0 -OutDir dist -SelfSigned
+.\scripts\build-server-msi.ps1 -Edition suite  -Version 5.0.0 -OutDir dist -SelfSigned
 ```
 
 It produces `aegis-server-5.0.0-x64.msi`, `kraken-server-5.0.0-x64.msi` and
@@ -146,7 +146,11 @@ It produces `aegis-server-5.0.0-x64.msi`, `kraken-server-5.0.0-x64.msi` and
   an Administrators/SYSTEM-only ACL;
 - the machine `PATH` entry for `...\bin`;
 - Aegis/suite also install the FQDN/ACME/port wizard; Kraken-only skips it
-  because it has no public TLS edge.
+  because it has no public TLS edge;
+- `aegis-suite` additionally installs the shared Prometheus, Grafana and
+  Alertmanager payload under `monitoring\`; `aegisctl` generates
+  `C:\ProgramData\Aegis\monitoring.env` with the Grafana password and ports on
+  first start and manages the `monitoring` component.
 
 Silent installs use the same properties:
 
@@ -371,7 +375,7 @@ differences are deliberate and must be stated in a pilot:
 
 | Area | Debian/Ubuntu package | Windows server MSI |
 |---|---|---|
-| Signing in this repo's default flow | Self-signed pilot GPG key plus SHA-256; production needs the operator key | Test-signed Authenticode (`-TestSign`) plus SHA-256; production needs the operator PFX/thumbprint |
+| Signing in this repo's default flow | Self-signed pilot GPG key plus SHA-256; production needs the operator key | Self-signed pilot server MSI (`-SelfSigned`); endpoint MSI test-signed (`-TestSign`); production needs the operator PFX/thumbprint |
 | Boot before login | Yes: systemd unit enabled at install | No: Docker Desktop is per-user, `aegisctl start` after logon (or a logon task) |
 | Container runtime | Docker Engine owned by systemd | Docker Desktop (WSL2 VM) owned by the user session |
 | Update mechanism | `apt`/`dpkg` with `--force-confdef --force-confold` | `msiexec /qn` on the edition MSI |
@@ -417,6 +421,15 @@ until the operator supplies a trusted Authenticode/GPG identity.
   `systemctl`/`docker` and dummy dependency packages, so a real Linux
   systemd/Docker first boot and Windows MSI install/upgrade/uninstall (elevated
   clean host) remain open. Raw: `docs/benchmarks/5.0/raw/w4-limits-package-lifecycle.txt`.
+- **5.0 suite monitoring (2026-12-21):** `scripts/tests/linux_package_lifecycle.sh`
+  passed **95 checks, 0 failed** in a fresh `debian:bookworm-slim` container with
+  the 4.3.0 old packages and the rebuilt 5.0.0 packages (`aegis`, `kraken`,
+  `aegis-suite`, `aegis-agent`). It also checks the shared monitoring Compose
+  payload, both dashboards, `aegis-monitoring.service`, the generated
+  `/etc/aegis/monitoring.env` (mode `0600`, Grafana password) and unit enablement
+  in the suite. This is a clean rootfs container with stub `systemctl`/`docker`,
+  not a clean VM with a live systemd/Docker first boot. Raw:
+  `docs/benchmarks/5.0/raw/final-audit-2026-12-21/linux-lifecycle.txt`.
 
 ### Self-signed pilot signing
 

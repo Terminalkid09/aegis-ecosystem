@@ -15,6 +15,7 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | File | Audience | Question it answers | Last verified |
 |---|---|---|---|
 | `docs/AEGISCTL_CLI.md` | operator, release engineer | How do I use `aegisctl` (start/stop/status/logs/doctor/configure/update), how do I migrate from `ak`, and what are its exit codes? | 2026-12-21 |
+| `docs/MONITORING.md` | operator | How does the shared suite Prometheus/Grafana/Alertmanager stack work, and how does it scale across hosts/Kubernetes? | 2026-12-21 |
 | `docs/ARCHITECTURE.md` | developer, auditor | What is the current component map, trust boundary and diagram set? | 2026-12-16 (WS-D) |
 | `docs/BENCHMARK.md` | auditor, developer | What load methodology and measured numbers exist for 4.x? | 2026-12-03 |
 | `docs/DEMO.md` | operator, release engineer | How do I run the isolated demo tenant and the tag-only release tour? | 2026-12-06 |
@@ -23,6 +24,7 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | `docs/EVENT_SCHEMA_V2.md` | developer, auditor | What is the frozen event contract and which fields are additive? | 2026-12-13 |
 | `docs/HA.md` | operator, auditor | Which state is shared vs per-process, what topology is proven, and what is not? | 2026-12-16 (WS-D) |
 | `docs/KERNEL_AND_DRIVERS.md` | developer, operator | Why eBPF/ETW instead of a driver, and what are the sensor modes/limits? | 2026-12-13 |
+| `docs/KUBERNETES_HA.md` | operator, release engineer | How do I run the HA-ready Helm chart (`values-ha.yaml`), validate it, and run the 3-node kind failover demo? | 2026-12-21 |
 | `docs/OIDC.md` | operator | How do I configure SSO, role mapping and break-glass? | 2026-11-20 |
 | `docs/OPERATIONS.md` | operator | How do I install, back up, restore, upgrade, retain, monitor and handle 5.0 incidents? | 2026-12-16 (WS-D) |
 | `docs/OS_COMPATIBILITY.md` | operator, auditor | Which OS versions/sensors/fallbacks are supported and what is live evidence? | 2026-11-23 |

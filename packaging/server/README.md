@@ -5,13 +5,13 @@ scope instead of the old `aegis-server` / `aegis-kraken` ambiguity:
 
 | Download | What it installs | Target |
 |---|---|---|
-| `aegis_<version>_amd64.deb` | **Complete Aegis**: Brain, Link, dashboard/frontend, PostgreSQL, Redis, Caddy and backup, with `aegis.service` | Linux server with Docker |
+| `aegis_<version>_amd64.deb` | **Complete Aegis**: Brain, dashboard/frontend, PostgreSQL, Redis, Caddy and backup, with `aegis.service` | Linux server with Docker |
 | `kraken_<version>_amd64.deb` | **Complete Kraken**: app, sensors, broker, RDP endpoint, private PostgreSQL and Redis, with `kraken.service` | Linux server with Docker |
-| `aegis-suite_<version>_all.deb` | **Aegis + Kraken together**: metapackage that depends on both complete packages; no duplicated payload | Linux server with Docker |
+| `aegis-suite_<version>_all.deb` | **Aegis + Kraken together**: metapackage that depends on both complete packages and installs one shared Prometheus/Grafana/Alertmanager stack (`monitoring` component) | Linux server with Docker |
 | `aegis-suite-<version>.tar.gz` | One-file pilot bundle: the three debs, checksums and `install.sh`; includes the agent artifacts for convenience but does not install them | Linux server with Docker |
-| `aegis-server-<version>-x64.msi` | **Aegis only on Windows**: Brain, Link, dashboard, PostgreSQL, Redis, Caddy, Compose source, `aegisctl.cmd` and FQDN/ACME/port wizard | Windows server with Docker Desktop |
+| `aegis-server-<version>-x64.msi` | **Aegis only on Windows**: Brain, dashboard, PostgreSQL, Redis, Caddy, Compose source, `aegisctl.cmd` and FQDN/ACME/port wizard | Windows server with Docker Desktop |
 | `kraken-server-<version>-x64.msi` | **Kraken only on Windows**: app, sensors, broker, RDP, private PostgreSQL/Redis, Compose source and `aegisctl.cmd` | Windows server with Docker Desktop |
-| `aegis-suite-<version>-x64.msi` | **Aegis + Kraken together on Windows**: the combined Compose payload, dashboard, `aegisctl.cmd` and wizard | Windows server with Docker Desktop |
+| `aegis-suite-<version>-x64.msi` | **Aegis + Kraken together on Windows**: the combined Compose payload, shared Prometheus/Grafana/Alertmanager stack, dashboard, `aegisctl.cmd` and wizard | Windows server with Docker Desktop |
 | `aegis-agent_<version>_amd64.deb` | **Endpoint only**: `aegis-agent`, optional eBPF helper, `aegis-agent.service` | Debian/Ubuntu endpoint |
 | `aegis-agent-<version>-x64.msi` | **Endpoint only**: `aegis-agent.exe`, optional ETW helper, `AegisAgent` service | Windows endpoint |
 
@@ -60,11 +60,22 @@ needs one stack.
 `aegis` installs `/opt/aegis/server` with:
 
 - `docker-compose.yml`, the production/mTLS/HA overlays and the Caddyfiles;
-- the Brain, Link, frontend and backup sources used by the Compose build;
+- the Brain, frontend and backup sources used by the Compose build;
 - `.env.example`;
 - `/etc/systemd/system/aegis.service`;
 - `/usr/local/lib/aegis/build-server.sh`, `server-env.sh` and the maintainer
   scripts.
+
+## Shared monitoring in the suite
+
+`aegis-suite` also installs `/opt/aegis/monitoring` (Linux) or
+`<install root>\monitoring` (Windows): one Prometheus scraping
+`aegis-brain:8000` and `aegis-kraken:8000`, one Grafana with both dashboards and
+one Alertmanager, exposed only on loopback. The `aegisctl` component is
+`monitoring` (`aegisctl start monitoring`, `aegisctl url monitoring`). On Windows
+it uses `C:\ProgramData\Aegis\monitoring.env`. See
+[docs/MONITORING.md](../../docs/MONITORING.md). Standalone `aegis` and `kraken`
+packages keep their own optional observability profiles.
 
 ## What the Kraken package contains
 
@@ -236,9 +247,10 @@ gpg --verify kraken_5.0.0_amd64.deb.asc kraken_5.0.0_amd64.deb
 
 This is a **self-signed pilot identity**, not a publicly trusted publisher. A
 customer who has not imported the public key will see an untrusted signature;
-that is the expected trade-off. The MSI uses the same self-signed model when
-built with `-TestSign`: Windows reports `UnknownError`/unknown publisher until
-the certificate is trusted on the target. A production release still requires
+that is the expected trade-off. The server MSI uses the same self-signed model
+when built with `-SelfSigned` (the endpoint MSI keeps `-TestSign`): Windows
+reports `UnknownError`/unknown publisher until the certificate is trusted on
+the target. A production release still requires
 the operator's paid/company Authenticode certificate and a protected GPG key;
 `SIGNING_MODE=production` fails closed without them.
 
@@ -267,7 +279,7 @@ samples remain. Back up those secrets and volumes before a `purge`.
   login or a scheduled task at logon. A true pre-login server requires a
   per-machine container runtime or a native Windows port. The endpoint MSI is a
   separate product and does not install the server.
-- The Docker Desktop runtime was verified healthy on 2026-11-22 (Brain, Link,
+- The Docker Desktop runtime was verified healthy on 2026-11-22 (Brain,
   frontend, Caddy, Kraken, sensors and broker; HTTP 200 from the main
   endpoints). The Windows package reuses that runtime and source; the remaining
   difference is boot timing, not missing components.

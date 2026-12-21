@@ -1,0 +1,15 @@
+signed aegis_5.0.0_amd64.deb (self-signed)
+aegis: /mnt/c/Users/ilysm/desktop/github/aegis-ecosystem/dist/aegis_5.0.0_amd64.deb
+signed kraken_5.0.0_amd64.deb (self-signed)
+kraken: /mnt/c/Users/ilysm/desktop/github/aegis-ecosystem/dist/kraken_5.0.0_amd64.deb
+signed aegis-suite_5.0.0_all.deb (self-signed)
+aegis-suite: /mnt/c/Users/ilysm/desktop/github/aegis-ecosystem/dist/aegis-suite_5.0.0_all.deb
+aegis-suite bundle: /mnt/c/Users/ilysm/desktop/github/aegis-ecosystem/dist/aegis-suite-5.0.0.tar.gz
+-rwxrwxrwx 1 ilysm ilysm  526768 Dec 21 14:26 dist/aegis_5.0.0_amd64.deb
+-rwxrwxrwx 1 ilysm ilysm   19492 Dec 21 14:26 dist/aegis-suite_5.0.0_all.deb
+-rwxrwxrwx 1 ilysm ilysm 7222050 Dec 21 14:26 dist/aegis-suite-5.0.0.tar.gz
+-rwxrwxrwx 1 ilysm ilysm  370478 Dec 21 14:26 dist/kraken_5.0.0_amd64.deb
+3d58c52e159d6a57e9482e568fd352494aaf055f01143085f68894f706bae332  aegis_5.0.0_amd64.deb
+05386cab4a0ac6126264c75edee10b789d2570e61755dc865c92e72750b04736  kraken_5.0.0_amd64.deb
+acb40c9e9c494531fcda18ffc9462f9c2fddea9c3c9d2a3e1351eeeea4d67959  aegis-suite_5.0.0_all.deb
+bf5a3d3d4db3e8db51478745544ff6fc0c34a1e352221c0a38ff7ecaf4781e0a  aegis-suite-5.0.0.tar.gz
