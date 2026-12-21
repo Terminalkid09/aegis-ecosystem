@@ -72,3 +72,37 @@ python scripts/soak_7d.py --agents <N> --duration 7d --sample-interval 300 \
 raw output: not produced
 result: **not executed** — wall clock has not started. The formal soak runs on the frozen 5.0.0 RC in Wave 9 after code freeze; it is never compressed or simulated by a short run. The 6 h confirmation runs above are separate evidence and do not replace this gate.
 does not prove: nothing yet. Missing inputs: frozen RC commit/image and a dedicated host with no deployments during the seven days. Continuous regression soak (`scripts/pilot_soak.py`) and the short gate dispatches are separate evidence and do not replace this file.
+
+## Seven-day soak — attempt `2026-12-20-7d-rc` (IN PROGRESS)
+
+date: started 2026-12-21T12:24:34Z; finishes 2026-12-28T12:24:34Z
+branch: 5.0/integration-w3-w4 working tree
+host: dedicated QEMU/KVM VM `aegis-gate` (8 vCPU, 7168 MB RAM) inside WSL2 Ubuntu 24.04; full Compose stack with Caddy TLS, Brain, PostgreSQL 16, Redis 7, frontend, dnsmasq
+command (running inside the VM as user `aegis`):
+```bash
+AGENT_ENROLL_KEY=... python3 soak_7d.py --agents 20 --duration 7d \
+  --sample-interval 300 --base http://127.0.0.1:8000 \
+  --out-dir /opt/aegis/soak-7d \
+  --containers aegis-brain,aegis-postgres,aegis-redis,aegis-caddy,aegis-frontend,aegis-dnsmasq \
+  --require-docker --tag 2026-12-20-7d-rc
+```
+raw output: in the VM at `/opt/aegis/soak-7d/soak-2026-12-20-7d-rc.jsonl` (samples every 300 s) and final report `/opt/aegis/soak-7d/soak-2026-12-20-7d-rc.json`; first sample copied to `docs/benchmarks/5.0/raw/soak-7d-2026-12-20/soak-samples-start.jsonl`.
+result: **in progress** — process PID 67364 was running at 2026-12-21T12:26:33Z; first sample `healthy=true`, `lost=0`, accepted/heartbeat/reports 20, errors 0, enroll_fail 0, duplicates 0; RSS bytes Brain 1,079,110,533, Caddy 55,868,129, dnsmasq 2,441,084, frontend 14,491,320, PostgreSQL 112,407,347, Redis 3,273,838,821. No pass claim; final report must show `passed=true`, continuity gaps none, 0 errors/lost and RSS growth within 128 MiB per container.
+notes: The host laptop/WSL must stay on and must not suspend for the full seven days; a suspend fails the continuity/elapsed checks by design. The attempt runs on the post-gate VM disk (the gate data remains in PostgreSQL/Redis); full JSONL/JSON will be copied to git only after completion.
+
+## Seven-day soak — RC release gate (historical template, not started at that time)
+
+date: not started at the time of the 2026-12-19 template; superseded by attempt `2026-12-20-7d-rc` above
+commit: to be frozen RC
+image tag: to be frozen RC digest
+host: dedicated host with `scripts/soak_7d.py` and gap detection
+command (after the RC is frozen):
+```bash
+python scripts/soak_7d.py --agents <N> --duration 7d --sample-interval 300 \
+  --base <brain-url> --out-dir docs/benchmarks/5.0/raw/soak-7d \
+  --containers <same 10 container names, comma-separated> \
+  --require-docker --tag <rc-tag>
+```
+raw output: not produced at template time
+result: not executed at template time; see attempt `2026-12-20-7d-rc` above.
+does not prove: the template is kept for history; the active attempt above has no pass claim until 2026-12-28.

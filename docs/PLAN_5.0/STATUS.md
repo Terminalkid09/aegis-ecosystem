@@ -1544,3 +1544,21 @@ changed: `docs/benchmarks/5.0/raw/scale-100x5000-2026-12-20/{README.md,bench-60m
 check: `AGENT_ENROLL_KEY=... python scripts/bench_ingest.py --hosts 100 --events-per-second 5000 --duration-minutes 60 --batch-size 20 --path /api/v1/telemetry/report/batch --base https://127.0.0.1.nip.io:18543 --host-header 127.0.0.1.nip.io --insecure --agents-file .tmp/bench-agents.json --report-interval 60 --min-achieved-ratio 0.98` in QEMU/KVM VM (8 vCPU, 7168 MB, WSL2, full Compose Caddy TLS, Brain 8 workers, PG `pg_stat_statements`, Redis AOF-only) -> exit 0; `bench-60m.json`: 17,693,200 accepted / 18,000,000, 4,914.5 ev/s, 98.29%, p95 342 ms, 0 rejected/duplicates/errors, `passed=true`; `observe.summary.json`: 245 samples, 0 health failures, `source_errors=[]`, Redis `ok=true`
 evidence: `docs/benchmarks/5.0/raw/scale-100x5000-2026-12-20/README.md`, `bench-60m.json`, `observe.summary.json`
 notes: Single VM inside WSL on the laptop, not bare-metal/managed PG/Redis and no multi-host HA; `pg_stat_statements` available but observer top-statements list is null; PostgreSQL commit/rollback counts are about equal per batch (no deadlocks, no lost events); CAPEv2 services stopped partway on the same WSL host to free memory. 7-day soak, real CAPEv2 live detonation and multi-host failover remain open.
+
+### [Kraken + CAPE] Live CAPEv2 Windows 11 detonation and Kraken native adapter: done locally (single lab VM)
+date: 2026-12-20
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: evidence only in `docs/benchmarks/5.0/raw/cape-live-2026-12-20/`; `docs/KRAKEN_DETONATION.md`
+check: CAPEv2 services active, API `http://127.0.0.1:8100`; guest Windows 11 Enterprise Evaluation 25H2 build 26100 on libvirt `cuckoo1` (4 vCPU, 4 GiB, 60 GiB, `192.168.122.105`), Python 3.14 + CAPE Agent 0.27, scheduled task `RuntimeBroker` Ready, snapshot `cape_clean` running (OVMF ROM loader; pflash internal snapshots unsupported by libvirt); task #1 `eicar.com` reported (46 s, SHA match; 0 processes because 16-bit .com on x64); task #2 `live-test.bat` with `package=batch` reported (272 s, 4 processes `cmd.exe`/`cmd.exe`/`whoami.exe`/`PING.EXE`, 7 signatures, malscore 5.4); Kraken `detonate_sample()` live -> `provenance=detonation:cape:3`, `status=completed`, `verdict=suspicious`, `score=54`, 4 processes, 7 behavior items, SHA match
+evidence: `docs/benchmarks/5.0/raw/cape-live-2026-12-20/{README.md,cape-eicar-report.json,cape-bat-report.json,kraken-adapter-result.json,cape-task-log.txt,windows11-desktop.png}`
+notes: Single local lab guest, evaluation image with UAC/Defender real-time disabled; benign test samples only, no live malware-family claim; API bound to WSL `127.0.0.1:8100` (Windows host reached it via localhost forwarding for the Kraken adapter test); OVMF switched to ROM because libvirt internal snapshots reject pflash firmware.
+
+### [WS-Q] Seven-day soak on dedicated VM: started, in progress
+date: 2026-12-21 (started 12:24:34 UTC)
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `docs/benchmarks/5.0/soak-7d.md`, `docs/benchmarks/5.0/raw/soak-7d-2026-12-20/{README.md,soak-samples-start.jsonl}`
+check: `AGENT_ENROLL_KEY=... python3 soak_7d.py --agents 20 --duration 7d --sample-interval 300 --base http://127.0.0.1:8000 --out-dir /opt/aegis/soak-7d --containers aegis-brain,aegis-postgres,aegis-redis,aegis-caddy,aegis-frontend,aegis-dnsmasq --require-docker --tag 2026-12-20-7d-rc` inside dedicated QEMU/KVM VM (8 vCPU, 7168 MB); process PID 67364 running; first sample `healthy=true`, `lost=0`, accepted/heartbeat/reports 20, errors 0, enroll_fail 0
+evidence: `docs/benchmarks/5.0/raw/soak-7d-2026-12-20/soak-samples-start.jsonl`; full samples/report inside VM `/opt/aegis/soak-7d/`
+notes: In progress; finish `2026-12-28T12:24:34Z` (7 days real wall clock), no pass claim yet. Host must stay on and not suspend; final JSON must show `passed=true`, continuity, 0 errors/lost and RSS growth limits. Full output is not copied to git at start; copy JSONL/JSON at completion.
