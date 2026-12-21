@@ -44,6 +44,8 @@ installed, `aegisctl` manages only Kraken. With `aegis-suite`, the `monitoring`
 component is also available and starts the single shared Prometheus, Grafana and
 Alertmanager stack. Use `sudo aegisctl start monitoring`, `aegisctl status
 monitoring` and `aegisctl url monitoring`; see [MONITORING.md](MONITORING.md).
+Each installed component also has component-aware `configure` options and the
+root-only `credentials` view described under "Component configuration" below.
 
 The combined download is `aegis-suite_<version>_all.deb`; it is a metapackage,
 not a third copy of the payload. It depends on both complete packages and wires
@@ -162,12 +164,101 @@ one-time token and open the dashboard to create the first administrator:
 sudo aegisctl setup-token aegis
 ```
 
+On Windows the same token is available from an elevated PowerShell with
+`aegisctl setup-token aegis` (or `docker exec aegis-brain python -m app.admin
+setup-token`); no default password is shipped there either. For Kraken use
+`aegisctl setup-token kraken`.
 
 Example output:
 
 ```text
 Aegis dashboard: https://soc.example.com/  (local: http://localhost:3005)
 ```
+
+## Component configuration
+
+`aegisctl configure` is component-aware. `aegisctl configure` without a
+component remains the backward-compatible Aegis form; use an explicit component
+for Kraken or monitoring. The command and component can be written in either
+order (`aegisctl configure monitoring ...` or `aegisctl monitoring configure`).
+
+With no options each form prints the current non-secret values and changes
+nothing:
+
+```bash
+sudo aegisctl configure
+sudo aegisctl configure kraken
+sudo aegisctl configure monitoring
+```
+
+### Monitoring: bind address, ports, public URL and password
+
+The monitoring stack is not fixed to `localhost`. On Linux:
+
+```bash
+sudo aegisctl configure monitoring \
+  --bind-address 10.8.0.5 \
+  --grafana-port 3102 \
+  --prometheus-port 9190 \
+  --alertmanager-port 9193 \
+  --grafana-url https://monitoring.soc.example.com \
+  --retention 30d \
+  --grafana-password-file /root/grafana-pass.txt
+sudo aegisctl restart monitoring
+```
+
+On Windows run the same options from an elevated PowerShell. Options:
+`--bind-address`, `--grafana-port`, `--prometheus-port`,
+`--alertmanager-port`, `--grafana-url`, `--retention` and
+`--grafana-password-file`; `--restart`/`--no-restart` are accepted. The bind
+address defaults to `127.0.0.1`; a non-loopback value publishes the three ports
+on that interface and prints a warning. Set `--grafana-url` to the VPN/DNS
+origin when users reach Grafana through a reverse proxy or VPN hostname. The
+password file must contain one non-empty line of at least 12 characters and is
+never printed. `aegisctl configure monitoring` preserves unrelated keys in
+`monitoring.env`. See [MONITORING.md](MONITORING.md).
+
+### Kraken: public endpoint, ingest, detonation and CAPEv2
+
+Kraken's local port, suite base path, Brain ingest URL and detonation provider
+are configurable without editing env files:
+
+```bash
+sudo aegisctl configure kraken --port 8101 --public-base-path /kraken
+sudo aegisctl configure kraken --ingest-url http://aegis-brain:8000
+sudo aegisctl configure kraken \
+  --cape-url https://cape.lab.example \
+  --cape-token-file /root/cape.token \
+  --cape-machine win11 --cape-poll-interval 5 --detonation-timeout 180
+sudo aegisctl configure kraken --disable-cape
+sudo aegisctl restart kraken
+```
+
+For a generic HTTP detonator use `--detonation-url URL` with
+`--detonation-token-file FILE`; `--disable-detonation` disables either provider.
+Token files contain one non-empty line and are never printed. Changing
+`--cape-url` or `--detonation-url` without a new token file clears the old
+token so it cannot be sent to a different endpoint. The command preserves
+unrelated settings and tokens not being rotated. The same options work on the
+Windows server packages; CAPEv2 itself remains a separate host/bundle. See
+[KRAKEN_DETONATION.md](KRAKEN_DETONATION.md).
+
+### Operator credentials
+
+`aegisctl credentials` is a root/Administrator-only readout for the local
+operator. It prints the Aegis API key and agent enrollment key, the Kraken
+URLs, and the Grafana admin user/password and URLs. It deliberately does not
+print database, JWT, ingest, SSO or detonation tokens. On Linux:
+
+```bash
+sudo aegisctl credentials
+sudo aegisctl credentials monitoring
+sudo aegisctl credentials all
+```
+
+On Windows use an elevated PowerShell: `aegisctl credentials monitoring`. On
+both platforms the output of `aegisctl url` remains available without root for
+URLs only (no passwords or API keys).
 
 ## Public URL and TLS
 
@@ -203,16 +294,19 @@ that name is lab-only and uses Caddy's internal CA.
 | `aegisctl logs [component] [-f] [--tail N]` | No* | Container logs; default tail 100. |
 | `aegisctl doctor` | No* | Read-only checks for prerequisites, files and memory budget. |
 | `aegisctl url [component]` | No | Public and local URLs from the env files. |
-| `aegisctl configure [options]` | Yes | Change hostname, email, public URL or local port. |
+| `aegisctl configure [aegis\|kraken\|monitoring] [options]` | Yes* | Change Aegis hostname/email/public URL/port, Kraken endpoint/detonation/CAPEv2 settings, or monitoring bind/URL/ports/retention/password. With no options it only prints current values. |
+| `aegisctl credentials [aegis\|kraken\|monitoring\|all]` | Yes | Print service URLs and generated operator credentials (Grafana admin password, Aegis API and agent enrollment keys). It never prints database, JWT, ingest, SSO or detonation tokens. |
 | `aegisctl join` | Yes | Wire an existing Kraken install to an existing Aegis install (SSO + signed ingest) without touching data or rules. |
-| `aegisctl setup-token [aegis\|kraken\|all]` | Yes | Create and print a single-use token for creating the first administrator in the UI. Run after `aegisctl start`. |
+| `aegisctl setup-token [aegis\|kraken\|all]` | Yes | Create and print a single-use token for creating the first administrator in the UI. Run after `aegisctl start` (Linux root; Windows elevated PowerShell). |
 | `aegisctl update [options]` | Yes* | Install a selected release, update the CLI and restart services. `--check`/`--dry-run` are read-only. |
 | `sudo aegisctl start [component] [--wait]` | Yes | Start through systemd; first start builds images, `--wait` blocks until containers are running. |
 | `sudo aegisctl stop [component]` | Yes | Stop through systemd; keep data and enablement. |
 | `sudo aegisctl restart [component]` | Yes | Restart after configuration changes. |
 
-\* The Docker socket may still deny access to a non-root user. The CLI reports
-the failure; it does not silently claim success.
+\* `configure <component>` with no options is read-only and does not require
+root/Administrator; writing configuration requires it. The Docker socket may
+still deny access to a non-root user for `ps`/`logs`. The CLI reports the
+failure; it does not silently claim success.
 
 Components are `aegis`, `kraken` or `all` (the default). The command and
 component can be written in either order:
@@ -302,11 +396,14 @@ The first `aegisctl start` generates `C:\ProgramData\Aegis\server.env` with rand
 secrets, builds the images and starts Docker Compose. On `aegis-suite` it also
 creates `C:\ProgramData\Aegis\monitoring.env` and includes the shared
 `monitoring` component (`aegisctl start monitoring`, `aegisctl url monitoring`).
-It requires Docker Desktop
-and an elevated PowerShell because the env file is restricted to Administrators
-and SYSTEM. `aegisctl ps`, `aegisctl logs`, `aegisctl status`, `aegisctl url` and `aegisctl doctor` are the
-read-only commands; `aegisctl start`, `aegisctl stop`, `aegisctl restart` and `aegisctl configure` need
-Administrator.
+Use `aegisctl configure monitoring ...` and `aegisctl configure kraken ...` to
+change bind/URL/ports, detonation or CAPEv2 settings; `aegisctl configure
+<component>` without options prints current values. It requires Docker Desktop
+and an elevated PowerShell for writes because the env files are restricted to
+Administrators and SYSTEM. `aegisctl ps`, `aegisctl logs`, `aegisctl status`,
+`aegisctl url`, read-only `aegisctl configure <component>` and `aegisctl doctor`
+are read-only; `aegisctl start`, `aegisctl stop`, `aegisctl restart`, writing
+`aegisctl configure` and `aegisctl credentials` need Administrator.
 
 The backend runs on Windows through Docker Desktop; the Linux and Windows server
 packages share the same Compose source. Linux containers need the Linux kernel, so on Windows the engine can only run
@@ -335,11 +432,11 @@ otherwise:
 | `aegisctl start` timing | Returns after `systemctl start --no-block`; `--wait` polls the containers | Polls until a container runs and none is starting/unhealthy; `--no-wait` returns immediately |
 | Boot | Unit enabled at install, containers are `restart: unless-stopped` | No pre-login service; run `aegisctl start` after logon or a logon task |
 | `aegisctl stop` | Stops the unit; it stays enabled for the next boot | Stops the Compose containers; `aegisctl start` is the next bring-up |
-| `aegisctl configure` | `--domain/--email/--port/--public-url`, `--restart` | Same options plus `--no-restart` |
+| `aegisctl configure` | Component-aware `aegis`/`kraken`/`monitoring` options, `--restart` | Same component-aware options plus `--no-restart` |
 | `aegisctl update` artifact | `.deb` packages (`aegis`, `kraken`, suite) installed with apt/dpkg | The edition MSI installed with `msiexec`; `--from` also accepts a local `.msi` |
 | `aegisctl update --from` | Directory or URL, and requires `--version` | Directory, local MSI or URL; the version can be inferred from the MSI name |
 | `aegisctl doctor` | systemd, unit enablement, env file mode `0600`, Docker, memory | Docker Desktop, Compose, env file, dashboard port, elevation, memory |
-| Privileges | `sudo` for start/stop/restart/configure/update | Elevated PowerShell for the same commands |
+| Privileges | `sudo` for start/stop/restart/configure/credentials/update | Elevated PowerShell for the same commands |
 | `aegisctl version` | CLI version plus `dpkg-query` package versions | CLI version, edition and the installed server version |
 
 Both platforms verify a SHA-256 sidecar before installing an update and refuse a
@@ -349,7 +446,20 @@ edition is derived from the installed packages, including the `aegis-suite`
 metapackage.
 
 The endpoint MSI still accepts `BRAIN_URL=https://...` for a custom server
-origin; that property configures the agent, not the server dashboard.
+origin; that property configures the agent, not the server dashboard, and it is
+not a Prometheus URL (agents send telemetry to Brain).
+
+## `aegisctl` does not analyze files
+
+`aegisctl` manages server packages, containers and configuration. It is not a
+file-scanning CLI: it cannot select a local directory, process or file and
+submit it for static analysis or automatic detonation. Today Aegis Total
+(`POST /api/v1/total/upload` or the dashboard) analyzes one uploaded file/archive
+statically, and Kraken (`POST /api/v1/ops/analysis-jobs` or its dashboard)
+analyzes an uploaded file and optionally detonates it through the configured
+HTTP provider or CAPEv2. There is no directory/process picker or automatic
+static → Kraken handoff yet; see the file-analysis section in
+[ARCHITECTURE.md](ARCHITECTURE.md#5-file-analysis-and-detonation-path).
 
 ## The endpoint agent is outside `aegisctl`
 

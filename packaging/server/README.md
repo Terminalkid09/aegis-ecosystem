@@ -71,11 +71,16 @@ needs one stack.
 `aegis-suite` also installs `/opt/aegis/monitoring` (Linux) or
 `<install root>\monitoring` (Windows): one Prometheus scraping
 `aegis-brain:8000` and `aegis-kraken:8000`, one Grafana with both dashboards and
-one Alertmanager, exposed only on loopback. The `aegisctl` component is
-`monitoring` (`aegisctl start monitoring`, `aegisctl url monitoring`). On Windows
-it uses `C:\ProgramData\Aegis\monitoring.env`. See
+one Alertmanager, exposed on loopback by default. The `aegisctl` component is
+`monitoring` (`aegisctl start monitoring`, `aegisctl url monitoring`,
+`aegisctl configure monitoring`, `aegisctl credentials monitoring`). Configure
+its bind address/ports/Grafana URL/password with `aegisctl configure monitoring`
+and restart it; on Windows it uses `C:\ProgramData\Aegis\monitoring.env`. See
 [docs/MONITORING.md](../../docs/MONITORING.md). Standalone `aegis` and `kraken`
-packages keep their own optional observability profiles.
+packages keep their own optional observability profiles. CAPEv2 is not part of
+any server package: use `aegisctl configure kraken --cape-url ...` or the
+separate `aegis-cape` bundle; see
+[docs/KRAKEN_DETONATION.md](../../docs/KRAKEN_DETONATION.md).
 
 ## What the Kraken package contains
 

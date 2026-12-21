@@ -1,0 +1,17 @@
+$ GRAFANA_ADMIN_PASSWORD=compose-test-pass-123 MONITORING_BIND_ADDRESS=10.8.0.5 docker compose -f packaging/server/monitoring/docker-compose.yml config -q
+syntax exit=0
+$ ... config | grep host_ip/published
+        host_ip: 10.8.0.5
+        published: "9093"
+        host_ip: 10.8.0.5
+        published: "3001"
+        host_ip: 10.8.0.5
+        published: "9090"
+$ GRAFANA_ADMIN_PASSWORD=test-only sh packaging/server/monitoring/monitoring-env.sh (defaults, password redacted)
+GRAFANA_ADMIN_USER=admin
+MONITORING_BIND_ADDRESS=127.0.0.1
+PROM_PORT_EXTERNAL=9090
+GRAFANA_PORT_EXTERNAL=3001
+ALERTMANAGER_PORT_EXTERNAL=9093
+PROM_RETENTION_DAYS=14d
+GRAFANA_ROOT_URL=http://localhost:3001

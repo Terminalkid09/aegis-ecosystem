@@ -28,7 +28,7 @@ it is a deferred internal test harness, not a product component.
 | Debian/Ubuntu | `aegis-agent_<version>_amd64.deb` | `/usr/local/bin/aegis-agent`, optional eBPF collector/object, `aegis-agent.service`, `/etc/aegis-agent/aegis-agent.env.example`, state directory `/var/lib/aegis-agent`. |
 | RHEL/Rocky/Fedora | `aegis-agent-<version>-1.x86_64.rpm` | Same files as the deb, systemd unit and `%post` enable-without-start. |
 | OpenWrt | `aegis-agent_<version>_x86_64.ipk` | `/usr/sbin/aegis-agent`, procd init script and UCI config. The token is not packaged. |
-| Debian/Ubuntu server | `aegis_<version>_amd64.deb` | **Complete Aegis**: Brain, Link, dashboard/frontend, PostgreSQL, Redis, Caddy and backup; Compose files; `aegis.service`; generated `/etc/aegis/server.env`. |
+| Debian/Ubuntu server | `aegis_<version>_amd64.deb` | **Complete Aegis**: Brain, dashboard/frontend, PostgreSQL, Redis, Caddy and backup; Compose files; `aegis.service`; generated `/etc/aegis/server.env`. |
 | Debian/Ubuntu server | `kraken_<version>_amd64.deb` | **Complete Kraken**: app, activation controller, private PostgreSQL and Redis (core starts by default); sensors, broker and RDP endpoint are created stopped and activated from the Kraken UI/API; Compose file; `kraken.service`; generated `/etc/aegis/kraken.env`. |
 | Debian/Ubuntu server | `aegis-suite_<version>_all.deb` | Combined Aegis + Kraken download: metapackage that installs both complete stacks through `Depends: aegis, kraken`, wires their shared network/SSO/ingest and installs one shared monitoring stack (`/opt/aegis/monitoring`, `aegisctl monitoring`); no duplicated server payload. |
 | Debian/Ubuntu server | `aegis-suite-<version>.tar.gz` | One-file pilot bundle: the three debs, agent artifacts for convenience, checksums and `install.sh`; the installer does **not** install the agent. |
@@ -137,7 +137,21 @@ The Windows matrix mirrors the Linux packages:
 ```
 
 It produces `aegis-server-5.0.0-x64.msi`, `kraken-server-5.0.0-x64.msi` and
-`aegis-suite-5.0.0-x64.msi`. Each MSI is self-contained and installs:
+`aegis-suite-5.0.0-x64.msi`. The `-server` suffix is deliberate: Windows
+already has an endpoint `aegis-agent` MSI, and the server artifacts are named
+`aegis-server` / `kraken-server` so an operator or MDM policy cannot confuse
+them with the endpoint agent. Linux uses the shorter package names `aegis`,
+`kraken` and the `aegis-agent` package; `aegis-suite` has the same name on both
+platforms. The payload and managed components are equivalent:
+
+| Component | Linux `.deb` | Windows `.msi` |
+|---|---|---|
+| Aegis server | `aegis_<version>_amd64.deb` | `aegis-server-<version>-x64.msi` |
+| Kraken server | `kraken_<version>_amd64.deb` | `kraken-server-<version>-x64.msi` |
+| Aegis + Kraken + shared monitoring | `aegis-suite_<version>_all.deb` | `aegis-suite-<version>-x64.msi` |
+| Endpoint agent (not `aegisctl`) | `aegis-agent_<version>_amd64.deb` | `aegis-agent-<version>-x64.msi` |
+
+Each MSI is self-contained and installs:
 
 - the selected Compose project under `C:\Program Files\Aegis Server`,
   `C:\Program Files\Kraken Server` or `C:\Program Files\Aegis Suite`;
@@ -149,8 +163,14 @@ It produces `aegis-server-5.0.0-x64.msi`, `kraken-server-5.0.0-x64.msi` and
   because it has no public TLS edge;
 - `aegis-suite` additionally installs the shared Prometheus, Grafana and
   Alertmanager payload under `monitoring\`; `aegisctl` generates
-  `C:\ProgramData\Aegis\monitoring.env` with the Grafana password and ports on
-  first start and manages the `monitoring` component.
+  `C:\ProgramData\Aegis\monitoring.env` with the Grafana password, bind
+  address, ports and Grafana URL on first start and manages the `monitoring`
+  component. Use `aegisctl configure monitoring --bind-address <VPN-IP>
+  --grafana-url https://<name>` (elevated) to change them and
+  `aegisctl credentials monitoring` to read the generated admin password.
+  The optional CAPEv2 host is separate: `aegisctl configure kraken --cape-url
+  <url> --cape-token-file <file>` (or the separate `aegis-cape` bundle) attaches
+  it; no CAPEv2 ISO or VM is in any server MSI/deb.
 
 Silent installs use the same properties:
 
@@ -270,8 +290,8 @@ Aegis and Kraken are two separate microservices with separate databases, Redis
 instances, secrets and lifecycles. The package names now describe the complete
 product, not an internal component:
 
-- `aegis` installs `/opt/aegis/server` with `docker-compose.yml`, the
-  production/mTLS/HA overlays, the Caddyfiles, the Brain/Link/frontend/backup
+-   `aegis` installs `/opt/aegis/server` with `docker-compose.yml`, the
+  production/mTLS/HA overlays, the Caddyfiles, the Brain/frontend/backup
   source build contexts and `/etc/systemd/system/aegis.service`;
 - `kraken` installs `/opt/aegis/kraken` with a standalone Compose file,
   the `services/kraken` build context and `/etc/systemd/system/kraken.service`;
@@ -356,8 +376,11 @@ aegisctl logs aegis -f
 aegisctl doctor
 ```
 
-`start`, `stop`, `restart` and `configure` require root and call systemd;
-`status`, `ps`, `logs`, `url` and `doctor` show the real unit/container state.
+`start`, `stop`, `restart`, `configure` (writing), `credentials`, `join`,
+`setup-token` and `update` require root and call systemd; `status`, `ps`, `logs`,
+`url`, `doctor` and read-only `configure <component>` show the real
+unit/container state. `credentials` prints the local operator credentials and
+never prints database, JWT, ingest, SSO or detonation tokens.
 There is no desktop icon: this is a headless web service, and the dashboard is
 opened in a browser. The complete command reference is [AEGISCTL_CLI.md](AEGISCTL_CLI.md).
 Both units run as `root` on purpose: they need the Docker socket and host-level
@@ -392,7 +415,7 @@ tested by the Windows release run and by CI.
 
 The Windows server path is Docker Desktop, delivered by the three server MSIs.
 On 2026-11-22 the same Compose stack was verified healthy on Docker Desktop:
-Brain, Link, frontend, Caddy, Kraken, sensors and broker were healthy, with HTTP
+Brain, frontend, Caddy, Kraken, sensors and broker were healthy, with HTTP
 200 from Brain/frontend/Kraken and Caddy. The backend is cross-platform and the
 server MSIs package the same source. Docker Desktop is a per-user desktop
 application, so the MSIs cannot honestly provide pre-login server availability:
@@ -430,6 +453,14 @@ until the operator supplies a trusted Authenticode/GPG identity.
   in the suite. This is a clean rootfs container with stub `systemctl`/`docker`,
   not a clean VM with a live systemd/Docker first boot. Raw:
   `docs/benchmarks/5.0/raw/final-audit-2026-12-21/linux-lifecycle.txt`.
+- **5.0 CLI/monitoring configuration pass (2026-12-21):** rebuilt the 3 debs
+  and 3 MSIs after adding `aegisctl configure monitoring`/`configure kraken`,
+  `credentials` and Windows `setup-token`; the Debian lifecycle then passed
+  **98 checks, 0 failed** (adds monitoring bind/root defaults and installed
+  `aegisctl configure monitoring` read-only). Windows CLI smoke 45 checks and
+  MSI `/a` extraction checks 34 passed. Raw:
+  `docs/benchmarks/5.0/raw/config-monitoring-2026-12-21/` (`README.md`,
+  `linux-lifecycle.txt`, `windows-cli-smoke.txt`, `msi-admin-check.txt`).
 
 ### Self-signed pilot signing
 

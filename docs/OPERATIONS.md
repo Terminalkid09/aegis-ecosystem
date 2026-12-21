@@ -310,13 +310,18 @@ integration tests under `tests/integration/`.
   Requires `GRAFANA_ADMIN_PASSWORD` in `.env`. The scrape config is tracked at
   `infra/prometheus/prometheus.yml` and mounted read-only. This is an optional
   lab profile, not production monitoring: one Prometheus, 14-day local
-  retention, no HA and no remote write. Prometheus and Grafana bind to
-  `127.0.0.1` only.
+  retention, no HA and no automatic remote write. Prometheus and Grafana bind
+  to `127.0.0.1` only; the shared suite stack can bind a VPN IP explicitly via
+  `aegisctl configure monitoring --bind-address`.
 - Consoles: Prometheus `http://localhost:9090` (scrapes
   `aegis-brain:8000/metrics`), Grafana `http://localhost:3001` (login `admin` +
   `GRAFANA_ADMIN_PASSWORD`). For the `aegis-suite` shared Prometheus, Grafana
   and Alertmanager stack that scrapes Brain and Kraken over `aegis_shared`, see
-  [MONITORING.md](MONITORING.md).
+  [MONITORING.md](MONITORING.md). Change bind address, public Grafana URL,
+  ports or retention with `sudo aegisctl configure monitoring ...` (read-only
+  without options) and read the generated Grafana credentials with
+  `sudo aegisctl credentials monitoring`; agents send telemetry to Brain, not
+  to Prometheus. On Windows use elevated `aegisctl` with the same options.
 - Brain metrics: `aegis_http_requests_total`, `aegis_http_request_seconds`
   (histogram), `aegis_events_*` (received/duplicates/errors per agent),
   `aegis_ingestion_latency_*`, detection latency and RedisConsumer queue depth.

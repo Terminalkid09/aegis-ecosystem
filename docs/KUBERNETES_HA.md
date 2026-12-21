@@ -5,6 +5,59 @@ Status: 5.0.0. The chart lives in `charts/aegis/` and is packaged as
 frontend Deployments with Kubernetes Services, an optional Ingress and optional
 bundled PostgreSQL/Redis for local/test clusters.
 
+## Scope: Aegis only; Kraken stays on Compose
+
+The chart runs **Aegis Brain and frontend only**. It is an optional deployment
+path, not the default; the supported default remains Compose on one Docker
+host. Kraken is not included in the chart, because:
+
+- Kraken owns a stateful PostgreSQL, Redis, broker and object store;
+- the broker needs the host Docker socket to create ephemeral sandbox
+  containers, which conflicts with the chart's least-privilege pod model;
+- sensors and the RDP endpoint need explicit lab-only port publication and
+  profile selection;
+- the shared monitoring stack scrapes `aegis-brain` and `aegis-kraken` over
+  one Docker network, which does not exist across a Kubernetes cluster and a
+  Compose host.
+
+Run Kraken with `docker compose` on a dedicated host (or the same host using
+Compose) and connect it to Aegis with `aegisctl join` / SSO and signed ingest.
+For monitoring in a cluster, use the cluster's Prometheus with a
+ServiceMonitor/PodMonitor (or direct pod scrape); the chart does not bundle a
+Prometheus Operator. For external file detonation, CAPEv2 remains a separate
+optional host configured from Kraken; see [MONITORING.md](MONITORING.md) and
+[KRAKEN_DETONATION.md](KRAKEN_DETONATION.md).
+
+## Kraken honeypot model
+
+Kraken does not run one container per protocol by default. The single
+`aegis-kraken-sensors` container starts `honeypot/runner.py`, which reads the
+selected closed YAML profile (`KRAKEN_SENSOR_PROFILE`) and starts only the
+listeners declared by that profile:
+
+| Profile | Services inside the sensor container |
+|---|---|
+| `web-api` (default) | SSH 2222, HTTP 8080 |
+| `office-appliance` | SSH 2222, HTTP 8080, FTP 2121, Telnet 2323 |
+| `smb-ad` | SSH 2222, HTTP 8080, SMB 4445 (impacket share), RDP 33890 |
+
+SMB and RDP use unprivileged container ports; the explicit lab-only overlay
+`docker-compose.kraken-honeypot.yml` at the repository root maps them to host
+ports 445/3389 and other standard ports. In the packaged Compose file all
+sensors stay on the internal network and no honeypot port is published by
+default. The RDP engine is a separate `aegis-kraken-rdp` container (xrdp +
+XFCE with disposable decoy accounts), not part of the sensor container. The
+sandbox broker separately creates short-lived sandbox containers through the
+Docker socket.
+
+So: one sensor container can simulate multiple services, but only the services
+in its active profile; publishing it requires the explicit honeypot overlay
+and a dedicated host/VLAN with egress filtering. The overlay is a repository
+lab file; the packaged server Compose file ships the sensors-internal form, so
+run the overlay from a checkout on a disposable host or supply an equivalent
+operator override. It is lab/pilot functionality, not an Internet-facing
+default.
+
 ## HA-ready values
 
 Use `charts/aegis/values-ha.yaml` for a production-like deployment:
@@ -24,6 +77,12 @@ replicas can start at once without racing on the schema. The frontend is
 stateless; the Brain uses shared PostgreSQL and Redis. Session/JWT and PKI
 settings must match `brain.publicBaseUrl`, `brain.allowedOrigins` and
 `secrets.existingSecret`.
+
+Go endpoint agents are configured with `BRAIN_URL` pointing at the Ingress or
+Service URL. They send telemetry to Brain, not metrics to Prometheus. Prometheus
+scrapes Brain's `/metrics`; in Kubernetes, scrape every pod through your
+cluster monitoring stack rather than assuming a plain Service scrape reaches
+all replicas.
 
 ```bash
 helm upgrade --install aegis ./charts/aegis -n aegis-ha --create-namespace \

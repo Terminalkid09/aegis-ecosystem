@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the four Aegis/Kraken diagrams as editable draw.io files.
+"""Generate the five Aegis/Kraken diagrams as editable draw.io files.
 
 The public diagrams use one visual system: graphite canvas, restrained semantic
 colors, a document header (ID, version, date, owner) and a source footer. The
@@ -23,7 +23,7 @@ from pathlib import Path
 OUT = Path(__file__).resolve().parent.parent / "docs" / "diagrams"
 
 VERSION = "5.0.0"
-DATE = "2026-12-17"
+DATE = "2026-12-21"
 OWNER = "Aegis Platform"
 PAGE_W = 1600
 PAGE_H = 1000
@@ -172,7 +172,7 @@ def header(doc: str, title: str, subtitle: str) -> list[str]:
               10, ACCENT, bold=True),
         _text("title", title, 58, 43, 1080, 40, 27, WHITE, bold=True),
         _text("subtitle", subtitle, 58, 85, 1080, 24, 12, MUTED),
-        _text("meta", f"{doc}  /  04<br/><b>{VERSION}</b>  ·  {DATE}<br/>"
+        _text("meta", f"{doc}  /  05<br/><b>{VERSION}</b>  ·  {DATE}<br/>"
               f"Owner: {OWNER}", 1180, 31, 380, 65, 10, MUTED, align="right"),
     ]
 
@@ -465,6 +465,89 @@ def diagram_four() -> str:
     return page_xml("Command-queue", cells)
 
 
+def diagram_five() -> str:
+    cells = header(
+        "DOC-05",
+        "Deployment, monitoring and external connections",
+        "Agents send telemetry to Brain; Prometheus scrapes Brain and Kraken on aegis_shared. VPN/TLS exposes UIs; CAPEv2 is optional and separate.",
+    )
+    cells += [
+        container("zone-agents", "ENDPOINT FLEET", 40, 140, 300, 150),
+        node("agents", "Go agents (endpoints)<br/>BRAIN_URL points at Aegis",
+             60, 188, 260, 64, "agent"),
+        container("zone-operator", "OPERATOR / ENTERPRISE NETWORK", 40, 310, 300, 420),
+        node("operator", "Operator browser<br/>VPN + HTTPS",
+             60, 350, 260, 64, "neutral"),
+        node("company", "Company monitoring (optional)<br/>Prometheus / Grafana",
+             60, 470, 260, 70, "external", dashed=True),
+        node("note-agents", "Agents send telemetry to Brain.<br/>They never send metrics to Prometheus.",
+             60, 580, 260, 62, "neutral", dashed=True),
+        node("note-vpn", "Use the VPN interface IP as<br/>MONITORING_BIND_ADDRESS; set<br/>GRAFANA_ROOT_URL to the VPN or DNS origin.",
+             60, 655, 260, 60, "neutral", dashed=True),
+
+        container("zone-host", "AEGIS SUITE HOST — Docker Engine / Compose", 380, 140, 770, 620),
+        node("caddy", "Caddy HTTPS edge<br/>AEGIS_DOMAIN · PUBLIC_BASE_URL",
+             410, 170, 290, 58, "process"),
+        node("frontend", "Aegis dashboard<br/>127.0.0.1:3000 (AEGIS_UI_PORT)",
+             410, 275, 180, 64, "brain"),
+        node("brain", "Aegis Brain<br/>127.0.0.1:8000",
+             640, 275, 230, 64, "brain"),
+        node("kraken", "Kraken app + sensors<br/>127.0.0.1:8001 (KRAKEN_PORT_EXTERNAL)",
+             900, 275, 210, 64, "kraken"),
+
+        container("zone-mon", "SHARED MONITORING — aegis-suite", 405, 420, 690, 290),
+        node("grafana", "Grafana<br/>default 127.0.0.1:3001",
+             430, 455, 170, 64, "process"),
+        node("prometheus", "Prometheus<br/>default 127.0.0.1:9090",
+             660, 455, 190, 64, "process"),
+        node("alertmanager", "Alertmanager<br/>default 127.0.0.1:9093",
+             910, 458, 160, 58, "process"),
+        node("note-mon", "Default bind 127.0.0.1 for all three services. One Prometheus scrapes Brain and Kraken /metrics on aegis_shared; local TSDB, 14d default retention, no HA cluster.",
+             430, 560, 640, 58, "neutral", dashed=True),
+
+        container("zone-cape", "CAPEv2 HOST — separate lab host (optional)", 1180, 140, 380, 250),
+        node("cape", "CAPEv2 API<br/>KVM + Windows VM",
+             1205, 200, 330, 76, "external", dashed=True),
+        node("note-cape", "Separate aegis-cape bundle.<br/>No ISO or VM in Aegis/Kraken packages.<br/>Isolated lab network; API token.",
+             1205, 300, 330, 64, "neutral", dashed=True),
+        container("zone-k8s", "OPTIONAL DEPLOYMENT", 1180, 420, 380, 220),
+        node("k8s", "Kubernetes Helm chart<br/>Aegis Brain + frontend only",
+             1205, 470, 330, 62, "brain"),
+        node("note-k8s", "Kraken stays on Compose:<br/>DB, Redis, broker, sensors, RDP<br/>and Docker socket.",
+             1205, 555, 330, 64, "neutral", dashed=True),
+
+        edge("e-agents", "agents", "caddy", "BRAIN_URL",
+             exit_x=1, exit_y=0.5, entry_x=0, entry_y=0.5),
+        edge("e-op-aegis", "operator", "caddy", "Aegis UI",
+             exit_x=1, exit_y=0.35, entry_x=0, entry_y=0.7),
+        edge("e-op-grafana", "operator", "grafana", "Grafana URL",
+             exit_x=1, exit_y=0.9, entry_x=0, entry_y=0.5),
+        line("e-company", 190, 540, 755, 524, dashed=True, color="#D97706", arrow=True),
+        _text("e-company-label", "scrape / federate / remote write (VPN)",
+              320, 542, 420, 18, 10, MUTED, align="center"),
+        edge("e-caddy-front", "caddy", "frontend", "UI",
+             exit_x=0.3, exit_y=1, entry_x=0.5, entry_y=0),
+        edge("e-caddy-brain", "caddy", "brain", "/api/v1",
+             exit_x=0.72, exit_y=1, entry_x=0.2, entry_y=0),
+        edge("e-caddy-kraken", "caddy", "kraken", "/kraken/*",
+             exit_x=1, exit_y=0.5, entry_x=0.3, entry_y=0),
+        edge("e-prom-brain", "prometheus", "brain", "scrape /metrics",
+             exit_x=0.5, exit_y=0, entry_x=0.5, entry_y=1),
+        edge("e-prom-kraken", "prometheus", "kraken", "scrape /metrics",
+             exit_x=0.9, exit_y=0, entry_x=0.25, entry_y=1),
+        edge("e-grafana-prom", "grafana", "prometheus", "query",
+             exit_x=1, exit_y=0.5, entry_x=0, entry_y=0.5),
+        edge("e-prom-alert", "prometheus", "alertmanager", "alerts",
+             exit_x=1, exit_y=0.5, entry_x=0, entry_y=0.5),
+        edge("e-kraken-cape", "kraken", "cape", "CAPE API",
+             dashed=True, color="#D97706", exit_x=1, exit_y=0.5,
+             entry_x=0, entry_y=0.5),
+    ]
+    cells += legend()
+    cells += footer("05-deployment-monitoring.drawio  ·  English-only")
+    return page_xml("Deployment-monitoring", cells)
+
+
 def find_drawio() -> str | None:
     candidates = [
         shutil.which("drawio"),
@@ -505,6 +588,7 @@ def main() -> int:
         "02-kraken-standalone.drawio": diagram_two(),
         "03-kraken-to-aegis.drawio": diagram_three(),
         "04-command-queue.drawio": diagram_four(),
+        "05-deployment-monitoring.drawio": diagram_five(),
     }
     sources = []
     for name, content in files.items():

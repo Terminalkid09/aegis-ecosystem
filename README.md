@@ -106,7 +106,7 @@ python scripts/demo.py --tag v5.0.0             # measure and write the tour
 |---|---|---|
 | **Lab** | `docker compose up -d --build` | Internal TLS, localhost ports, local login. |
 | **Pilot** | `docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.mtls.yml up -d --build` | mTLS, real secrets and `BACKUP_PASSPHRASE`. |
-| **Observability** | `docker compose -f docker-compose.yml -f docker-compose.observability.yml --profile observability up -d --build` | Lab-only Prometheus and Grafana; not a production monitoring stack. |
+| **Observability** | `docker compose -f docker-compose.yml -f docker-compose.observability.yml --profile observability up -d --build` | Lab-only Prometheus and Grafana; the packaged `aegis-suite` installs the shared `monitoring` component (Prometheus/Grafana/Alertmanager) configurable with `aegisctl configure monitoring`; see [docs/MONITORING.md](docs/MONITORING.md). |
 | **Kraken** | `docker compose --profile kraken up -d --build` | Deception stack with sensors internal by default. For an isolated honeypot lab, add `-f docker-compose.kraken-honeypot.yml` and set `KRAKEN_HONEYPOT_BIND_IP=0.0.0.0`; the signed Brain ingest path remains opt-in with `KRAKEN_INGEST_ENABLED=true`. |
 
 ### Public domain and TLS
@@ -121,9 +121,11 @@ certificate is hardcoded in the repository.
 The default dashboard is `http://localhost:3000`; set `AEGIS_UI_PORT` to change it, and the server package falls back to the first free port in `3000-3099` if it is occupied. The Brain API is `http://localhost:8000`. Never expose the lab stack directly to the Internet.
 
 Caddy is the production TLS/reverse-proxy edge when it runs with a real FQDN,
-ACME and the mTLS overlay; it is not a complete HA or monitoring solution. Run
-at least two replicas behind an external load balancer for availability, and
-monitor certificate renewal and upstream health separately.
+ACME and the mTLS overlay; it is not a complete HA or monitoring solution. The
+`aegis-suite` package adds one shared single-node monitoring stack (see
+[docs/MONITORING.md](docs/MONITORING.md)); it is not an HA observability
+platform. Run at least two replicas behind an external load balancer for
+availability, and monitor certificate renewal and upstream health separately.
 
 ## Platform Support
 

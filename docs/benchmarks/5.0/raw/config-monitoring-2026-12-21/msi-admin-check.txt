@@ -1,0 +1,59 @@
+$ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/tests/test_windows_msi_admin.ps1
+PASS MSI exists: C:\Users\ilysm\desktop\github\aegis-ecosystem\dist\aegis-server-5.0.0-x64.msi
+PASS msiexec /a aegis exit 0
+PASS aegis aegisctl.ps1 extracted
+PASS aegis help lists credentials/setup-token
+PASS aegis version reports 5.0.0
+NOTE: non-elevated session; aegis configure checks use a copy with elevation/ACL guards disabled
+PASS aegis configure wrote server.env (exit 0): Aegis server environment written: C:\Users\ilysm\AppData\Local\Temp\aegis-msi-admin-3b4ee8e6450946088648b05c7ac449ac\aegis-admin\data\server.env
+Public URL: https://aegis.lab
+Local URL:  http://localhost:3997
+Apply with: aegisctl restart
+
+PASS aegis url uses configured port
+MSI admin check PASS: aegis
+PASS MSI exists: C:\Users\ilysm\desktop\github\aegis-ecosystem\dist\kraken-server-5.0.0-x64.msi
+PASS msiexec /a kraken exit 0
+PASS kraken aegisctl.ps1 extracted
+PASS kraken help lists credentials/setup-token
+PASS kraken version reports 5.0.0
+NOTE: non-elevated session; kraken configure checks use a copy with elevation/ACL guards disabled
+PASS kraken configure without options is read-only before first setup
+PASS kraken configure kraken --cape-url wrote kraken.env (exit 0): Kraken environment written: C:\Users\ilysm\AppData\Local\Temp\aegis-msi-admin-3b4ee8e6450946088648b05c7ac449ac\kraken-admin\data\kraken.env
+Local URL: http://127.0.0.1:8001/
+Secrets generated. Run 'aegisctl start' to build and start the stack.
+Detonation URL changed without --cape-token-file; cleared the old CAPE token.
+Configured Kraken: port 8001, base path , ingest 
+Detonation: CAPEv2 https://cape.lab.example (token empty)
+Apply with: aegisctl restart kraken
+
+PASS kraken kraken.env has CAPE URL
+PASS kraken kraken.env has CAPE machine
+PASS kraken kraken.env has detonation timeout
+MSI admin check PASS: kraken
+PASS MSI exists: C:\Users\ilysm\desktop\github\aegis-ecosystem\dist\aegis-suite-5.0.0-x64.msi
+PASS msiexec /a suite exit 0
+PASS suite aegisctl.ps1 extracted
+PASS suite help lists credentials/setup-token
+PASS suite version reports 5.0.0
+NOTE: non-elevated session; suite configure checks use a copy with elevation/ACL guards disabled
+PASS suite configure wrote server.env (exit 0): Monitoring environment written: C:\Users\ilysm\AppData\Local\Temp\aegis-msi-admin-3b4ee8e6450946088648b05c7ac449ac\suite-admin\data\monitoring.env
+Aegis server environment written: C:\Users\ilysm\AppData\Local\Temp\aegis-msi-admin-3b4ee8e6450946088648b05c7ac449ac\suite-admin\data\server.env
+Public URL: https://aegis.lab
+Local URL:  http://localhost:3998
+Apply with: aegisctl restart
+
+PASS suite configure wrote monitoring.env
+PASS suite monitoring.env default bind is loopback
+PASS suite monitoring.env default Grafana URL
+PASS suite monitoring.env has generated Grafana password
+PASS suite configure monitoring updates settings
+PASS suite monitoring bind updated
+PASS suite monitoring Grafana URL updated
+PASS suite monitoring Grafana port updated
+PASS suite credentials monitoring prints Grafana password
+PASS suite credentials monitoring does not print secrets
+PASS suite configure monitoring read-only hides password
+MSI admin check PASS: suite
+windows msi admin smoke PASS
+exit=0

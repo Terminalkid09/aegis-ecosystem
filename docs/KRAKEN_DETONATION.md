@@ -80,6 +80,45 @@ I compose Aegis e Kraken inoltrano ora al container anche `DETONATION_PROVIDER`,
 `CAPE_URL`, `CAPE_API_TOKEN`, `CAPE_MACHINE` e `CAPE_POLL_INTERVAL_S`; senza
 questo passaggio il provider `cape` non era raggiungibile dal container.
 
+## Configurazione da CLI (`aegisctl`)
+
+Sia su Linux sia su Windows (PowerShell elevato) l'aggancio a CAPEv2 o a un
+detonatore HTTP si può fare senza modificare a mano `/etc/aegis/kraken.env` o
+`C:\ProgramData\Aegis\*.env`:
+
+```bash
+sudo aegisctl configure kraken \
+  --cape-url https://cape.lab.example \
+  --cape-token-file /root/cape.token \
+  --cape-machine win11 \
+  --cape-poll-interval 5 \
+  --detonation-timeout 180
+sudo aegisctl restart kraken
+```
+
+- `--cape-token-file FILE` legge una sola riga non vuota da un file leggibile da
+  root/Administrator. Il token non viene mai stampato: `configure` riporta solo
+  `(token set)` / `(token empty)`; `aegisctl credentials` non stampa i token di
+  detonazione.
+- Se si cambia `--cape-url` (o `--detonation-url`) senza passare un nuovo file
+  token, il vecchio token viene cancellato per non inviarlo a un endpoint
+  diverso. Per ruotare il token si può usare `--cape-token-file` con lo stesso
+  URL.
+- `--disable-cape` (alias `--disable-detonation`) disabilita la detonazione e
+  riporta il provider a `http`; i valori salvati restano nel file env.
+- `--detonation-url URL --detonation-token-file FILE` configura il detonatore
+  HTTP generico. `aegisctl configure kraken` senza opzioni stampa lo stato
+  corrente (URL, provider, macchina CAPE, timeout) senza stampare token.
+- Gli altri campi Kraken modificabili da CLI sono `--port`,
+  `--public-base-path` e `--ingest-url`. I valori non correlati e gli altri
+  segreti vengono preservati; il file resta `0600` (Linux) o con ACL privata
+  (Windows).
+
+Il bundle `aegis-cape` con `install.sh`/`attach-kraken.sh` resta la strada più
+comoda per agganciare un host CAPEv2 già pronto da un server Linux; su Windows
+si usa `aegisctl configure kraken` (Docker Desktop e API CAPEv2 raggiungibile
+dalla rete del server). Nessuno dei due metodi installa CAPEv2 o una VM.
+
 ## Configurazione CAPEv2
 
 Nel `.env` di Kraken (vedi `services/kraken/.env.example`):
@@ -124,6 +163,36 @@ quello del campione. Tutto viene troncato e limitato (max 200 elementi,
 4096 byte per voce) prima di essere unito al report statico. La provenienza
 diventa `detonation:cape:<task_id>` e il report finale
 `static+detonation:cape:<task_id>`.
+
+## CAPEv2 è professionale?
+
+CAPEv2 è un sandbox malware open source usato in ricerca, laboratori CSIRT e
+analisi forense; non è un giocattolo dimostrativo. L'integrazione di Aegis/Kraken
+è però **lab-grade** e va descritta con onestà:
+
+- il software CAPEv2 è maturo e diffuso, ma una distribuzione CAPEv2 in
+  produzione richiede un host KVM dedicato, VM Windows aggiornate, snapshot
+  puliti, isolamento di rete, hardening dell'API, gestione dei limiti di rate,
+  backup e manutenzione: non è "installato e dimenticato";
+- l'adattatore Kraken è stato testato con un server CAPEv2 locale vivo (Windows
+  11, snapshot `cape_clean`) su un batch di test/benigno in una singola VM, oltre
+  ai test automatici con server simulato; non è una prova su famiglie di malware
+  reali né una certificazione di produzione;
+- CAPEv2 non è incluso nei bundle Aegis/Kraken/suite e non è supportato da
+  questo progetto come appliance chiavi in mano; l'operatore lo installa,
+  aggiorna e isola separatamente;
+- il verdetto dipende da `malscore` e dagli anti-evasion della VM; va tarato e
+  verificato sul proprio lab. Non usare i risultati come unica prova di
+  innocuità o di colpevolezza di un file.
+
+Per un'analisi automatica "file → statico → dinamico" oggi esistono due flussi
+separati: Aegis Total analizza staticamente un singolo file/archivio caricato
+(`POST /api/v1/total/upload`), mentre Kraken crea un job su un file caricato
+(`POST /api/v1/ops/analysis-jobs`) ed esegue la detonazione se configurata.
+Non esiste ancora un comando/agente che selezioni una directory o un processo
+locale, faccia prima l'analisi statica e poi invii automaticamente il campione a
+Kraken/CAPEv2; è una funzione di orchestrazione futura, non un comportamento
+attuale (vedi `docs/ARCHITECTURE.md`, sezione file analysis).
 
 ## Sicurezza e limiti
 
