@@ -62,6 +62,9 @@ class AIMessage(Base):
     role: Mapped[str] = mapped_column(String(20), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     model: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    # Saved context citations and the lightweight summary (scope/counts) for
+    # auditability of an AI answer. Nullable for messages created before 0032.
+    citations: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID

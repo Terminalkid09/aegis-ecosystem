@@ -288,7 +288,8 @@ function AISection() {
           <br />
           When on, new alerts are summarized automatically by the selected provider — with Gemini/OpenAI the
           context (IPs, emails and tokens already anonymized before sending) leaves the network. With a local
-          provider it stays always on and needs no consent. Off, the AI only answers questions.
+          provider it stays always on and needs no consent. Off, automatic alert enrichment is skipped; AI Chat
+          still works, and read-only chat context has its own per-request cloud opt-in.
         </span>
       </label>
 

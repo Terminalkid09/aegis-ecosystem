@@ -243,8 +243,16 @@ export const aiAPI = {
   getSettings: () => apiClient.get('/ai/settings'),
   setSettings: (data: { provider?: string; model?: string; automatic_enrich?: boolean }) =>
     apiClient.put('/ai/settings', data),
-  chat: (prompt: string, model?: string | undefined, threadId?: string | number | null) =>
-    apiClient.post('/ai/chat', { prompt, model, thread_id: threadId }, { timeout: 300000 }),
+  chat: (
+    prompt: string,
+    model?: string | undefined,
+    threadId?: string | number | null,
+    options?: { include_context?: boolean; allow_cloud_context?: boolean },
+  ) => apiClient.post(
+    '/ai/chat',
+    { prompt, model, thread_id: threadId, ...(options || {}) },
+    { timeout: 300000 },
+  ),
   getThreads: () => apiClient.get('/ai/threads'),
   getMessages: (threadId: string | number) => apiClient.get(`/ai/threads/${threadId}/messages`),
   deleteThread: (threadId: string | number) => apiClient.delete(`/ai/threads/${threadId}`),

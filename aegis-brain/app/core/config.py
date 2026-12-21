@@ -90,6 +90,8 @@ class Settings(BaseSettings):
     # chiave cloud configurata significava esfiltrazione senza opt-in:
     # impostabile anche dalla dashboard (app_settings.ai.automatic_enrich).
     AI_AUTOMATIC_ENRICH: bool = False
+    # Maximum characters of read-only Aegis/Kraken context placed in a chat prompt.
+    AI_CONTEXT_MAX_CHARS: int = 12000
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-2.0-flash"
     OPENAI_API_KEY: str = ""

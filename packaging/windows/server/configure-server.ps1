@@ -420,6 +420,7 @@ if ($isKraken) {
 # Preserve operator-managed optional settings that are not part of the wizard.
 foreach ($key in @(
     "AI_PROVIDER", "AI_MODEL", "AI_AUTOMATIC_ENRICH", "AI_RATE_LIMIT_PER_MIN",
+    "AI_CONTEXT_MAX_CHARS",
     "GEMINI_API_KEY", "GEMINI_MODEL", "OPENAI_API_KEY", "OPENAI_BASE_URL",
     "OPENAI_MODEL", "OLLAMA_URL", "OLLAMA_DEFAULT_MODEL", "OLLAMA_ALLOWED_MODELS",
     "OIDC_ENABLED", "OIDC_ISSUER", "OIDC_DISCOVERY_URL", "OIDC_CLIENT_ID",

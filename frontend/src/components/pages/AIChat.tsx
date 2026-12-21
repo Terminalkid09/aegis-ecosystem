@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Bot, Send, Eraser, User, MessageSquare, Plus, LogIn, Trash2, AlertCircle } from 'lucide-react'
+import { Bot, Send, Eraser, User, MessageSquare, Plus, LogIn, Trash2, AlertCircle, Database, ShieldAlert } from 'lucide-react'
 import { aiAPI } from '@/services/api'
 import { useAppStore } from '@/store/appStore'
 import { cn } from '@/lib/utils'
@@ -16,6 +16,8 @@ export default function AIChat() {
     try { const t = localStorage.getItem('aegis-active-thread'); return t ? Number(t) : null } catch { return null }
   })
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
+  const [includeContext, setIncludeContext] = useState(true)
+  const [allowCloudContext, setAllowCloudContext] = useState(false)
   
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const initialLoadDone = useRef(false)
@@ -39,12 +41,22 @@ export default function AIChat() {
     enabled: !!user,
   })
 
+  const { data: aiStatus } = useQuery({
+    queryKey: ['ai-status'],
+    queryFn: () => aiAPI.status().then(r => r.data),
+    enabled: !!user,
+  })
+  const cloudProvider = !!aiStatus && aiStatus.provider !== 'disabled' && aiStatus.local === false
+
   const loadMessagesMut = useMutation({
     mutationFn: (threadId: number) => aiAPI.getMessages(threadId),
     onSuccess: (res, threadId) => {
       initialLoadDone.current = true
       setActiveThreadId(threadId)
-      const loaded = (res.data || []).map((m: any) => ({ role: m.role, content: m.content, model: m.model }))
+      const loaded = (res.data || []).map((m: any) => ({
+        role: m.role, content: m.content, model: m.model,
+        citations: m.citations || [], context: m.context || null,
+      }))
       setMessages([{ role: 'system', content: 'Aegis AI Security Analyst initialized.' }, ...loaded])
       setStatusMsg(null)
     },
@@ -85,7 +97,10 @@ export default function AIChat() {
   })
 
   const chatMut = useMutation({
-    mutationFn: (msg: string) => aiAPI.chat(msg, undefined, activeThreadId),
+    mutationFn: (msg: string) => aiAPI.chat(msg, undefined, activeThreadId, {
+      include_context: includeContext,
+      allow_cloud_context: cloudProvider ? allowCloudContext : false,
+    }),
     onSuccess: (res) => {
       if (!activeThreadId && res.data.thread_id) {
         setActiveThreadId(res.data.thread_id)
@@ -94,7 +109,9 @@ export default function AIChat() {
       const aiMsg = {
         role: 'ai',
         content: res.data.answer || "I've analyzed the request, but the model returned an empty response.",
-        model: res.data.model_used || res.data.model
+        model: res.data.model_used || res.data.model,
+        citations: res.data.citations || [],
+        context: res.data.context || null,
       }
       setMessages(prev => [...prev, aiMsg])
     },
@@ -103,9 +120,10 @@ export default function AIChat() {
       const detail = err?.response?.data?.detail
       let msg = 'Connection to AI Engine failed. Check your configuration.'
       if (status === 401 || status === 422) msg = 'Please log in before using the AI Security Analyst.'
-      else if (status === 403) msg = typeof detail === 'string' ? detail : 'Prompt blocked by AI safety policy.'
+      else if (status === 409) msg = (typeof detail === 'object' && detail?.message) ? detail.message : 'Enable the cloud context option before sending context to a cloud provider.'
+      else if (status === 403) msg = typeof detail === 'string' ? detail : (detail?.message || 'Prompt blocked by AI safety policy.')
       else if (status === 429) msg = 'AI rate limit exceeded. Please wait a moment before trying again.'
-      else if (status === 502) msg = 'The AI provider failed to respond. Check backend logs.'
+      else if (status === 502) msg = (typeof detail === 'object' && detail?.message) ? detail.message : 'The AI provider failed to respond. Check backend logs.'
       
       setMessages(prev => [...prev, { role: 'error', content: msg }])
       setStatusMsg(msg)
@@ -133,7 +151,7 @@ export default function AIChat() {
           <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
             <Bot className="text-purple-400" /> AI Security Analyst
           </h1>
-          <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">Intelligent log analysis and threat remediation advice</p>
+          <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">Read-only Aegis and ingested Kraken context, with citations</p>
         </div>
         <div className="flex items-center gap-2">
           {!user && (
@@ -149,6 +167,39 @@ export default function AIChat() {
           </button>
         </div>
       </div>
+
+      {user && (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary)/0.4)] px-4 py-2.5 text-xs text-[hsl(var(--muted-foreground))] shrink-0">
+          <label className="flex items-center gap-2 cursor-pointer" data-testid="ai-context-toggle">
+            <input
+              type="checkbox"
+              checked={includeContext}
+              onChange={e => setIncludeContext(e.target.checked)}
+              className="h-4 w-4 accent-cyan-500"
+            />
+            <Database size={13} className="text-cyan-400" />
+            <span>Use read-only Aegis + ingested Kraken context</span>
+          </label>
+          {includeContext && cloudProvider && (
+            <label className="flex items-center gap-2 cursor-pointer text-amber-300" data-testid="ai-cloud-consent">
+              <input
+                type="checkbox"
+                checked={allowCloudContext}
+                onChange={e => setAllowCloudContext(e.target.checked)}
+                className="h-4 w-4 accent-amber-500"
+              />
+              <ShieldAlert size={13} />
+              <span>Send anonymized context to {aiStatus?.provider} (cloud, explicit opt-in)</span>
+            </label>
+          )}
+          {aiStatus?.provider === 'disabled' && (
+            <span className="text-amber-300">AI provider disabled: configure it in Settings.</span>
+          )}
+          {aiStatus?.local && includeContext && (
+            <span>Local provider: context stays on the network.</span>
+          )}
+        </div>
+      )}
 
       {statusMsg && (
         <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400 flex items-center gap-2 animate-fade-in shrink-0">
@@ -201,6 +252,31 @@ export default function AIChat() {
                     'bg-[hsl(var(--secondary))] border border-[hsl(var(--border))] rounded-tl-none text-slate-200'
                   )}>
                     <div className="whitespace-pre-wrap">{m.content}</div>
+                    {Array.isArray(m.citations) && m.citations.length > 0 && (
+                      <div className="mt-3 pt-3 border-t border-[hsl(var(--border))] space-y-1.5">
+                        <div className="text-[10px] font-bold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+                          Sources ({m.citations.filter((c: any) => c.cited).length} cited / {m.citations.length})
+                        </div>
+                        <ul className="space-y-1">
+                          {m.citations.map((c: any) => (
+                            <li key={c.ref} className="text-[11px] leading-snug flex gap-2">
+                              <span className={cn('font-mono shrink-0', c.cited ? 'text-cyan-300 font-semibold' : 'text-[hsl(var(--muted-foreground))]')}>{c.ref}</span>
+                              <span className="min-w-0 break-words">
+                                <span className="uppercase text-[9px] tracking-wider text-[hsl(var(--muted-foreground))]">{c.kind} #{c.id}</span>{' '}
+                                {c.label}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {m.context && m.context.included && (
+                      <div className="mt-2 text-[10px] text-[hsl(var(--muted-foreground))]">
+                        Context: {m.context.records} record(s) · scope {m.context.scope}
+                        {m.context.truncated ? ' · truncated' : ''}
+                        {m.context.redacted ? ' · cloud-redacted' : ''}
+                      </div>
+                    )}
                     {m.model && (
                       <div className="mt-3 pt-3 border-t border-[hsl(var(--border))] text-[10px] font-mono text-[hsl(var(--muted-foreground))] uppercase tracking-wider">
                         Model: {m.model}

@@ -16,6 +16,7 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 
 | File | Audience | Question it answers | Last verified |
 |---|---|---|---|
+| `docs/AI.md` | operator, developer, auditor | Which AI providers exist, what read-only Aegis/Kraken context is sent, how RBAC and cloud opt-in work, and where are citations stored? | 2026-12-21 |
 | `docs/AEGISCTL_CLI.md` | operator, release engineer | How do I use `aegisctl` (start/stop/status/logs/doctor/configure/credentials/setup-token/update), configure Aegis/Kraken/CAPEv2/monitoring, migrate from `ak`, and read exit codes? | 2026-12-21 |
 | `docs/MONITORING.md` | operator | How does the shared suite Prometheus/Grafana/Alertmanager stack work, how do I change its bind/URL/ports/password, and how do VPN/company monitoring/Kubernetes integrate? | 2026-12-21 |
 | `docs/ARCHITECTURE.md` | developer, auditor | What is the current component map, trust boundary, file-analysis boundary and diagram set? | 2026-12-21 |
@@ -167,6 +168,7 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | Diagrams | `docs/diagrams/*.drawio` + `scripts/generate_diagrams.py` | `.drawio` is the only edit point; `.svg` is embedded; `.png` is a 2× raster fallback only. |
 | Release notes | `CHANGELOG.md` (gatekeeper) | `RELEASE_NOTES_5.0.0_DRAFT.md` is a draft only; the gatekeeper approves final wording and writes `CHANGELOG.md`. |
 | Incident procedures | `docs/OPERATIONS.md` §13 + `docs/runbooks/` | 5.0 additions (profiles, policy approval, metrics, soak, wrong-scope firewall, capture session) live in OPERATIONS §13; PILOT_RUNBOOK §12 is the pilot checklist. |
+| AI Chat context, privacy and citations | `docs/AI.md` | Read-only snapshot, role scope, cloud per-request opt-in, citation persistence and API contract live only here. |
 
 ## 8. D3 — commands verified in this pass
 
