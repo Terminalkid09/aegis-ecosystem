@@ -44,6 +44,42 @@ Kraken ora ha due modalità:
   Riferimenti: <https://github.com/kevoreilly/CAPEv2>,
   <https://capev2.readthedocs.io/en/latest/usage/api.html>.
 
+## Bundle separato CAPEv2 (5.0)
+
+L'integrazione e' distribuita anche come **bundle separato e opzionale**
+`aegis-cape-<versione>.tar.gz` (+ `.sha256`), costruito con:
+
+```bash
+VERSION=5.0.0 ./scripts/build-cape-bundle.sh
+```
+
+Il bundle contiene `install.sh`, `attach-kraken.sh`, `preflight.sh`,
+`cape.env.example`, questo documento e il README. **Non** contiene la ISO
+Windows, l'immagine VM o l'installer CAPEv2/KVM: l'host KVM/CAPEv2 resta
+dedicato e preparato dall'operatore secondo la sezione successiva. Non entra
+nei pacchetti `.deb`/MSI Aegis, Kraken o `aegis-suite` e non nel bundle
+`aegis-suite-<versione>.tar.gz`; si scarica come artefatto a parte della release.
+
+Sul server che esegue gia' Kraken o Aegis Suite:
+
+```bash
+tar -xzf aegis-cape-5.0.0.tar.gz
+cd aegis-cape-5.0.0
+sudo CAPE_URL=http://192.168.122.1:8000 CAPE_API_TOKEN='<token>' \
+    CAPE_MACHINE=win11 ./install.sh
+```
+
+`install.sh` esegue prima `preflight.sh` (raggiungibilita' dell'API CAPEv2 dal
+server Kraken) e poi `attach-kraken.sh`: scrive in modo idempotente le chiavi
+`KRAKEN_DETONATION_ENABLED=true`, `KRAKEN_DETONATION_PROVIDER=cape`,
+`KRAKEN_CAPE_URL`, `KRAKEN_CAPE_API_TOKEN`, `KRAKEN_CAPE_MACHINE`,
+`KRAKEN_CAPE_POLL_INTERVAL_S` in `/etc/aegis/kraken.env`, preservando le altre
+righe, e riavvia Kraken con `aegisctl restart kraken`. Opzioni: `--no-restart`,
+`--no-preflight`, `--disable`. Dettagli in `packaging/cape/README.md`.
+I compose Aegis e Kraken inoltrano ora al container anche `DETONATION_PROVIDER`,
+`CAPE_URL`, `CAPE_API_TOKEN`, `CAPE_MACHINE` e `CAPE_POLL_INTERVAL_S`; senza
+questo passaggio il provider `cape` non era raggiungibile dal container.
+
 ## Configurazione CAPEv2
 
 Nel `.env` di Kraken (vedi `services/kraken/.env.example`):

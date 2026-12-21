@@ -316,6 +316,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y dpkg-dev gnupg
       - name: Build complete Aegis/Kraken packages and bundle
         run: VERSION=5.0.0 SIGNING_MODE=self-signed ./scripts/build-server-deb.sh
+      - name: Build separate optional CAPEv2 bundle
+        run: VERSION=5.0.0 OUT_DIR=dist ./scripts/build-cape-bundle.sh
       - name: Verify metadata, signatures, contents and bundle
         run: |
           set -euo pipefail
@@ -323,6 +325,8 @@ jobs:
           test -f dist/kraken_5.0.0_amd64.deb
           test -f dist/aegis-suite_5.0.0_all.deb
           test -f dist/aegis-suite-5.0.0.tar.gz
+          test -f dist/aegis-cape-5.0.0.tar.gz
+          (cd dist && sha256sum -c aegis-cape-5.0.0.tar.gz.sha256)
           dpkg-deb --field dist/aegis_5.0.0_amd64.deb Package Version Depends
           dpkg-deb --field dist/kraken_5.0.0_amd64.deb Package Version Depends
           dpkg-deb --field dist/aegis-suite_5.0.0_all.deb Package Version Depends
@@ -348,6 +352,7 @@ jobs:
             dist/kraken_5.0.0_amd64.deb*
             dist/aegis-suite_5.0.0_all.deb*
             dist/aegis-suite-5.0.0.tar.gz*
+            dist/aegis-cape-5.0.0.tar.gz*
             dist/aegis-pilot-signing-key.asc
           if-no-files-found: error
 
@@ -482,6 +487,7 @@ jobs:
             "kraken_${tag}_amd64.deb" \
             "aegis-suite_${tag}_all.deb" \
             "aegis-suite-$tag.tar.gz" \
+            "aegis-cape-$tag.tar.gz" \
             "aegis-agent-$tag-x64.msi"; do
             test -f "dist/$expected" || {
               echo "::error::missing $expected; the tag does not match the built version"
@@ -601,6 +607,7 @@ jobs:
           for expected in \
             "aegis-agent-$tag-x64.msi" \
             "aegis-agent_${tag}_amd64.deb" \
+            "aegis-cape-$tag.tar.gz" \
             "aegis-agent-$tag-1.x86_64.rpm" \
             "aegis-agent_${tag}_x86_64.ipk" \
             "aegis-server-$tag-x64.msi" \
