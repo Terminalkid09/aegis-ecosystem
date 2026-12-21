@@ -1,8 +1,10 @@
 # Kraken — detonazione file: opzioni gratuite e CAPEv2 self-hosted
 
-Data: 2026-12-19
-Stato: ricerca completata, adattatore CAPEv2 aggiunto e testato contro un
-server HTTP simulato. **Non verificato contro un'istanza CAPEv2 reale.**
+Data: 2026-12-19 (ricerca e adattatore); **aggiornamento 2026-12-20: verificato live**
+su CAPEv2 locale con guest Windows 11 e snapshot `cape_clean` (task batch:
+4 processi, 7 segnali, `provenance=detonation:cape:3`). Evidenza:
+`docs/benchmarks/5.0/raw/cape-live-2026-12-20/`. Resta un lab a VM singola,
+con campioni benefici; non e' una prova di produzione o di famiglie malware.
 
 ## Risposta breve
 
@@ -98,7 +100,10 @@ diventa `detonation:cape:<task_id>` e il report finale
 - Se `DETONATION_ENABLED=false` o il provider non è configurato, il report
   resta `static-only` e lo dichiara.
 - Le chiamate a CAPEv2 sono state testate con un server HTTP locale simulato
-  (`services/kraken/tests/unit/test_detonation_cape.py`, 4 test) e con i test
-  esistenti di `file_analysis` (6 test). Serve una verifica live su
-  un'istanza CAPEv2 reale prima di considerare il percorso "provato in
-  produzione".
+  (`services/kraken/tests/unit/test_detonation_cape.py`, 4 test), con i test
+  esistenti di `file_analysis` (6 test) e il 2026-12-20 con un'istanza CAPEv2
+  live (Windows 11, snapshot `cape_clean`): `detonate_sample()` ha restituito
+  `status=completed`, `provenance=detonation:cape:3`, 4 processi e 7 segnali
+  su un batch di test. Evidenza in
+  `docs/benchmarks/5.0/raw/cape-live-2026-12-20/`. Resta una verifica di
+  laboratorio a VM singola con campioni benefici, non una prova di produzione.
