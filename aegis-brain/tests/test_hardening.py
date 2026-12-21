@@ -174,3 +174,21 @@ def test_origin_loopback_equivalence(monkeypatch):
     assert ok("http://localhost:8000") is False
     assert ok("https://localhost:3000") is False
     assert ok("") is False
+
+
+def test_cors_loopback_equivalence():
+    # The CORS middleware does not use the tolerant CSRF matcher directly, so
+    # the configured loopback origin must be expanded for the browser's
+    # localhost/127.0.0.1 pair. Non-loopback origins must stay unchanged.
+    import app.main as main_mod
+
+    origins = main_mod._cors_origins([
+        "https://aegis.local",
+        "http://localhost:13000",
+    ])
+    assert "https://aegis.local" in origins
+    assert "http://localhost:13000" in origins
+    assert "http://127.0.0.1:13000" in origins
+    assert "http://[::1]:13000" in origins
+    assert "http://evil.example" not in origins
+    assert "https://localhost:13000" not in origins

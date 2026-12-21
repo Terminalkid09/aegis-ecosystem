@@ -527,6 +527,17 @@ Common failures:
   unit is stopped, then `sudo aegisctl restart aegis`.
 - **Dashboard loads but login fails**: use the configured HTTPS origin or set
   `AEGIS_COOKIE_SECURE=false` only for an explicit local HTTP deployment.
+- **Kraken page looks empty or unauthorized**: open the console through the
+  origin configured in `ALLOWED_ORIGINS` (for the development stack,
+  `http://localhost:13000`, not `http://127.0.0.1:13000`). Brain accepts the
+  loopback pair for CSRF and CORS, but the browser still needs the matching
+  origin to read API responses.
+- **Open Kraken UI shows "not secure"**: the delegated SSO link uses
+  `PUBLIC_BASE_URL` (for example `https://aegis.local:18443/kraken/sso`). For a
+  lab deployment, map the hostname (`custom_hosts.txt`) and trust the Caddy
+  internal CA on the workstation, or use a publicly trusted certificate. Do
+  not bypass the warning in production. A direct Kraken port has its own login;
+  the Aegis Kraken page is only the read-only correlation view.
 - **Endpoint MSI installed, no `aegisctl`**: expected. Install `aegis-server`,
   `kraken-server` or `aegis-suite` on the server; `aegisctl` belongs to the server
   packages, not the endpoint agent.
