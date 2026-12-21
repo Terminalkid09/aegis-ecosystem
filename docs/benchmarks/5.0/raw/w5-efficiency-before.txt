@@ -1,0 +1,16 @@
+label before-workers2
+date 2026-12-19 09:28:34 UTC; docker NCPU 8
+cgroup window 64.91s
+container                     mem0_MiB  mem1_MiB cg_1core_%  host_%
+aegis-w3-brain                  276.20    279.60      0.720   0.090
+aegis-w3-caddy                   14.45     12.14      0.099   0.012
+aegis-w3-dnsmasq                  0.68      0.69      0.137   0.017
+aegis-w3-frontend                 6.71      6.71      0.027   0.003
+aegis-w3-kraken                  95.27     95.27      0.718   0.090
+aegis-w3-kraken-control          41.68     41.68      0.405   0.051
+aegis-w3-kraken-db               29.33     29.32      0.354   0.044
+aegis-w3-kraken-redis             3.38      3.38      0.163   0.020
+aegis-w3-postgres                30.88     32.78      0.310   0.039
+aegis-w3-redis                   35.01     35.01      0.692   0.086
+SUM mem start=533.59 MiB end=536.59 MiB max=536.59 MiB
+SUM cgroup CPU one-core=3.624% host-relative=0.453%

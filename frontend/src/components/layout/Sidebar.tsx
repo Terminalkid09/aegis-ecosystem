@@ -29,6 +29,7 @@ import {
   ShieldCheck,
   ShieldOff,
   Users as UsersIcon,
+  KeyRound,
 } from 'lucide-react'
 import { type Page, useAppStore } from '@/store/appStore'
 import { cn } from '@/lib/utils'
@@ -43,16 +44,20 @@ const NAV_ITEMS: { id: Page; label: string; icon: React.ElementType; section?: s
   { id: 'sentinel',   label: 'SentinelX',       icon: Search },
   { id: 'total',      label: 'Aegis Total',     icon: FileSearch },
   { id: 'ai',         label: 'AI Chat',         icon: Bot },
+  { id: 'honeytoken', label: 'Honeytokens',     icon: KeyRound },
   { id: 'search',     label: 'Log Search',      icon: SearchCode,      section: 'SIEM' },
   { id: 'timeline',   label: 'Timeline',        icon: Clock3 },
   { id: 'coverage',   label: 'ATT&CK Coverage', icon: ShieldCheck },
   { id: 'suppressions', label: 'Suppressions', icon: ShieldOff },
+  { id: 'ocsf',       label: 'OCSF Export',     icon: FileText },
   { id: 'kraken',     label: 'Kraken',          icon: Bug },
   { id: 'logsources', label: 'Log Sources',     icon: Database },
   { id: 'yara',       label: 'YARA & FIM',      icon: Binary },
   { id: 'deploy',     label: 'Deploy',          icon: Rocket,          section: 'MANAGE' },
   { id: 'playbooks',  label: 'Playbooks',       icon: BookOpen },
   { id: 'rules',      label: 'Rules',           icon: BookMarked },
+  { id: 'policy',     label: 'Firewall & DNS',  icon: Network },
+  { id: 'capture',    label: 'Packet Capture',  icon: Network },
   { id: 'audit',      label: 'Audit Log',       icon: FileText,        section: 'LOGS' },
   { id: 'syslog',     label: 'Syslog',          icon: ScrollText },
   { id: 'settings',   label: 'Settings',        icon: Settings,        section: 'SYSTEM' },

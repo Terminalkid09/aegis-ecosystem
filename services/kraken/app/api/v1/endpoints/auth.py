@@ -1,10 +1,14 @@
+import hashlib
 import secrets
 import time
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, update, func
 from app.db.session import get_db
-from app.models.models import User
+from app.models.models import User, SetupToken
+from app.api.v1.endpoints.deps import get_current_user
 from app.schemas.schemas import LoginRequest, TokenResponse, RefreshRequest, SsoRequest, UserCreate, UserOut
 from app.core.security import (
     verify_password, hash_password,
@@ -23,9 +27,21 @@ def _cookie_path() -> str:
     return settings.base_path() or "/"
 
 
-def _issue_session(response: Response, username: str) -> TokenResponse:
-    access_token = create_access_token(subject=username)
-    refresh_token = create_refresh_token(subject=username)
+class SetupRequest(BaseModel):
+    token: str = Field(..., min_length=16, max_length=256)
+    username: str = Field(..., min_length=3, max_length=64, pattern=r"^[a-zA-Z0-9_\-]+$")
+    password: str = Field(..., min_length=12, max_length=128)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=12, max_length=128)
+
+
+def _issue_session(response: Response, user: User) -> TokenResponse:
+    version = int(getattr(user, "token_version", 0) or 0)
+    access_token = create_access_token(subject=user.username, token_version=version)
+    refresh_token = create_refresh_token(subject=user.username, token_version=version)
     path = _cookie_path()
     response.set_cookie(
         key="kraken_token",
@@ -55,7 +71,83 @@ async def login(request: Request, response: Response, payload: LoginRequest, db:
     user = result.scalar_one_or_none()
     if not user or not user.is_active or not verify_password(payload.password, user.hashed_password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials.")
-    return _issue_session(response, user.username)
+    return _issue_session(response, user)
+
+
+@router.get("/setup/status")
+@limiter.limit("60/minute")
+async def setup_status(request: Request, db: AsyncSession = Depends(get_db)):
+    admins = await db.scalar(
+        select(func.count(User.id)).where(User.is_admin == True, User.is_active == True)
+    )
+    if int(admins or 0) > 0:
+        return {"setup_required": False, "token_available": False}
+    now = datetime.now(timezone.utc)
+    token_id = await db.scalar(
+        select(SetupToken.id).where(
+            SetupToken.used_at.is_(None), SetupToken.expires_at > now).limit(1)
+    )
+    return {"setup_required": True, "token_available": token_id is not None}
+
+
+@router.post("/setup", response_model=TokenResponse)
+@limiter.limit("5/minute")
+async def setup_first_admin(
+    request: Request, response: Response, payload: SetupRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    admins = await db.scalar(
+        select(func.count(User.id)).where(User.is_admin == True, User.is_active == True)
+    )
+    if int(admins or 0) > 0:
+        raise HTTPException(status_code=409, detail="Setup already completed")
+    now = datetime.now(timezone.utc)
+    digest = hashlib.sha256(payload.token.strip().encode("utf-8")).hexdigest()
+    result = await db.execute(
+        select(SetupToken).where(SetupToken.token_hash == digest).with_for_update())
+    row = result.scalar_one_or_none()
+    expires = row.expires_at if row else None
+    if expires is not None and expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if not row or row.used_at is not None or expires is None or expires < now:
+        raise HTTPException(status_code=400, detail="Invalid or expired setup token")
+    taken = await db.scalar(select(User.id).where(User.username == payload.username))
+    if taken:
+        raise HTTPException(status_code=409, detail="Username already taken.")
+    user = User(
+        username=payload.username,
+        hashed_password=hash_password(payload.password),
+        is_active=True,
+        is_admin=True,
+        token_version=0,
+    )
+    db.add(user)
+    await db.flush()
+    row.used_at = now
+    await db.execute(
+        update(SetupToken).where(SetupToken.used_at.is_(None), SetupToken.id != row.id)
+        .values(used_at=now)
+    )
+    await db.commit()
+    await db.refresh(user)
+    return _issue_session(response, user)
+
+
+@router.post("/change-password")
+@limiter.limit("10/minute")
+async def change_password(
+    request: Request, response: Response, payload: ChangePasswordRequest,
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    if not verify_password(payload.current_password, user.hashed_password):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    if payload.current_password == payload.new_password:
+        raise HTTPException(status_code=400, detail="New password must be different")
+    user.hashed_password = hash_password(payload.new_password)
+    user.token_version = int(getattr(user, "token_version", 0) or 0) + 1
+    await db.commit()
+    await db.refresh(user)
+    return _issue_session(response, user)
 
 
 @router.post("/refresh", response_model=TokenResponse)
@@ -72,7 +164,9 @@ async def refresh(request: Request, response: Response, payload: RefreshRequest,
     user = result.scalar_one_or_none()
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive.")
-    return _issue_session(response, user.username)
+    if int(token_payload.get("ver", 0)) != int(getattr(user, "token_version", 0) or 0):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token revoked.")
+    return _issue_session(response, user)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -151,7 +245,7 @@ async def sso_exchange(
         user.is_admin = role == "admin"
         await db.commit()
 
-    return _issue_session(response, user.username)
+    return _issue_session(response, user)
 
 
 @router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)

@@ -1,0 +1,8 @@
+{
+  "schema": "aegis-dr-drill-v1",
+  "timestamp_utc": "20261218T181513Z",
+  "database_encrypted_restore": "passed",
+  "pki_encrypted_restore": "passed",
+  "disposable_targets": true,
+  "passed": true
+}

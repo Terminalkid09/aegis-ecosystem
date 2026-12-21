@@ -1,12 +1,10 @@
-import pytest
 from httpx import AsyncClient
-from unittest.mock import patch, AsyncMock
+from unittest.mock import patch
 from app.database.models import AIThread, AIMessage
-from datetime import datetime, timezone
 
 
 class TestAI:
-    @patch("app.services.ai_service.generate_ai_response")
+    @patch("app.services.ai_service.generate_chat_response")
     async def test_chat_success(self, mock_generate, client: AsyncClient, user_auth_headers, db_session, test_user):
         mock_generate.return_value = {
             "answer": "AI response about security",
@@ -26,7 +24,7 @@ class TestAI:
 
         mock_generate.assert_called_once()
 
-    @patch("app.services.ai_service.generate_ai_response")
+    @patch("app.services.ai_service.generate_chat_response")
     async def test_chat_creates_thread(self, mock_generate, client: AsyncClient, user_auth_headers, db_session, test_user):
         mock_generate.return_value = {"answer": "Response", "model_used": "llama3"}
 
@@ -51,7 +49,7 @@ class TestAI:
         })
         assert response.status_code == 422
 
-    @patch("app.services.ai_service.generate_ai_response")
+    @patch("app.services.ai_service.generate_chat_response")
     async def test_chat_rate_limit(self, mock_generate, client: AsyncClient, user_auth_headers):
         mock_generate.return_value = {"answer": "Response", "model_used": "llama3"}
 
@@ -104,3 +102,48 @@ class TestAI:
     async def test_get_nonexistent_thread(self, client: AsyncClient, user_auth_headers):
         response = await client.get("/api/v1/ai/threads/99999/messages", headers=user_auth_headers)
         assert response.status_code == 404
+
+    @patch("app.services.ai_service.generate_chat_response")
+    async def test_chat_persists_and_returns_citations(self, mock_generate, client: AsyncClient, user_auth_headers, db_session):
+        citation = {"ref": "A1", "kind": "alert", "id": "12", "label": "High alert",
+                    "source": "aegis", "cited": True}
+        mock_generate.return_value = {
+            "answer": "Alert 12 is high severity [A1].", "model_used": "test",
+            "provider": "ollama", "citations": [citation], "context_redacted": False,
+        }
+        response = await client.post("/api/v1/ai/chat", headers=user_auth_headers, json={
+            "prompt": "Explain alert 12",
+        })
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["citations"][0]["ref"] == "A1"
+        assert data["context"]["included"] is True
+
+        messages = await client.get(
+            f"/api/v1/ai/threads/{data['thread_id']}/messages", headers=user_auth_headers
+        )
+        assert messages.status_code == 200
+        assistant = messages.json()[-1]
+        assert assistant["role"] == "ai"
+        assert assistant["citations"][0]["ref"] == "A1"
+        assert assistant["context"]["scope"] in ("summary", "full")
+
+        from sqlalchemy import select
+        result = await db_session.execute(
+            select(AIMessage).where(AIMessage.role == "ai").order_by(AIMessage.id.desc())
+        )
+        stored = result.scalars().first()
+        assert stored.citations["items"][0]["ref"] == "A1"
+
+    @patch("app.services.ai_service.generate_chat_response")
+    async def test_chat_cloud_consent_error_is_409(self, mock_generate, client: AsyncClient, user_auth_headers):
+        mock_generate.return_value = {
+            "error": "ai_cloud_context_requires_optin",
+            "message": "Explicit opt-in required",
+            "requires_cloud_consent": True,
+        }
+        response = await client.post("/api/v1/ai/chat", headers=user_auth_headers, json={
+            "prompt": "Summarize today", "allow_cloud_context": False,
+        })
+        assert response.status_code == 409
+        assert response.json()["detail"]["requires_cloud_consent"] is True

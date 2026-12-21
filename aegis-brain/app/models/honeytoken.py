@@ -30,6 +30,9 @@ class HoneytokenFile(Base):
     agent_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     path: Mapped[str] = mapped_column(String(1024), nullable=False)
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="defense", server_default="defense"
+    )
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     decoy_username: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)

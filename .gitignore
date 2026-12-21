@@ -197,3 +197,9 @@ LAB_CREDENTIALS.txt
 
 # Export di sessioni di lavoro (contesto locale, non parte del prodotto).
 session-*.md
+
+# Skill locali e metadati degli strumenti di sviluppo: mai nel repo.
+.claude/
+skills-lock.json
+.freebuff/
+.github/modernize/

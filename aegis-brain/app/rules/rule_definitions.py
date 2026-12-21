@@ -1,9 +1,9 @@
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Optional
 from app.api.schemas.common import EventSchema
 from app.core.severity import (
-    SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL,
+    SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL,
 )
 
 # Default di RuleResult.confidence: usato come sentinel da stamp_result per
@@ -100,7 +100,12 @@ EXPLOIT_TOOLS = {
 # contesto (regola network tool, path, parent).
 POST_EXPLOIT_TOOLS = {
     "psexec.exe", "psexec64.exe", "psexecsvc.exe",
-    "wmiexec", "wmiexec.exe", "wmic.exe", "wmic",
+    "wmiexec", "wmiexec.exe",
+    # wmic.exe e' un binario amministrativo integrato in Windows: da solo
+    # (es. `wmic OS GET SystemDrive`) non e' un attack tool. L'abuso resta
+    # coperto da rule_known_attack_tool con i marker WMI qui sotto e da
+    # S021 per shadowcopy delete; il vecchio match sul solo nome produceva
+    # un CRITICAL su query WMI legittime nel replay reale 2026-12-19.
     "smbexec", "smbexec.py", "smbexec.exe",
     "atexec", "atexec.py", "atexec.exe",
     "dcomexec", "dcomexec.py",
@@ -181,7 +186,7 @@ INFO_STEALERS = {
 
 # — Defense evasion / AV bypass
 EVASION_TOOLS = {
-    "processhacker", "processhacker.exe", 
+    "processhacker", "processhacker.exe",
     "procexp", "procexp.exe", "procmon.exe",
     "pchunter", "pchunter.exe", "powertool",
     "gmerexe", "gmerexe.exe", "rootkitrevealer",
@@ -422,6 +427,12 @@ _NETWORK_CLIENT_ABUSE_MARKERS = (
     "-encodedcommand", "chmod +x",
 )
 
+# wmic e' dual-use: solo questi argomenti giustificano S001.
+_WMIC_ABUSE_MARKERS = (
+    "process call create", "/node:", "shadowcopy delete", "delete shadows",
+    "call create",
+)
+
 # — Standard system locations (slash-normalized): un LOLBin o un nome
 # simile-a-persistenza QUI da solo non basta per l'alert.
 _STANDARD_SYSTEM_PATHS = (
@@ -480,7 +491,18 @@ def rule_known_attack_tool(event: EventSchema) -> RuleResult:
             mitre_technique_id="T1204"
         )
     if event.command_line:
-        tokens = set(re.findall(r"[a-z0-9][a-z0-9_.\-]*", event.command_line.lower()))
+        cmd_lower = event.command_line.lower()
+        # wmic: solo gli argomenti di abuso (lateral movement / distruzione)
+        # sono un indicatore; `wmic OS GET ...` e' amministrazione normale.
+        if ("wmic" in _stem(name) or re.search(r"\bwmic(?:\.exe)?\b", cmd_lower)) \
+                and any(m in cmd_lower for m in _WMIC_ABUSE_MARKERS):
+            return RuleResult(
+                triggered=True, severity=SEV_CRITICAL,
+                description=f"Known attack tool invoked via command line: '{event.process_name}'.",
+                mitre_tactic_id="TA0002", mitre_tactic="Execution", mitre_technique="User Execution",
+                mitre_technique_id="T1204"
+            )
+        tokens = set(re.findall(r"[a-z0-9][a-z0-9_.\-]*", cmd_lower))
         if tokens & {t.lower() for t in combined}:
             return RuleResult(
                 triggered=True, severity=SEV_CRITICAL,
@@ -524,12 +546,14 @@ def rule_suspicious_execution_path(event: EventSchema) -> RuleResult:
 _STANDARD_INTERPRETER_PATHS = (
     "/usr/bin/", "/bin/", "/sbin/", "/usr/sbin/", "/usr/local/bin/",
 )
+# Windows: system32/syswow64 sono path standard; un interprete li' senza
+# contesto sospetto non e' un alert (powershell.exe /? o cmd.exe vuoto).
+_WINDOWS_INTERPRETER_PATH_MARKERS = ("/windows/system32/", "/windows/syswow64/")
 _INTERPRETER_SUSPICIOUS_CONTEXT = (
     "-enc", "-encodedcommand", "frombase64", "iex", "invoke-expression",
-    "downloadstring", "downloadfile", "webclient", "-windowstyle hidden",
-    "-w hidden", "-nop", "/dev/tcp", "| bash", "| sh", "|bash", "|sh",
+    "downloadstring", "downloadfile", "webclient",     "-windowstyle hidden", "-w hidden", "-nop", "/dev/tcp", "| bash", "| sh", "|bash", "|sh",
     "base64", "chmod +x", "curl ", "wget ", "mkfifo", "socat", "nc ",
-    "eval ", "exec ", "reverse", "bind shell",
+    "eval ", "exec ", "reverse", "bind shell", "comsvcs.dll", "minidump",
 )
 
 
@@ -540,7 +564,11 @@ def rule_script_interpreter_abuse(event: EventSchema) -> RuleResult:
     if name in SCRIPT_INTERPRETERS:
         path = _norm_path(event.process_path)
         cmd = (event.command_line or "").lower()
-        if path.startswith(_STANDARD_INTERPRETER_PATHS) \
+        standard_path = (
+            path.startswith(_STANDARD_INTERPRETER_PATHS)
+            or any(marker in path for marker in _WINDOWS_INTERPRETER_PATH_MARKERS)
+        )
+        if standard_path \
                 and not any(m in cmd for m in _INTERPRETER_SUSPICIOUS_CONTEXT):
             return RuleResult(triggered=False)
         return RuleResult(
@@ -645,6 +673,13 @@ def rule_suspicious_parent_child(event: EventSchema) -> RuleResult:
 
     for parents, children, sev, desc, ta_tactic, tactic, technique, tech_id in SUSPICIOUS_PARENT_CHILD:
         if any(_proc_match(parent, p) for p in parents):
+            # Explorer apre rundll32.exe anche per "Apri con" (shell32.dll,
+            # OpenAs_RunDLL): non e' un LOLBin malevolo. Il caso senza
+            # command line resta un alert (comportamento dei test).
+            if _proc_match(parent, "explorer.exe") and _proc_match(child, "rundll32.exe"):
+                cmd = (event.command_line or "").lower()
+                if "openas_rundll" in cmd or "shell32.dll" in cmd:
+                    continue
             if any(_proc_match(child, c) for c in children):
                 return RuleResult(
                     triggered=True, severity=sev,
@@ -907,6 +942,7 @@ _TASK_SCRIPT_ACTIONS = (
 # e non derivati dal nome: "Account Discovery" e' T1087, non T1069.
 _DISCOVERY_COMMANDS = (
     ("whoami /all", "T1033", "System Owner/User Discovery"),
+    ("whoami /user", "T1033", "System Owner/User Discovery"),
     ("whoami /priv", "T1069", "Permission Groups Discovery"),
     ("whoami /groups", "T1069", "Permission Groups Discovery"),
     ("net user", "T1087", "Account Discovery"),
@@ -988,8 +1024,19 @@ def rule_discovery_commands(event: EventSchema) -> RuleResult:
     # /all`), quindi senza toglierla nessun confronto scritto in modo naturale
     # (`whoami /all`) matchava mai. Il collasso degli spazi copre gli attacchi
     # di spaziatura banali (`whoami    /all`).
-    cmd = " ".join((event.command_line or "").lower().split())
-    cmd = re.sub(r"\.exe\b", "", cmd)
+    raw = " ".join((event.command_line or "").lower().replace('"', " ").split())
+    if not raw:
+        return RuleResult(triggered=False)
+    # Gli agenti riportano spesso il path completo tra virgolette
+    # (`"C:\\windows\\system32\\net.exe" user`): riduci il primo token al
+    # solo nome senza estensione, cosi' "net user" e' confrontabile.
+    first, _, rest = raw.partition(" ")
+    first_base = first.replace("\\", "/").rsplit("/", 1)[-1]
+    if first_base.endswith(".exe"):
+        first_base = first_base[:-4]
+    if first_base == "net1":
+        first_base = "net"
+    cmd = re.sub(r"\.exe\b", "", " ".join(f"{first_base} {rest}".split()))
     if not cmd:
         return RuleResult(triggered=False)
     name = (event.process_name or "").lower()

@@ -1,0 +1,14 @@
+
+== u ==
+frontend-lint    ok
+frontend-build   ok
+
+== p ==
+docs-links       ok
+release-signing-tests ok
+compose          ok
+bash -n scripts/build-deb.sh ok
+bash -n scripts/build-server-deb.sh ok
+bash -n install.sh ok
+
+== summary: 8 ok, 0 failed, 0 skipped ==

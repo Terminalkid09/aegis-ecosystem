@@ -4,7 +4,7 @@ import json
 import re
 from typing import List, Dict, Any
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import insert, select
 from sqlalchemy.exc import IntegrityError
 from datetime import datetime, timezone
 from app.database.models import Telemetry, Alert, Agent, CustomRule, FlowRecord
@@ -116,6 +116,43 @@ async def _skip_new_alert(agent_id: Any, alert: Alert) -> bool:
     return False
 
 
+async def _finalize_created_alerts(db: AsyncSession, created_alerts: List[Alert]) -> None:
+    """Effetti collaterali post-commit degli alert: playbook, Telegram, bus UI.
+
+    Best-effort come prima: un errore qui non deve mai invalidare l'ingest.
+    """
+    if not created_alerts:
+        return
+    try:
+        from app.services.playbook_engine import check_and_execute_playbooks
+        await db.flush()  # PK disponibili per l'idempotency key
+        for alert in created_alerts:
+            await check_and_execute_playbooks(db, alert)
+    except Exception:
+        logger.exception("SOAR playbook execution failed")
+    try:
+        from app.services.telegram_notifier import notify_alert
+        await db.flush()  # campi server (timestamp) popolati prima del formato
+        for alert in created_alerts:
+            await notify_alert(db, alert)
+    except Exception:
+        logger.exception("telegram notification failed")
+    try:
+        from app.services.alert_bus import publish
+        for alert in created_alerts:
+            publish({
+                "id": alert.id,
+                "severity": alert.severity,
+                "event_type": alert.event_type,
+                "process_name": alert.process_name,
+                "description": alert.description,
+                "agent_id": str(alert.agent_id),
+                "timestamp": alert.timestamp.isoformat() if alert.timestamp else None,
+            })
+    except Exception:
+        logger.exception("alert bus publish failed")
+
+
 # Bound anti DB-bloat sulle strutture annidate (audit): lo schema limita i
 # conteggi, qui si limita la dimensione serializzata.
 _TELEMETRY_LIST_FIELDS = ("processes", "users", "network_flows")
@@ -165,6 +202,137 @@ def _sample_timestamp(value: Any) -> Any:
             return value.replace(tzinfo=timezone.utc)
         return value
     return None
+
+
+_FAST_METRIC_EVENT_TYPES = frozenset({"SYSTEM_METRICS", "METRICS_REPORT"})
+_FAST_PATH_UNSAFE_FIELDS = (
+    "processes", "users", "network_flows", "network_connections",
+    "networkConnections", "behavioral_tags", "behavioralTags", "anomalies",
+    "loaded_modules",
+)
+
+
+def is_fast_metrics_event(data: Dict[str, Any]) -> bool:
+    """True per un campione metrico senza segnali che richiedono la pipeline
+    completa (processi, regole custom, tag comportamentali, anomalie agente,
+    flussi). Questi eventi in batch hanno gli stessi effetti di
+    process_telemetry ma possono essere inseriti con un solo commit e una
+    pipeline Redis per la dedup/anomalia."""
+    if data.get("event_type") not in _FAST_METRIC_EVENT_TYPES:
+        return False
+    for field in _FAST_PATH_UNSAFE_FIELDS:
+        if data.get(field):
+            return False
+    return True
+
+
+async def process_system_metrics_batch(
+    db: AsyncSession, agent_id: Any, events: List[Dict[str, Any]], agent: Any = None
+) -> int:
+    """Percorso veloce per batch omogenei di campioni metrici.
+
+    Stessi effetti di N chiamate a `process_telemetry` (righe Telemetry,
+    aggiornamento agente, anomaly engine con alert), ma:
+    - una sola INSERT multi-riga invece di N flush + N commit;
+    - anomaly engine con pipeline Redis per batch invece di 6 round-trip/evento.
+    """
+    if not events:
+        return 0
+    rows: List[Dict[str, Any]] = []
+    anomaly_inputs: List[Dict[str, float]] = []
+    bounded: List[Dict[str, Any]] = []
+    for raw in events:
+        data = _bound_telemetry_data(raw)
+        bounded.append(data)
+        if data.get("cpu_usage") is not None or data.get("ram_usage") is not None:
+            fields = dict(
+                device_id=agent_id,
+                cpu_usage=data.get("cpu_usage"),
+                ram_usage=data.get("ram_usage"),
+                disk_free=data.get("disk_free"),
+                disk_total=data.get("disk_total"),
+                network_sent=data.get("network_sent"),
+                network_received=data.get("network_received"),
+                processes={"list": data.get("processes")}
+                if isinstance(data.get("processes"), list) else data.get("processes"),
+                ip_local=data.get("ip_local"),
+                ip_public=data.get("ip_public"),
+                geo_country=data.get("geo_country"),
+                geo_city=data.get("geo_city"),
+                users=data.get("users"),
+                network_flows=data.get("network_flows"),
+            )
+            sample_ts = _sample_timestamp(data.get("timestamp"))
+            if sample_ts is not None:
+                fields["timestamp"] = sample_ts
+            rows.append(fields)
+        metrics: Dict[str, float] = {}
+        if data.get("cpu_usage") is not None:
+            metrics["cpu_usage"] = data.get("cpu_usage")
+        if data.get("ram_usage") is not None:
+            metrics["ram_usage"] = data.get("ram_usage")
+        anomaly_inputs.append(metrics)
+
+    # Aggiornamento agente una volta per batch (stessi campi dell'evento).
+    try:
+        if agent is not None:
+            now = datetime.now(timezone.utc)
+            if _last_seen_needs_refresh(getattr(agent, "last_seen", None), now):
+                agent.last_seen = now
+            for data in bounded:
+                if data.get("ip_address"):
+                    agent.ip_address = data.get("ip_address")
+                agent.hostname = data.get("hostname") or agent.hostname
+                agent.os_type = data.get("os") or data.get("os_type") or agent.os_type
+                if data.get("agent_version"):
+                    agent.agent_version = str(data.get("agent_version"))[:50]
+                if isinstance(data.get("capabilities"), (dict, list)):
+                    agent.capabilities = data.get("capabilities")
+    except Exception:
+        logger.exception("Failed to update Agent record during telemetry batch")
+
+    if rows:
+        # INSERT multi-riga: un solo round-trip verso PostgreSQL.
+        await db.execute(insert(Telemetry), rows)
+
+    anomaly_lists = await anomaly_engine.analyze_batch(str(agent_id), anomaly_inputs)
+    created_alerts: List[Alert] = []
+    for anomalies in anomaly_lists:
+        for anomaly in anomalies:
+            top_proc = "unknown"
+            context = "host-wide resource spike (no per-process data): "
+            alert = Alert(
+                agent_id=agent_id,
+                severity=anomaly["severity"],
+                process_name=top_proc,
+                event_type="statistical_anomaly",
+                description=(
+                    f"Suspicious {anomaly['metric'].replace('_', ' ').title()} spike "
+                    f"(z-score={anomaly['z_score']:.1f}, threshold={anomaly.get('threshold', 3.0):.1f}) "
+                    f"{context}"
+                    f"current={anomaly['value']:.1f}% — "
+                    f"significantly above normal baseline. "
+                ),
+                evidence={
+                    "source": "anomaly-engine",
+                    "metric": anomaly.get("metric"),
+                    "value": anomaly.get("value"),
+                    "z_score": anomaly.get("z_score"),
+                    "threshold": anomaly.get("threshold"),
+                    "process": top_proc,
+                },
+            )
+            if await _suppressed(agent_id, _dedupe_key(
+                    alert.severity, f"anomaly:{anomaly['metric']}:{top_proc}")):
+                logger.debug(f"Anomaly alert suppressed (cooldown): {anomaly['metric']} on {top_proc}")
+            elif not await _skip_new_alert(agent_id, alert):
+                db.add(alert)
+                created_alerts.append(alert)
+
+    await db.commit()
+    if created_alerts:
+        await _finalize_created_alerts(db, created_alerts)
+    return len(events)
 
 
 def _proc_str(entry: Any, *keys: str, default: str = "unknown") -> str:
@@ -818,46 +986,8 @@ async def process_telemetry(
 
     await db.commit()
 
-    # Trigger SOAR playbooks SOLO sugli alert creati da questo evento
-    # (best-effort). L'idempotenza per alert è nel motore playbook: anche se
-    # lo stesso alert tornasse qui, non ri-esegue le azioni.
     if created_alerts:
-        try:
-            from app.services.playbook_engine import check_and_execute_playbooks
-            await db.flush()  # PK disponibili per l'idempotency key
-            for alert in created_alerts:
-                await check_and_execute_playbooks(db, alert)
-        except Exception:
-            logger.exception("SOAR playbook execution failed")
-
-    # Notifica Telegram sugli alert appena creati (HIGH/CRITICAL): best-effort,
-    # fail-soft per contratto — mai nell'ingest. Il notifier filtra da solo su
-    # enable/severita'/cooldown, quindi la chiamata e' a costo zero se spento.
-    if created_alerts:
-        try:
-            from app.services.telegram_notifier import notify_alert
-            await db.flush()  # campi server (timestamp) popolati prima del formato
-            for alert in created_alerts:
-                await notify_alert(db, alert)
-        except Exception:
-            logger.exception("telegram notification failed")
-
-    # Push realtime agli overlay/notifiche browser (bus in-process, WS /ws/alerts).
-    if created_alerts:
-        try:
-            from app.services.alert_bus import publish
-            for alert in created_alerts:
-                publish({
-                    "id": alert.id,
-                    "severity": alert.severity,
-                    "event_type": alert.event_type,
-                    "process_name": alert.process_name,
-                    "description": alert.description,
-                    "agent_id": str(alert.agent_id),
-                    "timestamp": alert.timestamp.isoformat() if alert.timestamp else None,
-                })
-        except Exception:
-            logger.exception("alert bus publish failed")
+        await _finalize_created_alerts(db, created_alerts)
 
     # WS-H: auto-containment runs after the telemetry/alerts transaction is
     # committed; it calls the WS-N provider (which commits its own rules).

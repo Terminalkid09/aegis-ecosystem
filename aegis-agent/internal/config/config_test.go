@@ -60,7 +60,7 @@ func TestLoadLegacyConfigAndDeriveURLs(t *testing.T) {
 	if cfg.ServerURL != "https://aegis.local" {
 		t.Fatalf("server_url = %q", cfg.ServerURL)
 	}
-	if cfg.CommandsURL != "https://aegis.local/api/v1/commands" {
+	if cfg.CommandsURL != "https://aegis.local/api/v1/telemetry/commands" {
 		t.Fatalf("commands = %q", cfg.CommandsURL)
 	}
 	if cfg.AckURL != "https://aegis.local/api/v1/telemetry/commands/ack" {
@@ -99,7 +99,7 @@ func TestEnvironmentOverridesHeartbeatAndDerivesOrigin(t *testing.T) {
 	if cfg.RegisterURL != "https://other.example/api/v1/register" {
 		t.Fatalf("register = %q", cfg.RegisterURL)
 	}
-	if cfg.CommandsURL != "https://other.example/api/v1/commands" {
+	if cfg.CommandsURL != "https://other.example/api/v1/telemetry/commands" {
 		t.Fatalf("commands = %q", cfg.CommandsURL)
 	}
 }

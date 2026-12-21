@@ -1,0 +1,79 @@
+$ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/tests/test_windows_cli.ps1
+PASS help lists credentials
+PASS configure help lists components
+PASS credentials help is available
+PASS setup-token help is available
+PASS Aegis configure initialized server.env: Monitoring environment written: C:\Users\ilysm\AppData\Local\Temp\aegis-win-cli-f4d6c246e6d7484d9e75f9d829c77c25\data\monitoring.env
+Aegis server environment written: C:\Users\ilysm\AppData\Local\Temp\aegis-win-cli-f4d6c246e6d7484d9e75f9d829c77c25\data\server.env
+Public URL: https://soc.example.com
+Local URL:  http://localhost:3005
+Apply with: aegisctl restart
+
+PASS Aegis configure initialized monitoring.env
+PASS Aegis port written
+PASS Kraken detonation keys generated
+PASS monitoring defaults generated
+PASS monitoring read-only output
+PASS monitoring configure output: Configured monitoring: bind 10.8.0.5, Grafana https://mon.example.test/ (port 3101), Prometheus 9190, Alertmanager 9193, retention 21d
+Grafana admin password updated.
+Warning: monitoring ports are published on 10.8.0.5; expose them only on a VPN/trusted network or behind an authenticated TLS proxy.
+Apply with: aegisctl restart monitoring
+
+PASS bind address saved
+PASS monitoring ports saved
+PASS Grafana URL and retention saved
+PASS Grafana password saved
+PASS monitoring url output: Monitoring Grafana: https://mon.example.test/  (published on 10.8.0.5:3101)
+Prometheus: http://10.8.0.5:9190/  Alertmanager: http://10.8.0.5:9193/
+
+PASS component-first configure monitoring read-only
+PASS invalid monitoring port exits 2
+PASS invalid monitoring bind exits 2
+PASS short Grafana password exits 2
+PASS Kraken configure output: Configured Kraken: port 8101, base path /deception, ingest http://brain.example:8000
+Detonation: CAPEv2 https://cape.lab.example (token set)
+Apply with: aegisctl restart kraken
+
+PASS Kraken configure does not print token
+PASS Kraken endpoint values saved
+PASS Kraken CAPE provider enabled
+PASS Kraken CAPE URL and token saved
+PASS Kraken CAPE options saved
+PASS Kraken read-only output hides token
+PASS Aegis update succeeds: Monitoring environment written: C:\Users\ilysm\AppData\Local\Temp\aegis-win-cli-f4d6c246e6d7484d9e75f9d829c77c25\data\monitoring.env
+Aegis server environment written: C:\Users\ilysm\AppData\Local\Temp\aegis-win-cli-f4d6c246e6d7484d9e75f9d829c77c25\data\server.env
+Public URL: https://soc.example.com
+Local URL:  http://localhost:3005
+Apply with: aegisctl restart
+
+PASS Aegis env regeneration preserves Kraken endpoint
+PASS Aegis env regeneration preserves CAPE settings
+PASS Aegis env regeneration preserves monitoring settings
+PASS changing CAPE URL clears old token
+PASS old CAPE token cleared
+PASS HTTP detonation configured
+PASS HTTP detonation values saved
+PASS detonation disabled
+PASS disabled detonation saved
+PASS public base path / is normalized to empty
+PASS invalid CAPE URL exits 2
+PASS conflicting Kraken options exit 2
+PASS credentials all succeeds: Aegis dashboard: https://soc.example.com/  (local: http://127.0.0.1:3005)
+Aegis API key: d1e9c6ce618110ea28376e19db603c6130bcd82aad7bd4881723ab8be3536d54
+Aegis agent enrollment key: 897cf9258c8491d28d59523edd061ee2
+Aegis first admin: aegisctl setup-token aegis (no default password)
+Kraken UI/API: http://127.0.0.1:8101/
+Kraken first admin (standalone): aegisctl setup-token kraken
+Kraken via Aegis SSO: open the Aegis dashboard and choose Kraken
+Monitoring Grafana: https://mon.example.test/  (local: http://10.8.0.5:3101/)
+Grafana admin user: admin
+Grafana admin password: vpn-grafana-password-2026
+Prometheus: http://10.8.0.5:9190/  Alertmanager: http://10.8.0.5:9193/
+Monitoring bind address: 10.8.0.5
+
+PASS credentials prints Aegis keys and setup-token hint
+PASS credentials prints Grafana password
+PASS credentials prints Kraken URL
+PASS credentials never prints DB, JWT or detonation tokens
+windows cli smoke PASS
+exit=0

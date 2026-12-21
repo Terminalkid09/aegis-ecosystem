@@ -1,0 +1,8 @@
+Battery estimate evidence 2026-12-19 (derived from .tmp/battery-report.html; not a discharge measurement)
+REPORT TIME: REPORT TIME 2026-12-19 10:23:26 Installed batteries Informat
+BATTERY 1: BATTERY 1 NAME BIF0_9 MANUFACTURER MSI SERIAL NUMBER - CHEMISTRY LION DESIGN CAPACITY 37.802 mWh FULL CHARGE CAPACITY 33.470 mWh CYCLE COUNT - Recent usage Power states over the last 7 days START TIME STATE SOURCE CAPACITY REMAINING 2026-12-12 10:33:00 Active 
+usable_at_96_pct_Wh=32.131
+laptop_idle_8_12_W_pct_per_h=24.9_37.3
+aegis_share_0.2_0.5_W_pct_per_h=0.62_1.56 Wh_per_h=0.2_0.5
+method: measured stack idle 373.58 MiB / 2.682% one-core (0.335% host) from w5-efficiency-after.txt;
+assumption: laptop idle 8-12 W total, Aegis CPU-dominated share 0.2-0.5 W; no 1 h unplug run (AC connected, DischargeRate 0).

@@ -1,0 +1,255 @@
+====================================================================
+ AEGIS — FIRMARE I PACCHETTI GRATIS (guida pratica)
+====================================================================
+
+Questa guida spiega come firmare i pacchetti Aegis senza spendere
+nulla, per imparare e per dimostrare le tue competenze. Non serve
+acquistare un certificato.
+
+REGOLA D'ORO
+------------
+Firmare gratis NON significa diventare "editore verificato" per
+Microsoft. Le tre firme gratuite sono:
+
+  1) GPG (OpenPGP)          -> pacchetti Linux .deb/.rpm. 100% gratis.
+  2) Certificato self-signed -> MSI/EXE. Gratis, ma Windows si fida
+                                solo sui PC dove installi il certificato
+                                pubblico. Sugli altri compare un avviso.
+  3) cosign keyless (OIDC)   -> checksum e prove di provenienza su
+                                GitHub Actions. Gratis, nessuna chiave
+                                da custodire.
+
+L'Authenticode "pubblicamente trusted" (quello che elimina del tutto
+l'avviso SmartScreen su PC sconosciuti) richiede una CA a pagamento:
+non è necessario per il tuo obiettivo. Non rinominare mai una firma
+test/self-signed come "produzione".
+
+Prerequisiti:
+- Git Bash (Windows) o terminale Linux
+- Python (nel progetto: .venv315/Scripts/python.exe)
+- GPG (GnuPG) installato: verifica con: gpg --version
+- PowerShell per l'MSI; su Linux: dpkg-deb
+
+====================================================================
+ 1) GPG — FIRMA GRATUITA DEI .deb / FILE
+====================================================================
+
+GPG è la firma standard del mondo Linux. La chiave privata resta
+solo sul tuo PC; distribuisci la chiave pubblica a chi deve verificare.
+
+1.1 Crea un keyring di prova DENTRO il progetto (non tocca il tuo
+    keyring personale):
+
+  export GNUPGHOME="$PWD/.tmp/gnupg-prova"
+  mkdir -p "$GNUPGHOME"
+  chmod 700 "$GNUPGHOME"
+
+  gpg --batch --passphrase '' --quick-generate-key \
+    "Mario Rossi (prova Aegis) <mario@example.invalid>" \
+    rsa4096 sign 3y
+
+  gpg --list-secret-keys --keyid-format LONG
+
+Nell'output cerca la riga "sec   rsa4096/XXXXXXXX" oppure il
+fingerprint di 40 caratteri. Copialo in una variabile:
+
+  export GPG_KEY_ID="INCOLLA_QUI_IL_FINGERPRINT"
+
+1.2 Esporta la chiave pubblica (da dare a chi verifica):
+
+  gpg --armor --export "$GPG_KEY_ID" > chiave-pubblica-aegis.asc
+
+1.3 Firma un file qualsiasi a mano (esercizio):
+
+  gpg --armor --detach-sign --local-user "$GPG_KEY_ID" \
+    --output documento.txt.asc documento.txt
+
+  gpg --verify documento.txt.asc documento.txt
+
+Su un altro PC: importa `chiave-pubblica-aegis.asc` con
+`gpg --import chiave-pubblica-aegis.asc` e poi esegui `gpg --verify`.
+
+1.4 Firma i pacchetti Aegis con lo script del progetto:
+
+  Sul tuo PC Windows Git Bash, `build-server-deb.sh` richiede
+  `dpkg-deb`: puoi eseguirlo in un container Debian, per esempio:
+
+  docker run --rm -v "$PWD:/repo" -w /repo debian:bookworm-slim \
+    bash -lc 'apt-get update && apt-get install -y gpg && \
+    VERSION=5.0.0 SIGNING_MODE=unsigned ./scripts/build-server-deb.sh'
+
+  Per firmare davvero con la TUA chiave (modalità self-signed):
+
+  VERSION=5.0.0 SIGNING_MODE=self-signed ./scripts/build-server-deb.sh
+
+  Nota: se non imposti GPG_KEY_ID, in modalità self-signed lo script
+  usa o crea una chiave in $GNUPGHOME (default ~/.local/share/aegis-gpg).
+  Per usare la chiave di prova del punto 1.1 esporta prima GNUPGHOME
+  e GPG_KEY_ID nello stesso terminale.
+
+  Per una firma etichettata "production" con la tua chiave (solo se
+  la chiave è custodita bene; per imparare va benissimo, ma il mondo
+  esterno non conosce ancora la tua chiave):
+
+  SIGNING_MODE=production GPG_KEY_ID="$GPG_KEY_ID" \
+    VERSION=5.0.0 ./scripts/build-server-deb.sh
+
+  Verifica:
+
+  gpg --verify dist/aegis_5.0.0_amd64.deb.asc dist/aegis_5.0.0_amd64.deb
+  cat dist/aegis_5.0.0_amd64.deb.signing.json
+
+  Il file `.signing.json` registra modalità, sha256 e firmatario:
+  è la prova che alleghi nel portfolio.
+
+  Per RPM/ipk la firma GPG si applica con gli strumenti della
+  distribuzione (rpm --addsign / opkg); la chiave è la stessa.
+
+====================================================================
+ 2) CERTIFICATO SELF-SIGNED — FIRMA MSI/EXE GRATIS
+====================================================================
+
+Windows usa Authenticode. Un certificato self-signed è gratis e
+firma davvero il file, ma Windows lo considera "editore sconosciuto"
+finché il certificato pubblico non è installato tra i fidati.
+
+2.1 Modo rapido: firma di test con certificato temporaneo
+
+  PowerShell nella cartella del progetto:
+
+    .\scripts\build-server-msi.ps1 -Edition suite -Version 5.0.0 -TestSign
+
+  Genera un MSI con firma di test (sidecar `mode: test`). Serve per
+  esercitarsi; NON è una firma di produzione.
+
+2.2 Modo "self-signed persistente" (chiave tua, riutilizzabile)
+
+  Lo script del progetto crea in `secrets/signing/`:
+
+  - aegis-codesign.pfx   (certificato + chiave privata)
+  - aegis-codesign.cer   (solo certificato pubblico)
+  - aegis-signing-key.asc (chiave GPG privata armored)
+  - env.sh               (variabili per il preflight/CI)
+  - README.txt
+
+  Comando:
+
+    .venv315/Scripts/python.exe scripts/generate_signing_keys.py \
+      --out secrets/signing \
+      --subject "CN=Mario Rossi Aegis Lab" \
+      --gpg-uid "Mario Rossi Aegis Lab <mario@example.invalid>" \
+      --verify
+
+  La cartella `secrets/` è già in .gitignore: NON versionarla e NON
+  condividere pfx, env.sh o la chiave .asc privata. Lo script non
+  stampa password né chiavi.
+
+  Per compilare l'MSI con questo PFX (PowerShell):
+
+    $env:AEGIS_MSI_PFX_PASSWORD = "LA_PASSWORD_DEL_PFX"
+    .\scripts\build-server-msi.ps1 -Edition suite -Version 5.0.0 `
+      -PfxPath .\secrets\signing\aegis-codesign.pfx
+
+  Verifica la firma:
+
+    Get-AuthenticodeSignature .\dist\aegis-suite-5.0.0-x64.msi |
+      Format-List Status, StatusMessage, SignerCertificate
+
+  Per far fidare un PC di prova del tuo certificato (PowerShell
+  amministratore), installa il .cer pubblico:
+
+    certutil -addstore -f Root .\secrets\signing\aegis-codesign.cer
+    certutil -addstore -f TrustedPublisher .\secrets\signing\aegis-codesign.cer
+
+  Dopo l'import, su quel PC l'MSI risulta firmato dal tuo editore.
+  Su PC dove il .cer NON è installato l'avviso SmartScreen resta:
+  è normale e va detto chiaramente. Per la distribuzione pubblica
+  serve un certificato OV/EV (o Azure Trusted Signing) a pagamento,
+  con verifica dell'identità: non è necessario per imparare.
+
+  Nota: lo script MSI richiede signtool.exe (Windows SDK). Se manca,
+  la build di test/unsigned può comunque servire per studiare il
+  pacchetto, ma la firma Authenticode non viene prodotta.
+
+====================================================================
+ 3) COSIGN KEYLESS — PROVENIENZA GRATIS SU GITHUB
+====================================================================
+
+Cosign keyless usa l'identità OIDC di GitHub Actions: nessuna chiave
+privata da salvare. Firma `SHA256SUMS.txt` e crea un bundle
+`.sigstore.json`. È gratis e adatto a un portfolio pubblico.
+
+Nel repository GitHub, il workflow dei tag (`.github/workflows/ci.yml`)
+deve avere il permesso `id-token: write` e il job di release esegue
+la firma. Il comando di verifica (sostituisci owner/repo e tag):
+
+  cosign verify-blob \
+    --bundle SHA256SUMS.sigstore.json \
+    --certificate-identity \
+      "https://github.com/<owner>/<repo>/.github/workflows/ci.yml@refs/tags/v5.0.0" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    SHA256SUMS.txt
+
+Poi controlla i file:
+
+  sha256sum -c SHA256SUMS.txt
+
+Cosign dimostra "questo file è stato prodotto da questo workflow nel
+repository X al tag Y"; non dimostra la tua identità anagrafica.
+Per quello serve l'Authenticode a pagamento.
+
+====================================================================
+ 4) PREFLIGHT E SEGRETI PER LA CI
+====================================================================
+
+Il preflight controlla i 4 segreti che i job di packaging leggono
+davvero:
+
+  AEGIS_WINDOWS_PFX_BASE64   base64 di aegis-codesign.pfx
+  AEGIS_MSI_PFX_PASSWORD     password del PFX (almeno 8 caratteri)
+  AEGIS_GPG_PRIVATE_KEY      contenuto di aegis-signing-key.asc
+  AEGIS_GPG_KEY_ID           fingerprint GPG (8/16/40 hex)
+
+Prova il preflight (senza segreti fallisce, è previsto):
+
+  .venv315/Scripts/python.exe scripts/signing_preflight.py --profile all
+  echo $?    # 1 = mancano segreti; 0 = tutto pronto
+
+Con i segreti generati da `generate_signing_keys.py` in `secrets/signing/env.sh`:
+
+  sh -c '. secrets/signing/env.sh && \
+    .venv315/Scripts/python.exe scripts/signing_preflight.py --profile all'
+
+Su GitHub: Settings > Secrets and variables > Actions, crea i 4
+secret con gli stessi nomi. Non incollare mai i valori in chat, issue,
+commit o screenshot.
+
+Per un rilascio "pilot" con firma self-signed dichiarata:
+
+  .venv315/Scripts/python.exe scripts/release-smoke.py release --allow-self-signed
+
+`--allow-self-signed` accetta solo un sidecar `self-signed`; un file
+`test`/`unsigned` viene rifiutato. Non modificare il sidecar a mano.
+
+====================================================================
+ 5) CHECKLIST PER IL PORTFOLIO
+====================================================================
+
+[ ] Ho creato una chiave GPG di prova in .tmp/gnupg-prova (o in un
+    keyring dedicato), senza toccare il keyring personale.
+[ ] Ho firmato un pacchetto .deb e verificato con gpg --verify.
+[ ] Ho generato un PFX self-signed con generate_signing_keys.py.
+[ ] Ho compilato un MSI firmato e controllato il sidecar .signing.json.
+[ ] Ho installato il .cer pubblico solo su un PC di prova e mostrato
+    la differenza tra "firmato self-signed" e "editore verificato".
+[ ] So spiegare perché serve una CA a pagamento per SmartScreen.
+[ ] Non ho committato secrets/, chiavi private, password o PFX.
+[ ] Se pubblico uno screenshot, mostro fingerprint pubblici e
+    "modalità self-signed/test", mai chiavi private.
+
+Comandi utili di verifica (senza segreti):
+  .venv315/Scripts/python.exe scripts/generate_signing_keys.py --help
+  .venv315/Scripts/python.exe scripts/signing_preflight.py --help
+  .venv315/Scripts/python.exe scripts/signing_preflight.py --profile all
+
+Documentazione tecnica di riferimento: docs/RELEASE_SIGNING.md

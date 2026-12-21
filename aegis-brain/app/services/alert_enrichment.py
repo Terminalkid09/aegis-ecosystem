@@ -1,15 +1,14 @@
 import asyncio
 import ipaddress
-import json
 import re
 from datetime import datetime, timezone
-from typing import Dict, List, Optional
+from typing import List
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.connection import AsyncSessionLocal
-from app.database.models import Alert, Agent, OSINTReport, ThreatReport, IPReputation
+from app.database.models import Alert, OSINTReport, ThreatReport, IPReputation
 from app.services.osint_service import fetch_ip_info
 from app.services.ai_service import generate_threat_report
 

@@ -45,10 +45,10 @@
                          Type="integer" Value="1" />
         </Component>
 
-        <!-- Add the package's bin directory to the machine PATH so `ak` works
-             in a new PowerShell after installation. -->
-        <Component Id="AkPath" Guid="$(var.AkPathGuid)">
-          <Environment Id="AkPathEnvironment" Name="PATH" Value="[INSTALLFOLDER]bin"
+        <!-- Add the package's bin directory to the machine PATH so `aegisctl`
+             works in a new PowerShell after installation. -->
+        <Component Id="AegisctlPath" Guid="$(var.AegisctlPathGuid)">
+          <Environment Id="AegisctlPathEnvironment" Name="PATH" Value="[INSTALLFOLDER]bin"
                        Action="set" Part="last" System="yes" Permanent="no" />
           <RegistryValue Root="HKLM" Key="Software\Aegis\$(var.RegistryName)" Name="PathRegistered"
                          Type="integer" Value="1" KeyPath="yes" />
@@ -59,7 +59,7 @@
 
     <Feature Id="MainFeature" Title="$(var.FeatureTitle)" Level="1">
       <ComponentRef Id="ServerSettings" />
-      <ComponentRef Id="AkPath" />
+      <ComponentRef Id="AegisctlPath" />
       <ComponentGroupRef Id="Payload" />
     </Feature>
 
@@ -92,7 +92,7 @@
                  Text="127.0.0.1; 3000-3099" />
         <Control Id="Boundary" Type="Text" X="20" Y="156" Width="330" Height="55"
                  Transparent="yes" NoPrefix="yes"
-                 Text="The MSI installs the server files and the global ak command. Docker Desktop is per-user: run ak start after login; this package does not create a pre-login service." />
+                 Text="The MSI installs the server files and the global aegisctl command. Docker Desktop is per-user: run aegisctl start after login; this package does not create a pre-login service." />
         <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17"
                  Text="Back">
           <Publish Event="NewDialog" Value="InstallDirDlg" />

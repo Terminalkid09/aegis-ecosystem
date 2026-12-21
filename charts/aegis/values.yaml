@@ -1,0 +1,149 @@
+# Defaults are for a local/test cluster. For production, disable the bundled
+# PostgreSQL and Redis and point the Brain to managed services.
+
+brain:
+  image:
+    repository: aegis-aegis-brain
+    tag: latest
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  # Rolling updates keep at least one Brain replica available when scaled out.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  podDisruptionBudget:
+    enabled: false
+    minAvailable: 1
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  # Spread replicas across nodes. `affinity` overrides this block when set.
+  podAntiAffinity:
+    enabled: false
+    required: false
+  affinity: {}
+  topologySpreadConstraints: []
+  serviceName: aegis-brain
+  servicePort: 8000
+  runAsUser: 1000
+  runAsGroup: 1000
+  # Set to use an external database/redis instead of the bundled ones.
+  databaseUrl: ""
+  redisUrl: ""
+  debug: "false"
+  allowOpenRegistration: "false"
+  cookieSecure: "true"
+  allowedOrigins: "https://aegis.local,http://localhost:3000"
+  publicBaseUrl: "https://aegis.local"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+
+frontend:
+  image:
+    repository: aegis-aegis-frontend
+    tag: latest
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  podDisruptionBudget:
+    enabled: false
+    minAvailable: 1
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  podAntiAffinity:
+    enabled: false
+    required: false
+  affinity: {}
+  topologySpreadConstraints: []
+  serviceName: aegis-frontend
+  servicePort: 3000
+  # nginx image user `aegis` is uid 102 / gid 103 (Alpine).
+  runAsUser: 102
+  runAsGroup: 103
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+
+postgres:
+  # Bundled PostgreSQL is for local/test clusters. Production should use a
+  # managed PostgreSQL service and set brain.databaseUrl.
+  enabled: true
+  image: postgres:16-alpine
+  database: aegis
+  username: aegis
+  password: "aegis-helm-test-db-0123456789abcdef"
+  persistence:
+    enabled: false
+    size: 1Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+redis:
+  # Bundled Redis is for local/test clusters. Production should use a managed
+  # Redis service and set brain.redisUrl.
+  enabled: true
+  image: redis:7-alpine
+  password: "aegis-helm-test-redis-0123456789ab"
+  persistence:
+    enabled: false
+    size: 512Mi
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+secrets:
+  # Create a Secret with these values unless existingSecret is set.
+  existingSecret: ""
+  jwtSecret: "aegis-helm-test-jwt-secret-0123456789abcdef"
+  apiKey: "aegis-helm-test-api-key-0123456789abcdef"
+  agentEnrollKey: "aegis-helm-test-enroll-key-0123456789abc"
+  masterKeyB64: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+
+ingress:
+  enabled: false
+  className: ""
+  host: aegis.local
+  tlsSecretName: ""
+
+serviceAccount:
+  create: true
+  name: ""
+
+podSecurityContext:
+  runAsNonRoot: true
+  fsGroup: 1000
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL

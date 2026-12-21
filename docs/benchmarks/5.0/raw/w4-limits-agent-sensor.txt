@@ -1,0 +1,13 @@
+login 200
+deploy token 200 keys ['agent_mode', 'expires_at', 'token']
+window 30.00s; CPU one-core=0.469% host=0.029% (NCPU=16)
+WorkingSet=21.15 MiB private=54.50 MiB
+enrolled: True
+warn_404: 0
+poll_failed: 0
+log_tail:
+time=2026-12-18T17:39:21.413+01:00 level=INFO msg="identità device rinnovata" dir=C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\.tmp\limits\agent-win-sensor-fixed\state
+time=2026-12-18T17:39:21.444+01:00 level=INFO msg="enrollment completato" device_id=dd0c6229-6d7b-4a47-b5b9-70b010076d11 status=enrolled
+time=2026-12-18T17:39:21.444+01:00 level=INFO msg="identità caricata" device_id=dd0c6229-6d7b-4a47-b5b9-70b010076d11
+time=2026-12-18T17:39:21.446+01:00 level=INFO msg="flow producer avviato" flow_sensor=proc push_source=false cap=0
+state_files: ['agent.pid', 'device.crt', 'device.key', 'token.json']

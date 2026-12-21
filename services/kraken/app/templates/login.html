@@ -21,7 +21,40 @@
             <div id="error-msg"
                  class="hidden mb-5 text-sm text-rose-400 bg-rose-400/10 border border-rose-400/20 rounded-lg px-4 py-3">
             </div>
-            <div class="flex flex-col gap-4">
+
+            <div id="setup-box" class="hidden flex-col gap-4">
+                <div>
+                    <h2 class="text-white font-semibold text-sm">First-run administrator setup</h2>
+                    <p class="text-slate-400 text-xs mt-1">
+                        Create the first admin with the one-time token printed on the server.
+                    </p>
+                </div>
+                <div id="setup-hint" class="hidden text-xs text-amber-300 bg-amber-400/10 border border-amber-400/20 rounded-lg px-3 py-2">
+                    No active setup token. On the server run:
+                    <code class="font-mono">docker exec kraken_app python scripts/create_admin.py --setup-token</code>
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1.5 font-medium">One-time token</label>
+                    <input id="setup-token" type="text" autocomplete="off"
+                           class="w-full bg-slate-700 border border-slate-600 text-white rounded-lg px-4 py-2.5 text-sm font-mono focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-colors" />
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1.5 font-medium">Username</label>
+                    <input id="setup-username" type="text" autocomplete="username"
+                           class="w-full bg-slate-700 border border-slate-600 text-white rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-colors" />
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1.5 font-medium">New password (min 12 characters)</label>
+                    <input id="setup-password" type="password" autocomplete="new-password"
+                           class="w-full bg-slate-700 border border-slate-600 text-white rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-colors" />
+                </div>
+                <button id="setup-btn"
+                        class="bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white font-semibold rounded-lg py-2.5 text-sm transition-colors mt-1">
+                    Create administrator
+                </button>
+            </div>
+
+            <div id="login-box" class="flex flex-col gap-4">
                 <div>
                     <label class="block text-xs text-slate-400 mb-1.5 font-medium">Username</label>
                     <input id="username" type="text" autocomplete="username"

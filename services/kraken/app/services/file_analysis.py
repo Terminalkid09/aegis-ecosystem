@@ -26,6 +26,7 @@ from app.db.session import AsyncSessionLocal
 from app.models.models import AnalysisJob
 from app.services import object_store
 from app.services.detonation import DetonationError, detonate_sample
+from app.services.aegis_ingest import enqueue_detonation_event
 
 _IP = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _DOMAIN = re.compile(r"\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}\b", re.I)
@@ -168,7 +169,8 @@ def _merge_detonation(report: Dict[str, Any], detonation: Dict[str, Any]) -> Dic
         "score": detonation.get("score"),
         "provenance": detonation.get("provenance"),
     }
-    report["provenance"] = "static+detonation:http"
+    provenance = str(detonation.get("provenance") or "detonation:http")
+    report["provenance"] = f"static+{provenance}"
     report["confidence"] = "medium" if detonation.get("verdict") in ("malicious", "suspicious") else "low"
     report["limitations"] = []
     return report
@@ -252,6 +254,8 @@ async def run_analysis_job(
                 job.report = report
                 job.status = "completed"
                 job.error = None
+                job.finished_at = datetime.now(timezone.utc)
+                enqueue_detonation_event(db, job, report)
             except asyncio.TimeoutError:
                 job.status = "failed"
                 job.error = "analysis timeout"

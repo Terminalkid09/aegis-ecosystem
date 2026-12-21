@@ -1,15 +1,16 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, delete as sa_delete, or_
+from sqlalchemy import select, update, delete as sa_delete, or_
 from app.database.connection import get_db
 from app.database.models import User, RememberDevice, APIKey
+from app.models.setup_token import SetupToken
 from app.services.api_keys import generate_api_key, hash_api_key
 from app.core.security import (
     hash_password, verify_password, verify_password_dummy, needs_rehash,
     create_access_token, decode_access_token, blacklist_token,
 )
-from app.api.schemas.common import TokenResponse, UserOut
+from app.api.schemas.common import TokenResponse
 from app.core.rate_limit import limiter
 from app.core.deps import get_current_user
 from app.core.config import settings
@@ -38,6 +39,18 @@ class LoginRequest(BaseModel):
     email: str = Field(..., min_length=5, max_length=255)
     password: str = Field(..., min_length=1, max_length=128)
     remember: bool = False  # "Mantieni l'accesso su questo dispositivo"
+
+
+class SetupRequest(BaseModel):
+    token: str = Field(..., min_length=16, max_length=256)
+    username: str = Field(..., min_length=3, max_length=150, pattern=USERNAME_RE)
+    email: str = Field(..., min_length=5, max_length=255, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    password: str = Field(..., min_length=12, max_length=128)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=12, max_length=128)
 
 
 class APIKeyCreate(BaseModel):
@@ -89,6 +102,129 @@ async def auth_config():
     after submitting. Expose the boolean only, never any secret.
     """
     return {"open_registration": bool(settings.ALLOW_OPEN_REGISTRATION)}
+
+
+@router.get("/setup/status")
+@limiter.limit("60/minute")
+async def setup_status(request: Request, db: AsyncSession = Depends(get_db)):
+    """Public first-run status: whether an administrator still has to be created.
+
+    Only booleans are exposed. The token itself is never returned here: the
+    operator reads it once from the server CLI (`python -m app.admin setup-token`).
+    """
+    from app.core.deps import count_active_admins
+    if await count_active_admins(db) > 0:
+        return {"setup_required": False, "token_available": False}
+    now = datetime.now(timezone.utc)
+    res = await db.execute(
+        select(SetupToken.id).where(
+            SetupToken.used_at.is_(None), SetupToken.expires_at > now)
+        .limit(1)
+    )
+    return {"setup_required": True, "token_available": res.scalars().first() is not None}
+
+
+@router.post("/setup")
+@limiter.limit("5/minute")
+async def setup_first_admin(
+        request: Request, payload: SetupRequest, response: Response,
+        db: AsyncSession = Depends(get_db)):
+    """Create the first administrator with a single-use setup token."""
+    from app.core.deps import count_active_admins
+    if await count_active_admins(db) > 0:
+        raise HTTPException(status_code=409, detail="Setup already completed")
+    now = datetime.now(timezone.utc)
+    digest = hashlib.sha256(payload.token.strip().encode("utf-8")).hexdigest()
+    res = await db.execute(
+        select(SetupToken).where(SetupToken.token_hash == digest).with_for_update())
+    row = res.scalars().first()
+    expires = row.expires_at if row else None
+    if expires is not None and expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if not row or row.used_at is not None or expires is None or expires < now:
+        raise HTTPException(status_code=400, detail="Invalid or expired setup token")
+
+    email = payload.email.strip().lower()
+    username = payload.username.strip()
+    if (await db.execute(select(User).where(User.email == email))).scalars().first():
+        raise HTTPException(status_code=409, detail="Email already registered")
+    if (await db.execute(select(User).where(User.username == username))).scalars().first():
+        raise HTTPException(status_code=409, detail="Username already registered")
+
+    user = User(
+        username=username,
+        email=email,
+        password_hash=hash_password(payload.password),
+        role="admin",
+        active=True,
+    )
+    db.add(user)
+    await db.flush()
+    row.used_at = now
+    await db.execute(
+        update(SetupToken)
+        .where(SetupToken.used_at.is_(None), SetupToken.id != row.id)
+        .values(used_at=now)
+    )
+    await log_audit(
+        db, action="user_setup", resource="user", resource_id=str(user.id),
+        user_id=user.id, username=username,
+        details={"email": email, "role": "admin", "via": "ui_setup_token"},
+        ip_address=request.client.host if request.client else None,
+        user_agent=(request.headers.get("user-agent") or "")[:500],
+    )
+    await db.commit()
+    await db.refresh(user)
+
+    token, jti, exp = create_access_token(
+        subject=str(user.id), role=user.role,
+        token_version=getattr(user, "token_version", 0),
+    )
+    _set_auth_cookie(response, token)
+    return {
+        "access_token": token, "token_type": "bearer",
+        "user": {"id": user.id, "username": user.username,
+                 "email": user.email, "role": user.role},
+    }
+
+
+@router.post("/change-password")
+@limiter.limit("10/minute")
+async def change_password(
+        request: Request, payload: ChangePasswordRequest, response: Response,
+        user: User = Depends(get_current_user),
+        db: AsyncSession = Depends(get_db)):
+    """Change the signed-in user's own password.
+
+    Invalidates every older JWT and all trusted devices, then issues a fresh
+    session cookie for this browser so the operator is not logged out here.
+    """
+    if not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    if payload.current_password == payload.new_password:
+        raise HTTPException(status_code=400, detail="New password must be different")
+    user.password_hash = hash_password(payload.new_password)
+    user.token_version = int(getattr(user, "token_version", 0) or 0) + 1
+    await db.execute(
+        update(RememberDevice).where(RememberDevice.user_id == user.id).values(revoked=True)
+    )
+    await log_audit(
+        db, action="user_password_change", resource="user", resource_id=str(user.id),
+        user_id=user.id, username=user.username,
+        details={"via": "settings"},
+        ip_address=request.client.host if request.client else None,
+        user_agent=(request.headers.get("user-agent") or "")[:500],
+    )
+    await db.commit()
+    token, jti, exp = create_access_token(
+        subject=str(user.id), role=user.role,
+        token_version=getattr(user, "token_version", 0),
+    )
+    _set_auth_cookie(response, token)
+    response.delete_cookie(
+        key=REMEMBER_COOKIE, path=REMEMBER_COOKIE_PATH, httponly=True,
+        samesite="strict", secure=settings.COOKIE_SECURE)
+    return {"status": "password_changed", "access_token": token, "token_type": "bearer"}
 
 
 def _set_auth_cookie(response: Response, token: str):

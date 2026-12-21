@@ -1,5 +1,5 @@
 [Unit]
-Description=Aegis platform stack (Brain, Link, dashboard, PostgreSQL, Redis, Caddy)
+Description=Aegis platform stack (Brain, dashboard, PostgreSQL, Redis, Caddy)
 Documentation=https://github.com/Terminalkid09/aegis-ecosystem/blob/dev/docs/PACKAGING.md
 # Docker Desktop WSL exposes the socket without a docker.service unit. Use
 # Wants, not Requires, so the unit can start in both environments; the build

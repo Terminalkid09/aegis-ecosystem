@@ -59,6 +59,9 @@ AEGIS_BRAIN_PIDS=300          # Linux only
 AEGIS_KRAKEN_SENSORS_MEM_LIMIT=384m
 AEGIS_KRAKEN_SENSORS_CPUS=0.40
 AEGIS_KRAKEN_RDP_MEM_LIMIT=896m
+AEGIS_KRAKEN_CONTROL_MEM_LIMIT=128m
+AEGIS_KRAKEN_CONTROL_CPUS=0.15
+AEGIS_KRAKEN_CONTROL_PIDS=64
 ```
 
 `scripts/check_compose_limits.py` verifies that the overrides reach the rendered
@@ -68,6 +71,40 @@ stack, then run `scripts/load_limits.sh`: it wraps the existing
 `cpus` are Compose v2 fields, not Swarm `deploy.resources`; `pids_limit` is
 Linux-only. Size the Brain/Postgres pair together: lowering only the Brain limit
 moves pressure to the DB and does not increase throughput.
+
+## 1a-bis. Kraken activation (Wave 4)
+
+Packaged Kraken starts **core + activation controller** only. The optional
+containers (`aegis-kraken-sensors`, `aegis-kraken-rdp`,
+`aegis-kraken-broker`) are created stopped by `kraken-up.sh` (which runs
+`docker compose create`, then starts only `aegis-kraken` and
+`aegis-kraken-control`). Windows `aegisctl start kraken` follows the same model.
+
+An admin starts/stops them from the **Kraken Activation** card on the Kraken
+dashboard:
+
+- **Start sensors** starts sensors + RDP (lab stays off); **Stop** returns to
+  off. **Start lab** opens a dialog with the declared resource cost (up to
+  1536 MB / 1.5 CPU for sensors+RDP; 2048 MB / 2.0 CPU including broker; each
+  sandbox up to 128 MB / 0.25 CPU, max 20) before starting the broker.
+- API equivalent (admin JWT in the packaged path `/kraken/api/v1/activation`):
+
+```bash
+TOKEN=...  # Kraken admin access token
+curl -s http://127.0.0.1:8001/api/v1/activation \
+  -H "Authorization: Bearer $TOKEN"
+curl -s -X POST http://127.0.0.1:8001/api/v1/activation \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"mode":"lab"}'
+```
+
+`mode` is `off`, `sensors` or `lab`. Any authenticated Kraken user can read
+status; only an admin can POST. The controller itself is reachable only on
+`kraken_internal` and requires `X-Internal-API-Key`; it only starts/stops the
+three fixed container names and cannot create arbitrary containers. If a
+container was never created, activation returns 409 with the missing names;
+run `docker compose create` (or `kraken-up.sh`) first. Stopping frees the
+optional containers while Kraken core, PostgreSQL and Redis keep running.
 
 ## 1b. First administrator (localhost and remote)
 
@@ -108,6 +145,15 @@ is only for the first enrollment: it cannot replace the device secret of an
 existing host. Agents also send the machine-id (`MachineGuid` on Windows,
 `/etc/machine-id` on Linux); the Brain stores only its hash and records an
 identity change in the audit log.
+
+To **move an enrolled agent to a different Brain URL**, do not edit only
+`AEGIS_BRAIN_URL`: the identity pin refuses a silent server change. Use the
+signed two-person `REPOINT_BRAIN` workflow documented in
+[`AGENT_REPOINT.md`](AGENT_REPOINT.md) (old Brain request + different admin
+approval, Ed25519 signature verified by `AEGIS_MANIFEST_PUBKEY`, host-bound
+token on the new Brain delivered by MDM, restart to re-enroll). For HA/upgrades,
+prefer a stable enterprise DNS/LB name in front of Brain so agents do not need
+re-pointing when backends change. `aegisctl` does not manage endpoint agents.
 
 The generated command:
 
@@ -202,6 +248,8 @@ The GitHub job `Backup Restore Check` runs the same path nightly with an
 encrypted backup; `restore-db.sh` uses `ON_ERROR_STOP=1`, so a corrupt dump
 cannot finish with exit 0.
 
+Encrypted DB + PKI restore drill executed 2026-12-18 against a disposable PostgreSQL container: `bash scripts/tests/restore_drill_disposable.sh --tag 2026-12-18` runs `scripts/dr_drill.sh` and passed both branches (`docs/benchmarks/5.0/raw/q4-restore-drill-2026-12-18.txt`, `raw/q4-dr-drill-2026-12-18.json`). Disposable targets only; multi-host failover and RTO/RPO still require 2+ hosts and managed services.
+
 PKI restore: copy `/app/pki` back from the backup before signing again.
 
 ## 4. Upgrade and rollback
@@ -271,11 +319,18 @@ integration tests under `tests/integration/`.
   Requires `GRAFANA_ADMIN_PASSWORD` in `.env`. The scrape config is tracked at
   `infra/prometheus/prometheus.yml` and mounted read-only. This is an optional
   lab profile, not production monitoring: one Prometheus, 14-day local
-  retention, no Alertmanager, no HA and no remote write. Prometheus and Grafana
-  bind to `127.0.0.1` only.
+  retention, no HA and no automatic remote write. Prometheus and Grafana bind
+  to `127.0.0.1` only; the shared suite stack can bind a VPN IP explicitly via
+  `aegisctl configure monitoring --bind-address`.
 - Consoles: Prometheus `http://localhost:9090` (scrapes
-  `aegis-brain:8000/metrics` and `aegis-link:8080/actuator/prometheus`), Grafana
-  `http://localhost:3001` (login `admin` + `GRAFANA_ADMIN_PASSWORD`).
+  `aegis-brain:8000/metrics`), Grafana `http://localhost:3001` (login `admin` +
+  `GRAFANA_ADMIN_PASSWORD`). For the `aegis-suite` shared Prometheus, Grafana
+  and Alertmanager stack that scrapes Brain and Kraken over `aegis_shared`, see
+  [MONITORING.md](MONITORING.md). Change bind address, public Grafana URL,
+  ports or retention with `sudo aegisctl configure monitoring ...` (read-only
+  without options) and read the generated Grafana credentials with
+  `sudo aegisctl credentials monitoring`; agents send telemetry to Brain, not
+  to Prometheus. On Windows use elevated `aegisctl` with the same options.
 - Brain metrics: `aegis_http_requests_total`, `aegis_http_request_seconds`
   (histogram), `aegis_events_*` (received/duplicates/errors per agent),
   `aegis_ingestion_latency_*`, detection latency and RedisConsumer queue depth.
@@ -414,8 +469,14 @@ ranges; a bare ASN block needs the audited `force_shared_ip=true` override.
 Providers: `nftables` (Brain host), `pfsense` and `aws_sg` (mocked contract
 tests only; live endpoints/credentials are operator input), `dns_sinkhole`
 (dnsmasq), and `aegis_agent` (device applier over the command channel).
-Evidence: `docs/benchmarks/5.0/network-policy.md` (WS-N PR #37); live device
-apply on Linux/Windows is named open there.
+Console: the **Firewall & DNS** page (route `policy`, sidebar MANAGE) exposes
+the same flow for rules, dry-run output, per-device delivery status and
+observed flows/DNS names with rule prefill; proposing needs `rules`,
+approve/apply/rollback need `manage` (admin). See
+`docs/benchmarks/5.0/network-policy.md` §2.8 for fields and permissions.
+Evidence: `docs/benchmarks/5.0/network-policy.md` (WS-N PR #37); live
+device apply on Linux and Windows is recorded in §2.6, while pfSense/AWS
+remain mocked contract tests.
 
 ### 13.3 New 5.0 metrics
 

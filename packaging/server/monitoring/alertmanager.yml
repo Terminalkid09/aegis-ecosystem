@@ -1,0 +1,16 @@
+# Local Alertmanager configuration. Alerts are visible in the Alertmanager UI
+# on 127.0.0.1:9093. Add an email, webhook or Slack receiver here when the
+# operator has a delivery target; the default receiver deliberately sends
+# nothing externally.
+global:
+  resolve_timeout: 5m
+
+route:
+  group_by: ['alertname', 'cluster', 'service']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  receiver: 'default'
+
+receivers:
+  - name: 'default'

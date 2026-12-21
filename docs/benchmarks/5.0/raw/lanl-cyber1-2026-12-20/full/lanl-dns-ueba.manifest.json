@@ -1,0 +1,28 @@
+{
+  "format": "aegis-ueba-jsonl-v1",
+  "generated_at": "2026-12-20T12:15:48.349346Z",
+  "source": "lanl-cyber1:dns:tagged-selection",
+  "output": "lanl-dns-ueba.jsonl",
+  "sha256": "d8ebb39c175640b18b76ef3edfadbe18087f8cb5619a34de113f27243dc0cb83",
+  "rows": 830,
+  "labels": {
+    "benign": 816,
+    "malicious": 14
+  },
+  "hosts": 701,
+  "users": 0,
+  "degraded_identity_rows": 830,
+  "label_windows": 0,
+  "note": "Labels come from the supplied M/B tags (or stay unlabeled); for proc/flows/dns they are derived around redteam source host/time, not official row-level ground truth.",
+  "provenance": {
+    "dataset": "LANL Comprehensive Multi-Source Cyber-Security Events (cyber1)",
+    "doi": "10.17021/1179829",
+    "license": "CC0",
+    "anchor_utc": "2015-01-01T00:00:00Z",
+    "input_file": "lanl-dns-selected.tsv",
+    "input_sha256": "846c17904c6786b83cb4eb0454ef9fd81fbd0b973fe84d3f1e4920424034b7c1",
+    "tagged_selection": true,
+    "redteam_auth_keys": 715,
+    "redteam_file": "redteam.txt.gz"
+  }
+}

@@ -4,8 +4,8 @@
 
 .DESCRIPTION
   The MSI stores the operator's public FQDN, ACME email and dashboard port in
-  HKLM. The first `ak start` calls this script to generate the environment with
-  random secrets. `ak configure` calls it again with -Update, which changes only
+  HKLM. The first `aegisctl start` calls this script to generate the environment with
+  random secrets. `aegisctl configure` calls it again with -Update, which changes only
   the requested public settings and never rotates existing secrets.
 
   Editions:
@@ -47,6 +47,7 @@ if (-not $DataDir) {
 $DataDir = [IO.Path]::GetFullPath($DataDir)
 $envFileName = if ($isKraken) { "kraken.env" } else { "server.env" }
 $envFile = Join-Path $DataDir $envFileName
+$monitoringEnvFile = Join-Path $DataDir "monitoring.env"
 $secretsDir = Join-Path $DataDir "secrets"
 $registryName = switch ($Edition) {
     "kraken" { "Kraken" }
@@ -159,6 +160,7 @@ if (-not $UiPort -and (Test-Path $registryKey)) {
 }
 
 $values = Read-EnvFile $envFile
+$monitoringValues = Read-EnvFile $monitoringEnvFile
 $exists = ($values.Count -gt 0)
 
 if ($isKraken) {
@@ -180,6 +182,15 @@ if ($isKraken) {
     if ($port -notmatch '^\d+$' -or [int]$port -lt 1 -or [int]$port -gt 65535) {
         throw "KRAKEN_PORT_EXTERNAL must be a TCP port (1-65535)"
     }
+    $detonationEnabled = Get-EnvValue $values "KRAKEN_DETONATION_ENABLED" "false"
+    $detonationProvider = Get-EnvValue $values "KRAKEN_DETONATION_PROVIDER" "http"
+    $detonationUrl = Get-EnvValue $values "KRAKEN_DETONATION_URL" ""
+    $detonationToken = Get-EnvValue $values "KRAKEN_DETONATION_TOKEN" ""
+    $detonationTimeout = Get-EnvValue $values "KRAKEN_DETONATION_TIMEOUT_S" "120"
+    $capeUrl = Get-EnvValue $values "KRAKEN_CAPE_URL" ""
+    $capeToken = Get-EnvValue $values "KRAKEN_CAPE_API_TOKEN" ""
+    $capeMachine = Get-EnvValue $values "KRAKEN_CAPE_MACHINE" ""
+    $capePoll = Get-EnvValue $values "KRAKEN_CAPE_POLL_INTERVAL_S" "5"
 
     $env = [ordered]@{
         COMPOSE_PROJECT_NAME = "aegis-kraken"
@@ -193,7 +204,7 @@ if ($isKraken) {
         KRAKEN_INGEST_ENABLED = "false"
         KRAKEN_INGEST_KEY = ""
         KRAKEN_INGEST_SECRET = $ingestSecret
-        KRAKEN_INGEST_URL = ""
+        KRAKEN_INGEST_URL = Get-EnvValue $values "KRAKEN_INGEST_URL" ""
         KRAKEN_PUBLIC_BASE_PATH = Get-EnvValue $values "KRAKEN_PUBLIC_BASE_PATH" ""
         KRAKEN_PORT_EXTERNAL = $port
         CORS_ORIGINS = Get-EnvValue $values "CORS_ORIGINS" "http://localhost:$port"
@@ -202,7 +213,15 @@ if ($isKraken) {
         KRAKEN_SENSOR_PROTOCOLS = Get-EnvValue $values "KRAKEN_SENSOR_PROTOCOLS" "ssh,http,ftp,telnet,smb,rdp"
         KRAKEN_FILE_ANALYSIS_ENABLED = Get-EnvValue $values "KRAKEN_FILE_ANALYSIS_ENABLED" "true"
         KRAKEN_OBJECT_STORE_BACKEND = Get-EnvValue $values "KRAKEN_OBJECT_STORE_BACKEND" "local"
-        KRAKEN_DETONATION_ENABLED = Get-EnvValue $values "KRAKEN_DETONATION_ENABLED" "false"
+        KRAKEN_DETONATION_ENABLED = $detonationEnabled
+        KRAKEN_DETONATION_PROVIDER = $detonationProvider
+        KRAKEN_DETONATION_URL = $detonationUrl
+        KRAKEN_DETONATION_TOKEN = $detonationToken
+        KRAKEN_DETONATION_TIMEOUT_S = $detonationTimeout
+        KRAKEN_CAPE_URL = $capeUrl
+        KRAKEN_CAPE_API_TOKEN = $capeToken
+        KRAKEN_CAPE_MACHINE = $capeMachine
+        KRAKEN_CAPE_POLL_INTERVAL_S = $capePoll
         MALWARE_RETENTION_DAYS = Get-EnvValue $values "MALWARE_RETENTION_DAYS" "30"
         MALWARE_MAX_TOTAL_BYTES = Get-EnvValue $values "MALWARE_MAX_TOTAL_BYTES" "5368709120"
     }
@@ -212,9 +231,23 @@ if ($isKraken) {
         if ($values.Contains($key) -and "$($values[$key])" -ne "") { $env[$key] = $values[$key] }
     }
 } else {
-    if (-not $Domain) { $Domain = Get-EnvValue $values "AEGIS_DOMAIN" "aegis.local" }
-    if (-not $Email) { $Email = Get-EnvValue $values "ACME_EMAIL" "internal" }
-    if (-not $UiPort) { $UiPort = Get-EnvValue $values "AEGIS_UI_PORT" "3000" }
+    # On update, values already stored in server.env win over the HKLM defaults
+    # written at install time unless the operator passed the option explicitly.
+    if (-not ($PSBoundParameters.ContainsKey("Domain") -and $Domain)) {
+        $envDomain = Get-EnvValue $values "AEGIS_DOMAIN" ""
+        if ($envDomain) { $Domain = $envDomain }
+        elseif (-not $Domain) { $Domain = "aegis.local" }
+    }
+    if (-not ($PSBoundParameters.ContainsKey("Email") -and $Email)) {
+        $envEmail = Get-EnvValue $values "ACME_EMAIL" ""
+        if ($envEmail) { $Email = $envEmail }
+        elseif (-not $Email) { $Email = "internal" }
+    }
+    if (-not ($PSBoundParameters.ContainsKey("UiPort") -and $UiPort)) {
+        $envUiPort = Get-EnvValue $values "AEGIS_UI_PORT" ""
+        if ($envUiPort) { $UiPort = $envUiPort }
+        elseif (-not $UiPort) { $UiPort = "3000" }
+    }
 
     $currentDomain = Get-EnvValue $values "AEGIS_DOMAIN" $Domain
     $currentEmail = Get-EnvValue $values "ACME_EMAIL" $Email
@@ -303,6 +336,19 @@ if ($isKraken) {
     $cookieSecure = "true"
     if ($PublicUrl -match '^http://') { $cookieSecure = "false" }
     $suite = ($Edition -eq "suite")
+    $krakenPort = Get-EnvValue $values "KRAKEN_PORT_EXTERNAL" "8001"
+    if ($krakenPort -notmatch '^\d+$' -or [int]$krakenPort -lt 1 -or [int]$krakenPort -gt 65535) { $krakenPort = "8001" }
+    $krakenIngestUrl = if ($suite) { Get-EnvValue $values "KRAKEN_INGEST_URL" "http://aegis-brain:8000" } else { Get-EnvValue $values "KRAKEN_INGEST_URL" "" }
+    $krakenBasePath = Get-EnvValue $values "KRAKEN_PUBLIC_BASE_PATH" $(if ($suite) { "/kraken" } else { "" })
+    $detonationEnabled = Get-EnvValue $values "KRAKEN_DETONATION_ENABLED" "false"
+    $detonationProvider = Get-EnvValue $values "KRAKEN_DETONATION_PROVIDER" "http"
+    $detonationUrl = Get-EnvValue $values "KRAKEN_DETONATION_URL" ""
+    $detonationToken = Get-EnvValue $values "KRAKEN_DETONATION_TOKEN" ""
+    $detonationTimeout = Get-EnvValue $values "KRAKEN_DETONATION_TIMEOUT_S" "120"
+    $capeUrl = Get-EnvValue $values "KRAKEN_CAPE_URL" ""
+    $capeToken = Get-EnvValue $values "KRAKEN_CAPE_API_TOKEN" ""
+    $capeMachine = Get-EnvValue $values "KRAKEN_CAPE_MACHINE" ""
+    $capePoll = Get-EnvValue $values "KRAKEN_CAPE_POLL_INTERVAL_S" "5"
 
     $env = [ordered]@{
         COMPOSE_PROJECT_NAME = "aegis"
@@ -342,20 +388,28 @@ if ($isKraken) {
         KRAKEN_INGEST_ENABLED = if ($suite) { "true" } else { "false" }
         KRAKEN_INGEST_KEY = if ($suite) { $apiKey } else { "" }
         KRAKEN_INGEST_SECRET = $ingestSecret
-        KRAKEN_INGEST_URL = if ($suite) { "http://aegis-brain:8000" } else { "" }
-        KRAKEN_PUBLIC_BASE_PATH = if ($suite) { "/kraken" } else { "" }
+        KRAKEN_INGEST_URL = $krakenIngestUrl
+        KRAKEN_PUBLIC_BASE_PATH = $krakenBasePath
         KRAKEN_SECRET_KEY = $krakenSecret
         KRAKEN_INTERNAL_API_KEY = $krakenApiKey
         KRAKEN_DB_PASSWORD = $krakenDbPassword
         KRAKEN_REDIS_PASSWORD = $krakenRedisPassword
         SANDBOX_BROKER_TOKEN = $brokerToken
-        KRAKEN_PORT_EXTERNAL = "8001"
+        KRAKEN_PORT_EXTERNAL = $krakenPort
         DOCKER_GID = "0"
         KRAKEN_HONEYPOT_BIND_IP = "127.0.0.1"
         KRAKEN_SENSOR_PROTOCOLS = "ssh,http,ftp,telnet,smb,rdp"
         KRAKEN_FILE_ANALYSIS_ENABLED = "true"
         KRAKEN_OBJECT_STORE_BACKEND = "local"
-        KRAKEN_DETONATION_ENABLED = "false"
+        KRAKEN_DETONATION_ENABLED = $detonationEnabled
+        KRAKEN_DETONATION_PROVIDER = $detonationProvider
+        KRAKEN_DETONATION_URL = $detonationUrl
+        KRAKEN_DETONATION_TOKEN = $detonationToken
+        KRAKEN_DETONATION_TIMEOUT_S = $detonationTimeout
+        KRAKEN_CAPE_URL = $capeUrl
+        KRAKEN_CAPE_API_TOKEN = $capeToken
+        KRAKEN_CAPE_MACHINE = $capeMachine
+        KRAKEN_CAPE_POLL_INTERVAL_S = $capePoll
         MALWARE_RETENTION_DAYS = "30"
         MALWARE_MAX_TOTAL_BYTES = "5368709120"
         SIEM_ENABLED = "true"
@@ -366,6 +420,7 @@ if ($isKraken) {
 # Preserve operator-managed optional settings that are not part of the wizard.
 foreach ($key in @(
     "AI_PROVIDER", "AI_MODEL", "AI_AUTOMATIC_ENRICH", "AI_RATE_LIMIT_PER_MIN",
+    "AI_CONTEXT_MAX_CHARS",
     "GEMINI_API_KEY", "GEMINI_MODEL", "OPENAI_API_KEY", "OPENAI_BASE_URL",
     "OPENAI_MODEL", "OLLAMA_URL", "OLLAMA_DEFAULT_MODEL", "OLLAMA_ALLOWED_MODELS",
     "OIDC_ENABLED", "OIDC_ISSUER", "OIDC_DISCOVERY_URL", "OIDC_CLIENT_ID",
@@ -374,7 +429,15 @@ foreach ($key in @(
     "OIDC_AUTO_CREATE_USERS", "OIDC_LINK_BY_EMAIL", "OIDC_SYNC_ROLE",
     "OIDC_REQUIRE_VERIFIED_EMAIL", "OIDC_ALLOW_LOCAL_LOGIN",
     "MTLS_MODE", "ENTERPRISE_STRICT", "PLAYBOOK_SCRIPT_ENABLED",
-    "SYSLOG_BIND", "SYSLOG_PORT", "SIEM_RETENTION_DAYS"
+    "SYSLOG_BIND", "SYSLOG_PORT", "SIEM_RETENTION_DAYS",
+    "KRAKEN_SENSOR_CONFIG_SIGNING_KEY", "KRAKEN_SMB_ENGINE",
+    "KRAKEN_SMB_SHARE", "KRAKEN_SMB_SERVER_NAME",
+    "KRAKEN_FTP_PASV_ADVERTISE_HOST", "KRAKEN_RDP_INGEST_ENABLED",
+    "KRAKEN_DETONATION_ENABLED", "KRAKEN_DETONATION_PROVIDER",
+    "KRAKEN_DETONATION_URL", "KRAKEN_DETONATION_TOKEN",
+    "KRAKEN_DETONATION_TIMEOUT_S", "KRAKEN_CAPE_URL",
+    "KRAKEN_CAPE_API_TOKEN", "KRAKEN_CAPE_MACHINE",
+    "KRAKEN_CAPE_POLL_INTERVAL_S"
 )) {
     if ($values.Contains($key) -and $values[$key] -ne "") {
         $env[$key] = $values[$key]
@@ -393,6 +456,40 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 [IO.File]::WriteAllText($envFile, (($lines -join "`n") + "`n"), $utf8)
 Set-PrivateAcl $envFile
 
+if (-not $isKraken -and $Edition -eq "suite") {
+    $grafanaPort = Get-EnvValue $monitoringValues "GRAFANA_PORT_EXTERNAL" "3001"
+    if ($grafanaPort -notmatch '^\d+$' -or [int]$grafanaPort -lt 1 -or [int]$grafanaPort -gt 65535) { $grafanaPort = "3001" }
+    $promPort = Get-EnvValue $monitoringValues "PROM_PORT_EXTERNAL" "9090"
+    if ($promPort -notmatch '^\d+$' -or [int]$promPort -lt 1 -or [int]$promPort -gt 65535) { $promPort = "9090" }
+    $alertPort = Get-EnvValue $monitoringValues "ALERTMANAGER_PORT_EXTERNAL" "9093"
+    if ($alertPort -notmatch '^\d+$' -or [int]$alertPort -lt 1 -or [int]$alertPort -gt 65535) { $alertPort = "9093" }
+    $grafanaPassword = Get-EnvValue $monitoringValues "GRAFANA_ADMIN_PASSWORD" ""
+    if (-not $grafanaPassword) { $grafanaPassword = New-Hex 32 }
+    $bindAddress = Get-EnvValue $monitoringValues "MONITORING_BIND_ADDRESS" "127.0.0.1"
+    $grafanaRootUrl = Get-EnvValue $monitoringValues "GRAFANA_ROOT_URL" ""
+    if (-not $grafanaRootUrl) { $grafanaRootUrl = "http://localhost:$grafanaPort" }
+    $monitoringEnv = [ordered]@{
+        GRAFANA_ADMIN_USER = Get-EnvValue $monitoringValues "GRAFANA_ADMIN_USER" "admin"
+        GRAFANA_ADMIN_PASSWORD = $grafanaPassword
+        MONITORING_BIND_ADDRESS = $bindAddress
+        PROM_PORT_EXTERNAL = $promPort
+        GRAFANA_PORT_EXTERNAL = $grafanaPort
+        ALERTMANAGER_PORT_EXTERNAL = $alertPort
+        PROM_RETENTION_DAYS = Get-EnvValue $monitoringValues "PROM_RETENTION_DAYS" "14d"
+        GRAFANA_ROOT_URL = $grafanaRootUrl
+    }
+    foreach ($key in $monitoringValues.Keys) {
+        if (-not $monitoringEnv.Contains($key) -and "$($monitoringValues[$key])" -ne "") {
+            $monitoringEnv[$key] = $monitoringValues[$key]
+        }
+    }
+    $monitoringLines = foreach ($key in $monitoringEnv.Keys) { "$key=$($monitoringEnv[$key])" }
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [IO.File]::WriteAllText($monitoringEnvFile, (($monitoringLines -join "`n") + "`n"), $utf8)
+    Set-PrivateAcl $monitoringEnvFile
+    Write-Host "Monitoring environment written: $monitoringEnvFile"
+}
+
 if ($isKraken) {
     Write-Host "Kraken environment written: $envFile"
     Write-Host "Local URL: http://127.0.0.1:$($env['KRAKEN_PORT_EXTERNAL'])/"
@@ -402,5 +499,5 @@ if ($isKraken) {
     Write-Host "Local URL:  http://localhost:$uiPort"
 }
 if (-not $exists -and -not $Update) {
-    Write-Host "Secrets generated. Run 'ak start' to build and start the stack." -ForegroundColor Green
+    Write-Host "Secrets generated. Run 'aegisctl start' to build and start the stack." -ForegroundColor Green
 }

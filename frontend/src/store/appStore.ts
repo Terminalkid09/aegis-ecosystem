@@ -20,10 +20,14 @@ export type Page =
   | 'timeline'
   | 'coverage'
   | 'suppressions'
+  | 'honeytoken'
   | 'kraken'
+  | 'ocsf'
+  | 'capture'
   | 'yara'
   | 'settings'
   | 'users'
+  | 'policy'
 
 interface User {
   id: number

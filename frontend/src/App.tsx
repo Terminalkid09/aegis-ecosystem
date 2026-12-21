@@ -30,9 +30,13 @@ const Timeline       = lazy(() => import('@/components/pages/Timeline'))
 const AttackCoverage = lazy(() => import('@/components/pages/AttackCoverage'))
 const Suppressions   = lazy(() => import('@/components/pages/Suppressions'))
 const Kraken         = lazy(() => import('@/components/pages/Kraken'))
+const Honeytokens    = lazy(() => import('@/components/pages/Honeytokens'))
+const CaptureSessions = lazy(() => import('@/components/pages/CaptureSessions'))
+const OcsfExport     = lazy(() => import('@/components/pages/OcsfExport'))
 const YaraManager    = lazy(() => import('@/components/pages/YaraManager'))
 const SettingsPage   = lazy(() => import('@/components/pages/SettingsPage'))
 const UsersPage      = lazy(() => import('@/components/pages/UsersPage'))
+const NetworkPolicy  = lazy(() => import('@/components/pages/NetworkPolicy'))
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -160,7 +164,11 @@ function AppShell() {
     timeline:   <Timeline />,
     coverage:   <AttackCoverage />,
     suppressions: <Suppressions />,
+    honeytoken: <Honeytokens />,
+    policy:     <NetworkPolicy />,
+    capture:    <CaptureSessions />,
     kraken:     <Kraken />,
+    ocsf:       <OcsfExport />,
     yara:       <YaraManager />,
     settings:   <SettingsPage />,
     users:      (user.role || '').toLowerCase() === 'admin' ? <UsersPage /> : <DashboardOverview />,

@@ -5,8 +5,6 @@ ri-attivava il playbook a ogni ciclo di telemetria, rieseguendo contenimento
 (kill/isolate/eradicate) su un incidente già gestito. Questi test usano un
 Redis finto e un DB finto: nessun PG/Redis richiesto.
 """
-import sys
-import types
 from types import SimpleNamespace
 
 import pytest

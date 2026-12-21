@@ -5,6 +5,38 @@ controlled labs and pilots, not for exposing a default stack directly to the
 Internet. It has its own database, Redis, users, session cookie scope and SSO
 assertion; the Brain receives only signed events and a read-only view.
 
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `app/` | FastAPI application, API endpoints, Jinja templates and local static assets |
+| `honeypot/` | Sensor runner, protocol listeners and the fallback shell |
+| `broker/` | Internal sandbox broker; the only component with Docker socket access |
+| `rdp/` | xrdp + XFCE decoy endpoint image and scripts |
+| `activation/` | Optional activation controller for sensors/broker/lab |
+| `profiles/`, `scenarios/` | Closed YAML sensor profiles and scenario assertions |
+| `alembic/`, `scripts/` | Schema migrations, admin/replay/seed helpers and backup scripts |
+| `tests/` | Unit and integration suites (run separately) |
+| `monitoring/`, `nginx/` | Optional observability and reverse-proxy assets |
+
+## Documentation and screenshots
+
+- [Architecture and trust boundaries](../../docs/ARCHITECTURE.md)
+- [Diagram 01 — Aegis + Kraken flow](../../docs/diagrams/01-aegis-kraken.svg),
+  [diagram 02 — standalone analysis](../../docs/diagrams/02-kraken-standalone.svg),
+  [diagram 03 — signed outbox](../../docs/diagrams/03-kraken-to-aegis.svg),
+  [diagram 05 — deployment/monitoring](../../docs/diagrams/05-deployment-monitoring.svg)
+- [Demo screenshot index](../../docs/assets/demo/README.md) and the
+  [CAPEv2 detonation guide](../../docs/KRAKEN_DETONATION.md)
+- [Aegis server bundle README](../../packaging/server/kraken/README.md)
+
+Captured from the live `aegis-w3` stack on 2026-12-21 (lab fixture data,
+older login template than this working tree):
+
+![Kraken dashboard](../../docs/assets/demo/14-kraken-dashboard.png)
+
+![Kraken attack events](../../docs/assets/demo/15-kraken-events.png)
+
 ## What runs
 
 | Component | Role |
@@ -70,6 +102,24 @@ docker compose --profile kraken \
   selected profile listen. Set `KRAKEN_SENSOR_PROFILE=office-appliance` when
   publishing FTP/Telnet or `KRAKEN_SENSOR_PROFILE=smb-ad` when publishing
   SMB/RDP. Legacy `SENSOR_PROTOCOLS` is ignored and no longer passed by compose.
+
+## Accessing the UI from Aegis and standalone
+
+The Aegis console is the read-only correlation view; Kraken keeps its own
+login and operational UI. Use the origin listed in `ALLOWED_ORIGINS` (the
+development stack uses `http://localhost:13000`; `127.0.0.1` is accepted for
+loopback CSRF/CORS after the Brain update, but both sides must use the same
+scheme and port).
+
+The **Open Kraken UI** button exchanges a one-minute, single-use SSO assertion
+at `${PUBLIC_BASE_URL}/kraken/sso`. In a lab that URL is the Caddy internal-CA
+origin (for example `https://aegis.local:18443/kraken/sso`): add the hostname
+mapping from `custom_hosts.txt` and import the Caddy local root CA on the
+workstation, or use a certificate the workstation already trusts. A browser
+warning is expected until the internal CA is trusted. The direct Kraken port
+(`http://127.0.0.1:18001/` in the development stack) has its own login; an
+empty or "unauthorized" page there means no Kraken session, not a broken Aegis
+SSO exchange.
 
 ## Sensor profiles and scenarios (K1/K2)
 

@@ -76,11 +76,36 @@ def server_lost(base):
     return None
 
 
+ENROLL_RETRY_BASE_S = 62.0
+ENROLL_RETRY_MAX_S = 300.0
+_RETRYABLE_ENROLL = {0, 429, 500, 502, 503, 504}
+
+
 def agent_worker(base, enroll_key, tag, stop_at, stats, lock):
     hostname = f"soak-{tag}"
-    code, reg = http_json("POST", base + "/api/v1/enroll/enroll",
-                          {"hostname": hostname, "os": "Linux", "enroll_key": enroll_key})
-    if code != 200 or "agent_secret" not in reg:
+    reg = None
+    retry_delay = ENROLL_RETRY_BASE_S
+    # The Brain enroll route is rate-limited to 10/minute per client; a soak
+    # with 20 agents must pace/retry instead of giving up on the first 429.
+    while time.monotonic() < stop_at:
+        try:
+            code, body = http_json("POST", base + "/api/v1/enroll/enroll",
+                                   {"hostname": hostname, "os": "Linux",
+                                    "enroll_key": enroll_key})
+        except Exception:
+            code, body = 0, {}
+        if code == 200 and "agent_secret" in body:
+            reg = body
+            break
+        if code in _RETRYABLE_ENROLL:
+            remaining = stop_at - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(retry_delay, remaining))
+            retry_delay = min(retry_delay * 2, ENROLL_RETRY_MAX_S)
+            continue
+        break
+    if reg is None:
         with lock:
             stats["enroll_fail"] += 1
         return
@@ -89,9 +114,12 @@ def agent_worker(base, enroll_key, tag, stop_at, stats, lock):
     i = 0
     while time.monotonic() < stop_at:
         i += 1
-        code, _ = http_json("POST", base + "/api/v1/telemetry/heartbeat",
-                            {"device_id": agent_id, "agent_version": "soak-1.0"},
-                            headers)
+        try:
+            code, _ = http_json("POST", base + "/api/v1/telemetry/heartbeat",
+                                {"device_id": agent_id, "agent_version": "soak-1.0"},
+                                headers)
+        except Exception:
+            code = 0
         with lock:
             stats["heartbeat"] += 1
             if code != 200:
@@ -105,8 +133,11 @@ def agent_worker(base, enroll_key, tag, stop_at, stats, lock):
             "hostname": hostname, "os": "Windows",
             "event_id": f"soak-{tag}-{i}",
         }
-        code, body = http_json("POST", base + "/api/v1/telemetry/report",
-                               payload, headers)
+        try:
+            code, body = http_json("POST", base + "/api/v1/telemetry/report",
+                                   payload, headers)
+        except Exception:
+            code, body = 0, {}
         with lock:
             stats["reports"] += 1
             if code != 200:

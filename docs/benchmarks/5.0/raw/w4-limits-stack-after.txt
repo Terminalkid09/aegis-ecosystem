@@ -1,0 +1,20 @@
+activation off: 200 off
+running: 10 ['aegis-w3-brain', 'aegis-w3-caddy', 'aegis-w3-dnsmasq', 'aegis-w3-frontend', 'aegis-w3-kraken', 'aegis-w3-kraken-control', 'aegis-w3-kraken-db', 'aegis-w3-kraken-redis', 'aegis-w3-postgres', 'aegis-w3-redis']
+date 2026-12-18 17:43:23 host Windows 11 / Docker Desktop; docker NCPU 8
+cgroup window 64.26s
+container                     mem0_MiB  mem1_MiB cg_1core_%  host_%  stats%0  stats%1
+aegis-w3-brain                  289.40    289.40      0.675   0.084     0.55     0.48
+aegis-w3-caddy                   10.55     10.55      0.065   0.008     0.00     0.00
+aegis-w3-dnsmasq                  0.73      0.73      0.118   0.015     0.24     0.00
+aegis-w3-frontend                 6.82      6.82      0.020   0.003     0.00     0.00
+aegis-w3-kraken                  94.86     94.87      0.643   0.080     0.85     0.37
+aegis-w3-kraken-control          41.59     41.59      0.405   0.051     0.18     0.19
+aegis-w3-kraken-db               29.15     29.15      0.268   0.033     0.20     0.06
+aegis-w3-kraken-redis             3.38      3.38      0.143   0.018     0.08     0.07
+aegis-w3-postgres                36.15     36.52      0.181   0.023     0.17     0.00
+aegis-w3-redis                    3.84      3.84      0.178   0.022     0.08     0.09
+SUM mem start=516.48 MiB (541.57 MB) end=516.85 MiB (541.96 MB) max=516.85 MiB
+SUM cgroup CPU one-core=2.695% host-relative=0.337%
+brain health 200
+kraken health 200
+DONE

@@ -1,8 +1,7 @@
 """ATT&CK coverage built from the same engines that evaluate alerts."""
 from __future__ import annotations
 
-from collections import defaultdict
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, Query
 

@@ -295,4 +295,8 @@ async def reports_page(request: Request, _=Depends(verify_web_session)):
 async def operations_page(request: Request, _=Depends(verify_web_session)):
     return _page("operations.html", request)
 
+@app.get("/account", include_in_schema=False)
+async def account_page(request: Request, _=Depends(verify_web_session)):
+    return _page("account.html", request)
+
 # Health endpoints are served via /api/v1/health (router)

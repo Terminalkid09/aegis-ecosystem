@@ -6,6 +6,31 @@
 {% block content %}
 <div id="auth-guard" class="hidden"></div>
 
+<!-- Optional component activation (off by default in packaged installs) -->
+<div id="activation-panel" class="card mb-6">
+    <div class="flex flex-wrap items-start justify-between gap-4">
+        <div class="flex-1 min-w-[260px]">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Kraken Activation</h2>
+            <p id="activation-status" class="text-sm font-medium">Loading activation state...</p>
+            <p id="activation-cost" class="text-xs text-slate-400 mt-2"></p>
+            <p id="activation-message" class="text-xs text-indigo-400 mt-2" role="status"></p>
+        </div>
+        <div class="flex items-center gap-2">
+            <button id="activation-toggle" type="button" class="btn-primary text-sm" disabled>Start sensors</button>
+            <button id="activation-lab" type="button" class="btn-secondary text-sm" disabled>Start lab</button>
+        </div>
+    </div>
+    <dialog id="activation-lab-dialog" class="rounded-lg p-6 max-w-lg bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700">
+        <h3 class="font-semibold text-lg mb-2">Start Kraken lab?</h3>
+        <p id="activation-lab-cost" class="text-sm text-slate-500 dark:text-slate-300 mb-3"></p>
+        <p class="text-sm text-slate-500 dark:text-slate-300 mb-4">The lab starts the sandbox broker and lets you launch sandbox containers. Review the declared resource cost before continuing.</p>
+        <div class="flex justify-end gap-2">
+            <button id="activation-lab-cancel" type="button" class="btn-secondary text-sm">Cancel</button>
+            <button id="activation-lab-confirm" type="button" class="btn-primary text-sm">Start lab</button>
+        </div>
+    </dialog>
+</div>
+
 <!-- Stat cards -->
 <div class="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
     <div class="card flex flex-col gap-1">
@@ -58,4 +83,5 @@
 
 {% block scripts %}
 <script src="static/js/dashboard.js"></script>
+<script src="static/js/activation.js"></script>
 {% endblock %}

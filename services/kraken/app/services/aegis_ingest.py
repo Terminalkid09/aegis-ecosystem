@@ -80,55 +80,166 @@ def _commands(event: Any, payload: Any) -> list[str]:
     return [str(c) for c in (getattr(payload, "commands", None) or [])]
 
 
-def build_attack_payload(event: Any, payload: Any) -> dict:
-    """Build the wire event. Deliberately excludes `password` and credentials."""
-    commands = _commands(event, payload)
+def _wire_event_id(sensor: Any, session: Any, suffix: str) -> str:
+    raw = f"kraken:{sensor or 'sensor'}:{session or ''}:{suffix}"
+    if len(raw) <= 64:
+        return raw
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+    return f"kraken:{digest}:{suffix}"[:64]
+
+
+def _base_event(event: Any, payload: Any, commands: list[str]) -> dict:
     attack_ip = getattr(event, "attacker_ip", None)
-    sample_hash = None
     samples = _loaded_relation(event, "malware_samples")
     if samples is None:
         samples = getattr(event, "malware_samples", None) or []
-    if samples:
-        sample_hash = getattr(samples[0], "sha256", None)
-
-    return {
-        "events": [{
-            "event_id": (f"kraken:{getattr(event, 'sensor_type', 'sensor')}:"
-                         f"{getattr(event, 'session_id', '')}:0")[:64],
-            "occurred_at": _iso(getattr(event, "timestamp_start", None)),
-            "host": {"hostname": "kraken-node", "os": "linux"},
-            "source": "kraken",
-            "category": "intrusion_attempt",
-            "action": "login_attempt",
-            "outcome": "failure",
-            "severity": "HIGH" if getattr(event, "is_known_threat", False) else "MEDIUM",
-            "user": {"name": getattr(payload, "username", None)},
-            "network": {
-                "src_ip": attack_ip,
-                "src_port": getattr(event, "attacker_port", None),
-                "dst_port": getattr(event, "sensor_port", None),
-                "protocol": getattr(event, "sensor_type", None),
-            },
-            "process": {"command_line": commands[0] if commands else None},
-            "raw": {
-                "sensor": getattr(event, "sensor_type", None),
-                "session_id": getattr(event, "session_id", None),
-                "threat_level": "high" if getattr(event, "is_known_threat", False) else "medium",
-                "geo": {
-                    "country": getattr(event, "country", None),
-                    "city": getattr(event, "city", None),
-                    "asn": getattr(event, "asn", None),
-                },
-                "context": getattr(payload, "context", "sensor") or "sensor",
-                "run_id": getattr(payload, "run_id", None),
-                "scenario_id": getattr(payload, "scenario_id", None),
-                "topology_id": getattr(payload, "topology_id", None),
-                "iocs": [attack_ip] if attack_ip else [],
-                "sample_sha256": sample_hash,
-            },
-            "tags": ["deception", "kraken"],
-        }]
+    sample_hash = getattr(samples[0], "sha256", None) if samples else None
+    severity = "HIGH" if getattr(event, "is_known_threat", False) else "MEDIUM"
+    sensor = getattr(event, "sensor_type", None)
+    session_id = getattr(event, "session_id", None)
+    base_raw = {
+        "sensor": sensor,
+        "session_id": session_id,
+        "threat_level": "high" if getattr(event, "is_known_threat", False) else "medium",
+        "geo": {
+            "country": getattr(event, "country", None),
+            "city": getattr(event, "city", None),
+            "asn": getattr(event, "asn", None),
+        },
+        "context": getattr(payload, "context", "sensor") or "sensor",
+        "run_id": getattr(payload, "run_id", None),
+        "scenario_id": getattr(payload, "scenario_id", None),
+        "topology_id": getattr(payload, "topology_id", None),
+        "iocs": [attack_ip] if attack_ip else [],
+        "sample_sha256": sample_hash,
     }
+    return {
+        "event_id": _wire_event_id(sensor, session_id, "0"),
+        "occurred_at": _iso(getattr(event, "timestamp_start", None)),
+        "host": {"hostname": "kraken-node", "os": "linux"},
+        "source": "kraken",
+        "category": "intrusion_attempt",
+        "action": "login_attempt",
+        "outcome": "failure",
+        "severity": severity,
+        "user": {"name": getattr(payload, "username", None)},
+        "network": {
+            "src_ip": attack_ip,
+            "src_port": getattr(event, "attacker_port", None),
+            "dst_port": getattr(event, "sensor_port", None),
+            "protocol": sensor,
+        },
+        "process": {"command_line": commands[0] if commands else None},
+        "raw": {**base_raw, "iocs": [attack_ip] if attack_ip else []},
+        "tags": ["deception", "kraken"],
+    }
+
+
+def build_attack_payload(event: Any, payload: Any) -> dict:
+    """Build the wire events. Deliberately excludes `password` and credentials.
+
+    One event per observable action: login attempt, each executed command and
+    each captured sample. The Brain keeps the session id in `raw.session_id`,
+    so the SOC view still groups them as one attack session.
+    """
+    commands = _commands(event, payload)
+    sensor = getattr(event, "sensor_type", None)
+    session_id = getattr(event, "session_id", None)
+    base = _base_event(event, payload, commands)
+    base_raw = base["raw"]
+    severity = base["severity"]
+    events = [base]
+    for index, command in enumerate(commands, start=1):
+        command = str(command)
+        events.append({
+            **{k: v for k, v in base.items() if k not in ("event_id", "category", "action", "outcome", "process", "raw", "tags")},
+            "event_id": _wire_event_id(sensor, session_id, f"cmd:{index}"),
+            "category": "process_creation",
+            "action": "command_executed",
+            "outcome": "success",
+            "severity": severity,
+            "process": {"name": command.split(maxsplit=1)[0][:255] if command else None,
+                        "command_line": command},
+            "raw": {**base_raw, "action_index": index},
+            "tags": ["deception", "kraken", "command"],
+            "message": f"{sensor or 'kraken'} command in session {session_id}: {command[:300]}",
+        })
+    samples = _loaded_relation(event, "malware_samples")
+    if samples is None:
+        samples = getattr(event, "malware_samples", None) or []
+    for index, sample in enumerate(samples, start=1):
+        digest = getattr(sample, "sha256", None)
+        filename = getattr(sample, "filename", None)
+        events.append({
+            **{k: v for k, v in base.items() if k not in ("event_id", "category", "action", "outcome", "process", "raw", "tags")},
+            "event_id": _wire_event_id(sensor, session_id, f"sample:{index}"),
+            "category": "file_download",
+            "action": "file_captured",
+            "outcome": "success",
+            "severity": "HIGH" if severity == "HIGH" else "MEDIUM",
+            "file_hash": digest,
+            "raw": {**base_raw, "sample_sha256": digest, "sample_filename": filename},
+            "tags": ["deception", "kraken", "malware"],
+            "message": f"{sensor or 'kraken'} captured sample {filename or digest} in session {session_id}",
+        })
+    return {"events": events}
+
+
+def enqueue_detonation_event(db: AsyncSession, job: Any, report: dict) -> Outbox | None:
+    """Propagate a completed sandbox detonation result to Aegis."""
+    if not settings.AEGIS_INGEST_ENABLED:
+        return None
+    detonation = report.get("detonation") or {}
+    if not isinstance(detonation, dict) or detonation.get("status") != "completed":
+        return None
+    verdict = str(detonation.get("verdict") or "unknown").lower()
+    severity = {"malicious": "CRITICAL", "suspicious": "HIGH"}.get(verdict, "MEDIUM")
+    sha256 = report.get("sha256") or getattr(job, "sha256", None)
+    job_id = str(getattr(job, "job_id", "") or "")
+    source_event_id = (f"kraken:detonation:{job_id}" if len(f"kraken:detonation:{job_id}") <= 64
+                       else f"kraken:detonation:{hashlib.sha256(job_id.encode()).hexdigest()[:32]}")
+    dt = report.get("detonation") or {}
+    wire = {"events": [{
+        "event_id": source_event_id,
+        "occurred_at": _iso(getattr(job, "finished_at", None)),
+        "host": {"hostname": "kraken-sandbox", "os": "linux"},
+        "source": "kraken",
+        "category": "malware_analysis",
+        "action": "detonation_completed",
+        "outcome": verdict,
+        "severity": severity,
+        "file_hash": sha256,
+        "message": (f"Detonation {verdict} for {getattr(job, 'filename', 'sample')} "
+                    f"(score {dt.get('score')}, provider {dt.get('provenance')})")[:1000],
+        "raw": {
+            "sensor": "capev2" if "cape" in str(dt.get("provenance") or "").lower() else "detonator",
+            "session_id": f"detonation:{job_id}",
+            "context": "sensor",
+            "threat_level": verdict,
+            "sample_sha256": sha256,
+            "sample_filename": getattr(job, "filename", None),
+            "detonation": {
+                "status": dt.get("status"),
+                "verdict": verdict,
+                "score": dt.get("score"),
+                "provenance": dt.get("provenance"),
+            },
+            "mitre": report.get("mitre") or [],
+            "behavior": (report.get("behavior") or [])[:50],
+            "iocs": report.get("iocs") or {},
+            "report_provenance": report.get("provenance"),
+        },
+        "tags": ["deception", "kraken", "detonation"],
+    }]}
+    entry = Outbox(
+        event_id=source_event_id,
+        payload=wire,
+        status="pending",
+        attempts=0,
+        next_attempt_at=datetime.now(UTC),
+    )
+    db.add(entry)
+    return entry
 
 
 def _body(payload: dict) -> bytes:

@@ -1,0 +1,7 @@
+$ docker compose ... config with loopback default (test password)
+        host_ip: 127.0.0.1
+        published: "9093"
+        host_ip: 127.0.0.1
+        published: "3001"
+        host_ip: 127.0.0.1
+        published: "9090"

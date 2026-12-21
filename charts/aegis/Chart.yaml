@@ -1,0 +1,7 @@
+apiVersion: v2
+name: aegis
+description: Aegis Brain and React console (optional in-cluster PostgreSQL/Redis for local or test clusters)
+type: application
+version: 5.0.0
+appVersion: "5.0.0"
+kubeVersion: ">=1.27.0-0"

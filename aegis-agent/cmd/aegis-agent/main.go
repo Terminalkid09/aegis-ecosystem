@@ -15,10 +15,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
+	"time"
 
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/agent"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/config"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/identity"
+	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/repoint"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/telemetry"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/transport"
 )
@@ -26,13 +28,13 @@ import (
 var buildVersion = config.DefaultVersion
 
 var (
-	flagProfile string
-	flagMode    string
-	flagHome    string
-	flagConfig  string
-	flagOnce    bool
-	flagCheck   bool
-	flagVersion bool
+	flagProfile       string
+	flagMode          string
+	flagHome          string
+	flagConfig        string
+	flagOnce          bool
+	flagCheck         bool
+	flagVersion       bool
 	flagCleanupDecoys bool
 )
 
@@ -102,9 +104,19 @@ func runAgent(ctx context.Context, serviceMode bool) (err error) {
 		if cfg.EndpointEnabled() && !fileExists(cfg.TokenFile) {
 			fmt.Fprintf(os.Stderr, "warning: no token at %s, the agent enrolls on first start\n", cfg.TokenFile)
 		}
+		repointPending := false
+		if rec, ok, loadErr := repoint.LoadRecord(filepath.Join(cfg.AgentHome, repoint.PendingFile)); loadErr != nil {
+			return fmt.Errorf("repoint pending: %w", loadErr)
+		} else if ok {
+			if _, err := repoint.VerifyAndParse(rec.Payload, rec.Signature, cfg.ManifestPubKey, time.Now().UTC()); err != nil {
+				return fmt.Errorf("repoint pending: %w", err)
+			}
+			repointPending = true
+		}
 		fmt.Printf("profile=%s mode=%s sensor=%t endpoint=%t version=%s home=%s server=%s token=%s\n",
 			cfg.Profile, cfg.Mode, cfg.SensorEnabled(), cfg.EndpointEnabled(),
 			cfg.Version, cfg.AgentHome, cfg.ServerURL, cfg.TokenFile)
+		fmt.Printf("repoint_pending=%t\n", repointPending)
 		// G8: capabilities are printed, never omitted. A capability
 		// this build/platform cannot provide says "none" out loud.
 		probe := transport.New(nil)
@@ -225,7 +237,11 @@ func buildHTTPClient(cfg config.Config) (*http.Client, string, error) {
 	keyPath := filepath.Join(cfg.IdentityDir, "device.key")
 	certPath := filepath.Join(cfg.IdentityDir, "device.crt")
 	header := ""
-	if fileExists(certPath) || fileExists(keyPath) {
+	// A staged re-point replaces the old identity before enrolling on the new
+	// Brain. Do not present the old device certificate during that enrollment,
+	// matching a fresh host bootstrap.
+	hasPendingRepoint := fileExists(filepath.Join(cfg.AgentHome, repoint.PendingFile))
+	if !hasPendingRepoint && (fileExists(certPath) || fileExists(keyPath)) {
 		cert, err := tls.LoadX509KeyPair(certPath, keyPath)
 		if err != nil {
 			return nil, "", fmt.Errorf("identità client TLS: %w", err)

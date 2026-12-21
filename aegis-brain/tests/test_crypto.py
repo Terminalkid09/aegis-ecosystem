@@ -1,6 +1,5 @@
 import base64
 import os
-import pytest
 from app.core.crypto import generate_dek, encrypt_dek_with_kek, decrypt_dek_with_kek, encrypt_for_user, decrypt_for_user
 from app.core.config import settings
 

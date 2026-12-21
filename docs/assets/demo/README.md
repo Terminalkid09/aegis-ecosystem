@@ -1,0 +1,54 @@
+# Demo screenshots
+
+Captured on 2026-12-20 from the rebuilt current-branch stack
+(`aegis-helm-brain:5.0.0-local` + `aegis-helm-frontend:5.0.0-local`) with
+headless Chromium 1440x1000. The stack was a fresh PostgreSQL/Redis instance
+separate from `aegis-w3`. The screenshots contain no passwords or setup tokens.
+
+| File | Screen / state |
+|---|---|
+| `01-setup-token.png` | First-run setup form (one-time token, no default password) |
+| `10-login.png` | Normal login form with "Mantieni l'accesso su questo dispositivo (30 giorni)" |
+| `02-dashboard.png` | Security Dashboard after setup/login |
+| `03-honeytokens.png` | Honeytokens page, empty endpoint state before agent enrollment |
+| `03b-honeytokens-generated.png` | Honeytokens defense profile generated (5 decoys) for an enrolled test endpoint |
+| `04-capture-sessions.png` | Packet Capture page before an endpoint is enrolled |
+| `04b-capture-requested.png` | Packet Capture request created through the UI and listed |
+| `05-ocsf-export.png` | OCSF Export page with schema mapping and preview controls |
+| `06-kraken-standalone.png` | Kraken wrapper in Aegis-only mode (explicit not-enabled callout) |
+| `07-firewall-dns.png` | Firewall & DNS policy page with rule form, rules and flows |
+| `08-settings-account.png` | Settings: Account & Password section |
+| `09-settings-password-changed.png` | Password changed via the UI; other sessions/trusted devices revoked |
+| `11-login-remembered.png` | Logged in with the remember-me checkbox enabled |
+| `12-remember-restored.png` | Session restored silently after deleting the JWT cookie and keeping the 30-day remember cookie |
+
+## Kraken screenshots (live stack)
+
+Captured on 2026-12-21 from the running `aegis-w3` Kraken service through the
+Caddy origin (`https://aegis.local:18443/kraken/`) with headless Chromium at
+1440x1000. The browser session used the direct Kraken login; no settings or
+rules were changed. The running stack embeds an older Kraken build than the
+working tree (its login page does not yet show the first-run setup box), and
+the data is lab/red-team fixture data: source addresses appear as
+`::ffff:127.0.0.1` because of Docker Desktop, and report titles include
+`<script>alert(1)</script>` test strings shown escaped. No credentials appear.
+
+| File | Screen / state |
+|---|---|
+| `13-kraken-login.png` | Kraken standalone login page |
+| `14-kraken-dashboard.png` | Dashboard: activation state, attack totals, timeline and sensor distribution |
+| `15-kraken-events.png` | Attack Events table with sensor filter and JSON detail links |
+| `16-kraken-operations.png` | Operations: campaigns, sensors, lab runs, analysis jobs and samples tabs |
+| `17-kraken-plugins.png` | Plugin Manager with Slack Notifier and Threat Enricher |
+| `18-kraken-reports.png` | Professional Reports list and HTML/PDF actions |
+
+Recapture against a running stack with
+`frontend/scripts/capture-kraken-screenshots.mjs`; the exact environment
+variables are documented in [frontend/README.md](../../../frontend/README.md).
+
+Raw check output: `docs/benchmarks/5.0/raw/ui-live-check.txt`.
+
+Limits: desktop 1440x1000 only; no mobile/tablet capture; the empty state
+screenshots with no agents are intentional. The test used a dummy enrolled
+endpoint and did not upload a real pcap or execute decoy files on an endpoint.
+The full demo video/GIF and the rest of the Wave 8/9 demo assets remain open.

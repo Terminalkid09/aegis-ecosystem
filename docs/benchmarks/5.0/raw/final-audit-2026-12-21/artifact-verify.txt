@@ -1,0 +1,27 @@
+--- dist/aegis_5.0.0_amd64.deb
+-rwxrwxrwx 1 ilysm ilysm 526768 Dec 21 14:26 dist/aegis_5.0.0_amd64.deb
+aegis_5.0.0_amd64.deb: OK
+--- dist/kraken_5.0.0_amd64.deb
+-rwxrwxrwx 1 ilysm ilysm 370478 Dec 21 14:26 dist/kraken_5.0.0_amd64.deb
+kraken_5.0.0_amd64.deb: OK
+--- dist/aegis-suite_5.0.0_all.deb
+-rwxrwxrwx 1 ilysm ilysm 19492 Dec 21 14:26 dist/aegis-suite_5.0.0_all.deb
+aegis-suite_5.0.0_all.deb: OK
+--- dist/aegis-suite-5.0.0.tar.gz
+-rwxrwxrwx 1 ilysm ilysm 7222050 Dec 21 14:26 dist/aegis-suite-5.0.0.tar.gz
+aegis-suite-5.0.0.tar.gz: OK
+--- dist/aegis-cape-5.0.0.tar.gz
+-rwxrwxrwx 1 ilysm ilysm 7540 Dec 21 14:28 dist/aegis-cape-5.0.0.tar.gz
+aegis-cape-5.0.0.tar.gz: OK
+Package: aegis
+Version: 5.0.0
+Package: kraken
+Version: 5.0.0
+Package: aegis-suite
+Version: 5.0.0
+-rwxrwxrwx 1 ilysm ilysm 974848 Dec 21 14:26 dist/aegis-server-5.0.0-x64.msi
+aegis-server-5.0.0-x64.msi: OK
+-rwxrwxrwx 1 ilysm ilysm 765952 Dec 21 14:26 dist/kraken-server-5.0.0-x64.msi
+kraken-server-5.0.0-x64.msi: OK
+-rwxrwxrwx 1 ilysm ilysm 1351680 Dec 21 14:26 dist/aegis-suite-5.0.0-x64.msi
+aegis-suite-5.0.0-x64.msi: OK

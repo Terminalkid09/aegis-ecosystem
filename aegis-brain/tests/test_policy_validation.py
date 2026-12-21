@@ -3,7 +3,7 @@ import pytest
 from sqlalchemy import select
 
 from app.core.config import settings
-from app.models.policy import PolicyRule, PolicyRuleDevice, PolicyTransition
+from app.models.policy import PolicyRuleDevice, PolicyTransition
 from app.services.policy import service
 from app.services.policy.constants import PolicyError, PolicyStateError
 from app.services.policy.validation import validate_rule

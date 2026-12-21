@@ -1,0 +1,269 @@
+"""Explainable UEBA baseline engine (Wave 6).
+
+Statistical only: no black-box model and no automatic enforcement. Three
+signals are evaluated, all with declared cold-start and minimum samples:
+
+* host/process first-seen memory (new process after warm-up);
+* hourly login histogram per user (derived from PROCESS_CREATED sessions);
+* DNS/TCP per-minute rate baseline per host (median/MAD robust score).
+
+State lives in Redis so two Brain workers see the same baseline and a worker
+restart does not reset it. If Redis is unavailable the engine fails open
+(returns no alerts) instead of blocking ingestion.
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+import math
+from datetime import datetime, timezone
+from typing import Any
+
+import redis.asyncio as redis
+
+from app.core.severity import SEV_HIGH, SEV_MEDIUM
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_MIN_SAMPLES = 20
+DEFAULT_THRESHOLD = 3.5
+DEFAULT_COOLDOWN_S = 900
+DEFAULT_COLD_START_EVENTS = 50
+PROCESS_EVENT = "PROCESS_CREATED"
+AUTH_EVENTS = {"AUTH_LOGON", "AUTH_SUCCESS", "LOGIN_SUCCESS"}
+FLOW_EVENTS = {"NETWORK_FLOW", "NETWORK_CONNECTION"}
+_RATE_WINDOW = 180  # completed one-minute buckets kept per host/protocol
+
+
+def _key(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8", "replace")).hexdigest()[:24]
+
+
+def _utc(value: Any) -> datetime | None:
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def median(values: list[float]) -> float:
+    ordered = sorted(values)
+    n = len(ordered)
+    if n == 0:
+        raise ValueError("median of empty sequence")
+    mid = n // 2
+    if n % 2:
+        return float(ordered[mid])
+    return (float(ordered[mid - 1]) + float(ordered[mid])) / 2.0
+
+
+def robust_score(value: float, history: list[float]) -> tuple[float, float, float]:
+    """Median/MAD robust z-score. Returns (score, median, mad).
+
+    When MAD is zero, a value equal to the median scores 0; any other value is
+    strongly anomalous (score 10) rather than dividing by zero.
+    """
+    if not history:
+        return 0.0, 0.0, 0.0
+    med = median(history)
+    mad = median([abs(item - med) for item in history])
+    scale = 1.4826 * mad
+    if scale <= 0:
+        return (0.0 if value == med else 10.0), med, mad
+    return (value - med) / scale, med, mad
+
+
+def derive_login_session(event: Any) -> dict[str, Any]:
+    """U1: derive a login session from PROCESS_CREATED telemetry.
+
+    Identity is (host, user, session_id). Missing user or session_id marks the
+    record as degraded instead of inventing a value.
+    """
+    host = str(getattr(event, "hostname", None) or getattr(event, "agent_id", None) or "unknown")
+    user = str(getattr(event, "user", None) or "").strip()
+    session_id = str(getattr(event, "session_id", None) or "").strip()
+    ts = _utc(getattr(event, "timestamp", None))
+    quality = "ok" if user and session_id else "degraded"
+    return {
+        "host": host,
+        "user": user or None,
+        "session_id": session_id or None,
+        "first_seen": ts.isoformat() if ts else None,
+        "quality": quality,
+        "reason": None if quality == "ok" else "missing user or session_id",
+    }
+
+
+class UEBAEngine:
+    def __init__(
+        self,
+        client: Any = None,
+        min_samples: int = DEFAULT_MIN_SAMPLES,
+        threshold: float = DEFAULT_THRESHOLD,
+        cooldown_s: int = DEFAULT_COOLDOWN_S,
+        cold_start_events: int = DEFAULT_COLD_START_EVENTS,
+    ) -> None:
+        self._client = client
+        self.min_samples = min_samples
+        self.threshold = threshold
+        self.cooldown_s = cooldown_s
+        self.cold_start_events = cold_start_events
+
+    async def _redis(self):
+        if self._client is None:
+            from app.core.redis_utils import get_redis_url
+            self._client = redis.from_url(get_redis_url(), decode_responses=True)
+        return self._client
+
+    async def _cooldown_ok(self, rc: Any, name: str) -> bool:
+        try:
+            return bool(await rc.set(name, "1", nx=True, ex=self.cooldown_s))
+        except Exception:
+            return True
+
+    async def _new_process_alert(self, rc: Any, event: Any, host: str, ts: datetime) -> dict | None:
+        proc = str(getattr(event, "process_name", None) or "").strip().lower()[:255]
+        if not proc:
+            return None
+        host_part = _key(host.lower())
+        seen_key = f"ueba:proc:seen:{host_part}"
+        count_key = f"ueba:proc:events:{host_part}"
+        total = int(await rc.incr(count_key))
+        is_new = not bool(await rc.sismember(seen_key, proc))
+        if is_new:
+            await rc.sadd(seen_key, proc)
+        if not is_new or total <= self.cold_start_events:
+            return None
+        if not await self._cooldown_ok(rc, f"ueba:cool:proc:{host_part}"):
+            return None
+        known = max(0, int(await rc.scard(seen_key)) - 1)
+        return {
+            "kind": "new_process",
+            "severity": SEV_MEDIUM,
+            "description": f"UEBA: first-seen process '{proc}' on {host} after {total} events",
+            "observed": proc,
+            "score": None,
+            "baseline": {"known_processes": known, "host_events": total},
+            "window": "first-seen",
+            "cold_start_events": self.cold_start_events,
+            "source_events": [str(getattr(event, "event_id", None) or f"{host}:{ts.isoformat()}")],
+            "host": host,
+            "process_name": proc,
+        }
+
+    async def _login_hour_alert(self, rc: Any, event: Any, host: str, ts: datetime, user: str) -> dict | None:
+        user_part = _key(user.lower())
+        hist_key = f"ueba:login:hour:{user_part}"
+        hour = ts.hour
+        counts = await rc.hgetall(hist_key)
+        prior_total = sum(int(v or 0) for v in counts.values())
+        prior_hour = int(counts.get(str(hour), 0) or 0)
+        await rc.hincrby(hist_key, str(hour), 1)
+        if prior_total < self.min_samples or prior_hour > 0:
+            return None
+        if not await self._cooldown_ok(rc, f"ueba:cool:login:{user_part}:{hour}"):
+            return None
+        score = min(10.0, math.log2(prior_total + 1.0))
+        return {
+            "kind": "unusual_login_hour",
+            "severity": SEV_MEDIUM,
+            "description": (f"UEBA: login for '{user}' at {hour:02d}:00 UTC, an hour not seen "
+                            f"in {prior_total} previous sessions"),
+            "observed": {"hour_utc": hour},
+            "score": round(score, 2),
+            "baseline": {"hour_counts": {str(k): int(v) for k, v in sorted(counts.items())},
+                         "samples": prior_total},
+            "window": "hourly-histogram",
+            "source_events": [str(getattr(event, "event_id", None) or f"{host}:{ts.isoformat()}")],
+            "host": host,
+            "user": user,
+            "quality": derive_login_session(event).get("quality"),
+        }
+
+    async def _rate_alert(self, rc: Any, event: Any, host: str, ts: datetime, proto: str) -> dict | None:
+        host_part = _key(host.lower())
+        minute = int(ts.timestamp() // 60)
+        state_key = f"ueba:rate:{proto}:{host_part}:cur"
+        hist_key = f"ueba:rate:{proto}:{host_part}:hist"
+        prev_minute = await rc.hget(state_key, "minute")
+        if prev_minute is not None and str(prev_minute) != str(minute):
+            old_count = int(await rc.hget(state_key, "count") or 0)
+            await rc.lpush(hist_key, old_count)
+            await rc.ltrim(hist_key, 0, _RATE_WINDOW - 1)
+            await rc.hset(state_key, mapping={"minute": str(minute), "count": "0"})
+        elif prev_minute is None:
+            await rc.hset(state_key, mapping={"minute": str(minute), "count": "0"})
+        await rc.hincrby(state_key, "count", 1)
+        await rc.expire(state_key, 3600)
+        current = int(await rc.hget(state_key, "count") or 0)
+        raw_history = await rc.lrange(hist_key, 0, -1)
+        history = [float(v) for v in raw_history if str(v).replace(".", "", 1).isdigit()]
+        if len(history) < self.min_samples:
+            return None
+        score, med, mad = robust_score(float(current), history)
+        if score <= self.threshold:
+            return None
+        if not await self._cooldown_ok(rc, f"ueba:cool:rate:{proto}:{host_part}"):
+            return None
+        return {
+            "kind": f"{proto}_rate",
+            "severity": SEV_HIGH,
+            "description": (f"UEBA: {proto.upper()} rate {current}/min on {host} is anomalous "
+                            f"(baseline median {med:.1f}, score {score:.1f})"),
+            "observed": current,
+            "score": round(score, 2),
+            "baseline": {"median": med, "mad": mad, "samples": len(history)},
+            "window": "1m",
+            "source_events": [str(getattr(event, "event_id", None) or f"{host}:{ts.isoformat()}")],
+            "host": host,
+            "protocol": proto,
+        }
+
+    async def analyze_event(self, event: Any) -> list[dict]:
+        """Evaluate one event and return explainable UEBA alerts (never blocks)."""
+        ts = _utc(getattr(event, "timestamp", None))
+        if ts is None:
+            return []
+        event_type = str(getattr(event, "event_type", "") or "").upper()
+        host = str(getattr(event, "hostname", None) or getattr(event, "agent_id", None) or "unknown")
+        try:
+            rc = await self._redis()
+        except Exception:
+            return []
+        alerts: list[dict] = []
+        try:
+            if event_type == PROCESS_EVENT:
+                proc_alert = await self._new_process_alert(rc, event, host, ts)
+                if proc_alert:
+                    alerts.append(proc_alert)
+                user = str(getattr(event, "user", None) or "").strip()
+                if user:
+                    login_alert = await self._login_hour_alert(rc, event, host, ts, user)
+                    if login_alert:
+                        alerts.append(login_alert)
+            elif event_type in AUTH_EVENTS:
+                # Autenticazioni esplicite (es. AUTH_LOGON SIEM/LANL): stesso
+                # segnale login-hour, senza first-seen processo (non c'e' un
+                # processo da imparare).
+                user = str(getattr(event, "user", None) or "").strip()
+                if user:
+                    login_alert = await self._login_hour_alert(rc, event, host, ts, user)
+                    if login_alert:
+                        alerts.append(login_alert)
+            if event_type in FLOW_EVENTS or getattr(event, "dns_qname", None) or getattr(event, "dst_ip", None):
+                is_dns = (
+                    bool(getattr(event, "dns_qname", None))
+                    or str(getattr(event, "flow_proto", "") or "").lower() == "dns"
+                )
+                proto = "dns" if is_dns else "tcp"
+                rate_alert = await self._rate_alert(rc, event, host, ts, proto)
+                if rate_alert:
+                    alerts.append(rate_alert)
+        except Exception as exc:
+            logger.warning("UEBA evaluation skipped: %s", type(exc).__name__)
+            return alerts
+        return alerts
+
+
+ueba_engine = UEBAEngine()

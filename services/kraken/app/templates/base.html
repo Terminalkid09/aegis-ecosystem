@@ -21,6 +21,9 @@
         .nav-link:hover { background: color-mix(in srgb, var(--k-foreground) 10%, transparent); color: var(--k-foreground); }
         .nav-link.active { background: var(--k-primary); color: var(--k-primary-foreground); }
         .card { background: var(--k-card); border: 1px solid var(--k-border); border-radius: var(--k-radius-lg); padding: 1.25rem; color: var(--k-foreground); }
+        .btn-primary { background: var(--k-primary); color: var(--k-primary-foreground); border-radius: var(--k-radius-md); padding: .5rem .875rem; font-weight: 500; }
+        .btn-secondary { background: transparent; color: var(--k-foreground); border: 1px solid var(--k-border); border-radius: var(--k-radius-md); padding: .5rem .875rem; font-weight: 500; }
+        .btn-primary:disabled, .btn-secondary:disabled { opacity: .5; cursor: not-allowed; }
     </style>
 </head>
 <body class="bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-100 min-h-screen flex">
@@ -69,6 +72,13 @@
                           d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
                 </svg>
                 Reports
+            </a>
+            <a href="account" class="nav-link {% if active_page == 'account' %}active{% endif %}">
+                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
+                </svg>
+                Account
             </a>
             <a href="api/docs" target="_blank" class="nav-link">
                 <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">

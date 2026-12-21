@@ -1,0 +1,134 @@
+{
+  "format": "aegis-ueba-jsonl-v1",
+  "generated_at": "2026-12-20T12:15:48.505082Z",
+  "source": "lanl-cyber1:auth+proc+flows+dns+redteam",
+  "output": "lanl-cyber1-ueba.jsonl",
+  "sha256": "6c3bbdc42191427eee3a1ebec9f7475ee215fe05bbb8f6182bf90f2a4d0f1b3d",
+  "rows": 20889,
+  "labels": {
+    "benign": 19165,
+    "malicious": 1724
+  },
+  "kinds": {
+    "PROCESS_CREATED": 7588,
+    "NETWORK_FLOW": 3622,
+    "AUTH_LOGON": 9679
+  },
+  "hosts": 6024,
+  "users": 8506,
+  "sources": {
+    "auth": {
+      "input_file": "lanl-auth-ueba.jsonl",
+      "output_file": "lanl-auth-ueba.jsonl",
+      "sha256": "0189970fea6812c6baf1ed0c2628689985416deae056b51ae6ee313957b913c6",
+      "rule": "official redteam exact (time, user, src_host, dst_host) tuple; existing auth scan",
+      "source_manifest": "lanl-auth-ueba.manifest.json",
+      "rows": 9679,
+      "labels": {
+        "benign": 8978,
+        "malicious": 701
+      }
+    },
+    "proc": {
+      "source": "proc",
+      "input_file": "proc.txt.gz",
+      "output_file": "lanl-proc-selected.tsv",
+      "sha256": "c9a98e3e7a5f76c2c772d88ff9cf27193f7946c35e18d2a05475898934533c21",
+      "raw_lines": 426045096,
+      "malformed_lines": 0,
+      "selected_malicious": 1289,
+      "selected_benign": 8520,
+      "sample_rate": 50000,
+      "window_s": 60,
+      "rule": "host == redteam source_host and |dt| <= 60 s",
+      "input_sha256": "c9a98e3e7a5f76c2c772d88ff9cf27193f7946c35e18d2a05475898934533c21",
+      "mapped_rows": 7588,
+      "mapped_labels": {
+        "benign": 6772,
+        "malicious": 816
+      },
+      "source_manifest": "lanl-proc-ueba.manifest.json"
+    },
+    "flows": {
+      "source": "flows",
+      "input_file": "flows.txt.gz",
+      "output_file": "lanl-flows-selected.tsv",
+      "sha256": "7d8b4eda5d248075a3a29632d0a62b9b0603eb6db1930fa0158bafbd0614d8ed",
+      "raw_lines": 129977412,
+      "malformed_lines": 0,
+      "selected_malicious": 193,
+      "selected_benign": 2599,
+      "sample_rate": 50000,
+      "window_s": 60,
+      "rule": "(src_host, dst_host) == redteam (src, dst) and |dt| <= 60 s",
+      "input_sha256": "7d8b4eda5d248075a3a29632d0a62b9b0603eb6db1930fa0158bafbd0614d8ed",
+      "mapped_rows": 2792,
+      "mapped_labels": {
+        "benign": 2599,
+        "malicious": 193
+      },
+      "source_manifest": "lanl-flows-ueba.manifest.json"
+    },
+    "dns": {
+      "source": "dns",
+      "input_file": "dns.txt.gz",
+      "output_file": "lanl-dns-selected.tsv",
+      "sha256": "846c17904c6786b83cb4eb0454ef9fd81fbd0b973fe84d3f1e4920424034b7c1",
+      "raw_lines": 40821591,
+      "malformed_lines": 0,
+      "selected_malicious": 14,
+      "selected_benign": 816,
+      "sample_rate": 50000,
+      "window_s": 300,
+      "rule": "src_host == redteam source_host and |dt| <= 300 s",
+      "input_sha256": "846c17904c6786b83cb4eb0454ef9fd81fbd0b973fe84d3f1e4920424034b7c1",
+      "mapped_rows": 830,
+      "mapped_labels": {
+        "benign": 816,
+        "malicious": 14
+      },
+      "source_manifest": "lanl-dns-ueba.manifest.json"
+    }
+  },
+  "rules": {
+    "auth": "official redteam exact (time, user, src_host, dst_host) tuple; existing auth scan",
+    "proc": "host == redteam source_host and |dt| <= 60 s",
+    "flows": "(src_host, dst_host) == redteam (src, dst) and |dt| <= 60 s",
+    "dns": "src_host == redteam source_host and |dt| <= 300 s"
+  },
+  "windows_s": {
+    "proc": 60,
+    "flows": 60,
+    "dns": 300
+  },
+  "sample_rate": 50000,
+  "note": "Auth labels are official LANL redteam exact tuples; proc/flows/dns labels are derived from redteam source host/pair and time windows, not official row-level ground truth. Benign rows are a deterministic 1:N sample of raw lines, not a certified negative set. 1:50,000 sampling invalidates minute-rate baselines; results are public-dataset diagnostic only.",
+  "provenance": {
+    "dataset": "LANL Comprehensive Multi-Source Cyber-Security Events (cyber1)",
+    "doi": "10.17021/1179829",
+    "license": "CC0",
+    "anchor_utc": "2015-01-01T00:00:00Z",
+    "redteam_file": "redteam.txt.gz",
+    "redteam_sha256": "606635837c684ad11e464075ecf97bc5df325ff7d7f64614d2d8c8af18051669",
+    "source_archives": {
+      "proc": {
+        "file": "proc.txt.gz",
+        "sha256": "af82f47ebf3ffc6dc392a01f890caa6157a5c7581a2cf0b1821801347f293ae4"
+      },
+      "flows": {
+        "file": "flows.txt.gz",
+        "sha256": "60e0cfeae74f820e7dad42a06291941bd329b547439f12705435927278082f98"
+      },
+      "dns": {
+        "file": "dns.txt.gz",
+        "sha256": "3e1cb718baa6be7af7bd376324285be45d99ee2563d22bc4abf023572120cab9"
+      }
+    },
+    "auth_corpus_sha256": "0189970fea6812c6baf1ed0c2628689985416deae056b51ae6ee313957b913c6",
+    "per_source_selected_tsv": {
+      "proc": "lanl-proc-selected.tsv",
+      "flows": "lanl-flows-selected.tsv",
+      "dns": "lanl-dns-selected.tsv"
+    }
+  }
+}

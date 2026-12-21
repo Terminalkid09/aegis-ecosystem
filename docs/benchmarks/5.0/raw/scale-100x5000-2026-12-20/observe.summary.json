@@ -1,0 +1,188 @@
+{
+  "schema": "aegis-scale-observe-v1",
+  "started_at": "2026-12-20T13:09:51.112491+00:00",
+  "finished_at": "2026-12-20T14:10:54.941760+00:00",
+  "samples": 245,
+  "preflight": {
+    "pg_stat_statements": {
+      "available": true,
+      "status": "available"
+    },
+    "postgres_source": "configured",
+    "redis_source": "configured"
+  },
+  "availability": {
+    "brain": 245,
+    "docker": 245,
+    "postgres": 245,
+    "redis": 245
+  },
+  "health_failures": 0,
+  "source_errors": [],
+  "brain": {
+    "samples": 245,
+    "health_failures": 0,
+    "lost_delta": 0.0,
+    "received_delta": 17642380.0,
+    "accepted_delta": 17643080.0,
+    "dropped_delta": null,
+    "duplicate_delta": null,
+    "queue_depth_min": 0.0,
+    "queue_depth_max": 0.0,
+    "queue_depth_last": 0.0,
+    "mean_ingest_latency_ms_delta": null
+  },
+  "containers": {
+    "aegis-brain": {
+      "samples": 245,
+      "cpu_pct_max": 695.79,
+      "cpu_pct_mean": 466.983,
+      "cpu_pct_last": 7.73,
+      "mem_bytes_first": 1010827264,
+      "mem_bytes_max": 1236950581,
+      "mem_bytes_last": 1236950581,
+      "mem_growth_bytes": 226123317,
+      "net_rx_bytes_delta": 11799763000,
+      "net_tx_bytes_delta": 10499730000,
+      "block_read_bytes_delta": 4910000,
+      "block_write_bytes_delta": 261730000,
+      "pids_max": 44
+    },
+    "aegis-postgres": {
+      "samples": 245,
+      "cpu_pct_max": 143.31,
+      "cpu_pct_mean": 74.758,
+      "cpu_pct_last": 0.5,
+      "mem_bytes_first": 209505484,
+      "mem_bytes_max": 1189705940,
+      "mem_bytes_last": 589404569,
+      "mem_growth_bytes": 379899085,
+      "net_rx_bytes_delta": 3707000000,
+      "net_tx_bytes_delta": 1244700000,
+      "block_read_bytes_delta": 1006000000,
+      "block_write_bytes_delta": 19773000000,
+      "pids_max": 126
+    },
+    "aegis-redis": {
+      "samples": 245,
+      "cpu_pct_max": 114.41,
+      "cpu_pct_mean": 54.539,
+      "cpu_pct_last": 4.45,
+      "mem_bytes_first": 3796893,
+      "mem_bytes_max": 3410204033,
+      "mem_bytes_last": 3409130291,
+      "mem_growth_bytes": 3405333398,
+      "net_rx_bytes_delta": 6149964300,
+      "net_tx_bytes_delta": 5149969400,
+      "block_read_bytes_delta": 17600000,
+      "block_write_bytes_delta": 5239991811,
+      "pids_max": 6
+    },
+    "aegis-caddy": {
+      "samples": 245,
+      "cpu_pct_max": 54.61,
+      "cpu_pct_mean": 28.962,
+      "cpu_pct_last": 0.0,
+      "mem_bytes_first": 61991813,
+      "mem_bytes_max": 78192312,
+      "mem_bytes_last": 36658216,
+      "mem_growth_bytes": -25333597,
+      "net_rx_bytes_delta": 5926000000,
+      "net_tx_bytes_delta": 6070000000,
+      "block_read_bytes_delta": 200000,
+      "block_write_bytes_delta": 0,
+      "pids_max": 14
+    },
+    "aegis-frontend": {
+      "samples": 245,
+      "cpu_pct_max": 0.0,
+      "cpu_pct_mean": 0.0,
+      "cpu_pct_last": 0.0,
+      "mem_bytes_first": 14428405,
+      "mem_bytes_max": 14533263,
+      "mem_bytes_last": 7454326,
+      "mem_growth_bytes": -6974079,
+      "net_rx_bytes_delta": 210,
+      "net_tx_bytes_delta": 0,
+      "block_read_bytes_delta": 0,
+      "block_write_bytes_delta": 0,
+      "pids_max": 9
+    },
+    "aegis-dnsmasq": {
+      "samples": 245,
+      "cpu_pct_max": 10.35,
+      "cpu_pct_mean": 0.261,
+      "cpu_pct_last": 0.0,
+      "mem_bytes_first": 2466250,
+      "mem_bytes_max": 3068133,
+      "mem_bytes_last": 1736441,
+      "mem_growth_bytes": -729809,
+      "net_rx_bytes_delta": 420,
+      "net_tx_bytes_delta": 0,
+      "block_read_bytes_delta": 0,
+      "block_write_bytes_delta": 0,
+      "pids_max": 4
+    }
+  },
+  "postgres": {
+    "samples": 245,
+    "size_bytes_first": 10877975,
+    "size_bytes_last": 3142229015,
+    "size_bytes_delta": 3131351040,
+    "connections_max": 121,
+    "active_max": 16,
+    "idle_in_transaction_max": 65,
+    "lock_waiters_max": 1,
+    "xact_commit_delta": 888685,
+    "xact_rollback_delta": 890868,
+    "blks_read_delta": 622842,
+    "blks_hit_delta": 212918466,
+    "blk_read_time_ms_delta": 0,
+    "blk_write_time_ms_delta": 0,
+    "tup_inserted_delta": 17693658,
+    "tup_updated_delta": 13180,
+    "tup_deleted_delta": 258,
+    "temp_bytes_delta": 0,
+    "deadlocks_delta": 0,
+    "pg_stat_statements_top": null
+  },
+  "redis": {
+    "samples": 245,
+    "used_memory_bytes_first": 1346048,
+    "used_memory_bytes_last": 3356574720,
+    "used_memory_bytes_max": 3357841616,
+    "used_memory_rss_bytes_max": 3404271616,
+    "used_memory_peak_bytes_max": 3359274160,
+    "maxmemory_bytes": 0,
+    "fragmentation_ratio_max": 6.62,
+    "connected_clients_max": 330,
+    "blocked_clients_max": 8,
+    "evicted_keys_delta": 0,
+    "expired_keys_delta": 5900,
+    "keyspace_hits_delta": 3520500,
+    "keyspace_misses_delta": 12932,
+    "dbsize_first": 0,
+    "dbsize_last": 17693700
+  },
+  "disk": {
+    "/": {
+      "first_bytes": 281514275251447,
+      "last_bytes": 282288702576011,
+      "growth_bytes": 774427324564
+    },
+    "/var/lib/docker/volumes/aegis_postgres_data/_data": {
+      "first_bytes": 370044961,
+      "last_bytes": 4223086625,
+      "growth_bytes": 3853041664
+    },
+    "/var/lib/docker/volumes/aegis_redis_data/_data": {
+      "first_bytes": 177,
+      "last_bytes": 5224304474,
+      "growth_bytes": 5224304297
+    }
+  },
+  "spool_bytes_max": null,
+  "spool_bytes_last": null,
+  "out": "/opt/aegis/raw/observe.jsonl",
+  "interrupted": false
+}

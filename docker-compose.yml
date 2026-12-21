@@ -12,13 +12,16 @@ services:
       POSTGRES_DB:       ${POSTGRES_DB:-aegis}
       POSTGRES_USER:     ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+    # Con più worker Brain i pool SQL si sommano: default 300 evita il
+    # "too many clients" già osservato con 4 worker sul default 100.
+    command: ["postgres", "-c", "max_connections=${AEGIS_POSTGRES_MAX_CONNECTIONS:-300}"]
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postgres} -d $${POSTGRES_DB:-aegis}"]
-      interval: 5s
+      interval: 15s
       timeout: 5s
       retries: 5
 
@@ -31,7 +34,11 @@ services:
     pids_limit: ${AEGIS_REDIS_PIDS:-200}
     security_opt:
       - no-new-privileges:true
-    command: ["sh", "-c", "redis-server --appendonly yes --requirepass \"$${REDIS_PASSWORD}\""]
+    # RDB snapshot ogni 60 s con >10k chiavi dedup causava pause di ~3 s e
+    # cali di throughput al minuto: persistenza solo AOF (everysec). Per il
+    # gate 100x5000 alzare AEGIS_REDIS_MEM_LIMIT (circa 3 GB per 60 min di
+    # dedup TTL 86400s) e, se serve, il rewrite AOF minimo.
+    command: ["sh", "-c", "exec redis-server --appendonly yes --save \"\" --hz ${AEGIS_REDIS_HZ:-10} --auto-aof-rewrite-min-size ${AEGIS_REDIS_AOF_REWRITE_MIN_SIZE:-64mb} --auto-aof-rewrite-percentage ${AEGIS_REDIS_AOF_REWRITE_PERCENTAGE:-100} --requirepass \"$${REDIS_PASSWORD}\""]
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
     ports:
@@ -40,7 +47,7 @@ services:
       - redis_data:/data
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep PONG"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
       retries: 5
 
@@ -71,7 +78,12 @@ services:
     pids_limit: ${AEGIS_BRAIN_PIDS:-300}
     security_opt:
       - no-new-privileges:true
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "${BRAIN_WORKERS:-2}"]
+    # Default 1 worker keeps the single-host footprint light; per il carico
+    # 100x5000: BRAIN_WORKERS=8, AEGIS_BRAIN_CPUS=8, AEGIS_BRAIN_MEM_LIMIT=2g,
+    # AEGIS_DB_POOL_SIZE=14, AEGIS_DB_MAX_OVERFLOW=8,
+    # AEGIS_POSTGRES_MAX_CONNECTIONS=300, AEGIS_POSTGRES_MEM_LIMIT=6g,
+    # AEGIS_REDIS_MEM_LIMIT=4g (vedi docs/benchmarks/5.0/scale-100x5000.md).
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "${BRAIN_WORKERS:-1}"]
     ports:
       - "127.0.0.1:${BRAIN_PORT_EXTERNAL:-8000}:8000"
       - "127.0.0.1:${SYSLOG_PORT_EXTERNAL:-5514}:${SYSLOG_PORT:-5514}/udp"
@@ -104,8 +116,14 @@ services:
       # tiene i contatori in memoria e la scrape vede solo il worker che
       # risponde. L'entrypoint lo svuota a ogni avvio del container.
       PROMETHEUS_MULTIPROC_DIR: ${PROMETHEUS_MULTIPROC_DIR:-/tmp/prometheus}
+      # Cap glibc malloc arenas to keep idle RSS bounded without changing workers.
+      MALLOC_ARENA_MAX: ${AEGIS_MALLOC_ARENA_MAX:-2}
       VIRUSTOTAL_API_KEY: ${VIRUSTOTAL_API_KEY:-}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set}
+      DB_POOL_SIZE: ${AEGIS_DB_POOL_SIZE:-30}
+      DB_MAX_OVERFLOW: ${AEGIS_DB_MAX_OVERFLOW:-50}
+      DB_POOL_TIMEOUT: ${AEGIS_DB_POOL_TIMEOUT:-60}
+      DB_POOL_RECYCLE: ${AEGIS_DB_POOL_RECYCLE:-300}
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set}@aegis-redis:6379
       REDIS_HOST: aegis-redis
       REDIS_PORT: 6379
@@ -146,6 +164,7 @@ services:
       AI_PROVIDER: ${AI_PROVIDER:-auto}
       AI_MODEL: ${AI_MODEL:-}
       AI_AUTOMATIC_ENRICH: ${AI_AUTOMATIC_ENRICH:-false}
+      AI_CONTEXT_MAX_CHARS: ${AI_CONTEXT_MAX_CHARS:-12000}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -163,6 +182,7 @@ services:
       # Kraken vertical: disabled unless the operator opts in. The ingest path
       # still requires its own API key + HMAC secret; SSO uses a dedicated key.
       KRAKEN_INGEST_ENABLED: ${KRAKEN_INGEST_ENABLED:-false}
+      KRAKEN_INGEST_KEY: ${KRAKEN_INGEST_KEY:-}
       KRAKEN_INGEST_SECRET: ${KRAKEN_INGEST_SECRET:-}
       KRAKEN_INGEST_MAX_BYTES: ${KRAKEN_INGEST_MAX_BYTES:-1048576}
       KRAKEN_INGEST_MAX_EVENTS: ${KRAKEN_INGEST_MAX_EVENTS:-500}
@@ -191,6 +211,7 @@ services:
       SYSLOG_BIND: 0.0.0.0
       SYSLOG_PORT: ${SYSLOG_PORT:-5514}
       SYSLOG_TCP_ENABLED: ${SYSLOG_TCP_ENABLED:-true}
+      SYSLOG_RATE_LIMIT_PER_MIN: ${SYSLOG_RATE_LIMIT_PER_MIN:-600}
       # WS-N network policy: firewall + DNS sinkhole settings (C8).
       POLICY_PROTECTED_CIDRS: ${POLICY_PROTECTED_CIDRS:-127.0.0.0/8,::1/128}
       POLICY_SHARED_INFRA_CIDRS: ${POLICY_SHARED_INFRA_CIDRS:-8.8.8.0/24,8.8.4.0/24,1.1.1.0/24,1.0.0.0/24,9.9.9.0/24,208.67.222.0/24,151.101.0.0/16,104.16.0.0/13,2606:4700::/32,2001:4860:4860::/48}
@@ -202,6 +223,8 @@ services:
       HONEYTOKEN_CONTAIN_BUDGET_PER_HOUR: ${HONEYTOKEN_CONTAIN_BUDGET_PER_HOUR:-3}
       HONEYTOKEN_LOGON_WINDOW_S: ${HONEYTOKEN_LOGON_WINDOW_S:-300}
       HONEYTOKEN_SCANNER_PROCESSES: ${HONEYTOKEN_SCANNER_PROCESSES:-msmpeng.exe,searchindexer.exe,backup-agent,veeamagent.exe}
+      HONEYTOKEN_ORG_DOMAIN: ${HONEYTOKEN_ORG_DOMAIN:-}
+      HONEYTOKEN_DEFAULT_MODE: ${HONEYTOKEN_DEFAULT_MODE:-defense}
       POLICY_PFSENSE_URL: ${POLICY_PFSENSE_URL:-}
       POLICY_PFSENSE_API_KEY: ${POLICY_PFSENSE_API_KEY:-}
       POLICY_PFSENSE_TIMEOUT_S: ${POLICY_PFSENSE_TIMEOUT_S:-5}
@@ -238,7 +261,7 @@ services:
       - aegis_shared
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8000/ || exit 1"]
-      interval: 10s
+      interval: 30s
       timeout: 10s
       retries: 5
 
@@ -309,7 +332,7 @@ services:
       - aegis_shared
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2019/config/ || exit 1"]
-      interval: 10s
+      interval: 30s
       timeout: 10s
       retries: 5
 
@@ -337,7 +360,7 @@ services:
       - kraken_internal
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U kraken -d krakendb"]
-      interval: 5s
+      interval: 15s
       timeout: 5s
       retries: 10
 
@@ -351,14 +374,14 @@ services:
     pids_limit: ${AEGIS_KRAKEN_REDIS_PIDS:-100}
     security_opt:
       - no-new-privileges:true
-    command: ["sh", "-c", "redis-server --requirepass \"$${KRAKEN_REDIS_PASSWORD}\""]
+    command: ["sh", "-c", "redis-server --hz 2 --requirepass \"$${KRAKEN_REDIS_PASSWORD}\""]
     environment:
       KRAKEN_REDIS_PASSWORD: ${KRAKEN_REDIS_PASSWORD:?KRAKEN_REDIS_PASSWORD must be set for the kraken profile}
     networks:
       - kraken_internal
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a \"$${KRAKEN_REDIS_PASSWORD}\" ping | grep PONG"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
       retries: 10
 
@@ -383,6 +406,44 @@ services:
     command: ["sh", "-c", "mkdir -p /data/malware /data/logs && chown -R 1000:1000 /data"]
     volumes:
       - kraken_data:/data
+
+  # Single small lifecycle controller for optional Kraken components. It is
+  # core-only-by-default: sensors, RDP and broker are created but stay stopped
+  # until an admin activates them from the Kraken UI/API.
+  aegis-kraken-control:
+    build:
+      context: ./services/kraken
+      dockerfile: Dockerfile.control
+    image: aegis-kraken-control:local
+    container_name: aegis-kraken-control
+    restart: unless-stopped
+    profiles: ["kraken"]
+    mem_limit: ${AEGIS_KRAKEN_CONTROL_MEM_LIMIT:-128m}
+    cpus: "${AEGIS_KRAKEN_CONTROL_CPUS:-0.15}"
+    pids_limit: ${AEGIS_KRAKEN_CONTROL_PIDS:-64}
+    group_add:
+      - "${DOCKER_GID:-0}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      INTERNAL_API_KEY: ${KRAKEN_INTERNAL_API_KEY:?KRAKEN_INTERNAL_API_KEY must be set for the kraken profile}
+      MALLOC_ARENA_MAX: ${AEGIS_MALLOC_ARENA_MAX:-2}
+      KRAKEN_SANDBOX_MAX_CONCURRENT: ${SANDBOX_MAX_CONCURRENT:-20}
+      KRAKEN_SENSORS_CONTAINER: ${KRAKEN_SENSORS_CONTAINER:-aegis-kraken-sensors}
+      KRAKEN_RDP_CONTAINER: ${KRAKEN_RDP_CONTAINER:-aegis-kraken-rdp}
+      KRAKEN_BROKER_CONTAINER: ${KRAKEN_BROKER_CONTAINER:-aegis-kraken-broker}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - kraken_internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1',8200),2); s.sendall(b'GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n'); d=s.recv(64); s.close(); assert b' 200 ' in d"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
 
   aegis-kraken-broker:
     build:
@@ -444,6 +505,8 @@ services:
       - "127.0.0.1:${KRAKEN_PORT_EXTERNAL:-8001}:8000"
     environment:
       DEBUG: "false"
+      MALLOC_ARENA_MAX: ${AEGIS_MALLOC_ARENA_MAX:-2}
+      KRAKEN_WORKERS: ${KRAKEN_WORKERS:-1}
       PUBLIC_BASE_PATH: /kraken
       DESIGN_TOKENS_PATH: /app/design-tokens.json
       SECRET_KEY: ${KRAKEN_SECRET_KEY:?KRAKEN_SECRET_KEY must be set for the kraken profile}
@@ -456,6 +519,7 @@ services:
       KRAKEN_SSO_SECRET: ${KRAKEN_SSO_SECRET:?KRAKEN_SSO_SECRET must be set for the kraken profile}
       SANDBOX_BROKER_URL: http://aegis-kraken-broker:8100
       SANDBOX_BROKER_TOKEN: ${SANDBOX_BROKER_TOKEN:?SANDBOX_BROKER_TOKEN must be set for the kraken profile}
+      KRAKEN_ACTIVATION_URL: http://aegis-kraken-control:8200
       SENSOR_CONFIG_SIGNING_KEY: ${KRAKEN_SENSOR_CONFIG_SIGNING_KEY:-}
       FILE_ANALYSIS_ENABLED: ${KRAKEN_FILE_ANALYSIS_ENABLED:-true}
       FILE_ANALYSIS_MAX_BYTES: ${KRAKEN_FILE_ANALYSIS_MAX_BYTES:-67108864}
@@ -471,9 +535,14 @@ services:
       OBJECT_STORE_S3_REGION: ${KRAKEN_OBJECT_STORE_S3_REGION:-}
       OBJECT_STORE_S3_USE_SSL: ${KRAKEN_OBJECT_STORE_S3_USE_SSL:-true}
       DETONATION_ENABLED: ${KRAKEN_DETONATION_ENABLED:-false}
+      DETONATION_PROVIDER: ${KRAKEN_DETONATION_PROVIDER:-http}
       DETONATION_URL: ${KRAKEN_DETONATION_URL:-}
       DETONATION_TOKEN: ${KRAKEN_DETONATION_TOKEN:-}
       DETONATION_TIMEOUT_S: ${KRAKEN_DETONATION_TIMEOUT_S:-120}
+      CAPE_URL: ${KRAKEN_CAPE_URL:-}
+      CAPE_API_TOKEN: ${KRAKEN_CAPE_API_TOKEN:-}
+      CAPE_MACHINE: ${KRAKEN_CAPE_MACHINE:-}
+      CAPE_POLL_INTERVAL_S: ${KRAKEN_CAPE_POLL_INTERVAL_S:-5}
       MALWARE_RETENTION_DAYS: ${MALWARE_RETENTION_DAYS:-30}
       MALWARE_MAX_TOTAL_BYTES: ${MALWARE_MAX_TOTAL_BYTES:-5368709120}
       CORS_ORIGINS: ${ALLOWED_ORIGINS:-https://${AEGIS_DOMAIN:-aegis.local},http://localhost:3000}
@@ -498,7 +567,7 @@ services:
         condition: service_healthy
       aegis-kraken-redis:
         condition: service_healthy
-      aegis-kraken-broker:
+      aegis-kraken-control:
         condition: service_healthy
     networks:
       - default
@@ -506,7 +575,7 @@ services:
       - aegis_shared
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
-      interval: 15s
+      interval: 30s
       timeout: 10s
       retries: 5
       start_period: 20s

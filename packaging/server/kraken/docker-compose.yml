@@ -23,7 +23,7 @@ services:
       - kraken_internal
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U kraken -d krakendb"]
-      interval: 5s
+      interval: 15s
       timeout: 5s
       retries: 10
 
@@ -36,14 +36,14 @@ services:
     pids_limit: ${AEGIS_KRAKEN_REDIS_PIDS:-100}
     security_opt:
       - no-new-privileges:true
-    command: ["sh", "-c", "redis-server --requirepass \"$${KRAKEN_REDIS_PASSWORD}\""]
+    command: ["sh", "-c", "redis-server --hz 2 --requirepass \"$${KRAKEN_REDIS_PASSWORD}\""]
     environment:
       KRAKEN_REDIS_PASSWORD: ${KRAKEN_REDIS_PASSWORD:?KRAKEN_REDIS_PASSWORD must be set}
     networks:
       - kraken_internal
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a \"$${KRAKEN_REDIS_PASSWORD}\" ping | grep PONG"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
       retries: 10
 
@@ -104,6 +104,42 @@ services:
       retries: 3
       start_period: 10s
 
+  # Core-only-by-default lifecycle controller. Optional sensors, RDP and
+  # broker containers are created stopped and activated by an admin later.
+  aegis-kraken-control:
+    build:
+      context: ./services/kraken
+      dockerfile: Dockerfile.control
+    image: aegis-kraken-control:local
+    container_name: aegis-kraken-control
+    restart: unless-stopped
+    mem_limit: ${AEGIS_KRAKEN_CONTROL_MEM_LIMIT:-128m}
+    cpus: "${AEGIS_KRAKEN_CONTROL_CPUS:-0.15}"
+    pids_limit: ${AEGIS_KRAKEN_CONTROL_PIDS:-64}
+    group_add:
+      - "${DOCKER_GID:-0}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      INTERNAL_API_KEY: ${KRAKEN_INTERNAL_API_KEY:?KRAKEN_INTERNAL_API_KEY must be set}
+      MALLOC_ARENA_MAX: ${AEGIS_MALLOC_ARENA_MAX:-2}
+      KRAKEN_SANDBOX_MAX_CONCURRENT: ${SANDBOX_MAX_CONCURRENT:-20}
+      KRAKEN_SENSORS_CONTAINER: ${KRAKEN_SENSORS_CONTAINER:-aegis-kraken-sensors}
+      KRAKEN_RDP_CONTAINER: ${KRAKEN_RDP_CONTAINER:-aegis-kraken-rdp}
+      KRAKEN_BROKER_CONTAINER: ${KRAKEN_BROKER_CONTAINER:-aegis-kraken-broker}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - kraken_internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1',8200),2); s.sendall(b'GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n'); d=s.recv(64); s.close(); assert b' 200 ' in d"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
   aegis-kraken:
     build:
       context: ./services/kraken
@@ -124,6 +160,8 @@ services:
       - "127.0.0.1:${KRAKEN_PORT_EXTERNAL:-8001}:8000"
     environment:
       DEBUG: "false"
+      MALLOC_ARENA_MAX: ${AEGIS_MALLOC_ARENA_MAX:-2}
+      KRAKEN_WORKERS: ${KRAKEN_WORKERS:-1}
       PUBLIC_BASE_PATH: ${KRAKEN_PUBLIC_BASE_PATH:-}
       SECRET_KEY: ${KRAKEN_SECRET_KEY:?KRAKEN_SECRET_KEY must be set}
       INTERNAL_API_KEY: ${KRAKEN_INTERNAL_API_KEY:?KRAKEN_INTERNAL_API_KEY must be set}
@@ -135,6 +173,7 @@ services:
       KRAKEN_SSO_SECRET: ${KRAKEN_SSO_SECRET:?KRAKEN_SSO_SECRET must be set}
       SANDBOX_BROKER_URL: http://aegis-kraken-broker:8100
       SANDBOX_BROKER_TOKEN: ${SANDBOX_BROKER_TOKEN:?SANDBOX_BROKER_TOKEN must be set}
+      KRAKEN_ACTIVATION_URL: http://aegis-kraken-control:8200
       SENSOR_CONFIG_SIGNING_KEY: ${KRAKEN_SENSOR_CONFIG_SIGNING_KEY:-}
       FILE_ANALYSIS_ENABLED: ${KRAKEN_FILE_ANALYSIS_ENABLED:-true}
       FILE_ANALYSIS_MAX_BYTES: ${KRAKEN_FILE_ANALYSIS_MAX_BYTES:-67108864}
@@ -143,8 +182,14 @@ services:
       FILE_ANALYSIS_POLL_INTERVAL_S: ${KRAKEN_FILE_ANALYSIS_POLL_INTERVAL_S:-1}
       OBJECT_STORE_BACKEND: ${KRAKEN_OBJECT_STORE_BACKEND:-local}
       DETONATION_ENABLED: ${KRAKEN_DETONATION_ENABLED:-false}
+      DETONATION_PROVIDER: ${KRAKEN_DETONATION_PROVIDER:-http}
       DETONATION_URL: ${KRAKEN_DETONATION_URL:-}
       DETONATION_TOKEN: ${KRAKEN_DETONATION_TOKEN:-}
+      DETONATION_TIMEOUT_S: ${KRAKEN_DETONATION_TIMEOUT_S:-120}
+      CAPE_URL: ${KRAKEN_CAPE_URL:-}
+      CAPE_API_TOKEN: ${KRAKEN_CAPE_API_TOKEN:-}
+      CAPE_MACHINE: ${KRAKEN_CAPE_MACHINE:-}
+      CAPE_POLL_INTERVAL_S: ${KRAKEN_CAPE_POLL_INTERVAL_S:-5}
       MALWARE_RETENTION_DAYS: ${MALWARE_RETENTION_DAYS:-30}
       MALWARE_MAX_TOTAL_BYTES: ${MALWARE_MAX_TOTAL_BYTES:-5368709120}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:${KRAKEN_PORT_EXTERNAL:-8001}}
@@ -162,7 +207,7 @@ services:
         condition: service_healthy
       aegis-kraken-redis:
         condition: service_healthy
-      aegis-kraken-broker:
+      aegis-kraken-control:
         condition: service_healthy
     networks:
       - default
@@ -170,7 +215,7 @@ services:
       - aegis_shared
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
-      interval: 15s
+      interval: 30s
       timeout: 10s
       retries: 5
       start_period: 20s

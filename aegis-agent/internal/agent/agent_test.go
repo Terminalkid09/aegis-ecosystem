@@ -41,7 +41,7 @@ func testConfig(serverURL string) config.Config {
 		RegisterURL:       serverURL + "/api/v1/register",
 		HeartbeatURL:      serverURL + "/api/v1/heartbeat",
 		UpdateURL:         serverURL + "/api/v1/update",
-		CommandsURL:       serverURL + "/api/v1/commands",
+		CommandsURL:       serverURL + "/api/v1/telemetry/commands",
 		AckURL:            serverURL + "/api/v1/telemetry/commands/ack",
 		HeartbeatInterval: time.Hour,
 		TelemetryInterval: time.Hour,
@@ -131,7 +131,7 @@ func TestPollCommandsAcksGetTelemetry(t *testing.T) {
 	var ackStatus string
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v1/commands", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/telemetry/commands", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("device_id") != "device-1" {
 			t.Errorf("device_id query = %q", r.URL.Query().Get("device_id"))
 		}

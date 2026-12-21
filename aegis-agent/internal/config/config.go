@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/repoint"
 )
 
 // Profile selects the capabilities of the single agent binary.
@@ -277,12 +279,65 @@ func Load(opts Options) (Config, error) {
 	cfg.TokenFile = absPath(cfg.TokenFile)
 	cfg.SecretFile = absPath(cfg.SecretFile)
 	cfg.IdentityDir = absPath(cfg.IdentityDir)
+	if err := applyRepointState(&cfg, home); err != nil {
+		return Config{}, err
+	}
 	if err := cfg.ResolveGuardSecret(); err != nil {
 		return Config{}, err
 	}
 	cfg.deriveURLs()
 
 	return cfg, nil
+}
+
+// applyRepointState applies a previously signed and staged Brain re-point.
+// The state file is written by the agent after a successful enrollment on the
+// target Brain; it overrides env/config URLs so the next boot stays on it.
+func applyRepointState(cfg *Config, home string) error {
+	payload, ok, err := repoint.VerifyState(filepath.Join(home, repoint.StateFile), cfg.ManifestPubKey)
+	if err != nil {
+		return fmt.Errorf("repoint state: %w", err)
+	}
+	if !ok {
+		return nil
+	}
+	cfg.ServerURL = payload.NewBrainURL
+	if strings.TrimSpace(payload.NewManifestPubKey) != "" {
+		cfg.ManifestPubKey = strings.TrimSpace(payload.NewManifestPubKey)
+	}
+	cfg.clearDerivedURLs()
+	return nil
+}
+
+// ApplyRepoint switches the in-memory endpoint set to the new Brain API base and
+// optionally pins the new Brain manifest public key. Callers must have verified
+// the signed REPOINT_BRAIN payload first.
+func (c *Config) ApplyRepoint(newBrainURL, newManifestPubKey string) error {
+	base := apiBaseFromServerURL(newBrainURL)
+	if base == "" {
+		return fmt.Errorf("new Brain URL is empty")
+	}
+	c.ServerURL = base
+	c.clearDerivedURLs()
+	c.deriveURLs()
+	if strings.TrimSpace(newManifestPubKey) != "" {
+		c.ManifestPubKey = strings.TrimSpace(newManifestPubKey)
+	}
+	return nil
+}
+
+func (c *Config) clearDerivedURLs() {
+	c.HeartbeatURL = ""
+	c.RegisterURL = ""
+	c.UpdateURL = ""
+	c.CommandsURL = ""
+	c.AckURL = ""
+	c.ReportURL = ""
+	c.ReportBatchURL = ""
+	c.CSRURL = ""
+	c.ScanResultURL = ""
+	c.GuardEnrollURL = ""
+	c.GuardCommandsURL = ""
 }
 
 // resolveMode applies the documented precedence: profile default, config file,
@@ -468,7 +523,7 @@ func (c *Config) deriveURLs() {
 			}
 		}
 		if c.CommandsURL == "" {
-			c.CommandsURL = base + "/commands"
+			c.CommandsURL = base + "/telemetry/commands"
 		}
 		if c.AckURL == "" {
 			c.AckURL = base + "/telemetry/commands/ack"

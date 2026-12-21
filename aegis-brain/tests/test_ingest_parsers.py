@@ -7,10 +7,9 @@ cliente reale.
 """
 import os
 
-import pytest
 
 from app.ingest import default_registry as registry
-from app.ingest.base import ParserError, normalize_severity, parse_timestamp
+from app.ingest.base import normalize_severity, parse_timestamp
 
 LOGS = os.path.join(os.path.dirname(__file__), "corpus", "logs")
 

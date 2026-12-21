@@ -583,12 +583,19 @@ async def agent_report_batch(
         inc("aegis_events_dropped_total", len(payload), f'reason="rate_limited",agent="{agent_ref}"')
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                             detail="rate exceeded", headers={"Retry-After": "5"})
+    from app.core.age_validation import TEMPORAL_HEADERS
+    # Controllo header temporale una volta per richiesta: senza header la
+    # validazione per-evento e' un no-op (prima ricostruiva la dict headers N volte).
+    has_temporal_header = any(
+        request.headers.get(name) is not None for name in TEMPORAL_HEADERS
+    )
+    validated: List[Any] = []
     for raw in payload:
         try:
             item = EventSchema.model_validate(raw)
         except ValidationError as exc:
             rejected += 1
-            inc("aegis_events_dropped_total", 1, f'reason="schema",agent="{agent.agent_id}"')
+            inc("aegis_events_dropped_total", 1, f'reason="schema",agent="{agent_ref}"')
             logger.warning("Evento fuori schema scartato nel batch (agent=%s): %s",
                            agent_ref, exc.errors()[:2])
             continue
@@ -597,22 +604,64 @@ async def agent_report_batch(
             continue
         # Audit L7: la validazione di `Age` è per-evento e non può abortire
         # l'intero batch (prima un solo evento stale scartava i 99 sani dopo).
-        try:
-            validate_age_header(request, item.timestamp)
-        except HTTPException:
-            rejected += 1
-            inc("aegis_events_dropped_total", 1, f'reason="stale_event",agent="{agent_ref}"')
-            continue
+        if has_temporal_header:
+            try:
+                validate_age_header(request, item.timestamp)
+            except HTTPException:
+                rejected += 1
+                inc("aegis_events_dropped_total", 1, f'reason="stale_event",agent="{agent_ref}"')
+                continue
         event_dedup.SEQ.observe(item.agent_id, item.boot_id, item.seq)
-        event_key = item.event_id or event_dedup.fingerprint(item.model_dump())
-        if await event_dedup.is_duplicate(item.agent_id, event_key):
+        # Un solo model_dump per evento (prima due): exclude_none non cambia
+        # il significato per process_telemetry e alleggerisce sanitize_event.
+        dumped = item.model_dump(exclude_none=True)
+        event_key = item.event_id or event_dedup.fingerprint(dumped)
+        validated.append((event_key, dumped))
+
+    # Dedup in una pipeline Redis per l'intero batch (un round-trip, non N).
+    duplicate_flags = await event_dedup.is_duplicate_many(
+        agent_ref, [event_key for event_key, _ in validated]
+    )
+    pending_fast: List[dict] = []
+
+    async def flush_fast_metrics() -> None:
+        nonlocal accepted, rejected, agent
+        if not pending_fast:
+            return
+        batch_events = list(pending_fast)
+        pending_fast.clear()
+        try:
+            await telemetry_service.process_system_metrics_batch(
+                db, agent_id, batch_events, agent=agent
+            )
+            accepted += len(batch_events)
+        except Exception as exc:
+            rejected += len(batch_events)
+            try:
+                await db.rollback()
+            except Exception:
+                logger.exception("Rollback fallito durante l'ingestion batch")
+            inc("aegis_agent_errors_total", len(batch_events),
+                f'agent="{agent_ref}",error="process_telemetry"')
+            logger.warning("Batch metriche scartato (agent=%s, n=%d): %s",
+                           agent_ref, len(batch_events), exc)
+            try:
+                agent = await db.get(Agent, agent_id)
+            except Exception:
+                pass
+
+    for (event_key, dumped), is_dup in zip(validated, duplicate_flags):
+        if is_dup:
             duplicates += 1
             inc("aegis_events_duplicate_total", 1, f'agent="{agent_ref}"')
             continue
+        clean = sanitize_event(dumped)
+        if telemetry_service.is_fast_metrics_event(clean):
+            pending_fast.append(clean)
+            continue
+        await flush_fast_metrics()
         try:
-            await telemetry_service.process_telemetry(
-                db, agent_id, sanitize_event(item.model_dump()), agent=agent
-            )
+            await telemetry_service.process_telemetry(db, agent_id, clean, agent=agent)
             accepted += 1
         except Exception as exc:
             rejected += 1
@@ -629,6 +678,11 @@ async def agent_report_batch(
                 logger.exception("Rollback fallito durante l'ingestion batch")
             inc("aegis_agent_errors_total", 1, f'agent="{agent_ref}",error="process_telemetry"')
             logger.warning("Evento scartato nel batch (agent=%s): %s", agent_ref, exc)
+            try:
+                agent = await db.get(Agent, agent_id)
+            except Exception:
+                pass
+    await flush_fast_metrics()
     # T1/W0: qui non c'e' una profondita' di coda, e' il numero di eventi
     # accettati da QUESTO batch. Prima finiva in aegis_queue_depth con
     # stage="ingest": una "profondita'" che non lo era, e che sommata fra
@@ -761,6 +815,38 @@ async def ack_agent_command(
             if payload.details:
                 rec.details = (payload.details or "")[:2000]
             await db.commit()
+    # Signed re-point workflow: reconcile the Brain request with the agent ack.
+    try:
+        if (payload.command or "").upper() == "REPOINT_BRAIN":
+            from app.database.models import AgentRepointRequest
+            row = (await db.execute(
+                select(AgentRepointRequest).where(
+                    AgentRepointRequest.agent_id == str(agent.agent_id),
+                    AgentRepointRequest.status == "queued",
+                ).order_by(AgentRepointRequest.id.desc()).limit(1)
+            )).scalars().first()
+            if row:
+                row.status = "staged" if (payload.status or "").lower() == "ok" else "failed"
+                row.acked_at = datetime.now(timezone.utc)
+                row.ack_details = ((payload.details or payload.status or "")[:500])
+                meta = dict(agent.meta) if isinstance(agent.meta, dict) else {}
+                meta["repoint"] = {
+                    "request_id": row.id,
+                    "status": row.status,
+                    "new_brain_url": row.new_brain_url,
+                    "at": row.acked_at.isoformat(),
+                }
+                agent.meta = meta
+                await log_audit(
+                    db, action="agent_repoint_ack", resource="agent_repoint",
+                    resource_id=str(row.id),
+                    details={"agent_id": str(agent.agent_id), "status": row.status,
+                             "details": row.ack_details},
+                    username=agent.hostname,
+                )
+                await db.commit()
+    except Exception:
+        pass
     # Contain/release tracking: SOC sees at a glance which hosts are isolated.
     try:
         cmd = (payload.command or "").upper()

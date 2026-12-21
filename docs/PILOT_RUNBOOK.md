@@ -123,12 +123,12 @@ curl -sk -H "Authorization: Bearer $JWT" -X POST http://localhost:8000/api/v1/de
 - Offline: 50 MB agent spool, ordered replay when connectivity returns.
 - Brain restart: Redis dedup survives (24 h TTL), gaps are counted in
   `/telemetry/stats`.
-- Windows uninstall: `aegis-guard\install\windows\uninstall.ps1` (stop + remove +
-  directory). Legacy Guard is not part of the 4.3 bundle; use the 4.3 agent
-  uninstall path for the unified service.
-- Linux uninstall: `aegis-guard/install/linux/uninstall.sh` (systemctl disable +
-  remove). Legacy Guard is not part of the 4.3 bundle; use the 4.3 agent
-  uninstall path for `aegis-unified.service`.
+- Windows uninstall: uninstall the endpoint MSI (`msiexec /x aegis-agent-<version>-x64.msi`);
+  it stops and removes the `AegisAgent` service and keeps `C:\ProgramData\Aegis`
+  unless the operator removes it. `deploy/mdm/Uninstall-Aegis.ps1` wraps this.
+- Linux uninstall: `sudo apt remove aegis-agent` (or the RPM/OPKG equivalent);
+  it stops and removes `aegis-agent.service` and keeps `/var/lib/aegis-agent`
+  for re-enrollment or explicit cleanup.
 
 ## 9. Certificate errors
 

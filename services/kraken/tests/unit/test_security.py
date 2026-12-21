@@ -7,7 +7,6 @@ from app.core.config import settings
 from app.schemas.schemas import SensorEventIn, LoginRequest
 from fastapi import HTTPException
 from pydantic import ValidationError
-import pytest
 import time
 
 

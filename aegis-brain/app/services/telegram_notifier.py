@@ -24,7 +24,10 @@ Testabilita': `_send()` e' l'unico punto I/O, iniettato: i test passano un
 fake e verificano Che cosa SAREBBE stato inviato, senza rete.
 """
 from __future__ import annotations
-from app.core.severity import SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL
+from app.core.severity import (
+    SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL, SEVERITIES,
+    rank as _core_severity_rank,
+)
 
 import asyncio
 import logging
@@ -50,9 +53,9 @@ _last_sent: Dict[str, float] = {}
 # min_severity`) filtra "sotto questo livello non chiamare". Prima la porta
 # era cablata a HIGH/CRITICAL e nessuna impostazione poteva aprirla: ora la
 # scelta e' dell'operatore, il default resta HIGH (zero rumore nuovo).
-SEVERITY_RANK: Dict[str, int] = {
-    SEV_INFO: 0, SEV_LOW: 1, SEV_MEDIUM: 2, SEV_HIGH: 3, SEV_CRITICAL: 4,
-}
+# C2: derive the ordering from app.core.severity instead of keeping a second
+# severity table. Keys stay uppercase because settings and alerts store them so.
+SEVERITY_RANK: Dict[str, int] = {sev.upper(): _core_severity_rank(sev) for sev in SEVERITIES}
 DEFAULT_MIN_SEVERITY = SEV_HIGH
 VALID_MIN_SEVERITIES = tuple(SEVERITY_RANK)
 

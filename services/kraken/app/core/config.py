@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     SANDBOX_MAX_CONCURRENT: int = 20
     SANDBOX_BROKER_URL: str = "http://kraken_sandbox_broker:8100"
     SANDBOX_BROKER_TOKEN: str = ""
+    # Internal lifecycle controller for optional sensors/RDP/broker containers.
+    KRAKEN_ACTIVATION_URL: str = "http://aegis-kraken-control:8200"
+    KRAKEN_ACTIVATION_TIMEOUT_S: float = 25.0
     MALWARE_MAX_FILE_BYTES: int = 64 * 1024 * 1024
     MALWARE_MAX_SESSION_BYTES: int = 256 * 1024 * 1024
     MALWARE_RETENTION_DAYS: int = 30
@@ -125,9 +128,14 @@ class Settings(BaseSettings):
     OBJECT_STORE_S3_REGION: str = ""
     OBJECT_STORE_S3_USE_SSL: bool = True
     DETONATION_ENABLED: bool = False
+    DETONATION_PROVIDER: str = "http"  # http (generic worker/bridge) or cape (self-hosted CAPEv2)
     DETONATION_URL: str = ""
     DETONATION_TOKEN: str = ""
     DETONATION_TIMEOUT_S: float = 120.0
+    CAPE_URL: str = ""
+    CAPE_API_TOKEN: str = ""
+    CAPE_MACHINE: str = ""
+    CAPE_POLL_INTERVAL_S: float = 5.0
 
     # Rate limiting
     RATE_LIMIT_LOGIN: str = "10/minute"
@@ -159,8 +167,15 @@ class Settings(BaseSettings):
         if (self.OBJECT_STORE_BACKEND or "local").lower() == "s3" and not self.OBJECT_STORE_S3_BUCKET:
             print("❌ OBJECT_STORE_S3_BUCKET is required when OBJECT_STORE_BACKEND=s3.")
             sys.exit(1)
-        if self.DETONATION_ENABLED and not self.DETONATION_URL:
-            print("❌ DETONATION_URL is required when DETONATION_ENABLED=true.")
+        provider = (self.DETONATION_PROVIDER or "http").strip().lower()
+        if provider not in ("http", "cape"):
+            print("❌ DETONATION_PROVIDER must be http or cape.")
+            sys.exit(1)
+        if self.DETONATION_ENABLED and provider == "http" and not self.DETONATION_URL:
+            print("❌ DETONATION_URL is required when DETONATION_ENABLED=true and DETONATION_PROVIDER=http.")
+            sys.exit(1)
+        if self.DETONATION_ENABLED and provider == "cape" and not self.CAPE_URL:
+            print("❌ CAPE_URL is required when DETONATION_ENABLED=true and DETONATION_PROVIDER=cape.")
             sys.exit(1)
         markers = ("changeme", "change-me", "replace-with", "please_change", "example", "dummy")
         for name, value in (("SECRET_KEY", self.SECRET_KEY), ("INTERNAL_API_KEY", self.INTERNAL_API_KEY)):

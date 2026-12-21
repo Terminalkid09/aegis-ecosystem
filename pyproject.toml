@@ -1,0 +1,17 @@
+# CL1: repository-wide ruff baseline for Brain and Kraken.
+# The old CI fuse (E9,F63,F7,F82) caught syntax and undefined names only.
+# This level adds unused imports (F401), unused variables (F841) and
+# redefinitions (F811) — all cleanup that does not change behaviour.
+# Rules that need behaviour changes (e.g. broad bugbear/security rules) stay
+# off in this wave and belong to a reviewed feature PR.
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = [
+    "services/kraken/app/static/vendor",
+    "services/kraken/**/migrations",
+    "aegis-brain/.venv*",
+]
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82", "F401", "F811", "F841"]

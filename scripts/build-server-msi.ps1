@@ -9,23 +9,26 @@
     kraken-server - Kraken only (app, sensors, broker, RDP, private DB/Redis)
     aegis-suite   - both stacks, with the same source as the Linux suite
 
-  Each MSI is self-contained, installs `ak` in the machine PATH, and asks for
+  Each MSI is self-contained, installs `aegisctl` in the machine PATH, and asks for
   the public FQDN/ACME email/port only when Aegis is included. The packages use
   Docker Desktop at runtime; they do not install a pre-login Windows service.
 
   Run this script once per edition:
-    .\scripts\build-server-msi.ps1 -Edition aegis -Version 4.3.0 -TestSign
-    .\scripts\build-server-msi.ps1 -Edition kraken -Version 4.3.0 -TestSign
-    .\scripts\build-server-msi.ps1 -Edition suite -Version 4.3.0 -TestSign
+    .\scripts\build-server-msi.ps1 -Edition aegis -Version 5.0.0 -SelfSigned
+    .\scripts\build-server-msi.ps1 -Edition kraken -Version 5.0.0 -SelfSigned
+    .\scripts\build-server-msi.ps1 -Edition suite -Version 5.0.0 -SelfSigned
 #>
 param(
-    [string]$Version = "4.3.0",
+    [string]$Version = "5.0.0",
     [string]$OutDir = "dist",
     [ValidateSet("aegis", "kraken", "suite")]
     [string]$Edition = "suite",
     [string]$PayloadDir = "",
     [switch]$TestSign,
+    [switch]$SelfSigned,
     [switch]$ProductionSign,
+    [string]$SelfSignedSubject = "CN=Aegis Pilot Signing",
+    [int]$SelfSignedDays = 1095,
     [string]$PfxPath = "",
     [string]$PfxPasswordEnv = "AEGIS_MSI_PFX_PASSWORD",
     [switch]$AllowEmptyPfxPassword,
@@ -46,9 +49,10 @@ switch ($Edition) {
         $upgradeCode = "{A1E7F2A0-3E8B-4E8B-9F3D-5A7F1C2D4E61}"
         $registryName = "Server"
         $settingsGuid = "{D1A2B3C4-5D6E-4F70-8123-4567890ABCD1}"
-        $akPathGuid = "{D2A2B3C4-5D6E-4F70-8123-4567890ABCD2}"
+        $aegisctlPathGuid = "{D2A2B3C4-5D6E-4F70-8123-4567890ABCD2}"
         $hasAegis = "1"
         $stem = "aegis-server"
+        $editionDir = "aegis"
     }
     "kraken" {
         $productName = "Kraken Server"
@@ -57,9 +61,10 @@ switch ($Edition) {
         $upgradeCode = "{B2E7F2A0-3E8B-4E8B-9F3D-5A7F1C2D4E62}"
         $registryName = "Kraken"
         $settingsGuid = "{E1A2B3C4-5D6E-4F70-8123-4567890ABCD3}"
-        $akPathGuid = "{E2A2B3C4-5D6E-4F70-8123-4567890ABCD4}"
+        $aegisctlPathGuid = "{E2A2B3C4-5D6E-4F70-8123-4567890ABCD4}"
         $hasAegis = "0"
         $stem = "kraken-server"
+        $editionDir = "kraken"
     }
     "suite" {
         $productName = "Aegis Suite"
@@ -68,9 +73,10 @@ switch ($Edition) {
         $upgradeCode = "{C7E7F2A0-3E8B-4E8B-9F3D-5A7F1C2D4E60}"
         $registryName = "Suite"
         $settingsGuid = "{F1A2B3C4-5D6E-4F70-8123-4567890ABCD5}"
-        $akPathGuid = "{F2A2B3C4-5D6E-4F70-8123-4567890ABCD6}"
+        $aegisctlPathGuid = "{F2A2B3C4-5D6E-4F70-8123-4567890ABCD6}"
         $hasAegis = "1"
         $stem = "aegis-suite"
+        $editionDir = "aegis-suite"
     }
 }
 
@@ -129,20 +135,21 @@ function Copy-CommonPayload {
     param([string]$Destination)
     $bin = Join-Path $Destination "bin"
     New-Item -ItemType Directory -Path $bin -Force | Out-Null
-    Copy-File (Join-Path $root "packaging\windows\server\ak.cmd") (Join-Path $bin "ak.cmd")
+    Copy-File (Join-Path $root "packaging\windows\server\aegisctl.cmd") (Join-Path $bin "aegisctl.cmd")
     Copy-File (Join-Path $root "packaging\windows\server\configure-server.ps1") `
         (Join-Path $bin "configure-server.ps1")
 
-    $akText = Get-Content -LiteralPath (Join-Path $root "packaging\windows\server\ak.ps1") -Raw
-    $akText = $akText.Replace("__VERSION__", $Version)
-    $akText = $akText.Replace("__EDITION__", $Edition)
-    $akText = $akText.Replace("__REGISTRY_NAME__", $registryName)
-    Write-Utf8NoBom (Join-Path $bin "ak.ps1") $akText
+    $aegisctlText = Get-Content -LiteralPath (Join-Path $root "packaging\windows\server\aegisctl.ps1") -Raw
+    $aegisctlText = $aegisctlText.Replace("__VERSION__", $Version)
+    $aegisctlText = $aegisctlText.Replace("__EDITION__", $Edition)
+    $aegisctlText = $aegisctlText.Replace("__REGISTRY_NAME__", $registryName)
+    Write-Utf8NoBom (Join-Path $bin "aegisctl.ps1") $aegisctlText
 
     $docs = Join-Path $Destination "docs"
-    Copy-File (Join-Path $root "packaging\server\README.md") (Join-Path $docs "SERVER.md")
-    Copy-File (Join-Path $root "docs\AK_CLI.md") (Join-Path $docs "AK_CLI.md")
+    Copy-File (Join-Path $root (Join-Path "packaging\server" (Join-Path $editionDir "README.md"))) (Join-Path $docs "SERVER.md")
+    Copy-File (Join-Path $root "docs\AEGISCTL_CLI.md") (Join-Path $docs "AEGISCTL_CLI.md")
     Copy-File (Join-Path $root "docs\PACKAGING.md") (Join-Path $docs "PACKAGING.md")
+    Copy-File (Join-Path $root "docs\MONITORING.md") (Join-Path $docs "MONITORING.md")
     Copy-File (Join-Path $root "docs\RELEASE_POLICY.md") (Join-Path $docs "RELEASE_POLICY.md")
     Copy-File (Join-Path $root "LICENSE") (Join-Path $docs "LICENSE")
     Copy-File (Join-Path $root "NOTICE") (Join-Path $docs "NOTICE")
@@ -176,6 +183,8 @@ function Build-AegisPayload {
             -ExcludeDirs @("tests", "secrets", "data", "monitoring", "nginx", "__pycache__",
                            ".pytest_cache", ".ruff_cache", "htmlcov", ".git", ".github") `
             -ExcludeFiles @(".env", ".coverage")
+        Copy-Tree (Join-Path $root "packaging\server\monitoring") (Join-Path $Destination "monitoring") `
+            -ExcludeFiles @("aegis-monitoring.service", "monitoring-env.sh", "monitoring-up.sh", "monitoring-down.sh")
     }
 
     New-Item -ItemType Directory -Path (Join-Path $aegis "scripts") -Force | Out-Null
@@ -201,7 +210,7 @@ function Build-KrakenPayload {
 
 if (-not $PayloadDir) { throw "PayloadDir must not be empty" }
 
-if (-not (Test-Path -LiteralPath (Join-Path $PayloadDir "bin\ak.ps1"))) {
+if (-not (Test-Path -LiteralPath (Join-Path $PayloadDir "bin\aegisctl.ps1"))) {
     switch ($Edition) {
         "aegis" {
             Build-AegisPayload -Destination $PayloadDir
@@ -220,13 +229,13 @@ if (-not (Test-Path -LiteralPath (Join-Path $PayloadDir "bin\ak.ps1"))) {
 }
 
 # Replace the edition placeholders in a caller-supplied payload too.
-$akPath = Join-Path $bin "ak.ps1"
-if (Test-Path -LiteralPath $akPath) {
-    $text = Get-Content -LiteralPath $akPath -Raw
+$aegisctlPath = Join-Path $bin "aegisctl.ps1"
+if (Test-Path -LiteralPath $aegisctlPath) {
+    $text = Get-Content -LiteralPath $aegisctlPath -Raw
     $text = $text.Replace("__VERSION__", $Version)
     $text = $text.Replace("__EDITION__", $Edition)
     $text = $text.Replace("__REGISTRY_NAME__", $registryName)
-    Write-Utf8NoBom $akPath $text
+    Write-Utf8NoBom $aegisctlPath $text
 }
 
 function Get-StableGuid([string]$Value) {
@@ -332,7 +341,7 @@ $wixArgs = @(
     "-d", "Edition=$Edition",
     "-d", "HasAegis=$hasAegis",
     "-d", "SettingsGuid=$settingsGuid",
-    "-d", "AkPathGuid=$akPathGuid",
+    "-d", "AegisctlPathGuid=$aegisctlPathGuid",
     "-d", "LicenseRtf=$license",
     "-o", $msi
 )
@@ -361,11 +370,11 @@ function Resolve-SignTool([string]$ExplicitPath) {
     throw "signtool.exe not found. Install the Windows SDK or pass -SignToolPath."
 }
 
-if ($TestSign -and $ProductionSign) {
-    throw "Use either -TestSign or -ProductionSign, not both."
+if (($TestSign -and $ProductionSign) -or ($TestSign -and $SelfSigned) -or ($ProductionSign -and $SelfSigned)) {
+    throw "Use only one of -TestSign, -SelfSigned or -ProductionSign."
 }
 
-$productionSigning = $ProductionSign -or (-not $TestSign -and $PfxPath)
+$productionSigning = $ProductionSign -or (-not $TestSign -and -not $SelfSigned -and $PfxPath)
 if ($productionSigning) {
     if (-not $PfxPath) {
         throw "Production signing requires -PfxPath (or -ProductionSign with a PFX)."
@@ -395,6 +404,34 @@ if ($productionSigning) {
         throw "MSI signature has no RFC 3161 timestamp."
     }
     Write-Host "Authenticode production signature: Valid, signer=$($signature.SignerCertificate.Subject)"
+} elseif ($SelfSigned) {
+    # Free pilot profile: no paid Authenticode certificate. The certificate is
+    # self-signed and remains valid for the pilot; trust is distributed inside
+    # the organisation (GPO/Intune: Root + Trusted Publishers).
+    if ($SelfSignedDays -lt 30) { throw "SelfSignedDays must be at least 30." }
+    $cert = New-SelfSignedCertificate `
+        -Type CodeSigningCert `
+        -Subject $SelfSignedSubject `
+        -FriendlyName "Aegis Server Pilot Signing" `
+        -CertStoreLocation "Cert:\CurrentUser\My" `
+        -KeyUsage DigitalSignature `
+        -NotAfter (Get-Date).AddDays($SelfSignedDays)
+    Export-Certificate -Cert $cert -FilePath (Join-Path $out "$stem-pilot-signing.cer") | Out-Null
+    $pilotSign = @{
+        FilePath = $msi
+        Certificate = $cert
+        HashAlgorithm = "SHA256"
+        ErrorAction = "Stop"
+    }
+    if ($TimestampUrl -and $TimestampUrl -match '^https?://') {
+        $pilotSign.TimestampServer = $TimestampUrl
+    }
+    Set-AuthenticodeSignature @pilotSign | Out-Null
+    $signature = Get-AuthenticodeSignature -FilePath $msi
+    if ($signature.Status -eq "NotSigned") { throw "MSI is still unsigned after Set-AuthenticodeSignature" }
+    $thumb = $cert.Thumbprint
+    Write-Host "Authenticode pilot self-signed status: $($signature.Status) thumbprint=$thumb"
+    Write-Host "Trust this certificate internally (Root + Trusted Publishers): $stem-pilot-signing.cer"
 } elseif ($TestSign) {
     $cert = New-SelfSignedCertificate `
         -Type CodeSigningCert `
@@ -415,7 +452,7 @@ $hash = Get-FileHash -Algorithm SHA256 -LiteralPath $msi
 "$($hash.Hash.ToLower())  $(Split-Path -Leaf $msi)" |
     Set-Content -LiteralPath "${msi}.sha256" -Encoding ascii
 $sig = Get-AuthenticodeSignature -FilePath $msi
-$mode = if ($productionSigning) { "production" } elseif ($TestSign) { "test" } else { "unsigned" }
+$mode = if ($productionSigning) { "production" } elseif ($SelfSigned) { "self-signed" } elseif ($TestSign) { "test" } else { "unsigned" }
 $info = [ordered]@{
     schema = "aegis-package-signing-v1"
     package = Split-Path -Leaf $msi
@@ -424,6 +461,7 @@ $info = [ordered]@{
     status = [string]$sig.Status
     signer = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { $null }
     timestamp = if ($sig.TimeStamperCertificate) { $sig.TimeStamperCertificate.Subject } else { $null }
+    trust_scope = if ($SelfSigned) { "internal-pilot-root-and-trusted-publishers" } else { $null }
     sha256 = $hash.Hash.ToLower()
 }
 $info | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "${msi}.signing.json" -Encoding ascii

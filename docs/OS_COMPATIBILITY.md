@@ -121,7 +121,7 @@ autoMemoryReclaim=gradual
   512m, Brain 1g, Link 1g, frontend 256m, Caddy 256m); Kraken adds about 4 GiB
   and the optional `ollama` profile 2 GiB. A 12 GiB ceiling fits the suite with
   room for an image build;
-- `ak doctor` prints host RAM, the engine limit and live usage per container, so
+- `aegisctl doctor` prints host RAM, the engine limit and live usage per container, so
   the operator can separate the VM ceiling from real demand.
 
 Docker Desktop is required because Linux containers need the Linux kernel; it is

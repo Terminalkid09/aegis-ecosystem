@@ -49,6 +49,11 @@ export const authAPI = {
   // Public policy for the login screen: with self-service off, do not show a
   // Register tab that can only end in 403.
   config: () => apiClient.get('/auth/config'),
+  setupStatus: () => apiClient.get('/auth/setup/status'),
+  setup: (data: { token: string; username: string; email: string; password: string }) =>
+    apiClient.post('/auth/setup', data),
+  changePassword: (data: { current_password: string; new_password: string }) =>
+    apiClient.post('/auth/change-password', data),
   oidcConfig: () => apiClient.get('/auth/oidc/config'),
   oidcLoginUrl: (returnTo?: string) =>
     `${API_BASE_URL}/auth/oidc/login${returnTo ? `?return_to=${encodeURIComponent(returnTo)}` : ''}`,
@@ -238,8 +243,16 @@ export const aiAPI = {
   getSettings: () => apiClient.get('/ai/settings'),
   setSettings: (data: { provider?: string; model?: string; automatic_enrich?: boolean }) =>
     apiClient.put('/ai/settings', data),
-  chat: (prompt: string, model?: string | undefined, threadId?: string | number | null) =>
-    apiClient.post('/ai/chat', { prompt, model, thread_id: threadId }, { timeout: 300000 }),
+  chat: (
+    prompt: string,
+    model?: string | undefined,
+    threadId?: string | number | null,
+    options?: { include_context?: boolean; allow_cloud_context?: boolean },
+  ) => apiClient.post(
+    '/ai/chat',
+    { prompt, model, thread_id: threadId, ...(options || {}) },
+    { timeout: 300000 },
+  ),
   getThreads: () => apiClient.get('/ai/threads'),
   getMessages: (threadId: string | number) => apiClient.get(`/ai/threads/${threadId}/messages`),
   deleteThread: (threadId: string | number) => apiClient.delete(`/ai/threads/${threadId}`),
@@ -326,6 +339,194 @@ export const rulesAPI = {
   createRule: (data: object) => apiClient.post('/rules', data),
   updateRule: (id: number, data: object) => apiClient.patch(`/rules/${id}`, data),
   deleteRule: (id: number) => apiClient.delete(`/rules/${id}`),
+}
+
+// ─── Network policy (firewall + DNS rules) and observed flows ───────────────
+export interface PolicyRule {
+  id: string
+  created_by?: string
+  created_at?: string
+  updated_at?: string
+  action: string
+  selector: string
+  value: string
+  match?: Record<string, unknown>
+  ttl_s: number
+  scope: string
+  reason: string
+  incident_id?: string | null
+  ticket_ref?: string | null
+  state: string
+  provider: string
+  target_type?: string | null
+  target?: string | null
+  force_shared_ip?: boolean
+  approved_by?: string | null
+  applied_at?: string | null
+  expires_at?: string | null
+  last_error?: string | null
+}
+
+export interface PolicyDevice {
+  device_id: string
+  status: string
+  applied_ruleset_hash?: string | null
+  detail?: string | null
+  command?: string | null
+  updated_at?: string | null
+  confirmed_at?: string | null
+}
+
+export interface FlowRecord {
+  id: number
+  agent_id?: string | null
+  exporter?: string | null
+  flow_id?: string | null
+  timestamp?: string | null
+  src_ip?: string
+  src_port?: number | null
+  dst_ip?: string
+  dst_port?: number | null
+  flow_proto?: string | null
+  direction?: string | null
+  flow_state?: string | null
+  flow_bytes?: number | null
+  flow_packets?: number | null
+  owner_process?: string | null
+  dns_qname?: string | null
+  flow_sensor?: string | null
+  flow_truncated?: boolean
+}
+
+export interface CaptureSession {
+  id: string
+  agent_id: string
+  iface: string
+  actor: string
+  reason: string
+  duration_s: number
+  max_bytes: number
+  max_packets: number
+  state: string
+  detail?: string | null
+  file_sha256?: string | null
+  file_bytes?: number | null
+  created_by: string
+  created_at?: string | null
+  updated_at?: string | null
+  completed_at?: string | null
+}
+
+export interface HoneytokenFile {
+  canary_id: string
+  agent_id: string
+  path: string
+  kind: string
+  mode?: 'defense' | 'lab'
+  sha256: string
+  decoy_username: string
+  state: string
+  mechanism: string
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface HoneytokenProposal {
+  type?: string
+  provider?: string
+  applyable?: boolean
+  reason?: string
+  effect?: string
+  rollback?: string
+  last_error?: string | null
+}
+
+export interface HoneytokenIncident {
+  id: number
+  canary_id: string
+  agent_id: string
+  alert_id?: number | null
+  severity?: string | null
+  scanner?: boolean
+  decoy_path?: string | null
+  access_mechanism?: string | null
+  access_process?: string | null
+  proposal?: HoneytokenProposal | null
+  containment_status?: string | null
+  containment_attempted?: boolean
+  policy_rule_id?: string | null
+  created_at?: string | null
+}
+
+export type OcsfSchema = {
+  ocsf_version?: string
+  product?: { vendor_name?: string; name?: string; version?: string }
+  mappings?: { source: string; target_class_uid: number; target_class_name: string; target_category: string; fields: string[] }[]
+  endpoints?: Record<string, string>
+  notes?: string
+}
+
+export const policyAPI = {
+  listRules: (params: { state?: string; provider?: string } = {}) =>
+    apiClient.get('/policy/rules', { params }),
+  createRule: (payload: Record<string, unknown>) =>
+    apiClient.post('/policy/rules', payload),
+  approve: (id: string) => apiClient.post(`/policy/rules/${id}/approve`),
+  dryRun: (id: string) => apiClient.post(`/policy/rules/${id}/dry-run`),
+  apply: (id: string) => apiClient.post(`/policy/rules/${id}/apply`),
+  rollback: (id: string) => apiClient.post(`/policy/rules/${id}/rollback`),
+  devices: (id: string) => apiClient.get(`/policy/rules/${id}/devices`),
+  listCaptures: (params: { agent_id?: string; state?: string; limit?: number } = {}) =>
+    apiClient.get<CaptureSession[]>('/policy/capture/sessions', { params }),
+  createCapture: (payload: {
+    agent_id: string; iface: string; reason: string; duration_s: number; max_bytes: number; max_packets: number
+  }) => apiClient.post<CaptureSession>('/policy/capture/sessions', payload),
+  stopCapture: (id: string) =>
+    apiClient.post<CaptureSession>(`/policy/capture/sessions/${encodeURIComponent(id)}/stop`),
+}
+
+export const flowsAPI = {
+  list: (params: { hours?: number; limit?: number; src_ip?: string; dst_ip?: string; flow_sensor?: string } = {}) =>
+    apiClient.get('/flows', { params }),
+}
+
+// ─── Honeytokens (decoys, distribution, incidents) ──────────────────────────
+export const honeytokenAPI = {
+  listFiles: (params: { agent_id?: string; state?: string } = {}) =>
+    apiClient.get<HoneytokenFile[]>('/honeytoken/files', { params }),
+  generate: (agentId: string, profile: 'windows' | 'linux', mode: 'defense' | 'lab' = 'defense') =>
+    apiClient.post<HoneytokenFile[]>(`/honeytoken/agents/${encodeURIComponent(agentId)}/generate`, { profile, mode }),
+  distribute: (agentId: string, canaryIds?: string[]) =>
+    apiClient.post(`/honeytoken/agents/${encodeURIComponent(agentId)}/distribute`,
+      canaryIds && canaryIds.length ? { canary_ids: canaryIds } : {}),
+  requestInventory: (agentId: string) =>
+    apiClient.post(`/honeytoken/agents/${encodeURIComponent(agentId)}/inventory`),
+  retire: (canaryId: string) =>
+    apiClient.post<HoneytokenFile>(`/honeytoken/files/${encodeURIComponent(canaryId)}/retire`),
+  listIncidents: (params: { agent_id?: string; canary_id?: string } = {}) =>
+    apiClient.get<HoneytokenIncident[]>('/honeytoken/incidents', { params }),
+  containIncident: (incidentId: number) =>
+    apiClient.post<HoneytokenIncident>(`/honeytoken/incidents/${incidentId}/contain`),
+}
+
+// ─── OCSF export ────────────────────────────────────────────────────────────
+export interface OcsfEvent {
+  class_uid?: number
+  class_name?: string
+  time_dt?: string | null
+  time?: number | null
+  severity?: string | null
+  status?: string | null
+  finding_info?: { title?: string; uid?: string }
+  unmapped?: { aegis?: { hostname?: string | null; agent_id?: string } }
+}
+
+export const ocsfAPI = {
+  schema: () => apiClient.get<OcsfSchema>('/ocsf/schema'),
+  alerts: (params: { limit?: number; severity?: string; unresolved_only?: boolean } = {}) =>
+    apiClient.get<{ ocsf_version?: string; count?: number; events?: OcsfEvent[] }>('/ocsf/alerts', { params }),
+  downloadAlerts: (params: { limit?: number; severity?: string; unresolved_only?: boolean } = {}) =>
+    apiClient.get('/ocsf/alerts', { params: { ...params, download: true }, responseType: 'blob' }),
 }
 
 export default apiClient
