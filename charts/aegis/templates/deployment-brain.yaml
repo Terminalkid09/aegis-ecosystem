@@ -7,6 +7,8 @@ metadata:
     app.kubernetes.io/component: brain
 spec:
   replicas: {{ .Values.brain.replicaCount }}
+  strategy:
+    {{- toYaml .Values.brain.strategy | nindent 4 }}
   selector:
     matchLabels:
       app.kubernetes.io/instance: {{ .Release.Name }}
@@ -20,6 +22,34 @@ spec:
       serviceAccountName: {{ include "aegis.fullname" . }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if .Values.brain.affinity }}
+      affinity:
+        {{- toYaml .Values.brain.affinity | nindent 8 }}
+      {{- else if .Values.brain.podAntiAffinity.enabled }}
+      affinity:
+        podAntiAffinity:
+          {{- if .Values.brain.podAntiAffinity.required }}
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/instance: {{ .Release.Name }}
+                  app.kubernetes.io/component: brain
+              topologyKey: kubernetes.io/hostname
+          {{- else }}
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/instance: {{ .Release.Name }}
+                    app.kubernetes.io/component: brain
+                topologyKey: kubernetes.io/hostname
+          {{- end }}
+      {{- end }}
+      {{- if .Values.brain.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml .Values.brain.topologySpreadConstraints | nindent 8 }}
+      {{- end }}
       containers:
         - name: brain
           image: "{{ .Values.brain.image.repository }}:{{ .Values.brain.image.tag }}"

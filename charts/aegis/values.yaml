@@ -7,6 +7,26 @@ brain:
     tag: latest
     pullPolicy: IfNotPresent
   replicaCount: 1
+  # Rolling updates keep at least one Brain replica available when scaled out.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  podDisruptionBudget:
+    enabled: false
+    minAvailable: 1
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  # Spread replicas across nodes. `affinity` overrides this block when set.
+  podAntiAffinity:
+    enabled: false
+    required: false
+  affinity: {}
+  topologySpreadConstraints: []
   serviceName: aegis-brain
   servicePort: 8000
   runAsUser: 1000
@@ -33,6 +53,24 @@ frontend:
     tag: latest
     pullPolicy: IfNotPresent
   replicaCount: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  podDisruptionBudget:
+    enabled: false
+    minAvailable: 1
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  podAntiAffinity:
+    enabled: false
+    required: false
+  affinity: {}
+  topologySpreadConstraints: []
   serviceName: aegis-frontend
   servicePort: 3000
   # nginx image user `aegis` is uid 102 / gid 103 (Alpine).

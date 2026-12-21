@@ -10,3 +10,8 @@ Then open the console and create the first administrator. No default password ex
 Bundled PostgreSQL/Redis are enabled for local/test clusters. For production,
 disable them and set brain.databaseUrl / brain.redisUrl to managed services.
 Set real secrets (or secrets.existingSecret) before exposing the console.
+
+HA-ready values: use -f charts/aegis/values-ha.yaml (3 Brain/frontend replicas,
+PodDisruptionBudgets, preferred anti-affinity, optional HPA). The bundled chart
+is also shipped as aegis-chart-<version>.tgz in the release bundle; see
+docs/KUBERNETES_HA.md for the 3-node kind failover demo.

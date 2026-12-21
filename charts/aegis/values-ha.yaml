@@ -1,0 +1,48 @@
+# HA-ready overlay for production or a 3-node kind cluster.
+# Disable the bundled single-instance PostgreSQL/Redis and pass external URLs:
+#   helm upgrade --install aegis ./charts/aegis -f charts/aegis/values-ha.yaml \
+#     --set brain.databaseUrl=postgresql+asyncpg://... \
+#     --set brain.redisUrl=redis://:...@redis:6379/0 \
+#     --set secrets.existingSecret=aegis-prod-secrets
+# Use a real Ingress/TLS setup and an existing Secret in production.
+
+brain:
+  replicaCount: 3
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 2
+  autoscaling:
+    enabled: false
+    minReplicas: 3
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  # Preferred anti-affinity keeps replicas on distinct nodes when all three are
+  # healthy and still lets a replacement schedule after one node is drained.
+  podAntiAffinity:
+    enabled: true
+    required: false
+
+frontend:
+  replicaCount: 3
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 2
+  autoscaling:
+    enabled: false
+    minReplicas: 3
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  podAntiAffinity:
+    enabled: true
+    required: false
+
+postgres:
+  enabled: false
+
+redis:
+  enabled: false
+
+ingress:
+  enabled: true
+  className: nginx
+  host: aegis.local
