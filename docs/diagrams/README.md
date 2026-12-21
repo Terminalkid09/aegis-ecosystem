@@ -13,7 +13,7 @@ The diagrams share one presentation, not the draw.io defaults:
   Brain, emerald = persisted data, rose = Kraken, amber = external/optional);
 - a document header with **DOC ID, version, date and owner**;
 - a source footer and a one-line legend on every page;
-- one canvas size (1600 × 1000) so the five pages read as a series;
+- one canvas size (1600 × 1000) so the six pages read as a series;
 - no vendor logos, screenshots, credentials or decorative clip art.
 
 The version string and document IDs live in `scripts/generate_diagrams.py`.
@@ -87,6 +87,18 @@ bridge addresses, the Kubernetes pod network and alert receiver credentials.
 [Editable source](./05-deployment-monitoring.drawio) · [SVG](./05-deployment-monitoring.svg) ·
 [PNG fallback](./05-deployment-monitoring.png)
 
+### 6. Firewall and DNS policy — approval, delivery and rollback
+
+![Firewall and DNS policy](./06-firewall-dns-policy.svg)
+
+**Question:** how does a firewall or DNS rule move from proposal to approval,
+delivery, device acknowledgement and TTL rollback? **Deliberately not shown:**
+provider HTTP payloads, every state transition, provider credentials, the full
+nftables ruleset and the Kubernetes pod network.
+
+[Editable source](./06-firewall-dns-policy.drawio) · [SVG](./06-firewall-dns-policy.svg) ·
+[PNG fallback](./06-firewall-dns-policy.png)
+
 ## Inventory
 
 | Diagram | Source | Question | Embedded in | Last re-export |
@@ -96,6 +108,7 @@ bridge addresses, the Kubernetes pod network and alert receiver credentials.
 | 03 Kraken → Aegis | `03-kraken-to-aegis.drawio` | Signed event delivery with Brain down | `docs/ARCHITECTURE.md`, this gallery | 2026-12-21 |
 | 04 Command queue | `04-command-queue.drawio` | Enqueue → ack, crash before ack | `docs/ARCHITECTURE.md`, this gallery | 2026-12-21 |
 | 05 Deployment monitoring | `05-deployment-monitoring.drawio` | Agent/monitoring/VPN/Kubernetes/CAPEv2 connections | `docs/ARCHITECTURE.md`, `docs/MONITORING.md`, this gallery | 2026-12-21 |
+| 06 Firewall and DNS policy | `06-firewall-dns-policy.drawio` | Approval, delivery, device ack, direct providers and TTL rollback | `docs/ARCHITECTURE.md`, `docs/benchmarks/5.0/network-policy.md`, this gallery | 2026-12-21 |
 
 No diagram contains a measured number; the only numbers are document IDs and
 the date/version header. Any future number must come from a file in
@@ -140,10 +153,12 @@ WS-L (agent topology), WS-S (sensor flow), WS-R (flow capture and device
 applier), WS-N (policy path) and WS-K (lab) changed the system in 5.0. Diagram
 05 adds the deployment/monitoring gap (agents → Brain, Prometheus scrapes
 Brain/Kraken, VPN/TLS UI access, optional company monitoring, Kubernetes chart
-scope and external CAPEv2). All sources and exports were regenerated on
-2026-12-21 from `scripts/generate_diagrams.py`; the generator no longer emits
-the legacy Link edge or note (the removed 4.3 gateway). Flow capture/device
-applier and policy modules, and the multi-host Kraken lab (design-only), are
-deliberately not drawn and are listed under "deliberately not shown" above.
-Future changes to a diagram subject must edit the generator and run `python
-scripts/generate_diagrams.py --render` again.
+scope and external CAPEv2). Diagram 06 adds the firewall/DNS policy path:
+approval, command delivery to the device applier, direct providers and TTL
+rollback. All sources and exports were regenerated on 2026-12-21 from
+`scripts/generate_diagrams.py`; the generator no longer emits the legacy Link
+edge or note (the removed 4.3 gateway). Flow capture internals and the
+multi-host Kraken lab (design-only) remain deliberately not drawn and are
+listed under "deliberately not shown" above. Future changes to a diagram
+subject must edit the generator and run `python scripts/generate_diagrams.py
+--render` again.

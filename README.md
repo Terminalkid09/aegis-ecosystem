@@ -180,6 +180,10 @@ These are release gates or operator inputs, not claims. See
 |---|---|
 | [Docs map](docs/DOCS_MAP.md) | Every document, audience, question, verification date and D2 single-source decisions. |
 | [Architecture](docs/ARCHITECTURE.md) | Current component map, trust boundaries and diagram captions (promoted from the dated review). |
+| [Brain README](aegis-brain/README.md) | Brain responsibilities, trust boundaries, layout, API groups and test entrypoint. |
+| [Console README](frontend/README.md) | React console pages, API/session model, development, E2E and Kraken UI access. |
+| [Kraken README](services/kraken/README.md) | Kraken layout, sensors, exposure model, sandbox, access and screenshots. |
+| [AI Chat](docs/AI.md) | Local/cloud providers, read-only context, citations, RBAC and cloud opt-in. |
 | [5.0 plan](docs/PLAN_5.0.md) | 5.0 scope, waves, gates and the not-allowed claims list. |
 | [Event schema v2](docs/EVENT_SCHEMA_V2.md) | Frozen event contract and additive fields. |
 | [HA](docs/HA.md) | Shared vs per-process state, proven topology and failure drill boundary. |

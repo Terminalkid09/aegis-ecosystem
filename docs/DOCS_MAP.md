@@ -1,8 +1,8 @@
 # Documentation map (WS-D D1)
 
 Status: 2026-12-21, branch `5.0/integration-w3-w4` (rows updated for CLI,
-monitoring, Kraken/CAPEv2, PACKAGING and diagram 05; original WS-D inventory
-2026-12-16). This is the inventory of every file
+monitoring, Kraken/CAPEv2, PACKAGING, architecture READMEs and diagrams 05–06;
+original WS-D inventory 2026-12-16). This is the inventory of every file
 under `docs/`, the question it answers, its audience and when it was last
 verified. "Last verified" is the last git change date unless marked
 `2026-12-16 (WS-D)` for files read, run or edited in this pass. A document that
@@ -49,6 +49,18 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | `docs/YARA_FEEDS.md` | operator | How do signed YARA feeds, key rotation and fail-closed import work? | 2026-11-20 |
 | `docs/youtrack_tickets.csv` | developer, auditor | Which YouTrack tickets were tracked for the 4.x work? | 2026-11-20 |
 
+### Component and bundle READMEs (outside `docs/`)
+
+| File | Audience | Question it answers | Last verified |
+|---|---|---|---|
+| `aegis-brain/README.md` | developer, operator | What does Brain own, where is its code, how do I test it and which trust boundaries apply? | 2026-12-21 |
+| `frontend/README.md` | developer, operator | Which pages exist, how do API/origins/session work, how do I build, test and capture Kraken screenshots? | 2026-12-21 |
+| `services/kraken/README.md` | developer, operator | How is Kraken laid out, exposed, sandboxed and accessed, and where are its diagrams/screenshots? | 2026-12-21 |
+| `packaging/server/aegis/README.md` | operator | What is in the Aegis-only server bundle and what is deliberately excluded? | 2026-12-21 |
+| `packaging/server/kraken/README.md` | operator | What is in the Kraken-only server bundle and how does it join Aegis/CAPEv2? | 2026-12-21 |
+| `packaging/server/aegis-suite/README.md` | operator | What is in the combined Aegis Suite bundle, including shared monitoring and agent artifacts? | 2026-12-21 |
+| `packaging/cape/README.md` | operator | How does the separate optional CAPEv2 bundle attach to Kraken? | 2026-12-21 |
+
 ## 2. Runbooks and OS validation
 
 | File | Audience | Question it answers | Last verified |
@@ -71,7 +83,8 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | `docs/diagrams/02-kraken-standalone.drawio` + `.svg` + `.png` | developer, auditor | Kraken upload → static/detonated report without Aegis | 2026-12-21 (re-exported) |
 | `docs/diagrams/03-kraken-to-aegis.drawio` + `.svg` + `.png` | developer, auditor | Signed event delivery with Brain down | 2026-12-21 (re-exported) |
 | `docs/diagrams/04-command-queue.drawio` + `.svg` + `.png` | developer, auditor | Enqueue → ack and crash-before-ack redelivery | 2026-12-21 (re-exported) |
-| `docs/diagrams/05-deployment-monitoring.drawio` + `.svg` + `.png` | developer, auditor, operator | Agent/Brain telemetry, Prometheus scrape, VPN/company monitoring, Kubernetes chart and CAPEv2 boundaries | 2026-12-21 (new) |
+| `docs/diagrams/05-deployment-monitoring.drawio` + `.svg` + `.png` | developer, auditor, operator | Agent/Brain telemetry, Prometheus scrape, VPN/company monitoring, Kubernetes chart and CAPEv2 boundaries | 2026-12-21 |
+| `docs/diagrams/06-firewall-dns-policy.drawio` + `.svg` + `.png` | developer, auditor, operator | Firewall/DNS policy approval, command delivery, device ack, direct providers and TTL rollback | 2026-12-21 (new) |
 
 ## 4. 5.0 evidence (`docs/benchmarks/5.0/`)
 
@@ -234,16 +247,17 @@ docs under `docs/archive/` are dated history and excluded.
 | 03 Kraken → Aegis | How does a signed event reach Aegis when the Brain is down? | `docs/diagrams/03-kraken-to-aegis.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-21 |
 | 04 Command queue | What happens between enqueue and ack, including crash before ack? | `docs/diagrams/04-command-queue.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-21 |
 | 05 Deployment monitoring | How do agents, Prometheus, VPN/company monitoring, Kubernetes and CAPEv2 connect? | `docs/diagrams/05-deployment-monitoring.drawio` | `docs/ARCHITECTURE.md`, `docs/MONITORING.md`, `docs/diagrams/README.md` | 2026-12-21 |
+| 06 Firewall and DNS policy | How does a policy move from approval to delivery, ack and rollback? | `docs/diagrams/06-firewall-dns-policy.drawio` | `docs/ARCHITECTURE.md`, `docs/benchmarks/5.0/network-policy.md`, `docs/diagrams/README.md` | 2026-12-21 |
 
 No current document embeds a `.png`; the PNGs remain as 2× raster fallbacks
 with the reason stated in `docs/diagrams/README.md`. No diagram contains a
 measured number. The sources and exports were regenerated on 2026-12-21 from
 `scripts/generate_diagrams.py`; the generator no longer emits the legacy Link
-edge/note (removed 4.3 gateway). Flow capture/device applier, policy modules and
-the multi-host Kraken lab remain deliberately not drawn and are listed in each
-diagram's "deliberately not shown" caption. Header version/date updated to
-`5.0.0` / `2026-12-21`. No open re-export obligation for the merged WS-L/S/R/N/K
-streams remains; any future subject change edits the generator and re-exports.
+edge/note (removed 4.3 gateway). Flow capture internals and the multi-host
+Kraken lab remain deliberately not drawn and are listed in each diagram's
+"deliberately not shown" caption. Header version/date updated to `5.0.0` /
+`2026-12-21`; diagram 06 now covers the policy path. Any future subject change
+edits the generator and re-exports.
 
 ## 10. D7 — release notes draft
 

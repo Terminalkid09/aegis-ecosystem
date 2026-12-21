@@ -317,6 +317,31 @@ def test_build_script_emits_both_stacks_and_the_one_file_bundle() -> None:
     assert "AEGISCTL_CLI.md" in _text("README.md")
 
 
+def test_each_bundle_ships_a_scope_specific_readme() -> None:
+    aegis = _text("packaging/server/aegis/README.md")
+    kraken = _text("packaging/server/kraken/README.md")
+    suite = _text("packaging/server/aegis-suite/README.md")
+
+    assert aegis.startswith("# Aegis server bundle")
+    assert "Not included" in aegis and "Kraken" in aegis and "aegis-agent" in aegis
+    assert kraken.startswith("# Kraken server bundle")
+    assert "does **not** install Aegis" in kraken
+    assert suite.startswith("# Aegis Suite bundle")
+    assert "Shared monitoring" in suite and "Endpoint agent installation" in suite
+
+    build = _text("scripts/build-server-deb.sh")
+    assert 'packaging/server/aegis/README.md' in build
+    assert 'packaging/server/kraken/README.md' in build
+    assert 'packaging/server/aegis-suite/README.md' in build
+    assert 'cp "$ROOT/packaging/server/aegis-suite/README.md" "$bundle/README.md"' in build
+
+    msi = _text("scripts/build-server-msi.ps1")
+    assert '$editionDir = "aegis"' in msi
+    assert '$editionDir = "kraken"' in msi
+    assert '$editionDir = "aegis-suite"' in msi
+    assert 'Join-Path $editionDir "README.md"' in msi
+
+
 def test_start_wait_doctor_resources_and_release_publication() -> None:
     linux = _text("packaging/server/aegisctl.sh")
     windows = _text("packaging/windows/server/aegisctl.ps1")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the five Aegis/Kraken diagrams as editable draw.io files.
+"""Generate the six Aegis/Kraken diagrams as editable draw.io files.
 
 The public diagrams use one visual system: graphite canvas, restrained semantic
 colors, a document header (ID, version, date, owner) and a source footer. The
@@ -172,7 +172,7 @@ def header(doc: str, title: str, subtitle: str) -> list[str]:
               10, ACCENT, bold=True),
         _text("title", title, 58, 43, 1080, 40, 27, WHITE, bold=True),
         _text("subtitle", subtitle, 58, 85, 1080, 24, 12, MUTED),
-        _text("meta", f"{doc}  /  05<br/><b>{VERSION}</b>  ·  {DATE}<br/>"
+        _text("meta", f"{doc}  /  {doc.split('-')[-1]}<br/><b>{VERSION}</b>  ·  {DATE}<br/>"
               f"Owner: {OWNER}", 1180, 31, 380, 65, 10, MUTED, align="right"),
     ]
 
@@ -548,6 +548,86 @@ def diagram_five() -> str:
     return page_xml("Deployment-monitoring", cells)
 
 
+def diagram_six() -> str:
+    cells = header(
+        "DOC-06",
+        "Firewall and DNS policy — approval, delivery and rollback",
+        "Rules are data in Brain; approval, TTL and ack gate enforcement. DNS sinkhole stays on the dnsmasq provider.",
+    )
+    cells += [
+        container("control", "AEGIS CONTROL PLANE  /  BRAIN", 40, 150, 460, 690),
+        node("operator", "Operator", 70, 195, 170, 58, "neutral"),
+        node("ui", "Aegis UI<br/>Firewall & DNS page", 270, 195, 200, 58, "brain"),
+        node("api", "Policy API<br/>propose · approve · apply<br/>dry-run · expiry loop",
+             70, 280, 400, 86, "brain"),
+        node("queue", "Redis command queue<br/>POLICY_APPLY / POLICY_ROLLBACK<br/>authenticated, nonce per rule",
+             70, 430, 400, 82, "data"),
+        node("db", "Postgres<br/>policy_rules · policy_rule_devices<br/>policy_transitions (audit)",
+             70, 570, 400, 76, "data"),
+        node("guards", "Guards before any external call<br/>admin approval · TTL 60..604800 s<br/>protected/shared CIDR refusal<br/>rollback token survives provider failure",
+             70, 690, 400, 96, "neutral", dashed=True),
+
+        container("device", "ENDPOINT  /  DEVICE APPLIER (aegis_agent)", 540, 150, 460, 690),
+        node("agent", "Go agent<br/>only the device that owns the traffic applies",
+             570, 425, 400, 90, "agent"),
+        node("linux", "Linux applier<br/>nftables table inet aegis<br/>chain enforce · nft -c then -f",
+             570, 560, 190, 105, "agent"),
+        node("windows", "Windows applier<br/>netsh advfirewall<br/>ingress only",
+             780, 560, 190, 105, "agent"),
+        node("ack", "Ack + ruleset hash<br/>Brain verifies hash before applied<br/>offline → pending_rollback",
+             570, 700, 400, 80, "process"),
+        _text("device-note", "No SSH and no inbound agent port.<br/>Commands use the existing queue; expiry rolls back first.",
+              570, 305, 400, 46, 10, MUTED, align="left"),
+
+        container("providers", "BRAIN PROVIDER ADAPTERS  /  DIRECT APPLY", 1040, 150, 520, 690),
+        node("dispatch", "Provider dispatch<br/>apply / rollback where operator-configured",
+             1070, 185, 460, 56, "process"),
+        node("nft-host", "nftables (Brain host)<br/>fixed table/chain<br/>rule comment = policy id",
+             1070, 270, 225, 80, "process"),
+        node("pfsense", "pfSense REST API v2<br/>optional · mocked in CI",
+             1305, 270, 225, 80, "external", dashed=True),
+        node("aws", "AWS Security Group<br/>allow only · optional",
+             1070, 365, 225, 80, "external", dashed=True),
+        node("dns-provider", "dns_sinkhole<br/>one dnsmasq snippet<br/>--test then atomic install",
+             1305, 365, 225, 80, "process"),
+        node("dns-resolver", "dnsmasq resolver (lab network)<br/>domain / domain_suffix → 0.0.0.0 and ::<br/>reload = restart/watcher or configured argv",
+             1070, 465, 460, 70, "data"),
+        node("limits", "Limits: match.process refused in 5.0; Windows ingress only;<br/>Unbound/RPZ not implemented; no claimed containment certification.<br/>Shared/CDN refusal can be overridden only explicitly and audited.",
+             1070, 560, 460, 96, "neutral", dashed=True),
+        node("evidence", "Evidence boundary: unit tests and a live nftables check in a<br/>disposable container; pfSense/AWS providers are mocked in CI.<br/>Live Windows device apply and packet-level drop are not proven.",
+             1070, 680, 460, 96, "neutral", dashed=True),
+
+        edge("p1", "operator", "ui", "HTTPS",
+             exit_x=1, exit_y=0.5, entry_x=0, entry_y=0.5),
+        edge("p2", "ui", "api", "",
+             exit_x=0.5, exit_y=1, entry_x=0.75, entry_y=0),
+        edge("p3", "api", "queue", "apply / rollback",
+             exit_x=0.5, exit_y=1, entry_x=0.5, entry_y=0),
+        edge("p4", "api", "db", "",
+             exit_x=0, exit_y=0.75, entry_x=0, entry_y=0.5),
+        edge("p5", "queue", "agent", "commands",
+             exit_x=1, exit_y=0.5, entry_x=0, entry_y=0.5),
+        edge("p6", "agent", "linux", "Linux",
+             exit_x=0.25, exit_y=1, entry_x=0.5, entry_y=0),
+        edge("p7", "agent", "windows", "Windows",
+             exit_x=0.75, exit_y=1, entry_x=0.5, entry_y=0),
+        edge("p8", "linux", "ack", "",
+             exit_x=0.5, exit_y=1, entry_x=0.25, entry_y=0),
+        edge("p9", "windows", "ack", "",
+             exit_x=0.5, exit_y=1, entry_x=0.75, entry_y=0),
+        edge("p10", "ack", "api", "ack / ruleset hash",
+             exit_x=0, exit_y=0.5, entry_x=1, entry_y=0.5),
+        edge("p11", "api", "dispatch", "",
+             exit_x=1, exit_y=0.15, entry_x=0, entry_y=0.5,
+             color="#22D3EE"),
+        edge("p12", "dns-provider", "dns-resolver", "sinkhole snippet",
+             exit_x=0.5, exit_y=1, entry_x=0.75, entry_y=0),
+    ]
+    cells += legend()
+    cells += footer("06-firewall-dns-policy.drawio  ·  English-only")
+    return page_xml("Firewall-DNS-policy", cells)
+
+
 def find_drawio() -> str | None:
     candidates = [
         shutil.which("drawio"),
@@ -589,6 +669,7 @@ def main() -> int:
         "03-kraken-to-aegis.drawio": diagram_three(),
         "04-command-queue.drawio": diagram_four(),
         "05-deployment-monitoring.drawio": diagram_five(),
+        "06-firewall-dns-policy.drawio": diagram_six(),
     }
     sources = []
     for name, content in files.items():

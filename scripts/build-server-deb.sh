@@ -116,7 +116,7 @@ build_aegis() {
     install -m 0644 "$ROOT/Caddyfile" "$app/Caddyfile"
     install -m 0644 "$ROOT/Caddyfile.mtls" "$app/Caddyfile.mtls"
     install -m 0644 "$ROOT/.env.example" "$app/.env.example"
-    install -m 0644 "$ROOT/packaging/server/README.md" "$doc/README.md"
+    install -m 0644 "$ROOT/packaging/server/aegis/README.md" "$doc/README.md"
     install -m 0644 "$ROOT/docs/AEGISCTL_CLI.md" "$doc/AEGISCTL_CLI.md"
 
     copy_tree "$ROOT/aegis-brain" "$app/aegis-brain" \
@@ -197,7 +197,7 @@ build_kraken() {
     install -d -m 0755 "$stage/DEBIAN" "$doc" "$app"
     install -m 0644 "$ROOT/packaging/server/kraken/docker-compose.yml" \
         "$app/docker-compose.yml"
-    install -m 0644 "$ROOT/packaging/server/README.md" "$doc/README.md"
+    install -m 0644 "$ROOT/packaging/server/kraken/README.md" "$doc/README.md"
     install -m 0644 "$ROOT/docs/AEGISCTL_CLI.md" "$doc/AEGISCTL_CLI.md"
     copy_tree "$ROOT/services/kraken" "$app/services/kraken" \
         --exclude=.env --exclude=.env.* --exclude=.coverage --exclude=htmlcov \
@@ -268,7 +268,7 @@ build_suite() {
 
     install -d -m 0755 "$stage/DEBIAN" "$doc" "$stage/usr/local/lib/aegis" \
         "$stage/opt/aegis/monitoring" "$stage/etc/systemd/system"
-    install -m 0644 "$ROOT/packaging/server/README.md" "$doc/README.md"
+    install -m 0644 "$ROOT/packaging/server/aegis-suite/README.md" "$doc/README.md"
     install -m 0644 "$ROOT/docs/AEGISCTL_CLI.md" "$doc/AEGISCTL_CLI.md"
     install -m 0644 "$ROOT/docs/MONITORING.md" "$doc/MONITORING.md"
     copy_tree "$ROOT/packaging/server/monitoring" "$stage/opt/aegis/monitoring" \
@@ -311,7 +311,7 @@ build_suite() {
     cp "$OUT_DIR/aegis_${VERSION}_amd64.deb" "$bundle/"
     cp "$OUT_DIR/kraken_${VERSION}_amd64.deb" "$bundle/"
     cp "$deb" "$bundle/"
-    cp "$ROOT/packaging/server/README.md" "$bundle/README.md"
+    cp "$ROOT/packaging/server/aegis-suite/README.md" "$bundle/README.md"
     cp "$ROOT/docs/AEGISCTL_CLI.md" "$bundle/AEGISCTL_CLI.md"
     cp "$ROOT/docs/MONITORING.md" "$bundle/MONITORING.md"
     for extra in \

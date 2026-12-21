@@ -5,6 +5,8 @@ Lab host: Windows 11, Docker Desktop (WSL2 kernel `6.6.87.2-microsoft-standard-W
 No rule was applied to the Windows host firewall. The live nftables check ran inside a
 disposable privileged container with its own network namespaces (`infra/policy/nftables_live_check.py`).
 
+Architecture overview: [Diagram 06 — Firewall and DNS policy](../../diagrams/06-firewall-dns-policy.svg).
+
 ## 1. Design
 
 ### 1.1 Rule model

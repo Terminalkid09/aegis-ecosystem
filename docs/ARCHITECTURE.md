@@ -124,6 +124,19 @@ Kubernetes pod network, and alert receiver credentials.
 
 Source: [`diagrams/05-deployment-monitoring.drawio`](diagrams/05-deployment-monitoring.drawio).
 
+### Diagram 6 — Firewall and DNS policy
+
+![Firewall and DNS policy](diagrams/06-firewall-dns-policy.svg)
+
+**Question:** how does a firewall or DNS rule move from proposal to approval,
+delivery, device acknowledgement and TTL rollback, and which providers are
+directly configured by Brain?
+
+**Deliberately not shown:** provider HTTP payloads, every state transition,
+provider credentials, the full nftables ruleset and the Kubernetes pod network.
+
+Source: [`diagrams/06-firewall-dns-policy.drawio`](diagrams/06-firewall-dns-policy.drawio).
+
 ## 4. Data and event contracts
 
 - Event schema: [`EVENT_SCHEMA_V2.md`](EVENT_SCHEMA_V2.md) (frozen; additions
@@ -133,8 +146,8 @@ Source: [`diagrams/05-deployment-monitoring.drawio`](diagrams/05-deployment-moni
 - Shared vs per-process state and HA boundary: [`HA.md`](HA.md) and
   [`benchmarks/5.0/shared-state.md`](benchmarks/5.0/shared-state.md).
 - Network policy design and provider evidence:
-  `docs/benchmarks/5.0/network-policy.md` (lands with WS-N PR #37; mocked
-  providers are labelled as mocked there).
+  [`benchmarks/5.0/network-policy.md`](benchmarks/5.0/network-policy.md)
+  (mocked providers are labelled as mocked there; diagram 06 shows the path).
 
 ## 5. File analysis and detonation path
 

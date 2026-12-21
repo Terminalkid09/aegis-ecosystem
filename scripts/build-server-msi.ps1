@@ -52,6 +52,7 @@ switch ($Edition) {
         $aegisctlPathGuid = "{D2A2B3C4-5D6E-4F70-8123-4567890ABCD2}"
         $hasAegis = "1"
         $stem = "aegis-server"
+        $editionDir = "aegis"
     }
     "kraken" {
         $productName = "Kraken Server"
@@ -63,6 +64,7 @@ switch ($Edition) {
         $aegisctlPathGuid = "{E2A2B3C4-5D6E-4F70-8123-4567890ABCD4}"
         $hasAegis = "0"
         $stem = "kraken-server"
+        $editionDir = "kraken"
     }
     "suite" {
         $productName = "Aegis Suite"
@@ -74,6 +76,7 @@ switch ($Edition) {
         $aegisctlPathGuid = "{F2A2B3C4-5D6E-4F70-8123-4567890ABCD6}"
         $hasAegis = "1"
         $stem = "aegis-suite"
+        $editionDir = "aegis-suite"
     }
 }
 
@@ -143,7 +146,7 @@ function Copy-CommonPayload {
     Write-Utf8NoBom (Join-Path $bin "aegisctl.ps1") $aegisctlText
 
     $docs = Join-Path $Destination "docs"
-    Copy-File (Join-Path $root "packaging\server\README.md") (Join-Path $docs "SERVER.md")
+    Copy-File (Join-Path $root (Join-Path "packaging\server" (Join-Path $editionDir "README.md"))) (Join-Path $docs "SERVER.md")
     Copy-File (Join-Path $root "docs\AEGISCTL_CLI.md") (Join-Path $docs "AEGISCTL_CLI.md")
     Copy-File (Join-Path $root "docs\PACKAGING.md") (Join-Path $docs "PACKAGING.md")
     Copy-File (Join-Path $root "docs\MONITORING.md") (Join-Path $docs "MONITORING.md")

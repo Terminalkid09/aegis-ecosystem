@@ -15,6 +15,10 @@ scope instead of the old `aegis-server` / `aegis-kraken` ambiguity:
 | `aegis-agent_<version>_amd64.deb` | **Endpoint only**: `aegis-agent`, optional eBPF helper, `aegis-agent.service` | Debian/Ubuntu endpoint |
 | `aegis-agent-<version>-x64.msi` | **Endpoint only**: `aegis-agent.exe`, optional ETW helper, `AegisAgent` service | Windows endpoint |
 
+Bundle-specific guides are installed with each package: `aegis/README.md`,
+`kraken/README.md` and `aegis-suite/README.md` in this directory. They state
+what each download includes and excludes; this file is the shared reference.
+
 The Windows server MSIs are not the endpoint agent. They are three alternatives:
 `aegis-server` installs Aegis only, `kraken-server` installs Kraken only, and
 `aegis-suite` installs both. Each has its own install root, registry settings,

@@ -12,10 +12,16 @@ GPG key; self-signed is never relabelled as production. The tag workflow signs
 the release checksums with cosign keyless OIDC; the endpoint packages are
 signed separately with the platform-native tools.
 
-The endpoint MSI and the agent deb install **only the endpoint**. The Windows
-server MSI and the Linux server packages install the dashboard, Brain, frontend,
-PostgreSQL, Redis, Caddy and Kraken. A customer never installs the soak runner:
-it is a deferred internal test harness, not a product component.
+The endpoint MSI and the agent deb install **only the endpoint**. Server
+packages are split by scope: `aegis` / `aegis-server` installs Aegis only
+(Brain, dashboard, PostgreSQL, Redis, Caddy and backup); `kraken` /
+`kraken-server` installs Kraken only; `aegis-suite` installs both stacks plus
+the shared monitoring component. Each server package and bundle ships its own
+scope-specific README (`packaging/server/aegis/README.md`,
+`packaging/server/kraken/README.md`, `packaging/server/aegis-suite/README.md`);
+`packaging/server/README.md` is the shared reference. A customer never installs
+the soak runner: it is a deferred internal test harness, not a product
+component.
 
 ## What is in the packages
 
@@ -31,7 +37,7 @@ it is a deferred internal test harness, not a product component.
 | Debian/Ubuntu server | `aegis_<version>_amd64.deb` | **Complete Aegis**: Brain, dashboard/frontend, PostgreSQL, Redis, Caddy and backup; Compose files; `aegis.service`; generated `/etc/aegis/server.env`. |
 | Debian/Ubuntu server | `kraken_<version>_amd64.deb` | **Complete Kraken**: app, activation controller, private PostgreSQL and Redis (core starts by default); sensors, broker and RDP endpoint are created stopped and activated from the Kraken UI/API; Compose file; `kraken.service`; generated `/etc/aegis/kraken.env`. |
 | Debian/Ubuntu server | `aegis-suite_<version>_all.deb` | Combined Aegis + Kraken download: metapackage that installs both complete stacks through `Depends: aegis, kraken`, wires their shared network/SSO/ingest and installs one shared monitoring stack (`/opt/aegis/monitoring`, `aegisctl monitoring`); no duplicated server payload. |
-| Debian/Ubuntu server | `aegis-suite-<version>.tar.gz` | One-file pilot bundle: the three debs, agent artifacts for convenience, checksums and `install.sh`; the installer does **not** install the agent. |
+| Debian/Ubuntu server | `aegis-suite-<version>.tar.gz` | One-file pilot bundle: the three debs, agent artifacts for convenience, checksums, `install.sh` and the Aegis Suite README; the installer does **not** install the agent. |
 
 All endpoint packages install the agent and **do not contain an enrollment token**. The
 token is short-lived and single-use; provision it with MDM/Intune/GPO, an
