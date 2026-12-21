@@ -13,10 +13,13 @@ AEGISCTL_VERSION="__VERSION__"
 # normal operators.
 SERVER_DIR="${AEGISCTL_SERVER_DIR:-/opt/aegis/server}"
 KRAKEN_DIR="${AEGISCTL_KRAKEN_DIR:-/opt/aegis/kraken}"
+MONITORING_DIR="${AEGISCTL_MONITORING_DIR:-/opt/aegis/monitoring}"
 SERVER_ENV="${AEGISCTL_SERVER_ENV:-/etc/aegis/server.env}"
 KRAKEN_ENV="${AEGISCTL_KRAKEN_ENV:-/etc/aegis/kraken.env}"
+MONITORING_ENV="${AEGISCTL_MONITORING_ENV:-/etc/aegis/monitoring.env}"
 SERVER_UNIT="${AEGISCTL_SERVER_UNIT:-aegis.service}"
 KRAKEN_UNIT="${AEGISCTL_KRAKEN_UNIT:-kraken.service}"
+MONITORING_UNIT="${AEGISCTL_MONITORING_UNIT:-aegis-monitoring.service}"
 AEGISCTL_UI_HELPER="${AEGISCTL_UI_HELPER:-/usr/local/lib/aegis/ui-port.sh}"
 AEGISCTL_WIRE_SCRIPT="${AEGISCTL_WIRE_SCRIPT:-}"
 AEGISCTL_REPO="${AEGISCTL_REPO:-Terminalkid09/aegis-ecosystem}"
@@ -45,6 +48,7 @@ Usage:
 Components:
   aegis       Aegis server: Brain, dashboard, PostgreSQL, Redis, Caddy
   kraken      Kraken deception stack: app, sensors, broker, RDP, databases
+  monitoring  Aegis Suite shared Prometheus, Grafana and Alertmanager stack
   all         every installed component (default)
 
 Commands:
@@ -55,7 +59,7 @@ Commands:
   ps          Show the Docker Compose containers and their health.
   logs        Show container logs; use -f to follow and --tail N for a limit.
   doctor      Check systemd, Docker, package files, secrets and memory use.
-  url         Print the dashboard/Kraken URLs from the installed env files.
+  url         Print the dashboard, Kraken and monitoring URLs from the installed env files.
   configure   Set the public hostname, TLS email, dashboard port or URL.
   join        Connect an already-installed Kraken to an already-installed Aegis
               (shared SSO and signed ingest) without touching data or rules.
@@ -105,8 +109,10 @@ Exit status:
 Files:
   /etc/aegis/server.env       Aegis secrets and public URL settings (0600)
   /etc/aegis/kraken.env       Kraken secrets (0600)
+  /etc/aegis/monitoring.env   Monitoring admin/port settings (0600)
   /opt/aegis/server           Aegis Compose project
   /opt/aegis/kraken           Kraken Compose project
+  /opt/aegis/monitoring       Shared suite monitoring Compose project
   /usr/local/bin/aegisctl     symlink managed by update-alternatives
 
 The server is headless: installing a .deb does not create a desktop icon.
@@ -120,7 +126,7 @@ command_usage() {
     case "$1" in
         start)
             cat <<'EOF'
-Usage: sudo aegisctl start [aegis|kraken|all] [--wait] [--timeout SECONDS]
+Usage: sudo aegisctl start [aegis|kraken|monitoring|all] [--wait] [--timeout SECONDS]
 
 Start the selected installed systemd units. Without --wait the unit starts with
 --no-block and the command returns immediately; the first start builds the
@@ -135,7 +141,7 @@ EOF
             ;;
         stop)
             cat <<'EOF'
-Usage: sudo aegisctl stop [aegis|kraken|all]
+Usage: sudo aegisctl stop [aegis|kraken|monitoring|all]
 
 Stop the selected systemd units. They stay enabled and their containers are
 stopped with the Compose project; data volumes and secrets are not removed.
@@ -143,7 +149,7 @@ EOF
             ;;
         restart)
             cat <<'EOF'
-Usage: sudo aegisctl restart [aegis|kraken|all]
+Usage: sudo aegisctl restart [aegis|kraken|monitoring|all]
 
 Restart the selected units. Use this after changing /etc/aegis/*.env or after
 aegisctl configure. Docker images are rebuilt only when the package upgrade marker
@@ -152,7 +158,7 @@ EOF
             ;;
         status)
             cat <<'EOF'
-Usage: aegisctl status [aegis|kraken|all]
+Usage: aegisctl status [aegis|kraken|monitoring|all]
 
 Show systemd active state and boot enablement for each installed component.
 This command works without Docker access, but the unit state is only meaningful
@@ -161,7 +167,7 @@ EOF
             ;;
         ps)
             cat <<'EOF'
-Usage: aegisctl ps [aegis|kraken|all]
+Usage: aegisctl ps [aegis|kraken|monitoring|all]
 
 Show the Docker Compose containers, health and published ports. Requires the
 Docker CLI, Compose v2 and permission to access the Docker socket.
@@ -169,7 +175,7 @@ EOF
             ;;
         logs)
             cat <<'EOF'
-Usage: aegisctl logs [aegis|kraken|all] [--tail N] [-f|--follow]
+Usage: aegisctl logs [aegis|kraken|monitoring|all] [--tail N] [-f|--follow]
 
 Show container logs. The default tail is 100 lines. -f follows until Ctrl-C.
 EOF
@@ -187,7 +193,7 @@ EOF
             ;;
         url)
             cat <<'EOF'
-Usage: aegisctl url [aegis|kraken|all]
+Usage: aegisctl url [aegis|kraken|monitoring|all]
 
 Print the public dashboard URL and the local dashboard URL from server.env,
 plus the Kraken endpoint and suite path. The printed URL is the same one used by
@@ -228,7 +234,7 @@ EOF
             ;;
         setup-token)
             cat <<'EOF'
-Usage: sudo aegisctl setup-token [aegis|kraken|all]
+Usage: sudo aegisctl setup-token [aegis|kraken|monitoring|all]
 
 Create and print a single-use token for creating the first administrator in
 the dashboard. Run it after `sudo aegisctl start`; no default password exists. The
@@ -287,9 +293,10 @@ usage_error() {
 
 installed() {
     case "$1" in
-        aegis)  [ -d "$SERVER_DIR" ] ;;
-        kraken) [ -d "$KRAKEN_DIR" ] ;;
-        *)      return 1 ;;
+        aegis)      [ -d "$SERVER_DIR" ] ;;
+        kraken)     [ -d "$KRAKEN_DIR" ] ;;
+        monitoring) [ -d "$MONITORING_DIR" ] ;;
+        *)          return 1 ;;
     esac
 }
 
@@ -301,9 +308,13 @@ list_components() {
         kraken)
             installed kraken && printf '%s\n' kraken
             ;;
+        monitoring)
+            installed monitoring && printf '%s\n' monitoring
+            ;;
         all)
             installed aegis && printf '%s\n' aegis
             installed kraken && printf '%s\n' kraken
+            installed monitoring && printf '%s\n' monitoring
             ;;
         *)
             return 1
@@ -313,22 +324,25 @@ list_components() {
 
 component_dir() {
     case "$1" in
-        aegis)  printf '%s\n' "$SERVER_DIR" ;;
-        kraken) printf '%s\n' "$KRAKEN_DIR" ;;
+        aegis)      printf '%s\n' "$SERVER_DIR" ;;
+        kraken)     printf '%s\n' "$KRAKEN_DIR" ;;
+        monitoring) printf '%s\n' "$MONITORING_DIR" ;;
     esac
 }
 
 component_env() {
     case "$1" in
-        aegis)  printf '%s\n' "$SERVER_ENV" ;;
-        kraken) printf '%s\n' "$KRAKEN_ENV" ;;
+        aegis)      printf '%s\n' "$SERVER_ENV" ;;
+        kraken)     printf '%s\n' "$KRAKEN_ENV" ;;
+        monitoring) printf '%s\n' "$MONITORING_ENV" ;;
     esac
 }
 
 component_unit() {
     case "$1" in
-        aegis)  printf '%s\n' "$SERVER_UNIT" ;;
-        kraken) printf '%s\n' "$KRAKEN_UNIT" ;;
+        aegis)      printf '%s\n' "$SERVER_UNIT" ;;
+        kraken)     printf '%s\n' "$KRAKEN_UNIT" ;;
+        monitoring) printf '%s\n' "$MONITORING_UNIT" ;;
     esac
 }
 
@@ -377,7 +391,7 @@ require_components() {
     requested="$1"
     COMPONENTS="$(list_components "$requested")"
     [ -n "$COMPONENTS" ] \
-        || die "no installed component matches '$requested' (install aegis, kraken, or both)"
+        || die "no installed component matches '$requested' (install aegis, kraken, or aegis-suite for monitoring)"
 }
 
 # If a stopped Aegis unit would collide with another process on its recorded
@@ -688,6 +702,18 @@ cmd_url() {
                 printf 'Kraken: http://127.0.0.1:%s%s/  (suite: via Aegis Caddy)\n' \
                     "$port" "${base%/}"
                 ;;
+            monitoring)
+                grafana_port="$(env_value GRAFANA_PORT_EXTERNAL "$MONITORING_ENV")"
+                [ -n "$grafana_port" ] || grafana_port=3001
+                prom_port="$(env_value PROM_PORT_EXTERNAL "$MONITORING_ENV")"
+                [ -n "$prom_port" ] || prom_port=9090
+                alert_port="$(env_value ALERTMANAGER_PORT_EXTERNAL "$MONITORING_ENV")"
+                [ -n "$alert_port" ] || alert_port=9093
+                printf 'Monitoring: Grafana http://localhost:%s/ (admin user in %s)\n' \
+                    "$grafana_port" "$MONITORING_ENV"
+                printf 'Prometheus: http://localhost:%s/  Alertmanager: http://localhost:%s/\n' \
+                    "$prom_port" "$alert_port"
+                ;;
         esac
     done
 }
@@ -787,6 +813,8 @@ cmd_setup_token() {
             kraken)
                 docker exec aegis-kraken python scripts/create_admin.py --setup-token \
                     || die "Kraken is not running; start it with: sudo aegisctl start kraken"
+                ;;
+            monitoring)
                 ;;
         esac
     done
@@ -1201,7 +1229,7 @@ main() {
     component=all
 
     case "$command" in
-        aegis|kraken|all)
+        aegis|kraken|monitoring|all)
             component="$command"
             if [ "$#" -gt 0 ]; then
                 command="$1"
@@ -1216,7 +1244,7 @@ main() {
         start|stop|restart|status|ps|url|setup-token)
             if [ "$#" -gt 0 ]; then
                 case "$1" in
-                    aegis|kraken|all)
+                    aegis|kraken|monitoring|all)
                         component="$1"
                         shift
                         ;;
@@ -1231,7 +1259,7 @@ main() {
                             || usage_error "unknown option: $1"
                         ;;
                     *)
-                        usage_error "unknown component: $1 (use aegis, kraken, or all)"
+                        usage_error "unknown component: $1 (use aegis, kraken, monitoring, or all)"
                         ;;
                 esac
             fi
@@ -1242,14 +1270,14 @@ main() {
                     command_usage logs
                     return 0
                     ;;
-                aegis|kraken|all)
+                aegis|kraken|monitoring|all)
                     component="$1"
                     shift
                     ;;
                 ""|-*)
                     ;;
                 *)
-                    usage_error "unknown component: $1 (use aegis, kraken, or all)"
+                    usage_error "unknown component: $1 (use aegis, kraken, monitoring, or all)"
                     ;;
             esac
             ;;

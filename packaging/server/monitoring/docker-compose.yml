@@ -1,0 +1,104 @@
+name: aegis-monitoring
+
+# Shared monitoring stack for the Aegis Suite. It joins the existing
+# `aegis_shared` network so one Prometheus scrapes both aegis-brain:8000 and
+# aegis-kraken:8000. Standalone Aegis/Kraken installs keep their own optional
+# compose profiles; this stack is installed only by aegis-suite.
+services:
+  aegis-prometheus:
+    image: prom/prometheus:v2.53.1@sha256:6ec2b8ac8e33b5959a0b4d36a2fbbce216bc31998a3c83ed9f8c35a0b097acbd
+    container_name: aegis-prometheus
+    restart: unless-stopped
+    mem_limit: ${AEGIS_PROMETHEUS_MEM_LIMIT:-512m}
+    cpus: "${AEGIS_PROMETHEUS_CPUS:-0.50}"
+    pids_limit: ${AEGIS_PROMETHEUS_PIDS:-200}
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROM_RETENTION_DAYS:-14d}
+    ports:
+      - "127.0.0.1:${PROM_PORT_EXTERNAL:-9090}:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerting_rules.yml:/etc/prometheus/alerting_rules.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - monitoring_internal
+      - aegis_shared
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/-/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  aegis-alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: aegis-alertmanager
+    restart: unless-stopped
+    mem_limit: ${AEGIS_ALERTMANAGER_MEM_LIMIT:-128m}
+    cpus: "${AEGIS_ALERTMANAGER_CPUS:-0.15}"
+    pids_limit: ${AEGIS_ALERTMANAGER_PIDS:-100}
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_PORT_EXTERNAL:-9093}:9093"
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    networks:
+      - monitoring_internal
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9093/-/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  aegis-grafana:
+    image: grafana/grafana:11.2.2@sha256:4f1423bfd74af07df65f6d785b991e98f14698f127ae2b58fe8096e5199e12b6
+    container_name: aegis-grafana
+    restart: unless-stopped
+    mem_limit: ${AEGIS_GRAFANA_MEM_LIMIT:-256m}
+    cpus: "${AEGIS_GRAFANA_CPUS:-0.25}"
+    pids_limit: ${AEGIS_GRAFANA_PIDS:-100}
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD must be set}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3001}
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT_EXTERNAL:-3001}:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      aegis-prometheus:
+        condition: service_healthy
+    networks:
+      - monitoring_internal
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+networks:
+  monitoring_internal:
+    internal: true
+  aegis_shared:
+    external: true
+    name: aegis_shared
+
+volumes:
+  prometheus_data:
+  alertmanager_data:
+  grafana_data:

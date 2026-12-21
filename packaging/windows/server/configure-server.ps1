@@ -47,6 +47,7 @@ if (-not $DataDir) {
 $DataDir = [IO.Path]::GetFullPath($DataDir)
 $envFileName = if ($isKraken) { "kraken.env" } else { "server.env" }
 $envFile = Join-Path $DataDir $envFileName
+$monitoringEnvFile = Join-Path $DataDir "monitoring.env"
 $secretsDir = Join-Path $DataDir "secrets"
 $registryName = switch ($Edition) {
     "kraken" { "Kraken" }
@@ -159,6 +160,7 @@ if (-not $UiPort -and (Test-Path $registryKey)) {
 }
 
 $values = Read-EnvFile $envFile
+$monitoringValues = Read-EnvFile $monitoringEnvFile
 $exists = ($values.Count -gt 0)
 
 if ($isKraken) {
@@ -392,6 +394,31 @@ $lines = foreach ($key in $env.Keys) { "$key=$($env[$key])" }
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 [IO.File]::WriteAllText($envFile, (($lines -join "`n") + "`n"), $utf8)
 Set-PrivateAcl $envFile
+
+if (-not $isKraken -and $Edition -eq "suite") {
+    $grafanaPort = Get-EnvValue $monitoringValues "GRAFANA_PORT_EXTERNAL" "3001"
+    if ($grafanaPort -notmatch '^\d+$' -or [int]$grafanaPort -lt 1 -or [int]$grafanaPort -gt 65535) { $grafanaPort = "3001" }
+    $promPort = Get-EnvValue $monitoringValues "PROM_PORT_EXTERNAL" "9090"
+    if ($promPort -notmatch '^\d+$' -or [int]$promPort -lt 1 -or [int]$promPort -gt 65535) { $promPort = "9090" }
+    $alertPort = Get-EnvValue $monitoringValues "ALERTMANAGER_PORT_EXTERNAL" "9093"
+    if ($alertPort -notmatch '^\d+$' -or [int]$alertPort -lt 1 -or [int]$alertPort -gt 65535) { $alertPort = "9093" }
+    $grafanaPassword = Get-EnvValue $monitoringValues "GRAFANA_ADMIN_PASSWORD" ""
+    if (-not $grafanaPassword) { $grafanaPassword = New-Hex 32 }
+    $monitoringEnv = [ordered]@{
+        GRAFANA_ADMIN_USER = Get-EnvValue $monitoringValues "GRAFANA_ADMIN_USER" "admin"
+        GRAFANA_ADMIN_PASSWORD = $grafanaPassword
+        PROM_PORT_EXTERNAL = $promPort
+        GRAFANA_PORT_EXTERNAL = $grafanaPort
+        ALERTMANAGER_PORT_EXTERNAL = $alertPort
+        PROM_RETENTION_DAYS = Get-EnvValue $monitoringValues "PROM_RETENTION_DAYS" "14d"
+        GRAFANA_ROOT_URL = "http://localhost:$grafanaPort"
+    }
+    $monitoringLines = foreach ($key in $monitoringEnv.Keys) { "$key=$($monitoringEnv[$key])" }
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [IO.File]::WriteAllText($monitoringEnvFile, (($monitoringLines -join "`n") + "`n"), $utf8)
+    Set-PrivateAcl $monitoringEnvFile
+    Write-Host "Monitoring environment written: $monitoringEnvFile"
+}
 
 if ($isKraken) {
     Write-Host "Kraken environment written: $envFile"

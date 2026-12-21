@@ -146,6 +146,7 @@ function Copy-CommonPayload {
     Copy-File (Join-Path $root "packaging\server\README.md") (Join-Path $docs "SERVER.md")
     Copy-File (Join-Path $root "docs\AEGISCTL_CLI.md") (Join-Path $docs "AEGISCTL_CLI.md")
     Copy-File (Join-Path $root "docs\PACKAGING.md") (Join-Path $docs "PACKAGING.md")
+    Copy-File (Join-Path $root "docs\MONITORING.md") (Join-Path $docs "MONITORING.md")
     Copy-File (Join-Path $root "docs\RELEASE_POLICY.md") (Join-Path $docs "RELEASE_POLICY.md")
     Copy-File (Join-Path $root "LICENSE") (Join-Path $docs "LICENSE")
     Copy-File (Join-Path $root "NOTICE") (Join-Path $docs "NOTICE")
@@ -179,6 +180,8 @@ function Build-AegisPayload {
             -ExcludeDirs @("tests", "secrets", "data", "monitoring", "nginx", "__pycache__",
                            ".pytest_cache", ".ruff_cache", "htmlcov", ".git", ".github") `
             -ExcludeFiles @(".env", ".coverage")
+        Copy-Tree (Join-Path $root "packaging\server\monitoring") (Join-Path $Destination "monitoring") `
+            -ExcludeFiles @("aegis-monitoring.service", "monitoring-env.sh", "monitoring-up.sh", "monitoring-down.sh")
     }
 
     New-Item -ItemType Directory -Path (Join-Path $aegis "scripts") -Force | Out-Null

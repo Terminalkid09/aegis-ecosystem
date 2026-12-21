@@ -201,6 +201,14 @@ assert_mode /etc/aegis/kraken.env 600 "suite kraken.env mode 600"
 assert_grep "^KRAKEN_INGEST_URL=http://aegis-brain:8000" /etc/aegis/kraken.env "suite wired KRAKEN_INGEST_URL"
 assert_grep "^KRAKEN_SSO_ENABLED=true" /etc/aegis/server.env "suite wired SSO on server"
 assert_grep "^KRAKEN_SSO_ENABLED=true" /etc/aegis/kraken.env "suite wired SSO on kraken"
+assert_file /opt/aegis/monitoring/docker-compose.yml "suite monitoring compose installed"
+assert_file /opt/aegis/monitoring/dashboards/aegis-overview.json "suite monitoring Aegis dashboard installed"
+assert_file /opt/aegis/monitoring/dashboards/kraken-overview.json "suite monitoring Kraken dashboard installed"
+assert_file /etc/systemd/system/aegis-monitoring.service "suite monitoring unit installed"
+assert_file /etc/aegis/monitoring.env "suite monitoring env created"
+assert_mode /etc/aegis/monitoring.env 600 "suite monitoring env mode 600"
+assert_grep "GRAFANA_ADMIN_PASSWORD=" /etc/aegis/monitoring.env "suite monitoring env has Grafana password"
+assert_grep "enable aegis-monitoring.service" /tmp/systemctl.log "suite postinst enables monitoring unit"
 srv_sso="$(sed -n 's/^KRAKEN_SSO_SECRET=//p' /etc/aegis/server.env | head -n1)"
 krk_sso="$(sed -n 's/^KRAKEN_SSO_SECRET=//p' /etc/aegis/kraken.env | head -n1)"
 assert_eq "$krk_sso" "$srv_sso" "suite shared SSO secret matches"
@@ -221,7 +229,11 @@ if ! dpkg -r aegis-suite >/tmp/dpkg-rm-suite.log 2>&1; then
 else
     ok "remove aegis-suite"
 fi
-assert_eq "$(dpkg-query -W -f='${Status}' aegis-suite 2>/dev/null || true)" "" "suite no longer installed"
+suite_status="$(dpkg-query -W -f='${Status}' aegis-suite 2>/dev/null || true)"
+case "$suite_status" in
+    ""|"deinstall ok config-files"|"unknown ok not-installed") ok "suite no longer installed" ;;
+    *) bad "suite no longer installed (got '$suite_status')" ;;
+esac
 if ! dpkg -r aegis kraken >/tmp/dpkg-rm.log 2>&1; then
     cat /tmp/dpkg-rm.log
     bad "remove aegis and kraken"

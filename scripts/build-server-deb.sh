@@ -14,6 +14,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="${VERSION:-5.0.0}"
 OUT_DIR="${OUT_DIR:-$ROOT/dist}"
+mkdir -p "$OUT_DIR"
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 SIGNING_MODE="${SIGNING_MODE:-self-signed}"
 GPG_KEY_ID="${GPG_KEY_ID:-}"
 GPG_HOME="${GPG_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/aegis-gpg}"
@@ -264,13 +266,33 @@ build_suite() {
     local deb="$OUT_DIR/aegis-suite_${VERSION}_all.deb"
     local doc="$stage/usr/share/doc/aegis-suite"
 
-    install -d -m 0755 "$stage/DEBIAN" "$doc" "$stage/usr/local/lib/aegis"
+    install -d -m 0755 "$stage/DEBIAN" "$doc" "$stage/usr/local/lib/aegis" \
+        "$stage/opt/aegis/monitoring" "$stage/etc/systemd/system"
     install -m 0644 "$ROOT/packaging/server/README.md" "$doc/README.md"
-    install -m 0644 "$ROOT/docs/AEGISCTL_CLI.md" "$doc/AEGISCTL_CLI.md" 2>/dev/null || true
+    install -m 0644 "$ROOT/docs/AEGISCTL_CLI.md" "$doc/AEGISCTL_CLI.md"
+    install -m 0644 "$ROOT/docs/MONITORING.md" "$doc/MONITORING.md"
+    copy_tree "$ROOT/packaging/server/monitoring" "$stage/opt/aegis/monitoring" \
+        --exclude=.env --exclude=.env.*
+    install -m 0644 "$ROOT/packaging/server/monitoring/aegis-monitoring.service" \
+        "$stage/etc/systemd/system/aegis-monitoring.service"
+    install -m 0755 "$ROOT/packaging/server/monitoring/monitoring-env.sh" \
+        "$stage/usr/local/lib/aegis/monitoring-env.sh"
+    install -m 0755 "$ROOT/packaging/server/monitoring/monitoring-up.sh" \
+        "$stage/usr/local/lib/aegis/monitoring-up.sh"
+    install -m 0755 "$ROOT/packaging/server/monitoring/monitoring-down.sh" \
+        "$stage/usr/local/lib/aegis/monitoring-down.sh"
     install -m 0755 "$ROOT/packaging/server/aegis-suite/postinst" "$stage/DEBIAN/postinst"
+    install -m 0755 "$ROOT/packaging/server/aegis-suite/prerm" "$stage/DEBIAN/prerm"
+    install -m 0755 "$ROOT/packaging/server/aegis-suite/postrm" "$stage/DEBIAN/postrm"
     install -m 0755 "$ROOT/packaging/server/aegis-suite/wire.sh" \
         "$stage/usr/local/lib/aegis/suite-wire.sh"
-    normalize_text "$stage/DEBIAN/postinst" "$stage/usr/local/lib/aegis/suite-wire.sh"
+    find "$stage/opt/aegis/monitoring" -type f -exec chmod 0644 {} +
+    normalize_text "$stage/DEBIAN/postinst" "$stage/DEBIAN/prerm" \
+        "$stage/DEBIAN/postrm" "$stage/etc/systemd/system/aegis-monitoring.service" \
+        "$stage/usr/local/lib/aegis/suite-wire.sh" \
+        "$stage/usr/local/lib/aegis/monitoring-env.sh" \
+        "$stage/usr/local/lib/aegis/monitoring-up.sh" \
+        "$stage/usr/local/lib/aegis/monitoring-down.sh"
     local size
     size="$(du -sk "$stage" | cut -f1)"
     sed -e "s/__VERSION__/$VERSION/g" -e "s/__SIZE__/$size/g" \
@@ -291,6 +313,7 @@ build_suite() {
     cp "$deb" "$bundle/"
     cp "$ROOT/packaging/server/README.md" "$bundle/README.md"
     cp "$ROOT/docs/AEGISCTL_CLI.md" "$bundle/AEGISCTL_CLI.md"
+    cp "$ROOT/docs/MONITORING.md" "$bundle/MONITORING.md"
     for extra in \
         "$OUT_DIR/aegis_${VERSION}_amd64.deb.asc" \
         "$OUT_DIR/kraken_${VERSION}_amd64.deb.asc" \

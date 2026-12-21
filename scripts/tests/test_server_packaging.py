@@ -84,6 +84,42 @@ def test_suite_wires_shared_network_and_cross_stack_secrets() -> None:
     assert "aegisctl join" in readme
 
 
+def test_suite_shared_monitoring_stack_is_packaged_once() -> None:
+    import yaml
+
+    compose = yaml.safe_load(_text("packaging/server/monitoring/docker-compose.yml"))
+    services = compose["services"]
+    assert "aegis-prometheus" in services
+    assert "aegis-grafana" in services
+    assert "aegis-alertmanager" in services
+    assert "aegis_shared" in services["aegis-prometheus"]["networks"]
+    assert compose["networks"]["aegis_shared"]["external"] is True
+    prom = _text("packaging/server/monitoring/prometheus.yml")
+    assert "aegis-brain:8000" in prom and "aegis-kraken:8000" in prom
+    assert "aegis-alertmanager:9093" in prom
+    build = _text("scripts/build-server-deb.sh")
+    assert "packaging/server/monitoring" in build
+    assert "aegis-monitoring.service" in build
+    assert "monitoring-env.sh" in build
+    cli = _text("packaging/server/aegisctl.sh")
+    assert "monitoring)" in cli
+    assert "MONITORING_DIR" in cli and "MONITORING_ENV" in cli
+    unit = _text("packaging/server/monitoring/aegis-monitoring.service")
+    assert "ExecStart=/usr/local/lib/aegis/monitoring-up.sh" in unit
+    assert "Documentation=https://github.com/Terminalkid09/aegis-ecosystem/blob/dev/docs/MONITORING.md" in unit
+    assert "GRAFANA_ADMIN_PASSWORD" in _text("packaging/server/monitoring/monitoring-env.sh")
+    assert "monitoring" in _text("docs/MONITORING.md")
+    msi = _text("scripts/build-server-msi.ps1")
+    assert "packaging\\server\\monitoring" in msi
+    assert "MONITORING.md" in msi
+    windows_cli = _text("packaging/windows/server/aegisctl.ps1")
+    windows_cfg = _text("packaging/windows/server/configure-server.ps1")
+    assert "HasMonitoring" in windows_cli
+    assert "Invoke-MonitoringCompose" in windows_cli
+    assert "monitoring.env" in windows_cfg
+    assert "GRAFANA_ADMIN_PASSWORD" in windows_cfg
+
+
 def test_kraken_optional_components_are_off_by_default_with_controller() -> None:
     import yaml
 

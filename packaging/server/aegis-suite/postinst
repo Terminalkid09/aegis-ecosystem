@@ -10,4 +10,29 @@ if [ -x /usr/local/lib/aegis/suite-wire.sh ]; then
     /usr/local/lib/aegis/suite-wire.sh
 fi
 
+# Shared suite monitoring stack: one Prometheus/Grafana/Alertmanager reading
+# both Aegis and Kraken over the aegis_shared network.
+install -d -m 0755 /opt/aegis/monitoring /etc/aegis
+if [ ! -s /etc/aegis/monitoring.env ]; then
+    /usr/local/lib/aegis/monitoring-env.sh > /etc/aegis/monitoring.env
+    chmod 0600 /etc/aegis/monitoring.env
+    chown root:root /etc/aegis/monitoring.env
+fi
+
+if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    systemctl enable aegis-monitoring.service || true
+    if [ "${AEGIS_PACKAGE_SKIP_START:-0}" != "1" ]; then
+        if command -v docker >/dev/null 2>&1 \
+            && timeout 15 docker compose version >/dev/null 2>&1 \
+            && timeout 15 docker info >/dev/null 2>&1; then
+            systemctl start --no-block aegis-monitoring.service || true
+        else
+            echo "aegis-suite monitoring installed; start aegis-monitoring.service after Docker is running." >&2
+        fi
+    fi
+else
+    echo "aegis-suite monitoring installed; systemd is not running here, so the unit was not enabled." >&2
+fi
+
 exit 0

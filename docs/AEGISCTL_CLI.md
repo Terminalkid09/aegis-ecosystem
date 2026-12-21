@@ -23,11 +23,11 @@ call `ak` must switch to `aegisctl <same command>`.
 |---|---|---|
 | `aegis_<version>_amd64.deb` | Yes | Aegis only |
 | `kraken_<version>_amd64.deb` | Yes | Kraken only |
-| `aegis-suite_<version>_all.deb` | Yes, through its two dependencies | Aegis and Kraken |
-| `aegis-suite-<version>.tar.gz` | Yes, when its server debs are installed | Aegis and Kraken |
+| `aegis-suite_<version>_all.deb` | Yes, through its two dependencies | Aegis, Kraken and the shared `monitoring` stack |
+| `aegis-suite-<version>.tar.gz` | Yes, when its server debs are installed | Aegis, Kraken and the shared `monitoring` stack |
 | `aegis-server-<version>-x64.msi` | Yes, on Windows | Aegis only through Docker Desktop |
 | `kraken-server-<version>-x64.msi` | Yes, on Windows | Kraken only through Docker Desktop |
-| `aegis-suite-<version>-x64.msi` | Yes, on Windows, plus one shared monitoring stack | Aegis and Kraken together through Docker Desktop |
+| `aegis-suite-<version>-x64.msi` | Yes, on Windows | Aegis, Kraken and one shared `monitoring` stack through Docker Desktop |
 | `aegis-agent-<version>-x64.msi` | No | None: this is the endpoint agent |
 | `aegis-agent_<version>_amd64.deb` | No | None: this is the endpoint agent |
 
@@ -42,7 +42,8 @@ The server packages install a private copy under
 installing both never overwrites a package-owned file. If only Kraken is
 installed, `aegisctl` manages only Kraken. With `aegis-suite`, the `monitoring`
 component is also available and starts the single shared Prometheus, Grafana and
-Alertmanager stack.
+Alertmanager stack. Use `sudo aegisctl start monitoring`, `aegisctl status
+monitoring` and `aegisctl url monitoring`; see [MONITORING.md](MONITORING.md).
 
 The combined download is `aegis-suite_<version>_all.deb`; it is a metapackage,
 not a third copy of the payload. It depends on both complete packages and wires
@@ -280,7 +281,7 @@ Windows has two separate MSIs. Do not mix them up:
 |---|---|---|---|
 | `aegis-server-<version>-x64.msi` | Aegis-only payload, dashboard and `aegisctl` | Yes | No. Docker Desktop is per-user; run `aegisctl start` after login. |
 | `kraken-server-<version>-x64.msi` | Kraken-only payload and `aegisctl` | Yes | No. Same Docker Desktop boundary. |
-| `aegis-suite-<version>-x64.msi` | Aegis and Kraken together, dashboard and `aegisctl` | Yes | No. Same Docker Desktop boundary. |
+| `aegis-suite-<version>-x64.msi` | Aegis and Kraken together, shared monitoring, dashboard and `aegisctl` | Yes | No. Same Docker Desktop boundary. |
 | `aegis-agent-<version>-x64.msi` | `aegis-agent.exe`, optional ETW helper and the `AegisAgent` service | No | Yes, as a Windows service. |
 
 The server MSIs install under their own root (`Aegis Server`, `Kraken Server`
@@ -298,7 +299,10 @@ aegisctl url
 ```
 
 The first `aegisctl start` generates `C:\ProgramData\Aegis\server.env` with random
-secrets, builds the images and starts Docker Compose. It requires Docker Desktop
+secrets, builds the images and starts Docker Compose. On `aegis-suite` it also
+creates `C:\ProgramData\Aegis\monitoring.env` and includes the shared
+`monitoring` component (`aegisctl start monitoring`, `aegisctl url monitoring`).
+It requires Docker Desktop
 and an elevated PowerShell because the env file is restricted to Administrators
 and SYSTEM. `aegisctl ps`, `aegisctl logs`, `aegisctl status`, `aegisctl url` and `aegisctl doctor` are the
 read-only commands; `aegisctl start`, `aegisctl stop`, `aegisctl restart` and `aegisctl configure` need

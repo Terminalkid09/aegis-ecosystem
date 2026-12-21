@@ -21,6 +21,11 @@ $DataDir = if ($env:AEGIS_DATA_DIR) { $env:AEGIS_DATA_DIR } else {
 }
 $AegisDir = Join-Path $ServerRoot "aegis"
 $KrakenDir = Join-Path $ServerRoot "kraken"
+$MonitoringDir = Join-Path $ServerRoot "monitoring"
+$MonitoringComposeFile = Join-Path $MonitoringDir "docker-compose.yml"
+$MonitoringEnvFile = Join-Path $DataDir "monitoring.env"
+$MonitoringProjectName = "aegis-monitoring"
+$HasMonitoring = ($Edition -eq "suite" -and (Test-Path -LiteralPath $MonitoringComposeFile))
 $ComposeFile = if ($Edition -eq "kraken") {
     Join-Path $KrakenDir "docker-compose.yml"
 } else {
@@ -59,7 +64,8 @@ Usage:
 Components:
   aegis       Aegis server: Brain, dashboard, PostgreSQL, Redis, Caddy
   kraken      Kraken deception stack: app, sensors, broker, RDP, databases
-  all         both stacks (default)
+  monitoring  shared Prometheus, Grafana and Alertmanager (aegis-suite only)
+  all         both stacks, plus shared monitoring on aegis-suite (default)
 
 Commands:
   start       Build missing images and start the selected stack; --wait is
@@ -81,6 +87,7 @@ Examples:
   aegisctl start --wait --timeout 600
   aegisctl start --no-wait
   aegisctl start kraken
+  aegisctl start monitoring
   aegisctl kraken restart
   aegisctl status
   aegisctl logs aegis --tail 200
@@ -111,7 +118,9 @@ Files:
   C:\Program Files\Aegis Server\aegis        Compose project and source
   C:\Program Files\Aegis Server\bin          aegisctl and configuration scripts
   C:\ProgramData\Aegis\server.env            secrets and public URL settings
-  C:\ProgramData\Aegis\secrets               optional secret files
+    C:\ProgramData\Aegis\secrets              optional secret files
+  C:\ProgramData\Aegis\monitoring.env       shared monitoring credentials and ports (suite)
+  C:\Program Files\Aegis Suite\monitoring   shared monitoring Compose stack (suite)
 
 Windows boundary:
   Docker Desktop is per-user. This package installs the server files and the
@@ -125,7 +134,7 @@ function CommandUsage([string]$Command) {
     switch ($Command) {
         "start" {
             @'
-Usage: aegisctl start [aegis|kraken|all] [--wait] [--no-wait] [--timeout SECONDS]
+Usage: aegisctl start [aegis|kraken|monitoring|all] [--wait] [--no-wait] [--timeout SECONDS]
 
 Build missing images with Docker Compose and start the selected stack. The first
 start needs network access to the base-image registries and can take several
@@ -141,7 +150,7 @@ containers. --timeout defaults to 300 seconds.
         }
         "stop" {
             @'
-Usage: aegisctl stop [aegis|kraken|all]
+Usage: aegisctl stop [aegis|kraken|monitoring|all]
 
 Stop the selected containers. The named volumes and C:\ProgramData\Aegis are
 kept. Use `aegisctl start` to bring the stack back.
@@ -149,14 +158,14 @@ kept. Use `aegisctl start` to bring the stack back.
         }
         "restart" {
             @'
-Usage: aegisctl restart [aegis|kraken|all]
+Usage: aegisctl restart [aegis|kraken|monitoring|all]
 
 Stop and start the selected stack. Use this after `aegisctl configure`.
 '@
         }
         "status" {
             @'
-Usage: aegisctl status [aegis|kraken|all]
+Usage: aegisctl status [aegis|kraken|monitoring|all]
 
 Show the Docker containers for the selected stack. There is no systemd unit on
 Windows; Docker Desktop must be running for the containers to be visible.
@@ -164,14 +173,14 @@ Windows; Docker Desktop must be running for the containers to be visible.
         }
         "ps" {
             @'
-Usage: aegisctl ps [aegis|kraken|all]
+Usage: aegisctl ps [aegis|kraken|monitoring|all]
 
 Show Docker Compose containers, health and published ports.
 '@
         }
         "logs" {
             @'
-Usage: aegisctl logs [aegis|kraken|all] [--tail N] [-f|--follow]
+Usage: aegisctl logs [aegis|kraken|monitoring|all] [--tail N] [-f|--follow]
 
 Show container logs. The default tail is 100 lines. -f follows until Ctrl-C.
 '@
@@ -186,7 +195,7 @@ server.env. It does not start or change anything. A failed check returns 1.
         }
         "url" {
             @'
-Usage: aegisctl url [aegis|kraken|all]
+Usage: aegisctl url [aegis|kraken|monitoring|all]
 
 Print the public dashboard URL and local dashboard URL from server.env, plus the
 Kraken endpoint and suite path.
@@ -300,6 +309,20 @@ function RegistryValue([string]$Name, [string]$Default = "") {
     return $Default
 }
 
+function Get-EnvFileValue([string]$Path, [string]$Key, [string]$Default = "") {
+    if (-not (Test-Path -LiteralPath $Path)) { return $Default }
+    try {
+        foreach ($line in [IO.File]::ReadAllLines($Path)) {
+            if ($line -match '^([A-Za-z_][A-Za-z0-9_]*)=(.*)$' -and $matches[1] -eq $Key -and $matches[2] -ne "") {
+                return $matches[2]
+            }
+        }
+    } catch [UnauthorizedAccessException] {
+        return $Default
+    }
+    return $Default
+}
+
 function Write-Env([System.Collections.Specialized.OrderedDictionary]$Values) {
     $lines = foreach ($key in $Values.Keys) { "$key=$($Values[$key])" }
     $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -385,6 +408,48 @@ function Invoke-Compose {
     }
 }
 
+function Invoke-MonitoringCompose {
+    param([string[]]$ComposeArgs)
+    if (-not (Test-Path -LiteralPath $MonitoringComposeFile)) {
+        Fail "shared monitoring Compose file is missing: $MonitoringComposeFile"
+    }
+    if (-not (Test-Path -LiteralPath $MonitoringEnvFile)) { Initialize-MonitoringEnv }
+    $all = @("compose", "--env-file", $MonitoringEnvFile, "-f", $MonitoringComposeFile) + $ComposeArgs
+    & docker @all
+    if ($LASTEXITCODE -ne 0) { Fail "docker compose failed with exit code $LASTEXITCODE" }
+}
+
+function Initialize-MonitoringEnv {
+    if (Test-Path -LiteralPath $MonitoringEnvFile) { return }
+    if (-not (Test-Path -LiteralPath $ConfigScript)) {
+        Fail "configuration script is missing: $ConfigScript"
+    }
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ConfigScript `
+        -InstallRoot $ServerRoot -DataDir $DataDir -Edition $Edition -AllowPortFallback
+    if ($LASTEXITCODE -ne 0) {
+        Fail "shared monitoring environment generation failed; run aegisctl configure as Administrator"
+    }
+    if (-not (Test-Path -LiteralPath $MonitoringEnvFile)) {
+        Fail "monitoring.env was not generated by $ConfigScript"
+    }
+}
+
+function Ensure-MonitoringNetwork {
+    & docker network inspect aegis_shared *> $null
+    if ($LASTEXITCODE -ne 0) {
+        & docker network create aegis_shared *> $null
+        if ($LASTEXITCODE -ne 0) {
+            Fail "could not create the aegis_shared Docker network"
+        }
+    }
+}
+
+function Start-MonitoringComponent {
+    Initialize-MonitoringEnv
+    Ensure-MonitoringNetwork
+    Invoke-MonitoringCompose -ComposeArgs @("up", "-d", "--remove-orphans")
+}
+
 function Initialize-Env {
     if (Test-Path -LiteralPath $EnvFile) { return }
     if (-not (Test-Path -LiteralPath $ConfigScript)) {
@@ -422,8 +487,11 @@ function Assert-ComponentSupported([string]$Component) {
     if ($Component -eq "kraken" -and -not $HasKraken) {
         UsageError "this package is Aegis only; install aegis-suite for Kraken"
     }
-    if ($Component -notin @("aegis", "kraken", "all")) {
-        UsageError "unknown component: $Component (use aegis, kraken, or all)"
+    if ($Component -eq "monitoring" -and -not $HasMonitoring) {
+        UsageError "shared monitoring is installed only by aegis-suite on Windows"
+    }
+    if ($Component -notin @("aegis", "kraken", "monitoring", "all")) {
+        UsageError "unknown component: $Component (use aegis, kraken, monitoring, or all)"
     }
 }
 
@@ -448,13 +516,14 @@ function Build-IfNeeded([string]$Component) {
     }
 }
 
-function Wait-Component([string]$Component, [int]$Timeout) {
+function Wait-Component([string]$Component, [int]$Timeout, [string]$Project = "") {
     # Compose --wait treats a one-shot service that exits 0 (init, sandbox image
     # loader) as a failure, so poll the running containers instead: the same
     # contract as the Linux CLI, which ignores stopped one-shot services.
+    if (-not $Project) { $Project = $ProjectName }
     $deadline = (Get-Date).AddSeconds($Timeout)
     while ($true) {
-        $rows = @(& docker ps --filter "label=com.docker.compose.project=$ProjectName" `
+        $rows = @(& docker ps --filter "label=com.docker.compose.project=$Project" `
             --filter "status=running" --format "{{.Names}}|{{.Status}}" 2>$null)
         $rows = @($rows | Where-Object { $_ })
         $bad = @($rows | Where-Object { $_ -match 'unhealthy|health: starting' })
@@ -473,6 +542,12 @@ function Start-Component([string]$Component, [int]$WaitTimeout = 300, [bool]$NoW
     Assert-ComponentSupported $Component
     $profile = ($Edition -eq "suite" -and $Component -ne "aegis")
     $upArgs = @("up", "-d", "--remove-orphans")
+    if ($Component -eq "monitoring") {
+        Start-MonitoringComponent
+        if (-not $NoWait) { Wait-Component "monitoring" $WaitTimeout -Project $MonitoringProjectName }
+        return
+    }
+    $startMonitoring = ($Component -eq "all" -and $HasMonitoring)
     switch ($Component) {
         "aegis" {
             Guard-UiPort
@@ -500,12 +575,22 @@ function Start-Component([string]$Component, [int]$WaitTimeout = 300, [bool]$NoW
             }
         }
     }
-    if (-not $NoWait) { Wait-Component $Component $WaitTimeout }
+    if ($startMonitoring) { Start-MonitoringComponent }
+    if (-not $NoWait) {
+        Wait-Component $Component $WaitTimeout
+        if ($startMonitoring) { Wait-Component "monitoring" $WaitTimeout -Project $MonitoringProjectName }
+    }
 }
 
 function Stop-Component([string]$Component) {
     Assert-ComponentSupported $Component
     $profile = ($Edition -eq "suite" -and $Component -ne "aegis")
+    if ($Component -eq "monitoring") {
+        if (Test-Path -LiteralPath $MonitoringComposeFile) {
+            Invoke-MonitoringCompose -ComposeArgs @("down")
+        }
+        return
+    }
     switch ($Component) {
         "aegis" {
             Invoke-Compose -ComposeArgs (@("stop") + $AegisServices)
@@ -515,6 +600,9 @@ function Stop-Component([string]$Component) {
         }
         "all" {
             Invoke-Compose -ComposeArgs @("down") -KrakenProfile:$profile
+            if ($HasMonitoring) {
+                Invoke-MonitoringCompose -ComposeArgs @("down")
+            }
         }
     }
 }
@@ -572,18 +660,26 @@ function Cmd-Status([string]$Component) {
         exit 1
     }
     Write-Host "== $Component =="
-    $rows = @(& docker ps -a --filter "label=com.docker.compose.project=$ProjectName" `
-        --format "{{.Names}}`t{{.Status}}`t{{.Ports}}" 2>$null)
-    $rows = @($rows | Where-Object {
-        if (-not $_) { return $false }
-        if ($Component -eq "all") {
-            if ($Edition -eq "aegis") { return ($_ -notmatch '^aegis-kraken') }
-            if ($Edition -eq "kraken") { return ($_ -match '^aegis-kraken') }
-            return $true
+    $format = "{{.Names}}`t{{.Status}}`t{{.Ports}}"
+    if ($Component -eq "monitoring") {
+        $rows = @(& docker ps -a --filter "label=com.docker.compose.project=$MonitoringProjectName" --format $format 2>$null)
+    } else {
+        $rows = @(& docker ps -a --filter "label=com.docker.compose.project=$ProjectName" --format $format 2>$null)
+        $rows = @($rows | Where-Object {
+            if (-not $_) { return $false }
+            if ($Component -eq "all") {
+                if ($Edition -eq "aegis") { return ($_ -notmatch '^aegis-kraken') }
+                if ($Edition -eq "kraken") { return ($_ -match '^aegis-kraken') }
+                return $true
+            }
+            if ($Component -eq "kraken") { return ($_ -match '^aegis-kraken') }
+            return ($_ -notmatch '^aegis-kraken')
+        } | Sort-Object -Unique)
+        if ($Component -eq "all" -and $HasMonitoring) {
+            $rows += @(& docker ps -a --filter "label=com.docker.compose.project=$MonitoringProjectName" --format $format 2>$null)
         }
-        if ($Component -eq "kraken") { return ($_ -match '^aegis-kraken') }
-        return ($_ -notmatch '^aegis-kraken')
-    } | Sort-Object -Unique)
+    }
+    $rows = @($rows | Where-Object { $_ } | Sort-Object -Unique)
     if ($rows.Count -eq 0) {
         Write-Host "no containers"
     } else {
@@ -594,8 +690,15 @@ function Cmd-Status([string]$Component) {
 function Cmd-Ps([string]$Component) {
     Assert-ComponentSupported $Component
     Require-Docker
+    if ($Component -eq "monitoring") {
+        Invoke-MonitoringCompose -ComposeArgs @("ps")
+        return
+    }
     $profile = ($Edition -eq "suite" -and $Component -ne "aegis")
     Invoke-Compose -ComposeArgs @("ps") -KrakenProfile:$profile
+    if ($Component -eq "all" -and $HasMonitoring) {
+        Invoke-MonitoringCompose -ComposeArgs @("ps")
+    }
 }
 
 function Cmd-Logs([string]$Component, [string[]]$Options) {
@@ -624,7 +727,14 @@ function Cmd-Logs([string]$Component, [string[]]$Options) {
     $profile = ($Edition -eq "suite" -and $Component -ne "aegis")
     $composeArgs = @("logs", "--tail", $tail)
     if ($follow) { $composeArgs += "-f" }
+    if ($Component -eq "monitoring") {
+        Invoke-MonitoringCompose -ComposeArgs $composeArgs
+        return
+    }
     Invoke-Compose -ComposeArgs $composeArgs -KrakenProfile:$profile
+    if ($Component -eq "all" -and $HasMonitoring) {
+        Invoke-MonitoringCompose -ComposeArgs $composeArgs
+    }
 }
 
 function Cmd-Doctor {
@@ -666,6 +776,19 @@ function Cmd-Doctor {
     } else {
         Write-Host "FAIL  environment missing: $EnvFile; run aegisctl start as Administrator"
         $rc = 1
+    }
+    if ($HasMonitoring) {
+        if (Test-Path -LiteralPath $MonitoringComposeFile) {
+            Write-Host "OK    shared monitoring compose found: $MonitoringComposeFile"
+        } else {
+            Write-Host "FAIL  shared monitoring compose missing: $MonitoringComposeFile"
+            $rc = 1
+        }
+        if (Test-Path -LiteralPath $MonitoringEnvFile) {
+            Write-Host "OK    monitoring environment found: $MonitoringEnvFile"
+        } else {
+            Write-Host "WARN  monitoring environment missing: $MonitoringEnvFile; aegisctl start monitoring creates it"
+        }
     }
     Write-Host ""
     Write-Host "Resources:"
@@ -722,6 +845,12 @@ function Cmd-Url([string]$Component) {
         $krakenPort = EnvValue "KRAKEN_PORT_EXTERNAL" "8001"
         $base = EnvValue "KRAKEN_PUBLIC_BASE_PATH" ""
         Write-Host "Kraken: http://127.0.0.1:$krakenPort$($base.TrimEnd('/'))/  (suite: via Aegis Caddy)"
+    }
+    if ($HasMonitoring -and ($Component -eq "monitoring" -or $Component -eq "all")) {
+        $grafanaPort = Get-EnvFileValue $MonitoringEnvFile "GRAFANA_PORT_EXTERNAL" "3001"
+        $promPort = Get-EnvFileValue $MonitoringEnvFile "PROM_PORT_EXTERNAL" "9090"
+        $alertPort = Get-EnvFileValue $MonitoringEnvFile "ALERTMANAGER_PORT_EXTERNAL" "9093"
+        Write-Host "Monitoring Grafana: http://localhost:$grafanaPort/  (Prometheus: http://localhost:$promPort/, Alertmanager: http://localhost:$alertPort/)"
     }
 }
 
@@ -1027,7 +1156,7 @@ function Main([string[]]$Arguments) {
     $argv = @($argv | Select-Object -Skip 1)
     $component = "all"
 
-    if ($command -in @("aegis", "kraken", "all")) {
+    if ($command -in @("aegis", "kraken", "monitoring", "all")) {
         $component = $command
         if ($argv.Count -gt 0) {
             $command = $argv[0]
@@ -1039,7 +1168,7 @@ function Main([string[]]$Arguments) {
 
     if ($command -in @("start", "stop", "restart", "status", "ps", "url")) {
         if ($argv.Count -gt 0) {
-            if ($argv[0] -in @("aegis", "kraken", "all")) {
+            if ($argv[0] -in @("aegis", "kraken", "monitoring", "all")) {
                 $component = $argv[0]
                 $argv = @($argv | Select-Object -Skip 1)
             } elseif ($argv[0] -in @("-h", "--help")) {
@@ -1048,7 +1177,7 @@ function Main([string[]]$Arguments) {
             } elseif ($argv[0] -like "--*" -and $command -eq "start") {
                 # start parses --wait/--no-wait/--timeout itself.
             } else {
-                UsageError "unknown component: $($argv[0]) (use aegis, kraken, or all)"
+                UsageError "unknown component: $($argv[0]) (use aegis, kraken, monitoring, or all)"
             }
         }
     }
@@ -1062,7 +1191,7 @@ function Main([string[]]$Arguments) {
     }
 
     if ($command -eq "logs") {
-        if ($argv.Count -gt 0 -and $argv[0] -in @("aegis", "kraken", "all")) {
+        if ($argv.Count -gt 0 -and $argv[0] -in @("aegis", "kraken", "monitoring", "all")) {
             $component = $argv[0]
             $argv = @($argv | Select-Object -Skip 1)
         } elseif ($argv.Count -gt 0 -and $argv[0] -in @("-h", "--help")) {
