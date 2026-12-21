@@ -5,7 +5,7 @@ cd /opt/aegis/server
 
 # The unit starts before Compose. If another service now owns the dashboard
 # port, select a free one before the stack is brought up. This keeps the
-# recorded env, the published port and ak url in sync.
+# recorded env, the published port and aegisctl url in sync.
 if [ -x /usr/local/lib/aegis/ensure-ui-port.sh ]; then
     /usr/local/lib/aegis/ensure-ui-port.sh || exit 1
 fi

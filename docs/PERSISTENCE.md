@@ -38,8 +38,8 @@ runs as root. A server or router has no UAC prompt because there is no Windows
 desktop; the install is performed once by the administrator/package manager.
 
 Docker Desktop is the exception: it is a per-user desktop application. The
-Windows server MSI installs `ak` and the Compose payload, but the first bring-up
-is `ak start` after sign-in; `scripts/install-autostart.ps1` can start Docker
+Windows server MSI installs `aegisctl` and the Compose payload, but the first bring-up
+is `aegisctl start` after sign-in; `scripts/install-autostart.ps1` can start Docker
 Desktop from the current user's Run key. Neither provides pre-login
 availability. Use Linux Docker Engine for an unattended server.
 

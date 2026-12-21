@@ -72,7 +72,7 @@ checkout of the tagged commit.
       device named.
 - [ ] `python scripts/build-opkg.sh` output artifacts are attached by
       `packaging.yml`; `aegis-agent_<tag>_x86_64.ipk` is still present for
-      `ak update`.
+      `aegisctl update`.
 - [ ] Offline OCI images (`aegis-images.tar.gz` or `.part-*`) are in the
       manifest/checksums, and `docker load` was verified on an offline host
       (or marked `not executed` with the missing host).

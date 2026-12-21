@@ -14,7 +14,7 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 
 | File | Audience | Question it answers | Last verified |
 |---|---|---|---|
-| `docs/AK_CLI.md` | operator, release engineer | How do I use `ak` (start/stop/status/logs/doctor/configure/update) and its exit codes? | 2026-11-24 |
+| `docs/AEGISCTL_CLI.md` | operator, release engineer | How do I use `aegisctl` (start/stop/status/logs/doctor/configure/update), how do I migrate from `ak`, and what are its exit codes? | 2026-12-21 |
 | `docs/ARCHITECTURE.md` | developer, auditor | What is the current component map, trust boundary and diagram set? | 2026-12-16 (WS-D) |
 | `docs/BENCHMARK.md` | auditor, developer | What load methodology and measured numbers exist for 4.x? | 2026-12-03 |
 | `docs/DEMO.md` | operator, release engineer | How do I run the isolated demo tenant and the tag-only release tour? | 2026-12-06 |
@@ -186,7 +186,7 @@ commands, and are not counted.
 |---|---|---|
 | `README.md` | 4 | Not runnable here: clone/setup update need network/live install; demo needs a running stack + API key; Brain tests need disposable Postgres/Redis (CI covers) |
 | `UPGRADING.md` | 3 | Not runnable: requires published 5.0 release artifacts/tag (5.0 not released) |
-| `docs/AK_CLI.md` | 11 | Not runnable: needs installed `.deb`/`.msi`, root/systemd or UAC Windows host |
+| `docs/AEGISCTL_CLI.md` | 11 | Not runnable: needs installed `.deb`/`.msi`, root/systemd or UAC Windows host |
 | `docs/BENCHMARK.md` | 1 | Not run here: lab benchmark, needs running stack; measurements belong to benchmark evidence |
 | `docs/DEMO.md` | 1 | Not runnable: destructive cleanup against a live database |
 | `docs/HA.md` | 2 | Not runnable: guarded HA overlay and failure drill (destructive, needs lab stack) |

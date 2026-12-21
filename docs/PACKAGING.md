@@ -22,9 +22,9 @@ it is a deferred internal test harness, not a product component.
 | Platform | Artifact | Contents |
 |---|---|---|
 | Windows endpoint | `aegis-agent-<version>-x64.msi` | `aegis-agent.exe`, optional `aegis-etw.exe`, Windows service `AegisAgent`, system environment for unified mode, `C:\ProgramData\Aegis`. |
-| Windows server | `aegis-server-<version>-x64.msi` | Aegis-only Compose payload, dashboard, `ak.cmd` on the machine `PATH`, wizard for FQDN/ACME email/port; uses Docker Desktop. |
-| Windows server | `kraken-server-<version>-x64.msi` | Kraken-only Compose payload, private database/Redis, `ak.cmd` on the machine `PATH`; uses Docker Desktop. |
-| Windows server | `aegis-suite-<version>-x64.msi` | Combined Aegis + Kraken Compose payload, dashboard, `ak.cmd` and wizard; uses Docker Desktop. |
+| Windows server | `aegis-server-<version>-x64.msi` | Aegis-only Compose payload, dashboard, `aegisctl.cmd` on the machine `PATH`, wizard for FQDN/ACME email/port; uses Docker Desktop. |
+| Windows server | `kraken-server-<version>-x64.msi` | Kraken-only Compose payload, private database/Redis, `aegisctl.cmd` on the machine `PATH`; uses Docker Desktop. |
+| Windows server | `aegis-suite-<version>-x64.msi` | Combined Aegis + Kraken Compose payload, dashboard, `aegisctl.cmd` and wizard; uses Docker Desktop. |
 | Debian/Ubuntu | `aegis-agent_<version>_amd64.deb` | `/usr/local/bin/aegis-agent`, optional eBPF collector/object, `aegis-agent.service`, `/etc/aegis-agent/aegis-agent.env.example`, state directory `/var/lib/aegis-agent`. |
 | RHEL/Rocky/Fedora | `aegis-agent-<version>-1.x86_64.rpm` | Same files as the deb, systemd unit and `%post` enable-without-start. |
 | OpenWrt | `aegis-agent_<version>_x86_64.ipk` | `/usr/sbin/aegis-agent`, procd init script and UCI config. The token is not packaged. |
@@ -57,7 +57,7 @@ Build locally (Windows, Go, WiX 5, PowerShell 5.1+):
 ```powershell
 dotnet tool install --tool-path .tmp/wix5 wix --version 5.0.2
 .\.tmp\wix5\wix.exe extension add -g WixToolset.Util.wixext/5.0.2
-.\scripts\build-msi.ps1 -Version 4.3.0 -OutDir dist -TestSign
+.\scripts\build-msi.ps1 -Version 5.0.0 -OutDir dist -TestSign
 ```
 
 `-TestSign` creates an ephemeral self-signed certificate in
@@ -73,11 +73,11 @@ tree:
 ```powershell
 # PFX from a file, password in an environment variable (not on the command line)
 $env:AEGIS_MSI_PFX_PASSWORD = Read-Host -AsSecureString | ConvertFrom-SecureString -AsPlainText
-.\scripts\build-msi.ps1 -Version 4.3.0 -OutDir dist -ProductionSign `
+.\scripts\build-msi.ps1 -Version 5.0.0 -OutDir dist -ProductionSign `
   -PfxPath C:\keys\aegis-codesign.pfx
 
 # Or a certificate already installed in the Windows certificate store
-.\scripts\build-msi.ps1 -Version 4.3.0 -OutDir dist -ProductionSign `
+.\scripts\build-msi.ps1 -Version 5.0.0 -OutDir dist -ProductionSign `
   -CertificateThumbprint <thumbprint>
 ```
 
@@ -94,7 +94,7 @@ a public CA certificate is the alternative for external distribution.
 Install with MDM or interactively:
 
 ```powershell
-msiexec /i .\dist\aegis-agent-4.3.0-x64.msi BRAIN_URL=https://aegis.example.com /qn
+msiexec /i .\dist\aegis-agent-5.0.0-x64.msi BRAIN_URL=https://aegis.example.com /qn
 # Provision the token and ACL, then start the service:
 #   C:\ProgramData\Aegis\enroll.token
 Start-Service AegisAgent
@@ -125,24 +125,24 @@ validator reports `tenant_validation: "not_performed"`.
 Build the Windows server package on Windows with WiX 5 and PowerShell 5.1+:
 
 ```powershell
-.\scripts\build-server-msi.ps1 -Version 4.3.0 -OutDir dist -TestSign
+.\scripts\build-server-msi.ps1 -Version 5.0.0 -OutDir dist -TestSign
 ```
 
 The Windows matrix mirrors the Linux packages:
 
 ```powershell
-.\scripts\build-server-msi.ps1 -Edition aegis  -Version 4.3.0 -TestSign
-.\scripts\build-server-msi.ps1 -Edition kraken -Version 4.3.0 -TestSign
-.\scripts\build-server-msi.ps1 -Edition suite  -Version 4.3.0 -TestSign
+.\scripts\build-server-msi.ps1 -Edition aegis  -Version 5.0.0 -TestSign
+.\scripts\build-server-msi.ps1 -Edition kraken -Version 5.0.0 -TestSign
+.\scripts\build-server-msi.ps1 -Edition suite  -Version 5.0.0 -TestSign
 ```
 
-It produces `aegis-server-4.3.0-x64.msi`, `kraken-server-4.3.0-x64.msi` and
-`aegis-suite-4.3.0-x64.msi`. Each MSI is self-contained and installs:
+It produces `aegis-server-5.0.0-x64.msi`, `kraken-server-5.0.0-x64.msi` and
+`aegis-suite-5.0.0-x64.msi`. Each MSI is self-contained and installs:
 
 - the selected Compose project under `C:\Program Files\Aegis Server`,
   `C:\Program Files\Kraken Server` or `C:\Program Files\Aegis Suite`;
-- a `bin` directory with `ak.cmd`, `ak.ps1` and `configure-server.ps1`;
-- `server.env` or `kraken.env` on the first `ak start`, with random secrets and
+- a `bin` directory with `aegisctl.cmd`, `aegisctl.ps1` and `configure-server.ps1`;
+- `server.env` or `kraken.env` on the first `aegisctl start`, with random secrets and
   an Administrators/SYSTEM-only ACL;
 - the machine `PATH` entry for `...\bin`;
 - Aegis/suite also install the FQDN/ACME/port wizard; Kraken-only skips it
@@ -151,17 +151,17 @@ It produces `aegis-server-4.3.0-x64.msi`, `kraken-server-4.3.0-x64.msi` and
 Silent installs use the same properties:
 
 ```powershell
-msiexec /i .\aegis-server-4.3.0-x64.msi /qn `
+msiexec /i .\aegis-server-5.0.0-x64.msi /qn `
   AEGIS_DOMAIN=soc.example.com ACME_EMAIL=ops@example.com AEGIS_UI_PORT=3005
-msiexec /i .\aegis-suite-4.3.0-x64.msi /qn `
+msiexec /i .\aegis-suite-5.0.0-x64.msi /qn `
   AEGIS_DOMAIN=soc.example.com ACME_EMAIL=ops@example.com AEGIS_UI_PORT=3005
 ```
 
-After installation, run `ak configure` (read-only) or `ak configure --domain ...`
-from an elevated PowerShell; the first `ak start` generates the env file, builds
-the images and starts Compose. `ak doctor` fails closed if Docker Desktop,
-Compose v2 or the daemon is missing. `ak update --check` resolves the latest
-published release; `ak update --version X.Y.Z` pins one and verifies the
+After installation, run `aegisctl configure` (read-only) or `aegisctl configure --domain ...`
+from an elevated PowerShell; the first `aegisctl start` generates the env file, builds
+the images and starts Compose. `aegisctl doctor` fails closed if Docker Desktop,
+Compose v2 or the daemon is missing. `aegisctl update --check` resolves the latest
+published release; `aegisctl update --version X.Y.Z` pins one and verifies the
 SHA-256 sidecar before running `msiexec`. The server MSIs do **not** create a
 pre-login service; Docker Desktop is per-user. This is the remaining difference
 from the Linux packages, which own a systemd unit.
@@ -183,7 +183,7 @@ MSI above.
 Build locally on Linux (Go, `dpkg-deb`, `gpg`):
 
 ```bash
-VERSION=4.3.0 SIGNING_MODE=production GPG_KEY_ID=<fingerprint> \
+VERSION=5.0.0 SIGNING_MODE=production GPG_KEY_ID=<fingerprint> \
   ./scripts/build-deb.sh
 ```
 
@@ -199,7 +199,7 @@ The cross-build container recipe remains:
 
 ```bash
 docker run --rm -v "$PWD:/src" -v "$PWD/dist:/out" \
-  -e VERSION=4.3.0 -e OUT_DIR=/out \
+  -e VERSION=5.0.0 -e OUT_DIR=/out \
   -e AGENT_BIN=/src/.tmp/packaging/aegis-agent-linux \
   debian:bookworm-slim \
   bash -lc 'apt-get update -qq && apt-get install -y -qq dpkg-dev gnupg >/dev/null && /src/scripts/build-deb.sh'
@@ -208,7 +208,7 @@ docker run --rm -v "$PWD:/src" -v "$PWD/dist:/out" \
 Install:
 
 ```bash
-sudo dpkg -i aegis-agent_4.3.0_amd64.deb
+sudo dpkg -i aegis-agent_5.0.0_amd64.deb
 sudo install -d -m 0750 /etc/aegis-agent
 sudo install -m 0600 /dev/null /etc/aegis-agent/enroll.token  # provision via MDM
 sudoedit /etc/aegis-agent/aegis-agent.env
@@ -231,9 +231,9 @@ capability-based unit. Review that before production.
 Verify:
 
 ```bash
-gpg --verify aegis-agent_4.3.0_amd64.deb.asc aegis-agent_4.3.0_amd64.deb
-dpkg-deb --info aegis-agent_4.3.0_amd64.deb
-sha256sum -c aegis-agent_4.3.0_amd64.deb.sha256
+gpg --verify aegis-agent_5.0.0_amd64.deb.asc aegis-agent_5.0.0_amd64.deb
+dpkg-deb --info aegis-agent_5.0.0_amd64.deb
+sha256sum -c aegis-agent_5.0.0_amd64.deb.sha256
 ```
 
 ## RPM
@@ -241,7 +241,7 @@ sha256sum -c aegis-agent_4.3.0_amd64.deb.sha256
 Build on a host with `rpmbuild`:
 
 ```bash
-VERSION=4.3.0 ./scripts/build-rpm.sh
+VERSION=5.0.0 ./scripts/build-rpm.sh
 ```
 
 The RPM installs the same binary, systemd unit and environment template, and
@@ -253,7 +253,7 @@ key after the build; the release workflow does not substitute a test key.
 Build with `binutils` (for `ar`) and Go:
 
 ```bash
-VERSION=4.3.0 ./scripts/build-opkg.sh
+VERSION=5.0.0 ./scripts/build-opkg.sh
 ```
 
 The package uses `procd` and `/etc/config/aegis-agent`; it does not embed a
@@ -291,22 +291,22 @@ so the changed service is rebuilt. An offline install must build and
 Build all three packages and the bundle on Linux or in a Debian container:
 
 ```bash
-VERSION=4.3.0 ./scripts/build-server-deb.sh
+VERSION=5.0.0 ./scripts/build-server-deb.sh
 ```
 
 Install one stack, both stacks, or the suite on a host with Docker Engine and Compose v2 enabled at boot:
 
 ```bash
-sudo apt install ./aegis_4.3.0_amd64.deb
-sudo apt install ./kraken_4.3.0_amd64.deb
+sudo apt install ./aegis_5.0.0_amd64.deb
+sudo apt install ./kraken_5.0.0_amd64.deb
 # or both through the metapackage, keeping the three debs together:
-sudo apt install ./aegis-suite_4.3.0_all.deb \
-  ./aegis_4.3.0_amd64.deb ./kraken_4.3.0_amd64.deb
+sudo apt install ./aegis-suite_5.0.0_all.deb \
+  ./aegis_5.0.0_amd64.deb ./kraken_5.0.0_amd64.deb
 systemctl is-enabled aegis kraken
 systemctl status aegis --no-pager
 journalctl -u aegis -f
-ak status
-ak url
+aegisctl status
+aegisctl url
 ```
 
 ### Dashboard port, public URL and TLS
@@ -315,7 +315,7 @@ The `aegis` package asks for the public hostname, ACME email and local dashboard
 port through debconf. Noninteractive installs can preseed the same values or set
 `AEGIS_DOMAIN`, `ACME_EMAIL`, `AEGIS_UI_PORT` and optionally
 `AEGIS_PUBLIC_URL` in the environment. The values are written once to
-`/etc/aegis/server.env`; `ak configure` changes them later without touching
+`/etc/aegis/server.env`; `aegisctl configure` changes them later without touching
 generated secrets.
 
 The dashboard binds to `127.0.0.1:${AEGIS_UI_PORT:-3000}`. Caddy continues to
@@ -327,35 +327,35 @@ public URL requires DNS pointing at the host, inbound 80/443 for ACME, a real
 `ALLOWED_ORIGINS`.
 
 ```bash
-sudo ak configure --domain soc.example.com --email ops@example.com
-sudo ak configure --port 3005
-sudo ak restart aegis
-ak url
+sudo aegisctl configure --domain soc.example.com --email ops@example.com
+sudo aegisctl configure --port 3005
+sudo aegisctl restart aegis
+aegisctl url
 ```
 
-See [the complete `ak` reference](AK_CLI.md).
+See [the complete `aegisctl` reference](AEGISCTL_CLI.md).
 
 The units are `Type=oneshot` with `RemainAfterExit=yes`: they are the boot-time
 bring-up, while the containers carry `restart: unless-stopped`. `Restart` is
 empty for the unit by design; `systemctl is-enabled` is the reboot contract.
 
-Each server package also installs an operator CLI exposed as `/usr/local/bin/ak`.
+Each server package also installs an operator CLI exposed as `/usr/local/bin/aegisctl`.
 `aegis` and `kraken` ship separate copies and `update-alternatives` selects one,
 so the packages do not conflict. Typical use:
 
 ```bash
-ak --help
-ak status
-sudo ak start [aegis|kraken]
-ak ps
-ak logs aegis -f
-ak doctor
+aegisctl --help
+aegisctl status
+sudo aegisctl start [aegis|kraken]
+aegisctl ps
+aegisctl logs aegis -f
+aegisctl doctor
 ```
 
 `start`, `stop`, `restart` and `configure` require root and call systemd;
 `status`, `ps`, `logs`, `url` and `doctor` show the real unit/container state.
 There is no desktop icon: this is a headless web service, and the dashboard is
-opened in a browser. The complete command reference is [AK_CLI.md](AK_CLI.md).
+opened in a browser. The complete command reference is [AEGISCTL_CLI.md](AEGISCTL_CLI.md).
 Both units run as `root` on purpose: they need the Docker socket and host-level
 bring-up. Secrets are root-owned `0600`; helpers are `0755`; units are `0644`.
 The units use `Wants=docker.service`, not `Requires`, so Docker Desktop WSL can
@@ -366,24 +366,24 @@ Docker Engine first. Removal stops and disables the unit but keeps
 ### MSI and deb: what still differs
 
 The payloads are the same Compose source and the same operators use the same
-`ak` commands, but the packages are not interchangeable. The remaining
+`aegisctl` commands, but the packages are not interchangeable. The remaining
 differences are deliberate and must be stated in a pilot:
 
 | Area | Debian/Ubuntu package | Windows server MSI |
 |---|---|---|
 | Signing in this repo's default flow | Self-signed pilot GPG key plus SHA-256; production needs the operator key | Test-signed Authenticode (`-TestSign`) plus SHA-256; production needs the operator PFX/thumbprint |
-| Boot before login | Yes: systemd unit enabled at install | No: Docker Desktop is per-user, `ak start` after logon (or a logon task) |
+| Boot before login | Yes: systemd unit enabled at install | No: Docker Desktop is per-user, `aegisctl start` after logon (or a logon task) |
 | Container runtime | Docker Engine owned by systemd | Docker Desktop (WSL2 VM) owned by the user session |
 | Update mechanism | `apt`/`dpkg` with `--force-confdef --force-confold` | `msiexec /qn` on the edition MSI |
 | Uninstall | Removes the unit and binaries, keeps env files and volumes | Removes the service/binaries, keeps `C:\ProgramData\Aegis` unless the operator deletes it |
 | Privileges | root for lifecycle commands | Administrator for lifecycle commands |
-| Dashboard port fallback | Package picks a free port in 3000-3099 | Same behaviour in `ak start`/`configure-server.ps1` |
-| Headless CLI | `/usr/local/bin/ak` via update-alternatives | `ak.cmd` on the machine `PATH` |
+| Dashboard port fallback | Package picks a free port in 3000-3099 | Same behaviour in `aegisctl start`/`configure-server.ps1` |
+| Headless CLI | `/usr/local/bin/aegisctl` via update-alternatives | `aegisctl.cmd` on the machine `PATH` |
 
 The MSI cannot honestly provide pre-login availability with Docker Desktop, and
 the pilot packages are not publicly trusted until the operator supplies the
 Authenticode certificate and the GPG key. Everything else (Compose payload,
-dashboard, wizard, env generation, ACLs, `ak` command matrix) is at parity and is
+dashboard, wizard, env generation, ACLs, `aegisctl` command matrix) is at parity and is
 tested by the Windows release run and by CI.
 
 The Windows server path is Docker Desktop, delivered by the three server MSIs.
@@ -392,7 +392,7 @@ Brain, Link, frontend, Caddy, Kraken, sensors and broker were healthy, with HTTP
 200 from Brain/frontend/Kraken and Caddy. The backend is cross-platform and the
 server MSIs package the same source. Docker Desktop is a per-user desktop
 application, so the MSIs cannot honestly provide pre-login server availability:
-use `ak start` after login or a scheduled task at logon. A true pre-login
+use `aegisctl start` after login or a scheduled task at logon. A true pre-login
 service requires a per-machine container runtime or a native Windows port. This
 is a boot-timing limitation, not a missing component. The endpoint MSI still
 accepts `BRAIN_URL` for a custom server origin; that property configures the
@@ -404,7 +404,7 @@ until the operator supplies a trusted Authenticode/GPG identity.
 - The WSL test installed and enabled the packages, checked `0600`/`0644`/`0755`
   permissions and parsed the units with a temporary `docker.service` stub. The
   Windows Docker CLI is visible inside this WSL distro, but Compose v2 and the
-  daemon socket are not integrated, so `ak start` fails closed before starting
+  daemon socket are not integrated, so `aegisctl start` fails closed before starting
   the unit. A real Linux host with Docker Engine must still run the first
   `systemctl start`, check the containers and reboot.
 - **Limit closure (2026-12-18):** `scripts/tests/linux_package_lifecycle.sh`
@@ -412,7 +412,7 @@ until the operator supplies a trusted Authenticode/GPG identity.
   4.3.0 install → 5.0.0 upgrade (env bytes and operator sentinels preserved,
   `images.ok` removed, new controller/compose payload present, agent state and
   5.0.0 version) → `aegis-suite` install (idempotent shared SSO/ingest wiring)
-  → uninstall keeps env files byte-identical and removes the `ak` alternative;
+  → uninstall keeps env files byte-identical and removes the `aegisctl` alternative;
   agent remove keeps state, purge removes it. The container test uses stub
   `systemctl`/`docker` and dummy dependency packages, so a real Linux
   systemd/Docker first boot and Windows MSI install/upgrade/uninstall (elevated
@@ -421,9 +421,9 @@ until the operator supplies a trusted Authenticode/GPG identity.
 ### Self-signed pilot signing
 
 ```bash
-VERSION=4.3.0 SIGNING_MODE=self-signed ./scripts/build-server-deb.sh
+VERSION=5.0.0 SIGNING_MODE=self-signed ./scripts/build-server-deb.sh
 gpg --import dist/aegis-pilot-signing-key.asc
-gpg --verify dist/aegis_4.3.0_amd64.deb.asc dist/aegis_4.3.0_amd64.deb
+gpg --verify dist/aegis_5.0.0_amd64.deb.asc dist/aegis_5.0.0_amd64.deb
 ```
 
 The public key is in `dist/aegis-pilot-signing-key.asc`; the private key stays
@@ -460,7 +460,7 @@ runs:
   and Kraken payload checks, and bundle inspection on a clean `ubuntu-latest`
   runner. Actual Docker start/reboot remains a host test.
 - **Windows server MSIs** build and administrative extraction on a clean
-  `windows-latest` runner for all three editions: checks `ak.cmd`,
+  `windows-latest` runner for all three editions: checks `aegisctl.cmd`,
   `configure-server.ps1`, the Aegis/Kraken/suite payloads and the wizard. Docker
   Desktop start remains a host test.
 
@@ -470,7 +470,7 @@ runs:
   that already exists. Test-signed server MSIs (the CI default) are skipped with
   a warning: a public release requires the production signing path, so until the
   server MSI is built with the operator certificate, no MSI is attached and
-  `ak update` on Windows fails closed with a 404 rather than installing a test
+  `aegisctl update` on Windows fails closed with a 404 rather than installing a test
   certificate. `ci.yml` remains the only job that creates the release.
 - **pilot tag releases** (`v*`) with the repository variable
   `PILOT_SIGNED_PACKAGES=true` and `PRODUCTION_SIGNING` unset: job
@@ -479,7 +479,7 @@ runs:
   `PILOT_SIGNING.txt` (the signing mode of every package) and
   `PILOT_PACKAGES_SHA256SUMS.txt`. It never overwrites an existing asset and it
   does not touch the signed bundle produced by `ci.yml`. The default stays
-  fail-closed: without the variable nothing is attached, so `ak update` returns
+  fail-closed: without the variable nothing is attached, so `aegisctl update` returns
   404 instead of installing a test certificate.
 
 `workflow_dispatch` with `production_signing=true` runs optional jobs that

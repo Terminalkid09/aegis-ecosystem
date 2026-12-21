@@ -81,7 +81,7 @@ def test_suite_wires_shared_network_and_cross_stack_secrets() -> None:
         assert "aegis-join.sh" in text
         assert "kraken-join.sh" in text
     readme = _text("packaging/server/README.md")
-    assert "ak join" in readme
+    assert "aegisctl join" in readme
 
 
 def test_kraken_optional_components_are_off_by_default_with_controller() -> None:
@@ -111,8 +111,8 @@ def test_kraken_optional_components_are_off_by_default_with_controller() -> None
     assert "exec docker compose" in up_script
 
 
-def test_shared_ak_cli_is_installed_without_a_package_file_conflict() -> None:
-    cli = _text("packaging/server/ak.sh")
+def test_shared_aegisctl_cli_is_installed_without_a_package_file_conflict() -> None:
+    cli = _text("packaging/server/aegisctl.sh")
     build = _text("scripts/build-server-deb.sh")
     aegis_postinst = _text("packaging/server/aegis/postinst")
     kraken_postinst = _text("packaging/server/kraken/postinst")
@@ -121,10 +121,10 @@ def test_shared_ak_cli_is_installed_without_a_package_file_conflict() -> None:
     readme = _text("packaging/server/README.md")
 
     assert "Usage:" in cli
-    assert "ak <command> [component]" in cli
+    assert "aegisctl <command> [component]" in cli
     assert "systemctl start --no-block" in cli
     assert "docker compose" in cli
-    assert "ak doctor" in cli
+    assert "aegisctl doctor" in cli
     assert "__VERSION__" in cli
     assert "$(require_components" not in cli
     assert "unknown component:" in cli
@@ -135,26 +135,26 @@ def test_shared_ak_cli_is_installed_without_a_package_file_conflict() -> None:
     assert "SHA-256 mismatch" in cli
     assert "latest_version" in cli
 
-    assert "packaging/server/ak.sh" in build
-    assert "ak-aegis" in build
-    assert "ak-kraken" in build
-    assert "ak-aegis 20" in aegis_postinst
-    assert "ak-kraken 10" in kraken_postinst
-    assert "update-alternatives --remove ak /usr/local/lib/aegis/ak-aegis" in aegis_prerm
-    assert "update-alternatives --remove ak /usr/local/lib/aegis/ak-kraken" in kraken_prerm
-    assert "/usr/local/bin/ak" in aegis_postinst
-    assert "/usr/local/bin/ak" in kraken_postinst
-    assert "ak status" in readme
-    assert "ak configure" in cli
-    assert "ak update" in cli
+    assert "packaging/server/aegisctl.sh" in build
+    assert "aegisctl-aegis" in build
+    assert "aegisctl-kraken" in build
+    assert "aegisctl-aegis 20" in aegis_postinst
+    assert "aegisctl-kraken 10" in kraken_postinst
+    assert "update-alternatives --remove aegisctl /usr/local/lib/aegis/aegisctl-aegis" in aegis_prerm
+    assert "update-alternatives --remove aegisctl /usr/local/lib/aegis/aegisctl-kraken" in kraken_prerm
+    assert "/usr/local/bin/aegisctl" in aegis_postinst
+    assert "/usr/local/bin/aegisctl" in kraken_postinst
+    assert "aegisctl status" in readme
+    assert "aegisctl configure" in cli
+    assert "aegisctl update" in cli
     assert "AEGIS_UI_PORT" in _text("docker-compose.yml")
     assert "AEGIS_UI_PORT" in _text("packaging/server/aegis/server-env.sh")
-    assert "ak_find_free_ui_port" in _text("packaging/server/aegis/ui-port.sh")
+    assert "aegisctl_find_free_ui_port" in _text("packaging/server/aegis/ui-port.sh")
     assert "packaging/server/aegis/ui-port.sh" in build
     assert "packaging/server/aegis/ensure-ui-port.sh" in build
     assert "packaging/server/aegis/config" in build
     assert "ensure-ui-port.sh" in _text("packaging/server/aegis/build-server.sh")
-    assert "help logs" in _text("scripts/tests/ak_smoke.sh")
+    assert "help logs" in _text("scripts/tests/aegisctl_smoke.sh")
     assert "packaging/server/aegis/templates" in build
     assert "debconf" in _text("packaging/server/aegis/control")
     assert "db_get aegis/domain" in aegis_postinst
@@ -165,9 +165,9 @@ def test_windows_server_package_matrix_is_complete_and_edition_aware() -> None:
     wxs = _text("packaging/windows/server/aegis-server.wxs")
     build = _text("scripts/build-server-msi.ps1")
     config = _text("packaging/windows/server/configure-server.ps1")
-    cli = _text("packaging/windows/server/ak.ps1")
+    cli = _text("packaging/windows/server/aegisctl.ps1")
     readme = _text("packaging/server/README.md")
-    docs = _text("docs/AK_CLI.md")
+    docs = _text("docs/AEGISCTL_CLI.md")
 
     assert "AegisConfigDlg" in wxs
     assert 'Order="99"' in wxs
@@ -175,7 +175,7 @@ def test_windows_server_package_matrix_is_complete_and_edition_aware() -> None:
     assert "AEGIS_DOMAIN" in wxs
     assert "ACME_EMAIL" in wxs
     assert "AEGIS_UI_PORT" in wxs
-    assert "AkPath" in wxs
+    assert "AegisctlPath" in wxs
     assert "ServerSettings" in wxs
     assert "ComponentGroupRef Id=\"Payload\"" in wxs
     assert "AllowDowngrades=\"yes\"" in wxs
@@ -214,17 +214,17 @@ def test_windows_server_package_matrix_is_complete_and_edition_aware() -> None:
     assert "aegis-suite-<version>-x64.msi" in readme
     assert "aegis-suite-<version>-x64.msi" in docs
     assert "pre-login" in docs
-    assert "ak update" in docs
+    assert "aegisctl update" in docs
 
 
 def test_release_update_policy_is_explicit_and_fail_closed() -> None:
     policy = _text("docs/RELEASE_POLICY.md")
-    linux = _text("packaging/server/ak.sh")
-    windows = _text("packaging/windows/server/ak.ps1")
+    linux = _text("packaging/server/aegisctl.sh")
+    windows = _text("packaging/windows/server/aegisctl.ps1")
 
-    assert "4.3.x" in policy and "Current stable" in policy
-    assert "4.2.x" in policy and "Previous minor" in policy
-    assert "4.1.x" in policy and "End of life" in policy
+    assert "5.0.x" in policy and "Current stable" in policy
+    assert "4.3.x" in policy and "Previous minor" in policy
+    assert "4.2.x" in policy and "End of life" in policy
     assert "verified database backup" in policy
     assert "Published Git tags and GitHub Releases are **immutable**" in policy
     assert "does not enable itself" in policy
@@ -252,17 +252,17 @@ def test_build_script_emits_both_stacks_and_the_one_file_bundle() -> None:
     assert "--exclude=.pytest_cache" in text
     assert "apt-get install -y" in text
     assert "aegis-suite_[0-9]*_all.deb" in text
-    assert "ak url" in text
+    assert "aegisctl url" in text
     assert "does not install them" in _text("packaging/server/README.md")
     assert "ui-port.sh" in _text("packaging/server/aegis/server-env.sh")
     assert "AEGIS_UI_PORT" in _text("docs/PACKAGING.md")
-    assert "AK_CLI.md" in _text("README.md")
+    assert "AEGISCTL_CLI.md" in _text("README.md")
 
 
 def test_start_wait_doctor_resources_and_release_publication() -> None:
-    linux = _text("packaging/server/ak.sh")
-    windows = _text("packaging/windows/server/ak.ps1")
-    cli_docs = _text("docs/AK_CLI.md")
+    linux = _text("packaging/server/aegisctl.sh")
+    windows = _text("packaging/windows/server/aegisctl.ps1")
+    cli_docs = _text("docs/AEGISCTL_CLI.md")
     workflow = _text(".github/workflows/packaging.yml")
     packaging = _text("docs/PACKAGING.md")
 

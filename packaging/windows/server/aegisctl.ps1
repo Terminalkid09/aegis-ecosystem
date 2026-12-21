@@ -1,12 +1,12 @@
-# ak - operator CLI for the Aegis server on Windows.
+# aegisctl - operator CLI for the Aegis server on Windows.
 #
 # This is installed by aegis-server-<version>-x64.msi under
 # C:\Program Files\Aegis Server\bin. It manages the same Compose stack as the
 # Linux package, but there is no systemd: Docker Desktop supplies the daemon and
-# `ak start` is the bring-up command. It does not claim pre-login availability.
+# `aegisctl start` is the bring-up command. It does not claim pre-login availability.
 
 $ErrorActionPreference = "Stop"
-$AkVersion = "__VERSION__"
+$AegisctlVersion = "__VERSION__"
 $Edition = "__EDITION__"
 $RegistryName = "__REGISTRY_NAME__"
 $RegistryKey = "HKLM:\Software\Aegis\$RegistryName"
@@ -49,15 +49,15 @@ $KrakenServices = @(
 
 function Usage {
     @'
-ak - manage the installed Aegis server on Windows
+aegisctl - manage the installed Aegis server on Windows
 
 Usage:
-  ak <command> [component] [options]
-  ak <component> [command] [options]
-  ak help [command]
+  aegisctl <command> [component] [options]
+  aegisctl <component> [command] [options]
+  aegisctl help [command]
 
 Components:
-  aegis       Aegis server: Brain, Link, dashboard, PostgreSQL, Redis, Caddy
+  aegis       Aegis server: Brain, dashboard, PostgreSQL, Redis, Caddy
   kraken      Kraken deception stack: app, sensors, broker, RDP, databases
   all         both stacks (default)
 
@@ -77,19 +77,19 @@ Commands:
   help        Show this help, or detailed help for one command.
 
 Examples:
-  ak start
-  ak start --wait --timeout 600
-  ak start --no-wait
-  ak start kraken
-  ak kraken restart
-  ak status
-  ak logs aegis --tail 200
-  ak logs aegis -f
-  ak configure --domain soc.example.com --email ops@example.com
-  ak configure --port 3005
-  ak update --check
-  ak update --version 4.2.1 --allow-downgrade --yes
-  ak url
+  aegisctl start
+  aegisctl start --wait --timeout 600
+  aegisctl start --no-wait
+  aegisctl start kraken
+  aegisctl kraken restart
+  aegisctl status
+  aegisctl logs aegis --tail 200
+  aegisctl logs aegis -f
+  aegisctl configure --domain soc.example.com --email ops@example.com
+  aegisctl configure --port 3005
+  aegisctl update --check
+  aegisctl update --version 4.2.1 --allow-downgrade --yes
+  aegisctl url
 
 Privileges:
   configure and update require an elevated PowerShell because they write
@@ -109,14 +109,14 @@ Exit status:
 
 Files:
   C:\Program Files\Aegis Server\aegis        Compose project and source
-  C:\Program Files\Aegis Server\bin          ak and configuration scripts
+  C:\Program Files\Aegis Server\bin          aegisctl and configuration scripts
   C:\ProgramData\Aegis\server.env            secrets and public URL settings
   C:\ProgramData\Aegis\secrets               optional secret files
 
 Windows boundary:
   Docker Desktop is per-user. This package installs the server files and the
-  global `ak` command, but it does not create a pre-login Windows service. Run
-  `ak start` after logging in, or use a scheduled task at logon. A true
+  global `aegisctl` command, but it does not create a pre-login Windows service. Run
+  `aegisctl start` after logging in, or use a scheduled task at logon. A true
   pre-login server requires a per-machine container runtime or native services.
 '@
 }
@@ -125,11 +125,11 @@ function CommandUsage([string]$Command) {
     switch ($Command) {
         "start" {
             @'
-Usage: ak start [aegis|kraken|all] [--wait] [--no-wait] [--timeout SECONDS]
+Usage: aegisctl start [aegis|kraken|all] [--wait] [--no-wait] [--timeout SECONDS]
 
 Build missing images with Docker Compose and start the selected stack. The first
 start needs network access to the base-image registries and can take several
-minutes. `ak start kraken` starts only the Kraken services; `ak start` starts
+minutes. `aegisctl start kraken` starts only the Kraken services; `aegisctl start` starts
 both stacks.
 
 By default the command polls the project until at least one container is running
@@ -141,22 +141,22 @@ containers. --timeout defaults to 300 seconds.
         }
         "stop" {
             @'
-Usage: ak stop [aegis|kraken|all]
+Usage: aegisctl stop [aegis|kraken|all]
 
 Stop the selected containers. The named volumes and C:\ProgramData\Aegis are
-kept. Use `ak start` to bring the stack back.
+kept. Use `aegisctl start` to bring the stack back.
 '@
         }
         "restart" {
             @'
-Usage: ak restart [aegis|kraken|all]
+Usage: aegisctl restart [aegis|kraken|all]
 
-Stop and start the selected stack. Use this after `ak configure`.
+Stop and start the selected stack. Use this after `aegisctl configure`.
 '@
         }
         "status" {
             @'
-Usage: ak status [aegis|kraken|all]
+Usage: aegisctl status [aegis|kraken|all]
 
 Show the Docker containers for the selected stack. There is no systemd unit on
 Windows; Docker Desktop must be running for the containers to be visible.
@@ -164,21 +164,21 @@ Windows; Docker Desktop must be running for the containers to be visible.
         }
         "ps" {
             @'
-Usage: ak ps [aegis|kraken|all]
+Usage: aegisctl ps [aegis|kraken|all]
 
 Show Docker Compose containers, health and published ports.
 '@
         }
         "logs" {
             @'
-Usage: ak logs [aegis|kraken|all] [--tail N] [-f|--follow]
+Usage: aegisctl logs [aegis|kraken|all] [--tail N] [-f|--follow]
 
 Show container logs. The default tail is 100 lines. -f follows until Ctrl-C.
 '@
         }
         "doctor" {
             @'
-Usage: ak doctor
+Usage: aegisctl doctor
 
 Check the Docker CLI, Compose v2, Docker Desktop daemon, installed files and
 server.env. It does not start or change anything. A failed check returns 1.
@@ -186,7 +186,7 @@ server.env. It does not start or change anything. A failed check returns 1.
         }
         "url" {
             @'
-Usage: ak url [aegis|kraken|all]
+Usage: aegisctl url [aegis|kraken|all]
 
 Print the public dashboard URL and local dashboard URL from server.env, plus the
 Kraken endpoint and suite path.
@@ -194,7 +194,7 @@ Kraken endpoint and suite path.
         }
         "configure" {
             @'
-Usage: ak configure [options]
+Usage: aegisctl configure [options]
 
 Set the public hostname and local dashboard endpoint. With no options it prints
 the current values without changing anything.
@@ -213,7 +213,7 @@ A busy port is a hard error unless the start-time fallback changes it.
         }
         "update" {
             @'
-Usage: ak update [options]
+Usage: aegisctl update [options]
 
 Install a release MSI for this edition, update the CLI and, unless disabled,
 restart the stack. The MSI must match the installed edition (Aegis Server,
@@ -239,22 +239,22 @@ silently assumed safe.
 '@
         }
         "version" {
-            "Usage: ak version`n`nPrint the CLI, edition and installed server version."
+            "Usage: aegisctl version`n`nPrint the CLI, edition and installed server version."
         }
         default {
-            "ak: unknown command: $Command"
+            "aegisctl: unknown command: $Command"
             return 2
         }
     }
 }
 
 function Fail([string]$Message) {
-    Write-Host "ak: $Message" -ForegroundColor Red
+    Write-Host "aegisctl: $Message" -ForegroundColor Red
     exit 1
 }
 
 function UsageError([string]$Message) {
-    Write-Host "ak: $Message" -ForegroundColor Red
+    Write-Host "aegisctl: $Message" -ForegroundColor Red
     exit 2
 }
 
@@ -393,7 +393,7 @@ function Initialize-Env {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ConfigScript `
         -InstallRoot $ServerRoot -DataDir $DataDir -Edition $Edition -AllowPortFallback
     if ($LASTEXITCODE -ne 0) {
-        Fail "initial $([IO.Path]::GetFileName($EnvFile)) generation failed; run ak configure as Administrator"
+        Fail "initial $([IO.Path]::GetFileName($EnvFile)) generation failed; run aegisctl configure as Administrator"
     }
 }
 
@@ -412,7 +412,7 @@ function Guard-UiPort {
     $replacement = Find-FreePort ([int]$current)
     Set-Env "AEGIS_UI_PORT" ([string]$replacement)
     Add-Origin "http://localhost:$replacement"
-    Write-Host "ak: dashboard port $current is busy; switched to $replacement" -ForegroundColor Yellow
+    Write-Host "aegisctl: dashboard port $current is busy; switched to $replacement" -ForegroundColor Yellow
 }
 
 function Assert-ComponentSupported([string]$Component) {
@@ -463,7 +463,7 @@ function Wait-Component([string]$Component, [int]$Timeout) {
             return
         }
         if ((Get-Date) -ge $deadline) {
-            Fail "timed out after ${Timeout}s waiting for $Component; check: ak ps $Component and ak logs $Component"
+            Fail "timed out after ${Timeout}s waiting for $Component; check: aegisctl ps $Component and aegisctl logs $Component"
         }
         Start-Sleep -Seconds 5
     }
@@ -535,26 +535,26 @@ function Cmd-Start([string]$Component, [string[]]$Options) {
         }
     }
     if ("$timeout" -notmatch '^\d+$') { UsageError "--timeout must be a number of seconds" }
-    Assert-Admin "ak start"
+    Assert-Admin "aegisctl start"
     Initialize-Env
     Require-Docker
     Start-Component $Component -WaitTimeout ([int]$timeout) -NoWait:$noWait
     if ($noWait) {
-        Write-Host "Started $Component; health checks may still be running. Check with: ak status" -ForegroundColor Green
+        Write-Host "Started $Component; health checks may still be running. Check with: aegisctl status" -ForegroundColor Green
     } else {
-        Write-Host "Started $Component. Check with: ak status" -ForegroundColor Green
+        Write-Host "Started $Component. Check with: aegisctl status" -ForegroundColor Green
     }
 }
 
 function Cmd-Stop([string]$Component) {
-    Assert-Admin "ak stop"
+    Assert-Admin "aegisctl stop"
     Require-Docker
     Stop-Component $Component
     Write-Host "Stopped $Component." -ForegroundColor Green
 }
 
 function Cmd-Restart([string]$Component) {
-    Assert-Admin "ak restart"
+    Assert-Admin "aegisctl restart"
     Require-Docker
     Stop-Component $Component
     Start-Component $Component
@@ -658,13 +658,13 @@ function Cmd-Doctor {
         if ($HasAegis) {
             $port = EnvValue "AEGIS_UI_PORT" "3000"
             if ($port -match '^\d+$' -and (Test-PortInUse ([int]$port))) {
-                Write-Host "WARN  dashboard port $port is already in use; ak start will use a free port"
+                Write-Host "WARN  dashboard port $port is already in use; aegisctl start will use a free port"
             } else {
                 Write-Host "OK    dashboard port $port is free"
             }
         }
     } else {
-        Write-Host "FAIL  environment missing: $EnvFile; run ak start as Administrator"
+        Write-Host "FAIL  environment missing: $EnvFile; run aegisctl start as Administrator"
         $rc = 1
     }
     Write-Host ""
@@ -703,7 +703,7 @@ function Cmd-Doctor {
     if (Test-Admin) {
         Write-Host "OK    running elevated (configure available)"
     } else {
-        Write-Host "WARN  not elevated; ak configure requires Administrator"
+        Write-Host "WARN  not elevated; aegisctl configure requires Administrator"
     }
     return $rc
 }
@@ -727,7 +727,7 @@ function Cmd-Url([string]$Component) {
 
 function Cmd-Configure([string[]]$Options) {
     if (-not $HasAegis) {
-        UsageError "ak configure is not available on the Kraken-only package; use ak url/update"
+        UsageError "aegisctl configure is not available on the Kraken-only package; use aegisctl url/update"
     }
     $domain = ""
     $email = ""
@@ -775,7 +775,7 @@ function Cmd-Configure([string[]]$Options) {
         return
     }
 
-    Assert-Admin "ak configure"
+    Assert-Admin "aegisctl configure"
     $psArgs = @(
         "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $ConfigScript,
         "-InstallRoot", $ServerRoot, "-DataDir", $DataDir, "-Edition", $Edition, "-Update"
@@ -792,7 +792,7 @@ function Cmd-Configure([string[]]$Options) {
         Start-Component "all"
         Write-Host "Restarted Aegis and Kraken." -ForegroundColor Green
     } else {
-        Write-Host "Apply with: ak restart"
+        Write-Host "Apply with: aegisctl restart"
     }
 }
 
@@ -806,7 +806,7 @@ function Get-NormalizedVersion([string]$Value) {
 }
 
 function Get-LatestVersion {
-    $headers = @{ "User-Agent" = "aegis-ak"; "Accept" = "application/vnd.github+json" }
+    $headers = @{ "User-Agent" = "aegisctl"; "Accept" = "application/vnd.github+json" }
     try {
         $release = Invoke-RestMethod `
             -Uri "https://api.github.com/repos/$UpdateRepo/releases/latest" `
@@ -899,7 +899,7 @@ function Cmd-Update([string[]]$Options) {
         }
     }
     $version = Get-NormalizedVersion $version
-    $current = Get-NormalizedVersion $AkVersion
+    $current = Get-NormalizedVersion $AegisctlVersion
     $comparison = ([version]$version).CompareTo([version]$current)
 
     if ($check) {
@@ -912,7 +912,7 @@ function Cmd-Update([string[]]$Options) {
         Fail "refusing to downgrade from $current to $version without --allow-downgrade and a verified database backup"
     }
 
-    Assert-Admin "ak update"
+    Assert-Admin "aegisctl update"
     $asset = Get-EditionAsset $version
     $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("aegis-update-" + [guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
@@ -997,11 +997,11 @@ function Cmd-Update([string[]]$Options) {
             Fail "MSI update failed (msiexec exit $($process.ExitCode)); previous files remain"
         }
         if ($restart) {
-            $newAk = Join-Path $ServerRoot "bin\ak.ps1"
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $newAk restart
-            if ($LASTEXITCODE -ne 0) { Fail "update installed, but restart failed; run ak restart" }
+            $newAegisctl = Join-Path $ServerRoot "bin\aegisctl.ps1"
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $newAegisctl restart
+            if ($LASTEXITCODE -ne 0) { Fail "update installed, but restart failed; run aegisctl restart" }
         } else {
-            Write-Host "Update installed. Apply with: ak restart"
+            Write-Host "Update installed. Apply with: aegisctl restart"
         }
         Write-Host "Updated $Edition to $version." -ForegroundColor Green
     } finally {
@@ -1012,8 +1012,8 @@ function Cmd-Update([string[]]$Options) {
 }
 
 function Cmd-Version {
-    Write-Host "ak $AkVersion"
-    Write-Host "server package: $Edition $AkVersion (Windows)"
+    Write-Host "aegisctl $AegisctlVersion"
+    Write-Host "server package: $Edition $AegisctlVersion (Windows)"
     if (Test-Path -LiteralPath $EnvFile) {
         Write-Host "configuration: $EnvFile"
     }
@@ -1055,7 +1055,7 @@ function Main([string[]]$Arguments) {
 
     if ($command -eq "update") {
         if ($component -ne "all") {
-            UsageError "ak update updates the installed edition; do not pass a component"
+            UsageError "aegisctl update updates the installed edition; do not pass a component"
         }
         Cmd-Update $argv
         return
@@ -1100,6 +1100,6 @@ function Main([string[]]$Arguments) {
 try {
     Main -Arguments $args
 } catch {
-    Write-Host "ak: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "aegisctl: $($_.Exception.Message)" -ForegroundColor Red
     exit 1
 }

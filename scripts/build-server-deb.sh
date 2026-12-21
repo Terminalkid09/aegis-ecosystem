@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the complete server packages:
-#   aegis       - Brain, Link, dashboard, PostgreSQL, Redis, Caddy, backup
+#   aegis       - Brain, dashboard, PostgreSQL, Redis, Caddy, backup
 #   kraken      - app, sensors, broker, RDP, private PostgreSQL/Redis
 #   aegis-suite - metapackage that installs both, plus a one-file bundle
 #
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${VERSION:-4.3.0}"
+VERSION="${VERSION:-5.0.0}"
 OUT_DIR="${OUT_DIR:-$ROOT/dist}"
 SIGNING_MODE="${SIGNING_MODE:-self-signed}"
 GPG_KEY_ID="${GPG_KEY_ID:-}"
@@ -115,7 +115,7 @@ build_aegis() {
     install -m 0644 "$ROOT/Caddyfile.mtls" "$app/Caddyfile.mtls"
     install -m 0644 "$ROOT/.env.example" "$app/.env.example"
     install -m 0644 "$ROOT/packaging/server/README.md" "$doc/README.md"
-    install -m 0644 "$ROOT/docs/AK_CLI.md" "$doc/AK_CLI.md"
+    install -m 0644 "$ROOT/docs/AEGISCTL_CLI.md" "$doc/AEGISCTL_CLI.md"
 
     copy_tree "$ROOT/aegis-brain" "$app/aegis-brain" \
         --exclude=.env --exclude=.env.* --exclude=.venv --exclude=__pycache__ \
@@ -155,9 +155,9 @@ build_aegis() {
     # collides on a shared file. The suite still owns suite-wire.sh.
     install -m 0755 "$ROOT/packaging/server/aegis-suite/wire.sh" \
         "$stage/usr/local/lib/aegis/aegis-join.sh"
-    sed -e "s/__VERSION__/$VERSION/g" "$ROOT/packaging/server/ak.sh" \
-        > "$stage/usr/local/lib/aegis/ak-aegis"
-    chmod 0755 "$stage/usr/local/lib/aegis/ak-aegis"
+    sed -e "s/__VERSION__/$VERSION/g" "$ROOT/packaging/server/aegisctl.sh" \
+        > "$stage/usr/local/lib/aegis/aegisctl-aegis"
+    chmod 0755 "$stage/usr/local/lib/aegis/aegisctl-aegis"
     install -m 0755 "$ROOT/packaging/server/aegis/config" "$stage/DEBIAN/config"
     install -m 0644 "$ROOT/packaging/server/aegis/templates" "$stage/DEBIAN/templates"
     install -m 0755 "$ROOT/packaging/server/aegis/postinst" "$stage/DEBIAN/postinst"
@@ -171,7 +171,7 @@ build_aegis() {
         "$stage/usr/local/lib/aegis/ui-port.sh" \
         "$stage/usr/local/lib/aegis/ensure-ui-port.sh" \
         "$stage/usr/local/lib/aegis/aegis-join.sh" \
-        "$stage/usr/local/lib/aegis/ak-aegis"
+        "$stage/usr/local/lib/aegis/aegisctl-aegis"
 
     local size
     size="$(du -sk "$stage" | cut -f1)"
@@ -196,7 +196,7 @@ build_kraken() {
     install -m 0644 "$ROOT/packaging/server/kraken/docker-compose.yml" \
         "$app/docker-compose.yml"
     install -m 0644 "$ROOT/packaging/server/README.md" "$doc/README.md"
-    install -m 0644 "$ROOT/docs/AK_CLI.md" "$doc/AK_CLI.md"
+    install -m 0644 "$ROOT/docs/AEGISCTL_CLI.md" "$doc/AEGISCTL_CLI.md"
     copy_tree "$ROOT/services/kraken" "$app/services/kraken" \
         --exclude=.env --exclude=.env.* --exclude=.coverage --exclude=htmlcov \
         --exclude=.pytest_cache --exclude=.ruff_cache --exclude=__pycache__ \
@@ -231,9 +231,9 @@ build_kraken() {
         "$stage/usr/local/lib/aegis/kraken-env.sh"
     install -m 0755 "$ROOT/packaging/server/aegis-suite/wire.sh" \
         "$stage/usr/local/lib/aegis/kraken-join.sh"
-    sed -e "s/__VERSION__/$VERSION/g" "$ROOT/packaging/server/ak.sh" \
-        > "$stage/usr/local/lib/aegis/ak-kraken"
-    chmod 0755 "$stage/usr/local/lib/aegis/ak-kraken"
+    sed -e "s/__VERSION__/$VERSION/g" "$ROOT/packaging/server/aegisctl.sh" \
+        > "$stage/usr/local/lib/aegis/aegisctl-kraken"
+    chmod 0755 "$stage/usr/local/lib/aegis/aegisctl-kraken"
     install -m 0755 "$ROOT/packaging/server/kraken/postinst" "$stage/DEBIAN/postinst"
     install -m 0755 "$ROOT/packaging/server/kraken/prerm" "$stage/DEBIAN/prerm"
     install -m 0755 "$ROOT/packaging/server/kraken/postrm" "$stage/DEBIAN/postrm"
@@ -244,7 +244,7 @@ build_kraken() {
         "$stage/usr/local/lib/aegis/kraken-down.sh" \
         "$stage/usr/local/lib/aegis/kraken-env.sh" \
         "$stage/usr/local/lib/aegis/kraken-join.sh" \
-        "$stage/usr/local/lib/aegis/ak-kraken"
+        "$stage/usr/local/lib/aegis/aegisctl-kraken"
 
     local size
     size="$(du -sk "$stage" | cut -f1)"
@@ -266,7 +266,7 @@ build_suite() {
 
     install -d -m 0755 "$stage/DEBIAN" "$doc" "$stage/usr/local/lib/aegis"
     install -m 0644 "$ROOT/packaging/server/README.md" "$doc/README.md"
-    install -m 0644 "$ROOT/docs/AK_CLI.md" "$doc/AK_CLI.md" 2>/dev/null || true
+    install -m 0644 "$ROOT/docs/AEGISCTL_CLI.md" "$doc/AEGISCTL_CLI.md" 2>/dev/null || true
     install -m 0755 "$ROOT/packaging/server/aegis-suite/postinst" "$stage/DEBIAN/postinst"
     install -m 0755 "$ROOT/packaging/server/aegis-suite/wire.sh" \
         "$stage/usr/local/lib/aegis/suite-wire.sh"
@@ -290,7 +290,7 @@ build_suite() {
     cp "$OUT_DIR/kraken_${VERSION}_amd64.deb" "$bundle/"
     cp "$deb" "$bundle/"
     cp "$ROOT/packaging/server/README.md" "$bundle/README.md"
-    cp "$ROOT/docs/AK_CLI.md" "$bundle/AK_CLI.md"
+    cp "$ROOT/docs/AEGISCTL_CLI.md" "$bundle/AEGISCTL_CLI.md"
     for extra in \
         "$OUT_DIR/aegis_${VERSION}_amd64.deb.asc" \
         "$OUT_DIR/kraken_${VERSION}_amd64.deb.asc" \
@@ -318,8 +318,8 @@ apt-get install -y \
     "$DIR"/aegis-suite_[0-9]*_all.deb \
     "$DIR"/aegis_[0-9]*_amd64.deb \
     "$DIR"/kraken_[0-9]*_amd64.deb
-if command -v ak >/dev/null 2>&1; then
-    ak url
+if command -v aegisctl >/dev/null 2>&1; then
+    aegisctl url
 fi
 if ls "$DIR"/aegis-agent_*_amd64.deb >/dev/null 2>&1; then
     echo "Endpoint agent is included but not installed on this server."

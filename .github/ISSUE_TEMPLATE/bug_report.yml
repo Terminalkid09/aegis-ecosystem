@@ -60,6 +60,6 @@ body:
     id: evidence
     attributes:
       label: Evidence
-      description: Logs, `ak doctor` output, screenshots. Redact tokens, hostnames and customer data.
+      description: Logs, `aegisctl doctor` output, screenshots. Redact tokens, hostnames and customer data.
     validations:
       required: false

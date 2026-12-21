@@ -1,49 +1,49 @@
 #!/bin/sh
-# ak - operator CLI for the packaged Aegis and Kraken server stacks.
+# aegisctl - operator CLI for the packaged Aegis and Kraken server stacks.
 #
-# This file is installed as /usr/local/lib/aegis/ak-aegis and
-# /usr/local/lib/aegis/ak-kraken. update-alternatives exposes one copy as
-# /usr/local/bin/ak, so a standalone install and the suite use the same commands
+# This file is installed as /usr/local/lib/aegis/aegisctl-aegis and
+# /usr/local/lib/aegis/aegisctl-kraken. update-alternatives exposes one copy as
+# /usr/local/bin/aegisctl, so a standalone install and the suite use the same commands
 # without two packages fighting over the same file.
 set -u
 
-AK_VERSION="__VERSION__"
-# The defaults are the package contract. The AK_* overrides make the CLI
+AEGISCTL_VERSION="__VERSION__"
+# The defaults are the package contract. The AEGISCTL_* overrides make the CLI
 # testable without touching a real server installation; they are not needed by
 # normal operators.
-SERVER_DIR="${AK_SERVER_DIR:-/opt/aegis/server}"
-KRAKEN_DIR="${AK_KRAKEN_DIR:-/opt/aegis/kraken}"
-SERVER_ENV="${AK_SERVER_ENV:-/etc/aegis/server.env}"
-KRAKEN_ENV="${AK_KRAKEN_ENV:-/etc/aegis/kraken.env}"
-SERVER_UNIT="${AK_SERVER_UNIT:-aegis.service}"
-KRAKEN_UNIT="${AK_KRAKEN_UNIT:-kraken.service}"
-AK_UI_HELPER="${AK_UI_HELPER:-/usr/local/lib/aegis/ui-port.sh}"
-AK_WIRE_SCRIPT="${AK_WIRE_SCRIPT:-}"
-AK_REPO="${AK_REPO:-Terminalkid09/aegis-ecosystem}"
-AK_UPDATE_BASE_URL="${AK_UPDATE_BASE_URL:-https://github.com/$AK_REPO/releases/download}"
-AK_LATEST_URL="${AK_LATEST_URL:-https://github.com/$AK_REPO/releases/latest}"
+SERVER_DIR="${AEGISCTL_SERVER_DIR:-/opt/aegis/server}"
+KRAKEN_DIR="${AEGISCTL_KRAKEN_DIR:-/opt/aegis/kraken}"
+SERVER_ENV="${AEGISCTL_SERVER_ENV:-/etc/aegis/server.env}"
+KRAKEN_ENV="${AEGISCTL_KRAKEN_ENV:-/etc/aegis/kraken.env}"
+SERVER_UNIT="${AEGISCTL_SERVER_UNIT:-aegis.service}"
+KRAKEN_UNIT="${AEGISCTL_KRAKEN_UNIT:-kraken.service}"
+AEGISCTL_UI_HELPER="${AEGISCTL_UI_HELPER:-/usr/local/lib/aegis/ui-port.sh}"
+AEGISCTL_WIRE_SCRIPT="${AEGISCTL_WIRE_SCRIPT:-}"
+AEGISCTL_REPO="${AEGISCTL_REPO:-Terminalkid09/aegis-ecosystem}"
+AEGISCTL_UPDATE_BASE_URL="${AEGISCTL_UPDATE_BASE_URL:-https://github.com/$AEGISCTL_REPO/releases/download}"
+AEGISCTL_LATEST_URL="${AEGISCTL_LATEST_URL:-https://github.com/$AEGISCTL_REPO/releases/latest}"
 UPDATE_TMP=""
 cleanup_update() {
     [ -z "$UPDATE_TMP" ] || rm -rf "$UPDATE_TMP"
 }
 trap cleanup_update EXIT HUP INT TERM
 
-if [ -r "$AK_UI_HELPER" ]; then
+if [ -r "$AEGISCTL_UI_HELPER" ]; then
     # shellcheck disable=SC1090
-    . "$AK_UI_HELPER"
+    . "$AEGISCTL_UI_HELPER"
 fi
 
 usage() {
     cat <<'EOF'
-ak - manage the installed Aegis and Kraken server stacks
+aegisctl - manage the installed Aegis and Kraken server stacks
 
 Usage:
-  ak <command> [component] [options]
-  ak <component> [command] [options]
-  ak help [command]
+  aegisctl <command> [component] [options]
+  aegisctl <component> [command] [options]
+  aegisctl help [command]
 
 Components:
-  aegis       Aegis server: Brain, Link, dashboard, PostgreSQL, Redis, Caddy
+  aegis       Aegis server: Brain, dashboard, PostgreSQL, Redis, Caddy
   kraken      Kraken deception stack: app, sensors, broker, RDP, databases
   all         every installed component (default)
 
@@ -66,25 +66,25 @@ Commands:
 
 Global options:
   -h, --help       Show help and exit 0.
-  --version        Same as: ak version.
+  --version        Same as: aegisctl version.
   help <command>   Detailed help for start, stop, restart, status, ps, logs,
                    doctor, url, configure, join, setup-token or update.
 
 Examples:
-  sudo ak start
-  sudo ak start kraken
-  sudo ak kraken restart
-  ak status
-  ak ps aegis
-  ak logs aegis --tail 200
-  ak logs aegis -f
-  sudo ak configure --domain soc.example.com --email ops@example.com
-  sudo ak configure --port 3005
-  sudo ak join
-  sudo ak setup-token aegis
-  ak update --check
-  sudo ak update --version 4.2.1 --allow-downgrade --yes
-  ak url
+  sudo aegisctl start
+  sudo aegisctl start kraken
+  sudo aegisctl kraken restart
+  aegisctl status
+  aegisctl ps aegis
+  aegisctl logs aegis --tail 200
+  aegisctl logs aegis -f
+  sudo aegisctl configure --domain soc.example.com --email ops@example.com
+  sudo aegisctl configure --port 3005
+  sudo aegisctl join
+  sudo aegisctl setup-token aegis
+  aegisctl update --check
+  sudo aegisctl update --version 4.2.1 --allow-downgrade --yes
+  aegisctl url
 
 Privileges:
   start, stop, restart, configure, join, setup-token and update require root. status, ps, logs,
@@ -95,7 +95,7 @@ Dashboard port and URL:
   The Aegis dashboard binds to 127.0.0.1:${AEGIS_UI_PORT:-3000}. The server
   package picks the first free port in 3000-3099 at install time when 3000 is
   busy. A public URL is configured with AEGIS_DOMAIN, ACME_EMAIL and
-  PUBLIC_BASE_URL; use ak configure for changes after installation.
+  PUBLIC_BASE_URL; use aegisctl configure for changes after installation.
 
 Exit status:
   0  success
@@ -107,11 +107,11 @@ Files:
   /etc/aegis/kraken.env       Kraken secrets (0600)
   /opt/aegis/server           Aegis Compose project
   /opt/aegis/kraken           Kraken Compose project
-  /usr/local/bin/ak           symlink managed by update-alternatives
+  /usr/local/bin/aegisctl     symlink managed by update-alternatives
 
 The server is headless: installing a .deb does not create a desktop icon.
 Open the dashboard in a browser after the stack is healthy. On Windows the
-separate aegis-server MSI installs this CLI as ak.cmd; the endpoint agent MSI
+separate aegis-server MSI installs this CLI as aegisctl.cmd; the endpoint agent MSI
 does not install it.
 EOF
 }
@@ -120,7 +120,7 @@ command_usage() {
     case "$1" in
         start)
             cat <<'EOF'
-Usage: sudo ak start [aegis|kraken|all] [--wait] [--timeout SECONDS]
+Usage: sudo aegisctl start [aegis|kraken|all] [--wait] [--timeout SECONDS]
 
 Start the selected installed systemd units. Without --wait the unit starts with
 --no-block and the command returns immediately; the first start builds the
@@ -129,13 +129,13 @@ synchronously and the command polls `docker compose ps` until the component has
 at least one running container and no container is starting or unhealthy.
 --timeout defaults to 300 seconds and applies per component.
 
-If the dashboard port is occupied while the unit is stopped, ak selects a free
+If the dashboard port is occupied while the unit is stopped, aegisctl selects a free
 port and records it in /etc/aegis/server.env before starting Aegis.
 EOF
             ;;
         stop)
             cat <<'EOF'
-Usage: sudo ak stop [aegis|kraken|all]
+Usage: sudo aegisctl stop [aegis|kraken|all]
 
 Stop the selected systemd units. They stay enabled and their containers are
 stopped with the Compose project; data volumes and secrets are not removed.
@@ -143,16 +143,16 @@ EOF
             ;;
         restart)
             cat <<'EOF'
-Usage: sudo ak restart [aegis|kraken|all]
+Usage: sudo aegisctl restart [aegis|kraken|all]
 
 Restart the selected units. Use this after changing /etc/aegis/*.env or after
-ak configure. Docker images are rebuilt only when the package upgrade marker
+aegisctl configure. Docker images are rebuilt only when the package upgrade marker
 was removed.
 EOF
             ;;
         status)
             cat <<'EOF'
-Usage: ak status [aegis|kraken|all]
+Usage: aegisctl status [aegis|kraken|all]
 
 Show systemd active state and boot enablement for each installed component.
 This command works without Docker access, but the unit state is only meaningful
@@ -161,7 +161,7 @@ EOF
             ;;
         ps)
             cat <<'EOF'
-Usage: ak ps [aegis|kraken|all]
+Usage: aegisctl ps [aegis|kraken|all]
 
 Show the Docker Compose containers, health and published ports. Requires the
 Docker CLI, Compose v2 and permission to access the Docker socket.
@@ -169,14 +169,14 @@ EOF
             ;;
         logs)
             cat <<'EOF'
-Usage: ak logs [aegis|kraken|all] [--tail N] [-f|--follow]
+Usage: aegisctl logs [aegis|kraken|all] [--tail N] [-f|--follow]
 
 Show container logs. The default tail is 100 lines. -f follows until Ctrl-C.
 EOF
             ;;
         doctor)
             cat <<'EOF'
-Usage: ak doctor
+Usage: aegisctl doctor
 
 Check systemd, the Docker CLI/daemon, Compose v2, installed components, env file
 permissions and boot enablement. It also prints the memory budget: host RAM,
@@ -187,7 +187,7 @@ EOF
             ;;
         url)
             cat <<'EOF'
-Usage: ak url [aegis|kraken|all]
+Usage: aegisctl url [aegis|kraken|all]
 
 Print the public dashboard URL and the local dashboard URL from server.env,
 plus the Kraken endpoint and suite path. The printed URL is the same one used by
@@ -196,7 +196,7 @@ EOF
             ;;
         configure)
             cat <<'EOF'
-Usage: sudo ak configure [options]
+Usage: sudo aegisctl configure [options]
 
 Set the Aegis public hostname and local dashboard endpoint. With no options it
 prints the current values without changing anything.
@@ -212,12 +212,12 @@ Options:
 The command preserves unrelated ALLOWED_ORIGINS entries and adds the new HTTPS
 origin, local dashboard origin and Vite development origin. It never rewrites
 secrets. If the requested port is already in use, the command fails instead of
-silently changing it; use `ak start` to let the start-time fallback choose one.
+silently changing it; use `aegisctl start` to let the start-time fallback choose one.
 EOF
             ;;
         join)
             cat <<'EOF'
-Usage: sudo ak join
+Usage: sudo aegisctl join
 
 Connect an already-installed Kraken stack to an already-installed Aegis stack.
 It reuses the existing /etc/aegis/server.env and /etc/aegis/kraken.env,
@@ -228,26 +228,26 @@ EOF
             ;;
         setup-token)
             cat <<'EOF'
-Usage: sudo ak setup-token [aegis|kraken|all]
+Usage: sudo aegisctl setup-token [aegis|kraken|all]
 
 Create and print a single-use token for creating the first administrator in
-the dashboard. Run it after `sudo ak start`; no default password exists. The
+the dashboard. Run it after `sudo aegisctl start`; no default password exists. The
 token is valid for 30 minutes and stops working once an admin exists. Only the
 SHA-256 hash is stored, so the token is shown only in this command output.
 EOF
             ;;
         version)
             cat <<'EOF'
-Usage: ak version
+Usage: aegisctl version
 
 Print the CLI version and the installed aegis/kraken package versions.
 EOF
             ;;
         update)
             cat <<'EOF'
-Usage: ak update [options]
+Usage: aegisctl update [options]
 
-Install a published release package, which updates both the ak CLI and the
+Install a published release package, which updates both the aegisctl CLI and the
 server payload, then restart the installed units. The SHA-256 sidecar must
 match before apt/dpkg is allowed to change the host.
 
@@ -268,7 +268,7 @@ installable only while their published artifacts exist. See
 EOF
             ;;
         *)
-            printf 'ak: unknown command: %s\n\n' "$1" >&2
+            printf 'aegisctl: unknown command: %s\n\n' "$1" >&2
             usage >&2
             return 2
             ;;
@@ -276,12 +276,12 @@ EOF
 }
 
 die() {
-    printf 'ak: %s\n' "$*" >&2
+    printf 'aegisctl: %s\n' "$*" >&2
     exit 1
 }
 
 usage_error() {
-    printf 'ak: %s\n' "$*" >&2
+    printf 'aegisctl: %s\n' "$*" >&2
     exit 2
 }
 
@@ -340,7 +340,7 @@ env_value() {
 }
 
 require_root() {
-    [ "$(id -u)" -eq 0 ] || die "$1 requires root; try: sudo ak $1"
+    [ "$(id -u)" -eq 0 ] || die "$1 requires root; try: sudo aegisctl $1"
 }
 
 require_systemd() {
@@ -385,8 +385,8 @@ require_components() {
 # workstation usable even when something else already owns 3000.
 aegis_ui_port_guard() {
     [ -s "$SERVER_ENV" ] || return 0
-    command -v ak_port_in_use >/dev/null 2>&1 || return 0
-    command -v ak_find_free_ui_port >/dev/null 2>&1 || return 0
+    command -v aegisctl_port_in_use >/dev/null 2>&1 || return 0
+    command -v aegisctl_find_free_ui_port >/dev/null 2>&1 || return 0
     command -v systemctl >/dev/null 2>&1 || return 0
 
     if systemctl is-active --quiet "$SERVER_UNIT" 2>/dev/null; then
@@ -395,17 +395,17 @@ aegis_ui_port_guard() {
 
     current="$(env_value AEGIS_UI_PORT "$SERVER_ENV")"
     current="${current:-3000}"
-    if ! ak_port_in_use "$current"; then
+    if ! aegisctl_port_in_use "$current"; then
         return 0
     fi
 
-    replacement="$(ak_find_free_ui_port "$current" 2>/dev/null || true)"
+    replacement="$(aegisctl_find_free_ui_port "$current" 2>/dev/null || true)"
     [ -n "$replacement" ] \
         || die "dashboard port $current is busy and no free port exists in 3000-3099"
-    ak_set_env AEGIS_UI_PORT "$replacement" "$SERVER_ENV"
-    ak_add_origins "$SERVER_ENV" "http://localhost:$replacement"
+    aegisctl_set_env AEGIS_UI_PORT "$replacement" "$SERVER_ENV"
+    aegisctl_add_origins "$SERVER_ENV" "http://localhost:$replacement"
     chmod 0600 "$SERVER_ENV"
-    printf 'ak: dashboard port %s is busy; switched to %s\n' "$current" "$replacement"
+    printf 'aegisctl: dashboard port %s is busy; switched to %s\n' "$current" "$replacement"
 }
 
 # Poll the component's Compose project until at least one container is running
@@ -429,7 +429,7 @@ wait_for_component() {
             return 0
         fi
         if [ "$waited" -ge "$limit" ]; then
-            die "timed out after ${limit}s waiting for $component; check: ak ps $component and ak logs $component"
+            die "timed out after ${limit}s waiting for $component; check: aegisctl ps $component and aegisctl logs $component"
         fi
         sleep 5
         waited=$((waited + 5))
@@ -440,7 +440,7 @@ cmd_start() {
     component="$1"
     shift
     wait_ready=0
-    wait_timeout="${AK_START_TIMEOUT:-300}"
+    wait_timeout="${AEGISCTL_START_TIMEOUT:-300}"
 
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -477,7 +477,7 @@ cmd_start() {
             wait_for_component "$component" "$wait_timeout"
         else
             systemctl start --no-block "$unit" || die "systemctl start $unit failed"
-            printf 'Started %s; the first start builds images. Check with: ak status\n' "$component"
+            printf 'Started %s; the first start builds images. Check with: aegisctl status\n' "$component"
         fi
     done
 }
@@ -520,7 +520,7 @@ cmd_status() {
         fi
         printf '%-8s service=%-10s boot=%s\n' "$component" "$active" "$enabled"
     done
-    printf '\nContainer details: ak ps [component]\n'
+    printf '\nContainer details: aegisctl ps [component]\n'
 }
 
 cmd_ps() {
@@ -750,7 +750,7 @@ cmd_join() {
     require_components kraken
     [ -s "$SERVER_ENV" ] || die "Aegis env file is missing: $SERVER_ENV"
     [ -s "$KRAKEN_ENV" ] || die "Kraken env file is missing: $KRAKEN_ENV"
-    helper="$AK_WIRE_SCRIPT"
+    helper="$AEGISCTL_WIRE_SCRIPT"
     if [ -z "$helper" ]; then
         for candidate in /usr/local/lib/aegis/suite-wire.sh \
                          /usr/local/lib/aegis/aegis-join.sh \
@@ -765,7 +765,7 @@ cmd_join() {
         || die "join helper not found; reinstall the aegis and kraken packages"
     require_root join
     "$helper" || die "join helper failed"
-    printf 'Joined Aegis and Kraken (SSO + signed ingest). Apply with: sudo ak restart\n'
+    printf 'Joined Aegis and Kraken (SSO + signed ingest). Apply with: sudo aegisctl restart\n'
 }
 
 cmd_setup_token() {
@@ -782,11 +782,11 @@ cmd_setup_token() {
         case "$component" in
             aegis)
                 docker exec aegis-brain python -m app.admin setup-token \
-                    || die "Aegis is not running; start it with: sudo ak start aegis"
+                    || die "Aegis is not running; start it with: sudo aegisctl start aegis"
                 ;;
             kraken)
                 docker exec aegis-kraken python scripts/create_admin.py --setup-token \
-                    || die "Kraken is not running; start it with: sudo ak start kraken"
+                    || die "Kraken is not running; start it with: sudo aegisctl start kraken"
                 ;;
         esac
     done
@@ -908,16 +908,16 @@ cmd_configure() {
         || usage_error "public URL host $public_host does not match AEGIS_DOMAIN $new_domain"
 
     if [ "$new_port" != "$current_port" ] \
-        && command -v ak_port_in_use >/dev/null 2>&1 \
-        && ak_port_in_use "$new_port"; then
+        && command -v aegisctl_port_in_use >/dev/null 2>&1 \
+        && aegisctl_port_in_use "$new_port"; then
         die "port $new_port is already in use; stop the other process or choose another port"
     fi
 
-    ak_set_env AEGIS_DOMAIN "$new_domain" "$SERVER_ENV"
-    ak_set_env ACME_EMAIL "$new_email" "$SERVER_ENV"
-    ak_set_env AEGIS_UI_PORT "$new_port" "$SERVER_ENV"
-    ak_set_env PUBLIC_BASE_URL "$new_public" "$SERVER_ENV"
-    ak_add_origins "$SERVER_ENV" "https://$new_domain" \
+    aegisctl_set_env AEGIS_DOMAIN "$new_domain" "$SERVER_ENV"
+    aegisctl_set_env ACME_EMAIL "$new_email" "$SERVER_ENV"
+    aegisctl_set_env AEGIS_UI_PORT "$new_port" "$SERVER_ENV"
+    aegisctl_set_env PUBLIC_BASE_URL "$new_public" "$SERVER_ENV"
+    aegisctl_add_origins "$SERVER_ENV" "https://$new_domain" \
         "http://localhost:$new_port" "http://localhost:5173" "$new_public"
     chmod 0600 "$SERVER_ENV"
     chown root:root "$SERVER_ENV" 2>/dev/null || true
@@ -931,17 +931,17 @@ cmd_configure() {
         systemctl restart "$SERVER_UNIT" || die "systemctl restart $SERVER_UNIT failed"
         printf 'Restarted %s\n' "$SERVER_UNIT"
     else
-        printf 'Apply with: sudo ak restart aegis\n'
+        printf 'Apply with: sudo aegisctl restart aegis\n'
     fi
 }
 
 latest_version() {
     command -v curl >/dev/null 2>&1 \
         || die "curl is required to resolve the latest release; use --version or --from"
-    final_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$AK_LATEST_URL" 2>/dev/null || true)"
+    final_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$AEGISCTL_LATEST_URL" 2>/dev/null || true)"
     case "$final_url" in
         */tag/v[0-9]*.[0-9]*.[0-9]*) ;;
-        *) die "cannot resolve the latest release from $AK_LATEST_URL" ;;
+        *) die "cannot resolve the latest release from $AEGISCTL_LATEST_URL" ;;
     esac
     version="${final_url##*/tag/v}"
     normalize_version "$version" \
@@ -1093,7 +1093,7 @@ cmd_update() {
             *) [ -d "$source" ] || die "--from is neither an existing directory nor an http(s) URL: $source"; source_dir="$source" ;;
         esac
     else
-        source_base="$AK_UPDATE_BASE_URL/v$target"
+        source_base="$AEGISCTL_UPDATE_BASE_URL/v$target"
     fi
 
     printf 'Update: %s %s -> %s\n' "$edition" "$current" "$target"
@@ -1178,13 +1178,13 @@ cmd_update() {
                 || die "updated, but systemctl restart $component failed"
         done
     else
-        printf 'Packages installed. Apply with: sudo ak restart\n'
+        printf 'Packages installed. Apply with: sudo aegisctl restart\n'
     fi
     printf 'Updated %s to %s.\n' "$edition" "$target"
 }
 
 cmd_version() {
-    printf 'ak %s\n' "$AK_VERSION"
+    printf 'aegisctl %s\n' "$AEGISCTL_VERSION"
     if command -v dpkg-query >/dev/null 2>&1; then
         dpkg-query -W -f='${Package} ${Version}\n' aegis kraken 2>/dev/null || true
     fi
@@ -1333,11 +1333,11 @@ main() {
             ;;
         update)
             [ "$component" = "all" ] \
-                || usage_error "ak update updates the installed packages; do not pass a component"
+                || usage_error "aegisctl update updates the installed packages; do not pass a component"
             cmd_update "$@"
             ;;
         *)
-            printf 'ak: unknown command: %s\n\n' "$command" >&2
+            printf 'aegisctl: unknown command: %s\n\n' "$command" >&2
             usage >&2
             exit 2
             ;;

@@ -67,9 +67,9 @@ The agent MSI and agent deb install only the endpoint. A customer server install
 uses `aegis`, `kraken`, or `aegis-suite` on Linux/Windows: the Windows matrix is
 `aegis-server`, `kraken-server` and `aegis-suite`, all self-contained and using
 Docker Desktop; see [Packaging](docs/PACKAGING.md). The server packages expose
-`ak` for `start`, `stop`, `status`, `logs`, `doctor`, `configure` and `update`;
-the Windows MSIs put `ak` on the machine `PATH`. Try `ak --help` after install.
-The full reference is [the `ak` CLI](docs/AK_CLI.md). The `setup.py` path below
+`aegisctl` for `start`, `stop`, `status`, `logs`, `doctor`, `configure` and `update`;
+the Windows MSIs put `aegisctl` on the machine `PATH`. Try `aegisctl --help` after install.
+The full reference is [the `aegisctl` CLI](docs/AEGISCTL_CLI.md). The `setup.py` path below
 remains the developer/source-tree workflow.
 
 ```bash
@@ -189,7 +189,7 @@ These are release gates or operator inputs, not claims. See
 | [Operations](docs/OPERATIONS.md) | Install, upgrade, backup/restore and PKI. |
 | [Packaging](docs/PACKAGING.md) | Endpoint vs server packages, contents and customer install. |
 | [Release policy](docs/RELEASE_POLICY.md) | Supported lines, artifact retention, update and downgrade rules. |
-| [`ak` CLI](docs/AK_CLI.md) | Server commands, privileges, updates, port/URL configuration and exit codes. |
+| [`aegisctl` CLI](docs/AEGISCTL_CLI.md) | Server commands, privileges, updates, port/URL configuration and exit codes. |
 | [Pilot runbook](docs/PILOT_RUNBOOK.md) | Pilot deployment and acceptance. |
 | [Release gate](docs/RELEASE_GATE_4.3.md) | What is green, what remains, and allowed claims. |
 | [Production validation](docs/PRODUCTION_VALIDATION.md) | Internal test harnesses (soak, DR, HA, AP-126/127), with external inputs and limits. |

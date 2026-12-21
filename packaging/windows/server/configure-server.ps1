@@ -4,8 +4,8 @@
 
 .DESCRIPTION
   The MSI stores the operator's public FQDN, ACME email and dashboard port in
-  HKLM. The first `ak start` calls this script to generate the environment with
-  random secrets. `ak configure` calls it again with -Update, which changes only
+  HKLM. The first `aegisctl start` calls this script to generate the environment with
+  random secrets. `aegisctl configure` calls it again with -Update, which changes only
   the requested public settings and never rotates existing secrets.
 
   Editions:
@@ -402,5 +402,5 @@ if ($isKraken) {
     Write-Host "Local URL:  http://localhost:$uiPort"
 }
 if (-not $exists -and -not $Update) {
-    Write-Host "Secrets generated. Run 'ak start' to build and start the stack." -ForegroundColor Green
+    Write-Host "Secrets generated. Run 'aegisctl start' to build and start the stack." -ForegroundColor Green
 }

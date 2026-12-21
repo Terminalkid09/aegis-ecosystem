@@ -1,16 +1,16 @@
 #!/bin/sh
 # Shared helpers for the local Aegis dashboard port. This file is sourced by
-# server-env.sh (first install) and by ak (configure/start), never executed
+# server-env.sh (first install) and by aegisctl (configure/start), never executed
 # directly.
 
-ak_port_in_use() {
-    _ak_port="$1"
-    case "$_ak_port" in
+aegisctl_port_in_use() {
+    _aegisctl_port="$1"
+    case "$_aegisctl_port" in
         ''|*[!0-9]*) return 2 ;;
     esac
 
     if command -v ss >/dev/null 2>&1; then
-        ss -ltnH 2>/dev/null | awk -v p="$_ak_port" '
+        ss -ltnH 2>/dev/null | awk -v p="$_aegisctl_port" '
             { n = split($4, a, ":"); if (a[n] == p) found = 1 }
             END { exit found ? 0 : 1 }
         '
@@ -18,7 +18,7 @@ ak_port_in_use() {
     fi
 
     if command -v netstat >/dev/null 2>&1; then
-        netstat -ltn 2>/dev/null | awk -v p="$_ak_port" '
+        netstat -ltn 2>/dev/null | awk -v p="$_aegisctl_port" '
             { n = split($4, a, ":"); if (a[n] == p) found = 1 }
             END { exit found ? 0 : 1 }
         '
@@ -26,8 +26,8 @@ ak_port_in_use() {
     fi
 
     if [ -r /proc/net/tcp ]; then
-        _ak_hex="$(printf '%04X' "$_ak_port")"
-        awk -v h="$_ak_hex" '
+        _aegisctl_hex="$(printf '%04X' "$_aegisctl_port")"
+        awk -v h="$_aegisctl_hex" '
             $4 == "0A" { n = split($2, a, ":"); if (a[n] == h) found = 1 }
             END { exit found ? 0 : 1 }
         ' /proc/net/tcp
@@ -39,58 +39,58 @@ ak_port_in_use() {
 
 # Print the preferred port when it is free; otherwise the first free port in
 # the 3000-3099 dashboard range. Return 1 only when the whole range is busy.
-ak_find_free_ui_port() {
-    _ak_preferred="${1:-3000}"
-    case "$_ak_preferred" in
-        ''|*[!0-9]*) _ak_preferred=3000 ;;
+aegisctl_find_free_ui_port() {
+    _aegisctl_preferred="${1:-3000}"
+    case "$_aegisctl_preferred" in
+        ''|*[!0-9]*) _aegisctl_preferred=3000 ;;
     esac
 
-    if ! ak_port_in_use "$_ak_preferred"; then
-        printf '%s\n' "$_ak_preferred"
+    if ! aegisctl_port_in_use "$_aegisctl_preferred"; then
+        printf '%s\n' "$_aegisctl_preferred"
         return 0
     fi
 
-    _ak_candidate=3000
-    while [ "$_ak_candidate" -le 3099 ]; do
-        if ! ak_port_in_use "$_ak_candidate"; then
-            printf '%s\n' "$_ak_candidate"
+    _aegisctl_candidate=3000
+    while [ "$_aegisctl_candidate" -le 3099 ]; do
+        if ! aegisctl_port_in_use "$_aegisctl_candidate"; then
+            printf '%s\n' "$_aegisctl_candidate"
             return 0
         fi
-        _ak_candidate=$((_ak_candidate + 1))
+        _aegisctl_candidate=$((_aegisctl_candidate + 1))
     done
 
     return 1
 }
 
-ak_get_env() {
-    _ak_key="$1"
-    _ak_file="$2"
-    [ -s "$_ak_file" ] || return 0
-    sed -n "s/^${_ak_key}=//p" "$_ak_file" | head -n 1
+aegisctl_get_env() {
+    _aegisctl_key="$1"
+    _aegisctl_file="$2"
+    [ -s "$_aegisctl_file" ] || return 0
+    sed -n "s/^${_aegisctl_key}=//p" "$_aegisctl_file" | head -n 1
 }
 
-ak_set_env() {
-    _ak_key="$1"
-    _ak_value="$2"
-    _ak_file="$3"
-    if grep -q "^${_ak_key}=" "$_ak_file" 2>/dev/null; then
-        sed -i "s|^${_ak_key}=.*|${_ak_key}=${_ak_value}|" "$_ak_file"
+aegisctl_set_env() {
+    _aegisctl_key="$1"
+    _aegisctl_value="$2"
+    _aegisctl_file="$3"
+    if grep -q "^${_aegisctl_key}=" "$_aegisctl_file" 2>/dev/null; then
+        sed -i "s|^${_aegisctl_key}=.*|${_aegisctl_key}=${_aegisctl_value}|" "$_aegisctl_file"
     else
-        printf '%s=%s\n' "$_ak_key" "$_ak_value" >> "$_ak_file"
+        printf '%s=%s\n' "$_aegisctl_key" "$_aegisctl_value" >> "$_aegisctl_file"
     fi
 }
 
 # Add origins to ALLOWED_ORIGINS without discarding operator-defined entries.
-ak_add_origins() {
-    _ak_file="$1"
+aegisctl_add_origins() {
+    _aegisctl_file="$1"
     shift
-    _ak_origins="$(ak_get_env ALLOWED_ORIGINS "$_ak_file")"
-    for _ak_origin in "$@"; do
-        [ -n "$_ak_origin" ] || continue
-        case ",$_ak_origins," in
-            *",$_ak_origin,"*) ;;
-            *) _ak_origins="${_ak_origins:+$_ak_origins,}$_ak_origin" ;;
+    _aegisctl_origins="$(aegisctl_get_env ALLOWED_ORIGINS "$_aegisctl_file")"
+    for _aegisctl_origin in "$@"; do
+        [ -n "$_aegisctl_origin" ] || continue
+        case ",$_aegisctl_origins," in
+            *",$_aegisctl_origin,"*) ;;
+            *) _aegisctl_origins="${_aegisctl_origins:+$_aegisctl_origins,}$_aegisctl_origin" ;;
         esac
     done
-    ak_set_env ALLOWED_ORIGINS "$_ak_origins" "$_ak_file"
+    aegisctl_set_env ALLOWED_ORIGINS "$_aegisctl_origins" "$_aegisctl_file"
 }

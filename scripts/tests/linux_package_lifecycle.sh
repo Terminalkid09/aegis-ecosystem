@@ -169,12 +169,17 @@ assert_grep "MALLOC_ARENA_MAX" /opt/aegis/kraken/docker-compose.yml "new kraken 
 assert_grep "KRAKEN_WORKERS" /opt/aegis/kraken/docker-compose.yml "new kraken compose has KRAKEN_WORKERS"
 assert_grep "MALLOC_ARENA_MAX" /opt/aegis/server/docker-compose.yml "new server compose has MALLOC_ARENA_MAX"
 assert_grep "--hz 2" /opt/aegis/server/docker-compose.yml "new server compose has redis hz tuning"
-assert_grep "AK_VERSION=\"${NEW_VERSION}\"" /usr/local/lib/aegis/ak-aegis "ak-aegis carries new version"
-assert_not_grep "__VERSION__" /usr/local/lib/aegis/ak-aegis "ak-aegis has no template placeholder" "ak-aegis placeholder left"
+assert_grep "AEGISCTL_VERSION=\"${NEW_VERSION}\"" /usr/local/lib/aegis/aegisctl-aegis "aegisctl-aegis carries new version"
+assert_not_grep "__VERSION__" /usr/local/lib/aegis/aegisctl-aegis "aegisctl-aegis has no template placeholder" "aegisctl-aegis placeholder left"
 assert_eq "$(/usr/local/bin/aegis-agent -version)" "$NEW_VERSION" "agent binary reports $NEW_VERSION"
 assert_file /var/lib/aegis-agent/operator-sentinel "upgrade preserved agent state"
 assert_mode /var/lib/aegis-agent/operator-sentinel 600 "agent state mode preserved"
-assert_eq "$(readlink -f /usr/local/bin/ak)" "/usr/local/lib/aegis/ak-aegis" "ak alternative still resolves to aegis copy"
+assert_eq "$(readlink -f /usr/local/bin/aegisctl)" "/usr/local/lib/aegis/aegisctl-aegis" "aegisctl alternative resolves to aegis copy"
+if [ -e /usr/local/bin/ak ] || [ -L /usr/local/bin/ak ]; then
+    bad "legacy ak alternative removed on upgrade"
+else
+    ok "legacy ak alternative removed on upgrade"
+fi
 assert_grep "enable aegis.service" /tmp/systemctl.log "new aegis postinst enables unit"
 assert_grep "enable kraken.service" /tmp/systemctl.log "new kraken postinst enables unit"
 assert_grep "enable aegis-agent.service" /tmp/systemctl.log "new agent postinst enables unit"
@@ -230,12 +235,12 @@ assert_eq "$(file_hash /etc/aegis/server.env)" "$srv_wired" "server.env kept byt
 assert_eq "$(file_hash /etc/aegis/kraken.env)" "$krk_wired" "kraken.env kept byte-identical after remove"
 assert_file /etc/aegis/server.env "server.env exists after uninstall"
 assert_file /etc/aegis/kraken.env "kraken.env exists after uninstall"
-assert_absent /usr/local/lib/aegis/ak-aegis "ak-aegis payload removed"
+assert_absent /usr/local/lib/aegis/aegisctl-aegis "aegisctl-aegis payload removed"
 assert_absent /opt/aegis/kraken/services/kraken/activation/main.py "kraken payload removed"
-if [ -L /usr/local/bin/ak ] || [ -e /usr/local/bin/ak ]; then
-    bad "ak alternative removed with both packages"
+if [ -L /usr/local/bin/aegisctl ] || [ -e /usr/local/bin/aegisctl ]; then
+    bad "aegisctl alternative removed with both packages"
 else
-    ok "ak alternative removed with both packages"
+    ok "aegisctl alternative removed with both packages"
 fi
 
 # --- agent remove/purge -----------------------------------------------------

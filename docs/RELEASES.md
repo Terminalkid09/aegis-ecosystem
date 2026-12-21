@@ -361,15 +361,15 @@ on the tag run and must stay explained by this table.
 | Asset group | Why it exists | Consumer |
 |---|---|---|
 | `RELEASE_MANIFEST.json`, `SHA256SUMS.txt`, `SHA256SUMS.sigstore.json` | Integrity, inventory and keyless cosign signature of every published file | `release-smoke.py`, `verify_release_signatures.py`, operator announcement gate |
-| `aegis-source.tar.gz`, `frontend.zip`, `docker-compose*.yml`, `Caddyfile*`, `env.example` | Reproducible source, UI bundle and server deployment configuration | Server install, `ak update`, operator deployments |
-| `unified-latest.zip`, `unified-<tag>.zip`, `unified-latest.tar.gz`, `unified-<tag>.tar.gz` and kernel helpers | Unified agent bootstrap and versioned OTA payload | One-liner installer, bootstrap artifact download, `ak update --latest` |
+| `aegis-source.tar.gz`, `frontend.zip`, `docker-compose*.yml`, `Caddyfile*`, `env.example` | Reproducible source, UI bundle and server deployment configuration | Server install, `aegisctl update`, operator deployments |
+| `unified-latest.zip`, `unified-<tag>.zip`, `unified-latest.tar.gz`, `unified-<tag>.tar.gz` and kernel helpers | Unified agent bootstrap and versioned OTA payload | One-liner installer, bootstrap artifact download, `aegisctl update --latest` |
 | `sbom.cyclonedx.json`, `sbom-<image>.cyclonedx.json` | Repository and per-image SBOMs | Supply-chain review, `release-smoke.py --require-image-sboms` |
-| `aegis-images.tar.gz` or `aegis-images.tar.gz.part-*` | Offline-loadable OCI images for the server components | Offline install, `ak update`, `release-smoke.py` |
+| `aegis-images.tar.gz` or `aegis-images.tar.gz.part-*` | Offline-loadable OCI images for the server components | Offline install, `aegisctl update`, `release-smoke.py` |
 | `release-tour.json` | Demo tour served by `/api/v1/demo/tour` | Product demo, `docs/DEMO.md` |
-| `aegis_<tag>_amd64.deb`, `kraken_<tag>_amd64.deb`, `aegis-suite_<tag>_all.deb`, `aegis-suite-<tag>.tar.gz` | Separate `aegis`, `kraken`, `aegis-suite` server packages | Linux package install, upgrade, uninstall; `ak update` |
-| `aegis-agent-<tag>-x64.msi`, `aegis-server-<tag>-x64.msi`, `kraken-server-<tag>-x64.msi`, `aegis-suite-<tag>-x64.msi` | Windows endpoint and server packages | Windows install/upgrade/uninstall; `ak update` |
+| `aegis_<tag>_amd64.deb`, `kraken_<tag>_amd64.deb`, `aegis-suite_<tag>_all.deb`, `aegis-suite-<tag>.tar.gz` | Separate `aegis`, `kraken`, `aegis-suite` server packages | Linux package install, upgrade, uninstall; `aegisctl update` |
+| `aegis-agent-<tag>-x64.msi`, `aegis-server-<tag>-x64.msi`, `kraken-server-<tag>-x64.msi`, `aegis-suite-<tag>-x64.msi` | Windows endpoint and server packages | Windows install/upgrade/uninstall; `aegisctl update` |
 | `aegis-agent-<tag>-1.x86_64.rpm`, `aegis-agent_<tag>_<arch>.ipk` | RPM and OpenWrt delivery | RPM/OpenWrt install channels |
-| `*.sha256`, `*.signing.json`, `*.asc`, `*.deb.signing.json`, `*.msi.signing.json` | Per-package checksum and signature evidence | `ak update`, `release-smoke.py`, `verify_release_signatures.py`, package managers |
+| `*.sha256`, `*.signing.json`, `*.asc`, `*.deb.signing.json`, `*.msi.signing.json` | Per-package checksum and signature evidence | `aegisctl update`, `release-smoke.py`, `verify_release_signatures.py`, package managers |
 | `PILOT_SIGNING.txt`, `PILOT_PACKAGES_SHA256SUMS.txt`, `aegis-pilot-signing-key.asc` | Explicit pilot label, pilot package checksums and pilot public key; never a production claim | Pilot operators only; `verify_release_signatures.py --allow-pilot` |
 
 The tag workflow refuses test-signed packages in `release_assets`; the pilot

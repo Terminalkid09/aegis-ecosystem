@@ -21,10 +21,13 @@ if [ "$1" = "configure" ]; then
     install -d -m 0750 /opt/aegis/server/secrets
 
     # Aegis and Kraken both ship the same operator CLI under distinct paths;
-    # update-alternatives exposes one /usr/local/bin/ak without a file conflict.
+    # update-alternatives exposes one /usr/local/bin/aegisctl without a file
+    # conflict. Remove the 4.3 "ak" alternatives entry left by an upgrade.
     if command -v update-alternatives >/dev/null 2>&1; then
-        update-alternatives --install /usr/local/bin/ak ak \
-            /usr/local/lib/aegis/ak-aegis 20 || true
+        update-alternatives --remove ak /usr/local/lib/aegis/ak-aegis >/dev/null 2>&1 || true
+        update-alternatives --remove ak /usr/local/lib/aegis/ak-kraken >/dev/null 2>&1 || true
+        update-alternatives --install /usr/local/bin/aegisctl aegisctl \
+            /usr/local/lib/aegis/aegisctl-aegis 20 || true
     fi
 
     if [ ! -s /etc/aegis/server.env ]; then

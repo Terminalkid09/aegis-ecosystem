@@ -20,8 +20,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The build steps embed the product version as literals (VERSION=4.3.0,
-  # aegis-agent-4.3.0-x64.msi, ...). A tag that does not match them would publish
+  # The build steps embed the product version as literals (VERSION=5.0.0,
+  # aegis-agent-5.0.0-x64.msi, ...). A tag that does not match them would publish
   # artifacts for the wrong version, so every packaging job waits for this guard.
   version_guard:
     name: Tag matches the packaged version
@@ -58,11 +58,11 @@ jobs:
           .\.tmp\wix5\wix.exe extension add -g WixToolset.Util.wixext/5.0.2
       - name: Build and test-sign MSI
         shell: pwsh
-        run: .\scripts\build-msi.ps1 -Version 4.3.0 -OutDir dist -TestSign
+        run: .\scripts\build-msi.ps1 -Version 5.0.0 -OutDir dist -TestSign
       - name: Show Authenticode identity
         shell: pwsh
         run: |
-          $sig = Get-AuthenticodeSignature .\dist\aegis-agent-4.3.0-x64.msi
+          $sig = Get-AuthenticodeSignature .\dist\aegis-agent-5.0.0-x64.msi
           if ($sig.Status -eq 'NotSigned') { throw 'MSI is not signed' }
           Write-Host "Status=$($sig.Status) Signer=$($sig.SignerCertificate.Subject)"
       - name: Upload MSI test artifact
@@ -142,7 +142,7 @@ jobs:
         shell: pwsh
         run: |
           foreach ($edition in @("aegis", "kraken", "suite")) {
-            .\scripts\build-server-msi.ps1 -Edition $edition -Version 4.3.0 -OutDir dist -SelfSigned
+            .\scripts\build-server-msi.ps1 -Edition $edition -Version 5.0.0 -OutDir dist -SelfSigned
             if ($LASTEXITCODE -ne 0) { throw "Windows server build failed: $edition" }
           }
       - name: Validate MSI ICEs (only ICE61 suppressed)
@@ -153,7 +153,7 @@ jobs:
           # keep every other validator enabled; the rationale is in
           # docs/RELEASE_POLICY.md and docs/PACKAGING.md.
           foreach ($stem in @("aegis-server", "kraken-server", "aegis-suite")) {
-            $msi = "dist\$stem-4.3.0-x64.msi"
+            $msi = "dist\$stem-5.0.0-x64.msi"
             .\.tmp\wix5\wix.exe msi validate -sice ICE61 $msi
             if ($LASTEXITCODE -ne 0) { throw "ICE validation failed: $msi" }
           }
@@ -163,9 +163,9 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $cases = @(
-            @{ Edition = "aegis";  Msi = "aegis-server-4.3.0-x64.msi";  Root = "Aegis Server";  Files = @("bin\ak.cmd", "bin\ak.ps1", "aegis\docker-compose.yml", "aegis\aegis-brain\app\main.py"); Absent = @("aegis\services\kraken") },
-            @{ Edition = "kraken"; Msi = "kraken-server-4.3.0-x64.msi"; Root = "Kraken Server"; Files = @("bin\ak.cmd", "kraken\docker-compose.yml", "kraken\services\kraken\honeypot\runner.py"); Absent = @("aegis") },
-            @{ Edition = "suite";  Msi = "aegis-suite-4.3.0-x64.msi";  Root = "Aegis Suite";   Files = @("bin\ak.cmd", "aegis\docker-compose.yml", "aegis\services\kraken\honeypot\runner.py"); Absent = @() }
+            @{ Edition = "aegis";  Msi = "aegis-server-5.0.0-x64.msi";  Root = "Aegis Server";  Files = @("bin\aegisctl.cmd", "bin\aegisctl.ps1", "aegis\docker-compose.yml", "aegis\aegis-brain\app\main.py"); Absent = @("aegis\services\kraken") },
+            @{ Edition = "kraken"; Msi = "kraken-server-5.0.0-x64.msi"; Root = "Kraken Server"; Files = @("bin\aegisctl.cmd", "kraken\docker-compose.yml", "kraken\services\kraken\honeypot\runner.py"); Absent = @("aegis") },
+            @{ Edition = "suite";  Msi = "aegis-suite-5.0.0-x64.msi";  Root = "Aegis Suite";   Files = @("bin\aegisctl.cmd", "aegis\docker-compose.yml", "aegis\services\kraken\honeypot\runner.py"); Absent = @() }
           )
           foreach ($case in $cases) {
             $msi = (Resolve-Path (Join-Path .\dist $case.Msi)).Path
@@ -184,10 +184,10 @@ jobs:
             if (-not (Test-Path (Join-Path $server "docs\RELEASE_POLICY.md"))) { throw "release policy missing from $($case.Edition)" }
             $env:AEGIS_SERVER_ROOT = $server
             $env:AEGIS_DATA_DIR = Join-Path $target "data"
-            & (Join-Path $server "bin\ak.cmd") version
-            if ($LASTEXITCODE -ne 0) { throw "ak version failed for $($case.Edition)" }
-            & (Join-Path $server "bin\ak.cmd") help start | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "ak help failed for $($case.Edition)" }
+            & (Join-Path $server "bin\aegisctl.cmd") version
+            if ($LASTEXITCODE -ne 0) { throw "aegisctl version failed for $($case.Edition)" }
+            & (Join-Path $server "bin\aegisctl.cmd") help start | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "aegisctl help failed for $($case.Edition)" }
             if ($case.Edition -eq "kraken") {
               & (Join-Path $server "bin\configure-server.ps1") -InstallRoot $server -DataDir $env:AEGIS_DATA_DIR -Edition kraken
             } else {
@@ -201,9 +201,9 @@ jobs:
         with:
           name: aegis-server-msis
           path: |
-            dist/aegis-server-4.3.0-x64.msi*
-            dist/kraken-server-4.3.0-x64.msi*
-            dist/aegis-suite-4.3.0-x64.msi*
+            dist/aegis-server-5.0.0-x64.msi*
+            dist/kraken-server-5.0.0-x64.msi*
+            dist/aegis-suite-5.0.0-x64.msi*
             dist/*pilot-signing.cer
             dist/*test-signing.cer
           if-no-files-found: error
@@ -225,9 +225,9 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $cases = @(
-            @{ Edition = "aegis";  Msi = "aegis-server-4.3.0-x64.msi";  Root = "Aegis Server";  Registry = "Server" },
-            @{ Edition = "kraken"; Msi = "kraken-server-4.3.0-x64.msi"; Root = "Kraken Server"; Registry = "Kraken" },
-            @{ Edition = "suite";  Msi = "aegis-suite-4.3.0-x64.msi";  Root = "Aegis Suite";   Registry = "Suite" }
+            @{ Edition = "aegis";  Msi = "aegis-server-5.0.0-x64.msi";  Root = "Aegis Server";  Registry = "Server" },
+            @{ Edition = "kraken"; Msi = "kraken-server-5.0.0-x64.msi"; Root = "Kraken Server"; Registry = "Kraken" },
+            @{ Edition = "suite";  Msi = "aegis-suite-5.0.0-x64.msi";  Root = "Aegis Suite";   Registry = "Suite" }
           )
           foreach ($case in $cases) {
             $msi = (Resolve-Path (Join-Path .\dist $case.Msi)).Path
@@ -237,15 +237,15 @@ jobs:
             ) -Wait -PassThru
             if ($install.ExitCode -ne 0) { throw "install failed for $($case.Edition): $($install.ExitCode)" }
             $server = Join-Path $env:ProgramFiles $case.Root
-            if (-not (Test-Path (Join-Path $server "bin\ak.cmd"))) { throw "ak missing after $($case.Edition) install" }
-            & (Join-Path $server "bin\ak.cmd") version
-            if ($LASTEXITCODE -ne 0) { throw "ak version failed after $($case.Edition) install" }
-            & (Join-Path $server "bin\ak.cmd") help start | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "ak help failed after $($case.Edition) install" }
+            if (-not (Test-Path (Join-Path $server "bin\aegisctl.cmd"))) { throw "aegisctl missing after $($case.Edition) install" }
+            & (Join-Path $server "bin\aegisctl.cmd") version
+            if ($LASTEXITCODE -ne 0) { throw "aegisctl version failed after $($case.Edition) install" }
+            & (Join-Path $server "bin\aegisctl.cmd") help start | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "aegisctl help failed after $($case.Edition) install" }
             if (-not (Test-Path "HKLM:\Software\Aegis\$($case.Registry)")) { throw "registry missing for $($case.Edition)" }
             $uninstall = Start-Process msiexec.exe -ArgumentList @("/x", "`"$msi`"", "/qn", "/norestart") -Wait -PassThru
             if ($uninstall.ExitCode -ne 0) { throw "uninstall failed for $($case.Edition): $($uninstall.ExitCode)" }
-            if (Test-Path (Join-Path $server "bin\ak.cmd")) { throw "ak survived $($case.Edition) uninstall" }
+            if (Test-Path (Join-Path $server "bin\aegisctl.cmd")) { throw "aegisctl survived $($case.Edition) uninstall" }
             Write-Host "$($case.Edition) install/uninstall PASS"
           }
 
@@ -263,12 +263,12 @@ jobs:
       - name: Install Debian packaging tools
         run: sudo apt-get update && sudo apt-get install -y dpkg-dev gnupg
       - name: Build and test-sign deb
-        run: VERSION=4.3.0 ./scripts/build-deb.sh
+        run: VERSION=5.0.0 ./scripts/build-deb.sh
       - name: Verify deb metadata, signature and checksum
         run: |
-          dpkg-deb --info dist/aegis-agent_4.3.0_amd64.deb
-          gpg --list-packets dist/aegis-agent_4.3.0_amd64.deb.asc | head -20
-          (cd dist && sha256sum -c aegis-agent_4.3.0_amd64.deb.sha256)
+          dpkg-deb --info dist/aegis-agent_5.0.0_amd64.deb
+          gpg --list-packets dist/aegis-agent_5.0.0_amd64.deb.asc | head -20
+          (cd dist && sha256sum -c aegis-agent_5.0.0_amd64.deb.sha256)
       - name: Upload deb test artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -315,39 +315,39 @@ jobs:
       - name: Install Debian packaging tools
         run: sudo apt-get update && sudo apt-get install -y dpkg-dev gnupg
       - name: Build complete Aegis/Kraken packages and bundle
-        run: VERSION=4.3.0 SIGNING_MODE=self-signed ./scripts/build-server-deb.sh
+        run: VERSION=5.0.0 SIGNING_MODE=self-signed ./scripts/build-server-deb.sh
       - name: Verify metadata, signatures, contents and bundle
         run: |
           set -euo pipefail
-          test -f dist/aegis_4.3.0_amd64.deb
-          test -f dist/kraken_4.3.0_amd64.deb
-          test -f dist/aegis-suite_4.3.0_all.deb
-          test -f dist/aegis-suite-4.3.0.tar.gz
-          dpkg-deb --field dist/aegis_4.3.0_amd64.deb Package Version Depends
-          dpkg-deb --field dist/kraken_4.3.0_amd64.deb Package Version Depends
-          dpkg-deb --field dist/aegis-suite_4.3.0_all.deb Package Version Depends
+          test -f dist/aegis_5.0.0_amd64.deb
+          test -f dist/kraken_5.0.0_amd64.deb
+          test -f dist/aegis-suite_5.0.0_all.deb
+          test -f dist/aegis-suite-5.0.0.tar.gz
+          dpkg-deb --field dist/aegis_5.0.0_amd64.deb Package Version Depends
+          dpkg-deb --field dist/kraken_5.0.0_amd64.deb Package Version Depends
+          dpkg-deb --field dist/aegis-suite_5.0.0_all.deb Package Version Depends
           gpg --import dist/aegis-pilot-signing-key.asc
-          for f in dist/aegis_4.3.0_amd64.deb dist/kraken_4.3.0_amd64.deb dist/aegis-suite_4.3.0_all.deb; do
+          for f in dist/aegis_5.0.0_amd64.deb dist/kraken_5.0.0_amd64.deb dist/aegis-suite_5.0.0_all.deb; do
             gpg --batch --verify "$f.asc" "$f"
             (cd dist && sha256sum -c "$(basename "$f").sha256")
           done
           # grep -q closes the pipe early; under pipefail the producer then dies
           # with SIGPIPE (tar: stdout: write error / dpkg-deb exit 2).
-          dpkg-deb --contents dist/aegis_4.3.0_amd64.deb > /tmp/aegis-contents.txt
+          dpkg-deb --contents dist/aegis_5.0.0_amd64.deb > /tmp/aegis-contents.txt
           grep -F './opt/aegis/server/frontend/package.json' /tmp/aegis-contents.txt > /dev/null
-          dpkg-deb --contents dist/kraken_4.3.0_amd64.deb > /tmp/kraken-contents.txt
+          dpkg-deb --contents dist/kraken_5.0.0_amd64.deb > /tmp/kraken-contents.txt
           grep -F './opt/aegis/kraken/services/kraken/honeypot/runner.py' /tmp/kraken-contents.txt > /dev/null
-          tar -tzf dist/aegis-suite-4.3.0.tar.gz > /tmp/suite-contents.txt
-          grep -F 'aegis-suite-4.3.0/install.sh' /tmp/suite-contents.txt > /dev/null
+          tar -tzf dist/aegis-suite-5.0.0.tar.gz > /tmp/suite-contents.txt
+          grep -F 'aegis-suite-5.0.0/install.sh' /tmp/suite-contents.txt > /dev/null
       - name: Upload server packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: aegis-server-packages
           path: |
-            dist/aegis_4.3.0_amd64.deb*
-            dist/kraken_4.3.0_amd64.deb*
-            dist/aegis-suite_4.3.0_all.deb*
-            dist/aegis-suite-4.3.0.tar.gz*
+            dist/aegis_5.0.0_amd64.deb*
+            dist/kraken_5.0.0_amd64.deb*
+            dist/aegis-suite_5.0.0_all.deb*
+            dist/aegis-suite-5.0.0.tar.gz*
             dist/aegis-pilot-signing-key.asc
           if-no-files-found: error
 
@@ -365,12 +365,12 @@ jobs:
       - name: Install RPM tooling
         run: sudo apt-get update && sudo apt-get install -y rpm
       - name: Build RPM
-        run: VERSION=4.3.0 ./scripts/build-rpm.sh
+        run: VERSION=5.0.0 ./scripts/build-rpm.sh
       - name: Verify RPM metadata and contents
         run: |
-          rpm -qip dist/aegis-agent-4.3.0-1.x86_64.rpm
-          rpm -qlp dist/aegis-agent-4.3.0-1.x86_64.rpm
-          (cd dist && sha256sum -c aegis-agent-4.3.0-1.x86_64.rpm.sha256)
+          rpm -qip dist/aegis-agent-5.0.0-1.x86_64.rpm
+          rpm -qlp dist/aegis-agent-5.0.0-1.x86_64.rpm
+          (cd dist && sha256sum -c aegis-agent-5.0.0-1.x86_64.rpm.sha256)
       - name: Upload RPM artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -422,13 +422,13 @@ jobs:
       - name: Build ipk (amd64, arm64, armv7)
         run: |
           set -euo pipefail
-          VERSION=4.3.0 GOARCH=amd64 ./scripts/build-opkg.sh
-          VERSION=4.3.0 GOARCH=arm64 ./scripts/build-opkg.sh
-          VERSION=4.3.0 GOARCH=arm GOARM=7 ./scripts/build-opkg.sh
+          VERSION=5.0.0 GOARCH=amd64 ./scripts/build-opkg.sh
+          VERSION=5.0.0 GOARCH=arm64 ./scripts/build-opkg.sh
+          VERSION=5.0.0 GOARCH=arm GOARM=7 ./scripts/build-opkg.sh
       - name: Verify ipk structure
         run: |
           set -euo pipefail
-          for ipk in dist/aegis-agent_4.3.0_*.ipk; do
+          for ipk in dist/aegis-agent_5.0.0_*.ipk; do
             ar t "$ipk"
             tar -tzf <(ar p "$ipk" control.tar.gz) > /tmp/ipk-contents.txt
             grep -F ./control /tmp/ipk-contents.txt > /dev/null
@@ -446,7 +446,7 @@ jobs:
   release_assets:
     name: Attach packaged artifacts to the release
     # The tag workflow in ci.yml creates the release; this job only adds the
-    # installable packages, so ak update has something to download.
+    # installable packages, so aegisctl update has something to download.
     if: ${{ startsWith(github.ref, 'refs/tags/v') && vars.PRODUCTION_SIGNING == 'true' }}
     needs:
       - packaging_windows_server
@@ -488,7 +488,7 @@ jobs:
               exit 1
             }
             test -f "dist/$expected.sha256" || {
-              echo "::error::missing $expected.sha256; ak update verifies sidecars"
+              echo "::error::missing $expected.sha256; aegisctl update verifies sidecars"
               exit 1
             }
           done
@@ -567,7 +567,7 @@ jobs:
     name: Attach pilot-signed packages to the release
     # Opt-in path for pilot tags. release_assets refuses test-signed artifacts on
     # purpose (docs/PACKAGING.md: a public release requires the production signing
-    # path), so a pilot tag ships no package at all and ak update fails closed with
+    # path), so a pilot tag ships no package at all and aegisctl update fails closed with
     # a 404. This job publishes the same packages only when the repository variable
     # PILOT_SIGNED_PACKAGES is 'true' and PRODUCTION_SIGNING is not, and it always
     # adds PILOT_SIGNING.txt so the build cannot be mistaken for production.
@@ -615,7 +615,7 @@ jobs:
               exit 1
             }
             test -f "dist/$expected.sha256" || {
-              echo "::error::missing $expected.sha256; ak update verifies sidecars"
+              echo "::error::missing $expected.sha256; aegisctl update verifies sidecars"
               exit 1
             }
           done
@@ -630,7 +630,7 @@ jobs:
             echo
             echo "These packages are built with the repository pilot signing profile:"
             echo "self-signed pilot Authenticode for server MSIs, test-signed agent MSI, self-signed or unsigned GPG for deb."
-            echo "They exist so ak update and manual installs work in a controlled pilot."
+            echo "They exist so aegisctl update and manual installs work in a controlled pilot."
             echo "They do not carry the operator certificate and are not a trusted"
             echo "publisher claim; do not redistribute them as a production build."
             echo
@@ -735,7 +735,7 @@ jobs:
           $pfx = Join-Path $PWD ".tmp\codesign.pfx"
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:AEGIS_WINDOWS_PFX_BASE64))
           try {
-            .\scripts\build-msi.ps1 -Version 4.3.0 -OutDir dist -ProductionSign -PfxPath $pfx
+            .\scripts\build-msi.ps1 -Version 5.0.0 -OutDir dist -ProductionSign -PfxPath $pfx
           } finally {
             Remove-Item -LiteralPath $pfx -Force -ErrorAction SilentlyContinue
           }
@@ -752,7 +752,7 @@ jobs:
   production_windows_server:
     name: Production Windows server MSIs
     # A tag build must ship the three server MSIs; release_assets refuses the
-    # test-signed CI copies, so this job is what makes ak update work on Windows.
+    # test-signed CI copies, so this job is what makes aegisctl update work on Windows.
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.production_signing) || (startsWith(github.ref, 'refs/tags/v') && vars.PRODUCTION_SIGNING == 'true') }}
     timeout-minutes: 30
     runs-on: windows-latest
@@ -780,13 +780,13 @@ jobs:
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:AEGIS_WINDOWS_PFX_BASE64))
           try {
             foreach ($edition in @("aegis", "kraken", "suite")) {
-              .\scripts\build-server-msi.ps1 -Edition $edition -Version 4.3.0 -OutDir dist -ProductionSign -PfxPath $pfx
+              .\scripts\build-server-msi.ps1 -Edition $edition -Version 5.0.0 -OutDir dist -ProductionSign -PfxPath $pfx
             }
           } finally {
             Remove-Item -LiteralPath $pfx -Force -ErrorAction SilentlyContinue
           }
           foreach ($stem in @("aegis-server", "kraken-server", "aegis-suite")) {
-            $info = Get-Content "dist\$stem-4.3.0-x64.msi.signing.json" -Raw | ConvertFrom-Json
+            $info = Get-Content "dist\$stem-5.0.0-x64.msi.signing.json" -Raw | ConvertFrom-Json
             if ($info.mode -ne "production") {
               throw "$stem is not production-signed (mode: $($info.mode)); a public release would skip it"
             }
@@ -827,9 +827,9 @@ jobs:
           set -euo pipefail
           test -n "$GPG_PRIVATE_KEY"
           printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
-          SIGNING_MODE=production VERSION=4.3.0 ./scripts/build-deb.sh
-          gpg --batch --verify dist/aegis-agent_4.3.0_amd64.deb.asc \
-            dist/aegis-agent_4.3.0_amd64.deb
+          SIGNING_MODE=production VERSION=5.0.0 ./scripts/build-deb.sh
+          gpg --batch --verify dist/aegis-agent_5.0.0_amd64.deb.asc \
+            dist/aegis-agent_5.0.0_amd64.deb
       - name: Upload production deb
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

@@ -78,7 +78,7 @@ Packaged Kraken starts **core + activation controller** only. The optional
 containers (`aegis-kraken-sensors`, `aegis-kraken-rdp`,
 `aegis-kraken-broker`) are created stopped by `kraken-up.sh` (which runs
 `docker compose create`, then starts only `aegis-kraken` and
-`aegis-kraken-control`). Windows `ak start kraken` follows the same model.
+`aegis-kraken-control`). Windows `aegisctl start kraken` follows the same model.
 
 An admin starts/stops them from the **Kraken Activation** card on the Kraken
 dashboard:

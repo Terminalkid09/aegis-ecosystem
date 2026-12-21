@@ -9,17 +9,17 @@
     kraken-server - Kraken only (app, sensors, broker, RDP, private DB/Redis)
     aegis-suite   - both stacks, with the same source as the Linux suite
 
-  Each MSI is self-contained, installs `ak` in the machine PATH, and asks for
+  Each MSI is self-contained, installs `aegisctl` in the machine PATH, and asks for
   the public FQDN/ACME email/port only when Aegis is included. The packages use
   Docker Desktop at runtime; they do not install a pre-login Windows service.
 
   Run this script once per edition:
-    .\scripts\build-server-msi.ps1 -Edition aegis -Version 4.3.0 -TestSign
-    .\scripts\build-server-msi.ps1 -Edition kraken -Version 4.3.0 -TestSign
-    .\scripts\build-server-msi.ps1 -Edition suite -Version 4.3.0 -TestSign
+    .\scripts\build-server-msi.ps1 -Edition aegis -Version 5.0.0 -SelfSigned
+    .\scripts\build-server-msi.ps1 -Edition kraken -Version 5.0.0 -SelfSigned
+    .\scripts\build-server-msi.ps1 -Edition suite -Version 5.0.0 -SelfSigned
 #>
 param(
-    [string]$Version = "4.3.0",
+    [string]$Version = "5.0.0",
     [string]$OutDir = "dist",
     [ValidateSet("aegis", "kraken", "suite")]
     [string]$Edition = "suite",
@@ -49,7 +49,7 @@ switch ($Edition) {
         $upgradeCode = "{A1E7F2A0-3E8B-4E8B-9F3D-5A7F1C2D4E61}"
         $registryName = "Server"
         $settingsGuid = "{D1A2B3C4-5D6E-4F70-8123-4567890ABCD1}"
-        $akPathGuid = "{D2A2B3C4-5D6E-4F70-8123-4567890ABCD2}"
+        $aegisctlPathGuid = "{D2A2B3C4-5D6E-4F70-8123-4567890ABCD2}"
         $hasAegis = "1"
         $stem = "aegis-server"
     }
@@ -60,7 +60,7 @@ switch ($Edition) {
         $upgradeCode = "{B2E7F2A0-3E8B-4E8B-9F3D-5A7F1C2D4E62}"
         $registryName = "Kraken"
         $settingsGuid = "{E1A2B3C4-5D6E-4F70-8123-4567890ABCD3}"
-        $akPathGuid = "{E2A2B3C4-5D6E-4F70-8123-4567890ABCD4}"
+        $aegisctlPathGuid = "{E2A2B3C4-5D6E-4F70-8123-4567890ABCD4}"
         $hasAegis = "0"
         $stem = "kraken-server"
     }
@@ -71,7 +71,7 @@ switch ($Edition) {
         $upgradeCode = "{C7E7F2A0-3E8B-4E8B-9F3D-5A7F1C2D4E60}"
         $registryName = "Suite"
         $settingsGuid = "{F1A2B3C4-5D6E-4F70-8123-4567890ABCD5}"
-        $akPathGuid = "{F2A2B3C4-5D6E-4F70-8123-4567890ABCD6}"
+        $aegisctlPathGuid = "{F2A2B3C4-5D6E-4F70-8123-4567890ABCD6}"
         $hasAegis = "1"
         $stem = "aegis-suite"
     }
@@ -132,19 +132,19 @@ function Copy-CommonPayload {
     param([string]$Destination)
     $bin = Join-Path $Destination "bin"
     New-Item -ItemType Directory -Path $bin -Force | Out-Null
-    Copy-File (Join-Path $root "packaging\windows\server\ak.cmd") (Join-Path $bin "ak.cmd")
+    Copy-File (Join-Path $root "packaging\windows\server\aegisctl.cmd") (Join-Path $bin "aegisctl.cmd")
     Copy-File (Join-Path $root "packaging\windows\server\configure-server.ps1") `
         (Join-Path $bin "configure-server.ps1")
 
-    $akText = Get-Content -LiteralPath (Join-Path $root "packaging\windows\server\ak.ps1") -Raw
-    $akText = $akText.Replace("__VERSION__", $Version)
-    $akText = $akText.Replace("__EDITION__", $Edition)
-    $akText = $akText.Replace("__REGISTRY_NAME__", $registryName)
-    Write-Utf8NoBom (Join-Path $bin "ak.ps1") $akText
+    $aegisctlText = Get-Content -LiteralPath (Join-Path $root "packaging\windows\server\aegisctl.ps1") -Raw
+    $aegisctlText = $aegisctlText.Replace("__VERSION__", $Version)
+    $aegisctlText = $aegisctlText.Replace("__EDITION__", $Edition)
+    $aegisctlText = $aegisctlText.Replace("__REGISTRY_NAME__", $registryName)
+    Write-Utf8NoBom (Join-Path $bin "aegisctl.ps1") $aegisctlText
 
     $docs = Join-Path $Destination "docs"
     Copy-File (Join-Path $root "packaging\server\README.md") (Join-Path $docs "SERVER.md")
-    Copy-File (Join-Path $root "docs\AK_CLI.md") (Join-Path $docs "AK_CLI.md")
+    Copy-File (Join-Path $root "docs\AEGISCTL_CLI.md") (Join-Path $docs "AEGISCTL_CLI.md")
     Copy-File (Join-Path $root "docs\PACKAGING.md") (Join-Path $docs "PACKAGING.md")
     Copy-File (Join-Path $root "docs\RELEASE_POLICY.md") (Join-Path $docs "RELEASE_POLICY.md")
     Copy-File (Join-Path $root "LICENSE") (Join-Path $docs "LICENSE")
@@ -204,7 +204,7 @@ function Build-KrakenPayload {
 
 if (-not $PayloadDir) { throw "PayloadDir must not be empty" }
 
-if (-not (Test-Path -LiteralPath (Join-Path $PayloadDir "bin\ak.ps1"))) {
+if (-not (Test-Path -LiteralPath (Join-Path $PayloadDir "bin\aegisctl.ps1"))) {
     switch ($Edition) {
         "aegis" {
             Build-AegisPayload -Destination $PayloadDir
@@ -223,13 +223,13 @@ if (-not (Test-Path -LiteralPath (Join-Path $PayloadDir "bin\ak.ps1"))) {
 }
 
 # Replace the edition placeholders in a caller-supplied payload too.
-$akPath = Join-Path $bin "ak.ps1"
-if (Test-Path -LiteralPath $akPath) {
-    $text = Get-Content -LiteralPath $akPath -Raw
+$aegisctlPath = Join-Path $bin "aegisctl.ps1"
+if (Test-Path -LiteralPath $aegisctlPath) {
+    $text = Get-Content -LiteralPath $aegisctlPath -Raw
     $text = $text.Replace("__VERSION__", $Version)
     $text = $text.Replace("__EDITION__", $Edition)
     $text = $text.Replace("__REGISTRY_NAME__", $registryName)
-    Write-Utf8NoBom $akPath $text
+    Write-Utf8NoBom $aegisctlPath $text
 }
 
 function Get-StableGuid([string]$Value) {
@@ -335,7 +335,7 @@ $wixArgs = @(
     "-d", "Edition=$Edition",
     "-d", "HasAegis=$hasAegis",
     "-d", "SettingsGuid=$settingsGuid",
-    "-d", "AkPathGuid=$akPathGuid",
+    "-d", "AegisctlPathGuid=$aegisctlPathGuid",
     "-d", "LicenseRtf=$license",
     "-o", $msi
 )
