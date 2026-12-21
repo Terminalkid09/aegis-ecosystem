@@ -107,8 +107,22 @@ def test_suite_shared_monitoring_stack_is_packaged_once() -> None:
     unit = _text("packaging/server/monitoring/aegis-monitoring.service")
     assert "ExecStart=/usr/local/lib/aegis/monitoring-up.sh" in unit
     assert "Documentation=https://github.com/Terminalkid09/aegis-ecosystem/blob/dev/docs/MONITORING.md" in unit
-    assert "GRAFANA_ADMIN_PASSWORD" in _text("packaging/server/monitoring/monitoring-env.sh")
-    assert "monitoring" in _text("docs/MONITORING.md")
+    env_script = _text("packaging/server/monitoring/monitoring-env.sh")
+    assert "GRAFANA_ADMIN_PASSWORD" in env_script
+    assert "MONITORING_BIND_ADDRESS" in env_script
+    assert "GRAFANA_ROOT_URL" in env_script
+    assert "MONITORING_BIND_ADDRESS" in _text("packaging/server/monitoring/docker-compose.yml")
+    cli_text = _text("packaging/server/aegisctl.sh")
+    for token in ("cmd_configure_monitoring", "cmd_configure_kraken", "cmd_credentials",
+                  "--bind-address", "--cape-url", "--detonation-url", "--grafana-password-file"):
+        assert token in cli_text, token
+    monitoring_doc = _text("docs/MONITORING.md")
+    assert "monitoring" in monitoring_doc
+    assert "configure monitoring" in monitoring_doc
+    assert "credentials monitoring" in monitoring_doc
+    assert "MONITORING_BIND_ADDRESS" in monitoring_doc
+    assert "05-deployment-monitoring.svg" in monitoring_doc
+    assert "05-deployment-monitoring.svg" in _text("docs/ARCHITECTURE.md")
     msi = _text("scripts/build-server-msi.ps1")
     assert "packaging\\server\\monitoring" in msi
     assert "MONITORING.md" in msi
@@ -116,8 +130,16 @@ def test_suite_shared_monitoring_stack_is_packaged_once() -> None:
     windows_cfg = _text("packaging/windows/server/configure-server.ps1")
     assert "HasMonitoring" in windows_cli
     assert "Invoke-MonitoringCompose" in windows_cli
+    for token in ("Cmd-ConfigureMonitoring", "Cmd-ConfigureKraken", "Cmd-Credentials",
+                  "Cmd-SetupToken", "--bind-address", "--cape-url", "--grafana-password-file"):
+        assert token in windows_cli, token
     assert "monitoring.env" in windows_cfg
     assert "GRAFANA_ADMIN_PASSWORD" in windows_cfg
+    assert "MONITORING_BIND_ADDRESS" in windows_cfg
+    assert "KRAKEN_CAPE_URL" in windows_cfg
+    assert "KRAKEN_DETONATION_TIMEOUT_S" in windows_cfg
+    assert (Path(__file__).resolve().parent / "test_windows_cli.ps1").is_file()
+    assert "aegisctl setup-token" in _text("docs/AEGISCTL_CLI.md")
 
 
 def test_kraken_optional_components_are_off_by_default_with_controller() -> None:

@@ -73,11 +73,18 @@ aegisctl_set_env() {
     _aegisctl_key="$1"
     _aegisctl_value="$2"
     _aegisctl_file="$3"
-    if grep -q "^${_aegisctl_key}=" "$_aegisctl_file" 2>/dev/null; then
-        sed -i "s|^${_aegisctl_key}=.*|${_aegisctl_key}=${_aegisctl_value}|" "$_aegisctl_file"
-    else
-        printf '%s=%s\n' "$_aegisctl_key" "$_aegisctl_value" >> "$_aegisctl_file"
-    fi
+    _aegisctl_tmp="${_aegisctl_file}.aegisctl.$$"
+    # Pass the value through the environment, not through sed/awk -v: URLs,
+    # tokens and passwords can contain |, &, backslashes or quotes.
+    AEGISCTL_SET_VALUE="$_aegisctl_value" awk -v key="$_aegisctl_key" '
+        BEGIN { pattern = "^" key "="; value = ENVIRON["AEGISCTL_SET_VALUE"] }
+        $0 ~ pattern { print key "=" value; done = 1; next }
+        { print }
+        END { if (!done) print key "=" value }
+    ' "$_aegisctl_file" > "$_aegisctl_tmp" || return 1
+    chmod --reference="$_aegisctl_file" "$_aegisctl_tmp" 2>/dev/null \
+        || chmod 0600 "$_aegisctl_tmp"
+    mv "$_aegisctl_tmp" "$_aegisctl_file"
 }
 
 # Add origins to ALLOWED_ORIGINS without discarding operator-defined entries.

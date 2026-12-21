@@ -77,7 +77,9 @@ Commands:
   logs        Show container logs; use -f to follow and --tail N for a limit.
   doctor      Check Docker Desktop, Compose, files, port and memory use.
   url         Print the public and local dashboard URLs.
-  configure   Set the public hostname, ACME email, dashboard port or URL.
+  configure   Set Aegis URL/port, Kraken/CAPEv2 endpoints, or monitoring bind/URL/ports.
+  credentials Print operator URLs and generated credentials (Administrator only).
+  setup-token Create/print a one-time token for the first admin UI setup.
   update      Install a release MSI, update the CLI and restart the stack.
   version     Print the CLI, edition and installed server version.
   help        Show this help, or detailed help for one command.
@@ -94,14 +96,19 @@ Examples:
   aegisctl logs aegis -f
   aegisctl configure --domain soc.example.com --email ops@example.com
   aegisctl configure --port 3005
+  aegisctl configure monitoring --bind-address 10.8.0.5 --grafana-url https://soc-monitoring.example.com
+  aegisctl configure kraken --cape-url https://cape.lab.example --cape-token-file C:\Aegis\cape.token
+  aegisctl credentials monitoring
+  aegisctl setup-token aegis
   aegisctl update --check
   aegisctl update --version 4.2.1 --allow-downgrade --yes
   aegisctl url
 
 Privileges:
-  configure and update require an elevated PowerShell because they write
-  C:\ProgramData\Aegis\server.env and install the MSI. start/stop/restart need
+  configure, credentials and update require an elevated PowerShell because they
+  write C:\ProgramData\Aegis\*.env and install the MSI. start/stop/restart need
   access to Docker Desktop; they do not need a Windows service account.
+  `aegisctl configure <component>` with no options is read-only.
 
 Dashboard URL and port:
   The dashboard binds to 127.0.0.1:3000 by default. At install/first
@@ -198,26 +205,82 @@ server.env. It does not start or change anything. A failed check returns 1.
 Usage: aegisctl url [aegis|kraken|monitoring|all]
 
 Print the public dashboard URL and local dashboard URL from server.env, plus the
-Kraken endpoint and suite path.
+Kraken endpoint and suite path and the monitoring bind address, Grafana URL and
+Prometheus/Alertmanager endpoints.
 '@
         }
         "configure" {
             @'
-Usage: aegisctl configure [options]
+Usage:
+  aegisctl configure [aegis] [options]
+  aegisctl configure kraken [options]
+  aegisctl configure monitoring [options]
 
-Set the public hostname and local dashboard endpoint. With no options it prints
-the current values without changing anything.
+Without a component the command configures Aegis (or Kraken on a Kraken-only
+package). With no options it prints the current values and changes nothing.
 
-Options:
-  --domain FQDN       Public DNS name, for example soc.example.com.
-  --email ADDRESS     ACME account email; required for a public FQDN.
-  --public-url URL    Public origin, for example https://soc.example.com.
-  --port PORT         Local 127.0.0.1 dashboard port (1-65535).
-  --restart           Restart the stack after writing the configuration.
-  -h, --help          Show this help.
+Aegis options:
+  --domain FQDN           Public DNS name, for example soc.example.com.
+  --email ADDRESS         ACME account email; required for a public FQDN.
+  --public-url URL        Public origin, for example https://soc.example.com.
+  --port PORT             Local 127.0.0.1 dashboard port (1-65535).
+  --restart|--no-restart  Restart the Aegis stack after writing.
 
-The command preserves existing secrets and unrelated ALLOWED_ORIGINS entries.
-A busy port is a hard error unless the start-time fallback changes it.
+Kraken options:
+  --port PORT             Local 127.0.0.1 Kraken port (1-65535).
+  --public-base-path PATH Suite path behind Caddy (default /kraken; empty for /).
+  --ingest-url URL        Brain ingest URL used by Kraken signed ingest.
+  --cape-url URL          Enable CAPEv2 detonation against this CAPE API URL.
+  --cape-token-file FILE  Read the CAPE API token from a one-line file.
+  --cape-machine NAME     CAPE VM/machine name (optional).
+  --cape-poll-interval N  CAPE poll interval in seconds (1-3600).
+  --detonation-url URL    Enable generic HTTP detonation against this URL.
+  --detonation-token-file FILE  Read the detonation token from a one-line file.
+  --detonation-timeout N  Detonation timeout in seconds (5-3600).
+  --disable-cape|--disable-detonation  Disable detonation.
+  --restart|--no-restart  Restart the Kraken stack after writing.
+
+Monitoring options (aegis-suite only):
+  --bind-address IP       Host IP/interface for published ports (default
+                          127.0.0.1; use the VPN interface IP to expose only on VPN).
+  --grafana-port PORT     Published Grafana port (default 3001).
+  --prometheus-port PORT  Published Prometheus port (default 9090).
+  --alertmanager-port PORT Published Alertmanager port (default 9093).
+  --grafana-url URL       Public origin Grafana uses in links (GRAFANA_ROOT_URL).
+  --retention VALUE       Prometheus retention, for example 30d (default 14d).
+  --grafana-password-file FILE  Set a new Grafana admin password (12+ chars).
+  --restart|--no-restart  Restart the monitoring stack after writing.
+
+General:
+  -h, --help              Show this help.
+
+The command preserves existing secrets and unrelated settings. A busy Aegis port
+is a hard error unless the start-time fallback changes it. Kraken token values are
+never printed; changing a detonation URL without a new token file clears the old
+token. Monitoring: binding a non-loopback address exposes Grafana, Prometheus and
+Alertmanager on that interface; restrict access with VPN/firewall or a TLS
+authenticated proxy. The Go agents send telemetry to Aegis Brain, not Prometheus.
+'@
+        }
+        "credentials" {
+            @'
+Usage: aegisctl credentials [aegis|kraken|monitoring|all]
+
+Print dashboard/service URLs and generated operator credentials from the
+installed env files. Administrator only. It prints the monitoring Grafana admin
+password, the Aegis API and agent enrollment keys and service URLs. It never
+prints database, JWT, ingest or SSO secrets. For the first Aegis or Kraken admin
+use `aegisctl setup-token`; no default UI password is shipped.
+'@
+        }
+        "setup-token" {
+            @'
+Usage: aegisctl setup-token [aegis|kraken|all]
+
+Create and print a single-use token for creating the first administrator in
+the dashboard. Run it after `aegisctl start` from an elevated PowerShell. The
+token is valid for 30 minutes and stops working once an admin exists. Only the
+SHA-256 hash is stored, so the token is shown only in this command output.
 '@
         }
         "update" {
@@ -333,6 +396,100 @@ function Set-Env([string]$Key, [string]$Value) {
     $values = Read-Env
     $values[$Key] = $Value
     Write-Env $values
+}
+
+function Read-EnvPathValues([string]$Path) {
+    $values = [ordered]@{}
+    if (-not (Test-Path -LiteralPath $Path)) { return $values }
+    try {
+        foreach ($line in [IO.File]::ReadAllLines($Path)) {
+            if ($line -match '^([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
+                $values[$matches[1]] = $matches[2]
+            }
+        }
+    } catch [UnauthorizedAccessException] {
+        return ([ordered]@{})
+    }
+    return $values
+}
+
+function Set-PrivateAclPath([string]$Path) {
+    $icacls = Join-Path $env:SystemRoot "System32\icacls.exe"
+    & $icacls $Path /inheritance:r /grant:r "*S-1-5-32-544:(F)" "*S-1-5-18:(F)" | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail "could not restrict permissions on $Path" }
+}
+
+function Write-EnvPathValues([string]$Path, [System.Collections.Specialized.OrderedDictionary]$Values) {
+    $parent = Split-Path -Parent $Path
+    if ($parent -and -not (Test-Path -LiteralPath $parent)) {
+        New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    }
+    $lines = foreach ($key in $Values.Keys) { "$key=$($Values[$key])" }
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [IO.File]::WriteAllText($Path, (($lines -join "`n") + "`n"), $utf8)
+    Set-PrivateAclPath $Path
+}
+
+function Set-EnvFileValue([string]$Path, [string]$Key, [string]$Value) {
+    $values = Read-EnvPathValues $Path
+    $values[$Key] = $Value
+    Write-EnvPathValues $Path $values
+}
+
+function Read-SecretFile([string]$Path, [string]$Label) {
+    if (-not (Test-Path -LiteralPath $Path)) { Fail "$Label file not found: $Path" }
+    try {
+        $lines = @([IO.File]::ReadAllLines($Path) |
+            ForEach-Object { $_.TrimEnd("`r") } |
+            Where-Object { $_ -ne "" })
+    } catch {
+        Fail "$Label file is not readable: $Path"
+    }
+    if ($lines.Count -ne 1) { Fail "$Label file must contain exactly one non-empty line" }
+    $value = [string]$lines[0]
+    if ($value -match '\s') { Fail "$Label must not contain spaces or tabs" }
+    return $value
+}
+
+function Assert-HttpUrl([string]$Value, [string]$Label) {
+    if ($Value -notmatch '^https?://\S+$') {
+        UsageError "$Label must start with http:// or https:// and have no spaces"
+    }
+}
+
+function Assert-PortValue([string]$Value, [string]$Label) {
+    if ($Value -notmatch '^\d+$' -or [int]$Value -lt 1 -or [int]$Value -gt 65535) {
+        UsageError "$Label must be between 1 and 65535"
+    }
+}
+
+function Assert-BindAddress([string]$Value) {
+    if ($Value -match '^\d{1,3}(\.\d{1,3}){3}$') {
+        foreach ($octet in $Value.Split(".")) {
+            if ([int]$octet -gt 255 -or ($octet.Length -gt 1 -and $octet.StartsWith("0"))) {
+                UsageError "invalid bind address: $Value"
+            }
+        }
+        return
+    }
+    if ($Value -match '^[0-9A-Fa-f:]+$' -and $Value.Contains(":")) { return }
+    UsageError "invalid bind address: $Value"
+}
+
+function Get-ConnectHost([string]$BindAddress) {
+    if ($BindAddress -eq "0.0.0.0") { return "127.0.0.1" }
+    if ($BindAddress -in @("::", "::0")) { return "[::1]" }
+    if ($BindAddress.Contains(":")) { return "[$BindAddress]" }
+    return $BindAddress
+}
+
+function Get-NormalizedRetention([string]$Value) {
+    if ($Value -match '^\d+$') {
+        if ($Value.Length -gt 6 -or [int]$Value -lt 1) { UsageError "invalid retention: $Value" }
+        return "${Value}d"
+    }
+    if ($Value -match '^[1-9]\d{0,8}[smhdwy]$') { return $Value }
+    UsageError "invalid retention: $Value (use days or a value like 12h, 30d, 4w)"
 }
 
 function Add-Origin([string]$Origin) {
@@ -850,14 +1007,15 @@ function Cmd-Url([string]$Component) {
         $grafanaPort = Get-EnvFileValue $MonitoringEnvFile "GRAFANA_PORT_EXTERNAL" "3001"
         $promPort = Get-EnvFileValue $MonitoringEnvFile "PROM_PORT_EXTERNAL" "9090"
         $alertPort = Get-EnvFileValue $MonitoringEnvFile "ALERTMANAGER_PORT_EXTERNAL" "9093"
-        Write-Host "Monitoring Grafana: http://localhost:$grafanaPort/  (Prometheus: http://localhost:$promPort/, Alertmanager: http://localhost:$alertPort/)"
+        $bindAddress = Get-EnvFileValue $MonitoringEnvFile "MONITORING_BIND_ADDRESS" "127.0.0.1"
+        $connectHost = Get-ConnectHost $bindAddress
+        $grafanaRoot = Get-EnvFileValue $MonitoringEnvFile "GRAFANA_ROOT_URL" "http://localhost:$grafanaPort"
+        Write-Host "Monitoring Grafana: $($grafanaRoot.TrimEnd('/'))/  (published on ${bindAddress}:$grafanaPort)"
+        Write-Host "Prometheus: http://${connectHost}:$promPort/  Alertmanager: http://${connectHost}:$alertPort/"
     }
 }
 
-function Cmd-Configure([string[]]$Options) {
-    if (-not $HasAegis) {
-        UsageError "aegisctl configure is not available on the Kraken-only package; use aegisctl url/update"
-    }
+function Cmd-ConfigureAegis([string[]]$Options) {
     $domain = ""
     $email = ""
     $port = ""
@@ -922,6 +1080,452 @@ function Cmd-Configure([string[]]$Options) {
         Write-Host "Restarted Aegis and Kraken." -ForegroundColor Green
     } else {
         Write-Host "Apply with: aegisctl restart"
+    }
+}
+
+function EnvValuesValue($Values, [string]$Key, [string]$Default = "") {
+    if ($Values.Contains($Key) -and "$($Values[$Key])" -ne "") { return "$($Values[$Key])" }
+    return $Default
+}
+
+function Cmd-ConfigureMonitoring([string[]]$Options) {
+    $bindAddress = ""
+    $grafanaPort = ""
+    $promPort = ""
+    $alertPort = ""
+    $grafanaUrl = ""
+    $retention = ""
+    $grafanaPasswordFile = ""
+    $restart = $false
+    $changed = $false
+
+    for ($i = 0; $i -lt $Options.Count; $i++) {
+        switch ($Options[$i]) {
+            "--bind-address" {
+                if ($i + 1 -ge $Options.Count) { UsageError "--bind-address requires an IP address" }
+                $bindAddress = $Options[$i + 1]; $changed = $true; $i++
+            }
+            "--grafana-port" {
+                if ($i + 1 -ge $Options.Count) { UsageError "--grafana-port requires a port" }
+                $grafanaPort = $Options[$i + 1]; $changed = $true; $i++
+            }
+            "--prometheus-port" {
+                if ($i + 1 -ge $Options.Count) { UsageError "--prometheus-port requires a port" }
+                $promPort = $Options[$i + 1]; $changed = $true; $i++
+            }
+            "--alertmanager-port" {
+                if ($i + 1 -ge $Options.Count) { UsageError "--alertmanager-port requires a port" }
+                $alertPort = $Options[$i + 1]; $changed = $true; $i++
+            }
+            "--grafana-url" {
+                if ($i + 1 -ge $Options.Count) { UsageError "--grafana-url requires an http(s) URL" }
+                $grafanaUrl = $Options[$i + 1]; $changed = $true; $i++
+            }
+            "--retention" {
+                if ($i + 1 -ge $Options.Count) { UsageError "--retention requires a value such as 30d" }
+                $retention = $Options[$i + 1]; $changed = $true; $i++
+            }
+            "--grafana-password-file" {
+                if ($i + 1 -ge $Options.Count) { UsageError "--grafana-password-file requires a file" }
+                $grafanaPasswordFile = $Options[$i + 1]; $changed = $true; $i++
+            }
+            "--restart" { $restart = $true }
+            "--no-restart" { $restart = $false }
+            "-h" { CommandUsage "configure"; return }
+            "--help" { CommandUsage "configure"; return }
+            default { UsageError "unknown monitoring configure option: $($Options[$i])" }
+        }
+    }
+
+    $curBind = Get-EnvFileValue $MonitoringEnvFile "MONITORING_BIND_ADDRESS" "127.0.0.1"
+    $curGrafanaPort = Get-EnvFileValue $MonitoringEnvFile "GRAFANA_PORT_EXTERNAL" "3001"
+    $curPromPort = Get-EnvFileValue $MonitoringEnvFile "PROM_PORT_EXTERNAL" "9090"
+    $curAlertPort = Get-EnvFileValue $MonitoringEnvFile "ALERTMANAGER_PORT_EXTERNAL" "9093"
+    $curRoot = Get-EnvFileValue $MonitoringEnvFile "GRAFANA_ROOT_URL" ""
+    if (-not $curRoot) { $curRoot = "http://localhost:$curGrafanaPort" }
+    $curRetention = Get-EnvFileValue $MonitoringEnvFile "PROM_RETENTION_DAYS" "14d"
+
+    if (-not $changed) {
+        Write-Host "Monitoring bind address: $curBind"
+        Write-Host "Grafana URL:  $($curRoot.TrimEnd('/'))/"
+        Write-Host "Grafana port: $curGrafanaPort  Prometheus port: $curPromPort  Alertmanager port: $curAlertPort"
+        Write-Host "Prometheus retention: $curRetention"
+        if (Test-Path -LiteralPath $MonitoringEnvFile) {
+            $adminUser = Get-EnvFileValue $MonitoringEnvFile "GRAFANA_ADMIN_USER" "admin"
+            Write-Host "Grafana admin: $adminUser (password hidden; run: aegisctl credentials monitoring)"
+        } else {
+            Write-Host "Monitoring environment is not created yet; run: aegisctl start monitoring"
+        }
+        return
+    }
+
+    Assert-Admin "aegisctl configure monitoring"
+    if (-not (Test-Path -LiteralPath $MonitoringEnvFile)) { Initialize-MonitoringEnv }
+    $newBind = if ($bindAddress) { $bindAddress } else { $curBind }
+    Assert-BindAddress $newBind
+    $newGrafanaPort = if ($grafanaPort) { $grafanaPort } else { $curGrafanaPort }
+    $newPromPort = if ($promPort) { $promPort } else { $curPromPort }
+    $newAlertPort = if ($alertPort) { $alertPort } else { $curAlertPort }
+    Assert-PortValue $newGrafanaPort "Grafana port"
+    Assert-PortValue $newPromPort "Prometheus port"
+    Assert-PortValue $newAlertPort "Alertmanager port"
+    if ($newGrafanaPort -eq $newPromPort -or $newGrafanaPort -eq $newAlertPort -or $newPromPort -eq $newAlertPort) {
+        UsageError "monitoring ports must be different"
+    }
+    if ($grafanaUrl) {
+        Assert-HttpUrl $grafanaUrl "Grafana URL"
+        $newRoot = $grafanaUrl.TrimEnd('/')
+    } else {
+        $newRoot = $curRoot
+        if ($newGrafanaPort -ne $curGrafanaPort -and $curRoot -eq "http://localhost:$curGrafanaPort") {
+            $newRoot = "http://localhost:$newGrafanaPort"
+        }
+    }
+    $newRetention = if ($retention) { Get-NormalizedRetention $retention } else { $curRetention }
+    $newPassword = ""
+    if ($grafanaPasswordFile) {
+        $newPassword = Read-SecretFile $grafanaPasswordFile "Grafana password"
+        if ($newPassword.Length -lt 12) { UsageError "Grafana password must be at least 12 characters" }
+    }
+
+    $values = Read-EnvPathValues $MonitoringEnvFile
+    $values["MONITORING_BIND_ADDRESS"] = $newBind
+    $values["PROM_PORT_EXTERNAL"] = $newPromPort
+    $values["GRAFANA_PORT_EXTERNAL"] = $newGrafanaPort
+    $values["ALERTMANAGER_PORT_EXTERNAL"] = $newAlertPort
+    $values["PROM_RETENTION_DAYS"] = $newRetention
+    $values["GRAFANA_ROOT_URL"] = $newRoot
+    if (-not $values.Contains("GRAFANA_ADMIN_USER")) { $values["GRAFANA_ADMIN_USER"] = "admin" }
+    if ($newPassword) { $values["GRAFANA_ADMIN_PASSWORD"] = $newPassword }
+    Write-EnvPathValues $MonitoringEnvFile $values
+
+    Write-Host "Configured monitoring: bind $newBind, Grafana $newRoot/ (port $newGrafanaPort), Prometheus $newPromPort, Alertmanager $newAlertPort, retention $newRetention"
+    if ($newPassword) { Write-Host "Grafana admin password updated." }
+    if ($newBind -notin @("127.0.0.1", "::1")) {
+        Write-Host "Warning: monitoring ports are published on $newBind; expose them only on a VPN/trusted network or behind an authenticated TLS proxy." -ForegroundColor Yellow
+    }
+    if ($restart) {
+        Require-Docker
+        Start-MonitoringComponent
+        Write-Host "Restarted monitoring." -ForegroundColor Green
+    } else {
+        Write-Host "Apply with: aegisctl restart monitoring"
+    }
+}
+
+function Cmd-ConfigureKraken([string[]]$Options) {
+    $port = ""
+    $basePath = ""
+    $basePathSet = $false
+    $ingestUrl = ""
+    $capeUrl = ""
+    $capeTokenFile = ""
+    $capeMachine = ""
+    $capeMachineSet = $false
+    $capePoll = ""
+    $detonationUrl = ""
+    $detonationTokenFile = ""
+    $timeout = ""
+    $disable = $false
+    $restart = $false
+    $changed = $false
+
+    for ($i = 0; $i -lt $Options.Count; $i++) {
+        switch ($Options[$i]) {
+            "--port" {
+                if ($i + 1 -ge $Options.Count) { UsageError "--port requires a port" }
+                $port = $Options[$i + 1]; $changed = $true; $i++
+            }
+            "--public-base-path" {
+                if ($i + 1 -ge $Options.Count) { UsageError "--public-base-path requires a path or empty string" }
+                $basePath = [string]$Options[$i + 1]; $basePathSet = $true; $changed = $true; $i++
+            }
+            "--ingest-url" {
+                if ($i + 1 -ge $Options.Count) { UsageError "--ingest-url requires an http(s) URL" }
+                $ingestUrl = $Options[$i + 1]; $changed = $true; $i++
+            }
+            "--cape-url" {
+                if ($i + 1 -ge $Options.Count) { UsageError "--cape-url requires an http(s) URL" }
+                $capeUrl = $Options[$i + 1]; $changed = $true; $i++
+            }
+            "--cape-token-file" {
+                if ($i + 1 -ge $Options.Count) { UsageError "--cape-token-file requires a file" }
+                $capeTokenFile = $Options[$i + 1]; $changed = $true; $i++
+            }
+            "--cape-machine" {
+                if ($i + 1 -ge $Options.Count) { UsageError "--cape-machine requires a value (may be empty)" }
+                $capeMachine = [string]$Options[$i + 1]; $capeMachineSet = $true; $changed = $true; $i++
+            }
+            "--cape-poll-interval" {
+                if ($i + 1 -ge $Options.Count) { UsageError "--cape-poll-interval requires seconds" }
+                $capePoll = $Options[$i + 1]; $changed = $true; $i++
+            }
+            "--detonation-url" {
+                if ($i + 1 -ge $Options.Count) { UsageError "--detonation-url requires an http(s) URL" }
+                $detonationUrl = $Options[$i + 1]; $changed = $true; $i++
+            }
+            "--detonation-token-file" {
+                if ($i + 1 -ge $Options.Count) { UsageError "--detonation-token-file requires a file" }
+                $detonationTokenFile = $Options[$i + 1]; $changed = $true; $i++
+            }
+            "--detonation-timeout" {
+                if ($i + 1 -ge $Options.Count) { UsageError "--detonation-timeout requires seconds" }
+                $timeout = $Options[$i + 1]; $changed = $true; $i++
+            }
+            "--disable-cape" { $disable = $true; $changed = $true }
+            "--disable-detonation" { $disable = $true; $changed = $true }
+            "--restart" { $restart = $true }
+            "--no-restart" { $restart = $false }
+            "-h" { CommandUsage "configure"; return }
+            "--help" { CommandUsage "configure"; return }
+            default { UsageError "unknown kraken configure option: $($Options[$i])" }
+        }
+    }
+
+    $values = Read-EnvPathValues $EnvFile
+    $curPort = EnvValuesValue $values "KRAKEN_PORT_EXTERNAL" "8001"
+    $curBase = EnvValuesValue $values "KRAKEN_PUBLIC_BASE_PATH" ""
+    $curIngest = EnvValuesValue $values "KRAKEN_INGEST_URL" ""
+    $curEnabled = EnvValuesValue $values "KRAKEN_DETONATION_ENABLED" "false"
+    $curProvider = EnvValuesValue $values "KRAKEN_DETONATION_PROVIDER" "http"
+    $curCapeUrl = EnvValuesValue $values "KRAKEN_CAPE_URL" ""
+    $curCapeMachine = EnvValuesValue $values "KRAKEN_CAPE_MACHINE" ""
+    $curDetUrl = EnvValuesValue $values "KRAKEN_DETONATION_URL" ""
+    $curTimeout = EnvValuesValue $values "KRAKEN_DETONATION_TIMEOUT_S" "120"
+
+    if (-not $changed) {
+        Write-Host "Kraken port: $curPort"
+        $shownBase = if ($curBase) { $curBase } else { "/" }
+        Write-Host "Public base path: $shownBase"
+        $shownIngest = if ($curIngest) { $curIngest } else { "(not set)" }
+        Write-Host "Ingest URL: $shownIngest"
+        if ($curEnabled -eq "true" -and $curProvider -eq "cape") {
+            $machineSuffix = if ($curCapeMachine) { " machine $curCapeMachine" } else { "" }
+            Write-Host "Detonation: CAPEv2 $curCapeUrl$machineSuffix"
+        } elseif ($curEnabled -eq "true") {
+            Write-Host "Detonation: HTTP $curDetUrl"
+        } else {
+            Write-Host "Detonation: disabled"
+        }
+        Write-Host "Detonation timeout: ${curTimeout}s"
+        return
+    }
+
+    if ($disable -and ($capeUrl -or $capeTokenFile -or $capeMachineSet -or $capePoll -or $detonationUrl -or $detonationTokenFile -or $timeout)) {
+        UsageError "--disable-* cannot be combined with detonation endpoint options"
+    }
+    if ($capeUrl -and $detonationUrl) { UsageError "use --cape-url or --detonation-url, not both" }
+
+    Assert-Admin "aegisctl configure kraken"
+    if (-not (Test-Path -LiteralPath $EnvFile)) {
+        Initialize-Env
+        $values = Read-EnvPathValues $EnvFile
+        $curPort = EnvValuesValue $values "KRAKEN_PORT_EXTERNAL" "8001"
+        $curBase = EnvValuesValue $values "KRAKEN_PUBLIC_BASE_PATH" ""
+        $curIngest = EnvValuesValue $values "KRAKEN_INGEST_URL" ""
+        $curEnabled = EnvValuesValue $values "KRAKEN_DETONATION_ENABLED" "false"
+        $curProvider = EnvValuesValue $values "KRAKEN_DETONATION_PROVIDER" "http"
+        $curCapeUrl = EnvValuesValue $values "KRAKEN_CAPE_URL" ""
+        $curCapeMachine = EnvValuesValue $values "KRAKEN_CAPE_MACHINE" ""
+        $curDetUrl = EnvValuesValue $values "KRAKEN_DETONATION_URL" ""
+        $curTimeout = EnvValuesValue $values "KRAKEN_DETONATION_TIMEOUT_S" "120"
+    }
+
+    $newPort = if ($port) { $port } else { $curPort }
+    if ($port) { Assert-PortValue $newPort "port" }
+    $newBase = $curBase
+    if ($basePathSet) {
+        if ($basePath -match '\s' -or ($basePath -ne "" -and -not $basePath.StartsWith("/"))) {
+            UsageError "public base path must be empty or start with / and contain no spaces"
+        }
+        $newBase = $basePath
+        if ($newBase -eq "/") { $newBase = "" }
+        $newBase = $newBase.TrimEnd("/")
+    }
+    if ($ingestUrl) { Assert-HttpUrl $ingestUrl "ingest URL"; $ingestUrl = $ingestUrl.TrimEnd("/") }
+    if ($capeUrl) { Assert-HttpUrl $capeUrl "CAPE URL"; $capeUrl = $capeUrl.TrimEnd("/") }
+    if ($detonationUrl) { Assert-HttpUrl $detonationUrl "detonation URL"; $detonationUrl = $detonationUrl.TrimEnd("/") }
+    if ($capePoll) {
+        if ($capePoll -notmatch '^\d+$' -or [int]$capePoll -lt 1 -or [int]$capePoll -gt 3600) {
+            UsageError "CAPE poll interval must be between 1 and 3600 seconds"
+        }
+    }
+    if ($timeout) {
+        if ($timeout -notmatch '^\d+$' -or [int]$timeout -lt 5 -or [int]$timeout -gt 3600) {
+            UsageError "detonation timeout must be between 5 and 3600 seconds"
+        }
+    }
+    $capeToken = ""
+    if ($capeTokenFile) { $capeToken = Read-SecretFile $capeTokenFile "CAPE token" }
+    $detToken = ""
+    if ($detonationTokenFile) { $detToken = Read-SecretFile $detonationTokenFile "detonation token" }
+
+    $mode = ""
+    if ($disable) { $mode = "disable" }
+    elseif ($capeUrl -or $capeTokenFile -or $capeMachineSet -or $capePoll) { $mode = "cape" }
+    elseif ($detonationUrl -or $detonationTokenFile) { $mode = "http" }
+
+    foreach ($pair in @(
+        @("KRAKEN_PORT_EXTERNAL", $curPort),
+        @("KRAKEN_PUBLIC_BASE_PATH", $curBase),
+        @("KRAKEN_INGEST_URL", $curIngest),
+        @("KRAKEN_DETONATION_ENABLED", $curEnabled),
+        @("KRAKEN_DETONATION_PROVIDER", $curProvider),
+        @("KRAKEN_DETONATION_URL", $curDetUrl),
+        @("KRAKEN_DETONATION_TOKEN", ""),
+        @("KRAKEN_DETONATION_TIMEOUT_S", $curTimeout),
+        @("KRAKEN_CAPE_URL", $curCapeUrl),
+        @("KRAKEN_CAPE_API_TOKEN", ""),
+        @("KRAKEN_CAPE_MACHINE", $curCapeMachine),
+        @("KRAKEN_CAPE_POLL_INTERVAL_S", "5")
+    )) {
+        if (-not $values.Contains($pair[0])) { $values[$pair[0]] = $pair[1] }
+    }
+
+    if ($port) { $values["KRAKEN_PORT_EXTERNAL"] = $newPort }
+    if ($basePathSet) { $values["KRAKEN_PUBLIC_BASE_PATH"] = $newBase }
+    if ($ingestUrl) { $values["KRAKEN_INGEST_URL"] = $ingestUrl }
+    if ($timeout -and $mode -ne "disable") { $values["KRAKEN_DETONATION_TIMEOUT_S"] = $timeout }
+
+    switch ($mode) {
+        "disable" {
+            $values["KRAKEN_DETONATION_ENABLED"] = "false"
+            $values["KRAKEN_DETONATION_PROVIDER"] = "http"
+        }
+        "cape" {
+            $effectiveCape = if ($capeUrl) { $capeUrl } else { $curCapeUrl }
+            if (-not $effectiveCape) { UsageError "--cape-url is required to enable CAPEv2 detonation" }
+            $values["KRAKEN_DETONATION_ENABLED"] = "true"
+            $values["KRAKEN_DETONATION_PROVIDER"] = "cape"
+            if ($capeUrl) { $values["KRAKEN_CAPE_URL"] = $capeUrl }
+            if ($capeToken) {
+                $values["KRAKEN_CAPE_API_TOKEN"] = $capeToken
+            } elseif ($capeUrl -and $capeUrl -ne $curCapeUrl) {
+                $values["KRAKEN_CAPE_API_TOKEN"] = ""
+                Write-Host "Detonation URL changed without --cape-token-file; cleared the old CAPE token."
+            }
+            if ($capeMachineSet) { $values["KRAKEN_CAPE_MACHINE"] = $capeMachine }
+            if ($capePoll) { $values["KRAKEN_CAPE_POLL_INTERVAL_S"] = $capePoll }
+        }
+        "http" {
+            $effectiveDet = if ($detonationUrl) { $detonationUrl } else { $curDetUrl }
+            if (-not $effectiveDet) { UsageError "--detonation-url is required to enable HTTP detonation" }
+            if ($curProvider -eq "cape" -and -not $detonationUrl) {
+                UsageError "--detonation-url is required when switching Kraken from CAPEv2 to HTTP detonation"
+            }
+            $values["KRAKEN_DETONATION_ENABLED"] = "true"
+            $values["KRAKEN_DETONATION_PROVIDER"] = "http"
+            if ($detonationUrl) { $values["KRAKEN_DETONATION_URL"] = $detonationUrl }
+            if ($detToken) {
+                $values["KRAKEN_DETONATION_TOKEN"] = $detToken
+            } elseif ($detonationUrl -and $detonationUrl -ne $curDetUrl) {
+                $values["KRAKEN_DETONATION_TOKEN"] = ""
+                Write-Host "Detonation URL changed without --detonation-token-file; cleared the old detonation token."
+            }
+        }
+    }
+
+    Write-EnvPathValues $EnvFile $values
+    $enabledNow = [string]$values["KRAKEN_DETONATION_ENABLED"]
+    $providerNow = [string]$values["KRAKEN_DETONATION_PROVIDER"]
+    $portNow = [string]$values["KRAKEN_PORT_EXTERNAL"]
+    $baseNow = [string]$values["KRAKEN_PUBLIC_BASE_PATH"]
+    $ingestNow = [string]$values["KRAKEN_INGEST_URL"]
+    Write-Host "Configured Kraken: port $portNow, base path $baseNow, ingest $ingestNow"
+    if ($enabledNow -eq "true" -and $providerNow -eq "cape") {
+        $capeUrlNow = [string]$values["KRAKEN_CAPE_URL"]
+        $capeTokenState = if ([string]$values["KRAKEN_CAPE_API_TOKEN"]) { "set" } else { "empty" }
+        Write-Host "Detonation: CAPEv2 $capeUrlNow (token $capeTokenState)"
+    } elseif ($enabledNow -eq "true") {
+        $detUrlNow = [string]$values["KRAKEN_DETONATION_URL"]
+        $detTokenState = if ([string]$values["KRAKEN_DETONATION_TOKEN"]) { "set" } else { "empty" }
+        Write-Host "Detonation: HTTP $detUrlNow (token $detTokenState)"
+    } else {
+        Write-Host "Detonation: disabled"
+    }
+    if ($restart) {
+        Require-Docker
+        Start-Component "kraken"
+        Write-Host "Restarted Kraken." -ForegroundColor Green
+    } else {
+        Write-Host "Apply with: aegisctl restart kraken"
+    }
+}
+
+function Cmd-Configure([string]$Component, [string[]]$Options) {
+    if ($Component -eq "all") {
+        if ($HasAegis) { $Component = "aegis" }
+        elseif ($HasKraken) { $Component = "kraken" }
+        elseif ($HasMonitoring) { $Component = "monitoring" }
+    }
+    Assert-ComponentSupported $Component
+    switch ($Component) {
+        "aegis" { Cmd-ConfigureAegis $Options }
+        "kraken" { Cmd-ConfigureKraken $Options }
+        "monitoring" { Cmd-ConfigureMonitoring $Options }
+    }
+}
+
+function Cmd-SetupToken([string]$Component) {
+    Assert-ComponentSupported $Component
+    Assert-Admin "aegisctl setup-token"
+    if ($Component -eq "monitoring") {
+        Write-Host "monitoring has no dashboard setup token; use: aegisctl credentials monitoring"
+        return
+    }
+    Require-Docker
+    if ($HasAegis -and ($Component -eq "aegis" -or $Component -eq "all")) {
+        & docker exec aegis-brain python -m app.admin setup-token
+        if ($LASTEXITCODE -ne 0) { Fail "Aegis is not running; start it with: aegisctl start aegis" }
+    }
+    if ($HasKraken -and ($Component -eq "kraken" -or $Component -eq "all")) {
+        & docker exec aegis-kraken python scripts/create_admin.py --setup-token
+        if ($LASTEXITCODE -ne 0) { Fail "Kraken is not running; start it with: aegisctl start kraken" }
+    }
+}
+
+function Cmd-Credentials([string]$Component) {
+    Assert-Admin "aegisctl credentials"
+    Assert-ComponentSupported $Component
+    if ($HasAegis -and ($Component -eq "aegis" -or $Component -eq "all")) {
+        $values = Read-EnvPathValues $EnvFile
+        $domain = EnvValuesValue $values "AEGIS_DOMAIN" (RegistryValue "Domain" "aegis.local")
+        $port = EnvValuesValue $values "AEGIS_UI_PORT" (RegistryValue "UiPort" "3000")
+        $public = EnvValuesValue $values "PUBLIC_BASE_URL" "https://$domain"
+        $apiKey = EnvValuesValue $values "AEGIS_API_KEY" ""
+        $enrollKey = EnvValuesValue $values "AGENT_ENROLL_KEY" ""
+        Write-Host "Aegis dashboard: $($public.TrimEnd('/'))/  (local: http://127.0.0.1:$port)"
+        Write-Host "Aegis API key: $apiKey"
+        Write-Host "Aegis agent enrollment key: $enrollKey"
+        Write-Host "Aegis first admin: aegisctl setup-token aegis (no default password)"
+    }
+    if ($HasKraken -and ($Component -eq "kraken" -or $Component -eq "all")) {
+        $values = Read-EnvPathValues $EnvFile
+        $krakenPort = EnvValuesValue $values "KRAKEN_PORT_EXTERNAL" "8001"
+        $base = EnvValuesValue $values "KRAKEN_PUBLIC_BASE_PATH" ""
+        Write-Host "Kraken UI/API: http://127.0.0.1:${krakenPort}$($base.TrimEnd('/'))/"
+        Write-Host "Kraken first admin (standalone): aegisctl setup-token kraken"
+        Write-Host "Kraken via Aegis SSO: open the Aegis dashboard and choose Kraken"
+    }
+    if ($HasMonitoring -and ($Component -eq "monitoring" -or $Component -eq "all")) {
+        if (-not (Test-Path -LiteralPath $MonitoringEnvFile)) {
+            Write-Host "Monitoring Grafana: not configured yet (run: aegisctl start monitoring)"
+        } else {
+            $m = Read-EnvPathValues $MonitoringEnvFile
+            $grafanaPort = EnvValuesValue $m "GRAFANA_PORT_EXTERNAL" "3001"
+            $promPort = EnvValuesValue $m "PROM_PORT_EXTERNAL" "9090"
+            $alertPort = EnvValuesValue $m "ALERTMANAGER_PORT_EXTERNAL" "9093"
+            $bindAddress = EnvValuesValue $m "MONITORING_BIND_ADDRESS" "127.0.0.1"
+            $connectHost = Get-ConnectHost $bindAddress
+            $grafanaRoot = EnvValuesValue $m "GRAFANA_ROOT_URL" "http://localhost:$grafanaPort"
+            $grafanaUser = EnvValuesValue $m "GRAFANA_ADMIN_USER" "admin"
+            $grafanaPassword = EnvValuesValue $m "GRAFANA_ADMIN_PASSWORD" "(not set; configure monitoring --grafana-password-file FILE)"
+            Write-Host "Monitoring Grafana: $($grafanaRoot.TrimEnd('/'))/  (local: http://${connectHost}:$grafanaPort/)"
+            Write-Host "Grafana admin user: $grafanaUser"
+            Write-Host "Grafana admin password: $grafanaPassword"
+            Write-Host "Prometheus: http://${connectHost}:$promPort/  Alertmanager: http://${connectHost}:$alertPort/"
+            Write-Host "Monitoring bind address: $bindAddress"
+        }
     }
 }
 
@@ -1166,7 +1770,7 @@ function Main([string[]]$Arguments) {
         }
     }
 
-    if ($command -in @("start", "stop", "restart", "status", "ps", "url")) {
+    if ($command -in @("start", "stop", "restart", "status", "ps", "url", "credentials", "setup-token")) {
         if ($argv.Count -gt 0) {
             if ($argv[0] -in @("aegis", "kraken", "monitoring", "all")) {
                 $component = $argv[0]
@@ -1188,6 +1792,16 @@ function Main([string[]]$Arguments) {
         }
         Cmd-Update $argv
         return
+    }
+
+    if ($command -in @("configure", "config", "setup")) {
+        if ($component -eq "all" -and $argv.Count -gt 0) {
+            if ($argv[0] -in @("-h", "--help")) { CommandUsage "configure"; return }
+            if ($argv[0] -in @("aegis", "kraken", "monitoring", "all")) {
+                $component = $argv[0]
+                $argv = @($argv | Select-Object -Skip 1)
+            }
+        }
     }
 
     if ($command -eq "logs") {
@@ -1217,9 +1831,11 @@ function Main([string[]]$Arguments) {
         "ps" { Cmd-Ps $component }
         "url" { Cmd-Url $component }
         "doctor" { exit (Cmd-Doctor) }
-        "configure" { Cmd-Configure $argv }
-        "config" { Cmd-Configure $argv }
-        "setup" { Cmd-Configure $argv }
+        "configure" { Cmd-Configure $component $argv }
+        "config" { Cmd-Configure $component $argv }
+        "setup" { Cmd-Configure $component $argv }
+        "credentials" { Cmd-Credentials $component }
+        "setup-token" { Cmd-SetupToken $component }
         default {
             UsageError "unknown command: $command"
         }

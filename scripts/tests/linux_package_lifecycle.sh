@@ -208,7 +208,14 @@ assert_file /etc/systemd/system/aegis-monitoring.service "suite monitoring unit 
 assert_file /etc/aegis/monitoring.env "suite monitoring env created"
 assert_mode /etc/aegis/monitoring.env 600 "suite monitoring env mode 600"
 assert_grep "GRAFANA_ADMIN_PASSWORD=" /etc/aegis/monitoring.env "suite monitoring env has Grafana password"
+assert_grep "^MONITORING_BIND_ADDRESS=127.0.0.1$" /etc/aegis/monitoring.env "suite monitoring env has bind address"
+assert_grep "^GRAFANA_ROOT_URL=http://localhost:3001$" /etc/aegis/monitoring.env "suite monitoring env has Grafana root URL"
 assert_grep "enable aegis-monitoring.service" /tmp/systemctl.log "suite postinst enables monitoring unit"
+mon_show="$(/usr/local/lib/aegis/aegisctl-aegis configure monitoring 2>&1 || true)"
+case "$mon_show" in
+    *"Monitoring bind address: 127.0.0.1"*) ok "installed aegisctl configure monitoring read-only" ;;
+    *) bad "installed aegisctl configure monitoring read-only" ;;
+esac
 srv_sso="$(sed -n 's/^KRAKEN_SSO_SECRET=//p' /etc/aegis/server.env | head -n1)"
 krk_sso="$(sed -n 's/^KRAKEN_SSO_SECRET=//p' /etc/aegis/kraken.env | head -n1)"
 assert_eq "$krk_sso" "$srv_sso" "suite shared SSO secret matches"
