@@ -30,6 +30,8 @@ import {
   ShieldOff,
   Users as UsersIcon,
   KeyRound,
+  Globe,
+  ShieldAlert,
 } from 'lucide-react'
 import { type Page, useAppStore } from '@/store/appStore'
 import { cn } from '@/lib/utils'
@@ -56,7 +58,8 @@ const NAV_ITEMS: { id: Page; label: string; icon: React.ElementType; section?: s
   { id: 'deploy',     label: 'Deploy',          icon: Rocket,          section: 'MANAGE' },
   { id: 'playbooks',  label: 'Playbooks',       icon: BookOpen },
   { id: 'rules',      label: 'Rules',           icon: BookMarked },
-  { id: 'policy',     label: 'Firewall & DNS',  icon: Network },
+  { id: 'firewall',   label: 'Firewall',        icon: ShieldAlert },
+  { id: 'dns',        label: 'DNS',             icon: Globe },
   { id: 'capture',    label: 'Packet Capture',  icon: Network },
   { id: 'audit',      label: 'Audit Log',       icon: FileText,        section: 'LOGS' },
   { id: 'syslog',     label: 'Syslog',          icon: ScrollText },

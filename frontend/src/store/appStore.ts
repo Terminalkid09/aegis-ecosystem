@@ -23,11 +23,12 @@ export type Page =
   | 'honeytoken'
   | 'kraken'
   | 'ocsf'
+  | 'firewall'
+  | 'dns'
   | 'capture'
   | 'yara'
   | 'settings'
   | 'users'
-  | 'policy'
 
 interface User {
   id: number
@@ -56,6 +57,8 @@ interface AppState {
   // Navigation
   currentPage: Page
   setCurrentPage: (page: Page) => void
+  captureAgentId: string | null
+  setCaptureAgentId: (agentId: string | null) => void
 
   // Auth
   user: User | null
@@ -95,6 +98,8 @@ export const useAppStore = create<AppState>()(
       // Navigation
       currentPage: 'dashboard',
       setCurrentPage: (page) => set({ currentPage: page }),
+      captureAgentId: null,
+      setCaptureAgentId: (agentId) => set({ captureAgentId: agentId }),
 
       // Auth
       user: null,

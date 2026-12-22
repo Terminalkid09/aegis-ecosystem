@@ -5,16 +5,17 @@ import {
 } from 'lucide-react'
 import { usersAPI, type ManagedUser } from '@/services/api'
 import { useAppStore } from '@/store/appStore'
+import { ROLE_PERMISSIONS } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
 import { useRovingList } from '@/hooks/useRovingList'
 
 const ROLES = [
   { value: 'viewer', label: 'Viewer', help: 'Read-only. No audit or response actions.' },
   { value: 'user', label: 'User', help: 'Legacy read-only role, same permissions as viewer.' },
-  { value: 'auditor', label: 'Auditor', help: 'Read + audit log and evidence.' },
-  { value: 'responder', label: 'Responder', help: 'Read + containment and response actions.' },
-  { value: 'analyst', label: 'Analyst', help: 'Triage, detection rules, deploy and response.' },
-  { value: 'admin', label: 'Admin', help: 'Full control, including user and platform settings.' },
+  { value: 'auditor', label: 'Auditor', help: 'Read-only, plus the reserved audit permission.' },
+  { value: 'responder', label: 'Responder', help: 'Read-only, plus containment and response actions.' },
+  { value: 'analyst', label: 'Analyst', help: 'Triage, packet capture, deployment, rule proposals and response.' },
+  { value: 'admin', label: 'Admin', help: 'Full control, including approvals, users and platform settings.' },
 ]
 
 function newPassword() {
@@ -299,24 +300,48 @@ export default function UsersPage() {
           <ShieldCheck size={16} className="text-cyan-400" />
           <h3 className="text-sm font-bold text-white">Role model</h3>
         </div>
-        <table className="w-full text-xs">
-          <thead>
-            <tr className="text-left text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))] border-b border-[hsl(var(--border))]">
-              <th className="py-2 pr-4">Role</th>
-              <th className="py-2">Permissions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ROLES.map(r => (
-              <tr key={r.value} className="border-b border-[hsl(var(--border))]/40 last:border-0">
-                <td className="py-2 pr-4 font-semibold text-white whitespace-nowrap">{r.label}</td>
-                <td className="py-2 text-[hsl(var(--muted-foreground))]">{r.help}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs" data-testid="role-matrix">
+            <thead>
+              <tr className="text-left text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))] border-b border-[hsl(var(--border))]">
+                <th className="py-2 pr-4">Role</th>
+                <th className="py-2 pr-4">Permissions</th>
+                <th className="py-2">What it can do</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {ROLES.map(r => (
+                <tr key={r.value} className="border-b border-[hsl(var(--border))]/40 last:border-0">
+                  <td className="py-2 pr-4 whitespace-nowrap align-top">
+                    <span className="block font-semibold text-white">{r.label}</span>
+                    <span className="block font-mono text-[10px] text-[hsl(var(--muted-foreground))]">{r.value}</span>
+                  </td>
+                  <td className="py-2 pr-4 align-top">
+                    <div className="flex flex-wrap gap-1">
+                      {(ROLE_PERMISSIONS[r.value] ?? []).map(perm => (
+                        <span key={perm} className="px-1.5 py-0.5 rounded border border-cyan-500/20 bg-cyan-500/10 text-cyan-300 font-mono text-[10px]">{perm}</span>
+                      ))}
+                    </div>
+                  </td>
+                  <td className="py-2 text-[hsl(var(--muted-foreground))] align-top">{r.help}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <p className="text-[11px] text-[hsl(var(--muted-foreground))] mt-3">
-          The last active admin cannot be disabled or demoted. Local admin accounts remain the break-glass path when SSO is unavailable.
+          Every authenticated user can read console pages and their API data. Mutations are gated by these permissions:
+          <span className="font-mono"> respond</span> = isolate/release and containment,
+          <span className="font-mono"> triage</span> = triage, packet capture and pcap download,
+          <span className="font-mono"> deploy</span> = deployment, scanning and cert revocation,
+          <span className="font-mono"> rules</span> = propose/dry-run policy and detection rules,
+          <span className="font-mono"> manage</span> = user management, policy approval/apply/rollback and platform settings.
+          The <span className="font-mono">audit</span> permission is reserved: no route enforces it yet, so the audit page
+          is readable by any authenticated user and full read-only enforcement on legacy endpoints is still hardening.
+        </p>
+        <p className="text-[11px] text-[hsl(var(--muted-foreground))] mt-2">
+          The same matrix is documented in docs/OPERATIONS.md. The last active admin cannot be disabled or demoted.
+          Local admin accounts remain the break-glass path when SSO is unavailable.
         </p>
       </div>
 

@@ -27,7 +27,8 @@ const KEPT_SCREENS: { id: string; label: string }[] = [
   { id: 'timeline', label: 'Timeline' },
   { id: 'coverage', label: 'ATT&CK Coverage' },
   { id: 'suppressions', label: 'Suppressions' },
-  { id: 'policy', label: 'Firewall & DNS' },
+  { id: 'firewall', label: 'Firewall' },
+  { id: 'dns', label: 'DNS' },
   { id: 'kraken', label: 'Kraken' },
   { id: 'yara', label: 'YARA & FIM' },
   { id: 'settings', label: 'Settings' },
@@ -715,20 +716,23 @@ test.describe('keyboard paths', () => {
     await expect(page.getByTestId('suppression-detail')).toHaveCount(0);
   });
 
-  test('network policy: rows open approval and device detail with Enter and close with Escape', async ({ page }) => {
+  test('firewall policy: rows open approval and device detail with Enter and close with Escape', async ({ page }) => {
     const now = new Date().toISOString();
     const rules = [
-      { id: 'pol-1', created_by: 'admin', created_at: now, action: 'sinkhole', selector: 'domain', value: 'ads.example', ttl_s: 3600, scope: 'both', reason: 'Sinkhole lab domain', state: 'proposed', provider: 'dns_sinkhole', match: {} },
-      { id: 'pol-2', created_by: 'admin', created_at: now, action: 'block', selector: 'ip', value: '203.0.113.10', ttl_s: 300, scope: 'egress', reason: 'Block C2 destination', state: 'applied', provider: 'aegis_agent', target_type: 'agent', target: 'web-01', match: { dst_cidr: '203.0.113.10/32', proto: 'tcp', dst_ports: [443] }, expires_at: now },
+      { id: 'pol-2', created_by: 'admin', created_at: now, action: 'block', selector: 'ip', value: '203.0.113.10', ttl_s: 300, scope: 'egress', reason: 'Block C2 destination', state: 'applied', provider: 'aegis_agent', target_type: 'agent', target: 'web-01', target_label: 'web-01', match: { dst_cidr: '203.0.113.10/32', proto: 'tcp', dst_ports: [443] }, expires_at: now },
     ];
-    await page.route('**/api/v1/policy/**', async route => {
+    await page.route('**/api/v1/firewall/**', async route => {
       const url = new URL(route.request().url());
-      if (url.pathname.endsWith('/policy/rules') && route.request().method() === 'GET') {
+      if (url.pathname.endsWith('/firewall/rules') && route.request().method() === 'GET') {
         await route.fulfill({ json: rules });
         return;
       }
+      if (url.pathname.endsWith('/firewall/targets')) {
+        await route.fulfill({ json: { agents: [{ agent_id: 'web-01', hostname: 'web-01', os_type: 'linux', group: 'servers', is_demo: false }], groups: ['servers'] } });
+        return;
+      }
       if (url.pathname.endsWith('/devices')) {
-        await route.fulfill({ json: [{ device_id: 'web-01', status: 'applied', applied_ruleset_hash: 'abcdef1234567890', detail: 'ack ok', confirmed_at: now }] });
+        await route.fulfill({ json: [{ device_id: 'web-01', device_label: 'web-01', status: 'applied', applied_ruleset_hash: 'abcdef1234567890', detail: 'ack ok', confirmed_at: now }] });
         return;
       }
       await route.continue();
@@ -738,25 +742,62 @@ test.describe('keyboard paths', () => {
         json: {
           count: 1,
           flows: [
-            { id: 1, agent_id: 'web-01', flow_id: 'f-1', timestamp: now, src_ip: '10.0.0.5', src_port: 51244, dst_ip: '203.0.113.10', dst_port: 443, flow_proto: 'tcp', direction: 'outbound', flow_state: 'closed', flow_bytes: 4096, flow_packets: 12, owner_process: 'curl', dns_qname: 'ads.example', flow_sensor: 'conntrack', flow_truncated: false },
+            { id: 1, agent_id: 'web-01', agent_hostname: 'web-01', flow_id: 'f-1', timestamp: now, src_ip: '10.0.0.5', src_port: 51244, dst_ip: '203.0.113.10', dst_port: 443, flow_proto: 'tcp', direction: 'outbound', flow_state: 'closed', flow_bytes: 4096, flow_packets: 12, owner_process: 'curl', dns_qname: 'ads.example', flow_sensor: 'conntrack', flow_truncated: false },
           ],
         },
       });
     });
     await login(page);
-    await keyboardNavigate(page, 'policy');
-    await expect(page.getByRole('heading', { name: /Firewall & DNS Policy/ })).toBeVisible({ timeout: 15000 });
+    await keyboardNavigate(page, 'firewall');
+    await expect(page.getByRole('heading', { name: /Firewall Policy/ })).toBeVisible({ timeout: 15000 });
     const rows = page.getByTestId('policy-rules-table').locator('tbody tr');
-    await expect(rows).toHaveCount(2);
+    await expect(rows).toHaveCount(1);
     await rows.first().focus();
-    await page.keyboard.press('ArrowDown');
-    await expect(rows.nth(1)).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('policy-rule-detail')).toContainText('Block C2 destination');
     await expect(page.getByTestId('policy-device-list')).toContainText('applied');
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('policy-rule-detail')).toHaveCount(0);
     await expect(page.getByTestId('policy-flows-table')).toContainText('ads.example');
+    await expect(page.getByTestId('policy-flows-table')).toContainText('web-01');
+  });
+
+  test('dns policy: rows open detail with Enter and Escape, flow prefills a DNS rule', async ({ page }) => {
+    const now = new Date().toISOString();
+    const rules = [
+      { id: 'pol-dns-1', created_by: 'admin', created_at: now, action: 'block', selector: 'domain_suffix', value: 'ads.example', ttl_s: 3600, scope: 'both', reason: 'Block ads domain', state: 'proposed', provider: 'dns_sinkhole', match: {} },
+    ];
+    const flows = [
+      { id: 1, agent_id: 'web-01', agent_hostname: 'web-01', flow_id: 'f-1', timestamp: now, src_ip: '10.0.0.5', src_port: 51244, dst_ip: '203.0.113.10', dst_port: 443, flow_proto: 'tcp', direction: 'outbound', flow_state: 'closed', flow_bytes: 4096, flow_packets: 12, owner_process: 'curl', dns_qname: 'ads.example', flow_sensor: 'conntrack', flow_truncated: false },
+    ];
+    await page.route('**/api/v1/dns/**', async route => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith('/dns/rules') && route.request().method() === 'GET') {
+        await route.fulfill({ json: rules });
+        return;
+      }
+      if (url.pathname.endsWith('/devices')) {
+        await route.fulfill({ json: [{ device_id: 'dnsmasq', status: 'pending', detail: 'proposed' }] });
+        return;
+      }
+      await route.continue();
+    });
+    await page.route('**/api/v1/flows**', async route => {
+      await route.fulfill({ json: { count: 1, flows } });
+    });
+    await login(page);
+    await keyboardNavigate(page, 'dns');
+    await expect(page.getByRole('heading', { name: /DNS Policy/ })).toBeVisible({ timeout: 15000 });
+    const rows = page.getByTestId('policy-rules-table').locator('tbody tr');
+    await expect(rows).toHaveCount(1);
+    await rows.first().focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('policy-rule-detail')).toContainText('Block ads domain');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('policy-rule-detail')).toHaveCount(0);
+    await expect(page.getByTestId('dns-flows-table')).toContainText('ads.example');
+    await page.getByTestId('dns-flows-table').getByRole('button', { name: 'Block' }).first().click();
+    await expect(page.getByLabel('Domain')).toHaveValue('ads.example');
   });
 
   test('audit log: rows open the full record with Enter and close with Escape', async ({ page }) => {

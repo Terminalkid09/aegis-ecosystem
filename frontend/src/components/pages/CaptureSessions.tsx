@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Network, Play, RefreshCcw, XCircle } from 'lucide-react'
-import { policyAPI, statsAPI, type CaptureSession } from '@/services/api'
+import { Download, Loader2, Network, Play, RefreshCcw, XCircle } from 'lucide-react'
+import { captureAPI, statsAPI, type CaptureSession } from '@/services/api'
 import { asArray, cn, timeAgo } from '@/lib/utils'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { useRovingList } from '@/hooks/useRovingList'
+import { useAppStore } from '@/store/appStore'
 
 type AgentRow = {
   agent_id: string
@@ -44,7 +45,10 @@ function stateBadge(state: string): string {
 
 export default function CaptureSessions() {
   const qc = useQueryClient()
-  const [selectedAgentId, setSelectedAgentId] = useState('')
+  const captureAgentId = useAppStore(s => s.captureAgentId)
+  const setCaptureAgentId = useAppStore(s => s.setCaptureAgentId)
+  const [manualAgentId, setManualAgentId] = useState('')
+  const [downloadingId, setDownloadingId] = useState<string | null>(null)
   const [iface, setIface] = useState('any')
   const [reason, setReason] = useState('')
   const [durationS, setDurationS] = useState(60)
@@ -68,11 +72,14 @@ export default function CaptureSessions() {
     [agents],
   )
 
-  const effectiveAgentId = selectedAgentId || agents[0]?.agent_id || ''
+  const selectedAgentId = captureAgentId || manualAgentId
+  const effectiveAgentId = selectedAgentId && agentMap.has(selectedAgentId)
+    ? selectedAgentId
+    : (agents[0]?.agent_id || '')
 
   const sessionsQuery = useQuery({
-    queryKey: ['policy-capture-sessions'],
-    queryFn: () => policyAPI.listCaptures({ limit: 100 }).then(r => asArray<CaptureSession>(r.data)),
+    queryKey: ['capture-sessions'],
+    queryFn: () => captureAPI.list({ limit: 100 }).then(r => asArray<CaptureSession>(r.data)),
     refetchInterval: 10000,
   })
   const sessions = sessionsQuery.data ?? []
@@ -85,7 +92,7 @@ export default function CaptureSessions() {
   }
 
   const createSession = useMutation({
-    mutationFn: () => policyAPI.createCapture({
+    mutationFn: () => captureAPI.create({
       agent_id: effectiveAgentId,
       iface: iface.trim() || 'any',
       reason: reason.trim(),
@@ -98,20 +105,43 @@ export default function CaptureSessions() {
       const session = res.data
       setMsg(`Capture session ${session.id} requested on ${endpointLabel(session.agent_id)}.`)
       setReason('')
-      qc.invalidateQueries({ queryKey: ['policy-capture-sessions'] })
+      qc.invalidateQueries({ queryKey: ['capture-sessions'] })
     },
     onError: (err: unknown) => setError(errorDetail(err)),
   })
 
   const stopSession = useMutation({
-    mutationFn: (sessionId: string) => policyAPI.stopCapture(sessionId),
+    mutationFn: (sessionId: string) => captureAPI.stop(sessionId),
     onMutate: () => { setError(''); setMsg('') },
     onSuccess: (res) => {
       setMsg(`Capture session ${res.data?.id ?? ''} stop requested (state: ${res.data?.state ?? 'stopping'}).`)
-      qc.invalidateQueries({ queryKey: ['policy-capture-sessions'] })
+      qc.invalidateQueries({ queryKey: ['capture-sessions'] })
     },
     onError: (err: unknown) => setError(errorDetail(err)),
   })
+
+  async function downloadSession(session: CaptureSession) {
+    setError('')
+    setMsg('')
+    setDownloadingId(session.id)
+    try {
+      const res = await captureAPI.download(session.id)
+      const blob = res.data instanceof Blob ? res.data : new Blob([res.data])
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `${session.id}.pcap`
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      setMsg(`Capture ${session.id} downloaded (${formatBytes(session.file_bytes)}).`)
+    } catch (err: unknown) {
+      setError(errorDetail(err) || 'Could not download the pcap.')
+    } finally {
+      setDownloadingId(null)
+    }
+  }
 
   const { containerRef, getItemProps } = useRovingList<HTMLTableSectionElement>({
     count: sessions.length,
@@ -150,7 +180,7 @@ export default function CaptureSessions() {
 
   function refresh() {
     qc.invalidateQueries({ queryKey: ['agents'] })
-    qc.invalidateQueries({ queryKey: ['policy-capture-sessions'] })
+    qc.invalidateQueries({ queryKey: ['capture-sessions'] })
   }
 
   const refreshing = agentsQuery.isFetching || sessionsQuery.isFetching
@@ -212,7 +242,10 @@ export default function CaptureSessions() {
                   data-testid="capture-agent"
                   className="input mt-1 w-full normal-case tracking-normal font-normal"
                   value={effectiveAgentId}
-                  onChange={event => setSelectedAgentId(event.target.value)}
+                  onChange={event => {
+                    setManualAgentId(event.target.value)
+                    setCaptureAgentId(null)
+                  }}
                 >
                   {agents.map(agent => (
                     <option key={agent.agent_id} value={agent.agent_id}>
@@ -280,8 +313,9 @@ export default function CaptureSessions() {
             </label>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-[11px] text-[hsl(var(--muted-foreground))] max-w-2xl">
-                The console requests and stops captures (CAPTURE_START / CAPTURE_STOP commands). The enrolled agent
-                captures the pcap and uploads it automatically for its own session. Bytes and packets are hard caps.
+                The console requests and stops captures (CAPTURE_START / CAPTURE_STOP commands). The enrolled Linux agent
+                captures the pcap and uploads it automatically to the Brain when the session ends; the local copy is deleted
+                after upload. Windows and unsupported builds refuse capture. Bytes and packets are hard caps.
               </p>
               <PermissionGate perms={['triage']} reason="Requires analyst or admin role">
                 <button
@@ -323,6 +357,27 @@ export default function CaptureSessions() {
           )}
           {selectedSession.detail && (
             <p className="text-[11px] text-amber-200 break-words">Detail: {selectedSession.detail}</p>
+          )}
+          {selectedSession.state === 'completed' && (
+            <div className="pt-1">
+              <PermissionGate perms={['triage']} reason="Requires analyst or admin role">
+                <button
+                  type="button"
+                  data-testid="capture-download"
+                  className="btn btn-primary py-1.5 px-3 text-xs"
+                  disabled={downloadingId === selectedSession.id}
+                  onClick={() => downloadSession(selectedSession)}
+                >
+                  {downloadingId === selectedSession.id
+                    ? <Loader2 className="animate-spin" size={13} />
+                    : <Download size={13} />}
+                  Download pcap
+                </button>
+              </PermissionGate>
+              <p className="text-[10px] text-[hsl(var(--muted-foreground))] mt-1">
+                Download requires analyst or admin; the download is recorded in the audit log.
+              </p>
+            </div>
           )}
         </div>
       )}
@@ -405,6 +460,25 @@ export default function CaptureSessions() {
                                 ? <Loader2 className="animate-spin" size={12} />
                                 : <XCircle size={12} />}
                               Stop
+                            </button>
+                          </PermissionGate>
+                        )}
+                        {session.state === 'completed' && (
+                          <PermissionGate perms={['triage']} reason="Requires analyst or admin role">
+                            <button
+                              type="button"
+                              className="btn btn-ghost py-1.5 px-2.5 text-[11px]"
+                              aria-label={`Download capture session ${session.id}`}
+                              disabled={downloadingId === session.id}
+                              onClick={event => {
+                                event.stopPropagation()
+                                downloadSession(session)
+                              }}
+                            >
+                              {downloadingId === session.id
+                                ? <Loader2 className="animate-spin" size={12} />
+                                : <Download size={12} />}
+                              Download
                             </button>
                           </PermissionGate>
                         )}

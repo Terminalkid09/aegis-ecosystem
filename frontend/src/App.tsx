@@ -36,7 +36,8 @@ const OcsfExport     = lazy(() => import('@/components/pages/OcsfExport'))
 const YaraManager    = lazy(() => import('@/components/pages/YaraManager'))
 const SettingsPage   = lazy(() => import('@/components/pages/SettingsPage'))
 const UsersPage      = lazy(() => import('@/components/pages/UsersPage'))
-const NetworkPolicy  = lazy(() => import('@/components/pages/NetworkPolicy'))
+const FirewallPolicy = lazy(() => import('@/components/pages/FirewallPolicy'))
+const DnsPolicy      = lazy(() => import('@/components/pages/DnsPolicy'))
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -165,7 +166,8 @@ function AppShell() {
     coverage:   <AttackCoverage />,
     suppressions: <Suppressions />,
     honeytoken: <Honeytokens />,
-    policy:     <NetworkPolicy />,
+    firewall:   <FirewallPolicy />,
+    dns:        <DnsPolicy />,
     capture:    <CaptureSessions />,
     kraken:     <Kraken />,
     ocsf:       <OcsfExport />,

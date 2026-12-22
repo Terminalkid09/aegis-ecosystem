@@ -361,6 +361,7 @@ export interface PolicyRule {
   provider: string
   target_type?: string | null
   target?: string | null
+  target_label?: string | null
   force_shared_ip?: boolean
   approved_by?: string | null
   applied_at?: string | null
@@ -370,6 +371,8 @@ export interface PolicyRule {
 
 export interface PolicyDevice {
   device_id: string
+  device_label?: string | null
+  os_type?: string | null
   status: string
   applied_ruleset_hash?: string | null
   detail?: string | null
@@ -378,9 +381,26 @@ export interface PolicyDevice {
   confirmed_at?: string | null
 }
 
+export interface FirewallTarget {
+  agent_id: string
+  hostname?: string | null
+  os_type?: string | null
+  agent_type?: string | null
+  ip_address?: string | null
+  last_seen?: string | null
+  is_demo?: boolean
+  group?: string | null
+}
+
+export interface FirewallTargetsResponse {
+  agents: FirewallTarget[]
+  groups: string[]
+}
+
 export interface FlowRecord {
   id: number
   agent_id?: string | null
+  agent_hostname?: string | null
   exporter?: string | null
   flow_id?: string | null
   timestamp?: string | null
@@ -467,23 +487,46 @@ export type OcsfSchema = {
   notes?: string
 }
 
-export const policyAPI = {
+const makeRuleAPI = (base: string) => ({
   listRules: (params: { state?: string; provider?: string } = {}) =>
-    apiClient.get('/policy/rules', { params }),
+    apiClient.get(`${base}/rules`, { params }),
   createRule: (payload: Record<string, unknown>) =>
-    apiClient.post('/policy/rules', payload),
-  approve: (id: string) => apiClient.post(`/policy/rules/${id}/approve`),
-  dryRun: (id: string) => apiClient.post(`/policy/rules/${id}/dry-run`),
-  apply: (id: string) => apiClient.post(`/policy/rules/${id}/apply`),
-  rollback: (id: string) => apiClient.post(`/policy/rules/${id}/rollback`),
-  devices: (id: string) => apiClient.get(`/policy/rules/${id}/devices`),
+    apiClient.post(`${base}/rules`, payload),
+  approve: (id: string) => apiClient.post(`${base}/rules/${encodeURIComponent(id)}/approve`),
+  dryRun: (id: string) => apiClient.post(`${base}/rules/${encodeURIComponent(id)}/dry-run`),
+  apply: (id: string) => apiClient.post(`${base}/rules/${encodeURIComponent(id)}/apply`),
+  rollback: (id: string) => apiClient.post(`${base}/rules/${encodeURIComponent(id)}/rollback`),
+  devices: (id: string) => apiClient.get(`${base}/rules/${encodeURIComponent(id)}/devices`),
+})
+
+export const firewallAPI = {
+  ...makeRuleAPI('/firewall'),
+  targets: () => apiClient.get<FirewallTargetsResponse>('/firewall/targets'),
+}
+
+export const dnsAPI = makeRuleAPI('/dns')
+
+export const captureAPI = {
+  list: (params: { agent_id?: string; state?: string; limit?: number } = {}) =>
+    apiClient.get<CaptureSession[]>('/capture/sessions', { params }),
+  create: (payload: {
+    agent_id: string; iface: string; reason: string; duration_s: number; max_bytes: number; max_packets: number
+  }) => apiClient.post<CaptureSession>('/capture/sessions', payload),
+  stop: (id: string) =>
+    apiClient.post<CaptureSession>(`/capture/sessions/${encodeURIComponent(id)}/stop`),
+  download: (id: string) =>
+    apiClient.get(`/capture/sessions/${encodeURIComponent(id)}/download`, { responseType: 'blob' }),
+}
+
+// Legacy alias kept for API compatibility; new pages use firewallAPI, dnsAPI and captureAPI.
+export const policyAPI = {
+  ...makeRuleAPI('/policy'),
   listCaptures: (params: { agent_id?: string; state?: string; limit?: number } = {}) =>
-    apiClient.get<CaptureSession[]>('/policy/capture/sessions', { params }),
+    captureAPI.list(params),
   createCapture: (payload: {
     agent_id: string; iface: string; reason: string; duration_s: number; max_bytes: number; max_packets: number
-  }) => apiClient.post<CaptureSession>('/policy/capture/sessions', payload),
-  stopCapture: (id: string) =>
-    apiClient.post<CaptureSession>(`/policy/capture/sessions/${encodeURIComponent(id)}/stop`),
+  }) => captureAPI.create(payload),
+  stopCapture: (id: string) => captureAPI.stop(id),
 }
 
 export const flowsAPI = {
