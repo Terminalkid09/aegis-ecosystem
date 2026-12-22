@@ -117,7 +117,9 @@ async def resolve_target_agents(db: AsyncSession, rule_or_type: Any, target: Opt
     return matches
 
 
-async def create_rule(db: AsyncSession, payload: Dict[str, Any], actor: str) -> PolicyRule:
+async def create_rule(
+    db: AsyncSession, payload: Dict[str, Any], actor: str, *, commit: bool = True,
+) -> PolicyRule:
     normalized = validate_rule(payload)
     rule_id = "pol_" + uuid.uuid4().hex[:20]
     rule = PolicyRule(
@@ -133,8 +135,11 @@ async def create_rule(db: AsyncSession, payload: Dict[str, Any], actor: str) -> 
         detail="rule created", provider_response=None, created_at=utc_now(),
     ))
     _metric("aegis_policy_transitions_total", 'to="proposed"')
-    await db.commit()
-    await db.refresh(rule)
+    if commit:
+        await db.commit()
+        await db.refresh(rule)
+    else:
+        await db.flush()
     return rule
 
 

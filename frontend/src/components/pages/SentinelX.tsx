@@ -1,15 +1,72 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Globe, Search, History, ShieldAlert, Zap, MapPin, AlertCircle } from 'lucide-react'
-import { osintAPI } from '@/services/api'
+import { osintAPI, sentinelxAPI, type SentinelXRule, type SentinelXProposal, type SentinelXVerdict } from '@/services/api'
 import { useRovingList } from '@/hooks/useRovingList'
+import { useAppStore } from '@/store/appStore'
+
+function severityClass(sev?: string) {
+  const s = (sev || '').toUpperCase()
+  if (s === 'CRITICAL') return 'bg-red-500/15 text-red-400 border-red-500/30'
+  if (s === 'HIGH') return 'bg-orange-500/15 text-orange-400 border-orange-500/30'
+  if (s === 'MEDIUM') return 'bg-yellow-500/15 text-yellow-400 border-yellow-500/30'
+  return 'bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))]'
+}
+
+function shortTime(ts?: string | null) {
+  if (!ts) return '—'
+  const d = new Date(ts)
+  return Number.isNaN(d.getTime()) ? ts : d.toLocaleString()
+}
 
 export default function SentinelX() {
   const qc = useQueryClient()
+  const user = useAppStore(s => s.user)
+  const setCurrentPage = useAppStore(s => s.setCurrentPage)
+  const canManage = (user?.role || '').toLowerCase() === 'admin'
   const [target, setTarget] = useState('')
   const [scanType, setScanType] = useState<'ip' | 'domain'>('ip')
   const [result, setResult] = useState<any>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [ruleNotice, setRuleNotice] = useState<string | null>(null)
+
+  const { data: sxRulesData, isError: sxRulesError } = useQuery({
+    queryKey: ['sentinelx-rules'],
+    queryFn: () => sentinelxAPI.getRules().then(r => r.data),
+    refetchInterval: 30000,
+  })
+  const sxRules: SentinelXRule[] = sxRulesData?.rules || []
+  const sxProviders = sxRulesData?.providers || {}
+
+  const { data: sxVerdicts = [], isError: sxVerdictsError } = useQuery({
+    queryKey: ['sentinelx-verdicts'],
+    queryFn: () => sentinelxAPI.getVerdicts({ limit: 12 }).then(r => r.data.items || []),
+    refetchInterval: 15000,
+  })
+  const { data: sxProposals = [], isError: sxProposalsError } = useQuery({
+    queryKey: ['sentinelx-proposals'],
+    queryFn: () => sentinelxAPI.getProposals({ limit: 12 }).then(r => r.data.items || []),
+    refetchInterval: 15000,
+  })
+
+  const ruleMut = useMutation({
+    mutationFn: (args: { id: string; changes: Partial<Pick<SentinelXRule, 'enabled' | 'auto_propose'>> }) =>
+      sentinelxAPI.updateRule(args.id, args.changes),
+    onSuccess: (res, args) => {
+      setRuleNotice(`Rule ${args.id} updated`)
+      qc.invalidateQueries({ queryKey: ['sentinelx-rules'] })
+      return res
+    },
+    onError: (err: any) => {
+      setRuleNotice(err?.response?.data?.detail || 'Rule update failed')
+    },
+  })
+
+  const enabledCount = sxRules.filter(r => r.enabled).length
+  const openProposals = (sxProposals as SentinelXProposal[]).filter(
+    p => ['proposed', 'approved', 'delivering'].includes(p.state),
+  ).length
+  const providerEntries = Object.entries(sxProviders)
 
   const { data: history = [], isLoading: historyLoading, isError: historyError } = useQuery({
     queryKey: ['osint-history'],
@@ -58,7 +115,150 @@ export default function SentinelX() {
         <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
           <Globe className="text-purple-400" /> SentinelX Intelligence
         </h1>
-        <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">Cross-reference indicators with global OSINT providers</p>
+        <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">Automatic enrichment, verdicts and draft network policy proposals — plus manual OSINT lookup</p>
+      </div>
+
+      {/* Automatic engine status */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6" data-testid="sentinel-automatic">
+        <div className="card p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Automatic engine</h3>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded border bg-purple-500/10 text-purple-300 border-purple-500/30">ACTIVE</span>
+          </div>
+          <p className="text-xs text-[hsl(var(--muted-foreground))]">
+            Alerts and NETWORK_FLOW events are enriched automatically from structured evidence and OSINT cache/providers. Malicious verdicts create SentinelX alerts and propose firewall/DNS rules that stay in <span className="font-mono text-white">proposed</span> until an admin approves them.
+          </p>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="bg-[hsl(var(--secondary))] rounded-lg p-2 border border-[hsl(var(--border))]">
+              <div className="text-lg font-black text-white">{enabledCount}/{sxRules.length}</div>
+              <div className="text-[9px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Rules on</div>
+            </div>
+            <div className="bg-[hsl(var(--secondary))] rounded-lg p-2 border border-[hsl(var(--border))]">
+              <div className="text-lg font-black text-white">{sxVerdicts.length}</div>
+              <div className="text-[9px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Verdicts</div>
+            </div>
+            <div className="bg-[hsl(var(--secondary))] rounded-lg p-2 border border-[hsl(var(--border))]">
+              <div className="text-lg font-black text-white">{openProposals}</div>
+              <div className="text-[9px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Open proposals</div>
+            </div>
+          </div>
+          {sxRulesError && <p className="text-xs text-red-400">SentinelX status unavailable.</p>}
+        </div>
+
+        <div className="card p-5 space-y-3" data-testid="sentinel-provider-status">
+          <h3 className="text-xs font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">OSINT providers</h3>
+          {providerEntries.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">Loading provider status…</p>}
+          {providerEntries.map(([name, configured]) => (
+            <div key={name} className="flex items-center justify-between bg-[hsl(var(--secondary))] rounded-lg p-2.5 border border-[hsl(var(--border))]">
+              <span className="text-xs font-mono text-white uppercase">{name}</span>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${configured ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' : 'bg-[hsl(var(--background))] text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))]'}`}>
+                {configured ? 'CONFIGURED' : 'NOT CONFIGURED'}
+              </span>
+            </div>
+          ))}
+          <p className="text-[10px] text-[hsl(var(--muted-foreground))]">Cached reports and seeded reputation work even without live API keys.</p>
+        </div>
+
+        <div className="card p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Automatic rules</h3>
+            {!canManage && <span className="text-[10px] text-[hsl(var(--muted-foreground))]">Admin only</span>}
+          </div>
+          {ruleNotice && <div role="status" className="text-xs px-2 py-1.5 rounded bg-purple-500/10 border border-purple-500/20 text-purple-200">{ruleNotice}</div>}
+          <div className="space-y-2 max-h-[280px] overflow-y-auto pr-1" data-testid="sentinel-rules">
+            {sxRules.map((rule: SentinelXRule) => (
+              <div key={rule.id} className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-2.5 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white truncate">{rule.name}</div>
+                    <div className="text-[10px] font-mono text-[hsl(var(--muted-foreground))]">{rule.id} · {rule.kind} · {rule.match_label} ≥ {rule.min_confidence}%</div>
+                  </div>
+                  <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${severityClass(rule.severity)}`}>{rule.severity}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid={`sentinel-rule-toggle-${rule.id}`}
+                    aria-pressed={rule.enabled}
+                    disabled={!canManage || ruleMut.isPending}
+                    onClick={() => ruleMut.mutate({ id: rule.id, changes: { enabled: !rule.enabled } })}
+                    className={`text-[10px] font-bold px-2 py-1 rounded border transition-colors disabled:opacity-50 ${rule.enabled ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' : 'bg-[hsl(var(--background))] text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))]'}`}
+                  >
+                    {rule.enabled ? 'ENABLED' : 'DISABLED'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`sentinel-rule-propose-${rule.id}`}
+                    aria-pressed={rule.auto_propose}
+                    disabled={!canManage || ruleMut.isPending}
+                    onClick={() => ruleMut.mutate({ id: rule.id, changes: { auto_propose: !rule.auto_propose } })}
+                    className={`text-[10px] font-bold px-2 py-1 rounded border transition-colors disabled:opacity-50 ${rule.auto_propose ? 'bg-purple-500/10 text-purple-300 border-purple-500/30' : 'bg-[hsl(var(--background))] text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))]'}`}
+                  >
+                    {rule.auto_propose ? `AUTO-PROPOSE ${rule.proposal_kind.toUpperCase()}` : 'ALERT ONLY'}
+                  </button>
+                  <span className="text-[10px] text-[hsl(var(--muted-foreground))] ml-auto">TTL {rule.ttl_s}s{rule.dns_action ? ` · ${rule.dns_action}` : ''}</span>
+                </div>
+              </div>
+            ))}
+            {!sxRulesError && sxRules.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No automatic rules.</p>}
+          </div>
+        </div>
+      </div>
+
+      {/* Recent automatic verdicts and draft proposals */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        <div className="card p-5">
+          <h3 className="text-xs font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest mb-3">Recent automatic verdicts</h3>
+          <div className="space-y-2" data-testid="sentinel-verdicts">
+            {sxVerdictsError && <p className="text-xs text-red-400">Verdicts unavailable.</p>}
+            {(sxVerdicts as SentinelXVerdict[]).map((v) => (
+              <div key={v.id} className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-2.5 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-white truncate">{v.description}</span>
+                  <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${severityClass(v.severity)}`}>{v.severity}</span>
+                </div>
+                <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[hsl(var(--muted-foreground))] font-mono">
+                  <span>{shortTime(v.timestamp)}</span>
+                  <span>{v.agent_hostname || v.agent_id}</span>
+                  {v.evidence?.proposed_rule_id && <span>proposal: {v.evidence.proposed_rule_id}</span>}
+                  {v.evidence?.proposed_state && <span>· {v.evidence.proposed_state}</span>}
+                </div>
+              </div>
+            ))}
+            {!sxVerdictsError && sxVerdicts.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No automatic verdicts yet.</p>}
+          </div>
+        </div>
+        <div className="card p-5">
+          <h3 className="text-xs font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest mb-3">Draft block proposals</h3>
+          <div className="space-y-2" data-testid="sentinel-proposals">
+            {sxProposalsError && <p className="text-xs text-red-400">Proposals unavailable.</p>}
+            {(sxProposals as SentinelXProposal[]).map((p) => (
+              <div key={p.id} data-testid={`sentinel-proposal-${p.id}`} className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-mono text-white truncate">{p.provider} · {p.action} · {p.value}</span>
+                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded border bg-blue-500/10 text-blue-300 border-blue-500/30 uppercase shrink-0">{p.state}</span>
+                </div>
+                <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[hsl(var(--muted-foreground))] font-mono">
+                  <span>{p.id}</span>
+                  <span>target: {p.target_label || p.target || 'resolver'}</span>
+                  <span>scope: {p.scope}</span>
+                  <span>TTL: {p.ttl_s}s</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] text-[hsl(var(--muted-foreground))] truncate" title={p.reason}>{p.ticket_ref || p.reason}</span>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage(p.provider === 'dns_sinkhole' ? 'dns' : 'firewall')}
+                    className="text-[10px] font-bold px-2 py-1 rounded border border-[hsl(var(--border))] text-white hover:bg-[hsl(var(--background))] shrink-0"
+                  >
+                    Open {p.provider === 'dns_sinkhole' ? 'DNS' : 'Firewall'}
+                  </button>
+                </div>
+              </div>
+            ))}
+            {!sxProposalsError && sxProposals.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No draft proposals.</p>}
+          </div>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-4 gap-6">

@@ -92,6 +92,9 @@ class RedisConsumer:
                 if event.event_type == "PROCESS_CREATED":
                     await self._process_security_event(db, event)
 
+                elif event.event_type == "NETWORK_FLOW":
+                    await self._process_network_flow_event(db, event)
+
                 elif event.event_type in ("FILE_MODIFIED", "YARA_MATCH"):
                     await self._process_file_event(db, event)
 
@@ -117,6 +120,61 @@ class RedisConsumer:
         except ValueError:
             # Generate deterministic UUID for network devices or custom string IDs
             return uuid.uuid5(uuid.NAMESPACE_DNS, agent_id_str)
+
+    async def _process_network_flow_event(self, db, event: EventSchema):
+        """Persist NETWORK_FLOW from Redis queue and run UEBA + SentinelX."""
+        from app.database.models import FlowRecord
+
+        agent_id_uuid = self._get_agent_uuid(event.agent_id)
+        ts = event.timestamp
+        if ts is not None and ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        try:
+            db.add(FlowRecord(
+                agent_id=str(agent_id_uuid),
+                exporter=event.flow_exporter,
+                flow_id=event.flow_id,
+                timestamp=ts or datetime.now(timezone.utc),
+                src_ip=event.src_ip, src_port=event.src_port,
+                dst_ip=event.dst_ip, dst_port=event.dst_port,
+                flow_proto=event.flow_proto, direction=event.direction,
+                flow_state=event.flow_state,
+                flow_bytes=event.flow_bytes, flow_packets=event.flow_packets,
+                owner_process=event.owner_process, dns_qname=event.dns_qname,
+                flow_sensor=event.flow_sensor,
+                flow_truncated=bool(event.flow_truncated),
+            ))
+            await db.flush()
+        except Exception:
+            logger.exception("Failed to persist NETWORK_FLOW from Redis")
+        try:
+            for item in await ueba_engine.analyze_event(event):
+                db.add(Alert(
+                    agent_id=agent_id_uuid,
+                    severity=item.get("severity") or "MEDIUM",
+                    process_name=(item.get("process_name") or event.owner_process or "network-flow")[:255],
+                    event_type=f"ueba_{item.get('kind', 'signal')}"[:100],
+                    description=str(item.get("description") or "UEBA signal")[:2000],
+                    evidence={
+                        "ueba": True,
+                        "kind": item.get("kind"),
+                        "observed": item.get("observed"),
+                        "baseline": item.get("baseline"),
+                        "score": item.get("score"),
+                        "window": item.get("window"),
+                        "host": item.get("host"),
+                        "quality": item.get("quality"),
+                        "source_events": item.get("source_events") or [],
+                    },
+                ))
+        except Exception as exc:
+            logger.warning(f"UEBA skipped for flow {event.event_id}: {type(exc).__name__}")
+        try:
+            from app.services.sentinelx import observe_flow
+
+            await observe_flow(db, agent_id_uuid, event.model_dump())
+        except Exception:
+            logger.exception("SentinelX flow evaluation failed for %s", event.agent_id)
 
     async def _process_file_event(self, db, event: EventSchema):
         """FILE_MODIFIED (FIM) e YARA_MATCH: delega al servizio condiviso.

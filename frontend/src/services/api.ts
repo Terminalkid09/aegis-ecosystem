@@ -221,6 +221,72 @@ export const osintAPI = {
   getHistory: (params = {}) => apiClient.get('/osint/history', { params }),
 }
 
+export interface SentinelXRule {
+  id: string
+  name: string
+  description: string
+  kind: string
+  match_label: string
+  proposal_kind: string
+  enabled: boolean
+  severity: string
+  min_confidence: number
+  auto_propose: boolean
+  ttl_s: number
+  dns_action?: string
+}
+
+export interface SentinelXRulesResponse {
+  rules: SentinelXRule[]
+  providers: Record<string, boolean>
+}
+
+export interface SentinelXVerdict {
+  id: number
+  timestamp?: string | null
+  severity: string
+  agent_id: string
+  agent_hostname?: string | null
+  process_name?: string | null
+  event_type: string
+  description: string
+  is_resolved?: boolean | null
+  evidence?: Record<string, any>
+}
+
+export interface SentinelXProposal {
+  id: string
+  action: string
+  selector: string
+  value: string
+  match?: Record<string, unknown>
+  ttl_s: number
+  scope: string
+  reason: string
+  incident_id?: string | null
+  ticket_ref?: string | null
+  state: string
+  provider: string
+  target_type?: string | null
+  target?: string | null
+  target_label?: string | null
+  created_by?: string
+  created_at?: string | null
+  updated_at?: string | null
+  expires_at?: string | null
+  last_error?: string | null
+}
+
+export const sentinelxAPI = {
+  getRules: () => apiClient.get<SentinelXRulesResponse>('/sentinelx/rules'),
+  updateRule: (id: string, changes: Partial<Pick<SentinelXRule, 'enabled' | 'auto_propose' | 'min_confidence' | 'severity' | 'ttl_s' | 'dns_action'>>) =>
+    apiClient.patch<SentinelXRule>(`/sentinelx/rules/${encodeURIComponent(id)}`, changes),
+  getVerdicts: (params: { limit?: number } = {}) =>
+    apiClient.get<{ items: SentinelXVerdict[] }>('/sentinelx/verdicts', { params }),
+  getProposals: (params: { limit?: number } = {}) =>
+    apiClient.get<{ items: SentinelXProposal[] }>('/sentinelx/proposals', { params }),
+}
+
 // ─── Aegis Total ─────────────────────────────────────────────────────────────
 export const totalAPI = {
   getDisclaimer: () => apiClient.get('/total/disclaimer'),

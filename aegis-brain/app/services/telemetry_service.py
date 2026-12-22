@@ -852,6 +852,58 @@ async def process_telemetry(
         except Exception:
             logger.exception("Failed to persist NETWORK_FLOW event")
 
+    # 4.d UEBA e SentinelX automatico: la pipeline /telemetry/report non li
+    # chiamava (solo il consumer Redis, e solo per PROCESS_CREATED). UEBA resta
+    # statistica e senza remedation; SentinelX crea solo proposte draft.
+    raw_event_type = data.get("event_type") or data.get("eventType") or ""
+    if raw_event_type in ("NETWORK_FLOW", "PROCESS_CREATED", "AUTH_LOGON", "AUTH_SUCCESS", "LOGIN_SUCCESS"):
+        try:
+            from app.services.ueba import ueba_engine
+
+            ts_ev = _sample_timestamp(data.get("timestamp")) or datetime.now(timezone.utc)
+            event_ev = EventSchema(
+                agent_id=str(agent_id),
+                timestamp=ts_ev,
+                event_type=raw_event_type,
+                hostname=data.get("hostname"),
+                user=data.get("user") or data.get("username"),
+                process_name=data.get("process_name") or data.get("owner_process"),
+                dst_ip=data.get("dst_ip"),
+                dns_qname=data.get("dns_qname"),
+                flow_proto=data.get("flow_proto"),
+                event_id=data.get("event_id") or data.get("eventId"),
+            )
+            for item in await ueba_engine.analyze_event(event_ev):
+                db.add(Alert(
+                    agent_id=agent_id,
+                    severity=item.get("severity") or SEV_MEDIUM,
+                    process_name=(item.get("process_name") or event_ev.process_name or "system")[:255],
+                    event_type=f"ueba_{item.get('kind', 'signal')}"[:100],
+                    description=str(item.get("description") or "UEBA signal")[:2000],
+                    evidence={
+                        "ueba": True,
+                        "kind": item.get("kind"),
+                        "observed": item.get("observed"),
+                        "baseline": item.get("baseline"),
+                        "score": item.get("score"),
+                        "window": item.get("window"),
+                        "host": item.get("host"),
+                        "user": item.get("user"),
+                        "quality": item.get("quality"),
+                        "source_events": item.get("source_events") or [],
+                    },
+                ))
+        except Exception:
+            logger.warning("UEBA skipped for %s event on %s", raw_event_type, agent_id)
+
+    if raw_event_type == "NETWORK_FLOW":
+        try:
+            from app.services.sentinelx import observe_flow
+
+            await observe_flow(db, agent_id, data)
+        except Exception:
+            logger.exception("SentinelX flow evaluation failed for %s", agent_id)
+
     # 5. Tag comportamentali dell'endpoint e anomalie del sensore host
     def _looks_like_ip(value: str) -> bool:
         """IPv4/IPv6 riconoscibile: per gli anomaly-as-string decide se il

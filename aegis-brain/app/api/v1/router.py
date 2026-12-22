@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api.v1 import auth, vault, osint, ai, telemetry, enroll, history, rules, discovery, ws, playbooks, syslog, audit, deploy, repoint, total, incidents, ocsf, ingest, search, integrations, fim, yara, users, telegram, deception, timeline, detections, suppressions, demo, flows, policy, honeytoken
+from app.api.v1 import auth, vault, osint, ai, telemetry, enroll, history, rules, discovery, ws, playbooks, syslog, audit, deploy, repoint, total, incidents, ocsf, ingest, search, integrations, fim, yara, users, telegram, deception, timeline, detections, suppressions, demo, flows, policy, honeytoken, sentinelx
 
 api_router = APIRouter()
 
@@ -31,6 +31,8 @@ api_router.include_router(policy.router, prefix="/policy")
 api_router.include_router(policy.firewall_router, prefix="/firewall")
 api_router.include_router(policy.dns_router, prefix="/dns")
 api_router.include_router(policy.capture_router, prefix="/capture")
+# SentinelX: arricchimento automatico, verdetti, regole e proposte draft.
+api_router.include_router(sentinelx.router, prefix="/sentinelx")
 # WS-H: decoy files, inventory and containment proposals.
 api_router.include_router(honeytoken.router, prefix="/honeytoken")
 api_router.include_router(detections.router, prefix="/detections")
