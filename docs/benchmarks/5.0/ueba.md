@@ -100,3 +100,22 @@ detection-rate claim**: only auth labels are official LANL row-level ground
 truth, the other labels are derived from source host/pair and time windows,
 and the 1:50,000 benign sample destroys minute-rate baselines. The operator
 corpus is still needed for a customer-production claim.
+
+## Live pipeline verification (2026-12-22, w3 stack)
+
+Enrolled Linux agent `live-sentinelx-agent`
+(`c91dd947-f221-4a70-a952-17d089e61ace`) posted 51 real
+`/api/v1/telemetry/report` `PROCESS_CREATED` events (50 warm-up events, then a
+new process at 03:00 UTC with the same user seen 50 times at 02:00 UTC;
+all 51 accepted `ok`). Postgres `alerts` for that agent:
+
+- id 102 `MEDIUM` `ueba_new_process`: "UEBA: first-seen process
+  'ueba-new-process' on live-ueba-agent after 51 events" (host
+  `live-ueba-agent`).
+- id 103 `MEDIUM` `ueba_unusual_login_hour`: "UEBA: login for
+  'ueba-live-user' at 03:00 UTC, an hour not seen in 50 previous sessions",
+  score 5.67.
+
+This proves the report path reaches the UEBA engine and persists explainable
+alerts on the live stack. It is a synthetic lab probe, not a detection-rate
+claim; the operator corpus remains required for production evidence.
