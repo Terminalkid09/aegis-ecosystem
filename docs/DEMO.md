@@ -67,17 +67,43 @@ the plan without sending payloads or writing files.
 
 ## Live walkthrough media (5.0)
 
-- `docs/assets/demo/aegis-5.0-demo.webm` is a live 1440x900 walkthrough
-  (login, dashboard, SentinelX, ATT&CK Coverage, Firewall, DNS, Kraken wrapper,
-  Kraken native multi-host lab `redteam-range` start/stop). It was recorded
-  against the running w3 stack with real data; no synthetic numbers.
-- Light-theme and mobile 390x844 screenshots are listed in
-  `docs/assets/demo/README.md`. Recapture with
-  `frontend/scripts/capture-demo-walkthrough.mjs`; token contrast is checked by
-  `frontend/scripts/check-contrast.mjs`.
-- The Kraken native lab used in the demo is documented in `docs/KRAKEN_LAB.md`
-  and `docs/benchmarks/5.0/kraken-lab.md` (loopback-only listeners, admin
-  start/stop, bounded events and evidence export).
+![Aegis 5.0 live walkthrough](assets/demo/aegis-5.0-demo.gif)
+
+The GIF is the inline preview of the live walkthrough (19.3 s, 720x450, 5 fps)
+recorded against the running `aegis-w3` stack: login, dashboard, SentinelX,
+ATT&CK Coverage, Firewall, DNS, Kraken wrapper, Kraken native multi-host lab
+`redteam-range` start/stop, back to dashboard. Real login/SSO and live data; no
+route mocks and no synthetic numbers. The WebM source
+(`assets/demo/aegis-5.0-demo.webm`, 1440x900, 2.2 MB) is kept for local
+playback; GitHub does not play WebM inline.
+
+### Light theme
+
+![Light theme dashboard](assets/demo/20-light-dashboard.png)
+
+![Light theme SentinelX](assets/demo/20b-light-sentinelx.png)
+
+### Mobile 390x844
+
+![Mobile dashboard](assets/demo/21-mobile-dashboard.png)
+
+![Mobile navigation drawer](assets/demo/21b-mobile-nav.png)
+
+![Mobile SentinelX](assets/demo/21c-mobile-sentinelx.png)
+
+### Kraken native multi-host lab
+
+![Kraken native multi-host lab active](assets/demo/19-kraken-native-lab.png)
+
+The panel shows `redteam-range` active with two hosts and four loopback
+listeners; the lab is stopped before the capture ends. See
+[Kraken lab](KRAKEN_LAB.md) and
+[Kraken lab evidence](benchmarks/5.0/kraken-lab.md) (loopback-only listeners,
+admin start/stop, bounded events and evidence export).
+
+The full screenshot index is in [assets/demo/README.md](assets/demo/README.md).
+Recapture with `frontend/scripts/capture-demo-walkthrough.mjs`; token contrast is
+checked by `frontend/scripts/check-contrast.mjs`.
 
 ## Limits
 

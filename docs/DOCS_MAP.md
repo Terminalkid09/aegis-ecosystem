@@ -23,7 +23,7 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | `docs/ARCHITECTURE.md` | developer, auditor | What is the current component map, trust boundary, file-analysis boundary and diagram set? | 2026-12-21 |
 | `docs/KRAKEN_DETONATION.md` | operator, auditor | How do I configure CAPEv2/HTTP detonation from CLI or the separate bundle, and what are its professional and lab limits? | 2026-12-21 |
 | `docs/BENCHMARK.md` | auditor, developer | What load methodology and measured numbers exist for 4.x? | 2026-12-03 |
-| `docs/DEMO.md` | operator, release engineer | How do I run the isolated demo tenant and the tag-only release tour? | 2026-12-06 |
+| `docs/DEMO.md` | operator, release engineer | How do I run the isolated demo tenant and the tag-only release tour? | 2026-12-22 |
 | `docs/DOCS_MAP.md` | all | Which document answers which question, and where is the single source per topic? | 2026-12-16 (WS-D) |
 | `docs/DPA_TEMPLATE.md` | auditor, operator | What data-processing terms template is available? | 2026-11-24 |
 | `docs/EVENT_SCHEMA_V2.md` | developer, auditor | What is the frozen event contract and which fields are additive? | 2026-12-13 |

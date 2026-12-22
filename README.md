@@ -109,6 +109,22 @@ python scripts/demo.py --tag v5.0.0             # measure and write the tour
 | **Observability** | `docker compose -f docker-compose.yml -f docker-compose.observability.yml --profile observability up -d --build` | Lab-only Prometheus and Grafana; the packaged `aegis-suite` installs the shared `monitoring` component (Prometheus/Grafana/Alertmanager) configurable with `aegisctl configure monitoring`; see [docs/MONITORING.md](docs/MONITORING.md). |
 | **Kraken** | `docker compose --profile kraken up -d --build` | Deception stack with sensors internal by default. For an isolated honeypot lab, add `-f docker-compose.kraken-honeypot.yml` and set `KRAKEN_HONEYPOT_BIND_IP=0.0.0.0`; the signed Brain ingest path remains opt-in with `KRAKEN_INGEST_ENABLED=true`. |
 
+### Live walkthrough (GIF)
+
+![Aegis 5.0 live walkthrough](docs/assets/demo/aegis-5.0-demo.gif)
+
+Live capture on the running `aegis-w3` stack (19.3 s, 720x450 GIF): login,
+dashboard, SentinelX, ATT&CK Coverage, Firewall, DNS, Kraken wrapper, Kraken
+native multi-host lab `redteam-range` start/stop, back to dashboard. Real login,
+real backend, no synthetic numbers. GitHub does not play WebM inline; the WebM
+source is `docs/assets/demo/aegis-5.0-demo.webm`.
+
+| Light theme | Mobile 390x844 | Kraken native lab |
+|---|---|---|
+| <img src="docs/assets/demo/20-light-dashboard.png" alt="Light theme dashboard" width="360"> | <img src="docs/assets/demo/21-mobile-dashboard.png" alt="Mobile dashboard" width="170"> | <img src="docs/assets/demo/19-kraken-native-lab.png" alt="Kraken native multi-host lab active" width="360"> |
+
+More screenshots and recapture commands: [docs/assets/demo/README.md](docs/assets/demo/README.md).
+
 ### Public domain and TLS
 
 Caddy reads `AEGIS_DOMAIN` and `ACME_EMAIL` from `.env`. The default

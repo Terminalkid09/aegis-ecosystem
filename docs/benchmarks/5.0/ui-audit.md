@@ -308,15 +308,25 @@ override is honoured).
   `aegis-frontend` and recreated only `aegis-w3-frontend`. Live assets are
   `index-Ctusuxwa`-equivalent build; `GET /` 200.
 - **Capture script.** Added `frontend/scripts/capture-demo-walkthrough.mjs`
-  (Playwright, real `aegis-w3` login/SSO, no mocks) and ran it: video
-  `docs/assets/demo/aegis-5.0-demo.webm` (1.90 MB, 1440x900, login -> dashboard ->
-  SentinelX -> ATT&CK Coverage -> Firewall -> DNS -> Kraken -> native lab
+  (Playwright, real `aegis-w3` login/SSO, no mocks). The first capture
+  (2026-12-22) recorded only the Aegis page because Kraken opens in a popup;
+  the script was corrected to follow the SSO popup in the same recorded page
+  and re-run live: WebM `docs/assets/demo/aegis-5.0-demo.webm` (2,222,005 B,
+  1440x900, 19.32 s; login -> dashboard -> SentinelX -> ATT&CK Coverage ->
+  Firewall -> DNS -> Kraken wrapper -> Kraken dashboard -> native lab
   `redteam-range` start/stop -> dashboard), light-theme screenshots
   `20-light-dashboard.png`, `20b-light-sentinelx.png`, mobile screenshots
-  `21-mobile-dashboard.png`, `21b-mobile-nav.png`, `21c-mobile-sentinelx.png`.
-  Script output: `light_theme=ok`, `mobile={"scrollWidth":390,"innerWidth":390,"sidebarRight":0,"sentinelHeading":true}`,
+  `21-mobile-dashboard.png`, `21b-mobile-nav.png`, `21c-mobile-sentinelx.png`,
+  and `19-kraken-native-lab.png` (lab active). Script output:
+  `light_theme=ok`, `mobile={"scrollWidth":390,"innerWidth":390,"sidebarRight":0,"sentinelHeading":true}`,
   `page_errors=0`. Screenshots inspected: light theme readable, mobile
-  dashboard two-column cards and drawer navigation work.
+  dashboard two-column cards and drawer navigation work, Kraken lab panel shows
+  2 hosts and 4 loopback listeners with lab stopped before capture exit.
+- **GIF.** `docs/assets/demo/aegis-5.0-demo.gif` generated from the WebM
+  (720x450, 5 fps, 64 colours, 6,573,375 B) with Playwright Chromium frame
+  capture and Pillow; raw output in
+  `docs/benchmarks/5.0/raw/ui-gif-demo.txt`. Embedded in `README.md`,
+  `docs/DEMO.md` and `docs/assets/demo/README.md`.
 - **Checks.** `npm run lint` 0 warnings / 0 errors (62 files); `npx tsc -b`
   exit 0; `npm run build` exit 0 (entry `index-Ctusuxwa.js` 263.98 kB raw /
   **83.57 kB gzip**; largest `DashboardOverview-Dk2Vh5F0.js` 399.09 kB raw /
@@ -325,7 +335,6 @@ override is honoured).
   npx playwright test e2e/keyboard.spec.ts --project=chromium` -> **26 passed
   (2.1m)**. `E2E_LIVE_KRAKEN_LAB=1 ... live-kraken-lab.spec.ts` re-run after the
   final rebuild -> **2 passed (5.0s)**.
-- **Open in Wave 8:** short GIF not produced (no GIF encoder installed in
-  this environment); WebM video is available. Full X0/X1 rebuild remains
-  partial on mobile layout beyond Dashboard/SentinelX smoke; contrast check
-  covers semantic token pairs, not every composed page color.
+- **Open in Wave 8:** GIF produced on 2026-12-22 (see above). Full X0/X1
+  rebuild remains partial on mobile layout beyond Dashboard/SentinelX smoke;
+  contrast check covers semantic token pairs, not every composed page color.

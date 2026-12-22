@@ -51,23 +51,34 @@ Raw check output: `docs/benchmarks/5.0/raw/ui-live-check.txt`.
 Limits: desktop 1440x1000 only; no mobile/tablet capture; the empty state
 screenshots with no agents are intentional. The test used a dummy enrolled
 endpoint and did not upload a real pcap or execute decoy files on an endpoint.
-The full demo video/GIF and the rest of the Wave 8/9 demo assets remain open.
+The full walkthrough video/GIF, light theme and mobile assets were added on
+2026-12-22 (below); the earlier screenshots remain desktop 1440x1000.
 
-## Walkthrough video, light theme and mobile (2026-12-22, live w3)
+## Walkthrough video, GIF, light theme and mobile (2026-12-22, live w3)
 
-Captured against the running `aegis-w3` stack through Caddy
-(`https://aegis.local:18443/`) with headless Chromium and real login/SSO; no
-route mocks and no synthetic numbers. Data includes the live lab verification
-session (alerts, SentinelX draft proposals, UEBA alerts and enrolled agents).
+Captured against the running `aegis-w3` stack with headless Chromium and real
+login/SSO; no route mocks and no synthetic numbers. Data includes the live lab
+verification session (alerts, SentinelX draft proposals, UEBA alerts and
+enrolled agents).
 
 | File | Screen / state |
 |---|---|
-| `aegis-5.0-demo.webm` | Live walkthrough, 1440x900: login, dashboard, SentinelX, ATT&CK Coverage, Firewall, DNS, Kraken wrapper, Kraken native multi-host lab `redteam-range` start/stop, back to dashboard |
+| `aegis-5.0-demo.gif` | Inline GIF preview of the walkthrough: 19.3 s, 720x450, 5 fps, 64 colours (6.3 MB) |
+| `aegis-5.0-demo.webm` | Live walkthrough source, 1440x900 (19.3 s, 2.2 MB): login, dashboard, SentinelX, ATT&CK Coverage, Firewall, DNS, Kraken wrapper, Kraken dashboard, native multi-host lab `redteam-range` start/stop, back to dashboard |
+| `19-kraken-native-lab.png` | Kraken dashboard: Native Multi-Host Lab active with `redteam-range` (2 hosts, 4 loopback listeners); stopped after the screenshot |
 | `20-light-dashboard.png` | Light theme dashboard with live pipeline health strip (`database:healthy`, `redis:healthy`, `pipeline:healthy`, `pki:healthy`, `mtls:healthy`) |
 | `20b-light-sentinelx.png` | Light theme SentinelX page with automatic verdicts and draft proposals |
 | `21-mobile-dashboard.png` | Mobile 390x844 dashboard with the new top bar and two-column cards |
 | `21b-mobile-nav.png` | Mobile off-canvas navigation drawer open |
 | `21c-mobile-sentinelx.png` | Mobile SentinelX page after selecting it from the drawer (drawer closed) |
+
+Inline preview:
+
+![Aegis 5.0 live walkthrough](aegis-5.0-demo.gif)
+
+| Light theme | Mobile 390x844 | Kraken native lab |
+|---|---|---|
+| ![Light theme dashboard](20-light-dashboard.png) | ![Mobile dashboard](21-mobile-dashboard.png) | ![Kraken native multi-host lab](19-kraken-native-lab.png) |
 
 Recapture from `frontend/` without printing secrets:
 
@@ -76,7 +87,11 @@ E2E_BASE_URL=http://localhost:13000 E2E_EMAIL=... E2E_PASSWORD=... \
   node scripts/capture-demo-walkthrough.mjs
 ```
 
-Output: `light_theme=ok`, `mobile={"scrollWidth":390,"innerWidth":390,"sidebarRight":0,"sentinelHeading":true}`,
-`page_errors=0`. The video is WebM (Playwright recording); a short GIF was
-not produced because no GIF encoder is installed in this environment.
-Raw check: `docs/benchmarks/5.0/raw/ui-contrast.txt`, `docs/benchmarks/5.0/ui-audit.md`.
+The capture script follows the Kraken SSO popup in the same recorded page, so
+the WebM includes the native lab start/stop, and saves
+`19-kraken-native-lab.png`. Output: `light_theme=ok`,
+`mobile={"scrollWidth":390,"innerWidth":390,"sidebarRight":0,"sentinelHeading":true}`,
+`page_errors=0`. The GIF was built from the WebM with Chromium frame capture
+and Pillow (Playwright's bundled ffmpeg has no VP8 decoder or GIF muxer); no
+new dependency was added. Raw check: `docs/benchmarks/5.0/raw/ui-contrast.txt`,
+`docs/benchmarks/5.0/raw/ui-gif-demo.txt`, `docs/benchmarks/5.0/ui-audit.md`.

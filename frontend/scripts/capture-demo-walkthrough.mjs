@@ -53,20 +53,28 @@ try {
   await page.locator('#nav-kraken').click();
   await page.waitForTimeout(1200);
 
+  // Kraken opens in a popup through SSO. Capture its URL, close it after the
+  // session cookie is set, then continue in the recorded page so the video
+  // includes the native multi-host lab start/stop.
   const popupPromise = context.waitForEvent('page', { timeout: 20000 });
   await page.getByTestId('open-kraken').click();
-  const kraken = await popupPromise;
-  await kraken.waitForLoadState('domcontentloaded');
-  await kraken.locator('#native-lab-panel').waitFor({ state: 'visible', timeout: 20000 });
-  await kraken.locator('#lab-template').selectOption('redteam-range');
-  await kraken.locator('#lab-start').click();
-  await kraken.waitForFunction(() => /Lab active/i.test(document.querySelector('#lab-status')?.textContent || ''), null, { timeout: 15000 });
-  await kraken.waitForTimeout(1400);
-  await kraken.locator('#lab-stop').click();
-  await kraken.waitForFunction(() => /Lab off/i.test(document.querySelector('#lab-status')?.textContent || ''), null, { timeout: 15000 });
-  await kraken.waitForTimeout(700);
-  await kraken.close();
-  await page.locator('#nav-dashboard').click();
+  const krakenPopup = await popupPromise;
+  await krakenPopup.waitForLoadState('domcontentloaded');
+  await krakenPopup.waitForLoadState('networkidle');
+  const krakenOrigin = new URL(krakenPopup.url()).origin;
+  await krakenPopup.close();
+  await page.goto(`${krakenOrigin}/kraken/`, { waitUntil: 'domcontentloaded' });
+  await page.locator('#native-lab-panel').waitFor({ state: 'visible', timeout: 20000 });
+  await page.locator('#lab-template').selectOption('redteam-range');
+  await page.locator('#lab-start').click();
+  await page.waitForFunction(() => /Lab active/i.test(document.querySelector('#lab-status')?.textContent || ''), null, { timeout: 15000 });
+  await page.waitForTimeout(1400);
+  await page.screenshot({ path: join(demoDir, '19-kraken-native-lab.png'), fullPage: false });
+  await page.locator('#lab-stop').click();
+  await page.waitForFunction(() => /Lab off/i.test(document.querySelector('#lab-status')?.textContent || ''), null, { timeout: 15000 });
+  await page.waitForTimeout(700);
+  await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+  await page.locator('#nav-dashboard').waitFor({ state: 'visible', timeout: 20000 });
   await page.waitForTimeout(900);
 
   const video = page.video();

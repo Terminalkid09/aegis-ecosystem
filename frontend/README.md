@@ -75,6 +75,14 @@ KRAKEN_USER=... KRAKEN_PASSWORD=... \
 node frontend/scripts/capture-kraken-screenshots.mjs
 ```
 
+Live walkthrough video, light-theme and mobile screenshots (includes the Kraken
+native lab start/stop; run from `frontend/`):
+
+```bash
+E2E_BASE_URL=http://localhost:13000 E2E_EMAIL=... E2E_PASSWORD=... \
+  node scripts/capture-demo-walkthrough.mjs
+```
+
 ## Source layout
 
 | Path | Contents |
