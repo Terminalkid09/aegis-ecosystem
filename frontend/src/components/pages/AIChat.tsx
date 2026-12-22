@@ -189,7 +189,7 @@ export default function AIChat() {
                 className="h-4 w-4 accent-amber-500"
               />
               <ShieldAlert size={13} />
-              <span>Send anonymized context to {aiStatus?.provider} (cloud, explicit opt-in)</span>
+              <span>Send context to {aiStatus?.provider} (cloud, partial redaction only — explicit opt-in)</span>
             </label>
           )}
           {aiStatus?.provider === 'disabled' && (
@@ -274,7 +274,7 @@ export default function AIChat() {
                       <div className="mt-2 text-[10px] text-[hsl(var(--muted-foreground))]">
                         Context: {m.context.records} record(s) · scope {m.context.scope}
                         {m.context.truncated ? ' · truncated' : ''}
-                        {m.context.redacted ? ' · cloud-redacted' : ''}
+                        {m.context.redacted ? ' · cloud: partial redaction' : ''}
                       </div>
                     )}
                     {m.model && (

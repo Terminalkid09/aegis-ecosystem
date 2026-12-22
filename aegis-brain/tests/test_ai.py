@@ -59,5 +59,6 @@ async def test_chat_success(monkeypatch, client: AsyncClient, db_session, test_u
     r = await client.post("/api/v1/ai/chat", json={"prompt": "Hello"}, headers=headers)
     assert r.status_code == 200
     assert r.json()["answer"] == "AI Response"
-    assert r.json()["citations"] == []
+    assert r.json()["citations"][0]["ref"] == "S1"
     assert r.json()["context"]["included"] is True
+    assert r.json()["context"]["scope"] == "summary"

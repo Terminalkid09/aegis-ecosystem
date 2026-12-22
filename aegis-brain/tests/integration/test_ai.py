@@ -1,5 +1,6 @@
 from httpx import AsyncClient
 from unittest.mock import patch
+from sqlalchemy import select
 from app.database.models import AIThread, AIMessage
 
 
@@ -136,7 +137,9 @@ class TestAI:
         assert stored.citations["items"][0]["ref"] == "A1"
 
     @patch("app.services.ai_service.generate_chat_response")
-    async def test_chat_cloud_consent_error_is_409(self, mock_generate, client: AsyncClient, user_auth_headers):
+    async def test_chat_cloud_consent_error_is_409_and_persists_nothing(
+        self, mock_generate, client: AsyncClient, user_auth_headers, db_session, test_user
+    ):
         mock_generate.return_value = {
             "error": "ai_cloud_context_requires_optin",
             "message": "Explicit opt-in required",
@@ -147,3 +150,66 @@ class TestAI:
         })
         assert response.status_code == 409
         assert response.json()["detail"]["requires_cloud_consent"] is True
+        threads = (await db_session.execute(
+            select(AIThread).where(AIThread.user_id == test_user.id)
+        )).scalars().all()
+        messages = (await db_session.execute(
+            select(AIMessage).where(AIMessage.user_id == test_user.id)
+        )).scalars().all()
+        assert threads == []
+        assert messages == []
+
+    @patch("app.services.ai_service.generate_chat_response")
+    async def test_chat_provider_error_persists_nothing_and_keeps_existing_thread(
+        self, mock_generate, client: AsyncClient, user_auth_headers, db_session, test_user
+    ):
+        mock_generate.return_value = {"error": "request_exception", "message": "provider down"}
+        response = await client.post("/api/v1/ai/chat", headers=user_auth_headers, json={
+            "prompt": "New investigation",
+        })
+        assert response.status_code == 502
+        assert (await db_session.execute(
+            select(AIThread).where(AIThread.user_id == test_user.id)
+        )).scalars().all() == []
+        assert (await db_session.execute(
+            select(AIMessage).where(AIMessage.user_id == test_user.id)
+        )).scalars().all() == []
+
+        existing = AIThread(user_id=test_user.id, title="Existing")
+        db_session.add(existing)
+        await db_session.commit()
+        await db_session.refresh(existing)
+        failed = await client.post("/api/v1/ai/chat", headers=user_auth_headers, json={
+            "prompt": "Follow up", "thread_id": existing.id,
+        })
+        assert failed.status_code == 502
+        assert (await db_session.execute(
+            select(AIMessage).where(AIMessage.thread_id == existing.id)
+        )).scalars().all() == []
+
+    @patch("app.services.ai_service.generate_chat_response")
+    async def test_chat_other_users_thread_is_404_without_provider_call(
+        self, mock_generate, client: AsyncClient, user_auth_headers, db_session
+    ):
+        from app.database.models import User
+        from app.core.security import hash_password
+        other = User(
+            username="other-ai", email="other-ai@example.com",
+            password_hash=hash_password("otherpass123"), role="user", active=True,
+        )
+        db_session.add(other)
+        await db_session.commit()
+        await db_session.refresh(other)
+        foreign = AIThread(user_id=other.id, title="Private")
+        db_session.add(foreign)
+        await db_session.commit()
+        await db_session.refresh(foreign)
+
+        response = await client.post("/api/v1/ai/chat", headers=user_auth_headers, json={
+            "prompt": "Show hidden context", "thread_id": foreign.id,
+        })
+        assert response.status_code == 404
+        mock_generate.assert_not_called()
+        assert (await db_session.execute(
+            select(AIMessage).where(AIMessage.thread_id == foreign.id)
+        )).scalars().all() == []

@@ -34,6 +34,7 @@ access.
 | Backups | Operational continuity and recovery | Security | 7 days | Encrypted backup volume |
 | Kraken: attack events, IPs, attempted usernames/passwords, commands | Analysis of attacks against honeypots | Legitimate interest in security | 30 days / 5 GiB quota | Separate Kraken instance |
 | Kraken: uploaded malware samples | Technical analysis | Security; customer consent for unnecessary data | 30 days / 5 GiB quota | Separate sample archive |
+| AI Chat threads/messages (prompt, answer, citations, read-only context metadata) | On-demand SOC assistant | Security; legitimate interest / customer configuration | Until the user deletes the thread | PostgreSQL `ai_threads`, `ai_messages`; prompts stored after partial redaction only |
 
 The fields "username", IP addresses, hostname and command line can identify
 natural persons. They are therefore not "non-personal data" merely because they
@@ -75,7 +76,13 @@ and must be destroyed with the same procedure.
 - No telemetry is sent to the project.
 - Cloud AI providers are off by default and automatic enrichment is disabled;
   if the customer enables them, it must verify the provider's location and
-  guarantees.
+  guarantees. Sending non-empty context to a cloud provider requires explicit
+  per-request opt-in in AI Chat. The context is minimized to a bounded snapshot
+  of Brain data, but redaction is **partial**: IPv4 addresses, emails,
+  password/token-like `key=value` pairs and 32+ hex strings are replaced;
+  hostnames, usernames, paths, domains, IPv6 addresses, process/command lines,
+  alert descriptions and other free text are **not** removed. Do not treat
+  cloud AI as anonymous processing.
 - Optional OSINT integrations send only indicators (IP/domain), not the full
   telemetry. The customer must still assess them in its own register.
 - Backups must be stored in the jurisdiction required by the customer.

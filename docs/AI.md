@@ -77,7 +77,8 @@ bounded snapshot, not arbitrary SQL or full-history semantic search.
 There is **no direct Kraken access**: no Kraken DB connection, no Kraken API
 call and no new credential. The Kraken boundary remains the HMAC-signed
 ingest path; see [diagram 01](diagrams/01-aegis-kraken.svg) and
-[diagram 03](diagrams/03-kraken-to-aegis.svg).
+[diagram 03](diagrams/03-kraken-to-aegis.svg). The AI context and citation
+flow is in [diagram 07](diagrams/07-ai-chat-context.svg).
 
 ### Role scope
 
@@ -113,10 +114,21 @@ advisory, and the assistant has no action tools.
   `409` with
   `{"error":"ai_cloud_context_requires_optin","requires_cloud_consent":true}`
   and does not call the provider. With consent, both the question and context
-  are anonymised before sending: IPv4 addresses, emails, password/token-like
-  `key=value` pairs and 32+ hex strings are replaced with redaction markers.
+  are passed through the existing redaction filter before sending: IPv4
+  addresses, emails, password/passwd or api-key/token/secret `key=value`
+  pairs and 32+ hex strings are replaced with markers.
   The UI shows a separate amber checkbox for this consent when the resolved
-  provider is cloud and context is enabled.
+  provider is cloud and context is enabled; its label states that redaction is
+  partial, not full anonymisation.
+
+  > **Partial redaction, not anonymisation.** The filter does not remove
+  > hostnames, usernames, Windows/Unix paths, domains, IPv6 addresses, process
+  > names or command lines, alert/incident descriptions, or free-text data
+  > inside those fields. Treat cloud AI as a data export to the provider and
+  > complete a privacy assessment before enabling it; use `ollama` when the
+  > data must not leave the network. The response marker `context_redacted`
+  > and UI label `cloud: partial redaction` mean only that the listed patterns
+  > were applied.
 - **Context off**: `"include_context": false` skips context building. The
   question is still anonymised as before and cloud consent is not needed.
 - **Automatic alert enrichment** remains controlled by `AI_AUTOMATIC_ENRICH`
@@ -138,7 +150,17 @@ answer used.
 Assistant messages store `{"items": [...], "context": {...}}` in the new
 nullable `ai_messages.citations` JSON column (migration `0032`). Older rows
 return `citations: []` and `context: null`. The UI shows a Sources list and a
-compact context line (`N record(s) · scope · truncated · cloud-redacted`).
+compact context line (`N record(s) · scope · truncated · cloud: partial
+redaction`).
+
+Persistence is atomic with a successful provider response: the endpoint checks
+thread ownership before calling the provider, and creates/updates the thread
+and both messages only after the provider succeeds. A cloud-consent `409` or a
+provider/upstream `502` therefore leaves no orphan user message and no empty
+new thread. A failed follow-up on an existing thread leaves that thread
+unchanged. The provider call is bounded by the configured timeouts (Ollama 300 s,
+cloud 60 s) and chat is non-streaming; very large histories are not sent because
+only the bounded read-only snapshot and the current prompt are included.
 
 The citation list contains display metadata only (ref, kind, id, short label,
 timestamp, source, small meta, cited); raw context text is not stored in the
@@ -208,15 +230,20 @@ cd ../frontend && npm run build && npm run lint
 Unit tests cover context scope, bounded composition/truncation, citation
 marking, local raw context, cloud refusal without consent and cloud redaction
 with consent. Integration tests cover retrieval from seeded alert/incident/
-endpoint/SIEM/Kraken-ingested rows, citation persistence and the `409` consent
-path. Local run on 2026-12-21 with disposable PostgreSQL 16 + Redis 7:
-20 passed (`tests/test_ai_context.py`, `tests/integration/test_ai_context.py`,
-`tests/integration/test_ai.py`); `npm run build` and `npm run lint` passed.
-Record the actual run result in the work log; do not treat this page as a
-substitute for running the tests on your deployment.
+endpoint/SIEM/Kraken-ingested rows, citation persistence, the `409` consent
+path, ownership enforcement before the provider call, and the guarantee that a
+`409` or provider `502` creates no orphan thread/message and leaves an existing
+thread unchanged. Local run on 2026-12-22 with disposable PostgreSQL 16 +
+Redis 7: 25 passed (`tests/test_ai.py`, `tests/test_ai_context.py`,
+`tests/integration/test_ai.py`, `tests/integration/test_ai_context.py`);
+`npm run build` and `npm run lint` passed. The full Brain suite and Kraken suite
+results for this pass are recorded in `docs/PLAN_5.0/STATUS.md`. Record the
+actual run result in the work log; do not treat this page as a substitute for
+running the tests on your deployment.
 
 ## Related documents
 
 - [Architecture](ARCHITECTURE.md) · [operations](OPERATIONS.md) · [secrets](SECRETS.md)
 - [Threat model](THREAT_MODEL.md) · [privacy](PRIVACY.md)
+- [Diagram 07 — AI Chat context and citations](diagrams/07-ai-chat-context.svg)
 - [Brain README](../aegis-brain/README.md) · [console README](../frontend/README.md)
