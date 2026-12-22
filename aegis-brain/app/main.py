@@ -8,6 +8,7 @@ import uuid
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from app.core.config import settings
+from app.core.origin import same_origin as _same_origin
 from app.core.logging import get_logger, set_request_id, get_request_id
 from app.core.rate_limit import limiter
 from app.database.connection import init_db, engine
@@ -491,6 +492,7 @@ def _origin_allowed(origin: str) -> bool:
     return False
 
 
+
 @app.middleware("http")
 async def reject_legacy_client_cert_middleware(request: Request, call_next):
     # AEGIS-SEC-009 / 4.2.9: the full certificate in a header is portable and
@@ -514,7 +516,7 @@ async def csrf_origin_middleware(request: Request, call_next):
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and (
             request.cookies.get("aegis_token") or request.cookies.get("aegis_remember")):
         origin = request.headers.get("origin", "").rstrip("/")
-        if not _origin_allowed(origin):
+        if not (_origin_allowed(origin) or _same_origin(request, origin)):
             return JSONResponse(status_code=403, content={"detail": "Invalid request origin"})
     return await call_next(request)
 

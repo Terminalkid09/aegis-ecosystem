@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import log_audit
 from app.core.config import settings
+from app.core.origin import same_origin
 from app.core.deps import get_current_user
 from app.database.connection import get_db
 from app.database.models import Alert, Incident, SiemEvent, User
@@ -61,6 +62,15 @@ def _allowed_origin(request: Request) -> Optional[str]:
         return None
     default_port = 443 if scheme == "https" else 80
     origin_port = port or default_port
+    # The local console may be served on a public host:port not listed in
+    # ALLOWED_ORIGINS (e.g. http://localhost:13000 via the frontend proxy).
+    # Reflect only the request's own validated origin; cross-origin stays blocked.
+    if same_origin(request, raw):
+        host = origin.hostname.lower()
+        if ":" in host:
+            host = f"[{host}]"
+        netloc = host if port in (None, default_port) else f"{host}:{port}"
+        return f"{scheme}://{netloc}"
     for item in (settings.ALLOWED_ORIGINS or "").split(","):
         item = item.strip().rstrip("/")
         if not item:
