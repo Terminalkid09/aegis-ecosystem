@@ -13,7 +13,7 @@ The diagrams share one presentation, not the draw.io defaults:
   Brain, emerald = persisted data, rose = Kraken, amber = external/optional);
 - a document header with **DOC ID, version, date and owner**;
 - a source footer and a one-line legend on every page;
-- one canvas size (1600 × 1000) so the six pages read as a series;
+- one canvas size (1600 × 1000) so the eight pages read as a series;
 - no vendor logos, screenshots, credentials or decorative clip art.
 
 The version string and document IDs live in `scripts/generate_diagrams.py`.
@@ -99,16 +99,42 @@ nftables ruleset and the Kubernetes pod network.
 [Editable source](./06-firewall-dns-policy.drawio) · [SVG](./06-firewall-dns-policy.svg) ·
 [PNG fallback](./06-firewall-dns-policy.png)
 
+### 7. AI Chat — read-only context, providers and citations
+
+![AI Chat context and citations](./07-ai-chat-context.svg)
+
+**Question:** what data can the AI assistant read, where does it go, when is
+cloud opt-in required and how are citations stored? **Deliberately not shown:**
+exact SQL queries, HTTP payload bodies, provider API keys, full prompt text
+storage and every redaction regex detail.
+
+[Editable source](./07-ai-chat-context.drawio) · [SVG](./07-ai-chat-context.svg) ·
+[PNG fallback](./07-ai-chat-context.png)
+
+### 8. Go agent re-point — signed, two-person Brain move
+
+![Signed Go agent re-point](./08-agent-repoint.svg)
+
+**Question:** how does an enrolled Go agent move to a new Brain without a silent
+redirect or a credential in the signed payload? **Deliberately not shown:**
+the full canonical test body, host ACL/ACL tools for MDM delivery, local
+rollback file internals and per-agent fleet automation scripts.
+
+[Editable source](./08-agent-repoint.drawio) · [SVG](./08-agent-repoint.svg) ·
+[PNG fallback](./08-agent-repoint.png)
+
 ## Inventory
 
 | Diagram | Source | Question | Embedded in | Last re-export |
 |---|---|---|---|---|
-| 01 Aegis + Kraken | `01-aegis-kraken.drawio` | Components and the single Kraken → Aegis channel | `docs/ARCHITECTURE.md`, this gallery | 2026-12-21 |
-| 02 Kraken standalone | `02-kraken-standalone.drawio` | Upload → static/detonated report without Aegis | `docs/ARCHITECTURE.md`, this gallery | 2026-12-21 |
-| 03 Kraken → Aegis | `03-kraken-to-aegis.drawio` | Signed event delivery with Brain down | `docs/ARCHITECTURE.md`, this gallery | 2026-12-21 |
-| 04 Command queue | `04-command-queue.drawio` | Enqueue → ack, crash before ack | `docs/ARCHITECTURE.md`, this gallery | 2026-12-21 |
-| 05 Deployment monitoring | `05-deployment-monitoring.drawio` | Agent/monitoring/VPN/Kubernetes/CAPEv2 connections | `docs/ARCHITECTURE.md`, `docs/MONITORING.md`, this gallery | 2026-12-21 |
-| 06 Firewall and DNS policy | `06-firewall-dns-policy.drawio` | Approval, delivery, device ack, direct providers and TTL rollback | `docs/ARCHITECTURE.md`, `docs/benchmarks/5.0/network-policy.md`, this gallery | 2026-12-21 |
+| 01 Aegis + Kraken | `01-aegis-kraken.drawio` | Components and the single Kraken → Aegis channel | `docs/ARCHITECTURE.md`, this gallery | 2026-12-22 |
+| 02 Kraken standalone | `02-kraken-standalone.drawio` | Upload → static/detonated report without Aegis | `docs/ARCHITECTURE.md`, this gallery | 2026-12-22 |
+| 03 Kraken → Aegis | `03-kraken-to-aegis.drawio` | Signed event delivery with Brain down | `docs/ARCHITECTURE.md`, this gallery | 2026-12-22 |
+| 04 Command queue | `04-command-queue.drawio` | Enqueue → ack, crash before ack | `docs/ARCHITECTURE.md`, this gallery | 2026-12-22 |
+| 05 Deployment monitoring | `05-deployment-monitoring.drawio` | Agent/monitoring/VPN/Kubernetes/CAPEv2 connections | `docs/ARCHITECTURE.md`, `docs/MONITORING.md`, this gallery | 2026-12-22 |
+| 06 Firewall and DNS policy | `06-firewall-dns-policy.drawio` | Approval, delivery, device ack, direct providers and TTL rollback | `docs/ARCHITECTURE.md`, `docs/benchmarks/5.0/network-policy.md`, this gallery | 2026-12-22 |
+| 07 AI Chat context | `07-ai-chat-context.drawio` | Read-only snapshot, provider route, partial cloud redaction, citations | `docs/AI.md`, this gallery | 2026-12-22 |
+| 08 Agent re-point | `08-agent-repoint.drawio` | Two-person signed move, verification, restart, host-bound re-enrollment | `docs/AGENT_REPOINT.md`, this gallery | 2026-12-22 |
 
 No diagram contains a measured number; the only numbers are document IDs and
 the date/version header. Any future number must come from a file in
@@ -155,7 +181,10 @@ applier), WS-N (policy path) and WS-K (lab) changed the system in 5.0. Diagram
 Brain/Kraken, VPN/TLS UI access, optional company monitoring, Kubernetes chart
 scope and external CAPEv2). Diagram 06 adds the firewall/DNS policy path:
 approval, command delivery to the device applier, direct providers and TTL
-rollback. All sources and exports were regenerated on 2026-12-21 from
+rollback. Diagram 07 adds the AI Chat bounded read-only context, provider
+choice, partial cloud-redaction limit and citation persistence. Diagram 08
+adds the signed two-person Go agent re-point and host-bound re-enrollment.
+All sources and exports were regenerated on 2026-12-22 from
 `scripts/generate_diagrams.py`; the generator no longer emits the legacy Link
 edge or note (the removed 4.3 gateway). Flow capture internals and the
 multi-host Kraken lab (design-only) remain deliberately not drawn and are

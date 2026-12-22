@@ -137,6 +137,32 @@ provider credentials, the full nftables ruleset and the Kubernetes pod network.
 
 Source: [`diagrams/06-firewall-dns-policy.drawio`](diagrams/06-firewall-dns-policy.drawio).
 
+### Diagram 7 — AI Chat context, providers and citations
+
+![AI Chat context and citations](diagrams/07-ai-chat-context.svg)
+
+**Question:** what read-only data can the assistant see, which provider gets
+it, when is cloud opt-in required, what does partial redaction cover and how
+are citations stored?
+
+**Deliberately not shown:** exact SQL queries, provider API keys, full prompt
+bodies and every redaction regex detail. See [AI.md](AI.md) for the rules.
+
+Source: [`diagrams/07-ai-chat-context.drawio`](diagrams/07-ai-chat-context.drawio).
+
+### Diagram 8 — Go agent re-point
+
+![Signed Go agent re-point](diagrams/08-agent-repoint.svg)
+
+**Question:** how does an enrolled Go agent move to a new Brain with a
+two-person signed command and a host-bound re-enrollment token?
+
+**Deliberately not shown:** the full canonical payload text, MDM delivery ACLs,
+local rollback file internals and per-agent fleet automation scripts. See
+[AGENT_REPOINT.md](AGENT_REPOINT.md) for the runbook.
+
+Source: [`diagrams/08-agent-repoint.drawio`](diagrams/08-agent-repoint.drawio).
+
 ## 4. Data and event contracts
 
 - Event schema: [`EVENT_SCHEMA_V2.md`](EVENT_SCHEMA_V2.md) (frozen; additions
