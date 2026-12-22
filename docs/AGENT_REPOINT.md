@@ -29,6 +29,25 @@ not `aegisctl` (which manages servers only).
   re-pointing any endpoint. Re-point is for a real URL/tenant change (new
   domain, cloud region, M&A tenant, on-prem to cloud), not for routine HA.
 
+## How easy is changing Brain?
+
+Short answer: **routine Brain changes should not use re-point at all**; use a
+stable DNS name/load balancer in front of Brain. With that, pointing endpoints
+to a new Brain deployment is an infrastructure/DNS change, not an agent change.
+
+When the endpoint's Brain URL really must change, the signed flow is
+**mechanical but not one-click**: per host you need a second admin, a host-bound
+single-use enrollment token created on the target Brain and delivered through
+MDM/secret manager, an API request plus approval, and a service restart within
+the 60-minute command window. There is no fleet batch UI or `aegisctl` endpoint
+command in this release; the API is per-agent (`POST /api/v1/deploy/repoint/requests`)
+and MDM does the token/restart part. This is deliberate: it is a high-impact,
+four-eyes operation, not an env-var edit. For a large migration, pilot one ring,
+then automate the same API calls per agent with your existing fleet tooling and
+track staged/failed status through `GET /api/v1/deploy/repoint/requests`.
+A bulk operator wrapper/UI remains possible future work; it does not change the
+signature/four-eyes/token/restart requirements.
+
 ## Why pinning works
 
 `aegis-agent/internal/identity/token.go` stores `server_url` in the identity
@@ -101,8 +120,11 @@ curl -fsS -X POST "https://new.example.com/api/v1/deploy/token" \
 
 The old Brain must have `PUBLIC_BASE_URL` set to the URL agents actually use
 (or the LB URL), because the signed command binds `current_brain_url` to the
-agent's pin. `PUBLIC_BASE_URL` is normalized to `https://host/api/v1`; origin,
-query strings and HTTP are rejected.
+agent's pin. `PUBLIC_BASE_URL` and `new_brain_url` are normalized to an HTTPS
+API base: an origin becomes `https://host/api/v1`; a custom deployment prefix
+is accepted only if its path ends with `/api/v1` (for example
+`https://host/edge/api/v1`). HTTP, arbitrary non-API paths, query strings,
+credentials in the URL and fragments are rejected.
 
 ```bash
 curl -fsS -X POST "https://old.example.com/api/v1/deploy/repoint/requests" \
@@ -168,7 +190,10 @@ The command envelope delivered to the agent is:
 ```
 
 The command queue is at-least-once; staging is idempotent for the same signed
-payload and a strictly newer signed payload can replace an older pending one.
+payload and a payload with a strictly newer `issued_at` can replace an older
+pending one (a different payload with the same `issued_at` is rejected).
+Creation locks the agent row and approve/queue/cancel/ack lock the request row,
+so concurrent admins cannot create duplicate active requests or double-approve.
 The signed payload contains no enrollment token or credential.
 
 ### 4. Agent verifies and stages
@@ -251,24 +276,28 @@ flow and is an MDM/OS change-control event; use it only for recovery.
 ## Limits and verification
 
 - Implemented and locally tested: Brain API/signing/audit/ack and Go
-  signature/stage/apply/rollback/state persistence. Local run on 2026-12-21:
-  `go test ./...` and `go build ./cmd/aegis-agent` passed; `tests/integration/test_repoint.py`
-  passed (3 tests) against disposable PostgreSQL 16 + Redis 7. Not yet
-  exercised on a live multi-host tenant or through Intune/GPO in this pass;
-  fleet rollout and exclusion handling stay operator evidence.
+  signature/stage/apply/rollback/state persistence. Local run on 2026-12-22:
+  `go test ./...` and `go build ./cmd/aegis-agent` passed, including the
+  same-`issued_at` replacement rejection; `tests/integration/test_repoint.py`
+  plus `tests/test_repoint_locking.py` passed (6 tests) against disposable
+  PostgreSQL 16 + Redis 7, including URL path validation and row-lock
+  assertions for create/approve/queue/cancel/ack. Not yet exercised on a live
+  multi-host tenant or through Intune/GPO in this pass; fleet rollout and
+  exclusion handling stay operator evidence.
 - Verification commands:
 
 ```bash
 cd aegis-agent
-go test ./internal/repoint ./internal/agent ./internal/config ./internal/transport
+go test ./... && go build ./cmd/aegis-agent
 
 cd ../aegis-brain
 env -u AEGIS_ENROLL_TOKEN_FILE REQUIRE_INTEGRATION=1 \
-  python -m pytest tests/integration/test_repoint.py -q
+  python -m pytest tests/integration/test_repoint.py tests/test_repoint_locking.py -q
 ```
 
 - Apply migration `0033` on the old Brain before using the endpoints
   (`alembic upgrade head`).
+- Diagram: [08 — signed Brain re-point](diagrams/08-agent-repoint.svg).
 - Related: [OPERATIONS §1b](OPERATIONS.md#1b-enrollment-token-and-host-services),
   [PACKAGING](PACKAGING.md), [MDM contract](../deploy/mdm/README.md),
   [AEGISCTL_CLI](AEGISCTL_CLI.md), [ARCHITECTURE](ARCHITECTURE.md).

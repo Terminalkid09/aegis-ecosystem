@@ -133,6 +133,14 @@ func TestStageIsIdempotentAndReplacesWithNewer(t *testing.T) {
 		t.Fatal("older payload replaced newer staged payload")
 	}
 
+	sameIssued := testPayload(now)
+	sameIssued.Nonce = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	sameIssued.ExpiresAt = now.Add(45 * time.Minute).UTC().Format(time.RFC3339)
+	msgSame, sigSame := signed(t, priv, sameIssued)
+	if _, err := Stage(dir, msgSame, sigSame, now); err == nil {
+		t.Fatal("different payload with the same issued_at replaced the pending payload")
+	}
+
 	newer := testPayload(now.Add(10 * time.Second))
 	newer.Nonce = "fedcba9876543210fedcba9876543210"
 	msgNew, sigNew := signed(t, priv, newer)

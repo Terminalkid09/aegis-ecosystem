@@ -823,7 +823,7 @@ async def ack_agent_command(
                 select(AgentRepointRequest).where(
                     AgentRepointRequest.agent_id == str(agent.agent_id),
                     AgentRepointRequest.status == "queued",
-                ).order_by(AgentRepointRequest.id.desc()).limit(1)
+                ).order_by(AgentRepointRequest.id.desc()).limit(1).with_for_update()
             )).scalars().first()
             if row:
                 row.status = "staged" if (payload.status or "").lower() == "ok" else "failed"

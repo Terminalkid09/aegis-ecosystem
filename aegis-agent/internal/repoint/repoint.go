@@ -352,8 +352,8 @@ func Stage(baseDir, raw, signatureHex string, now time.Time) (bool, error) {
 		}
 		newIssued, _ := time.Parse(time.RFC3339, incoming.IssuedAt)
 		oldIssued, _ := time.Parse(time.RFC3339, old.IssuedAt)
-		if newIssued.Before(oldIssued) {
-			return false, fmt.Errorf("esiste gia' un repoint piu' recente in attesa")
+		if !newIssued.After(oldIssued) {
+			return false, fmt.Errorf("esiste gia' un repoint con issued_at uguale o piu' recente in attesa")
 		}
 		if incoming.Nonce == old.Nonce {
 			return false, fmt.Errorf("nonce repoint in conflitto")

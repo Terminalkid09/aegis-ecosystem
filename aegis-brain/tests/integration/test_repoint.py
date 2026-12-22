@@ -298,5 +298,11 @@ def test_canonical_message_contract():
     )
     assert repoint_api.normalize_brain_api_url("https://new.example.com") == "https://new.example.com/api/v1"
     assert repoint_api.normalize_brain_api_url("https://new.example.com/api/v1/") == "https://new.example.com/api/v1"
-    with pytest.raises(ValueError):
-        repoint_api.normalize_brain_api_url("http://new.example.com")
+    assert repoint_api.normalize_brain_api_url("https://new.example.com/edge/api/v1") == "https://new.example.com/edge/api/v1"
+    for bad in (
+        "http://new.example.com",
+        "https://new.example.com/not-an-api",
+        "https://new.example.com/api/v1/extra",
+    ):
+        with pytest.raises(ValueError):
+            repoint_api.normalize_brain_api_url(bad)

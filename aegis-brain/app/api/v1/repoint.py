@@ -85,6 +85,8 @@ def normalize_brain_api_url(raw: str) -> str:
     path = (parts.path or "").rstrip("/")
     if not path:
         path = "/api/v1"
+    elif path != "/api/v1" and not path.endswith("/api/v1"):
+        raise ValueError("Brain URL path must be /api/v1 or end with /api/v1")
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, "", ""))
 
 
@@ -196,15 +198,32 @@ async def _is_revoked(db: AsyncSession, agent_uuid: uuid.UUID) -> bool:
     return row is not None
 
 
-async def _load_agent(db: AsyncSession, raw_agent_id: str) -> Agent:
+async def _load_agent(db: AsyncSession, raw_agent_id: str, *, for_update: bool = False) -> Agent:
     try:
         agent_uuid = uuid.UUID(str(raw_agent_id))
     except (ValueError, AttributeError) as exc:
         raise HTTPException(status_code=400, detail="Invalid agent_id format") from exc
-    agent = await db.get(Agent, agent_uuid)
+    if for_update:
+        agent = (await db.execute(
+            select(Agent).where(Agent.agent_id == agent_uuid).with_for_update()
+        )).scalars().first()
+    else:
+        agent = await db.get(Agent, agent_uuid)
     if not agent:
         raise HTTPException(status_code=404, detail="Agent not found")
     return agent
+
+
+async def _load_request_for_update(db: AsyncSession, request_id: int) -> AgentRepointRequest:
+    """Serialize approve/queue/cancel so two admins cannot race the same request."""
+    row = (await db.execute(
+        select(AgentRepointRequest)
+        .where(AgentRepointRequest.id == request_id)
+        .with_for_update()
+    )).scalars().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Repoint request not found")
+    return row
 
 
 class RepointRequestCreate(BaseModel):
@@ -242,7 +261,9 @@ async def create_repoint_request(
     db: AsyncSession = Depends(get_db),
     user=Depends(require_roles("admin")),
 ):
-    agent = await _load_agent(db, payload.agent_id)
+    # Lock the agent row so concurrent creates for the same agent serialize and
+    # cannot both pass the active-request check.
+    agent = await _load_agent(db, payload.agent_id, for_update=True)
     agent_uuid = agent.agent_id
     if await _is_revoked(db, agent_uuid):
         raise HTTPException(status_code=409, detail="Revoked agent cannot be re-pointed")
@@ -260,7 +281,7 @@ async def create_repoint_request(
         select(AgentRepointRequest).where(
             AgentRepointRequest.agent_id == str(agent_uuid),
             AgentRepointRequest.status.in_(ACTIVE_STATUSES),
-        ).order_by(AgentRepointRequest.id.desc()).limit(10)
+        ).order_by(AgentRepointRequest.id.desc())
     )).scalars().all()
     for row in existing:
         if row.status in ("pending", "approved", "queued"):
@@ -327,9 +348,7 @@ async def approve_repoint_request(
     db: AsyncSession = Depends(get_db),
     user=Depends(require_roles("admin")),
 ):
-    row = await db.get(AgentRepointRequest, request_id)
-    if not row:
-        raise HTTPException(status_code=404, detail="Repoint request not found")
+    row = await _load_request_for_update(db, request_id)
     if row.status != "pending":
         raise HTTPException(status_code=409, detail=f"Repoint request is not pending (status={row.status})")
     now = _now()
@@ -437,9 +456,7 @@ async def queue_repoint_request(
     db: AsyncSession = Depends(get_db),
     user=Depends(require_roles("admin")),
 ):
-    row = await db.get(AgentRepointRequest, request_id)
-    if not row:
-        raise HTTPException(status_code=404, detail="Repoint request not found")
+    row = await _load_request_for_update(db, request_id)
     if row.status != "approved":
         raise HTTPException(status_code=409, detail=f"Repoint request is not awaiting queue (status={row.status})")
     now = _now()
@@ -470,9 +487,7 @@ async def cancel_repoint_request(
     db: AsyncSession = Depends(get_db),
     user=Depends(require_roles("admin")),
 ):
-    row = await db.get(AgentRepointRequest, request_id)
-    if not row:
-        raise HTTPException(status_code=404, detail="Repoint request not found")
+    row = await _load_request_for_update(db, request_id)
     if row.status not in ("pending", "approved"):
         raise HTTPException(
             status_code=409,
