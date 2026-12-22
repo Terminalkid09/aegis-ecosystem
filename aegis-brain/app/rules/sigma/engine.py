@@ -25,7 +25,8 @@ _PRODUCT_SOURCES = {
     "proxy": {"web", "squid", "nginx"},
     "firewall": {"firewall", "pfsense", "pfirewall", "iptables"},
     "aegis": {"json", "syslog", "windows_event", "zeek", "suricata", "web",
-              "firewall", "pfsense", "pfirewall", "iptables", "nginx", "squid"},
+              "firewall", "pfsense", "pfirewall", "iptables", "nginx", "squid",
+              "flow"},
     "kraken": {"kraken"},
 }
 
@@ -72,6 +73,7 @@ _NETWORK_SERVICE_HINTS = {
     "ssh": {"auth", "ssh"},
     "alert": {"alert", "ids_notice"},
     "notice": {"ids_notice"},
+    "flow": {"network_flow"},
 }
 
 

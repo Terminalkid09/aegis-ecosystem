@@ -53,7 +53,7 @@ export default function AttackCoverage() {
             <ShieldCheck className="text-emerald-400" /> ATT&amp;CK Coverage
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
-            The matrix is generated from the same Sigma, correlation and built-in engines that create alerts.
+            The matrix is generated from the same Sigma, correlation, SentinelX and built-in engines that create alerts.
             Missing techniques stay visible.
             <span className="ml-2 text-[11px]">↑/↓ select a technique · Enter opens its rules · Esc closes</span>
           </p>

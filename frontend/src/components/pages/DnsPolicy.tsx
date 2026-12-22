@@ -5,7 +5,7 @@ import { dnsAPI, type FlowRecord, type PolicyRule } from '@/services/api'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { useAppStore } from '@/store/appStore'
 import { errorDetail } from '@/lib/policy'
-import { ObservedFlowsCard, PageMessage, RuleListSection } from './policyShared'
+import { NetworkCoverageCard, ObservedFlowsCard, PageMessage, RuleListSection } from './policyShared'
 
 type DnsForm = {
   action: 'sinkhole' | 'block'
@@ -240,6 +240,8 @@ export default function DnsPolicy() {
         onMessage={setMsg}
         emptyText="No DNS rules yet. Propose one above."
       />
+
+      <NetworkCoverageCard mode="dns" />
 
       <ObservedFlowsCard
         mode="dns"

@@ -1,0 +1,38 @@
+title: Flow To Non-Standard Command And Control Port
+id: 9a6c2e14-7f5b-4d38-a1e9-3b8c5d2f6a17
+status: experimental
+description: |
+  Connessioni verso porte non standard associate a botnet, reverse shell e C2
+  (4444, 1337, 31337, 6667, 9001...) viste nei NETWORK_FLOW degli endpoint.
+  Non prova un attacco da sola: è il segnale di rete che chiede triage.
+references:
+  - https://attack.mitre.org/techniques/T1571/
+author: Aegis Sigma bundle
+date: 2026/12/22
+logsource:
+  product: aegis
+  service: flow
+detection:
+  selection_event:
+    event_type: 'network_flow'
+  selection_ports:
+    dst_port:
+      - 4444
+      - 4445
+      - 1337
+      - 31337
+      - 6667
+      - 6697
+      - 9001
+  condition: selection_event and selection_ports
+fields:
+  - src_ip
+  - dst_ip
+  - dst_port
+  - owner_process
+falsepositives:
+  - Applicazioni interne o giochi che usano porte alte non standard
+level: medium
+tags:
+  - attack.command_and_control
+  - attack.t1571

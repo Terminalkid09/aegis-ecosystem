@@ -5,7 +5,7 @@ import { firewallAPI, type FirewallTarget, type FlowRecord, type PolicyRule } fr
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { useAppStore } from '@/store/appStore'
 import { errorDetail, parsePorts } from '@/lib/policy'
-import { ObservedFlowsCard, PageMessage, RuleListSection } from './policyShared'
+import { NetworkCoverageCard, ObservedFlowsCard, PageMessage, RuleListSection } from './policyShared'
 
 const ACTIONS = ['block', 'allow'] as const
 const SELECTORS = ['ip', 'cidr', 'asn'] as const
@@ -442,6 +442,8 @@ export default function FirewallPolicy() {
         onMessage={setMsg}
         emptyText="No firewall rules yet. Propose one above."
       />
+
+      <NetworkCoverageCard mode="firewall" />
 
       <ObservedFlowsCard
         mode="firewall"

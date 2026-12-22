@@ -374,9 +374,40 @@ export const siemAPI = {
 }
 
 // ─── Detection coverage and governed suppressions ───────────────────────────
+export interface NetworkCoverageRule {
+  id: string
+  title: string
+  engine: string
+  severity?: string | null
+  mitre: { id: string; name: string }[]
+}
+
+export interface NetworkCoverageCapability {
+  id: string
+  available: boolean
+  label: string
+  detail: string
+}
+
+export interface NetworkCoverageSection {
+  rules: NetworkCoverageRule[]
+  rule_count: number
+  techniques: { id: string; name: string }[]
+  capabilities: NetworkCoverageCapability[]
+}
+
+export interface NetworkCoverageResponse {
+  firewall: NetworkCoverageSection
+  dns: NetworkCoverageSection
+  formats: Record<string, string[]>
+  engines: Record<string, number>
+  generated_from: string
+}
+
 export const detectionsAPI = {
   coverage: (platform?: string) =>
     apiClient.get('/detections/coverage', { params: platform ? { platform } : {} }),
+  networkCoverage: () => apiClient.get<NetworkCoverageResponse>('/detections/network-coverage'),
 }
 
 export const suppressionsAPI = {

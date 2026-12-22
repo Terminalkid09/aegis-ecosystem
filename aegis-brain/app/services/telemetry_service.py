@@ -903,6 +903,12 @@ async def process_telemetry(
             await observe_flow(db, agent_id, data)
         except Exception:
             logger.exception("SentinelX flow evaluation failed for %s", agent_id)
+        try:
+            from app.services.flow_detections import evaluate_flow
+
+            created_alerts.extend(await evaluate_flow(db, agent_id, data))
+        except Exception:
+            logger.exception("Flow Sigma/correlation evaluation failed for %s", agent_id)
 
     # 5. Tag comportamentali dell'endpoint e anomalie del sensore host
     def _looks_like_ip(value: str) -> bool:

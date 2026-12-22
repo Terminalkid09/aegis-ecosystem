@@ -175,6 +175,12 @@ class RedisConsumer:
             await observe_flow(db, agent_id_uuid, event.model_dump())
         except Exception:
             logger.exception("SentinelX flow evaluation failed for %s", event.agent_id)
+        try:
+            from app.services.flow_detections import evaluate_flow
+
+            await evaluate_flow(db, agent_id_uuid, event.model_dump())
+        except Exception:
+            logger.exception("Flow Sigma/correlation evaluation failed for %s", event.agent_id)
 
     async def _process_file_event(self, db, event: EventSchema):
         """FILE_MODIFIED (FIM) e YARA_MATCH: delega al servizio condiviso.

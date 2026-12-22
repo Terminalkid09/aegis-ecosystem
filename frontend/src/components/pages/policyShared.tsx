@@ -4,7 +4,7 @@ import {
   AlertTriangle, CheckCircle2, FileText, Loader2, Play, RefreshCw,
   RotateCcw, ShieldAlert, X,
 } from 'lucide-react'
-import { flowsAPI, type FlowRecord, type PolicyDevice, type PolicyRule } from '@/services/api'
+import { detectionsAPI, flowsAPI, type FlowRecord, type PolicyDevice, type PolicyRule } from '@/services/api'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { useRovingList } from '@/hooks/useRovingList'
 import { DEVICE_BADGE, STATE_BADGE, errorDetail, matchSummary, targetLabel } from '@/lib/policy'
@@ -379,6 +379,95 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
       <div className="border-t border-[hsl(var(--border))] px-3 py-2 text-[11px] text-muted-foreground">
         {visible.length} records shown (limit 100). Flows are metadata only: no payload, no TLS content.
       </div>
+    </div>
+  )
+}
+
+export function NetworkCoverageCard({ mode }: { mode: 'firewall' | 'dns' }) {
+  const coverageQuery = useQuery({
+    queryKey: ['network-coverage'],
+    queryFn: () => detectionsAPI.networkCoverage().then(r => r.data),
+    refetchInterval: 30000,
+  })
+  const section = coverageQuery.data?.[mode]
+  const activeCapabilities = (section?.capabilities ?? []).filter(cap => cap.available).length
+
+  return (
+    <div data-testid={`${mode}-coverage`} className="card p-5 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="font-semibold">
+            {mode === 'firewall' ? 'Firewall detection coverage' : 'DNS detection coverage'}
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Rules generated from the live Sigma, correlation and SentinelX engines, applied to ingested
+            {mode === 'firewall' ? ' firewall logs' : ' DNS logs'} and agent NETWORK_FLOW metadata.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={() => coverageQuery.refetch()}
+          disabled={coverageQuery.isFetching}
+          aria-label={`Refresh ${mode} coverage`}
+        >
+          <RefreshCw size={12} className={coverageQuery.isFetching ? 'animate-spin' : undefined} aria-hidden="true" /> Refresh
+        </button>
+      </div>
+
+      {coverageQuery.isLoading ? (
+        <p role="status" className="text-xs text-muted-foreground">Loading detection coverage…</p>
+      ) : coverageQuery.isError || !section ? (
+        <p role="alert" className="text-xs severity-text-critical">Detection coverage is unavailable.</p>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-2 text-[11px]">
+            <span className="badge severity-badge-low">{section.rule_count} detection rules</span>
+            <span className="badge severity-badge-low">{section.techniques.length} MITRE techniques</span>
+            <span className="badge severity-badge-low">{activeCapabilities}/{section.capabilities.length} capabilities active</span>
+          </div>
+          <div className="grid lg:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <h3 className="text-[11px] uppercase tracking-widest text-muted-foreground">Detection rules</h3>
+              <ul data-testid={`${mode}-coverage-rules`} className="space-y-1.5">
+                {section.rules.map(rule => (
+                  <li key={`${rule.engine}-${rule.id}`} className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-foreground">{rule.title}</span>
+                      <span className="text-[9px] uppercase font-bold text-muted-foreground shrink-0">{rule.engine}</span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+                      <span className="font-mono">{rule.id}</span>
+                      {rule.mitre.map(tech => (
+                        <span key={tech.id} className="font-mono text-cyan-400" title={tech.name}>{tech.id}</span>
+                      ))}
+                      {rule.severity && <span className="uppercase">{rule.severity}</span>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="space-y-2">
+              <h3 className="text-[11px] uppercase tracking-widest text-muted-foreground">Capabilities</h3>
+              <ul data-testid={`${mode}-coverage-capabilities`} className="space-y-1.5">
+                {section.capabilities.map(cap => (
+                  <li key={cap.id} className="rounded-lg border border-[hsl(var(--border))] p-2">
+                    <div className="flex items-start gap-2">
+                      {cap.available
+                        ? <CheckCircle2 size={13} className="text-emerald-400 mt-0.5 shrink-0" aria-hidden="true" />
+                        : <AlertTriangle size={13} className="text-yellow-400 mt-0.5 shrink-0" aria-hidden="true" />}
+                      <div className="min-w-0">
+                        <p className="text-xs text-foreground">{cap.label}</p>
+                        <p className="text-[10px] text-muted-foreground">{cap.detail}</p>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   )
 }
