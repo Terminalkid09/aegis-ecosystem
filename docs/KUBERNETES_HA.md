@@ -78,6 +78,65 @@ stateless; the Brain uses shared PostgreSQL and Redis. Session/JWT and PKI
 settings must match `brain.publicBaseUrl`, `brain.allowedOrigins` and
 `secrets.existingSecret`.
 
+### Database topology: one shared DB, not one per pod
+
+All Brain replicas connect to **one logical PostgreSQL database** (one external
+DB/service or one bundled DB for local tests), with one Redis for shared state.
+A per-pod database is not supported and would split users, alerts, incidents,
+repoint requests and audit data. The chart's bundled PostgreSQL/Redis are
+single-replica Deployments for local/test clusters only (with `emptyDir` when
+persistence is disabled); `values-ha.yaml` disables them and requires external
+URLs. In production use a managed or operator-run PostgreSQL service (with
+backup/PITR and, when needed, a read replica for read-only reporting) and a
+managed Redis/Sentinel. The single database is therefore a **shared dependency
+and potential bottleneck**; it must be sized and monitored as such:
+
+- Every Brain pod opens its own SQLAlchemy pool. Size `pool_size` + overflow ×
+  replica count below PostgreSQL `max_connections`; put PgBouncer (transaction
+  pooling) in front when autoscaling beyond a few replicas. Use a connection
+  budget per pod and check `aegis_http_request_seconds` and DB connection
+  saturation.
+- Keep heavy writes bounded: SIEM events use monthly partitions; tenant-wide
+  alert/incident queries need their existing indexes; long analytics/reporting
+  queries should use a read replica, which is an operator-managed database
+  concern (Brain does not route reads automatically).
+- Migrations run `alembic upgrade head` on every pod at startup, serialized by a
+  session-scoped PostgreSQL advisory lock. For large tables use expand/contract
+  migrations and run the migration as a one-off Job/pre-deploy step before
+  rolling replicas so startup does not hold the schema change. Back up and test
+  restore before upgrades.
+- Redis is also shared (rate limits, JWT blacklist, dedup, command queues,
+  retention lease); losing it fails closed for rate limits and affects commands,
+  so use persistence/HA appropriate to the deployment.
+
+No multi-replica throughput or PgBouncer benchmark was run in this pass; treat
+capacity numbers as deployment evidence that must be measured on the target
+host/cluster, not as a guarantee.
+
+### Shared Brain state volumes
+
+The chart mounts `/app/pki`, `/app/artifacts` and `/app/dnsmasq-policy` from
+`emptyDir` by default (per-pod). That is safe for a single replica/local test,
+but **not** for production multi-replica: PKI bootstrap/signing keys, revocation
+list, OTA/deploy artifacts and dnsmasq policy would diverge between pods. For
+HA set shared ReadWriteMany PVCs (or storage provided by a CSI driver):
+
+```yaml
+brain:
+  pki:
+    existingClaim: aegis-pki-rwx
+  artifacts:
+    existingClaim: aegis-artifacts-rwx
+  dnsmasq:
+    existingClaim: aegis-dnsmasq-rwx
+```
+
+Populate the PKI volume from the same bootstrap/backup and keep it writable so
+revocation reconciliation can update the shared list. The kind failover demo
+leaves these claims empty and therefore proves control-plane health/failover
+only, not signing/OTA/revocation coherence. Brain readiness uses
+`/health/ready` (DB/Redis checks); liveness uses `/health/live`.
+
 Go endpoint agents are configured with `BRAIN_URL` pointing at the Ingress or
 Service URL. They send telemetry to Brain, not metrics to Prometheus. Prometheus
 scrapes Brain's `/metrics`; in Kubernetes, scrape every pod through your
@@ -118,3 +177,10 @@ helm package charts/aegis -d dist
 
 The release bundle script packages the chart without requiring Helm on the
 build host and records it in `RELEASE_MANIFEST.json` and `SHA256SUMS.txt`.
+
+Local check on 2026-12-22 (Helm 3.16.2 in a disposable container): `helm lint
+charts/aegis` passed and `helm template` with `values-ha.yaml` rendered the
+expected `/health/ready` readiness probe and, when the three existing claims
+are set, three `persistentVolumeClaim` volumes for PKI, artifacts and dnsmasq.
+The 3-node kind failover demo and real shared-storage drill were not run in
+this pass.

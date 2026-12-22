@@ -77,7 +77,7 @@ spec:
               mountPath: /tmp
           readinessProbe:
             httpGet:
-              path: /health/live
+              path: /health/ready
               port: http
             initialDelaySeconds: 15
             periodSeconds: 10
@@ -95,10 +95,25 @@ spec:
             {{- toYaml .Values.brain.resources | nindent 12 }}
       volumes:
         - name: pki
+          {{- if .Values.brain.pki.existingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.brain.pki.existingClaim | quote }}
+          {{- else }}
           emptyDir: {}
+          {{- end }}
         - name: artifacts
+          {{- if .Values.brain.artifacts.existingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.brain.artifacts.existingClaim | quote }}
+          {{- else }}
           emptyDir: {}
+          {{- end }}
         - name: dnsmasq
+          {{- if .Values.brain.dnsmasq.existingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.brain.dnsmasq.existingClaim | quote }}
+          {{- else }}
           emptyDir: {}
+          {{- end }}
         - name: tmp
           emptyDir: {}

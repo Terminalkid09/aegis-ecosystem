@@ -5,6 +5,12 @@
 #     --set brain.redisUrl=redis://:...@redis:6379/0 \
 #     --set secrets.existingSecret=aegis-prod-secrets
 # Use a real Ingress/TLS setup and an existing Secret in production.
+# All Brain replicas share the same external PostgreSQL and Redis (never a DB
+# per pod). Production also requires shared ReadWriteMany PVCs for PKI,
+# artifacts and dnsmasq policy; set brain.pki.existingClaim,
+# brain.artifacts.existingClaim and brain.dnsmasq.existingClaim. The kind demo
+# intentionally leaves them empty (ephemeral) because it only exercises health
+# and failover, not signing/OTA/revocation coherence.
 
 brain:
   replicaCount: 3

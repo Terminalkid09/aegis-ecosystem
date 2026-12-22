@@ -47,6 +47,32 @@ Caddy balances through DNS round-robin on `aegis-brain` (no Caddyfile
 change). Verify `GET /health/ready` on both replicas and
 `docker compose ps`.
 
+## Database scaling and migration (shared DB, not per replica)
+
+Every Brain replica shares **one logical PostgreSQL database** and one Redis;
+replicas are stateless app processes, not database shards. A DB per pod is not
+supported. For Kubernetes details and the SQLAlchemy pool / PgBouncer guidance,
+see [KUBERNETES_HA.md](KUBERNETES_HA.md#database-topology-one-shared-db-not-one-per-pod).
+
+- **Connection budget:** each pod has its own pool; ensure
+  `replicas × (pool_size + max_overflow)` stays under PostgreSQL
+  `max_connections`. Use PgBouncer or a managed pooler before scaling out
+  widely. This is the first place the shared DB can become a bottleneck.
+- **Write/read pressure:** partitions for SIEM events and existing indexes limit
+  hot-table scans; reporting/export queries should use a read replica
+  (operator-managed; Brain does not auto-route reads). Measure on the target
+  deployment; no PgBouncer/multi-host throughput claim is made here.
+- **Migrations:** Alembic runs behind a PostgreSQL advisory lock on startup, so
+  replicas do not race the schema. For large changes, use expand/contract and a
+  pre-deploy Job/step; back up and test restore first. Redis is shared for rate
+  limits, revoked tokens, dedup, command queues and retention lease — run it
+  with persistence/HA.
+- **Kubernetes volumes:** shared Brain replicas also need shared RWX volumes for
+  PKI (`/app/pki`), artifacts and dnsmasq policy; the chart defaults to per-pod
+  `emptyDir`, so configure `brain.pki.existingClaim`, `brain.artifacts.existingClaim`
+  and `brain.dnsmasq.existingClaim` (see KUBERNETES_HA.md). The kind demo only
+  checks health/failover with ephemeral volumes.
+
 ## True production (multi-host, still to do)
 
 1. **Managed PostgreSQL with a replica** (RDS/Cloud SQL/on-prem Patroni) plus

@@ -34,6 +34,16 @@ brain:
   # Set to use an external database/redis instead of the bundled ones.
   databaseUrl: ""
   redisUrl: ""
+  # Shared ReadWriteMany PVCs for state that every Brain replica must see
+  # (PKI keys/revocation list, OTA/deploy artifacts, dnsmasq policy). When empty
+  # each pod gets a private emptyDir, which is only safe for a single replica or
+  # a non-production failover demo.
+  pki:
+    existingClaim: ""
+  artifacts:
+    existingClaim: ""
+  dnsmasq:
+    existingClaim: ""
   debug: "false"
   allowOpenRegistration: "false"
   cookieSecure: "true"
