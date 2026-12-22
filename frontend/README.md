@@ -29,10 +29,16 @@ first-run setup and OIDC are handled by Brain. The API enforces CSRF by
 only for the same scheme and port. For the development stack, use the origin
 listed in `ALLOWED_ORIGINS` (for example `http://localhost:13000`).
 
-If **Open Kraken UI** shows "not secure", the SSO link points at the configured
-`PUBLIC_BASE_URL` Caddy origin (for example `https://aegis.local:18443/kraken/sso`).
-For a lab, map the host from `custom_hosts.txt` and trust the Caddy internal CA
-on the workstation; do not bypass the warning in production. See
+The frontend nginx proxies `/kraken/` to the Kraken service alias on the same
+origin as the console, and Brain returns `sso_url` on the allowed calling
+origin (for example `http://localhost:13000/kraken/sso`). This avoids a browser
+warning when the console is opened on the local HTTP port and the configured
+`PUBLIC_BASE_URL` uses Caddy's internal CA (`https://aegis.local:18443`).
+
+If the console is opened directly on the Caddy origin, or an older Brain build
+still returns an absolute `PUBLIC_BASE_URL` link, the SSO URL uses that Caddy
+origin. For a lab, map the host from `custom_hosts.txt` and trust the Caddy
+internal CA on the workstation; do not bypass the warning in production. See
 [services/kraken/README.md](../services/kraken/README.md) and the
 [`aegisctl` troubleshooting section](../docs/AEGISCTL_CLI.md).
 

@@ -112,14 +112,24 @@ loopback CSRF/CORS after the Brain update, but both sides must use the same
 scheme and port).
 
 The **Open Kraken UI** button exchanges a one-minute, single-use SSO assertion
-at `${PUBLIC_BASE_URL}/kraken/sso`. In a lab that URL is the Caddy internal-CA
-origin (for example `https://aegis.local:18443/kraken/sso`): add the hostname
-mapping from `custom_hosts.txt` and import the Caddy local root CA on the
-workstation, or use a certificate the workstation already trusts. A browser
-warning is expected until the internal CA is trusted. The direct Kraken port
-(`http://127.0.0.1:18001/` in the development stack) has its own login; an
-empty or "unauthorized" page there means no Kraken session, not a broken Aegis
-SSO exchange.
+at `<origin>/kraken/sso`. Brain returns the SSO URL on the calling browser
+origin when that origin is allowed by `ALLOWED_ORIGINS` (with the same
+loopback `localhost`/`127.0.0.1` equivalence used for CORS/CSRF), otherwise it
+falls back to `PUBLIC_BASE_URL`. The frontend nginx proxies `/kraken/` to
+`http://aegis-kraken:8000` on the shared Docker network, so a console opened at
+`http://localhost:13000` uses `http://localhost:13000/kraken/sso` and no
+longer hits Caddy's internal CA. Rebuild/recreate the frontend and Brain
+containers after updating for that behavior.
+
+When the console is opened directly on the Caddy origin (or an older Brain
+build returns the absolute `PUBLIC_BASE_URL`), the SSO URL is the Caddy
+internal-CA origin (for example `https://aegis.local:18443/kraken/sso`): add the
+hostname mapping from `custom_hosts.txt` and import the Caddy local root CA on
+the workstation, or use a certificate the workstation already trusts. A
+browser warning is expected until the internal CA is trusted. The direct
+Kraken port (`http://127.0.0.1:18001/` in the development stack) has its own
+login; an empty or "unauthorized" page there means no Kraken session, not a
+broken Aegis SSO exchange.
 
 ## Sensor profiles and scenarios (K1/K2)
 

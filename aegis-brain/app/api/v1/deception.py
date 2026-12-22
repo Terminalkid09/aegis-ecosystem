@@ -12,7 +12,8 @@ duplicated here. The assertion is signed with a dedicated key, not with the
 Aegis access-token key.
 """
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict
+from typing import Any, Dict, Optional
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import jwt
@@ -31,6 +32,58 @@ router = APIRouter(tags=["Deception"])
 
 KRAKEN_SSO_ISSUER = "aegis-brain"
 KRAKEN_SSO_AUDIENCE = "kraken"
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def _allowed_origin(request: Request) -> Optional[str]:
+    """Return the normalized browser Origin when ALLOWED_ORIGINS permits it.
+
+    The console can be served from a different origin than PUBLIC_BASE_URL
+    (for example http://localhost:13000 during local development). Pointing SSO
+    at PUBLIC_BASE_URL would send that browser to the Caddy local CA on
+    https://aegis.local, which it does not trust. Only an explicitly allowed
+    origin is reflected; arbitrary Origin headers are ignored.
+    """
+    raw = (request.headers.get("origin") or "").strip()
+    if not raw or len(raw) > 512 or any(ch in raw for ch in "\r\n\x00 \t"):
+        return None
+    try:
+        origin = urlsplit(raw)
+        port = origin.port
+    except ValueError:
+        return None
+    scheme = origin.scheme.lower()
+    if scheme not in ("http", "https") or not origin.hostname:
+        return None
+    if origin.username or origin.password:
+        return None
+    if origin.path not in ("", "/") or origin.query or origin.fragment:
+        return None
+    default_port = 443 if scheme == "https" else 80
+    origin_port = port or default_port
+    for item in (settings.ALLOWED_ORIGINS or "").split(","):
+        item = item.strip().rstrip("/")
+        if not item:
+            continue
+        try:
+            allowed = urlsplit(item)
+            allowed_port = allowed.port
+        except ValueError:
+            continue
+        allowed_scheme = allowed.scheme.lower()
+        if allowed_scheme not in ("http", "https") or not allowed.hostname:
+            continue
+        if allowed_scheme == scheme and (allowed_port or default_port) == origin_port:
+            same_host = origin.hostname.lower() == allowed.hostname.lower()
+            loopback = (origin.hostname in _LOOPBACK_HOSTS
+                        and allowed.hostname in _LOOPBACK_HOSTS)
+            if same_host or loopback:
+                host = origin.hostname.lower()
+                if ":" in host:
+                    host = f"[{host}]"
+                netloc = host if port in (None, default_port) else f"{host}:{port}"
+                return f"{scheme}://{netloc}"
+    return None
 
 
 @router.get("/overview")
@@ -167,10 +220,12 @@ async def issue_kraken_sso_token(
         details={"ttl_seconds": ttl, "audience": KRAKEN_SSO_AUDIENCE},
         ip_address=request.client.host if request.client else None,
     )
-    # URL assoluto: la console puo' essere servita da un'origine diversa da
-    # Caddy (dev server Vite): un path relativo ricadrebbe sulla SPA Aegis e la
-    # finestra di Kraken mostrerebbe la dashboard sbagliata.
-    public_base = (settings.PUBLIC_BASE_URL or "").strip().rstrip("/")
+    # Same-origin when the calling console is an allowed origin (the frontend
+    # nginx proxies /kraken/ to Kraken), otherwise fall back to PUBLIC_BASE_URL.
+    public_base = (
+        _allowed_origin(request)
+        or (settings.PUBLIC_BASE_URL or "").strip().rstrip("/")
+    )
     return {
         "token": token,
         "expires_in": ttl,

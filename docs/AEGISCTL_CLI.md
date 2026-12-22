@@ -534,17 +534,22 @@ Common failures:
   unit is stopped, then `sudo aegisctl restart aegis`.
 - **Dashboard loads but login fails**: use the configured HTTPS origin or set
   `AEGIS_COOKIE_SECURE=false` only for an explicit local HTTP deployment.
-- **Kraken page looks empty or unauthorized**: open the console through the
+- **Kraken page looks empty or unauthorized**: open the console through an
   origin configured in `ALLOWED_ORIGINS` (for the development stack,
-  `http://localhost:13000`, not `http://127.0.0.1:13000`). Brain accepts the
-  loopback pair for CSRF and CORS, but the browser still needs the matching
-  origin to read API responses.
-- **Open Kraken UI shows "not secure"**: the delegated SSO link uses
-  `PUBLIC_BASE_URL` (for example `https://aegis.local:18443/kraken/sso`). For a
-  lab deployment, map the hostname (`custom_hosts.txt`) and trust the Caddy
-  internal CA on the workstation, or use a publicly trusted certificate. Do
-  not bypass the warning in production. A direct Kraken port has its own login;
-  the Aegis Kraken page is only the read-only correlation view.
+  `http://localhost:13000`; Brain also accepts the loopback pair
+  `localhost`/`127.0.0.1` for CORS/CSRF after the update). Make sure the
+  frontend and Brain containers were recreated after upgrading; older images do
+  not include the loopback CORS expansion.
+- **Open Kraken UI shows "not secure"**: with the updated frontend nginx and
+  Brain, an allowed HTTP console origin receives a same-origin SSO URL (for
+  example `http://localhost:13000/kraken/sso`), proxied by nginx to Kraken, so
+  no Caddy certificate is involved. If the browser still goes to
+  `https://aegis.local:18443/kraken/sso`, the frontend or Brain container is
+  still the old image, or the console is deliberately opened on the Caddy
+  origin. In that case map the hostname (`custom_hosts.txt`) and trust the
+  Caddy internal CA on the workstation, or use a publicly trusted certificate.
+  Do not bypass the warning in production. A direct Kraken port has its own
+  login; the Aegis Kraken page is only the read-only correlation view.
 - **Endpoint MSI installed, no `aegisctl`**: expected. Install `aegis-server`,
   `kraken-server` or `aegis-suite` on the server; `aegisctl` belongs to the server
   packages, not the endpoint agent.
