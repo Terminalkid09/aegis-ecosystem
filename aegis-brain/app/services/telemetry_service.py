@@ -65,6 +65,37 @@ ALERT_SUPPRESS_TTL = 3600
 TRIAGE_MUTE_TTL = 86400 * 7
 
 
+def _format_prevalence(prevalence: Any) -> str:
+    """Prevalenza leggibile: mai repr di dict dentro la description dell'alert."""
+    if not isinstance(prevalence, dict):
+        return "unknown"
+    parts = []
+    if prevalence.get("process"):
+        parts.append(f"process={prevalence['process']}")
+    if prevalence.get("seen_count") is not None:
+        parts.append(f"seen={prevalence['seen_count']}")
+    if prevalence.get("hash"):
+        parts.append(f"hash={str(prevalence['hash'])[:12]}")
+    return ", ".join(parts) if parts else "unknown"
+
+
+def _compose_static_alert_reason(best_res: Any, evidence: dict, event: Any, ctx: dict) -> str:
+    """Motivo compatto e unico: la description della regola non viene ripetuta."""
+    identity = evidence.get("identity") if isinstance(evidence, dict) else {}
+    trusted = identity.get("trusted") if isinstance(identity, dict) else None
+    lineage = (
+        f"{getattr(event, 'parent_process_name', None) or 'unknown'}"
+        f"->{getattr(event, 'process_name', None) or 'unknown'}"
+    )
+    return " | ".join([
+        f"Confidence={getattr(best_res, 'confidence', None) or 'medium'}",
+        f"Rule={getattr(best_res, 'rule_id', None) or 'unknown'}",
+        f"TrustedSigned={trusted}",
+        f"Prevalence: {_format_prevalence(ctx.get('prevalence'))}",
+        f"Lineage={lineage}",
+    ])
+
+
 def _dedupe_key(severity: Any, key: str) -> str:
     # DQ3: severity is part of the dedupe key so a LOW alert can never hide a
     # later CRITICAL alert for the same rule/process within the TTL window.
@@ -633,6 +664,7 @@ async def process_telemetry(
                 should_skip_trusted_noisy_rule,
             )
             from app.services.execution_trust import (
+                should_skip_agent_helper,
                 should_skip_dev_host_activity,
             )
             trusted = is_signed_verified(event)
@@ -658,6 +690,14 @@ async def process_telemetry(
                         ):
                             logger.info(
                                 "Trusted-suppressed %s su %s (firmato)",
+                                rule_result.rule_id, event.process_name)
+                        elif should_skip_agent_helper(
+                            rule_result.rule_id, event
+                        ):
+                            # L'agente lancia PowerShell per verificare la
+                            # firma Authenticode: non e' un interprete sospetto.
+                            logger.debug(
+                                "Agent-helper suppressed %s su %s",
                                 rule_result.rule_id, event.process_name)
                         elif should_skip_dev_host_activity(
                             rule_result.rule_id, event
@@ -702,42 +742,42 @@ async def process_telemetry(
                         overall_severity, f"static:{event.process_name}")):
                     logger.debug("Multi-static rule suppressed (cooldown)")
                 else:
-                        descriptions = " | ".join(res.description for res in triggered_rules)
-                        best_res = max(triggered_rules, key=lambda x: score_map.get(x.severity, 10))
-                        try:
-                            from app.services.detection_context import build_evidence
-                            evidence = build_evidence(event, triggered_rules, ctx)
-                            reason = (
-                                f"Reason: {best_res.description} | "
-                                f"Confidence={best_res.confidence} | "
-                                f"TrustedSigned={evidence['identity']['trusted']} | "
-                                f"Prevalence={ctx.get('prevalence')} | "
-                                f"Lineage={event.parent_process_name}->{event.process_name}"
-                            )
-                        except Exception:
-                            evidence = {}
-                            reason = best_res.description
+                    descriptions = " | ".join(res.description for res in triggered_rules)
+                    best_res = max(triggered_rules, key=lambda x: score_map.get(x.severity, 10))
+                    try:
+                        from app.services.detection_context import build_evidence
+                        evidence = build_evidence(event, triggered_rules, ctx)
+                        reason = _compose_static_alert_reason(best_res, evidence, event, ctx)
+                    except Exception:
+                        evidence = {}
+                        reason = _compose_static_alert_reason(best_res, {}, event, ctx)
 
-                        alert = Alert(
-                            agent_id=agent_id,
-                            severity=overall_severity,
-                            pid=event.pid,
-                            parent_pid=event.parent_pid,
-                            parent_process_name=event.parent_process_name,
-                            process_name=event.process_name or "unknown",
-                            process_path=event.process_path,
-                            event_type=event.event_type,
-                            description=(f"Multiple indicators ({total_score} score): {descriptions} | {reason}" if len(triggered_rules) > 1 else f"{best_res.description} | {reason}"),
-                            mitre_tactic_id=best_res.mitre_tactic_id or best_res.mitre_tactic,
-                            mitre_technique_id=best_res.mitre_technique_id,
-                            mitre_tactic_name=best_res.mitre_tactic,
-                            mitre_technique_name=best_res.mitre_technique,
-                            evidence=evidence or None,
-                        )
-                        if not await _skip_new_alert(agent_id, alert):
-                            db.add(alert)
-                            created_alerts.append(alert)
-                            logger.warning(f"THREAT DETECTED on {agent_id}: {alert.description} | evidence={evidence}")
+                    description = (
+                        f"{len(triggered_rules)} rules matched (score {total_score}): "
+                        f"{descriptions} | {reason}"
+                        if len(triggered_rules) > 1
+                        else f"{best_res.description} | {reason}"
+                    )
+                    alert = Alert(
+                        agent_id=agent_id,
+                        severity=overall_severity,
+                        pid=event.pid,
+                        parent_pid=event.parent_pid,
+                        parent_process_name=event.parent_process_name,
+                        process_name=event.process_name or "unknown",
+                        process_path=event.process_path,
+                        event_type=event.event_type,
+                        description=description,
+                        mitre_tactic_id=best_res.mitre_tactic_id or best_res.mitre_tactic,
+                        mitre_technique_id=best_res.mitre_technique_id,
+                        mitre_tactic_name=best_res.mitre_tactic,
+                        mitre_technique_name=best_res.mitre_technique,
+                        evidence=evidence or None,
+                    )
+                    if not await _skip_new_alert(agent_id, alert):
+                        db.add(alert)
+                        created_alerts.append(alert)
+                        logger.warning(f"THREAT DETECTED on {agent_id}: {alert.description} | evidence={evidence}")
         except Exception as e:
             logger.error("Failed to process static rules for event: %s", str(e))
 

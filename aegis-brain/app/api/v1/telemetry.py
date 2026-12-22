@@ -140,6 +140,9 @@ async def get_alert_detail(
             "network_flows": tel.network_flows,
         }
     
+    evidence = alert.evidence if isinstance(alert.evidence, dict) else {}
+    rules = evidence.get("rules") if isinstance(evidence.get("rules"), list) else []
+    first_rule = rules[0] if rules and isinstance(rules[0], dict) else {}
     return {
         "id": alert.id,
         "agent_id": str(alert.agent_id),
@@ -154,6 +157,12 @@ async def get_alert_detail(
         "event_type": alert.event_type,
         "description": alert.description,
         "evidence": alert.evidence,
+        "mitre_tactic_id": alert.mitre_tactic_id,
+        "mitre_technique_id": alert.mitre_technique_id,
+        "mitre_tactic_name": alert.mitre_tactic_name,
+        "mitre_technique_name": alert.mitre_technique_name,
+        "rule_id": first_rule.get("id") or evidence.get("rule_id"),
+        "confidence": first_rule.get("confidence"),
         "is_resolved": alert.is_resolved,
         "telemetry": telemetry_sample,
         "threat_reports": threat_reports,

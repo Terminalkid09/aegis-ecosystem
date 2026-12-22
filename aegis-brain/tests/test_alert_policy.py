@@ -118,6 +118,32 @@ def test_triage_fingerprint_distinguishes_detector_and_metric():
     assert beacon != cpu
 
 
+def test_static_alert_reason_is_readable_and_not_duplicated():
+    from app.api.schemas.common import EventSchema
+    from app.services.telemetry_service import (
+        _compose_static_alert_reason,
+        _format_prevalence,
+    )
+
+    ev = EventSchema(
+        agent_id="00000000-0000-0000-0000-000000000001",
+        timestamp="2026-12-18T16:02:40+00:00",
+        event_type="PROCESS_CREATED",
+        parent_process_name="aegis-agent.exe",
+        process_name="powershell.exe",
+    )
+    res = types.SimpleNamespace(rule_id="AEGIS-S009", confidence="low")
+    ctx = {"prevalence": {"process": "powershell.exe", "seen_count": 1, "hash": None}}
+    reason = _compose_static_alert_reason(res, {"identity": {"trusted": False}}, ev, ctx)
+    assert "Reason:" not in reason
+    assert "{" not in reason and "'process'" not in reason
+    assert "Rule=AEGIS-S009" in reason
+    assert "Confidence=low" in reason
+    assert "Prevalence: process=powershell.exe, seen=1" in reason
+    assert "Lineage=aegis-agent.exe->powershell.exe" in reason
+    assert _format_prevalence(None) == "unknown"
+
+
 def test_triage_mute_ttl_is_seven_days():
     """Il resolve silenzia per una settimana, non per sempre: un muting
     infinito nasconderebbe una regressione reale."""
