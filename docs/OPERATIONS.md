@@ -130,6 +130,40 @@ store it in `.env`. For automated installation, use
 visible only to admins, manages account creation, roles, activation and password
 reset with audit records.
 
+### Role permissions
+
+Roles are capability sets, not separate products. Every authenticated account
+can read console pages and their API data; write and privileged endpoints are
+gated by the permission matrix below. Source of truth:
+`aegis-brain/app/core/deps.py` (`ROLE_PERMISSIONS`), mirrored in
+`frontend/src/lib/permissions.ts`; the same table is shown to admins in
+**Users & Roles**.
+
+| Role | Permissions | What it can do |
+|---|---|---|
+| `viewer` | `read` | Read-only access to pages and API data. No audit, response, triage, deployment or rule actions. |
+| `user` | `read` | Legacy read-only role, same permissions as `viewer`. |
+| `auditor` | `read`, `audit` | Same page/API read access as `viewer`; the `audit` permission is declared for audit-log/evidence access, but no route currently enforces `require_perm("audit")` (see current limit below). Cannot contain hosts or change rules. |
+| `responder` | `read`, `respond` | Everything `viewer` can do, plus containment/response actions (`respond`), such as isolating or releasing a host. |
+| `analyst` | `read`, `audit`, `respond`, `triage`, `deploy`, `rules` | Day-to-day SOC role: triage, alert/incident actions, packet-capture request/stop/download (`triage`), deployment/scan/certificate actions (`deploy`), and proposing/dry-running detection, firewall and DNS rules (`rules`). Cannot approve/apply/roll back policy rules or manage users/settings. |
+| `admin` | `read`, `audit`, `respond`, `triage`, `deploy`, `rules`, `manage` | Full control, including `manage`: user management, policy approve/apply/rollback, and platform settings. |
+
+Permission meaning: `read` = page/API data access, `audit` = declared but not
+yet enforced audit/evidence capability, `respond` = containment, `triage` =
+triage and packet capture, `deploy` = deployment/scanning/certificate actions,
+`rules` = propose/dry-run detection and network rules, `manage` =
+approval/apply/rollback, users and sensitive platform changes.
+
+Current limits: full read-only enforcement for `viewer`/`auditor` on legacy
+endpoints is still hardening; some legacy endpoints check role names instead of
+`require_perm`, and the audit page remains readable by any authenticated user
+because no route requires `audit` yet. The 5.0 policy, capture, user, FIM, YARA
+and deployment endpoints use `require_perm` (`rules` to propose/dry-run,
+`manage` to approve/apply/rollback/users, `triage` for capture
+create/stop/download, `respond` for containment). The last active admin cannot
+be disabled or demoted; local admin accounts remain the break-glass path when
+SSO is unavailable.
+
 ## 1b. Enrollment token and host services
 
 In **Deployment Manager**, create a token for **AegisAgent (unified)** and choose
@@ -449,18 +483,25 @@ when the honeypot overlay publishes those services (see
 Policy rules are data in the Brain; providers are derived. The operator flow is
 `propose -> approve -> dry-run -> apply -> rollback/expire`:
 
-1. `POST /api/v1/policy/rules` creates a rule in `proposed` (admin or analyst);
-   `ttl_s` is mandatory and bounded 60..604800 seconds.
-2. `POST /api/v1/policy/rules/{id}/approve` requires `admin`.
-3. `POST /api/v1/policy/rules/{id}/dry-run` returns the literal command or API
-   call that would run; it changes nothing.
-4. `POST /api/v1/policy/rules/{id}/apply` requires `admin` and an approved (or
-   retryable failed) rule; applying before approval is a 409. `expires_at` is
-   set when apply starts.
-5. `POST /api/v1/policy/rules/{id}/rollback` uses the stored rollback token and
-   works after a failed apply. The expiry loop runs every 15 s and rolls back
-   due rules; an unreachable device leaves the rule in `pending_rollback` until
-   the device confirms, never falsely `expired`.
+Canonical endpoints are `/api/v1/firewall/rules` (providers `aegis_agent`,
+`nftables`, `pfsense`, `aws_sg`) and `/api/v1/dns/rules` (provider
+`dns_sinkhole` only). Legacy `/api/v1/policy/*` routes stay as aliases.
+
+1. `POST /api/v1/firewall/rules` or `POST /api/v1/dns/rules` creates a rule in
+   `proposed` (permission `rules`: analyst or admin); `ttl_s` is mandatory and
+   bounded 60..604800 seconds. DNS rules always use scope `both` and accept
+   action `sinkhole` or `block` with selector `domain` or `domain_suffix`.
+2. `POST /api/v1/{firewall|dns}/rules/{id}/approve` requires permission `manage`
+   (admin).
+3. `POST /api/v1/{firewall|dns}/rules/{id}/dry-run` returns the literal command
+   or API call that would run; it changes nothing (permission `rules`).
+4. `POST /api/v1/{firewall|dns}/rules/{id}/apply` requires `manage` (admin) and
+   an approved (or retryable failed) rule; applying before approval is a 409.
+   `expires_at` is set when apply starts.
+5. `POST /api/v1/{firewall|dns}/rules/{id}/rollback` uses the stored rollback
+   token and works after a failed apply. The expiry loop runs every 15 s and
+   rolls back due rules; an unreachable device leaves the rule in
+   `pending_rollback` until the device confirms, never falsely `expired`.
 
 `POLICY_PROTECTED_CIDRS` protects the Brain management address and operator
 source ranges; a block overlapping them is rejected at validation.
@@ -468,12 +509,20 @@ source ranges; a block overlapping them is rejected at validation.
 ranges; a bare ASN block needs the audited `force_shared_ip=true` override.
 Providers: `nftables` (Brain host), `pfsense` and `aws_sg` (mocked contract
 tests only; live endpoints/credentials are operator input), `dns_sinkhole`
-(dnsmasq), and `aegis_agent` (device applier over the command channel).
-Console: the **Firewall & DNS** page (route `policy`, sidebar MANAGE) exposes
-the same flow for rules, dry-run output, per-device delivery status and
-observed flows/DNS names with rule prefill; proposing needs `rules`,
-approve/apply/rollback need `manage` (admin). See
-`docs/benchmarks/5.0/network-policy.md` §2.8 for fields and permissions.
+(dnsmasq; actions `sinkhole` and `block`), and `aegis_agent` (device applier
+over the command channel). DNS `sinkhole` writes
+`address=/<domain>/<v4|v6>` (defaults `0.0.0.0` / `::`); DNS `block` writes
+`local=/<domain>/` so dnsmasq answers NXDOMAIN for the domain and its
+subdomains. Firewall targets for `aegis_agent` are shown with their enrolled
+hostname, OS, group and IP from `GET /api/v1/firewall/targets`; observed flows
+include `agent_hostname` for the same reason.
+Console: two pages in sidebar MANAGE: **Firewall** (route `firewall`) and
+**DNS** (route `dns`). Both expose the same propose -> approve -> dry-run ->
+apply -> rollback flow, dry-run output, per-device delivery status (agent UUIDs
+resolved to hostnames) and observed flows/DNS names with rule prefill.
+Proposing and dry-run need `rules` (analyst/admin); approve/apply/rollback
+need `manage` (admin). See `docs/benchmarks/5.0/network-policy.md` §2.8/§2.9
+for fields and permissions.
 Evidence: `docs/benchmarks/5.0/network-policy.md` (WS-N PR #37); live
 device apply on Linux and Windows is recorded in §2.6, while pfSense/AWS
 remain mocked contract tests.
@@ -510,24 +559,39 @@ seven-day soak was deferred by decision; see
 
 ### 13.5 Packet capture session (operator side)
 
-A capture is a bounded session, not a continuous mode. It requires the `deploy`
-permission, one named device and a reason of at least 8 characters; every
-transition is audited. Only one session may be `running` per device.
+A capture is a bounded session, not a continuous mode. Request/stop/download
+require the `triage` permission (analyst or admin); reading sessions needs any
+authenticated account. It needs one named device and a reason of at least 8
+characters; every transition is audited and download records `capture.download`.
+Only one session may be `running` per device.
 
-- Start: `POST /api/v1/policy/capture/sessions` with the agent id, reason and
-  caps; stop: `POST /api/v1/policy/capture/sessions/{id}/stop`; status:
-  `GET /api/v1/policy/capture/sessions/{id}`.
+- Start: `POST /api/v1/capture/sessions` with the agent id, reason and caps;
+  stop: `POST /api/v1/capture/sessions/{id}/stop`; status:
+  `GET /api/v1/capture/sessions/{id}`; list: `GET /api/v1/capture/sessions`.
+  Legacy `/api/v1/policy/capture/sessions*` routes remain aliases.
+- Agent upload: after a session ends (cap, stop or duration), the enrolled
+  agent POSTs the pcap as multipart field `file` to
+  `POST /api/v1/capture/sessions/{id}/upload` with its device identity. On a
+  confirmed 2xx the agent deletes its local copy; failed uploads retry with
+  backoff while the local retention window is active.
+- Download: `GET /api/v1/capture/sessions/{id}/download` returns the stored
+  pcap as an attachment for analyst/admin and writes an audit row. The
+  **Packet Capture** page (route `capture`) shows enrolled hostnames in the
+  endpoint selector, offers download on completed sessions, and can open with
+  an endpoint preselected from the fleet list or from a flow row on the
+  Firewall/DNS pages.
 - Three caps, first reached ends the capture: **300 s**, **64 MiB**, **100 000
   packets**. The device refuses to start when its spool filesystem is >= 85%
   full or has less than 2× the byte cap free (router floor 128 MiB).
 - Storage: pcap ring buffer in the device spool directory; one upload over the
-  authenticated channel when a cap ends the session; the Brain stores it under
+  authenticated channel when a session ends; the Brain stores it under
   the capture-session record and deletes the device copy after confirmed
   upload. The Brain copy expires after **7 days** by default (configurable
   1–30 days); a session that is never collected still expires and is deleted.
 - Never decrypted or content-inspected; chain-of-custody is **not** claimed.
-  The Brain upload half and device command tests exist; live packet capture
-  from an enrolled agent is named open in `docs/benchmarks/5.0/network-policy.md`.
+  Brain upload/download and agent multipart upload are covered by
+  unit/integration tests; live packet capture from an enrolled Linux agent is
+  still named open in `docs/benchmarks/5.0/network-policy.md`.
 
 ### 13.6 Incident: a firewall rule was applied to the wrong scope
 

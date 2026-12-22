@@ -12,7 +12,7 @@ credentials in the browser.
 | Monitor | Dashboard, Alerts, Endpoints, Incidents |
 | Investigate | Discovery, SentinelX, Aegis Total, AI Chat, Honeytokens, Kraken |
 | SIEM | Log Search, Timeline, ATT&CK Coverage, Suppressions, OCSF Export, Kraken, Log Sources, YARA & FIM |
-| Manage | Deploy, Playbooks, Rules, Firewall & DNS, Packet Capture |
+| Manage | Deploy, Playbooks, Rules, Firewall, DNS, Packet Capture |
 | Logs / System | Audit Log, Syslog, Settings, Users & Roles (admin only) |
 
 The Kraken page is a **read-only** correlation view. It opens the separate
@@ -79,7 +79,7 @@ node frontend/scripts/capture-kraken-screenshots.mjs
 
 | Path | Contents |
 |---|---|
-| `src/components/pages/` | Page components (Dashboard, Alerts, AI Chat, Kraken wrapper, Firewall & DNS, Aegis Total, etc.) |
+| `src/components/pages/` | Page components (Dashboard, Alerts, AI Chat, Kraken wrapper, Firewall, DNS, Packet Capture, Aegis Total, etc.) |
 | `src/components/layout/` | Sidebar, shell and shared layout |
 | `src/services/api.ts` | Typed Brain API client and auth/session handling |
 | `src/store/` | Zustand application state |

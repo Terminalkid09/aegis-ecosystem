@@ -116,10 +116,12 @@ returns those rows. Metrics: `aegis_policy_transitions_total`,
   `POLICY_AWS_ACCESS_KEY_ID`, `POLICY_AWS_SECRET_ACCESS_KEY`, `POLICY_AWS_SG_ID`;
   optional `POLICY_AWS_ENDPOINT` for a local fixture.
 - **dns_sinkhole (N4)**: one file per rule `aegis-<id>.conf` in `POLICY_DNSMASQ_DIR`
-  (default `/app/dnsmasq-policy`, named volume shared with the lab resolver), containing
-  `address=/<domain>/<POLICY_DNSMASQ_SINKHOLE_IPV4>` (default `0.0.0.0`) and
-  `address=/<domain>/<POLICY_DNSMASQ_SINKHOLE_IPV6>` (default `::`); both `domain` and
-  `domain_suffix` use the same dnsmasq suffix form. `dnsmasq --test --conf-file=<tmp>` runs
+  (default `/app/dnsmasq-policy`, named volume shared with the lab resolver). Action
+  `sinkhole` writes `address=/<domain>/<POLICY_DNSMASQ_SINKHOLE_IPV4>` (default `0.0.0.0`)
+  and `address=/<domain>/<POLICY_DNSMASQ_SINKHOLE_IPV6>` (default `::`); action `block`
+  writes `local=/<domain>/` so dnsmasq answers NXDOMAIN for the domain and its
+  subdomains. Both `domain` and `domain_suffix` use the same dnsmasq suffix form.
+  `dnsmasq --test --conf-file=<tmp>` runs
   first; a failed check installs nothing and leaves the resolver untouched. Install is
   atomic (`tmp` + rename). dnsmasq does not re-read `conf-dir` on SIGHUP: reload is either
   an external watcher/restart (the lab service restarts on directory change) or the optional
@@ -159,7 +161,7 @@ Validation (`PolicyError`, HTTP 422; validation happens before any state change 
 | shared CIDR | `shared infrastructure refusal: <value> overlaps shared/CDN range <range>; set force_shared_ip=true to override` |
 | provider selector mismatch | `provider <name> requires selector ip, cidr or asn` |
 | sinkhole routing | `sinkhole action requires selector domain|domain_suffix and provider dns_sinkhole` |
-| dns provider misuse | `provider dns_sinkhole accepts only action sinkhole with domain or domain_suffix selector` |
+| dns provider misuse | `provider dns_sinkhole accepts only action sinkhole|block with domain or domain_suffix selector` |
 | dns with match | `provider dns_sinkhole does not accept match fields` |
 | agent target | `provider aegis_agent requires target_type agent|group and a non-empty target` |
 | target on other provider | `target is only valid for provider aegis_agent` |
@@ -257,9 +259,17 @@ dns_sinkhole (action `sinkhole`, selector `domain`, value `ads.example`, scope `
 install -m 0644 /tmp/aegis-pol_example.conf /app/dnsmasq-policy/aegis-pol_example.conf
 # resolver restart/watcher applies the snippet
 # /app/dnsmasq-policy/aegis-pol_example.conf:
-# aegis policy pol_example selector=domain
+# aegis policy pol_example action=sinkhole selector=domain
 address=/ads.example/0.0.0.0
 address=/ads.example/::
+```
+
+dns_sinkhole (action `block`, selector `domain_suffix`, value `ads.example`, scope `both`):
+
+```
+# /app/dnsmasq-policy/aegis-pol_example.conf:
+# aegis policy pol_example action=block selector=domain_suffix
+local=/ads.example/
 ```
 
 aegis_agent (same block rule, scope `ingress`, target device `dev-1` with OS `linux`):
@@ -499,3 +509,19 @@ Checks run on 2026-12-19:
 - E2E page/keyboard lists updated (`e2e/pages.spec.ts`, `e2e/keyboard.spec.ts`).
 
 Open limits: N3 live pfsense/AWS endpoints and credentials; Unbound/RPZ not implemented (dnsmasq only per brief); no live browser-driven propose/approve/apply/rollback against real Postgres/agents yet (the backend lifecycle is covered by Brain tests and the live device checks in §2.6); `capture_sessions` commands are queued/acked in tests, no live packet capture from an agent was run; DNS qname display depends on producer data and was empty in the fetched live flow rows.
+
+### 2.9 Split Firewall/DNS pages, DNS block and capture upload/download (2026-12-22)
+
+Branch `5.0/integration-w3-w4`.
+
+- Console pages: **Firewall** (route `firewall`, `frontend/src/components/pages/FirewallPolicy.tsx`) and **DNS** (route `dns`, `frontend/src/components/pages/DnsPolicy.tsx`) replace the single `NetworkPolicy` page; shared rule list/detail and observed-flow components live in `policyShared.tsx` and `frontend/src/lib/policy.ts`. Sidebar MANAGE shows Firewall, DNS and Packet Capture. The firewall form supports providers `aegis_agent|nftables|pfsense|aws_sg`, endpoint/group target picker fed by `GET /api/v1/firewall/targets` (hostname · OS · group · IP), all match fields and the shared-IP override. The DNS form supports actions `sinkhole` (`address=/domain/0.0.0.0` and `::`) and `block` (NXDOMAIN, `local=/domain/`), selectors `domain|domain_suffix`, fixed provider `dns_sinkhole` and scope `both`.
+- APIs: canonical `/api/v1/firewall/rules*`, `/api/v1/dns/rules*`, `/api/v1/capture/sessions*`; legacy `/api/v1/policy/*` routes remain aliases. `GET /api/v1/flows` adds `agent_hostname`; rule device rows add `device_label`/`os_type`; rules targeting an agent UUID add `target_label`.
+- Packet Capture: the agent uploads a finished pcap as multipart field `file` to `POST /api/v1/capture/sessions/{id}/upload` and deletes its local copy after a 2xx; failed uploads retry with backoff. Brain download `GET /api/v1/capture/sessions/{id}/download` requires `triage` (analyst/admin), writes an audit row `capture.download`, and returns the pcap as an attachment. The UI shows enrolled hostnames, offers download on completed sessions, and Fleet/flow "Capture" buttons preselect the endpoint on the Packet Capture page. Live capture on an enrolled Linux host was not run in this pass (open).
+- Roles: `docs/OPERATIONS.md` §1b has the role/permission table (viewer, user, auditor, responder, analyst, admin); **Users & Roles** renders the same matrix with permission chips and descriptions. The table states the current limit: `audit` is declared but no route enforces it yet, and legacy read-only enforcement is still hardening.
+
+Checks run on 2026-12-22:
+- Brain tests with disposable Postgres 16 + Redis 7 (`REQUIRE_INTEGRATION=1`, `TEST_DATABASE_URL` to the disposable DB): `pytest tests/test_policy_validation.py tests/test_policy_providers.py tests/test_policy_api.py tests/test_policy_dnsmasq.py -q` -> **21 passed, 4 skipped**. The skips are the real-dnsmasq tests on this Windows host (no dnsmasq binary); the new real-dnsmasq block test runs on Linux CI.
+- Real dnsmasq 2.91 in WSL Ubuntu: `dnsmasq --test` on the generated block snippet -> exit 0; raw UDP query `blocked.test` and `sub.blocked.test` -> rcode 3 (NXDOMAIN), 0 answers; `sink.test` with a sinkhole snippet -> rcode 0, 1 answer.
+- `go test ./...` in `aegis-agent` -> all packages ok, including new multipart upload, retry/401, endpoint derivation and pending/mark-uploaded capture tests.
+- `ruff check` on changed Brain files -> All checks passed.
+- `cd frontend && npm run lint && npm run build` -> 0 warnings/errors, build OK (`FirewallPolicy` 14.41 kB, `DnsPolicy` 7.53 kB, `policyShared` 17.79 kB). `npx playwright test --list e2e/keyboard.spec.ts e2e/pages.spec.ts` lists 29 tests (new firewall/dns keyboard tests present); browser E2E was not rerun because live w3 runs the previous image and was not rebuilt in this pass.
