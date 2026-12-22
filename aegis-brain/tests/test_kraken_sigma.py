@@ -1,4 +1,4 @@
-"""Le sei regole Sigma deception devono avere un positivo e un negativo.
+"""Le sette regole Sigma deception devono avere un positivo e un negativo.
 
 Il corpus è sintetico e costruito sul contratto Kraken, non su dati di
 produzione. Il caso "solo banner" è deliberatamente negativo: uno scanner che
@@ -45,9 +45,9 @@ def _titles(event) -> set[str]:
     return {match.title for match in eng.evaluate(event)}
 
 
-def test_six_kraken_rules_are_loaded_and_executable():
+def test_seven_kraken_rules_are_loaded_and_executable():
     rules = [r for r in eng.rules() if (r.logsource or {}).get("product") == "kraken"]
-    assert len(rules) == 6
+    assert len(rules) == 7
     assert all(r.executable for r in rules), [r.unsupported for r in rules if not r.executable]
 
 
@@ -89,6 +89,15 @@ def test_smb_netntlm_positive_and_negative():
         _event(sensor="smb", user="Administrator")
     )
     assert "Deception SMB NetNTLM Attempt" not in _titles(_event(sensor="smb"))
+
+
+def test_capev2_detonation_positive_and_negative():
+    assert "Deception Sample Detonation Result" in _titles(
+        _event(category="malware_analysis")
+    )
+    assert "Deception Sample Detonation Result" not in _titles(
+        _event(category="intrusion_attempt")
+    )
 
 
 def test_banner_only_scanner_produces_no_kraken_alert():
