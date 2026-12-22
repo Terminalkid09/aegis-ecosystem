@@ -182,6 +182,36 @@ test.describe('keyboard paths', () => {
               is_resolved: false,
               agent_id: 'agent-web-01',
               mitre_technique_id: 'T1059.001',
+              evidence: {
+                process: {
+                  name: 'powershell.exe',
+                  path: null,
+                  pid: 8996,
+                  parent: 'aegis-agent.exe',
+                  parent_pid: 5388,
+                  user: null,
+                  role: 'standard',
+                  cmdline: null,
+                },
+                identity: { signature: 'unknown', publisher: null, trusted: false, hash: null },
+                network: { connections: null, proto: null, direction: null },
+                provenance: {
+                  provenance: 'polling',
+                  quality: 'degraded:pid-reuse-unknown+parent-chain-incomplete',
+                  sampling: null,
+                },
+                rules: [
+                  {
+                    id: 'AEGIS-S009',
+                    version: '1.0',
+                    severity: 'MEDIUM',
+                    confidence: 'low',
+                    description: "Script interpreter 'powershell.exe' detected.",
+                    mitre: 'T1059',
+                  },
+                ],
+                prevalence: { process: 'powershell.exe', seen_count: 1, hash: null },
+              },
             },
             {
               id: 102,
@@ -212,7 +242,12 @@ test.describe('keyboard paths', () => {
     await expect(firstRow).toBeVisible();
     await firstRow.focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('region', { name: 'Alert 101 details' })).toBeVisible();
+    const alertDetail = page.getByRole('region', { name: 'Alert 101 details' });
+    await expect(alertDetail).toBeVisible();
+    await expect(alertDetail).toContainText('AEGIS-S009');
+    await expect(alertDetail).toContainText('provenance=polling');
+    await expect(alertDetail).toContainText('Not collected for this event');
+    await expect(alertDetail).not.toContainText('[object Object]');
     await page.keyboard.press('ArrowDown');
     await expect(page.getByRole('button', { name: 'cmd.exe alert 102' })).toBeFocused();
     await page.keyboard.press('ArrowUp');
@@ -230,6 +265,10 @@ test.describe('keyboard paths', () => {
   test('incidents: expand, assign and change status by keyboard, undo status', async ({ page }) => {
     const patches: Record<string, unknown>[] = [];
     await page.route('**/api/v1/soc/incidents**', async route => {
+      if (route.request().method() === 'GET' && route.request().url().endsWith('/soc/incidents/assignees')) {
+        await route.fulfill({ json: { users: [{ id: 1, username: 'analyst', role: 'analyst' }] } });
+        return;
+      }
       if (route.request().method() === 'GET') {
         await route.fulfill({
           json: {
@@ -266,6 +305,8 @@ test.describe('keyboard paths', () => {
     const expand = page.getByRole('button', { name: /Intrusion WEB-03/ });
     await expand.focus();
     await page.keyboard.press('Enter');
+    await expect(page.getByText('Incident context')).toBeVisible();
+    await expect(page.getByText('Source / Agent')).toBeVisible();
     await expect(page.getByLabel('Assignee for incident 7')).toBeVisible();
 
     const assignee = page.getByLabel('Assignee for incident 7');

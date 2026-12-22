@@ -62,10 +62,22 @@ async def _incident_out(db: AsyncSession, inc: Incident) -> dict:
     if inc.assignee_id:
         u = await db.get(User, inc.assignee_id)
         assignee = u.username if u else None
+    agent_hostname = None
+    if inc.agent_id:
+        # Gli incidenti Kraken hanno agent_id="kraken" (non UUID): in quel caso
+        # non esiste una riga Agent e la UI mostra l'identificativo del sensore.
+        try:
+            import uuid as _uuid
+            ag = await db.get(Agent, _uuid.UUID(str(inc.agent_id)))
+            if ag:
+                agent_hostname = ag.hostname
+        except (ValueError, TypeError, AttributeError):
+            pass
     return {
         "id": inc.id, "title": inc.title, "severity": inc.severity,
         "status": inc.status, "assignee_id": inc.assignee_id,
         "assignee": assignee, "agent_id": inc.agent_id,
+        "agent_hostname": agent_hostname,
         "alert_count": len(alerts),
         "created_at": inc.created_at.isoformat() if inc.created_at else None,
         "updated_at": inc.updated_at.isoformat() if inc.updated_at else None,
@@ -92,6 +104,25 @@ async def list_incidents(
         stmt = stmt.where(Incident.status == status)
     result = await db.execute(stmt)
     return {"items": [await _incident_out(db, i) for i in result.scalars().all()]}
+
+
+@router.get("/incidents/assignees")
+async def list_incident_assignees(
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """Directory per il select assegnatario: solo ruoli che possono fare triage."""
+    _require_incident_operator(user)
+    res = await db.execute(
+        select(User).where(
+            User.active.is_(True), User.role.in_(("admin", "analyst"))
+        ).order_by(User.username)
+    )
+    return {
+        "users": [
+            {"id": u.id, "username": u.username, "role": u.role}
+            for u in res.scalars().all()
+        ]
+    }
 
 
 @router.post("/incidents")
@@ -156,10 +187,15 @@ async def update_incident(
             inc.resolved_at = datetime.now(timezone.utc)
         else:
             inc.resolved_at = None
-    if payload.assignee_id is not None:
-        if payload.assignee_id and not await db.get(User, payload.assignee_id):
-            raise HTTPException(status_code=400, detail="Assignee not found")
-        inc.assignee_id = payload.assignee_id or None
+    # `assignee_id: null` esplicito significa "rimuovi assegnatario": con il
+    # solo `is not None` il campo veniva ignorato e la UI non poteva annullare
+    # l'assegnazione (restava l'utente precedente).
+    if "assignee_id" in payload.model_fields_set:
+        if payload.assignee_id is not None:
+            target = await db.get(User, payload.assignee_id)
+            if not target or not target.active:
+                raise HTTPException(status_code=400, detail="Assignee not found or inactive")
+        inc.assignee_id = payload.assignee_id
     await db.commit()
     await db.refresh(inc)
     details = {"status": inc.status, "assignee_id": inc.assignee_id}

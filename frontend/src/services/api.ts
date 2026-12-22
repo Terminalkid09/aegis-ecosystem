@@ -275,6 +275,7 @@ export const incidentsAPI = {
   update: (id: number, data: object) => apiClient.patch(`/soc/incidents/${id}`, data),
   attach: (id: number, alertIds: number[]) => apiClient.post(`/soc/incidents/${id}/alerts`, alertIds),
   autoGroup: () => apiClient.post('/soc/incidents/auto-group'),
+  assignees: () => apiClient.get('/soc/incidents/assignees'),
 }
 
 // ─── Audit ───────────────────────────────────────────────────────────────────
