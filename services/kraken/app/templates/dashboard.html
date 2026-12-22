@@ -31,6 +31,33 @@
     </dialog>
 </div>
 
+<!-- Native multi-host lab (Wave 7): off by default, admin start/stop -->
+<div id="native-lab-panel" class="card mb-6" data-testid="native-lab-panel">
+    <div class="flex flex-wrap items-start justify-between gap-4">
+        <div class="flex-1 min-w-[260px]">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Native Multi-Host Lab</h2>
+            <p id="lab-status" class="text-sm font-medium">Loading lab state...</p>
+            <p id="lab-usage" class="text-xs text-slate-400 mt-2"></p>
+            <p id="lab-warning" class="text-xs text-amber-500 mt-2"></p>
+            <p id="lab-message" class="text-xs text-indigo-400 mt-2" role="status"></p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <label class="sr-only" for="lab-template">Lab topology template</label>
+            <select id="lab-template" class="text-xs rounded-md border border-slate-300 dark:border-slate-600 bg-transparent px-2 py-1.5" disabled>
+                <option value="">Loading templates...</option>
+            </select>
+            <button id="lab-start" type="button" class="btn-primary text-sm" disabled>Start lab</button>
+            <button id="lab-stop" type="button" class="btn-secondary text-sm" disabled>Stop lab</button>
+        </div>
+    </div>
+    <div id="lab-assertions" class="text-xs mt-3"></div>
+    <div id="lab-listeners" class="mt-4"></div>
+    <div class="mt-4">
+        <h3 class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Captured attacker actions</h3>
+        <div id="lab-events" class="max-h-56 overflow-y-auto"><p class="text-xs text-slate-400">No attacker actions captured yet.</p></div>
+    </div>
+</div>
+
 <!-- Stat cards -->
 <div class="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
     <div class="card flex flex-col gap-1">
@@ -84,4 +111,5 @@
 {% block scripts %}
 <script src="static/js/dashboard.js"></script>
 <script src="static/js/activation.js"></script>
+<script src="static/js/lab.js"></script>
 {% endblock %}

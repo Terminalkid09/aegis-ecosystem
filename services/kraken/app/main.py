@@ -79,6 +79,8 @@ async def lifespan(app: FastAPI):
         except asyncio.CancelledError:
             pass
     await plugin_manager.shutdown()
+    from app.services.lab_runtime import lab_runtime
+    await lab_runtime.shutdown()
     await event_bus.emit_async("system.shutdown")
     await close_redis()
     logger.info("Kraken shut down cleanly.")

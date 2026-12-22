@@ -1,0 +1,480 @@
+"""Wave 7 Kraken lab tests: schema v2, native runtime, isolation and API."""
+from __future__ import annotations
+
+import asyncio
+import json
+import socket
+
+import pytest
+
+from app.services.lab_runtime import LabError, LabRuntime
+from app.services.lab_topology import (
+    TopologyError,
+    list_templates,
+    load_template,
+    validate_topology_data,
+)
+
+
+def _free_port(host: str = "127.77.0.1") -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind((host, 0))
+        return int(sock.getsockname()[1])
+
+
+def _free_shared_port(hosts=("127.77.0.1", "127.77.0.2")) -> int:
+    for port in range(20170, 20900):
+        sockets = []
+        try:
+            for host in hosts:
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.bind((host, port))
+                sockets.append(sock)
+            return port
+        except OSError:
+            continue
+        finally:
+            for sock in sockets:
+                sock.close()
+    raise RuntimeError("no shared free port found")
+
+
+def _base_topology(ssh_port: int, http_port: int) -> dict:
+    return {
+        "topology_version": 2,
+        "name": "unit-lab",
+        "description": "two-host unit lab",
+        "networks": [{"name": "lab-net", "subnet": "10.77.10.0/24"}],
+        "hosts": [
+            {
+                "name": "web-01", "network": "lab-net", "ip": "10.77.10.20",
+                "os": "ubuntu-22.04", "roles": ["web"],
+                "services": [
+                    {"name": "ssh", "port": ssh_port, "banner": "CustomSSH_1.0"},
+                    {"name": "http", "port": http_port, "banner": "CustomHTTP/1.0"},
+                ],
+            },
+            {
+                "name": "bastion-01", "network": "lab-net", "ip": "10.77.10.30",
+                "services": [
+                    {"name": "ssh", "port": ssh_port, "banner": "BastionSSH"},
+                ],
+            },
+        ],
+        "assertions": [
+            {"host": "web-01", "service": "ssh", "min_events": 1},
+            {"host": "web-01", "service": "http", "min_events": 1},
+        ],
+    }
+
+
+def _banner_topology(port_telnet: int, port_ftp: int) -> dict:
+    return {
+        "topology_version": 2,
+        "name": "creds-lab",
+        "networks": [{"name": "lab-net", "subnet": "192.168.77.0/24"}],
+        "hosts": [{
+            "name": "target-01", "network": "lab-net", "ip": "192.168.77.11",
+            "services": [
+                {"name": "telnet", "port": port_telnet, "banner": "TelnetBanner 1.0",
+                 "credentials_policy": "accept_any"},
+                {"name": "ftp", "port": port_ftp, "banner": "FtpBanner 2.0",
+                 "credentials_policy": "deny"},
+            ],
+        }],
+        "assertions": [
+            {"host": "target-01", "service": "telnet", "min_events": 2},
+            {"host": "target-01", "service": "ftp", "min_events": 1},
+        ],
+    }
+
+
+async def _open(host: str, port: int, timeout: float = 3.0):
+    return await asyncio.wait_for(asyncio.open_connection(host, port), timeout=timeout)
+
+
+async def _read_until(reader: asyncio.StreamReader, marker: bytes, max_bytes: int = 4096) -> bytes:
+    data = b""
+    while marker not in data and len(data) < max_bytes:
+        chunk = await asyncio.wait_for(reader.read(1024), timeout=3.0)
+        if not chunk:
+            break
+        data += chunk
+    return data
+
+
+async def _close(writer: asyncio.StreamWriter) -> None:
+    writer.close()
+    try:
+        await writer.wait_closed()
+    except Exception:
+        pass
+
+
+# ── K1 schema v2 ─────────────────────────────────────────────────────────────
+def test_templates_load_and_expose_custom_ports_and_assertions():
+    names = {item["name"] for item in list_templates()}
+    assert {"enterprise-dmz", "redteam-range"} <= names
+    dmz = load_template("enterprise-dmz")
+    assert len(dmz.networks) == 2
+    assert len(dmz.hosts) == 3
+    assert dmz.listener_count == 5
+    assert dmz.service("web-01", "ssh").port == 2017
+    assert dmz.service("files-01", "telnet").credentials_policy == "deny"
+    assert len(dmz.assertions) == 2
+    redteam = load_template("redteam-range")
+    assert redteam.service("target-a", "ssh").port == 2017
+    assert redteam.service("target-b", "ssh").port == 2017
+    assert redteam.service("target-b", "telnet").port == 2019
+
+
+def test_schema_rejects_unknown_keys_and_bad_versions():
+    base = _base_topology(2017, 8080)
+    with pytest.raises(TopologyError, match="unknown key"):
+        validate_topology_data({**base, "script": "print(1)"})
+    with pytest.raises(TopologyError, match="topology_version"):
+        validate_topology_data({**base, "topology_version": 1})
+    bad_host = json.loads(json.dumps(base))
+    bad_host["hosts"][0]["shell"] = True
+    with pytest.raises(TopologyError, match="unknown key"):
+        validate_topology_data(bad_host)
+    bad_service = json.loads(json.dumps(base))
+    bad_service["hosts"][0]["services"][0]["script"] = "x"
+    with pytest.raises(TopologyError, match="unknown key"):
+        validate_topology_data(bad_service)
+
+
+def test_schema_rejects_public_loopback_and_overlapping_networks():
+    base = _base_topology(2017, 8080)
+    public = json.loads(json.dumps(base))
+    public["networks"] = [{"name": "lab-net", "subnet": "8.8.8.0/24"}]
+    public["hosts"][0]["ip"] = "8.8.8.20"
+    public["hosts"][1]["ip"] = "8.8.8.30"
+    with pytest.raises(TopologyError, match="RFC1918"):
+        validate_topology_data(public)
+    loopback = json.loads(json.dumps(base))
+    loopback["networks"] = [{"name": "lab-net", "subnet": "127.0.0.0/24"}]
+    loopback["hosts"][0]["ip"] = "127.0.0.20"
+    loopback["hosts"][1]["ip"] = "127.0.0.30"
+    with pytest.raises(TopologyError, match="RFC1918"):
+        validate_topology_data(loopback)
+    overlap = json.loads(json.dumps(base))
+    overlap["networks"].append({"name": "second", "subnet": "10.77.10.128/25"})
+    with pytest.raises(TopologyError, match="overlaps"):
+        validate_topology_data(overlap)
+
+
+def test_schema_rejects_bad_hosts_services_ports_banners_assertions():
+    base = _base_topology(2017, 8080)
+    outside = json.loads(json.dumps(base))
+    outside["hosts"][0]["ip"] = "10.77.20.20"
+    with pytest.raises(TopologyError, match="outside network"):
+        validate_topology_data(outside)
+    dup_ip = json.loads(json.dumps(base))
+    dup_ip["hosts"][1]["ip"] = "10.77.10.20"
+    with pytest.raises(TopologyError, match="duplicate host IP"):
+        validate_topology_data(dup_ip)
+    low_port = json.loads(json.dumps(base))
+    low_port["hosts"][0]["services"][0]["port"] = 22
+    with pytest.raises(TopologyError, match="between 1024 and 65535"):
+        validate_topology_data(low_port)
+    dup_port = json.loads(json.dumps(base))
+    dup_port["hosts"][0]["services"][1]["port"] = 2017
+    with pytest.raises(TopologyError, match="duplicate port"):
+        validate_topology_data(dup_port)
+    bad_service = json.loads(json.dumps(base))
+    bad_service["hosts"][0]["services"][0]["name"] = "gopher"
+    with pytest.raises(TopologyError, match="must be one of"):
+        validate_topology_data(bad_service)
+    bad_banner = json.loads(json.dumps(base))
+    bad_banner["hosts"][0]["services"][0]["banner"] = "bad\r\nbanner"
+    with pytest.raises(TopologyError, match="control characters"):
+        validate_topology_data(bad_banner)
+    bad_policy = json.loads(json.dumps(base))
+    bad_policy["hosts"][0]["services"][0]["credentials_policy"] = "maybe"
+    with pytest.raises(TopologyError, match="credentials_policy"):
+        validate_topology_data(bad_policy)
+    bad_assertion = json.loads(json.dumps(base))
+    bad_assertion["assertions"] = [{"host": "web-01", "service": "ftp", "min_events": 1}]
+    with pytest.raises(TopologyError, match="has no service"):
+        validate_topology_data(bad_assertion)
+    too_many_hosts = json.loads(json.dumps(base))
+    too_many_hosts["hosts"] = []
+    for index in range(9):
+        too_many_hosts["hosts"].append({
+            "name": f"host-{index}", "network": "lab-net", "ip": f"10.77.10.{20 + index}",
+            "services": [{"name": "ssh", "port": 2017}],
+        })
+    with pytest.raises(TopologyError, match="at most 8 hosts"):
+        validate_topology_data(too_many_hosts)
+
+
+# ── K2/K3 runtime + isolation ────────────────────────────────────────────────
+@pytest.mark.asyncio
+async def test_runtime_starts_multiple_hosts_on_loopback_with_same_port_and_captures():
+    shared = _free_shared_port()
+    http_port = _free_port("127.77.0.1")
+    topology = validate_topology_data(_base_topology(shared, http_port))
+    runtime = LabRuntime()
+    try:
+        status = await runtime.start(topology)
+        assert status["running"] is True
+        assert len(status["listeners"]) == 3
+        assert {l["bind_host"] for l in status["listeners"]} == {"127.77.0.1", "127.77.0.2"}
+        assert all(l["bind_host"].startswith("127.77.0.") for l in status["listeners"])
+        web_listener = next(l for l in status["listeners"] if l["host"] == "web-01" and l["service"] == "ssh")
+        bastion_listener = next(l for l in status["listeners"] if l["host"] == "bastion-01")
+        assert web_listener["port"] == shared == bastion_listener["port"]
+        assert web_listener["bind_host"] != bastion_listener["bind_host"]
+
+        # SSH custom banner on both hosts sharing the same custom port 2017-style.
+        reader, writer = await _open("127.77.0.1", shared)
+        assert (await asyncio.wait_for(reader.read(256), timeout=2.0)).startswith(b"SSH-2.0-CustomSSH_1.0")
+        await _close(writer)
+        reader, writer = await _open("127.77.0.2", shared)
+        assert (await asyncio.wait_for(reader.read(256), timeout=2.0)).startswith(b"SSH-2.0-BastionSSH")
+        await _close(writer)
+
+        # HTTP custom server banner and host identity.
+        reader, writer = await _open("127.77.0.1", http_port)
+        writer.write(b"GET /admin HTTP/1.1\r\nHost: web-01.lab\r\n\r\n")
+        await writer.drain()
+        raw = await _read_until(reader, b"</html>")
+        assert b"HTTP/1.1 200 OK" in raw
+        assert b"Server: CustomHTTP/1.0" in raw
+        assert b"web-01" in raw
+        await _close(writer)
+
+        await asyncio.sleep(0.2)
+        events = runtime.events()
+        actions = {(e["host"], e["service"], e["action"]) for e in events}
+        assert ("web-01", "ssh", "service_connect") in actions
+        assert ("web-01", "http", "http_request") in actions
+        assert ("bastion-01", "ssh", "service_connect") in actions
+        http_event = next(e for e in events if e["action"] == "http_request")
+        assert http_event["virtual_ip"] == "10.77.10.20"
+        assert "GET /admin HTTP/1.1" in http_event["detail"]
+        assert http_event["bind_host"] == "127.77.0.1"
+
+        evidence = runtime.evidence()
+        assert evidence["warning"].startswith("Native simulation")
+        assert evidence["topology"] == "unit-lab"
+        assert len(evidence["events"]) == len(events)
+        assertions = {f"{a['host']}/{a['service']}": a for a in evidence["assertions"]}
+        assert assertions["web-01/ssh"]["passed"] is True
+        assert assertions["web-01/http"]["passed"] is True
+
+        stopped = await runtime.stop()
+        assert stopped["running"] is False
+        assert stopped["status"] == "completed"
+        assert all(a["passed"] for a in stopped["assertions"])
+        assert runtime.status()["running"] is False
+        assert runtime.status()["last_run"]["events"] == len(events)
+        with pytest.raises(OSError):
+            await _open("127.77.0.1", shared, timeout=0.5)
+    finally:
+        await runtime.stop()
+
+
+@pytest.mark.asyncio
+async def test_runtime_telnet_ftp_banners_credentials_policy_and_no_password_capture():
+    telnet_port = _free_port("127.77.0.1")
+    ftp_port = _free_port("127.77.0.1")
+    topology = validate_topology_data(_banner_topology(telnet_port, ftp_port))
+    runtime = LabRuntime()
+    try:
+        await runtime.start(topology)
+
+        reader, writer = await _open("127.77.0.1", telnet_port)
+        first = await _read_until(reader, b"login:")
+        assert b"TelnetBanner 1.0" in first
+        writer.write(b"alice\r\n")
+        await writer.drain()
+        assert b"Password:" in await _read_until(reader, b"Password:")
+        writer.write(b"super-secret-password\r\n")
+        await writer.drain()
+        prompt = await _read_until(reader, b"$ ")
+        assert b"Welcome to TelnetBanner 1.0" in prompt
+        writer.write(b"whoami\r\n")
+        await writer.drain()
+        assert b"command not found" in await _read_until(reader, b"$ ")
+        await _close(writer)
+
+        reader, writer = await _open("127.77.0.1", ftp_port)
+        assert b"220 FtpBanner 2.0" in await _read_until(reader, b"\r\n")
+        writer.write(b"USER bob\r\n")
+        await writer.drain()
+        assert b"331 Password required" in await _read_until(reader, b"\r\n")
+        writer.write(b"PASS another-secret\r\n")
+        await writer.drain()
+        assert b"530 Login incorrect" in await _read_until(reader, b"\r\n")
+        await _close(writer)
+
+        await asyncio.sleep(0.2)
+        events = runtime.events()
+        telnet_login = next(e for e in events if e["action"] == "login_attempt" and e["service"] == "telnet")
+        assert telnet_login["username"] == "alice"
+        assert telnet_login["detail"] == "authentication accepted"
+        assert any(e["action"] == "telnet_command" and e["detail"] == "whoami" for e in events)
+        ftp_login = next(e for e in events if e["action"] == "login_attempt" and e["service"] == "ftp")
+        assert ftp_login["username"] == "bob"
+        assert ftp_login["detail"] == "authentication denied"
+        blob = json.dumps(events)
+        assert "super-secret-password" not in blob
+        assert "another-secret" not in blob
+        assert len(events) <= 500
+
+        stopped = await runtime.stop()
+        assert all(a["passed"] for a in stopped["assertions"])
+    finally:
+        await runtime.stop()
+
+
+@pytest.mark.asyncio
+async def test_bind_failure_cleans_up_started_listeners_and_allows_retry():
+    shared_port = _free_shared_port()
+    http_port = _free_port("127.77.0.1")
+    topology = validate_topology_data(_base_topology(shared_port, http_port))
+    blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    blocker.bind(("127.77.0.2", shared_port))
+    blocker.listen(1)
+    runtime = LabRuntime()
+    try:
+        with pytest.raises(LabError, match="Cannot bind bastion-01/ssh"):
+            await runtime.start(topology)
+        assert runtime.running is False
+        with pytest.raises(OSError):
+            await _open("127.77.0.1", shared_port, timeout=0.3)
+    finally:
+        blocker.close()
+        await runtime.stop()
+
+    # After freeing the port the same topology starts cleanly.
+    try:
+        status = await runtime.start(topology)
+        assert status["running"] is True
+        with pytest.raises(LabError, match="already running"):
+            await runtime.start(topology)
+    finally:
+        await runtime.stop()
+    again = await runtime.stop()
+    assert again["running"] is False
+
+
+def test_runtime_shutdown_is_safe_when_off():
+    runtime = LabRuntime()
+    asyncio.run(runtime.shutdown())
+    assert runtime.status()["running"] is False
+
+
+# ── K4 API and persistence ───────────────────────────────────────────────────
+@pytest.mark.asyncio
+async def test_lab_api_requires_auth_admin_and_runs_full_cycle(
+    client, auth_headers, admin_auth_headers, db_session,
+):
+    from sqlalchemy import select
+    from app.models.models import LabRun
+    from app.services.lab_runtime import lab_runtime
+    try:
+        assert (await client.get("/api/v1/lab/status")).status_code == 401
+        assert (await client.get("/api/v1/lab/templates")).status_code == 401
+
+        templates = await client.get("/api/v1/lab/templates", headers=auth_headers)
+        assert templates.status_code == 200
+        body = templates.json()
+        assert {t["name"] for t in body["templates"]} >= {"enterprise-dmz", "redteam-range"}
+        assert body["limits"]["protocols"] == ["ssh", "http", "telnet", "ftp"]
+        assert body["isolation"]["bind"] == "127.77.0.x loopback aliases only"
+
+        detail = await client.get("/api/v1/lab/templates/enterprise-dmz", headers=auth_headers)
+        assert detail.status_code == 200
+        assert detail.json()["networks"][0]["subnet"] == "10.77.10.0/24"
+        assert (await client.get("/api/v1/lab/templates/missing", headers=auth_headers)).status_code == 404
+
+        bad = _base_topology(2017, 8080)
+        bad["networks"][0]["subnet"] = "8.8.8.0/24"
+        invalid = await client.post("/api/v1/lab/validate", json=bad, headers=auth_headers)
+        assert invalid.status_code == 422
+        assert "RFC1918" in invalid.json()["detail"]
+
+        shared = _free_shared_port()
+        http_port = _free_port("127.77.0.1")
+        topology = _base_topology(shared, http_port)
+        valid = await client.post("/api/v1/lab/validate", json=topology, headers=auth_headers)
+        assert valid.status_code == 200
+        assert valid.json()["listener_count"] == 3
+
+        # Non-admin users cannot start or stop the lab.
+        denied = await client.post(
+            "/api/v1/lab/start", json={"topology": topology}, headers=auth_headers,
+        )
+        assert denied.status_code == 403
+        assert (await client.post("/api/v1/lab/stop", headers=auth_headers)).status_code == 403
+
+        started = await client.post(
+            "/api/v1/lab/start", json={"topology": topology}, headers=admin_auth_headers,
+        )
+        assert started.status_code == 200, started.text
+        started_body = started.json()
+        assert started_body["running"] is True
+        run_id = started_body["run_id"]
+
+        again = await client.post(
+            "/api/v1/lab/start", json={"topology": topology}, headers=admin_auth_headers,
+        )
+        assert again.status_code == 409
+        both = await client.post(
+            "/api/v1/lab/start",
+            json={"template": "enterprise-dmz", "topology": topology},
+            headers=admin_auth_headers,
+        )
+        assert both.status_code == 422
+        neither = await client.post("/api/v1/lab/start", json={}, headers=admin_auth_headers)
+        assert neither.status_code == 422
+
+        reader, writer = await _open("127.77.0.1", shared)
+        assert (await asyncio.wait_for(reader.read(128), timeout=2.0)).startswith(b"SSH-2.0-CustomSSH_1.0")
+        await _close(writer)
+        reader, writer = await _open("127.77.0.1", http_port)
+        writer.write(b"GET /lab HTTP/1.1\r\nHost: web-01\r\n\r\n")
+        await writer.drain()
+        assert b"200 OK" in await _read_until(reader, b"</html>")
+        await _close(writer)
+        await asyncio.sleep(0.2)
+
+        status = await client.get("/api/v1/lab/status", headers=auth_headers)
+        assert status.status_code == 200
+        assert status.json()["running"] is True
+        assert status.json()["resource_usage"]["listeners"] == 3
+
+        events = await client.get("/api/v1/lab/events?limit=50", headers=auth_headers)
+        assert events.status_code == 200
+        assert any(e["action"] == "http_request" for e in events.json()["events"])
+
+        evidence = await client.get("/api/v1/lab/evidence", headers=auth_headers)
+        assert evidence.status_code == 200
+        assert evidence.json()["run_id"] == run_id
+        assert evidence.json()["warning"].startswith("Native simulation")
+
+        stopped = await client.post("/api/v1/lab/stop", headers=admin_auth_headers)
+        assert stopped.status_code == 200
+        assert stopped.json()["running"] is False
+        assert all(a["passed"] for a in stopped.json()["assertions"])
+
+        history = await client.get("/api/v1/lab/history", headers=auth_headers)
+        assert history.status_code == 200
+        assert any(row["run_id"] == run_id and row["status"] == "completed"
+                   for row in history.json())
+        row = (await db_session.execute(
+            select(LabRun).where(LabRun.run_id == run_id)
+        )).scalars().first()
+        assert row is not None
+        assert row.mode == "native"
+        assert row.status == "completed"
+        assert row.finished_at is not None
+
+        stopped_again = await client.post("/api/v1/lab/stop", headers=admin_auth_headers)
+        assert stopped_again.status_code == 200
+        assert stopped_again.json()["running"] is False
+    finally:
+        await lab_runtime.stop()
