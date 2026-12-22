@@ -86,6 +86,18 @@ async def test_firewall_dns_split_routes_dns_block_and_targets(
     assert r.status_code == 201, r.text
     firewall_rule = r.json()
 
+    agent_payload = {
+        "action": "block", "selector": "ip", "value": "203.0.113.11",
+        "ttl_s": 300, "scope": "egress", "reason": "block test destination on agent",
+        "provider": "aegis_agent", "target_type": "agent", "target": str(test_agent.agent_id),
+    }
+    r = await client.post("/api/v1/firewall/rules", json=agent_payload, headers=admin_auth_headers)
+    assert r.status_code == 201, r.text
+    agent_rule = r.json()
+    assert agent_rule["target_label"] == "test-host"
+    fetched = await client.get(f"/api/v1/firewall/rules/{agent_rule['id']}", headers=admin_auth_headers)
+    assert fetched.status_code == 200 and fetched.json()["target_label"] == "test-host"
+
     fw_list = await client.get("/api/v1/firewall/rules", headers=admin_auth_headers)
     dns_list = await client.get("/api/v1/dns/rules", headers=admin_auth_headers)
     assert fw_list.status_code == 200 and dns_list.status_code == 200

@@ -251,7 +251,8 @@ async def create_rule(
     db: AsyncSession = Depends(get_db),
     user=Depends(require_perm("rules")),
 ):
-    return await _create_rule(db, payload, user.username)
+    rule = await _create_rule(db, payload, user.username)
+    return (await _with_target_labels(db, [rule]))[0]
 
 
 @router.get("/rules/{rule_id}")
@@ -317,7 +318,8 @@ async def create_firewall_rule(
     db: AsyncSession = Depends(get_db),
     user=Depends(require_perm("rules")),
 ):
-    return await _create_rule(db, payload, user.username, "firewall")
+    rule = await _create_rule(db, payload, user.username, "firewall")
+    return (await _with_target_labels(db, [rule]))[0]
 
 
 @firewall_router.get("/rules/{rule_id}")
