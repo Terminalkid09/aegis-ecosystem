@@ -1,0 +1,36 @@
+theme=dark
+  PASS foreground on background: 18.00:1
+  PASS foreground on card: 17.23:1
+  PASS card-foreground on card: 17.23:1
+  PASS popover-foreground on popover: 17.51:1
+  PASS muted-foreground on background: 7.69:1
+  PASS muted-foreground on card: 7.36:1
+  PASS muted-foreground on muted: 6.96:1
+  PASS primary-foreground on primary: 6.93:1
+  PASS secondary-foreground on secondary: 15.62:1
+  PASS accent-foreground on accent: 6.93:1
+  PASS destructive-foreground on destructive: 5.84:1
+  PASS severity-critical on card: 5.73:1
+  PASS severity-high on card: 7.07:1
+  PASS severity-medium on card: 11.40:1
+  PASS severity-low on card: 6.83:1
+  PASS severity-info on card: 6.73:1
+  PASS severity-ok on card: 8.23:1
+theme=light
+  PASS foreground on background: 17.09:1
+  PASS foreground on card: 17.90:1
+  PASS card-foreground on card: 17.90:1
+  PASS popover-foreground on popover: 17.90:1
+  PASS muted-foreground on background: 6.34:1
+  PASS muted-foreground on card: 6.64:1
+  PASS muted-foreground on muted: 5.78:1
+  PASS primary-foreground on primary: 5.01:1
+  PASS secondary-foreground on secondary: 15.21:1
+  PASS accent-foreground on accent: 5.01:1
+  PASS destructive-foreground on destructive: 5.75:1
+  PASS severity-critical on card: 6.41:1
+  PASS severity-high on card: 6.92:1
+  PASS severity-medium on card: 6.93:1
+  PASS severity-low on card: 6.43:1
+  PASS severity-info on card: 8.84:1
+  PASS severity-ok on card: 7.24:1

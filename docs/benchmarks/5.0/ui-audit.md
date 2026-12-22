@@ -281,3 +281,51 @@ override is honoured).
   errors; 4 full-page screenshots inspected. The live `aegis-w3` stack was
   not rebuilt, so the new capture-list route and the pages against the real
   Brain/Postgres are **not** live-verified.
+
+### Wave 8 slice — contrast, mobile shell, light theme and live demo capture (2026-12-22)
+
+- **Contrast (WCAG AA, 4.5:1 text).** Added `frontend/scripts/check-contrast.mjs`
+  (parses `src/index.css` tokens, computes HSL relative luminance) and ran it:
+  **34/34 pairs PASS** (17 pairs in dark, 17 in light), raw output in
+  `docs/benchmarks/5.0/raw/ui-contrast.txt`. The check first found dark
+  `--destructive` at **3.45:1** (`0 84% 60%`); changed to `0 74% 42%`, now
+  **5.84:1**. All severity tokens on card are 5.73–11.40:1 dark and 6.41–8.84:1
+  light; light muted foreground 5.78–6.64:1; primary/accent foreground 5.01:1.
+- **Mobile shell fix (390x844).** The fixed `w-56` sidebar squeezed main content
+  at 390 px. `Sidebar.tsx` is now an off-canvas drawer below `md` (fixed,
+  translated off-screen, backdrop, Close navigation button); `App.tsx` has a
+  mobile top bar with an accessible `Open navigation` button (`aria-controls`, `aria-expanded`);
+  desktop keeps the same collapsible sidebar. Main content is `min-w-0` and
+  uses `px-4 py-4 md:px-6 md:py-6`.
+- **Pipeline health state.** `DashboardOverview.tsx` no longer labels a slow
+  pending `/health/ready` probe as unreachable: pending shows `checking`
+  (muted) and `checking health endpoint…`; only a failed request shows
+  `unreachable`. On the live w3 stack the probe takes about 6–7 s (Brain
+  health checks Ollama before replying), then shows `database:healthy`,
+  `redis:healthy`, `pipeline:healthy`, `pki:healthy`, `mtls:healthy`.
+- **Live rebuild.** Tagged rollback image
+  `aegis-w3-aegis-frontend:rollback-20261222-pre-w8`, rebuilt
+  `aegis-frontend` and recreated only `aegis-w3-frontend`. Live assets are
+  `index-Ctusuxwa`-equivalent build; `GET /` 200.
+- **Capture script.** Added `frontend/scripts/capture-demo-walkthrough.mjs`
+  (Playwright, real `aegis-w3` login/SSO, no mocks) and ran it: video
+  `docs/assets/demo/aegis-5.0-demo.webm` (1.90 MB, 1440x900, login -> dashboard ->
+  SentinelX -> ATT&CK Coverage -> Firewall -> DNS -> Kraken -> native lab
+  `redteam-range` start/stop -> dashboard), light-theme screenshots
+  `20-light-dashboard.png`, `20b-light-sentinelx.png`, mobile screenshots
+  `21-mobile-dashboard.png`, `21b-mobile-nav.png`, `21c-mobile-sentinelx.png`.
+  Script output: `light_theme=ok`, `mobile={"scrollWidth":390,"innerWidth":390,"sidebarRight":0,"sentinelHeading":true}`,
+  `page_errors=0`. Screenshots inspected: light theme readable, mobile
+  dashboard two-column cards and drawer navigation work.
+- **Checks.** `npm run lint` 0 warnings / 0 errors (62 files); `npx tsc -b`
+  exit 0; `npm run build` exit 0 (entry `index-Ctusuxwa.js` 263.98 kB raw /
+  **83.57 kB gzip**; largest `DashboardOverview-Dk2Vh5F0.js` 399.09 kB raw /
+  **114.61 kB gzip**; no chunk above 250 kB gzip).
+  `E2E_BASE_URL=http://localhost:13000 E2E_NO_SERVER=1 E2E_IGNORE_HTTPS=1
+  npx playwright test e2e/keyboard.spec.ts --project=chromium` -> **26 passed
+  (2.1m)**. `E2E_LIVE_KRAKEN_LAB=1 ... live-kraken-lab.spec.ts` re-run after the
+  final rebuild -> **2 passed (5.0s)**.
+- **Open in Wave 8:** short GIF not produced (no GIF encoder installed in
+  this environment); WebM video is available. Full X0/X1 rebuild remains
+  partial on mobile layout beyond Dashboard/SentinelX smoke; contrast check
+  covers semantic token pairs, not every composed page color.
