@@ -7,13 +7,14 @@ from typing import Any, Dict, Iterable, List
 
 from app.core.config import settings
 from app.services.policy.constants import (
-    ACTIONS, ERR_ACTION, ERR_AGENT_TARGET, ERR_ASN, ERR_AWS_ALLOW_ONLY, ERR_CIDR, ERR_CONTROL_PLANE,
-    ERR_DNS_SINKHOLE_ONLY, ERR_DOMAIN, ERR_IP, ERR_MATCH_CIDR, ERR_MATCH_PORTS,
-    ERR_MATCH_PROCESS, ERR_MATCH_PROTO, ERR_MATCH_TYPE, ERR_MATCH_UNKNOWN,
-    ERR_PROVIDER, ERR_PROVIDER_SELECTOR, ERR_REASON, ERR_SCOPE, ERR_SCOPE_BOTH,
-    ERR_SELECTOR, ERR_SHARED_ASN, ERR_SHARED_CIDR, ERR_SINKHOLE, ERR_TARGET_OTHER,
-    ERR_TTL_BOUNDS, ERR_TTL_REQUIRED, MATCH_KEYS, PROVIDERS, SCOPES, SELECTORS,
-    TARGET_TYPES, TTL_MAX_S, TTL_MIN_S, PolicyError,
+    ACTIONS, DNS_ACTIONS, DNS_SELECTORS, ERR_ACTION, ERR_AGENT_TARGET, ERR_ASN,
+    ERR_AWS_ALLOW_ONLY, ERR_CIDR, ERR_CONTROL_PLANE, ERR_DNS_SINKHOLE_ONLY, ERR_DOMAIN,
+    ERR_IP, ERR_MATCH_CIDR, ERR_MATCH_PORTS, ERR_MATCH_PROCESS, ERR_MATCH_PROTO,
+    ERR_MATCH_TYPE, ERR_MATCH_UNKNOWN, ERR_PROVIDER, ERR_PROVIDER_SELECTOR, ERR_REASON,
+    ERR_SCOPE, ERR_SCOPE_BOTH, ERR_SELECTOR, ERR_SHARED_ASN, ERR_SHARED_CIDR,
+    ERR_SINKHOLE, ERR_TARGET_OTHER, ERR_TTL_BOUNDS, ERR_TTL_REQUIRED,
+    FIREWALL_PROVIDERS, MATCH_KEYS, PROVIDERS, SCOPES, SELECTORS, TARGET_TYPES,
+    TTL_MAX_S, TTL_MIN_S, PolicyError,
 )
 
 _ASN_RE = re.compile(r"^AS\d{1,10}$")
@@ -156,16 +157,16 @@ def validate_rule(data: Dict[str, Any]) -> Dict[str, Any]:
         raise PolicyError(ERR_TARGET_OTHER)
 
     if action == "sinkhole":
-        if provider != "dns_sinkhole" or selector not in ("domain", "domain_suffix"):
+        if provider != "dns_sinkhole" or selector not in DNS_SELECTORS:
             raise PolicyError(ERR_SINKHOLE)
     if provider == "dns_sinkhole":
-        if action != "sinkhole" or selector not in ("domain", "domain_suffix"):
+        if action not in DNS_ACTIONS or selector not in DNS_SELECTORS:
             raise PolicyError(ERR_DNS_SINKHOLE_ONLY)
         if normalized_match:
             raise PolicyError("provider dns_sinkhole does not accept match fields")
     if provider == "aws_sg" and action != "allow":
         raise PolicyError(ERR_AWS_ALLOW_ONLY)
-    elif provider in ("nftables", "pfsense", "aws_sg") and selector not in ("ip", "cidr", "asn"):
+    if provider in FIREWALL_PROVIDERS and selector not in ("ip", "cidr", "asn"):
         raise PolicyError(ERR_PROVIDER_SELECTOR % provider)
 
     # A block rule with an IP/CIDR selector and no explicit match must have a

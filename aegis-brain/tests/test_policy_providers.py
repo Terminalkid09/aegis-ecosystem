@@ -13,7 +13,7 @@ from app.core.config import settings
 from app.services.policy import service
 from app.services.policy.aegis_agent import expected_ruleset_hash
 from app.services.policy.providers import (
-    NftablesProvider, PfsenseProvider, RuleView, AwsSgProvider, nft_script_for,
+    DnsSinkholeProvider, NftablesProvider, PfsenseProvider, RuleView, AwsSgProvider, nft_script_for,
 )
 
 BASE = {
@@ -53,6 +53,23 @@ def test_nft_script_is_literal_argv_and_hash_is_stable():
     assert f"nft -c -f {expected}" in text
     assert f"nft -f {expected}" in text
     assert script.strip() in text
+
+
+def test_dns_block_renders_local_nxdomain_and_sinkhole_keeps_address():
+    block_view = RuleView.from_any({
+        "id": "pol_dns_block", "action": "block", "selector": "domain_suffix",
+        "value": "blocked.example", "match": {}, "ttl_s": 300, "scope": "both",
+        "provider": "dns_sinkhole", "nonce": "n",
+    })
+    text = DnsSinkholeProvider().render(block_view)
+    assert "local=/blocked.example/" in text
+    assert "address=/" not in text
+    sink_view = RuleView.from_any({
+        "id": "pol_dns_sink", "action": "sinkhole", "selector": "domain",
+        "value": "blocked.example", "match": {}, "ttl_s": 300, "scope": "both",
+        "provider": "dns_sinkhole", "nonce": "n",
+    })
+    assert "address=/blocked.example/0.0.0.0" in DnsSinkholeProvider().render(sink_view)
 
 
 def test_expected_hash_matches_agent_builders():

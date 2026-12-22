@@ -95,6 +95,31 @@ def test_dns_sinkhole_and_agent_target_validation():
         "provider": "dns_sinkhole",
     })
     assert ok["value"] == "evil.example"
+
+    blocked = validate_rule({
+        "action": "block", "selector": "domain_suffix", "value": "malware.example",
+        "ttl_s": 600, "scope": "both", "reason": "block malware domain with NXDOMAIN",
+        "provider": "dns_sinkhole",
+    })
+    assert blocked["action"] == "block" and blocked["provider"] == "dns_sinkhole"
+    assert blocked["selector"] == "domain_suffix"
+
+    with pytest.raises(PolicyError) as exc:
+        validate_rule({
+            "action": "allow", "selector": "domain", "value": "allow.example",
+            "ttl_s": 600, "scope": "both", "reason": "dns allow is not supported",
+            "provider": "dns_sinkhole",
+        })
+    assert str(exc.value) == (
+        "provider dns_sinkhole accepts only action sinkhole|block with domain or domain_suffix selector"
+    )
+    with pytest.raises(PolicyError) as exc:
+        validate_rule({
+            "action": "block", "selector": "domain", "value": "evil.example",
+            "ttl_s": 600, "scope": "both", "reason": "wrong provider for domain",
+            "provider": "aegis_agent", "target_type": "agent", "target": "web-01",
+        })
+    assert str(exc.value) == "provider aegis_agent requires selector ip, cidr or asn"
     with pytest.raises(PolicyError) as exc:
         validate_rule({
             "action": "block", "selector": "ip", "value": "192.0.2.10",

@@ -154,3 +154,40 @@ async def test_real_dnsmasq_sinkhole_apply_query_rollback_and_bad_syntax(db_sess
         assert "192.0.2.55" not in after, (rcode, after)
     finally:
         _stop(proc2)
+
+
+@pytest.mark.asyncio
+async def test_real_dnsmasq_block_returns_nxdomain(db_session, monkeypatch, tmp_path):
+    binary = shutil.which(settings.POLICY_DNSMASQ_BIN)
+    if not binary and Path(settings.POLICY_DNSMASQ_BIN).exists():
+        binary = settings.POLICY_DNSMASQ_BIN
+    if not binary:
+        pytest.skip("dnsmasq binary not installed in this environment")
+    conf_dir = tmp_path / "dnsmasq.d"
+    conf_dir.mkdir()
+    port = _free_port()
+    monkeypatch.setattr(settings, "POLICY_DNSMASQ_DIR", str(conf_dir))
+    monkeypatch.setattr(settings, "POLICY_DNSMASQ_RELOAD_CMD", "")
+
+    rule = await service.create_rule(db_session, {
+        "action": "block", "selector": "domain_suffix", "value": "blocked.test",
+        "ttl_s": 120, "scope": "both", "reason": "real dnsmasq block test",
+        "provider": "dns_sinkhole",
+    }, "admin")
+    await service.approve_rule(db_session, rule.id, "admin")
+    applied = await service.apply_rule(db_session, rule.id, "admin")
+    assert applied.state == "applied", applied.last_error
+    content = (conf_dir / f"aegis-{rule.id}.conf").read_text(encoding="utf-8")
+    assert "local=/blocked.test/" in content
+
+    proc = _start_resolver(binary, conf_dir, port)
+    try:
+        rcode, answers = _dns_query(port, "blocked.test")
+        assert rcode == 3 and answers == [], (rcode, answers)  # NXDOMAIN
+        rcode, answers = _dns_query(port, "sub.blocked.test")
+        assert rcode == 3 and answers == [], (rcode, answers)  # NXDOMAIN
+        rolled = await service.rollback_rule(db_session, rule.id, "admin")
+        assert rolled.state == "rolled_back"
+        assert not (conf_dir / f"aegis-{rule.id}.conf").exists()
+    finally:
+        _stop(proc)

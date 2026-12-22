@@ -3,6 +3,7 @@
 No write path here: flows arrive through telemetry ingest and the
 collector sink, both of which persist into flow_records.
 """
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -12,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_current_user
 from app.database.connection import get_db
-from app.database.models import FlowRecord
+from app.database.models import Agent, FlowRecord
 
 router = APIRouter(tags=["Flows"])
 
@@ -60,4 +61,22 @@ async def list_flows(
         stmt = stmt.where(FlowRecord.flow_sensor == flow_sensor)
     stmt = stmt.order_by(FlowRecord.timestamp.desc()).limit(limit)
     rows = (await db.execute(stmt)).scalars().all()
-    return {"count": len(rows), "flows": [_flow_out(r) for r in rows]}
+    # Map agent UUIDs to enrolled hostnames so operators see recognizable endpoints.
+    agent_uuids = []
+    for row in rows:
+        try:
+            agent_uuids.append(uuid.UUID(str(row.agent_id)))
+        except (ValueError, AttributeError):
+            continue
+    hostnames: dict = {}
+    if agent_uuids:
+        res = await db.execute(
+            select(Agent.agent_id, Agent.hostname).where(Agent.agent_id.in_(agent_uuids))
+        )
+        hostnames = {str(aid): hostname for aid, hostname in res.all()}
+    flows = []
+    for row in rows:
+        item = _flow_out(row)
+        item["agent_hostname"] = hostnames.get(str(row.agent_id))
+        flows.append(item)
+    return {"count": len(flows), "flows": flows}

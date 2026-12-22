@@ -27,6 +27,10 @@ api_router.include_router(timeline.router, prefix="/timeline")
 api_router.include_router(flows.router, prefix="/flows")
 # WS-N: firewall/DNS policy (rules, approval, dry-run, apply, rollback, capture).
 api_router.include_router(policy.router, prefix="/policy")
+# Canonical split APIs: Firewall, DNS and Packet Capture. Legacy /policy stays as alias.
+api_router.include_router(policy.firewall_router, prefix="/firewall")
+api_router.include_router(policy.dns_router, prefix="/dns")
+api_router.include_router(policy.capture_router, prefix="/capture")
 # WS-H: decoy files, inventory and containment proposals.
 api_router.include_router(honeytoken.router, prefix="/honeytoken")
 api_router.include_router(detections.router, prefix="/detections")
