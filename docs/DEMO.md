@@ -65,6 +65,20 @@ SIEM corpus, and it exists only for a tagged release.
 development build never shows numbers it did not measure. `--dry-run` prints
 the plan without sending payloads or writing files.
 
+## Live walkthrough media (5.0)
+
+- `docs/assets/demo/aegis-5.0-demo.webm` is a live 1440x900 walkthrough
+  (login, dashboard, SentinelX, ATT&CK Coverage, Firewall, DNS, Kraken wrapper,
+  Kraken native multi-host lab `redteam-range` start/stop). It was recorded
+  against the running w3 stack with real data; no synthetic numbers.
+- Light-theme and mobile 390x844 screenshots are listed in
+  `docs/assets/demo/README.md`. Recapture with
+  `frontend/scripts/capture-demo-walkthrough.mjs`; token contrast is checked by
+  `frontend/scripts/check-contrast.mjs`.
+- The Kraken native lab used in the demo is documented in `docs/KRAKEN_LAB.md`
+  and `docs/benchmarks/5.0/kraken-lab.md` (loopback-only listeners, admin
+  start/stop, bounded events and evidence export).
+
 ## Limits
 
 - Without `AEGIS_TENANT=test`, a manual event with a normal username is written
