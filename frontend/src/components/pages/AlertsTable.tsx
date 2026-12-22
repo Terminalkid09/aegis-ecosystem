@@ -24,6 +24,19 @@ function scalarText(value: unknown): string {
   }
 }
 
+function alertDisplayDescription(alert: any): string {
+  const raw = String(alert?.description || '')
+  // Alert storici (pre-fix) contengono `| Reason: <descrizione> | ... Prevalence={dict}`.
+  // La UI mostra la descrizione pulita dalla regola; i dettagli sono in Evidence.
+  if (!raw.includes(' | Reason:')) return raw
+  const rules = Array.isArray(alert?.evidence?.rules)
+    ? alert.evidence.rules.filter(isObject)
+    : []
+  const fromRules = rules.map((r: any) => scalarText(r.description)).filter(Boolean)
+  if (fromRules.length) return fromRules.join(' | ')
+  return raw.split(' | Reason:', 1)[0]
+}
+
 function alertRuleInfo(alert: any): { ruleId: string; confidence: string } {
   const rules = Array.isArray(alert?.evidence?.rules)
     ? alert.evidence.rules.filter(isObject)
@@ -499,7 +512,7 @@ export default function AlertsTable() {
                         {alert.process_name || 'Unknown process'}
                       </span>
                       <span className="block text-xs text-muted-foreground truncate">
-                        {alert.description}
+                        {alertDisplayDescription(alert)}
                       </span>
                     </span>
 
@@ -592,7 +605,7 @@ export default function AlertsTable() {
                     })()}
                     <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]">
                       <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Description</p>
-                      <p className="text-white text-xs">{alert.description}</p>
+                      <p className="text-white text-xs">{alertDisplayDescription(alert)}</p>
                     </div>
                   </div>
                 )}

@@ -177,7 +177,7 @@ test.describe('keyboard paths', () => {
               id: 101,
               severity: 'CRITICAL',
               process_name: 'powershell.exe',
-              description: 'Encoded command detected',
+              description: "Script interpreter 'powershell.exe' detected. | Reason: Script interpreter 'powershell.exe' detected. | Confidence=low | TrustedSigned=False | Prevalence={'process': 'powershell.exe', 'seen_count': 1, 'hash': None} | Lineage=aegis-agent.exe->powershell.exe",
               timestamp: new Date().toISOString(),
               is_resolved: false,
               agent_id: 'agent-web-01',
@@ -248,6 +248,8 @@ test.describe('keyboard paths', () => {
     await expect(alertDetail).toContainText('provenance=polling');
     await expect(alertDetail).toContainText('Not collected for this event');
     await expect(alertDetail).not.toContainText('[object Object]');
+    await expect(alertDetail).not.toContainText('Reason:');
+    await expect(alertDetail).not.toContainText('Prevalence={');
     await page.keyboard.press('ArrowDown');
     await expect(page.getByRole('button', { name: 'cmd.exe alert 102' })).toBeFocused();
     await page.keyboard.press('ArrowUp');
