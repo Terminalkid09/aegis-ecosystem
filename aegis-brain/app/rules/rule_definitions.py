@@ -549,9 +549,14 @@ _STANDARD_INTERPRETER_PATHS = (
 # Windows: system32/syswow64 sono path standard; un interprete li' senza
 # contesto sospetto non e' un alert (powershell.exe /? o cmd.exe vuoto).
 _WINDOWS_INTERPRETER_PATH_MARKERS = ("/windows/system32/", "/windows/syswow64/")
+# `-nop` non e' un indicatore: e' l'abbreviazione di -NoProfile, usata da
+# script, update e agenti legittimi. Come sottostringa matchava anche
+# -NoProfile e trasformava `powershell -NoProfile -Command Get-Date` in un
+# alert S009 (falso positivo verificato con POST /rules/test su w3).
 _INTERPRETER_SUSPICIOUS_CONTEXT = (
     "-enc", "-encodedcommand", "frombase64", "iex", "invoke-expression",
-    "downloadstring", "downloadfile", "webclient",     "-windowstyle hidden", "-w hidden", "-nop", "/dev/tcp", "| bash", "| sh", "|bash", "|sh",
+    "downloadstring", "downloadfile", "webclient", "-windowstyle hidden",
+    "-w hidden", "/dev/tcp", "| bash", "| sh", "|bash", "|sh",
     "base64", "chmod +x", "curl ", "wget ", "mkfifo", "socat", "nc ",
     "eval ", "exec ", "reverse", "bind shell", "comsvcs.dll", "minidump",
 )

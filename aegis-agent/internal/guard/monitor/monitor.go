@@ -124,6 +124,25 @@ type processInfo struct {
 	ChainComplete bool
 }
 
+// filterSelfChildren rimuove i figli diretti del processo agente.
+// Su Windows l'agente lancia PowerShell per Authenticode (firma del binario):
+// e' attivita' interna dell'agente, non un processo dell'endpoint da alertare.
+// Senza questo filtro il monitor lo vedeva prima che uscisse e, mancando
+// path/cmdline, AEGIS-S009 lo segnalava come interprete sospetto.
+func filterSelfChildren(created []processInfo, selfPID int32) []processInfo {
+	if selfPID <= 0 || len(created) == 0 {
+		return created
+	}
+	out := make([]processInfo, 0, len(created))
+	for _, info := range created {
+		if info.PPID == selfPID {
+			continue
+		}
+		out = append(out, info)
+	}
+	return out
+}
+
 func (m *Monitor) scan(ctx context.Context, emitNew bool) ([]processInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -195,6 +214,7 @@ func (m *Monitor) scan(ctx context.Context, emitNew bool) ([]processInfo, error)
 	m.known = current
 	m.start = starts
 	m.mu.Unlock()
+	created = filterSelfChildren(created, int32(os.Getpid()))
 
 	if !emitNew || m.emit == nil {
 		return infos, nil

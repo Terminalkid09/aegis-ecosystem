@@ -74,6 +74,16 @@ def test_windows_standard_interpreter_without_context_is_silent():
     assert result.triggered is False
 
 
+def test_windows_standard_interpreter_with_noprofile_is_silent():
+    """Regressione: `-nop` matchava `-NoProfile` come sottostringa e
+    segnalava S009 su PowerShell standard con -NoProfile."""
+    result = rule_script_interpreter_abuse(ev(
+        process_name="powershell.exe",
+        process_path=r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+        command_line="powershell.exe -NoProfile -Command Get-Date"))
+    assert result.triggered is False
+
+
 def test_windows_standard_interpreter_with_encoded_context_alerts():
     result = rule_script_interpreter_abuse(ev(
         process_name="powershell.exe",
