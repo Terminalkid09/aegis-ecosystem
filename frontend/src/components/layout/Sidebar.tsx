@@ -32,6 +32,7 @@ import {
   KeyRound,
   Globe,
   ShieldAlert,
+  X,
 } from 'lucide-react'
 import { type Page, useAppStore } from '@/store/appStore'
 import { cn } from '@/lib/utils'
@@ -67,7 +68,7 @@ const NAV_ITEMS: { id: Page; label: string; icon: React.ElementType; section?: s
   { id: 'users',      label: 'Users & Roles',   icon: UsersIcon,       section: 'SYSTEM', adminOnly: true },
 ]
 
-export function Sidebar() {
+export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: boolean; onMobileClose?: () => void }) {
   const { currentPage, setCurrentPage, user, logout, liveStats, sidebarCollapsed, toggleSidebar } = useAppStore()
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     if (typeof document === 'undefined') return 'dark'
@@ -88,10 +89,21 @@ export function Sidebar() {
   }
 
   return (
+    <>
+    {mobileOpen && (
+      <div
+        className="fixed inset-0 z-40 bg-black/50 md:hidden"
+        onClick={onMobileClose}
+        aria-hidden="true"
+      />
+    )}
     <aside
+      id="app-sidebar"
       className={cn(
         'flex flex-col h-screen border-r border-[hsl(var(--border))] bg-[hsl(var(--card))] transition-all duration-200 shrink-0',
-        sidebarCollapsed ? 'w-14' : 'w-56'
+        'fixed inset-y-0 left-0 z-50 w-64 md:static md:z-auto',
+        mobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0',
+        sidebarCollapsed ? 'md:w-14' : 'md:w-56'
       )}
     >
       {/* Logo */}
@@ -116,11 +128,19 @@ export function Sidebar() {
           <button
             onClick={toggleSidebar}
             aria-label="Collapse sidebar"
-            className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+            className="hidden md:inline-flex p-1 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
           >
             <ChevronLeft size={14} aria-hidden="true" />
           </button>
         )}
+        <button
+          type="button"
+          onClick={onMobileClose}
+          aria-label="Close navigation"
+          className="md:hidden p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
       </div>
 
       {/* Nav */}
@@ -135,7 +155,7 @@ export function Sidebar() {
             <button
               id={`nav-${item.id}`}
               type="button"
-              onClick={() => setCurrentPage(item.id)}
+              onClick={() => { setCurrentPage(item.id); onMobileClose?.() }}
               aria-label={item.label}
               aria-current={currentPage === item.id ? 'page' : undefined}
               className={cn(
@@ -203,5 +223,6 @@ export function Sidebar() {
         ) : null}
       </div>
     </aside>
+    </>
   )
 }

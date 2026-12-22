@@ -55,11 +55,11 @@ export default function DashboardOverview() {
     refetchInterval: 30000,
   })
 
-  const { data: healthData } = useQuery({
+  const { data: healthData, isError: healthError } = useQuery({
     queryKey: ['pipeline-health'],
     // Audit F4+E2E: /health/ready al root via healthAPI (l'URL /api/v1/...
     // non esiste sul brain e dava 404 -> strip sempre "unknown").
-    queryFn: () => healthAPI.ready().then(r => r.data).catch(() => null),
+    queryFn: () => healthAPI.ready().then(r => r.data),
     refetchInterval: 20000,
   })
 
@@ -196,11 +196,17 @@ export default function DashboardOverview() {
     const order = ['database', 'redis', 'pipeline', 'pki', 'mtls']
     return order.map((name) => {
       const c = checks[name]
-      const status = c?.status ?? (healthData ? 'unknown' : 'unreachable')
-      const color = status === 'healthy' ? 'text-emerald-400' : status === 'degraded' ? 'text-yellow-400' : 'text-red-400'
+      const status = c?.status ?? (healthData ? 'unknown' : healthError ? 'unreachable' : 'checking')
+      const color = status === 'healthy'
+        ? 'text-emerald-400'
+        : status === 'degraded'
+          ? 'text-yellow-400'
+          : status === 'checking'
+            ? 'text-[hsl(var(--muted-foreground))]'
+            : 'text-red-400'
       return { name, status, color }
     })
-  }, [healthData])
+  }, [healthData, healthError])
   // Punteggio di rischio per TIPOLOGIA di agente (unified / sensor only /
   // other), non per un campo "site" che non e' ne' un luogo verificato ne' un
   // asset: offline/isolato pesa 3, stale 1, incidente aperto 5/3/1 con la
@@ -325,12 +331,16 @@ export default function DashboardOverview() {
             'text-emerald-400 border-emerald-400/20 bg-emerald-400/5': status === 'healthy',
             'text-yellow-400 border-yellow-400/20 bg-yellow-400/5': status === 'degraded',
             'text-red-400 border-red-400/20 bg-red-400/5': status === 'unhealthy' || status === 'unreachable',
+            'text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))]': status === 'checking',
           })}>
             <span className={cn('w-1.5 h-1.5 rounded-full inline-block mr-1 align-middle', color)} />
             {name}:{status}
           </span>
         ))}
-        {!healthData && (
+        {!healthData && !healthError && (
+          <span className="text-xs text-[hsl(var(--muted-foreground))] italic">checking health endpoint…</span>
+        )}
+        {healthError && (
           <span className="text-xs text-[hsl(var(--muted-foreground))] italic">health endpoint unreachable</span>
         )}
       </div>

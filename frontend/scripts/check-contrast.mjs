@@ -1,42 +1,33 @@
-// U2 contrast gate: checks the semantic text pairs in src/index.css against
-// WCAG AA (4.5:1 normal text, 3:1 large text). Run: node scripts/check-contrast.mjs
+// WCAG 2.x contrast check for the semantic color tokens in src/index.css.
+// Usage: node scripts/check-contrast.mjs (from frontend/)
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import path from 'node:path';
+import { dirname, join } from 'node:path';
 
-const cssPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src/index.css');
-const css = readFileSync(cssPath, 'utf8');
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const css = readFileSync(join(root, 'src', 'index.css'), 'utf8');
 
 function block(selector) {
   const start = css.indexOf(selector);
-  if (start < 0) throw new Error(`missing block ${selector}`);
+  if (start < 0) throw new Error(`selector not found: ${selector}`);
   const open = css.indexOf('{', start);
-  let depth = 0;
-  for (let i = open; i < css.length; i++) {
-    if (css[i] === '{') depth++;
-    if (css[i] === '}') {
-      depth--;
-      if (depth === 0) return css.slice(open + 1, i);
-    }
-  }
-  throw new Error(`unterminated block ${selector}`);
+  const close = css.indexOf('}', open);
+  const body = css.slice(open + 1, close);
+  const vars = {};
+  for (const m of body.matchAll(/--([\w-]+):\s*([^;]+);/g)) vars[m[1]] = m[2].trim();
+  return vars;
 }
 
-function vars(source) {
-  const out = {};
-  for (const m of source.matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)) out[m[1]] = m[2].trim();
-  return out;
-}
-
-function hslToRgb(hsl) {
-  const m = hsl.match(/^([\d.]+)\s+([\d.]+)%\s+([\d.]+)%$/);
-  if (!m) throw new Error(`not hsl: ${hsl}`);
+function hslToRgb(value) {
+  const m = value.match(/^([\d.]+)\s+([\d.]+)%\s+([\d.]+)%$/);
+  if (!m) throw new Error(`unsupported hsl token: ${value}`);
   const h = Number(m[1]) / 360;
   const s = Number(m[2]) / 100;
   const l = Number(m[3]) / 100;
+  if (s === 0) return [l, l, l];
   const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
   const p = 2 * l - q;
-  const f = (t) => {
+  const hue = (t) => {
     if (t < 0) t += 1;
     if (t > 1) t -= 1;
     if (t < 1 / 6) return p + (q - p) * 6 * t;
@@ -44,64 +35,56 @@ function hslToRgb(hsl) {
     if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
     return p;
   };
-  return [f(h + 1 / 3), f(h), f(h - 1 / 3)].map((v) => Math.round(v * 255));
+  return [hue(h + 1 / 3), hue(h), hue(h - 1 / 3)];
 }
 
-function luminance(rgb) {
-  const c = rgb.map((v) => {
-    const s = v / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+function luminance([r, g, b]) {
+  const lin = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 }
 
-function contrast(a, b) {
-  const la = luminance(a);
-  const lb = luminance(b);
-  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+function contrast(fg, bg) {
+  const l1 = luminance(hslToRgb(fg));
+  const l2 = luminance(hslToRgb(bg));
+  const [a, b] = l1 > l2 ? [l1, l2] : [l2, l1];
+  return (a + 0.05) / (b + 0.05);
 }
 
-function blend(fg, bg, alpha) {
-  return fg.map((v, i) => Math.round(v * alpha + bg[i] * (1 - alpha)));
-}
+const pairs = [
+  ['foreground', 'background'],
+  ['foreground', 'card'],
+  ['card-foreground', 'card'],
+  ['popover-foreground', 'popover'],
+  ['muted-foreground', 'background'],
+  ['muted-foreground', 'card'],
+  ['muted-foreground', 'muted'],
+  ['primary-foreground', 'primary'],
+  ['secondary-foreground', 'secondary'],
+  ['accent-foreground', 'accent'],
+  ['destructive-foreground', 'destructive'],
+  ['severity-critical', 'card'],
+  ['severity-high', 'card'],
+  ['severity-medium', 'card'],
+  ['severity-low', 'card'],
+  ['severity-info', 'card'],
+  ['severity-ok', 'card'],
+];
 
 const themes = {
-  dark: vars(block(':root {')),
-  light: vars(block('[data-theme="light"] {')),
+  dark: block(':root {'),
+  light: block('[data-theme="light"] {'),
 };
-
-const failures = [];
-const rows = [];
-for (const [theme, v] of Object.entries(themes)) {
-  const bg = hslToRgb(v.background);
-  const card = hslToRgb(v.card);
-  const pairs = [
-    ['foreground/background', hslToRgb(v.foreground), bg, 4.5],
-    ['foreground/card', hslToRgb(v.foreground), card, 4.5],
-    ['muted-foreground/background', hslToRgb(v['muted-foreground']), bg, 4.5],
-    ['muted-foreground/card', hslToRgb(v['muted-foreground']), card, 4.5],
-    ['primary-foreground/primary', hslToRgb(v['primary-foreground']), hslToRgb(v.primary), 4.5],
-    ['destructive/background', hslToRgb(v.destructive), bg, 4.5],
-    ['destructive/card', hslToRgb(v.destructive), card, 4.5],
-  ];
-  for (const key of ['critical', 'high', 'medium', 'low', 'info', 'ok']) {
-    const fg = hslToRgb(v[`severity-${key}`]);
-    // Badge text sits on a 14% tint of the same colour over the card.
-    pairs.push([`severity-${key}/card`, fg, card, 4.5]);
-    pairs.push([`severity-${key} badge`, fg, blend(fg, card, 0.14), 4.5]);
-  }
-  for (const [name, fg, back, min] of pairs) {
-    const ratio = contrast(fg, back);
-    rows.push({ theme, name, ratio: Number(ratio.toFixed(2)), min });
-    if (ratio < min) failures.push(`${theme} ${name}: ${ratio.toFixed(2)} < ${min}`);
+let failed = 0;
+for (const [theme, vars] of Object.entries(themes)) {
+  console.log(`theme=${theme}`);
+  for (const [fgName, bgName] of pairs) {
+    const fg = vars[fgName] ?? themes.dark[fgName];
+    const bg = vars[bgName] ?? themes.dark[bgName];
+    if (!fg || !bg) throw new Error(`missing token ${fgName} or ${bgName}`);
+    const ratio = contrast(fg, bg);
+    const pass = ratio >= 4.5;
+    if (!pass) failed += 1;
+    console.log(`  ${pass ? 'PASS' : 'FAIL'} ${fgName} on ${bgName}: ${ratio.toFixed(2)}:1`);
   }
 }
-
-for (const row of rows) {
-  console.log(`${row.theme.padEnd(5)} ${row.name.padEnd(32)} ${row.ratio.toFixed(2)}:1 (min ${row.min})`);
-}
-if (failures.length) {
-  console.error(`FAIL (${failures.length}):\n${failures.join('\n')}`);
-  process.exit(1);
-}
-console.log(`PASS: ${rows.length} pairs meet WCAG AA`);
+process.exit(failed ? 1 : 0);

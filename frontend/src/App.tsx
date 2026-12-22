@@ -5,6 +5,7 @@ import { useAppStore } from '@/store/appStore'
 import { useLiveStats } from '@/hooks/useLiveStats'
 import { useAlertNotifications } from '@/hooks/useAlertNotifications'
 import { Sidebar } from '@/components/layout/Sidebar'
+import { Menu } from 'lucide-react'
 import { authAPI } from '@/services/api'
 
 // Lazy-load every screen, including the first-paint ones.  Keeping Dashboard
@@ -94,6 +95,7 @@ class PageErrorBoundary extends Component<{ children: ReactNode }, { error: Erro
 
 function AppShell() {
   const { user, currentPage, login, liveStats } = useAppStore()
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   // Rinnovo silenzioso della sessione (mai piu' kick a meta' lavoro) e cache
   // svuotata al cambio utente (mai piu' dashboard freezata dopo il re-login).
   useSessionRenewal()
@@ -179,12 +181,25 @@ function AppShell() {
   return (
     <div className="flex h-screen overflow-hidden">
       <a href="#main-content" className="skip-link">Skip to main content</a>
-      <Sidebar />
-      <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto">
+      <Sidebar mobileOpen={mobileNavOpen} onMobileClose={() => setMobileNavOpen(false)} />
+      <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto min-w-0">
+        <div className="md:hidden sticky top-0 z-30 flex items-center gap-2 border-b border-[hsl(var(--border))] bg-[hsl(var(--background))] px-4 py-2">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            aria-label="Open navigation"
+            aria-controls="app-sidebar"
+            aria-expanded={mobileNavOpen}
+            className="btn btn-ghost px-2 py-1"
+          >
+            <Menu size={16} aria-hidden="true" />
+          </button>
+          <span className="text-xs font-bold tracking-widest text-white">AEGIS</span>
+        </div>
         <div className="sr-only" role="status" aria-live="assertive" aria-atomic="true">
           {announcement}
         </div>
-        <div className="max-w-7xl mx-auto px-6 py-6">
+        <div className="max-w-7xl mx-auto px-4 py-4 md:px-6 md:py-6">
           <Suspense fallback={<PageLoader />}>
             <PageErrorBoundary key={currentPage}>
               {PAGE_MAP[currentPage] ?? <DashboardOverview />}
