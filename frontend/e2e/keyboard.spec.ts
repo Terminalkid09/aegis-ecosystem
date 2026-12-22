@@ -156,7 +156,10 @@ test.describe('keyboard paths', () => {
     const viewport = page.getByTestId('timeline-viewport');
     await expect(viewport).toBeVisible();
     await viewport.focus();
+    await expect(viewport).toBeFocused();
     await page.keyboard.press('ArrowDown');
+    await expect(viewport).toHaveAttribute('aria-activedescendant', 'timeline-item-1');
+    await expect(viewport).toBeFocused();
     await page.keyboard.press('Enter');
     const detail = page.getByTestId('timeline-detail');
     await expect(detail).toContainText('Credential dumping attempt');
