@@ -5,7 +5,10 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .coverage
-tests/
+# Il corpus di replay serve a runtime (POST /rules/replay): includi solo
+# tests/corpus, non il resto della suite di test.
+tests/*
+!tests/corpus/
 .git/
 .gitignore
 *.db
