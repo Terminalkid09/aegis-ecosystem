@@ -1,7 +1,9 @@
 # Security review 5.0 — Kraken
 
 Status: **complete for the 5.0.0 Wave 3 gate (2026-12-18, branch
-`5.0/w3-closure`) and delta-reviewed for Wave 4 (branch `5.0/w4-efficiency`)**.
+`5.0/w3-closure`), delta-reviewed for Wave 4 (branch `5.0/w4-efficiency`),
+and delta-reviewed for the security/realism pass (2026-12-23, branch
+`5.0/integration-w3-w4`)**.
 Reviewed against `dev` at `b04d798` plus the Wave 3/4 changes in PR #50. No
 frozen contract was changed.
 
@@ -53,10 +55,11 @@ test; SK-03 is Low and fixed with a live Chromium check.
 
 Do not expose the standalone Kraken stack or its decoy ports to the public
 internet without an explicit, isolated lab network and operator review. The
-default dev compose now binds decoy ports to loopback; the UI/TLS surface still
-needs real certificates and network ACLs. Public exposure is an explicit lab
-decision (`KRAKEN_SENSOR_PUBLISH_IP=0.0.0.0` in an isolated network), never a
-silent default.
+default dev compose now binds both the decoy ports and the UI/TLS reverse proxy
+to loopback (`KRAKEN_SENSOR_PUBLISH_IP`, `KRAKEN_UI_PUBLISH_IP`); remote access
+still needs real certificates and network ACLs in front. Public exposure is an
+explicit lab decision (`KRAKEN_SENSOR_PUBLISH_IP=0.0.0.0` in an isolated
+network), never a silent default.
 
 ## 6. Executive summary
 
@@ -90,3 +93,23 @@ The Wave 3 findings remain fixed (SK-01, SK-02, SK-03). The Wave 4 controller
 adds one accepted Info residual (SK-04: Docker socket inside the private
 Kraken network) with a fixed allowlist and internal-only exposure. No open
 Critical or High finding remains in the reviewed scope.
+
+## 9. Delta review — security and realism pass (2026-12-23)
+
+Scope: standalone dev compose exposure, broker Compose hardening, SMB sensor
+fingerprint/challenge handling, native lab runtime default banners and the
+CAPEv2 host-isolation guidance. No frozen contract was changed and no
+service was added.
+
+| ID | Severity | Location | Exploitation path / preconditions | Fix | Verification |
+|---|---|---|---|---|---|
+| **SK-05** | Medium | `services/kraken/docker-compose.yml` (`kraken_nginx.ports`) | The standalone dev compose published nginx on `80:80` and `443:443` for all host interfaces, contrary to the internal/default-loopback exposure model. Precondition: operator runs the dev compose on an untrusted network. | Ports now bind `${KRAKEN_UI_PUBLISH_IP:-127.0.0.1}` with optional `KRAKEN_UI_HTTP_PORT`/`KRAKEN_UI_HTTPS_PORT`; `.env.example` and README document explicit opt-in. | `test_compose_exposure.py` 3 passed; `docker compose config` with required env rendered `host_ip: 127.0.0.1` for published 80 and 443 (and all six sensor ports). |
+| **SK-06** | Low | `services/kraken/honeypot/sensors/smb_sensor.py` | SMB used the static challenge `KRAKEN!!` and NTLM target `KRAKEN`, a product fingerprint and a cross-session static challenge. Precondition: attacker probes the SMB decoy. | Challenge is 8 random bytes per sensor instance (Impacket) and per raw connection (raw engine); NTLM target uses `SMB_SERVER_NAME` (default `FILESERVER01`) encoded correctly as UTF-16LE. | `test_smb_rdp_sensors.py` 5 passed (signature/challenge, no `KRAKEN` target, random per-instance challenge); real Impacket engine test passed; full Kraken unit 183 passed. |
+| **SK-07** | Low | `services/kraken/app/services/lab_runtime.py` | Native lab defaults leaked product/lab identity: HTTP `X-Lab-Host` header and default FTP banner `Kraken FTP ready`; easy fingerprint for a lab target. Precondition: attacker connects to a native lab listener without a custom banner. | Removed `X-Lab-Host`; default FTP banner is `vsFTPd 3.0.5`. | `test_runtime_default_banners_do_not_leak_lab_identity` (unit) verifies HTTP response and FTP banner contain no `Kraken`/`X-Lab-Host`; full Kraken unit 183 passed. |
+| **SK-08** | Low | `services/kraken/docker-compose.yml` (`kraken_sandbox_broker`) | The standalone dev broker lacked the documented hardening (no `group_add` for the Docker socket GID, no resource limits/`cap_drop`/`no-new-privileges`), unlike the packaged compose; permissions could fail or push an operator to run it as root. Precondition: operator runs the dev broker on Linux. | Added `group_add: ${DOCKER_GID:-0}`, `cap_drop: ALL`, `no-new-privileges:true`, 512m RAM, 0.50 CPU, 200 PIDs limits; `.env.example` documents `DOCKER_GID`. | `test_compose_exposure.py` verifies group_add, security_opt, cap_drop and limits; YAML and `docker compose config` parsed cleanly. |
+| **SK-09** | Low (docs) | `docs/KRAKEN_DETONATION.md` | The CAPEv2 integration guide did not give an explicit separate-KVM-host isolation checklist (API firewall allowlist, guest network without NAT/Internet, no shared folders/clipboard/USB, clean snapshot, token handling). Precondition: operator attaches CAPEv2 with an overly connected VM/host. | Added `Host KVM separato e isolamento` section with API source allowlist, isolated analysis guest network, clean snapshot, no shared folders/clipboard/USB, root-only token and no shared Docker volumes/socket. | Documented; `bash scripts/ws_check.sh d` docs-links ok. |
+
+All findings in this delta are fixed. No open Critical, High or Medium finding
+remains in the reviewed scope. Residual risk stays the inherent risk of running
+decoys and of the Docker-socket broker/controller (SK-04); the standalone dev
+compose defaults to loopback for UI, sensors and internal broker networking.

@@ -1,6 +1,6 @@
 import struct
 
-from honeypot.sensors.smb_sensor import parse_ntlm_type3, _ntlm_type2
+from honeypot.sensors.smb_sensor import SMBSensor, parse_ntlm_type3, _ntlm_type2
 from honeypot.sensors.rdp_sensor import _X224_CONFIRM
 
 
@@ -34,6 +34,22 @@ def test_type2_has_valid_ntlmssp_signature_and_challenge():
     packet = _ntlm_type2(challenge)
     assert packet.startswith(b"NTLMSSP\x00\x02\x00\x00\x00")
     assert challenge in packet
+
+
+def test_type2_uses_realistic_server_name_not_kraken_fingerprint():
+    packet = _ntlm_type2(b"12345678", "FILESERVER01")
+    assert "FILESERVER01".encode("utf-16-le") in packet
+    assert "KRAKEN".encode("utf-16-le") not in packet
+    assert b"KRAKEN" not in packet
+    assert b"KRAKEN!!" not in packet
+
+
+def test_smb_sensor_challenge_is_random_per_instance():
+    first = SMBSensor(port=0)
+    second = SMBSensor(port=0)
+    assert len(first.challenge) == 8
+    assert first.challenge != b"KRAKEN!!"
+    assert first.challenge != second.challenge
 
 
 def test_rdp_banner_is_a_connection_confirm():

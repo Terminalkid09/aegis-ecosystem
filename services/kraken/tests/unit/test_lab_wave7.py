@@ -331,6 +331,47 @@ async def test_runtime_telnet_ftp_banners_credentials_policy_and_no_password_cap
 
 
 @pytest.mark.asyncio
+async def test_runtime_default_banners_do_not_leak_lab_identity():
+    http_port = _free_port("127.77.0.1")
+    ftp_port = _free_port("127.77.0.1")
+    topology = validate_topology_data({
+        "topology_version": 2,
+        "name": "defaults-lab",
+        "networks": [{"name": "lab-net", "subnet": "10.77.12.0/24"}],
+        "hosts": [{
+            "name": "srv-01", "network": "lab-net", "ip": "10.77.12.10",
+            "services": [
+                {"name": "http", "port": http_port},
+                {"name": "ftp", "port": ftp_port},
+            ],
+        }],
+        "assertions": [
+            {"host": "srv-01", "service": "http", "min_events": 1},
+            {"host": "srv-01", "service": "ftp", "min_events": 1},
+        ],
+    })
+    runtime = LabRuntime()
+    try:
+        await runtime.start(topology)
+        reader, writer = await _open("127.77.0.1", http_port)
+        writer.write(b"GET / HTTP/1.1\r\nHost: srv-01\r\n\r\n")
+        await writer.drain()
+        raw = await _read_until(reader, b"</html>")
+        assert b"HTTP/1.1 200 OK" in raw
+        assert b"X-Lab-Host" not in raw
+        assert b"Kraken" not in raw
+        await _close(writer)
+
+        reader, writer = await _open("127.77.0.1", ftp_port)
+        banner = await _read_until(reader, b"\r\n")
+        assert banner.startswith(b"220 vsFTPd 3.0.5")
+        assert b"Kraken" not in banner
+        await _close(writer)
+    finally:
+        await runtime.stop()
+
+
+@pytest.mark.asyncio
 async def test_bind_failure_cleans_up_started_listeners_and_allows_retry():
     shared_port = _free_shared_port()
     http_port = _free_port("127.77.0.1")

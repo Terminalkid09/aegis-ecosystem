@@ -476,8 +476,7 @@ class LabRuntime:
             f"Server: {banner}\r\n"
             "Content-Type: text/html; charset=utf-8\r\n"
             f"Content-Length: {len(body)}\r\n"
-            "Connection: close\r\n"
-            f"X-Lab-Host: {host.name}\r\n\r\n"
+            "Connection: close\r\n\r\n"
         )
         await self._send(writer, head.encode("utf-8") + body)
 
@@ -541,7 +540,7 @@ class LabRuntime:
         self, host: HostSpec, service: ServiceSpec, listener: dict[str, Any],
         peer_ip: str, reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
     ) -> None:
-        banner = service.banner or "Kraken FTP ready"
+        banner = service.banner or "vsFTPd 3.0.5"
         if not await self._send(writer, f"220 {banner}\r\n"):
             return
         username = "anonymous"

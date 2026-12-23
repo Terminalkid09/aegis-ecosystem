@@ -91,6 +91,10 @@ docker compose --profile kraken \
 
 - The overlay binds to `127.0.0.1` unless `KRAKEN_HONEYPOT_BIND_IP=0.0.0.0` is
   set explicitly.
+- The standalone dev compose also publishes the UI/TLS reverse proxy on
+  loopback only (`KRAKEN_UI_PUBLISH_IP=127.0.0.1`, host ports
+  `KRAKEN_UI_HTTP_PORT`/`KRAKEN_UI_HTTPS_PORT`). For remote access put a trusted
+  reverse proxy or firewall in front and set the bind IP explicitly.
 - Use a dedicated host/VLAN with no sensitive data and egress filtering.
 - If a standard port is already in use, publish it on a different host port
   with `KRAKEN_*_PORT` rather than exposing an obvious high port.

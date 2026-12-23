@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import secrets
 import struct
 import threading
 import uuid
@@ -105,27 +106,30 @@ def _negotiate_response(message_id: int = 0) -> bytes:
     return _smb2_header(0, message_id) + body
 
 
-def _ntlm_type2(challenge: bytes) -> bytes:
-    target = b"KRAKEN"
-    target_name = target.decode("utf-16-le").encode("utf-16-le")
+def _ntlm_type2(challenge: bytes, target_name: str = "FILESERVER01") -> bytes:
+    if len(challenge) != 8:
+        raise ValueError("NTLM challenge must be exactly 8 bytes")
+    encoded_target = target_name.encode("utf-16-le")
     target_info = b"\x00\x00\x00\x00"
     flags = 0x00008201
     header_len = 56
     payload_offset = header_len
-    target_info_offset = payload_offset + len(target_name)
+    target_info_offset = payload_offset + len(encoded_target)
     head = (
         NTLMSSP + struct.pack("<I", 2)
-        + struct.pack("<HHI", len(target_name), len(target_name), payload_offset)
+        + struct.pack("<HHI", len(encoded_target), len(encoded_target), payload_offset)
         + struct.pack("<I", flags)
         + challenge
         + b"\x00" * 8
         + struct.pack("<HHI", len(target_info), len(target_info), target_info_offset)
     )
-    return head + target_name + target_info
+    return head + encoded_target + target_info
 
 
-def _session_setup_challenge(challenge: bytes, message_id: int = 1) -> bytes:
-    ntlm = _ntlm_type2(challenge)
+def _session_setup_challenge(
+    challenge: bytes, message_id: int = 1, target_name: str = "FILESERVER01"
+) -> bytes:
+    ntlm = _ntlm_type2(challenge, target_name)
     oid = bytes.fromhex("060a2b06010401823702020a")
     response = b"\xa3" + bytes([len(ntlm) + 2]) + b"\x04" + bytes([len(ntlm)]) + ntlm
     supported = b"\xa2" + bytes([len(oid) + 2]) + oid
@@ -156,7 +160,7 @@ class SMBSensor:
     def __init__(self, host: str = "0.0.0.0", port: int | None = None):
         self.host = host
         self.port = settings.SMB_SENSOR_PORT if port is None else port
-        self.challenge = b"KRAKEN!!"
+        self.challenge = secrets.token_bytes(8)
         self.decoy_path = ""
         self._server = None
         self._thread: threading.Thread | None = None
@@ -308,11 +312,16 @@ class SMBSensor:
                 await writer.drain()
                 data = await asyncio.wait_for(reader.read(65536), timeout=10.0)
                 if data:
-                    parsed = parse_ntlm_type3(data, self.challenge)
+                    # Fresh per-connection challenge: no static server fingerprint
+                    # and no reusable challenge across sessions.
+                    challenge = secrets.token_bytes(8)
+                    parsed = parse_ntlm_type3(data, challenge)
                     if parsed:
                         username = parsed["username"]
                         ntlm_hash = parsed["ntlm_hash"]
-                    writer.write(_session_setup_challenge(self.challenge, message_id + 1))
+                    writer.write(_session_setup_challenge(
+                        challenge, message_id + 1, settings.SMB_SERVER_NAME
+                    ))
                     await writer.drain()
         except (asyncio.TimeoutError, ConnectionResetError, BrokenPipeError):
             pass

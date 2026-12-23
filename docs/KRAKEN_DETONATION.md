@@ -146,6 +146,34 @@ Attenzione: il throttle di default di CAPEv2 è circa 5 richieste/minuto; con
 polling a 5 s un'analisi lunga può consumare il budget. Aumentare il limite
 nel profilo utente/`api.conf` o alzare `CAPE_POLL_INTERVAL_S`.
 
+### Host KVM separato e isolamento
+
+CAPEv2 esegue malware: va installato su un host KVM dedicato, separato
+fisicamente o virtualmente dall'host Aegis/Kraken e dalla rete di produzione.
+Requisiti minimi prima di collegarlo:
+
+- API CAPEv2 (`CAPE_URL`, di norma porta 8000) raggiungibile solo dalla rete
+  interna di Kraken o dalla VPN di gestione; niente port forwarding pubblico.
+  Il firewall dell'host CAPEv2 accetta solo l'indirizzo sorgente del server
+  Kraken (o della rete Docker dedicata) sulla porta API.
+- Rete della VM Windows di analisi isolata (host-only o bridge senza NAT,
+  senza route verso Internet e verso la LAN aziendale). Se serve rete simulata,
+  usare un servizio INetSim falso isolato, non l'uscita reale.
+- Nessuna cartella condivisa, clipboard, drag-and-drop o USB tra host e guest;
+  snapshot pulito ripristinato prima di ogni campione; disco della VM su storage
+  separato e monitorato.
+- Host KVM aggiornato (QEMU/libvirt/CAPEv2), accesso amministrativo ristretto,
+  token API in file root-only (`0600`), `CAPE_API_TOKEN` mai in argomenti di
+  comando o log. Preferire HTTPS interno o tunnel, non HTTP in chiaro su rete
+  condivisa.
+- Non condividere volumi, socket Docker o credenziali tra l'host CAPEv2 e lo
+  stack Aegis/Kraken. Il bundle `aegis-cape` configura solo il collegamento, non
+  installa né isola l'host per l'operatore.
+
+Se `CAPE_URL` punta a `127.0.0.1` dell'host del server, il container Kraken non
+lo raggiunge: usare l'indirizzo dell'host KVM sulla rete interna (o il gateway
+Docker solo per un lab temporaneo).
+
 ### Come viene letto il report
 
 CAPEv2 non pubblica un verdetto testuale, ma `malscore` (0–10). L'adattatore
