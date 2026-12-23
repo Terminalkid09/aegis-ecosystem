@@ -688,3 +688,32 @@ Checkpoints:
   - Free signing guide `docs/FIRMA_GRATIS.txt` added (GPG, self-signed PFX,
     cosign keyless, preflight, portfolio checklist); no secrets generated in
     the repository; `secrets/` ignored.
+
+## 13. Operator decisions (2026-12-23)
+
+- **Kraken order remains:** security and realism, then red-team lab, then
+  distribution and tests. Keep the default install light and the lab off until
+  explicitly enabled.
+- **No new product-in-product expansion in 5.0.** Aegis Total remains the
+  Brain's static analyzer (it was not removed; the UI cleanup removed VaultX and
+  ReleaseTour). Kraken keeps bounded capabilities: honeypot sensors, native lab
+  and file analysis with optional external CAPEv2 detonation. Do not merge
+  these into a second all-purpose product; close and harden the existing ones
+  first.
+- **advanced profiles scope:** time machine and context, scale/HA, air-gapped/tactical
+  support; UEBA/ML remains excluded. Air-gapped means offline install and
+  operation with no Internet dependency (bundles, prebuilt images, local
+  assets, signed offline updates). Tactical means a portable or intermittent
+  edge deployment with local store-and-forward and sync when connectivity
+  returns; it is a deployment profile, not a separate product.
+- **Kubernetes:** the Helm chart stays optional; a real 3-node cluster test is
+  required, with deploy/use documentation, after the formal soak ends
+  (`2026-12-28T12:24:34Z`) and with sufficient RAM.
+- **Tests:** add coverage and remove mocks where a real backend/fixture can
+  run; never weaken assertions or hide failures.
+- **Kraken UX defects:** access token expiry without refresh, unclear tab
+  name and missing brand icons for Aegis and Kraken are tracked and fixed in
+  the same pass as this decision record.
+- **Parallel sessions:** each Freebuff instance gets its own worktree, branch,
+  write scope and ports; the live stack has one owner; see
+  `docs/FREEBUFF_PARALLEL.md`.

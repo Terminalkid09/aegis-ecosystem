@@ -1,8 +1,9 @@
 # Documentation map (WS-D D1)
 
-Status: 2026-12-21, branch `5.0/integration-w3-w4` (rows updated for CLI,
-monitoring, Kraken/CAPEv2, PACKAGING, architecture READMEs and diagrams 05–06;
-original WS-D inventory 2026-12-16). This is the inventory of every file
+Status: 2026-12-23, branch `5.0/integration-w3-w4` (parallel Freebuff guide
+and Kraken session/brand fixes added; rows updated for CLI, monitoring,
+Kraken/CAPEv2, PACKAGING, architecture READMEs and diagrams 05–06; original
+WS-D inventory 2026-12-16). This is the inventory of every file
 under `docs/`, the question it answers, its audience and when it was last
 verified. "Last verified" is the last git change date unless marked
 `2026-12-16 (WS-D)` for files read, run or edited in this pass. A document that
@@ -24,6 +25,7 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | `docs/KRAKEN_DETONATION.md` | operator, auditor | How do I configure CAPEv2/HTTP detonation from CLI or the separate bundle, and what are its professional and lab limits? | 2026-12-21 |
 | `docs/BENCHMARK.md` | auditor, developer | What load methodology and measured numbers exist for 4.x? | 2026-12-03 |
 | `docs/DEMO.md` | operator, release engineer | How do I run the isolated demo tenant and the tag-only release tour? | 2026-12-22 |
+| `docs/FREEBUFF_PARALLEL.md` | operator, developer, gatekeeper | How do I run multiple Freebuff sessions on this repository without file, branch, port or live-stack collisions? | 2026-12-23 |
 | `docs/DOCS_MAP.md` | all | Which document answers which question, and where is the single source per topic? | 2026-12-16 (WS-D) |
 | `docs/DPA_TEMPLATE.md` | auditor, operator | What data-processing terms template is available? | 2026-11-24 |
 | `docs/EVENT_SCHEMA_V2.md` | developer, auditor | What is the frozen event contract and which fields are additive? | 2026-12-13 |
@@ -171,6 +173,7 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | Incident procedures | `docs/OPERATIONS.md` §13 + `docs/runbooks/` | 5.0 additions (profiles, policy approval, metrics, soak, wrong-scope firewall, capture session) live in OPERATIONS §13; PILOT_RUNBOOK §12 is the pilot checklist. |
 | AI Chat context, privacy and citations | `docs/AI.md` | Read-only snapshot, role scope, cloud per-request opt-in, citation persistence and API contract live only here. |
 | Agent Brain URL, pinning and re-point | `docs/AGENT_REPOINT.md` | Endpoint bundle/MDM URL source, identity pin, signed `REPOINT_BRAIN` API/agent flow, host-bound token staging, rollback and enterprise DNS/LB guidance live only here. |
+| Parallel Freebuff sessions | `docs/FREEBUFF_PARALLEL.md` | Worktree-per-session, disjoint write scopes, shared Docker/live-stack rules, reporting and the current lane split live only here. |
 
 ## 8. D3 — commands verified in this pass
 
