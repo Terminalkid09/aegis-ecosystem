@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Bot, Send, Eraser, User, MessageSquare, Plus, LogIn, Trash2, AlertCircle, Database, ShieldAlert } from 'lucide-react'
+import { Bot, Send, Eraser, User, MessageSquare, Plus, LogIn, Trash2, AlertCircle, Database, ShieldAlert, CalendarClock } from 'lucide-react'
 import { aiAPI } from '@/services/api'
 import { useAppStore } from '@/store/appStore'
 import { cn } from '@/lib/utils'
@@ -8,7 +8,7 @@ import { useRovingList } from '@/hooks/useRovingList'
 
 export default function AIChat() {
   const qc = useQueryClient()
-  const { user, setCurrentPage } = useAppStore()
+  const { user, setCurrentPage, timeMachineAt, timeMachineMinutes, clearTimeMachineContext } = useAppStore()
   
   const [messages, setMessages] = useState<any[]>([{ role: 'system', content: 'Aegis AI Security Analyst initialized. How can I assist with your forensic investigation?' }])
   const [input, setInput] = useState('')
@@ -100,6 +100,7 @@ export default function AIChat() {
     mutationFn: (msg: string) => aiAPI.chat(msg, undefined, activeThreadId, {
       include_context: includeContext,
       allow_cloud_context: cloudProvider ? allowCloudContext : false,
+      ...(timeMachineAt ? { context_at: timeMachineAt, context_minutes: timeMachineMinutes } : {}),
     }),
     onSuccess: (res) => {
       if (!activeThreadId && res.data.thread_id) {
@@ -180,6 +181,15 @@ export default function AIChat() {
             <Database size={13} className="text-cyan-400" />
             <span>Use read-only Aegis + ingested Kraken context</span>
           </label>
+          {timeMachineAt && (
+            <span className="flex items-center gap-2 rounded-full border border-purple-500/30 bg-purple-500/10 px-2.5 py-1 text-purple-200" data-testid="ai-time-context">
+              <CalendarClock size={13} aria-hidden="true" />
+              Time window ending {new Date(timeMachineAt).toLocaleString()} · previous {timeMachineMinutes}m
+              <button type="button" onClick={clearTimeMachineContext} className="underline hover:text-white">
+                Clear
+              </button>
+            </span>
+          )}
           {includeContext && cloudProvider && (
             <label className="flex items-center gap-2 cursor-pointer text-amber-300" data-testid="ai-cloud-consent">
               <input
@@ -275,6 +285,7 @@ export default function AIChat() {
                         Context: {m.context.records} record(s) · scope {m.context.scope}
                         {m.context.truncated ? ' · truncated' : ''}
                         {m.context.redacted ? ' · cloud: partial redaction' : ''}
+                        {m.context.time_scoped && m.context.window_end ? ` · window ending ${new Date(m.context.window_end).toLocaleString()}` : ''}
                       </div>
                     )}
                     {m.model && (

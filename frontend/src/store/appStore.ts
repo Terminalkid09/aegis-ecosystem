@@ -18,6 +18,7 @@ export type Page =
   | 'logsources'
   | 'search'
   | 'timeline'
+  | 'timemachine'
   | 'coverage'
   | 'suppressions'
   | 'honeytoken'
@@ -60,6 +61,12 @@ interface AppState {
   captureAgentId: string | null
   setCaptureAgentId: (agentId: string | null) => void
 
+  // Time Machine handoff to AI Chat (session-only, never persisted)
+  timeMachineAt: string | null
+  timeMachineMinutes: number
+  setTimeMachineContext: (at: string, minutes: number) => void
+  clearTimeMachineContext: () => void
+
   // Auth
   user: User | null
   setUser: (user: User | null) => void
@@ -100,6 +107,12 @@ export const useAppStore = create<AppState>()(
       setCurrentPage: (page) => set({ currentPage: page }),
       captureAgentId: null,
       setCaptureAgentId: (agentId) => set({ captureAgentId: agentId }),
+      timeMachineAt: null,
+      timeMachineMinutes: 30,
+      setTimeMachineContext: (at, minutes) =>
+        set({ timeMachineAt: at, timeMachineMinutes: minutes }),
+      clearTimeMachineContext: () =>
+        set({ timeMachineAt: null, timeMachineMinutes: 30 }),
 
       // Auth
       user: null,

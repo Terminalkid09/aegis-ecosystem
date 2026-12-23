@@ -1,5 +1,5 @@
 """Integration coverage for the read-only AI Chat context query."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -103,3 +103,62 @@ async def test_summary_scope_omits_raw_records(db_session, test_user, test_agent
     assert "secret.exe" not in ctx["text"]
     assert "counts only" in ctx["text"]
     assert "open_alerts=" in ctx["text"]
+
+
+@pytest.mark.asyncio
+async def test_time_scoped_context_excludes_records_after_at(
+    db_session, admin_user, test_agent: Agent
+):
+    at = datetime.now(timezone.utc) - timedelta(minutes=10)
+    db_session.add_all([
+        Alert(
+            agent_id=test_agent.agent_id, timestamp=at - timedelta(minutes=2),
+            severity="high", process_name="inside.exe", event_type="MALWARE",
+            description="alert inside window",
+        ),
+        Alert(
+            agent_id=test_agent.agent_id, timestamp=at + timedelta(minutes=2),
+            severity="critical", process_name="future.exe", event_type="MALWARE",
+            description="alert after at should not leak",
+        ),
+        SiemEvent(
+            time=at - timedelta(minutes=1), source="syslog", source_type="syslog",
+            event_id="tm-inside", severity="medium", hostname="test-host",
+            message="event inside window",
+        ),
+        SiemEvent(
+            time=at + timedelta(minutes=1), source="syslog", source_type="syslog",
+            event_id="tm-after", severity="critical", hostname="test-host",
+            message="event after at should not leak",
+        ),
+        Incident(
+            title="incident inside window", severity="high", status="open",
+            created_at=at - timedelta(minutes=3), updated_at=at - timedelta(minutes=2),
+        ),
+        Incident(
+            title="incident after at", severity="critical", status="open",
+            created_at=at - timedelta(minutes=3), updated_at=at + timedelta(minutes=1),
+        ),
+    ])
+    await db_session.commit()
+
+    ctx = await ai_context.build_context(
+        db_session, admin_user, "What happened around this time?",
+        at=at, window_minutes=15,
+    )
+    assert ctx["time_scoped"] is True
+    assert ctx["window_start"] == (at - timedelta(minutes=15)).isoformat()
+    assert ctx["window_end"] == at.isoformat()
+    assert ctx["counts"]["window_alerts"] == 1
+    assert ctx["counts"]["window_events"] == 1
+    assert ctx["counts"]["window_incidents"] == 1
+    text = ctx["text"]
+    assert "alert inside window" in text
+    assert "event inside window" in text
+    assert "incident inside window" in text
+    assert "should not leak" not in text
+    assert "## Endpoints" not in text
+    assert 'window_start="' in text and 'window_end="' in text
+    summary = ai_context.public_summary(ctx)
+    assert summary["time_scoped"] is True
+    assert summary["window_end"] == at.isoformat()

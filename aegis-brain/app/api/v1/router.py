@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api.v1 import auth, vault, osint, ai, telemetry, enroll, history, rules, discovery, ws, playbooks, syslog, audit, deploy, repoint, total, incidents, ocsf, ingest, search, integrations, fim, yara, users, telegram, deception, timeline, detections, suppressions, demo, flows, policy, honeytoken, sentinelx
+from app.api.v1 import auth, vault, osint, ai, telemetry, enroll, history, rules, discovery, ws, playbooks, syslog, audit, deploy, repoint, total, incidents, ocsf, ingest, search, integrations, fim, yara, users, telegram, deception, timeline, detections, suppressions, demo, flows, policy, honeytoken, sentinelx, time_machine
 
 api_router = APIRouter()
 
@@ -24,6 +24,7 @@ api_router.include_router(ocsf.router, prefix="/ocsf")
 api_router.include_router(ingest.router, prefix="/ingest")
 api_router.include_router(search.router, prefix="/search")
 api_router.include_router(timeline.router, prefix="/timeline")
+api_router.include_router(time_machine.router, prefix="/time-machine")
 api_router.include_router(flows.router, prefix="/flows")
 # WS-N: firewall/DNS policy (rules, approval, dry-run, apply, rollback, capture).
 api_router.include_router(policy.router, prefix="/policy")

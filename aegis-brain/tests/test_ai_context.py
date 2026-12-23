@@ -1,4 +1,5 @@
 """Unit tests for the bounded AI Chat context and cloud opt-in behaviour."""
+from datetime import datetime
 import pytest
 
 from app.services import ai_context, ai_service
@@ -176,3 +177,25 @@ async def test_cloud_provider_without_context_needs_no_context_optin(monkeypatch
     assert "error" not in response
     assert "READ-ONLY CONTEXT" not in seen["prompt"]
     assert response["citations"] == []
+
+
+def test_compose_context_marks_time_scoped_window_header():
+    counts = {
+        "time_scoped": True, "window_start": "2026-12-23T10:00:00+00:00",
+        "window_end": "2026-12-23T10:30:00+00:00", "window_minutes": 30,
+        "window_alerts": 1, "window_events": 2,
+    }
+    ctx = ai_context.compose_context(
+        "analyst", "full", counts,
+        {"alert": [_candidate("alert", 1, "window alert body")]},
+        generated_at=datetime.fromisoformat("2026-12-23T10:30:00+00:00"),
+        window_start=datetime.fromisoformat("2026-12-23T10:00:00+00:00"),
+        window_end=datetime.fromisoformat("2026-12-23T10:30:00+00:00"),
+    )
+    assert ctx["time_scoped"] is True
+    assert 'window_start="2026-12-23T10:00:00+00:00"' in ctx["text"]
+    assert 'window_end="2026-12-23T10:30:00+00:00"' in ctx["text"]
+    assert "window_alerts=1" in ctx["text"]
+    summary = ai_context.public_summary(ctx)
+    assert summary["time_scoped"] is True
+    assert summary["window_end"] == "2026-12-23T10:30:00+00:00"

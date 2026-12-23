@@ -29,6 +29,7 @@ const SyslogViewer   = lazy(() => import('@/components/pages/SyslogViewer'))
 const LogSources     = lazy(() => import('@/components/pages/LogSources'))
 const Search         = lazy(() => import('@/components/pages/Search'))
 const Timeline       = lazy(() => import('@/components/pages/Timeline'))
+const TimeMachine    = lazy(() => import('@/components/pages/TimeMachine'))
 const AttackCoverage = lazy(() => import('@/components/pages/AttackCoverage'))
 const Suppressions   = lazy(() => import('@/components/pages/Suppressions'))
 const Kraken         = lazy(() => import('@/components/pages/Kraken'))
@@ -172,6 +173,7 @@ function AppShell() {
     logsources: <LogSources />,
     search:     <Search />,
     timeline:   <Timeline />,
+    timemachine: <TimeMachine />,
     coverage:   <AttackCoverage />,
     suppressions: <Suppressions />,
     honeytoken: <Honeytokens />,

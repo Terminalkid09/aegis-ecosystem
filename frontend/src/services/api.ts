@@ -313,7 +313,12 @@ export const aiAPI = {
     prompt: string,
     model?: string | undefined,
     threadId?: string | number | null,
-    options?: { include_context?: boolean; allow_cloud_context?: boolean },
+    options?: {
+      include_context?: boolean
+      allow_cloud_context?: boolean
+      context_at?: string
+      context_minutes?: number
+    },
   ) => apiClient.post(
     '/ai/chat',
     { prompt, model, thread_id: threadId, ...(options || {}) },
@@ -422,6 +427,12 @@ export const suppressionsAPI = {
 export const timelineAPI = {
   query: (params: { hours?: number; limit?: number; sources?: string } = {}) =>
     apiClient.get('/timeline', { params }),
+}
+
+// ─── Time Machine (closed read-only replay window) ───────────────────────────
+export const timeMachineAPI = {
+  query: (params: { at?: string; minutes?: number; limit?: number; sources?: string } = {}) =>
+    apiClient.get('/time-machine', { params }),
 }
 
 // ─── Kraken (separate service; read-only view + delegated SSO) ──────────────

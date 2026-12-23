@@ -7,6 +7,7 @@ from app.services import ai_context, ai_service, app_settings
 from app.database.connection import get_db
 from app.database.models import AIMessage, AIThread, User
 from pydantic import BaseModel, Field
+from datetime import datetime
 from typing import Optional
 
 router = APIRouter(tags=["AI-Suite"])
@@ -22,6 +23,9 @@ class ChatRequest(BaseModel):
     # allow_cloud_context=true before a non-empty context is sent.
     include_context: bool = True
     allow_cloud_context: bool = False
+    # Optional Time Machine context: closed window ending at context_at.
+    context_at: Optional[datetime] = None
+    context_minutes: int = Field(30, ge=1, le=1440)
 
 
 def _stored_message_context(message: AIMessage) -> tuple[list, Optional[dict]]:
@@ -203,7 +207,14 @@ async def ai_chat(
         # Read-only snapshot before the provider call. No Kraken DB/API access:
         # only Kraken data already ingested into Brain is included.
         if payload.include_context:
-            context = await ai_context.build_context(db, user, payload.prompt)
+            try:
+                context = await ai_context.build_context(
+                    db, user, payload.prompt,
+                    at=payload.context_at, window_minutes=payload.context_minutes,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                    detail=str(exc))
             if context.get("scope") == "denied":
                 raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                                     detail="Insufficient permissions")
@@ -270,6 +281,8 @@ async def ai_chat(
                 "context_records": summary.get("records"),
                 "context_truncated": summary.get("truncated"),
                 "cloud_context_consent": bool(payload.allow_cloud_context),
+                "context_at": payload.context_at.isoformat() if payload.context_at else None,
+                "context_minutes": payload.context_minutes if payload.context_at else None,
             },
             user_id=user.id, username=user.username,
             ip_address=request.client.host if request and request.client else None,

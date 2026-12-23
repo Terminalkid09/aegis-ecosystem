@@ -31,6 +31,7 @@ const PAGES: { id: string; label: string }[] = [
   { id: 'logsources', label: 'Log Sources' },
   { id: 'search', label: 'Search' },
   { id: 'timeline', label: 'Timeline' },
+  { id: 'timemachine', label: 'Time Machine' },
   { id: 'coverage', label: 'ATT&CK Coverage' },
   { id: 'suppressions', label: 'Suppressions' },
   { id: 'honeytoken', label: 'Honeytokens' },
