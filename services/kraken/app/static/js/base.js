@@ -31,8 +31,55 @@ function logout() {
     });
 }
 
+let refreshInFlight = null;
+
+async function refreshSession() {
+  if (!refreshInFlight) {
+    refreshInFlight = fetch('api/v1/auth/refresh', {
+      method: 'POST',
+      credentials: 'include',
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error('session refresh failed');
+        const data = await res.json();
+        if (!data.access_token) throw new Error('session refresh failed');
+        localStorage.setItem('kraken_token', data.access_token);
+        return data.access_token;
+      })
+      .finally(() => { refreshInFlight = null; });
+  }
+  return refreshInFlight;
+}
+
+async function apiFetch(url, options = {}) {
+  const opts = { credentials: 'include', ...options };
+  const headers = new Headers(options.headers || {});
+  if (opts.body && !(opts.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const applyToken = () => {
+    const token = localStorage.getItem('kraken_token');
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+  };
+  applyToken();
+  opts.headers = headers;
+  let res = await fetch(url, opts);
+  if (res.status === 401) {
+    try {
+      await refreshSession();
+      applyToken();
+      res = await fetch(url, opts);
+    } catch {
+      localStorage.removeItem('kraken_token');
+      window.location.href = 'login';
+    }
+  }
+  return res;
+}
+
 function requireAuth() {
-  if (!localStorage.getItem('kraken_token')) window.location.href = 'login';
+  // The HTML route is already gated by the server. API calls use apiFetch(),
+  // which rotates an expired access token from the refresh cookie first.
 }
 
 document.addEventListener('DOMContentLoaded', () => {

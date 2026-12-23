@@ -1,5 +1,4 @@
 (() => {
-  const token = localStorage.getItem('kraken_token');
   const panel = document.getElementById('activation-panel');
   if (!panel) return;
 
@@ -13,11 +12,6 @@
   const cancelBtn = document.getElementById('activation-lab-cancel');
   const confirmBtn = document.getElementById('activation-lab-confirm');
   let current = null;
-
-  const authHeaders = () => ({
-    Authorization: `Bearer ${token}`,
-    'Content-Type': 'application/json',
-  });
 
   function costText(cost) {
     if (!cost || !cost.sensors || !cost.lab) return '';
@@ -61,9 +55,7 @@
 
   async function refresh() {
     try {
-      const res = await fetch('api/v1/activation', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await apiFetch('api/v1/activation');
       if (res.status === 401) {
         window.location.href = 'login';
         return;
@@ -77,9 +69,8 @@
   async function setMode(mode, successMessage) {
     messageEl.textContent = 'Applying activation change...';
     try {
-      const res = await fetch('api/v1/activation', {
+      const res = await apiFetch('api/v1/activation', {
         method: 'POST',
-        headers: authHeaders(),
         body: JSON.stringify({ mode }),
       });
       const data = await res.json();

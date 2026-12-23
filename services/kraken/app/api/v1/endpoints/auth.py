@@ -2,7 +2,7 @@ import hashlib
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, status, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update, func
@@ -152,8 +152,16 @@ async def change_password(
 
 @router.post("/refresh", response_model=TokenResponse)
 @limiter.limit("10/minute")
-async def refresh(request: Request, response: Response, payload: RefreshRequest, db: AsyncSession = Depends(get_db)):
-    token_payload = decode_refresh_payload(payload.refresh_token)
+async def refresh(
+    request: Request,
+    response: Response,
+    payload: RefreshRequest | None = Body(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    raw_refresh = (payload.refresh_token if payload else None) or request.cookies.get("kraken_refresh")
+    if not raw_refresh:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired refresh token.")
+    token_payload = decode_refresh_payload(raw_refresh)
     if not token_payload or not token_payload.get("sub") or not token_payload.get("jti"):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired refresh token.")
     ttl = max(int(token_payload.get("exp", time.time()) - time.time()), 1)

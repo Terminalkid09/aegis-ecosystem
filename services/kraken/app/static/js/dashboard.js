@@ -1,5 +1,4 @@
 requireAuth();
-const TOKEN = localStorage.getItem('kraken_token');
 function tokenColor(name) {
   const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return value || 'currentColor';
@@ -20,7 +19,7 @@ let timelineChart, countriesChart, sensorsChart;
 
 async function loadStats() {
   try {
-    const res = await fetch('api/v1/events/stats', { headers: { Authorization: `Bearer ${TOKEN}` } });
+    const res = await apiFetch('api/v1/events/stats');
     if (res.status === 401) { window.location.href = 'login'; return; }
     const d = await res.json();
 
@@ -88,7 +87,7 @@ async function loadStats() {
 
 async function loadSandboxes() {
   try {
-    const res = await fetch('api/v1/containers/active', { headers: { Authorization: `Bearer ${TOKEN}` } });
+    const res = await apiFetch('api/v1/containers/active');
     const data = await res.json();
     document.getElementById('stat-sandboxes').textContent = Array.isArray(data) ? data.length : 0;
   } catch {

@@ -14,7 +14,7 @@ from loguru import logger
 
 from app.core.config import settings
 from app.core.limiter import limiter
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, decode_refresh_payload
 from app.core.metrics import MetricsMiddleware, metrics_endpoint
 from app.api.v1.router import api_router, tags_metadata
 from app.db.session import init_db
@@ -31,12 +31,18 @@ async def verify_web_session(request: Request):
         auth = request.headers.get("Authorization", "")
         if auth.startswith("Bearer "):
             token = auth[7:]
-    if not token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
-    payload = decode_access_token(token)
-    if payload is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
-    request.state.user = payload
+    username = decode_access_token(token) if token else None
+    if username is None:
+        # The access token is short-lived (15 min). A valid refresh cookie may
+        # still open the HTML shell; the page then rotates the session through
+        # POST /api/v1/auth/refresh before loading data. API routes still
+        # require a valid access token.
+        refresh = request.cookies.get("kraken_refresh")
+        refresh_payload = decode_refresh_payload(refresh) if refresh else None
+        if refresh_payload is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
+        username = refresh_payload.get("sub")
+    request.state.user = username
 
 
 @asynccontextmanager

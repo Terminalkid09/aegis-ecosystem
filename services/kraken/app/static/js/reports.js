@@ -1,13 +1,10 @@
 requireAuth();
-const TOKEN = localStorage.getItem('kraken_token');
 
 async function loadReports() {
   const list = document.getElementById('report-list');
   list.innerHTML = '<div class="text-center py-8 text-slate-500 text-sm">Loading reports...</div>';
   try {
-    const res = await fetch('api/v1/reports/', {
-      headers: { Authorization: `Bearer ${TOKEN}` },
-    });
+    const res = await apiFetch('api/v1/reports/');
     if (res.status === 401) { window.location.href = 'login'; return; }
     const reports = await res.json();
     renderReports(reports);
@@ -57,9 +54,8 @@ function renderReports(reports) {
 async function deleteReport(id) {
   if (!confirm('Delete this report?')) return;
   try {
-    const res = await fetch(`api/v1/reports/${encodeURIComponent(id)}`, {
+    const res = await apiFetch(`api/v1/reports/${encodeURIComponent(id)}`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${TOKEN}` },
     });
     if (res.ok) loadReports();
     else alert('Failed to delete report');
@@ -104,9 +100,8 @@ async function generateReport() {
   if (days) params.append('days_back', days);
 
   try {
-    const res = await fetch(`api/v1/reports/generate?${params.toString()}`, {
+    const res = await apiFetch(`api/v1/reports/generate?${params.toString()}`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${TOKEN}` },
     });
     if (res.status === 401) { window.location.href = 'login'; return; }
     const report = await res.json();

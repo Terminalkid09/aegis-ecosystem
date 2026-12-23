@@ -1,13 +1,10 @@
 requireAuth();
-const TOKEN = localStorage.getItem('kraken_token');
 
 async function refreshPlugins() {
   const list = document.getElementById('plugin-list');
   list.innerHTML = '<div class="text-center py-8 text-slate-500 text-sm">Loading plugins...</div>';
   try {
-    const res = await fetch('api/v1/plugins/', {
-      headers: { Authorization: `Bearer ${TOKEN}` },
-    });
+    const res = await apiFetch('api/v1/plugins/');
     if (res.status === 401) { window.location.href = 'login'; return; }
     const plugins = await res.json();
     document.getElementById('plugin-count').textContent = `${plugins.length} plugins`;
@@ -76,9 +73,8 @@ function renderPlugins(plugins) {
 
 async function togglePlugin(pid, enable) {
   try {
-    const res = await fetch(`api/v1/plugins/${encodeURIComponent(pid)}/${enable ? 'enable' : 'disable'}`, {
+    const res = await apiFetch(`api/v1/plugins/${encodeURIComponent(pid)}/${enable ? 'enable' : 'disable'}`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${TOKEN}` },
     });
     if (res.ok) {
       refreshPlugins();
@@ -95,9 +91,8 @@ async function updatePluginConfig(pid, key, value) {
   const plugin = await getPlugin(pid);
   plugin.config[key] = value;
   try {
-    await fetch(`api/v1/plugins/${encodeURIComponent(pid)}/config`, {
+    await apiFetch(`api/v1/plugins/${encodeURIComponent(pid)}/config`, {
       method: 'PUT',
-      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(plugin.config),
     });
   } catch (e) {
@@ -106,9 +101,7 @@ async function updatePluginConfig(pid, key, value) {
 }
 
 async function getPlugin(pid) {
-  const res = await fetch('api/v1/plugins/', {
-    headers: { Authorization: `Bearer ${TOKEN}` },
-  });
+  const res = await apiFetch('api/v1/plugins/');
   const plugins = await res.json();
   return plugins.find(p => p.id === pid) || {};
 }
@@ -116,9 +109,7 @@ async function getPlugin(pid) {
 async function loadHookMap() {
   const container = document.getElementById('hook-map');
   try {
-    const res = await fetch('api/v1/plugins/hooks', {
-      headers: { Authorization: `Bearer ${TOKEN}` },
-    });
+    const res = await apiFetch('api/v1/plugins/hooks');
     const data = await res.json();
     const hooks = data.hook_points || [];
     const active = data.active_hooks || {};

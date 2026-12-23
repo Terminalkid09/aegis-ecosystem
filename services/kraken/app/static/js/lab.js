@@ -1,5 +1,4 @@
 (() => {
-  const token = localStorage.getItem('kraken_token');
   const panel = document.getElementById('native-lab-panel');
   if (!panel) return;
 
@@ -16,17 +15,12 @@
   let current = null;
   let templatesLoaded = false;
 
-  const authHeaders = () => ({
-    Authorization: `Bearer ${token}`,
-    'Content-Type': 'application/json',
-  });
-
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[ch]));
 
   async function api(path, options = {}) {
-    const res = await fetch(path, { ...options, headers: authHeaders() });
+    const res = await apiFetch(path, options);
     if (res.status === 401) {
       window.location.href = 'login';
       throw new Error('unauthorized');
@@ -171,11 +165,9 @@
     }
   });
 
-  if (token) {
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', refresh);
-    } else {
-      refresh();
-    }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', refresh);
+  } else {
+    refresh();
   }
 })();

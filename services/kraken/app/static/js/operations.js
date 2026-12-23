@@ -1,16 +1,13 @@
-const OPS_TOKEN = localStorage.getItem('kraken_token');
 let topologies = [];
 const analysisReports = new Map();
 
-function opsHeaders(extra = {}) {
-  return { Authorization: `Bearer ${OPS_TOKEN}`, 'Content-Type': 'application/json', ...extra };
-}
-
 async function opsApi(path, options = {}) {
-  const headers = opsHeaders(options.headers);
-  if (options.body instanceof FormData) delete headers['Content-Type'];
-  const res = await fetch(`api/v1/ops${path}`, { credentials: 'include', ...options, headers });
-  if (res.status === 401) { window.location.href = 'login'; throw new Error('unauthorized'); }
+  const headers = { ...(options.headers || {}) };
+  if (options.body && !(options.body instanceof FormData) && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const res = await apiFetch(`api/v1/ops${path}`, { ...options, headers });
+  if (res.status === 401) { throw new Error('unauthorized'); }
   if (!res.ok) {
     let detail = `request failed (${res.status})`;
     try { detail = (await res.json()).detail || detail; } catch {}

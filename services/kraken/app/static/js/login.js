@@ -108,7 +108,15 @@ async function checkSetup() {
   } catch {
     // keep the normal login form
   }
-  if (localStorage.getItem('kraken_token')) window.location.href = './';
+  if (localStorage.getItem('kraken_token')) {
+    try {
+      await refreshSession();
+      window.location.href = './';
+      return;
+    } catch {
+      localStorage.removeItem('kraken_token');
+    }
+  }
 }
 
 document.getElementById('login-btn').addEventListener('click', doLogin);

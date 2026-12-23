@@ -1,5 +1,4 @@
 requireAuth();
-const TOKEN = localStorage.getItem('kraken_token');
 const PAGE_SIZE = 50;
 let currentPage = 0;
 
@@ -29,7 +28,7 @@ async function loadEvents(reset = false) {
   tbody.innerHTML = '<tr><td colspan="7" class="px-5 py-10 text-center text-slate-400">Loading…</td></tr>';
 
   try {
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${TOKEN}` } });
+    const res = await apiFetch(url);
     if (res.status === 401) { window.location.href = 'login'; return; }
     const events = await res.json();
 

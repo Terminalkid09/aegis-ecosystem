@@ -20,9 +20,8 @@ async function changePassword() {
 
   btn.disabled = true;
   try {
-    const res = await fetch('api/v1/auth/change-password', {
+    const res = await apiFetch('api/v1/auth/change-password', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ current_password: current.value, new_password: next.value }),
     });
     const data = await res.json().catch(() => ({}));
