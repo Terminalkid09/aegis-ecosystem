@@ -321,8 +321,12 @@ They do **not** embed prebuilt OCI images. The first start runs
 `docker compose up -d --remove-orphans`. That first start needs network access to
 base-image registries and takes several minutes; later boots use
 `/var/lib/aegis/<component>/images.ok`, and a package upgrade removes the marker
-so the changed service is rebuilt. An offline install must build and
-`docker save` the images separately; 4.3 does not automate that.
+so the changed service is rebuilt. For an offline Compose deployment, build or
+load the images separately and seal them with
+[`deploy/airgap/offline-images.sh`](../deploy/airgap/offline-images.sh); the
+validated path and its limits are in
+[`AIRGAPPED_TACTICAL.md`](AIRGAPPED_TACTICAL.md). Packaging workflow for
+prebuilt OCI images embedded in server packages remains open.
 
 Build all three packages and the bundle on Linux or in a Debian container:
 
@@ -489,8 +493,9 @@ until the operator supplies a trusted Authenticode/GPG identity.
   Windows CLI smoke 45 PASS and MSI admin extraction 34 PASS. Raw and artifact
   hashes: `docs/benchmarks/5.0/kraken-package.md`,
   `docs/benchmarks/5.0/raw/kraken-package-2026-12-23/`. Limits: real clean Linux
-  VM with systemd/Docker boot, clean elevated Windows MSI start, and prebuilt
-  offline OCI images remain open.
+  VM with systemd/Docker boot, clean elevated Windows MSI start, and
+  package-embedded offline OCI images remain open (the separate Compose
+  offline-image helper is documented in `AIRGAPPED_TACTICAL.md`).
 
 ### Self-signed pilot signing
 

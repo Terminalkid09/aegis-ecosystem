@@ -652,3 +652,64 @@ Do this immediately; do not wait for TTL expiry.
   (Linux compose read → alert → auto-containment in 0.263 s; rule applied and
   removed by policy id). The Windows Search HKLM write and a full clean-host
   MSI uninstall with a decoy present are not yet measured live.
+
+## 14. 5.0 Advanced profiles: Time Machine, air-gapped and tactical
+
+### 14.1 Time Machine and time-scoped AI context
+
+- `GET /api/v1/time-machine` (`at`, `minutes` 1–1440 default 30, `limit`
+  1–500, optional `sources`) returns a read-only replay of the closed window
+  `[at - minutes, at]` with window bounds, per-source totals and window events.
+  An invalid or future `at` (beyond 5 minutes of skew) returns HTTP 422.
+- The replay is not a snapshot of historical field values: `is_resolved`,
+  `status` and other current columns show the live database row. No rollback
+  or database migration is involved.
+- In the UI, **Time Machine** (under INVESTIGATE) lets the operator choose the
+  point in time and preceding window, inspect an event, and use **Ask AI about
+  this window**. AI Chat sends `context_at` and `context_minutes` (1–1440) on
+  `POST /api/v1/ai/chat`; the context is read-only for the same closed window,
+  carries `window_start`/`window_end`, and is audited. Open evidence:
+  `docs/benchmarks/5.0/advanced-profiles.md`.
+
+### 14.2 Air-gapped Compose bundle
+
+On a connected host that already has the built or pulled images, seal the
+Compose project's images:
+
+```bash
+deploy/airgap/offline-images.sh save /media/transfer/aegis-offline-images.tar.gz \
+  --project aegis
+# add --with-kraken to include Kraken services
+```
+
+Copy the archive with its `.sha256` and `.images.txt` sidecars to the target,
+then verify, load and start without registry access:
+
+```bash
+deploy/airgap/offline-images.sh verify /path/to/aegis-offline-images.tar.gz
+deploy/airgap/offline-images.sh load   /path/to/aegis-offline-images.tar.gz
+docker compose -p aegis --env-file .env up -d --no-build --pull never
+```
+
+The helper refuses to save a missing image, rejects a SHA-256 mismatch before
+loading and verifies every declared reference after loading. It does not sign
+images; provenance stays with the image build/signing pipeline. Run the target
+on an internal network with no default route for the application containers.
+Full steps, measured drill and limits (four-image lab subset, localhost
+HTTP/gateway, packages not embedding OCI images):
+[`docs/AIRGAPPED_TACTICAL.md`](AIRGAPPED_TACTICAL.md).
+
+### 14.3 Tactical store-and-forward
+
+- Use the endpoint agent in `unified` profile on the edge node; the encrypted
+  outbox spool is `/var/lib/aegis-agent/spool/events.spool` (cap
+  `SpoolMaxBytes`, 50 MiB default). When Brain is unreachable, telemetry is
+  held by the outbox and replayed when Brain returns; heartbeat sensor fields
+  report `outbox_spooled`, `outbox_replayed`, `outbox_sent`,
+  `outbox_dropped` and `outbox_corrupted`.
+- Measured lab drill (2026-12-23): Brain stopped while the agent stayed
+  running for 14 s; telemetry count stayed 59, spool held 4,411 bytes; after
+  Brain restarted healthy, telemetry count reached 79, spool cleared to 0 and
+  7 replayed samples carried timestamps inside the outage window. Limits:
+  only Brain was restarted, not the agent; spool cap/field link/battery were
+  not tested. Raw output: `docs/benchmarks/5.0/raw/advanced-profiles-2026-12-23/tactical.txt`.

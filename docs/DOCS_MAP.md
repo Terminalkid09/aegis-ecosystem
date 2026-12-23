@@ -18,6 +18,7 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 |---|---|---|---|
 | `docs/AI.md` | operator, developer, auditor | Which AI providers exist, what read-only Aegis/Kraken context is sent, how RBAC and cloud opt-in work, and where are citations stored? | 2026-12-21 |
 | `docs/AGENT_REPOINT.md` | operator, auditor, developer | How do Go endpoints learn/pin the Brain URL, and how do I move them to a different Brain with a signed, two-person, audited re-point and host-bound re-enrollment? | 2026-12-21 |
+| `docs/AIRGAPPED_TACTICAL.md` | operator, auditor | How do I run the air-gapped Compose bundle and the tactical store-and-forward agent profile, and what did the drills prove/not prove? | 2026-12-23 |
 | `docs/AEGISCTL_CLI.md` | operator, release engineer | How do I use `aegisctl` (start/stop/status/logs/doctor/configure/credentials/setup-token/update), configure Aegis/Kraken/CAPEv2/monitoring, migrate from `ak`, and read exit codes? | 2026-12-21 |
 | `docs/MONITORING.md` | operator | How does the shared suite Prometheus/Grafana/Alertmanager stack work, how do I change its bind/URL/ports/password, and how do VPN/company monitoring/Kubernetes integrate? | 2026-12-21 |
 | `docs/ARCHITECTURE.md` | developer, auditor | What is the current component map, trust boundary, file-analysis boundary and diagram set? | 2026-12-21 |
@@ -109,6 +110,7 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | `docs/benchmarks/5.0/ui-audit.md` | auditor, developer | Which screens exist, what was rebuilt, and what are the measured UI numbers? | 2026-12-13 (WS-U PR #40 adds U2–U6 record) |
 | `docs/benchmarks/5.0/network-policy.md` | auditor, operator | What is the network-policy design/provider evidence? | Open PR #37 (not on this branch) |
 | `docs/benchmarks/5.0/kraken-lab.md` | auditor, operator | What is the Kraken lab evidence and multi-host design? | Open PR #39 (not on this branch) |
+| `docs/benchmarks/5.0/advanced-profiles.md` | auditor, operator | What did the advanced profiles closure prove for Time Machine/context, air-gapped/tactical profiles and consolidated scale/HA references? | 2026-12-23 |
 
 ## 5. Archive (dated history, not current reference)
 
