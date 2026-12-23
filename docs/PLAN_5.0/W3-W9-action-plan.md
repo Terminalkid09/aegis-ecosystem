@@ -715,5 +715,5 @@ Checkpoints:
   name and missing brand icons for Aegis and Kraken are tracked and fixed in
   the same pass as this decision record.
 - **Parallel sessions:** each Freebuff instance gets its own worktree, branch,
-  write scope and ports; the live stack has one owner; see
-  `docs/FREEBUFF_PARALLEL.md`.
+  write scope and ports; the live stack has one owner. The operator keeps the
+  local operating guide outside version control.

@@ -434,10 +434,6 @@ What replaces it, and is already sufficient:
   appointments, merge into `dev`, keep the ledger honest, and refuse a "done"
   that `ws_check.sh` contradicts.
 
-Operational procedure for running several interactive sessions against this
-repository (worktrees, disjoint write scopes, ports, live-stack rules and
-prompt templates): [`docs/FREEBUFF_PARALLEL.md`](FREEBUFF_PARALLEL.md).
-
 Division of labour as agreed: the operator opens one session per brief and picks
 the model; this session reviews each report against its acceptance criteria,
 re-runs the checks, and rewrites a brief when a contract has to move. Nobody
