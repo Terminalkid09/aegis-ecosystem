@@ -405,6 +405,33 @@ Changes applied:
 
 Trade-off and open measurement: the exploratory 20-host ramp (`scale-100x5000.md`) ran before this tuning (`BRAIN_WORKERS=2`, numpy path) and saturated at ~400 ev/s with Brain at the 1.0-core cap. The idle pair proves lower idle consumption, not higher ingest throughput; a single worker may lower ingest capacity. The production Brain worker/CPU budget for 100×5000 must be chosen from a dedicated-host benchmark on the final configuration. Kraken memory is unchanged; Redis remains ~35 MiB because of AOF.
 
+## 2026-12-23 — Aegis-only / Kraken-only / pair breakdown
+
+Derived from the same-run committed pair above (`raw/w5-efficiency-before.txt` and
+`raw/w5-efficiency-after.txt`): a per-stack subset of those 60 s cgroup +
+`docker stats` rows, not an isolated-stack rerun (both stacks were running
+together in the pair). Arithmetic is reproducible in
+`raw/w4-per-stack-2026-12-23.txt`; the pair headline keeps the raw file's
+unrounded cgroup total, so displayed-row sums can differ by 0.01.
+
+| Subset | Containers | Before max MiB | After max MiB | Memory change | Before CPU one-core % | After CPU one-core % | CPU change |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Aegis only | 6: brain, caddy, dnsmasq, frontend, postgres, redis | 366.93 | 201.41 | **-45.1%** (-165.52 MiB) | 1.985 | 1.119 | **-43.6%** |
+| Kraken only (off) | 4: kraken, control, db, redis | 169.66 | 172.17 | +1.5% (+2.51 MiB, sample variation; no regression claim) | 1.640 | 1.563 | -4.7% |
+| Aegis + Kraken pair | 10 | 536.59 (headline) | 373.58 | **-30.4%** (-163.01 MiB) | 3.624 (headline) | 2.682 | **-26.0%** |
+
+The Aegis subset reduction is the Brain one-worker + pure-Python anomaly change
+(brain 279.60 -> 121.40 MiB, CPU 0.720% -> 0.491% one-core); Kraken was already
+tuned in the earlier W4 limit closure. Against the pre-W4 Kraken off sample
+(2026-12-18, `317.66 MiB` sum in `raw/w4-consumption-live.txt`), the tuned
+Kraken-only off subset is 172.17 MiB (-45.8% memory; CPU not compared because
+the earlier sample's CPU was noisy). The pre-W4 Aegis baseline (~646 MiB,
+25-27% CPU, older contaminated sample) uses a different method and is not used
+for a percentage claim. After tuning, Aegis-only, Kraken-only off and the pair
+all stay below the <=800 MB / <=3% one-core idle targets on this dev-host
+pair. No new code or tuning was needed in this closure pass; the 1-hour battery
+measurement remains unmeasured/open and is outside this closure.
+
 ## Battery estimate (declared 2026-12-19; not a measured drain)
 
 Source: Windows battery report generated 2026-12-19 10:23:26 local (`.tmp/battery-report.html`) for battery `BIF0_9` (MSI, LION): design capacity **37,802 mWh** (37.802 Wh), full charge capacity **33,470 mWh** (33.470 Wh), cycle count `-`, state AC connected / 96% remaining (estimated discharge rate 0 while on AC). The battery report writes these values as `37.802 mWh` / `33.470 mWh` with dot grouping. Usable energy at 96% of full charge is about **32 Wh**.
