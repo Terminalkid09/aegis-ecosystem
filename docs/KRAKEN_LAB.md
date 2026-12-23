@@ -32,6 +32,7 @@ assertions:
   - host: target-a
     service: ssh
     min_events: 1
+    actions: [ssh_client_banner]
 ```
 
 Rules enforced by `app/services/lab_topology.py`:
@@ -44,8 +45,14 @@ Rules enforced by `app/services/lab_topology.py`:
   `accept_any` (default) or `deny`.
 - Limits: 4 networks, 8 hosts, 4 services per host, 16 listeners total,
   16 assertions; assertions must reference an existing host/service.
+- Assertions accept an optional `actions` list (max 8, unique) to require a
+  specific captured action instead of any connection. Allowed values:
+  `service_connect`, `tcp_probe`, `http_request`, `ssh_client_banner`,
+  `login_attempt`, `telnet_command`, `ftp_command`. Without `actions`, the
+  assertion counts every event for that host/service as before.
 - Built-in templates in `services/kraken/lab_topologies/`:
-  `enterprise-dmz` and `redteam-range`.
+  `enterprise-dmz`, `redteam-range` and `redteam-assault` (4 hosts, 2 networks,
+  11 listeners, action-level checkpoints across DMZ and internal hosts).
 
 ## Runtime and isolation
 
@@ -60,32 +67,44 @@ Rules enforced by `app/services/lab_topology.py`:
   cancels handlers; app shutdown calls the same cleanup.
 - Captured actions are bounded to 500 events per run: connection, HTTP request
   line/Host, SSH client banner, Telnet login username + commands (passwords are
-  never stored), FTP login username. Passwords are not included in events or
-  evidence export.
+  never stored), FTP login username. Each event carries a per-connection
+  `session_id` (`lab-…`) and the real peer port; passwords are not included in
+  events or evidence export.
 - `teardown`/stop evaluates assertions (`min_events` over captured events per
-  host/service) and writes a `LabRun` row with `mode=native` and summary
-  evidence; full evidence is available from `/api/v1/lab/evidence`.
+  host/service, filtered by `actions` when present) and writes a `LabRun` row
+  with `mode=native` and summary evidence; full evidence is available from
+  `/api/v1/lab/evidence`.
+- On admin stop, each captured connection is also persisted as a Kraken
+  `AttackEvent` with `threat_tags=lab` (visible in Events with a LAB badge) and
+  `context=lab`; when `AEGIS_INGEST_ENABLED=true` the transactional outbox
+  queues the signed wire events (`raw.context=lab`, `run_id`, `scenario_id`),
+  so Aegis stores them as shadow deception sessions, not production attacks.
+  Persistence happens only for a real stop (not when the lab was already
+  stopped) and is bounded by the 500-event run cap. If the process stops
+  abruptly, the in-memory evidence is lost and no ingest occurs.
 
 ## API (prefix `/api/v1`)
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| GET | `/lab/templates` | user | List templates, limits, isolation warnings |
+| GET | `/lab/templates` | user | List templates, limits (`assertion_actions` included), isolation warnings |
 | GET | `/lab/templates/{name}` | user | Template definition |
 | POST | `/lab/validate` | user | Validate a topology payload (no side effects) |
 | GET | `/lab/status` | user | Running state, topology, listeners, usage, warning |
 | POST | `/lab/start` | admin | Start `{template}` or `{topology}`; 422 invalid, 409 busy/bind |
-| POST | `/lab/stop` | admin | Stop listeners and finalize the `LabRun` |
+| POST | `/lab/stop` | admin | Stop listeners, finalize the `LabRun`, persist captured sessions and return `ingested_sessions` |
 | GET | `/lab/events?limit=` | user | Bounded captured attacker actions |
 | GET | `/lab/evidence` | user | Export current/last run evidence JSON |
 | GET | `/lab/history` | user | Recent native `LabRun` rows |
 
 ## Verification
 
-- Unit/integration: `services/kraken/tests/unit/test_lab_wave7.py` (schema
-  negatives, templates, multi-host same-port start, SSH/HTTP/Telnet/FTP
-  banners, credential policy without password capture, bind-failure cleanup,
-  API auth/admin/start/stop/history). Raw output in
+- Unit/integration: `services/kraken/tests/unit/test_lab_wave7.py` (13 tests:
+  schema negatives including bad/duplicate assertion actions, 3 templates,
+  multi-host same-port start, action-filtered checkpoints with session/peer
+  metadata, SSH/HTTP/Telnet/FTP banners, credential policy without password
+  capture, bind-failure cleanup, API auth/admin/start/stop/history, LAB-tagged
+  event persistence and `context=lab` outbox rows). Raw output in
   `docs/benchmarks/5.0/kraken-lab.md`.
 - Live UI: Kraken dashboard panel (`#native-lab-panel`) driven through the
   Aegis → Kraken SSO path; see the benchmark evidence file.

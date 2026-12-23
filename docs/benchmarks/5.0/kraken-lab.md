@@ -112,13 +112,50 @@ backend was not built, so no comparative Docker-lab startup/RAM claim is made.
   `127.77.0.2:2017`, stops it; status returns to Lab off and no active
   listeners).
 
+## Red-team refinement (2026-12-23)
+
+Added on `5.0/integration-w3-w4` without a schema migration:
+
+- Assertions can require specific actions (`actions`: `service_connect`,
+  `tcp_probe`, `http_request`, `ssh_client_banner`, `login_attempt`,
+  `telnet_command`, `ftp_command`); a bare TCP connect no longer satisfies an
+  `http_request` checkpoint. Assertion results include the required actions.
+- Each captured event carries the per-connection `session_id` (`lab-…`) and
+  real `peer_port`; `/lab/templates` exposes `assertion_actions`.
+- New template `redteam-assault`: 2 networks, 4 hosts, 11 listeners and five
+  action-level checkpoints (DMZ web/SSH, jump host SSH, legacy Telnet login,
+  internal FTP login).
+- On admin stop, captured sessions are persisted as Kraken `AttackEvent` rows
+  with `threat_tags=lab` (LAB badge in Events) and `context=lab`; with
+  `AEGIS_INGEST_ENABLED=true` the transactional outbox queues `raw.context=lab`
+  events with `run_id`/`scenario_id`, so Aegis creates shadow deception
+  sessions instead of production incidents. `POST /lab/stop` returns
+  `ingested_sessions`; the `LabRun` evidence stores the ingest counters.
+- UI: assert labels show required actions; Events show a LAB badge; stop
+  message names Events/Aegis ingestion.
+
+Automated checks (2026-12-23, `aegis-kraken:local` container, `tests/unit`
+plus `tests/integration`):
+
+- `python -m pytest tests/unit/test_lab_wave7.py -q --no-cov` -> **13 passed**
+  (includes bad/duplicate action validation, action-filtered runtime
+  checkpoint with session/peer metadata, LAB-tag event listing and
+  `context=lab` outbox assertions).
+- Full Kraken suite: `tests/unit` -> **186 passed**; `tests/integration` ->
+  **50 passed**; `node --check app/static/js/{lab,events}.js` -> exit 0.
+- Not live on w3 in this pass: the live stack runs the previous Kraken image;
+  no browser/live Aegis outbox check was executed for these changes. The
+  outbox payload path is covered by the API+DB test (`Outbox` rows inspected).
+
 ## Honest limits
 
 - Native v1 simulates SSH banner exchange, HTTP request/response, Telnet
   login/commands and FTP login commands; it is not a full stateful SSH/SMB/RDP
   server. SMB/RDP remain on the optional container sensor profiles.
 - Native attacker events are bounded in-memory per run and exported through
-  `/api/v1/lab/evidence` (and summarized in `lab_runs`); they are not emitted
-  to the Aegis outbox/AttackEvent table by the native runtime in this slice.
+  `/api/v1/lab/evidence` (and summarized in `lab_runs`); on admin stop they are
+  persisted to Kraken `AttackEvent` (LAB tag) and, when Aegis ingest is enabled,
+  queued in the transactional outbox as `context=lab`. Abrupt process exit or
+  app shutdown without an admin stop does not persist that run's events.
 - One active native lab run per Kraken process; no per-host Docker network
   backend; no production detection-rate claim.

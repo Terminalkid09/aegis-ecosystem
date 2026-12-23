@@ -57,6 +57,11 @@ comparative Docker-lab startup/RAM claim is made here.
 - **Caps:** at most 4 networks, 8 hosts, 4 services per host, 16 listeners and
   500 captured events per run; each host name/IP/service/port is validated and
   the run fails cleanly with full cleanup if any bind fails.
+- **Red-team checkpoints and evidence:** assertions can require specific
+  captured actions (`actions`), not just any connection; each connection has a
+  `session_id` and real peer port. On admin stop, captured sessions become
+  LAB-tagged `AttackEvent` rows and `context=lab` outbox entries (shadow
+  sessions in Aegis when ingest is enabled).
 
 ## Consequences
 
@@ -67,4 +72,5 @@ comparative Docker-lab startup/RAM claim is made here.
   stateful protocol servers; an operator needing full SMB/RDP emulation uses
   the existing optional container sensors. Evidence is bounded in-memory per
   run and exported through `/api/v1/lab/evidence`; no packet capture is added
-  by the lab runtime.
+  by the lab runtime. Persistence to `AttackEvent`/outbox runs at admin stop,
+  so an abrupt process exit loses that run's in-memory evidence and ingest.

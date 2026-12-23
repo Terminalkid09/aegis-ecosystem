@@ -42,6 +42,10 @@ async function loadEvents(reset = false) {
         const scountry = escapeHtml(e.country || '');
         const scity = escapeHtml(e.city || '');
         const ssid = escapeHtml(e.session_id || '');
+        const tags = String(e.threat_tags || '').split(',').map(x => x.trim()).filter(Boolean);
+        const labBadge = tags.includes('lab')
+          ? '<span class="text-xs font-semibold text-amber-500">LAB</span>'
+          : '';
         return `
         <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/30 transition-colors">
             <td class="px-5 py-3 text-xs font-mono text-slate-400">${ts}</td>
@@ -49,9 +53,9 @@ async function loadEvents(reset = false) {
             <td class="px-5 py-3">${sensorBadge(ssensor)}</td>
             <td class="px-5 py-3">${scountry || '—'}</td>
             <td class="px-5 py-3 text-slate-400 text-xs">${scity || '—'}</td>
-            <td class="px-5 py-3">${e.is_known_threat
+            <td class="px-5 py-3">${labBadge || (e.is_known_threat
               ? '<span class="text-xs font-semibold text-rose-500">⚠ Known</span>'
-              : '<span class="text-xs text-slate-400">—</span>'}</td>
+              : '<span class="text-xs text-slate-400">—</span>')}</td>
             <td class="px-5 py-3">
                 <a href="api/v1/events/${ssid}" target="_blank"
                    class="text-xs text-indigo-400 hover:text-indigo-300 hover:underline">JSON ↗</a>

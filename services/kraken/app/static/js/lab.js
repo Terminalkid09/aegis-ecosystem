@@ -73,7 +73,10 @@
     }
     assertionsEl.innerHTML = assertions.map((a) => {
       const tone = a.passed ? 'text-emerald-400' : 'text-amber-400';
-      return `<span class="inline-flex items-center gap-1 mr-2 mb-1 ${tone}">${esc(a.host)}/${esc(a.service)}: ${esc(a.observed)}/${esc(a.min_events)} ${a.passed ? 'ok' : 'pending'}</span>`;
+      const actions = Array.isArray(a.actions) && a.actions.length
+        ? ` [${a.actions.map(esc).join(', ')}]`
+        : '';
+      return `<span class="inline-flex items-center gap-1 mr-2 mb-1 ${tone}">${esc(a.host)}/${esc(a.service)}${actions}: ${esc(a.observed)}/${esc(a.min_events)} ${a.passed ? 'ok' : 'pending'}</span>`;
     }).join('');
   }
 
@@ -158,7 +161,7 @@
     messageEl.textContent = 'Stopping lab and closing listeners...';
     try {
       await api('api/v1/lab/stop', { method: 'POST', body: '{}' });
-      messageEl.textContent = 'Lab stopped. Evidence snapshot is available from the latest run.';
+      messageEl.textContent = 'Lab stopped. Captured sessions were ingested into Events (LAB tag) and queued for Aegis when enabled.';
       await refresh();
     } catch (err) {
       messageEl.textContent = `Lab stop failed: ${err.message}`;

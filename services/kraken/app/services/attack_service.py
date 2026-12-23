@@ -35,6 +35,8 @@ async def ingest_sensor_event(db: AsyncSession, payload: SensorEventIn) -> Attac
         longitude=geo.get("longitude"),
         asn=geo.get("asn"),
         isp=geo.get("isp"),
+        # Native/container lab traffic is evidence, not a production attack.
+        threat_tags="lab" if payload.context == "lab" else None,
     )
     db.add(event)
     await db.flush()

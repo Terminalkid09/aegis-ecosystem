@@ -72,6 +72,12 @@ The xrdp log shipper exists in `rdp/log_shipper.py` and is started by
 `rdp/entrypoint.sh`; end-to-end xrdp telemetry from a live RDP client is still a
 live-lab gap tracked in `docs/ROADMAP_LIVE_VALIDATION.md`.
 
+The native lab (`docs/KRAKEN_LAB.md`) is off by default and admin-started. On
+admin stop, captured sessions are stored as LAB-tagged attack events and, when
+`AEGIS_INGEST_ENABLED=true`, queued in the outbox with `context=lab` so Aegis
+keeps them as shadow deception sessions. The built-in `redteam-assault`
+template uses action-level assertion checkpoints across DMZ and internal hosts.
+
 ## Exposure model
 
 The base `docker-compose.yml` keeps every sensor on the internal network. It

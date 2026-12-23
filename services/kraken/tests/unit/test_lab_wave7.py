@@ -128,6 +128,18 @@ def test_templates_load_and_expose_custom_ports_and_assertions():
     assert redteam.service("target-b", "telnet").port == 2019
 
 
+def test_redteam_assault_template_has_action_checkpoints():
+    assault = load_template("redteam-assault")
+    assert len(assault.networks) == 2
+    assert len(assault.hosts) == 4
+    assert assault.listener_count == 11
+    assert assault.service("portal-01", "ssh").port == 2022
+    assert assault.service("jump-01", "ssh").credentials_policy == "deny"
+    by_service = {(a.host, a.service): a for a in assault.assertions}
+    assert by_service[("portal-01", "http")].actions == ("http_request",)
+    assert by_service[("legacy-01", "telnet")].actions == ("login_attempt",)
+
+
 def test_schema_rejects_unknown_keys_and_bad_versions():
     base = _base_topology(2017, 8080)
     with pytest.raises(TopologyError, match="unknown key"):
@@ -198,6 +210,20 @@ def test_schema_rejects_bad_hosts_services_ports_banners_assertions():
     bad_assertion["assertions"] = [{"host": "web-01", "service": "ftp", "min_events": 1}]
     with pytest.raises(TopologyError, match="has no service"):
         validate_topology_data(bad_assertion)
+    bad_actions = json.loads(json.dumps(base))
+    bad_actions["assertions"] = [{
+        "host": "web-01", "service": "http", "min_events": 1,
+        "actions": ["not_an_action"],
+    }]
+    with pytest.raises(TopologyError, match="actions\\[0\\].*must be one of"):
+        validate_topology_data(bad_actions)
+    duplicate_actions = json.loads(json.dumps(base))
+    duplicate_actions["assertions"] = [{
+        "host": "web-01", "service": "http", "min_events": 1,
+        "actions": ["http_request", "http_request"],
+    }]
+    with pytest.raises(TopologyError, match="duplicate action"):
+        validate_topology_data(duplicate_actions)
     too_many_hosts = json.loads(json.dumps(base))
     too_many_hosts["hosts"] = []
     for index in range(9):
@@ -331,6 +357,56 @@ async def test_runtime_telnet_ftp_banners_credentials_policy_and_no_password_cap
 
 
 @pytest.mark.asyncio
+async def test_assertions_filter_specific_actions_and_capture_session_metadata():
+    http_port = _free_port("127.77.0.1")
+    topology = validate_topology_data({
+        "topology_version": 2,
+        "name": "actions-lab",
+        "networks": [{"name": "lab-net", "subnet": "10.77.13.0/24"}],
+        "hosts": [{
+            "name": "web-01", "network": "lab-net", "ip": "10.77.13.10",
+            "services": [{"name": "http", "port": http_port, "banner": "TestHTTP/1.0"}],
+        }],
+        "assertions": [{
+            "host": "web-01", "service": "http", "min_events": 1,
+            "actions": ["http_request"],
+        }],
+    })
+    runtime = LabRuntime()
+    try:
+        await runtime.start(topology)
+        # A bare TCP connection must not satisfy an http_request checkpoint.
+        reader, writer = await _open("127.77.0.1", http_port)
+        await _close(writer)
+        await asyncio.sleep(0.15)
+        pending = runtime.status()["assertions"][0]
+        assert pending["observed"] == 0
+        assert pending["passed"] is False
+        assert pending["actions"] == ["http_request"]
+
+        reader, writer = await _open("127.77.0.1", http_port)
+        writer.write(b"GET /admin HTTP/1.1\r\nHost: web-01\r\n\r\n")
+        await writer.drain()
+        assert b"HTTP/1.1 200 OK" in await _read_until(reader, b"</html>")
+        await _close(writer)
+        await asyncio.sleep(0.15)
+        satisfied = runtime.status()["assertions"][0]
+        assert satisfied["observed"] == 1
+        assert satisfied["passed"] is True
+
+        events = runtime.events()
+        assert events
+        assert all(e.get("session_id", "").startswith("lab-") for e in events)
+        assert all(e.get("peer_port", 0) >= 1 for e in events)
+        http_events = [e for e in events if e["action"] == "http_request"]
+        assert len(http_events) == 1
+        stopped = await runtime.stop()
+        assert stopped["assertions"][0]["passed"] is True
+    finally:
+        await runtime.stop()
+
+
+@pytest.mark.asyncio
 async def test_runtime_default_banners_do_not_leak_lab_identity():
     http_port = _free_port("127.77.0.1")
     ftp_port = _free_port("127.77.0.1")
@@ -425,6 +501,7 @@ async def test_lab_api_requires_auth_admin_and_runs_full_cycle(
         body = templates.json()
         assert {t["name"] for t in body["templates"]} >= {"enterprise-dmz", "redteam-range"}
         assert body["limits"]["protocols"] == ["ssh", "http", "telnet", "ftp"]
+        assert "http_request" in body["limits"]["assertion_actions"]
         assert body["isolation"]["bind"] == "127.77.0.x loopback aliases only"
 
         detail = await client.get("/api/v1/lab/templates/enterprise-dmz", headers=auth_headers)
@@ -501,6 +578,23 @@ async def test_lab_api_requires_auth_admin_and_runs_full_cycle(
         assert stopped.status_code == 200
         assert stopped.json()["running"] is False
         assert all(a["passed"] for a in stopped.json()["assertions"])
+        assert stopped.json()["ingested_sessions"] >= 2
+
+        from app.models.models import AttackCommand, AttackEvent
+        lab_events = (await db_session.execute(
+            select(AttackEvent).where(AttackEvent.threat_tags == "lab")
+        )).scalars().all()
+        assert {event.sensor_type for event in lab_events} >= {"ssh", "http"}
+        assert all(event.session_id.startswith("lab-") for event in lab_events)
+        http_lab = next(event for event in lab_events if event.sensor_type == "http")
+        http_commands = (await db_session.execute(
+            select(AttackCommand.command).where(AttackCommand.event_id == http_lab.id)
+        )).scalars().all()
+        assert any("GET /lab" in command for command in http_commands)
+        listed = await client.get("/api/v1/events/?limit=200", headers=auth_headers)
+        assert listed.status_code == 200
+        assert any(e["session_id"].startswith("lab-") and e["threat_tags"] == "lab"
+                   for e in listed.json())
 
         history = await client.get("/api/v1/lab/history", headers=auth_headers)
         assert history.status_code == 200
@@ -517,5 +611,65 @@ async def test_lab_api_requires_auth_admin_and_runs_full_cycle(
         stopped_again = await client.post("/api/v1/lab/stop", headers=admin_auth_headers)
         assert stopped_again.status_code == 200
         assert stopped_again.json()["running"] is False
+    finally:
+        await lab_runtime.stop()
+
+
+@pytest.mark.asyncio
+async def test_lab_stop_queues_lab_context_outbox_for_aegis(
+    client, admin_auth_headers, db_session, monkeypatch,
+):
+    from sqlalchemy import select
+    from app.core.config import settings
+    from app.models.models import Outbox
+    from app.services.lab_runtime import lab_runtime
+
+    monkeypatch.setattr(settings, "AEGIS_INGEST_ENABLED", True)
+    http_port = _free_port("127.77.0.1")
+    topology = {
+        "topology_version": 2,
+        "name": "outbox-lab",
+        "networks": [{"name": "lab-net", "subnet": "10.77.14.0/24"}],
+        "hosts": [{
+            "name": "web-01", "network": "lab-net", "ip": "10.77.14.10",
+            "services": [{"name": "http", "port": http_port}],
+        }],
+        "assertions": [{
+            "host": "web-01", "service": "http", "min_events": 1,
+            "actions": ["http_request"],
+        }],
+    }
+    try:
+        started = await client.post(
+            "/api/v1/lab/start", json={"topology": topology}, headers=admin_auth_headers,
+        )
+        assert started.status_code == 200, started.text
+        run_id = started.json()["run_id"]
+        reader, writer = await _open("127.77.0.1", http_port)
+        writer.write(b"GET /login HTTP/1.1\r\nHost: web-01\r\n\r\n")
+        await writer.drain()
+        assert b"HTTP/1.1 200 OK" in await _read_until(reader, b"</html>")
+        await _close(writer)
+        await asyncio.sleep(0.2)
+
+        stopped = await client.post("/api/v1/lab/stop", headers=admin_auth_headers)
+        assert stopped.status_code == 200, stopped.text
+        assert stopped.json()["ingested_sessions"] == 1
+
+        outbox = (await db_session.execute(select(Outbox))).scalars().all()
+        matching = [
+            row for row in outbox
+            if any(
+                (wire.get("raw") or {}).get("run_id") == run_id
+                for wire in (row.payload or {}).get("events", [])
+            )
+        ]
+        assert len(matching) == 1
+        wire_events = matching[0].payload["events"]
+        assert all(event["raw"]["context"] == "lab" for event in wire_events)
+        assert all(event["raw"]["scenario_id"] == "outbox-lab" for event in wire_events)
+        assert all(event["raw"]["run_id"] == run_id for event in wire_events)
+        assert any("GET /login" in (event.get("process", {}).get("command_line") or "")
+                   for event in wire_events)
     finally:
         await lab_runtime.stop()

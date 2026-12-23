@@ -330,17 +330,23 @@ class LabRuntime:
     def _evaluate_assertions(self) -> list[dict[str, Any]]:
         if self.topology is None:
             return []
-        counts: dict[tuple[str, str], int] = {}
-        for event in self._events:
-            key = (str(event.get("host")), str(event.get("service")))
-            counts[key] = counts.get(key, 0) + 1
         results = []
         for assertion in self.topology.assertions:
-            observed = counts.get((assertion.host, assertion.service), 0)
+            observed = sum(
+                1
+                for event in self._events
+                if str(event.get("host")) == assertion.host
+                and str(event.get("service")) == assertion.service
+                and (
+                    not assertion.actions
+                    or str(event.get("action")) in assertion.actions
+                )
+            )
             results.append({
                 "host": assertion.host,
                 "service": assertion.service,
                 "min_events": assertion.min_events,
+                "actions": list(assertion.actions),
                 "observed": observed,
                 "passed": observed >= assertion.min_events,
             })
@@ -368,11 +374,14 @@ class LabRuntime:
         detail: str,
         *,
         username: str | None = None,
+        session_id: str | None = None,
+        peer_port: int = 0,
     ) -> None:
         self._seq += 1
         event: dict[str, Any] = {
             "seq": self._seq,
             "ts": _utcnow().isoformat(),
+            "session_id": session_id,
             "host": host.name,
             "virtual_ip": host.ip,
             "network": host.network,
@@ -380,6 +389,7 @@ class LabRuntime:
             "port": service.port,
             "bind_host": listener["bind_host"],
             "peer_ip": _clean(peer_ip, 64),
+            "peer_port": peer_port,
             "action": action,
             "detail": _clean(detail, 512),
         }
@@ -398,18 +408,36 @@ class LabRuntime:
     ) -> None:
         peer = writer.get_extra_info("peername") or ("unknown", 0)
         peer_ip = str(peer[0]) if isinstance(peer, (tuple, list)) and peer else "unknown"
+        peer_port = 0
+        if isinstance(peer, (tuple, list)) and len(peer) > 1:
+            try:
+                peer_port = int(peer[1])
+            except (TypeError, ValueError):
+                peer_port = 0
+        session_id = f"lab-{uuid.uuid4().hex[:16]}"
         listener["connections"] += 1
         self._connections_total += 1
-        self._record(host, service, listener, peer_ip, "service_connect", "connection opened")
+        self._record(
+            host, service, listener, peer_ip, "service_connect", "connection opened",
+            session_id=session_id, peer_port=peer_port,
+        )
         try:
             if service.name == "http":
-                await self._handle_http(host, service, listener, peer_ip, reader, writer)
+                await self._handle_http(
+                    host, service, listener, peer_ip, peer_port, session_id, reader, writer
+                )
             elif service.name == "ssh":
-                await self._handle_ssh(host, service, listener, peer_ip, reader, writer)
+                await self._handle_ssh(
+                    host, service, listener, peer_ip, peer_port, session_id, reader, writer
+                )
             elif service.name == "telnet":
-                await self._handle_telnet(host, service, listener, peer_ip, reader, writer)
+                await self._handle_telnet(
+                    host, service, listener, peer_ip, peer_port, session_id, reader, writer
+                )
             elif service.name == "ftp":
-                await self._handle_ftp(host, service, listener, peer_ip, reader, writer)
+                await self._handle_ftp(
+                    host, service, listener, peer_ip, peer_port, session_id, reader, writer
+                )
         except (asyncio.TimeoutError, ConnectionError, OSError, asyncio.IncompleteReadError):
             pass
         except Exception as exc:
@@ -442,7 +470,8 @@ class LabRuntime:
 
     async def _handle_http(
         self, host: HostSpec, service: ServiceSpec, listener: dict[str, Any],
-        peer_ip: str, reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
+        peer_ip: str, peer_port: int, session_id: str,
+        reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
     ) -> None:
         raw = b""
         try:
@@ -463,9 +492,15 @@ class LabRuntime:
                 break
         if request_line:
             detail = request_line[:300] + (f" host={host_header}" if host_header else "")
-            self._record(host, service, listener, peer_ip, "http_request", detail)
+            self._record(
+                host, service, listener, peer_ip, "http_request", detail,
+                session_id=session_id, peer_port=peer_port,
+            )
         else:
-            self._record(host, service, listener, peer_ip, "tcp_probe", "empty HTTP connection")
+            self._record(
+                host, service, listener, peer_ip, "tcp_probe", "empty HTTP connection",
+                session_id=session_id, peer_port=peer_port,
+            )
         banner = service.banner or "Apache/2.4.57 (Ubuntu)"
         body = (
             f"<!DOCTYPE html><html><head><title>{host.name}</title></head>"
@@ -482,7 +517,8 @@ class LabRuntime:
 
     async def _handle_ssh(
         self, host: HostSpec, service: ServiceSpec, listener: dict[str, Any],
-        peer_ip: str, reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
+        peer_ip: str, peer_port: int, session_id: str,
+        reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
     ) -> None:
         banner = service.banner or "OpenSSH_8.9p1 Ubuntu-3ubuntu0.10"
         if not await self._send(writer, f"SSH-2.0-{banner}\r\n"):
@@ -496,11 +532,13 @@ class LabRuntime:
             self._record(
                 host, service, listener, peer_ip, "ssh_client_banner",
                 client_banner or "client banner received",
+                session_id=session_id, peer_port=peer_port,
             )
 
     async def _handle_telnet(
         self, host: HostSpec, service: ServiceSpec, listener: dict[str, Any],
-        peer_ip: str, reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
+        peer_ip: str, peer_port: int, session_id: str,
+        reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
     ) -> None:
         banner = service.banner or "Ubuntu 22.04.3 LTS"
         if not await self._send(writer, f"{banner}\r\n{host.name} login: "):
@@ -516,13 +554,13 @@ class LabRuntime:
         if service.credentials_policy != "accept_any":
             self._record(
                 host, service, listener, peer_ip, "login_attempt", "authentication denied",
-                username=username,
+                username=username, session_id=session_id, peer_port=peer_port,
             )
             await self._send(writer, "\r\nLogin incorrect\r\n")
             return
         self._record(
             host, service, listener, peer_ip, "login_attempt", "authentication accepted",
-            username=username,
+            username=username, session_id=session_id, peer_port=peer_port,
         )
         if not await self._send(writer, f"\r\nWelcome to {banner}\r\n$ "):
             return
@@ -533,12 +571,16 @@ class LabRuntime:
             if not command:
                 await self._send(writer, "$ ")
                 continue
-            self._record(host, service, listener, peer_ip, "telnet_command", command)
+            self._record(
+                host, service, listener, peer_ip, "telnet_command", command,
+                session_id=session_id, peer_port=peer_port,
+            )
             await self._send(writer, f"{command}: command not found\r\n$ ")
 
     async def _handle_ftp(
         self, host: HostSpec, service: ServiceSpec, listener: dict[str, Any],
-        peer_ip: str, reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
+        peer_ip: str, peer_port: int, session_id: str,
+        reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
     ) -> None:
         banner = service.banner or "vsFTPd 3.0.5"
         if not await self._send(writer, f"220 {banner}\r\n"):
@@ -559,6 +601,7 @@ class LabRuntime:
                     self._record(
                         host, service, listener, peer_ip, "login_attempt",
                         "authentication accepted", username=username,
+                        session_id=session_id, peer_port=peer_port,
                     )
                     if not await self._send(writer, "230 Login successful\r\n"):
                         return
@@ -566,6 +609,7 @@ class LabRuntime:
                     self._record(
                         host, service, listener, peer_ip, "login_attempt",
                         "authentication denied", username=username,
+                        session_id=session_id, peer_port=peer_port,
                     )
                     await self._send(writer, "530 Login incorrect\r\n")
                     return
@@ -573,7 +617,10 @@ class LabRuntime:
                 await self._send(writer, "221 Goodbye\r\n")
                 return
             elif command:
-                self._record(host, service, listener, peer_ip, "ftp_command", line)
+                self._record(
+                    host, service, listener, peer_ip, "ftp_command", line,
+                    session_id=session_id, peer_port=peer_port,
+                )
                 await self._send(writer, "502 Command not implemented\r\n")
 
 

@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from loguru import logger
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,8 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1.endpoints.deps import get_current_admin, get_current_user
 from app.db.session import get_db
 from app.models.models import LabRun
+from app.services.lab_bridge import persist_lab_events
 from app.services.lab_runtime import LabError, lab_runtime
 from app.services.lab_topology import (
+    LAB_ACTIONS,
     TopologyError,
     list_templates,
     load_template,
@@ -40,6 +43,7 @@ async def lab_templates(_user=Depends(get_current_user)):
             "max_listeners": 16,
             "max_events": 500,
             "protocols": ["ssh", "http", "telnet", "ftp"],
+            "assertion_actions": list(LAB_ACTIONS),
         },
         "isolation": {
             "bind": "127.77.0.x loopback aliases only",
@@ -134,6 +138,21 @@ async def lab_stop(
     was_running = lab_runtime.running
     run_id = lab_runtime.run_id
     result = await lab_runtime.stop(status="completed")
+    ingest = {"sessions": 0, "persisted": 0, "skipped": 0}
+    if was_running and run_id:
+        topology_name = lab_runtime.topology.name if lab_runtime.topology else None
+        try:
+            ingest = await persist_lab_events(
+                db,
+                lab_runtime.events(),
+                run_id=run_id,
+                topology_name=topology_name,
+            )
+        except Exception:
+            await db.rollback()
+            logger.exception("Lab event persistence failed for run {}", run_id)
+            ingest = {"sessions": 0, "persisted": 0, "skipped": 0, "error": 1}
+        result["ingested_sessions"] = ingest["persisted"]
     if run_id:
         run = (await db.execute(
             select(LabRun).where(LabRun.run_id == run_id)
@@ -146,6 +165,7 @@ async def lab_stop(
                 "summary": result.get("last_run") or {},
                 "assertions": result.get("assertions") or [],
                 "events": len(lab_runtime.events()),
+                "ingest": ingest,
             }
             await db.commit()
     return result

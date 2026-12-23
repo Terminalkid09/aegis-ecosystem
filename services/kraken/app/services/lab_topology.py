@@ -28,12 +28,24 @@ NETWORK_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 # on the container sensor path (profiles), not in the native simulation.
 LAB_SERVICES = ("ssh", "http", "telnet", "ftp")
 CREDENTIALS_POLICIES = ("accept_any", "deny")
+# Actions emitted by the runtime; assertions may require specific ones instead
+# of counting a bare TCP connect as a successful red-team checkpoint.
+LAB_ACTIONS = (
+    "service_connect",
+    "tcp_probe",
+    "http_request",
+    "ssh_client_banner",
+    "login_attempt",
+    "telnet_command",
+    "ftp_command",
+)
 
 MAX_NETWORKS = 4
 MAX_HOSTS = 8
 MAX_SERVICES_PER_HOST = 4
 MAX_TOTAL_LISTENERS = 16
 MAX_ASSERTIONS = 16
+MAX_ASSERTION_ACTIONS = 8
 MAX_BANNER = 256
 MIN_PORT = 1024
 MAX_PORT = 65535
@@ -80,6 +92,7 @@ class Assertion:
     host: str
     service: str
     min_events: int
+    actions: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -332,7 +345,12 @@ def validate_topology_data(data: Any, *, where: str = "topology") -> Topology:
     host_map = {host.name: host for host in hosts}
     for index, entry in enumerate(raw_assertions):
         item_where = f"{where}.assertions[{index}]"
-        _closed_keys(entry, where=item_where, required=("host", "service", "min_events"))
+        _closed_keys(
+            entry,
+            where=item_where,
+            required=("host", "service", "min_events"),
+            optional=("actions",),
+        )
         host_name = entry["host"]
         service_name = entry["service"]
         if host_name not in host_map:
@@ -348,7 +366,26 @@ def validate_topology_data(data: Any, *, where: str = "topology") -> Topology:
         min_events = _require_int(
             entry["min_events"], where=f"{item_where}.min_events", minimum=0, maximum=10000
         )
-        assertions.append(Assertion(host=host_name, service=service_name, min_events=min_events))
+        raw_actions = entry.get("actions", [])
+        if not isinstance(raw_actions, list) or len(raw_actions) > MAX_ASSERTION_ACTIONS:
+            raise TopologyError(
+                f"{item_where}.actions: expected a list of up to {MAX_ASSERTION_ACTIONS} actions"
+            )
+        actions: list[str] = []
+        for action_index, action in enumerate(raw_actions):
+            if action not in LAB_ACTIONS:
+                raise TopologyError(
+                    f"{item_where}.actions[{action_index}]: must be one of {', '.join(LAB_ACTIONS)}"
+                )
+            if action in actions:
+                raise TopologyError(f"{item_where}.actions: duplicate action {action!r}")
+            actions.append(action)
+        assertions.append(Assertion(
+            host=host_name,
+            service=service_name,
+            min_events=min_events,
+            actions=tuple(actions),
+        ))
 
     return Topology(
         name=name,
@@ -425,7 +462,12 @@ def topology_to_dict(topology: Topology) -> dict[str, Any]:
             for host in topology.hosts
         ],
         "assertions": [
-            {"host": a.host, "service": a.service, "min_events": a.min_events}
+            {
+                "host": a.host,
+                "service": a.service,
+                "min_events": a.min_events,
+                "actions": list(a.actions),
+            }
             for a in topology.assertions
         ],
     }

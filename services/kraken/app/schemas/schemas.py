@@ -99,6 +99,7 @@ class AttackEventSummary(BaseModel):
     country: Optional[str]
     city: Optional[str]
     is_known_threat: bool
+    threat_tags: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
