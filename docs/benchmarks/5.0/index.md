@@ -3,13 +3,14 @@
 Every file another brief names is listed here, including the ones that do not
 exist yet. `draft` = exists but is missing date, commit, command or raw output
 (the missing piece is named). `missing` = not produced yet, with the stream
-that owns it. Updated by WS-Q on 2026-12-19 on `5.0/integration-w3-w4` from
+that owns it. Updated by WS-Q on 2026-12-23 on `5.0/integration-w3-w4` from
 the actual tree and `docs/benchmarks/5.0/raw/` contents.
 
 | File | Claim it will support | Owner | State |
 |---|---|---|---|
 | `metrics-multiprocess.md` | Scrapes from different workers return the same series set and no worker's series disappear | W0 T1 | done — raw `raw/metrics-probe.json` committed |
 | `shared-state.md` | Which in-process state must be shared across workers, and what was moved | W0 T3 | done — raw `raw/redis-ha-drill.json`, `raw/enroll-drill.json` committed |
+| `wsl-multihost.md` | Real PostgreSQL/Redis failover and two Brain replicas across two network stacks, with exact restore | Wave 3 W3 / WS-Q | present — 2026-12-23 WSL two-network-namespace drill passed product `multi_host_failure_drill.sh`: PG `primary replica` -> `unknown primary`, Redis Sentinel `172.28.10.11:6379` -> `172.28.10.12:6379`, both Brains JSON-ready, lost 0 -> 0, probe loss 0, RTO 3 s script-level, post-failover VIP writes, restore all true; raw `raw/w3-multihost-2026-12-23/`; same WSL2 kernel, not independent physical hosts/managed services |
 | `baseline.md` | Pre-5.0 ingest p95, throughput, image sizes, DB size, slow queries, agent RSS/CPU | W0 T8 | draft — raw output not committed; slow queries, 200 rps p95 and agent RSS rows were `not measured` at W0 |
 | `sensor-inventory.md` | What each sensor class collects on each OS, with the command that proves it | WS-S S1 | draft — raw output not committed; commands and host in file |
 | `s2-windows-etw-burst.md` | Windows ETW 50-process burst recovered (same row, canonical name) | WS-S S2 | done — 2026-12-12 run 595 events / 50-50 created-exited; 2026-12-19 UAC rerun 301 events / 50-50, raw `raw/etw-burst-2026-12-19.txt` + `.jsonl` committed; active-ETW CPU residual open |

@@ -16,6 +16,7 @@ is historical and lives in [`RELEASE_GATE_4.3.md`](RELEASE_GATE_4.3.md).
 |---|---|---|
 | Baseline sizes and bundle | [`benchmarks/5.0/baseline.md`](benchmarks/5.0/baseline.md) | Image/DB/bundle baseline measured on the lab stack; rows marked `not measured` stay open |
 | Shared state and HA | [`benchmarks/5.0/shared-state.md`](benchmarks/5.0/shared-state.md), [`benchmarks/5.0/raw/redis-ha-drill.json`](benchmarks/5.0/raw/redis-ha-drill.json), [`HA.md`](HA.md) | Redis dedup across workers, replica-loss drill, per-component shared/per-process table |
+| WSL multi-host failover drill | [`benchmarks/5.0/wsl-multihost.md`](benchmarks/5.0/wsl-multihost.md), [`raw/w3-multihost-2026-12-23/`](benchmarks/5.0/raw/w3-multihost-2026-12-23/README.md) | Two isolated WSL network namespaces with real PostgreSQL 19 streaming pair, Redis 7 master/replica + 3 Sentinels, two native Brain replicas and VIPs: external PG promote + Redis Sentinel failover, both Brains JSON-ready, lost/probe loss 0, 3 s script-level RTO, exact network restore; same WSL2 kernel, not independent physical hosts |
 | Sensor inventory and modes | [`benchmarks/5.0/sensor-inventory.md`](benchmarks/5.0/sensor-inventory.md), [`benchmarks/5.0/s2-windows-etw-burst.md`](benchmarks/5.0/s2-windows-etw-burst.md) | Per-file sensor costs, ETW burst, explicit fallback modes |
 | Flow capture design and limits | [`benchmarks/5.0/flow-capture.md`](benchmarks/5.0/flow-capture.md) | Frozen `NETWORK_FLOW` fields, caps, sampling and capture-session bounds; design and phase-1 evidence |
 | Router profile | [`benchmarks/5.0/router.md`](benchmarks/5.0/router.md) | Cross-build matrix and declared spool/flow budgets; hardware runs are named open |
@@ -99,9 +100,27 @@ REDIS_SENTINELS='sentinel-a:26379,sentinel-b:26379' \
 ```
 
 It observes a real PostgreSQL role change and/or Redis master change, requires
-all Brain URLs to return ready, and fails if the lost-event counter increases.
-It does not trigger the failover itself. If no external infrastructure is
-provided, this gate is **not executed**, not passed.
+all Brain URLs to return HTTP 200 with JSON `status=ready` (not just HTTP 200,
+which can carry `status=not_ready`), and fails if the lost-event counter
+increases or the JSON status is not ready. It does not trigger the failover
+itself. If no external infrastructure is provided, this gate is **not
+executed**, not passed.
+
+Executed 2026-12-23 on two isolated WSL network namespaces (same WSL2 kernel):
+`scripts/tests/wsl_multihost_failover_drill.sh` ran real PostgreSQL 19
+primary/streaming standby, Redis 7 master/replica with three Sentinels and two
+native Brain replicas behind VIPs; the external trigger stopped/promoted
+PostgreSQL, killed Redis master for Sentinel promotion and moved VIPs. The
+product drill passed: PG `primary replica` -> `unknown primary`, Redis master
+`172.28.10.11:6379` -> `172.28.10.12:6379`, both Brains returned JSON `ready`,
+`aegis_events_lost_total` 0 -> 0, probe loss 0, post-failover writes on both
+VIPs, observed script-level RTO 3 s. Cleanup verified addresses, routes, `/etc`
+files and `.wslconfig` hashes unchanged and no temp namespaces/links left.
+Evidence: [`benchmarks/5.0/wsl-multihost.md`](benchmarks/5.0/wsl-multihost.md) and
+[`raw/w3-multihost-2026-12-23/`](benchmarks/5.0/raw/w3-multihost-2026-12-23/README.md).
+This does not prove independent physical hosts, managed services, node power
+failure, network partition, production TLS/mTLS or a production RTO/RPO SLA;
+the two namespaces share one kernel. That operator input stays open.
 
 ## AP-126 — authorized detonation evidence
 
@@ -184,9 +203,11 @@ These are deliberate boundaries, not hidden defaults:
 - **When scheduled, the seven-day duration is not compressed.** A shorter run
   may be a smoke test, but it is not the soak evidence. This is an internal test
   boundary, not a customer requirement.
-- **No automatic failover is triggered by the harness.** The multi-host drill
-  waits for the operator's managed-service failover; without that external
-  action it fails.
+- **No automatic failover is triggered by the product harness.** The multi-host
+  drill waits for the operator's managed-service failover; without that external
+  action it fails. The WSL test wrapper simulates that external operator on
+  isolated namespaces inside the test script; it is not part of the product
+  harness.
 - **MDM scripts are optional wrappers around the MSI.** They require a real
   Intune/GPO tenant for assignment and policy evidence; the local validator
   reports `tenant_validation: "not_performed"`.
@@ -199,7 +220,7 @@ These are deliberate boundaries, not hidden defaults:
 | Encrypted DB restore | `scripts/test-restore.sh` | real backup and retention policy |
 | Encrypted DB+PKI drill | `scripts/dr_drill.sh` | live-volume copy and CA inspection |
 | Same-host replica loss | `scripts/ha_failure_drill.sh` | HA overlay running |
-| Multi-host PG/Redis failover | `scripts/multi_host_failure_drill.sh` | managed services, second host and external trigger |
+| Multi-host PG/Redis failover | `scripts/multi_host_failure_drill.sh` + `scripts/tests/wsl_multihost_failover_drill.sh` (two WSL namespaces, real PG 19/Redis 7/2 Brain replicas, 2026-12-23 passed) | independent physical second host, managed services and production TLS/credentials (shared WSL2 kernel is a limit) |
 | AP-126 | evidence validator | authorized sample and isolated lab |
 | AP-127 | corpus runner | real labelled corpus |
 | Production signatures | CI jobs | certificate/GPG/cosign identity |
