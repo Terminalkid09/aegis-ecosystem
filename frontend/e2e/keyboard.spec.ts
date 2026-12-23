@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openPage } from './nav';
 
 // U3/U6 keyboard acceptance:
 // - deep keyboard paths for the three product screens (fleet, timeline, triage)
@@ -16,7 +17,6 @@ const KEPT_SCREENS: { id: string; label: string }[] = [
   { id: 'discovery', label: 'Discovery' },
   { id: 'deploy', label: 'Deploy' },
   { id: 'sentinel', label: 'SentinelX' },
-  { id: 'total', label: 'Aegis Total' },
   { id: 'ai', label: 'AI' },
   { id: 'playbooks', label: 'Playbooks' },
   { id: 'rules', label: 'Rules' },
@@ -48,13 +48,7 @@ async function login(page: Page) {
 }
 
 async function keyboardNavigate(page: Page, id: string) {
-  const nav = page.locator(`#nav-${id}`);
-  await expect(nav).toBeVisible({ timeout: 20000 });
-  await nav.focus();
-  await page.keyboard.press('Enter');
-  // Dev StrictMode mounts each lazy route twice; wait for both fixture fetches
-  // to settle so a late list replacement cannot steal keyboard focus.
-  await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
+  await openPage(page, id, { keyboard: true, waitNetworkIdle: true });
 }
 
 test.describe('keyboard paths', () => {
@@ -909,49 +903,6 @@ test.describe('keyboard paths', () => {
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('ai-messages')).toContainText('Check host web-01');
     expect(messageFetches.length).toBe(1);
-  });
-
-  test('aegis total: reports open with Enter and close with Escape', async ({ page }) => {
-    const sha2 = 'b'.repeat(64);
-    await page.route('**/api/v1/total/**', async route => {
-      const url = new URL(route.request().url());
-      if (url.pathname.endsWith('/total/reports')) {
-        await route.fulfill({
-          json: {
-            items: [
-              { sha256: 'a'.repeat(64), filename: 'sample1.bin', verdict: 'clean', score: 0 },
-              { sha256: sha2, filename: 'sample2.bin', verdict: 'malicious', score: 85 },
-            ],
-          },
-        });
-        return;
-      }
-      if (url.pathname.endsWith(`/total/reports/${sha2}`)) {
-        await route.fulfill({ json: { sha256: sha2, filename: 'sample2.bin', verdict: 'malicious', score: 85, files: [], engines: {} } });
-        return;
-      }
-      if (url.pathname.endsWith('/total/disclaimer')) {
-        await route.fulfill({ json: { disclaimer: 'Defensive analysis only.' } });
-        return;
-      }
-      if (url.pathname.endsWith('/total/formats')) {
-        await route.fulfill({ json: {} });
-        return;
-      }
-      await route.continue();
-    });
-    await login(page);
-    await keyboardNavigate(page, 'total');
-    await expect(page.getByRole('heading', { name: /Aegis Total/ })).toBeVisible({ timeout: 15000 });
-    const buttons = page.getByTestId('total-reports').locator('[data-roving-item]');
-    await expect(buttons).toHaveCount(2);
-    await buttons.first().focus();
-    await page.keyboard.press('ArrowDown');
-    await expect(buttons.nth(1)).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('main h3', { hasText: 'sample2.bin' })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('main h3', { hasText: 'sample2.bin' })).toHaveCount(0);
   });
 
   test('keyboard reaches every kept screen without the error boundary', async ({ page }) => {

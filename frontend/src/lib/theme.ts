@@ -23,6 +23,20 @@ export function persistTheme(theme: Theme): void {
   try { window.localStorage.setItem(STORAGE_KEY, theme) } catch { /* storage off */ }
 }
 
+export function setTheme(theme: Theme): void {
+  applyTheme(theme)
+  persistTheme(theme)
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent<Theme>('aegis:theme', { detail: theme }))
+  }
+}
+
+export function toggleTheme(): Theme {
+  const next: Theme = getPreferredTheme() === 'dark' ? 'light' : 'dark'
+  setTheme(next)
+  return next
+}
+
 export function initTheme(): void {
   applyTheme(getPreferredTheme())
 }

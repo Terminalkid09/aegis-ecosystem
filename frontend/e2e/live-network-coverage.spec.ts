@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openPage } from './nav';
 
 // Live test against the real Brain/Postgres/Redis stack. No route mocks.
 // Run explicitly:
@@ -10,13 +11,13 @@ test.describe('live Firewall/DNS coverage cards', () => {
 
   test('Firewall and DNS pages show live detection rules and capabilities', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('#nav-firewall')).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('#nav-dashboard')).toBeVisible({ timeout: 20000 });
 
     const firewallApi = page.waitForResponse((response) => (
       response.url().endsWith('/api/v1/detections/network-coverage')
       && response.request().method() === 'GET'
     ));
-    await page.locator('#nav-firewall').click();
+    await openPage(page, 'firewall');
     const firewallResponse = await firewallApi;
     expect(firewallResponse.status()).toBe(200);
     await expect(page.getByTestId('firewall-coverage')).toBeVisible();
@@ -35,7 +36,7 @@ test.describe('live Firewall/DNS coverage cards', () => {
       /Live NETWORK_FLOW Sigma and correlation detections/i,
     );
 
-    await page.locator('#nav-dns').click();
+    await openPage(page, 'dns');
     await expect(page.getByTestId('dns-coverage')).toBeVisible();
     await expect(page.getByTestId('dns-coverage-rules')).toContainText(
       'Flow DNS Query With Suspiciously Long Label',

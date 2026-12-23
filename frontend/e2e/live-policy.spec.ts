@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openPage } from './nav';
 import * as dgram from 'node:dgram';
 
 // Live tests against a running stack. No route mocks: every request reaches the
@@ -88,8 +89,7 @@ test.describe('live policy stack', () => {
     expect(baseline.a, 'baseline must not already be sinkholed').not.toBe('0.0.0.0');
 
     await page.goto('/');
-    await expect(page.locator('#nav-dns')).toBeVisible();
-    await page.locator('#nav-dns').click();
+    await openPage(page, 'dns');
     await expect(page.getByTestId('dns-rule-form')).toBeVisible();
 
     await page.getByLabel('DNS action').selectOption('sinkhole');
@@ -152,7 +152,7 @@ test.describe('live policy stack', () => {
 
   test('firewall page: endpoint targets use hostnames and dry-run is literal', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('#nav-firewall')).toBeVisible();
+    await expect(page.locator('#nav-dashboard')).toBeVisible();
     const targetsResponse = await page.request.get('/api/v1/firewall/targets');
     expect(targetsResponse.status()).toBe(200);
     const targets = await targetsResponse.json();
@@ -160,7 +160,7 @@ test.describe('live policy stack', () => {
       .find((agent) => String(agent.os_type ?? '').toLowerCase() === 'linux' && agent.hostname);
     expect(linux, 'at least one enrolled Linux endpoint with a hostname').toBeTruthy();
 
-    await page.locator('#nav-firewall').click();
+    await openPage(page, 'firewall');
     await expect(page.getByTestId('firewall-page')).toBeVisible();
     const targetSelect = page.getByLabel('Target endpoint or group');
     await expect.poll(async () => targetSelect.locator('option').count(), { timeout: 15000 }).toBeGreaterThan(1);
@@ -206,7 +206,7 @@ test.describe('live policy stack', () => {
     const endpointName = process.env.E2E_LIVE_CAPTURE_ENDPOINT ?? '';
     test.skip(!endpointName, 'E2E_LIVE_CAPTURE_ENDPOINT non impostato');
     await page.goto('/');
-    await expect(page.locator('#nav-capture')).toBeVisible();
+    await expect(page.locator('#nav-dashboard')).toBeVisible();
     const targetsResponse = await page.request.get('/api/v1/firewall/targets');
     expect(targetsResponse.status()).toBe(200);
     const targets = await targetsResponse.json();
@@ -214,7 +214,7 @@ test.describe('live policy stack', () => {
       .find((agent) => agent.hostname === endpointName);
     expect(endpoint, `enrolled endpoint ${endpointName}`).toBeTruthy();
 
-    await page.locator('#nav-capture').click();
+    await openPage(page, 'capture');
     await expect(page.getByTestId('capture-page')).toBeVisible();
     const agentSelect = page.getByTestId('capture-agent');
     await expect(agentSelect).toBeVisible({ timeout: 15000 });
@@ -240,8 +240,8 @@ test.describe('live policy stack', () => {
     }, { timeout: 35000, intervals: [1000, 1500, 2000] }).toBe('completed');
 
     await page.reload();
-    await expect(page.locator('#nav-capture')).toBeVisible({ timeout: 15000 });
-    await page.locator('#nav-capture').click();
+    await expect(page.locator('#nav-dashboard')).toBeVisible({ timeout: 15000 });
+    await openPage(page, 'capture');
     await expect(page.getByTestId('capture-page')).toBeVisible({ timeout: 15000 });
     const row = page.locator('[data-testid="capture-sessions"] tbody tr', { hasText: sessionId }).first();
     await expect(row).toBeVisible({ timeout: 15000 });
@@ -263,8 +263,7 @@ test.describe('live policy stack', () => {
 
   test('Users & Roles shows the documented permission matrix and audit limit', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('#nav-users')).toBeVisible();
-    await page.locator('#nav-users').click();
+    await openPage(page, 'users');
     const matrix = page.getByTestId('role-matrix');
     await expect(matrix).toBeVisible({ timeout: 15000 });
     for (const role of ['viewer', 'user', 'auditor', 'responder', 'analyst', 'admin', 'manage', 'audit']) {

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openPage } from './nav';
 
 // Live Time Machine check: real UI and real Brain API, no route mocks.
 const EMAIL = process.env.E2E_EMAIL ?? '';
@@ -28,7 +29,7 @@ test.describe('time machine', () => {
     });
 
     await login(page);
-    await page.locator('#nav-timemachine').click();
+    await openPage(page, 'timemachine');
     await expect(page.getByRole('heading', { name: 'Time Machine' })).toBeVisible({ timeout: 15000 });
     await expect(page.getByLabel('Time machine point in time')).toBeVisible();
     await expect(page.getByLabel('Time machine window')).toBeVisible();

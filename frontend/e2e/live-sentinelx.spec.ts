@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openPage } from './nav';
 
 // Live test against the real Brain/Postgres/Redis stack. No route mocks.
 // Run explicitly:
@@ -17,8 +18,8 @@ test.describe('live SentinelX automatic engine', () => {
       response.url().endsWith('/api/v1/sentinelx/rules') && response.request().method() === 'GET'
     ));
     await page.goto('/');
-    await expect(page.locator('#nav-sentinel')).toBeVisible({ timeout: 20000 });
-    await page.locator('#nav-sentinel').click();
+    await expect(page.locator('#nav-dashboard')).toBeVisible({ timeout: 20000 });
+    await openPage(page, 'sentinel');
     await expect(page.getByTestId('sentinel-automatic')).toBeVisible();
     await expect(page.getByTestId('sentinel-rules')).toBeVisible();
     await expect(page.getByTestId('sentinel-provider-status')).toBeVisible();
@@ -49,8 +50,8 @@ test.describe('live SentinelX automatic engine', () => {
     await expect(toggle).toHaveAttribute('aria-pressed', 'false');
     await expect(toggle).toHaveText('DISABLED');
     await page.reload();
-    await expect(page.locator('#nav-sentinel')).toBeVisible({ timeout: 20000 });
-    await page.locator('#nav-sentinel').click();
+    await expect(page.locator('#nav-dashboard')).toBeVisible({ timeout: 20000 });
+    await openPage(page, 'sentinel');
     await expect(page.getByTestId('sentinel-rules')).toBeVisible();
     await expect(page.getByTestId('sentinel-rule-toggle-SX-IP-SUSPICIOUS')).toHaveAttribute('aria-pressed', 'false');
     const onResp = page.waitForResponse((response) => (

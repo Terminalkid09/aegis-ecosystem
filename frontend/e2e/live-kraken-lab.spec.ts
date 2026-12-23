@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openPage } from './nav';
 
 // Live test against the real Aegis -> Kraken SSO stack. No route mocks.
 // Run explicitly:
@@ -11,8 +12,8 @@ test.describe('live Kraken native multi-host lab', () => {
   test('admin starts and stops the redteam-range lab from the Kraken dashboard', async ({ page, context }) => {
     test.setTimeout(60000);
     await page.goto('/');
-    await expect(page.locator('#nav-kraken')).toBeVisible({ timeout: 20000 });
-    await page.locator('#nav-kraken').click();
+    await expect(page.locator('#nav-dashboard')).toBeVisible({ timeout: 20000 });
+    await openPage(page, 'kraken');
     await expect(page.getByRole('heading', { name: 'Kraken Deception' })).toBeVisible({ timeout: 20000 });
 
     const ssoPromise = page.waitForResponse((r) => (

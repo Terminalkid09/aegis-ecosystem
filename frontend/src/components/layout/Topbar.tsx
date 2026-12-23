@@ -1,11 +1,22 @@
-import { AlertTriangle, Menu, Monitor, Search, ShieldAlert } from 'lucide-react'
-import { NAV_ITEMS } from '@/lib/navigation'
+import { AlertTriangle, Keyboard, Menu, Monitor, Search, ShieldAlert } from 'lucide-react'
+import { navItemForPage } from '@/lib/navigation'
+import { areaDef } from '@/lib/areas'
+import { formatBinding } from '@/lib/shortcuts'
 import { useAppStore } from '@/store/appStore'
 import { cn } from '@/lib/utils'
 
-export function Topbar({ onOpenNav, onOpenPalette }: { onOpenNav: () => void; onOpenPalette: () => void }) {
-  const { currentPage, setCurrentPage, liveStats, user } = useAppStore()
-  const item = NAV_ITEMS.find(entry => entry.id === currentPage)
+export function Topbar({
+  onOpenNav,
+  onOpenPalette,
+  onOpenHelp,
+}: {
+  onOpenNav: () => void
+  onOpenPalette: () => void
+  onOpenHelp: () => void
+}) {
+  const { currentPage, currentArea, setCurrentPage, liveStats, user, shortcuts } = useAppStore()
+  const item = navItemForPage(currentPage)
+  const area = areaDef(currentArea)
   const critical = liveStats?.current_critical_alerts ?? 0
   const unresolved = liveStats?.unresolved_alerts ?? 0
   const activeAgents = liveStats?.active_agents ?? 0
@@ -23,21 +34,16 @@ export function Topbar({ onOpenNav, onOpenPalette }: { onOpenNav: () => void; on
       </button>
 
       <div className="flex min-w-0 items-center gap-2">
-        <span className="hidden items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[hsl(var(--muted-foreground))] sm:inline-flex">
-          <span className="text-[hsl(var(--primary))]">Aegis</span>
-          <span aria-hidden="true" className="text-[hsl(var(--border))]">/</span>
-          <span>{item?.section ?? 'Console'}</span>
+        <span className="hidden text-[11px] font-semibold tracking-[0.02em] text-[hsl(var(--muted-foreground))] sm:inline">
+          {area.label}
         </span>
-        <span className="hidden text-[hsl(var(--border))] md:inline" aria-hidden="true">/</span>
-        <span className="truncate text-[13px] font-semibold tracking-tight text-foreground">{item?.label ?? 'Dashboard'}</span>
-        {item?.description && (
-          <span className="hidden truncate text-[11px] text-[hsl(var(--muted-foreground))] xl:inline">— {item.description}</span>
-        )}
+        <span className="hidden text-[hsl(var(--border-strong,var(--border)))] sm:inline" aria-hidden="true">/</span>
+        <span className="truncate text-[13px] font-semibold text-foreground">{item?.label ?? 'Dashboard'}</span>
       </div>
 
       <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
         {user && liveStats && (
-          <div className="hidden items-center gap-1.5 lg:flex" role="status" aria-label="Live operational status">
+          <div className="hidden items-center gap-1 lg:flex" role="status" aria-label="Live operational status">
             <button
               type="button"
               onClick={() => setCurrentPage('alerts')}
@@ -56,7 +62,7 @@ export function Topbar({ onOpenNav, onOpenPalette }: { onOpenNav: () => void; on
             >
               <AlertTriangle size={12} aria-hidden="true" />
               <span className="tabular-nums">{unresolved}</span>
-              <span className="hidden xl:inline">unresolved</span>
+              <span className="hidden xl:inline">open</span>
             </button>
             <button
               type="button"
@@ -80,7 +86,7 @@ export function Topbar({ onOpenNav, onOpenPalette }: { onOpenNav: () => void; on
         >
           <Search size={13} aria-hidden="true" />
           <span className="hidden md:inline">Jump to…</span>
-          <kbd className="kbd ml-1">Ctrl K</kbd>
+          <kbd className="kbd ml-1">{formatBinding(shortcuts.palette ?? 'mod+k')}</kbd>
         </button>
         <button
           type="button"
@@ -89,6 +95,15 @@ export function Topbar({ onOpenNav, onOpenPalette }: { onOpenNav: () => void; on
           aria-label="Open command palette"
         >
           <Search size={15} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={onOpenHelp}
+          className="btn btn-ghost btn-icon"
+          aria-label="Keyboard shortcuts"
+          title={`Keyboard shortcuts (${formatBinding(shortcuts.help ?? '?')})`}
+        >
+          <Keyboard size={15} aria-hidden="true" />
         </button>
       </div>
     </header>

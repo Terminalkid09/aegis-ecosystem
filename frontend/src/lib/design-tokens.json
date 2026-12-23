@@ -1,29 +1,30 @@
 {
-  "version": 2,
+  "version": 3,
+  "name": "Graphite & ice",
   "severities": {
     "critical": {
       "label": "Critical",
-      "hsl": "0 90% 64%",
+      "hsl": "0 72% 63%",
       "cssVar": "--severity-critical"
     },
     "high": {
       "label": "High",
-      "hsl": "25 95% 56%",
+      "hsl": "24 82% 60%",
       "cssVar": "--severity-high"
     },
     "medium": {
       "label": "Medium",
-      "hsl": "43 95% 54%",
+      "hsl": "42 88% 58%",
       "cssVar": "--severity-medium"
     },
     "low": {
       "label": "Low",
-      "hsl": "210 95% 66%",
+      "hsl": "205 78% 68%",
       "cssVar": "--severity-low"
     },
     "info": {
       "label": "Info",
-      "hsl": "258 90% 76%",
+      "hsl": "258 62% 74%",
       "cssVar": "--severity-info"
     }
   },
@@ -35,7 +36,7 @@
   "radius": {
     "sm": "0.375rem",
     "md": "0.5rem",
-    "lg": "0.625rem"
+    "lg": "0.75rem"
   },
   "spacing": {
     "unit": "0.25rem",
@@ -53,97 +54,97 @@
   },
   "elevation": {
     "flat": "none",
-    "raised": "0 1px 0 hsl(210 40% 100% / 0.03) inset, 0 10px 28px -16px hsl(222 60% 2% / 0.7)",
-    "overlay": "0 28px 70px -16px hsl(222 60% 2% / 0.75)"
+    "raised": "0 1px 0 hsl(0 0% 100% / 0.03) inset, 0 1px 2px hsl(0 0% 0% / 0.25)",
+    "overlay": "0 20px 50px -12px hsl(0 0% 0% / 0.55)"
   },
   "colors": {
     "background": {
-      "hsl": "222 45% 4%",
+      "hsl": "220 12% 7%",
       "cssVar": "--background"
     },
     "foreground": {
-      "hsl": "210 35% 96%",
+      "hsl": "210 18% 95%",
       "cssVar": "--foreground"
     },
     "card": {
-      "hsl": "222 35% 7%",
+      "hsl": "220 11% 10%",
       "cssVar": "--card"
     },
     "popover": {
-      "hsl": "222 35% 9%",
+      "hsl": "220 11% 12.5%",
       "cssVar": "--popover"
     },
     "primary": {
-      "hsl": "190 95% 50%",
+      "hsl": "198 82% 70%",
       "cssVar": "--primary"
     },
     "primaryForeground": {
-      "hsl": "222 45% 5%",
+      "hsl": "220 20% 8%",
       "cssVar": "--primary-foreground"
     },
     "secondary": {
-      "hsl": "220 28% 13%",
+      "hsl": "220 9% 16%",
       "cssVar": "--secondary"
     },
     "muted": {
-      "hsl": "220 24% 11%",
+      "hsl": "220 9% 14%",
       "cssVar": "--muted"
     },
     "mutedForeground": {
-      "hsl": "217 18% 64%",
+      "hsl": "216 11% 66%",
       "cssVar": "--muted-foreground"
     },
     "accent": {
-      "hsl": "263 83% 68%",
+      "hsl": "198 60% 60%",
       "cssVar": "--accent"
     },
     "destructive": {
-      "hsl": "0 80% 58%",
+      "hsl": "0 72% 62%",
       "cssVar": "--destructive"
     },
     "border": {
-      "hsl": "220 22% 18%",
+      "hsl": "220 8% 21%",
       "cssVar": "--border"
     },
     "input": {
-      "hsl": "222 30% 9%",
+      "hsl": "220 11% 9%",
       "cssVar": "--input"
     },
     "ring": {
-      "hsl": "190 95% 55%",
+      "hsl": "198 82% 70%",
       "cssVar": "--ring"
     },
     "sidebar": {
-      "hsl": "222 40% 5.5%",
+      "hsl": "220 13% 6%",
       "cssVar": "--sidebar"
     },
     "surface1": {
-      "hsl": "222 34% 8.5%",
+      "hsl": "220 11% 9%",
       "cssVar": "--surface-1"
     },
     "surface2": {
-      "hsl": "221 28% 11%",
+      "hsl": "220 10% 13%",
       "cssVar": "--surface-2"
     },
     "chartGrid": {
-      "hsl": "220 22% 17%",
+      "hsl": "220 8% 18%",
       "cssVar": "--chart-grid"
     },
     "chartAxis": {
-      "hsl": "217 18% 64%",
+      "hsl": "216 10% 62%",
       "cssVar": "--chart-axis"
     }
   },
   "charts": {
-    "cpu": "190 95% 52%",
-    "ram": "263 85% 70%",
+    "cpu": "198 82% 68%",
+    "ram": "228 58% 72%",
     "palette": [
-      "190 95% 52%",
-      "263 85% 70%",
-      "152 72% 46%",
-      "43 95% 54%",
-      "25 95% 56%",
-      "0 90% 64%"
+      "198 82% 68%",
+      "228 58% 72%",
+      "154 48% 54%",
+      "42 84% 58%",
+      "24 82% 60%",
+      "0 72% 63%"
     ]
   }
 }

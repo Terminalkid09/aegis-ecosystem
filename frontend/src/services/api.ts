@@ -287,23 +287,6 @@ export const sentinelxAPI = {
     apiClient.get<{ items: SentinelXProposal[] }>('/sentinelx/proposals', { params }),
 }
 
-// ─── Aegis Total ─────────────────────────────────────────────────────────────
-export const totalAPI = {
-  getDisclaimer: () => apiClient.get('/total/disclaimer'),
-  // Audit 2026-09: la UI prometteva formati non supportati e rifiutava .pe /
-  // archivi. Ora la lista accettata è letta dal backend (unica fonte di verità).
-  getFormats: () => apiClient.get('/total/formats'),
-  listReports: () => apiClient.get('/total/reports'),
-  getReport: (sha256: string) => apiClient.get(`/total/reports/${sha256}`),
-  deleteReport: (sha256: string) => apiClient.delete(`/total/reports/${sha256}`),
-  upload: (file: File, acceptDisclaimer = true) => {
-    const fd = new FormData()
-    fd.append('file', file)
-    fd.append('accept_disclaimer', acceptDisclaimer ? 'true' : 'false')
-    return apiClient.post('/total/upload', fd, { timeout: 300000, headers: { 'Content-Type': 'multipart/form-data' } })
-  },
-}
-
 export const aiAPI = {
   status: () => apiClient.get('/ai/status'),
   getSettings: () => apiClient.get('/ai/settings'),

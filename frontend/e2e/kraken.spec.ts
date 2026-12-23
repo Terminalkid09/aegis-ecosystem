@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openPage } from './nav';
 
 // Opt-in compose smoke test:
 //   E2E_KRAKEN=1 E2E_BASE_URL=http://localhost:13000 E2E_NO_SERVER=1 \
@@ -35,7 +36,7 @@ test.describe('kraken vertical', () => {
     const overviewResponse = page.waitForResponse(
       r => r.url().includes('/api/v1/deception/overview') && r.request().method() === 'GET',
     );
-    await page.locator('#nav-kraken').click();
+    await openPage(page, 'kraken');
     await expect(page.getByRole('heading', { name: 'Kraken Deception' })).toBeVisible({ timeout: 20000 });
     const overview = await (await overviewResponse).json();
     if (overview.events?.length) {
