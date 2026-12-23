@@ -2,16 +2,17 @@ requireAuth();
 const PAGE_SIZE = 50;
 let currentPage = 0;
 
-const SENSOR_COLORS = {
-  ssh: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300',
-  http: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/50 dark:text-cyan-300',
-  ftp: 'bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300',
-  telnet: 'bg-rose-100 text-rose-700 dark:bg-rose-900/50 dark:text-rose-300',
+const SENSOR_TONES = {
+  ssh: 'badge-info',
+  http: 'badge-low',
+  ftp: 'badge-medium',
+  telnet: 'badge-high',
 };
 
 function sensorBadge(s) {
-  const cls = SENSOR_COLORS[s] || 'bg-slate-100 text-slate-600';
-  return `<span class="text-xs font-semibold px-2 py-0.5 rounded-full ${cls}">${escapeHtml(s).toUpperCase()}</span>`;
+  const key = String(s || '').toLowerCase();
+  const tone = SENSOR_TONES[key] || 'badge-muted';
+  return `<span class="badge ${tone}">${escapeHtml(key || '—')}</span>`;
 }
 
 async function loadEvents(reset = false) {
@@ -25,51 +26,49 @@ async function loadEvents(reset = false) {
   if (ip) url += `&attacker_ip=${encodeURIComponent(ip)}`;
 
   const tbody = document.getElementById('events-tbody');
-  tbody.innerHTML = '<tr><td colspan="7" class="px-5 py-10 text-center text-slate-400">Loading…</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="7" class="empty-row">Loading…</td></tr>';
 
   try {
     const res = await apiFetch(url);
     if (res.status === 401) { window.location.href = 'login'; return; }
+    if (!res.ok) throw new Error(`events failed (${res.status})`);
     const events = await res.json();
 
     if (!events.length) {
-      tbody.innerHTML = '<tr><td colspan="7" class="px-5 py-10 text-center text-slate-400">No events found.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" class="empty-row">No events found.</td></tr>';
     } else {
-      tbody.innerHTML = events.map(e => {
+      tbody.innerHTML = events.map((e) => {
         const ts = e.timestamp_start ? e.timestamp_start.replace('T', ' ').slice(0, 19) : '';
         const sip = escapeHtml(e.attacker_ip || '');
-        const ssensor = escapeHtml(e.sensor_type || '');
-        const scountry = escapeHtml(e.country || '');
-        const scity = escapeHtml(e.city || '');
-        const ssid = escapeHtml(e.session_id || '');
-        const tags = String(e.threat_tags || '').split(',').map(x => x.trim()).filter(Boolean);
-        const labBadge = tags.includes('lab')
-          ? '<span class="text-xs font-semibold text-amber-500">LAB</span>'
-          : '';
+        const ssensor = e.sensor_type || '';
+        const sCountry = escapeHtml(e.country || '');
+        const sCity = escapeHtml(e.city || '');
+        const sSid = escapeHtml(e.session_id || '');
+        const tags = String(e.threat_tags || '').split(',').map((x) => x.trim()).filter(Boolean);
+        const threat = tags.includes('lab')
+          ? '<span class="badge badge-medium">LAB</span>'
+          : e.is_known_threat
+            ? '<span class="badge badge-critical">Known threat</span>'
+            : '<span class="muted">—</span>';
         return `
-        <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/30 transition-colors">
-            <td class="px-5 py-3 text-xs font-mono text-slate-400">${ts}</td>
-            <td class="px-5 py-3 font-mono font-semibold text-indigo-500">${sip}</td>
-            <td class="px-5 py-3">${sensorBadge(ssensor)}</td>
-            <td class="px-5 py-3">${scountry || '—'}</td>
-            <td class="px-5 py-3 text-slate-400 text-xs">${scity || '—'}</td>
-            <td class="px-5 py-3">${labBadge || (e.is_known_threat
-              ? '<span class="text-xs font-semibold text-rose-500">⚠ Known</span>'
-              : '<span class="text-xs text-slate-400">—</span>')}</td>
-            <td class="px-5 py-3">
-                <a href="api/v1/events/${ssid}" target="_blank"
-                   class="text-xs text-indigo-400 hover:text-indigo-300 hover:underline">JSON ↗</a>
-            </td>
+        <tr>
+            <td class="mono muted whitespace-nowrap">${escapeHtml(ts)}</td>
+            <td class="mono" style="font-weight:600;">${sip}</td>
+            <td>${sensorBadge(ssensor)}</td>
+            <td>${sCountry || '—'}</td>
+            <td class="muted text-xs">${sCity || '—'}</td>
+            <td>${threat}</td>
+            <td><a href="api/v1/events/${sSid}" target="_blank" rel="noreferrer" class="text-xs">Open JSON</a></td>
         </tr>`;
       }).join('');
     }
 
     document.getElementById('page-info').textContent =
-      `Page ${currentPage + 1} · ${events.length} events`;
+      `Page ${currentPage + 1} · ${events.length} event${events.length === 1 ? '' : 's'}`;
     document.getElementById('btn-prev').disabled = currentPage === 0;
     document.getElementById('btn-next').disabled = events.length < PAGE_SIZE;
   } catch {
-    tbody.innerHTML = '<tr><td colspan="7" class="px-5 py-10 text-center text-rose-400">Failed to load events.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7" class="empty-row">Failed to load events.</td></tr>';
   }
 }
 
@@ -84,7 +83,10 @@ function resetFilters() {
   loadEvents(true);
 }
 
-document.getElementById('apply-filters').addEventListener('click', () => loadEvents(true));
+document.getElementById('events-filters').addEventListener('submit', (event) => {
+  event.preventDefault();
+  loadEvents(true);
+});
 document.getElementById('reset-filters').addEventListener('click', resetFilters);
 document.getElementById('btn-prev').addEventListener('click', () => changePage(-1));
 document.getElementById('btn-next').addEventListener('click', () => changePage(1));

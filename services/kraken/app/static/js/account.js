@@ -1,3 +1,5 @@
+requireAuth();
+
 async function changePassword() {
   const current = document.getElementById('current-password');
   const next = document.getElementById('new-password');
@@ -5,14 +7,11 @@ async function changePassword() {
   const btn = document.getElementById('change-password-btn');
   const msg = document.getElementById('account-msg');
 
-  msg.classList.add('hidden');
   const show = (text, ok) => {
     msg.textContent = text;
-    msg.className = 'text-sm rounded-lg px-4 py-3 ' + (ok
-      ? 'text-emerald-300 bg-emerald-400/10 border border-emerald-400/20'
-      : 'text-rose-400 bg-rose-400/10 border border-rose-400/20');
-    msg.classList.remove('hidden');
+    msg.className = `notice ${ok ? 'ok' : 'error'}`;
   };
+  msg.className = 'notice hidden';
 
   if (!current.value || !next.value) { show('Fill in all fields.', false); return; }
   if (next.value.length < 12) { show('New password must be at least 12 characters.', false); return; }

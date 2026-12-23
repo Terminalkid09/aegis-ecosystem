@@ -1,51 +1,55 @@
 requireAuth();
 
+function showReportMessage(message, tone = 'error') {
+  const el = document.getElementById('report-message');
+  if (!el) return;
+  el.textContent = message || '';
+  el.className = message ? `notice ${tone}` : 'notice error hidden';
+  if (message) el.classList.remove('hidden');
+}
+
 async function loadReports() {
   const list = document.getElementById('report-list');
-  list.innerHTML = '<div class="text-center py-8 text-slate-500 text-sm">Loading reports...</div>';
+  list.innerHTML = '<div class="empty-state">Loading reports…</div>';
   try {
     const res = await apiFetch('api/v1/reports/');
     if (res.status === 401) { window.location.href = 'login'; return; }
+    if (!res.ok) throw new Error(`request failed (${res.status})`);
     const reports = await res.json();
     renderReports(reports);
   } catch (e) {
-    list.innerHTML = `<div class="text-center py-8 text-red-400 text-sm">Failed to load reports: ${escapeHtml(e.message)}</div>`;
+    list.innerHTML = `<div class="notice error">Failed to load reports: ${escapeHtml(e.message)}</div>`;
   }
 }
 
 function renderReports(reports) {
   const list = document.getElementById('report-list');
   if (!reports || reports.length === 0) {
-    list.innerHTML = '<div class="text-center py-12 text-slate-500"><p class="text-lg mb-2">No reports yet</p><p class="text-sm">Generate your first report using the button above.</p></div>';
+    list.innerHTML = `
+      <div class="card empty-state">
+        <p style="margin:0 0 .3rem;font-size:.86rem;font-weight:600;color:var(--k-foreground);">No reports yet</p>
+        <p style="margin:0;">Generate your first report using the button above.</p>
+      </div>`;
     return;
   }
-  list.innerHTML = reports.map(r => `
-    <div class="card flex items-center justify-between">
-        <div class="flex-1">
-            <div class="flex items-center gap-2">
-                <span class="text-sm font-semibold">${escapeHtml(r.title)}</span>
-                <span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-400">${escapeHtml(r.template)}</span>
+  list.innerHTML = reports.map((r) => `
+    <div class="card report-card">
+        <div class="report-card-main">
+            <div class="report-card-title">
+                <span>${escapeHtml(r.title)}</span>
+                <span class="badge badge-info">${escapeHtml(r.template)}</span>
             </div>
-            <div class="flex items-center gap-4 mt-1 text-xs text-slate-400">
+            <div class="report-card-meta">
                 <span>${escapeHtml(r.created_at ? r.created_at.slice(0, 19).replace('T', ' ') : '')}</span>
                 <span>${r.event_count || 0} events</span>
                 <span>${(r.total_attacks || 0).toLocaleString()} total attacks</span>
                 <span>${(r.unique_ips || 0).toLocaleString()} unique IPs</span>
             </div>
         </div>
-        <div class="flex items-center gap-1 ml-4">
-            <a href="api/v1/reports/${encodeURIComponent(r.id)}/html" target="_blank"
-                class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded text-xs font-medium transition-colors flex items-center gap-1">
-                HTML
-            </a>
-            <a href="api/v1/reports/${encodeURIComponent(r.id)}/pdf" target="_blank"
-                class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 rounded text-xs font-medium transition-colors flex items-center gap-1">
-                PDF
-            </a>
-            <button data-delete-report="${escapeHtml(r.id)}"
-                class="px-3 py-1.5 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded text-xs font-medium transition-colors">
-                Delete
-            </button>
+        <div class="report-card-actions">
+            <a href="api/v1/reports/${encodeURIComponent(r.id)}/html" target="_blank" rel="noreferrer" class="btn-secondary btn-sm">HTML</a>
+            <a href="api/v1/reports/${encodeURIComponent(r.id)}/pdf" target="_blank" rel="noreferrer" class="btn-primary btn-sm">PDF</a>
+            <button type="button" data-delete-report="${escapeHtml(r.id)}" class="btn-danger btn-sm">Delete</button>
         </div>
     </div>
   `).join('');
@@ -53,18 +57,23 @@ function renderReports(reports) {
 
 async function deleteReport(id) {
   if (!confirm('Delete this report?')) return;
+  showReportMessage('');
   try {
     const res = await apiFetch(`api/v1/reports/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
-    if (res.ok) loadReports();
-    else alert('Failed to delete report');
+    if (res.ok) {
+      loadReports();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showReportMessage(err.detail || 'Failed to delete report');
+    }
   } catch (e) {
-    alert(e.message);
+    showReportMessage(e.message);
   }
 }
 
-document.getElementById('gen-template').addEventListener('change', function () {
+document.getElementById('gen-template').addEventListener('change', function onTemplateChange() {
   const descs = {
     professional: 'Full professional report with executive summary, findings matrix, recommendations, and detailed event listing.',
     executive: 'High-level executive summary with key metrics, top threats, and strategic recommendations.',
@@ -74,19 +83,22 @@ document.getElementById('gen-template').addEventListener('change', function () {
 });
 
 function showGenerateModal() {
+  showReportMessage('');
   document.getElementById('generate-modal').classList.remove('hidden');
 }
 
 function closeGenerateModal() {
   document.getElementById('generate-modal').classList.add('hidden');
-  document.getElementById('gen-status').classList.add('hidden');
+  const status = document.getElementById('gen-status');
+  status.classList.add('hidden');
+  status.textContent = '';
 }
 
 async function generateReport() {
   const status = document.getElementById('gen-status');
   status.classList.remove('hidden');
-  status.textContent = 'Generating report...';
-  status.className = 'text-xs text-indigo-400';
+  status.className = 'notice';
+  status.textContent = 'Generating report…';
 
   const params = new URLSearchParams({
     title: document.getElementById('gen-title').value,
@@ -104,14 +116,18 @@ async function generateReport() {
       method: 'POST',
     });
     if (res.status === 401) { window.location.href = 'login'; return; }
-    const report = await res.json();
-    status.textContent = `Report generated successfully! (${report.event_count} events)`;
-    status.className = 'text-xs text-emerald-400';
+    const report = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      status.className = 'notice error';
+      status.textContent = `Failed: ${report.detail || `request failed (${res.status})`}`;
+      return;
+    }
     closeGenerateModal();
+    showReportMessage(`Report generated successfully (${report.event_count || 0} events).`, 'ok');
     loadReports();
   } catch (e) {
+    status.className = 'notice error';
     status.textContent = `Failed: ${e.message}`;
-    status.className = 'text-xs text-red-400';
   }
 }
 

@@ -36,29 +36,29 @@
 
   function renderListeners(listeners, running) {
     if (!running || !listeners || !listeners.length) {
-      listenersEl.innerHTML = '<p class="text-xs text-slate-400">No active listeners. Lab is off by default.</p>';
+      listenersEl.innerHTML = '<p class="text-xs muted" style="margin:0;">No active listeners. Lab is off by default.</p>';
       return;
     }
     const rows = listeners.map((l) => `
-      <tr class="border-t border-slate-200 dark:border-slate-700">
-        <td class="px-2 py-1.5 font-mono">${esc(l.host)}</td>
-        <td class="px-2 py-1.5 font-mono">${esc(l.virtual_ip)}</td>
-        <td class="px-2 py-1.5">${esc(l.service)}/${esc(l.port)}</td>
-        <td class="px-2 py-1.5 font-mono">${esc(l.bind_host)}:${esc(l.bind_port)}</td>
-        <td class="px-2 py-1.5 text-slate-400">${esc(l.banner || '—')} · ${esc(l.credentials_policy)}</td>
-        <td class="px-2 py-1.5 text-right tabular-nums">${esc(l.connections)} / ${esc(l.events)}</td>
+      <tr>
+        <td class="mono">${esc(l.host)}</td>
+        <td class="mono">${esc(l.virtual_ip)}</td>
+        <td>${esc(l.service)}/${esc(l.port)}</td>
+        <td class="mono">${esc(l.bind_host)}:${esc(l.bind_port)}</td>
+        <td class="muted">${esc(l.banner || '—')} · ${esc(l.credentials_policy)}</td>
+        <td class="right mono">${esc(l.connections)} / ${esc(l.events)}</td>
       </tr>`).join('');
     listenersEl.innerHTML = `
-      <div class="overflow-x-auto">
-        <table class="w-full text-xs">
-          <thead class="text-slate-400 uppercase tracking-wider text-[10px]">
+      <div class="table-wrap">
+        <table class="k-table">
+          <thead>
             <tr>
-              <th class="text-left px-2 py-1">Host</th>
-              <th class="text-left px-2 py-1">Virtual IP</th>
-              <th class="text-left px-2 py-1">Service / port</th>
-              <th class="text-left px-2 py-1">Loopback bind</th>
-              <th class="text-left px-2 py-1">Banner / policy</th>
-              <th class="text-right px-2 py-1">Conns / events</th>
+              <th>Host</th>
+              <th>Virtual IP</th>
+              <th>Service / port</th>
+              <th>Loopback bind</th>
+              <th>Banner / policy</th>
+              <th class="right">Conns / events</th>
             </tr>
           </thead>
           <tbody>${rows}</tbody>
@@ -72,29 +72,29 @@
       return;
     }
     assertionsEl.innerHTML = assertions.map((a) => {
-      const tone = a.passed ? 'text-emerald-400' : 'text-amber-400';
+      const tone = a.passed ? 'badge-ok' : 'badge-medium';
       const actions = Array.isArray(a.actions) && a.actions.length
         ? ` [${a.actions.map(esc).join(', ')}]`
         : '';
-      return `<span class="inline-flex items-center gap-1 mr-2 mb-1 ${tone}">${esc(a.host)}/${esc(a.service)}${actions}: ${esc(a.observed)}/${esc(a.min_events)} ${a.passed ? 'ok' : 'pending'}</span>`;
+      return `<span class="badge ${tone}" style="margin:0 .35rem .35rem 0;text-transform:none;letter-spacing:0;">${esc(a.host)}/${esc(a.service)}${actions}: ${esc(a.observed)}/${esc(a.min_events)} ${a.passed ? 'ok' : 'pending'}</span>`;
     }).join('');
   }
 
   function renderEvents(events) {
     if (!events || !events.length) {
-      eventsEl.innerHTML = '<p class="text-xs text-slate-400">No attacker actions captured yet.</p>';
+      eventsEl.innerHTML = '<p class="text-xs muted" style="margin:0;">No attacker actions captured yet.</p>';
       return;
     }
     const recent = events.slice(-12).reverse();
-    eventsEl.innerHTML = recent.map((e) => `
-      <div class="border-b border-slate-200 dark:border-slate-700 py-1.5 text-xs">
-        <span class="font-mono text-slate-400">${esc((e.ts || '').slice(11, 19))}</span>
-        <span class="font-mono text-indigo-400">${esc(e.host)}</span>
-        <span class="font-mono">${esc(e.service)}:${esc(e.port)}</span>
-        <span class="font-medium">${esc(e.action)}</span>
-        <span class="text-slate-400">${esc(e.detail)}</span>
-        ${e.username ? `<span class="text-amber-400"> user=${esc(e.username)}</span>` : ''}
-      </div>`).join('');
+    eventsEl.innerHTML = `<div class="mini-list">${recent.map((e) => `
+      <div class="mini-row">
+        <span class="mono muted">${esc((e.ts || '').slice(11, 19))}</span>
+        <span class="mono">${esc(e.host)}</span>
+        <span class="mono">${esc(e.service)}:${esc(e.port)}</span>
+        <span style="font-weight:550;">${esc(e.action)}</span>
+        <span class="muted">${esc(e.detail)}</span>
+        ${e.username ? `<span class="chip">user=${esc(e.username)}</span>` : ''}
+      </div>`).join('')}</div>`;
   }
 
   function render(data) {

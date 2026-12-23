@@ -1,34 +1,31 @@
 {% extends "base.html" %}
-{% block title %}Account — Kraken{% endblock %}
-{% block header %}Account & Password{% endblock %}
+{% set active_page = 'account' %}
+{% block header %}Account &amp; Password{% endblock %}
+
 {% block content %}
 <div class="max-w-lg">
-    <div class="card space-y-4">
-        <p class="text-sm text-slate-400">
-            Change your own password. Other sessions are revoked immediately.
-        </p>
-        <div id="account-msg" class="hidden text-sm rounded-lg px-4 py-3"></div>
-        <div class="space-y-3">
-            <div>
-                <label class="block text-xs text-slate-400 mb-1.5 font-medium">Current password</label>
-                <input id="current-password" type="password" autocomplete="current-password"
-                       class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg px-4 py-2.5 text-sm" />
+    <div class="card pad">
+        <p class="page-desc" style="margin-top:0;">Change your own password. Other sessions are revoked immediately.</p>
+        <div id="account-msg" class="notice hidden" role="status"></div>
+        <div class="space-y-3" style="margin-top:.85rem;">
+            <div class="form-field">
+                <label class="field-label" for="current-password">Current password</label>
+                <input id="current-password" type="password" autocomplete="current-password" class="input" />
             </div>
-            <div>
-                <label class="block text-xs text-slate-400 mb-1.5 font-medium">New password (min 12 characters)</label>
-                <input id="new-password" type="password" autocomplete="new-password"
-                       class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg px-4 py-2.5 text-sm" />
+            <div class="form-field">
+                <label class="field-label" for="new-password">New password (min 12 characters)</label>
+                <input id="new-password" type="password" autocomplete="new-password" class="input" />
             </div>
-            <div>
-                <label class="block text-xs text-slate-400 mb-1.5 font-medium">Confirm new password</label>
-                <input id="confirm-password" type="password" autocomplete="new-password"
-                       class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg px-4 py-2.5 text-sm" />
+            <div class="form-field">
+                <label class="field-label" for="confirm-password">Confirm new password</label>
+                <input id="confirm-password" type="password" autocomplete="new-password" class="input" />
             </div>
-            <button id="change-password-btn" class="btn-primary">Change password</button>
+            <button id="change-password-btn" type="button" class="btn-primary">Change password</button>
         </div>
     </div>
 </div>
 {% endblock %}
+
 {% block scripts %}
 <script src="static/js/account.js"></script>
 {% endblock %}

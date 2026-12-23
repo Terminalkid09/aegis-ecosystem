@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% set active_page = 'analysis' %}
+{% block header %}File Analysis{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <p class="page-desc">Upload a sample, choose the scan engines, and inspect the structured report. Static analysis never executes the sample. Kraken static is always included; Aegis deep static and the isolated sandbox are optional and depend on this deployment.</p>
+    </div>
+</div>
+
+<div class="analysis-layout">
+    <section class="card flush" aria-label="New analysis">
+        <div class="panel-head">
+            <h2>New analysis</h2>
+            <span class="badge badge-muted">Asynchronous</span>
+        </div>
+        <form id="analysis-form" class="analysis-form">
+            <div class="file-drop">
+                <label class="field-label" for="analysis-file">Sample file</label>
+                <input id="analysis-file" name="file" type="file" required />
+                <p id="analysis-limit" class="field-hint">Select one file. ZIP archives are listed as a manifest, not extracted.</p>
+            </div>
+
+            <fieldset class="engine-list">
+                <legend class="field-label" style="margin-bottom:.35rem;">Scan engines</legend>
+
+                <div id="engine-kraken-card" class="engine-card">
+                    <input id="engine-kraken" type="checkbox" checked disabled />
+                    <label class="engine-title" for="engine-kraken">
+                        <span>Kraken static</span>
+                        <span class="badge badge-ok">Required</span>
+                    </label>
+                    <p class="engine-desc">Always-on local static analysis: strings, IOC extraction, ZIP manifest and a candidate Sigma rule.</p>
+                    <p id="engine-kraken-state" class="engine-state">Checking availability…</p>
+                </div>
+
+                <div id="engine-aegis-card" class="engine-card is-disabled">
+                    <input id="engine-aegis" type="checkbox" disabled />
+                    <label class="engine-title" for="engine-aegis">
+                        <span>Aegis deep static</span>
+                        <span class="badge badge-muted">Optional</span>
+                    </label>
+                    <p class="engine-desc">YARA, disassembly, PE / ELF / Mach-O / Office / PDF / archive parsers and deep IOC extraction. Static only: the sample is never executed.</p>
+                    <p id="engine-aegis-state" class="engine-state">Checking availability…</p>
+                </div>
+
+                <div id="engine-detonation-card" class="engine-card is-disabled">
+                    <input id="engine-detonation" type="checkbox" disabled />
+                    <label class="engine-title" for="engine-detonation">
+                        <span id="engine-detonation-label">Dynamic sandbox</span>
+                        <span class="badge badge-muted">Optional</span>
+                    </label>
+                    <p class="engine-desc">Runs the sample in the configured isolated sandbox and imports process tree, DNS history, behaviour and ATT&amp;CK techniques.</p>
+                    <p id="engine-detonation-state" class="engine-state">Checking availability…</p>
+                </div>
+            </fieldset>
+
+            <div class="analysis-actions">
+                <button type="submit" id="analysis-submit" class="btn-primary">Upload and analyse</button>
+                <span id="analysis-upload-msg" class="notice hidden" role="status"></span>
+            </div>
+        </form>
+    </section>
+
+    <section class="card flush" aria-label="Analysis jobs">
+        <div class="panel-head">
+            <div class="flex items-center gap-2">
+                <h2>Analysis jobs</h2>
+                <span id="analysis-count" class="badge badge-muted">0</span>
+            </div>
+            <button id="analysis-refresh" type="button" class="btn-secondary btn-sm">Refresh</button>
+        </div>
+        <div id="analysis-error" class="notice error hidden" style="margin:.75rem 1rem 0;" role="alert"></div>
+        <div class="table-wrap">
+            <table class="k-table">
+                <thead>
+                    <tr>
+                        <th>File</th>
+                        <th>Status</th>
+                        <th>Engines</th>
+                        <th>Result</th>
+                        <th class="right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="analysis-body">
+                    <tr><td colspan="5" class="empty-row">Loading analysis jobs…</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+
+<dialog id="analysis-report-dialog" class="k-dialog">
+    <div class="report-head">
+        <div>
+            <h3 id="analysis-report-title">Report</h3>
+            <p id="analysis-report-subtitle" class="text-xs muted mono" style="margin:.2rem 0 0;"></p>
+        </div>
+        <form method="dialog"><button class="btn-secondary btn-sm">Close</button></form>
+    </div>
+    <div id="analysis-report-body" class="report-body"></div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script src="static/js/analysis.js"></script>
+{% endblock %}

@@ -215,7 +215,7 @@ def _load_design_tokens() -> dict:
     for candidate in candidates:
         if candidate.is_file():
             data = json.loads(candidate.read_text(encoding="utf-8"))
-            if data.get("version") not in (1, 2):
+            if data.get("version") not in (1, 2, 3):
                 raise RuntimeError(f"unsupported design tokens version in {candidate}")
             return data
     raise RuntimeError("design-tokens.json not found; set DESIGN_TOKENS_PATH")
@@ -291,6 +291,10 @@ async def sso_page(request: Request):
 @app.get("/events", include_in_schema=False)
 async def events_page(request: Request, _=Depends(verify_web_session)):
     return _page("events.html", request)
+
+@app.get("/analysis", include_in_schema=False)
+async def analysis_page(request: Request, _=Depends(verify_web_session)):
+    return _page("analysis.html", request)
 
 @app.get("/plugins", include_in_schema=False)
 async def plugins_page(request: Request, _=Depends(verify_web_session)):

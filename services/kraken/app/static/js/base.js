@@ -6,11 +6,13 @@ if (window.tailwind) {
     theme: { extend: { colors: { brand: 'hsl(var(--k-primary))' } } },
   };
 }
-if (localStorage.getItem('theme') !== 'light') {
-  document.documentElement.classList.add('dark');
-} else {
-  document.documentElement.classList.remove('dark');
+const KR_THEME_KEY = 'theme';
+function applyStoredTheme() {
+  const isDark = localStorage.getItem(KR_THEME_KEY) !== 'light';
+  document.documentElement.classList.toggle('dark', isDark);
+  document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
 }
+applyStoredTheme();
 
 function escapeHtml(str) {
   if (str == null) return '';
@@ -20,7 +22,9 @@ function escapeHtml(str) {
 
 function toggleTheme() {
   const isDark = document.documentElement.classList.toggle('dark');
-  localStorage.setItem('theme', isDark ? 'dark' : 'light');
+  localStorage.setItem(KR_THEME_KEY, isDark ? 'dark' : 'light');
+  document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+  window.dispatchEvent(new CustomEvent('kraken:theme', { detail: isDark ? 'dark' : 'light' }));
 }
 
 function logout() {
@@ -82,7 +86,20 @@ function requireAuth() {
   // which rotates an expired access token from the refresh cookie first.
 }
 
+function closeMobileNav() {
+  document.getElementById('k-sidebar')?.classList.remove('open');
+  document.getElementById('k-sidebar-overlay')?.classList.add('hidden');
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('theme-toggle')?.addEventListener('click', toggleTheme);
   document.getElementById('logout-btn')?.addEventListener('click', logout);
+  document.getElementById('k-menu-toggle')?.addEventListener('click', () => {
+    document.getElementById('k-sidebar')?.classList.toggle('open');
+    document.getElementById('k-sidebar-overlay')?.classList.toggle('hidden');
+  });
+  document.getElementById('k-sidebar-overlay')?.addEventListener('click', closeMobileNav);
+  document.querySelectorAll('.k-nav-link').forEach((link) => {
+    link.addEventListener('click', closeMobileNav);
+  });
 });
