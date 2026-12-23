@@ -206,6 +206,16 @@ function AppShell() {
       if (action) {
         // Bare punctuation shortcuts (? and /) stay inactive while typing.
         if (editable && !action.defaultBinding.includes('+') && !(shortcuts[action.id] ?? action.defaultBinding).includes('+')) return
+        // Quick search focuses the current page search field when it exists
+        // (for example the Fleet search); otherwise it opens the page finder.
+        if (action.id === 'search') {
+          const pageSearch = document.querySelector<HTMLInputElement>('[data-page-search]')
+          if (pageSearch && !pageSearch.disabled) {
+            event.preventDefault()
+            pageSearch.focus()
+            return
+          }
+        }
         event.preventDefault()
         runShortcut(action)
       }

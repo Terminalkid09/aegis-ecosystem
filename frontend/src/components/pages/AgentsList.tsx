@@ -175,6 +175,7 @@ export default function AgentsList() {
             ref={searchRef}
             className="input pl-9"
             aria-label="Search fleet"
+            data-page-search="fleet"
             placeholder="Search hostname, OS, version, group… (press /)"
             value={search}
             onChange={e => setSearch(e.target.value)}

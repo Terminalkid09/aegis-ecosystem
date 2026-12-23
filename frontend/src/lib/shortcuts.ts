@@ -21,7 +21,7 @@ export interface ShortcutAction {
 export const SHORTCUT_ACTIONS: ShortcutAction[] = [
   // General
   { id: 'palette', label: 'Command palette', group: 'General', description: 'Jump to any page or section', defaultBinding: 'mod+k', kind: 'command', target: 'palette' },
-  { id: 'search', label: 'Quick search', group: 'General', description: 'Open the page finder', defaultBinding: '/', kind: 'command', target: 'palette' },
+  { id: 'search', label: 'Quick search', group: 'General', description: 'Focus the page search, or open the page finder', defaultBinding: '/', kind: 'command', target: 'palette' },
   { id: 'help', label: 'Shortcut help', group: 'General', description: 'Show this list of shortcuts', defaultBinding: '?', kind: 'command', target: 'help' },
   { id: 'theme', label: 'Toggle theme', group: 'General', description: 'Switch dark / light appearance', defaultBinding: 'mod+shift+l', kind: 'command', target: 'theme' },
   { id: 'sidebar', label: 'Toggle sidebar', group: 'General', description: 'Collapse or expand the left rail', defaultBinding: 'mod+b', kind: 'command', target: 'sidebar' },

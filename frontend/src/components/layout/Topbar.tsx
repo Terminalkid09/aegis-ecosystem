@@ -20,6 +20,7 @@ export function Topbar({
   const critical = liveStats?.current_critical_alerts ?? 0
   const unresolved = liveStats?.unresolved_alerts ?? 0
   const activeAgents = liveStats?.active_agents ?? 0
+  const showArea = Boolean(item && item.label !== area.label)
 
   return (
     <header className="topbar" data-testid="topbar">
@@ -34,10 +35,14 @@ export function Topbar({
       </button>
 
       <div className="flex min-w-0 items-center gap-2">
-        <span className="hidden text-[11px] font-semibold tracking-[0.02em] text-[hsl(var(--muted-foreground))] sm:inline">
-          {area.label}
-        </span>
-        <span className="hidden text-[hsl(var(--border-strong,var(--border)))] sm:inline" aria-hidden="true">/</span>
+        {showArea && (
+          <>
+            <span className="hidden text-[11px] font-semibold tracking-[0.02em] text-[hsl(var(--muted-foreground))] sm:inline">
+              {area.label}
+            </span>
+            <span className="hidden text-[hsl(var(--border-strong,var(--border)))] sm:inline" aria-hidden="true">/</span>
+          </>
+        )}
         <span className="truncate text-[13px] font-semibold text-foreground">{item?.label ?? 'Dashboard'}</span>
       </div>
 
