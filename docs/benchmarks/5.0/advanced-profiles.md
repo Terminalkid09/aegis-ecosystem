@@ -1,7 +1,7 @@
 # Advanced profiles closure: Time Machine, context, scale/HA, air-gapped and tactical
 
 Date: 2026-12-23. Branch: `5.0/integration-w3-w4` (HEAD during closure:
-`2c1eabb` plus the advanced profiles docs/helper work). Lab host: Windows 10.0.26300 with
+`599a778` plus the advanced profiles docs/helper work). Lab host: Windows 10.0.26300 with
 Docker Desktop and WSL2; not production hardware. Raw evidence:
 [`raw/advanced-profiles-2026-12-23/`](raw/advanced-profiles-2026-12-23/README.md).
 
@@ -12,7 +12,7 @@ did not measure.
 
 ## 1. Time Machine and time-scoped AI context
 
-Implementation commit `2c1eabb` (`feat(timemachine): add time machine replay and
+Implementation commit `599a778` (`feat(timemachine): add time machine replay and
 time-scoped AI context`):
 
 - Backend: `app/services/time_machine.py`, `app/api/v1/time_machine.py`,
