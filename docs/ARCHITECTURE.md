@@ -181,23 +181,38 @@ Two upload paths exist today. Neither one accepts a local directory or local
 process handle from an operator workstation, and there is no automatic
 "scan this directory/process, then detonate it" command in `aegisctl`:
 
-- **Aegis Total (Brain, static only).** An authenticated operator uploads one
-  file or archive in the dashboard or with `POST /api/v1/total/upload`
-  (`accept_disclaimer=true`). Brain identifies PE/ELF/Mach-O/OLE/OOXML/RTF/PDF/
-  ZIP/TAR content, extracts hashes, strings and indicators, runs YARA and
-  optional disassembly with capstone, and stores the report keyed by SHA-256.
-  The uploaded binary is not executed and the report is `static-only`; it does
-  not call Kraken automatically.
-- **Kraken analysis job (static + optional detonation).** An authenticated
-  operator submits a file with `POST /api/v1/ops/analysis-jobs` (the dashboard
-  uses the same flow). Kraken streams the sample into private object storage,
-  creates an asynchronous analysis job (`202` + job id), runs the file
-  analysis worker, and returns a report with provenance `static-only`,
-  `detonation:<provider>:<id>` or `static+detonation:<provider>:<id>`. If
-  `KRAKEN_DETONATION_ENABLED=true` and the provider is `http` or `cape`, the
-  worker sends the sample to that endpoint or CAPEv2 and merges the normalized
-  behavior, process-tree and IOC fields. Without a configured detonator the
-  report remains `static-only` and says so.
+- **Aegis Total (Brain, static only, service/API).** Brain keeps
+  `POST /api/v1/total/upload` (`accept_disclaimer=true`) and
+  `GET /api/v1/total/reports/{sha256}` for the internal Aegis deep-static
+  engine. The Aegis console no longer exposes a separate Total page. Brain
+  identifies PE/ELF/Mach-O/OLE/OOXML/RTF/PDF/ZIP/TAR content, extracts hashes,
+  strings and indicators, runs YARA and optional disassembly with capstone, and
+  stores the report keyed by SHA-256. The uploaded binary is not executed and
+  the report is `static-only`. Kraken authenticates as a service with the
+  shared `KRAKEN_INGEST_KEY` in `X-Api-Key` (or an operator JWT); Brain never
+  calls Kraken automatically.
+- **Kraken analysis job (selectable engines).** An authenticated operator uses
+  Kraken's **File Analysis** page, which calls
+  `GET /api/v1/ops/analysis-capabilities` and submits a file with
+  `POST /api/v1/ops/analysis-jobs` and the comma-separated `engines` form field
+  (the same API is available to scripts). Kraken streams the sample into
+  private object storage, creates an asynchronous job (`202` + job id) and runs
+  the worker:
+  - `kraken` (required base): local bounded static analysis (strings, IOC,
+    ZIP manifest, candidate Sigma);
+  - `aegis` (optional, only when `AEGIS_TOTAL_URL` and `AEGIS_TOTAL_KEY` are
+    set): calls Brain `/api/v1/total/upload`, normalizes findings, parsers,
+    YARA matches, disassembly metadata and deep IOCs; a failure of this engine
+    is recorded in the report and does not discard the Kraken static result;
+  - `detonation` (optional, only when `KRAKEN_DETONATION_ENABLED=true` with the
+    `http` or `cape` provider): sends the sample to the isolated detonator or
+    CAPEv2 and merges the normalized behavior, process-tree and IOC fields.
+  The selected engines are stored in `AnalysisJob.report["requested_engines"]`
+  (no schema migration). Reports show provenance `static-only`,
+  `static+aegis-static`, `static+detonation:<provider>:<id>`,
+  `static+aegis-static+detonation:<provider>:<id>` or `detonation:<provider>:<id>`.
+  Without a configured detonator the report keeps the static result and states
+  that detonation is disabled or not requested.
 
 The Go endpoint agent does not expose a "submit this process/directory"
 workflow. Endpoint process and file telemetry flows to Brain as events, and

@@ -48,7 +48,7 @@ The design goal is **honest operation**: deterministic detections, explicit degr
 | **SIEM** | Syslog, Windows Event Log, Zeek, Suricata, nginx/Squid, pfSense/iptables; normalised events and source-health visibility. |
 | **Detection** | Static rules, custom AND/OR rules, Sigma with fail-loud exclusions, threshold/sequence correlation and MITRE ATT&CK mapping. |
 | **SOAR** | Playbook triggers, 12 action types, bounded command queue with ack, visibility timeout and DLQ. |
-| **Analysis** | PE/ELF/Mach-O/Office/PDF/archive/APK analysis with YARA, entropy, imports and IOC extraction. |
+| **Analysis** | Kraken File Analysis with three selectable engines: Kraken static (always on), Aegis deep static (Brain parsers, YARA and disassembly, static only) and CAPEv2/HTTP sandbox detonation when configured. |
 | **Deception** | Optional Kraken profile: deception sensors, campaigns, Lab, read-only Aegis view and delegated SSO. The base profile keeps sensors internal; the honeypot overlay is an explicit lab-only exposure. |
 
 YARA is optional and fail-soft: the engine is present only when the platform has
@@ -56,8 +56,9 @@ a `yara-python` wheel, and the API reports the missing engine instead of silentl
 skipping it. Its value depends on the SOC's rules, not on the dependency alone.
 Signed feeds are opt-in and fail-closed: rules are imported only from a bundled
 Ed25519-signed manifest with a configured public key, and feed-managed rules
-cannot overwrite local rules. Aegis Total exposes match provenance, severity and
-a confidence signal instead of a flat boolean. See [YARA feeds](docs/YARA_FEEDS.md).
+cannot overwrite local rules. The Aegis deep-static engine (Brain `/api/v1/total`,
+used by Kraken) exposes match provenance, severity and a confidence signal
+instead of a flat boolean. See [YARA feeds](docs/YARA_FEEDS.md).
 
 ## Quick Start
 

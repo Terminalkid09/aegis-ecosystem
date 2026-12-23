@@ -133,6 +133,11 @@ CAPE_POLL_INTERVAL_S=5
 DETONATION_TIMEOUT_S=120    # include invio, analisi e download report
 ```
 
+Con `DETONATION_ENABLED=true` la pagina File Analysis abilita la casella del
+motore dinamico (etichetta `CAPEv2 dynamic` con provider `cape`) e la
+selezione è per singolo job. Con `DETONATION_ENABLED=false` la casella resta
+disabilitata e il report indica `detonation: disabled` o `not_requested`.
+
 Su CAPEv2 devono essere abilitati in `api.conf` gli endpoint usati:
 
 - `POST /apiv2/tasks/create/file/` (file create)
@@ -213,14 +218,38 @@ analisi forense; non è un giocattolo dimostrativo. L'integrazione di Aegis/Krak
   verificato sul proprio lab. Non usare i risultati come unica prova di
   innocuità o di colpevolezza di un file.
 
-Per un'analisi automatica "file → statico → dinamico" oggi esistono due flussi
-separati: Aegis Total analizza staticamente un singolo file/archivio caricato
-(`POST /api/v1/total/upload`), mentre Kraken crea un job su un file caricato
-(`POST /api/v1/ops/analysis-jobs`) ed esegue la detonazione se configurata.
-Non esiste ancora un comando/agente che selezioni una directory o un processo
-locale, faccia prima l'analisi statica e poi invii automaticamente il campione a
-Kraken/CAPEv2; è una funzione di orchestrazione futura, non un comportamento
-attuale (vedi `docs/ARCHITECTURE.md`, sezione file analysis).
+La pagina **File Analysis** di Kraken unifica il flusso senza uscire dalla
+console: l'operatore sceglie i motori e vede il report strutturato. Kraken
+static è sempre incluso; **Aegis deep static** e **CAPEv2 dynamic** (o il
+detonatore HTTP) sono opzionali e restano disabilitati con il motivo indicato
+quando non configurati (`GET /api/v1/ops/analysis-capabilities`).
+
+- **Aegis deep static** chiama Brain `POST /api/v1/total/upload` e
+  `GET /api/v1/total/reports/{sha256}` con `X-Api-Key` = `KRAKEN_INGEST_KEY`
+  (lo stesso segreto condiviso dell'ingest). Brain non esegue il campione:
+  aggiunge parser, YARA, disasm e IOC profondi; il risultato viene normalizzato
+  e limitato nel report Kraken con provenienza `static+aegis-static`. Un errore
+  di Aegis viene registrato nel report senza annullare l'analisi statica Kraken.
+- **CAPEv2 dynamic** viene eseguito solo se selezionato e configurato
+  (`DETONATION_ENABLED=true` e provider `cape` o `http`); aggiunge process tree,
+  DNS history, comportamento, MITRE e IOC con provenienza
+  `static+aegis-static+detonation:...` (o `static+detonation:...`).
+- Aegis Total non è più una pagina del console Aegis: l'API Brain
+  `/api/v1/total` resta per il motore interno e per Kraken.
+
+Configurazione lato Kraken (nel `.env` o con `aegisctl`):
+
+```dotenv
+AEGIS_TOTAL_URL=http://aegis-brain:8000/api/v1/total
+AEGIS_TOTAL_KEY=<stesso KRAKEN_INGEST_KEY>
+AEGIS_TOTAL_TIMEOUT_S=180
+```
+
+Se URL o chiave sono vuoti, la capability Aegis risulta non disponibile nella
+pagina File Analysis. Non esiste ancora un comando/agente che selezioni una
+directory o un processo locale e avvii automaticamente l'analisi: resta una
+funzione di orchestrazione futura (vedi `docs/ARCHITECTURE.md`, sezione file
+analysis).
 
 ## Sicurezza e limiti
 

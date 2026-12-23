@@ -7,18 +7,36 @@ credentials in the browser.
 
 ## What the console covers
 
-| Section | Pages |
+The shell is organized in five areas; each area shows its pages as tabs in a
+single context bar under the top bar:
+
+| Area | Tabs |
 |---|---|
-| Monitor | Dashboard, Alerts, Endpoints, Incidents |
-| Investigate | Discovery, SentinelX, Aegis Total, AI Chat, Honeytokens, Kraken |
-| SIEM | Log Search, Timeline, ATT&CK Coverage, Suppressions, OCSF Export, Kraken, Log Sources, YARA & FIM |
-| Manage | Deploy, Playbooks, Rules, Firewall, DNS, Packet Capture |
-| Logs / System | Audit Log, Syslog, Settings, Users & Roles (admin only) |
+| Dashboard | Dashboard |
+| Triage | Alerts, Incidents, Kraken, Honeytokens |
+| Investigate | SentinelX, Log Search, Timeline, Time Machine, AI Chat, Discovery, ATT&CK Coverage |
+| Fleet & policies | Endpoints, Deploy, Playbooks, Rules, Suppressions, Firewall, DNS, Packet Capture, YARA & FIM |
+| System | Log Sources, Syslog, Audit Log, OCSF Export, Settings, Users & Roles (admin only) |
+
+The visual system is **Graphite & ice** (`src/lib/design-tokens.json`, version 3),
+shared with Kraken: dark-first, flat surfaces, one ice accent, curated light
+palette. `Cmd/Ctrl+K` opens the command palette; `?` shows the SOC keyboard map.
+Every navigation and console shortcut can be remapped under **Settings → Keyboard
+Shortcuts**; conflicts are rejected, and changes are stored in the browser.
+**Settings** opens a section rail with the panel on the right that changes in
+place, without page scroll. **Users & Roles**, **Firewall**, **DNS**, **Packet
+Capture** and the **Time Machine** replay (with the AI Chat time-context chip)
+are regular tabs in those areas.
 
 The Kraken page is a **read-only** correlation view. It opens the separate
 Kraken UI through a short-lived SSO assertion; Kraken keeps its own login and
-operational pages. AI Chat reads Brain data and Kraken events already ingested
-into Brain; see [docs/AI.md](../docs/AI.md).
+operational pages. File analysis moved out of the Aegis console: Kraken's
+**File Analysis** page selects the scan engines (Kraken static required, Aegis
+deep static optional, CAPEv2/HTTP sandbox optional when configured) and shows
+the structured report. Brain still serves `/api/v1/total` for the internal
+Aegis deep-static engine; it is not a separate Aegis UI page. AI Chat reads Brain
+data and Kraken events already ingested into Brain; see
+[docs/AI.md](../docs/AI.md).
 
 ## API, origins and session
 
@@ -87,8 +105,8 @@ E2E_BASE_URL=http://localhost:13000 E2E_EMAIL=... E2E_PASSWORD=... \
 
 | Path | Contents |
 |---|---|
-| `src/components/pages/` | Page components (Dashboard, Alerts, AI Chat, Kraken wrapper, Firewall, DNS, Packet Capture, Aegis Total, etc.) |
-| `src/components/layout/` | Sidebar, shell and shared layout |
+| `src/components/pages/` | Page components (Dashboard, Alerts, AI Chat, Kraken wrapper, Firewall, DNS, Packet Capture, Time Machine, Settings, etc.) |
+| `src/components/layout/` | Sidebar, top bar, context bar, command palette, shortcuts dialog and shared layout |
 | `src/services/api.ts` | Typed Brain API client and auth/session handling |
 | `src/store/` | Zustand application state |
 | `src/lib/` | Shared utilities and versioned `design-tokens.json` used by Kraken too |
