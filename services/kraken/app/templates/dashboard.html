@@ -36,7 +36,13 @@
             <h2>Attack Origins</h2>
             <span class="badge badge-muted">Offline map</span>
         </div>
-        <div id="map" class="map-box"></div>
+        <div class="map-wrap">
+            <div id="map" class="map-box"></div>
+            <div id="map-empty" class="map-empty" hidden>
+                <p class="map-empty-title">No geolocated attackers</p>
+                <p class="map-empty-hint">Offline map without external tiles. Markers appear here when the event dataset includes GeoIP coordinates.</p>
+            </div>
+        </div>
         <p class="text-xs muted" style="margin:0;padding:0 1rem .8rem;">Offline mode: no external map tiles are requested.</p>
     </section>
     <section class="card flush">

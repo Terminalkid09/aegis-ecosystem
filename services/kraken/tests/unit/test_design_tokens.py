@@ -15,16 +15,18 @@ from app.main import (
 def test_tokens_come_from_frontend_export():
     repo_tokens = json.loads((Path(__file__).resolve().parents[4] / "frontend" / "src" / "lib" / "design-tokens.json").read_text(encoding="utf-8"))
     assert DESIGN_TOKENS == repo_tokens
-    assert DESIGN_TOKENS["version"] == 2
+    assert DESIGN_TOKENS["version"] == 3
+    assert DESIGN_TOKENS["name"] == "Graphite & ice"
     assert set(DESIGN_TOKENS["severities"]) == {"critical", "high", "medium", "low", "info"}
 
 
 def test_css_exposes_severity_and_surface_tokens():
-    assert "--k-severity-critical: hsl(0 90% 64%);" in DESIGN_TOKENS_CSS
-    assert "--k-severity-high: hsl(25 95% 56%);" in DESIGN_TOKENS_CSS
-    assert "--k-primary: hsl(190 95% 50%);" in DESIGN_TOKENS_CSS
-    assert "--k-chart-axis: hsl(217 18% 64%);" in DESIGN_TOKENS_CSS
-    assert "--k-chart-1: hsl(190 95% 52%);" in DESIGN_TOKENS_CSS
+    assert "--k-severity-critical: hsl(0 72% 63%);" in DESIGN_TOKENS_CSS
+    assert "--k-severity-high: hsl(24 82% 60%);" in DESIGN_TOKENS_CSS
+    assert "--k-primary: hsl(198 82% 70%);" in DESIGN_TOKENS_CSS
+    assert "--k-chart-axis: hsl(216 10% 62%);" in DESIGN_TOKENS_CSS
+    assert "--k-chart-1: hsl(198 82% 68%);" in DESIGN_TOKENS_CSS
+    assert "--k-chart-grid: hsl(220 8% 18%);" in DESIGN_TOKENS_CSS
     assert "--k-focus-ring-width: 2px;" in DESIGN_TOKENS_CSS
 
 

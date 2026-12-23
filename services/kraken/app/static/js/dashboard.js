@@ -66,6 +66,7 @@ function destroyCharts() {
 
 function renderTimeline(points, theme) {
   const line = theme.colors[0];
+  const singlePoint = points.length === 1;
   timelineChart = new Chart(document.getElementById('timelineChart'), {
     type: 'line',
     data: {
@@ -78,9 +79,12 @@ function renderTimeline(points, theme) {
         fill: true,
         tension: 0.35,
         borderWidth: 2,
-        pointRadius: 0,
+        pointRadius: singlePoint ? 4 : 0,
         pointHoverRadius: 4,
         pointHoverBorderWidth: 2,
+        pointBackgroundColor: line,
+        pointBorderColor: theme.card,
+        pointBorderWidth: 2,
         pointHoverBackgroundColor: line,
         pointHoverBorderColor: theme.card,
         spanGaps: true,
@@ -145,7 +149,8 @@ function renderCountries(rows, theme) {
         hoverBackgroundColor: theme.colors[0],
         borderRadius: 4,
         borderSkipped: false,
-        barThickness: 14,
+        barThickness: rows.length <= 3 ? 18 : 14,
+        maxBarThickness: 22,
       }],
     },
     options: {
@@ -250,7 +255,10 @@ async function loadStats() {
     document.getElementById('stat-ips').textContent = fmt.format(d.unique_ips || 0);
 
     markers.clearLayers();
-    (d.geo_points || []).forEach((p) => {
+    const geoPoints = d.geo_points || [];
+    const mapEmpty = document.getElementById('map-empty');
+    if (mapEmpty) mapEmpty.hidden = geoPoints.length > 0;
+    geoPoints.forEach((p) => {
       L.circleMarker([p.lat, p.lng], {
         radius: 5,
         color: theme.card,
