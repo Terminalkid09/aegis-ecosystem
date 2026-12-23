@@ -27,6 +27,7 @@ from app.models.models import AnalysisJob
 from app.services import object_store
 from app.services.detonation import DetonationError, detonate_sample
 from app.services.aegis_ingest import enqueue_detonation_event
+from app.services.aegis_scan import AegisScanError, scan_with_aegis
 
 _IP = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _DOMAIN = re.compile(r"\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}\b", re.I)
@@ -38,6 +39,43 @@ _STATIC_LIMITATION = (
     "static-only: no process tree or DNS history; configure DETONATION_URL "
     "to import behaviour from an isolated detonator"
 )
+
+ENGINE_KRAKEN = "kraken"
+ENGINE_AEGIS = "aegis"
+ENGINE_DETONATION = "detonation"
+ALLOWED_ENGINES = frozenset({ENGINE_KRAKEN, ENGINE_AEGIS, ENGINE_DETONATION})
+
+
+def default_engines() -> list[str]:
+    """Legacy default: Kraken static plus detonation only when configured."""
+    engines = [ENGINE_KRAKEN]
+    if settings.DETONATION_ENABLED:
+        engines.append(ENGINE_DETONATION)
+    return engines
+
+
+def normalize_engines(raw: Any) -> list[str]:
+    """Validate a requested engine list; Kraken static is always required."""
+    if raw is None:
+        return default_engines()
+    if isinstance(raw, str):
+        items = [part.strip().lower() for part in raw.split(",") if part.strip()]
+    elif isinstance(raw, (list, tuple)):
+        items = [str(part).strip().lower() for part in raw if str(part).strip()]
+    else:
+        raise ValueError("engines must be a comma-separated list")
+    unknown = [item for item in items if item not in ALLOWED_ENGINES]
+    if unknown:
+        raise ValueError(f"unknown scan engine: {unknown[0]}")
+    deduped: list[str] = []
+    for item in items:
+        if item not in deduped:
+            deduped.append(item)
+    if not deduped:
+        raise ValueError("at least one scan engine is required")
+    if ENGINE_KRAKEN not in deduped:
+        raise ValueError("Kraken static is the required base engine")
+    return deduped
 
 
 def storage_dir() -> str:
@@ -170,7 +208,9 @@ def _merge_detonation(report: Dict[str, Any], detonation: Dict[str, Any]) -> Dic
         "provenance": detonation.get("provenance"),
     }
     provenance = str(detonation.get("provenance") or "detonation:http")
-    report["provenance"] = f"static+{provenance}"
+    aegis = report.get("aegis") if isinstance(report.get("aegis"), dict) else {}
+    prefix = "static+aegis-static+" if aegis.get("status") == "completed" else "static+"
+    report["provenance"] = f"{prefix}{provenance}"
     report["confidence"] = "medium" if detonation.get("verdict") in ("malicious", "suspicious") else "low"
     report["limitations"] = []
     return report
@@ -201,6 +241,8 @@ async def run_analysis_job(
             lease = int(settings.FILE_ANALYSIS_TIMEOUT_S) + 30
             if settings.DETONATION_ENABLED:
                 lease += int(settings.DETONATION_TIMEOUT_S)
+            if settings.aegis_total_configured():
+                lease += int(settings.AEGIS_TOTAL_TIMEOUT_S)
             acquired = bool(await lock.set(lock_key, "1", nx=True, ex=max(60, lease)))
         except Exception:
             acquired = False
@@ -219,6 +261,12 @@ async def run_analysis_job(
                 job.finished_at = datetime.now(timezone.utc)
                 await db.commit()
                 return True
+            meta = job.report if isinstance(job.report, dict) else {}
+            legacy_engines = "requested_engines" not in meta
+            try:
+                requested = normalize_engines(None if legacy_engines else meta.get("requested_engines"))
+            except ValueError:
+                requested = default_engines()
             job.status = "running"
             await db.commit()
             if not job.storage_path:
@@ -233,24 +281,53 @@ async def run_analysis_job(
                         asyncio.to_thread(analyze_sample, local_path, job.filename),
                         timeout=settings.FILE_ANALYSIS_TIMEOUT_S,
                     )
-                    if settings.DETONATION_ENABLED:
+                    report["requested_engines"] = requested
+                    aegis_ok = False
+                    if ENGINE_AEGIS in requested:
                         try:
-                            detonation = await detonate_sample(
+                            aegis_report = await scan_with_aegis(
                                 local_path, job.filename, report["sha256"]
                             )
-                            if detonation.get("status") == "completed":
-                                _merge_detonation(report, detonation)
-                            else:
-                                report["detonation"] = detonation
-                                report["limitations"] = [
-                                    f"static-only: detonation {detonation.get('status')}"
-                                ]
-                        except DetonationError as exc:
-                            logger.warning("Detonation failed for %s: %s", job_id, exc)
-                            report["detonation"] = {"status": "failed", "reason": str(exc)[:500]}
-                            report["limitations"] = [f"static-only: detonation failed: {exc}"]
-                    else:
+                            report["aegis"] = aegis_report
+                            if aegis_report.get("iocs"):
+                                report["iocs"] = _merge_iocs(
+                                    report.get("iocs") or {}, aegis_report["iocs"]
+                                )
+                            aegis_ok = True
+                        except AegisScanError as exc:
+                            logger.warning("Aegis deep static failed for %s: %s", job_id, exc)
+                            report["aegis"] = {"status": "failed", "reason": str(exc)[:500]}
+                        except Exception as exc:
+                            logger.exception("Aegis deep static crashed for %s", job_id)
+                            report["aegis"] = {
+                                "status": "failed",
+                                "reason": f"Aegis deep static failed: {type(exc).__name__}",
+                            }
+                    if ENGINE_DETONATION in requested:
+                        if settings.DETONATION_ENABLED:
+                            try:
+                                detonation = await detonate_sample(
+                                    local_path, job.filename, report["sha256"]
+                                )
+                                if detonation.get("status") == "completed":
+                                    _merge_detonation(report, detonation)
+                                else:
+                                    report["detonation"] = detonation
+                                    report["limitations"] = [
+                                        f"static-only: detonation {detonation.get('status')}"
+                                    ]
+                            except DetonationError as exc:
+                                logger.warning("Detonation failed for %s: %s", job_id, exc)
+                                report["detonation"] = {"status": "failed", "reason": str(exc)[:500]}
+                                report["limitations"] = [f"static-only: detonation failed: {exc}"]
+                        else:
+                            report["detonation"] = {"status": "disabled"}
+                    elif legacy_engines and not settings.DETONATION_ENABLED:
                         report["detonation"] = {"status": "disabled"}
+                    else:
+                        report["detonation"] = {"status": "not_requested"}
+                    if aegis_ok and (report.get("detonation") or {}).get("status") != "completed":
+                        report["provenance"] = "static+aegis-static"
                 job.report = report
                 job.status = "completed"
                 job.error = None

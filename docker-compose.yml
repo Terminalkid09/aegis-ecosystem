@@ -553,6 +553,11 @@ services:
       AEGIS_INGEST_KEY: ${KRAKEN_INGEST_KEY:-}
       AEGIS_INGEST_SECRET: ${KRAKEN_INGEST_SECRET:-}
       AEGIS_INGEST_TIMEOUT_S: ${AEGIS_INGEST_TIMEOUT_S:-5}
+      # Optional Aegis deep-static engine: Kraken calls the Brain's internal
+      # Total API with the same shared service key (never executes samples).
+      AEGIS_TOTAL_URL: ${KRAKEN_AEGIS_TOTAL_URL:-http://aegis-brain:8000/api/v1/total}
+      AEGIS_TOTAL_KEY: ${KRAKEN_INGEST_KEY:-}
+      AEGIS_TOTAL_TIMEOUT_S: ${KRAKEN_AEGIS_TOTAL_TIMEOUT_S:-180}
       AEGIS_OUTBOX_POLL_INTERVAL_S: ${AEGIS_OUTBOX_POLL_INTERVAL_S:-2}
       AEGIS_OUTBOX_BATCH_SIZE: ${AEGIS_OUTBOX_BATCH_SIZE:-500}
       AEGIS_OUTBOX_MAX_ATTEMPTS: ${AEGIS_OUTBOX_MAX_ATTEMPTS:-8}

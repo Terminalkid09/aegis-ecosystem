@@ -72,6 +72,11 @@ class Settings(BaseSettings):
     AEGIS_INGEST_KEY: str = ""
     AEGIS_INGEST_SECRET: str = ""
     AEGIS_INGEST_TIMEOUT_S: float = 5.0
+    # Optional deep-static engine: Kraken uploads the sample to the Brain's
+    # internal Total engine with the shared service key (never executes it).
+    AEGIS_TOTAL_URL: str = ""
+    AEGIS_TOTAL_KEY: str = ""
+    AEGIS_TOTAL_TIMEOUT_S: float = 180.0
     # Transactional outbox worker. The defaults drain quickly without hammering
     # Aegis; max attempts prevents a poison event from looping forever.
     AEGIS_OUTBOX_POLL_INTERVAL_S: float = 2.0
@@ -212,6 +217,25 @@ class Settings(BaseSettings):
             if self.KRAKEN_SSO_SECRET == self.SECRET_KEY:
                 print("❌ KRAKEN_SSO_SECRET must be distinct from SECRET_KEY.")
                 sys.exit(1)
+
+    def aegis_total_configured(self) -> bool:
+        return bool((self.AEGIS_TOTAL_URL or "").strip() and (self.AEGIS_TOTAL_KEY or "").strip())
+
+    def detonation_configured(self) -> bool:
+        if not self.DETONATION_ENABLED:
+            return False
+        provider = (self.DETONATION_PROVIDER or "http").strip().lower()
+        if provider == "cape":
+            return bool((self.CAPE_URL or "").strip())
+        return bool((self.DETONATION_URL or "").strip())
+
+    def detonation_label(self) -> str:
+        provider = (self.DETONATION_PROVIDER or "http").strip().lower()
+        if provider == "cape":
+            return "CAPEv2 dynamic"
+        if provider == "http":
+            return "Sandbox detonation"
+        return "Dynamic sandbox"
 
     def base_path(self) -> str:
         """Normalised public prefix ('' or '/kraken')."""
