@@ -32,7 +32,7 @@
                 </div>
                 <div id="setup-hint" class="hidden text-xs text-amber-300 bg-amber-400/10 border border-amber-400/20 rounded-lg px-3 py-2">
                     No active setup token. On the server run:
-                    <code class="font-mono">docker exec kraken_app python scripts/create_admin.py --setup-token</code>
+                    <code class="font-mono">docker exec {{ setup_container }} python scripts/create_admin.py --setup-token</code>
                 </div>
                 <div>
                     <label class="block text-xs text-slate-400 mb-1.5 font-medium">One-time token</label>

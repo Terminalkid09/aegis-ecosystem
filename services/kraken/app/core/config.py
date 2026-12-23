@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     ALLOW_REGISTRATION: bool = False
     # Mounted behind Caddy at /kraken in the Aegis stack; empty = standalone.
     PUBLIC_BASE_PATH: str = ""
+    # Container name shown in the first-run setup hint for this deployment.
+    SETUP_CONTAINER_NAME: str = "kraken_app"
 
     # Database
     DATABASE_URL: str = "postgresql+asyncpg://kraken:kraken_pass@localhost:5432/krakendb"

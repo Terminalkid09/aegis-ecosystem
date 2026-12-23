@@ -508,6 +508,7 @@ services:
       MALLOC_ARENA_MAX: ${AEGIS_MALLOC_ARENA_MAX:-2}
       KRAKEN_WORKERS: ${KRAKEN_WORKERS:-1}
       PUBLIC_BASE_PATH: /kraken
+      SETUP_CONTAINER_NAME: aegis-kraken
       DESIGN_TOKENS_PATH: /app/design-tokens.json
       SECRET_KEY: ${KRAKEN_SECRET_KEY:?KRAKEN_SECRET_KEY must be set for the kraken profile}
       INTERNAL_API_KEY: ${KRAKEN_INTERNAL_API_KEY:?KRAKEN_INTERNAL_API_KEY must be set for the kraken profile}

@@ -262,6 +262,7 @@ def _page(name: str, request: Request):
     return templates.TemplateResponse(
         request, name, {
             "public_base_path": settings.base_path(),
+            "setup_container": settings.SETUP_CONTAINER_NAME,
             "design_tokens_css": DESIGN_TOKENS_CSS,
         })
 

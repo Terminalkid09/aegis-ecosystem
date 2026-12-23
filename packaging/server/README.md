@@ -136,6 +136,7 @@ use it on the dashboard to create the first administrator:
 
 ```bash
 sudo aegisctl setup-token aegis
+sudo aegisctl setup-token kraken
 ```
 
 Install both through the small metapackage (keep the three debs in one directory):

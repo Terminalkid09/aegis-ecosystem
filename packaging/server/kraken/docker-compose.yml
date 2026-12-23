@@ -163,6 +163,8 @@ services:
       MALLOC_ARENA_MAX: ${AEGIS_MALLOC_ARENA_MAX:-2}
       KRAKEN_WORKERS: ${KRAKEN_WORKERS:-1}
       PUBLIC_BASE_PATH: ${KRAKEN_PUBLIC_BASE_PATH:-}
+      SETUP_CONTAINER_NAME: ${KRAKEN_SETUP_CONTAINER:-aegis-kraken}
+      DESIGN_TOKENS_PATH: /app/design-tokens.json
       SECRET_KEY: ${KRAKEN_SECRET_KEY:?KRAKEN_SECRET_KEY must be set}
       INTERNAL_API_KEY: ${KRAKEN_INTERNAL_API_KEY:?KRAKEN_INTERNAL_API_KEY must be set}
       ALLOW_REGISTRATION: "false"
@@ -200,6 +202,7 @@ services:
       AEGIS_INGEST_TIMEOUT_S: ${AEGIS_INGEST_TIMEOUT_S:-5}
     volumes:
       - kraken_data:/app/data
+      - ./design-tokens.json:/app/design-tokens.json:ro
     depends_on:
       aegis-kraken-init:
         condition: service_completed_successfully

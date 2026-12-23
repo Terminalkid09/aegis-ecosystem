@@ -200,6 +200,8 @@ function Build-KrakenPayload {
     New-Item -ItemType Directory -Path $kraken -Force | Out-Null
     Copy-File (Join-Path $root "packaging\server\kraken\docker-compose.yml") `
         (Join-Path $kraken "docker-compose.yml")
+    Copy-File (Join-Path $root "frontend\src\lib\design-tokens.json") `
+        (Join-Path $kraken "design-tokens.json")
     Copy-Tree (Join-Path $root "services\kraken") (Join-Path $kraken "services\kraken") `
         -ExcludeDirs @("tests", "secrets", "data", "monitoring", "nginx", "__pycache__",
                        ".pytest_cache", ".ruff_cache", "htmlcov", ".git", ".github") `

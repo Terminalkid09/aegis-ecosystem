@@ -169,6 +169,29 @@ def test_kraken_optional_components_are_off_by_default_with_controller() -> None
     assert "exec docker compose" in up_script
 
 
+def test_kraken_package_ships_design_tokens_and_setup_container_hint() -> None:
+    kraken_compose = _text("packaging/server/kraken/docker-compose.yml")
+    dev_compose = _text("services/kraken/docker-compose.yml")
+    root_compose = _text("docker-compose.yml")
+    build = _text("scripts/build-server-deb.sh")
+    windows_build = _text("scripts/build-server-msi.ps1")
+    env_script = _text("packaging/server/kraken/kraken-env.sh")
+    login = _text("services/kraken/app/templates/login.html")
+
+    assert "DESIGN_TOKENS_PATH: /app/design-tokens.json" in kraken_compose
+    assert "./design-tokens.json:/app/design-tokens.json:ro" in kraken_compose
+    assert "SETUP_CONTAINER_NAME: ${KRAKEN_SETUP_CONTAINER:-aegis-kraken}" in kraken_compose
+    assert "SETUP_CONTAINER_NAME=${KRAKEN_SETUP_CONTAINER:-kraken_app}" in dev_compose
+    assert "SETUP_CONTAINER_NAME: aegis-kraken" in root_compose
+    assert "KRAKEN_SETUP_CONTAINER=aegis-kraken" in env_script
+    assert "frontend/src/lib/design-tokens.json" in build
+    assert '"$app/design-tokens.json"' in build
+    assert 'frontend\\src\\lib\\design-tokens.json' in windows_build
+    assert '"design-tokens.json"' in windows_build
+    assert "docker exec {{ setup_container }} python scripts/create_admin.py --setup-token" in login
+    assert "setup-token kraken" in _text("packaging/server/kraken/README.md")
+
+
 def test_shared_aegisctl_cli_is_installed_without_a_package_file_conflict() -> None:
     cli = _text("packaging/server/aegisctl.sh")
     build = _text("scripts/build-server-deb.sh")

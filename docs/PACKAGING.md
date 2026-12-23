@@ -473,6 +473,24 @@ until the operator supplies a trusted Authenticode/GPG identity.
   MSI `/a` extraction checks 34 passed. Raw:
   `docs/benchmarks/5.0/raw/config-monitoring-2026-12-21/` (`README.md`,
   `linux-lifecycle.txt`, `windows-cli-smoke.txt`, `msi-admin-check.txt`).
+- **5.0 Kraken package distribution and live start (2026-12-23):** rebuilt the
+  3 debs, the suite bundle and 3 MSIs after fixing two clean-install defects in
+  standalone Kraken: the package was missing `design-tokens.json` (import-time
+  startup failure) and the first-run hint named the dev container instead of
+  the packaged `aegis-kraken`. The Debian lifecycle passed **98 checks, 0
+  failed** in a fresh Debian 12 rootfs. The extracted
+  `kraken_5.0.0_amd64.deb` built its images, created all containers and started
+  only `aegis-kraken` + `aegis-kraken-control` (db/redis healthy; sensors, RDP
+  and broker created stopped on port 18011). The live disposable stack passed
+  health/login, first-run token → admin setup, native `redteam-assault` with 5
+  action checkpoints over real TCP probes, stop ingest of 5 LAB events, and
+  activation `off → lab → off` with broker healthy; all test containers,
+  volumes and project networks were removed and the w3 stack stayed untouched.
+  Windows CLI smoke 45 PASS and MSI admin extraction 34 PASS. Raw and artifact
+  hashes: `docs/benchmarks/5.0/kraken-package.md`,
+  `docs/benchmarks/5.0/raw/kraken-package-2026-12-23/`. Limits: real clean Linux
+  VM with systemd/Docker boot, clean elevated Windows MSI start, and prebuilt
+  offline OCI images remain open.
 
 ### Self-signed pilot signing
 

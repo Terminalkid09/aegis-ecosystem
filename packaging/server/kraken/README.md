@@ -36,13 +36,21 @@ It does **not** install Aegis.
 ```bash
 sudo apt install ./kraken_5.0.0_amd64.deb
 sudo aegisctl start kraken
+sudo aegisctl setup-token kraken
 aegisctl status kraken
 ```
 
+Open `http://127.0.0.1:8001`, paste the one-time token and create the first
+administrator with a password of at least 12 characters. The login page shows
+the exact server command (`docker exec aegis-kraken python
+scripts/create_admin.py --setup-token`) when no active token exists.
+
 On Windows install `kraken-server-<version>-x64.msi` as administrator with
-Docker Desktop running. The standalone Kraken UI listens on
-`http://127.0.0.1:8001` by default (`KRAKEN_PORT_EXTERNAL`); the app creates
-its own administrator through its first-run flow. There is no default password.
+Docker Desktop running, start it with `aegisctl start`, then run
+`aegisctl setup-token kraken` and use the token in the UI. The standalone Kraken
+UI listens on `http://127.0.0.1:8001` by default (`KRAKEN_PORT_EXTERNAL`); the
+app creates its own administrator through its first-run flow. There is no
+default password.
 
 ## Join Aegis and CAPEv2
 

@@ -206,6 +206,7 @@ if ($isKraken) {
         KRAKEN_INGEST_SECRET = $ingestSecret
         KRAKEN_INGEST_URL = Get-EnvValue $values "KRAKEN_INGEST_URL" ""
         KRAKEN_PUBLIC_BASE_PATH = Get-EnvValue $values "KRAKEN_PUBLIC_BASE_PATH" ""
+        KRAKEN_SETUP_CONTAINER = "aegis-kraken"
         KRAKEN_PORT_EXTERNAL = $port
         CORS_ORIGINS = Get-EnvValue $values "CORS_ORIGINS" "http://localhost:$port"
         DOCKER_GID = Get-EnvValue $values "DOCKER_GID" "0"

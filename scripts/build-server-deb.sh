@@ -197,6 +197,8 @@ build_kraken() {
     install -d -m 0755 "$stage/DEBIAN" "$doc" "$app"
     install -m 0644 "$ROOT/packaging/server/kraken/docker-compose.yml" \
         "$app/docker-compose.yml"
+    install -m 0644 "$ROOT/frontend/src/lib/design-tokens.json" \
+        "$app/design-tokens.json"
     install -m 0644 "$ROOT/packaging/server/kraken/README.md" "$doc/README.md"
     install -m 0644 "$ROOT/docs/AEGISCTL_CLI.md" "$doc/AEGISCTL_CLI.md"
     copy_tree "$ROOT/services/kraken" "$app/services/kraken" \
