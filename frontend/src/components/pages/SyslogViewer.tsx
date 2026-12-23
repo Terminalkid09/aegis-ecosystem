@@ -50,7 +50,7 @@ export default function SyslogViewer() {
     <div className="space-y-6 animate-slide-in">
       <div className="flex justify-between items-end shrink-0">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
+          <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
             <Activity className="text-purple-400" /> Syslog Events
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
@@ -79,7 +79,7 @@ export default function SyslogViewer() {
           <div className="text-xs font-mono text-[hsl(var(--muted-foreground))]">
             {selected.timestamp ? new Date(selected.timestamp).toLocaleString() : '—'} · {selected.hostname || '—'} · {selected.app_name || '—'}
           </div>
-          <p className="text-sm font-mono text-white break-words whitespace-pre-wrap">{selected.message || '—'}</p>
+          <p className="text-sm font-mono text-foreground break-words whitespace-pre-wrap">{selected.message || '—'}</p>
         </div>
       )}
 
@@ -130,7 +130,7 @@ export default function SyslogViewer() {
                         {SEVERITY_LABELS[event.severity ?? 7] ?? event.severity ?? 'Info'}
                       </span>
                     </td>
-                    <td className="p-4 text-white font-medium">{event.hostname || '—'}</td>
+                    <td className="p-4 text-foreground font-medium">{event.hostname || '—'}</td>
                     <td className="p-4 text-[hsl(var(--muted-foreground))]">{event.app_name || '—'}</td>
                     <td className="p-4 text-[hsl(var(--muted-foreground))] text-xs font-mono max-w-xl truncate" title={event.message || ''}>
                       {event.message || '—'}

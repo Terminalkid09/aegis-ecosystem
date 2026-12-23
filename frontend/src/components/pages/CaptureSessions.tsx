@@ -189,7 +189,7 @@ export default function CaptureSessions() {
     <div data-testid="capture-page" className="space-y-6 animate-slide-in">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
+          <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
             <Network className="text-cyan-400" /> Packet Capture
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
@@ -219,7 +219,7 @@ export default function CaptureSessions() {
 
       <div className="card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold text-white">New capture request</h2>
+          <h2 className="font-semibold text-foreground">New capture request</h2>
           <span className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
             duration 1–300 s · upload by agent
           </span>
@@ -340,7 +340,7 @@ export default function CaptureSessions() {
             <span className="text-xs font-bold uppercase tracking-widest text-cyan-300">Selected capture session</span>
             <span className="text-[11px] font-mono text-[hsl(var(--muted-foreground))]">{selectedSession.id}</span>
           </div>
-          <p className="text-sm text-white">
+          <p className="text-sm text-foreground">
             {endpointLabel(selectedSession.agent_id)} · {selectedSession.iface} · {selectedSession.duration_s}s ·
             cap {formatBytes(selectedSession.max_bytes)} / {selectedSession.max_packets} packets
           </p>
@@ -384,7 +384,7 @@ export default function CaptureSessions() {
 
       <div className="card overflow-hidden">
         <div className="px-4 py-3 border-b border-[hsl(var(--border))] flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-white flex items-center gap-2">
+          <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
             <Network size={15} className="text-cyan-400" /> Capture sessions
             <span className="text-xs font-normal text-[hsl(var(--muted-foreground))]">({sessions.length})</span>
           </h2>

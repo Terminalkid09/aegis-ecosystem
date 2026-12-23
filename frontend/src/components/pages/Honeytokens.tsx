@@ -166,7 +166,7 @@ export default function Honeytokens() {
     <div data-testid="honeytoken-page" className="space-y-6 animate-slide-in">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
+          <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
             <KeyRound className="text-cyan-400" /> Honeytokens
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
@@ -198,7 +198,7 @@ export default function Honeytokens() {
 
       <div className="card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold text-white">Endpoint decoy set</h2>
+          <h2 className="font-semibold text-foreground">Endpoint decoy set</h2>
           <span className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
             generation is idempotent · canaries are never re-issued after retire
           </span>
@@ -312,7 +312,7 @@ export default function Honeytokens() {
             <span className="text-xs font-bold uppercase tracking-widest text-cyan-300">Selected decoy</span>
             <span className="text-[11px] font-mono text-[hsl(var(--muted-foreground))]">{selectedFile.canary_id}</span>
           </div>
-          <p className="text-sm font-mono text-white break-all">{selectedFile.path}</p>
+          <p className="text-sm font-mono text-foreground break-all">{selectedFile.path}</p>
           <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
             Kind: {selectedFile.kind} · Mode: {selectedFile.mode ?? 'defense'} · State: {selectedFile.state} ·
             Mechanism: {selectedFile.mechanism} · Decoy user: {selectedFile.decoy_username}
@@ -327,7 +327,7 @@ export default function Honeytokens() {
 
       <div className="card overflow-hidden">
         <div className="px-4 py-3 border-b border-[hsl(var(--border))] flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-white flex items-center gap-2">
+          <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
             <KeyRound size={15} className="text-cyan-400" /> Decoy registry
             <span className="text-xs font-normal text-[hsl(var(--muted-foreground))]">({files.length})</span>
           </h2>
@@ -404,7 +404,7 @@ export default function Honeytokens() {
 
       <div className="card p-5 space-y-3" data-testid="honeytoken-incidents">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-white flex items-center gap-2">
+          <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
             <ShieldAlert size={15} className="text-orange-400" /> Access incidents
             <span className="text-xs font-normal text-[hsl(var(--muted-foreground))]">({incidents.length})</span>
           </h2>

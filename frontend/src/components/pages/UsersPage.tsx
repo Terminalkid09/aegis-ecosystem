@@ -30,8 +30,8 @@ function Modal({ title, children, onClose }: { title: string; children: ReactNod
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
       <div className="card w-full max-w-lg p-6 space-y-5 bg-[hsl(var(--card))] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[hsl(var(--border))] pb-4">
-          <h2 className="text-lg font-bold text-white">{title}</h2>
-          <button onClick={onClose} className="text-[hsl(var(--muted-foreground))] hover:text-white">
+          <h2 className="text-lg font-bold text-foreground">{title}</h2>
+          <button onClick={onClose} className="text-[hsl(var(--muted-foreground))] hover:text-foreground">
             <X size={18} />
           </button>
         </div>
@@ -138,7 +138,7 @@ export default function UsersPage() {
         <div>
           <div className="flex items-center gap-3">
             <UsersIcon size={22} className="text-cyan-400" />
-            <h1 className="text-3xl font-bold text-white tracking-tight">Users &amp; Roles</h1>
+            <h1 className="text-3xl font-bold text-foreground tracking-tight">Users &amp; Roles</h1>
           </div>
           <p className="text-[hsl(var(--muted-foreground))] mt-1">
             Admin-only account management. Roles are enforced by the backend on every request.
@@ -170,7 +170,7 @@ export default function UsersPage() {
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <KeyRound size={16} className="text-cyan-400" />
-              <h2 className="text-sm font-bold text-white">Temporary credentials — shown once</h2>
+              <h2 className="text-sm font-bold text-foreground">Temporary credentials — shown once</h2>
             </div>
             <div className="flex gap-2">
               <button onClick={copyCredentials} className="btn btn-ghost btn-sm border border-[hsl(var(--border))]">
@@ -184,7 +184,7 @@ export default function UsersPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
             <div>
               <p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Email</p>
-              <p className="font-mono text-white break-all">{credentials.email}</p>
+              <p className="font-mono text-foreground break-all">{credentials.email}</p>
             </div>
             <div>
               <p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Password</p>
@@ -230,7 +230,7 @@ export default function UsersPage() {
                   <tr key={u.id} {...userItemProps(index)} data-testid={`user-row-${u.id}`} className="border-b border-[hsl(var(--border))]/60 last:border-0">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
-                        <span className="font-semibold text-white">{u.username}</span>
+                        <span className="font-semibold text-foreground">{u.username}</span>
                         {u.oidc && <span className="px-1.5 py-0.5 rounded text-[9px] border border-cyan-500/20 bg-cyan-500/10 text-cyan-300">SSO</span>}
                         {isSelf && <span className="text-[10px] text-[hsl(var(--muted-foreground))]">(you)</span>}
                       </div>
@@ -298,7 +298,7 @@ export default function UsersPage() {
       <div className="card p-5 bg-[hsl(var(--secondary)/0.2)] border-dashed">
         <div className="flex items-center gap-2 mb-2">
           <ShieldCheck size={16} className="text-cyan-400" />
-          <h3 className="text-sm font-bold text-white">Role model</h3>
+          <h3 className="text-sm font-bold text-foreground">Role model</h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs" data-testid="role-matrix">
@@ -313,7 +313,7 @@ export default function UsersPage() {
               {ROLES.map(r => (
                 <tr key={r.value} className="border-b border-[hsl(var(--border))]/40 last:border-0">
                   <td className="py-2 pr-4 whitespace-nowrap align-top">
-                    <span className="block font-semibold text-white">{r.label}</span>
+                    <span className="block font-semibold text-foreground">{r.label}</span>
                     <span className="block font-mono text-[10px] text-[hsl(var(--muted-foreground))]">{r.value}</span>
                   </td>
                   <td className="py-2 pr-4 align-top">

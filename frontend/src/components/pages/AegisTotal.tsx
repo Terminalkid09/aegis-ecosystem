@@ -97,11 +97,11 @@ export default function AegisTotal() {
   return (
     <div className="space-y-6 animate-slide-in">
       <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
+        <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
           <FileSearch className="text-purple-400" /> Aegis Total
         </h1>
         <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
-          Internal static analysis sandbox. Upload single files or archives (<span className="text-white font-medium">.zip .tar .gz .7z .rar .apk .jar .docx .pdf</span>…).
+          Internal static analysis sandbox. Upload single files or archives (<span className="text-foreground font-medium">.zip .tar .gz .7z .rar .apk .jar .docx .pdf</span>…).
         </p>
       </div>
 
@@ -138,7 +138,7 @@ export default function AegisTotal() {
               </div>
             ) : (
               <div>
-                <p className="text-sm font-bold text-white">Click or drag file here</p>
+                <p className="text-sm font-bold text-foreground">Click or drag file here</p>
                 <p className="text-xs text-[hsl(var(--muted-foreground))] mt-1">
                   Any file is accepted — PE/.NET, ELF, Mach-O, Office, PDF, archives, scripts, firmware…
                 </p>
@@ -150,7 +150,7 @@ export default function AegisTotal() {
             {uploadMut.isPending ? 'Analyzing...' : 'Analyze File'}
           </button>
 
-          <button onClick={() => setShowFormats(v => !v)} className="text-[11px] underline text-[hsl(var(--muted-foreground))] hover:text-white w-full text-center">
+          <button onClick={() => setShowFormats(v => !v)} className="text-[11px] underline text-[hsl(var(--muted-foreground))] hover:text-foreground w-full text-center">
             {showFormats ? 'Hide supported formats' : `What can I upload? (${formatInfo?.formats?.length ?? 0}+ families)`}
           </button>
 
@@ -158,7 +158,7 @@ export default function AegisTotal() {
             <div className="space-y-2 max-h-[280px] overflow-y-auto pr-1">
               {(formatInfo.formats || []).map((f: any) => (
                 <div key={f.id} className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-2.5">
-                  <div className="text-xs font-bold text-white">{f.label}</div>
+                  <div className="text-xs font-bold text-foreground">{f.label}</div>
                   <div className="text-[10px] font-mono text-cyan-400/80 break-all mt-0.5">
                     {(f.extensions || []).filter((e: string) => e && e !== '*').slice(0, 12).join(' ')}
                     {(f.extensions || []).length > 12 ? ' …' : ''}
@@ -192,11 +192,11 @@ export default function AegisTotal() {
                 >
                   <div className="flex items-center gap-2 mb-1">
                     {r.verdict === 'clean' ? <ShieldCheck size={14} className="text-emerald-400 shrink-0" /> : <ShieldAlert size={14} className="text-red-400 shrink-0" />}
-                    <span className="font-mono text-sm font-semibold text-white truncate">{r.filename}</span>
+                    <span className="font-mono text-sm font-semibold text-foreground truncate">{r.filename}</span>
                   </div>
                   <div className="flex items-center gap-3">
                     <span className={cn('px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wider', verdictBadge(r.verdict))}>{r.verdict}</span>
-                    <span className="text-xs text-[hsl(var(--muted-foreground))]">Score: <span className="font-mono text-white">{r.score}</span></span>
+                    <span className="text-xs text-[hsl(var(--muted-foreground))]">Score: <span className="font-mono text-foreground">{r.score}</span></span>
                     <span className="text-[10px] font-mono text-[hsl(var(--muted-foreground))] hidden sm:inline-block truncate">sha256: {r.sha256.slice(0,16)}…</span>
                   </div>
                 </div>
@@ -218,16 +218,16 @@ export default function AegisTotal() {
             <div className="flex items-center gap-3">
               {selectedReport.verdict === 'clean' ? <ShieldCheck size={20} className="text-emerald-400" /> : <ShieldAlert size={20} className="text-red-400" />}
               <div>
-                <h3 className="font-mono text-base font-bold text-white">{selectedReport.filename}</h3>
+                <h3 className="font-mono text-base font-bold text-foreground">{selectedReport.filename}</h3>
                 <div className="flex items-center gap-2 mt-1">
                   <span className={cn('px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wider', verdictBadge(selectedReport.verdict))}>{selectedReport.verdict}</span>
-                  <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase">Score <span className="font-mono text-white">{selectedReport.score}</span></span>
+                  <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase">Score <span className="font-mono text-foreground">{selectedReport.score}</span></span>
                 </div>
               </div>
             </div>
             <div className="ml-auto text-right">
               <div className="text-[10px] uppercase font-bold text-[hsl(var(--muted-foreground))] mb-0.5">SHA256</div>
-              <div className="font-mono text-xs text-white bg-[hsl(var(--background))] px-2 py-1 rounded border border-[hsl(var(--border))]">{selectedReport.sha256}</div>
+              <div className="font-mono text-xs text-foreground bg-[hsl(var(--background))] px-2 py-1 rounded border border-[hsl(var(--border))]">{selectedReport.sha256}</div>
             </div>
           </div>
 
@@ -235,10 +235,10 @@ export default function AegisTotal() {
             <div className="border-b border-[hsl(var(--border))] bg-[hsl(var(--secondary)/0.35)] px-5 py-3">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
                 <span className="text-[10px] uppercase font-bold tracking-widest text-[hsl(var(--muted-foreground))]">Detection</span>
-                <span className="text-white">confidence <b className={`uppercase ${selectedReport.engines.detection.confidence === 'high' ? 'text-red-400' : selectedReport.engines.detection.confidence === 'medium' ? 'text-yellow-400' : 'text-emerald-400'}`}>{selectedReport.engines.detection.confidence}</b></span>
-                <span className="text-[hsl(var(--muted-foreground))]">YARA <b className="text-white">{selectedReport.engines.detection.signals?.yara_matches ?? 0}</b> match(es) / {selectedReport.engines.detection.signals?.yara_rules ?? 0} rules</span>
-                <span className="text-[hsl(var(--muted-foreground))]">high/critical <b className="text-white">{selectedReport.engines.detection.signals?.high_or_critical_findings ?? 0}</b></span>
-                <span className="text-[hsl(var(--muted-foreground))]">IOC groups <b className="text-white">{selectedReport.engines.detection.signals?.ioc_groups ?? 0}</b></span>
+                <span className="text-foreground">confidence <b className={`uppercase ${selectedReport.engines.detection.confidence === 'high' ? 'text-red-400' : selectedReport.engines.detection.confidence === 'medium' ? 'text-yellow-400' : 'text-emerald-400'}`}>{selectedReport.engines.detection.confidence}</b></span>
+                <span className="text-[hsl(var(--muted-foreground))]">YARA <b className="text-foreground">{selectedReport.engines.detection.signals?.yara_matches ?? 0}</b> match(es) / {selectedReport.engines.detection.signals?.yara_rules ?? 0} rules</span>
+                <span className="text-[hsl(var(--muted-foreground))]">high/critical <b className="text-foreground">{selectedReport.engines.detection.signals?.high_or_critical_findings ?? 0}</b></span>
+                <span className="text-[hsl(var(--muted-foreground))]">IOC groups <b className="text-foreground">{selectedReport.engines.detection.signals?.ioc_groups ?? 0}</b></span>
               </div>
               {(selectedReport.engines.detection.top_findings || []).length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -258,7 +258,7 @@ export default function AegisTotal() {
               <h4 className="text-[10px] uppercase font-bold tracking-widest text-[hsl(var(--muted-foreground))] mb-2 px-2">File Hierarchy</h4>
               <div className="space-y-0.5">
                 {(selectedReport.files || []).slice(0, 300).map((f: any) => (
-                  <button key={f.path} onClick={() => setActivePath(f.path)} className={cn('w-full flex items-center gap-2 text-left rounded-md px-2 py-1.5 text-xs font-mono truncate transition-colors', f.path === (activeFile?.path || '') ? 'bg-[hsl(var(--primary)/0.15)] text-[hsl(var(--primary))] font-semibold' : 'text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--secondary))] hover:text-white')}>
+                  <button key={f.path} onClick={() => setActivePath(f.path)} className={cn('w-full flex items-center gap-2 text-left rounded-md px-2 py-1.5 text-xs font-mono truncate transition-colors', f.path === (activeFile?.path || '') ? 'bg-[hsl(var(--primary)/0.15)] text-[hsl(var(--primary))] font-semibold' : 'text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--secondary))] hover:text-foreground')}>
                     {f.kind === 'binary' ? <Package size={14} className="shrink-0" /> : <FileText size={14} className="shrink-0" />}
                     <span className="truncate">{f.path}</span>
                     {typeof f.score === 'number' && f.score > 0 && <span className="ml-auto shrink-0 bg-orange-500/20 text-orange-400 px-1.5 rounded text-[9px] font-bold">{f.score}</span>}
@@ -277,7 +277,7 @@ export default function AegisTotal() {
                     <div className="w-16 h-16 rounded-2xl bg-[hsl(var(--secondary))] border border-[hsl(var(--border))] flex items-center justify-center text-[hsl(var(--muted-foreground))] mb-4">
                       <Package size={32} />
                     </div>
-                    <h4 className="text-white font-bold mb-2">{activeFile.kind === 'blocked' ? 'Viewer Restricted (Anti-crack Policy)' : 'Binary Executable Analysis'}</h4>
+                    <h4 className="text-foreground font-bold mb-2">{activeFile.kind === 'blocked' ? 'Viewer Restricted (Anti-crack Policy)' : 'Binary Executable Analysis'}</h4>
                     <p className="text-sm text-[hsl(var(--muted-foreground))]">{activeFile.note}</p>
                     {activeFile.sha256 && <div className="font-mono text-xs bg-[hsl(var(--secondary))] px-3 py-1.5 rounded-lg border border-[hsl(var(--border))] text-cyan-400 mt-4">sha256: {activeFile.sha256}</div>}
                   </div>
@@ -286,24 +286,24 @@ export default function AegisTotal() {
                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                        <div className="bg-[hsl(var(--secondary))] p-3 rounded border border-[hsl(var(--border))] text-center">
                          <div className="text-[10px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Format</div>
-                         <div className="font-mono text-sm text-white mt-1">{activeFile.format.toUpperCase()}</div>
+                         <div className="font-mono text-sm text-foreground mt-1">{activeFile.format.toUpperCase()}</div>
                        </div>
                        {activeFile.arch && (
                        <div className="bg-[hsl(var(--secondary))] p-3 rounded border border-[hsl(var(--border))] text-center">
                          <div className="text-[10px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Architecture</div>
-                         <div className="font-mono text-sm text-white mt-1">{activeFile.arch}</div>
+                         <div className="font-mono text-sm text-foreground mt-1">{activeFile.arch}</div>
                        </div>
                        )}
                        {activeFile.entropy !== undefined && (
                        <div className="bg-[hsl(var(--secondary))] p-3 rounded border border-[hsl(var(--border))] text-center">
                          <div className="text-[10px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Entropy</div>
-                         <div className={cn("font-mono text-sm mt-1", activeFile.entropy > 7.0 ? "text-red-400" : "text-white")}>{activeFile.entropy}</div>
+                         <div className={cn("font-mono text-sm mt-1", activeFile.entropy > 7.0 ? "text-red-400" : "text-foreground")}>{activeFile.entropy}</div>
                        </div>
                        )}
                        {activeFile.pe_type && (
                        <div className="bg-[hsl(var(--secondary))] p-3 rounded border border-[hsl(var(--border))] text-center">
                          <div className="text-[10px] uppercase font-bold text-[hsl(var(--muted-foreground))]">PE Type</div>
-                         <div className="font-mono text-sm text-white mt-1">{activeFile.pe_type}</div>
+                         <div className="font-mono text-sm text-foreground mt-1">{activeFile.pe_type}</div>
                        </div>
                        )}
                      </div>
@@ -351,7 +351,7 @@ export default function AegisTotal() {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {activeFile.imports_suspicious.map((imp: any, i: number) => (
                           <div key={i} className="flex flex-col px-3 py-2 rounded bg-[hsl(var(--secondary))] border border-[hsl(var(--border))] text-xs font-mono">
-                            <span className="text-white font-bold">{imp.function}</span>
+                            <span className="text-foreground font-bold">{imp.function}</span>
                             <span className="text-[10px] text-[hsl(var(--muted-foreground))] mt-1">{imp.capability} ({imp.mitre})</span>
                           </div>
                         ))}
@@ -370,7 +370,7 @@ export default function AegisTotal() {
                           <button
                             onClick={() => setDisOnlyFlagged(v => !v)}
                             className={cn('px-2 py-1 rounded border text-[10px] font-bold uppercase tracking-wide transition-colors',
-                              disOnlyFlagged ? 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30' : 'bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))] hover:text-white')}
+                              disOnlyFlagged ? 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30' : 'bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))] hover:text-foreground')}
                           >
                             Only flagged calls ({(activeFile.disasm.suspicious_calls || []).length})
                           </button>
@@ -390,21 +390,21 @@ export default function AegisTotal() {
                           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                             <div className="bg-[hsl(var(--secondary))] p-2.5 rounded border border-[hsl(var(--border))] text-center">
                               <div className="text-[10px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Entry point</div>
-                              <div className="font-mono text-xs text-white mt-1">{activeFile.disasm.entrypoint}</div>
+                              <div className="font-mono text-xs text-foreground mt-1">{activeFile.disasm.entrypoint}</div>
                             </div>
                             <div className="bg-[hsl(var(--secondary))] p-2.5 rounded border border-[hsl(var(--border))] text-center">
                               <div className="text-[10px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Arch</div>
-                              <div className="font-mono text-xs text-white mt-1">{activeFile.disasm.arch}</div>
+                              <div className="font-mono text-xs text-foreground mt-1">{activeFile.disasm.arch}</div>
                             </div>
                             <div className="bg-[hsl(var(--secondary))] p-2.5 rounded border border-[hsl(var(--border))] text-center">
                               <div className="text-[10px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Instructions</div>
-                              <div className="font-mono text-xs text-white mt-1">
+                              <div className="font-mono text-xs text-foreground mt-1">
                                 {activeFile.disasm.instructions_analyzed}{activeFile.disasm.truncated ? ' (truncated)' : ''}
                               </div>
                             </div>
                             <div className="bg-[hsl(var(--secondary))] p-2.5 rounded border border-[hsl(var(--border))] text-center">
                               <div className="text-[10px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Imports resolved</div>
-                              <div className="font-mono text-xs text-white mt-1">{activeFile.disasm.imports_resolved}</div>
+                              <div className="font-mono text-xs text-foreground mt-1">{activeFile.disasm.imports_resolved}</div>
                             </div>
                           </div>
 

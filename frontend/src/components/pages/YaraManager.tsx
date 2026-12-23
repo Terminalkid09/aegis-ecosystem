@@ -142,7 +142,7 @@ export default function YaraManager() {
   return (
     <div className="space-y-6 animate-slide-in">
       <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
+        <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
           <Binary size={20} className="text-cyan-400" /> YARA &amp; FIM
         </h1>
         <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
@@ -154,7 +154,7 @@ export default function YaraManager() {
       <div className="card p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h3 className="font-bold flex items-center gap-2 text-white">
+            <h3 className="font-bold flex items-center gap-2 text-foreground">
               <Rss size={16} className="text-cyan-400" /> Signed signature feeds
               {feedStatus?.enabled ? (
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">AUTO</span>
@@ -187,7 +187,7 @@ export default function YaraManager() {
             ) : (feedStatus?.sources || []).map((s: FeedSource) => (
               <div key={s.url} className="flex flex-wrap items-center gap-2 rounded border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] px-3 py-2 text-xs">
                 {s.last_error ? <AlertTriangle size={14} className="text-red-400 shrink-0" /> : <ShieldCheck size={14} className="text-emerald-400 shrink-0" />}
-                <span className="font-mono text-white truncate max-w-[420px]" title={s.url}>{s.url}</span>
+                <span className="font-mono text-foreground truncate max-w-[420px]" title={s.url}>{s.url}</span>
                 {s.feed_id && <span className="text-[hsl(var(--muted-foreground))]">feed:{s.feed_id}</span>}
                 <span className="text-[hsl(var(--muted-foreground))]">v{s.bundle_version || '—'} · {s.rules_count ?? 0} rules</span>
                 {!s.configured && <span className="text-orange-400">not configured</span>}
@@ -208,10 +208,10 @@ export default function YaraManager() {
       {/* ── YARA rules ──────────────────────────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="card p-5">
-          <h3 className="font-bold mb-4 flex items-center gap-2 text-white"><Binary size={16} className="text-cyan-400" /> Rules ({rules.length})</h3>
+          <h3 className="font-bold mb-4 flex items-center gap-2 text-foreground"><Binary size={16} className="text-cyan-400" /> Rules ({rules.length})</h3>
           {selectedRule && (
             <div key="detail" data-testid="yara-rule-detail" className="mb-3 rounded border border-cyan-500/30 bg-cyan-500/5 p-3 text-xs space-y-1">
-              <div className="font-semibold text-white">{selectedRule.name}</div>
+              <div className="font-semibold text-foreground">{selectedRule.name}</div>
               <div className="text-[hsl(var(--muted-foreground))]">
                 Severity: {selectedRule.severity || 'high'} · {selectedRule.is_active ? 'active' : 'disabled'} · source {selectedRule.source || 'local'}{selectedRule.bundle_version ? ` (${selectedRule.bundle_version})` : ''}
               </div>
@@ -234,7 +234,7 @@ export default function YaraManager() {
                   aria-selected={selectedRuleId === r.id}
                   className={cn('flex items-center gap-2 rounded bg-[hsl(var(--secondary))] border border-[hsl(var(--border))] px-3 py-2 cursor-pointer', selectedRuleId === r.id && 'border-cyan-500/40 bg-[hsl(var(--primary)/0.06)]')}
                 >
-                  <span className={cn('text-xs font-semibold flex-1 truncate', r.is_active ? 'text-white' : 'text-[hsl(var(--muted-foreground))]')}>{r.name}</span>
+                  <span className={cn('text-xs font-semibold flex-1 truncate', r.is_active ? 'text-foreground' : 'text-[hsl(var(--muted-foreground))]')}>{r.name}</span>
                   <span className={cn('text-[9px] uppercase font-bold px-1.5 py-0.5 rounded border', r.severity === 'critical' ? 'text-red-300 border-red-500/30 bg-red-500/10' : r.severity === 'high' ? 'text-orange-300 border-orange-500/30 bg-orange-500/10' : 'text-slate-300 border-slate-500/30 bg-slate-500/10')}>{r.severity || 'high'}</span>
                   {r.managed && <span className="text-[9px] uppercase font-bold text-cyan-400 border border-cyan-500/20 bg-cyan-500/10 px-1.5 py-0.5 rounded" title={r.source || 'feed'}>feed</span>}
                   <PermissionGate perms={['rules']}>
@@ -254,7 +254,7 @@ export default function YaraManager() {
         </div>
 
         <div className="card p-5">
-          <h3 className="font-bold mb-4 flex items-center gap-2 text-white"><Plus size={16} className="text-emerald-400" /> New rule</h3>
+          <h3 className="font-bold mb-4 flex items-center gap-2 text-foreground"><Plus size={16} className="text-emerald-400" /> New rule</h3>
           <PermissionGate perms={['rules']}>
             <input className="input mb-2" placeholder="Rule name (e.g. Maze_Ransomware_Note)" value={newName} onChange={e => setNewName(e.target.value)} />
             <select className="input mb-2" value={newSeverity} onChange={e => setNewSeverity(e.target.value)}>
@@ -274,7 +274,7 @@ export default function YaraManager() {
 
       {/* ── FIM watchlist ───────────────────────────────────────────── */}
       <div className="card p-5">
-        <h3 className="font-bold mb-4 flex items-center gap-2 text-white">
+        <h3 className="font-bold mb-4 flex items-center gap-2 text-foreground">
           <FolderSearch size={16} className="text-orange-400" /> File Integrity Monitoring — per-endpoint watchlist
         </h3>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -320,7 +320,7 @@ export default function YaraManager() {
             <div className="flex flex-wrap gap-1.5">
               {(watchlist?.suggested || []).map((s: string) => (
                 <button key={s} onClick={() => setPathsText(t => (t ? t + '\n' : '') + s)}
-                  className="px-2 py-0.5 rounded border border-[hsl(var(--border))] text-[10px] text-[hsl(var(--muted-foreground))] hover:text-white hover:border-white/30 transition-colors truncate max-w-[220px]"
+                  className="px-2 py-0.5 rounded border border-[hsl(var(--border))] text-[10px] text-[hsl(var(--muted-foreground))] hover:text-foreground hover:border-white/30 transition-colors truncate max-w-[220px]"
                   title={s}>
                   + {s}
                 </button>

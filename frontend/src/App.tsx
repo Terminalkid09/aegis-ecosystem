@@ -5,8 +5,9 @@ import { useAppStore } from '@/store/appStore'
 import { useLiveStats } from '@/hooks/useLiveStats'
 import { useAlertNotifications } from '@/hooks/useAlertNotifications'
 import { Sidebar } from '@/components/layout/Sidebar'
+import { Topbar } from '@/components/layout/Topbar'
+import { CommandPalette } from '@/components/layout/CommandPalette'
 import { NAV_ITEMS } from '@/lib/navigation'
-import { Menu } from 'lucide-react'
 import { authAPI } from '@/services/api'
 
 // Lazy-load every screen, including the first-paint ones.  Keeping Dashboard
@@ -98,12 +99,24 @@ class PageErrorBoundary extends Component<{ children: ReactNode }, { error: Erro
 function AppShell() {
   const { user, currentPage, login, liveStats } = useAppStore()
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
   useEffect(() => {
     const item = NAV_ITEMS.find(entry => entry.id === currentPage)
     document.title = user
       ? `${item?.label ?? 'Dashboard'} · Aegis`
       : 'Aegis — Security Console'
   }, [currentPage, user])
+  // Ctrl/Cmd+K opens the command palette from anywhere, including inputs.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setPaletteOpen(open => !open)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
   // Rinnovo silenzioso della sessione (mai piu' kick a meta' lavoro) e cache
   // svuotata al cambio utente (mai piu' dashboard freezata dopo il re-login).
   useSessionRenewal()
@@ -191,31 +204,25 @@ function AppShell() {
     <div className="flex h-screen overflow-hidden">
       <a href="#main-content" className="skip-link">Skip to main content</a>
       <Sidebar mobileOpen={mobileNavOpen} onMobileClose={() => setMobileNavOpen(false)} />
-      <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto min-w-0">
-        <div className="md:hidden sticky top-0 z-30 flex items-center gap-2 border-b border-[hsl(var(--border))] bg-[hsl(var(--background))] px-4 py-2">
-          <button
-            type="button"
-            onClick={() => setMobileNavOpen(true)}
-            aria-label="Open navigation"
-            aria-controls="app-sidebar"
-            aria-expanded={mobileNavOpen}
-            className="btn btn-ghost px-2 py-1"
-          >
-            <Menu size={16} aria-hidden="true" />
-          </button>
-          <span className="text-xs font-bold tracking-widest text-white">AEGIS</span>
-        </div>
-        <div className="sr-only" role="status" aria-live="assertive" aria-atomic="true">
-          {announcement}
-        </div>
-        <div className="max-w-7xl mx-auto px-4 py-4 md:px-6 md:py-6">
-          <Suspense fallback={<PageLoader />}>
-            <PageErrorBoundary key={currentPage}>
-              {PAGE_MAP[currentPage] ?? <DashboardOverview />}
-            </PageErrorBoundary>
-          </Suspense>
-        </div>
-      </main>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Topbar
+          onOpenNav={() => setMobileNavOpen(true)}
+          onOpenPalette={() => setPaletteOpen(true)}
+        />
+        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 overflow-y-auto">
+          <div className="sr-only" role="status" aria-live="assertive" aria-atomic="true">
+            {announcement}
+          </div>
+          <div className="mx-auto w-full max-w-[1700px] px-4 py-4 md:px-6 md:py-5">
+            <Suspense fallback={<PageLoader />}>
+              <PageErrorBoundary key={currentPage}>
+                {PAGE_MAP[currentPage] ?? <DashboardOverview />}
+              </PageErrorBoundary>
+            </Suspense>
+          </div>
+        </main>
+      </div>
+      <CommandPalette key={paletteOpen ? 'open' : 'closed'} open={paletteOpen} onOpenChange={setPaletteOpen} />
     </div>
   )
 }

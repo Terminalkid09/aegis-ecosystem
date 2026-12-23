@@ -59,7 +59,7 @@ function ApiKeysSection() {
       <div className="card p-6 bg-[hsl(var(--secondary)/0.3)]">
         <div className="flex items-center gap-3">
           <KeyRound size={20} className="text-cyan-400" />
-          <h3 className="text-lg font-bold text-white">Integrations & API Keys</h3>
+          <h3 className="text-lg font-bold text-foreground">Integrations & API Keys</h3>
         </div>
         <p className="text-sm text-[hsl(var(--muted-foreground))] mt-3">
           No provider configured, or the backend is unreachable.
@@ -73,7 +73,7 @@ function ApiKeysSection() {
       <div className="flex items-center justify-between border-b border-[hsl(var(--border))] pb-4">
         <div className="flex items-center gap-3">
           <KeyRound size={20} className="text-cyan-400" />
-          <h3 className="text-lg font-bold text-white">Integrations & API Keys</h3>
+          <h3 className="text-lg font-bold text-foreground">Integrations & API Keys</h3>
         </div>
         <button onClick={load} className="btn btn-ghost btn-sm flex items-center gap-1.5">
           <RefreshCw size={13} /> Reload
@@ -204,7 +204,7 @@ function AISection() {
       <div className="card p-6 bg-[hsl(var(--secondary)/0.3)]">
         <div className="flex items-center gap-3">
           <Sparkles size={20} className="text-cyan-400" />
-          <h3 className="text-lg font-bold text-white">AI Provider</h3>
+          <h3 className="text-lg font-bold text-foreground">AI Provider</h3>
         </div>
         <p className="text-sm text-[hsl(var(--muted-foreground))] mt-3">
           Backend unreachable: AI status unavailable.
@@ -222,7 +222,7 @@ function AISection() {
       <div className="flex items-center justify-between border-b border-[hsl(var(--border))] pb-4">
         <div className="flex items-center gap-3">
           <Sparkles size={20} className="text-cyan-400" />
-          <h3 className="text-lg font-bold text-white">AI Provider</h3>
+          <h3 className="text-lg font-bold text-foreground">AI Provider</h3>
         </div>
         <button onClick={load} className="btn btn-ghost btn-sm flex items-center gap-1.5">
           <RefreshCw size={13} /> Reload
@@ -284,7 +284,7 @@ function AISection() {
           disabled={data.current.automatic_source === 'env'}
           className="mt-0.5 h-4 w-4 accent-cyan-500" />
         <span className="text-xs text-[hsl(var(--muted-foreground))]">
-          <span className="font-semibold text-white">Automatic enrichment with a cloud provider</span>
+          <span className="font-semibold text-foreground">Automatic enrichment with a cloud provider</span>
           <br />
           When on, new alerts are summarized automatically by the selected provider — with Gemini/OpenAI the
           context (IPs, emails and tokens already anonymized before sending) leaves the network. With a local
@@ -368,7 +368,7 @@ function TelegramSection() {
       <div className="card p-6 bg-[hsl(var(--secondary)/0.3)]">
         <div className="flex items-center gap-3">
           <Send size={20} className="text-cyan-400" />
-          <h3 className="text-lg font-bold text-white">Telegram Notifications</h3>
+          <h3 className="text-lg font-bold text-foreground">Telegram Notifications</h3>
         </div>
         <p className="text-sm text-[hsl(var(--muted-foreground))] mt-3">Backend unreachable.</p>
       </div>
@@ -379,7 +379,7 @@ function TelegramSection() {
     <div className="card p-6 space-y-4 bg-[hsl(var(--secondary)/0.3)]">
       <div className="flex items-center gap-3 border-b border-[hsl(var(--border))] pb-4">
         <Send size={20} className="text-cyan-400" />
-        <h3 className="text-lg font-bold text-white">Telegram Notifications</h3>
+        <h3 className="text-lg font-bold text-foreground">Telegram Notifications</h3>
       </div>
       <p className="text-xs text-[hsl(var(--muted-foreground))]">
         Alerts at or above your chosen minimum severity, plus a periodic heartbeat,
@@ -391,7 +391,7 @@ function TelegramSection() {
       {msg && <p className="text-xs text-cyan-400">{msg}</p>}
       {draft && (
         <div className="space-y-3">
-          <label className="flex items-center gap-2 text-sm text-white cursor-pointer select-none">
+          <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer select-none">
             <input type="checkbox" className="accent-[hsl(var(--primary))] w-4 h-4"
               checked={draft.enabled}
               onChange={e => setDraft({ ...draft, enabled: e.target.checked })} />
@@ -494,7 +494,7 @@ function TrustedDevicesSection() {
       <div className="flex items-center justify-between border-b border-[hsl(var(--border))] pb-4">
         <div className="flex items-center gap-3">
           <MonitorSmartphone size={20} className="text-cyan-400" />
-          <h3 className="text-lg font-bold text-white">Trusted Devices</h3>
+          <h3 className="text-lg font-bold text-foreground">Trusted Devices</h3>
         </div>
         <button onClick={load} className="btn btn-ghost btn-sm flex items-center gap-1.5">
           <RefreshCw size={13} /> Reload
@@ -512,7 +512,7 @@ function TrustedDevicesSection() {
           {devices.map(d => (
             <div key={d.id} className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[hsl(var(--background))] border border-[hsl(var(--border))]">
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-white truncate">
+                <p className="text-sm font-semibold text-foreground truncate">
                   {d.device_label || 'Unknown device'}
                   {d.revoked && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-red-500/10 text-red-400 border border-red-500/20">revoked</span>}
                 </p>
@@ -544,7 +544,7 @@ function SettingCard({ icon: Icon, title, description, enabled, onChange, highli
           <Icon size={24} />
         </div>
         <div>
-          <h3 className="font-bold text-white text-base">{title}</h3>
+          <h3 className="font-bold text-foreground text-base">{title}</h3>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">{description}</p>
         </div>
       </div>
@@ -591,7 +591,7 @@ function AccountSection() {
     <div id="settings-account" className="card p-6 space-y-4 bg-[hsl(var(--secondary)/0.3)]">
       <div className="flex items-center gap-3 border-b border-[hsl(var(--border))] pb-4">
         <Lock size={20} className="text-cyan-400" />
-        <h3 className="text-lg font-bold text-white">Account & Password</h3>
+        <h3 className="text-lg font-bold text-foreground">Account & Password</h3>
       </div>
       <p className="text-xs text-[hsl(var(--muted-foreground))]">
         Change your own password. All other sessions and trusted devices are revoked.
@@ -668,7 +668,7 @@ export default function SettingsPage() {
   return (
     <div className="space-y-8 animate-slide-in max-w-5xl mx-auto">
       <div>
-        <h1 className="text-3xl font-bold text-white tracking-tight">Platform Settings</h1>
+        <h1 className="text-3xl font-bold text-foreground tracking-tight">Platform Settings</h1>
         <p className="text-[hsl(var(--muted-foreground))] mt-1">Configure Aegis EDR preferences and system behaviors.</p>
       </div>
 
@@ -684,7 +684,7 @@ export default function SettingsPage() {
             className={cn('px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors',
               activeSection === section.id
                 ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300'
-                : 'border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:text-white')}
+                : 'border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:text-foreground')}
           >
             {section.label}
           </button>
@@ -740,7 +740,7 @@ export default function SettingsPage() {
           <div id="settings-system" className="card p-6 space-y-6 bg-[hsl(var(--secondary)/0.3)]">
             <div className="flex items-center gap-3 border-b border-[hsl(var(--border))] pb-4">
               <Lock size={20} className="text-cyan-400" />
-              <h3 className="text-lg font-bold text-white">API Configuration</h3>
+              <h3 className="text-lg font-bold text-foreground">API Configuration</h3>
             </div>
             
             <div className="space-y-4">
@@ -771,13 +771,13 @@ export default function SettingsPage() {
           <div className="card p-6 bg-[hsl(var(--secondary)/0.3)] border-dashed">
             <div className="flex items-center gap-3 mb-4">
               <Shield size={20} className="text-emerald-400" />
-              <h3 className="text-lg font-bold text-white">System Info</h3>
+              <h3 className="text-lg font-bold text-foreground">System Info</h3>
             </div>
             
             <div className="space-y-3">
               <div className="flex justify-between items-center py-2 border-b border-[hsl(var(--border))]">
                 <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Platform Version</span>
-                <span className="font-mono text-sm font-bold text-white">
+                <span className="font-mono text-sm font-bold text-foreground">
                   {backend?.version ? `v${backend.version}` : 'backend unreachable'}
                 </span>
               </div>
@@ -787,11 +787,11 @@ export default function SettingsPage() {
               </div>
               <div className="flex justify-between items-center py-2 border-b border-[hsl(var(--border))]">
                 <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">UI Framework</span>
-                <span className="text-sm font-semibold text-white">React 19 + Vite</span>
+                <span className="text-sm font-semibold text-foreground">React 19 + Vite</span>
               </div>
               <div className="flex justify-between items-center py-2">
                 <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">State Management</span>
-                <span className="text-sm font-semibold text-white">Zustand + TanStack Query</span>
+                <span className="text-sm font-semibold text-foreground">Zustand + TanStack Query</span>
               </div>
             </div>
           </div>

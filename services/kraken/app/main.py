@@ -215,7 +215,7 @@ def _load_design_tokens() -> dict:
     for candidate in candidates:
         if candidate.is_file():
             data = json.loads(candidate.read_text(encoding="utf-8"))
-            if data.get("version") != 1:
+            if data.get("version") not in (1, 2):
                 raise RuntimeError(f"unsupported design tokens version in {candidate}")
             return data
     raise RuntimeError("design-tokens.json not found; set DESIGN_TOKENS_PATH")

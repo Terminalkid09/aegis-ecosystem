@@ -71,11 +71,11 @@ export default function DashboardOverview() {
     const high = stats?.current_high_alerts ?? 0
     const medium = stats?.current_medium_alerts ?? 0
     const unresolved = stats?.unresolved_alerts ?? 0
-    if (critical > 0) return { label: 'CRITICAL', color: 'text-red-400', glow: 'shadow-red-500/20', bg: 'from-red-950/60 to-red-900/20 border-red-800/40' }
-    if (high > 2 || unresolved > 20) return { label: 'WARNING', color: 'text-orange-400', glow: 'shadow-orange-500/20', bg: 'from-orange-950/60 to-orange-900/20 border-orange-800/40' }
-    if (high > 0 || medium > 5 || unresolved > 5) return { label: 'ELEVATED', color: 'text-yellow-400', glow: 'shadow-yellow-500/20', bg: 'from-yellow-950/60 to-yellow-900/20 border-yellow-800/40' }
-    if (unresolved > 0) return { label: 'GUARDED', color: 'text-blue-400', glow: 'shadow-blue-500/20', bg: 'from-blue-950/60 to-blue-900/20 border-blue-800/40' }
-    return { label: 'NORMAL', color: 'text-emerald-400', glow: 'shadow-emerald-500/20', bg: 'from-emerald-950/60 to-emerald-900/20 border-emerald-800/40' }
+    if (critical > 0) return { label: 'CRITICAL', color: 'severity-text-critical', accent: 'bg-[hsl(var(--severity-critical))]', bg: 'border-[hsl(var(--severity-critical)/0.35)] bg-[hsl(var(--severity-critical)/0.08)]' }
+    if (high > 2 || unresolved > 20) return { label: 'WARNING', color: 'severity-text-high', accent: 'bg-[hsl(var(--severity-high))]', bg: 'border-[hsl(var(--severity-high)/0.35)] bg-[hsl(var(--severity-high)/0.08)]' }
+    if (high > 0 || medium > 5 || unresolved > 5) return { label: 'ELEVATED', color: 'severity-text-medium', accent: 'bg-[hsl(var(--severity-medium))]', bg: 'border-[hsl(var(--severity-medium)/0.35)] bg-[hsl(var(--severity-medium)/0.08)]' }
+    if (unresolved > 0) return { label: 'GUARDED', color: 'severity-text-low', accent: 'bg-[hsl(var(--severity-low))]', bg: 'border-[hsl(var(--severity-low)/0.35)] bg-[hsl(var(--severity-low)/0.08)]' }
+    return { label: 'NORMAL', color: 'severity-text-ok', accent: 'bg-[hsl(var(--severity-ok))]', bg: 'border-[hsl(var(--severity-ok)/0.35)] bg-[hsl(var(--severity-ok)/0.08)]' }
   }, [stats])
 
   // Ogni campione con host, in ordine di tempo. Una riga senza host
@@ -231,10 +231,10 @@ export default function DashboardOverview() {
   }, [agents, incidents])
 
   const STAT_CARDS = [
-    { label: 'Total Alerts',    value: stats?.total_alerts ?? 0,            icon: AlertTriangle, gradient: 'from-red-500 to-rose-600',    page: 'alerts' as const },
-    { label: 'Unresolved',      value: stats?.unresolved_alerts ?? 0,        icon: Shield,        gradient: 'from-orange-500 to-amber-600', page: 'alerts' as const },
-    { label: 'Active Agents',   value: stats?.active_agents ?? 0,            icon: Monitor,       gradient: 'from-emerald-500 to-teal-600', page: 'agents' as const },
-    { label: 'Critical Threats',value: stats?.current_critical_alerts ?? 0,  icon: TrendingUp,    gradient: 'from-purple-500 to-violet-600', page: 'alerts' as const },
+    { label: 'Total Alerts',    value: stats?.total_alerts ?? 0,            icon: AlertTriangle, tone: 'bg-[hsl(var(--severity-low)/0.12)] text-[hsl(var(--severity-low))] border-[hsl(var(--severity-low)/0.25)]', page: 'alerts' as const },
+    { label: 'Unresolved',      value: stats?.unresolved_alerts ?? 0,        icon: Shield,        tone: 'bg-[hsl(var(--severity-medium)/0.12)] text-[hsl(var(--severity-medium))] border-[hsl(var(--severity-medium)/0.25)]', page: 'alerts' as const },
+    { label: 'Active Agents',   value: stats?.active_agents ?? 0,            icon: Monitor,       tone: 'bg-[hsl(var(--severity-ok)/0.12)] text-[hsl(var(--severity-ok))] border-[hsl(var(--severity-ok)/0.25)]', page: 'agents' as const },
+    { label: 'Critical Threats',value: stats?.current_critical_alerts ?? 0,  icon: TrendingUp,    tone: 'bg-[hsl(var(--severity-critical)/0.12)] text-[hsl(var(--severity-critical))] border-[hsl(var(--severity-critical)/0.25)]', page: 'alerts' as const },
   ]
   const { containerRef: statsRef, getItemProps: statItemProps } = useRovingList<HTMLDivElement>({
     count: STAT_CARDS.length,
@@ -249,8 +249,9 @@ export default function DashboardOverview() {
       {/* Header */}
       <div className="flex items-end justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white">Security Dashboard</h1>
-          <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">Real-time threat monitoring</p>
+          <p className="eyebrow">Overview</p>
+          <h1 className="page-title mt-1">Security Dashboard</h1>
+          <p className="page-subtitle mt-1">Real-time threat monitoring</p>
         </div>
         {liveStats && (
           <div className="flex items-center gap-1.5 text-xs text-emerald-400 bg-emerald-400/10 border border-emerald-400/20 px-2.5 py-1 rounded-full">
@@ -261,20 +262,26 @@ export default function DashboardOverview() {
       </div>
 
       {/* Threat Level */}
-      <div className={cn('rounded-xl border bg-gradient-to-br p-6 shadow-lg', threatLevel.bg, threatLevel.glow)}>
-        <div className="flex items-center justify-between">
+      <div className={cn('relative overflow-hidden rounded-xl border p-5 shadow-elevation-raised', threatLevel.bg)}>
+        <div className={cn('absolute inset-y-0 left-0 w-1', threatLevel.accent)} aria-hidden="true" />
+        <div className="flex items-center justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-white/50 mb-2">Threat Level</p>
-            <p className={cn('text-5xl font-black tracking-tight', threatLevel.color)}>{threatLevel.label}</p>
+            <p className="eyebrow mb-1.5">Threat Level</p>
+            <p className={cn('text-4xl font-black tracking-tight sm:text-5xl', threatLevel.color)}>{threatLevel.label}</p>
+            <p className="mt-2 text-xs text-[hsl(var(--muted-foreground))]">
+              Current posture derived from open detections and unresolved alerts.
+            </p>
           </div>
-          <AlertTriangle className={cn('opacity-15', threatLevel.color)} size={72} strokeWidth={1.5} />
+          <div className={cn('hidden h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card)/0.6)] sm:flex', threatLevel.color)}>
+            <AlertTriangle size={30} strokeWidth={1.6} aria-hidden="true" />
+          </div>
         </div>
       </div>
 
       {/* Stat Cards */}
       <p className="text-[11px] text-[hsl(var(--muted-foreground))]">←/→ select a posture card · Enter opens the underlying screen</p>
       <div ref={statsRef} data-testid="dashboard-stats" className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-        {STAT_CARDS.map(({ label, value, icon: Icon, gradient }, index) => (
+        {STAT_CARDS.map(({ label, value, icon: Icon, tone }, index) => (
           <button
             key={label}
             type="button"
@@ -282,13 +289,13 @@ export default function DashboardOverview() {
             onClick={() => setCurrentPage(STAT_CARDS[index].page)}
             className="card p-5 text-left hover:border-[hsl(var(--primary)/0.3)] transition-all duration-200 group cursor-pointer"
           >
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs font-medium uppercase tracking-wider text-[hsl(var(--muted-foreground))] mb-2">{label}</p>
-                <p className="text-4xl font-bold text-white">{value}</p>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[hsl(var(--muted-foreground))]">{label}</p>
+                <p className="text-3xl font-bold tabular-nums tracking-tight text-foreground">{value}</p>
               </div>
-              <div className={cn('p-2.5 rounded-lg bg-gradient-to-br opacity-80 group-hover:opacity-100 transition-opacity', gradient)}>
-                <Icon size={20} className="text-white" />
+              <div className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border', tone)}>
+                <Icon size={17} aria-hidden="true" />
               </div>
             </div>
           </button>
@@ -299,11 +306,11 @@ export default function DashboardOverview() {
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <div className="card p-3">
           <p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Online / Stale / Offline</p>
-          <p className="text-sm font-mono text-white mt-1">{stats?.active_agents ?? 0} / {stats?.stale_agents ?? 0} / {stats?.offline_agents ?? 0}</p>
+          <p className="text-sm font-mono text-foreground mt-1">{stats?.active_agents ?? 0} / {stats?.stale_agents ?? 0} / {stats?.offline_agents ?? 0}</p>
         </div>
         <div className="card p-3">
           <p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Events lost (gaps)</p>
-          <p className="text-sm font-mono text-white mt-1">{eventsLost} · dup {stats?.events_duplicated ?? 0}</p>
+          <p className="text-sm font-mono text-foreground mt-1">{eventsLost} · dup {stats?.events_duplicated ?? 0}</p>
         </div>
         <div className="card p-3">
           <p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Sensors degraded</p>
@@ -311,11 +318,11 @@ export default function DashboardOverview() {
         </div>
         <div className="card p-3">
           <p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Incidents open</p>
-          <p className="text-sm font-mono text-white mt-1">{(incidents as any[]).filter((i: any) => i.status === 'open' || i.status === 'investigating').length}</p>
+          <p className="text-sm font-mono text-foreground mt-1">{(incidents as any[]).filter((i: any) => i.status === 'open' || i.status === 'investigating').length}</p>
         </div>
         <div className="card p-3">
           <p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]" title="Indice operativo per tipologia: offline/isolato 3, stale 1, incidente aperto 5/3/1 secondo la gravita'">Risk by group</p>
-          <div className="text-xs font-mono text-white mt-1 space-y-0.5">
+          <div className="text-xs font-mono text-foreground mt-1 space-y-0.5">
             {riskByGroup.length === 0 ? <span className="text-[hsl(var(--muted-foreground))]">—</span> : riskByGroup.map(([s, v]) => (
               <div key={s} className="flex justify-between"><span>{s}</span><span className={cn(v > 5 ? 'text-red-400' : v > 2 ? 'text-yellow-400' : 'text-emerald-400')}>{v}</span></div>
             ))}
@@ -349,7 +356,7 @@ export default function DashboardOverview() {
       <div className="card p-6">
         <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
           <div>
-            <h3 className="font-semibold text-white">Host Telemetry — agents</h3>
+            <h3 className="section-title text-base">Host Telemetry — agents</h3>
             <p className="text-[10px] text-[hsl(var(--muted-foreground))] mt-0.5">
               {chartData.length} samples · one every ~12s
               {chartHost === 'all' && hosts.length > 0 && ` · averaged across ${hosts.length} host${hosts.length > 1 ? 's' : ''}`}
@@ -373,7 +380,7 @@ export default function DashboardOverview() {
               <select
                 value={chartHost}
                 onChange={e => { setChartHost(e.target.value); setZoomRange(null) }}
-                className="bg-[hsl(var(--secondary))] border border-[hsl(var(--border))] rounded-md text-xs text-white px-2 py-1.5 outline-none focus:border-[hsl(var(--primary)/0.5)] max-w-[200px]"
+                className="bg-[hsl(var(--secondary))] border border-[hsl(var(--border))] rounded-md text-xs text-foreground px-2 py-1.5 outline-none focus:border-[hsl(var(--primary)/0.5)] max-w-[200px]"
               >
                 <option value="all">All hosts ({hosts.length})</option>
                 {hosts.map(h => <option key={h} value={h}>{h}</option>)}
@@ -385,15 +392,15 @@ export default function DashboardOverview() {
                   key={l}
                   onClick={() => { setChartWindow(v); setZoomRange(null) }}
                   className={cn('px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide transition-colors',
-                    chartWindow === v ? 'bg-[hsl(var(--primary)/0.2)] text-[hsl(var(--primary))]' : 'text-[hsl(var(--muted-foreground))] hover:text-white hover:bg-[hsl(var(--secondary))]')}
+                    chartWindow === v ? 'bg-[hsl(var(--primary)/0.2)] text-[hsl(var(--primary))]' : 'text-[hsl(var(--muted-foreground))] hover:text-foreground hover:bg-[hsl(var(--secondary))]')}
                 >
                   {l}
                 </button>
               ))}
             </div>
             <div className="flex items-center gap-4 text-xs text-[hsl(var(--muted-foreground))]">
-              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-cyan-400 inline-block" />CPU</span>
-              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-purple-400 inline-block" />RAM</span>
+              <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-2 rounded-full bg-[hsl(var(--chart-cpu))]" />CPU</span>
+              <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-2 rounded-full bg-[hsl(var(--chart-ram))]" />RAM</span>
             </div>
           </div>
         </div>
@@ -454,7 +461,7 @@ export default function DashboardOverview() {
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         {/* Live Telemetry */}
         <div className="card p-6">
-          <h3 className="font-semibold text-white mb-4 flex items-center gap-2">
+          <h3 className="section-title mb-3 flex items-center gap-2 text-[14px]">
             <Cpu size={15} className="text-cyan-400" /> Live Telemetry
           </h3>
           <div className="space-y-2 max-h-72 overflow-y-auto">
@@ -462,7 +469,7 @@ export default function DashboardOverview() {
               <div key={row.id ?? i} className="flex items-center gap-3 p-2.5 rounded-lg bg-[hsl(var(--secondary))] border border-[hsl(var(--border))]">
                 <Monitor size={12} className="text-[hsl(var(--muted-foreground))] shrink-0" />
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs font-semibold text-white truncate">{row.hostname || row.agent_id}</p>
+                  <p className="text-xs font-semibold text-foreground truncate">{row.hostname || row.agent_id}</p>
                   <p className="text-[10px] text-[hsl(var(--muted-foreground))] uppercase">{row.agent_type || 'agent'}</p>
                 </div>
                 <div className="flex items-center gap-2 text-xs shrink-0">
@@ -480,7 +487,7 @@ export default function DashboardOverview() {
 
         {/* Activity Stream */}
         <div className="card p-6">
-          <h3 className="font-semibold text-white mb-4 flex items-center gap-2">
+          <h3 className="section-title mb-3 flex items-center gap-2 text-[14px]">
             <Activity size={15} className="text-purple-400" /> Activity Stream
           </h3>
           <div className="space-y-2 max-h-72 overflow-y-auto">
@@ -488,7 +495,7 @@ export default function DashboardOverview() {
               <div key={`${item.type}-${item.timestamp}-${index}`} className="flex items-start gap-3 p-2.5 rounded-lg bg-[hsl(var(--secondary))] border border-[hsl(var(--border))]">
                 <div className={cn('mt-1 w-2 h-2 rounded-full shrink-0', item.type === 'alert' ? 'bg-red-400 animate-pulse' : 'bg-emerald-400')} />
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs text-white">{item.summary}</p>
+                  <p className="text-xs text-foreground">{item.summary}</p>
                   <p className="text-[10px] text-[hsl(var(--muted-foreground))] mt-0.5">
                     {item.hostname || item.agent_id} · {timeAgo(item.timestamp)}
                   </p>

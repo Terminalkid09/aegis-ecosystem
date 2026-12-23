@@ -316,7 +316,7 @@ export default function AlertsTable() {
       {/* Header */}
       <div className="flex items-end justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <AlertTriangle size={20} className="text-red-400" /> Alerts
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">{filtered.length} matching alerts</p>
@@ -355,7 +355,7 @@ export default function AlertsTable() {
       {isError && (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-xs text-red-300">
           <span>Alerts could not be loaded. Your existing view is still available.</span>
-          <button onClick={() => refetch()} className="text-white underline underline-offset-2">Retry</button>
+          <button onClick={() => refetch()} className="text-foreground underline underline-offset-2">Retry</button>
         </div>
       )}
       {(resolveMut.isError || resolveAllMut.isError) && (
@@ -579,7 +579,7 @@ export default function AlertsTable() {
                       ].map(([k, v]) => (
                         <div key={String(k)}>
                           <p className="text-[hsl(var(--muted-foreground))] uppercase tracking-wider mb-0.5">{k}</p>
-                          <p className="text-white font-mono break-all">{String(v)}</p>
+                          <p className="text-foreground font-mono break-all">{String(v)}</p>
                         </div>
                       ))}
                     </div>
@@ -596,7 +596,7 @@ export default function AlertsTable() {
                             {rows.map(([k, v]) => (
                               <div key={k} className="bg-[hsl(var(--background))] rounded p-2">
                                 <p className="text-[hsl(var(--muted-foreground))] text-[10px] uppercase tracking-wider mb-0.5">{k}</p>
-                                <p className="text-white font-mono text-xs break-all">{v}</p>
+                                <p className="text-foreground font-mono text-xs break-all">{v}</p>
                               </div>
                             ))}
                           </div>
@@ -605,7 +605,7 @@ export default function AlertsTable() {
                     })()}
                     <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]">
                       <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Description</p>
-                      <p className="text-white text-xs">{alertDisplayDescription(alert)}</p>
+                      <p className="text-foreground text-xs">{alertDisplayDescription(alert)}</p>
                     </div>
                   </div>
                 )}

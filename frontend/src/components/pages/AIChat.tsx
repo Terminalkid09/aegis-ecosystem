@@ -146,10 +146,10 @@ export default function AIChat() {
   }
 
   return (
-    <div className="h-[calc(100vh-120px)] flex flex-col gap-6 animate-slide-in">
+    <div className="flex h-[calc(100vh-150px)] min-h-[420px] flex-col gap-5 animate-slide-in">
       <div className="flex justify-between items-end shrink-0">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
+          <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
             <Bot className="text-purple-400" /> AI Security Analyst
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">Read-only Aegis and ingested Kraken context, with citations</p>
@@ -185,7 +185,7 @@ export default function AIChat() {
             <span className="flex items-center gap-2 rounded-full border border-purple-500/30 bg-purple-500/10 px-2.5 py-1 text-purple-200" data-testid="ai-time-context">
               <CalendarClock size={13} aria-hidden="true" />
               Time window ending {new Date(timeMachineAt).toLocaleString()} · previous {timeMachineMinutes}m
-              <button type="button" onClick={clearTimeMachineContext} className="underline hover:text-white">
+              <button type="button" onClick={clearTimeMachineContext} className="underline hover:text-foreground">
                 Clear
               </button>
             </span>
@@ -226,7 +226,7 @@ export default function AIChat() {
             {threadsLoading && <div className="text-xs text-[hsl(var(--muted-foreground))] italic p-2">Loading investigations…</div>}
             {threadsError && <div className="text-xs text-red-400 p-2">Investigations unavailable.</div>}
             {threads.map((thread: { id: number; title?: string }, i: number) => (
-              <div key={thread.id} className={cn('group flex items-center rounded-lg border transition-all', activeThreadId === thread.id ? 'bg-[hsl(var(--primary)/0.1)] border-[hsl(var(--primary)/0.3)] text-white' : 'bg-[hsl(var(--secondary))] border-transparent hover:border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:text-white')}>
+              <div key={thread.id} className={cn('group flex items-center rounded-lg border transition-all', activeThreadId === thread.id ? 'bg-[hsl(var(--primary)/0.1)] border-[hsl(var(--primary)/0.3)] text-foreground' : 'bg-[hsl(var(--secondary))] border-transparent hover:border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:text-foreground')}>
                 <button
                   type="button"
                   {...threadItemProps(i)}
@@ -252,7 +252,7 @@ export default function AIChat() {
               <div key={i} className={cn('flex', m.role === 'user' ? 'justify-end' : 'justify-start')}>
                 <div className={cn('max-w-[85%] flex gap-4', m.role === 'user' ? 'flex-row-reverse' : '')}>
                   
-                  <div className={cn('w-8 h-8 rounded-xl flex items-center justify-center shrink-0 shadow-lg', m.role === 'user' ? 'bg-cyan-600 text-white' : m.role === 'ai' || m.role === 'system' ? 'bg-purple-600 text-white' : 'bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))]')}>
+                  <div className={cn('w-8 h-8 rounded-xl flex items-center justify-center shrink-0 shadow-lg', m.role === 'user' ? 'bg-cyan-600 text-foreground' : m.role === 'ai' || m.role === 'system' ? 'bg-purple-600 text-foreground' : 'bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))]')}>
                     {m.role === 'user' ? <User size={16} /> : <Bot size={16} />}
                   </div>
                   
@@ -302,7 +302,7 @@ export default function AIChat() {
             {chatMut.isPending && (
               <div className="flex justify-start">
                 <div className="flex gap-4 max-w-[85%]">
-                  <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 shadow-lg bg-purple-600 text-white">
+                  <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 shadow-lg bg-purple-600 text-foreground">
                     <Bot size={16} />
                   </div>
                   <div className="p-4 rounded-2xl rounded-tl-none bg-[hsl(var(--secondary))] border border-[hsl(var(--border))] shadow-sm flex items-center gap-3">

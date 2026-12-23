@@ -101,7 +101,7 @@ export default function Search() {
     <div className="space-y-6 animate-slide-in">
       <div className="flex justify-between items-end shrink-0">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
+          <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
             <SearchCode className="text-emerald-400" /> Log Search
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
@@ -181,7 +181,7 @@ export default function Search() {
         </div>
 
         <div className="flex items-center gap-4 text-xs text-[hsl(var(--muted-foreground))]">
-          <span><span className="text-white font-semibold">{total.toLocaleString()}</span> events found</span>
+          <span><span className="text-foreground font-semibold">{total.toLocaleString()}</span> events found</span>
           {stats && <>
             <span className="flex items-center gap-1"><Database size={12} /> {Object.keys(stats.by_source_type || {}).length} source types</span>
             <span className="flex items-center gap-1"><Activity size={12} /> {stats.events_per_second} eps ({hours}h)</span>
@@ -238,7 +238,7 @@ No events match the filters. Try widening the time window.
                             {ev.severity || 'INFO'}
                           </span>
                         </td>
-                        <td className="p-3 text-white text-xs font-mono whitespace-nowrap">{ev.source || '—'}</td>
+                        <td className="p-3 text-foreground text-xs font-mono whitespace-nowrap">{ev.source || '—'}</td>
                         <td className="p-3 text-xs text-[hsl(var(--muted-foreground))] whitespace-nowrap">
                           {ev.hostname || '—'}{ev.user ? ` · ${ev.user}` : ''}
                         </td>

@@ -112,7 +112,7 @@ export default function SentinelX() {
   return (
     <div className="space-y-8 animate-slide-in">
       <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
+        <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
           <Globe className="text-purple-400" /> SentinelX Intelligence
         </h1>
         <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">Automatic enrichment, verdicts and draft network policy proposals — plus manual OSINT lookup</p>
@@ -126,19 +126,19 @@ export default function SentinelX() {
             <span className="text-[10px] font-bold px-2 py-0.5 rounded border bg-purple-500/10 text-purple-300 border-purple-500/30">ACTIVE</span>
           </div>
           <p className="text-xs text-[hsl(var(--muted-foreground))]">
-            Alerts and NETWORK_FLOW events are enriched automatically from structured evidence and OSINT cache/providers. Malicious verdicts create SentinelX alerts and propose firewall/DNS rules that stay in <span className="font-mono text-white">proposed</span> until an admin approves them.
+            Alerts and NETWORK_FLOW events are enriched automatically from structured evidence and OSINT cache/providers. Malicious verdicts create SentinelX alerts and propose firewall/DNS rules that stay in <span className="font-mono text-foreground">proposed</span> until an admin approves them.
           </p>
           <div className="grid grid-cols-3 gap-2 text-center">
             <div className="bg-[hsl(var(--secondary))] rounded-lg p-2 border border-[hsl(var(--border))]">
-              <div className="text-lg font-black text-white">{enabledCount}/{sxRules.length}</div>
+              <div className="text-lg font-black text-foreground">{enabledCount}/{sxRules.length}</div>
               <div className="text-[9px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Rules on</div>
             </div>
             <div className="bg-[hsl(var(--secondary))] rounded-lg p-2 border border-[hsl(var(--border))]">
-              <div className="text-lg font-black text-white">{sxVerdicts.length}</div>
+              <div className="text-lg font-black text-foreground">{sxVerdicts.length}</div>
               <div className="text-[9px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Verdicts</div>
             </div>
             <div className="bg-[hsl(var(--secondary))] rounded-lg p-2 border border-[hsl(var(--border))]">
-              <div className="text-lg font-black text-white">{openProposals}</div>
+              <div className="text-lg font-black text-foreground">{openProposals}</div>
               <div className="text-[9px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Open proposals</div>
             </div>
           </div>
@@ -150,7 +150,7 @@ export default function SentinelX() {
           {providerEntries.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">Loading provider status…</p>}
           {providerEntries.map(([name, configured]) => (
             <div key={name} className="flex items-center justify-between bg-[hsl(var(--secondary))] rounded-lg p-2.5 border border-[hsl(var(--border))]">
-              <span className="text-xs font-mono text-white uppercase">{name}</span>
+              <span className="text-xs font-mono text-foreground uppercase">{name}</span>
               <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${configured ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' : 'bg-[hsl(var(--background))] text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))]'}`}>
                 {configured ? 'CONFIGURED' : 'NOT CONFIGURED'}
               </span>
@@ -170,7 +170,7 @@ export default function SentinelX() {
               <div key={rule.id} className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-2.5 space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-white truncate">{rule.name}</div>
+                    <div className="text-xs font-bold text-foreground truncate">{rule.name}</div>
                     <div className="text-[10px] font-mono text-[hsl(var(--muted-foreground))]">{rule.id} · {rule.kind} · {rule.match_label} ≥ {rule.min_confidence}%</div>
                   </div>
                   <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${severityClass(rule.severity)}`}>{rule.severity}</span>
@@ -214,7 +214,7 @@ export default function SentinelX() {
             {(sxVerdicts as SentinelXVerdict[]).map((v) => (
               <div key={v.id} className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-2.5 space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-white truncate">{v.description}</span>
+                  <span className="text-xs font-bold text-foreground truncate">{v.description}</span>
                   <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${severityClass(v.severity)}`}>{v.severity}</span>
                 </div>
                 <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[hsl(var(--muted-foreground))] font-mono">
@@ -235,7 +235,7 @@ export default function SentinelX() {
             {(sxProposals as SentinelXProposal[]).map((p) => (
               <div key={p.id} data-testid={`sentinel-proposal-${p.id}`} className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-mono text-white truncate">{p.provider} · {p.action} · {p.value}</span>
+                  <span className="text-xs font-mono text-foreground truncate">{p.provider} · {p.action} · {p.value}</span>
                   <span className="text-[9px] font-bold px-1.5 py-0.5 rounded border bg-blue-500/10 text-blue-300 border-blue-500/30 uppercase shrink-0">{p.state}</span>
                 </div>
                 <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[hsl(var(--muted-foreground))] font-mono">
@@ -249,7 +249,7 @@ export default function SentinelX() {
                   <button
                     type="button"
                     onClick={() => setCurrentPage(p.provider === 'dns_sinkhole' ? 'dns' : 'firewall')}
-                    className="text-[10px] font-bold px-2 py-1 rounded border border-[hsl(var(--border))] text-white hover:bg-[hsl(var(--background))] shrink-0"
+                    className="text-[10px] font-bold px-2 py-1 rounded border border-[hsl(var(--border))] text-foreground hover:bg-[hsl(var(--background))] shrink-0"
                   >
                     Open {p.provider === 'dns_sinkhole' ? 'DNS' : 'Firewall'}
                   </button>
@@ -271,12 +271,12 @@ export default function SentinelX() {
                 <button
                   type="button"
                   onClick={() => setScanType('ip')}
-                  className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all ${scanType === 'ip' ? 'bg-[hsl(var(--card))] text-white shadow' : 'text-[hsl(var(--muted-foreground))] hover:text-white'}`}
+                  className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all ${scanType === 'ip' ? 'bg-[hsl(var(--card))] text-foreground shadow' : 'text-[hsl(var(--muted-foreground))] hover:text-foreground'}`}
                 >IP</button>
                 <button
                   type="button"
                   onClick={() => setScanType('domain')}
-                  className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all ${scanType === 'domain' ? 'bg-[hsl(var(--card))] text-white shadow' : 'text-[hsl(var(--muted-foreground))] hover:text-white'}`}
+                  className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all ${scanType === 'domain' ? 'bg-[hsl(var(--card))] text-foreground shadow' : 'text-[hsl(var(--muted-foreground))] hover:text-foreground'}`}
                 >DOMAIN</button>
               </div>
               <div className="relative">
@@ -295,7 +295,7 @@ export default function SentinelX() {
               <button
                 type="submit"
                 disabled={scanMut.isPending}
-                className="btn btn-primary w-full bg-purple-600 hover:bg-purple-500 border-purple-500 shadow-purple-500/20 py-2.5 justify-center text-white font-bold"
+                className="btn btn-primary w-full bg-purple-600 hover:bg-purple-500 border-purple-500 shadow-purple-500/20 py-2.5 justify-center text-foreground font-bold"
               >
                 {scanMut.isPending ? (
                   <span className="flex items-center gap-2">
@@ -328,7 +328,7 @@ export default function SentinelX() {
                   onClick={() => { setTarget(String(h.query ?? '')); setScanType(h.source === 'domain' ? 'domain' : 'ip') }}
                   className="w-full text-left flex items-center justify-between p-2 rounded-lg hover:bg-[hsl(var(--secondary))] transition-colors cursor-pointer border border-transparent hover:border-[hsl(var(--border))]"
                 >
-                  <span className="text-xs font-mono text-white truncate pr-2">{h.query}</span>
+                  <span className="text-xs font-mono text-foreground truncate pr-2">{h.query}</span>
                   <span className="text-[9px] bg-[hsl(var(--background))] border border-[hsl(var(--border))] px-1.5 py-0.5 rounded text-[hsl(var(--muted-foreground))] uppercase font-bold shrink-0">{h.source}</span>
                 </button>
               ))}
@@ -377,7 +377,7 @@ export default function SentinelX() {
                     </span>
                   </div>
                   <div className="text-center py-6">
-                    <div className="text-6xl font-black text-white mb-2">
+                    <div className="text-6xl font-black text-foreground mb-2">
                       {result.sources?.abuseipdb?.abuseConfidenceScore || 0}<span className="text-2xl text-[hsl(var(--muted-foreground))]">%</span>
                     </div>
                     <p className="text-[10px] text-[hsl(var(--muted-foreground))] uppercase font-bold tracking-[0.2em]">Malicious Confidence Score</p>
@@ -385,11 +385,11 @@ export default function SentinelX() {
                   <div className="grid grid-cols-2 gap-4 mt-6 pt-4 border-t border-[hsl(var(--border))]">
                     <div className="bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
                       <div className="text-[9px] font-bold text-[hsl(var(--muted-foreground))] uppercase mb-1">Country</div>
-                      <div className="text-sm font-bold text-white flex items-center gap-1.5"><MapPin size={12}/> {result.sources?.shodan?.country || 'N/A'}</div>
+                      <div className="text-sm font-bold text-foreground flex items-center gap-1.5"><MapPin size={12}/> {result.sources?.shodan?.country || 'N/A'}</div>
                     </div>
                     <div className="bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
                       <div className="text-[9px] font-bold text-[hsl(var(--muted-foreground))] uppercase mb-1">Total Reports</div>
-                      <div className="text-sm font-bold text-white">{result.sources?.abuseipdb?.totalReports || 0}</div>
+                      <div className="text-sm font-bold text-foreground">{result.sources?.abuseipdb?.totalReports || 0}</div>
                     </div>
                   </div>
                 </div>
@@ -405,11 +405,11 @@ export default function SentinelX() {
                   <div className="space-y-4">
                     <div className="flex justify-between items-center bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
                       <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase">ISP / Org</span>
-                      <span className="text-sm font-bold text-white">{result.sources?.shodan?.isp || 'Unknown'}</span>
+                      <span className="text-sm font-bold text-foreground">{result.sources?.shodan?.isp || 'Unknown'}</span>
                     </div>
                     <div className="flex justify-between items-center bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
                       <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase">OS</span>
-                      <span className="text-sm font-bold text-white">{result.sources?.shodan?.os || 'Unknown'}</span>
+                      <span className="text-sm font-bold text-foreground">{result.sources?.shodan?.os || 'Unknown'}</span>
                     </div>
                     <div className="flex justify-between items-center bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
                       <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase shrink-0">Open Ports</span>
@@ -448,7 +448,7 @@ export default function SentinelX() {
                       <div className="text-[10px] font-bold text-emerald-400/80 uppercase tracking-widest">Harmless</div>
                     </div>
                     <div className="text-center p-4 rounded-xl bg-[hsl(var(--secondary))] border border-[hsl(var(--border))]">
-                      <div className="text-3xl font-black text-white mb-1">{result.sources?.virustotal?.undetected || 0}</div>
+                      <div className="text-3xl font-black text-foreground mb-1">{result.sources?.virustotal?.undetected || 0}</div>
                       <div className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Undetected</div>
                     </div>
                   </div>
@@ -465,7 +465,7 @@ export default function SentinelX() {
                     {result.sources?.virustotal?.as_owner && (
                       <div className="flex justify-between items-center bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
                         <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase">AS Owner</span>
-                        <span className="text-sm font-bold text-white truncate ml-4" title={result.sources.virustotal.as_owner}>{result.sources.virustotal.as_owner}</span>
+                        <span className="text-sm font-bold text-foreground truncate ml-4" title={result.sources.virustotal.as_owner}>{result.sources.virustotal.as_owner}</span>
                       </div>
                     )}
                   </div>

@@ -102,7 +102,7 @@ export default function OcsfExport() {
     <div data-testid="ocsf-page" className="space-y-6 animate-slide-in">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
+          <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
             <FileText className="text-cyan-400" /> OCSF Export
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
@@ -133,7 +133,7 @@ export default function OcsfExport() {
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <div className="card p-5 space-y-4" data-testid="ocsf-schema">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+            <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
               <ShieldCheck size={15} className="text-cyan-400" /> Schema mapping
             </h2>
             <span className="text-[10px] font-mono text-cyan-400">
@@ -147,13 +147,13 @@ export default function OcsfExport() {
           ) : (
             <>
               <p className="text-xs text-slate-300">
-                Product: <span className="text-white">{productLabel || 'Aegis'}</span>
+                Product: <span className="text-foreground">{productLabel || 'Aegis'}</span>
               </p>
               <div className="space-y-2">
                 {(schema?.mappings ?? []).map((mapping, index) => (
                   <div key={`${mapping.target_class_uid}-${index}`} className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-3 space-y-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-white">
+                      <span className="text-xs font-semibold text-foreground">
                         {mapping.target_class_name}{' '}
                         <span className="font-mono text-cyan-400">({mapping.target_class_uid})</span>
                       </span>
@@ -187,7 +187,7 @@ export default function OcsfExport() {
 
         <div className="xl:col-span-2 card p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+            <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
               <FileText size={15} className="text-cyan-400" /> Export controls
             </h2>
             <span className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
@@ -280,7 +280,7 @@ export default function OcsfExport() {
 
       <div className="card overflow-hidden">
         <div className="px-4 py-3 border-b border-[hsl(var(--border))] flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-white flex items-center gap-2">
+          <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
             <FileText size={15} className="text-cyan-400" /> Event preview
             <span className="text-xs font-normal text-[hsl(var(--muted-foreground))]">({previewEvents.length})</span>
           </h2>
