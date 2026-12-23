@@ -64,12 +64,13 @@ sensor process is needed.
 | FTP | `pyftpdlib` | Real login, PASV, LIST/RETR/STOR/DELE/MKD, decoy filesystem, upload SHA-256. |
 | Telnet | asyncio + sandbox | Ubuntu-style login and interactive shell; same fallback shell as SSH. |
 | SMB | `impacket` | SMB2 share, authentication, list/read/write and NetNTLMv2 capture. Relay/signing attacks are not implemented by design. `KRAKEN_SMB_ENGINE=raw` keeps the old negotiation-only probe. |
-| RDP | `xrdp` + XFCE | Real RDP session with `administrator`, `admin` and `kraken` decoy accounts. xrdp auth logs are container logs, not yet Aegis-ingested. |
+| RDP | `xrdp` + XFCE | Real RDP session with `administrator`, `admin` and `kraken` decoy accounts. `rdp/log_shipper.py` (started by `rdp/entrypoint.sh`) parses auth/xrdp logs and posts bounded events to Kraken's internal ingest endpoint; the shipper is unit-tested, end-to-end collection from a live RDP client is not yet in the evidence set. |
 
 The SMB and RDP statements are deliberately narrower than “full enterprise
-protocol implementation”: there is no SMB relay, no RDP credential relay and no
-xrdp log shipper in this branch. The lab/telemetry gaps are tracked in
-`docs/ROADMAP_LIVE_VALIDATION.md`.
+protocol implementation”: there is no SMB relay and no RDP credential relay.
+The xrdp log shipper exists in `rdp/log_shipper.py` and is started by
+`rdp/entrypoint.sh`; end-to-end xrdp telemetry from a live RDP client is still a
+live-lab gap tracked in `docs/ROADMAP_LIVE_VALIDATION.md`.
 
 ## Exposure model
 
