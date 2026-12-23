@@ -621,11 +621,16 @@ runs:
 - **tag releases** (`v*`): job `release_assets` waits for the release created by
   `ci.yml`, checks that the tag matches the built version and attaches the
   packaged artifacts with their `.sha256` sidecars, never overwriting an asset
-  that already exists. Test-signed server MSIs (the CI default) are skipped with
-  a warning: a public release requires the production signing path, so until the
-  server MSI is built with the operator certificate, no MSI is attached and
-  `aegisctl update` on Windows fails closed with a 404 rather than installing a test
-  certificate. `ci.yml` remains the only job that creates the release.
+  that already exists. It downloads only production-signed artifacts:
+  `production_linux_server` builds the three server `.deb` packages with
+  `SIGNING_MODE=production`, verifies their detached `.asc` signatures and
+  `mode: production` sidecars, and exports `aegis-release-signing-key.asc`.
+  The release job rejects any `.deb` or MSI whose sidecar is not `production`
+  and attaches the production public key. Test-signed server MSIs (the CI
+  default) and the self-signed `aegis-server-packages` artifact are not
+  attached. `ci.yml` remains the only job that creates the release. Offline
+  variants are not built by the tag jobs; they are an operator build with the
+  real OCI archive.
 - **pilot tag releases** (`v*`) with the repository variable
   `PILOT_SIGNED_PACKAGES=true` and `PRODUCTION_SIGNING` unset: job
   `pilot_release_assets` attaches the test-signed MSI and the self-signed deb,
@@ -638,7 +643,9 @@ runs:
 
 `workflow_dispatch` with `production_signing=true` runs optional jobs that
 consume the operator's repository secrets (`AEGIS_WINDOWS_PFX_BASE64`,
-`AEGIS_MSI_PFX_PASSWORD`, `AEGIS_GPG_PRIVATE_KEY`, `AEGIS_GPG_KEY_ID`). These
+`AEGIS_MSI_PFX_PASSWORD`, `AEGIS_GPG_PRIVATE_KEY`, `AEGIS_GPG_KEY_ID`).
+`production_linux_server` builds the production server `.deb` set, and
+`production_windows_server` builds the three production server MSIs. These
 secrets are only the CI convenience path; the scripts accept the same
 certificate/key files directly for self-hosted or offline builds.
 

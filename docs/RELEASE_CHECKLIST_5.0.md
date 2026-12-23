@@ -90,6 +90,10 @@ checkout of the tagged commit.
       free pilot release must contain it and every package mode must say
       `self-signed`/`test`/`unsigned` (never relabelled `production`) with the
       pilot public key and `*-pilot-signing.cer` attached.
+- [ ] Production Linux server debs come from `production_linux_server`; the
+      release contains `aegis-release-signing-key.asc` and every `.deb` sidecar
+      says `mode: production` (no self-signed `aegis-server-packages` deb or
+      pilot key attached to a production release).
 
 ## 4. Post-publication verification (last gate before announcing)
 

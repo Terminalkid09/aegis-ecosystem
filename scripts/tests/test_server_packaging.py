@@ -530,3 +530,63 @@ def test_cli_parity_offline_docs_and_ci_contract() -> None:
     assert "offline deb variants contract PASS" in workflow
     assert "Verify offline MSI variant (fixture contract)" in workflow
     assert "offline MSI variant contract PASS" in workflow
+
+
+def test_production_server_deb_signing_is_wired_into_release() -> None:
+    import yaml
+
+    workflow_text = _text(".github/workflows/packaging.yml")
+    workflow = yaml.safe_load(workflow_text)
+    jobs = workflow["jobs"]
+
+    job = jobs["production_linux_server"]
+    assert job["environment"] == "production-signing"
+    runs = "\n".join(str(step.get("run", "")) for step in job["steps"])
+    assert "scripts/signing_preflight.py --profile linux" in runs
+    assert "SIGNING_MODE=production" in runs
+    assert "build-server-deb.sh" in runs
+    assert "gpg --batch --import" in runs
+    assert "expected production signing" in runs
+    assert ".signing.json" in runs
+    upload = next(
+        step for step in job["steps"]
+        if str(step.get("uses", "")).startswith("actions/upload-artifact")
+    )
+    assert upload["with"]["name"] == "aegis-server-debs-production"
+    upload_paths = str(upload["with"]["path"])
+    for name in (
+        "dist/aegis_5.0.0_amd64.deb*",
+        "dist/kraken_5.0.0_amd64.deb*",
+        "dist/aegis-suite_5.0.0_all.deb*",
+        "dist/aegis-suite-5.0.0.tar.gz*",
+        "dist/aegis-cape-5.0.0.tar.gz*",
+        "dist/aegis-release-signing-key.asc",
+    ):
+        assert name in upload_paths, name
+
+    release = jobs["release_assets"]
+    assert "production_linux_server" in release["needs"]
+    download = next(
+        step for step in release["steps"]
+        if step.get("name") == "Download packaged artifacts"
+    )
+    pattern = download["with"]["pattern"]
+    assert "aegis-server-debs-production" in pattern
+    assert "aegis-server-packages" not in pattern
+    assert "aegis-server-msis-production" in pattern
+    verify = next(
+        step for step in release["steps"]
+        if step.get("name") == "Verify the tag matches the artifacts"
+    )
+    assert "dist/*.deb" in verify["run"]
+    assert ".signing.json" in verify["run"]
+    assert "a public release requires production signing" in verify["run"]
+    upload_release = next(
+        step for step in release["steps"]
+        if step.get("name") == "Upload without overwriting (published assets are immutable)"
+    )
+    assert "dist/aegis-release-signing-key.asc" in upload_release["run"]
+    assert "dist/aegis-pilot-signing-key.asc" not in upload_release["run"]
+
+    build = _text("scripts/build-server-deb.sh")
+    assert "aegis-release-signing-key.asc" in build

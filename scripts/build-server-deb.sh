@@ -115,6 +115,11 @@ sign_deb() {
             echo "GPG_KEY_ID has no secret key in the current GNUPGHOME: $GPG_KEY_ID" >&2
             exit 2
         fi
+        gpg --armor --export "$GPG_KEY_ID" > "$OUT_DIR/aegis-release-signing-key.asc"
+        if [ ! -s "$OUT_DIR/aegis-release-signing-key.asc" ]; then
+            echo "failed to export the production GPG public key: $GPG_KEY_ID" >&2
+            exit 2
+        fi
     elif [ "$SIGNING_MODE" = "self-signed" ]; then
         export GNUPGHOME="${GNUPGHOME:-$GPG_HOME}"
         mkdir -p "$GNUPGHOME"

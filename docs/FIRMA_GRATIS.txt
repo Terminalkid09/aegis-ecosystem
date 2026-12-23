@@ -100,7 +100,9 @@ Su un altro PC: importa `chiave-pubblica-aegis.asc` con
   cat dist/aegis_5.0.0_amd64.deb.signing.json
 
   Il file `.signing.json` registra modalità, sha256 e firmatario:
-  è la prova che alleghi nel portfolio.
+  è la prova che alleghi nel portfolio. La modalità production esporta
+  anche la chiave pubblica in `dist/aegis-release-signing-key.asc`
+  (da pubblicare insieme all'impronta).
 
   Per RPM/ipk la firma GPG si applica con gli strumenti della
   distribuzione (rpm --addsign / opkg); la chiave è la stessa.

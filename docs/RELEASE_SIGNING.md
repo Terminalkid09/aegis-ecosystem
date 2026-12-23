@@ -98,6 +98,16 @@ The repository already contains the production signing hooks: GPG production
 mode on Linux (`SIGNING_MODE=production` fails closed without the key) and
 `signtool.exe` with PFX/thumbprint plus RFC 3161 timestamp on Windows
 (`build-msi.ps1 -ProductionSign` and `build-server-msi.ps1 -ProductionSign`).
+For server `.deb` packages the tag pipeline has a separate
+`production_linux_server` job: it imports the GPG secret, runs
+`build-server-deb.sh` with `SIGNING_MODE=production GPG_KEY_ID=...`, verifies
+each detached `.asc` and `mode: production` sidecar, exports the public key as
+`aegis-release-signing-key.asc` and uploads `aegis-server-debs-production`.
+`release_assets` downloads only that production artifact (not the self-signed
+`aegis-server-packages`), rejects any `.deb` whose sidecar is not `production`,
+and attaches the public key with the packages. Offline variants still require
+an operator build with the real OCI archive; the tag workflow does not build
+them.
 SignPath signs an already-built MSI through its service, so the build step stays
 the same; its approval is external and cannot be created or bypassed in the
 source tree. Until that enrollment exists, release builds stay labelled

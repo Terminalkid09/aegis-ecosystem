@@ -537,6 +537,7 @@ jobs:
       - packaging_opkg
       - production_windows
       - production_windows_server
+      - production_linux_server
       - production_linux
     timeout-minutes: 25
     runs-on: ubuntu-latest
@@ -546,9 +547,9 @@ jobs:
       - name: Download packaged artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          # Only production-signed agent artifacts: the test-signed builds use the
+          # Only production-signed artifacts: the self-signed pilot builds use the
           # same file names and would silently win a merge-multiple download.
-          pattern: '{aegis-server-msis,aegis-server-msis-production,aegis-server-packages,aegis-agent-rpm,aegis-agent-opkg,aegis-agent-msi-production,aegis-agent-deb-production}'
+          pattern: '{aegis-server-msis-production,aegis-server-debs-production,aegis-agent-rpm,aegis-agent-opkg,aegis-agent-msi-production,aegis-agent-deb-production}'
           path: dist
           merge-multiple: true
       - name: Verify the tag matches the artifacts
@@ -574,6 +575,22 @@ jobs:
               echo "::error::missing $expected.sha256; aegisctl update verifies sidecars"
               exit 1
             }
+          done
+          for deb in dist/*.deb; do
+            [ -f "$deb" ] || continue
+            test -f "$deb.asc" || {
+              echo "::error::missing $deb.asc"
+              exit 1
+            }
+            test -f "$deb.signing.json" || {
+              echo "::error::missing $deb.signing.json"
+              exit 1
+            }
+            mode="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1], encoding='utf-8')).get('mode',''))" "$deb.signing.json")"
+            if [ "$mode" != "production" ]; then
+              echo "::error::$deb is ${mode:-unknown} signed; a public release requires production signing"
+              exit 1
+            fi
           done
       - name: Wait for the release created by the tag workflow
         env:
@@ -612,7 +629,7 @@ jobs:
           for file in dist/*.deb dist/*.deb.asc dist/*.deb.sha256 dist/*.deb.signing.json \
                       dist/*.rpm dist/*.rpm.sha256 dist/*.ipk dist/*.ipk.sha256 \
                       dist/aegis-suite-*.tar.gz dist/aegis-suite-*.tar.gz.sha256 \
-                      dist/aegis-pilot-signing-key.asc \
+                      dist/aegis-release-signing-key.asc \
                       dist/*.msi dist/*.msi.sha256 dist/*.msi.signing.json; do
             [ -f "$file" ] || continue
             name="$(basename "$file")"
@@ -883,6 +900,53 @@ jobs:
             dist/*.msi
             dist/*.sha256
             dist/*.signing.json
+          if-no-files-found: error
+
+  production_linux_server:
+    name: Production Linux server debs
+    # Builds the three server .deb packages with the operator GPG key so the
+    # production release never falls back to the self-signed pilot artifact.
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.production_signing) || (startsWith(github.ref, 'refs/tags/v') && vars.PRODUCTION_SIGNING == 'true') }}
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    environment: production-signing
+    env:
+      GPG_PRIVATE_KEY: ${{ secrets.AEGIS_GPG_PRIVATE_KEY }}
+      GPG_KEY_ID: ${{ secrets.AEGIS_GPG_KEY_ID }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Debian packaging tools
+        run: sudo apt-get update && sudo apt-get install -y dpkg-dev gnupg
+      - name: Signing preflight
+        run: python3 scripts/signing_preflight.py --profile linux
+      - name: Import registry key and build production server debs
+        run: |
+          set -euo pipefail
+          test -n "$GPG_PRIVATE_KEY"
+          printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          gpg --batch --list-secret-keys "$GPG_KEY_ID" >/dev/null
+          SIGNING_MODE=production GPG_KEY_ID="$GPG_KEY_ID" VERSION=5.0.0 ./scripts/build-server-deb.sh
+          VERSION=5.0.0 OUT_DIR=dist ./scripts/build-cape-bundle.sh
+          test -s dist/aegis-release-signing-key.asc
+          for f in dist/aegis_5.0.0_amd64.deb dist/kraken_5.0.0_amd64.deb dist/aegis-suite_5.0.0_all.deb; do
+            gpg --batch --verify "$f.asc" "$f"
+            test -f "$f.signing.json"
+            mode="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1], encoding='utf-8')).get('mode',''))" "$f.signing.json")"
+            test "$mode" = "production" || { echo "::error::$f: expected production signing, got ${mode:-unknown}"; exit 1; }
+            (cd dist && sha256sum -c "$(basename "$f").sha256")
+          done
+          (cd dist && sha256sum -c aegis-suite-5.0.0.tar.gz.sha256 && sha256sum -c aegis-cape-5.0.0.tar.gz.sha256)
+      - name: Upload production server debs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: aegis-server-debs-production
+          path: |
+            dist/aegis_5.0.0_amd64.deb*
+            dist/kraken_5.0.0_amd64.deb*
+            dist/aegis-suite_5.0.0_all.deb*
+            dist/aegis-suite-5.0.0.tar.gz*
+            dist/aegis-cape-5.0.0.tar.gz*
+            dist/aegis-release-signing-key.asc
           if-no-files-found: error
 
   production_linux:
