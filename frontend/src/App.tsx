@@ -5,6 +5,7 @@ import { useAppStore } from '@/store/appStore'
 import { useLiveStats } from '@/hooks/useLiveStats'
 import { useAlertNotifications } from '@/hooks/useAlertNotifications'
 import { Sidebar } from '@/components/layout/Sidebar'
+import { NAV_ITEMS } from '@/lib/navigation'
 import { Menu } from 'lucide-react'
 import { authAPI } from '@/services/api'
 
@@ -96,6 +97,12 @@ class PageErrorBoundary extends Component<{ children: ReactNode }, { error: Erro
 function AppShell() {
   const { user, currentPage, login, liveStats } = useAppStore()
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  useEffect(() => {
+    const item = NAV_ITEMS.find(entry => entry.id === currentPage)
+    document.title = user
+      ? `${item?.label ?? 'Dashboard'} · Aegis`
+      : 'Aegis — Security Console'
+  }, [currentPage, user])
   // Rinnovo silenzioso della sessione (mai piu' kick a meta' lavoro) e cache
   // svuotata al cambio utente (mai piu' dashboard freezata dopo il re-login).
   useSessionRenewal()
