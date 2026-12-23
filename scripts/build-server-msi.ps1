@@ -17,6 +17,12 @@
     .\scripts\build-server-msi.ps1 -Edition aegis -Version 5.0.0 -SelfSigned
     .\scripts\build-server-msi.ps1 -Edition kraken -Version 5.0.0 -SelfSigned
     .\scripts\build-server-msi.ps1 -Edition suite -Version 5.0.0 -SelfSigned
+
+  Offline variant: pass -OfflineImages ARCHIVE containing the verified OCI
+  archive produced by deploy/airgap/offline-images.sh (with .sha256 and
+  .images.txt sidecars). The MSI embeds it under offline\ and aegisctl loads it
+  before starting Compose with --no-build --pull never. The output file gets
+  the -offline suffix so standard and offline packages never overwrite.
 #>
 param(
     [string]$Version = "5.0.0",
@@ -24,6 +30,7 @@ param(
     [ValidateSet("aegis", "kraken", "suite")]
     [string]$Edition = "suite",
     [string]$PayloadDir = "",
+    [string]$OfflineImages = "",
     [switch]$TestSign,
     [switch]$SelfSigned,
     [switch]$ProductionSign,
@@ -78,6 +85,27 @@ switch ($Edition) {
         $stem = "aegis-suite"
         $editionDir = "aegis-suite"
     }
+}
+
+$signingStem = $stem
+if ($OfflineImages) {
+    if (-not (Test-Path -LiteralPath $OfflineImages)) {
+        throw "offline image archive not found: $OfflineImages"
+    }
+    $OfflineImages = (Resolve-Path -LiteralPath $OfflineImages).Path
+    foreach ($sidecar in @("$OfflineImages.sha256", "$OfflineImages.images.txt")) {
+        if (-not (Test-Path -LiteralPath $sidecar)) {
+            throw "offline archive sidecar missing: $sidecar"
+        }
+    }
+    $expected = ((Get-Content -LiteralPath "$OfflineImages.sha256" -TotalCount 1) -split '\s+')[0].ToLowerInvariant()
+    if (-not $expected) { throw "offline archive checksum sidecar is empty: $OfflineImages.sha256" }
+    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $OfflineImages).Hash.ToLowerInvariant()
+    if ($actual -ne $expected) {
+        throw "offline archive SHA-256 mismatch for $OfflineImages (expected $expected, got $actual)"
+    }
+    $signingStem = "$stem-offline"
+    Write-Host "Offline OCI archive verified: $OfflineImages ($actual)"
 }
 
 $stage = Join-Path $root ".tmp\server-msi-$Edition-$Version"
@@ -150,6 +178,7 @@ function Copy-CommonPayload {
     Copy-File (Join-Path $root "docs\AEGISCTL_CLI.md") (Join-Path $docs "AEGISCTL_CLI.md")
     Copy-File (Join-Path $root "docs\PACKAGING.md") (Join-Path $docs "PACKAGING.md")
     Copy-File (Join-Path $root "docs\MONITORING.md") (Join-Path $docs "MONITORING.md")
+    Copy-File (Join-Path $root "docs\AIRGAPPED_TACTICAL.md") (Join-Path $docs "AIRGAPPED_TACTICAL.md")
     Copy-File (Join-Path $root "docs\RELEASE_POLICY.md") (Join-Path $docs "RELEASE_POLICY.md")
     Copy-File (Join-Path $root "LICENSE") (Join-Path $docs "LICENSE")
     Copy-File (Join-Path $root "NOTICE") (Join-Path $docs "NOTICE")
@@ -238,6 +267,14 @@ if (Test-Path -LiteralPath $aegisctlPath) {
     $text = $text.Replace("__EDITION__", $Edition)
     $text = $text.Replace("__REGISTRY_NAME__", $registryName)
     Write-Utf8NoBom $aegisctlPath $text
+}
+
+if ($OfflineImages) {
+    $offlineDest = Join-Path $PayloadDir "offline"
+    New-Item -ItemType Directory -Path $offlineDest -Force | Out-Null
+    Copy-File $OfflineImages (Join-Path $offlineDest "images.tar.gz")
+    Copy-File "$OfflineImages.sha256" (Join-Path $offlineDest "images.tar.gz.sha256")
+    Copy-File "$OfflineImages.images.txt" (Join-Path $offlineDest "images.tar.gz.images.txt")
 }
 
 function Get-StableGuid([string]$Value) {
@@ -329,6 +366,9 @@ if (-not (Test-Path -LiteralPath $wix)) {
 $wxs = Join-Path $root "packaging\windows\server\aegis-server.wxs"
 $license = Join-Path $root "packaging\windows\server\license.rtf"
 $msi = Join-Path $out "$stem-$Version-x64.msi"
+if ($OfflineImages) {
+    $msi = Join-Path $out "$stem-$Version-offline-x64.msi"
+}
 
 $wixArgs = @(
     "build", $wxs, $fragment,
@@ -418,7 +458,7 @@ if ($productionSigning) {
         -CertStoreLocation "Cert:\CurrentUser\My" `
         -KeyUsage DigitalSignature `
         -NotAfter (Get-Date).AddDays($SelfSignedDays)
-    Export-Certificate -Cert $cert -FilePath (Join-Path $out "$stem-pilot-signing.cer") | Out-Null
+    Export-Certificate -Cert $cert -FilePath (Join-Path $out "$signingStem-pilot-signing.cer") | Out-Null
     $pilotSign = @{
         FilePath = $msi
         Certificate = $cert
@@ -433,7 +473,7 @@ if ($productionSigning) {
     if ($signature.Status -eq "NotSigned") { throw "MSI is still unsigned after Set-AuthenticodeSignature" }
     $thumb = $cert.Thumbprint
     Write-Host "Authenticode pilot self-signed status: $($signature.Status) thumbprint=$thumb"
-    Write-Host "Trust this certificate internally (Root + Trusted Publishers): $stem-pilot-signing.cer"
+    Write-Host "Trust this certificate internally (Root + Trusted Publishers): $signingStem-pilot-signing.cer"
 } elseif ($TestSign) {
     $cert = New-SelfSignedCertificate `
         -Type CodeSigningCert `
@@ -442,7 +482,7 @@ if ($productionSigning) {
         -CertStoreLocation "Cert:\CurrentUser\My" `
         -KeyUsage DigitalSignature `
         -NotAfter (Get-Date).AddDays(2)
-    Export-Certificate -Cert $cert -FilePath (Join-Path $out "$stem-test-signing.cer") | Out-Null
+    Export-Certificate -Cert $cert -FilePath (Join-Path $out "$signingStem-test-signing.cer") | Out-Null
     Set-AuthenticodeSignature -FilePath $msi -Certificate $cert `
         -HashAlgorithm SHA256 -ErrorAction Stop | Out-Null
     $signature = Get-AuthenticodeSignature -FilePath $msi
@@ -464,6 +504,7 @@ $info = [ordered]@{
     signer = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { $null }
     timestamp = if ($sig.TimeStamperCertificate) { $sig.TimeStamperCertificate.Subject } else { $null }
     trust_scope = if ($SelfSigned) { "internal-pilot-root-and-trusted-publishers" } else { $null }
+    offline = [bool]$OfflineImages
     sha256 = $hash.Hash.ToLower()
 }
 $info | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "${msi}.signing.json" -Encoding ascii

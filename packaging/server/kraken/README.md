@@ -27,7 +27,10 @@ It does **not** install Aegis.
 - The shared Prometheus/Grafana/Alertmanager stack (only `aegis-suite` ships it).
 - CAPEv2, Windows VM images or a KVM host — use the separate `aegis-cape`
   bundle or point `aegisctl configure kraken --cape-url ...` at an existing host.
-- Prebuilt OCI images: the first start builds them from source.
+- Prebuilt OCI images in the standard package: the first start builds them
+  from source. The offline variant (`kraken-offline_<version>_amd64.deb` or
+  `kraken-server-<version>-offline-x64.msi`) embeds a verified OCI archive and
+  starts with `--no-build --pull never`.
 - Automatic host firewall rules. Honeypot exposure is an explicit overlay and
   is lab-only; do not expose sensors without a dedicated VLAN and egress filters.
 

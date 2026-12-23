@@ -76,6 +76,39 @@ archive.
 
 ### What the drill proved
 
+### Package-embedded offline variants (Linux `.deb` and Windows `.msi`)
+
+For hosts that install from packages instead of running Compose by hand, the
+server builders accept the verified archive and produce offline variants with
+the images included:
+
+```bash
+# Seal with all server stacks and the shared monitoring images
+deploy/airgap/offline-images.sh save dist/aegis-offline-images.tar.gz \
+  --project aegis --with-kraken --with-monitoring
+
+# Linux offline debs and one-file offline bundle (standard debs are built too)
+VERSION=5.0.0 ./scripts/build-server-deb.sh \
+  --offline-images dist/aegis-offline-images.tar.gz
+
+# Windows offline MSI (repeat for -Edition aegis / kraken as needed)
+.\scripts\build-server-msi.ps1 -Edition suite -Version 5.0.0 `
+  -OfflineImages dist\aegis-offline-images.tar.gz -SelfSigned
+```
+
+The Linux outputs are `aegis-offline_<version>_amd64.deb`,
+`kraken-offline_<version>_amd64.deb`, `aegis-suite-offline_<version>_all.deb`
+and `aegis-suite-<version>-offline.tar.gz`; the Windows output is
+`aegis-suite-<version>-offline-x64.msi` (or the matching edition). Standard
+artifacts and filenames do not change. The package runtime verifies the archive
+SHA-256 and `.images.txt` manifest, loads the OCI archive once, and runs Compose
+with `--no-build --pull never`; a tampered or incomplete archive fails closed
+instead of falling back to the network. On Linux `aegisctl start`/`systemctl
+start` triggers this automatically; on Windows `aegisctl start` does the same.
+Limits: build the archive on the target CPU architecture, add optional services
+(such as Ollama or backup) with `--service`, and update offline hosts by
+installing a newer offline package rather than `aegisctl update`.
+
 On 2026-12-23 the helper sealed four images on the Windows/Docker Desktop lab
 host: the rebuilt Brain and frontend tagged as disposable offline aliases,
 `postgres:16-alpine` and `redis:7-alpine` by digest. Archive:

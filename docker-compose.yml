@@ -446,6 +446,7 @@ services:
       start_period: 5s
 
   aegis-kraken-broker:
+    image: aegis-kraken-broker:local
     build:
       context: ./services/kraken
       dockerfile: Dockerfile.broker

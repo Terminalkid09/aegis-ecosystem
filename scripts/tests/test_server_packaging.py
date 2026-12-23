@@ -421,3 +421,112 @@ def test_free_pilot_server_msi_self_signed_profile() -> None:
     assert "free-only" in signing_doc
     assert "free-only" in checklist
     assert "--allow-pilot" in checklist and "--allow-self-signed" in checklist
+
+
+def test_offline_variants_embed_verified_oci_and_never_pull() -> None:
+    import yaml
+
+    deb = _text("scripts/build-server-deb.sh")
+    runtime = _text("packaging/server/offline-runtime.sh")
+    server_build = _text("packaging/server/aegis/build-server.sh")
+    server_up = _text("packaging/server/aegis/server-up.sh")
+    kraken_build = _text("packaging/server/kraken/build-kraken.sh")
+    kraken_up = _text("packaging/server/kraken/kraken-up.sh")
+    monitoring_up = _text("packaging/server/monitoring/monitoring-up.sh")
+    service = _text("packaging/server/aegis/aegis.service")
+    helper = _text("deploy/airgap/offline-images.sh")
+
+    for token in (
+        "--offline-images",
+        "OFFLINE_IMAGES",
+        "aegis-offline_${VERSION}_amd64.deb",
+        "kraken-offline_${VERSION}_amd64.deb",
+        "aegis-suite-offline_${VERSION}_all.deb",
+        "aegis-suite-${VERSION}-offline.tar.gz",
+        "install_offline_payload",
+        "apply_offline_control",
+        "images.tar.gz.sha256",
+        "images.tar.gz.images.txt",
+        "offline-runtime.sh",
+        "server-up.sh",
+        "SHA-256 mismatch",
+        "aegis-suite-offline_[0-9]*_all.deb",
+        "aegis-offline_[0-9]*_amd64.deb",
+        "build_aegis standard",
+        "build_aegis offline",
+        "build_suite standard",
+        "build_suite offline",
+    ):
+        assert token in deb, token
+
+    for token in ("SHA-256 mismatch", "docker load -i", "docker image inspect", "offline-images.ok"):
+        assert token in runtime, token
+    assert "offline_prepare /opt/aegis/server/offline" in server_build
+    assert "refusing to build from the network" in server_build
+    assert "--no-build --pull never" in server_up
+    assert "--no-build --pull never" in kraken_up
+    assert "offline_prepare /opt/aegis/kraken/offline" in kraken_build
+    assert "refusing to build from the network" in kraken_build
+    assert "offline_prepare" in monitoring_up and "--no-build --pull never" in monitoring_up
+    assert "ExecStart=/usr/local/lib/aegis/server-up.sh" in service
+
+    # Built Kraken images have deterministic tags so one sealed archive matches
+    # both the root Compose deployment and the standalone Kraken package.
+    for path in ("docker-compose.yml", "packaging/server/kraken/docker-compose.yml"):
+        compose = yaml.safe_load(_text(path))
+        assert compose["services"]["aegis-kraken-broker"]["image"] == "aegis-kraken-broker:local"
+
+    for token in ("--with-monitoring", "--profile", "packaging/server/monitoring/docker-compose.yml"):
+        assert token in helper, token
+
+    msi = _text("scripts/build-server-msi.ps1")
+    for token in (
+        "[string]$OfflineImages",
+        "-offline-x64.msi",
+        'Join-Path $PayloadDir "offline"',
+        '"images.tar.gz"',
+        '"images.tar.gz.sha256"',
+        '"images.tar.gz.images.txt"',
+        "offline archive SHA-256 mismatch",
+        "offline = [bool]$OfflineImages",
+        "AIRGAPPED_TACTICAL.md",
+    ):
+        assert token in msi, token
+
+    ps_cli = _text("packaging/windows/server/aegisctl.ps1")
+    for token in (
+        "Initialize-OfflineImages",
+        "offline-images.ok",
+        "docker load -i",
+        "docker image inspect",
+        "--no-build",
+        "--pull",
+        "never",
+        "offline images SHA-256 mismatch",
+        "Start-MonitoringComponent -Offline:$offline",
+    ):
+        assert token in ps_cli, token
+
+
+def test_cli_parity_offline_docs_and_ci_contract() -> None:
+    cli_docs = _text("docs/AEGISCTL_CLI.md")
+    packaging = _text("docs/PACKAGING.md")
+    signing = _text("docs/RELEASE_SIGNING.md")
+    readme = _text("packaging/server/README.md")
+    workflow = _text(".github/workflows/packaging.yml")
+
+    assert "Linux and Windows" in cli_docs
+    assert "Package-embedded offline images" in cli_docs
+    assert "aegis-offline" in cli_docs
+    assert "Offline OCI variants" in packaging
+    assert "--offline-images" in packaging
+    assert "-OfflineImages" in packaging
+    assert "SignPath Foundation" in packaging
+    assert "SignPath Foundation" in signing
+    assert "--with-monitoring" in packaging
+    assert "Linux and Windows" in readme
+    assert "Offline packages (OCI images embedded)" in readme
+    assert "packaging_offline_contract:" in workflow
+    assert "offline deb variants contract PASS" in workflow
+    assert "Verify offline MSI variant (fixture contract)" in workflow
+    assert "offline MSI variant contract PASS" in workflow

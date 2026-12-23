@@ -4,11 +4,16 @@
 #   kraken      - app, sensors, broker, RDP, private PostgreSQL/Redis
 #   aegis-suite - metapackage that installs both, plus a one-file bundle
 #
-# The packages install source and Compose files, not multi-GB prebuilt images.
-# The first systemctl start builds the images. Signing defaults to a persistent
-# self-signed pilot GPG key; production signing requires GPG_KEY_ID and a key in
-# the operator's GNUPGHOME. Self-signed is not a publicly trusted identity.
-# The unit uses Wants=docker.service so Docker Desktop WSL can also start it.
+# Standard mode installs source and Compose files; the first systemctl start
+# builds the images. `--offline-images ARCHIVE` builds the offline variant of
+# each package (`aegis-offline`, `kraken-offline`, `aegis-suite-offline` and
+# `aegis-suite-<version>-offline.tar.gz`). The verified OCI archive from
+# deploy/airgap/offline-images.sh is embedded in each package and loaded by
+# build-server.sh/build-kraken.sh with no registry access. Signing defaults to
+# a persistent self-signed pilot GPG key; production signing requires GPG_KEY_ID
+# and a key in the operator's GNUPGHOME. Self-signed is not a publicly trusted
+# identity. The unit uses Wants=docker.service so Docker Desktop WSL can also
+# start it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,9 +24,34 @@ OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 SIGNING_MODE="${SIGNING_MODE:-self-signed}"
 GPG_KEY_ID="${GPG_KEY_ID:-}"
 GPG_HOME="${GPG_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/aegis-gpg}"
+OFFLINE_IMAGES=""
 STAGE_ROOT="$(mktemp -d)"
 TMP_GPG=""
 trap 'rm -rf "$STAGE_ROOT"; if [ -n "$TMP_GPG" ]; then rm -rf "$TMP_GPG"; fi' EXIT
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --offline-images)
+            [ "$#" -ge 2 ] || { echo "--offline-images needs an archive path" >&2; exit 2; }
+            OFFLINE_IMAGES="$2"
+            shift 2
+            ;;
+        --offline-images=*)
+            OFFLINE_IMAGES="${1#*=}"
+            shift
+            ;;
+        -h|--help)
+            echo "Usage: $0 [--offline-images ARCHIVE]"
+            echo "  builds standard aegis, kraken and aegis-suite packages and the suite bundle"
+            echo "  --offline-images ARCHIVE  also builds offline variants with embedded OCI images"
+            exit 0
+            ;;
+        *)
+            echo "unknown option: $1 (use --offline-images ARCHIVE)" >&2
+            exit 2
+            ;;
+    esac
+done
 
 case "$SIGNING_MODE" in
     self-signed|test|production|unsigned) ;;
@@ -31,6 +61,20 @@ esac
 if ! command -v dpkg-deb >/dev/null 2>&1; then
     echo "dpkg-deb not found. Run this on Debian/Ubuntu or in debian:bookworm-slim." >&2
     exit 2
+fi
+
+if [ -n "$OFFLINE_IMAGES" ]; then
+    [ -f "$OFFLINE_IMAGES" ] || { echo "offline image archive not found: $OFFLINE_IMAGES" >&2; exit 2; }
+    OFFLINE_IMAGES="$(cd "$(dirname "$OFFLINE_IMAGES")" && pwd)/$(basename "$OFFLINE_IMAGES")"
+    [ -f "${OFFLINE_IMAGES}.sha256" ] || { echo "offline archive checksum missing: ${OFFLINE_IMAGES}.sha256" >&2; exit 2; }
+    [ -f "${OFFLINE_IMAGES}.images.txt" ] || { echo "offline image manifest missing: ${OFFLINE_IMAGES}.images.txt" >&2; exit 2; }
+    expected="$(awk 'NR==1 {print $1}' "${OFFLINE_IMAGES}.sha256")"
+    actual="$(sha256sum "$OFFLINE_IMAGES" | awk '{print $1}')"
+    [ -n "$expected" ] && [ "$expected" = "$actual" ] || {
+        echo "offline archive SHA-256 mismatch for $OFFLINE_IMAGES (expected ${expected:-empty}, got $actual)" >&2
+        exit 2
+    }
+    echo "offline images verified: $(basename "$OFFLINE_IMAGES") ($actual)"
 fi
 
 copy_tree() {
@@ -102,11 +146,42 @@ sign_deb() {
     echo "signed $(basename "$deb") ($SIGNING_MODE)"
 }
 
+install_offline_payload() {
+    local dest="$1"
+    install -d -m 0755 "$dest"
+    install -m 0644 "$OFFLINE_IMAGES" "$dest/images.tar.gz"
+    install -m 0644 "${OFFLINE_IMAGES}.sha256" "$dest/images.tar.gz.sha256"
+    install -m 0644 "${OFFLINE_IMAGES}.images.txt" "$dest/images.tar.gz.images.txt"
+}
+
+apply_offline_control() {
+    local control="$1" pkg="$2" base="$3"
+    awk -v pkg="$pkg" -v base="$base" -v ver="$VERSION" '
+        /^Package:/ { print "Package: " pkg; next }
+        /^Conflicts:/ { print $0 ", " base; conflicts=1; next }
+        /^Replaces:/ { print $0 ", " base; replaces=1; next }
+        /^Description:/ {
+            print "Provides: " base " (= " ver ")"
+            if (!conflicts) print "Conflicts: " base
+            if (!replaces) print "Replaces: " base
+            print
+            next
+        }
+        { print }
+    ' "$control" > "${control}.tmp"
+    mv "${control}.tmp" "$control"
+}
+
 build_aegis() {
+    local offline="${1:-standard}"
     local stage="$STAGE_ROOT/aegis"
     local app="$stage/opt/aegis/server"
     local deb="$OUT_DIR/aegis_${VERSION}_amd64.deb"
     local doc="$stage/usr/share/doc/aegis"
+    rm -rf "$stage"
+    if [ "$offline" = offline ]; then
+        deb="$OUT_DIR/aegis-offline_${VERSION}_amd64.deb"
+    fi
 
     install -d -m 0755 "$stage/DEBIAN" "$doc" "$app"
     install -m 0644 "$ROOT/docker-compose.yml" "$app/docker-compose.yml"
@@ -132,6 +207,9 @@ build_aegis() {
     install -m 0755 "$ROOT/scripts/backup-db.sh" "$app/scripts/backup-db.sh"
     install -m 0755 "$ROOT/scripts/backup-pki.sh" "$app/scripts/backup-pki.sh"
     install -d -m 0750 "$app/secrets"
+    if [ "$offline" = offline ]; then
+        install_offline_payload "$app/offline"
+    fi
 
     find "$app" -type d -exec chmod 0755 {} +
     find "$app" -type f -exec chmod 0644 {} +
@@ -152,6 +230,10 @@ build_aegis() {
         "$stage/usr/local/lib/aegis/ui-port.sh"
     install -m 0755 "$ROOT/packaging/server/aegis/ensure-ui-port.sh" \
         "$stage/usr/local/lib/aegis/ensure-ui-port.sh"
+    install -m 0644 "$ROOT/packaging/server/offline-runtime.sh" \
+        "$stage/usr/local/lib/aegis/offline-runtime.sh"
+    install -m 0755 "$ROOT/packaging/server/aegis/server-up.sh" \
+        "$stage/usr/local/lib/aegis/server-up.sh"
     # Ship the idempotent join helper in the standalone package too, under a
     # package-specific name so installing aegis and kraken separately never
     # collides on a shared file. The suite still owns suite-wire.sh.
@@ -172,6 +254,8 @@ build_aegis() {
         "$stage/usr/local/lib/aegis/server-env.sh" \
         "$stage/usr/local/lib/aegis/ui-port.sh" \
         "$stage/usr/local/lib/aegis/ensure-ui-port.sh" \
+        "$stage/usr/local/lib/aegis/offline-runtime.sh" \
+        "$stage/usr/local/lib/aegis/server-up.sh" \
         "$stage/usr/local/lib/aegis/aegis-join.sh" \
         "$stage/usr/local/lib/aegis/aegisctl-aegis"
 
@@ -179,6 +263,9 @@ build_aegis() {
     size="$(du -sk "$stage" | cut -f1)"
     sed -e "s/__VERSION__/$VERSION/" -e "s/__SIZE__/$size/" \
         "$ROOT/packaging/server/aegis/control" > "$stage/DEBIAN/control"
+    if [ "$offline" = offline ]; then
+        apply_offline_control "$stage/DEBIAN/control" "aegis-offline" "aegis"
+    fi
 
     mkdir -p "$OUT_DIR"
     dpkg-deb --build --root-owner-group "$stage" "$deb" >/dev/null
@@ -189,10 +276,15 @@ build_aegis() {
 }
 
 build_kraken() {
+    local offline="${1:-standard}"
     local stage="$STAGE_ROOT/kraken"
     local app="$stage/opt/aegis/kraken"
     local deb="$OUT_DIR/kraken_${VERSION}_amd64.deb"
     local doc="$stage/usr/share/doc/kraken"
+    rm -rf "$stage"
+    if [ "$offline" = offline ]; then
+        deb="$OUT_DIR/kraken-offline_${VERSION}_amd64.deb"
+    fi
 
     install -d -m 0755 "$stage/DEBIAN" "$doc" "$app"
     install -m 0644 "$ROOT/packaging/server/kraken/docker-compose.yml" \
@@ -206,6 +298,9 @@ build_kraken() {
         --exclude=.pytest_cache --exclude=.ruff_cache --exclude=__pycache__ \
         --exclude=tests --exclude=secrets --exclude=data --exclude=monitoring \
         --exclude=nginx --exclude=.git --exclude=.github
+    if [ "$offline" = offline ]; then
+        install_offline_payload "$app/offline"
+    fi
 
     find "$app" -type d -exec chmod 0755 {} +
     find "$app" -type f -exec chmod 0644 {} +
@@ -233,6 +328,8 @@ build_kraken() {
         "$stage/usr/local/lib/aegis/kraken-down.sh"
     install -m 0755 "$ROOT/packaging/server/kraken/kraken-env.sh" \
         "$stage/usr/local/lib/aegis/kraken-env.sh"
+    install -m 0644 "$ROOT/packaging/server/offline-runtime.sh" \
+        "$stage/usr/local/lib/aegis/offline-runtime.sh"
     install -m 0755 "$ROOT/packaging/server/aegis-suite/wire.sh" \
         "$stage/usr/local/lib/aegis/kraken-join.sh"
     sed -e "s/__VERSION__/$VERSION/g" "$ROOT/packaging/server/aegisctl.sh" \
@@ -247,6 +344,7 @@ build_kraken() {
         "$stage/usr/local/lib/aegis/kraken-up.sh" \
         "$stage/usr/local/lib/aegis/kraken-down.sh" \
         "$stage/usr/local/lib/aegis/kraken-env.sh" \
+        "$stage/usr/local/lib/aegis/offline-runtime.sh" \
         "$stage/usr/local/lib/aegis/kraken-join.sh" \
         "$stage/usr/local/lib/aegis/aegisctl-kraken"
 
@@ -254,6 +352,9 @@ build_kraken() {
     size="$(du -sk "$stage" | cut -f1)"
     sed -e "s/__VERSION__/$VERSION/" -e "s/__SIZE__/$size/" \
         "$ROOT/packaging/server/kraken/control" > "$stage/DEBIAN/control"
+    if [ "$offline" = offline ]; then
+        apply_offline_control "$stage/DEBIAN/control" "kraken-offline" "kraken"
+    fi
 
     mkdir -p "$OUT_DIR"
     dpkg-deb --build --root-owner-group "$stage" "$deb" >/dev/null
@@ -264,9 +365,14 @@ build_kraken() {
 }
 
 build_suite() {
+    local offline="${1:-standard}"
     local stage="$STAGE_ROOT/aegis-suite"
     local deb="$OUT_DIR/aegis-suite_${VERSION}_all.deb"
     local doc="$stage/usr/share/doc/aegis-suite"
+    rm -rf "$stage"
+    if [ "$offline" = offline ]; then
+        deb="$OUT_DIR/aegis-suite-offline_${VERSION}_all.deb"
+    fi
 
     install -d -m 0755 "$stage/DEBIAN" "$doc" "$stage/usr/local/lib/aegis" \
         "$stage/opt/aegis/monitoring" "$stage/etc/systemd/system"
@@ -299,6 +405,10 @@ build_suite() {
     size="$(du -sk "$stage" | cut -f1)"
     sed -e "s/__VERSION__/$VERSION/g" -e "s/__SIZE__/$size/g" \
         "$ROOT/packaging/server/aegis-suite/control" > "$stage/DEBIAN/control"
+    if [ "$offline" = offline ]; then
+        sed -i "s/^Depends: .*/Depends: aegis-offline (= $VERSION), kraken-offline (= $VERSION)/" "$stage/DEBIAN/control"
+        apply_offline_control "$stage/DEBIAN/control" "aegis-suite-offline" "aegis-suite"
+    fi
 
     dpkg-deb --build --root-owner-group "$stage" "$deb" >/dev/null
     dpkg-deb --info "$deb" >/dev/null
@@ -306,28 +416,82 @@ build_suite() {
     (cd "$OUT_DIR" && sha256sum "$(basename "$deb")" > "$(basename "$deb").sha256")
     echo "aegis-suite: $deb"
 
-    # One download for an offline/pilot host. The agent is included for the
+    # One download for an offline/pilot host. The standard bundle carries the
+    # source-built debs; the offline bundle carries the offline variants whose
+    # payload embeds the verified OCI archive. The agent is included for the
     # operator but is not installed by install.sh: it belongs on endpoints.
-    local bundle="$STAGE_ROOT/aegis-suite-${VERSION}"
+    local bundle_name="aegis-suite-${VERSION}"
+    local bundle="$STAGE_ROOT/$bundle_name"
     install -d -m 0755 "$bundle"
-    cp "$OUT_DIR/aegis_${VERSION}_amd64.deb" "$bundle/"
-    cp "$OUT_DIR/kraken_${VERSION}_amd64.deb" "$bundle/"
-    cp "$deb" "$bundle/"
+    if [ "$offline" = offline ]; then
+        bundle_name="aegis-suite-${VERSION}-offline"
+        bundle="$STAGE_ROOT/$bundle_name"
+        install -d -m 0755 "$bundle"
+        cp "$OUT_DIR/aegis-offline_${VERSION}_amd64.deb" "$bundle/"
+        cp "$OUT_DIR/kraken-offline_${VERSION}_amd64.deb" "$bundle/"
+        cp "$deb" "$bundle/"
+        cp "$ROOT/docs/AIRGAPPED_TACTICAL.md" "$bundle/AIRGAPPED_TACTICAL.md"
+    else
+        cp "$OUT_DIR/aegis_${VERSION}_amd64.deb" "$bundle/"
+        cp "$OUT_DIR/kraken_${VERSION}_amd64.deb" "$bundle/"
+        cp "$deb" "$bundle/"
+    fi
     cp "$ROOT/packaging/server/aegis-suite/README.md" "$bundle/README.md"
     cp "$ROOT/docs/AEGISCTL_CLI.md" "$bundle/AEGISCTL_CLI.md"
     cp "$ROOT/docs/MONITORING.md" "$bundle/MONITORING.md"
-    for extra in \
-        "$OUT_DIR/aegis_${VERSION}_amd64.deb.asc" \
-        "$OUT_DIR/kraken_${VERSION}_amd64.deb.asc" \
-        "$OUT_DIR/aegis-suite_${VERSION}_all.deb.asc" \
-        "$OUT_DIR/aegis-agent_${VERSION}_amd64.deb" \
-        "$OUT_DIR/aegis-agent_${VERSION}_amd64.deb.asc" \
-        "$OUT_DIR/aegis-agent-${VERSION}-x64.msi" \
-        "$OUT_DIR/aegis-agent-${VERSION}-x64.msi.cer"; do
-        [ -f "$extra" ] && cp "$extra" "$bundle/"
-    done
+    if [ "$offline" = offline ]; then
+        for extra in \
+            "$OUT_DIR/aegis-offline_${VERSION}_amd64.deb.asc" \
+            "$OUT_DIR/kraken-offline_${VERSION}_amd64.deb.asc" \
+            "$OUT_DIR/aegis-suite-offline_${VERSION}_all.deb.asc" \
+            "$OUT_DIR/aegis-agent_${VERSION}_amd64.deb" \
+            "$OUT_DIR/aegis-agent_${VERSION}_amd64.deb.asc" \
+            "$OUT_DIR/aegis-agent-${VERSION}-x64.msi" \
+            "$OUT_DIR/aegis-agent-${VERSION}-x64.msi.cer"; do
+            [ -f "$extra" ] && cp "$extra" "$bundle/"
+        done
+    else
+        for extra in \
+            "$OUT_DIR/aegis_${VERSION}_amd64.deb.asc" \
+            "$OUT_DIR/kraken_${VERSION}_amd64.deb.asc" \
+            "$OUT_DIR/aegis-suite_${VERSION}_all.deb.asc" \
+            "$OUT_DIR/aegis-agent_${VERSION}_amd64.deb" \
+            "$OUT_DIR/aegis-agent_${VERSION}_amd64.deb.asc" \
+            "$OUT_DIR/aegis-agent-${VERSION}-x64.msi" \
+            "$OUT_DIR/aegis-agent-${VERSION}-x64.msi.cer"; do
+            [ -f "$extra" ] && cp "$extra" "$bundle/"
+        done
+    fi
 
-    cat > "$bundle/install.sh" <<'INSTALL'
+    if [ "$offline" = offline ]; then
+        cat > "$bundle/install.sh" <<'INSTALL'
+#!/bin/sh
+set -eu
+if [ "$(id -u)" -ne 0 ]; then
+    echo "run this installer as root (sudo)" >&2
+    exit 1
+fi
+DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+command -v apt-get >/dev/null 2>&1 || {
+    echo "this bundle targets Debian/Ubuntu; install the .deb files with dpkg -i" >&2
+    exit 1
+}
+# Offline variants embed the verified OCI archive: no registry access is needed
+# on first start. They conflict with the standard aegis/kraken packages.
+apt-get install -y \
+    "$DIR"/aegis-suite-offline_[0-9]*_all.deb \
+    "$DIR"/aegis-offline_[0-9]*_amd64.deb \
+    "$DIR"/kraken-offline_[0-9]*_amd64.deb
+if command -v aegisctl >/dev/null 2>&1; then
+    aegisctl url
+fi
+if ls "$DIR"/aegis-agent_*_amd64.deb >/dev/null 2>&1; then
+    echo "Endpoint agent is included but not installed on this server."
+    echo "Install it on each Windows/Linux endpoint, then provision its enrollment token."
+fi
+INSTALL
+    else
+        cat > "$bundle/install.sh" <<'INSTALL'
 #!/bin/sh
 set -eu
 if [ "$(id -u)" -ne 0 ]; then
@@ -351,16 +515,24 @@ if ls "$DIR"/aegis-agent_*_amd64.deb >/dev/null 2>&1; then
     echo "Install it on each Windows/Linux endpoint, then provision its enrollment token."
 fi
 INSTALL
+    fi
     chmod 0755 "$bundle/install.sh"
     ( cd "$bundle" && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 \
         | sort -z | xargs -0 sha256sum > SHA256SUMS )
-    ( cd "$STAGE_ROOT" && tar -czf "$OUT_DIR/aegis-suite-${VERSION}.tar.gz" \
-        "aegis-suite-${VERSION}" )
-    ( cd "$OUT_DIR" && sha256sum "aegis-suite-${VERSION}.tar.gz" \
-        > "aegis-suite-${VERSION}.tar.gz.sha256" )
-    echo "aegis-suite bundle: $OUT_DIR/aegis-suite-${VERSION}.tar.gz"
+    local bundle_tar="aegis-suite-${VERSION}.tar.gz"
+    if [ "$offline" = offline ]; then
+        bundle_tar="aegis-suite-${VERSION}-offline.tar.gz"
+    fi
+    ( cd "$STAGE_ROOT" && tar -czf "$OUT_DIR/$bundle_tar" "$bundle_name" )
+    ( cd "$OUT_DIR" && sha256sum "$bundle_tar" > "$bundle_tar.sha256" )
+    echo "aegis-suite bundle: $OUT_DIR/$bundle_tar"
 }
 
-build_aegis
-build_kraken
-build_suite
+build_aegis standard
+build_kraken standard
+build_suite standard
+if [ -n "$OFFLINE_IMAGES" ]; then
+    build_aegis offline
+    build_kraken offline
+    build_suite offline
+fi

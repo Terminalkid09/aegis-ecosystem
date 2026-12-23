@@ -17,7 +17,7 @@ UMask=0027
 WorkingDirectory=/opt/aegis/server
 EnvironmentFile=-/etc/aegis/server.env
 ExecStartPre=/usr/local/lib/aegis/build-server.sh
-ExecStart=/usr/bin/env docker compose --env-file /etc/aegis/server.env up -d --remove-orphans
+ExecStart=/usr/local/lib/aegis/server-up.sh
 ExecStop=/usr/bin/env docker compose --env-file /etc/aegis/server.env down
 TimeoutStartSec=0
 

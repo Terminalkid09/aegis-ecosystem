@@ -28,8 +28,10 @@ dashboard is included.
   `aegis-suite`; this package keeps the optional observability profile.
 - The endpoint agent. Install `aegis-agent` separately on each endpoint.
 - CAPEv2, a Windows ISO or a KVM host — use the separate `aegis-cape` bundle.
-- Prebuilt OCI images: the first start builds them from source and needs
-  access to the Python/Node registries.
+- Prebuilt OCI images in the standard package: the first start builds them
+  from source and needs access to the Python/Node registries. The offline variant
+  (`aegis-offline_<version>_amd64.deb` or `aegis-server-<version>-offline-x64.msi`)
+  embeds a verified OCI archive and starts with `--no-build --pull never`.
 
 ## Install and first start
 

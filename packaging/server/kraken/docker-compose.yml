@@ -67,6 +67,7 @@ services:
       - kraken_data:/data
 
   aegis-kraken-broker:
+    image: aegis-kraken-broker:local
     build:
       context: ./services/kraken
       dockerfile: Dockerfile.broker

@@ -21,6 +21,8 @@ $DataDir = if ($env:AEGIS_DATA_DIR) { $env:AEGIS_DATA_DIR } else {
 }
 $AegisDir = Join-Path $ServerRoot "aegis"
 $KrakenDir = Join-Path $ServerRoot "kraken"
+$OfflineDir = Join-Path $ServerRoot "offline"
+$OfflineArchive = Join-Path $OfflineDir "images.tar.gz"
 $MonitoringDir = Join-Path $ServerRoot "monitoring"
 $MonitoringComposeFile = Join-Path $MonitoringDir "docker-compose.yml"
 $MonitoringEnvFile = Join-Path $DataDir "monitoring.env"
@@ -68,8 +70,9 @@ Components:
   all         both stacks, plus shared monitoring on aegis-suite (default)
 
 Commands:
-  start       Build missing images and start the selected stack; --wait is
-              the default, --no-wait returns immediately.
+  start       Build missing images (or load a verified embedded offline OCI
+              archive) and start the selected stack; --wait is the default,
+              --no-wait returns immediately.
   stop        Stop the selected stack; data volumes and secrets are kept.
   restart     Stop and start the selected stack.
   status      Show the running containers for the selected stack.
@@ -601,10 +604,14 @@ function Ensure-MonitoringNetwork {
     }
 }
 
-function Start-MonitoringComponent {
+function Start-MonitoringComponent([switch]$Offline) {
     Initialize-MonitoringEnv
     Ensure-MonitoringNetwork
-    Invoke-MonitoringCompose -ComposeArgs @("up", "-d", "--remove-orphans")
+    $upArgs = @("up", "-d", "--remove-orphans")
+    if ($Offline) {
+        $upArgs = $upArgs + @("--no-build", "--pull", "never")
+    }
+    Invoke-MonitoringCompose -ComposeArgs $upArgs
 }
 
 function Initialize-Env {
@@ -650,6 +657,42 @@ function Assert-ComponentSupported([string]$Component) {
     if ($Component -notin @("aegis", "kraken", "monitoring", "all")) {
         UsageError "unknown component: $Component (use aegis, kraken, monitoring, or all)"
     }
+}
+
+function Initialize-OfflineImages([string]$Component) {
+    if (-not (Test-Path -LiteralPath $OfflineArchive)) { return $false }
+    if (-not (Test-Path -LiteralPath "$OfflineArchive.sha256")) {
+        Fail "offline images checksum sidecar missing: $OfflineArchive.sha256"
+    }
+    if (-not (Test-Path -LiteralPath "$OfflineArchive.images.txt")) {
+        Fail "offline images manifest missing: $OfflineArchive.images.txt"
+    }
+    $expected = ((Get-Content -LiteralPath "$OfflineArchive.sha256" -TotalCount 1) -split '\s+')[0].ToLowerInvariant()
+    if (-not $expected) { Fail "offline images checksum sidecar is empty: $OfflineArchive.sha256" }
+    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $OfflineArchive).Hash.ToLowerInvariant()
+    if ($actual -ne $expected) {
+        Fail "offline images SHA-256 mismatch for $OfflineArchive (expected $expected, got $actual)"
+    }
+    $marker = Join-Path $DataDir "offline-images.ok"
+    $loaded = ""
+    if (Test-Path -LiteralPath $marker) {
+        $loaded = (Get-Content -LiteralPath $marker -Raw).Trim()
+    }
+    if ($loaded -ne $actual) {
+        Write-Host "Loading verified offline images: $OfflineArchive" -ForegroundColor Cyan
+        & docker load -i $OfflineArchive
+        if ($LASTEXITCODE -ne 0) { Fail "offline images failed to load: $OfflineArchive" }
+        foreach ($line in Get-Content -LiteralPath "$OfflineArchive.images.txt") {
+            if ($line -match '^\S+\s+(\S.*)$') {
+                $ref = $Matches[1].Trim()
+                & docker image inspect $ref *> $null
+                if ($LASTEXITCODE -ne 0) { Fail "offline image missing after load: $ref" }
+            }
+        }
+        New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
+        Set-Content -LiteralPath $marker -Value $actual -Encoding ascii -NoNewline
+    }
+    return $true
 }
 
 function Build-IfNeeded([string]$Component) {
@@ -698,30 +741,36 @@ function Wait-Component([string]$Component, [int]$Timeout, [string]$Project = ""
 function Start-Component([string]$Component, [int]$WaitTimeout = 300, [bool]$NoWait = $false) {
     Assert-ComponentSupported $Component
     $profile = ($Edition -eq "suite" -and $Component -ne "aegis")
-    $upArgs = @("up", "-d", "--remove-orphans")
+    $offline = Initialize-OfflineImages $Component
+    $offlineArgs = @()
+    if ($offline) {
+        $offlineArgs = @("--no-build", "--pull", "never")
+    }
     if ($Component -eq "monitoring") {
-        Start-MonitoringComponent
+        Start-MonitoringComponent -Offline:$offline
         if (-not $NoWait) { Wait-Component "monitoring" $WaitTimeout -Project $MonitoringProjectName }
         return
     }
+    $upArgs = @("up", "-d", "--remove-orphans") + $offlineArgs
+    $createArgs = @("create") + $offlineArgs
     $startMonitoring = ($Component -eq "all" -and $HasMonitoring)
     switch ($Component) {
         "aegis" {
             Guard-UiPort
-            Build-IfNeeded "aegis"
+            if (-not $offline) { Build-IfNeeded "aegis" }
             Invoke-Compose -ComposeArgs $upArgs
         }
         "kraken" {
             if (-not (Test-Path -LiteralPath $EnvFile)) { Initialize-Env }
-            Build-IfNeeded "kraken"
-            Invoke-Compose -ComposeArgs @("create") -KrakenProfile:$profile
+            if (-not $offline) { Build-IfNeeded "kraken" }
+            Invoke-Compose -ComposeArgs $createArgs -KrakenProfile:$profile
             Invoke-Compose -ComposeArgs ($upArgs + $KrakenCoreServices) -KrakenProfile:$profile
         }
         "all" {
             if ($HasAegis) { Guard-UiPort }
-            Build-IfNeeded "all"
+            if (-not $offline) { Build-IfNeeded "all" }
             if ($HasKraken) {
-                Invoke-Compose -ComposeArgs @("create") -KrakenProfile:$profile
+                Invoke-Compose -ComposeArgs $createArgs -KrakenProfile:$profile
                 if ($HasAegis) {
                     Invoke-Compose -ComposeArgs ($upArgs + $AegisServices + $KrakenCoreServices) -KrakenProfile:$profile
                 } else {
@@ -732,7 +781,7 @@ function Start-Component([string]$Component, [int]$WaitTimeout = 300, [bool]$NoW
             }
         }
     }
-    if ($startMonitoring) { Start-MonitoringComponent }
+    if ($startMonitoring) { Start-MonitoringComponent -Offline:$offline }
     if (-not $NoWait) {
         Wait-Component $Component $WaitTimeout
         if ($startMonitoring) { Wait-Component "monitoring" $WaitTimeout -Project $MonitoringProjectName }

@@ -28,8 +28,12 @@ secrets and upgrades remain independent.
 
 - Endpoint agent installation: the bundled agent files are for endpoints and
   are not installed on the server; provision a one-time enrollment token.
-- CAPEv2, a Windows ISO, a KVM host or prebuilt OCI images — CAPEv2 is a
-  separate `aegis-cape` bundle.
+- CAPEv2, a Windows ISO or a KVM host — CAPEv2 is a separate `aegis-cape`
+  bundle. Prebuilt OCI images are not in the standard bundle (images build on
+  first start); the offline bundle (`aegis-suite-<version>-offline.tar.gz`) and
+  offline variants (`aegis-suite-offline_<version>_all.deb`,
+  `aegis-suite-<version>-offline-x64.msi`) embed a verified archive and run with
+  `--no-build --pull never`.
 - HA cluster or multi-host PostgreSQL/Redis failover. Monitoring is a
   single-node stack, not an HA observability platform.
 

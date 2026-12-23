@@ -158,6 +158,33 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "ICE validation failed: $msi" }
           }
           Write-Host "MSI ICE validation PASS (ICE61 suppressed)"
+      - name: Verify offline MSI variant (fixture contract)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $fixture = Join-Path $PWD ".tmp\offline-fixture"
+          New-Item -ItemType Directory -Path $fixture -Force | Out-Null
+          $archive = Join-Path $fixture "images.tar.gz"
+          [IO.File]::WriteAllBytes($archive, [byte[]](0x1f, 0x8b, 0x08, 0x00))
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
+          "$hash  images.tar.gz" | Set-Content -LiteralPath "$archive.sha256" -Encoding ascii
+          "sha256:fixture aegis-fixture:local" | Set-Content -LiteralPath "$archive.images.txt" -Encoding ascii
+          $offlineOut = ".tmp\offline-msi-check"
+          .\scripts\build-server-msi.ps1 -Edition suite -Version 5.0.0 -OutDir $offlineOut -OfflineImages $archive -SelfSigned
+          if ($LASTEXITCODE -ne 0) { throw "offline MSI build failed" }
+          $msi = (Resolve-Path (Join-Path $offlineOut "aegis-suite-5.0.0-offline-x64.msi")).Path
+          $extract = Join-Path $PWD ".tmp\offline-msi-extract"
+          if (Test-Path $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
+          New-Item -ItemType Directory -Path $extract -Force | Out-Null
+          $proc = Start-Process msiexec.exe -ArgumentList @("/a", $msi, "/qn", "TARGETDIR=$extract") -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "offline MSI administrative extract failed: $($proc.ExitCode)" }
+          $server = Join-Path $extract "PFiles64\Aegis Suite"
+          foreach ($relative in @("offline\images.tar.gz", "offline\images.tar.gz.sha256", "offline\images.tar.gz.images.txt")) {
+            if (-not (Test-Path (Join-Path $server $relative))) { throw "offline MSI payload missing: $relative" }
+          }
+          $sidecar = Get-Content (Join-Path $offlineOut "aegis-suite-5.0.0-offline-x64.msi.signing.json") -Raw | ConvertFrom-Json
+          if (-not $sidecar.offline) { throw "offline MSI signing sidecar does not record offline=true" }
+          Write-Host "offline MSI variant contract PASS"
       - name: Administrative extraction and edition payload checks
         shell: pwsh
         run: |
@@ -355,6 +382,56 @@ jobs:
             dist/aegis-cape-5.0.0.tar.gz*
             dist/aegis-pilot-signing-key.asc
           if-no-files-found: error
+
+  packaging_offline_contract:
+    name: Packaging Linux offline variants (contract)
+    needs: version_guard
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Debian packaging tools
+        run: sudo apt-get update && sudo apt-get install -y dpkg-dev gnupg
+      - name: Build standard and offline debs from a fixture archive
+        run: |
+          set -euo pipefail
+          mkdir -p offline-fixture
+          printf 'offline-images-fixture\n' | gzip -9 > offline-fixture/images.tar.gz
+          (cd offline-fixture && sha256sum images.tar.gz > images.tar.gz.sha256 && echo "sha256:fixture aegis-fixture:local" > images.tar.gz.images.txt)
+          VERSION=5.0.0 SIGNING_MODE=self-signed ./scripts/build-server-deb.sh --offline-images offline-fixture/images.tar.gz
+      - name: Verify offline packages, payloads, bundle and signatures
+        run: |
+          set -euo pipefail
+          for f in \
+            aegis_5.0.0_amd64.deb kraken_5.0.0_amd64.deb aegis-suite_5.0.0_all.deb \
+            aegis-suite-5.0.0.tar.gz \
+            aegis-offline_5.0.0_amd64.deb kraken-offline_5.0.0_amd64.deb \
+            aegis-suite-offline_5.0.0_all.deb aegis-suite-5.0.0-offline.tar.gz; do
+            test -f "dist/$f"
+          done
+          test "$(dpkg-deb --field dist/aegis-offline_5.0.0_amd64.deb Package)" = "aegis-offline"
+          test "$(dpkg-deb --field dist/kraken-offline_5.0.0_amd64.deb Package)" = "kraken-offline"
+          test "$(dpkg-deb --field dist/aegis-suite-offline_5.0.0_all.deb Package)" = "aegis-suite-offline"
+          dpkg-deb --field dist/aegis-offline_5.0.0_amd64.deb Provides Conflicts Replaces
+          dpkg-deb --field dist/aegis-suite-offline_5.0.0_all.deb Depends
+          dpkg-deb --contents dist/aegis-offline_5.0.0_amd64.deb > /tmp/offline-aegis.txt
+          grep -F './opt/aegis/server/offline/images.tar.gz' /tmp/offline-aegis.txt > /dev/null
+          grep -F './opt/aegis/server/offline/images.tar.gz.sha256' /tmp/offline-aegis.txt > /dev/null
+          grep -F './opt/aegis/server/offline/images.tar.gz.images.txt' /tmp/offline-aegis.txt > /dev/null
+          grep -F './usr/local/lib/aegis/offline-runtime.sh' /tmp/offline-aegis.txt > /dev/null
+          grep -F './usr/local/lib/aegis/server-up.sh' /tmp/offline-aegis.txt > /dev/null
+          dpkg-deb --contents dist/kraken-offline_5.0.0_amd64.deb > /tmp/offline-kraken.txt
+          grep -F './opt/aegis/kraken/offline/images.tar.gz' /tmp/offline-kraken.txt > /dev/null
+          tar -tzf dist/aegis-suite-5.0.0-offline.tar.gz > /tmp/offline-suite.txt
+          grep -F 'aegis-suite-5.0.0-offline/install.sh' /tmp/offline-suite.txt > /dev/null
+          grep -F 'aegis-suite-5.0.0-offline/aegis-offline_5.0.0_amd64.deb' /tmp/offline-suite.txt > /dev/null
+          gpg --import dist/aegis-pilot-signing-key.asc
+          for f in dist/aegis-offline_5.0.0_amd64.deb dist/kraken-offline_5.0.0_amd64.deb dist/aegis-suite-offline_5.0.0_all.deb; do
+            gpg --batch --verify "$f.asc" "$f"
+            (cd dist && sha256sum -c "$(basename "$f").sha256")
+          done
+          (cd dist && sha256sum -c aegis-suite-5.0.0-offline.tar.gz.sha256)
+          echo "offline deb variants contract PASS"
 
   packaging_rpm:
     name: Packaging Linux (RPM)

@@ -30,6 +30,14 @@ call `ak` must switch to `aegisctl <same command>`.
 | `aegis-suite-<version>-x64.msi` | Yes, on Windows | Aegis, Kraken and one shared `monitoring` stack through Docker Desktop |
 | `aegis-agent-<version>-x64.msi` | No | None: this is the endpoint agent |
 | `aegis-agent_<version>_amd64.deb` | No | None: this is the endpoint agent |
+| `aegis-offline_<version>_amd64.deb`, `kraken-offline_<version>_amd64.deb`, `aegis-suite-offline_<version>_all.deb` | Yes | Offline variants with embedded verified OCI archive; same components as standard packages |
+| `aegis-server-<version>-offline-x64.msi`, `kraken-server-<version>-offline-x64.msi`, `aegis-suite-<version>-offline-x64.msi` | Yes, on Windows | Offline MSI variants; `aegisctl start` verifies and loads the embedded images |
+
+The same `aegisctl` command set is installed on **Linux and Windows**: Linux
+ships `/usr/local/bin/aegisctl` (POSIX shell) and Windows ships `aegisctl.cmd`
+with `aegisctl.ps1`. It is not Windows-only; the Linux smoke test and package
+lifecycle test cover the same commands. The table includes the offline variants
+built with `--offline-images` / `-OfflineImages`.
 
 The endpoint agent also ships as `aegis-agent-<version>-1.x86_64.rpm` and
 `aegis-agent_<version>_x86_64.ipk`. None of those four packages installs `aegisctl`
@@ -351,6 +359,19 @@ The first build needs network access to the base-image registries and can take
 several minutes. `aegisctl status` shows the unit, while `aegisctl ps` and `aegisctl logs` show the
 containers. Installing the package does not create a desktop icon because the
 server is a headless web service.
+
+### Package-embedded offline images
+
+Offline server variants (`aegis-offline`, `kraken-offline`,
+`aegis-suite-offline` and their Windows `-offline` MSIs) include a verified OCI
+archive. No extra command is required: `aegisctl start` (or the systemd unit on
+Linux) verifies the archive SHA-256 and image manifest, loads the images, and
+starts Compose with `--no-build --pull never`. On Linux the helper files are
+`/usr/local/lib/aegis/offline-runtime.sh` and the runtime archive lives under
+`/opt/aegis/server/offline` or `/opt/aegis/kraken/offline`; on Windows the
+archive is under `<install root>\offline`. A checksum mismatch or missing image
+fails closed. `aegisctl update` is an online path; update an air-gapped host by
+installing the newer offline package.
 
 ### Waiting for readiness
 

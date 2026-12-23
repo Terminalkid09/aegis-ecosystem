@@ -9,6 +9,9 @@ scope instead of the old `aegis-server` / `aegis-kraken` ambiguity:
 | `kraken_<version>_amd64.deb` | **Complete Kraken**: app, sensors, broker, RDP endpoint, private PostgreSQL and Redis, with `kraken.service` | Linux server with Docker |
 | `aegis-suite_<version>_all.deb` | **Aegis + Kraken together**: metapackage that depends on both complete packages and installs one shared Prometheus/Grafana/Alertmanager stack (`monitoring` component) | Linux server with Docker |
 | `aegis-suite-<version>.tar.gz` | One-file pilot bundle: the three debs, checksums and `install.sh`; includes the agent artifacts for convenience but does not install them | Linux server with Docker |
+| `aegis-offline_<version>_amd64.deb` / `kraken-offline_<version>_amd64.deb` / `aegis-suite-offline_<version>_all.deb` | Offline variants built with `--offline-images ARCHIVE`: same stacks plus verified OCI archive loaded on first start with no registry access | Linux server with Docker |
+| `aegis-suite-<version>-offline.tar.gz` | One-file offline bundle with the offline debs, offline `install.sh`, checksums and docs | Linux server with Docker |
+| `aegis-server-<version>-offline-x64.msi` / `kraken-server-<version>-offline-x64.msi` / `aegis-suite-<version>-offline-x64.msi` | Offline MSI variants built with `-OfflineImages ARCHIVE`; `aegisctl start` verifies and loads the embedded archive | Windows server with Docker Desktop |
 | `aegis-server-<version>-x64.msi` | **Aegis only on Windows**: Brain, dashboard, PostgreSQL, Redis, Caddy, Compose source, `aegisctl.cmd` and FQDN/ACME/port wizard | Windows server with Docker Desktop |
 | `kraken-server-<version>-x64.msi` | **Kraken only on Windows**: app, sensors, broker, RDP, private PostgreSQL/Redis, Compose source and `aegisctl.cmd` | Windows server with Docker Desktop |
 | `aegis-suite-<version>-x64.msi` | **Aegis + Kraken together on Windows**: the combined Compose payload, shared Prometheus/Grafana/Alertmanager stack, dashboard, `aegisctl.cmd` and wizard | Windows server with Docker Desktop |
@@ -183,6 +186,12 @@ Aegis listens on `https://aegis.local` (Caddy internal CA by default) and on
 
 ## Operator CLI: `aegisctl`
 
+`aegisctl` exists on **Linux and Windows**: Linux packages install
+`/usr/local/bin/aegisctl` and Windows server MSIs put `aegisctl.cmd` on the
+machine `PATH`; both manage the same components with the same commands. The
+Linux package tests (`scripts/tests/aegisctl_smoke.sh`) and Windows CLI test
+(`scripts/tests/test_windows_cli.ps1`) exercise the parity matrix.
+
 Both server packages install the same operator CLI and expose it as
 `/usr/local/bin/aegisctl`. The two packages keep separate copies under
 `/usr/local/lib/aegis/aegisctl-aegis` and `aegisctl-kraken`; `update-alternatives` selects
@@ -237,6 +246,30 @@ using the internal frontend port 3000. If the requested host port is occupied,
 the package tries the first free port in `3000-3099` and records it. A public
 FQDN uses Caddy ACME and must have DNS on this host plus inbound 80/443.
 
+## Offline packages (OCI images embedded)
+
+Standard packages build their images on first start. For an air-gapped host,
+seal the images on a connected machine and build the offline variant:
+
+```bash
+deploy/airgap/offline-images.sh save dist/aegis-offline-images.tar.gz \
+  --project aegis --with-kraken --with-monitoring
+VERSION=5.0.0 ./scripts/build-server-deb.sh \
+  --offline-images dist/aegis-offline-images.tar.gz
+# Windows:
+.\scripts\build-server-msi.ps1 -Edition suite -Version 5.0.0 `
+  -OfflineImages dist\aegis-offline-images.tar.gz -SelfSigned
+```
+
+Offline debs are named `aegis-offline_*`, `kraken-offline_*`,
+`aegis-suite-offline_*` and ship in `aegis-suite-<version>-offline.tar.gz`; the
+Windows offline MSI adds `-offline` before `-x64.msi`. They embed
+`images.tar.gz` with `.sha256` and `.images.txt`; the runtime verifies and loads
+the archive once and starts Compose with `--no-build --pull never`. A tampered
+archive fails closed. Standard and offline artifacts can coexist in the same
+release. Details and limits: [docs/PACKAGING.md](../../docs/PACKAGING.md) and
+[docs/AIRGAPPED_TACTICAL.md](../../docs/AIRGAPPED_TACTICAL.md).
+
 ## Self-signed pilot signing
 
 The default server build uses a persistent self-signed GPG key:
@@ -263,6 +296,14 @@ reports `UnknownError`/unknown publisher until the certificate is trusted on
 the target. A production release still requires
 the operator's paid/company Authenticode certificate and a protected GPG key;
 `SIGNING_MODE=production` fails closed without them.
+
+## Free production signing path
+
+Local builds default to the self-signed pilot profile. For production, Linux
+packages use a free OpenPGP key (`SIGNING_MODE=production`); a publicly trusted
+Windows Authenticode signature requires SignPath Foundation approval (free for
+eligible open-source projects) or a purchased certificate. See
+[docs/RELEASE_SIGNING.md](../../docs/RELEASE_SIGNING.md).
 
 ## Upgrade and removal
 

@@ -4,8 +4,9 @@ This document explains **how to build and install** the packages. What was
 published for each tag and why each asset exists is in
 [`RELEASES.md`](RELEASES.md); the two documents do not duplicate each other.
 
-Status: **self-signed pilot packages; production signing remains an operator
-input.** The default server build uses a persistent self-signed GPG key on Linux
+Status: **standard and offline server packages; self-signed pilot signing,
+with a free production-trusted path documented in
+[RELEASE_SIGNING.md](RELEASE_SIGNING.md).** The default server build uses a persistent self-signed GPG key on Linux
 and `-SelfSigned` on Windows (the endpoint MSI keeps `-TestSign`). A trusted production
 artifact still requires the operator's Authenticode certificate and protected
 GPG key; self-signed is never relabelled as production. The tag workflow signs
@@ -38,6 +39,9 @@ component.
 | Debian/Ubuntu server | `kraken_<version>_amd64.deb` | **Complete Kraken**: app, activation controller, private PostgreSQL and Redis (core starts by default); sensors, broker and RDP endpoint are created stopped and activated from the Kraken UI/API; Compose file; `kraken.service`; generated `/etc/aegis/kraken.env`. |
 | Debian/Ubuntu server | `aegis-suite_<version>_all.deb` | Combined Aegis + Kraken download: metapackage that installs both complete stacks through `Depends: aegis, kraken`, wires their shared network/SSO/ingest and installs one shared monitoring stack (`/opt/aegis/monitoring`, `aegisctl monitoring`); no duplicated server payload. |
 | Debian/Ubuntu server | `aegis-suite-<version>.tar.gz` | One-file pilot bundle: the three debs, agent artifacts for convenience, checksums, `install.sh` and the Aegis Suite README; the installer does **not** install the agent. |
+| Debian/Ubuntu offline server | `aegis-offline_<version>_amd64.deb`, `kraken-offline_<version>_amd64.deb`, `aegis-suite-offline_<version>_all.deb` | Offline variants built with `--offline-images ARCHIVE`: same payload plus a verified OCI archive and sidecars under `/opt/aegis/<stack>/offline`; first start loads it and runs Compose with `--no-build --pull never`. |
+| Debian/Ubuntu offline server | `aegis-suite-<version>-offline.tar.gz` | One-file offline bundle: the three offline debs, checksums, `install.sh`, CLI/monitoring docs and `AIRGAPPED_TACTICAL.md`; the installer still does **not** install the agent. |
+| Windows offline server | `aegis-server-<version>-offline-x64.msi`, `kraken-server-<version>-offline-x64.msi`, `aegis-suite-<version>-offline-x64.msi` | MSI built with `-OfflineImages ARCHIVE`: embeds the verified archive under `offline\`; `aegisctl start` verifies and loads it, then runs Compose with `--no-build --pull never`. |
 
 All endpoint packages install the agent and **do not contain an enrollment token**. The
 token is short-lived and single-use; provision it with MDM/Intune/GPO, an
@@ -316,17 +320,70 @@ product, not an internal component:
   starts with `systemctl start --no-block` only after `docker compose version`
   and `docker info` succeed.
 
-They do **not** embed prebuilt OCI images. The first start runs
-`docker compose build` from the packaged source, then
-`docker compose up -d --remove-orphans`. That first start needs network access to
-base-image registries and takes several minutes; later boots use
-`/var/lib/aegis/<component>/images.ok`, and a package upgrade removes the marker
-so the changed service is rebuilt. For an offline Compose deployment, build or
-load the images separately and seal them with
-[`deploy/airgap/offline-images.sh`](../deploy/airgap/offline-images.sh); the
-validated path and its limits are in
-[`AIRGAPPED_TACTICAL.md`](AIRGAPPED_TACTICAL.md). Packaging workflow for
-prebuilt OCI images embedded in server packages remains open.
+Standard packages do **not** embed prebuilt OCI images: the first start runs
+`docker compose build` from the packaged source, then `docker compose up -d
+--remove-orphans`. That first start needs network access to base-image registries
+and takes several minutes; later boots use `/var/lib/aegis/<component>/images.ok`,
+and a package upgrade removes the marker so the changed service is rebuilt.
+
+The offline variants are built from the same packages plus a verified archive
+sealed by [`deploy/airgap/offline-images.sh`](../deploy/airgap/offline-images.sh).
+They are opt-in and the standard artifacts keep their normal names, so the same
+release can publish both.
+
+### Offline OCI variants (Linux and Windows)
+
+Seal the connected build host once:
+
+```bash
+deploy/airgap/offline-images.sh save dist/aegis-offline-images.tar.gz \
+  --project aegis --with-kraken --with-monitoring
+```
+
+`--with-kraken` enables the `kraken` Compose profile and adds all Kraken
+services; `--with-monitoring` adds the Aegis Suite Prometheus, Grafana and
+Alertmanager images. The helper writes `ARCHIVE.sha256` and `ARCHIVE.images.txt`
+and never pulls an image that is missing locally.
+
+Linux offline package build (also builds the standard set):
+
+```bash
+VERSION=5.0.0 ./scripts/build-server-deb.sh \
+  --offline-images dist/aegis-offline-images.tar.gz
+```
+
+Outputs: `aegis-offline_5.0.0_amd64.deb`, `kraken-offline_5.0.0_amd64.deb`,
+`aegis-suite-offline_5.0.0_all.deb` and `aegis-suite-5.0.0-offline.tar.gz`
+(plus signatures and `.sha256` sidecars). Offline package names carry
+`Provides`/`Conflicts`/`Replaces` against their standard counterpart, so a host
+installs either the standard or the offline variant, never both by accident.
+The archive and both sidecars are embedded under `/opt/aegis/server/offline` and
+`/opt/aegis/kraken/offline`. On boot, `build-server.sh` / `build-kraken.sh`
+verify the SHA-256, load the archive, verify every declared image reference and
+refuse to build or pull when verification fails. `server-up.sh` and
+`kraken-up.sh` then run Compose with `--no-build --pull never`.
+
+Windows offline MSI build:
+
+```powershell
+.\scripts\build-server-msi.ps1 -Edition suite -Version 5.0.0 `
+  -OfflineImages dist\aegis-offline-images.tar.gz -SelfSigned
+```
+
+Output: `aegis-suite-5.0.0-offline-x64.msi` (the same flag works for `-Edition
+aegis` and `-Edition kraken`; standard `-x64.msi` names stay unchanged). The
+payload embeds the archive under `offline\`; `aegisctl start` verifies the
+SHA-256 and manifest, loads the images once (`.ok` marker keyed by digest) and
+passes `--no-build --pull never` to Compose. On Windows the server packages do
+not contain a monitoring Compose stack unless suite; on Linux the suite offline
+bundle covers `aegisctl start monitoring` too.
+
+Limits: the archive is host-architecture specific and must be rebuilt for each
+release and CPU architecture. Optional services not included by the seal command
+(for example `aegis-ollama`, `aegis-backup`, or CAPEv2) still need their images
+added with `--service`; CAPEv2 remains a separate bundle. Migrating an offline
+install to a newer release uses a new offline archive and package, not
+`aegisctl update` from the Internet.
 
 Build all three packages and the bundle on Linux or in a Debian container:
 
@@ -414,7 +471,7 @@ differences are deliberate and must be stated in a pilot:
 
 | Area | Debian/Ubuntu package | Windows server MSI |
 |---|---|---|
-| Signing in this repo's default flow | Self-signed pilot GPG key plus SHA-256; production needs the operator key | Self-signed pilot server MSI (`-SelfSigned`); endpoint MSI test-signed (`-TestSign`); production needs the operator PFX/thumbprint |
+| Signing in this repo's default flow | Self-signed pilot GPG key plus SHA-256; `SIGNING_MODE=production` uses the operator key (GPG is free) | Self-signed pilot server MSI (`-SelfSigned`); endpoint MSI test-signed (`-TestSign`); production uses PFX/thumbprint or SignPath Foundation for approved OSS |
 | Boot before login | Yes: systemd unit enabled at install | No: Docker Desktop is per-user, `aegisctl start` after logon (or a logon task) |
 | Container runtime | Docker Engine owned by systemd | Docker Desktop (WSL2 VM) owned by the user session |
 | Update mechanism | `apt`/`dpkg` with `--force-confdef --force-confold` | `msiexec /qn` on the edition MSI |
@@ -493,11 +550,20 @@ until the operator supplies a trusted Authenticode/GPG identity.
   Windows CLI smoke 45 PASS and MSI admin extraction 34 PASS. Raw and artifact
   hashes: `docs/benchmarks/5.0/kraken-package.md`,
   `docs/benchmarks/5.0/raw/kraken-package-2026-12-23/`. Limits: real clean Linux
-  VM with systemd/Docker boot, clean elevated Windows MSI start, and
-  package-embedded offline OCI images remain open (the separate Compose
-  offline-image helper is documented in `AIRGAPPED_TACTICAL.md`).
+  VM with systemd/Docker boot and clean elevated Windows MSI start remain open.
+  Package-embedded offline OCI variants (`--offline-images` / `-OfflineImages`)
+  were added after that pass and are covered by static/CI contract checks; a
+  full multi-GB archive build and clean-host boot remain a host verification.
 
 ### Self-signed pilot signing
+
+Free production-trusted path: Linux packages can be signed for production with
+a free OpenPGP key (`SIGNING_MODE=production GPG_KEY_ID=...`) and release
+checksums already use free cosign keyless OIDC. For a publicly trusted Windows
+Authenticode signature with no certificate purchase, SignPath Foundation offers
+free code signing to eligible open-source projects after an external approval
+and identity-verification process. Until that enrollment exists, server MSIs
+remain self-signed pilot artifacts. See [RELEASE_SIGNING.md](RELEASE_SIGNING.md).
 
 ```bash
 VERSION=5.0.0 SIGNING_MODE=self-signed ./scripts/build-server-deb.sh
@@ -538,6 +604,15 @@ runs:
 - **server packages** build, metadata/signature/checksum verification, dashboard
   and Kraken payload checks, and bundle inspection on a clean `ubuntu-latest`
   runner. Actual Docker start/reboot remains a host test.
+- **offline variants**: a contract job builds both Linux offline `.deb`
+  variants and the offline suite bundle from a fixture archive and verifies
+  package names/relationships, embedded archive sidecars, helper scripts and
+  bundle contents; the Windows server job builds and administratively extracts
+  an offline suite MSI fixture and checks `offline\images.tar.gz` and sidecars.
+  The fixture proves packaging, not a real registry-free image boot.
+- **CLI parity**: `scripts/tests/aegisctl_smoke.sh` (Linux) and
+  `scripts/tests/test_windows_cli.ps1` (Windows) exercise the same command
+  matrix; package lifecycle tests cover install/upgrade/remove on Debian.
 - **Windows server MSIs** build and administrative extraction on a clean
   `windows-latest` runner for all three editions: checks `aegisctl.cmd`,
   `configure-server.ps1`, the Aegis/Kraken/suite payloads and the wizard. Docker

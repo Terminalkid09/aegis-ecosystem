@@ -15,7 +15,9 @@
 #   --compose-file FILE     Compose file (default: <repo>/docker-compose.yml)
 #   --env-file FILE         Env file passed to docker compose (default: <repo>/.env if present)
 #   --service NAME          Add a service (repeatable; default Aegis core services)
-#   --with-kraken           Add the Kraken Compose services
+#   --with-kraken           Add the Kraken Compose services (enables the kraken profile)
+#   --with-monitoring       Add the Aegis Suite Prometheus/Grafana/Alertmanager images
+#   --profile NAME          Add a Compose profile (repeatable)
 #   --force                 Replace an existing archive
 #
 # The archive is gzip-compressed and has two sidecars next to it:
@@ -43,7 +45,7 @@ die() { printf '[X] %s\n' "$*" >&2; exit 1; }
 note() { printf '[i] %s\n' "$*"; }
 
 usage() {
-  sed -n '2,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 sha256_file() {
@@ -71,8 +73,8 @@ verify_archive() {
 
 cmd_save() {
   local archive="" project="aegis" compose_file="$ROOT/docker-compose.yml"
-  local env_file="" force=0 with_kraken=0
-  local -a services=()
+  local env_file="" force=0 with_kraken=0 with_monitoring=0
+  local -a services=() profiles=()
   if [ $# -lt 1 ]; then die "save requires an archive path"; fi
   archive="$1"; shift
   while [ $# -gt 0 ]; do
@@ -82,22 +84,42 @@ cmd_save() {
       --env-file) [ $# -ge 2 ] || die "--env-file needs a value"; env_file="$2"; shift 2 ;;
       --service) [ $# -ge 2 ] || die "--service needs a value"; services+=("$2"); shift 2 ;;
       --with-kraken) with_kraken=1; shift ;;
+      --with-monitoring) with_monitoring=1; shift ;;
+      --profile) [ $# -ge 2 ] || die "--profile needs a value"; profiles+=("$2"); shift 2 ;;
       --force) force=1; shift ;;
       *) die "unknown save option: $1" ;;
     esac
   done
   [ -n "$env_file" ] || { [ -f "$ROOT/.env" ] && env_file="$ROOT/.env" || true; }
   [ ${#services[@]} -gt 0 ] || services=("${CORE_SERVICES[@]}")
-  if [ "$with_kraken" = "1" ]; then services+=("${KRAKEN_SERVICES[@]}"); fi
+  if [ "$with_kraken" = "1" ]; then
+    services+=("${KRAKEN_SERVICES[@]}")
+    local has_kraken_profile=0 existing_profile
+    for existing_profile in "${profiles[@]:-}"; do
+      [ "$existing_profile" = "kraken" ] && has_kraken_profile=1
+    done
+    [ "$has_kraken_profile" = "1" ] || profiles+=("kraken")
+  fi
 
   if [ -e "$archive" ] && [ "$force" != "1" ]; then
     die "archive exists: $archive (use --force to replace it)"
   fi
 
   local -a compose_args=(-p "$project" -f "$compose_file")
+  local profile_name
+  for profile_name in "${profiles[@]:-}"; do
+    [ -n "$profile_name" ] && compose_args+=(--profile "$profile_name")
+  done
   if [ -n "$env_file" ]; then compose_args+=(--env-file "$env_file"); fi
   local config_out
   config_out="$(cd "$ROOT" && docker compose "${compose_args[@]}" config --images "${services[@]}")"
+  if [ "$with_monitoring" = "1" ]; then
+    local monitoring_out
+    monitoring_out="$(cd "$ROOT" && GRAFANA_ADMIN_PASSWORD=offline-config \
+      docker compose -p aegis-monitoring -f "$ROOT/packaging/server/monitoring/docker-compose.yml" config --images)"
+    config_out="${config_out}
+${monitoring_out}"
+  fi
   local -a images=()
   local line
   while IFS= read -r line; do
