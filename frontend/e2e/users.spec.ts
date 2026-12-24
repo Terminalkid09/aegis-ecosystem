@@ -115,6 +115,7 @@ test.describe('users and roles', () => {
       // Gated actions stay visible (with an explanation) but must not be
       // reachable with pointer or keyboard: inert removes them from focus.
       await viewer.locator('#nav-settings').click()
+      await viewer.locator('#settings-tab-ai').click()
       const gate = viewer.locator('[data-permission-disabled="true"]').first()
       await expect(gate).toBeVisible({ timeout: 20000 })
       await expect(gate).toHaveAttribute('aria-disabled', 'true')
