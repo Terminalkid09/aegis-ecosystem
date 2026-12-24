@@ -54,7 +54,7 @@ else
   echo "FAIL: remote 127.0.0.1:18923 never seen"; FAIL=1
 fi
 if [ "$CONN_N" -lt 3 ]; then echo "FAIL: lost handshakes"; FAIL=1; fi
-grep -m 1 'CONNECTION_ESTABLISHED' /tmp/ev_net.jsonl >> /src/tests/golden.jsonl || true
 
 if [ "$FAIL" -eq 0 ]; then echo "EBPF_TEST_PASS"; else echo "EBPF_TEST_FAIL"; fi
 echo "--- sample ---"; head -2 /tmp/ev.jsonl
+exit "$FAIL"
