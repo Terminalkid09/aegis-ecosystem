@@ -64,7 +64,13 @@ Rules enforced by `app/services/lab_topology.py`:
 - Start validates and binds all listeners atomically: if any bind fails, all
   previous listeners are closed and the error is returned (`409`).
 - Only one native lab run is active at a time. `stop` closes listeners and
-  cancels handlers; app shutdown calls the same cleanup.
+  cancels handlers; app shutdown calls the same cleanup. The running panel polls
+  `/api/v1/lab/events` every 2 seconds (no manual refresh control).
+- Custom topology save/load is not implemented: `/lab/start` rejects
+  `save_topology=true` with 422 instead of silently ignoring it. Run evidence is
+  persisted on stop as a `LabRun`; abrupt process stop loses in-memory evidence.
+- Built-in template assertions require real captures: `redteam-range` has
+  `min_events: 1` for both SSH checkpoints.
 - Captured actions are bounded to 500 events per run: connection, HTTP request
   line/Host, SSH client banner, Telnet login username + commands (passwords are
   never stored), FTP login username. Each event carries a per-connection
@@ -91,7 +97,7 @@ Rules enforced by `app/services/lab_topology.py`:
 | GET | `/lab/templates/{name}` | user | Template definition |
 | POST | `/lab/validate` | user | Validate a topology payload (no side effects) |
 | GET | `/lab/status` | user | Running state, topology, listeners, usage, warning |
-| POST | `/lab/start` | admin | Start `{template}` or `{topology}`; 422 invalid, 409 busy/bind |
+| POST | `/lab/start` | admin | Start `{template}` or `{topology}`; 422 invalid, unsupported `save_topology=true` or 409 busy/bind |
 | POST | `/lab/stop` | admin | Stop listeners, finalize the `LabRun`, persist captured sessions and return `ingested_sessions` |
 | GET | `/lab/events?limit=` | user | Bounded captured attacker actions |
 | GET | `/lab/evidence` | user | Export current/last run evidence JSON |

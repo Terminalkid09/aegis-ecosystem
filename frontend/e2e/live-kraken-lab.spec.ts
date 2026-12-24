@@ -48,6 +48,10 @@ test.describe('live Kraken native multi-host lab', () => {
       await expect(kraken.locator('#lab-listeners')).toContainText('127.77.0.2:2017');
       await expect(kraken.locator('#lab-listeners')).toContainText('OpenSSH_for_Windows_8.6');
       await expect(kraken.locator('#lab-stop')).toBeEnabled();
+      // The running lab panel polls events; no manual refresh control exists.
+      await kraken.waitForResponse((r) => (
+        r.url().includes('/api/v1/lab/events') && r.request().method() === 'GET'
+      ), { timeout: 10000 });
     } finally {
       if (await kraken.locator('#lab-stop').isEnabled()) {
         const stopResponse = kraken.waitForResponse((r) => (

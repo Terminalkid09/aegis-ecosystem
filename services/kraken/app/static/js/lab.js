@@ -14,6 +14,8 @@
   const assertionsEl = document.getElementById('lab-assertions');
   let current = null;
   let templatesLoaded = false;
+  let pollTimer = null;
+  let refreshInFlight = false;
 
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -113,6 +115,16 @@
     templateSelect.disabled = running;
     renderListeners(data.listeners || [], running);
     renderAssertions(data.assertions || []);
+    syncPolling(running);
+  }
+
+  function syncPolling(running) {
+    if (running && pollTimer === null) {
+      pollTimer = window.setInterval(() => { void refresh(true); }, 2000);
+    } else if (!running && pollTimer !== null) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
   }
 
   async function refreshEvents() {
@@ -124,7 +136,9 @@
     }
   }
 
-  async function refresh() {
+  async function refresh(silent = false) {
+    if (refreshInFlight) return;
+    refreshInFlight = true;
     try {
       if (!templatesLoaded) {
         const templatesBody = await api('api/v1/lab/templates');
@@ -137,9 +151,11 @@
       render(await api('api/v1/lab/status'));
       await refreshEvents();
     } catch (err) {
-      if (err.message !== 'unauthorized') {
+      if (!silent && err.message !== 'unauthorized') {
         messageEl.textContent = `Lab status unavailable: ${err.message}`;
       }
+    } finally {
+      refreshInFlight = false;
     }
   }
 

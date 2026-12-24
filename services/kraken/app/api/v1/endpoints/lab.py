@@ -87,6 +87,11 @@ async def lab_start(
     db: AsyncSession = Depends(get_db),
     _admin=Depends(get_current_admin),
 ):
+    if payload.save_topology:
+        raise HTTPException(
+            status_code=422,
+            detail="'save_topology' is not supported",
+        )
     if bool(payload.template) == bool(payload.topology):
         raise HTTPException(
             status_code=422,

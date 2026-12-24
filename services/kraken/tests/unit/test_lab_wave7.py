@@ -126,6 +126,7 @@ def test_templates_load_and_expose_custom_ports_and_assertions():
     assert redteam.service("target-a", "ssh").port == 2017
     assert redteam.service("target-b", "ssh").port == 2017
     assert redteam.service("target-b", "telnet").port == 2019
+    assert [a.min_events for a in redteam.assertions] == [1, 1]
 
 
 def test_redteam_assault_template_has_action_checkpoints():
@@ -521,6 +522,16 @@ async def test_lab_api_requires_auth_admin_and_runs_full_cycle(
         valid = await client.post("/api/v1/lab/validate", json=topology, headers=auth_headers)
         assert valid.status_code == 200
         assert valid.json()["listener_count"] == 3
+
+        # Unsupported save_topology must fail explicitly, never be ignored.
+        unsupported_save = await client.post(
+            "/api/v1/lab/start",
+            json={"template": "redteam-range", "save_topology": True},
+            headers=admin_auth_headers,
+        )
+        assert unsupported_save.status_code == 422
+        assert "save_topology" in unsupported_save.json()["detail"]
+        assert (await client.get("/api/v1/lab/status", headers=auth_headers)).json()["running"] is False
 
         # Non-admin users cannot start or stop the lab.
         denied = await client.post(
