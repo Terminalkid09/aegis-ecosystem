@@ -79,3 +79,44 @@ test.describe('session', () => {
     await expect(page.locator('#nav-dashboard')).toHaveCount(0);
   });
 });
+
+test.describe('stale persisted identity', () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test('persisted user state is not rendered before /auth/me verifies the session', async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as any).__sawShell = false;
+      const check = () => {
+        if (document.querySelector('#nav-dashboard')) (window as any).__sawShell = true;
+      };
+      const start = () => {
+        check();
+        new MutationObserver(check).observe(document.documentElement, {
+          childList: true,
+          subtree: true,
+        });
+      };
+      if (document.documentElement) start();
+      else document.addEventListener('DOMContentLoaded', start);
+    });
+    await page.goto('/');
+    await page.evaluate(() => {
+      localStorage.setItem('aegis-store', JSON.stringify({
+        state: {
+          user: { id: 1, username: 'stale', email: 'stale@aegis.local', role: 'admin' },
+          sessionHint: true,
+          settings: { autoRefresh: false, notifications: false, soundAlerts: false },
+          shortcuts: {},
+          sidebarCollapsed: false,
+        },
+        version: 0,
+      }));
+    });
+    await page.reload();
+    await expect(page.getByTestId('login-email')).toBeVisible({ timeout: 20000 });
+    expect(await page.evaluate(() => (window as any).__sawShell)).toBe(false);
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('aegis-store') || '{}'));
+    expect(stored?.state?.user).toBeUndefined();
+    expect(stored?.state?.sessionHint).toBeUndefined();
+  });
+});

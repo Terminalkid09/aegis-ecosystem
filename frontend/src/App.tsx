@@ -101,7 +101,7 @@ class PageErrorBoundary extends Component<{ children: ReactNode }, { error: Erro
 }
 
 function AppShell() {
-  const { user, currentPage, login, liveStats, shortcuts, setCurrentArea, setCurrentPage, toggleSidebar } = useAppStore()
+  const { authChecked, user, currentPage, login, liveStats, shortcuts, setCurrentArea, setCurrentPage, toggleSidebar } = useAppStore()
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
@@ -252,17 +252,23 @@ function AppShell() {
     probed.current = true
     authAPI.me()
       .then(r => login('cookie-session', r.data))
-      .catch((err) => {
-        const status = (err as { response?: { status?: number } })?.response?.status
-        if (status === 401) {
-          const store = useAppStore.getState()
-          if (store.user) store.logout()
-        }
+      .catch(() => {
+        // Never keep (or show) a stale persisted identity when the cookie
+        // session cannot be re-verified. logout() also marks authChecked.
+        useAppStore.getState().logout()
       })
   }, [login])
 
   useLiveStats()
   useAlertNotifications()
+
+  if (!authChecked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <PageLoader />
+      </div>
+    )
+  }
 
   if (!user) {
     return (

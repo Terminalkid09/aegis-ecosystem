@@ -35,6 +35,7 @@ const AWAY_THRESHOLD_MS = 10 * 60 * 1000      // assenza > 10 min => rinnova
 export function useSessionRenewal() {
   const queryClient = useQueryClient()
   const user = useAppStore((s) => s.user)
+  const authChecked = useAppStore((s) => s.authChecked)
   const lastAwayRef = useRef<number>(0)
 
   // Nuova sessione o fine sessione => cache pulita: niente stato vecchio
@@ -61,7 +62,7 @@ export function useSessionRenewal() {
   const userId = user?.id
   const rememberTriedEpochRef = useRef<number | null>(null)
   useEffect(() => {
-    if (userId || rememberTriedEpochRef.current === sessionEpoch) return
+    if (!authChecked || userId || rememberTriedEpochRef.current === sessionEpoch) return
     rememberTriedEpochRef.current = sessionEpoch
     authAPI.rememberLogin()
       .then((res: any) => {
@@ -69,10 +70,10 @@ export function useSessionRenewal() {
         if (u) useAppStore.getState().login(token || 'cookie-session', u)
       })
       .catch(() => { /* nessun dispositivo fidato: si passa dal login */ })
-  }, [userId, sessionEpoch])
+  }, [authChecked, userId, sessionEpoch])
 
   useEffect(() => {
-    if (!userId) return
+    if (!authChecked || !userId) return
 
     let stopped = false
     let renewing = false
@@ -119,5 +120,5 @@ export function useSessionRenewal() {
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('pagehide', onHide)
     }
-  }, [userId])
+  }, [authChecked, userId])
 }

@@ -84,6 +84,8 @@ interface AppState {
   // Auth
   user: User | null
   setUser: (user: User | null) => void
+  /** False until /auth/me or a login/logout has settled the session. */
+  authChecked: boolean
   token: string | null
   login: (token: string, user: User) => void
   logout: () => void
@@ -152,6 +154,7 @@ export const useAppStore = create<AppState>()(
 
       // Auth
       user: null,
+      authChecked: false,
       token: null,
       sessionHint: false,
       sessionEpoch: 0,
@@ -162,6 +165,7 @@ export const useAppStore = create<AppState>()(
         set((state) => ({
           token: token || 'cookie-session',
           user,
+          authChecked: true,
           sessionHint: true,
           sessionEpoch: state.sessionEpoch + 1,
         }))
@@ -170,6 +174,7 @@ export const useAppStore = create<AppState>()(
         set((state) => ({
           token: null,
           user: null,
+          authChecked: true,
           sessionHint: false,
           sessionEpoch: state.sessionEpoch + 1,
         }))
@@ -212,16 +217,23 @@ export const useAppStore = create<AppState>()(
         settings: state.settings,
         shortcuts: state.shortcuts,
         sidebarCollapsed: state.sidebarCollapsed,
-        user: state.user,
-        sessionHint: state.sessionHint,
       }),
+      version: 1,
+      migrate: (persisted) => {
+        const stored = (persisted ?? {}) as Record<string, unknown>
+        delete stored.user
+        delete stored.sessionHint
+        return stored
+      },
       merge: (persisted, current) => {
         const stored = (persisted ?? {}) as Partial<AppState>
         return {
           ...current,
-          ...stored,
           settings: { ...current.settings, ...(stored.settings ?? {}) },
           shortcuts: mergeShortcuts(stored.shortcuts),
+          sidebarCollapsed: typeof stored.sidebarCollapsed === 'boolean'
+            ? stored.sidebarCollapsed
+            : current.sidebarCollapsed,
           lastPageByArea: { ...INITIAL_LAST_PAGES },
         }
       },
