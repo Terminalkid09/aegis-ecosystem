@@ -70,7 +70,10 @@ Use `charts/aegis/values-ha.yaml` for a production-like deployment:
   scaling when the cluster has a metrics server;
 - bundled PostgreSQL and Redis disabled: point `brain.databaseUrl` and
   `brain.redisUrl` at managed or separately operated PostgreSQL/Redis, and set
-  `secrets.existingSecret` to a real Secret.
+  `secrets.existingSecret` to a real Secret. The chart renders `DATABASE_URL`
+  and `REDIS_URL` only in the Secret (never in the ConfigMap): the existing
+  Secret must contain both keys plus the other keys from `templates/secret.yaml`
+  (`AEGIS_SECRET_KEY`, `AGENT_ENROLL_KEY`, `AEGIS_MANIFEST_PUBKEY`, ...).
 
 Brain runs Alembic migrations behind a PostgreSQL advisory lock, so several
 replicas can start at once without racing on the schema. The frontend is

@@ -31,7 +31,9 @@ brain:
   servicePort: 8000
   runAsUser: 1000
   runAsGroup: 1000
-  # Set to use an external database/redis instead of the bundled ones.
+  # Set to use an external database/redis instead of the bundled ones. The URLs
+  # are rendered only into the Secret (never the ConfigMap); a custom
+  # secrets.existingSecret must provide DATABASE_URL and REDIS_URL.
   databaseUrl: ""
   redisUrl: ""
   # Shared ReadWriteMany PVCs for state that every Brain replica must see

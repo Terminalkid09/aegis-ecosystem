@@ -14,8 +14,6 @@ data:
   APP_EVENTS_PER_MIN: "10000"
   PROMETHEUS_MULTIPROC_DIR: "/tmp/prometheus"
   MALLOC_ARENA_MAX: "2"
-  DATABASE_URL: {{ include "aegis.brainDatabaseUrl" . | quote }}
-  REDIS_URL: {{ include "aegis.brainRedisUrl" . | quote }}
   REDIS_HOST: "aegis-redis"
   REDIS_PORT: "6379"
   ALLOWED_ORIGINS: {{ .Values.brain.allowedOrigins | quote }}
