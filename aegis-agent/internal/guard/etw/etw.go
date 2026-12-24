@@ -39,7 +39,11 @@ type Source struct {
 
 func New(agentID, osName, agentVersion string, enabled bool, path string, allowUnsigned bool, pinnedSHA256 ...string) *Source {
 	if strings.TrimSpace(path) == "" {
-		path = filepath.Join("bin", "aegis-etw.exe")
+		if exe, err := os.Executable(); err == nil {
+			path = filepath.Join(filepath.Dir(exe), "aegis-etw.exe")
+		} else {
+			path = filepath.Join("bin", "aegis-etw.exe")
+		}
 	}
 	pinned := ""
 	if len(pinnedSHA256) > 0 {
@@ -159,7 +163,7 @@ func (s *Source) Start(ctx context.Context, emit func(event.Event)) (*Stream, bo
 		return nil, false
 	}
 	runCtx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(runCtx, s.Path)
+	cmd := exec.CommandContext(runCtx, s.Path, etwArgs()...)
 	cmd.Stderr = os.Stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -187,6 +191,13 @@ func (s *Source) Start(ctx context.Context, emit func(event.Event)) (*Stream, bo
 		}
 	}()
 	return stream, true
+}
+
+// etwArgs makes the helper replace a stale session left by a killed agent.
+// The helper already supports --replace; without it the supervisor could only
+// retry against the same orphan session forever and never recover live ETW.
+func etwArgs() []string {
+	return []string{"--replace"}
 }
 
 func ParseLine(agentID, osName, agentVersion, line string) (event.Event, bool) {

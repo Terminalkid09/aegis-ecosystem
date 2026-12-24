@@ -2,6 +2,13 @@ package etw
 
 import "testing"
 
+func TestETWArgsReplaceStaleSession(t *testing.T) {
+	args := etwArgs()
+	if len(args) != 1 || args[0] != "--replace" {
+		t.Fatalf("etwArgs = %v, want --replace", args)
+	}
+}
+
 func TestParseETWLine(t *testing.T) {
 	line := `{"pid":42,"ppid":1,"comm":"cmd.exe","event_type":"PROCESS_CREATED","event_id":"e-1","boot_id":"b-1","seq":7,"proc_start_ns":99,"remote":"1.2.3.4:443"}`
 	ev, ok := ParseLine("agent-1", "Windows", "4.3.0", line)

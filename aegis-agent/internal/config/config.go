@@ -262,7 +262,7 @@ func Load(opts Options) (Config, error) {
 		cfg.YaraPath = filepath.Join(home, "bin", "yara64.exe")
 	}
 	if cfg.ETWPath == "" {
-		cfg.ETWPath = filepath.Join(home, "bin", "aegis-etw.exe")
+		cfg.ETWPath = defaultETWPath(home)
 	}
 	if cfg.HostsFile == "" {
 		cfg.HostsFile = defaultHostsFile()
@@ -807,6 +807,17 @@ func resolveHome(explicit string) (string, error) {
 		return wd, nil
 	}
 	return filepath.Dir(exe), nil
+}
+
+// defaultETWPath resolves the helper next to the installed agent binary. The
+// MSI and the unified archives install aegis-etw.exe in the same directory as
+// aegis-agent.exe; the old <identity>/bin path did not exist after an MSI
+// install when AEGIS_IDENTITY_DIR pointed at ProgramData.
+func defaultETWPath(home string) string {
+	if exe, err := os.Executable(); err == nil {
+		return filepath.Join(filepath.Dir(exe), "aegis-etw.exe")
+	}
+	return filepath.Join(home, "bin", "aegis-etw.exe")
 }
 
 func absPath(path string) string {
