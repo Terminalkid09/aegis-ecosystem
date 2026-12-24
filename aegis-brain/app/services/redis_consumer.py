@@ -67,9 +67,18 @@ class RedisConsumer:
         return moved
 
     async def _to_dlq(self, raw_json: str) -> None:
+        """Move a failed event processing→DLQ in one Redis transaction.
+
+        A crash or connection loss before EXEC leaves the item in processing so
+        boot recovery requeues it. After EXEC it is only in the DLQ and can no
+        longer be replayed as an orphan.
+        """
         try:
-            await self._client.lpush(DLQ_LIST, raw_json)
-            await self._client.ltrim(DLQ_LIST, 0, DLQ_MAX - 1)
+            async with self._client.pipeline(transaction=True) as pipe:
+                pipe.lrem(PROCESSING_LIST, 1, raw_json)
+                pipe.lpush(DLQ_LIST, raw_json)
+                pipe.ltrim(DLQ_LIST, 0, DLQ_MAX - 1)
+                await pipe.execute()
             inc("aegis_events_dlq_total", 1)
         except Exception as e:
             logger.error(f"DLQ push failed: {e}")
