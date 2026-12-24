@@ -1,7 +1,6 @@
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from contextlib import asynccontextmanager
 import asyncio
 import os
 import uuid
@@ -49,7 +48,6 @@ async def _policy_expiry_loop():
             logger.error(f"Policy expiry loop error: {e}")
         await asyncio.sleep(15)
 
-@asynccontextmanager
 def enforce_enterprise_strict() -> None:
     """Guard production P2.7: deployment enterprise senza mTLS = rifiuto
     esplicito all'avvio, mai degrado silenzioso a off. Puro e testabile."""
