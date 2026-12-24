@@ -112,6 +112,21 @@ test.describe('users and roles', () => {
       await expect(viewer.locator('#nav-settings')).toBeVisible({ timeout: 15000 })
       await expect(viewer.locator('#nav-users')).toHaveCount(0)
 
+      // Gated actions stay visible (with an explanation) but must not be
+      // reachable with pointer or keyboard: inert removes them from focus.
+      await viewer.locator('#nav-settings').click()
+      const gate = viewer.locator('[data-permission-disabled="true"]').first()
+      await expect(gate).toBeVisible({ timeout: 20000 })
+      await expect(gate).toHaveAttribute('aria-disabled', 'true')
+      await expect(gate.locator('[inert]')).toHaveCount(1)
+      const gatedButton = gate.locator('[inert] button').first()
+      await expect(gatedButton).toHaveCount(1)
+      const focused = await gatedButton.evaluate((el) => {
+        (el as HTMLElement).focus()
+        return document.activeElement === el
+      })
+      expect(focused, 'inert gated control must not receive focus').toBe(false)
+
       const forbidden = await api(viewer, 'GET', '/users')
       expect(forbidden.status, 'non-admin API must be forbidden').toBe(403)
     } finally {
