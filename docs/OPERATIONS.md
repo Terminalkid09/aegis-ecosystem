@@ -235,7 +235,10 @@ docker compose exec aegis-brain python -m app.services.pki --dir /app/pki
 The one-liner installer injects the manifest public key into the agent
 environment; the enrollment token is written to a `0600` file, not to the
 persistent environment. OTA is Ed25519-only: a command without a signed manifest
-is rejected, with no HMAC fallback.
+is rejected, with no HMAC fallback. Remote `UPDATE_AGENT` is currently refused
+fail-closed by the agent (`remote update is disabled`) because the boot-time
+package apply/rollback is not implemented yet; upgrade locally with the OS
+package until the GA update path is delivered.
 
 Recommended: mount `/app/pki` on separate persistent storage and include it in
 encrypted backups (without the CA, new signatures are impossible).
@@ -293,11 +296,11 @@ failure means the container does not start, never a partial schema). Rollback:
 `git checkout <previous-tag> && up -d --build` (schema downgrade only with a
 dedicated, approved Alembic revision).
 
-Agent: `POST /deploy/update-command {agent_id, version}` (HMAC-signed artifact +
-Ed25519 manifest when the public key is distributed). The agent stages and
-applies on restart; the ok/failed ack is visible to the SOC. Agent rollback:
-re-send `update-command` with the previous version (versioned artifacts in
-`ARTIFACT_DIR`, never overwritten).
+Agent: `POST /deploy/update-command {agent_id, version}` (Ed25519-signed
+manifest when the public key is distributed). Remote `UPDATE_AGENT` currently
+fails closed: the agent returns an explicit error and stages nothing because
+boot-time apply/rollback is not implemented. Use the OS package for local
+upgrades; the automatic remote path is planned for GA.
 
 ## 5. Retention purge (manual, destructive)
 

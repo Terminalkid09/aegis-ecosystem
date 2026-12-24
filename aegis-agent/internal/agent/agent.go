@@ -33,7 +33,6 @@ import (
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/networkscan"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/telemetry"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/transport"
-	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/update"
 )
 
 const commandPollInterval = 5 * time.Second
@@ -656,40 +655,9 @@ func (a *Agent) runNetworkScan(ctx context.Context, command transport.Command) {
 }
 
 func (a *Agent) handleUpdate(ctx context.Context, command transport.Command) error {
-	if strings.TrimSpace(a.cfg.ManifestPubKey) == "" {
-		return fmt.Errorf("manifest public key is not configured")
-	}
-	if command.URL == "" || command.Manifest == "" || command.ManifestSig == "" || command.SHA256 == "" {
-		return fmt.Errorf("comando update incompleto")
-	}
-	if !update.AllowURL(a.cfg.ServerURL, command.URL) {
-		return fmt.Errorf("URL artefatto fuori allowlist")
-	}
-	manifest := []byte(command.Manifest)
-	if err := update.VerifyManifest(manifest, command.ManifestSig, a.cfg.ManifestPubKey); err != nil {
-		return err
-	}
-	name := update.ArtifactName(command.URL)
-	if !update.ManifestCovers(manifest, name, command.SHA256) {
-		return fmt.Errorf("manifest does not cover %s", name)
-	}
-	path, err := update.TempDownloadPath(a.cfg.AgentHome)
-	if err != nil {
-		return err
-	}
-	if err := update.Download(ctx, a.client.HTTP, command.URL, path, a.client.Token, a.client.AgentID, a.client.ClientCert); err != nil {
-		_ = os.Remove(path)
-		return err
-	}
-	staged, err := update.Stage(path, command.SHA256, a.cfg.AgentHome, a.cfg.Version, command.Version)
-	if err != nil {
-		return err
-	}
-	if err := update.SealState(a.cfg.AgentHome, a.client.Token); err != nil {
-		return err
-	}
-	a.log.Info("update staged", "path", staged, "version", command.Version)
-	return nil
+	// Fail closed: staging without a boot-time apply would leave a package
+	// pending forever and falsely acknowledge a remote update as applied.
+	return fmt.Errorf("remote update is disabled: package apply on restart is not implemented")
 }
 
 func (a *Agent) ack(ctx context.Context, command, status, details string, deliveryID ...string) error {
