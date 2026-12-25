@@ -1,9 +1,10 @@
 import { test, expect } from '@playwright/test'
-import { openPage } from './nav'
+import { openPage, waitForAuthRecovery } from './nav'
 
 test.describe('UI-E6 accessibility smoke on SOC views', () => {
   test('skip link, landmarks, keyboard focus and accessible names on Alerts and Fleet', async ({ page }) => {
     await page.goto('/')
+    await waitForAuthRecovery(page)
     const skip = page.getByRole('link', { name: 'Skip to main content' })
     await expect(skip).toBeVisible()
     await skip.focus()
@@ -27,6 +28,7 @@ test.describe('UI-E6 accessibility smoke on SOC views', () => {
   test('390x844 mobile drawer opens with the keyboard, closes and exposes the same SOC navigation', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/')
+    await waitForAuthRecovery(page)
     const openNav = page.getByRole('button', { name: 'Open navigation' })
     await expect(openNav).toBeVisible()
     await openNav.focus()

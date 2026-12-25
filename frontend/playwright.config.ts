@@ -9,7 +9,10 @@ import { defineConfig, devices } from '@playwright/test';
 // suite, non del prodotto.
 export default defineConfig({
   testDir: './e2e',
-  timeout: 30_000,
+  // The Brain limits /auth/me to 30/min per IP with no Retry-After. The app
+  // keeps that limit visible and retries automatically; a test that lands on
+  // the limit needs to outlive the 60s window instead of failing on it.
+  timeout: 120_000,
   retries: 0,
   use: {
     baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:5173',

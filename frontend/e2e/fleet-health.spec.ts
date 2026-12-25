@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { openPage } from './nav'
+import { openPage, waitForAuthRecovery } from './nav'
 
 const ENROLL_KEY = process.env.E2E_ENROLL_KEY ?? ''
 
@@ -7,6 +7,7 @@ test.describe('UI-E4 fleet sensor state', () => {
   test('fallback mode is degraded, not healthy; recovery to ebpf updates the row', async ({ page }) => {
     test.skip(!ENROLL_KEY, 'E2E_ENROLL_KEY not set')
     await page.goto('/')
+    await waitForAuthRecovery(page)
     const host = `e2e-fleet-${Date.now()}`
     const enrolled = await page.evaluate(async ({ enrollKey, hostname }) => {
       const res = await fetch('/api/v1/enroll/enroll', {

@@ -1,9 +1,10 @@
 import { test, expect } from '@playwright/test'
-import { openPage } from './nav'
+import { openPage, waitForAuthRecovery } from './nav'
 
 test.describe('UI-E7 Aegis standalone shell, Kraken boundary and deep links', () => {
   test('Aegis works without Kraken and shows the standalone Kraken state', async ({ page }) => {
     await page.goto('/')
+    await waitForAuthRecovery(page)
     await expect(page.getByTestId('service-identity-aegis')).toBeVisible({ timeout: 15000 })
     await expect(page.getByRole('button', { name: 'Refresh alerts' })).toHaveCount(0)
 
@@ -20,6 +21,7 @@ test.describe('UI-E7 Aegis standalone shell, Kraken boundary and deep links', ()
 
   test('deep links, reload and browser history preserve the Aegis page', async ({ page }) => {
     await page.goto('/#alerts')
+    await waitForAuthRecovery(page)
     await expect(page.getByRole('heading', { name: /Alerts/ })).toBeVisible({ timeout: 15000 })
     await page.goto('/#timeline')
     await expect(page.getByRole('heading', { name: 'Unified Timeline' })).toBeVisible({ timeout: 15000 })

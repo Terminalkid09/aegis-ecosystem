@@ -12,7 +12,9 @@ const email = process.env.E2E_EMAIL;
 const password = process.env.E2E_PASSWORD;
 if (!baseUrl) throw new Error('E2E_BASE_URL required');
 if (process.env.E2E_OUTAGE_ALLOW_STOP !== '1') throw new Error('Set E2E_OUTAGE_ALLOW_STOP=1 for the isolated outage drill');
-if (container !== 'aegisfe-e2e-brain') throw new Error('Refusing to stop a container outside the isolated aegisfe-e2e stack');
+if (container !== 'aegisfe-e2e-brain' && container !== 'aegisfe-e2e-brain-1') {
+  throw new Error('Refusing to stop a container outside the isolated aegisfe-e2e stack');
+}
 
 function docker(...args) {
   return execFileSync('docker', args, { encoding: 'utf8' }).trim();
@@ -63,15 +65,27 @@ try {
   console.error('direct fetch during outage:', directStatus);
   await page.getByRole('button', { name: 'Refresh alerts' }).click();
   try {
-    await page.getByTestId('state-error').waitFor({ state: 'visible', timeout: 25000 });
+    await page.getByTestId('state-error').or(page.getByTestId('state-stale')).first()
+      .waitFor({ state: 'visible', timeout: 25000 });
   } catch (err) {
     console.error('responses during outage:', responses.join(', '));
     console.error('main text during outage:', (await page.locator('main').innerText()).slice(0, 800));
     throw err;
   }
-  const errorText = await page.getByTestId('state-error').innerText();
-  if (!/could not be loaded/i.test(errorText) || !/Retry/i.test(errorText)) {
-    throw new Error(`unexpected error state text: ${errorText}`);
+  // With last known alerts on screen the page must mark the data as stale and
+  // keep it visible; a cold page shows the full error state instead.
+  const stale = page.getByTestId('state-stale');
+  if ((await stale.count()) > 0) {
+    const staleText = await stale.innerText();
+    if (!/Showing last known data/i.test(staleText) || !/refresh failed/i.test(staleText) || !/Retry/i.test(staleText)) {
+      throw new Error(`unexpected stale state text: ${staleText}`);
+    }
+    await page.locator('[aria-controls^="alert-detail-"]').first().waitFor({ state: 'visible', timeout: 5000 });
+  } else {
+    const errorText = await page.getByTestId('state-error').innerText();
+    if (!/could not be loaded/i.test(errorText) || !/Retry/i.test(errorText)) {
+      throw new Error(`unexpected error state text: ${errorText}`);
+    }
   }
 
   // Telegram settings must show an error + Retry during the same outage.
@@ -110,14 +124,23 @@ try {
     } catch { /* keep waiting */ }
     await new Promise((r) => setTimeout(r, 1000));
   }
-  await page.getByRole('button', { name: 'Retry' }).click();
+  if ((await page.getByTestId('state-stale').count()) > 0) {
+    await page.getByTestId('state-stale').getByRole('button', { name: 'Retry' }).click();
+  } else {
+    await page.getByTestId('state-error').getByRole('button', { name: 'Retry' }).click();
+  }
   await page.locator('[aria-controls^="alert-detail-"]').first().waitFor({ state: 'visible', timeout: 15000 });
+  await page.getByTestId('state-stale').waitFor({ state: 'hidden', timeout: 15000 });
   await settingsPage.getByTestId('telegram-retry').click();
   await settingsPage.getByTestId('telegram-token-status').waitFor({ state: 'visible', timeout: 15000 });
-  await probePage.getByRole('button', { name: 'Retry session check' }).click();
-  await probePage.locator('#nav-dashboard').waitFor({ state: 'visible', timeout: 15000 });
+  // The probe page may already have recovered by its automatic backoff retry.
+  // If it is still showing the error, the manual Retry must also work.
+  if (await probePage.getByRole('button', { name: 'Retry session check' }).isVisible().catch(() => false)) {
+    await probePage.getByRole('button', { name: 'Retry session check' }).click();
+  }
+  await probePage.locator('#nav-dashboard').waitFor({ state: 'visible', timeout: 25000 });
   if (pageErrors.length) throw new Error(`page errors: ${pageErrors.join(' | ')}`);
-  console.log('OUTAGE_E2E_PASS: Alerts, Telegram and /auth/me session check show retryable errors during a real 502 outage and recover after Brain restart');
+  console.log('OUTAGE_E2E_PASS: Alerts stale/Retry, Telegram and /auth/me session check show retryable errors during a real 502 outage and recover after Brain restart (manual or automatic retry)');
   await probeContext.close();
   await context.close();
 } catch (err) {

@@ -1,8 +1,10 @@
 import { test, expect } from '@playwright/test'
+import { waitForAuthRecovery } from './nav'
 
 test.describe('UI-E3 graphs, timeline and timestamps', () => {
   test('dashboard chart exposes an accessible table and explicit timezone', async ({ page }) => {
     await page.goto('/')
+    await waitForAuthRecovery(page)
     const chart = page.getByRole('heading', { name: 'Host telemetry' })
     await expect(chart).toBeVisible({ timeout: 20000 })
     const details = page.locator('details').filter({ hasText: 'Accessible data table' })
@@ -17,6 +19,7 @@ test.describe('UI-E3 graphs, timeline and timestamps', () => {
 
   test('timeline keeps detail inline and shows local time plus ISO offset', async ({ page }) => {
     await page.goto('/#timeline')
+    await waitForAuthRecovery(page)
     await expect(page.getByRole('heading', { name: 'Unified Timeline' })).toBeVisible({ timeout: 15000 })
     const viewport = page.getByTestId('timeline-viewport')
     await expect(viewport).toBeVisible({ timeout: 15000 })
@@ -32,6 +35,7 @@ test.describe('UI-E3 graphs, timeline and timestamps', () => {
 
   test('timeline distinguishes empty from error and keeps filters usable', async ({ page }) => {
     await page.goto('/#timeline')
+    await waitForAuthRecovery(page)
     await expect(page.getByRole('heading', { name: 'Unified Timeline' })).toBeVisible({ timeout: 15000 })
     await expect(page.getByTestId('timeline-error')).toHaveCount(0)
     await page.getByRole('button', { name: /Telemetry/ }).click()

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { openPage } from './nav'
+import { openPage, waitForAuthRecovery } from './nav'
 
 async function openTelegram(page: Page) {
   await openPage(page, 'settings')
@@ -9,6 +9,7 @@ async function openTelegram(page: Page) {
 
 async function login(page: Page, email: string, password: string) {
   await page.goto('/')
+  await waitForAuthRecovery(page)
   const sidebar = page.locator('#nav-dashboard')
   if (await sidebar.isVisible().catch(() => false)) return
   await page.getByTestId('login-email').fill(email)
@@ -20,6 +21,7 @@ async function login(page: Page, email: string, password: string) {
 test.describe('UI-E5 Telegram settings', () => {
   test('admin saves, reloads and sees test-send failure; token value is never shown', async ({ page }) => {
     await page.goto('/')
+    await waitForAuthRecovery(page)
     await openTelegram(page)
     await expect(page.getByTestId('telegram-token-status')).toContainText(/configured|not configured/)
     // Token must never be rendered as a value, configured or not.

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { openPage } from './nav'
+import { openPage, waitForAuthRecovery } from './nav'
 
 const ENROLL_KEY = process.env.E2E_ENROLL_KEY ?? ''
 
@@ -81,6 +81,7 @@ async function ensureUnresolvedAlert(page: import('@playwright/test').Page) {
 test.describe('UI-E1 alert triage and evidence quality', () => {
   test('alert detail separates severity, confidence, provenance, timestamp and honest unknowns', async ({ page }) => {
     await page.goto('/#alerts')
+    await waitForAuthRecovery(page)
     await ensureUnresolvedAlert(page)
     await openPage(page, 'alerts')
     await page.getByRole('button', { name: 'Unresolved' }).click()
@@ -123,6 +124,7 @@ test.describe('UI-E1 alert triage and evidence quality', () => {
 
   test('resolve is reversible with Undo and the sensor quality badge stays visible', async ({ page }) => {
     await page.goto('/#alerts')
+    await waitForAuthRecovery(page)
     const alert = await ensureUnresolvedAlert(page)
     await page.getByRole('button', { name: 'Unresolved' }).click()
     const sensorBadge = page.getByTestId(`alert-sensor-${alert.id}`)
