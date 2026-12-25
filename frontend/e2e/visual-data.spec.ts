@@ -42,4 +42,64 @@ test.describe('UI-E3 graphs, timeline and timestamps', () => {
     await page.getByRole('button', { name: /Telemetry/ }).click()
     await expect(page.getByTestId('timeline-viewport').or(page.getByTestId('timeline-empty'))).toBeVisible()
   })
+
+  test('dashboard handles a larger real telemetry dataset and keeps the table capped at 50', async ({ page }) => {
+    const enrollKey = process.env.E2E_ENROLL_KEY ?? ''
+    test.skip(!enrollKey, 'E2E_ENROLL_KEY not set')
+    await page.goto('/')
+    await waitForAuthRecovery(page)
+    const host = `e2e-large-${Date.now()}`
+    const reported = await page.evaluate(async ({ key, hostname }) => {
+      const enres = await fetch('/api/v1/enroll/enroll', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hostname, os: 'linux', enroll_key: key, agent_type: 'unified', machine_id: hostname }),
+      })
+      if (!enres.ok) throw new Error(`enroll failed: ${enres.status}`)
+      const enrolled = await enres.json()
+      let ok = 0
+      for (let i = 0; i < 60; i += 1) {
+        const res = await fetch('/api/v1/telemetry/report', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Agent-Id': enrolled.agent_id,
+            Authorization: `Bearer ${enrolled.agent_secret}`,
+          },
+          body: JSON.stringify({
+            agentId: enrolled.agent_id,
+            timestamp: new Date(Date.now() - (60 - i) * 12000).toISOString(),
+            eventType: 'METRICS_REPORT',
+            hostname,
+            os: 'linux',
+            cpu_usage: 10 + i * 0.5,
+            ram_usage: 20 + i * 0.25,
+          }),
+        })
+        if (res.ok) ok += 1
+      }
+      return ok
+    }, { key: enrollKey, hostname: host })
+    expect(reported).toBe(60)
+    await page.reload()
+    await waitForAuthRecovery(page)
+    const details = page.locator('details').filter({ hasText: 'Accessible data table' })
+    await expect(details).toBeVisible({ timeout: 20000 })
+    await expect(details.locator('summary')).toContainText(/samples/)
+    await details.locator('summary').click()
+    await expect(details.locator('table tbody tr')).toHaveCount(50)
+    await expect(details).toContainText(/Showing the last 50 of \d+ samples/)
+    // Filters stay focused while the chart recomputes and are keyboard operable.
+    const allButton = page.getByRole('group', { name: 'Telemetry time range' }).getByRole('button', { name: 'All' })
+    await allButton.focus()
+    await page.keyboard.press('Enter')
+    await expect(allButton).toBeFocused()
+    const hostSelect = page.getByLabel('Telemetry host')
+    if ((await hostSelect.count()) > 0) {
+      await hostSelect.focus()
+      await hostSelect.selectOption(host)
+      await expect(hostSelect).toBeFocused()
+      await expect(details.locator('summary')).toContainText(/\d+ samples/)
+    }
+  })
 })
