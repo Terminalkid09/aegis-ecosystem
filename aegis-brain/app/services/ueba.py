@@ -21,7 +21,8 @@ from typing import Any
 
 import redis.asyncio as redis
 
-from app.core.severity import SEV_HIGH, SEV_MEDIUM
+from app.core.severity import SEV_HIGH, SEV_LOW, SEV_MEDIUM
+from app.services.detection_quality import event_quality_issue, ueba_flow_skip_reason
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +127,9 @@ class UEBAEngine:
         proc = str(getattr(event, "process_name", None) or "").strip().lower()[:255]
         if not proc:
             return None
+        sensor_issue = event_quality_issue(event)
+        if sensor_issue:
+            return None
         host_part = _key(host.lower())
         seen_key = f"ueba:proc:seen:{host_part}"
         count_key = f"ueba:proc:events:{host_part}"
@@ -153,6 +157,9 @@ class UEBAEngine:
         }
 
     async def _login_hour_alert(self, rc: Any, event: Any, host: str, ts: datetime, user: str) -> dict | None:
+        if event_quality_issue(event):
+            return None
+        identity_quality = derive_login_session(event).get("quality")
         user_part = _key(user.lower())
         hist_key = f"ueba:login:hour:{user_part}"
         hour = ts.hour
@@ -165,11 +172,12 @@ class UEBAEngine:
         if not await self._cooldown_ok(rc, f"ueba:cool:login:{user_part}:{hour}"):
             return None
         score = min(10.0, math.log2(prior_total + 1.0))
+        degraded_note = "" if identity_quality == "ok" else " (degraded identity: missing session_id)"
         return {
             "kind": "unusual_login_hour",
-            "severity": SEV_MEDIUM,
+            "severity": SEV_MEDIUM if identity_quality == "ok" else SEV_LOW,
             "description": (f"UEBA: login for '{user}' at {hour:02d}:00 UTC, an hour not seen "
-                            f"in {prior_total} previous sessions"),
+                            f"in {prior_total} previous sessions{degraded_note}"),
             "observed": {"hour_utc": hour},
             "score": round(score, 2),
             "baseline": {"hour_counts": {str(k): int(v) for k, v in sorted(counts.items())},
@@ -178,14 +186,18 @@ class UEBAEngine:
             "source_events": [str(getattr(event, "event_id", None) or f"{host}:{ts.isoformat()}")],
             "host": host,
             "user": user,
-            "quality": derive_login_session(event).get("quality"),
+            "quality": identity_quality,
         }
 
     async def _rate_alert(self, rc: Any, event: Any, host: str, ts: datetime, proto: str) -> dict | None:
+        skip_reason = ueba_flow_skip_reason(event)
+        if skip_reason:
+            return None
         host_part = _key(host.lower())
         minute = int(ts.timestamp() // 60)
         state_key = f"ueba:rate:{proto}:{host_part}:cur"
         hist_key = f"ueba:rate:{proto}:{host_part}:hist"
+        events_key = f"ueba:rate:{proto}:{host_part}:events"
         prev_minute = await rc.hget(state_key, "minute")
         if prev_minute is not None and str(prev_minute) != str(minute):
             old_count = int(await rc.hget(state_key, "count") or 0)
@@ -196,6 +208,13 @@ class UEBAEngine:
             await rc.hset(state_key, mapping={"minute": str(minute), "count": "0"})
         await rc.hincrby(state_key, "count", 1)
         await rc.expire(state_key, 3600)
+        source_ref = str(getattr(event, "event_id", None) or f"{host}:{ts.isoformat()}")
+        try:
+            await rc.lpush(events_key, source_ref)
+            await rc.ltrim(events_key, 0, 19)
+            await rc.expire(events_key, 3600)
+        except Exception:
+            pass
         current = int(await rc.hget(state_key, "count") or 0)
         raw_history = await rc.lrange(hist_key, 0, -1)
         history = [float(v) for v in raw_history if str(v).replace(".", "", 1).isdigit()]
@@ -206,6 +225,11 @@ class UEBAEngine:
             return None
         if not await self._cooldown_ok(rc, f"ueba:cool:rate:{proto}:{host_part}"):
             return None
+        try:
+            raw_events = await rc.lrange(events_key, 0, 19)
+            source_events = [str(v) for v in raw_events if str(v)] or [source_ref]
+        except Exception:
+            source_events = [source_ref]
         return {
             "kind": f"{proto}_rate",
             "severity": SEV_HIGH,
@@ -215,9 +239,10 @@ class UEBAEngine:
             "score": round(score, 2),
             "baseline": {"median": med, "mad": mad, "samples": len(history)},
             "window": "1m",
-            "source_events": [str(getattr(event, "event_id", None) or f"{host}:{ts.isoformat()}")],
+            "source_events": source_events,
             "host": host,
             "protocol": proto,
+            "quality": "ok",
         }
 
     async def analyze_event(self, event: Any) -> list[dict]:

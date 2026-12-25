@@ -52,6 +52,8 @@ class AnomalyEngine:
     def _detect(self, history_list: List[float], metric_name: str, value: float) -> Dict[str, any] | None:
         if len(history_list) < self.min_samples:
             return None
+        if not math.isfinite(float(value)):
+            return None
         # Pure-Python statistics: importing numpy only for two sums cost
         # tens of MiB in every Brain worker at startup (Wave 4 E2).
         n = len(history_list)
@@ -60,7 +62,9 @@ class AnomalyEngine:
         std = math.sqrt(variance)
         if std <= 0:
             return None
-        z_score = abs(value - mean) / std
+        # Solo picchi verso l'alto: un calo (es. CPU 90%% -> 5%%) non e' uno
+        # "spike" e con abs() generava alert fuorvianti.
+        z_score = (value - mean) / std
         if z_score <= self.threshold:
             return None
         return {

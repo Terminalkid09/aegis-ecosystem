@@ -12,6 +12,8 @@ group_by:
   - src_ip
 match:
   event_type: network_denied
+  # Exclude loopback-only senders (local health checks, local dev services).
+  src_ip|re: '^(?!(?:127\.|::1$|0*:0*:0*:0*:0*:0*:0*:1$|::ffff:127\.|localhost$)).+$'
 source_types:
   - firewall
 mitre:

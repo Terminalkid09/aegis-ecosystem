@@ -13,7 +13,7 @@ import hashlib
 import json
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,6 +25,7 @@ from app.rules.mitre import tactic_from_tags, technique_name
 from app.rules.sigma import get_engine as get_sigma_engine
 from app.services import sentinelx
 from app.services.correlation import get_correlation_engine
+from app.services.detection_quality import flow_detection_skip_reason, is_loopback_flow
 
 logger = get_logger(__name__)
 
@@ -83,6 +84,8 @@ def flow_unified_event(agent_id: Any, data: Dict[str, Any]) -> UnifiedEvent:
         "flow_sensor": data.get("flow_sensor"),
         "flow_truncated": bool(data.get("flow_truncated")),
         "flow_exporter": data.get("flow_exporter"),
+        "flow_loopback": is_loopback_flow(src_ip, dst_ip, data.get("hostname")),
+        "quality": data.get("quality"),
     }
     return UnifiedEvent(
         time=ts,
@@ -123,11 +126,18 @@ def _flow_evidence(data: Dict[str, Any], agent_id: Any) -> Dict[str, Any]:
         "dst_port": data.get("dst_port"),
         "flow_proto": data.get("flow_proto"),
         "direction": data.get("direction"),
+        "flow_state": data.get("flow_state"),
         "dns_qname": data.get("dns_qname"),
         "owner_process": data.get("owner_process"),
         "flow_sensor": data.get("flow_sensor"),
+        "flow_exporter": data.get("flow_exporter"),
         "flow_bytes": data.get("flow_bytes"),
         "flow_packets": data.get("flow_packets"),
+        "flow_truncated": bool(data.get("flow_truncated")),
+        "quality": data.get("quality"),
+        "loopback": is_loopback_flow(
+            data.get("src_ip"), data.get("dst_ip"), data.get("hostname")
+        ),
     }
 
 
@@ -139,6 +149,12 @@ def _indicator(event: UnifiedEvent) -> str:
 
 async def evaluate_flow(db: AsyncSession, agent_id: Any, data: Dict[str, Any]) -> List[Alert]:
     """Run Sigma + correlation detections for one NETWORK_FLOW (best effort)."""
+    skip_reason = flow_detection_skip_reason(data)
+    if skip_reason:
+        # The raw flow row is persisted by the caller; only the detection is
+        # held back because the record lacks corroborating network evidence.
+        logger.debug("Flow detection skipped (%s) on agent %s", skip_reason, agent_id)
+        return []
     try:
         event = flow_unified_event(agent_id, data)
     except Exception:
@@ -189,6 +205,9 @@ async def evaluate_flow(db: AsyncSession, agent_id: Any, data: Dict[str, Any]) -
                 "rule_id": match.rule_id,
                 "rule_title": match.title,
                 "mitre_techniques": match.mitre_techniques,
+                "event_id": event.event_id,
+                "event_time": event.time.isoformat(),
+                "confidence": "low" if severity == SEV_INFO else "medium",
                 "flow": _flow_evidence(data, agent_uuid),
             },
         ))
@@ -224,6 +243,9 @@ async def evaluate_flow(db: AsyncSession, agent_id: Any, data: Dict[str, Any]) -
                 "window_seconds": match.window_seconds,
                 "group": match.group_label,
                 "mitre_techniques": match.mitre,
+                "event_id": event.event_id,
+                "event_time": event.time.isoformat(),
+                "confidence": "medium",
                 "flow": _flow_evidence(data, agent_uuid),
             },
         ))

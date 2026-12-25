@@ -1,0 +1,355 @@
+"""Regressioni per i falsi positivi live flow/UEBA (audit UI 2026-12-24).
+
+Coprono:
+- port sweep su loopback (127.0.0.1, ::1, localhost) escluso dalla regola;
+- flussi loopback, a zero byte, chiusi senza payload, troncati o da sensore
+  degraded esclusi dalle detection live;
+- rate UEBA che non conta traffico locale/senza payload e conserva i link
+  agli eventi contribuenti nell'evidenza;
+- login-hour con identita' degradata (session_id mancante) declassato a LOW;
+- anomalie risorse: niente alert sui cali, picco host-wide LOW e non
+  corroborato, picco attribuito a un processo reale mantenuto.
+"""
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from app.core.severity import SEV_HIGH, SEV_LOW
+from app.ingest.base import UnifiedEvent
+from app.services import correlation as corr
+from app.services.anomaly_engine import AnomalyEngine
+from app.services.correlation import CorrelationEngine
+from app.services.detection_quality import (
+    flow_detection_skip_reason,
+    is_loopback_flow,
+    ueba_flow_skip_reason,
+)
+from app.services import flow_detections
+from app.services.ueba import UEBAEngine
+
+
+class FakeRedis:
+    def __init__(self):
+        self.data = {}
+        self.hashes = {}
+        self.lists = {}
+        self.sets = {}
+        self.ttl = {}
+
+    async def set(self, key, value, nx=False, ex=None):
+        if nx and key in self.data:
+            return False
+        self.data[key] = value
+        if ex:
+            self.ttl[key] = ex
+        return True
+
+    async def get(self, key):
+        return self.data.get(key)
+
+    async def incr(self, key):
+        self.data[key] = int(self.data.get(key, 0)) + 1
+        return self.data[key]
+
+    async def sadd(self, key, member):
+        self.sets.setdefault(key, set()).add(member)
+
+    async def sismember(self, key, member):
+        return member in self.sets.get(key, set())
+
+    async def scard(self, key):
+        return len(self.sets.get(key, set()))
+
+    async def hgetall(self, key):
+        return dict(self.hashes.get(key, {}))
+
+    async def hget(self, key, field):
+        return self.hashes.get(key, {}).get(field)
+
+    async def hset(self, key, mapping=None):
+        self.hashes.setdefault(key, {}).update(mapping or {})
+
+    async def hincrby(self, key, field, amount=1):
+        bucket = self.hashes.setdefault(key, {})
+        bucket[field] = int(bucket.get(field, 0)) + amount
+        return bucket[field]
+
+    async def lpush(self, key, value):
+        self.lists.setdefault(key, []).insert(0, value)
+
+    async def ltrim(self, key, start, end):
+        self.lists[key] = self.lists.get(key, [])[start:end + 1]
+
+    async def lrange(self, key, start, end):
+        values = self.lists.get(key, [])
+        if start == 0 and end == -1:
+            return list(reversed(values))
+        return values[start:end + 1]
+
+    async def expire(self, key, seconds):
+        self.ttl[key] = seconds
+
+
+def _flow_event(ts, *, src="10.1.1.5", dst="45.33.32.200", proto="tcp",
+                dns=None, state=None, nbytes=None, packets=None, q="ok",
+                truncated=False, eid=None):
+    return SimpleNamespace(
+        timestamp=ts, event_type="NETWORK_FLOW", hostname="pc-01",
+        agent_id="a1", src_ip=src, dst_ip=dst, src_port=51234, dst_port=443,
+        dns_qname=dns, flow_proto=proto, flow_state=state, flow_bytes=nbytes,
+        flow_packets=packets, quality=q, flow_truncated=truncated,
+        process_name=None, event_id=eid,
+    )
+
+
+def _auth(ts, *, host="pc-01", user="bob", session="s1", q=None, eid=None):
+    return SimpleNamespace(
+        timestamp=ts, event_type="AUTH_LOGON", hostname=host, agent_id="a1",
+        user=user, session_id=session, quality=q, event_id=eid,
+    )
+
+
+def test_loopback_detection_covers_ipv4_ipv6_localhost_and_mapped_ipv6():
+    assert is_loopback_flow("127.0.0.1", "127.0.0.1")
+    assert is_loopback_flow("::1", "::1")
+    assert is_loopback_flow("localhost", "localhost")
+    assert is_loopback_flow("::ffff:127.0.0.1", "127.0.0.1")
+    assert is_loopback_flow(None, "127.0.0.53", hostname="pc-01")
+    assert is_loopback_flow(None, None, hostname="localhost")
+    assert not is_loopback_flow("127.0.0.1", "45.33.32.200")
+    assert not is_loopback_flow("10.1.1.5", "45.33.32.200")
+
+
+@pytest.mark.parametrize("data,reason", [
+    ({"src_ip": "127.0.0.1", "dst_ip": "127.0.0.1", "dst_port": 80}, "loopback_only"),
+    ({"src_ip": "::1", "dst_ip": "::1", "dst_port": 8080}, "loopback_only"),
+    ({"src_ip": "10.1.1.5", "dst_ip": "1.1.1.1", "flow_bytes": 0}, "zero_payload"),
+    ({"src_ip": "10.1.1.5", "dst_ip": "1.1.1.1", "flow_packets": 0}, "zero_payload"),
+    ({"src_ip": "10.1.1.5", "dst_ip": "1.1.1.1", "flow_state": "closed"}, "closed_without_payload"),
+    ({"src_ip": "10.1.1.5", "dst_ip": "1.1.1.1", "quality": "degraded:etw-disabled"}, "event_quality_degraded"),
+    ({"src_ip": "10.1.1.5", "dst_ip": "1.1.1.1", "sampling": "1:100"}, "event_sampled"),
+    ({"src_ip": "10.1.1.5", "dst_ip": "1.1.1.1", "drop_reason": "queue_full"}, "event_drop_reason"),
+    ({"src_ip": "10.1.1.5", "dst_ip": "1.1.1.1", "flow_truncated": True}, "flow_truncated"),
+    ({}, "missing_endpoints"),
+])
+def test_flow_detection_skip_reason(data, reason):
+    assert flow_detection_skip_reason(data) == reason
+
+
+def test_clean_external_flow_is_not_skipped():
+    assert flow_detection_skip_reason({
+        "src_ip": "10.1.1.5", "dst_ip": "45.33.32.200", "dst_port": 4444,
+        "flow_bytes": 120, "flow_packets": 3,
+    }) is None
+
+
+@pytest.mark.asyncio
+async def test_evaluate_flow_returns_no_alert_for_untrusted_flow():
+    # skip happens before DB/Redis access; a loopback scan or degraded flow
+    # must not produce an alert.
+    for data in (
+        {"event_type": "NETWORK_FLOW", "src_ip": "127.0.0.1", "dst_ip": "127.0.0.1",
+         "dst_port": 22, "flow_proto": "tcp", "dns_qname": None},
+        {"event_type": "NETWORK_FLOW", "src_ip": "10.1.1.5", "dst_ip": "45.33.32.200",
+         "dst_port": 4444, "flow_proto": "tcp", "dns_qname": "a.top",
+         "flow_bytes": 0},
+        {"event_type": "NETWORK_FLOW", "src_ip": "10.1.1.5", "dst_ip": "45.33.32.200",
+         "dst_port": 4444, "flow_proto": "tcp", "dns_qname": "a.top",
+         "quality": "degraded:etw-disabled"},
+    ):
+        assert await flow_detections.evaluate_flow(None, uuid.uuid4(), data) == []
+
+
+@pytest.mark.asyncio
+async def test_port_sweep_correlation_excludes_loopback_but_fires_external(monkeypatch):
+    monkeypatch.setattr(corr, "rc", FakeRedis())
+    engine = CorrelationEngine()
+
+    def event(src, port):
+        return UnifiedEvent(
+            time=datetime.now(timezone.utc), source="test", source_type="flow",
+            event_id=str(uuid.uuid4()), src_ip=src, dst_ip="45.33.32.200",
+            dst_port=port, protocol="tcp", extra={"event_type": "network_flow"},
+        )
+
+    for src in ("127.0.0.1", "::1", "localhost", "::ffff:127.0.0.1"):
+        matches = []
+        for i in range(15):
+            matches.extend(await engine.evaluate([event(src, 2000 + i)]))
+        assert "corr-flow-port-sweep" not in [m.rule_id for m in matches], src
+
+    # Un mittente esterno reale continua a superare la soglia.
+    matches = []
+    for i in range(15):
+        matches.extend(await engine.evaluate([event("10.9.9.9", 3000 + i)]))
+    assert [m.rule_id for m in matches] == ["corr-flow-port-sweep"]
+
+
+@pytest.mark.asyncio
+async def test_ueba_rate_excludes_loopback_zero_payload_and_degraded():
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=3, threshold=3.5, cooldown_s=600)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    for m in range(3):
+        await engine.analyze_event(_flow_event(
+            base + timedelta(minutes=m), nbytes=120, packets=4,
+        ))
+    # A burst of local / zero-byte / degraded / closed / truncated flows must
+    # not enter the TCP rate baseline or alert.
+    bad = [
+        _flow_event(base + timedelta(minutes=3, seconds=s), src="127.0.0.1", dst="127.0.0.1")
+        for s in range(8)
+    ] + [
+        _flow_event(base + timedelta(minutes=3, seconds=s), nbytes=0, packets=0)
+        for s in range(8)
+    ] + [
+        _flow_event(base + timedelta(minutes=3, seconds=s), state="closed")
+        for s in range(8)
+    ] + [
+        _flow_event(base + timedelta(minutes=3, seconds=s), q="degraded:etw-disabled")
+        for s in range(8)
+    ] + [
+        _flow_event(base + timedelta(minutes=3, seconds=s), truncated=True)
+        for s in range(8)
+    ]
+    for ev in bad:
+        alerts = await engine.analyze_event(ev)
+        assert not [a for a in alerts if a["kind"] == "tcp_rate"], alerts
+    # Valid burst still alerts and lists contributing event ids.
+    alerts = []
+    for s in range(8):
+        alerts += await engine.analyze_event(_flow_event(
+            base + timedelta(minutes=3, seconds=s), nbytes=500, packets=8,
+            eid=f"flow-{s}",
+        ))
+    tcp = [a for a in alerts if a["kind"] == "tcp_rate"]
+    assert len(tcp) == 1
+    assert tcp[0]["observed"] == 2
+    assert "flow-0" in tcp[0]["source_events"] and "flow-1" in tcp[0]["source_events"]
+    assert tcp[0]["quality"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_ueba_login_degraded_identity_low_and_sensor_degraded_skipped():
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=1, cold_start_events=999, cooldown_s=60)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    await engine.analyze_event(_auth(base, session="s1"))
+    degraded = await engine.analyze_event(_auth(base.replace(hour=3), user="bob", session=None))
+    assert len(degraded) == 1
+    assert degraded[0]["kind"] == "unusual_login_hour"
+    assert degraded[0]["severity"] == SEV_LOW
+    assert degraded[0]["quality"] == "degraded"
+    assert "degraded identity" in degraded[0]["description"]
+
+    # Sensor-declared degraded event is not learned into the login histogram.
+    rc2 = FakeRedis()
+    engine2 = UEBAEngine(client=rc2, min_samples=1, cold_start_events=999, cooldown_s=60)
+    assert await engine2.analyze_event(_auth(base, q="degraded:etw-disabled")) == []
+    assert await engine2.analyze_event(_auth(base, q="degraded:etw-disabled")) == []
+
+
+def test_ueba_flow_skip_reason_matches_quality_gate():
+    assert ueba_flow_skip_reason(_flow_event(datetime.now(timezone.utc), src="127.0.0.1", dst="127.0.0.1")) == "loopback_only"
+    assert ueba_flow_skip_reason(_flow_event(datetime.now(timezone.utc), nbytes=0)) == "zero_payload"
+    assert ueba_flow_skip_reason(_flow_event(datetime.now(timezone.utc), q="degraded:etw-disabled")) == "event_quality_degraded"
+
+
+def test_anomaly_engine_ignores_downward_drop_and_flags_upward_spike():
+    engine = AnomalyEngine(min_samples=5, threshold=2.0)
+    history = [80.0, 82.0, 81.0, 83.0, 80.0]
+    # CPU che crolla da ~81% a 5% non e' uno "spike".
+    assert engine._detect(history, "cpu_usage", 5.0) is None
+    spike = engine._detect(history, "cpu_usage", 99.0)
+    assert spike is not None and spike["value"] == 99.0 and spike["z_score"] > 2.0
+
+
+class _FakeResult:
+    def scalars(self):
+        return self
+
+    def first(self):
+        return None
+
+    def all(self):
+        return []
+
+
+class _FakeDB:
+    def __init__(self):
+        self.added = []
+
+    async def execute(self, *args, **kwargs):
+        return _FakeResult()
+
+    def add(self, obj):
+        self.added.append(obj)
+
+    async def flush(self):
+        pass
+
+    async def commit(self):
+        pass
+
+    async def rollback(self):
+        pass
+
+
+@pytest.mark.asyncio
+async def test_host_wide_anomaly_alert_is_low_and_not_corroborated(monkeypatch):
+    from app.services import telemetry_service as ts
+    from app.database.models import Alert
+
+    async def fake_analyze(agent_id, metrics):
+        return [{"metric": "cpu_usage", "value": 99.0, "z_score": 8.0,
+                 "threshold": 3.0, "severity": SEV_HIGH}]
+
+    async def no_suppress(agent_id, key):
+        return False
+
+    import app.services.anomaly_engine as ae
+    monkeypatch.setattr(ae.anomaly_engine, "analyze", fake_analyze)
+    monkeypatch.setattr(ts, "_suppressed", no_suppress)
+    db = _FakeDB()
+    await ts.process_telemetry(db, "agent-1", {
+        "cpu_usage": 99.0,
+        "processes": [{"name": "System Idle Process", "pid": 0, "cpu_percent": 0}],
+    })
+    alerts = [o for o in db.added if isinstance(o, Alert)]
+    assert len(alerts) == 1
+    assert alerts[0].severity == SEV_LOW
+    assert alerts[0].evidence["corroborated"] is False
+    assert alerts[0].evidence["confidence"] == "low"
+    assert "host-wide statistical observation" in alerts[0].description
+
+
+@pytest.mark.asyncio
+async def test_process_attributed_anomaly_keeps_severity_and_marks_corroborated(monkeypatch):
+    from app.services import telemetry_service as ts
+    from app.database.models import Alert
+
+    async def fake_analyze(agent_id, metrics):
+        return [{"metric": "cpu_usage", "value": 99.0, "z_score": 8.0,
+                 "threshold": 3.0, "severity": SEV_HIGH}]
+
+    async def no_suppress(agent_id, key):
+        return False
+
+    import app.services.anomaly_engine as ae
+    monkeypatch.setattr(ae.anomaly_engine, "analyze", fake_analyze)
+    monkeypatch.setattr(ts, "_suppressed", no_suppress)
+    db = _FakeDB()
+    await ts.process_telemetry(db, "agent-1", {
+        "cpu_usage": 99.0,
+        "processes": [{"name": "build.exe", "pid": 4242, "cpu_percent": 95.0}],
+    })
+    alerts = [o for o in db.added if isinstance(o, Alert)]
+    assert len(alerts) == 1
+    assert alerts[0].severity == SEV_HIGH
+    assert alerts[0].process_name == "build.exe"
+    assert alerts[0].evidence["corroborated"] is True
+    assert alerts[0].evidence["confidence"] == "medium"
