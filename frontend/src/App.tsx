@@ -16,6 +16,26 @@ import { toggleTheme } from '@/lib/theme'
 import type { AreaId } from '@/lib/areas'
 import { authAPI } from '@/services/api'
 
+function readHeader(headers: unknown, name: string): string | null {
+  if (!headers || typeof headers !== 'object') return null
+  const getter = headers as { get?: (key: string) => unknown }
+  let value: unknown
+  if (typeof getter.get === 'function') {
+    try { value = getter.get(name) ?? getter.get(name.toLowerCase()) } catch { value = undefined }
+  }
+  if (value === undefined || value === null) {
+    const record = headers as Record<string, unknown>
+    value = record[name.toLowerCase()] ?? record[name]
+  }
+  return value === undefined || value === null ? null : String(value)
+}
+
+function positiveInt(value: string | null): number | null {
+  if (value === null) return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : null
+}
+
 // Lazy-load every screen, including the first-paint ones.  Keeping Dashboard
 // (Recharts), Alerts and Login out of the entry chunk moves the chart library
 // out of the initial route (U4) and keeps every route chunk below the budget.
@@ -293,19 +313,20 @@ function AppShell() {
   // so the only source of truth is /auth/me. A transient failure (429 limit,
   // 5xx or network outage) is NOT proof of logout: show an explicit retry
   // state and keep authChecked false so remember-me does not fire a second
-  // noisy 401. Only 401/403 means the cookie session is really absent.
+  // noisy 401. Only 401 means the cookie session is really absent (Brain
+  // contract 5.0 §1); 403 and 429 keep the session untouched.
   //
-  // The Brain rate-limits /auth/me to 30/min per IP with no Retry-After
-  // header. Hiding that limit would make E2E flaky and the product silent.
-  // Instead the probe retries with backoff and says so: the limit stays
-  // visible, the page recovers on its own when the window opens, and a
-  // manual Retry stays available. The backend limit is not changed here.
+  // On 429 the probe waits for Retry-After first, then X-RateLimit-Reset, and
+  // falls back to short backoff when no header is present. It shows limit,
+  // remaining and reset values from the real headers, retries automatically,
+  // and never clears the cookie session or redirects to login.
   const probed = useRef(false)
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const attemptsRef = useRef(0)
   const probeRef = useRef<(automatic?: boolean) => void>(() => {})
   const [sessionProbing, setSessionProbing] = useState(true)
   const [sessionProbeError, setSessionProbeError] = useState<string | null>(null)
+  const [sessionProbeStatus, setSessionProbeStatus] = useState<number | null>(null)
   const probeSession = useCallback((automatic = false) => {
     if (retryTimer.current) {
       clearTimeout(retryTimer.current)
@@ -314,36 +335,48 @@ function AppShell() {
     if (!automatic) attemptsRef.current = 0
     setSessionProbing(true)
     setSessionProbeError(null)
+    setSessionProbeStatus(null)
     authAPI.me()
       .then(r => {
         attemptsRef.current = 0
+        setSessionProbeStatus(null)
         login('cookie-session', r.data)
         setSessionProbing(false)
       })
       .catch((error: unknown) => {
-        const status = (error as { response?: { status?: number } })?.response?.status
-        if (status === 401 || status === 403) {
+        const response = (error as { response?: { status?: number; headers?: unknown } })?.response
+        const status = response?.status
+        setSessionProbeStatus(status ?? null)
+        // Only 401 means the session is absent/expired; 403 is not a logout.
+        if (status === 401) {
           useAppStore.getState().logout()
           setSessionProbing(false)
           return
         }
-        const retryAfter = (error as { response?: { headers?: Record<string, string | undefined> } })?.response?.headers?.['retry-after']
+        const header = (name: string) => readHeader(response?.headers, name)
+        const retryAfter = positiveInt(header('retry-after'))
+        const resetEpoch = positiveInt(header('x-ratelimit-reset'))
+        const resetWait = resetEpoch ? Math.max(1, resetEpoch - Math.floor(Date.now() / 1000)) : null
+        const rateLimitLimit = header('x-ratelimit-limit')
+        const rateLimitRemaining = header('x-ratelimit-remaining')
         const attempts = attemptsRef.current + 1
         attemptsRef.current = attempts
         // Backoff: 5s, 10s, 15s, 20s, 25s — the Brain window is 60s, so
         // five automatic retries outlive it without hammering the limiter.
         const backoff = Math.min(25, 5 * attempts)
-        const wait = retryAfter
-          ? Math.min(90, Math.max(1, Number(retryAfter) || 0)) * 1000
-          : backoff * 1000
+        const waitSeconds = retryAfter ?? resetWait ?? backoff
+        const wait = Math.min(120, Math.max(1, waitSeconds)) * 1000
+
+
         const base =
           status === 429
-            ? 'Session check is rate-limited (HTTP 429). The backend limit is real; the console keeps the limit visible.'
+            ? `Session check is rate-limited (HTTP 429). The session was not cleared; this is a temporary limit.${rateLimitLimit ? ` Limit ${rateLimitLimit}${rateLimitRemaining !== null ? `, remaining ${rateLimitRemaining}` : ''}.` : ''}${resetEpoch ? ` Resets at ${new Date(resetEpoch * 1000).toLocaleTimeString()} (epoch ${resetEpoch}).` : ''} ${retryAfter ? `Retry-After ${retryAfter}s.` : resetWait ? `X-RateLimit-Reset in ${resetWait}s.` : 'No retry header; using backoff.'}`
             : status
               ? `Session could not be verified (HTTP ${status}). The backend may be unreachable.`
               : 'Session could not be verified. The backend may be unreachable.'
         const autoWaiting = attempts <= 5
-        setSessionProbeError(autoWaiting ? `${base} Retrying automatically in ${Math.round(wait / 1000)}s (attempt ${attempts}).` : base)
+        const autoText = autoWaiting ? ` Retrying automatically in ${Math.round(wait / 1000)}s (attempt ${attempts}).` : ''
+        setSessionProbeError(`${base}${autoText}`)
         setSessionProbing(false)
         if (autoWaiting) {
           retryTimer.current = setTimeout(() => probeRef.current(true), wait)
@@ -394,6 +427,7 @@ function AppShell() {
                 useAppStore.getState().logout()
               }}
               className="btn btn-ghost"
+              style={{ display: sessionProbeStatus === 429 ? 'none' : undefined }}
             >
               Sign in instead
             </button>
