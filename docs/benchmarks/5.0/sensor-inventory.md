@@ -885,3 +885,85 @@ fresh containers with stub `systemctl`/`docker`) or Windows MSI lifecycle.
   (`aegisfe-e2e-*`, `brainv5-verify-*`) and were not touched; no own isolated
   stack/UI contract integration was available. The telemetry 25/50 fields remain
   proposed only (§12.5).
+
+### 12.8 Final sensor-lane audit — 2026-12-25
+
+Scope: final static and targeted test audit of the sensor/agent lane on
+`feat/sensors` through commit `e199ec7`, followed by local atomic commits.
+No privileged live test, no WSL/D-state/`tracefs` operation, no service or
+shared-stack restart and no push/merge/tag/deploy were performed. No Brain,
+frontend, Kraken or shared Brain/frontend contract was changed. The telemetry
+25/50 fields remain a proposal only (§12.5).
+
+#### Defects fixed in this audit
+
+| Commit | Area | Defect | Tests |
+|---|---|---|---|
+| `4027fdb` | `internal/guard/outbox` | Partial batch fallback re-sent events already delivered; single `404`/`405`/`501` were retried as transient; a `413` batch response did not fall back to single events; buffered events were lost when `Run` was cancelled during shutdown. | `TestBatchFallbackPartialFailureDoesNotResendDelivered`, `TestSpoolReplayPartialFallbackKeepsOnlyUndelivered`, `TestSingleNotFoundIsPermanentDuringReplay`, `TestBatchTooLargeFallsBackToSingles`, `TestRunPersistsBufferedEventsOnCancel` — all failed before the fix and pass after it. |
+| `d02e5f2` | `internal/guard/budget` | `Snapshot` and `Dropped` kept counters from an expired rate window because only `Admit` rolled the window. | `TestSnapshotAndDroppedExpireWithWindow` — failed before the fix, passes after. |
+| `a4a7cc4` | `internal/kernel` | `SeenCache` was unbounded and pruned expired keys before checking whether the arriving key was already a duplicate. | `TestSeenCacheStaysBounded` — failed before the fix (200 keys with max 16), passes after. |
+| `feee650` | `internal/agent` | An eBPF collector line larger than 1 MiB made `streamEBPF` deadlock while sending on the scanner channel; flow-table startup could race with guard collectors and a flow-loop summary update could replace a concurrent sensor failure field. | `TestStreamEBPFStopsCollectorWhenScannerFails` — failed before the fix with a 4 MiB helper line, passes after. `TestFlowStartupPreservesSensorFailureSummary` added; `go test -race ./internal/agent` passes. |
+| `0a1749f` | `internal/guard/fim` | Directory events were hidden when a single-file watch covered the same directory; `baselineBytes` was tracked but `MaxBaselineBytes` was not enforced while adding baseline files. | `TestFIMDirectoryEventsNotHiddenBySingleFileWatch` — failed before the fix, passes after. `TestFIMBaselineStopsAtByteLimit` added and passes. |
+| `0596d5c` | `internal/guard/spool` | `Replace` ignored write/`Sync`/`Close` errors on the temporary file before renaming it over the spool. | Existing spool round-trip, corruption and capacity tests pass. |
+| `e199ec7` | Linux packaging env example + `aegis-ebpf/README.md` | The example used legacy `NODETRACE_EBPF*` names that the agent does not read; added the active `AEGIS_AUDITD`/`AEGIS_AUDIT_LOG` examples. | `TestLinuxEnvExampleUsesActiveVariableNames` — failed before the fix, passes after. |
+
+#### Checks executed
+
+| Command | Result |
+|---|---|
+| Targeted regression run `go test ./internal/guard/outbox ./internal/guard/budget ./internal/kernel ./internal/config ./internal/guard/fim ./internal/agent -run 'Test(BatchFallbackPartialFailureDoesNotResendDelivered|SpoolReplayPartialFallbackKeepsOnlyUndelivered|SingleNotFoundIsPermanentDuringReplay|BatchTooLargeFallsBackToSingles|RunPersistsBufferedEventsOnCancel|SnapshotAndDroppedExpireWithWindow|SeenCacheStaysBounded|LinuxEnvExampleUsesActiveVariableNames|FIMDirectoryEventsNotHiddenBySingleFileWatch|StreamEBPFStopsCollectorWhenScannerFails)$' -count=1 -v -timeout 120s` | Exit 0; 10/10 passed. |
+| Added-test run `go test ./internal/guard/fim ./internal/guard/spool ./internal/agent -run 'Test(FIMBaselineStopsAtByteLimit|FIMDirectoryEventsNotHiddenBySingleFileWatch|FlowStartupPreservesSensorFailureSummary|Spool.*|Outbox.*)$' -count=1 -v -timeout 120s` | Exit 0; 3 new tests plus existing spool tests passed. |
+| Full touched packages `go test ./internal/guard/outbox ./internal/guard/budget ./internal/kernel ./internal/config ./internal/guard/fim ./internal/guard/spool ./internal/agent -count=1 -timeout 180s` | Exit 0. |
+| Race detector `go test -race` on the seven touched packages above | Exit 0. |
+| Cross-build `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...` in `aegis-agent` | Exit 0. |
+| `bash scripts/ws_check.sh s` | Exit 0: `2 ok, 0 failed, 0 skipped` (`sensors`, `schema-doc`). |
+| `bash scripts/ws_check.sh g` | Exit 0: `1 ok, 0 failed, 0 skipped` (`agent-tests`). |
+| `bash scripts/ws_check.sh r` | Exit 0: `2 ok, 0 failed, 0 skipped` (`agent-tests`, `flow-guard`). |
+| `bash scripts/ws_check.sh d` | Exit 1 **only** for pre-existing untracked `docs/AEGIS_5.0_ACTION_PLAN.md:3` linking missing `KRAKEN_5.0_ACTION_PLAN.md`; no broken link from WS-S files. |
+| `git diff --check` | Exit 0. |
+| `bash -n scripts/build-deb.sh` and `bash -n install.sh` | Exit 0 both. |
+
+Skipped/not re-run: privileged eBPF attach, live auditd, live ETW/Windows
+lifecycle, Fleet E2E, and the WSL chroot package lifecycle are unchanged from
+§12.3 and §12.7 and were not repeated. The optional helper packaging and
+Windows MSI builds in §12.6 were not rebuilt after the env-example text fix;
+the env-example guard test above covers the renamed keys.
+
+#### Residual limits and requested gates
+
+- **Live gates remain blocked as recorded in §12.7.** WSL still has PID 5160
+  (`ftrace_enable_sysctl`), 5433 (`ftrace_set_hash`) and 5500
+  (`perf_trace_init`) in D-state with `tracefs` mounted; auditd cannot send
+  audit netlink control messages from WSL2's non-initial PID namespace; no
+  usable Windows VM or own Fleet E2E stack exists. eBPF live, auditd live,
+  Windows MSI lifecycle and Fleet E2E must not be called passed.
+- **eBPF runtime limits.** The C probes ignore a failed
+  `bpf_ringbuf_reserve` without a drop counter, so ring-buffer-full losses are
+  not observable from userspace. `aegis-collector` exits after a ring-buffer
+  poll error without an explicit error summary. A collector that dies at
+  runtime produces the agent's fallback declaration, but the same run does not
+  start the auditd tailer as a replacement.
+- **Auditd parser limits.** The syscall filter covers x86_64 `execve` (59),
+  `execveat` (322) and textual names only; aarch64/compat-32 syscall numbers
+  are not mapped. Real daemon parsing, rotation and partial-line behaviour are
+  still unit-test-only until an initial-PID-namespace Linux host/VM is used.
+- **Flow resolver log limits.** `pollResolverLog` tracks a byte offset, not the
+  file inode, and stops on a line over 64 KiB without advancing past it; a
+  rotation to a larger file or one oversized line can skip/stall later DNS
+  correlations. This is a WS-R boundary observation and was not changed here.
+- **Outbox backpressure.** Flush runs synchronously; under a sustained Brain
+  outage the in-memory buffer can fill and drop its oldest events (counted in
+  `outbox_dropped`) even when the spool has free space. Spool replay reads and
+  rewrites the whole bounded file (50 MiB cap) per flush. These are accepted
+  bounded-memory/latency trade-offs, visible in heartbeat counters.
+- **Packaging observations (WS-P).** The default `packaging.yml` agent jobs do
+  not build/pass `aegis-etw.exe`, `aegis-collector` or `aegis_exec.bpf.o`; the
+  Linux package `Depends` lists only `ca-certificates` even when an optional
+  collector requiring `libbpf1` is bundled; CRLF control fields and MSI sidecar
+  were previously observed on Windows checkouts. No WS-P file was changed for
+  these items.
+- **Spool and secrets.** Spool records are AES-GCM encrypted with a key derived
+  from the device token, written with file mode `0600` in a `0700` directory
+  (subject to umask), and decryption failures are quarantined as `.corrupt`
+  instead of deleted. Key rotation on token change is not implemented; no new
+  secret is logged by the changes in this audit.
