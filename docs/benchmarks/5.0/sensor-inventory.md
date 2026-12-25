@@ -1053,3 +1053,113 @@ Skipped / not claimed: live eBPF attach and drop-counter observation (WSL still 
 - **Packaging residuals:** the scripts now produce LF control/sidecar files and conditional `libbpf1`, but the default `packaging.yml` agent jobs still do not build or pass `aegis-etw.exe`, `aegis-collector` or `aegis_exec.bpf.o`; changing the workflow is WS-P/gatekeeper territory and was not done. Real `dpkg-deb` and WiX builds were not rerun; the WSL package lifecycle in §12.7 remains the only Linux lifecycle evidence.
 - **WS-R boundary:** `internal/flow` (`pollResolverLog` inode tracking and >64 KiB line handling) was not changed; it remains a WS-R-owned limit.
 - **Telemetry 25/50 proposal:** §12.5 now records the inspected Brain/frontend paths and explicit PENDING confirmations for Brain/WS-A, Ember/WS-U and the C5 contract owner. Until those replies exist, the four fields are only a proposal; WS-S will not add shared fields or modify Brain/frontend/Kraken.
+
+### 12.10 §12.9 sensor-side residual fixes, measurements and packaging handoff — 2026-12-25
+
+Scope: sensor-owned work on `feat/sensors` after `89d41c4`, in five local
+atomic commits, plus this documentation commit. `internal/flow` was changed
+only as explicitly requested: the DNS resolver-log reader moved into a
+cross-platform, testable tailer in `internal/flow`. No Brain/frontend/Kraken or
+shared telemetry-contract change, no staging of
+`docs/PLAN_5.0/STATUS.md`, `docs/AEGIS_5.0_ACTION_PLAN.md` or
+`docs/AUDIT_AEGIS_KRAKEN_2026-12-23.md`, no push/merge/tag/deploy, no
+host/stack change and no privileged live WSL eBPF or auditd test were
+performed. `.github/workflows/**` was not modified
+(`git diff 89d41c4..HEAD -- .github/workflows` is empty). The telemetry 25/50
+fields remain the proposal in §12.5 and are not implemented.
+
+#### Fixes
+
+| Commit | Area | Fix | Regression tests |
+|---|---|---|---|
+| `37b33e8` | `internal/flow`, `internal/agent` | Resolver-log tailing now opens the file and keeps `os.FileInfo` + offset; it resets on inode replacement (`os.SameFile`) or truncation, advances only past complete newline-terminated lines, and discards lines over `ResolverLogMaxLineBytes` (64 KiB) as a unit while still parsing following lines. The Linux agent delegates to `flow.TailResolverLog` and logs skipped oversized lines at debug level. | `TestTailResolverLogSkipsOversizedLineAndParsesFollowingLines`, `TestTailResolverLogWaitsForCompleteLineWithoutDuplicates`, `TestTailResolverLogRotatesToLargerFileAndResetAfterTruncate`. |
+| `8d21352` | `internal/guard/spool` | Added AES-GCM key rotation (`RotateKey`) from the old device credential to the new one: streams records through a temp file in the same directory, fsyncs, renames atomically, and only then activates the new key; empty key, old-key authentication failure, corruption, `ErrFull` or I/O error leave the file and active key unchanged (fail-closed). A missing or empty spool only updates the active key. Added `AppendBatch` (one write + one fsync) and `ReadBatch`; `RemovePrefix` now scans with a buffered reader instead of per-record seeks. | `TestSpoolRotateKeyOldNewAndFailClosed`, `TestSpoolRotateKeyWrongKeyOrCorruptFailsClosed`, `TestSpoolAppendBatchAndPartialFull`; existing spool tests pass. |
+| `9570313` | `internal/guard/outbox` | Overflow spill sends chunks through `AppendBatch` (max 64 records per spill, performed outside `o.mu` while serialized by `spillMu`) instead of one fsync per event; replay reads bounded batches with `ReadBatch` and removes the consumed prefix once per pass instead of rewriting the tail per batch. At-least-once semantics are documented explicitly: if prefix removal/rewrite fails after a batch was delivered, those records stay queued and can be sent again on the next pass; duplicates are possible, but delivered events are not silently lost. | `TestTransientBatchSpoolsWithOneAppendBatch`, `TestReplayRemovesConsumedPrefixOncePerPass`, `TestOverflowSpillReleasesBufferLockDuringFsync`; existing outbox tests pass. |
+| `58428ca` | `internal/agent` | Signed repoint rotates the queued spool from the old device secret to the new enrolled secret before `pending.Commit`; if rotation fails, identity rollback runs and the repoint stays pending for retry; if commit fails after rotation, the spool is rotated back before identity rollback. No secret is logged or written in clear. | `TestEnsureIdentityRotatesSpoolKeyOnRepoint`, `TestEnsureIdentityRotationFailureRollsBackRepoint`; existing repoint tests pass. |
+| `6500158` | `scripts/build-deb.sh`, Debian `control`, helper tests | Debian control template now declares `ca-certificates, libbpf1, libelf1, zlib1g`; the build keeps all four when the bundled collector is present and narrows to `ca-certificates` when it is absent; adds the exact CRLF normalization `sed -i 's/\r$//' "$STAGE/DEBIAN/control"` expected by the packaging-ci contract. Added static helper contract tests matching local script/template/MSI artifact names and sidecar LF behavior. | `scripts/tests/test_agent_packaging_helpers.py` (4 tests) plus `test_server_packaging.py` (17 tests): 21 passed. |
+
+#### Spool fsync/replay measurements
+
+Measured on this Windows host with a temporary `internal/guard/spool` test in a
+temporary directory (removed after measurement; single run, indicative only,
+not a benchmark guarantee):
+
+| Workload | Before (§12.9 code) | After |
+|---|---|---|
+| Append 50 records of 256 bytes | 50 × `Append` = 50 fsyncs: `76.4956ms` (`1.529912ms/record`) | one `AppendBatch(50)` = 1 fsync: `6.6767ms` |
+| Replay 500 records (~900-byte payloads) | 5 × `ReadFirst(100)` + 5 × `RemovePrefix(100)`: `24.1636ms` | 5 × `ReadBatch(100)` + one `RemovePrefix(500)`: `4.6314ms` |
+
+The batch path also measured `10.303ms` for appending those 500 records in one
+`AppendBatch` (one fsync plus encryption). The gain comes from replacing
+per-record/per-batch fsyncs and tail copies, not from changing AES-GCM.
+Remaining limit: `Flush` is still synchronous, a batch spill still takes one
+fsync on the calling goroutine while `spillMu` serializes spills, and
+`ReadBatch` opens the file per call (bounded memory, not zero-copy I/O).
+
+#### Checks executed
+
+| Check | Result |
+|---|---|
+| `go test ./internal/flow ./internal/guard/spool ./internal/guard/outbox ./internal/agent -count=1 -timeout 180s` | PASS (exit 0; all four packages `ok`). |
+| `go test -race ./internal/flow ./internal/guard/spool ./internal/guard/outbox ./internal/agent -count=1 -timeout 240s` | PASS (exit 0). |
+| `go vet` on the same four packages; `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...` and Linux `go vet` on the same four packages | PASS (exit 0 each; includes Linux `flow_linux.go`). |
+| `python -m pytest scripts/tests/test_agent_packaging_helpers.py scripts/tests/test_server_packaging.py -q` | PASS: 21 passed. |
+| `python aegis-ebpf/check-contract.py` | PASS: `RESULT: ALL PASS`. |
+| Debian helper stub check (`dpkg-deb`, dummy agent, `SKIP_SIGN=1`, with and without collector) and `bash -n scripts/build-deb.sh` | PASS: collector `Depends: ca-certificates, libbpf1, libelf1, zlib1g`; no collector `Depends: ca-certificates`; CRLF-free control. |
+| `bash scripts/ws_check.sh s`, `g`, `r` | PASS (exit 0; `2 ok`, `1 ok`, `2 ok`; 0 failed, 0 skipped). |
+| `bash scripts/ws_check.sh d` | FAIL (exit 1) only on pre-existing untracked excluded `docs/AEGIS_5.0_ACTION_PLAN.md:3` linking missing `KRAKEN_5.0_ACTION_PLAN.md`; no broken link from touched files. |
+| `git diff --check`; `git diff 89d41c4..HEAD -- .github/workflows` | PASS (exit 0; workflow diff empty). |
+
+#### Packaging handoff to `feat/packaging-ci` (`ab15b38`)
+
+No workflow edit was made from `feat/sensors`. Compatibility check against the
+packaging-ci branch's artifact layout and static contract:
+
+- Names/paths now match: `aegis-ebpf/aegis-collector`, `aegis-ebpf/aegis_exec.bpf.o`
+  and `aegis-ebpf/aegis-etw.exe` are the defaults consumed by `build-deb.sh` /
+  `build-msi.ps1`; the MSI accepts `-EtwSource` and `aegis-agent.wxs` installs
+  it under `INSTALLFOLDER` `Aegis` (`Program Files\Aegis\aegis-etw.exe`), matching
+  the workflow install check.
+- `aegis-agent/packaging/linux/DEBIAN/control` now contains exactly the four
+  `Depends` expected by packaging-ci; `scripts/build-deb.sh` contains the exact
+  `sed -i 's/\r$//' "$STAGE/DEBIAN/control"` line and produces four deps when
+  the workflow stages the collector/object. `scripts/build-msi.ps1` writes both
+  `.sha256` and `.signing.json` with LF (packaging-ci requires `.sha256` LF; ours
+  is a superset).
+- Merge action for WS-P: `scripts/build-deb.sh` has overlapping edits in the
+  control/`Depends` block. Keep the sensor-lane conditional `Depends` plus the
+  exact `sed -i` line; if the packaging-ci file is taken verbatim, the package
+  will declare all four deps even when no collector is bundled (CI artifacts are
+  unaffected because that job always builds helpers, but no-collector local
+  builds become less accurate). The control template and MSI sidecar edits are
+  compatible and should merge as-is.
+- Documentation follow-up for WS-P: `docs/PACKAGING.md` and
+  `packaging/PACKAGING_CI_5.0.md` are WS-P docs and were not changed from this
+  branch. They should document `-EtwSource`, the `EBPF_COLLECTOR`/`EBPF_OBJ`
+  overrides (conditional `Depends` with vs. without a bundled collector) and the
+  helper artifact names above; the CI description that `Depends` is always the
+  four-package set is true for packaged CI artifacts with helpers.
+
+#### Pass / fail / skip summary and open gates
+
+- **PASS:** flow inode/truncation/oversized-line tests; spool batch, replay,
+  rotation old/new fail-closed tests; outbox batch spill/replay/at-least-once
+  tests; signed repoint rotation and rollback test; targeted + race + vet +
+  Linux cross-build/vet; packaging helper pytest (21); eBPF static contract;
+  ws `s`/`g`/`r`; helper stub checks.
+- **FAIL:** `ws_check.sh d` only for the pre-existing untracked excluded
+  `docs/AEGIS_5.0_ACTION_PLAN.md` link (not introduced here; file not staged).
+- **SKIP (environmental gates open, unchanged):** live eBPF attach/drop counters
+  (WSL D-state PIDs 5160/5433/5500 + mounted `tracefs`; not touched), live
+  auditd (WSL2 non-initial PID namespace EPERM), Windows MSI install/upgrade/
+  rollback/uninstall (no VM; host `AegisAgent` not touched), Fleet E2E (no own
+  isolated stack), real `dpkg-deb`/WiX package builds (stub only; WSL package
+  lifecycle from §12.7 remains the prior evidence), and the 25/50 telemetry
+  contract tests (pending C5, Brain/WS-A and Ember/WS-U confirmation; proposal
+  only in §12.5).
+- **Residual sensor limits:** `RotateKey` is wired to signed repoint only (not
+  to manual credential file edits or a full re-enrollment); spool rewrite uses
+  temp-file + fsync + rename without an fsync of the parent directory; the flow
+  skipped-line count is logged at debug, not exported as a counter; outbox stays
+  at-least-once with possible duplicates after a failed prefix rewrite, and
+  overflow spill still blocks on the spool fsync.
