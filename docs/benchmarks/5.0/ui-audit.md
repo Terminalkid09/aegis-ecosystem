@@ -338,3 +338,139 @@ override is honoured).
 - **Open in Wave 8:** GIF produced on 2026-12-22 (see above). Full X0/X1
   rebuild remains partial on mobile layout beyond Dashboard/SentinelX smoke;
   contrast check covers semantic token pairs, not every composed page color.
+
+### UI-E1–E7 implementation and verification (2026-12-25, branch `feat/frontend`)
+
+Scope: only `frontend/**` and this evidence note. No Brain, sensor or Kraken
+implementation was read or changed. Local stack `aegisfe-e2e` was created from
+the current frontend build and the existing Brain image; only that isolated
+project was stopped/removed, never the active `aegis-w3` or `aegis-*` stacks.
+
+Implemented UI changes:
+
+- Alert triage (`AlertsTable.tsx`, `lib/alertQuality.ts`): severity is labelled
+  as impact and confidence as certainty; missing confidence stays `unknown`
+  instead of defaulting to `medium`. The detail shows analyst disposition,
+  verified remediation outcome, correlation/dedup link and collection
+  provenance as explicit `Not classified` / `Not verified` / `No link in API` /
+  `quality=degraded` values when the API does not serve them. Incomplete
+  evidence gets a visible warning. Timestamps show local time, UTC offset and
+  ISO value. Per-alert sensor quality is visible in the row.
+- Fleet (`AgentsList.tsx`): `sensor_mode` is rendered as a labelled state:
+  `collecting (ebpf|etw)` is healthy; `fallback`, `none`, stale/offline and
+  missing mode are degraded/unknown and counted as degraded. Last-seen is
+  shown with full timestamp on hover; contract `C5` values remain visible.
+- Shared states (`components/common/PageState.tsx`): loading, empty,
+  error/retry and permission-denied are distinct and testable; empty states no
+  longer mask an outage in Alerts, Fleet, Incidents, Search, Syslog, Log
+  Sources, Timeline, Dashboard telemetry/activity and SentinelX lists.
+- Dashboard/Timeline (`DashboardOverview.tsx`, `Timeline.tsx`): the telemetry
+  chart has an accessible `<details>` table with time/CPU/RAM and explicit
+  `not collected` values; timeline rows/detail show local time plus UTC offset
+  and ISO timestamp; timeline empty/error/loading are separate.
+- Telegram (`SettingsPage.tsx`): no token value is ever rendered; token status
+  is read-only, admin-only actions are disabled for viewers with a visible
+  permission-denied notice, settings save/reload and test-send failure are
+  visible. Backend authorization remains the source of truth.
+- Shell/deep links (`App.tsx`, `Topbar.tsx`, `Kraken.tsx`): Aegis identity and
+  read-only Kraken link are visible; `#page` deep links, reload and browser
+  back/forward work; Kraken disabled/unavailable states do not collapse the
+  Aegis console. Keyboard/mobile drawer and skip-link behaviour were verified.
+
+Verification commands and results (Windows 11, Git Bash, isolated stack):
+
+| Command | Result |
+|---|---|
+| `npm run lint` (frontend) | exit 0; 0 errors, 4 pre-existing `set-state-in-effect` warnings in `SettingsPage.tsx` |
+| `npx tsc -b` | exit 0 |
+| `MSYS_NO_PATHCONV=1 VITE_API_URL=/api/v1 npm run build` | exit 0; entry 100.60 kB gzip, `DashboardOverview` 108.18 kB gzip, no chunk above 250 kB gzip |
+| New UI-E1–E7 specs: `alert-case-remediation`, `ui-states`, `visual-data`, `fleet-health`, `telegram-settings`, `a11y-smoke`, `suite-navigation` | **16 passed** (+ setup = 17 passed, 23.9s) |
+| Existing `keyboard.spec.ts` | **24 passed** in the final combined run; fleet label assertion updated to the new `sensor: collecting (ebpf)` text |
+| Existing `pages.spec.ts` | **3 passed** when rerun alone after the auth rate-limit window (+ setup = 4 passed) |
+| Outage drill `node scripts/e2e-outage-check.mjs` with `E2E_OUTAGE_ALLOW_STOP=1 E2E_OUTAGE_CONTAINER=aegisfe-e2e-brain` | exit 0: real 502 event showed the Alert error/Retry state; Retry recovered after Brain restart |
+| Combined 44-test run (new specs + keyboard + pages) | 43 passed, 1 environment failure: `pages.spec.ts` saw `429 /api/v1/auth/me` after repeated runs; `pages.spec.ts` alone after a 65 s wait: 4 passed |
+
+Isolated resources created during the drill: Docker project `aegisfe-e2e`;
+containers `aegisfe-e2e-postgres`, `aegisfe-e2e-redis`, `aegisfe-e2e-brain`,
+`aegisfe-e2e-frontend`; network `aegisfe-e2e_default`; volumes
+`aegisfe-e2e_pgdata`, `aegisfe-e2e_pki`, `aegisfe-e2e_artifacts`; host port
+`127.0.0.1:28100`. All were checked against the project label before removal;
+no shared `aegis-w3`/`aegis-*` resource was changed.
+
+Limits / Brain contracts still needed (not invented in the UI):
+
+- No `disposition` / `analyst_disposition` or disposition audit endpoint for
+  `true positive`, `false positive`, `inconclusive` with actor, motivation,
+  timestamp and evidence. UI shows `Not classified — contract pending`.
+- No correlation/dedup link field on the alert response; UI shows `No
+  correlation/dedup link in API`.
+- The alert response has one timestamp; event time versus received time and
+  its timezone are not exposed separately in `AlertResponse`.
+- `/api/v1/telemetry/remediations` exists, but no documented per-alert verified
+  outcome field is wired into `AlertResponse`; UI does not guess it.
+- `AlertResponse` does not include `sensor_mode`/sensor health; the row badge is
+  derived from available evidence provenance/quality and says `unknown` when
+  the mode is absent. `C5` closed set remains the contract for heartbeat.
+- Auto-remediation lifecycle (`proposal → approval → apply/rollback → verify`)
+  could not be exercised live in this frontend pass because the isolated stack
+  has no enrolled real device/target; existing policy tests were not modified.
+
+### Acceptance-criteria audit, clean isolated rerun and Brain contract requests (2026-12-25, commit `e193b56`)
+
+This section supersedes the combined-run status in the checkpoint above and maps every
+frontend acceptance criterion, not only UI-E1–E7. Status legend: **Done**,
+**Partial**, **Unverified** (not exercised in this isolated stack), **Missing
+contract** (UI explicitly shows `unknown/contract pending`; no backend change made).
+
+#### WS-U U1–U6 and screen inventory
+
+| Criterion | Status | Evidence and gap |
+|---|---|---|
+| U1 audit first: every screen in `frontend/src/` appears with decision/friction | Done (historical audit + addendum) | Original audit is dated 2026-12-13. Current tree check found three screens not named there: Firewall Policy (`FirewallPolicy.tsx` — decide which IP/CIDR/ASN firewall rule to propose/approve/apply/rollback across endpoint/Brain/pfSense/AWS), DNS Policy (`DnsPolicy.tsx` — decide which domain to sinkhole/NXDOMAIN-block through the same propose/approve/dry-run/apply/rollback flow), Time Machine (`TimeMachine.tsx` — replay a closed window ending at a chosen moment, excluding later records, with inline event detail). `policyShared.tsx` is a shared policy component, not a screen; `NetworkPolicy.tsx` cited in Wave 5 is no longer present (split into the two policy screens). |
+| U2 tokens: no raw hex in components; contrast AA; tokens defined once | Done | `grep -rnE '#[0-9a-fA-F]{6}\b' frontend/src/components frontend/src/lib` -> 0 hits; `node scripts/check-contrast.mjs` -> exit 0 (all checked pairs PASS, including accent/destructive/severity); no new dependency. |
+| U3 every kept screen; one keyboard path per screen; tsc/lint clean; no new `any` | Done (with rate-limit caveat) | `npm run lint` -> exit 0 (0 errors, 4 pre-existing `set-state-in-effect` warnings); `npx tsc -b` -> exit 0; `git diff 532eda3 -- frontend/src` -> no new code `any` after `e193b56`; `pages.spec.ts` -> 3 passed in clean combined run; `keyboard.spec.ts` -> 23 passed, 1 failed in combined (`sentinelx` hit 429 `/auth/me`), then that test passed alone after 66 s (2 passed with setup). |
+| U4 bundle: no chunk >250 kB gzip; first paint before/after measured | Partial | Build exit 0: entry 100.94 kB gzip, largest `DashboardOverview` 108.17 kB gzip, `api` 29.09 kB, `SentinelX` 5.75 kB, `SettingsPage` 8.47 kB; no chunk >250 kB. First-paint/LCP was not measured before/after in this pass; no speedup claimed. |
+| U5 Kraken on same tokens via versioned export | Done (static) | `frontend/src/lib/design-tokens.ts` and `design-tokens.json` exist; `services/kraken/app/main.py` resolves/mounts the JSON and `app/static/css/app.css` documents generated `--k-*` tokens; grep for raw 6-digit hex in `services/kraken/templates` -> 0 hits. Kraken templates were not runtime-rendered in this frontend pass. |
+| U6 keyboard, visible focus, live regions | Partial | `a11y-smoke.spec.ts` -> 2 passed (skip link, landmarks, keyboard focus, accessible names, 390×844 drawer); keyboard-only paths cover fleet/timeline/alerts plus every kept screen; `aria-live` present on loading/status/feedback regions. No dedicated live region verified for a newly arriving alert, and no screen-reader run. |
+
+#### AEGIS 5.0 plan criteria (Fasi 3–5, UI-E1–E7, CI frontend)
+
+| Criterion | Status | Evidence and gap |
+|---|---|---|
+| Alert information quality: observations vs inferences vs unknowns; severity separate from confidence; asset/impact; normalized timeline/timezone; raw evidence/provenance; rule/indicator contributions; correlations/dedup; recommendation; verified remediation | Partial + Missing contracts | Alert detail and sheet show severity, confidence reason, evidence provenance, timestamp local+UTC+ISO, Observations/Inference/Unknown sections, contributing rule IDs, missing-evidence gaps, raw/evidence fields when present. Explicit unknown states cover disposition, correlation/dedup, dual event/received timestamp, recommendation/raw event link, per-alert sensor health and verified remediation. `alert-case-remediation.spec.ts` 2 passed. Brain contracts listed below. |
+| Fase 3 SentinelX: per-provider provenance/freshness/TTL/cache/rate-limit/timeout/error/fallback/confidence/privacy; provider missing/down never reads clean; proposals not auto-applied; reproducible verdict | Partial + Missing contracts | `SentinelX.tsx` shows provider configuration note (health/freshness/TTL/error/rate-limit not in current API), missing AbuseIPDB/Shodan/VirusTotal results as amber “No data — not a clean verdict”, verdict/proposal empty states, proposal state and `last_error`; `ui-states.spec.ts` proves empty states are not loading; existing live-provider tests not run (no keys/authorization). Full source/freshness/confidence provenance and timeout/fallback contracts absent. |
+| Fase 4 UI SOC: proposal → approval/deny → apply/error → rollback → verify → audit; no positive outcome after error/rollback failure; actor/permissions; resolve coordinates verified remediation | Partial + Unverified | Policy pages (`FirewallPolicy`, `DnsPolicy` via `policyShared.tsx`) show proposal/approval/dry-run/apply/rollback/device status, `approved_by`/`applied_at`/`updated_at` and audit-field note; Alerts feedback now says “Triage state only — remediation is not verified.” `keyboard.spec.ts` mocks policy rows/detail, but no authorized device/target exists in the isolated stack, so the live cycle was not exercised; `live-policy.spec.ts` not run. Alert→case→proposal linkage and verified-outcome field are missing contracts. |
+| Fase 4 alert/case: event vs received timestamp/timezone, raw source links/hash, sensor state; severity ≠ confidence; correlation preserves originals; disposition true/false/inconclusive with rationale/actor/time/evidence/correction/audit; false positive must not auto-suppress; lifecycle visible | Partial + Missing contracts | UI never invents the missing fields above and warns on triage-only resolve. Current UI does not offer disposition buttons because there is no disposition API; existing resolve behavior (muting similar alerts on host / 7-day resolve-all) is pre-existing and not labelled false-positive disposition. Brain contract request below covers disposition audit and suppression separation. |
+| Fase 5 UI SOC: overview, fleet/sensor, triage, incident/case, investigation/timeline, rules/detection, SentinelX/OSINT, firewall/DNS, SIEM/log/search, capture, audit, settings/roles; readable summary before evidence drill-down; charts accessible; states/timestamps/provenance/filters/pagination | Partial | Screens exist and render (`pages.spec.ts` 3 passed; `suite-navigation.spec.ts` 2 passed); summary→evidence drill-down present on alerts; dashboard chart has accessible table and explicit timezone; `visual-data.spec.ts` 3 passed. Gaps: pagination only on Search; Alerts/Timeline/Syslog/Audit use fixed limits (200/500/200/200); automatic AI summaries as auxiliary/linked sources not re-verified; offline/stale: failed refetch shows ErrorState with last known data, but `StaleBanner` is defined and unused and browser offline/online transitions were not tested live. |
+| UI-E1 triage and remediation lifecycle | Partial / Unverified | Classification (`true positive`/`false positive`/`inconclusive` + rationale/actor/audit) is missing contract; full alert→case→proposal→approve/apply/error/rollback/verify→resolve cycle not run on an authorized target; undo resolve and sensor badge verified in `alert-case-remediation.spec.ts`. |
+| UI-E2 SOC states: loading, empty, error/retry, 401/403, offline/stale | Partial | `ui-states.spec.ts` 4 passed: empty vs outage, sentinel empty, 401/login boundary, viewer permission-denied; failure/outage/retry verified live for Alerts, Telegram and `/auth/me` via `scripts/e2e-outage-check.mjs` (`OUTAGE_E2E_PASS`, exit 0, direct fetch 504/502 during Brain stop). Offline/stale live and stale cached-refetch UI not covered; stale/offline agents not seeded. |
+| UI-E3 graphs/timeline/datasets: empty/single/sparse/paginated/large; accessible legend/table/tooltip/filters; timezone; stable focus/inline detail | Partial | `visual-data.spec.ts` 3 passed: accessible chart table + timezone, timeline inline detail with local+ISO offset, timeline empty vs error with filters. Large/paginated/sparse dataset seeding and chart focus-stability were not exercised; only seeded telemetry (3 METRICS_REPORT events) was present. |
+| UI-E4 agent/sensor: online/stale/offline; every `sensor_mode` with capability/last event/last-seen; degraded/not-collected ≠ healthy; recovery updates state | Partial | `fleet-health.spec.ts` 1 passed on real stack: fallback degraded → none not collecting → etw collecting; last event shows `not reported by API` when absent; sensor_mode shown in fleet row. Live stale/offline agents and recovery from them were not tested (requires aged/historical agent state); UI fallback/unknown states exist. |
+| UI-E5 Telegram: admin configure/save/reload/test-send; viewer no mutations; success/failure/outage visible; token never shown; bot notification-only limits | Partial / Unverified | `telegram-settings.spec.ts` 2 passed: admin save/reload and test-send failure with unconfigured token, token value never shown; viewer permission denied and no mutation; outage/retry script passed (real Brain stop, UI error + retry). Real Telegram delivery success and test-send success explicitly unverified (no authorized token/chat/target); bot notification-only/allowlist/rate-limit/privacy not re-tested in this pass (existing Brain tests cover backend policy; no command applies policy from UI). |
+| UI-E6 accessibility: keyboard/focus/skip-link/mobile 390×844/accessible names; no new deps; semantic test not screenshots | Done | `a11y-smoke.spec.ts` 2 passed; keyboard paths pass (see U3); contrast script exit 0; no new dependency; screenshots were not used as substitute for semantic assertions. |
+| UI-E7 standalone/suite: Aegis standalone without Kraken; suite SSO/roles; Aegis↔Kraken context; Kraken down/403 doesn't hide Aegis and vice versa; deep links/reload/history | Partial / Unverified | `suite-navigation.spec.ts` 2 passed: standalone Aegis without Kraken, deep links/reload/browser history. Suite mode with SSO/roles, Kraken up/down/403 drill-through and identity/context preservation not exercised in the isolated stack (Kraken not started there); existing Kraken/SSO specs not run. |
+| Frontend CI: explicit lint → typecheck → build/chunk-budget → E2E; E2E declares commit/build and real services | Partial / Unverified | Managed manually on commit `e193b56`: lint exit 0, `tsc -b` exit 0, build exit 0 with gzip sizes; E2E against built `dist` mounted in isolated nginx stack. `.github/workflows/ci.yml` inspected has Lint Frontend (line 43), Build Frontend (`npm run build`, line 200) and Playwright with Compose stack + Kraken profile (line 830), but no CI run was executed here and no explicit separate chunk-budget gate was found. |
+
+#### Clean isolated rerun and the `/api/v1/auth/me` 429 investigation
+
+- **Stack:** fresh disposable Docker project `aegisfe-e2e` on `127.0.0.1:28100` (postgres, redis, Brain image `aegis-w3-aegis-brain:latest`, frontend nginx serving built `frontend/dist`), new credentials generated, admin + viewer bootstrap and real seed (`e2e-host` fallback, 3 `METRICS_REPORT` events, one `PROCESS_CREATED` degraded alert). Shared `aegis-w3-*`/`aegis-*` untouched.
+- **First clean combined run (commit `676b2dd`, before session-probe fix):** 44 tests, **43 passed, 1 failed** — `pages.spec.ts` saw `429 /api/v1/auth/me` followed by `401 /api/v1/auth/remember` (frontend dropped to logout on the 429 and `/auth/remember` was rejected).
+- **Fix tested (`cb00fb3` → `e193b56`):** `/auth/me` 429/5xx/network shows a retryable `session-probe-error` and does not call `/auth/remember`; `scripts/e2e-outage-check.mjs` extended to assert Alerts, Telegram and `/auth/me` retry recovery during a real Brain outage.
+- **Second clean combined run (commit `cb00fb3`, 9 specs, 44 tests):** **43 passed, 1 failed** — all 16 new UI-E1–E7 tests passed, `pages.spec.ts` 3 passed, `keyboard.spec.ts` 23/24 passed; failure was `keyboard.spec.ts` sentinelx at 10:07:55 when Brain returned `429 Too Many Requests` for `GET /api/v1/auth/me`; the UI correctly showed “Session check failed — rate-limited (HTTP 429)” (`role=alert`, Retry / Sign in instead), which the test's login helper does not handle. After 66 s the failed test alone passed (2 passed with setup).
+- **Root cause proven:** Brain limiter is `30/1/minute` per client IP on `/api/v1/auth/me` (Redis key `LIMITS:LIMITER/172.19.0.1//api/v1/auth/me/30/1/minute`, TTL 60 s). Brain logs show 200 × 30 then 429; body `{"error":"Rate limit exceeded: 30 per 1 minute"}` with no `Retry-After` header. The combined suite opens 44 new browser contexts/pages in about 1.8 minutes through one nginx/Brain source IP (`172.19.0.1`), so the 31st `/auth/me` inside a 60 s window is rejected; the failing spec moves with timing (pages first run, keyboard sentinelx second run). This is a test/rate-limit interaction, not a product regression; the suite is **not** declared fully green as a single combined run, while every spec passes when not crossing the limiter budget.
+- **Additional verification after `e193b56` type cleanup:** lint exit 0, `tsc -b` exit 0, build exit 0; alert-case + fleet-health targeted 4 passed; live outage/retry on the fresh stack exit 0 (`OUTAGE_E2E_PASS: Alerts, Telegram and /auth/me session check show retryable errors during a real 502 outage and recover after Brain restart`; direct fetch during outage 504).
+
+#### Synthetic Brain contract proposal (for the Brain worker; no backend files changed)
+
+Additive, versioned C1 fields/endpoints; UI keeps honest `unknown/contract pending` until these exist:
+
+1. **Alert disposition + audit:** `POST /api/v1/alerts/{id}/disposition` with `{verdict: "true_positive"|"false_positive"|"inconclusive", rationale, evidence_refs[]}`; response includes `disposition: {verdict, rationale, actor, decided_at, evidence_refs[], corrected_from?, audit_id}` and a history/audit read endpoint. Correction appends an audit row; false-positive classification must **not** auto-disable/suppress a rule and must be separate from the existing resolve/mute behavior.
+2. **Alert timestamps/timezone:** `AlertResponse` exposes both `event_timestamp` and `received_timestamp` (RFC 3339 with offset) and optionally `event_timezone`; the existing single timestamp stays for compatibility.
+3. **Alert provenance/raw links:** `raw_event_id`, `raw_event_url` (or stable event reference route), `evidence_hash` + algorithm, normalized source/sensor identity, contributing `rules[]`/indicators with rule id/version/reason, `recommendation: {action, rationale, confidence?, source?}`.
+4. **Correlation/dedup:** `correlation_id`, `dedup_key`, `duplicate_of`, `related_event_ids[]`/`related_alert_ids[]`, group counts and preserved original event references.
+5. **Per-alert sensor health:** `sensor_mode` (`ebpf|fallback|etw|none|unknown` per C5) and `sensor_health` (`collecting|degraded|not_collecting|unknown`, reason, last_seen) at event/alert time; missing/unknown must not serialize as healthy.
+6. **Verified remediation outcome:** `remediation: {proposal_id, state, outcome: "verified_success"|"verified_failure"|"pending"|"not_applicable", outcome_evidence_ref, actor, updated_at, audit_id}`; `resolve` returns only triage state until independent verification; errors/timeouts/replays/failed rollbacks never emit positive outcome.
+7. **Agent last event:** `GET /api/v1/agents` (or detail) exposes `last_event_at`, `last_event_type`, `last_seen`, and full `capabilities` summary so the fleet row and API agree.
+8. **SentinelX provider health/provenance:** per-provider `{provider, configured, status: "ok"|"degraded"|"unavailable"|"rate_limited", last_success_at, last_error, timeout_s, freshness_ttl_s, cache_age_s, rate_limit}`; verdicts include `sources[]` with query time/cache age/confidence/status/error/provenance; manual lookup returns explicit per-provider unavailable/degraded rather than empty/clean. Proposals expose approval/apply/audit and never auto-apply without configured authorized autonomy.
+9. **Policy audit/device fields:** stable `approved_by`, `approved_at`, `applied_at`, `rolled_back_at`, `last_error`, `device_verification`/target outcome and `audit_id` on policy rule responses so the UI does not infer lifecycle from timestamps.
+10. **Telegram and session errors:** `POST /api/v1/telegram/test` returns structured `{delivered, provider_message_id?, error_code?, error_message?, retryable?}` and writes audit; settings never return the token; keep bot notification-only/allowlist rules documented. For `/api/v1/auth/me` (and login/limiter responses) return `Retry-After` plus `X-RateLimit-Limit/Remaining/Reset`; review the 30/min/IP budget under reverse proxy/SSO so the documented E2E suite does not exhaust it.
