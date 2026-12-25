@@ -8,6 +8,7 @@ from app.db.session import get_db
 from app.schemas.schemas import AttackEventOut, AttackEventSummary, SensorEventIn, DashboardStats
 from app.services.attack_service import (
     ingest_sensor_event, get_events, get_event_by_session, get_dashboard_stats,
+    get_session_timeline,
 )
 from app.api.v1.endpoints.deps import require_permission
 from app.core.security import verify_internal_api_key
@@ -81,3 +82,16 @@ async def get_event(
     if not event:
         raise HTTPException(status_code=404, detail="Session not found.")
     return event
+
+
+@router.get("/{session_id}/timeline")
+async def get_event_timeline(
+    session_id: str,
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(require_permission("data:read")),
+):
+    """Ordered, redacted session timeline with provenance (K3)."""
+    timeline = await get_session_timeline(db, session_id)
+    if not timeline:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    return timeline

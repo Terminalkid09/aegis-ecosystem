@@ -124,10 +124,68 @@ async function loadSamples() {
     </tr>`).join('') : '<tr><td colspan="5" class="empty-row">No samples match the filter.</td></tr>';
 }
 
+function telemetryBadge(status) {
+  const value = String(status || 'unknown');
+  const tone = (value === 'listening' || value === 'online') ? 'badge-ok'
+    : value === 'down' ? 'badge-critical'
+      : value === 'stale' ? 'badge-medium'
+        : 'badge-muted';
+  return `<span class="badge ${tone}">${escapeHtml(value)}</span>`;
+}
+
+async function loadSensorTelemetry() {
+  const body = document.getElementById('sensor-telemetry-body');
+  const status = document.getElementById('sensor-telemetry-status');
+  if (!body) return;
+  try {
+    const data = await opsApi('/sensors/telemetry');
+    const nodes = Array.isArray(data.nodes) ? data.nodes : [];
+    if (status) status.textContent = `${nodes.length} node${nodes.length === 1 ? '' : 's'}`;
+    if (!nodes.length) {
+      body.innerHTML = '<p class="muted" style="margin:0;">No runner telemetry reported yet. Start a sensor profile with a reachable API endpoint.</p>';
+      return;
+    }
+    body.innerHTML = nodes.map((node) => {
+      const sensors = Array.isArray(node.sensors) ? node.sensors : [];
+      const rows = sensors.map((s) => `
+        <tr>
+          <td class="mono">${escapeHtml(s.sensor)}</td>
+          <td>${telemetryBadge(s.status)}</td>
+          <td class="muted">${escapeHtml(s.reason || (s.last_error ? `last error: ${s.last_error}` : '—'))}</td>
+          <td class="right mono">${escapeHtml(s.connections ?? 0)}</td>
+          <td class="right mono">${escapeHtml(s.events_ingested ?? 0)}</td>
+          <td class="right mono">${escapeHtml(s.events_dropped ?? 0)}</td>
+          <td class="right mono">${escapeHtml(Number(s.max_ingest_latency_seconds || 0).toFixed(2))}s</td>
+          <td class="text-xs muted">${fmtDate(s.last_event_at)}</td>
+        </tr>`).join('');
+      return `
+        <div style="margin-bottom:1rem;">
+          <div class="kv-row">
+            <span class="mono">${escapeHtml(node.node_id)}</span>
+            <span>Profile: <strong>${escapeHtml(node.profile || '—')}</strong></span>
+            <span>Version: ${escapeHtml(node.version || '—')}</span>
+            <span>Node: ${telemetryBadge(node.status)}</span>
+            <span class="muted">Reported ${fmtDate(node.reported_at)} (${escapeHtml(node.age_seconds ?? '—')}s ago)</span>
+          </div>
+          <div class="table-wrap"><table class="k-table">
+            <thead><tr><th>Sensor</th><th>Listener</th><th>Reason / last error</th><th class="right">Connections</th><th class="right">Ingested</th><th class="right">Dropped</th><th class="right">Peak ingest</th><th>Last event</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table></div>
+        </div>`;
+    }).join('');
+  } catch (error) {
+    if (error.message === 'unauthorized') return;
+    if (status) status.textContent = 'error';
+    body.innerHTML = `<div class="notice error">Sensor telemetry could not be loaded: ${escapeHtml(error.message)} <button type="button" class="btn-secondary btn-sm" id="sensor-telemetry-retry">Retry</button></div>`;
+    const retry = document.getElementById('sensor-telemetry-retry');
+    if (retry) retry.addEventListener('click', loadSensorTelemetry);
+  }
+}
+
 async function loadAll() {
   showError('');
   try {
-    await Promise.all([loadCampaigns(), loadSensors(), loadTopologies(), loadLabRuns(), loadSamples()]);
+    await Promise.all([loadCampaigns(), loadSensors(), loadSensorTelemetry(), loadTopologies(), loadLabRuns(), loadSamples()]);
   } catch (error) {
     showError(error.message);
   }

@@ -97,21 +97,102 @@ Persistenza: tabella `sensor_telemetry` (migrazione `0009`, vincolo unico
 Suite completa dopo K3: `pytest tests/unit -q --no-cov` → 226 passed,
 2 skipped; `pytest tests/integration -q --no-cov` → 55 passed.
 
+## Residui K3 implementati
+
+### Redazione segreti nei comandi
+
+`app/core/redaction.py` maschera con `***` il valore letterale dei segreti
+nei comandi catturati: `Authorization: Bearer|Basic|Token|Digest ...`,
+`password/passwd/pwd/secret/token/api_key/access_key/private_key/client_secret`
+con `=` o `:` (valore quotato o non quotato), `curl/wget/http -u|--user|--http-user
+user:pass`, `sshpass -p`, `--password`, `export *PASS*|*TOKEN*|*KEY*|*SECRET*|*CRED*=...`.
+
+- `ingest_sensor_event` redige i comandi prima di salvare `AttackCommand`,
+  prima dell'outbox, dell'event bus, di Telegram e del SIEM. La struttura e
+  l'ordine dei comandi restano evidenza.
+- Limite dichiarato: la redazione è best-effort e lessicale; encoding o
+  opzioni non riconosciute possono lasciare un segreto. Testo limitato a
+  4096 caratteri, comandi a 512.
+
+### Timeline sessione
+
+`GET /api/v1/events/{session_id}/timeline` (permesso `data:read`, 401 senza
+auth, 403 viewer, 404 sessione assente) restituisce:
+
+- `items` ordinati per `sequence`: sessione, poi credenziali, comandi,
+  artefatti per timestamp e, a parità, per tipo (credential, command,
+  artifact) e id riga; ogni item ha `sequence`, `kind`, `timestamp`, dati;
+- credenziali: solo `password_present`, `password_hash_present`,
+  `ntlm_hash_present` (mai hash o plaintext);
+- comandi: testo redatto, `redacted` bool (vero anche per righe legacy non
+  redatte in DB);
+- artefatti: `filename`, `sha256`, `size` (nessun path);
+- `provenance`: `source`/`context` (`sensor` o `lab` da `threat_tags`),
+  `sensor_type`, `capture_model` che dichiara che il timestamp è l'ora di
+  inserimento riga, `redaction`;
+- `ordering` descrive la chiave di ordinamento.
+
+UI: link `Timeline` per sessione in `events.js`; filtri `smb` e `rdp`
+aggiunti al menu sensore in `events.html`. Il link apre il JSON API.
+
+### Enrollment runner
+
+Con `SENSOR_NODE_ID` e `SENSOR_KEY` il runner (`honeypot/runner.py`,
+`_enrolled_heartbeat`) chiama `GET /api/v1/ops/sensors/{node_id}/config`
+con header `X-Sensor-Key`, poi `POST .../heartbeat` con `applied_version` e
+`health` (`profile`, `enabled`, stato listener per sensore). Se il profilo
+desiderato differisce da quello in esecuzione, riporta `applied_version=0`
+(stato `degraded` lato API) invece di dichiarare applicato il nuovo
+profilo. Errori HTTP o di rete sono loggati senza chiave e non fermano il
+loop di telemetria. La chiave non è mai loggata.
+
+Limite: i profili non vengono ricaricati a caldo; una modifica di profilo
+richede il riavvio del runner con il nuovo profilo.
+
+### Vista UI telemetria
+
+In `operations.html` (scheda sensori) c'è il pannello `Sensor runner
+telemetry` (`#sensor-telemetry-body`, `#sensor-telemetry-status`), caricato
+da `loadSensorTelemetry()` in `operations.js` tramite
+`GET /api/v1/ops/sensors/telemetry`: nodo, profilo, versione, stato, età
+report, tabella sensori con listener, motivo/last error, connessioni,
+ingestiti, scartati, picco latenza e ultimo evento, più stato di errore con
+Retry. La UI non è verificata in browser (Chrome assente).
+
+### Test reali sensori ed enrollment
+
+`tests/unit/test_k3_residuals.py` (10 test):
+
+- redazione: forme segrete comuni mascherate, comandi benigni invariati,
+  limiti di lunghezza;
+- ingest reale su DB: comandi redatti in tabella, hash password non
+  plaintext, timeline ordinata e senza segreti/path;
+- redazione righe legacy in timeline;
+- endpoint timeline: 401/403/404/200 analista/admin, redazione nel JSON;
+- listener HTTP reale su porta effimera: `listener_up` vero;
+- SSH reale (`asyncssh` server + client): connessione contata, payload
+  ingest con IP, sessione e username;
+- Telnet reale (socket + `FakeShell`, sandbox disattivata): login, comando
+  `id`, `exit`, payload con comandi;
+- SMB raw reale (`_handle_raw` su socket): risposta, connessione e payload
+  `SMB negotiation`;
+- enrollment runner con client finto: header `X-Sensor-Key`, `applied_version`
+  uguale o `0` su mismatch, 401 senza POST, nessuna chiamata senza env;
+- presenza pannello UI telemetria e link/filtri timeline.
+
+Comandi: `pytest tests/unit/test_k3_residuals.py -q --no-cov`.
+
 ## Limiti e parti K3 non completate
 
 - `ingest_latency_seconds` misura la POST all'API, non il ritardo tra inizio
   sessione e ingest (i sensori inviano l'evento alla chiusura della sessione).
-- SSH, Telnet e SMB non hanno un test K3 dedicato sul conteggio telemetria;
-  i test esistenti dei sensori restano la copertura per il loro protocollo.
-- Il runner non usa ancora l'enrollment con `sensor_key`/`sensor_node`
-  esistente (`/ops/sensors`); `SENSOR_NODE_ID` è solo un'etichetta. Un
-  sensore revocato non viene bloccato a livello di heartbeat.
+- Il timestamp dei comandi è l'ora di inserimento riga; i sensori non
+  inviano ancora un timestamp per singolo comando.
+- Timeline high-interaction (VM) e runtime K3b: restano aperti, dipendono da
+  host KVM/VM.
 - RDP end-to-end live con client e target isolato: non eseguito (ambiente
   senza client/target dedicato).
-- Timeline high-interaction ordinata (peer/session identity, comandi/output
-  con timestamp, artefatti, redazione segreti) e distinzione esplicita tra
-  profili simulati e high-interaction: non implementate/verificate in K3;
-  restano aperte, con K3b per il runtime VM e l'isolamento.
-- Nessun test browser/UI per la nuova vista (Chrome non presente
-  nell'ambiente); nessuna voce di menu dedicata aggiunta.
-- PostgreSQL/Redis reali non provati (test su SQLite temporaneo e Redis finto).
+- Nessun test browser/UI (Chrome non presente nell'ambiente).
+- I profili non vengono ricaricati a caldo dal runner; serve riavvio.
+- Redazione lessicale: possono sfuggire segreti con encoding o opzioni non
+  previste.

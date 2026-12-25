@@ -59,6 +59,12 @@
             </table>
         </div>
     </div>
+    <div class="card" aria-live="polite">
+        <h2>Sensor runner telemetry</h2>
+        <p class="field-hint">Listener state and reason, ingest success/drops, peak ingest latency and last error reported by the sensor runner. A node that stops reporting is marked stale; sensors not in the profile are shown as disabled.</p>
+        <div class="kv-row"><span>Telemetry endpoint: <span class="mono">GET /api/v1/ops/sensors/telemetry</span></span><span id="sensor-telemetry-status" class="badge badge-muted">loading</span></div>
+        <div id="sensor-telemetry-body" class="text-xs muted">Loading sensor telemetry…</div>
+    </div>
 </section>
 
 <section data-panel="topologies" class="hidden ops-section">

@@ -82,6 +82,59 @@ def _telemetry_payload(profile_name: str, enabled: list[str]) -> dict:
     }
 
 
+async def _enrolled_heartbeat(
+    client: httpx.AsyncClient, profile_name: str, enabled: list[str]
+) -> None:
+    """Governed node heartbeat when SENSOR_NODE_ID and SENSOR_KEY are set.
+
+    Fetches the signed desired config with the sensor key, then posts the
+    heartbeat with the applied version.  A desired ``profile`` different from
+    the running profile is not applied dynamically: the runner reports
+    ``applied_version = 0`` so the node shows as degraded instead of silently
+    claiming the new config.  The sensor key is never logged.
+    """
+    node_id = os.getenv("SENSOR_NODE_ID", "").strip()
+    sensor_key = os.getenv("SENSOR_KEY", "").strip()
+    if not node_id or not sensor_key:
+        return None
+    base = f"{_API_BASE}/ops/sensors/{node_id}"
+    headers = {"X-Sensor-Key": sensor_key}
+    config_resp = await client.get(f"{base}/config", headers=headers)
+    if config_resp.status_code != 200:
+        logger.warning(
+            f"[Enrollment] config fetch for {node_id} failed: HTTP {config_resp.status_code}"
+        )
+        return None
+    signed = config_resp.json() if isinstance(config_resp.json(), dict) else {}
+    desired_version = int(signed.get("version") or 0)
+    desired = signed.get("config") if isinstance(signed.get("config"), dict) else {}
+    desired_profile = desired.get("profile")
+    if desired_profile and str(desired_profile) != profile_name:
+        applied_version = 0
+        logger.warning(
+            f"[Enrollment] node {node_id} desires profile {desired_profile!r}, "
+            f"runner has {profile_name!r}; reporting degraded"
+        )
+    else:
+        applied_version = desired_version
+    health = {
+        "profile": profile_name,
+        "enabled": list(enabled),
+        "sensors": {
+            item["sensor"]: ("up" if item.get("listener_up") else "down")
+            for item in telemetry.snapshot()
+        },
+    }
+    resp = await client.post(
+        f"{base}/heartbeat",
+        json={"applied_version": applied_version, "health": health},
+        headers=headers,
+    )
+    if resp.status_code >= 300:
+        logger.warning(f"[Enrollment] heartbeat for {node_id} failed: HTTP {resp.status_code}")
+    return resp
+
+
 async def _heartbeat_loop(
     profile_name: str, enabled: list[str], stop_event: asyncio.Event
 ) -> None:
@@ -95,6 +148,10 @@ async def _heartbeat_loop(
     headers = _api_headers()
     async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=5.0)) as client:
         while not stop_event.is_set():
+            try:
+                await _enrolled_heartbeat(client, profile_name, enabled)
+            except Exception as exc:
+                logger.warning(f"[Enrollment] heartbeat failed: {type(exc).__name__}")
             try:
                 resp = await client.post(
                     url,

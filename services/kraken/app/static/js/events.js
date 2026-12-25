@@ -58,7 +58,7 @@ async function loadEvents(reset = false) {
             <td>${sCountry || '—'}</td>
             <td class="muted text-xs">${sCity || '—'}</td>
             <td>${threat}</td>
-            <td><a href="api/v1/events/${sSid}" target="_blank" rel="noreferrer" class="text-xs">Open JSON</a></td>
+            <td class="whitespace-nowrap"><a href="api/v1/events/${sSid}" target="_blank" rel="noreferrer" class="text-xs">Open JSON</a> · <a href="api/v1/events/${sSid}/timeline" target="_blank" rel="noreferrer" class="text-xs">Timeline</a></td>
         </tr>`;
       }).join('');
     }
