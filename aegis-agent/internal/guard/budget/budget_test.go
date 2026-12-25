@@ -143,7 +143,7 @@ func TestSnapshotReportsRealNumbers(t *testing.T) {
 	l.Admit(10)
 	l.Admit(10)
 	s := l.Snapshot()
-	if s.Events != 2 || s.Bytes != 20 || s.Max != 3 {
-		t.Fatalf("snapshot = %+v, want events=2 bytes=20 max=3", s)
+	if s.Events != 2 || s.Bytes != 20 || s.Max != 3 || s.MaxBytes != 1<<20 {
+		t.Fatalf("snapshot = %+v, want events=2 bytes=20 max=3 max_bytes=%d", s, 1<<20)
 	}
 }

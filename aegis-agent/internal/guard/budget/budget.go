@@ -141,16 +141,17 @@ func (l *Limiter) Dropped() int {
 
 // Snapshot is a read-only view for the heartbeat and for tests.
 type Snapshot struct {
-	Events  int
-	Bytes   int
-	Dropped int
-	Max     int
+	Events   int
+	Bytes    int
+	Dropped  int
+	Max      int
+	MaxBytes int
 }
 
 func (l *Limiter) Snapshot() Snapshot {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return Snapshot{Events: l.events, Bytes: l.bytes, Dropped: l.dropped, Max: l.maxEvents}
+	return Snapshot{Events: l.events, Bytes: l.bytes, Dropped: l.dropped, Max: l.maxEvents, MaxBytes: l.maxBytes}
 }
 
 func itoa(n int) string {
