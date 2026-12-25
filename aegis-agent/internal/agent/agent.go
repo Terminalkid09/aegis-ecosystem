@@ -55,9 +55,9 @@ type Agent struct {
 	guardMonitor    *monitor.Monitor
 	guardETW        *etw.Supervisor
 	guardCaps       map[string]any
-	// guardBudget is the S6 per-host volume ceiling. It is created with the
-	// endpoint runtime and never nil-checked on the hot path, so a host that
-	// cannot build it fails loudly at startup instead of flooding silently.
+	// guardBudget is the S6 per-host volume ceiling. It is created in New before
+	// any collector starts and shared by every event source (guard, eBPF,
+	// auditd, module diff and NETWORK_FLOW).
 	guardBudget *budget.Limiter
 
 	// WS-R flow producer: one table fed by the platform source,
@@ -77,6 +77,7 @@ func New(cfg config.Config, store *identity.Store, client *transport.Client, col
 	return &Agent{
 		cfg: cfg, store: store, client: client, collector: collector, log: logger,
 		secretStore: identity.NewSecretStore(cfg.SecretFile),
+		guardBudget: budget.New(budget.DefaultEventsPerMinute, budget.DefaultBytesPerMinute),
 	}
 }
 
@@ -388,13 +389,24 @@ func (a *Agent) bootstrapSensors(ctx context.Context) {
 
 func (a *Agent) sensorSnapshot() map[string]any {
 	a.sensorMu.RLock()
-	defer a.sensorMu.RUnlock()
-	if a.sensorSummary == nil {
+	summary := a.sensorSummary
+	if summary == nil && a.guardETW == nil && a.guardFIM == nil {
+		a.sensorMu.RUnlock()
 		return nil
 	}
-	out := make(map[string]any, len(a.sensorSummary))
-	for key, value := range a.sensorSummary {
+	out := make(map[string]any, len(summary)+4)
+	for key, value := range summary {
 		out[key] = value
+	}
+	a.sensorMu.RUnlock()
+	if a.guardETW != nil {
+		out["etw_start_failures"] = a.guardETW.StartFailures()
+	}
+	if a.guardFIM != nil {
+		// Counts only: LastError can contain local paths and stays out of the
+		// heartbeat wire payload.
+		out["fim"] = a.guardFIM.Available()
+		out["fim_watcher_errors"] = a.guardFIM.Errors()
 	}
 	return out
 }
@@ -430,6 +442,13 @@ func (a *Agent) declareSensorFailure(sensor string, err error) {
 }
 
 func (a *Agent) bootstrapSensorStreams(ctx context.Context) {
+	// S6 + G6: the budget and the spool-backed outbox exist before any sensor
+	// goroutine starts, including the sensor-only profile. A collector cannot
+	// emit a single event outside the limiter or the shared delivery path.
+	a.ensureGuardBudget()
+	if a.guardOutbox == nil {
+		a.initGuardOutbox(ctx)
+	}
 	probe := kernel.Probe()
 	auditPath := strings.TrimSpace(a.cfg.AuditLog)
 	if auditPath == "" {
@@ -471,12 +490,6 @@ func (a *Agent) bootstrapSensorStreams(ctx context.Context) {
 	// WS-R: the single NETWORK_FLOW producer. Started last so the
 	// sensor summary it annotates (flow_sensor) already exists.
 	a.startFlowProducer(ctx)
-	// G6: a sensor-only host has no endpoint runtime, but its
-	// telemetry still needs the spool-backed path so a Brain outage
-	// spools instead of losing snapshots.
-	if a.guardOutbox == nil {
-		a.initGuardOutbox(ctx)
-	}
 }
 
 const kernelModulePollInterval = 30 * time.Second
@@ -513,11 +526,11 @@ func (a *Agent) pollKernelModules(ctx context.Context) {
 		if len(changes) == 0 {
 			continue
 		}
-		a.emitKernelModuleChanges(ctx, changes, len(current))
+		a.emitKernelModuleChanges(changes, len(current))
 	}
 }
 
-func (a *Agent) emitKernelModuleChanges(ctx context.Context, changes []kernel.ModuleChange, count int) {
+func (a *Agent) emitKernelModuleChanges(changes []kernel.ModuleChange, count int) {
 	now := time.Now().UTC()
 	for _, change := range changes {
 		ev := event.Event{
@@ -537,10 +550,7 @@ func (a *Agent) emitKernelModuleChanges(ctx context.Context, changes []kernel.Mo
 		if id, err := event.NewID(); err == nil {
 			ev.EventID = id
 		}
-		if err := a.client.PostJSON(ctx, a.cfg.ReportURL, ev, nil); err != nil {
-			a.log.Warn("invio KERNEL_MODULE_CHANGE fallito",
-				"module", change.Name, "action", change.Action, "error", err)
-		}
+		a.emitSensorEvent(ev)
 	}
 }
 
@@ -687,11 +697,9 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 		"agent_version": a.cfg.Version,
 		"capabilities":  a.capabilities(),
 	}
-	sensor := map[string]any{
-		"mode": kernel.SensorFallback,
-	}
-	for key, value := range a.sensorSnapshot() {
-		sensor[key] = value
+	sensor := a.sensorState()
+	if _, ok := sensor["mode"]; !ok {
+		sensor["mode"] = kernel.SensorFallback
 	}
 	// L'heartbeat NON raccoglie un secondo campione host: il tick di
 	// telemetria ne fa gia' uno completo, e la doppia raccolta (heartbeat +
@@ -776,7 +784,7 @@ func mapInt64(value any) int64 {
 
 func (a *Agent) sensorState() map[string]any {
 	snapshot := a.sensorSnapshot()
-	out := make(map[string]any, len(snapshot)+4)
+	out := make(map[string]any, len(snapshot)+20)
 	for key, value := range snapshot {
 		out[key] = value
 	}
@@ -784,6 +792,7 @@ func (a *Agent) sensorState() map[string]any {
 		out["etw"] = a.guardETW.Running()
 		out["etw_watchdog"] = true
 		out["etw_restarts"] = a.guardETW.Restarts()
+		out["etw_start_failures"] = a.guardETW.StartFailures()
 		if reason := a.guardETW.LastReason(); reason != "" {
 			out["etw_last_reason"] = reason
 		}
@@ -794,6 +803,16 @@ func (a *Agent) sensorState() map[string]any {
 				mapString(out["mode"]), a.guardETW.Running())
 		}
 	}
+	if a.guardFIM != nil {
+		out["fim"] = a.guardFIM.Available()
+		out["fim_watcher_errors"] = a.guardFIM.Errors()
+	}
+	budgetStats := a.ensureGuardBudget().Snapshot()
+	out["budget_events"] = budgetStats.Events
+	out["budget_bytes"] = budgetStats.Bytes
+	out["budget_dropped"] = budgetStats.Dropped
+	out["budget_max_events"] = budgetStats.Max
+	out["budget_max_bytes"] = budgetStats.MaxBytes
 	if a.flowTable != nil {
 		stats := a.flowTable.Stats()
 		out["flow_sensor"] = stats.Sensor
@@ -811,6 +830,7 @@ func (a *Agent) sensorState() map[string]any {
 		out["outbox_replayed"] = stats.Replayed
 		out["outbox_dropped"] = stats.Dropped
 		out["outbox_corrupted"] = stats.Corrupted
+		out["outbox_failed"] = stats.Failed
 	}
 	return out
 }
@@ -886,10 +906,15 @@ func (a *Agent) capabilities() map[string]any {
 			caps["etw_kernel_telemetry"] = false
 		}
 		caps["device_identity_mtls"] = true
+		if a.guardFIM != nil {
+			caps["fim"] = a.guardFIM.Available()
+			caps["fim_watcher_errors"] = a.guardFIM.Errors()
+		}
 		if a.guardETW != nil {
 			caps["etw_kernel_telemetry"] = a.guardETW.Running()
 			caps["etw_watchdog"] = true
 			caps["etw_restarts"] = a.guardETW.Restarts()
+			caps["etw_start_failures"] = a.guardETW.StartFailures()
 			if reason := a.guardETW.LastReason(); reason != "" {
 				caps["etw_last_reason"] = reason
 			}
@@ -936,16 +961,18 @@ func (a *Agent) tailAuditd(ctx context.Context, path string) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			for _, event := range tailer.Poll() {
-				if cache.Check(event, time.Now()) {
-					continue
-				}
-				report := kernel.EventToReport(event, a.client.AgentID, a.cfg.DeviceName, "", a.cfg.Version, "auditd")
-				if err := a.client.PostJSON(ctx, a.cfg.ReportURL, report, nil); err != nil {
-					a.log.Warn("report auditd fallito", "error", err)
-				}
-			}
+			a.handleAuditdEvents(tailer.Poll(), cache, time.Now())
 		}
+	}
+}
+
+func (a *Agent) handleAuditdEvents(events []map[string]any, cache *kernel.SeenCache, now time.Time) {
+	for _, event := range events {
+		if cache.Check(event, now) {
+			continue
+		}
+		report := kernel.EventToReport(event, a.client.AgentID, a.cfg.DeviceName, "", a.cfg.Version, "auditd")
+		a.emitSensorReport(report)
 	}
 }
 
@@ -980,7 +1007,7 @@ func (a *Agent) initGuardOutbox(ctx context.Context) {
 func (a *Agent) bootstrapGuard(ctx context.Context) {
 	// S6: the volume ceiling exists before any sensor starts, so no collector
 	// can emit a single event outside it.
-	a.guardBudget = budget.New(budget.DefaultEventsPerMinute, budget.DefaultBytesPerMinute)
+	a.ensureGuardBudget()
 
 	a.initGuardOutbox(ctx)
 
@@ -1065,31 +1092,80 @@ func (a *Agent) emitGuardEvent(ev event.Event) {
 			}
 		}
 	}
-	// S6: a per-host volume ceiling. Under budget the event goes out whole;
-	// over budget it is either kept as a declared sample or refused with a
-	// reason that reaches the log. Nothing is ever dropped silently, and the
-	// `sampling` field is the only place a consumer learns an event was
-	// reduced.
-	if a.guardBudget != nil {
-		size := len(ev.CommandLine) + len(ev.ProcessPath) + len(ev.ProcessName) + 128
-		decision := a.guardBudget.Admit(size)
-		if !decision.Allow {
-			a.log.Warn("event over the volume budget, dropped",
-				"event", ev.EventType,
-				"reason", decision.Reason,
-				"dropped_this_window", a.guardBudget.Dropped())
-			return
-		}
-		if decision.Sampled != "" {
-			ev.Sampling = decision.Sampled
-			a.log.Warn("event over the volume budget, sampling",
-				"event", ev.EventType,
-				"sampling", decision.Sampled,
-				"dropped_this_window", a.guardBudget.Dropped())
-		}
+	a.emitSensorEvent(ev)
+}
+
+func (a *Agent) ensureGuardBudget() *budget.Limiter {
+	if a.guardBudget == nil {
+		a.guardBudget = budget.New(budget.DefaultEventsPerMinute, budget.DefaultBytesPerMinute)
+	}
+	return a.guardBudget
+}
+
+// admitSensorEvent is the single S6 decision point for every event source.
+// Under budget the event goes out whole; over budget it is either kept as a
+// declared sample or refused with a reason that reaches the log. Nothing is
+// ever dropped silently, and the `sampling` field is the only place a consumer
+// learns an event was reduced.
+func (a *Agent) admitSensorEvent(eventType string, size int) (bool, string) {
+	limiter := a.ensureGuardBudget()
+	decision := limiter.Admit(size)
+	if !decision.Allow {
+		a.log.Warn("event over the volume budget, dropped",
+			"event", eventType,
+			"reason", decision.Reason,
+			"dropped_this_window", limiter.Dropped())
+		return false, ""
+	}
+	if decision.Sampled != "" {
+		a.log.Warn("event over the volume budget, sampling",
+			"event", eventType,
+			"sampling", decision.Sampled,
+			"dropped_this_window", limiter.Dropped())
+		return true, decision.Sampled
+	}
+	return true, ""
+}
+
+func sensorEventSize(ev event.Event) int {
+	return len(ev.CommandLine) + len(ev.ProcessPath) + len(ev.ProcessName) + 128
+}
+
+func (a *Agent) emitSensorEvent(ev event.Event) {
+	allowed, sampling := a.admitSensorEvent(ev.EventType, sensorEventSize(ev))
+	if !allowed {
+		return
+	}
+	if sampling != "" {
+		ev.Sampling = sampling
 	}
 	if err := a.enqueueGuard(ev); err != nil {
-		a.log.Warn("Guard event not queued", "event", ev.EventType, "error", err)
+		a.log.Warn("sensor event not queued", "event", ev.EventType, "error", err)
+	}
+}
+
+func (a *Agent) emitSensorReport(report map[string]any) {
+	if report == nil {
+		return
+	}
+	eventType := mapString(report["event_type"])
+	if eventType == "" {
+		eventType = "sensor"
+	}
+	raw, err := json.Marshal(report)
+	if err != nil {
+		a.log.Warn("sensor report not queued", "event", eventType, "error", err)
+		return
+	}
+	allowed, sampling := a.admitSensorEvent(eventType, len(raw))
+	if !allowed {
+		return
+	}
+	if sampling != "" {
+		report["sampling"] = sampling
+	}
+	if err := a.enqueueGuard(report); err != nil {
+		a.log.Warn("sensor report not queued", "event", eventType, "error", err)
 	}
 }
 
@@ -1201,6 +1277,15 @@ func (s *guardSender) SendOne(ctx context.Context, payload []byte) error {
 	return s.client.PostJSON(ctx, s.reportURL, json.RawMessage(payload), nil)
 }
 
+func (a *Agent) handleEBPFLine(line string, cache *kernel.SeenCache, now time.Time) {
+	event, err := kernel.ParseLine(line)
+	if err != nil || cache.Check(event, now) {
+		return
+	}
+	report := kernel.EventToReport(event, a.client.AgentID, a.cfg.DeviceName, "", a.cfg.Version, "ebpf")
+	a.emitSensorReport(report)
+}
+
 func (a *Agent) streamEBPF(ctx context.Context) {
 	args := kernel.ExcludeSelfCommand(a.cfg.EBPFCollector, a.cfg.EBPFObj)
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
@@ -1227,44 +1312,15 @@ func (a *Agent) streamEBPF(ctx context.Context) {
 		}
 	}()
 
-	batcher := kernel.NewBatcher(25, 2*time.Second, 2000)
 	cache := kernel.NewSeenCache(5*time.Second, 10000)
-	flushTicker := time.NewTicker(time.Second)
-	defer flushTicker.Stop()
-	flush := func() {
-		batch := batcher.Drain()
-		if len(batch) == 0 {
-			return
-		}
-		if len(batch) == 1 {
-			if err := a.client.PostJSON(ctx, a.cfg.ReportURL, batch[0], nil); err != nil {
-				a.log.Warn("report eBPF fallito", "error", err)
-			}
-			return
-		}
-		if err := a.client.PostJSON(ctx, a.cfg.ReportBatchURL, batch, nil); err != nil {
-			a.log.Warn("report batch eBPF fallito, fallback singoli", "error", err)
-			for _, item := range batch {
-				if singleErr := a.client.PostJSON(ctx, a.cfg.ReportURL, item, nil); singleErr != nil {
-					a.log.Warn("report singolo eBPF fallito", "error", singleErr)
-				}
-			}
-		}
-	}
 	for {
 		select {
 		case <-ctx.Done():
-			flush()
 			_ = cmd.Process.Kill()
 			_ = cmd.Wait()
 			return
-		case <-flushTicker.C:
-			if batcher.Due(time.Now()) {
-				flush()
-			}
 		case line, ok := <-lines:
 			if !ok {
-				flush()
 				waitErr := cmd.Wait()
 				if ctx.Err() == nil {
 					if waitErr == nil {
@@ -1274,14 +1330,7 @@ func (a *Agent) streamEBPF(ctx context.Context) {
 				}
 				return
 			}
-			event, err := kernel.ParseLine(line)
-			if err != nil || cache.Check(event, time.Now()) {
-				continue
-			}
-			report := kernel.EventToReport(event, a.client.AgentID, a.cfg.DeviceName, "", a.cfg.Version, "ebpf")
-			if batcher.Add(report, time.Now()) {
-				flush()
-			}
+			a.handleEBPFLine(line, cache, time.Now())
 		}
 	}
 }

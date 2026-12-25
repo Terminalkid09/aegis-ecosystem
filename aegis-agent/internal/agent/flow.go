@@ -66,12 +66,18 @@ func (a *Agent) runFlowSender(ctx context.Context) {
 			flush()
 		case rec := <-a.flowCh:
 			ev := rec.ToEvent(a.client.AgentID, a.cfg.DeviceName, config.OSName(), a.cfg.Version, time.Now().UTC())
-			if a.cfg.EndpointEnabled() && a.guardOutbox != nil {
-				// The outbox already batches and spools; stay out of its way.
-				if err := a.enqueueGuard(ev); err != nil {
-					a.log.Warn("invio NETWORK_FLOW (outbox) fallito", "error", err)
-				}
+			if a.guardOutbox != nil {
+				// The outbox already batches and spools; every profile uses the
+				// same S6 budget and delivery path instead of direct PostJSON.
+				a.emitSensorEvent(ev)
 				continue
+			}
+			allowed, sampling := a.admitSensorEvent(ev.EventType, sensorEventSize(ev))
+			if !allowed {
+				continue
+			}
+			if sampling != "" {
+				ev.Sampling = sampling
 			}
 			batch = append(batch, ev)
 			if len(batch) >= 100 {
