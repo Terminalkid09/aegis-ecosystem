@@ -115,10 +115,18 @@ async def test_eradicates_splits_rows_and_never_marks_partial_chain_completed(mo
 
     monkeypatch.setattr(playbook_engine, "_send_agent_command", fake_send)
     db = FakeDB([_playbook()], [_eradicate_action()])
+    alert = _alert()
 
-    await playbook_engine.check_and_execute_playbooks(db, _alert())
-
+    await playbook_engine.check_and_execute_playbooks(db, alert)
     execution = next(o for o in db.added if isinstance(o, PlaybookExecution))
+    assert execution.status == "pending_approval", "high/critical non deve partire senza approvazione"
+    assert sent == []
+
+    await playbook_engine.decide_playbook_execution(
+        db, execution.id, "approved", actor_id=1, actor_username="analyst",
+        actor_role="analyst", execution=execution, alert=alert,
+    )
+
     assert execution.status == "failed"
     rems = [o for o in db.added if isinstance(o, RemediationAction)]
     assert [r.action for r in rems] == [
@@ -148,8 +156,14 @@ async def test_eradicate_all_queued_is_not_a_verified_success(monkeypatch):
 
     monkeypatch.setattr(playbook_engine, "_send_agent_command", fake_send)
     db = FakeDB([_playbook()], [_eradicate_action()])
+    alert = _alert()
 
-    await playbook_engine.check_and_execute_playbooks(db, _alert())
+    await playbook_engine.check_and_execute_playbooks(db, alert)
+    execution = next(o for o in db.added if isinstance(o, PlaybookExecution))
+    await playbook_engine.decide_playbook_execution(
+        db, execution.id, "approved", actor_id=1, actor_username="analyst",
+        actor_role="analyst", execution=execution, alert=alert,
+    )
 
     rems = [o for o in db.added if isinstance(o, RemediationAction)]
     assert rems and all(r.status == "queued" for r in rems)
@@ -210,7 +224,10 @@ async def test_auto_remediation_unknown_action_is_unsupported_and_sends_nothing(
 
 
 @pytest.mark.asyncio
-async def test_auto_remediation_queue_failure_marks_failed(monkeypatch):
+async def test_auto_remediation_high_impact_waits_for_approval(monkeypatch):
+    """kill_process e' high/non reversibile: l'opt-in regola non lo esegue."""
+    from app.services import playbook_engine
+
     db = FakeDB([], [])
     consumer = redis_consumer.RedisConsumer.__new__(redis_consumer.RedisConsumer)
     consumer._get_agent_uuid = lambda _id: "11111111-1111-1111-1111-111111111111"
@@ -219,18 +236,33 @@ async def test_auto_remediation_queue_failure_marks_failed(monkeypatch):
     event = SimpleNamespace(agent_id="11111111-1111-1111-1111-111111111111",
                             process_name="x.exe", ip_address=None, pid=10)
     analysis = SimpleNamespace(auto_remediation="kill_process")
-    alert = SimpleNamespace(id=10)
+    alert = SimpleNamespace(id=10, pid=10, process_name="x.exe")
 
     await consumer._execute_auto_remediation(db, alert, analysis, event)
 
-    send.assert_awaited_once()
+    send.assert_not_awaited()
     rem = next(o for o in db.added if isinstance(o, RemediationAction))
+    assert rem.status == "pending_approval"
+    assert "Approval required" in rem.details
+    audit = next(o for o in db.added if getattr(o, "action", None) == "auto_remediation")
+    assert audit.details["decision"] == "pending_approval"
+    assert audit.details["risk"] == "high" and audit.details["reversible"] is False
+
+    send = AsyncMock(side_effect=RuntimeError("queue down"))
+    monkeypatch.setattr("app.services.telemetry_service.send_command_to_agent", send)
+    await playbook_engine.decide_rule_auto_remediation(
+        db, rem.id, "approved", actor_id=1, actor_username="analyst",
+        actor_role="analyst", remediation=rem, alert=alert,
+    )
+    send.assert_awaited_once()
     assert rem.status == "failed"
     assert "queue down" in rem.details
 
 
 @pytest.mark.asyncio
 async def test_auto_remediation_queued_binds_delivery_id(monkeypatch):
+    from app.services import playbook_engine
+
     db = FakeDB([], [])
     consumer = redis_consumer.RedisConsumer.__new__(redis_consumer.RedisConsumer)
     consumer._get_agent_uuid = lambda _id: "11111111-1111-1111-1111-111111111111"
@@ -246,17 +278,32 @@ async def test_auto_remediation_queued_binds_delivery_id(monkeypatch):
     event = SimpleNamespace(agent_id="11111111-1111-1111-1111-111111111111",
                             process_name="x.exe", ip_address=None, pid=10)
     analysis = SimpleNamespace(auto_remediation="kill_process")
-    alert = SimpleNamespace(id=11)
+    alert = SimpleNamespace(id=11, pid=10, process_name="x.exe")
 
     await consumer._execute_auto_remediation(db, alert, analysis, event)
-
     rem = next(o for o in db.added if isinstance(o, RemediationAction))
+    assert rem.status == "pending_approval"
+    assert sent == {}
+
+    await playbook_engine.decide_rule_auto_remediation(
+        db, rem.id, "approved", actor_id=1, actor_username="analyst",
+        actor_role="analyst", remediation=rem, alert=alert,
+    )
     assert rem.status == "queued"
     mapping = json.loads(fake_redis.kv[f"aegis:commands:delivery:{sent['delivery_id']}"])
     assert mapping == {
         "remediation_id": rem.id, "alert_id": 11,
         "agent_id": "11111111-1111-1111-1111-111111111111",
     }
+
+    # Seconda approvazione: idempotente, nessun secondo comando o audit.
+    audit_before = len([o for o in db.added if getattr(o, "action", None) == "auto_remediation_approval"])
+    await playbook_engine.decide_rule_auto_remediation(
+        db, rem.id, "approved", actor_id=1, actor_username="analyst",
+        actor_role="analyst", remediation=rem, alert=alert,
+    )
+    assert rem.status == "queued"
+    assert len([o for o in db.added if getattr(o, "action", None) == "auto_remediation_approval"]) == audit_before
 
 
 @pytest.mark.asyncio

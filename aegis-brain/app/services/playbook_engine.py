@@ -7,6 +7,7 @@ from app.core.logging import get_logger
 import redis.asyncio as redis
 from app.core.config import settings
 from app.services.command_queue import enqueue_command, bind_delivery_remediation
+from app.core.audit import log_audit
 import uuid
 
 logger = get_logger(__name__)
@@ -64,6 +65,105 @@ def describe_action(action_type: str) -> Dict[str, Any]:
     return dict(meta)
 
 
+AUTONOMY_LEVELS = ("recommended", "auto")
+_AUTO_ALLOWED_RISKS = frozenset({"low", "medium"})
+
+
+class PlaybookApprovalError(Exception):
+    """Base per gli errori del gate di approvazione playbook."""
+
+
+class PlaybookApprovalPermissionError(PlaybookApprovalError):
+    """L'attore non ha il ruolo richiesto per approvare/rifiutare."""
+
+
+class PlaybookApprovalStateError(PlaybookApprovalError):
+    """La decisione non e' valida nello stato corrente (es. gia' approvato)."""
+
+
+def normalize_autonomy(value: Any) -> str:
+    normalized = str(value or "recommended").strip().lower()
+    if normalized not in AUTONOMY_LEVELS:
+        raise ValueError("autonomy must be one of: recommended, auto")
+    return normalized
+
+
+def evaluate_action_autonomy(action_type: str, autonomy: Any = "recommended") -> Dict[str, Any]:
+    """Decisione pura per un'azione: default raccomandato, auto solo con opt-in.
+
+    - default/recommended: nessuna esecuzione automatica, serve approvazione;
+    - auto: esegue senza approvazione solo se il tipo azione e' noto, il rischio
+      e' low/medium e l'azione e' reversibile; altrimenti fail-closed con
+      approvazione obbligatoria;
+    - azione sconosciuta: risk critical, approver admin, mai auto.
+    """
+    try:
+        requested = normalize_autonomy(autonomy)
+    except ValueError:
+        # Un valore corrotto nel DB non deve mai ampliare l'autonomia.
+        requested = "recommended"
+    meta = describe_action(action_type)
+    known = (action_type or "").strip().lower() in ACTION_RISK
+    auto_eligible = bool(
+        known
+        and meta.get("risk") in _AUTO_ALLOWED_RISKS
+        and meta.get("reversible") is True
+    )
+    if requested == "auto" and auto_eligible:
+        decision = "allow_auto"
+        reason = "explicit_opt_in_reversible_circumscribed"
+    elif requested == "auto":
+        decision = "require_approval"
+        reason = "action_not_auto_eligible"
+    else:
+        decision = "require_approval"
+        reason = "default_recommended"
+    return {
+        **meta,
+        "autonomy": requested,
+        "auto_eligible": auto_eligible,
+        "decision": decision,
+        "reason": reason,
+    }
+
+
+def _required_approver(actions_meta: list[Dict[str, Any]]) -> str:
+    return "admin" if any(a.get("approver") == "admin" for a in actions_meta) else "analyst"
+
+
+def _actor_allowed(role: str, required: str) -> bool:
+    role = (role or "").strip().lower()
+    if role == "admin":
+        return True
+    return role == "analyst" and required != "admin"
+
+
+def _action_meta(pa: Any) -> Dict[str, Any]:
+    gate = evaluate_action_autonomy(pa.action_type, getattr(pa, "autonomy", "recommended"))
+    return {
+        "id": getattr(pa, "id", None),
+        "action_type": pa.action_type,
+        "target": getattr(pa, "target", ""),
+        "params": getattr(pa, "params", None),
+        "order": getattr(pa, "order", 0),
+        **gate,
+    }
+
+
+def _audit_action_summary(meta: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "id": meta.get("id"),
+        "action_type": meta.get("action_type"),
+        "target": meta.get("target"),
+        "risk": meta.get("risk"),
+        "reversible": meta.get("reversible"),
+        "approver": meta.get("approver"),
+        "autonomy": meta.get("autonomy"),
+        "decision": meta.get("decision"),
+        "reason": meta.get("reason"),
+    }
+
+
 async def check_and_execute_playbooks(
     db: AsyncSession,
     alert: Alert,
@@ -87,11 +187,7 @@ async def check_and_execute_playbooks(
                 .where(PlaybookAction.playbook_id == playbook.id)
                 .order_by(PlaybookAction.order)
             )
-            would = [{
-                "action_type": pa.action_type, "target": pa.target,
-                "params": pa.params, "order": pa.order,
-                **describe_action(pa.action_type),
-            } for pa in actions_q.scalars().all()]
+            would = [_action_meta(pa) for pa in actions_q.scalars().all()]
             execution = PlaybookExecution(
                 playbook_id=playbook.id,
                 alert_id=alert.id,
@@ -137,6 +233,56 @@ async def check_and_execute_playbooks(
             # forte, quindi si procede (fail-open qui, fail-closed là).
             pass
 
+        actions_q = await db.execute(
+            select(PlaybookAction)
+            .where(PlaybookAction.playbook_id == playbook.id)
+            .order_by(PlaybookAction.order)
+        )
+        actions = actions_q.scalars().all()
+        actions_meta = [_action_meta(pa) for pa in actions]
+        needs_approval = any(a["decision"] != "allow_auto" for a in actions_meta)
+
+        if needs_approval:
+            reasons = sorted({a["reason"] for a in actions_meta if a["decision"] != "allow_auto"})
+            required_approver = _required_approver(actions_meta)
+            approval = {
+                "decision": "pending",
+                "required_approver": required_approver,
+                "requested_by": {"id": triggered_by, "username": "system" if triggered_by is None else f"user:{triggered_by}"},
+                "requested_at": datetime.now(timezone.utc).isoformat(),
+            }
+            execution = PlaybookExecution(
+                playbook_id=playbook.id,
+                alert_id=alert.id,
+                triggered_by=triggered_by,
+                status="pending_approval",
+                result={
+                    "decision": "pending",
+                    "approval": approval,
+                    "reason": reasons[0] if len(reasons) == 1 else "mixed_reasons",
+                    "actions": actions_meta,
+                },
+            )
+            db.add(execution)
+            await db.flush()
+            await log_audit(
+                db, action="playbook_approval", resource="playbook_execution",
+                resource_id=str(execution.id),
+                details={
+                    "event": "requested",
+                    "decision": "pending",
+                    "playbook_id": playbook.id,
+                    "alert_id": alert.id,
+                    "required_approver": required_approver,
+                    "reason": reasons,
+                    "actions": [_audit_action_summary(a) for a in actions_meta],
+                },
+                user_id=triggered_by,
+                username="system" if triggered_by is None else f"user:{triggered_by}",
+            )
+            continue
+
+        actor = {"id": triggered_by, "username": "system" if triggered_by is None else f"user:{triggered_by}", "role": "system"}
         execution = PlaybookExecution(
             playbook_id=playbook.id,
             alert_id=alert.id,
@@ -145,66 +291,218 @@ async def check_and_execute_playbooks(
         )
         db.add(execution)
         await db.flush()
+        await _execute_playbook_actions(
+            db, execution, alert, actions, actor=actor,
+            decision="auto_opt_in", approval=None,
+        )
 
-        try:
-            actions_result = []
-            actions_q = await db.execute(
-                select(PlaybookAction)
-                .where(PlaybookAction.playbook_id == playbook.id)
-                .order_by(PlaybookAction.order)
-            )
-            actions = actions_q.scalars().all()
+    await db.commit()
 
-            for pa in actions:
-                result = await _execute_action(db, pa, alert)
-                actions_result.append(result)
 
-                # `eradicate` e' una catena di comandi distinti: ognuno ha un
-                # proprio delivery_id e una propria riga di remediation, cosi'
-                # un ACK ok su COLLECT_IOC non puo' verificare anche KILL o
-                # REMOVE ancora pendenti/falliti. Il resolve resta bloccato
-                # finche' TUTTE le righe non hanno un esito verificato.
-                chain = result.get("chain") if isinstance(result.get("chain"), list) else None
-                if chain:
-                    for sub in chain:
-                        if not isinstance(sub, dict):
-                            continue
-                        cmd_name = str(sub.get("command") or "unknown").upper()
-                        sub_action = _COMMAND_TO_REMEDIATION_ACTION.get(cmd_name, cmd_name.lower())
-                        rem = RemediationAction(
-                            alert_id=alert.id,
-                            agent_id=alert.agent_id,
-                            action=sub_action[:50],
-                            target=pa.target or "",
-                            status=str(sub.get("status") or "failed")[:20],
-                            details=str(sub.get("output") or "")[:2000],
-                        )
-                        db.add(rem)
-                        await _bind_delivery_tracking(db, rc, rem, alert, sub.get("delivery_id"))
-                else:
+async def _execute_playbook_actions(
+    db: AsyncSession,
+    execution: PlaybookExecution,
+    alert: Alert,
+    actions: list[Any],
+    *,
+    actor: Dict[str, Any],
+    decision: str,
+    approval: Optional[Dict[str, Any]],
+) -> PlaybookExecution:
+    """Esegue le azioni di un'esecuzione gia' autorizzata (auto opt-in o approvata)."""
+    actions_result = []
+    try:
+        for pa in actions:
+            result = await _execute_action(db, pa, alert)
+            gate = evaluate_action_autonomy(pa.action_type, getattr(pa, "autonomy", "recommended"))
+            action_result = {
+                **result,
+                "action_type": pa.action_type,
+                "target": getattr(pa, "target", ""),
+                "risk": gate.get("risk"),
+                "reversible": gate.get("reversible"),
+            }
+            actions_result.append(action_result)
+
+            # `eradicate` e' una catena di comandi distinti: ognuno ha un
+            # proprio delivery_id e una propria riga di remediation, cosi'
+            # un ACK ok su COLLECT_IOC non puo' verificare anche KILL o
+            # REMOVE ancora pendenti/falliti. Il resolve resta bloccato
+            # finche' TUTTE le righe non hanno un esito verificato.
+            chain = result.get("chain") if isinstance(result.get("chain"), list) else None
+            if chain:
+                for sub in chain:
+                    if not isinstance(sub, dict):
+                        continue
+                    cmd_name = str(sub.get("command") or "unknown").upper()
+                    sub_action = _COMMAND_TO_REMEDIATION_ACTION.get(cmd_name, cmd_name.lower())
                     rem = RemediationAction(
                         alert_id=alert.id,
                         agent_id=alert.agent_id,
-                        action=pa.action_type,
-                        target=pa.target,
-                        status=result.get("status", "failed"),
-                        details=result.get("output", ""),
+                        action=sub_action[:50],
+                        target=pa.target or "",
+                        status=str(sub.get("status") or "failed")[:20],
+                        details=str(sub.get("output") or "")[:2000],
                     )
                     db.add(rem)
-                    await _bind_delivery_tracking(db, rc, rem, alert, result.get("delivery_id"))
+                    await _bind_delivery_tracking(db, rc, rem, alert, sub.get("delivery_id"))
+            else:
+                rem = RemediationAction(
+                    alert_id=alert.id,
+                    agent_id=alert.agent_id,
+                    action=pa.action_type,
+                    target=pa.target,
+                    status=result.get("status", "failed"),
+                    details=result.get("output", ""),
+                )
+                db.add(rem)
+                await _bind_delivery_tracking(db, rc, rem, alert, result.get("delivery_id"))
 
-            execution.status = "failed" if any(
-                a.get("status") == "failed" for a in actions_result
-            ) else "completed"
-            execution.result = {"actions": actions_result}
-        except Exception as e:
-            execution.status = "failed"
-            execution.result = {"error": str(e)}
-            logger.error(f"Playbook {playbook.id} execution failed: {e}")
-        finally:
-            execution.completed_at = datetime.now(timezone.utc)
+        execution.status = "failed" if any(
+            a.get("status") == "failed" for a in actions_result
+        ) else "completed"
+        payload = {"decision": decision, "actor": actor, "actions": actions_result}
+        if approval is not None:
+            payload["approval"] = approval
+        execution.result = payload
+    except Exception as e:
+        execution.status = "failed"
+        execution.result = {"decision": decision, "actor": actor, "error": str(e)}
+        if approval is not None:
+            execution.result["approval"] = approval
+        logger.error(f"Playbook {execution.playbook_id} execution failed: {e}")
+    finally:
+        execution.completed_at = datetime.now(timezone.utc)
 
+    try:
+        await log_audit(
+            db, action="playbook_action_result", resource="playbook_execution",
+            resource_id=str(getattr(execution, "id", "")),
+            details={
+                "execution_id": getattr(execution, "id", None),
+                "playbook_id": execution.playbook_id,
+                "alert_id": execution.alert_id,
+                "decision": decision,
+                "actor": actor,
+                "status": execution.status,
+                "results": [
+                    {
+                        "action_type": r.get("action_type"),
+                        "target": r.get("target"),
+                        "risk": r.get("risk"),
+                        "reversible": r.get("reversible"),
+                        "status": r.get("status"),
+                        "command": r.get("command"),
+                        "delivery_id": r.get("delivery_id"),
+                    }
+                    for r in actions_result
+                ],
+                "error": str(execution.result.get("error"))[:500] if isinstance(execution.result, dict) and execution.result.get("error") else None,
+            },
+            user_id=actor.get("id"),
+            username=actor.get("username"),
+        )
+    except Exception as exc:
+        logger.warning("Playbook result audit failed: %s", type(exc).__name__)
+    return execution
+
+
+async def decide_playbook_execution(
+    db: AsyncSession,
+    execution_id: int,
+    decision: str,
+    *,
+    actor_id: Optional[int],
+    actor_username: str,
+    actor_role: str,
+    reason: Optional[str] = None,
+    execution: Optional[PlaybookExecution] = None,
+    alert: Optional[Alert] = None,
+) -> PlaybookExecution:
+    """Approva o rifiuta una richiesta playbook in attesa; idempotente."""
+    decision = (decision or "").strip().lower()
+    if decision not in ("approved", "rejected"):
+        raise ValueError("decision must be approved or rejected")
+    if execution is None:
+        execution = await db.get(PlaybookExecution, execution_id, with_for_update=True)
+    if execution is None:
+        raise LookupError("playbook execution not found")
+
+    result = dict(execution.result or {})
+    approval = dict(result.get("approval") or {})
+    prior = approval.get("decision")
+    if decision == "rejected" and execution.status == "rejected" and prior == "rejected":
+        return execution
+    if decision == "approved" and prior == "approved" and execution.status in ("running", "completed", "failed"):
+        return execution
+    if execution.status != "pending_approval" or prior != "pending":
+        raise PlaybookApprovalStateError(f"execution is {execution.status}; no pending approval")
+
+    actions_meta = result.get("actions") if isinstance(result.get("actions"), list) else []
+    required = approval.get("required_approver") or _required_approver(actions_meta)
+    if not _actor_allowed(actor_role, required):
+        raise PlaybookApprovalPermissionError(
+            f"approval requires role {required} or admin"
+        )
+
+    now = datetime.now(timezone.utc)
+    actor = {"id": actor_id, "username": actor_username, "role": (actor_role or "").lower()}
+    approval.update({
+        "decision": decision,
+        "actor": actor,
+        "decided_at": now.isoformat(),
+        "reason": (reason or "")[:500] or None,
+    })
+    result["approval"] = approval
+    result["decision"] = decision
+    execution.result = result
+
+    if decision == "rejected":
+        execution.status = "rejected"
+        execution.completed_at = now
+        await log_audit(
+            db, action="playbook_approval", resource="playbook_execution",
+            resource_id=str(execution.id),
+            details={
+                "event": "decided", "decision": "rejected", "actor": actor,
+                "reason": approval.get("reason"), "playbook_id": execution.playbook_id,
+                "alert_id": execution.alert_id, "execution_id": execution.id,
+                "actions": [_audit_action_summary(a) for a in actions_meta],
+            },
+            user_id=actor_id, username=actor_username,
+        )
+        await db.commit()
+        return execution
+
+    if alert is None:
+        alert = await db.get(Alert, execution.alert_id)
+    if alert is None:
+        raise LookupError("alert not found")
+    actions_q = await db.execute(
+        select(PlaybookAction)
+        .where(PlaybookAction.playbook_id == execution.playbook_id)
+        .order_by(PlaybookAction.order)
+    )
+    actions = actions_q.scalars().all()
+    execution.status = "running"
+    await db.flush()
+    await log_audit(
+        db, action="playbook_approval", resource="playbook_execution",
+        resource_id=str(execution.id),
+        details={
+            "event": "decided", "decision": "approved", "actor": actor,
+            "reason": approval.get("reason"), "playbook_id": execution.playbook_id,
+            "alert_id": execution.alert_id, "execution_id": execution.id,
+            "actions": [_audit_action_summary(a) for a in actions_meta],
+        },
+        user_id=actor_id, username=actor_username,
+    )
+    await _execute_playbook_actions(
+        db, execution, alert, actions, actor=actor,
+        decision="approved", approval=approval,
+    )
     await db.commit()
+    return execution
 
 
 def _matches_trigger(playbook: Playbook, alert: Alert) -> bool:
@@ -453,3 +751,137 @@ async def _send_agent_command(agent_id, command: Dict[str, Any], *, delivery_id:
                 "command": command.get("command"), "delivery_id": delivery_id}
     return {"status": "queued", "output": f"Command queued: {command.get('command')}",
             "command": command.get("command"), "delivery_id": delivery_id}
+
+
+_REMEDIATION_APPROVAL_MARKER = "[approval=approved"
+
+
+def _remediation_approval_details(original: Optional[str], decision: str, actor_username: str, reason: Optional[str], extra: str = "") -> str:
+    parts = [original or ""]
+    parts.append(f"[approval={decision} by={actor_username}" + (f" reason={reason[:200]}" if reason else "") + "]")
+    if extra:
+        parts.append(extra)
+    return " | ".join(p for p in parts if p)[:2000]
+
+
+async def decide_rule_auto_remediation(
+    db: AsyncSession,
+    remediation_id: int,
+    decision: str,
+    *,
+    actor_id: Optional[int],
+    actor_username: str,
+    actor_role: str,
+    reason: Optional[str] = None,
+    remediation: Optional[RemediationAction] = None,
+    alert: Optional[Alert] = None,
+) -> RemediationAction:
+    """Approva o rifiuta una remediation auto-richiesta da una regola.
+
+    La richiesta resta `pending_approval` finche' un attore autorizzato non
+    decide. Solo l'approvazione accoda il comando; l'esito di coda resta
+    `queued`/`failed`, mai `verified` senza ACK positivo dell'agente.
+    """
+    decision = (decision or "").strip().lower()
+    if decision not in ("approved", "rejected"):
+        raise ValueError("decision must be approved or rejected")
+    if remediation is None:
+        remediation = await db.get(RemediationAction, remediation_id, with_for_update=True)
+    if remediation is None:
+        raise LookupError("remediation not found")
+
+    details = remediation.details or ""
+    if decision == "rejected" and remediation.status == "rejected":
+        return remediation
+    if decision == "approved" and _REMEDIATION_APPROVAL_MARKER in details and remediation.status in (
+        "queued", "failed", "verified", "ok", "success",
+    ):
+        return remediation
+    if remediation.status != "pending_approval":
+        raise PlaybookApprovalStateError(
+            f"remediation is {remediation.status}; no pending approval"
+        )
+
+    gate = evaluate_action_autonomy(remediation.action, "auto")
+    required = gate.get("approver") or "admin"
+    if not _actor_allowed(actor_role, required):
+        raise PlaybookApprovalPermissionError(f"approval requires role {required} or admin")
+
+    actor = {"id": actor_id, "username": actor_username, "role": (actor_role or "").lower()}
+    if decision == "rejected":
+        remediation.status = "rejected"
+        remediation.details = _remediation_approval_details(details, "rejected", actor_username, reason)
+        await log_audit(
+            db, action="auto_remediation_approval", resource="alert",
+            resource_id=str(remediation.alert_id),
+            details={
+                "decision": "rejected", "actor": actor, "reason": (reason or "")[:500] or None,
+                "remediation_id": remediation.id, "alert_id": remediation.alert_id,
+                "action": remediation.action, "target": remediation.target,
+                "risk": gate.get("risk"), "reversible": gate.get("reversible"),
+                "required_approver": required, "result_status": remediation.status,
+            },
+            user_id=actor_id, username=actor_username,
+        )
+        await db.commit()
+        return remediation
+
+    if alert is None:
+        alert = await db.get(Alert, remediation.alert_id)
+    if alert is None:
+        raise LookupError("alert not found")
+    if (remediation.action or "").strip().lower() != "kill_process":
+        raise PlaybookApprovalStateError(
+            f"approved execution is not supported for action {remediation.action}"
+        )
+
+    import uuid as _uuid
+    from app.services import telemetry_service as _ts
+    from app.services.command_queue import bind_delivery_remediation
+
+    delivery_id = _uuid.uuid4().hex
+    remediation.details = _remediation_approval_details(details, "approved", actor_username, reason)
+    try:
+        await _ts.send_command_to_agent(str(remediation.agent_id), {
+            "command": "KILL_PROCESS",
+            "pid": alert.pid,
+            "process_name": alert.process_name,
+            "alert_id": remediation.alert_id,
+        }, delivery_id=delivery_id)
+        remediation.status = "queued"
+        try:
+            await bind_delivery_remediation(
+                _ts.redis_client, delivery_id,
+                remediation_id=remediation.id,
+                alert_id=remediation.alert_id,
+                agent_id=remediation.agent_id,
+            )
+        except Exception as exc:
+            logger.warning("Impossibile associare delivery_id %s: %s", delivery_id, exc)
+        remediation.details = _remediation_approval_details(
+            details, "approved", actor_username, reason,
+            f"Command queued: KILL_PROCESS (delivery_id={delivery_id})",
+        )
+    except Exception as exc:
+        remediation.status = "failed"
+        remediation.details = _remediation_approval_details(
+            details, "approved", actor_username, reason,
+            f"Queue unavailable: {type(exc).__name__}: {str(exc)[:500]}",
+        )
+        logger.warning("[REMEDIATION APPROVAL] queue failed: %s", exc)
+
+    await log_audit(
+        db, action="auto_remediation_approval", resource="alert",
+        resource_id=str(remediation.alert_id),
+        details={
+            "decision": "approved", "actor": actor, "reason": (reason or "")[:500] or None,
+            "remediation_id": remediation.id, "alert_id": remediation.alert_id,
+            "action": remediation.action, "target": remediation.target,
+            "risk": gate.get("risk"), "reversible": gate.get("reversible"),
+            "required_approver": required, "result_status": remediation.status,
+            "delivery_id": delivery_id if remediation.status == "queued" else None,
+        },
+        user_id=actor_id, username=actor_username,
+    )
+    await db.commit()
+    return remediation

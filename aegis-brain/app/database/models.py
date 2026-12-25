@@ -315,6 +315,10 @@ class PlaybookAction(Base):
     action_type: Mapped[str] = mapped_column(String(50), nullable=False)
     target: Mapped[str] = mapped_column(String(255), nullable=False)
     params: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    # Livello di autonomia per azione: "recommended" (default, nessuna
+    # esecuzione senza approvazione) oppure "auto" (opt-in esplicito, valido
+    # solo per azioni circoscritte e reversibili).
+    autonomy: Mapped[str] = mapped_column(String(20), default="recommended", server_default="recommended", nullable=False)
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

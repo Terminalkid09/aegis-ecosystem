@@ -281,21 +281,31 @@ class RedisConsumer:
         from app.database.models import RemediationAction
         from app.core.audit import log_audit
         from app.services.command_queue import bind_delivery_remediation
+        from app.services.playbook_engine import evaluate_action_autonomy
         import datetime
         action = (analysis.auto_remediation or "").strip().lower()
         target = event.process_name or event.ip_address or 'unknown'
         logger.warning(f"[AUTO-REMEDIATION] Requested '{action}' for alert {alert.id} on agent {event.agent_id}")
+        gate = evaluate_action_autonomy(action, "auto")
 
         if action != 'kill_process':
-            # Solo kill_process ha un'esecuzione automatica supportata. Un
-            # valore sconosciuto/configurato male non deve restare 'queued'
-            # per sempre ne' inviare comandi arbitrari: si registra l'esito
-            # reale e non si tocca l'host.
+            # Solo kill_process ha un'esecuzione supportata. Un valore
+            # sconosciuto/configurato male non deve restare 'queued' per
+            # sempre ne' inviare comandi arbitrari: si registra l'esito reale
+            # e non si tocca l'host.
             status = 'unsupported'
             details = f"auto-remediation '{action}' is not supported; no command sent"
         elif not event.pid:
             status = 'failed'
             details = 'No PID available'
+        elif gate["decision"] != "allow_auto":
+            # Kill_process e' high risk e non reversibile: l'opt-in della
+            # regola crea solo una richiesta di approvazione, nessun comando.
+            status = 'pending_approval'
+            details = (
+                f"Approval required: {action} is {gate['risk']} risk and "
+                f"reversible={gate['reversible']} ({gate['reason']}); no command sent"
+            )
         else:
             status = 'queued'
             details = ''
@@ -347,6 +357,12 @@ class RedisConsumer:
                     "remediation_id": remediation.id,
                     "action": action,
                     "status": remediation.status,
+                    "decision": "pending_approval" if remediation.status == "pending_approval" else "auto_opt_in",
+                    "risk": gate.get("risk"),
+                    "reversible": gate.get("reversible"),
+                    "approver": gate.get("approver"),
+                    "reason": gate.get("reason"),
+                    "approval_required": remediation.status == "pending_approval",
                     "delivery_id": delivery_id,
                     "target": target,
                 },

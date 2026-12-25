@@ -1101,12 +1101,56 @@ async def ack_agent_command(
         pass
     return {"status": "acked", "command": payload.command, "agent_id": str(agent.agent_id)}
 
+def _remediation_out(a) -> Dict[str, Any]:
+    return {"id": a.id, "alert_id": a.alert_id, "action": a.action, "target": a.target, "status": a.status, "executed_at": a.executed_at.isoformat() if a.executed_at else None, "details": a.details}
+
+
+class RemediationApprovalRequest(BaseModel):
+    decision: str
+    reason: Optional[str] = Field(default=None, max_length=500)
+
+
 @router.get("/remediations")
 async def get_remediation_actions(limit: int = 20, db: AsyncSession = Depends(get_db), _user = Depends(get_current_user)):
     from app.database.models import RemediationAction
     result = await db.execute(select(RemediationAction).order_by(RemediationAction.executed_at.desc()).limit(limit))
     actions = result.scalars().all()
-    return [{"id": a.id, "alert_id": a.alert_id, "action": a.action, "target": a.target, "status": a.status, "executed_at": a.executed_at.isoformat() if a.executed_at else None, "details": a.details} for a in actions]
+    return [_remediation_out(a) for a in actions]
+
+
+@router.post("/remediations/{remediation_id}/approval")
+async def decide_remediation_approval(
+    remediation_id: int,
+    payload: RemediationApprovalRequest,
+    db: AsyncSession = Depends(get_db),
+    _user = Depends(get_current_user),
+):
+    """Approva o rifiuta una remediation in attesa di approvazione (analyst/admin).
+
+    Solo l'approvazione accoda il comando; `queued` non e' un esito verificato.
+    La decisione e' registrata nell'audit `auto_remediation_approval`.
+    """
+    if (_user.role or "user").lower() not in ("admin", "analyst"):
+        raise HTTPException(status_code=403, detail="Remediation approval requires analyst or admin role")
+    from app.services.playbook_engine import (
+        decide_rule_auto_remediation, PlaybookApprovalPermissionError,
+        PlaybookApprovalStateError,
+    )
+    try:
+        remediation = await decide_rule_auto_remediation(
+            db, remediation_id, payload.decision,
+            actor_id=_user.id, actor_username=_user.username,
+            actor_role=_user.role or "user", reason=payload.reason,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except PlaybookApprovalPermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except PlaybookApprovalStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return _remediation_out(remediation)
 
 @router.get("/threat-reports")
 async def get_threat_reports(limit: int = 50, db: AsyncSession = Depends(get_db), _user = Depends(get_current_user)):
