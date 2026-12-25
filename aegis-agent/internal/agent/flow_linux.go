@@ -3,7 +3,6 @@
 package agent
 
 import (
-	"bufio"
 	"os"
 	"time"
 
@@ -23,27 +22,14 @@ func (a *Agent) pollFlowsOnce(now time.Time) {
 }
 
 func (a *Agent) pollResolverLog(now time.Time) {
-	f, err := os.Open(resolverLogPath)
+	queries, skipped, err := flow.TailResolverLog(resolverLogPath, &a.flowDNSState)
 	if err != nil {
 		return // no managed resolver on this host: nothing to adopt
 	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return
+	if skipped > 0 {
+		a.log.Debug("resolver log: linee troppo lunghe ignorate", "skipped", skipped)
 	}
-	if info.Size() < a.flowDNSOff {
-		a.flowDNSOff = 0 // rotated
-	}
-	if _, err := f.Seek(a.flowDNSOff, 0); err != nil {
-		return
-	}
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 4096), 64*1024)
-	for scanner.Scan() {
-		a.flowDNSOff += int64(len(scanner.Bytes()) + 1)
-		if clientIP, qname, ok := flow.ParseResolverLogLine(scanner.Text()); ok {
-			a.flowTable.ObserveDNS(clientIP, qname, now)
-		}
+	for _, q := range queries {
+		a.flowTable.ObserveDNS(q.ClientIP, q.Qname, now)
 	}
 }

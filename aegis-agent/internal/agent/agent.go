@@ -66,13 +66,13 @@ type Agent struct {
 	// emitting NETWORK_FLOW records through flowCh to a sender loop.
 	// flowMu protects the startup assignment of flowTable/flowCh against
 	// guard collector goroutines that already call emitGuardEvent.
-	flowMu      sync.RWMutex
-	flowTable   *flow.Table
-	flowCh      chan flow.Record
-	flowDropped atomic.Int64
-	flowDNSOff  int64
-	captureMu   sync.Mutex
-	captureMgr  *capture.Manager
+	flowMu       sync.RWMutex
+	flowTable    *flow.Table
+	flowCh       chan flow.Record
+	flowDropped  atomic.Int64
+	flowDNSState flow.ResolverLogState
+	captureMu    sync.Mutex
+	captureMgr   *capture.Manager
 }
 
 func New(cfg config.Config, store *identity.Store, client *transport.Client, collector telemetry.Collector, logger *slog.Logger) *Agent {
