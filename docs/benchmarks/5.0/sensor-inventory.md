@@ -360,24 +360,25 @@ live gate is recorded in §12.3.
 | FIM (`guard/fim/fim.go`) | Watcher errors are counted and the last error is retained (`Errors()`, `LastError()`) instead of only being logged. When the fsnotify loop ends because its channels close, the monitor marks itself unavailable (`Available()==false`, `Apply` refuses) and records `watcher-closed`. | `TestFIMRecordsWatcherErrors`, `TestFIMBecomesUnavailableWhenWatcherCloses` |
 | eBPF/auditd report (`kernel/ebpf.go`) | Raw collector keys `session`, `integrity`, `namespace` are mapped to the canonical event names `session_id`, `integrity_level`, `net_namespace`; canonical input is accepted too. | `TestEventToReportUsesCanonicalV2FieldNames` |
 | Live ETW gate (`guard/etw/etw_live_test.go`) | Opt-in test uses the branch-built helper with a pinned SHA-256 and an isolated lab session; it verifies `Source.Available`, a 50-process burst, helper kill/restart with `--replace`, and an explicit Stop. | `TestETWLiveHelperBurstAndSupervisor` (executed elevated 2026-12-25, §12.3); `TestSourceHelperArgsDefaultAndIsolatedSession` |
+| S6 budget + delivery (`internal/agent/agent.go`, `flow.go`, `guard/budget/budget.go`) | One limiter per agent is created in `New`; `bootstrapSensorStreams` creates the budget and outbox before collector goroutines. `emitGuardEvent`, eBPF (`handleEBPFLine`), auditd (`handleAuditdEvents`), `KERNEL_MODULE_CHANGE` (`emitKernelModuleChanges`) and `NETWORK_FLOW` (`flow.go`, all profiles) go through `admitSensorEvent` and the shared outbox/spool. The local eBPF batcher/direct POST is removed. Budget `Snapshot` carries `MaxBytes`; the heartbeat `sensor` object reports `budget_events/bytes/dropped/max_events/max_bytes` and `outbox_failed`. | `TestSensorReportBudgetSamplingDropAndLogs`, `TestSensorReportBudgetByteAxis`, `TestKernelSensorReportsUseBudgetAndOutbox`, `TestSensorReportSpoolAndReplay`, `TestSensorSpoolCorruptionCounted`, `TestFlowSenderUsesBudgetAndOutboxInSensorProfile`, `TestSensorEventsUseBudgetFallbackWithoutOutbox` |
+| Heartbeat/FIM/ETW counters (`internal/agent/agent.go`) | `etw_start_failures` and `fim_watcher_errors` (counts only; raw FIM `LastError` excluded) are in `sensorSnapshot()`, the heartbeat `sensor` object and endpoint capabilities; `fim` availability is live; `sensor_start_failures` stays eBPF-only; sensor-profile heartbeat now uses the full `sensorState()`. | `TestSensorHeartbeatPayloadCarriesCounters`, `TestGuardHeartbeatCarriesETWAndFIMCounters`, `TestUnifiedCapabilitiesMergeBothProfiles`, `TestETWModeDoesNotOutliveItsCollector` |
 
-Still open and outside this lane's write scope:
+Still open and outside this lane's write scope (updated 2026-12-25 after wiring):
 
 - `exit_code` is emitted by `aegis_etw.c` and `aegis_collector.c` and allowed by
   `EVENT_SCHEMA_V2.md` §3, `event.schema.json` and `check-contract.py`, but
   `internal/event.Event` has no field and `kernel.EventToReport`/`etw.ParseLine`
   drop it. C2 is frozen: needs a contract change plus Brain/UI consumers.
-- eBPF/auditd events and `KERNEL_MODULE_CHANGE` still use direct `PostJSON`
-  in `agent.go` (WS-G), not the outbox/spool, and bypass the S6 guard budget;
-  `sensor_start_failures` still does not count ETW start failures, and the new
-  ETW `StartFailures()`/FIM `Errors()` counters are not yet in the heartbeat.
 - Telemetry caps (25 processes / 50 flows) and partial enrichment failures
   remain silent (blind spots §5.7); the wire marker needs WS-G/C5 wiring
   (proposal in §12.1).
+- `docs/OPERATIONS.md` has no S6 budget section at this HEAD; adding it is
+  WS-D's path (C9).
 - Live auditd and bare-metal eBPF tests were not run in this pass (same
   environment limits as §7). The Windows ETW live gate was executed on
   2026-12-25 with operator-approved UAC and an isolated lab session (§12.3);
-  heartbeat counter wiring remains WS-G.
+  heartbeat counter wiring was completed after that run and tested without
+  repeating the elevated gate (§12.4).
 
 ## 12. S6 budget, coverage and live gate handoff (2026-12-25)
 
@@ -392,22 +393,30 @@ Still open and outside this lane's write scope:
   (`sampling=sampled:1-in-4`) and logs a warning with the real dropped count.
   Under budget nothing is marked. This matches `docs/EVENT_SCHEMA_V2.md` §6 and
   `internal/guard/budget/budget.go`.
-- **S6 enforcement status at HEAD `532eda3`:** `guardBudget` is applied in
-  `agent.go` `emitGuardEvent` only. Guard events (monitor, FIM, ETW) that use
-  that path are covered. The eBPF, auditd and `KERNEL_MODULE_CHANGE` paths in
-  `agent.go` (WS-G) still call `PostJSON` directly: they bypass the S6 limiter
-  and the guard outbox/spool. S6 is therefore **partial** until WS-G wires the
-  same limiter and delivery path there; this needs no C2 change. `docs/OPERATIONS.md`
-  has no budget section at this HEAD; adding it is WS-D's path (C9).
-- **Monitor/FIM visibility handoff (WS-G):** `ETW StartFailures()` and FIM
-  `Errors()`/`LastError()` are package APIs, not yet in the heartbeat sensor
-  payload; `sensor_start_failures` still counts eBPF start failures only.
-  Exact wiring proposal: in `sensorSnapshot()` add additive fields
-  `etw_start_failures` and `fim_watcher_errors` (counts only; do not put the
-  raw `LastError()` text with local paths in the heartbeat); optionally surface
-  the same counters in capabilities. Keep `sensor_start_failures` meaning
-  stable for eBPF and let Brain/UI sum or display the separate counters; sent
-  on every heartbeat by `internal/agent/agent.go` (WS-G, C5-adjacent payload).
+- **S6 enforcement status (updated 2026-12-25):** at `532eda3` enforcement was
+  partial (`emitGuardEvent` only). It is now wired for every sensor event path:
+  guard events (monitor/FIM/ETW), eBPF (`emitSensorReport`),   auditd (`emitSensorReport`), `KERNEL_MODULE_CHANGE` (`emitSensorEvent`) and
+  `NETWORK_FLOW` (`flow.go`, all profiles). `New` creates one limiter;
+  `bootstrapSensorStreams` creates the budget and spool-backed outbox before any
+  collector goroutine starts. The eBPF local batcher use/direct POST was removed
+  in favour of the outbox's batching; when no outbox exists (unit/fallback path)
+  events still pass the S6 limiter before direct POST. Over-budget samples carry
+  `sampling=sampled:1-in-4`, refused events are not sent, and every decision logs
+  a warning with the real dropped count. The heartbeat `sensor` object now
+  carries `budget_events`, `budget_bytes`, `budget_dropped`, `budget_max_events`,
+  `budget_max_bytes` and `outbox_failed`. `docs/OPERATIONS.md` still has no
+  budget section at this HEAD; adding it is WS-D's path (C9). No C2 change was
+  needed.
+- **Monitor/FIM visibility (wired 2026-12-25):** `sensorSnapshot()` adds
+  `etw_start_failures` and `fim_watcher_errors` (counts only; raw
+  `LastError()` text with local paths is intentionally not sent); `sensorState()`
+  adds the same live values and live `fim` availability; endpoint
+  capabilities surface `etw_start_failures`, `fim_watcher_errors` and live
+  `fim`. `sensor_start_failures` keeps its eBPF-only meaning. The sensor-profile
+  heartbeat also uses the full `sensorState()` so sensor-only hosts see budget,
+  outbox and flow counters. Covered by
+  `TestSensorHeartbeatPayloadCarriesCounters` and
+  `TestGuardHeartbeatCarriesETWAndFIMCounters`.
 - **Telemetry cap visibility handoff (WS-G/C5):** `internal/telemetry` caps
   processes at 25 and flows at 50 without marking the snapshot. Exact proposal:
   add additive fields `processes_total`, `processes_truncated`, `flows_total`,
@@ -444,7 +453,7 @@ stack.
 
 | Gate | Target / prerequisites | Commands / tests to run | Expected evidence | Status / why not executed here |
 |---|---|---|---|---|
-| Windows ETW live | Windows 11 x64 host, elevated administrator token (`net session` exit 0), MinGW-w64 for the helper build or the released signed helper with its pinned SHA-256 | Build helper with `make aegis-etw.exe` in `aegis-ebpf/` (MinGW), or use the direct `windres` + `gcc` commands in §12.3 when `make` is absent. Configure process-scoped `AEGIS_ETW_ENABLED=true`, `AEGIS_ETW_PATH=<absolute path>`, `AEGIS_ETW_ALLOW_UNSIGNED=true`, `AEGIS_ETW_SHA256=<sha256>` for a pinned unsigned lab helper, then run the elevated agent/service or the opt-in live test. Burst 50 `cmd.exe /c exit` one by one; kill the helper to test the supervisor; inspect `etw_restarts`, `etw_last_reason`, `StartFailures()`/heartbeat counters | 50/50 created + 50/50 exited, distinct PIDs, `ts_wall_ns` populated, stale session replaced, watchdog restarts increment only after a started stream ends | **Executed 2026-12-25 on local lab target with operator-approved UAC: PASS** (§12.3). Heartbeat counter wiring remains WS-G. |
+| Windows ETW live | Windows 11 x64 host, elevated administrator token (`net session` exit 0), MinGW-w64 for the helper build or the released signed helper with its pinned SHA-256 | Build helper with `make aegis-etw.exe` in `aegis-ebpf/` (MinGW), or use the direct `windres` + `gcc` commands in §12.3 when `make` is absent. Configure process-scoped `AEGIS_ETW_ENABLED=true`, `AEGIS_ETW_PATH=<absolute path>`, `AEGIS_ETW_ALLOW_UNSIGNED=true`, `AEGIS_ETW_SHA256=<sha256>` for a pinned unsigned lab helper, then run the elevated agent/service or the opt-in live test. Burst 50 `cmd.exe /c exit` one by one; kill the helper to test the supervisor; inspect `etw_restarts`, `etw_last_reason`, `StartFailures()`/heartbeat counters | 50/50 created + 50/50 exited, distinct PIDs, `ts_wall_ns` populated, stale session replaced, watchdog restarts increment only after a started stream ends | **Executed 2026-12-25 on local lab target with operator-approved UAC: PASS** (§12.3). Heartbeat `etw_start_failures`/FIM and budget/outbox counters were wired and tested after the gate (§12.4); the live gate was not repeated. |
 | Linux auditd live | Linux host with auditd installed and active, root for `/var/log/audit/audit.log` and auditctl | Add an exec rule: `auditctl -a always,exit -F arch=b64 -S execve -k aegis_exec`; run the agent with `AEGIS_AUDITD=true` and `AEGIS_AUDIT_LOG=/var/log/audit/audit.log` (default path when unset); generate execs, rotate `/var/log/audit/audit.log` and append a partial line between polls; verify emitted execs and rotation | Real auditd records parsed, partial/rotated records not lost, missing `exe` yields `degraded:missing-exe` | Blocked: WSL Ubuntu has no auditd installed and this test window does not authorize Linux/WSL privilege elevation or system service changes. |
 | eBPF live and bare-metal Linux | Linux kernel >= 5.8 with `/sys/kernel/btf/vmlinux`, root or `CAP_BPF`+`CAP_PERFMON`, `libbpf1`, Docker `--privileged` or local `clang`/`make`/`bpftool` | From repo root: `docker run --rm --privileged -v "$PWD/aegis-ebpf:/src" debian:bookworm-slim bash /src/ci.sh 300` (build + bench + `test-ebpf.sh`), or locally generate `vmlinux.h` with `bpftool btf dump file /sys/kernel/btf/vmlinux format c > vmlinux.h`, then `make` and run the test script as root; burst check is in §6 | `EBPF_TEST_PASS`, clean collector log, 50/50 created/exited burst, `127.0.0.1:18923` connections, parity with auditd | Blocked: WSL user is uid 1000 without `CAP_BPF`/root; Linux/WSL privilege elevation and Docker `--privileged` are not covered by this authorization; no bare-metal Linux host available. |
 | Install / upgrade / rollback / uninstall | Disposable/restorable Windows host with elevation and Linux root VM, packages built from the same commit, lab stack secrets (not the shared active stack) | Build with `scripts/build-msi.ps1` (Windows) and `scripts/build-deb.sh` (Linux) per `docs/PACKAGING.md`; run install → check → enroll → service/health → upgrade from the previous published asset → verify identity/config/data retention → rollback → uninstall with the documented data policy → verify no services/files/rules remain | Lifecycle transcript, hash/sidecar verification, data retention and residual-service checks | Blocked: local host is not disposable; active `AegisAgent` service (PID 24512) and console agent (PID 2072) are running on the active shared stack. Installing, upgrading or uninstalling would modify a persistent shared service; not authorized. |
@@ -507,9 +516,10 @@ default `AegisKernelProcess` session.
 
 Residuals and limits of this proof:
 
-- The live test proves the package `Source`/`Supervisor`/parser path, not the
-  heartbeat payload: `etw_start_failures` and the other heartbeat counter wiring
-  remain WS-G.
+- The live test proves the package `Source`/`Supervisor`/parser path. The
+  heartbeat payload wiring (`etw_start_failures`, `fim_watcher_errors`, budget
+  and outbox counters) was completed after this run and is covered by unit
+  tests in §12.4; the elevated helper gate was not repeated.
 - Stale-session replacement was proven on the isolated lab session. The default
   production session name was not exercised against the active service.
 - Launching the helper from a non-elevated Git Bash is stopped by the binary's
@@ -519,3 +529,46 @@ Residuals and limits of this proof:
 - Active-ETW CPU overhead, long-running load/buffer pressure, Windows Server,
   Linux auditd live, bare-metal eBPF live, install/upgrade/uninstall and the
   fleet end-to-end UI gate remain unexecuted.
+
+### 12.4 Sensor counters and S6 wiring evidence — 2026-12-25
+
+Code/test change (no Brain/frontend/Kraken; no frozen event-schema change and no
+shared-contract ownership change; additive heartbeat sensor-object counters and
+capability fields only; no live service or privilege use):
+
+- `internal/agent/agent.go`: shared `admitSensorEvent`/`emitSensorEvent`/
+  `emitSensorReport`; eBPF/auditd/module paths routed through the S6 budget and
+  outbox/spool; sensor-only bootstrap creates budget/outbox before collectors;
+  heartbeat/capabilities expose `etw_start_failures`, `fim_watcher_errors`,
+  live `fim`, budget counters and `outbox_failed`; sensor-profile heartbeat uses
+  `sensorState()`.
+- `internal/agent/flow.go`: `NETWORK_FLOW` uses the same budget/outbox path in
+  every profile that has an outbox, with budget enforcement on the direct
+  fallback too.
+- `internal/guard/budget/budget.go`: `Snapshot` includes `MaxBytes` for the
+  heartbeat budget ceiling.
+- Tests in `internal/agent/sensor_wiring_test.go` cover budget sampling/drop
+  and logs, byte-axis budget, eBPF/auditd/module outbox payloads, encrypted
+  spool failure/replay, corrupt-spool quarantine, sensor heartbeat payload,
+  unified ETW/FIM heartbeat/capabilities, flow sender budget/outbox, and the
+  no-outbox fallback.
+
+Checks run on the Windows test host after the change (no live gate repeated):
+
+| Check | Result |
+|---|---|
+| `go build ./...` (in `aegis-agent`) | exit 0 |
+| `go test -count=1 ./internal/agent` | ok |
+| `go test -count=1 ./internal/guard/budget` | ok |
+| `go test -count=1 ./internal/guard/outbox` | ok |
+| `go test -count=1 ./internal/guard/spool` | ok |
+| `bash scripts/ws_check.sh s` | exit 0: `2 ok, 0 failed, 0 skipped` |
+| `python aegis-ebpf/check-contract.py` | exit 0: `RESULT: ALL PASS` |
+| `GOOS=linux go vet ./internal/agent ./internal/guard/budget ./internal/guard/outbox ./internal/guard/spool` | exit 0 |
+| Linux test binaries (targeted agent tests plus budget/outbox/spool) under WSL Ubuntu | exit 0: 12 targeted agent tests PASS; budget, outbox and spool packages PASS |
+
+Still blocked/coordinated: telemetry cap wire fields (`processes_total`,
+`processes_truncated`, `flows_total`, `flows_truncated`) need the C5/Brain/UI
+proposal above; `exit_code` and doc/schema drift need the C2 PR; live auditd,
+bare-metal eBPF, install lifecycle and fleet E2E remain blocked by the same
+environment/privilege limits recorded in §12.2–§12.3.
