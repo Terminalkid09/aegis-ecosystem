@@ -569,3 +569,109 @@ Brain contract items added or clarified by this pass (still no backend change):
 13. **Agent historical state for verification:** an authorized way to seed an
     aged stale/offline agent (or a documented fixture endpoint) so UI-E4 can be
     verified without writing to the database by hand.
+
+### Final frontend lane check (2026-12-25, branch `feat/frontend`) — PASS / PARTIAL / BLOCKED / UNVERIFIED
+
+Scope: only `frontend/**` and this note. No Brain, sensor, Kraken or shared-stack
+change. This section is the authoritative final matrix; where it differs from
+earlier status columns in this file, this section wins.
+
+Status key:
+
+- **PASS** — verified by a command or Playwright test against the real isolated
+  stack (or a named static gate), with evidence in this file.
+- **PARTIAL** — some sub-criteria pass; the remaining gap is stated in the row.
+- **BLOCKED** — needs a Brain/API contract or an authorized seed/environment.
+  The UI keeps `unknown/contract pending` and does not invent data.
+- **UNVERIFIED** — cannot be executed in this environment (no push/CI, no screen
+  reader, no Kraken/IdP, no device, token or provider keys).
+
+Commit and worktree audit:
+
+- Our commits on `feat/frontend`: `676b2dd`, `cb00fb3`, `e193b56`, `51a2b2c`,
+  `25817ec`, `b6ea5d3`, `04628ea`, `0ec7c97` plus this final docs commit.
+  `git show --stat` on each touched only `frontend/**` and the two assigned docs
+  files (`docs/benchmarks/5.0/ui-audit.md`, `docs/PLAN_5.0/STATUS.md`). No
+  `aegis-brain/**`, `services/kraken/**`, sensor, or shared-stack file is in any
+  commit.
+- The worktree after the commits keeps only pre-existing changes from others:
+  modified `docs/DOCS_MAP.md`, `docs/PLAN_5.0.md`, `docs/PLAN_5.0/STATUS.md`,
+  `docs/RELEASE_CHECKLIST_5.0.md`, `docs/benchmarks/5.0/ui-audit.md` (their
+  uncommitted hunks) and untracked `.manus/`, `docs/AEGIS_5.0_ACTION_PLAN.md`,
+  `docs/AUDIT_AEGIS_KRAKEN_2026-12-23.md`, `docs/KRAKEN_5.0_ACTION_PLAN.md`. In
+  the two shared docs only our appended sections were staged through index blobs,
+  so the other hunks remain uncommitted.
+- Isolated stack `aegisfe-e2e` was created for this pass and removed at the end
+  (no container, volume or network left). Shared `aegis-w3-*` and `aegis-*`
+  stacks were checked intact.
+
+#### Final UI acceptance matrix
+
+| Area / criterion | Status | Evidence and gap |
+|---|---|---|
+| U1 audit: every screen has a decision or removal | PASS | Original audit plus addendum covering Firewall Policy, DNS Policy, Time Machine; every file in `frontend/src/components/pages/` mapped. |
+| U2 tokens, no raw hex, WCAG AA contrast | PASS | Raw-hex grep -> 0 hits; `node scripts/check-contrast.mjs` -> exit 0; no new dependency. |
+| U3 kept screens, keyboard paths, lint/tsc, no new `any` | PASS | Lint 0 errors / 4 pre-existing warnings; `tsc -b` exit 0; keyboard and page suites pass in the 49/49 combined runs; no new `any` in `frontend/src`. |
+| U4 bundle and first paint | PASS (local lab) | Build exit 0; entry 101.29 kB gzip, largest `DashboardOverview` 108.16 kB gzip, no chunk >250 kB gzip. Median FCP 72 ms vs baseline `dev` `ce07cc1` 344 ms with the same local method; not a production-network claim. |
+| U5 Kraken shares versioned tokens | PASS (static) | `design-tokens.json` exported and consumed by Kraken (no raw palette in templates/JS; prior Kraken unit check 4 passed). Kraken was not rendered at runtime in this pass. |
+| U6 keyboard, focus, live region (semantic) | PASS | `a11y-smoke.spec.ts` 2 passed; keyboard paths cover fleet/timeline/alerts and kept screens; live region reads "2 critical alerts open." after an injected `/ws/overview` frame; skip link, focus ring, 390×844 drawer. |
+| Alert information quality — present fields (observations vs inference, severity vs confidence, provenance, timestamp local+UTC+ISO, evidence quality) | PASS | `alert-case-remediation.spec.ts` 2 passed; incomplete evidence warning visible. |
+| Alert disposition (`true positive`/`false positive`/`inconclusive`) with rationale, actor, time, evidence, correction, audit | BLOCKED | Brain contract #1. UI shows `Not classified — contract pending`. |
+| Alert dual event/received timestamp and timezone | BLOCKED | Brain contract #2. UI shows `Not separated in API (one timestamp only) — contract pending`. |
+| Raw event link/hash, recommendation, detailed indicator contributions | BLOCKED | Brain contract #3. UI shows `Not linked — contract pending` / `Not provided — contract pending`. |
+| Correlation/dedup links and preserved originals | BLOCKED | Brain contract #4. UI shows `No correlation/dedup link in API`. |
+| Per-alert sensor health and `sensor_mode` | BLOCKED | Brain contract #5. Row badge is derived and says `unknown` when absent. |
+| Verified remediation outcome and alert→case→proposal link | BLOCKED | Brain contract #6. UI shows `Not verified — no remediation outcome in API`; resolve says `Triage state only`. |
+| False-positive disposition must not auto-suppress | BLOCKED | Needs contract #1 plus separation from existing resolve/mute; no disposition buttons are offered without the API. |
+| SentinelX UI empty/missing states never read clean; proposal state and error visible | PASS | `ui-states.spec.ts` sentinel test passed; amber `No data — not a clean verdict`; no auto-apply control. |
+| SentinelX provider health/provenance/freshness/TTL/cache/rate-limit/timeout/fallback/confidence | BLOCKED | Brain contract #8. `sentinelx-provider-note` states the gap. |
+| SentinelX live provider lookups | UNVERIFIED | No authorized provider keys/live providers in this stack. |
+| Policy lifecycle UI states (proposal, approval/deny, dry-run, apply, rollback, device status, audit fields shown or marked pending) | PASS (UI/mock keyboard path) | Policy screens render the lifecycle states; live device cycle is separate below. |
+| Policy live proposal→approve/apply/error/rollback→verify→audit on a device | UNVERIFIED | No authorized enrolled target/device; `live-policy.spec.ts` not run. |
+| Fase 5 SOC screens present and readable (overview, fleet, triage, incident, timeline, rules, SentinelX, firewall/DNS, SIEM/search, capture, audit, settings/roles) | PASS | `pages.spec.ts` and `suite-navigation.spec.ts` pass; 49/49 combined run. |
+| UI-E2 loading, empty, error/retry, 401/403, permission-denied, offline, stale last-known data, real outage | PASS | `ui-states.spec.ts` 4 passed; `stale-pagination.spec.ts` offline banner passed; outage drill exit 0 with stale banner + Retry and recovery. |
+| UI-E3 timeline inline detail/timezone, empty vs error, accessible chart table, large telemetry dataset, table capped at 50, filter focus | PASS | `visual-data.spec.ts` 4 passed (new test: 60 real telemetry samples, 50-row table, "Showing the last 50 of N samples", time-range/host filter focus stays). |
+| UI-E3 pagination beyond page 1 (all lists) | PARTIAL | Audit page 2 verified on real API data (`skip=100` after 105 real rules, `audit pager reaches page 2` passed). Alerts/Syslog page 2 not exercised on real data; dashboard empty state not seeded (only sparse and large). |
+| UI-E4 sensor_mode transitions (`fallback`, `none`, `etw`, `ebpf`) | PASS | `fleet-health.spec.ts` 1 passed on the real stack. |
+| UI-E4 stale/offline agent rendering and recovery | PASS (manual isolated seed) | Isolated stack, SQL-aged `last_seen` only in the disposable DB: ONLINE → STALE (2 h) → OFFLINE (25 h) → ONLINE after heartbeat; row showed status and `sensor: collecting (ebpf)`; script printed `STALE_OFFLINE_RECOVERY_PASS` (script not committed). |
+| UI-E4 repeatable automated stale/offline seed | BLOCKED | Owner Brain/QA; prerequisite documented fixture or authorized seed (#13). |
+| UI-E5 Telegram admin save/reload, test-send failure, viewer denied, token never shown, outage retry | PASS | `telegram-settings.spec.ts` 2 passed; outage drill passed. |
+| UI-E5 real Telegram delivery/test-send success and structured test response | UNVERIFIED / BLOCKED | No authorized bot token/chat target; structured `{delivered, error_code, retryable}` needs Brain contract #10. |
+| UI-E6 mobile 390×844 drawer, accessible names, skip link, landmarks (semantic) | PASS | `a11y-smoke.spec.ts` 2 passed; no new dependency; screenshots not used as assertions. |
+| Real screen-reader announcement run | UNVERIFIED | Owner QA/accessibility; prerequisite NVDA/VoiceOver session on the built UI. |
+| UI-E7 Aegis standalone without Kraken, deep links, reload, browser history | PASS | `suite-navigation.spec.ts` 2 passed. |
+| UI-E7 suite SSO/roles and Kraken up/down/403 drill-through | UNVERIFIED | Owner integration; prerequisite isolated Kraken + IdP environment. Kraken was not touched here. |
+| Session 429 stability | PASS | 49/49 combined run twice; second measured run had 3 new real `429` on `/auth/me` and still passed; manual observation showed the retry state and recovery; outage drill exit 0. |
+| Session limiter headers and budget | BLOCKED | Brain contract #12 (`Retry-After`, `X-RateLimit-*`, budget review behind proxy). UI already shows the limit and retries. |
+| Pagination totals/offset contract | BLOCKED | Brain contract #11: `total`/`has_more` on alerts/syslog/audit, `offset` on timeline. UI labels say `API has no total — contract pending`. |
+| Frontend CI lint→typecheck→build/chunk-budget→E2E | PARTIAL | All gates run manually with exit 0; no CI run was executed (no push allowed). Workflow lacks an explicit chunk-budget step; owner CI/repo. |
+
+This pass added no frontend source change after `25817ec`; only the two tests in
+`0ec7c97`: `stale-pagination.spec.ts` audit page 2 (6 tests total) and
+`visual-data.spec.ts` large telemetry dataset (4 tests total). Targeted run:
+`npx playwright test e2e/stale-pagination.spec.ts e2e/visual-data.spec.ts`
+-> **11 passed** (setup + 10 tests), exit 0; lint 4 pre-existing warnings, 0
+errors; `tsc -b` exit 0.
+
+#### Open criteria — owner and precise prerequisite
+
+| Open criterion | Owner | Precise prerequisite before it can pass |
+|---|---|---|
+| Disposition/classification + audit history | Brain worker | Additive disposition endpoint and fields (contract #1): verdict, rationale, evidence refs, actor, decided_at, correction history, audit id; false-positive must not auto-suppress. |
+| Raw evidence links/hash, recommendation, indicator contributions | Brain worker | Contract #3 fields on `AlertResponse` (event id/url, hash + algorithm, rules[], recommendation). |
+| Dual event/received timestamps and timezone | Brain worker | Contract #2 RFC 3339 fields with offset on `AlertResponse`. |
+| Correlation/dedup links with preserved originals | Brain worker | Contract #4 (`correlation_id`, `dedup_key`, `duplicate_of`, related ids/groups). |
+| Verified remediation outcome + alert→case→proposal link | Brain worker + integration | Contract #6 lifecycle fields and independent verification evidence; no positive outcome after error/rollback failure. |
+| Per-alert sensor health/mode | Brain worker | Contract #5 fields at event/alert time (`sensor_mode`, health, reason, last_seen), missing never serialized as healthy. |
+| SentinelX provider health/provenance/freshness/rate-limit/timeout/fallback | Brain/SentinelX owner | Contract #8 per-provider payload and verdict `sources[]` with status/error/cache/TTL/confidence. |
+| SentinelX live lookups | Operator + Brain/SentinelX | Authorized provider keys/configured providers in an isolated environment. |
+| Rate-limit headers and budget | Brain/infra owner | Contract #12: `Retry-After` and `X-RateLimit-*` on 429 `/auth/me` (and login); review 30/min/IP budget behind the reverse proxy. |
+| Pagination totals/offset | Brain worker | Contract #11: `total`/`has_more` on alerts/syslog/audit and `offset` on timeline. |
+| Authorized stale/offline agent seed | Brain/QA owner | Contract #13: fixture endpoint or documented authorized seed for aged `last_seen`; manual isolated SQL check done, no automated/portable seed. |
+| Alerts/Syslog page >1 and dashboard empty state | QA/frontend env | Real seed of >50 distinct alerts or >100 syslog events (syslog UDP not reachable from a browser test; current alert dedupe keeps 3) and a stack without telemetry for the empty chart. |
+| Large dataset coverage beyond current seed | QA | Larger retained dataset (hundreds/thousands of events) if the gate is to be claimed at scale; 60 telemetry samples are covered. |
+| Real screen reader | QA/accessibility owner | NVDA/VoiceOver manual run on the built UI; semantic DOM/keyboard tests are done. |
+| Frontend CI run and chunk-budget gate | CI/repo owner | Workflow step that fails on any chunk >250 kB gzip and an executed CI run (requires push, not allowed in this lane). |
+| Kraken suite SSO/roles and up/down/403 drill-through | Integration owner | Isolated Kraken + IdP environment; Kraken untouched in this lane. |
+| Telegram real send/test-send success | Operator + Brain | Authorized bot token and chat target; contract #10 for structured response/audit. |
+| Device remediation live cycle | Integration/operator | Authorized enrollable device/target for proposal→approve→dry-run→apply/error/rollback→verify; `live-policy.spec.ts` run. |
