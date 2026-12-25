@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
+
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/event"
 )
 
@@ -40,6 +42,102 @@ func TestFIMEmitsFileModified(t *testing.T) {
 	}
 	if m.Available() != true {
 		t.Fatal("monitor non disponibile")
+	}
+}
+
+func TestFIMRecursiveNewDirectoryDoesNotDeadlock(t *testing.T) {
+	dir := t.TempDir()
+	events := make(chan event.Event, 32)
+	m, err := New("agent-1", "Linux", "4.3", "host", func(ev event.Event) { events <- ev }, nil)
+	if err != nil {
+		t.Skipf("fsnotify non disponibile: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx)
+	defer m.Close()
+	if _, _, err := m.Apply([]string{dir}, true); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Receiving the directory event proves the FIM loop survived addTree for
+	// the newly created directory; before the fix handle held m.mu while
+	// addTree tried to lock it again and the loop deadlocked here.
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case ev := <-events:
+			if ev.ProcessName == "sub" {
+				goto writeChild
+			}
+		case <-deadline:
+			t.Fatal("FIM deadlocked or lost the new directory event")
+		}
+	}
+
+writeChild:
+	child := filepath.Join(sub, "child.txt")
+	if err := os.WriteFile(child, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.After(3 * time.Second)
+	for {
+		select {
+		case ev := <-events:
+			if ev.ProcessName == "child.txt" {
+				return
+			}
+		case <-deadline:
+			t.Fatal("file in a newly created recursive directory was not watched")
+		}
+	}
+}
+
+func TestFIMBaselineStaysWithinCapsAfterChanges(t *testing.T) {
+	m, err := New("agent-1", "Linux", "4.3", "host", nil, nil)
+	if err != nil {
+		t.Skipf("fsnotify non disponibile: %v", err)
+	}
+	defer m.Close()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "file.txt")
+	if err := os.WriteFile(path, []byte("payload"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	m.baselineFiles = MaxBaselineFiles
+	m.mu.Unlock()
+	m.handle(fsnotify.Event{Name: path, Op: fsnotify.Create})
+	m.mu.Lock()
+	if _, stored := m.baseline[path]; stored || m.baselineFiles != MaxBaselineFiles {
+		m.mu.Unlock()
+		t.Fatal("FIM event bypassed the baseline file cap")
+	}
+	m.baseline = make(map[string]string)
+	m.baselineSize = make(map[string]int64)
+	m.lastEventMS = make(map[string]int64)
+	m.baselineFiles = 0
+	m.baselineBytes = 0
+	m.mu.Unlock()
+	m.handle(fsnotify.Event{Name: path, Op: fsnotify.Create})
+	m.mu.Lock()
+	if _, tracked := m.baselineSize[path]; !tracked || m.baselineFiles != 1 || m.baselineBytes != int64(len("payload")) {
+		m.mu.Unlock()
+		t.Fatalf("tracked baseline not recorded: files=%d bytes=%d", m.baselineFiles, m.baselineBytes)
+	}
+	m.mu.Unlock()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	m.handle(fsnotify.Event{Name: path, Op: fsnotify.Remove})
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, tracked := m.baselineSize[path]; tracked || m.baselineFiles != 0 || m.baselineBytes != 0 {
+		t.Fatalf("deleted file still counted in baseline: files=%d bytes=%d", m.baselineFiles, m.baselineBytes)
 	}
 }
 

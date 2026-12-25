@@ -40,19 +40,20 @@ type Monitor struct {
 	emit         Emitter
 	log          *slog.Logger
 
-	mu          sync.Mutex
-	watcher     *fsnotify.Watcher
-	recursive   bool
-	watches     map[string]bool
-	dirs        map[string]bool
-	singles     map[string]bool
-	baseline    map[string]string
-	lastEventMS map[string]int64
-	running     bool
-	cancel      context.CancelFunc
-	closed      bool
-	loopStopped bool
-	excluded    func(string) bool
+	mu           sync.Mutex
+	watcher      *fsnotify.Watcher
+	recursive    bool
+	watches      map[string]bool
+	dirs         map[string]bool
+	singles      map[string]bool
+	baseline     map[string]string
+	baselineSize map[string]int64
+	lastEventMS  map[string]int64
+	running      bool
+	cancel       context.CancelFunc
+	closed       bool
+	loopStopped  bool
+	excluded     func(string) bool
 
 	baselineFiles int
 	baselineBytes int64
@@ -80,6 +81,7 @@ func New(agentID, osName, agentVersion, hostname string, emit Emitter, logger *s
 		dirs:         make(map[string]bool),
 		singles:      make(map[string]bool),
 		baseline:     make(map[string]string),
+		baselineSize: make(map[string]int64),
 		lastEventMS:  make(map[string]int64),
 	}, nil
 }
@@ -143,6 +145,7 @@ func (m *Monitor) Close() {
 	m.dirs = make(map[string]bool)
 	m.singles = make(map[string]bool)
 	m.baseline = make(map[string]string)
+	m.baselineSize = make(map[string]int64)
 	m.lastEventMS = make(map[string]int64)
 	m.mu.Unlock()
 	if watcher != nil {
@@ -181,6 +184,7 @@ func (m *Monitor) Apply(paths []string, recursive bool) (int, []string, error) {
 	m.dirs = make(map[string]bool)
 	m.singles = make(map[string]bool)
 	m.baseline = make(map[string]string)
+	m.baselineSize = make(map[string]int64)
 	m.lastEventMS = make(map[string]int64)
 	m.recursive = recursive
 	m.baselineFiles = 0
@@ -238,6 +242,13 @@ func (m *Monitor) Apply(paths []string, recursive bool) (int, []string, error) {
 }
 
 func (m *Monitor) addTree(root string, recursive bool) (int, error) {
+	m.mu.Lock()
+	watcher := m.watcher
+	unavailable := m.closed || m.loopStopped || watcher == nil
+	m.mu.Unlock()
+	if unavailable {
+		return 0, fmt.Errorf("FIM unavailable")
+	}
 	count := 0
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
@@ -252,12 +263,17 @@ func (m *Monitor) addTree(root string, recursive bool) (int, error) {
 		if entry.IsDir() {
 			m.mu.Lock()
 			limit := len(m.watches) >= MaxWatchedDirs
+			closed := m.closed
 			m.mu.Unlock()
-			if limit {
+			if limit || closed {
 				return filepath.SkipDir
 			}
-			if addErr := m.watcher.Add(path); addErr == nil {
+			if addErr := watcher.Add(path); addErr == nil {
 				m.mu.Lock()
+				if m.closed {
+					m.mu.Unlock()
+					return filepath.SkipDir
+				}
 				m.watches[path] = true
 				m.dirs[path] = true
 				m.mu.Unlock()
@@ -281,7 +297,7 @@ func (m *Monitor) hashBaseline(path string) {
 		return
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Size() > MaxBaselineBytes {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > MaxBaselineBytes {
 		return
 	}
 	m.mu.Lock()
@@ -295,15 +311,35 @@ func (m *Monitor) hashBaseline(path string) {
 	if err != nil {
 		return
 	}
+	finalInfo, err := os.Stat(path)
+	if err != nil || !finalInfo.Mode().IsRegular() {
+		return
+	}
+	size := finalInfo.Size()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, exists := m.baseline[path]; !exists {
-		if m.baselineFiles >= MaxBaselineFiles || m.baselineBytes+info.Size() > MaxBaselineBytes {
+	if m.closed {
+		return
+	}
+	if oldSize, tracked := m.baselineSize[path]; tracked {
+		if m.baselineBytes-oldSize+size > MaxBaselineBytes {
+			delete(m.baseline, path)
+			delete(m.baselineSize, path)
+			m.baselineBytes -= oldSize
+			m.baselineFiles--
 			return
 		}
-		m.baselineFiles++
-		m.baselineBytes += info.Size()
+		m.baselineBytes += size - oldSize
+		m.baselineSize[path] = size
+		m.baseline[path] = hash
+		return
 	}
+	if m.baselineFiles >= MaxBaselineFiles || m.baselineBytes+size > MaxBaselineBytes {
+		return
+	}
+	m.baselineFiles++
+	m.baselineBytes += size
+	m.baselineSize[path] = size
 	m.baseline[path] = hash
 }
 
@@ -394,13 +430,18 @@ func (m *Monitor) handle(change fsnotify.Event) {
 		m.lastEventMS = make(map[string]int64)
 	}
 	m.lastEventMS[key] = now
-	if change.Has(fsnotify.Create) && m.recursive {
+	_, hadPrevious := m.baseline[path]
+	addNewDir := change.Has(fsnotify.Create) && m.recursive
+	m.mu.Unlock()
+
+	// addTree locks m.mu: it must never run with m.mu already held, otherwise
+	// creating a directory under a recursive watch deadlocks the FIM loop and
+	// all later file events are lost.
+	if addNewDir {
 		if info, err := os.Stat(path); err == nil && info.IsDir() {
 			_, _ = m.addTree(path, true)
 		}
 	}
-	_, hadPrevious := m.baseline[path]
-	m.mu.Unlock()
 
 	changeName := "modified"
 	if change.Has(fsnotify.Create) {
@@ -410,14 +451,43 @@ func (m *Monitor) handle(change fsnotify.Event) {
 	}
 
 	hash := ""
+	fileSize := int64(0)
 	if changeName != "deleted" {
-		info, err := os.Stat(path)
-		if err == nil && info.Mode().IsRegular() && info.Size() <= MaxHashBytes {
-			hash, _ = hashFile(path, MaxHashBytes)
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			fileSize = info.Size()
+			if info.Size() <= MaxHashBytes {
+				hash, _ = hashFile(path, MaxHashBytes)
+			}
 		}
 	}
 	m.mu.Lock()
-	m.baseline[path] = hash
+	switch {
+	case changeName == "deleted":
+		if oldSize, tracked := m.baselineSize[path]; tracked {
+			m.baselineBytes -= oldSize
+			m.baselineFiles--
+			delete(m.baselineSize, path)
+		}
+		delete(m.baseline, path)
+	case hash != "":
+		if oldSize, tracked := m.baselineSize[path]; tracked {
+			if m.baselineBytes-oldSize+fileSize <= MaxBaselineBytes {
+				m.baselineBytes += fileSize - oldSize
+				m.baselineSize[path] = fileSize
+				m.baseline[path] = hash
+			} else {
+				m.baselineBytes -= oldSize
+				m.baselineFiles--
+				delete(m.baselineSize, path)
+				delete(m.baseline, path)
+			}
+		} else if m.baselineFiles < MaxBaselineFiles && m.baselineBytes+fileSize <= MaxBaselineBytes {
+			m.baseline[path] = hash
+			m.baselineSize[path] = fileSize
+			m.baselineFiles++
+			m.baselineBytes += fileSize
+		}
+	}
 	m.mu.Unlock()
 	isNew := !hadPrevious && changeName != "deleted"
 	detail := fmt.Sprintf("[FIM] %s%s: %s", changeName, map[bool]string{true: " new", false: ""}[isNew], path)
