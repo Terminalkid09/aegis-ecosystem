@@ -80,7 +80,14 @@ for text_file in "$STAGE/DEBIAN/postinst" "$STAGE/DEBIAN/prerm" \
 done
 
 SIZE="$(du -sk "$STAGE" | cut -f1)"
-sed -e "s/__VERSION__/$VERSION/" -e "s/__SIZE__/$SIZE/" \
+DEPENDS="ca-certificates"
+if [ -f "$STAGE/usr/local/lib/aegis-agent/aegis-collector" ]; then
+    # The optional eBPF collector is dynamically linked against libbpf.so.1.
+    DEPENDS="$DEPENDS, libbpf1"
+fi
+# Normalize CRLF from Windows checkouts before dpkg-deb reads the control file.
+sed -e 's/\r$//' -e "s/__VERSION__/$VERSION/" -e "s/__SIZE__/$SIZE/" \
+    -e "s/^Depends: .*/Depends: $DEPENDS/" \
     "$ROOT/aegis-agent/packaging/linux/DEBIAN/control" > "$STAGE/DEBIAN/control"
 
 mkdir -p "$OUT_DIR"
