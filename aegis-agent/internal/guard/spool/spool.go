@@ -26,6 +26,8 @@ import (
 const (
 	DefaultMaxBytes int64 = 50 * 1024 * 1024
 	recordHeader          = 4
+	// AES-GCM uses a 12-byte nonce and a 16-byte authentication tag.
+	minSealedRecord = 12 + 16
 )
 
 var (
@@ -183,10 +185,167 @@ func (s *Spool) readAllLocked() ([][]byte, error) {
 	return out, nil
 }
 
+// ReadFirst decrypts at most limit leading records without loading the rest
+// of the spool into memory. The outbox replays in bounded batches, so a
+// 50 MiB spool no longer becomes a whole-file allocation on every flush.
+// A corrupt record anywhere in the inspected prefix returns ErrCorrupt.
+func (s *Spool) ReadFirst(limit int) ([][]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if limit <= 0 {
+		return nil, nil
+	}
+	f, err := os.Open(s.path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	size := info.Size()
+	block, err := aes.NewCipher(s.key)
+	if err != nil {
+		return nil, err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	minRecord := int64(aead.NonceSize() + aead.Overhead())
+	out := make([][]byte, 0, limit)
+	var offset int64
+	var header [recordHeader]byte
+	for len(out) < limit && offset < size {
+		if size-offset < recordHeader {
+			return nil, ErrCorrupt
+		}
+		if _, err := io.ReadFull(f, header[:]); err != nil {
+			return nil, ErrCorrupt
+		}
+		length := int64(binary.BigEndian.Uint32(header[:]))
+		offset += recordHeader
+		if length < minRecord || offset+length > size {
+			return nil, ErrCorrupt
+		}
+		buf := make([]byte, length)
+		if _, err := io.ReadFull(f, buf); err != nil {
+			return nil, ErrCorrupt
+		}
+		plain, err := aead.Open(nil, buf[:aead.NonceSize()], buf[aead.NonceSize():], nil)
+		if err != nil {
+			return nil, ErrCorrupt
+		}
+		out = append(out, plain)
+		offset += length
+	}
+	return out, nil
+}
+
+// RemovePrefix removes the first count records after they have been delivered
+// or permanently rejected. It streams the remaining encrypted bytes to a temp
+// file and renames it atomically; records appended concurrently stay at the
+// tail and are never lost. A count larger than the file is treated as corrupt.
+func (s *Spool) RemovePrefix(count int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if count <= 0 {
+		return nil
+	}
+	f, err := os.Open(s.path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return err
+	}
+	size := info.Size()
+	var offset int64
+	var header [recordHeader]byte
+	for i := 0; i < count; i++ {
+		if size-offset < recordHeader {
+			_ = f.Close()
+			return ErrCorrupt
+		}
+		if _, err := io.ReadFull(f, header[:]); err != nil {
+			_ = f.Close()
+			return ErrCorrupt
+		}
+		length := int64(binary.BigEndian.Uint32(header[:]))
+		offset += recordHeader
+		if length < minSealedRecord || offset+length > size {
+			_ = f.Close()
+			return ErrCorrupt
+		}
+		offset += length
+		if _, err := f.Seek(offset, io.SeekStart); err != nil {
+			_ = f.Close()
+			return err
+		}
+	}
+	if offset >= size {
+		if err := f.Close(); err != nil {
+			return err
+		}
+		if err := os.Truncate(s.path, 0); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("spool directory: %w", err)
+	}
+	tmp := s.path + ".tmp"
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		_ = f.Close()
+		return fmt.Errorf("spool rewrite: %w", err)
+	}
+	if _, err := io.Copy(out, f); err != nil {
+		_ = out.Close()
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return fmt.Errorf("spool rewrite: %w", err)
+	}
+	if err := out.Sync(); err != nil {
+		_ = out.Close()
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return fmt.Errorf("spool sync: %w", err)
+	}
+	if err := out.Close(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return fmt.Errorf("spool rewrite: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, s.path); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("spool rename: %w", err)
+	}
+	return nil
+}
+
 // Replace rewrites the spool with exactly these records, atomically (temp file
-// + rename). The outbox uses it to drop the records it has just delivered:
-// replaying the head of the spool on every flush delivered the same events
-// forever and never drained a spool larger than one replay batch.
+// + rename). The outbox no longer needs it for replay, but the bounded rewrite
+// helper remains available for callers that already hold the full list.
 func (s *Spool) Replace(records [][]byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -3,6 +3,7 @@ package spool
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -55,6 +56,80 @@ func TestSpoolRejectsMissingSecretAndFull(t *testing.T) {
 	}
 	if err := s.Append(bytes.Repeat([]byte("x"), 30)); !errors.Is(err, ErrFull) {
 		t.Fatalf("expected ErrFull, got %v", err)
+	}
+}
+
+func TestSpoolReadFirstAndRemovePrefix(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.spool")
+	s, err := New(path, "secret", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want [][]byte
+	for i := 0; i < 5; i++ {
+		payload := []byte(fmt.Sprintf(`{"n":%d}`, i))
+		want = append(want, payload)
+		if err := s.Append(payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := s.ReadFirst(2)
+	if err != nil || len(first) != 2 || !bytes.Equal(first[0], want[0]) || !bytes.Equal(first[1], want[1]) {
+		t.Fatalf("ReadFirst(2) = %q err=%v", first, err)
+	}
+	// A record appended after ReadFirst must survive RemovePrefix: replay
+	// works on a snapshot head and must not overwrite concurrent appends.
+	if err := s.Append([]byte(`{"n":"concurrent"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemovePrefix(2); err != nil {
+		t.Fatal(err)
+	}
+	remaining, err := s.ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 4 {
+		t.Fatalf("remaining = %d, want 4 (3 old + concurrent append)", len(remaining))
+	}
+	for i := 0; i < 3; i++ {
+		if !bytes.Equal(remaining[i], want[i+2]) {
+			t.Fatalf("remaining[%d] = %q, want %q", i, remaining[i], want[i+2])
+		}
+	}
+	if string(remaining[3]) != `{"n":"concurrent"}` {
+		t.Fatalf("concurrent append lost: %q", remaining[3])
+	}
+	if err := s.RemovePrefix(4); err != nil {
+		t.Fatal(err)
+	}
+	remaining, err = s.ReadAll()
+	if err != nil || len(remaining) != 0 {
+		t.Fatalf("after removing all: err=%v remaining=%q", err, remaining)
+	}
+}
+
+func TestSpoolRemovePrefixRejectsCorruptOrShortFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.spool")
+	s, err := New(path, "secret", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Append([]byte("one")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemovePrefix(2); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("RemovePrefix past EOF = %v, want ErrCorrupt", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data[:len(data)-2], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReadFirst(1); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("ReadFirst on truncated record = %v, want ErrCorrupt", err)
 	}
 }
 
