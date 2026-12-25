@@ -190,6 +190,9 @@ async def _main() -> dict:
             "commands_per_event": 5,
             "sensor_http_connections": 5, "sensor_ssh_connections": 3,
             "analysis_jobs": 4,
+            "analysis_concurrent_jobs": 4,
+            "file_analysis_max_concurrent": 2,
+            "rate_limit_default_override": "1000000/minute (raised to isolate T1 throughput; 60/min upload limit is covered by unit tests)",
         },
     }
     env_res = IsolatedEnv(prefix="kraken-bench")
@@ -233,6 +236,7 @@ async def _main() -> dict:
             "FILE_ANALYSIS_STORAGE_DIR": str(samples_dir),
             "OBJECT_STORE_BACKEND": "local",
             "FILE_ANALYSIS_ENABLED": "true",
+            "FILE_ANALYSIS_MAX_CONCURRENT": "2",
             "RETENTION_ENABLED": "false",
             "AEGIS_INGEST_ENABLED": "false",
             "RATE_LIMIT_LOGIN": "1000/minute",
@@ -596,6 +600,60 @@ async def _main() -> dict:
                 "max_seconds": max(j["seconds"] for j in job_results),
                 "all_completed_with_expected_triage": all_ok,
                 "sample_sha256": sample_sha,
+            }
+
+            # 6b) Concurrent uploads: 4 parallel requests with worker limit 2.
+            async def concurrent_upload(index: int) -> dict:
+                started = time.perf_counter()
+                upload = await client.post(
+                    "/api/v1/ops/analysis-jobs", headers=auth,
+                    files={"file": (f"calculator-{index}.cpp", sample_bytes, "text/x-c++src")},
+                )
+                if upload.status_code != 202:
+                    return {
+                        "index": index, "status_code": upload.status_code,
+                        "status": "rejected", "ok": False,
+                        "seconds": round(time.perf_counter() - started, 3),
+                        "error": upload.text[:200],
+                    }
+                job_id = upload.json()["job_id"]
+                final = upload.json()
+                deadline = time.perf_counter() + 30.0
+                while time.perf_counter() < deadline and final.get("status") not in ("completed", "failed"):
+                    await asyncio.sleep(0.05)
+                    poll = await client.get(f"/api/v1/ops/analysis-jobs/{job_id}", headers=auth)
+                    final = poll.json()
+                report = final.get("report") or {}
+                triage = report.get("static_triage") or {}
+                ok = (
+                    final.get("status") == "completed"
+                    and final.get("sha256") == sample_sha
+                    and triage.get("status") == "complete"
+                )
+                return {
+                    "index": index, "status_code": upload.status_code,
+                    "job_id": job_id, "status": final.get("status"),
+                    "seconds": round(time.perf_counter() - started, 3), "ok": ok,
+                }
+
+            concurrent_started = time.perf_counter()
+            concurrent_jobs = await asyncio.gather(*(concurrent_upload(i) for i in range(4)))
+            concurrent_wall = time.perf_counter() - concurrent_started
+            concurrent_ok = all(item["ok"] for item in concurrent_jobs)
+            if not concurrent_ok:
+                raise RuntimeError(
+                    f"concurrent analysis upload assertion failed: {concurrent_jobs}"
+                )
+            evidence["analysis_concurrency"] = {
+                "jobs": 4,
+                "max_concurrent": 2,
+                "wall_seconds": round(concurrent_wall, 3),
+                "avg_seconds": round(
+                    sum(j["seconds"] for j in concurrent_jobs) / len(concurrent_jobs), 3
+                ),
+                "max_seconds": max(j["seconds"] for j in concurrent_jobs),
+                "all_ok": concurrent_ok,
+                "results": concurrent_jobs,
             }
 
             # 7) End-state resource/DB/storage/queue metrics.
