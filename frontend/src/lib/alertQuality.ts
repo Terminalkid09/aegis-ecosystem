@@ -96,50 +96,60 @@ export function formatTimestampFull(value: unknown): string {
   return `${date.toLocaleString()} (${offset}) · ISO ${date.toISOString()}`
 }
 
-export function analystDisposition(alert: any): string {
-  const value =
-    alert?.disposition ?? alert?.analyst_disposition ?? alert?.verdict ?? alert?.analyst_verdict
+type LooseRecord = Record<string, unknown>
+
+function asRecord(value: unknown): LooseRecord {
+  return typeof value === 'object' && value !== null ? (value as LooseRecord) : {}
+}
+
+export function analystDisposition(alert: unknown): string {
+  const a = asRecord(alert)
+  const value = a.disposition ?? a.analyst_disposition ?? a.verdict ?? a.analyst_verdict
   if (typeof value === 'string' && value.trim()) return value
   return 'Not classified — contract pending (no disposition field in API)'
 }
 
-export function remediationOutcome(alert: any): string {
+export function remediationOutcome(alert: unknown): string {
+  const a = asRecord(alert)
+  const remediation = asRecord(a.remediation)
   const value =
-    alert?.remediation_outcome ??
-    alert?.verified_outcome ??
-    alert?.remediation?.outcome ??
-    alert?.remediation?.verified_outcome
+    a.remediation_outcome ??
+    a.verified_outcome ??
+    remediation.outcome ??
+    remediation.verified_outcome
   if (typeof value === 'string' && value.trim()) return value
-  if (alert?.process_killed === true) return 'Kill queued (from resolve response, not a verified outcome)'
+  if (a.process_killed === true) return 'Kill queued (from resolve response, not a verified outcome)'
   return 'Not verified — no remediation outcome in API'
 }
 
-export function recommendationInfo(alert: any): string {
-  const value =
-    alert?.recommendation ??
-    alert?.recommended_action ??
-    alert?.remediation?.recommendation
+export function recommendationInfo(alert: unknown): string {
+  const a = asRecord(alert)
+  const remediation = asRecord(a.remediation)
+  const value = a.recommendation ?? a.recommended_action ?? remediation.recommendation
   if (typeof value === 'string' && value.trim()) return value
   return 'Not provided — contract pending (no recommendation field in API)'
 }
 
-export function rawEvidenceInfo(alert: any): string {
+export function rawEvidenceInfo(alert: unknown): string {
+  const a = asRecord(alert)
+  const evidence = asRecord(a.evidence)
   const value =
-    alert?.raw_event_url ??
-    alert?.raw_evidence_url ??
-    alert?.evidence_url ??
-    alert?.raw_event_id ??
-    alert?.evidence?.raw_link ??
-    alert?.evidence?.raw_event_id
+    a.raw_event_url ??
+    a.raw_evidence_url ??
+    a.evidence_url ??
+    a.raw_event_id ??
+    evidence.raw_link ??
+    evidence.raw_event_id
   if (value !== undefined && value !== null && String(value).trim() !== '') {
     return String(value)
   }
   return 'Not linked — contract pending (no raw event link/hash in AlertResponse)'
 }
 
-export function timestampSeparationInfo(alert: any): string {
-  const eventTs = alert?.event_timestamp ?? alert?.event_time ?? alert?.occurred_at
-  const receivedTs = alert?.received_timestamp ?? alert?.received_at ?? alert?.ingested_at
+export function timestampSeparationInfo(alert: unknown): string {
+  const a = asRecord(alert)
+  const eventTs = a.event_timestamp ?? a.event_time ?? a.occurred_at
+  const receivedTs = a.received_timestamp ?? a.received_at ?? a.ingested_at
   if (eventTs && receivedTs) {
     return `Event: ${formatTimestampFull(eventTs)} · Received: ${formatTimestampFull(receivedTs)}`
   }
@@ -148,13 +158,15 @@ export function timestampSeparationInfo(alert: any): string {
   return 'Not separated in API (one timestamp only) — contract pending'
 }
 
-export function correlationInfo(alert: any): string {
+export function correlationInfo(alert: unknown): string {
+  const a = asRecord(alert)
+  const evidence = asRecord(a.evidence)
   const value =
-    alert?.correlation_id ??
-    alert?.dedup_key ??
-    alert?.duplicate_of ??
-    alert?.evidence?.correlation_id ??
-    alert?.evidence?.dedup_key
+    a.correlation_id ??
+    a.dedup_key ??
+    a.duplicate_of ??
+    evidence.correlation_id ??
+    evidence.dedup_key
   if (value !== undefined && value !== null && String(value).trim() !== '') {
     return `Linked to ${String(value)}`
   }
@@ -162,22 +174,22 @@ export function correlationInfo(alert: any): string {
 }
 
 /** Evidence gaps for one alert, from fields the API actually serves. */
-export function missingEvidence(alert: any): string[] {
-  const ev = alert?.evidence && typeof alert.evidence === 'object' ? alert.evidence : {}
-  const proc = ev.process && typeof ev.process === 'object' ? ev.process : {}
+export function missingEvidence(alert: unknown): string[] {
+  const a = asRecord(alert)
+  const ev = asRecord(a.evidence)
+  const proc = asRecord(ev.process)
   const missing: string[] = []
-  const user = proc.user ?? ev.user ?? alert?.user
+  const user = proc.user ?? ev.user ?? a.user
   const cmd = proc.cmdline ?? ev.command_line ?? ev.cmdline
-  const hasNetwork =
-    ev.network || ev.src_ip || ev.dst_ip || ev.ip || alert?.src_ip || alert?.dst_ip
+  const hasNetwork = ev.network || ev.src_ip || ev.dst_ip || ev.ip || a.src_ip || a.dst_ip
   if (!user) missing.push('user not collected')
-  if (!cmd && !alert?.process_name) missing.push('command line not collected')
+  if (!cmd && !a.process_name) missing.push('command line not collected')
   if (!hasNetwork) missing.push('network evidence not collected for this event')
-  if (!alert?.agent_hostname && !alert?.hostname) missing.push('hostname not collected')
+  if (!a.agent_hostname && !a.hostname) missing.push('hostname not collected')
   return missing
 }
 
-export function evidenceQuality(alert: any): { label: string; warning: string | null } {
+export function evidenceQuality(alert: unknown): { label: string; warning: string | null } {
   const missing = missingEvidence(alert)
   if (missing.length === 0) {
     return { label: 'Evidence complete (API fields present)', warning: null }

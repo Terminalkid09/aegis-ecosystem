@@ -189,7 +189,14 @@ export default function DashboardOverview() {
     () => (incidentsData as { items?: unknown[] } | undefined)?.items ?? (Array.isArray(incidentsData) ? incidentsData : []),
     [incidentsData],
   )
-  const degradedCount = (agents as any[]).filter((a: any) => {
+  const degradedCount = (
+    agents as Array<{
+      status?: string
+      quality?: string
+      capabilities?: { sensor_mode?: string | null }
+      provenance?: string | null
+    }>
+  ).filter((a) => {
     if (a.status === 'stale' || a.status === 'offline' || (a.quality && String(a.quality).startsWith('degraded'))) return true
     const health = sensorHealth({
       sensor_mode: a.capabilities?.sensor_mode,
@@ -543,7 +550,7 @@ export default function DashboardOverview() {
                   </tr>
                 </thead>
                 <tbody>
-                  {chartData.slice(-50).map((row: any) => (
+                  {chartData.slice(-50).map((row) => (
                     <tr key={row.time} className="border-t border-[hsl(var(--border))]">
                       <td className="py-1 pr-3 font-mono">{new Date(row.time).toLocaleString()}</td>
                       <td className="py-1 pr-3 font-mono">{typeof row.cpu === 'number' ? `${row.cpu.toFixed(1)}%` : 'not collected'}</td>

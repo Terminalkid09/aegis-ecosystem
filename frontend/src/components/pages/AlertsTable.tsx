@@ -587,7 +587,7 @@ export default function AlertsTable() {
                     <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 pt-3 text-xs">
                       {[
                         ['Alert ID', alert.id],
-                        ['Host', (alert as any).agent_hostname || (alert as any).hostname || 'Unknown (not in API)'],
+                        ['Host', alert.agent_hostname || alert.hostname || 'Unknown (not in API)'],
                         ['Agent ID', alert.agent_id],
                         ['PID', alert.pid ?? 'Not collected'],
                         ['Parent PID', alert.parent_pid ?? 'Not collected'],

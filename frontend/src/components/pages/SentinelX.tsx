@@ -440,7 +440,7 @@ export default function SentinelX() {
                       <div className="flex justify-between items-center bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
                         <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase shrink-0">Open Ports</span>
                         <div className="flex gap-1 flex-wrap justify-end pl-4">
-                          {(osintShodan.ports || []).map((p: any) => (
+                          {(osintShodan.ports || []).map((p: string | number) => (
                             <span key={p} className="px-2 py-0.5 bg-cyan-500/10 text-cyan-400 rounded text-[10px] font-mono font-bold border border-cyan-500/20">{p}</span>
                           ))}
                           {!(osintShodan.ports?.length) && <span className="text-xs text-[hsl(var(--muted-foreground))] italic">No ports reported</span>}
