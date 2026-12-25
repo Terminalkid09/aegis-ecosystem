@@ -117,11 +117,11 @@ sconosciuta.
   non chiude l'alert; `failed` resta bloccante.
 - Le azioni non supportate restano `unsupported` senza invio comandi.
 
-## 4. Proposta API additiva per Ember (nessuna modifica al contratto mentre Ember consuma)
+## 4. Proposta API additiva recepita nel contratto
 
-`docs/API_CONTRACTS_5.0.md` non e' stato modificato in questo commit. Le
-seguenti aggiunte sono retrocompatibili e sono pronte per l'amendment C1
-concordato con Ember:
+`docs/API_CONTRACTS_5.0.md` §3.3 e' ora allineato a questo documento
+(modifica solo documentale, nessun cambiamento di comportamento API). Le
+seguenti aggiunte restano retrocompatibili per l'integrazione Ember:
 
 ### 4.1 Endpoint e payload
 
@@ -209,8 +209,23 @@ idempotenza, audit di richiesta/decisione/risultato, esito `queued` che non
 chiude l'alert.
 
 Non eseguiti in questa fase: remediation reale su host, deploy, test
-distruttivi. La suite completa Brain non e' stata rilanciata in questa
-sessione.
+distruttivi.
+
+Dopo il fix di sicurezza ACK/idempotenza (vedi §7) e l'allineamento del
+contratto:
+- suite Brain completa (`pytest tests -q --no-cov -rs`, DB/Redis disposable,
+  `REQUIRE_INTEGRATION=1`): **1194 passed, 8 skipped, 24 warnings** in
+  139.47s. Gli 8 skip sono i 4 `yara-python` e i 4 `dnsmasq`; nessun FAIL.
+- test mirati gate (`test_approval_gate.py`,
+  `integration/test_approval_gate_api.py`, `test_alert_resolve_truth.py`,
+  `test_remediation_truth.py`): **58 passed**.
+- `alembic upgrade head` -> `downgrade 0033` -> `upgrade head` su DB
+  disposable: `0034 (head)`.
+- `ruff check` sui file Python modificati: `All checks passed!`.
+- I 4 test yara erano passati in una venv isolata Python 3.13 con
+  `yara-python 4.5.4` nella fase precedente; in questa suite restano SKIP
+  perche' la venv principale 3.15 non ha il pacchetto. I 4 test dnsmasq
+  restano SKIP: nessun binario disponibile e nessun servizio installato.
 
 Verifica migrazione (DB disposable `aegis_mig`): `alembic upgrade head` fino a
 `0034 (head)`, `downgrade 0033`, nuovo `upgrade head`: tutti riusciti.
@@ -236,5 +251,57 @@ Test yara-python/dnsmasq in questa fase:
   senza approvazione.
 - Non esiste un endpoint per modificare `actions[].autonomy` di un playbook
   esistente; e' necessario crearne uno nuovo o una modifica dati autorizzata.
-- Restano aperti: corpus operativo anti-FP, OSINT live, scala/soak, 8 test
-  skipped (`yara-python` 4, `dnsmasq` 4). GA non dichiarata.
+- Restano aperti e non chiusi da questa sessione: corpus operativo anti-FP
+  (serve corpus operatore autorizzato; il corpus esterno reale non supera il
+  gate recall), OSINT live (servono credenziali/quota autorizzate), scala/soak
+  (serve soak 7 giorni e ambiente dedicato), esecuzione reale/multi-worker
+  (servono host/agenti reali e scenario multi-worker), 4 test dnsmasq
+  (`dnsmasq` non installato e non installabile come servizio di sistema).
+  GA non dichiarata.
+
+## 7. Audit sicurezza dei percorsi di esecuzione (2026-12-25)
+
+Verifica mirata di trigger automatici, chiamate manuali, retry/idempotenza,
+approvazioni, azioni sconosciute/non reversibili, ruoli e ACK.
+
+Percorsi verificati:
+- Trigger automatici: solo `telemetry_service._finalize_created_alerts` e
+  `siem_pipeline.run_playbooks_for_alerts` chiamano
+  `check_and_execute_playbooks`; entrambi passano dal gate. Il dry-run e' solo
+  manuale (`analyst`/`admin`) e non esegue azioni.
+- Playbook: non esiste un endpoint di esecuzione manuale; create/update/dry-run
+  richiedono `analyst`/`admin`; create rifiuta `auto` su azioni non eleggibili
+  con `422`; le azioni esistenti restano `recommended`.
+- Idempotenza/retry: chiave Redis `playbook:exec:<playbook>:<alert>` fail-closed
+  se Redis non risponde; cooldown non amplia l'autonomia; decisioni ripetute
+  sono idempotenti; decisione opposta -> `409`.
+- Approvazioni: endpoint e servizio controllano il ruolo; azione sconosciuta
+  richiede `admin`; il controllo ruolo ora precede anche il ritorno
+  idempotente (prima un analyst che ripeteva una decisione admin-only poteva
+  ricevere `200` senza cambiare stato).
+- Auto-remediation regola: solo `kill_process` e' supportato e crea
+  `pending_approval`; approvazione accoda solo dopo decisione `analyst`/`admin`;
+  ruolo controllato prima dell'idempotenza anche qui; azione sconosciuta ->
+  `unsupported` e mai auto.
+- ACK: corretto un difetto reale. Il fallback per `alert_id` poteva
+  selezionare una remediation `pending_approval`/`rejected` e marcare `ok`
+  anche senza comando accodato, oppure una remediation di azione diversa dal
+  comando. Ora il fallback seleziona solo righe con comando accodato, dello
+  stesso tipo di comando; un comando sconosciuto non aggiorna nulla. Anche la
+  mappa `delivery_id` non sovrascrive stati non eseguibili.
+- Resolve/incidenti: `queued`, `pending_approval`, `rejected`, `failed`
+  restano bloccanti; solo `ok|success|verified` sbloccano.
+- Policy/SentinelX: gia' coperti (draft -> approvazione -> apply; nessun
+  auto-apply).
+
+Test di regressione aggiunti: ruolo richiesto su decisione playbook/regola
+ripetuta; ACK che non verifica `pending_approval`/`rejected` via API e resolve
+che resta `409`; selettore ACK che ignora stati non eseguibili e azioni
+diverse.
+
+Residuo fuori dal gate playbook/remediation: `POST /api/v1/telemetry/agents/{id}/isolate`
+resta un controllo manuale diretto per `responder`/`analyst`/`admin`, con audit
+`agent_isolate`, senza flusso di approvazione separato. Non e' stato cambiato
+per non rompere il contratto UI in integrazione; se il prodotto vuole
+approvazione anche per l'isolamento manuale serve un handoff Ember dedicato.
+Nessun percorso playbook/remediation aggira il gate dopo questi fix.

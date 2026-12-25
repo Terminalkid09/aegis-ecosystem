@@ -178,6 +178,9 @@ in `ACTION_RISK` / `POST /api/v1/soar/playbooks/{id}/dry-run`).
 
 Stati e significato:
 
+- `pending_approval`: richiesta creata dal gate di autonomia, nessun comando
+  accodato; attende una decisione esplicita `analyst`/`admin`.
+- `rejected`: richiesta rifiutata, nessun comando accodato; resta bloccante.
 - `queued`: comando accodato, **non** eseguito ne' verificato.
 - `ok | success | verified`: esito positivo verificato (ACK agente o 2xx
   webhook); e' l'unico insieme che sblocca il resolve.
@@ -199,9 +202,14 @@ Garanzie implementate:
 - Webhook: `verified` solo per risposta HTTP 2xx; errori/timeout -> `failed`.
 - Auto-remediation (`redis_consumer`): azione sconosciuta -> `unsupported`
   senza inviare comandi; enqueue fallito -> `failed`; enqueue riuscito ->
-  `queued` con binding del `delivery_id`; audit `auto_remediation`.
-- Playbook: `PlaybookExecution.status` (`failed`/`completed`/`dry_run`) e
-  righe remediation riflettono l'esito reale dell'accodamento.
+  `queued` con binding del `delivery_id`; audit `auto_remediation`. Per
+  `kill_process` (high, non reversibile) l'opt-in della regola produce solo
+  `pending_approval`; il comando `KILL_PROCESS` parte solo dopo approvazione
+  esplicita `analyst`/`admin`.
+- Playbook: `PlaybookExecution.status` (`pending_approval`/`rejected`/
+  `running`/`completed`/`failed`/`dry_run`) e righe remediation riflettono
+  l'esito reale dell'accodamento; `completed` dell'execution non significa
+  remediation verificata e non sblocca il resolve.
 
 ### 3.1 ACK agente — `POST /api/v1/telemetry/commands/ack`
 
@@ -228,6 +236,9 @@ Request:
 - Fallback per agenti senza `delivery_id` noto: cerca le remediation
   dell'`alert_id` limitate all'agente autenticato e sceglie quella coerente
   con il comando (`_ACK_COMMAND_ACTIONS`), preferendo le non ancora verificate.
+  Non aggiorna righe `pending_approval`, `rejected`, `unsupported` o
+  `blocked`, ne' righe di azione diversa dal comando; un comando non mappato
+  non modifica remediation.
 - Audit `remediation_ack` con `previous_status`, `status`, `delivery_id`,
   `matched_by` (`delivery_id` | `alert_agent_heuristic`), `remediation_id`,
   `command`, `agent_id`.
@@ -247,10 +258,98 @@ lista di `{id, alert_id, action, target, status, executed_at, details}`.
 `GET /api/v1/telemetry/alerts/{id}` restituisce le stesse righe in
 `remediations[]`.
 
-Rischio residuo dichiarato (decisione di prodotto, non cambiata qui): i
-playbook attivi possono accodare azioni `high`/`critical` senza un gate di
-approvazione per-azione; esistono metadati di rischio e dry-run, ma
-l'approvazione obbligatoria per azione non e' implementata.
+### 3.3 Gate di autonomia e approvazione
+
+Decisione di prodotto recepita: nessuna auto-esecuzione di default;
+auto-esecuzione solo con opt-in esplicito per azioni circoscritte e
+reversibili; approvazione esplicita e auditabile per azioni ad alto impatto;
+alert risolto solo dopo verifica dell'esito. Dettagli e prove in
+`docs/benchmarks/5.0/brain-autonomy-approval-gate.md`.
+
+Classificazione (`evaluate_action_autonomy`):
+
+- `autonomy="recommended"` (default) -> `decision="require_approval"`,
+  `reason="default_recommended"`; nessuna esecuzione automatica.
+- `autonomy="auto"` -> `decision="allow_auto"` solo se l'azione e' nel
+  catalogo `ACTION_RISK`, ha rischio `low`/`medium` e `reversible=true`.
+- `autonomy="auto"` su azione `high`/`critical`, non reversibile o sconosciuta
+  -> `decision="require_approval"`, `reason="action_not_auto_eligible"`
+  (fail-closed).
+- Azione sconosciuta -> rischio `critical`, `approver="admin"`,
+  `reversible=false`, mai auto. Valore `autonomy` non valido o corrotto ->
+  trattato come `recommended`.
+- Auto ammesse solo con opt-in: `webhook`, `verify`, `collect_ioc`,
+  `deisolate_host`, `release_host`, `quarantine_binary`, `dns_sinkhole`,
+  `block_ip_temporal`, `update_agent`. Richiedono sempre approvazione:
+  `kill_process`, `kill_process_tree`, `remove_persistence`, `block_ip`,
+  `isolate_host`, `eradicate` e ogni azione sconosciuta.
+
+Playbook:
+
+- `POST /api/v1/soar/playbooks` accetta `actions[].autonomy` opzionale
+  (`recommended` di default); `auto` su azione non eleggibile -> `422`.
+  Le azioni esistenti e i client che non inviano il campo restano
+  `recommended`.
+- `GET /api/v1/soar/playbooks` aggiunge per ogni azione `autonomy, risk,
+  reversible, approver, auto_eligible` (additivo).
+- `GET /api/v1/soar/playbook-executions` aggiunge `triggered_by` e `approval`
+  (additivo); `approval` e' `null` se non gestita dal gate.
+- Trigger automatico o chiamata manuale: se tutte le azioni
+  sono `allow_auto`, esegue una sola volta (idempotenza Redis per
+  playbook+alert) e registra `playbook_action_result` con decisione
+  `auto_opt_in`. Se almeno un'azione richiede approvazione, non esegue nulla:
+  crea `status="pending_approval"` con `approval={decision:"pending",
+  required_approver, requested_by, requested_at}` e `result.actions` con i
+  metadati, e registra audit `playbook_approval` (`event=requested`).
+- `POST /api/v1/soar/playbooks/{playbook_id}/dry-run` resta senza effetti e
+  non esegue azioni.
+
+`POST /api/v1/soar/playbook-executions/{execution_id}/approval`:
+
+- Auth: `analyst` o `admin`; solo `admin` se almeno un'azione richiede
+  `approver="admin"` (inclusa ogni azione sconosciuta). `viewer`, `user`,
+  `auditor`, `responder` -> `403`.
+- Body: `{"decision":"approved"|"rejected","reason":"..."}` (`reason`
+  opzionale, max 500).
+- Errori: `403` ruolo non autorizzato; `404` execution assente; `409` stato
+  non `pending_approval` o decisione opposta a una gia' registrata; `422`
+  decisione non valida.
+- `200`: execution con `id, playbook_id, alert_id, triggered_by, status,
+  approval, result, started_at, completed_at`.
+- Transizioni: `pending_approval` + `rejected` -> `rejected`; `approved` ->
+  `running` -> `completed|failed`; nessuna esecuzione parte prima della
+  decisione. Idempotenza: stessa decisione ripetuta -> `200` senza nuova
+  esecuzione, comando o audit; decisione opposta dopo una decisione -> `409`.
+- Audit `playbook_approval` (`event=decided`, `decision`, `actor`,
+  `reason`, `playbook_id`, `alert_id`, `actions[]`) e
+  `playbook_action_result` (`decision=approved`, `actor`, `status`,
+  `results[]{action_type,target,risk,reversible,status,command,delivery_id}`).
+
+`POST /api/v1/telemetry/remediations/{remediation_id}/approval`:
+
+- Stessa auth, body, errori (`403`/`404`/`409`/`422`) e idempotenza.
+- `200`: remediation (`id, alert_id, action, target, status, executed_at,
+  details`). Da `pending_approval`: `rejected` -> `rejected`; `approved` ->
+  accoda il comando e porta a `queued` (o `failed` se la coda non e'
+  disponibile). Solo `queued` o successivo ACK verificato cambia lo stato;
+  `queued` non e' verificato e non sblocca il resolve.
+- Audit `auto_remediation_approval` (`resource="alert"`,
+  `resource_id=<alert_id>`, `decision`, `actor`, `reason`,
+  `remediation_id`, `action`, `target`, `risk`, `reversible`,
+  `required_approver`, `result_status`, `delivery_id`).
+- Lettura: `GET /api/v1/telemetry/remediations` e
+  `GET /api/v1/telemetry/alerts/{id}` espongono gli stessi campi, inclusi gli
+  stati `pending_approval` e `rejected`.
+
+Audit filtrabile con `GET /api/v1/audit/logs?action=playbook_approval` (o
+`playbook_action_result`, `auto_remediation_approval`); il filtro per
+`resource_id` resta lato client perche' l'endpoint audit non lo supporta.
+
+Resolve: invariato. `resolved=true` risponde `409` con
+`outcome=refused_unverified_remediation` finche' esiste una remediation non
+verificata (`pending_approval`, `rejected`, `queued`, `failed`, `timeout`,
+`rollback`, ...). Solo `ok|success|verified` sblocca; `queued` e `completed`
+dell'execution non chiudono l'alert.
 
 ## 4. SIEM e ingest
 
