@@ -238,6 +238,32 @@ listed as `disabled`. Prometheus gauges: `kraken_sensor_listener_up`,
 `docs/KRAKEN_SENSOR_TELEMETRY.md` for measured fields, tests and open K3 items
 (RDP live, high-interaction timeline, secret redaction).
 
+## 5.0 operational scripts and evidence
+
+Scripts that use isolated Docker resources (unique `kraken-*` token,
+dedicated network/volume/loopback ports, cleanup verified) or local gates:
+
+- `scripts/k2_real_integration.py` — PostgreSQL 16 + Redis 7 reali:
+  migrazioni 0001→0009 e rollback, retention K2, blacklist/refresh/SSO;
+- `scripts/k6_backup_restore_drill.py` — drill backup GPG (DB + config +
+  storage) e restore con verifica conteggi/oggetti/config/health;
+- `scripts/benchmark_kraken.py` — benchmark Kraken-on con sensori SSH/HTTP
+  reali e job di analisi C++;
+- `scripts/k5_browser_smoke.py` — browser smoke Edge headless su Kraken
+  standalone isolato (dashboard, timeline, report, telemetry, viewer 403);
+- `scripts/ci_check.sh`, `scripts/secret_scan.py`, `scripts/generate_sbom.py`
+  — gate locali, secret scan e SBOM CycloneDX;
+- `scripts/backup.sh` / `scripts/restore.sh` — backup cifrato AES256 con
+  supporto `BACKUP_DB_CONTAINER`/`RESTORE_DB_CONTAINER` e restore anche di
+  configurazione e storage esterno (`--files`).
+
+Documenti: `docs/KRAKEN_REAL_INTEGRATION.md`, `docs/KRAKEN_BENCHMARK.md`,
+`docs/KRAKEN_BACKUP_RESTORE.md`, `docs/KRAKEN_RUNBOOK.md`,
+`docs/KRAKEN_VM_RUNTIME.md`, `docs/KRAKEN_CI_RELEASE.md`,
+`docs/KRAKEN_STATIC_TRIAGE.md`, `docs/KRAKEN_SENSOR_TELEMETRY.md`.
+Kraken non è GA-ready: i gate aperti sono elencati in
+`docs/KRAKEN_CLAIM_MATRIX.md`.
+
 ## Sandbox
 
 Sandboxes are created by the broker, not by the web process:
