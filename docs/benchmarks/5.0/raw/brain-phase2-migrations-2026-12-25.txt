@@ -1,0 +1,76 @@
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial_schema, initial schema
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial_schema -> 0002_discovery_center, discovery center and reputation
+INFO  [alembic.runtime.migration] Running upgrade 0002_discovery_center -> 0003_discovery_agent_status, add is_demo, vendor, sensor status, threat_reports
+INFO  [alembic.runtime.migration] Running upgrade 0003_discovery_agent_status -> 0004, add mitre fields to alerts, add audit_log, playbook, syslog tables
+INFO  [alembic.runtime.migration] Running upgrade 0004 -> 0005, add mitre_tactic_id column to custom_rules
+INFO  [alembic.runtime.migration] Running upgrade 0005 -> 0006, add parent_pid, parent_process_name, thread_count, network_connections to alerts
+INFO  [alembic.runtime.migration] Running upgrade 0006 -> 0007_modern_deploy_total, modern deploy jobs + enroll tokens + aegis total
+INFO  [alembic.runtime.migration] Running upgrade 0007_modern_deploy_total -> 0008_edr_hardening, EDR hardening: agent version/capabilities for OTA + fleet management.
+INFO  [alembic.runtime.migration] Running upgrade 0008_edr_hardening -> 0009_agent_isolated, Track host isolation state (contain/release) on agents.
+INFO  [alembic.runtime.migration] Running upgrade 0009_agent_isolated -> 0010_incidents, SOC incidents — group alerts, triage status, assignee, timeline.
+INFO  [alembic.runtime.migration] Running upgrade 0010_incidents -> 0011_revoked_certs, revoked_certs per audit e idempotenza post-reboot
+INFO  [alembic.runtime.migration] Running upgrade 0011_revoked_certs -> 0012_audit_is_test, Revision ID: 0012_audit_is_test
+Revises: 0011_revoked_certs
+Create Date: 2026-09-12
+INFO  [alembic.runtime.migration] Running upgrade 0012_audit_is_test -> 0013_siem_ingest, SIEM ingest: event store (RANGE partitioned by month) + log sources
+INFO  [alembic.runtime.migration] Running upgrade 0013_siem_ingest -> 0014_integration_settings, Integrations settings: chiavi provider cifrate in DB (override da UI)
+INFO  [alembic.runtime.migration] Running upgrade 0014_integration_settings -> 0015_yara_rules, YARA rules gestite dal SOC
+INFO  [alembic.runtime.migration] Running upgrade 0015_yara_rules -> 0016_app_settings, app_settings: impostazioni di deployment non segrete, editabili da UI
+INFO  [alembic.runtime.migration] Running upgrade 0016_app_settings -> 0017_enroll_token_install_config, Allow one enrollment token to install both agents with connection config.
+INFO  [alembic.runtime.migration] Running upgrade 0017_enroll_token_install_config -> 0018_remember_devices, Tabella remember_devices: token "Mantieni l'accesso" per dispositivo.
+INFO  [alembic.runtime.migration] Running upgrade 0018_remember_devices -> 0019_alert_evidence, Alert evidence: contesto strutturato per il triage.
+INFO  [alembic.runtime.migration] Running upgrade 0019_alert_evidence -> 0020_api_key_scopes, API keys per source: name, source, revocation and last use.
+INFO  [alembic.runtime.migration] Running upgrade 0020_api_key_scopes -> 0021_deception_sessions, Deception session aggregate for Kraken events.
+INFO  [alembic.runtime.migration] Running upgrade 0021_deception_sessions -> 0022, governed suppressions with mandatory TTL
+INFO  [alembic.runtime.migration] Running upgrade 0022 -> 0023, OIDC identity binding for users
+INFO  [alembic.runtime.migration] Running upgrade 0023 -> 0024, signed YARA feeds and rule provenance
+INFO  [alembic.runtime.migration] Running upgrade 0024 -> 0025_user_token_version, user token version
+INFO  [alembic.runtime.migration] Running upgrade 0025_user_token_version -> 0026, Drop the per-sensor status columns from the host inventory.
+INFO  [alembic.runtime.migration] Running upgrade 0026 -> 0027, Add flow_records: NETWORK_FLOW observations (WS-R producer, WS-NF collector).
+INFO  [alembic.runtime.migration] Running upgrade 0027 -> 0028, Add WS-N network policy tables (rules, device status, transitions, captures).
+INFO  [alembic.runtime.migration] Running upgrade 0028 -> 0029, Add WS-H honeytoken registry and incident/proposal tables.
+INFO  [alembic.runtime.migration] Running upgrade 0029 -> 0030, Add honeytoken mode (defense/lab).
+INFO  [alembic.runtime.migration] Running upgrade 0030 -> 0031, Add one-time setup tokens for first-run administrator creation.
+INFO  [alembic.runtime.migration] Running upgrade 0031 -> 0032, Store AI chat context citations and scope summary on assistant messages.
+INFO  [alembic.runtime.migration] Running upgrade 0032 -> 0033, agent re-point requests (signed REPOINT_BRAIN workflow)
+
+--- alembic downgrade base ---
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade 0033 -> 0032, agent re-point requests (signed REPOINT_BRAIN workflow)
+INFO  [alembic.runtime.migration] Running downgrade 0032 -> 0031, Store AI chat context citations and scope summary on assistant messages.
+INFO  [alembic.runtime.migration] Running downgrade 0031 -> 0030, Add one-time setup tokens for first-run administrator creation.
+INFO  [alembic.runtime.migration] Running downgrade 0030 -> 0029, Add honeytoken mode (defense/lab).
+INFO  [alembic.runtime.migration] Running downgrade 0029 -> 0028, Add WS-H honeytoken registry and incident/proposal tables.
+INFO  [alembic.runtime.migration] Running downgrade 0028 -> 0027, Add WS-N network policy tables (rules, device status, transitions, captures).
+INFO  [alembic.runtime.migration] Running downgrade 0027 -> 0026, Add flow_records: NETWORK_FLOW observations (WS-R producer, WS-NF collector).
+INFO  [alembic.runtime.migration] Running downgrade 0026 -> 0025_user_token_version, Drop the per-sensor status columns from the host inventory.
+INFO  [alembic.runtime.migration] Running downgrade 0025_user_token_version -> 0024, user token version
+INFO  [alembic.runtime.migration] Running downgrade 0024 -> 0023, signed YARA feeds and rule provenance
+INFO  [alembic.runtime.migration] Running downgrade 0023 -> 0022, OIDC identity binding for users
+INFO  [alembic.runtime.migration] Running downgrade 0022 -> 0021_deception_sessions, governed suppressions with mandatory TTL
+INFO  [alembic.runtime.migration] Running downgrade 0021_deception_sessions -> 0020_api_key_scopes, Deception session aggregate for Kraken events.
+INFO  [alembic.runtime.migration] Running downgrade 0020_api_key_scopes -> 0019_alert_evidence, API keys per source: name, source, revocation and last use.
+INFO  [alembic.runtime.migration] Running downgrade 0019_alert_evidence -> 0018_remember_devices, Alert evidence: contesto strutturato per il triage.
+INFO  [alembic.runtime.migration] Running downgrade 0018_remember_devices -> 0017_enroll_token_install_config, Tabella remember_devices: token "Mantieni l'accesso" per dispositivo.
+INFO  [alembic.runtime.migration] Running downgrade 0017_enroll_token_install_config -> 0016_app_settings, Allow one enrollment token to install both agents with connection config.
+INFO  [alembic.runtime.migration] Running downgrade 0016_app_settings -> 0015_yara_rules, app_settings: impostazioni di deployment non segrete, editabili da UI
+INFO  [alembic.runtime.migration] Running downgrade 0015_yara_rules -> 0014_integration_settings, YARA rules gestite dal SOC
+INFO  [alembic.runtime.migration] Running downgrade 0014_integration_settings -> 0013_siem_ingest, Integrations settings: chiavi provider cifrate in DB (override da UI)
+INFO  [alembic.runtime.migration] Running downgrade 0013_siem_ingest -> 0012_audit_is_test, SIEM ingest: event store (RANGE partitioned by month) + log sources
+INFO  [alembic.runtime.migration] Running downgrade 0012_audit_is_test -> 0011_revoked_certs, Revision ID: 0012_audit_is_test
+Revises: 0011_revoked_certs
+Create Date: 2026-09-12
+INFO  [alembic.runtime.migration] Running downgrade 0011_revoked_certs -> 0010_incidents, revoked_certs per audit e idempotenza post-reboot
+INFO  [alembic.runtime.migration] Running downgrade 0010_incidents -> 0009_agent_isolated, SOC incidents — group alerts, triage status, assignee, timeline.
+INFO  [alembic.runtime.migration] Running downgrade 0009_agent_isolated -> 0008_edr_hardening, Track host isolation state (contain/release) on agents.
+INFO  [alembic.runtime.migration] Running downgrade 0008_edr_hardening -> 0007_modern_deploy_total, EDR hardening: agent version/capabilities for OTA + fleet management.
+INFO  [alembic.runtime.migration] Running downgrade 0007_modern_deploy_total -> 0006, modern deploy jobs + enroll tokens + aegis total
+INFO  [alembic.runtime.migration] Running downgrade 0006 -> 0005, add parent_pid, parent_process_name, thread_count, network_connections to alerts
+INFO  [alembic.runtime.migration] Running downgrade 0005 -> 0004, add mitre_tactic_id column to custom_rules
+INFO  [alembic.runtime.migration] Running downgrade 0004 -> 0003_discovery_agent_status, add mitre fields to alerts, add audit_log, playbook, syslog tables
+INFO  [alembic.runtime.migration] Running downgrade 0003_discovery_agent_status -> 0002_discovery_center, add is_demo, vendor, sensor status, threat_reports
+INFO  [alembic.runtime.migration] Running downgrade 0002_discovery_center -> 0001_initial_schema, discovery center and reputation
+INFO  [alembic.runtime.migration] Running downgrade 0001_initial_schema -> , initial schema
