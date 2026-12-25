@@ -1,7 +1,9 @@
 package kernel
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -75,6 +77,12 @@ func ParseAuditRecord(lines []string) (map[string]any, error) {
 	if serial == "" {
 		eventID = fmt.Sprintf("audit-%d-%d", pid, time.Now().UnixNano())
 	}
+	quality := "full"
+	if strings.TrimSpace(exe) == "" {
+		// The executable path is part of the process identity; an event without
+		// it must not claim full quality just because comm could be recovered.
+		quality = "degraded:missing-exe"
+	}
 	event := map[string]any{
 		"schema_version": 2,
 		"event_id":       eventID,
@@ -85,7 +93,7 @@ func ParseAuditRecord(lines []string) (map[string]any, error) {
 		"filename":       exe,
 		"event_type":     "PROCESS_CREATED",
 		"provenance":     "auditd",
-		"quality":        "full",
+		"quality":        quality,
 	}
 	if tsNS > 0 {
 		event["ts_wall_ns"] = tsNS
@@ -106,19 +114,24 @@ func parseAuditKV(line string) map[string]string {
 type AuditdTailer struct {
 	Path   string
 	offset int64
+	info   os.FileInfo
 }
 
 func NewAuditdTailer(path string) *AuditdTailer {
 	return &AuditdTailer{Path: path}
 }
 
-// Poll reads at most 1 MiB and returns only successful exec records. It
-// tolerates rotation by restarting from the beginning.
+// Poll reads at most 1 MiB and returns only successful exec records. Only
+// newline-terminated records are consumed: a partial trailing line stays
+// unread so the next poll can assemble it instead of losing the record. A
+// replaced file (new inode) is detected with SameFile and read from the start,
+// even when the new file is not smaller than the old offset.
 func (t *AuditdTailer) Poll() []map[string]any {
 	events := make([]map[string]any, 0)
 	file, err := os.Open(t.Path)
 	if err != nil {
 		t.offset = 0
+		t.info = nil
 		return events
 	}
 	defer file.Close()
@@ -126,18 +139,41 @@ func (t *AuditdTailer) Poll() []map[string]any {
 	if err != nil {
 		return events
 	}
+	if t.info != nil && !os.SameFile(t.info, info) {
+		t.offset = 0
+	}
 	if info.Size() < t.offset {
 		t.offset = 0
 	}
+	t.info = info
 	if _, err := file.Seek(t.offset, 0); err != nil {
 		t.offset = 0
+		t.info = nil
 		return events
 	}
 	buffer := make([]byte, 1<<20)
-	n, _ := file.Read(buffer)
-	t.offset += int64(n)
-	chunk := string(buffer[:n])
-	records := groupAuditRecords(strings.Split(chunk, "\n"))
+	n, readErr := io.ReadFull(file, buffer)
+	if readErr != nil && readErr != io.EOF && readErr != io.ErrUnexpectedEOF {
+		return events
+	}
+	if n == 0 {
+		return events
+	}
+	chunk := buffer[:n]
+	cut := bytes.LastIndexByte(chunk, '\n')
+	if cut < 0 {
+		if n < len(buffer) {
+			// The only bytes available are an incomplete record. Do not move the
+			// offset: a later poll sees the complete line.
+			return events
+		}
+		// A single record longer than the poll window would block the tailer
+		// forever; skip this window so the next record can be reached.
+		t.offset += int64(n)
+		return events
+	}
+	t.offset += int64(cut + 1)
+	records := groupAuditRecords(strings.Split(string(chunk[:cut+1]), "\n"))
 	for _, record := range records {
 		event, err := ParseAuditRecord(record)
 		if err == nil && event != nil {
