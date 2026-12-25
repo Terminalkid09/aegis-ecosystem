@@ -263,6 +263,34 @@ address. Do not trust GeoIP or source attribution from those deployments;
 run the sensor on a Linux host or preserve the real source address with Linux
 DNAT before using attribution in a real lab.
 
+## Roles, permissions and SSO governance (K1)
+
+Kraken is single-tenant. Roles are `viewer`, `analyst` and `admin`; the API
+enforces the matrix in `app/core/rbac.py` (full table in
+`docs/KRAKEN_RBAC.md`). `is_admin` stays as a compatibility flag and is kept
+in sync with `role`.
+
+- `viewer` reads operational status and inventory only.
+- `analyst` reads deployment data (events, reports, jobs, samples, lab
+  evidence, exports) and can validate a lab topology without side effects.
+- `admin` performs every mutation, manages users and reads the audit trail.
+
+Admin endpoints: `GET/PATCH /api/v1/auth/users[/{username}]` and
+`GET /api/v1/ops/audit`. A role or active-state change increments
+`token_version`, so existing tokens stop working immediately. The last active
+admin cannot be demoted or disabled (409). A failed parent of 403/404/422
+writes no audit row.
+
+SSO: the assertion is single-use (`jti`), and `iss`, `aud`, signature and
+expiry are verified. A new `aegis:<username>` account starts as `viewer`; the
+Brain `admin` claim does not promote it. A Kraken admin promotes the user
+explicitly and the change is audited. `KRAKEN_SSO_TRUST_ADMIN_CLAIM=true`
+opts into the legacy claim-driven role sync (audited); default is `false`.
+
+Audit: sensitive mutations and auth events write one `audit_logs` row in the
+same transaction. Sensitive keys in the detail are redacted; the raw sensor
+key, container command text and plugin config values are never stored.
+
 ## Security notes
 
 - Secrets are required; the app refuses placeholders and weak values.

@@ -10,9 +10,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.endpoints.deps import get_current_admin, get_current_user
+from app.api.v1.endpoints.deps import require_permission
+from app.core.rbac import role_of
 from app.db.session import get_db
 from app.models.models import LabRun
+from app.services.audit import record_audit
 from app.services.lab_bridge import persist_lab_events
 from app.services.lab_runtime import LabError, lab_runtime
 from app.services.lab_topology import (
@@ -34,7 +36,7 @@ class LabStartRequest(BaseModel):
 
 
 @router.get("/templates")
-async def lab_templates(_user=Depends(get_current_user)):
+async def lab_templates(_user=Depends(require_permission("ops:read"))):
     return {
         "templates": list_templates(),
         "limits": {
@@ -55,7 +57,7 @@ async def lab_templates(_user=Depends(get_current_user)):
 
 
 @router.get("/templates/{name}")
-async def lab_template_detail(name: str, _user=Depends(get_current_user)):
+async def lab_template_detail(name: str, _user=Depends(require_permission("ops:read"))):
     try:
         topology = load_template(name)
     except TopologyError as exc:
@@ -64,7 +66,7 @@ async def lab_template_detail(name: str, _user=Depends(get_current_user)):
 
 
 @router.post("/validate")
-async def lab_validate(payload: dict[str, Any], _user=Depends(get_current_user)):
+async def lab_validate(payload: dict[str, Any], _user=Depends(require_permission("lab:validate"))):
     try:
         topology = validate_topology_data(payload, where="topology")
     except TopologyError as exc:
@@ -77,7 +79,7 @@ async def lab_validate(payload: dict[str, Any], _user=Depends(get_current_user))
 
 
 @router.get("/status")
-async def lab_status(_user=Depends(get_current_user)):
+async def lab_status(_user=Depends(require_permission("ops:read"))):
     return lab_runtime.status()
 
 
@@ -85,7 +87,7 @@ async def lab_status(_user=Depends(get_current_user)):
 async def lab_start(
     payload: LabStartRequest,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(get_current_admin),
+    admin=Depends(require_permission("lab:control")),
 ):
     if payload.save_topology:
         raise HTTPException(
@@ -126,6 +128,15 @@ async def lab_start(
         },
     )
     db.add(run)
+    await record_audit(
+        db, actor=admin.username, actor_role=role_of(admin), action="lab.start",
+        target_type="lab_run", target_id=status["run_id"],
+        detail={
+            "template": template_name or "",
+            "hosts": len(topology.hosts),
+            "listeners": topology.listener_count,
+        },
+    )
     try:
         await db.commit()
     except Exception:
@@ -138,7 +149,7 @@ async def lab_start(
 @router.post("/stop")
 async def lab_stop(
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(get_current_admin),
+    admin=Depends(require_permission("lab:control")),
 ):
     was_running = lab_runtime.running
     run_id = lab_runtime.run_id
@@ -172,14 +183,23 @@ async def lab_stop(
                 "events": len(lab_runtime.events()),
                 "ingest": ingest,
             }
-            await db.commit()
+    await record_audit(
+        db, actor=admin.username, actor_role=role_of(admin), action="lab.stop",
+        target_type="lab_run", target_id=run_id or "",
+        detail={
+            "was_running": was_running,
+            "ingested_sessions": ingest.get("persisted", 0),
+            "ingest_error": bool(ingest.get("error")),
+        },
+    )
+    await db.commit()
     return result
 
 
 @router.get("/events")
 async def lab_events(
     limit: int = Query(200, ge=1, le=500),
-    _user=Depends(get_current_user),
+    _user=Depends(require_permission("data:read")),
 ):
     events = lab_runtime.events()
     if len(events) > limit:
@@ -188,7 +208,7 @@ async def lab_events(
 
 
 @router.get("/evidence")
-async def lab_evidence(_user=Depends(get_current_user)):
+async def lab_evidence(_user=Depends(require_permission("data:read"))):
     return lab_runtime.evidence()
 
 
@@ -196,7 +216,7 @@ async def lab_evidence(_user=Depends(get_current_user)):
 async def lab_history(
     limit: int = Query(50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
-    _user=Depends(get_current_user),
+    _user=Depends(require_permission("data:read")),
 ):
     rows = (await db.execute(
         select(LabRun).where(LabRun.mode == "native").order_by(LabRun.started_at.desc()).limit(limit)

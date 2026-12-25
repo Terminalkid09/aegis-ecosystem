@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.models import (
-    AnalysisJob, AttackEvent, Campaign, LabRun, MalwareSample, SensorNode, Topology,
+    AnalysisJob, AttackEvent, AuditLog, Campaign, LabRun, MalwareSample, SensorNode, Topology,
 )
 from app.services.file_analysis import (
     ENGINE_AEGIS,
@@ -35,7 +35,9 @@ from app.services.file_analysis import (
     run_analysis_job,
     store_upload,
 )
-from app.api.v1.endpoints.deps import get_current_admin, get_current_user
+from app.api.v1.endpoints.deps import get_current_admin, get_current_user, require_permission
+from app.core.rbac import role_of
+from app.services.audit import record_audit
 from app.api.pagination import set_pagination_headers
 
 router = APIRouter(prefix="/ops", tags=["Operations"])
@@ -131,7 +133,7 @@ async def _authenticate_node(node: SensorNode, raw_key: str) -> None:
 
 
 @router.get("/summary")
-async def summary(db: AsyncSession = Depends(get_db), _user=Depends(get_current_user)):
+async def summary(db: AsyncSession = Depends(get_db), _user=Depends(require_permission("ops:read"))):
     async def count(model):
         return int((await db.execute(select(func.count()).select_from(model))).scalar() or 0)
 
@@ -159,7 +161,7 @@ def _job_out(job: AnalysisJob) -> Dict[str, Any]:
 
 
 @router.get("/analysis-capabilities")
-async def analysis_capabilities(_user=Depends(get_current_user)):
+async def analysis_capabilities(_user=Depends(require_permission("ops:read"))):
     """Scan engines available on this deployment (drives the analysis UI)."""
     det_configured = settings.detonation_configured()
     aegis_configured = settings.aegis_total_configured()
@@ -204,7 +206,7 @@ async def analysis_capabilities(_user=Depends(get_current_user)):
 async def create_analysis_job(
     file: UploadFile = File(...), engines: Optional[str] = Form(None),
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(get_current_admin),
+    admin=Depends(require_permission("samples:upload")),
 ):
     if not settings.FILE_ANALYSIS_ENABLED:
         raise HTTPException(status_code=503, detail="File analysis is disabled")
@@ -235,6 +237,16 @@ async def create_analysis_job(
         storage_path=path, status="queued", report=initial_report,
     )
     db.add(job)
+    await record_audit(
+        db, actor=admin.username, actor_role=role_of(admin), action="analysis_job.create",
+        target_type="analysis_job", target_id=job_id,
+        detail={
+            "sha256": sha,
+            "filename": (file.filename or "upload.bin")[:120],
+            "size": size,
+            "engines": requested or [],
+        },
+    )
     await db.commit()
     await db.refresh(job)
     # Fast path for latency; the durable DB row plus worker lease is what
@@ -249,7 +261,7 @@ async def list_analysis_jobs(
     offset: int = Query(0, ge=0),
     limit: int = Query(200, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
-    _user=Depends(get_current_user),
+    _user=Depends(require_permission("data:read")),
 ):
     """List analysis jobs; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
     total = int((await db.execute(select(func.count(AnalysisJob.id)))).scalar() or 0)
@@ -263,7 +275,7 @@ async def list_analysis_jobs(
 
 @router.get("/analysis-jobs/{job_id}")
 async def get_analysis_job(job_id: str, db: AsyncSession = Depends(get_db),
-                           _user=Depends(get_current_user)):
+                           _user=Depends(require_permission("data:read"))):
     job = (await db.execute(
         select(AnalysisJob).where(AnalysisJob.job_id == job_id)
     )).scalars().first()
@@ -274,7 +286,7 @@ async def get_analysis_job(job_id: str, db: AsyncSession = Depends(get_db),
 
 @router.delete("/analysis-jobs/{job_id}")
 async def delete_analysis_job(job_id: str, db: AsyncSession = Depends(get_db),
-                              _admin=Depends(get_current_admin)):
+                              admin=Depends(require_permission("samples:delete"))):
     job = (await db.execute(
         select(AnalysisJob).where(AnalysisJob.job_id == job_id)
     )).scalars().first()
@@ -287,6 +299,10 @@ async def delete_analysis_job(job_id: str, db: AsyncSession = Depends(get_db),
     job.status = "deleted"
     job.report = {"deleted": True}
     job.finished_at = _utcnow()
+    await record_audit(
+        db, actor=admin.username, actor_role=role_of(admin), action="analysis_job.delete",
+        target_type="analysis_job", target_id=job.job_id, detail={"sha256": job.sha256},
+    )
     await db.commit()
     return {"status": "deleted", "job_id": job.job_id, "verified": True}
 
@@ -297,7 +313,7 @@ async def list_campaigns(
     offset: int = Query(0, ge=0),
     limit: int = Query(200, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
-    _user=Depends(get_current_user),
+    _user=Depends(require_permission("ops:read")),
 ):
     """List campaigns; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
     total = int((await db.execute(select(func.count(Campaign.id)))).scalar() or 0)
@@ -314,10 +330,15 @@ async def list_campaigns(
 
 @router.post("/campaigns", status_code=201)
 async def create_campaign(payload: CampaignCreate, db: AsyncSession = Depends(get_db),
-                          _admin=Depends(get_current_admin)):
+                          admin=Depends(require_permission("ops:manage"))):
     campaign = Campaign(**payload.model_dump())
     db.add(campaign)
     try:
+        await db.flush()
+        await record_audit(
+            db, actor=admin.username, actor_role=role_of(admin), action="campaign.create",
+            target_type="campaign", target_id=str(campaign.id), detail={"name": payload.name[:128]},
+        )
         await db.commit()
     except Exception:
         await db.rollback()
@@ -332,7 +353,7 @@ async def list_sensors(
     offset: int = Query(0, ge=0),
     limit: int = Query(500, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
-    _user=Depends(get_current_user),
+    _user=Depends(require_permission("ops:read")),
 ):
     """List sensor nodes; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
     total = int((await db.execute(select(func.count(SensorNode.id)))).scalar() or 0)
@@ -346,7 +367,7 @@ async def list_sensors(
 
 @router.post("/sensors", status_code=201)
 async def create_sensor(payload: SensorCreate, db: AsyncSession = Depends(get_db),
-                        _admin=Depends(get_current_admin)):
+                        admin=Depends(require_permission("ops:manage"))):
     raw_key = f"ks_{secrets.token_urlsafe(32)}"
     node = SensorNode(
         node_id=f"node-{uuid.uuid4().hex[:12]}",
@@ -358,6 +379,13 @@ async def create_sensor(payload: SensorCreate, db: AsyncSession = Depends(get_db
         config_version=1,
     )
     db.add(node)
+    await db.flush()
+    # The key is never written to the audit trail: only the node metadata is.
+    await record_audit(
+        db, actor=admin.username, actor_role=role_of(admin), action="sensor.create",
+        target_type="sensor", target_id=node.node_id,
+        detail={"name": payload.name[:128], "site": payload.site},
+    )
     await db.commit()
     await db.refresh(node)
     # Returned exactly once. The database only contains the hash.
@@ -391,10 +419,14 @@ async def sensor_heartbeat(node_id: str, payload: HeartbeatIn,
 
 @router.post("/sensors/{node_id}/revoke")
 async def revoke_sensor(node_id: str, db: AsyncSession = Depends(get_db),
-                        _admin=Depends(get_current_admin)):
+                        admin=Depends(require_permission("ops:manage"))):
     node = await _node_or_404(db, node_id)
     node.revoked_at = _utcnow()
     node.status = "revoked"
+    await record_audit(
+        db, actor=admin.username, actor_role=role_of(admin), action="sensor.revoke",
+        target_type="sensor", target_id=node.node_id,
+    )
     await db.commit()
     return {"status": "revoked", "node_id": node.node_id}
 
@@ -405,7 +437,7 @@ async def list_topologies(
     offset: int = Query(0, ge=0),
     limit: int = Query(200, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
-    _user=Depends(get_current_user),
+    _user=Depends(require_permission("ops:read")),
 ):
     """List topologies; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
     total = int((await db.execute(select(func.count(Topology.id)))).scalar() or 0)
@@ -422,10 +454,15 @@ async def list_topologies(
 
 @router.post("/topologies", status_code=201)
 async def create_topology(payload: TopologyCreate, db: AsyncSession = Depends(get_db),
-                          _admin=Depends(get_current_admin)):
+                          admin=Depends(require_permission("ops:manage"))):
     topology = Topology(**payload.model_dump(), active=True)
     db.add(topology)
     try:
+        await db.flush()
+        await record_audit(
+            db, actor=admin.username, actor_role=role_of(admin), action="topology.create",
+            target_type="topology", target_id=str(topology.id), detail={"name": payload.name[:128]},
+        )
         await db.commit()
     except Exception:
         await db.rollback()
@@ -440,7 +477,7 @@ async def list_lab_runs(
     offset: int = Query(0, ge=0),
     limit: int = Query(200, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
-    _user=Depends(get_current_user),
+    _user=Depends(require_permission("data:read")),
 ):
     """List lab runs; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
     total = int((await db.execute(select(func.count(LabRun.id)))).scalar() or 0)
@@ -458,7 +495,7 @@ async def list_lab_runs(
 
 @router.post("/lab-runs", status_code=201)
 async def create_lab_run(payload: LabRunCreate, db: AsyncSession = Depends(get_db),
-                         _admin=Depends(get_current_admin)):
+                         admin=Depends(require_permission("lab:control"))):
     if payload.topology_id is not None:
         topology = (await db.execute(select(Topology).where(Topology.id == payload.topology_id))).scalars().first()
         if topology is None:
@@ -472,6 +509,11 @@ async def create_lab_run(payload: LabRunCreate, db: AsyncSession = Depends(get_d
         evidence={},
     )
     db.add(run)
+    await record_audit(
+        db, actor=admin.username, actor_role=role_of(admin), action="lab_run.create",
+        target_type="lab_run", target_id=run.run_id,
+        detail={"scenario_id": payload.scenario_id[:64], "topology_id": payload.topology_id},
+    )
     await db.commit()
     await db.refresh(run)
     return {"run_id": run.run_id, "mode": run.mode, "status": run.status}
@@ -479,7 +521,7 @@ async def create_lab_run(payload: LabRunCreate, db: AsyncSession = Depends(get_d
 
 @router.post("/lab-runs/{run_id}/finish")
 async def finish_lab_run(run_id: str, payload: LabRunFinish, db: AsyncSession = Depends(get_db),
-                         _user=Depends(get_current_user)):
+                         admin=Depends(require_permission("lab:control"))):
     run = (await db.execute(select(LabRun).where(LabRun.run_id == run_id))).scalars().first()
     if run is None:
         raise HTTPException(status_code=404, detail="Lab run not found")
@@ -488,6 +530,10 @@ async def finish_lab_run(run_id: str, payload: LabRunFinish, db: AsyncSession = 
     run.status = payload.status
     run.evidence = payload.evidence
     run.finished_at = _utcnow()
+    await record_audit(
+        db, actor=admin.username, actor_role=role_of(admin), action="lab_run.finish",
+        target_type="lab_run", target_id=run.run_id, detail={"status": payload.status},
+    )
     await db.commit()
     return {"run_id": run.run_id, "status": run.status}
 
@@ -500,7 +546,7 @@ async def list_samples(
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db),
-    _user=Depends(get_current_user),
+    _user=Depends(require_permission("data:read")),
 ):
     """List malware samples; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
     query = select(MalwareSample, AttackEvent.sensor_type).join(
@@ -525,3 +571,46 @@ async def list_samples(
         "sha256": sample.sha256, "size": sample.size, "sensor_type": sensor,
         "timestamp": sample.timestamp.isoformat() if sample.timestamp else None,
     } for sample, sensor in rows]
+
+
+@router.get("/audit")
+async def list_audit(
+    response: Response,
+    action: Optional[str] = Query(None, max_length=64),
+    actor: Optional[str] = Query(None, max_length=64),
+    outcome: Optional[str] = Query(None, max_length=16),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(require_permission("audit:read")),
+):
+    """Read the audit trail (admin only); pagination in X-Total-Count headers."""
+    conditions = []
+    if action:
+        conditions.append(AuditLog.action == action)
+    if actor:
+        conditions.append(AuditLog.actor == actor)
+    if outcome:
+        conditions.append(AuditLog.outcome == outcome)
+    count_query = select(func.count(AuditLog.id))
+    query = select(AuditLog)
+    for condition in conditions:
+        count_query = count_query.where(condition)
+        query = query.where(condition)
+    total = int((await db.execute(count_query)).scalar() or 0)
+    rows = (await db.execute(
+        query.order_by(AuditLog.occurred_at.desc(), AuditLog.id.desc())
+        .offset(offset).limit(limit)
+    )).scalars().all()
+    set_pagination_headers(response, total=total, offset=offset, limit=limit)
+    return [{
+        "id": row.id,
+        "occurred_at": row.occurred_at.isoformat() if row.occurred_at else None,
+        "actor": row.actor,
+        "actor_role": row.actor_role,
+        "action": row.action,
+        "target_type": row.target_type,
+        "target_id": row.target_id,
+        "outcome": row.outcome,
+        "detail": row.detail or {},
+    } for row in rows]

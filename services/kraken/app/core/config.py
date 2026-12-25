@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     KRAKEN_SSO_SECRET: str = ""
     KRAKEN_SSO_ISSUER: str = "aegis-brain"
     KRAKEN_SSO_AUDIENCE: str = "kraken"
+    # K1: by default the Brain `admin` claim never promotes a Kraken account.
+    # An admin promotes a user explicitly from Kraken and the change is audited.
+    # Set true only in a suite deployment that must follow the Brain claim.
+    KRAKEN_SSO_TRUST_ADMIN_CLAIM: bool = False
 
     # Docker sandbox
     SANDBOX_IMAGE: str = "kraken_sandbox"

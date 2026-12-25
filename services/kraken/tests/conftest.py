@@ -100,6 +100,7 @@ async def test_user(db_session):
         username=f"testuser-{uuid.uuid4().hex[:8]}",
         hashed_password=hash_password("testpass123"),
         is_admin=False,
+        role="analyst",
         is_active=True,
     )
     db_session.add(user)
@@ -115,6 +116,39 @@ async def admin_user(db_session):
         username=f"admin-{uuid.uuid4().hex[:8]}",
         hashed_password=hash_password("adminpass123"),
         is_admin=True,
+        role="admin",
+        is_active=True,
+    )
+    db_session.add(user)
+    await db_session.flush()
+    await db_session.refresh(user)
+    return user
+
+
+@pytest.fixture
+async def viewer_user(db_session):
+    import uuid
+    user = User(
+        username=f"viewer-{uuid.uuid4().hex[:8]}",
+        hashed_password=hash_password("viewerpass123"),
+        is_admin=False,
+        role="viewer",
+        is_active=True,
+    )
+    db_session.add(user)
+    await db_session.flush()
+    await db_session.refresh(user)
+    return user
+
+
+@pytest.fixture
+async def analyst_user(db_session):
+    import uuid
+    user = User(
+        username=f"analyst-{uuid.uuid4().hex[:8]}",
+        hashed_password=hash_password("analystpass123"),
+        is_admin=False,
+        role="analyst",
         is_active=True,
     )
     db_session.add(user)
@@ -132,6 +166,18 @@ def auth_headers(test_user):
 @pytest.fixture
 def admin_auth_headers(admin_user):
     token = create_access_token(subject=admin_user.username)
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def viewer_auth_headers(viewer_user):
+    token = create_access_token(subject=viewer_user.username)
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def analyst_auth_headers(analyst_user):
+    token = create_access_token(subject=analyst_user.username)
     return {"Authorization": f"Bearer {token}"}
 
 

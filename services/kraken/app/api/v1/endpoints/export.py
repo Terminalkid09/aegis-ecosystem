@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_db
 from app.services.attack_service import get_events, get_dashboard_stats
 from app.services.report import generate_report_pdf
-from app.api.v1.endpoints.deps import get_current_user
+from app.api.v1.endpoints.deps import require_permission
 from app.core.limiter import limiter
 import csv
 import json
@@ -15,7 +15,7 @@ router = APIRouter(prefix="/export", tags=["export"])
 
 @router.get("/csv")
 @limiter.limit("30/minute")
-async def export_csv(request: Request, db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
+async def export_csv(request: Request, db: AsyncSession = Depends(get_db), _=Depends(require_permission("events:export"))):
     events = await get_events(db, limit=10000)
     output = io.StringIO()
     writer = csv.writer(output)
@@ -35,7 +35,7 @@ async def export_csv(request: Request, db: AsyncSession = Depends(get_db), _=Dep
 
 @router.get("/json")
 @limiter.limit("30/minute")
-async def export_json(request: Request, db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
+async def export_json(request: Request, db: AsyncSession = Depends(get_db), _=Depends(require_permission("events:export"))):
     events = await get_events(db, limit=10000)
     data = [
         {
@@ -60,7 +60,7 @@ async def export_json(request: Request, db: AsyncSession = Depends(get_db), _=De
 
 @router.get("/pdf")
 @limiter.limit("30/minute")
-async def export_pdf(request: Request, db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
+async def export_pdf(request: Request, db: AsyncSession = Depends(get_db), _=Depends(require_permission("events:export"))):
     stats = await get_dashboard_stats(db)
     events = await get_events(db, limit=20)
     events_dicts = [

@@ -40,9 +40,17 @@ class UserOut(BaseModel):
     username: str
     is_active: bool
     is_admin: bool
+    role: str = "viewer"
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class UserUpdate(BaseModel):
+    role: Optional[str] = Field(None, pattern=r"^(viewer|analyst|admin)$")
+    is_active: Optional[bool] = None
+
+    model_config = {"extra": "forbid"}
 
 
 # ── Nested ────────────────────────────────────────────────────────────────────

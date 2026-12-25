@@ -13,8 +13,27 @@ class User(Base):
     hashed_password = Column(String(256), nullable=False)
     is_active = Column(Boolean, default=True)
     is_admin = Column(Boolean, default=False)
+    # K1: viewer | analyst | admin.  `is_admin` stays as the compatibility flag
+    # and is kept in sync by the user-management endpoint and SSO sync.
+    role = Column(String(16), nullable=False, default="viewer", server_default="viewer")
     token_version = Column(Integer, nullable=False, default=0, server_default="0")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class AuditLog(Base):
+    """Append-only audit row for sensitive actions and privilege changes."""
+    __tablename__ = "audit_logs"
+    __allow_unmapped__ = True
+
+    id = Column(Integer, primary_key=True, index=True)
+    occurred_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+    actor = Column(String(64), nullable=False, index=True)
+    actor_role = Column(String(16), nullable=False, default="system")
+    action = Column(String(64), nullable=False, index=True)
+    target_type = Column(String(32), nullable=False, default="")
+    target_id = Column(String(128), nullable=False, default="", index=True)
+    outcome = Column(String(16), nullable=False, default="success")
+    detail = Column(JSON, nullable=False, default=dict)
 
 
 class SetupToken(Base):

@@ -16,8 +16,8 @@ senza stack Docker e senza toccare lo stack attivo `aegis-w3`/`aegis-gate`.
 
 | Comando | Exit | Esito |
 |---|---|---|
-| `python -m pytest tests/unit -q --no-cov` | 0 | 192 passed, 2 skipped (26.28s); `test_source_ip_linux.py` skippato su Windows (Linux-only) |
-| `python -m pytest tests/integration -q --no-cov` | 0 | 52 passed (11.21s) |
+| `python -m pytest tests/unit -q --no-cov` | 0 | 192 passed, 2 skipped (26.28s); `test_source_ip_linux.py` skippato su Windows (Linux-only). Dopo K1: 206 passed, 2 skipped |
+| `python -m pytest tests/integration -q --no-cov` | 0 | 52 passed (11.21s). Dopo K1: 55 passed |
 
 I test usano SQLite temporaneo e Redis finto (`tests/conftest.py`). Non sono
 prove di integrazione con PostgreSQL/Redis reali né prove browser.
@@ -27,7 +27,7 @@ prove di integrazione con PostgreSQL/Redis reali né prove browser.
 | Claim | Implementazione | Test presenti | Evidenza / prova | Limite aperto | Stato |
 |---|---|---|---|---|---|
 | Standalone e suite | `services/kraken/docker-compose.yml`, `packaging/server/{kraken,aegis-suite}/`, `packaging/server/aegis-suite/wire.sh`, `app/main.py` | `tests/integration/test_health.py`, `test_ui_mount.py`, `test_compose_exposure.py`; packaging fuori perimetro Kraken | baseline unit/integration sopra | Clean install/boot/join/upgrade da host pulito non eseguiti in questa fase; verificare separazione DB/lifecycle | `partial` |
-| SSO e ruoli | `app/api/v1/endpoints/auth.py`, `app/core/security.py`, `app/api/v1/endpoints/deps.py`; soli `is_admin` e `user` | `tests/integration/test_sso.py`, `tests/integration/test_auth_flow.py` | baseline integration 52 passed | Manca matrice viewer/analyst/admin, object authorization, promozione admin SSO governata/auditata, revoca/ruoli; K1 | `partial` |
+| SSO e ruoli | `app/core/rbac.py`, `app/services/audit.py`, `app/api/v1/endpoints/{deps,auth,ops,events,reports,export,lab,containers,plugins,activation}.py`, migrazione `0008`, `docs/KRAKEN_RBAC.md` | `tests/unit/test_rbac.py`, `tests/integration/test_sso.py`, `test_auth_flow.py` | `pytest tests/unit`: 206 passed / 2 skipped; `pytest tests/integration`: 55 passed; migrazione 0008 upgrade/backfill/downgrade su SQLite temporaneo | K1 chiuso localmente; restano UI per nascosta azioni 403 (K5), prova Postgres/Redis reali e browser (Chrome assente); audit senza retention/tamper-proof | `partial` |
 | Retention file analysis | `app/services/retention.py` copre `attack_events` e `MALWARE_DIR`; `object_store.py` e `file_analysis.py` usano `FILE_ANALYSIS_STORAGE_DIR`/`DATA_DIR/samples` | `tests/unit/test_retention.py`, `test_retention_job.py` | baseline unit 192 passed | `AnalysisJob` e oggetti file-analysis (locale/S3) fuori retention; quota/errori/S3 non provati; K2 | `partial` |
 | Outbox Kraken→Aegis | `app/services/outbox.py`, `app/services/aegis_ingest.py`, tabella `outbox` | `tests/unit/test_outbox.py`, `test_aegis_ingest.py` | baseline unit 192 passed | Interop live con Brain, secret rotation, outage/replay/dedup reali non eseguiti qui; nessun claim exactly-once | `partial` |
 | Sensor fidelity | `honeypot/sensors/`, `honeypot/runner.py`, profili `profiles/*.yaml`, `rdp/log_shipper.py` | `test_ftp_sensor.py`, `test_http_sensor.py`, `test_smb_rdp_sensors.py`, `test_smb_engine.py`, `test_runner_health.py`, `test_profiles_and_scenarios.py`, `test_rdp_log_shipper.py`, `test_source_ip_linux.py` (skip Windows) | baseline unit 192 passed; RDP end-to-end live non provato | Telemetria live RDP da client, peer/sessione per ogni protocollo e metriche di lag/drop da provare; K3 | `partial` |
@@ -48,8 +48,8 @@ prove di integrazione con PostgreSQL/Redis reali né prove browser.
 
 | ID | Fase | Outcome | Stato iniziale |
 |---|---|---|---|
-| K1-RBAC | K1 | Ruoli viewer/analyst/admin, matrice permessi, object authorization su job/report/campioni, test 403 | aperto |
-| K1-SSO | K1 | Assertion SSO monouso/aud/iss verificati, promozione admin governata e auditata, revoca sessione | aperto |
+| K1-RBAC | K1 | Ruoli viewer/analyst/admin, matrice permessi, object authorization su job/report/campioni, test 403 | chiuso in K1 (2026-12-25) |
+| K1-SSO | K1 | Assertion SSO monouso/aud/iss verificati, promozione admin governata e auditata, revoca sessione | chiuso in K1 (2026-12-25) |
 | K2-RET | K2 | Retention 30/90 giorni e quota 5 GiB per `AnalysisJob`, storage locale/S3, `MALWARE_DIR`, audit e UI | aperto |
 | K3-SENS | K3 | Telemetria per protocollo con peer/sessione/provenance, errori/drop/lag visibili, RDP live se disponibile | aperto |
 | K3b-VM | K3b | Preflight/provisioning runtime VM, limiti, reset/cleanup; altrimenti profilo `not available` | aperto/blocker risorse |

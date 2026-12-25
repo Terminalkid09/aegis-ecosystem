@@ -4,7 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.services.docker_manager import docker_manager
-from app.api.v1.endpoints.deps import get_current_user
+from app.services.audit import record_audit
+from app.api.v1.endpoints.deps import require_permission
+from app.core.rbac import ROLE_ADMIN, role_of
 from app.core.security import decode_access_payload
 from app.core.config import settings
 from app.db.redis import is_token_blacklisted
@@ -20,13 +22,17 @@ async def _get_admin_or_internal(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> str:
-    """Allow either valid admin JWT (cookie/Bearer) OR valid internal API key."""
+    """Allow either valid admin JWT (cookie/Bearer) OR valid internal API key.
+
+    Returns the actor label for the audit trail: the admin username or
+    ``internal``.  The internal key itself is never returned or logged.
+    """
     api_key = request.headers.get("X-Internal-API-Key", "")
     if api_key and settings.INTERNAL_API_KEY:
         if hmac.compare_digest(
             api_key.encode("utf-8"), settings.INTERNAL_API_KEY.encode("utf-8")
         ):
-            return api_key
+            return "internal"
 
     token = request.cookies.get("kraken_token")
     if not token:
@@ -45,7 +51,12 @@ async def _get_admin_or_internal(
             if username:
                 result = await db.execute(select(User).where(User.username == username))
                 user = result.scalar_one_or_none()
-                if user and user.is_active and user.is_admin:
+                if (
+                    user
+                    and user.is_active
+                    and role_of(user) == ROLE_ADMIN
+                    and int(payload.get("ver", 0)) == int(getattr(user, "token_version", 0) or 0)
+                ):
                     return username
 
     raise HTTPException(
@@ -54,8 +65,12 @@ async def _get_admin_or_internal(
     )
 
 
+def _actor_role(actor: str) -> str:
+    return "internal" if actor == "internal" else ROLE_ADMIN
+
+
 @router.get("/active")
-async def list_active(_=Depends(get_current_user)):
+async def list_active(_=Depends(require_permission("data:read"))):
     """List all currently active sandbox containers."""
     return await docker_manager.list_active()
 
@@ -64,6 +79,7 @@ async def list_active(_=Depends(get_current_user)):
 async def create(
     session_id: str = Query(..., min_length=8, max_length=64),
     _auth=Depends(_get_admin_or_internal),
+    db: AsyncSession = Depends(get_db),
 ):
     """Create a sandbox (admin or internal API key)."""
     if not _VALID_SESSION_ID.match(session_id):
@@ -71,6 +87,11 @@ async def create(
     result = await docker_manager.create_sandbox(session_id)
     if not result:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Could not create sandbox.")
+    await record_audit(
+        db, actor=_auth, actor_role=_actor_role(_auth), action="container.create",
+        target_type="sandbox", target_id=session_id,
+    )
+    await db.commit()
     return result
 
 
@@ -79,11 +100,18 @@ async def exec_command(
     session_id: str = Query(..., min_length=8, max_length=64),
     cmd: str = Query(..., max_length=512),
     _auth=Depends(_get_admin_or_internal),
+    db: AsyncSession = Depends(get_db),
 ):
     """Execute a command in a running sandbox."""
     if not _VALID_SESSION_ID.match(session_id):
         raise HTTPException(status_code=400, detail="Invalid session_id format")
     output = await docker_manager.exec_command(session_id, cmd)
+    # The command text can contain captured material: the audit stores only the id.
+    await record_audit(
+        db, actor=_auth, actor_role=_actor_role(_auth), action="container.exec",
+        target_type="sandbox", target_id=session_id,
+    )
+    await db.commit()
     return {"output": output}
 
 
@@ -91,7 +119,15 @@ async def exec_command(
 async def destroy(
     session_id: str,
     _auth=Depends(_get_admin_or_internal),
+    db: AsyncSession = Depends(get_db),
 ):
     """Destroy a sandbox (admin or internal API key)."""
+    if not _VALID_SESSION_ID.match(session_id):
+        raise HTTPException(status_code=400, detail="Invalid session_id format")
     await docker_manager.destroy_sandbox(session_id)
+    await record_audit(
+        db, actor=_auth, actor_role=_actor_role(_auth), action="container.destroy",
+        target_type="sandbox", target_id=session_id,
+    )
+    await db.commit()
     return {"status": "destroyed", "session_id": session_id}
