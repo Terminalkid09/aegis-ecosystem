@@ -507,9 +507,13 @@ Restano aperti e non vengono chiusi da questa risposta:
 - **Scala/soak**: il test SIEM della fase 3 ha coperto 3.000 eventi su host
   locale disposable, non il target 5.000/s; soak di 7 giorni non chiuso.
 - **Test skipped**: 8 skip noti (4 `yara-python`, 4 `dnsmasq`).
-- **Playbook high/critical**: manca decisione di prodotto sul gate di
-  approvazione per-azione; i playbook attivi possono accodare azioni
-  high/critical senza quel gate.
+- **Playbook high/critical**: decisione di prodotto presa da Cristian
+  (livelli di autonomia per regola/azione, default raccomandato, auto opt-in
+  solo per azioni circoscritte e reversibili, approvazione per azioni ad alto
+  impatto, alert risolto solo dopo verifica). Il gate Brain e' implementato e
+  testato; dettagli e proposta API additiva per Ember in
+  `docs/benchmarks/5.0/brain-autonomy-approval-gate.md`. Resta fuori perimetro
+  l'esecuzione reale su host (apply/rollback/verifica multi-worker).
 - **GA**: non dichiarata e non dichiarabile con i gate sopra aperti.
 
 Cosa e' stato verificato in questa fase: solo coerenza tra richieste Ember,
