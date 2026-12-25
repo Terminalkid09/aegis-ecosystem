@@ -251,17 +251,22 @@ func (s *SeenCache) Check(event map[string]any, now time.Time) bool {
 	if key == "" {
 		return false
 	}
-	if len(s.seen) >= s.MaxKeys {
-		cutoff := now.Add(-s.Window)
-		for k, timestamp := range s.seen {
-			if timestamp.Before(cutoff) {
-				delete(s.seen, k)
-			}
-		}
-	}
 	if last, ok := s.seen[key]; ok && now.Sub(last) < s.Window {
 		s.Duplicates++
 		return true
+	}
+	if s.MaxKeys > 0 && len(s.seen) >= s.MaxKeys {
+		for k, timestamp := range s.seen {
+			if now.Sub(timestamp) >= s.Window {
+				delete(s.seen, k)
+			}
+		}
+		for len(s.seen) >= s.MaxKeys {
+			for k := range s.seen {
+				delete(s.seen, k)
+				break
+			}
+		}
 	}
 	s.seen[key] = now
 	return false
