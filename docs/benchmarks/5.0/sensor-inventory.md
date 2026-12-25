@@ -7,7 +7,9 @@ the row says **not measured** and names the reason.
 
 Scope: the eight packages owned by WS-S — `internal/telemetry`, `internal/kernel`,
 `internal/networkscan`, `internal/event`, `internal/guard/{etw,fim,monitor,yara}`.
-The table covers every non-test `.go` file in those packages (22 files).
+The S1 baseline covered 22 non-test `.go` files. The helper files added by S2
+are listed in §2.7; all 30 non-test files in these packages now appear in a
+table (coverage checked 2026-12-25).
 
 ## 1. Method
 
@@ -81,7 +83,7 @@ The payload is one `METRICS_REPORT` every `telemetry_interval`, default 10 s
 
 | File | Event / role | Fields | Cadence | Bytes/event (measured) | Events/host/min | Notes |
 |---|---|---|---|---|---:|---|
-| `scan.go` | Ping + TCP connect scan of a CIDR | `cidr`, `scan_hosts[]` with `ip_address`, `hostname`, `open_ports`, `os_guess` | on demand (command) | **155 B** Windows, **138 B** Linux for 1 host / 2 ports | one per scan | Bounds: /24 minimum prefix, 20 ports, 50 ms–1 s timeout. **No `event_type`**, only open ports (no state), no size cap. 648 ms Windows vs 24 ms Linux (DNS + ICMP differences). |
+| `scan.go` | Ping + TCP connect scan of a CIDR | `cidr`, `scan_hosts[]` with `ip_address`, `hostname`, `open_ports`, `os_guess` | on demand (command) | **155 B** Windows, **138 B** Linux for 1 host / 2 ports | one per scan | Bounds: /24 minimum prefix, 20 ports, 50 ms–1 s timeout. S1 baseline had no `event_type`, only open ports (no state), no size cap; S4 payload changes are in §10.2. 648 ms Windows vs 24 ms Linux (DNS + ICMP differences). |
 
 ### 2.4 `internal/event` — envelope
 
@@ -107,6 +109,13 @@ The payload is one `METRICS_REPORT` every `telemetry_interval`, default 10 s
 | File | Event / role | Fields | Cadence | Bytes/event (measured) | Events/host/min | Notes |
 |---|---|---|---|---|---:|---|
 | `monitor.go` | 1 s process poll; dedupe by PID+start time; heuristics | `pid`, `parent_pid`, `parent_process_name`, `process_name`, `process_path`, `user`, `file_hash`, `thread_count`, `command_line`, `command_line_raw`, `parent_chain`, `session_id`, `proc_start_ns`, `signature` (Windows), `provenance=polling`, `quality` | 1 s | **435.5 B** mean / **788 B** max Windows idle; **592.5 B** mean / **595 B** max Linux idle | **114/min** Windows idle; **8/min** Linux idle | Path/command line/user/session are captured in one pass before signature lookup, so a slow PowerShell cannot strip them from a later event (S2). `signature` is `authenticode-trusted`, `unsigned:not-signed`, `invalid:*` or `unknown`, never a merged value. Short-lived recovery: **5/50** Windows, **0/50** Linux (§6). |
+| `commandline.go` | Command-line normalisation and 4,096-byte cap helpers | helper; no event kind | per new process | included in monitor event | included in monitor rate | **Not measured separately, reason:** helper in the monitor event path; volume included in `monitor.go`. |
+| `identity.go` | PID+start-time identity and snapshot diff | helper; no event kind | per snapshot | — | — | **Not measured separately, reason:** helper; identity rules covered by tests. |
+| `parents.go` | Bounded parent-chain builder (8 links) | helper; emits `parent_chain` inside monitor events | per new process | included in monitor event | included in monitor rate | **Not measured separately, reason:** helper in the monitor event path. |
+| `session_linux.go` | Linux `/proc/<pid>/sessionid` reader | helper; fills `session_id` | per new process | included in monitor event | included in monitor rate | **Not measured separately, reason:** helper in the monitor event path. |
+| `session_other.go` | Non-Windows/non-Linux session stub | helper; returns `unknown` | per new process | — | — | **Not measured separately, reason:** no event kind on unsupported OSes. |
+| `session_windows.go` | `ProcessIdToSessionId` reader | helper; fills `session_id` | per new process | included in monitor event | included in monitor rate | **Not measured separately, reason:** helper in the monitor event path. |
+| `signature.go` | Authenticode result parser into distinct signature values | helper; fills `signature` and `publisher` | per new process (cached) | included in monitor event | included in monitor rate | **Not measured separately, reason:** helper in the monitor event path; live results in §9. |
 
 ### 2.8 `internal/guard/yara` — on-demand scanner
 
@@ -147,7 +156,7 @@ dedupe rule must account for that, not just sum the rows.
 | Network flows | gopsutil, 50 flows observed | gopsutil, 0 flows observed (no ESTABLISHED TCP) | Same code path; Linux flow attribution still unproven on a busy host. |
 | Network scan | ICMP + TCP, 648 ms for 1 host | ICMP + TCP, 24 ms for 1 host | Same result shape; Windows latency dominated by DNS/ICMP. |
 | Kernel source | ETW Kernel-Process/Kernel-Network (needs elevation) | eBPF tracepoint/kprobe (needs CAP_BPF/root) or auditd | No common kernel source; parity is at the event shape, not the mechanism. |
-| Short-lived processes | ETW can see them; polling 5/50 | eBPF 50/50; polling 0/50 | Windows proof blocked by elevation; Linux proof measured. |
+| Short-lived processes | ETW 50/50 on an elevated run (§9); polling 5/50 | eBPF 50/50; polling 0/50 | Windows proof measured elevated (`s2-windows-etw-burst.md`); Linux WSL2 proof measured. |
 
 ## 5. Blind spots and silent failures
 
@@ -221,7 +230,7 @@ A 50-process burst, same binary, measured separately from the steady state.
 | eBPF collector | Linux / WSL2 | 11 ms | **50/50** | **50/50** | Raw lines, `comm=true`, ppid present on create. |
 | Polling monitor | Linux / WSL2 | 76 ms | **0/50** | **0/50** | 1 s ticker; the processes were gone before the first poll. |
 | Polling monitor | Windows 11 | 16.4 s (Go no-op; ~0.33 s/process) | **5/50** | **0/50** | Host process creation is the bottleneck; the burst is not sub-second, yet 90% was still missed. |
-| ETW helper | Windows 11 | — | **not measured** | **not measured** | `aegis-etw.exe` exits 2 with a filtered token; no live session. |
+| ETW helper | Windows 11 elevated | 41.6 s for 50 | **50/50** | **50/50** | Measured 2026-12-12 on an elevated run, 50 distinct PIDs (`s2-windows-etw-burst.md`, §9). The non-elevated session used for the rest of S1 still has no live ETW run. |
 | C no-op control | Windows 11 | 11.1 s for 50 (0.74 s for one) | — | — | Confirms the ~0.2–0.7 s per-process cost is host-side, not the Go harness. |
 
 Consequence for S2: on Linux the eBPF path already satisfies "fully recoverable";
@@ -234,7 +243,7 @@ signature values (see §9).
 
 | Item | Reason |
 |---|---|
-| Live ETW process/network stream | Helper requires an elevated token; this session has a filtered administrator token. |
+| Live ETW process/network stream | Helper requires an elevated token; this session has a filtered administrator token. The elevated burst evidence in §9 was captured in a separate elevated run; live ETW was not re-run on 2026-12-25. |
 | Live auditd stream | auditd is not installed in WSL (`systemctl` inactive, no `/var/log/audit`). |
 | Live YARA scan | No `yara64.exe` / rules in the tree; `Available()` is false. |
 | Bare-metal Linux eBPF | Only WSL2 6.6.87.2 was available; BTF and caps are present, but this is not a distribution kernel. |
@@ -281,8 +290,9 @@ were not re-measured and remain the S1 numbers.
   `PING.EXE` return `Valid` with a Microsoft publisher.
 - Linux telemetry reads `Ppid()` per new PID when the toolhelp map is absent;
   the WSL2 test asserts a non-zero parent.
-- Still open: the Windows 50/50 burst needs an elevated ETW session. Polling
-  remains 5/50 on this host and the doc says so.
+- The Windows 50/50 burst was closed later on 2026-12-12 by an elevated run
+  (`s2-windows-etw-burst.md`, STATUS S2 block); polling remains 5/50 on this
+  host and the doc says so.
 
 ## 10. S3/S4 delta (2026-12-13)
 
@@ -326,3 +336,109 @@ The flow seam is still blocked: `internal/flow/` does not exist yet, so S4
 imports nothing and adds no second `NETWORK_FLOW` producer. The scan is a
 command result, not an event kind; `event_type` was not invented for it.
 
+**Correction (2026-12-25):** at HEAD `532eda3`, `aegis-agent/internal/flow/`
+exists with Go sources (WS-R). The eight WS-S packages do not import it and
+contain no `NETWORK_FLOW` producer (grep over the owned packages). The paragraph
+above records the 2026-12-13 state and must not be cited as current; the
+single-producer acceptance belongs to WS-R, and S4 adds no second producer.
+
+## 11. I1 reliability/visibility delta (2026-12-25)
+
+Code and tests only; byte/rate columns above are not re-measured. No live stack,
+service, driver or host configuration was changed.
+
+| Area | Change | Tests |
+|---|---|---|
+| ETW supervisor (`guard/etw/watchdog.go`) | `Restarts()` now counts only recovery after a stream that had actually started ended; failed start attempts increment `StartFailures()` instead of faking restarts; explicit `Stop()` is not a restart. `etw_last_reason` still carries the failure reason. | `TestSupervisorRestartsAfterStreamEnds`, `TestSupervisorStartFailuresAreNotRestarts`, `TestSupervisorStopDoesNotCountAsRestart` |
+| ETW parser (`guard/etw/etw.go`) | `timestamp` uses the helper's `ts_wall_ns` when present (ingest time only as fallback); connection events without `remote ip:port` rejected; `ts_ns` keeps nanosecond range via JSON number decoding. | `TestParseETWUsesEventWallTime`, `TestParseETWRejectsOrphanSequenceAndGarbage` |
+| ETW binary check (`guard/etw`) | `TestFileSHA256` checks the real digest; `Source.Available` covers disabled, not-windows, relative-path, binary-missing, unsigned-without-pin, hash-mismatch and matching pin. | `TestFileSHA256`, `TestSourceAvailableReportsEveryFailureReason` |
+| auditd tailer (`kernel/auditd.go`) | Only complete newline-terminated lines advance the offset; a partial trailing record is read on the next poll. Rotation/replacement is detected with `os.SameFile` even when the new file is larger than the old offset; a missing file resets the baseline. `ParseAuditRecord` marks a missing `exe` as `degraded:missing-exe`. | `TestAuditdTailerWaitsForCompleteRecord`, `TestAuditdTailerConsumesCompletePrefixAndBuffersTail`, `TestAuditdTailerReloadsAfterRotationWithLargerFile`, `TestParseAuditRecordDegradesWhenExeIsMissing` |
+| eBPF report (`kernel/ebpf.go`) | `EventToReport` uses `ts_wall_ns` for `timestamp` when present and carries nanosecond fields as `int64`; missing `comm` yields `process_name=unknown` with `quality=degraded:missing-comm`; connection events without `remote ip:port` are rejected. | `TestEventToReportUsesWallClockAndPreservesNanoseconds`, `TestEventToReportMarksMissingCommAsDegraded`, `TestParseLineRejectsConnectionWithoutRemote`, `TestBatcherCountsOverflowDrops`; parity test normalises `json.Number` |
+| Process monitor (`guard/monitor/monitor.go`) | `quality=full` is no longer claimed when `fillDetails` leaves path, user or command line empty: reasons `degraded:path-unavailable`, `user-unavailable`, `command-line-unavailable` are appended. The metadata cache keeps the executable path, so a cached parent still contributes `process_path` to a child's `parent_chain`. | `TestMakeEventCarriesProvenanceAndExplicitUnknowns`, `TestMakeEventFullQualityWhenDetailsAreAvailable`, `TestMakeEventReportsDegradations`, `TestScanParentChainCarriesCachedParentPath` |
+| FIM (`guard/fim/fim.go`) | Watcher errors are counted and the last error is retained (`Errors()`, `LastError()`) instead of only being logged. When the fsnotify loop ends because its channels close, the monitor marks itself unavailable (`Available()==false`, `Apply` refuses) and records `watcher-closed`. | `TestFIMRecordsWatcherErrors`, `TestFIMBecomesUnavailableWhenWatcherCloses` |
+| eBPF/auditd report (`kernel/ebpf.go`) | Raw collector keys `session`, `integrity`, `namespace` are mapped to the canonical event names `session_id`, `integrity_level`, `net_namespace`; canonical input is accepted too. | `TestEventToReportUsesCanonicalV2FieldNames` |
+
+Still open and outside this lane's write scope:
+
+- `exit_code` is emitted by `aegis_etw.c` and `aegis_collector.c` and allowed by
+  `EVENT_SCHEMA_V2.md` §3, `event.schema.json` and `check-contract.py`, but
+  `internal/event.Event` has no field and `kernel.EventToReport`/`etw.ParseLine`
+  drop it. C2 is frozen: needs a contract change plus Brain/UI consumers.
+- eBPF/auditd events and `KERNEL_MODULE_CHANGE` still use direct `PostJSON`
+  in `agent.go` (WS-G), not the outbox/spool, and bypass the S6 guard budget;
+  `sensor_start_failures` still does not count ETW start failures, and the new
+  ETW `StartFailures()`/FIM `Errors()` counters are not yet in the heartbeat.
+- Telemetry caps (25 processes / 50 flows) and partial enrichment failures
+  remain silent (blind spots §5.7); the wire marker needs WS-G/C5 wiring
+  (proposal in §12.1).
+- Live ETW, live auditd and bare-metal eBPF tests were not run in this pass
+  (same environment limits as §7). Commands and prerequisites for those gates
+  are in §12.2.
+
+## 12. S6 budget, coverage and live gate handoff (2026-12-25)
+
+### 12.1 S1 coverage and S6 declaration
+
+- **S1 coverage:** 30/30 non-test `.go` files in the eight owned packages appear
+  in a table in this document (§2.1–§2.8, §10.1 and the helper rows in §2.7).
+  No S1 measurement was re-run; the byte/rate columns remain the 2026-12-12
+  baseline.
+- **S6 declared budget (inventory side):** **6,000 events/min** and **16 MiB/min**
+  per host, one-minute window; over budget the agent keeps one event in four
+  (`sampling=sampled:1-in-4`) and logs a warning with the real dropped count.
+  Under budget nothing is marked. This matches `docs/EVENT_SCHEMA_V2.md` §6 and
+  `internal/guard/budget/budget.go`.
+- **S6 enforcement status at HEAD `532eda3`:** `guardBudget` is applied in
+  `agent.go` `emitGuardEvent` only. Guard events (monitor, FIM, ETW) that use
+  that path are covered. The eBPF, auditd and `KERNEL_MODULE_CHANGE` paths in
+  `agent.go` (WS-G) still call `PostJSON` directly: they bypass the S6 limiter
+  and the guard outbox/spool. S6 is therefore **partial** until WS-G wires the
+  same limiter and delivery path there; this needs no C2 change. `docs/OPERATIONS.md`
+  has no budget section at this HEAD; adding it is WS-D's path (C9).
+- **Monitor/FIM visibility handoff (WS-G):** `ETW StartFailures()` and FIM
+  `Errors()`/`LastError()` are package APIs, not yet in the heartbeat sensor
+  payload; `sensor_start_failures` still counts eBPF start failures only.
+  Exact wiring proposal: in `sensorSnapshot()` add additive fields
+  `etw_start_failures` and `fim_watcher_errors` (counts only; do not put the
+  raw `LastError()` text with local paths in the heartbeat); optionally surface
+  the same counters in capabilities. Keep `sensor_start_failures` meaning
+  stable for eBPF and let Brain/UI sum or display the separate counters; sent
+  on every heartbeat by `internal/agent/agent.go` (WS-G, C5-adjacent payload).
+- **Telemetry cap visibility handoff (WS-G/C5):** `internal/telemetry` caps
+  processes at 25 and flows at 50 without marking the snapshot. Exact proposal:
+  add additive fields `processes_total`, `processes_truncated`, `flows_total`,
+  `flows_truncated` (and optional `enrichment_degraded`) to the snapshot and
+  `METRICS_REPORT` payload in `internal/agent/agent.go`, then map them in
+  WS-A/WS-U. C5 keeps the v4.3 telemetry payload, so no wire field is invented
+  here; this remains an open visibility gap, not claimed fixed.
+- **C2 additive change proposal (not implemented, freeze respected):** add
+  optional integer `exit_code` to `event.Event` (`exit_code,omitempty`), map
+  it in `kernel.EventToReport` and `etw.ParseLine`, then update
+  `docs/EVENT_SCHEMA_V2.md` §3, `event.schema.json`, `check-contract.py`,
+  Brain ingest, rules and timeline consumers in the same change; default is
+  absent when the OS does not provide it (Linux/ETW do; auditd can derive from
+  `exit=` if desired). Tests: validator accepts optional non-negative int and
+  rejects wrong type; Go round-trip; producer mapping for eBPF/ETW; Brain/UI
+  mapping tests. Rollback: omit the optional field. Owner: WS-S schema change
+  with WS-A/WS-DT/WS-U in the same PR; Brain/frontend paths are outside this
+  lane.
+- **C2 doc/schema drift to align with the same change task (no field change):**
+  `EVENT_SCHEMA_V2.md` §2 still lists `signature=authenticode-untrusted` and
+  calls `command_line_raw` uncapped while the code emits
+  `unsigned:not-signed`/`invalid:*` and caps both fields at 4,096 bytes;
+  `event.schema.json` still types raw `session`/`integrity`/`namespace` while
+  reports emit `session_id`/`integrity_level`/`net_namespace`. Align the frozen
+  document, JSON schema and validator in one contract-change PR; this lane did
+  not edit the frozen file out of band.
+
+### 12.2 Live gates not executed here
+
+All require privilege or a host not authorized in this session. Do not run them
+against the active shared stack.
+
+| Gate | Target / prerequisites | Commands / tests to run | Expected evidence | Why blocked here |
+|---|---|---|---|---|
+| Windows ETW live | Windows 11 x64 host, elevated administrator token (`net session` exit 0), MinGW-w64 for the helper build or the released signed helper with its pinned SHA-256 | Build helper with `make aegis-etw.exe` in `aegis-ebpf/` (MinGW). Configure `AEGIS_ETW_ENABLED=true`, `AEGIS_ETW_PATH=<absolute path>`, `AEGIS_ETW_ALLOW_UNSIGNED=true`, `AEGIS_ETW_SHA256=<sha256>` for a pinned unsigned lab helper, then run the elevated agent/service or helper: `aegis-etw.exe --replace > events.jsonl`. Burst 50 `cmd.exe /c exit` one by one; kill the helper to test the supervisor; inspect `etw_restarts`, `etw_last_reason`, `StartFailures()`/heartbeat counters | 50/50 created + 50/50 exited, distinct PIDs, `ts_wall_ns` populated, stale session replaced, watchdog restarts increment only after a started stream ends | Current shell has a filtered administrator token (`net session` exit 2); helper/service start needs elevation, not authorized |
+| Linux auditd live | Linux host with auditd installed and active, root for `/var/log/audit/audit.log` and auditctl | Add an exec rule: `auditctl -a always,exit -F arch=b64 -S execve -k aegis_exec`; run the agent with `AEGIS_AUDITD=true` and `AEGIS_AUDIT_LOG=/var/log/audit/audit.log` (default path when unset); generate execs, rotate `/var/log/audit/audit.log` and append a partial line between polls; verify emitted execs and rotation | Real auditd records parsed, partial/rotated records not lost, missing `exe` yields `degraded:missing-exe` | WSL Ubuntu has no auditd installed and this session has no root; installing/changing system services is out of bounds |
+| eBPF live and bare-metal Linux | Linux kernel >= 5.8 with `/sys/kernel/btf/vmlinux`, root or `CAP_BPF`+`CAP_PERFMON`, `libbpf1`, Docker `--privileged` or local `clang`/`make`/`bpftool` | From repo root: `docker run --rm --privileged -v "$PWD/aegis-ebpf:/src" debian:bookworm-slim bash /src/ci.sh 300` (build + bench + `test-ebpf.sh`), or locally generate `vmlinux.h` with `bpftool btf dump file /sys/kernel/btf/vmlinux format c > vmlinux.h`, then `make` and run the test script as root; burst check is in §6 | `EBPF_TEST_PASS`, clean collector log, 50/50 created/exited burst, `127.0.0.1:18923` connections, parity with auditd | WSL user is uid 1000 without `CAP_BPF`/root; privilege elevation is not authorized; no bare-metal Linux host available |
+| Install / upgrade / rollback / uninstall | Disposable/restorable Windows host with elevation and Linux root VM, packages built from the same commit, lab stack secrets (not the shared active stack) | Build with `scripts/build-msi.ps1` (Windows) and `scripts/build-deb.sh` (Linux) per `docs/PACKAGING.md`; run install → check → enroll → service/health → upgrade from the previous published asset → verify identity/config/data retention → rollback → uninstall with the documented data policy → verify no services/files/rules remain | Lifecycle transcript, hash/sidecar verification, data retention and residual-service checks | Requires elevated host/VM and service/package installation; host changes and elevation are not authorized here |

@@ -1,6 +1,6 @@
 # Aegis — Kernel sensors and driver feasibility
 
-Version 1.2 — 2026-12-13.
+Version 1.3 — 2026-12-25.
 
 This document defines:
 
@@ -111,6 +111,46 @@ A failed eBPF start is never silent: the agent logs one warning, increments
 `sensor_start_failures`, records `last_error` in the sensor payload, and reports
 `sensor_mode=fallback`.
 
+On Windows the watchdog also separates "started and then died" from "never
+started". `etw_restarts` counts only recovery after a stream that had actually
+started ended, so a host where the helper can never start (filtered token,
+missing or untrusted binary) does not look like an ETW crash loop; an explicit
+stop is not a restart either. `etw_last_reason` keeps the concrete reason
+(`start-failed`, `binary-missing`, `untrusted-binary`, ...). The package also
+exposes `StartFailures()`; that counter is not yet part of the heartbeat payload
+(wiring is owned by WS-G).
+
+### Fallback and event visibility (I1, 2026-12-25)
+
+- **auditd fallback.** The auditd tailer consumes only newline-terminated
+  records: a partial trailing line is left unread for the next poll instead of
+  advancing the offset past it. Rotation is detected by file identity
+  (`os.SameFile`) as well as size shrink, so a replacement log is read from the
+  start even when it is not smaller than the old offset. A successful exec
+  record without `exe` is emitted with `quality=degraded:missing-exe` and its
+  `comm` recovered from `EXECVE` when possible. A single record larger than the
+  1 MiB poll window is skipped so it cannot stall the tailer.
+- **Event wall time.** ETW and eBPF reports use `ts_wall_ns` as the event
+  `timestamp` when the producer supplies it; ingest time is only the fallback.
+  Nanosecond fields are carried as 64-bit values to avoid truncation on 32-bit
+  builds.
+- **Polling quality.** The process monitor no longer emits `quality=full` when
+  `fillDetails` could not read the path, user or command line; those cases carry
+  `degraded:path-unavailable`, `user-unavailable` and/or
+  `command-line-unavailable`. This covers short-lived processes that exit before
+  details are read and access-denied cases.
+- **FIM watcher errors.** The FIM monitor counts fsnotify watcher errors,
+  keeps the last error in memory (`Errors()`, `LastError()`), and becomes
+  unavailable (`Available()==false`, `Apply` refuses) if the watcher loop stops
+  because its channels close. Exporting these counters in the heartbeat/
+  capability payload is still a WS-G task.
+- **Parent-chain path.** The process monitor keeps the executable path in its
+  metadata cache, so a cached parent still contributes `process_path` to a
+  child's `parent_chain`.
+- **Canonical report names.** eBPF/auditd reports map raw collector keys
+  `session`, `integrity`, `namespace` to `session_id`, `integrity_level`,
+  `net_namespace`; canonical input is accepted too.
+
 ### Kernel module list diff (S3)
 
 On Linux the agent reads `/proc/modules` every **30 seconds** and emits one
@@ -192,8 +232,10 @@ be applied by the operator without writing a kernel driver:
   agent now supervises the ETW helper and restarts it with bounded exponential
   backoff when the stream ends. The capability/sensor payload exposes
   `etw_watchdog`, `etw_restarts` and `etw_last_reason`, so a session loss is
-  visible instead of silently falling back to polling. A local administrator
-  can still stop the watchdog or the agent.
+  visible instead of silently falling back to polling. `etw_restarts` counts
+  recovery cycles after a stream that had started ended; failed start attempts
+  are counted separately by the ETW package (`StartFailures()`), not as
+  restarts. A local administrator can still stop the watchdog or the agent.
 - **Keep the helper signed and least-privileged.** ETW runs elevated; the binary
   is checked with Authenticode unless explicitly allowed otherwise. OTA is
   Ed25519-signed.
