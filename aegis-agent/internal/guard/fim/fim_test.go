@@ -43,6 +43,68 @@ func TestFIMEmitsFileModified(t *testing.T) {
 	}
 }
 
+func TestFIMBaselineStopsAtByteLimit(t *testing.T) {
+	m, err := New("agent-1", "Linux", "4.3", "host", nil, nil)
+	if err != nil {
+		t.Skipf("fsnotify non disponibile: %v", err)
+	}
+	defer m.Close()
+	path := filepath.Join(t.TempDir(), "large.txt")
+	if err := os.WriteFile(path, []byte("payload"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	m.baselineBytes = MaxBaselineBytes
+	m.mu.Unlock()
+	m.hashBaseline(path)
+	m.mu.Lock()
+	_, stored := m.baseline[path]
+	bytes := m.baselineBytes
+	m.mu.Unlock()
+	if stored || bytes != MaxBaselineBytes {
+		t.Fatalf("baseline added %q past its byte limit: stored=%v bytes=%d", path, stored, bytes)
+	}
+}
+
+func TestFIMDirectoryEventsNotHiddenBySingleFileWatch(t *testing.T) {
+	dir := t.TempDir()
+	single := filepath.Join(dir, "single.txt")
+	other := filepath.Join(dir, "other.txt")
+	for _, path := range []string{single, other} {
+		if err := os.WriteFile(path, []byte("baseline"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events := make(chan event.Event, 16)
+	m, err := New("agent-1", "Linux", "4.3", "host", func(ev event.Event) { events <- ev }, nil)
+	if err != nil {
+		t.Skipf("fsnotify non disponibile: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx)
+	defer m.Close()
+	if _, _, err := m.Apply([]string{dir, single}, false); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	// Let the watcher register before producing the change.
+	time.Sleep(50 * time.Millisecond)
+	if err := os.WriteFile(other, []byte("changed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case ev := <-events:
+			if ev.ProcessName == "other.txt" {
+				return
+			}
+		case <-deadline:
+			t.Fatal("directory event hidden by an unrelated single-file watch")
+		}
+	}
+}
+
 func TestFIMExcludesDecoyPath(t *testing.T) {
 	dir := t.TempDir()
 	decoy := filepath.Join(dir, "passwords.txt")

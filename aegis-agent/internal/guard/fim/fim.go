@@ -44,6 +44,7 @@ type Monitor struct {
 	watcher     *fsnotify.Watcher
 	recursive   bool
 	watches     map[string]bool
+	dirs        map[string]bool
 	singles     map[string]bool
 	baseline    map[string]string
 	lastEventMS map[string]int64
@@ -76,6 +77,7 @@ func New(agentID, osName, agentVersion, hostname string, emit Emitter, logger *s
 		log:          logger,
 		watcher:      watcher,
 		watches:      make(map[string]bool),
+		dirs:         make(map[string]bool),
 		singles:      make(map[string]bool),
 		baseline:     make(map[string]string),
 		lastEventMS:  make(map[string]int64),
@@ -138,6 +140,7 @@ func (m *Monitor) Close() {
 	watcher := m.watcher
 	m.watcher = nil
 	m.watches = make(map[string]bool)
+	m.dirs = make(map[string]bool)
 	m.singles = make(map[string]bool)
 	m.baseline = make(map[string]string)
 	m.lastEventMS = make(map[string]int64)
@@ -175,6 +178,7 @@ func (m *Monitor) Apply(paths []string, recursive bool) (int, []string, error) {
 		_ = m.watcher.Remove(path)
 	}
 	m.watches = make(map[string]bool)
+	m.dirs = make(map[string]bool)
 	m.singles = make(map[string]bool)
 	m.baseline = make(map[string]string)
 	m.lastEventMS = make(map[string]int64)
@@ -255,6 +259,7 @@ func (m *Monitor) addTree(root string, recursive bool) (int, error) {
 			if addErr := m.watcher.Add(path); addErr == nil {
 				m.mu.Lock()
 				m.watches[path] = true
+				m.dirs[path] = true
 				m.mu.Unlock()
 				count++
 			}
@@ -275,26 +280,27 @@ func (m *Monitor) hashBaseline(path string) {
 	if m.pathExcluded(path) {
 		return
 	}
-	m.mu.Lock()
-	if m.baselineFiles >= MaxBaselineFiles || m.closed {
-		m.mu.Unlock()
-		return
-	}
-	m.mu.Unlock()
 	info, err := os.Stat(path)
 	if err != nil || info.Size() > MaxBaselineBytes {
 		return
 	}
+	m.mu.Lock()
+	_, exists := m.baseline[path]
+	if m.closed || (!exists && (m.baselineFiles >= MaxBaselineFiles || m.baselineBytes+info.Size() > MaxBaselineBytes)) {
+		m.mu.Unlock()
+		return
+	}
+	m.mu.Unlock()
 	hash, err := hashFile(path, MaxHashBytes)
 	if err != nil {
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.baselineFiles >= MaxBaselineFiles {
-		return
-	}
 	if _, exists := m.baseline[path]; !exists {
+		if m.baselineFiles >= MaxBaselineFiles || m.baselineBytes+info.Size() > MaxBaselineBytes {
+			return
+		}
 		m.baselineFiles++
 		m.baselineBytes += info.Size()
 	}
@@ -370,7 +376,10 @@ func (m *Monitor) handle(change fsnotify.Event) {
 				break
 			}
 		}
-		if !matched && hasSingleParent {
+		// A parent watched only because of a single-file entry must filter
+		// sibling files; a directory that is itself watched must keep emitting
+		// its own events even when a single file lives in the same parent.
+		if !matched && hasSingleParent && !m.dirs[parent] {
 			m.mu.Unlock()
 			return
 		}
