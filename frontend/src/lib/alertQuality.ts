@@ -102,11 +102,71 @@ function asRecord(value: unknown): LooseRecord {
   return typeof value === 'object' && value !== null ? (value as LooseRecord) : {}
 }
 
+export type DispositionRecord = {
+  alert_id?: number
+  disposition?: string | null
+  previous_disposition?: string | null
+  revision?: number
+  reason?: string | null
+  evidence?: unknown
+  actor?: { id?: number; username?: string; role?: string } | null
+  decided_at?: string | null
+  correction?: boolean
+}
+
+export type RemediationRecord = {
+  id?: number
+  action?: string
+  target?: string | null
+  status?: string
+  executed_at?: string | null
+  details?: string | null
+}
+
+const VERIFIED_REMEDIATION_STATUSES = new Set(['ok', 'success', 'verified'])
+
+export function isRemediationVerified(status: unknown): boolean {
+  return VERIFIED_REMEDIATION_STATUSES.has(String(status ?? '').trim().toLowerCase())
+}
+
+export function dispositionLabel(value: unknown): string {
+  const key = String(value ?? '').trim().toLowerCase()
+  if (key === 'true_positive') return 'True positive'
+  if (key === 'false_positive') return 'False positive'
+  if (key === 'inconclusive') return 'Inconclusive'
+  return key || 'unknown'
+}
+
+export function dispositionOf(alert: unknown): DispositionRecord | null {
+  const a = asRecord(alert)
+  const raw = a.disposition
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw as DispositionRecord
+  return null
+}
+
 export function analystDisposition(alert: unknown): string {
   const a = asRecord(alert)
-  const value = a.disposition ?? a.analyst_disposition ?? a.verdict ?? a.analyst_verdict
-  if (typeof value === 'string' && value.trim()) return value
-  return 'Not classified — contract pending (no disposition field in API)'
+  const hasField = Object.prototype.hasOwnProperty.call(a, 'disposition')
+  const raw = a.disposition
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const r = asRecord(raw)
+    const verdict = typeof r.disposition === 'string' ? r.disposition.trim() : ''
+    if (!verdict) return 'Not classified — no disposition recorded'
+    const bits = [dispositionLabel(verdict)]
+    if (r.revision !== undefined && r.revision !== null) bits.push(`revision ${r.revision}`)
+    const actor = asRecord(r.actor)
+    if (actor.username) bits.push(`by ${String(actor.username)}`)
+    if (r.decided_at) bits.push(`decided ${formatTimestampFull(r.decided_at)}`)
+    if (r.correction === true && r.previous_disposition) {
+      bits.push(`correction from ${dispositionLabel(r.previous_disposition)}`)
+    }
+    return bits.join(' · ')
+  }
+  if (typeof raw === 'string' && raw.trim()) return dispositionLabel(raw)
+  if (hasField) return 'Not classified — no disposition recorded'
+  const fallback = a.analyst_disposition ?? a.verdict ?? a.analyst_verdict
+  if (typeof fallback === 'string' && fallback.trim()) return dispositionLabel(fallback)
+  return 'Not classified — no disposition field in API (contract pending)'
 }
 
 export function remediationOutcome(alert: unknown): string {
@@ -118,31 +178,56 @@ export function remediationOutcome(alert: unknown): string {
     remediation.outcome ??
     remediation.verified_outcome
   if (typeof value === 'string' && value.trim()) return value
-  if (a.process_killed === true) return 'Kill queued (from resolve response, not a verified outcome)'
+  if (Array.isArray(a.remediations)) {
+    const rows = a.remediations.filter((r): r is RemediationRecord => typeof r === 'object' && r !== null)
+    if (rows.length === 0) return 'Not verified — no remediation actions recorded'
+    const verified = rows.filter(r => isRemediationVerified(r.status)).length
+    const detail = rows
+      .map(r => `${r.action || 'action'} ${String(r.status || 'unknown').toLowerCase()}`)
+      .join(', ')
+    if (verified === rows.length) return `Verified — ${verified}/${rows.length} action(s): ${detail}`
+    return `Not verified — ${verified}/${rows.length} action(s) verified: ${detail}`
+  }
+  if (a.process_killed === true) return 'Kill queued (not a verified outcome)'
   return 'Not verified — no remediation outcome in API'
 }
 
 export function recommendationInfo(alert: unknown): string {
   const a = asRecord(alert)
+  const reports = Array.isArray(a.threat_reports)
+    ? a.threat_reports.filter((r): r is LooseRecord => typeof r === 'object' && r !== null)
+    : []
+  const actions = reports.flatMap((r) => {
+    const raw = r.recommended_actions
+    if (Array.isArray(raw)) return raw.map((x) => String(x)).filter(Boolean)
+    if (typeof raw === 'string' && raw.trim()) return [raw]
+    return []
+  })
+  if (actions.length) return `Threat report recommendation: ${actions.join(' | ')}`
   const remediation = asRecord(a.remediation)
   const value = a.recommendation ?? a.recommended_action ?? remediation.recommendation
   if (typeof value === 'string' && value.trim()) return value
+  if (Array.isArray(a.threat_reports)) return 'Not provided — no threat report recommendation in API (contract pending)'
   return 'Not provided — contract pending (no recommendation field in API)'
 }
 
 export function rawEvidenceInfo(alert: unknown): string {
   const a = asRecord(alert)
   const evidence = asRecord(a.evidence)
-  const value =
+  const link =
     a.raw_event_url ??
     a.raw_evidence_url ??
     a.evidence_url ??
     a.raw_event_id ??
     evidence.raw_link ??
+    evidence.raw_event_url ??
     evidence.raw_event_id
-  if (value !== undefined && value !== null && String(value).trim() !== '') {
-    return String(value)
-  }
+  const hash = a.raw_event_sha256 ?? a.raw_evidence_hash ?? evidence.raw_event_sha256 ?? evidence.raw_hash
+  const parts = [
+    link !== undefined && link !== null && String(link).trim() !== '' ? String(link) : '',
+    hash !== undefined && hash !== null && String(hash).trim() !== '' ? `sha256 ${String(hash)}` : '',
+  ].filter(Boolean)
+  if (parts.length) return parts.join(' · ')
   return 'Not linked — contract pending (no raw event link/hash in AlertResponse)'
 }
 
@@ -171,6 +256,110 @@ export function correlationInfo(alert: unknown): string {
     return `Linked to ${String(value)}`
   }
   return 'No correlation/dedup link in API'
+}
+
+export type SentinelVerdictInfo = {
+  indicator?: string
+  indicatorType?: string
+  label?: string
+  confidence?: number | string
+  source?: string
+  coverage: LooseRecord
+  provenance: LooseRecord
+  freshness: LooseRecord
+  degraded?: boolean
+  conflicts: string[]
+}
+
+/**
+ * Read the SentinelX verdict from the shape the Brain really returns:
+ * alert evidence has { indicator, indicator_type, verdict: { label,
+ * confidence, coverage, provenance, freshness, degraded, conflicts } }.
+ * Flat verdict objects are accepted as a fallback. Missing fields stay absent.
+ */
+export function sentinelVerdictInfo(input: unknown): SentinelVerdictInfo | null {
+  const outer = asRecord(input)
+  const evidence = outer.evidence && typeof outer.evidence === 'object' && !Array.isArray(outer.evidence)
+    ? asRecord(outer.evidence)
+    : outer
+  const verdict = evidence.verdict && typeof evidence.verdict === 'object' && !Array.isArray(evidence.verdict)
+    ? asRecord(evidence.verdict)
+    : evidence
+  const keys = ['label', 'confidence', 'source', 'coverage', 'provenance', 'freshness', 'degraded', 'conflicts']
+  if (!keys.some((key) => verdict[key] !== undefined)) return null
+  const confidence = verdict.confidence
+  return {
+    indicator: typeof evidence.indicator === 'string'
+      ? evidence.indicator
+      : (typeof verdict.indicator === 'string' ? verdict.indicator : undefined),
+    indicatorType: typeof evidence.indicator_type === 'string'
+      ? evidence.indicator_type
+      : (typeof verdict.indicator_type === 'string' ? verdict.indicator_type : undefined),
+    label: typeof verdict.label === 'string' ? verdict.label : undefined,
+    confidence: typeof confidence === 'number' || typeof confidence === 'string' ? confidence : undefined,
+    source: typeof verdict.source === 'string' ? verdict.source : undefined,
+    coverage: asRecord(verdict.coverage),
+    provenance: asRecord(verdict.provenance),
+    freshness: asRecord(verdict.freshness),
+    degraded: typeof verdict.degraded === 'boolean' ? verdict.degraded : undefined,
+    conflicts: Array.isArray(verdict.conflicts) ? verdict.conflicts.map(String) : [],
+  }
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String).filter(Boolean) : []
+}
+
+/** Human-readable lines for a real SentinelX verdict; no invented defaults. */
+export function sentinelVerdictLines(info: SentinelVerdictInfo): string[] {
+  const lines: string[] = []
+  if (info.indicator) {
+    lines.push(`Indicator: ${info.indicator}${info.indicatorType ? ` (${info.indicatorType})` : ''}`)
+  }
+  if (info.label !== undefined) {
+    const conf = info.confidence !== undefined ? ` ${String(info.confidence)}%` : ''
+    lines.push(`Verdict: ${info.label}${conf}${info.source ? ` · source=${info.source}` : ''}`)
+  }
+  const coverage = info.coverage
+  if (Object.keys(coverage).length) {
+    const complete = coverage.complete === true ? 'complete' : coverage.complete === false ? 'incomplete' : 'unknown'
+    const responded = stringList(coverage.responded)
+    const missing = stringList(coverage.missing)
+    lines.push(
+      `Coverage: ${complete} · responded: ${responded.length ? responded.join(', ') : 'none'}`
+      + ` · missing: ${missing.length ? missing.join(', ') : 'none'}`,
+    )
+  }
+  const provenance = info.provenance
+  const providers = asRecord(provenance.providers)
+  const providerEntries = Object.entries(providers)
+  if (providerEntries.length) {
+    lines.push(`Providers: ${providerEntries.map(([name, status]) => `${name}=${String(status)}`).join(', ')}`)
+  }
+  if (Object.keys(provenance).length) {
+    const bits = [
+      provenance.origin ? `origin=${String(provenance.origin)}` : '',
+      provenance.fetched_at ? `fetched_at=${String(provenance.fetched_at)}` : '',
+      provenance.age_seconds !== undefined && provenance.age_seconds !== null ? `age=${String(provenance.age_seconds)}s` : '',
+      provenance.cache_hit !== undefined ? `cache_hit=${provenance.cache_hit === true ? 'yes' : 'no'}` : '',
+      provenance.stale !== undefined ? `stale=${provenance.stale === true ? 'yes' : 'no'}` : '',
+    ].filter(Boolean)
+    if (bits.length) lines.push(`Provenance: ${bits.join(' · ')}`)
+  }
+  const freshness = info.freshness
+  if (Object.keys(freshness).length) {
+    const bits = [
+      freshness.origin ? `origin=${String(freshness.origin)}` : '',
+      freshness.fetched_at ? `fetched_at=${String(freshness.fetched_at)}` : '',
+      freshness.age_seconds !== undefined && freshness.age_seconds !== null ? `age=${String(freshness.age_seconds)}s` : '',
+      freshness.cache_hit !== undefined ? `cache_hit=${freshness.cache_hit === true ? 'yes' : 'no'}` : '',
+      freshness.stale !== undefined ? `stale=${freshness.stale === true ? 'yes' : 'no'}` : '',
+    ].filter(Boolean)
+    if (bits.length) lines.push(`Freshness: ${bits.join(' · ')}`)
+  }
+  if (info.degraded !== undefined) lines.push(`Degraded: ${info.degraded ? 'yes' : 'no'}`)
+  if (info.conflicts.length) lines.push(`Conflicts: ${info.conflicts.join(', ')}`)
+  return lines
 }
 
 /** Evidence gaps for one alert, from fields the API actually serves. */

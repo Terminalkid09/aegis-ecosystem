@@ -78,6 +78,11 @@ export default function AuditLogViewer() {
           <div className="text-xs text-[hsl(var(--muted-foreground))]">
             Resource: <span className="font-mono text-foreground">{selected.resource || '—'}{selected.resource_id ? ` #${selected.resource_id}` : ''}</span>
           </div>
+          {selected.action === 'alert_disposition' && (
+            <p data-testid="audit-disposition-note" className="text-xs text-muted-foreground">
+              Triage classification only — not remediation and not alert resolution. This entry records the analyst classification; it does not resolve the alert, suppress detections or change rules/policies.
+            </p>
+          )}
           <pre className="bg-[hsl(var(--secondary))] p-3 rounded font-mono text-[11px] max-h-72 overflow-auto text-[hsl(var(--muted-foreground))]">
             {selected.details ? JSON.stringify(selected.details, null, 2) : 'No details'}
           </pre>

@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Trash2, RefreshCw, ChevronDown, ChevronUp, Search } from 'lucide-react'
-import { alertsAPI } from '@/services/api'
+import { alertsAPI, type AlertDispositionPayload } from '@/services/api'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { EmptyState, ErrorState, LoadingState, Pager, PermissionDeniedState, StaleBanner } from '@/components/common/PageState'
-import { analystDisposition, correlationInfo, evidenceQuality, formatTimestampFull, rawEvidenceInfo, recommendationInfo, remediationOutcome, sensorHealth, staleDetail, timestampSeparationInfo } from '@/lib/alertQuality'
+import { analystDisposition, correlationInfo, dispositionLabel, dispositionOf, evidenceQuality, formatTimestampFull, isRemediationVerified, rawEvidenceInfo, recommendationInfo, remediationOutcome, sensorHealth, sentinelVerdictInfo, sentinelVerdictLines, staleDetail, timestampSeparationInfo } from '@/lib/alertQuality'
 import { hasAnyPerm } from '@/lib/permissions'
 import { cn, severityBadge, timeAgo } from '@/lib/utils'
 import { useAppStore } from '@/store/appStore'
@@ -25,6 +25,20 @@ function scalarText(value: unknown): string {
   } catch {
     return 'unavailable'
   }
+}
+
+function apiDetail(error: unknown): string {
+  const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+  if (typeof detail === 'string') return detail
+  if (detail && typeof detail === 'object') {
+    const obj = detail as { message?: unknown; current_revision?: unknown }
+    if (typeof obj.message === 'string') {
+      return obj.current_revision !== undefined
+        ? `${obj.message} (current revision ${String(obj.current_revision)})`
+        : obj.message
+    }
+  }
+  return ''
 }
 
 function alertDisplayDescription(alert: any): string {
@@ -72,6 +86,7 @@ function buildEvidenceRows(alert: any): EvidenceRow[] {
   const network = isObject(ev.network) ? ev.network : null
   const provenance = isObject(ev.provenance) ? ev.provenance : null
   const prevalence = isObject(ev.prevalence) ? ev.prevalence : null
+  const sxContext = isObject(ev.context) ? ev.context : null
 
   // Processo: dall'evidenza strutturata (o forma legacy con process stringa).
   const processName = proc?.name ?? (typeof ev.process === 'string' ? ev.process : null) ?? alert.process_name
@@ -148,11 +163,11 @@ function buildEvidenceRows(alert: any): EvidenceRow[] {
     const state = c.state || c.status || ''
     return `${host}${port !== undefined && port !== null ? `:${port}` : ''}${proto ? ` ${proto}` : ''}${state ? ` (${state})` : ''}`.trim()
   }).filter(Boolean)
-  const srcIp = network?.src_ip ?? network?.source_ip ?? ev.src_ip ?? alert.src_ip
-  const dstIp = network?.dst_ip ?? network?.dest_ip ?? network?.destination_ip ?? ev.dst_ip ?? ev.dest_ip ?? alert.dst_ip
-  const srcPort = network?.src_port ?? ev.src_port ?? alert.src_port
-  const dstPort = network?.dst_port ?? ev.dst_port ?? alert.dst_port
-  const proto = network?.proto ?? network?.protocol ?? ev.proto
+  const srcIp = network?.src_ip ?? network?.source_ip ?? ev.src_ip ?? sxContext?.src_ip ?? alert.src_ip
+  const dstIp = network?.dst_ip ?? network?.dest_ip ?? network?.destination_ip ?? ev.dst_ip ?? ev.dest_ip ?? sxContext?.dst_ip ?? alert.dst_ip
+  const srcPort = network?.src_port ?? ev.src_port ?? sxContext?.src_port ?? alert.src_port
+  const dstPort = network?.dst_port ?? ev.dst_port ?? sxContext?.dst_port ?? alert.dst_port
+  const proto = network?.proto ?? network?.protocol ?? ev.proto ?? sxContext?.flow_proto
   const direction = network?.direction ?? ev.direction
   const endpoint = ev.ip ?? ev.endpoint ?? ev.remote
   if (srcIp || srcPort != null) add('Source IP / port', `${srcIp || 'unknown'}${srcPort != null ? `:${srcPort}` : ''}`)
@@ -182,14 +197,164 @@ function buildEvidenceRows(alert: any): EvidenceRow[] {
   if (ev.user && !seen.has('User')) add('User', ev.user)
   if (ev.detail) add('Detail', ev.detail)
 
+  if (sxContext) {
+    if (sxContext.trigger) add('SentinelX trigger', sxContext.trigger)
+    if (sxContext.flow_id) add('SentinelX flow id', sxContext.flow_id)
+    if (sxContext.owner_process) add('SentinelX owner process', sxContext.owner_process)
+    if (sxContext.dns_qname) add('SentinelX DNS query', sxContext.dns_qname)
+  }
+  if (ev.proposed_rule_id) {
+    add('SentinelX proposed rule', `${ev.proposed_rule_id}${ev.proposed_state ? ` (${ev.proposed_state})` : ''}`)
+  }
+
+  // SentinelX verdict evidence is nested under evidence.verdict in the real API.
+  const sentinel = sentinelVerdictInfo(ev)
+  if (sentinel) {
+    sentinelVerdictLines(sentinel).forEach((line) => {
+      const idx = line.indexOf(': ')
+      add(idx > 0 ? `SentinelX ${line.slice(0, idx)}` : 'SentinelX verdict', idx > 0 ? line.slice(idx + 2) : line)
+    })
+  }
+
   return rows
+}
+
+function DispositionPanel({ alert, canTriage }: { alert: any; canTriage: boolean }) {
+  const qc = useQueryClient()
+  const current = dispositionOf(alert)
+  const [verdict, setVerdict] = useState<'true_positive' | 'false_positive' | 'inconclusive'>('inconclusive')
+  const [reason, setReason] = useState('')
+  const [evidenceText, setEvidenceText] = useState('')
+  const [notice, setNotice] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const mut = useMutation({
+    mutationFn: (payload: AlertDispositionPayload) => alertsAPI.setDisposition(alert.id, payload),
+    onSuccess: (res) => {
+      const saved = res.data
+      setError(null)
+      const extras = [
+        saved.correction ? 'correction' : '',
+        saved.idempotent ? 'identical replay' : '',
+      ].filter(Boolean).join(', ')
+      setNotice(
+        `Triage classification saved: ${dispositionLabel(saved.disposition)} (revision ${saved.revision}${extras ? `, ${extras}` : ''}). `
+        + 'This does not resolve the alert, suppress detections or change rules/policies. Audit action: alert_disposition.',
+      )
+      setReason('')
+      setEvidenceText('')
+      qc.invalidateQueries({ queryKey: ['alerts'] })
+      qc.invalidateQueries({ queryKey: ['alert-detail', alert.id] })
+    },
+    onError: (err: unknown) => {
+      setNotice(null)
+      const detail = apiDetail(err)
+      setError(detail ? `Disposition not saved: ${detail}` : 'Disposition not saved. Reload the alert and retry.')
+    },
+  })
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault()
+    const trimmed = reason.trim()
+    if (trimmed.length < 3) {
+      setError('Reason is required (at least 3 characters after redaction).')
+      return
+    }
+    let evidence: Record<string, unknown> | undefined
+    if (evidenceText.trim()) {
+      try {
+        const parsed = JSON.parse(evidenceText)
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          setError('Evidence must be a JSON object, for example {"ticket":"CHG-1234"}.')
+          return
+        }
+        evidence = parsed as Record<string, unknown>
+      } catch {
+        setError('Evidence is not valid JSON. Use an object, for example {"ticket":"CHG-1234"}.')
+        return
+      }
+    }
+    setError(null)
+    setNotice(null)
+    mut.mutate({
+      disposition: verdict,
+      reason: trimmed,
+      ...(evidence ? { evidence } : {}),
+      expected_revision: current?.revision ?? 0,
+    })
+  }
+
+  return (
+    <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]" data-testid="alert-triage-disposition">
+      <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Analyst disposition (triage classification)</p>
+      <p className="text-xs text-foreground" data-testid="alert-disposition-current">{analystDisposition(alert)}</p>
+      {current?.reason && (
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          Reason: {current.reason}
+          {current.evidence ? ` · Evidence: ${JSON.stringify(current.evidence)}` : ''}
+        </p>
+      )}
+      {current?.actor?.username && (
+        <p className="mt-0.5 text-[11px] text-muted-foreground">
+          By {current.actor.username} · revision {current.revision}{current.correction && current.previous_disposition ? ` · correction from ${dispositionLabel(current.previous_disposition)}` : ''}
+        </p>
+      )}
+      <p className="mt-1 text-[11px] text-muted-foreground">
+        Triage only: this does not resolve the alert, creates no suppression and changes no rule or policy. History is append-only in the audit log (alert_disposition).
+      </p>
+      {canTriage ? (
+        <form onSubmit={submit} className="mt-2 flex flex-wrap items-end gap-2" aria-label="Save analyst disposition">
+          <label className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            Classification
+            <select
+              aria-label="Disposition classification"
+              value={verdict}
+              onChange={(e) => setVerdict(e.target.value as 'true_positive' | 'false_positive' | 'inconclusive')}
+              className="input mt-0.5 block py-1 text-xs"
+            >
+              <option value="true_positive">True positive</option>
+              <option value="false_positive">False positive</option>
+              <option value="inconclusive">Inconclusive</option>
+            </select>
+          </label>
+          <label className="text-[10px] uppercase tracking-wider text-muted-foreground flex-1 min-w-48">
+            Reason (required)
+            <input
+              aria-label="Disposition reason"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              maxLength={2000}
+              placeholder="Why this classification is justified"
+              className="input mt-0.5 block w-full py-1 text-xs"
+            />
+          </label>
+          <label className="text-[10px] uppercase tracking-wider text-muted-foreground flex-1 min-w-48">
+            Evidence JSON (optional)
+            <input
+              aria-label="Disposition evidence JSON"
+              value={evidenceText}
+              onChange={(e) => setEvidenceText(e.target.value)}
+              placeholder='{"ticket":"CHG-1234"}'
+              className="input mt-0.5 block w-full py-1 text-xs font-mono"
+            />
+          </label>
+          <button type="submit" disabled={mut.isPending} className="btn btn-primary py-1 px-2 text-xs">
+            {mut.isPending ? 'Saving…' : 'Save triage classification'}
+          </button>
+        </form>
+      ) : (
+        <p className="mt-1 text-[11px] text-muted-foreground">Read-only: changing disposition requires analyst or admin (triage permission).</p>
+      )}
+      {error && <p role="alert" data-testid="disposition-error" className="mt-2 text-xs text-red-300">{error}</p>}
+      {notice && <p role="status" data-testid="disposition-notice" className="mt-2 text-xs text-[hsl(var(--severity-ok))]">{notice}</p>}
+    </div>
+  )
 }
 
 export default function AlertsTable() {
   const qc = useQueryClient()
   const setLiveStats = useAppStore(state => state.setLiveStats)
   const userRole = useAppStore(state => state.user?.role)
-  const hasTriagePermission = hasAnyPerm(userRole, 'triage', 'respond')
+  const hasTriagePermission = hasAnyPerm(userRole, 'triage')
   const [expandedId, setExpandedId] = useState<number | null>(null)
   const [search, setSearch] = useState('')
   const [filterSeverity, setFilterSeverity] = useState<string>('ALL')
@@ -197,6 +362,7 @@ export default function AlertsTable() {
   const [resolveFeedback, setResolveFeedback] = useState<string | null>(null)
   const [focusedId, setFocusedId] = useState<number | null>(null)
   const [lastResolved, setLastResolved] = useState<{ id: number; resolved: boolean } | null>(null)
+  const [resolveError, setResolveError] = useState<string | null>(null)
   const [page, setPage] = useState(0)
   const rowRefs = useRef<Map<number, HTMLButtonElement>>(new Map())
 
@@ -212,11 +378,19 @@ export default function AlertsTable() {
     refetchInterval: 20000,
   })
 
+  const { data: activeAlert = null, isLoading: detailLoading } = useQuery({
+    queryKey: ['alert-detail', expandedId],
+    queryFn: () => alertsAPI.getAlert(expandedId as number).then(r => r.data),
+    enabled: expandedId !== null,
+    refetchInterval: expandedId !== null ? 15000 : false,
+  })
+
   const resolveMut = useMutation({
     mutationFn: ({ id, resolved }: { id: number; resolved: boolean }) =>
       alertsAPI.resolveAlert(id, resolved),
     onMutate: async ({ id, resolved }) => {
       await qc.cancelQueries({ queryKey: ['alerts'] })
+      setResolveError(null)
       const previous = qc.getQueriesData({ queryKey: ['alerts'] })
       qc.setQueriesData({ queryKey: ['alerts'] }, (current: any) => {
         if (!Array.isArray(current)) return current
@@ -247,14 +421,15 @@ export default function AlertsTable() {
         ? Math.round(data.triage_muted_seconds / 86400)
         : 0
       const killed = data?.process_killed
-      const parts = ['Marked resolved. Triage state only — remediation is not verified.']
+      const parts = ['Marked resolved. Triage state only — resolve is not a remediation outcome.']
       if (days > 0) parts.push(`Similar alerts muted ~${days} days on this host.`)
-      if (killed) parts.push('Kill command queued to the agent.')
-      else if (data?.pid) parts.push('No kill (needs respond permission or event type).')
+      if (killed) parts.push('Legacy process_killed flag is set — not verified remediation.')
+
       setResolveFeedback(parts.join(' '))
     },
-    onError: (_error, _variables, context) => {
+    onError: (error: unknown, _variables, context) => {
       context?.previous.forEach(([key, data]) => qc.setQueryData(key, data))
+      setResolveError(apiDetail(error) || 'The change could not be saved. The alert state was restored.')
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['alerts'] })
@@ -266,6 +441,7 @@ export default function AlertsTable() {
     mutationFn: () => alertsAPI.resolveAll(),
     onMutate: async () => {
       await qc.cancelQueries({ queryKey: ['alerts'] })
+      setResolveError(null)
       const previous = qc.getQueriesData({ queryKey: ['alerts'] })
       qc.setQueriesData({ queryKey: ['alerts'] }, (current: any) => {
         if (!Array.isArray(current)) return current
@@ -278,8 +454,9 @@ export default function AlertsTable() {
       }
       return { previous }
     },
-    onError: (_error, _variables, context) => {
+    onError: (error: unknown, _variables, context) => {
       context?.previous.forEach(([key, data]) => qc.setQueryData(key, data))
+      setResolveError(apiDetail(error) || 'The change could not be saved. The alert state was restored.')
     },
     onSuccess: (res) => {
       const n = res?.data?.resolved
@@ -287,7 +464,7 @@ export default function AlertsTable() {
       setResolveFeedback(
         typeof detail === 'string' && detail
           ? detail
-          : `Resolved ${n ?? 'all'} alerts. Similar patterns muted ~7 days on each host.`
+          : `Resolved ${n ?? 0} alerts. Alerts with unverified remediation stay open.`
       )
     },
     onSettled: () => {
@@ -367,10 +544,10 @@ export default function AlertsTable() {
       ) : isError ? (
         <ErrorState message="Alerts could not be loaded. Showing the last known data if available." onRetry={() => refetch()} />
       ) : null}
-      {!hasTriagePermission && <PermissionDeniedState required="triage or respond" />}
+      {!hasTriagePermission && <PermissionDeniedState required="triage (analyst or admin)" />}
       {(resolveMut.isError || resolveAllMut.isError) && (
         <div className="rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-xs text-red-300">
-          The change could not be saved. The alert state was restored.
+          {resolveError || 'The change could not be saved. The alert state was restored.'}
         </div>
       )}
       {resolveFeedback && (
@@ -460,7 +637,11 @@ export default function AlertsTable() {
           <EmptyState title="No alerts matching current filters." hint="Change the severity/resolution filter or clear the search." />
         ) : (
           <div className="divide-y divide-border">
-            {filtered.map((alert: any, rowIndex: number) => (
+            {filtered.map((alert: any, rowIndex: number) => {
+              const viewAlert = expandedId === alert.id && activeAlert && activeAlert.id === alert.id
+                ? { ...alert, ...activeAlert }
+                : alert
+              return (
               <div key={alert.id} className="group">
                 <div
                   className={cn(
@@ -561,7 +742,7 @@ export default function AlertsTable() {
 
                   {/* Actions: always visible and reachable by keyboard. */}
                   <div className="flex items-center gap-1 shrink-0">
-                    <PermissionGate perms={['triage', 'respond']} mode="disable">
+                    <PermissionGate perms={['triage']} mode="disable">
                       <button
                         type="button"
                         onClick={() => resolveMut.mutate({ id: alert.id, resolved: !alert.is_resolved })}
@@ -591,27 +772,27 @@ export default function AlertsTable() {
                   >
                     <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 pt-3 text-xs">
                       {[
-                        ['Alert ID', alert.id],
-                        ['Host', alert.agent_hostname || alert.hostname || 'Unknown (not in API)'],
-                        ['Agent ID', alert.agent_id],
-                        ['PID', alert.pid ?? 'Not collected'],
-                        ['Parent PID', alert.parent_pid ?? 'Not collected'],
-                        ['Parent Process', alert.parent_process_name || 'Not collected'],
-                        ['Process Path', alert.process_path || 'Not collected'],
-                        ['Event Type', alert.event_type || 'Not collected'],
-                        ['Rule', alertRuleInfo(alert).ruleId],
-                        ['Severity (impact)', alert.severity],
-                        ['Confidence (certainty)', alertRuleInfo(alert).confidence],
-                        ['Analyst disposition', analystDisposition(alert)],
-                        ['Recommendation (API)', recommendationInfo(alert)],
-                        ['Remediation (verified)', remediationOutcome(alert)],
-                        ['Correlation / dedup', correlationInfo(alert)],
-                        ['MITRE Tactic', `${alert.mitre_tactic_id ?? ''} ${alert.mitre_tactic_name ?? ''}`.trim() || 'Not collected'],
-                        ['MITRE Technique', `${alert.mitre_technique_id ?? ''} ${alert.mitre_technique_name ?? ''}`.trim() || 'Not collected'],
-                        ['Timestamp (local + ISO)', formatTimestampFull(alert.timestamp)],
-                        ['Event / received timestamp', timestampSeparationInfo(alert)],
-                        ['Raw evidence link / hash', rawEvidenceInfo(alert)],
-                        ['Triage status', alert.is_resolved ? 'Resolved (triage only)' : 'Unresolved'],
+                        ['Alert ID', viewAlert.id],
+                        ['Host', viewAlert.agent_hostname || viewAlert.hostname || 'Unknown (not in API)'],
+                        ['Agent ID', viewAlert.agent_id],
+                        ['PID', viewAlert.pid ?? 'Not collected'],
+                        ['Parent PID', viewAlert.parent_pid ?? 'Not collected'],
+                        ['Parent Process', viewAlert.parent_process_name || 'Not collected'],
+                        ['Process Path', viewAlert.process_path || 'Not collected'],
+                        ['Event Type', viewAlert.event_type || 'Not collected'],
+                        ['Rule', alertRuleInfo(viewAlert).ruleId],
+                        ['Severity (impact)', viewAlert.severity],
+                        ['Confidence (certainty)', alertRuleInfo(viewAlert).confidence],
+                        ['Analyst disposition', analystDisposition(viewAlert)],
+                        ['Recommendation (API)', recommendationInfo(viewAlert)],
+                        ['Remediation (verified)', remediationOutcome(viewAlert)],
+                        ['Correlation / dedup', correlationInfo(viewAlert)],
+                        ['MITRE Tactic', `${viewAlert.mitre_tactic_id ?? ''} ${viewAlert.mitre_tactic_name ?? ''}`.trim() || 'Not collected'],
+                        ['MITRE Technique', `${viewAlert.mitre_technique_id ?? ''} ${viewAlert.mitre_technique_name ?? ''}`.trim() || 'Not collected'],
+                        ['Timestamp (local + ISO)', formatTimestampFull(viewAlert.timestamp)],
+                        ['Event / received timestamp', timestampSeparationInfo(viewAlert)],
+                        ['Raw evidence link / hash', rawEvidenceInfo(viewAlert)],
+                        ['Triage status', viewAlert.is_resolved ? 'Resolved (triage only)' : 'Unresolved'],
                       ].map(([k, v]) => (
                         <div key={String(k)}>
                           <p className="text-[hsl(var(--muted-foreground))] uppercase tracking-wider mb-0.5">{k}</p>
@@ -619,12 +800,47 @@ export default function AlertsTable() {
                         </div>
                       ))}
                     </div>
+                    {detailLoading && expandedId === alert.id && (
+                      <p role="status" data-testid="alert-detail-loading" className="mt-2 text-[11px] text-muted-foreground">
+                        Loading alert detail (disposition, remediation, threat report)…
+                      </p>
+                    )}
+                    <DispositionPanel alert={viewAlert} canTriage={hasTriagePermission} />
+                    <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]" data-testid="alert-remediation">
+                      <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Remediation actions (verified only when status is ok/success/verified)</p>
+                      {Array.isArray(viewAlert.remediations) ? (
+                        viewAlert.remediations.length === 0 ? (
+                          <p data-testid="alert-no-remediation" className="text-xs text-muted-foreground">
+                            No remediation actions recorded — outcome not verified.
+                          </p>
+                        ) : (
+                          <ul aria-label="Remediation actions" className="space-y-1">
+                            {viewAlert.remediations.map((r: any, idx: number) => {
+                              const verified = isRemediationVerified(r.status)
+                              return (
+                                <li key={r.id ?? idx} className="flex flex-wrap items-center gap-2 bg-[hsl(var(--background))] rounded p-2 text-xs">
+                                  <span className="font-mono text-foreground">{r.action || 'action'} → {r.target || 'no target'}</span>
+                                  <span className={cn('badge', verified ? 'badge-ok' : 'severity-badge-medium')}>
+                                    {verified ? 'Verified' : 'Not verified'}
+                                  </span>
+                                  <span className="font-mono text-muted-foreground">status={r.status || 'unknown'}</span>
+                                  <span className="text-muted-foreground">{r.executed_at ? formatTimestampFull(r.executed_at) : 'not executed'}</span>
+                                  {r.details && <span className="w-full text-[11px] text-muted-foreground">{r.details}</span>}
+                                </li>
+                              )
+                            })}
+                          </ul>
+                        )
+                      ) : (
+                        <p className="text-xs text-muted-foreground">Remediation detail not loaded — outcome stays not verified.</p>
+                      )}
+                    </div>
                     <p className="mt-2 text-[11px] text-[hsl(var(--muted-foreground))]">
                       Severity describes impact if true. Confidence describes certainty. They are not the same field.
-                      Resolved is a triage state, not proof that remediation succeeded.
+                      Resolved is a triage state, not proof that remediation succeeded. Disposition is triage classification only.
                     </p>
                     {(() => {
-                      const quality = evidenceQuality(alert)
+                      const quality = evidenceQuality(viewAlert)
                       return quality.warning ? (
                         <div role="status" data-testid="alert-incomplete-evidence" className="mt-2 rounded-md border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs text-amber-200">
                           {quality.warning}
@@ -635,7 +851,7 @@ export default function AlertsTable() {
                         provenance e prevalence sono resi come testo leggibile.
                         Mai String(oggetto) => [object Object]. */}
                     {(() => {
-                      const rows = buildEvidenceRows(alert)
+                      const rows = buildEvidenceRows(viewAlert)
                       if (!rows.length) return null
                       return (
                         <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]">
@@ -653,12 +869,12 @@ export default function AlertsTable() {
                     })()}
                     <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]">
                       <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Rule inference (description)</p>
-                      <p className="text-foreground text-xs">{alertDisplayDescription(alert)}</p>
+                      <p className="text-foreground text-xs">{alertDisplayDescription(viewAlert)}</p>
                     </div>
                   </div>
                 )}
               </div>
-            ))}
+            )})}
           </div>
         )}
         {!isLoading && !isError && (

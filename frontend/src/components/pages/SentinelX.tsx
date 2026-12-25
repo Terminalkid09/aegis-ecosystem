@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Globe, Search, History, ShieldAlert, Zap, MapPin, AlertCircle } from 'lucide-react'
 import { osintAPI, sentinelxAPI, type SentinelXRule, type SentinelXProposal, type SentinelXVerdict } from '@/services/api'
+import { sentinelVerdictInfo, sentinelVerdictLines, formatTimestampFull } from '@/lib/alertQuality'
 import { useRovingList } from '@/hooks/useRovingList'
 import { useAppStore } from '@/store/appStore'
 
@@ -11,6 +12,12 @@ function severityClass(sev?: string) {
   if (s === 'HIGH') return 'bg-orange-500/15 text-orange-400 border-orange-500/30'
   if (s === 'MEDIUM') return 'bg-yellow-500/15 text-yellow-400 border-yellow-500/30'
   return 'bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))]'
+}
+
+function sourceFailure(source: unknown): string | null {
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return null
+  const error = (source as { error?: unknown }).error
+  return typeof error === 'string' && error ? error : null
 }
 
 function shortTime(ts?: string | null) {
@@ -27,6 +34,7 @@ export default function SentinelX() {
   const [target, setTarget] = useState('')
   const [scanType, setScanType] = useState<'ip' | 'domain'>('ip')
   const [result, setResult] = useState<any>(null)
+  const [resultCached, setResultCached] = useState<boolean | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [ruleNotice, setRuleNotice] = useState<string | null>(null)
 
@@ -70,6 +78,14 @@ export default function SentinelX() {
   const osintAbuse = result?.sources?.abuseipdb
   const osintShodan = result?.sources?.shodan
   const osintVirusTotal = result?.sources?.virustotal
+  const abuseFailure = sourceFailure(osintAbuse)
+  const shodanFailure = sourceFailure(osintShodan)
+  const vtFailure = sourceFailure(osintVirusTotal)
+  const providerStatus: Record<string, unknown> = result && typeof result.provider_status === 'object' && result.provider_status !== null
+    ? result.provider_status
+    : {}
+  const providerStatusEntries = Object.entries(providerStatus)
+  const providerStatusDegraded = providerStatusEntries.some(([, status]) => String(status).toLowerCase() !== 'ok')
 
   const { data: history = [], isLoading: historyLoading, isError: historyError } = useQuery({
     queryKey: ['osint-history'],
@@ -83,11 +99,13 @@ export default function SentinelX() {
     },
     onSuccess: (res) => {
       setResult(res.data.data)
+      setResultCached(typeof res.data?.cached === 'boolean' ? res.data.cached : null)
       setErrorMsg(null)
       qc.invalidateQueries({ queryKey: ['osint-history'] })
     },
     onError: (err: any) => {
       setResult(null)
+      setResultCached(null)
       const status = err?.response?.status
       if (status === 401) setErrorMsg('Authentication required to start live OSINT scans. Please log in.')
       else if (status === 403) setErrorMsg('Insufficient role to trigger live OSINT scans.')
@@ -162,7 +180,7 @@ export default function SentinelX() {
           ))}
           <p className="text-[10px] text-[hsl(var(--muted-foreground))]">Cached reports and seeded reputation work even without live API keys.</p>
           <p data-testid="sentinel-provider-note" className="text-[10px] text-[hsl(var(--muted-foreground))]">
-            The API reports configured yes/no only. Provider health, freshness, timeout, rate limit and fallback are not reported — contract pending.
+            The rules endpoint reports configured yes/no only. Provider health, freshness and fallback are shown only when returned by a lookup (provider_status) or by verdict provenance; configured is not proof of health.
           </p>
         </div>
 
@@ -231,6 +249,17 @@ export default function SentinelX() {
                   {v.evidence?.proposed_rule_id && <span>proposal: {v.evidence.proposed_rule_id}</span>}
                   {v.evidence?.proposed_state && <span>· {v.evidence.proposed_state}</span>}
                 </div>
+                {(() => {
+                  const info = sentinelVerdictInfo(v)
+                  if (!info) return <p className="text-[10px] text-muted-foreground">Verdict provenance not returned by API — unknown.</p>
+                  return (
+                    <div data-testid={`sentinel-verdict-provenance-${v.id}`} className="space-y-0.5 border-t border-border/60 pt-1 text-[10px] font-mono text-muted-foreground">
+                      {sentinelVerdictLines(info).map((line) => <p key={line}>{line}</p>)}
+                      {info.degraded === true && <p className="text-amber-300">Degraded verdict — not a clean result.</p>}
+                      {info.degraded !== true && info.coverage?.complete === false && <p className="text-amber-300">Coverage incomplete — not a clean result.</p>}
+                    </div>
+                  )
+                })()}
               </div>
             ))}
             {!sxVerdictsError && sxVerdicts.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No automatic verdicts yet.</p>}
@@ -376,6 +405,46 @@ export default function SentinelX() {
                 </div>
               )}
               
+              <div className="card p-4" data-testid="osint-provider-status">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <h4 className="text-xs font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Provider status (returned by this lookup)</h4>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {resultCached !== null && (
+                      <span data-testid="osint-cache-state" className="text-[10px] font-bold uppercase px-2 py-0.5 rounded border border-[hsl(var(--border))] text-foreground">
+                        {resultCached ? 'Cached response' : 'Fresh lookup'}
+                      </span>
+                    )}
+                    {result?.fetched_at && (
+                      <span className="text-[10px] font-mono text-muted-foreground">fetched: {formatTimestampFull(result.fetched_at)}</span>
+                    )}
+                  </div>
+                </div>
+                {providerStatusEntries.length ? (
+                  <div className="flex flex-wrap gap-2">
+                    {providerStatusEntries.map(([name, status]) => {
+                      const statusText = String(status)
+                      const ok = statusText.toLowerCase() === 'ok'
+                      return (
+                        <span
+                          key={name}
+                          data-testid={`osint-provider-${name}`}
+                          className={`text-[10px] font-mono px-2 py-1 rounded border ${ok ? 'badge-ok' : 'severity-badge-medium'}`}
+                        >
+                          {name}: {statusText}
+                        </span>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">Provider status not returned by API — unknown.</p>
+                )}
+                {providerStatusDegraded && (
+                  <p role="status" className="mt-2 text-[11px] text-amber-300">
+                    One or more providers did not return data. Missing/unavailable provider data is not a clean verdict.
+                  </p>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* AbuseIPDB Card */}
                 <div className="card p-6">
@@ -384,18 +453,18 @@ export default function SentinelX() {
                       <ShieldAlert size={16}/> AbuseIPDB Reputation
                     </h4>
                     <span className="text-[10px] uppercase font-bold text-[hsl(var(--muted-foreground))] bg-[hsl(var(--secondary))] px-2 py-1 rounded">
-                      {osintAbuse ? `Conf: ${osintAbuse.abuseConfidenceScore ?? '—'}%` : 'Not queried'}
+                      {osintAbuse && !abuseFailure ? `Conf: ${osintAbuse.abuseConfidenceScore ?? 'Not reported'}${osintAbuse.abuseConfidenceScore !== undefined ? '%' : ''}` : abuseFailure ? `Unavailable (${abuseFailure})` : 'Not queried'}
                     </span>
                   </div>
-                  {!osintAbuse ? (
+                  {!osintAbuse || abuseFailure ? (
                     <p data-testid="osint-abuseipdb-unavailable" className="text-xs text-amber-300 bg-amber-500/5 border border-amber-500/20 rounded-lg p-4">
-                      No data — provider not configured or request failed. This is not a clean verdict.
+                      {abuseFailure ? `No data — provider unavailable (${abuseFailure}). This is not a clean verdict.` : 'No data — provider returned no usable data. This is not a clean verdict.'}
                     </p>
                   ) : (
                     <>
                       <div className="text-center py-6">
                         <div className="text-6xl font-black text-foreground mb-2">
-                          {osintAbuse.abuseConfidenceScore ?? 0}<span className="text-2xl text-[hsl(var(--muted-foreground))]">%</span>
+                          {osintAbuse.abuseConfidenceScore ?? 'Not reported'}<span className="text-2xl text-[hsl(var(--muted-foreground))]">{osintAbuse.abuseConfidenceScore !== undefined ? '%' : ''}</span>
                         </div>
                         <p className="text-[10px] text-[hsl(var(--muted-foreground))] uppercase font-bold tracking-[0.2em]">Malicious Confidence Score</p>
                       </div>
@@ -406,7 +475,7 @@ export default function SentinelX() {
                         </div>
                         <div className="bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
                           <div className="text-[9px] font-bold text-[hsl(var(--muted-foreground))] uppercase mb-1">Total Reports</div>
-                          <div className="text-sm font-bold text-foreground">{osintAbuse.totalReports ?? 0}</div>
+                          <div className="text-sm font-bold text-foreground">{osintAbuse.totalReports ?? 'Not reported'}</div>
                         </div>
                       </div>
                     </>
@@ -420,12 +489,12 @@ export default function SentinelX() {
                       <Globe size={16}/> Shodan Intelligence
                     </h4>
                     <span className="text-[10px] uppercase font-bold text-[hsl(var(--muted-foreground))] bg-[hsl(var(--secondary))] px-2 py-1 rounded">
-                      {osintShodan ? 'Indexed via API' : 'Not queried'}
+                      {osintShodan && !shodanFailure ? 'Indexed via API' : shodanFailure ? `Unavailable (${shodanFailure})` : 'Not queried'}
                     </span>
                   </div>
-                  {!osintShodan ? (
+                  {!osintShodan || shodanFailure ? (
                     <p data-testid="osint-shodan-unavailable" className="text-xs text-amber-300 bg-amber-500/5 border border-amber-500/20 rounded-lg p-4">
-                      No data — provider not configured or request failed. Not a clean verdict.
+                      {shodanFailure ? `No data — provider unavailable (${shodanFailure}). Not a clean verdict.` : 'No data — provider returned no usable data. Not a clean verdict.'}
                     </p>
                   ) : (
                     <div className="space-y-4">
@@ -457,30 +526,30 @@ export default function SentinelX() {
                       <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg> VirusTotal Analysis
                     </h4>
                     <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded ${osintVirusTotal?.malicious ? 'bg-red-500/10 text-red-400 border border-red-500/20' : 'bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))]'}`}>
-                      {osintVirusTotal ? 'Scanned' : 'Not queried'}
+                      {osintVirusTotal && !vtFailure ? 'Scanned' : vtFailure ? `Unavailable (${vtFailure})` : 'Not queried'}
                     </span>
                   </div>
-                  {!osintVirusTotal ? (
+                  {!osintVirusTotal || vtFailure ? (
                     <p data-testid="osint-virustotal-unavailable" className="text-xs text-amber-300 bg-amber-500/5 border border-amber-500/20 rounded-lg p-4">
-                      No data — provider not configured or request failed. This is not a clean verdict.
+                      {vtFailure ? `No data — provider unavailable (${vtFailure}). This is not a clean verdict.` : 'No data — provider returned no usable data. This is not a clean verdict.'}
                     </p>
                   ) : (
                     <>
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                         <div className="text-center p-4 rounded-xl bg-red-500/5 border border-red-500/20">
-                          <div className="text-3xl font-black text-red-400 mb-1">{osintVirusTotal.malicious || 0}</div>
+                          <div className="text-3xl font-black text-red-400 mb-1">{osintVirusTotal.malicious ?? 'n/a'}</div>
                           <div className="text-[10px] font-bold text-red-400/80 uppercase tracking-widest">Malicious</div>
                         </div>
                         <div className="text-center p-4 rounded-xl bg-orange-500/5 border border-orange-500/20">
-                          <div className="text-3xl font-black text-orange-400 mb-1">{osintVirusTotal.suspicious || 0}</div>
+                          <div className="text-3xl font-black text-orange-400 mb-1">{osintVirusTotal.suspicious ?? 'n/a'}</div>
                           <div className="text-[10px] font-bold text-orange-400/80 uppercase tracking-widest">Suspicious</div>
                         </div>
                         <div className="text-center p-4 rounded-xl bg-emerald-500/5 border border-emerald-500/20">
-                          <div className="text-3xl font-black text-emerald-400 mb-1">{osintVirusTotal.harmless || 0}</div>
+                          <div className="text-3xl font-black text-emerald-400 mb-1">{osintVirusTotal.harmless ?? 'n/a'}</div>
                           <div className="text-[10px] font-bold text-emerald-400/80 uppercase tracking-widest">Harmless</div>
                         </div>
                         <div className="text-center p-4 rounded-xl bg-[hsl(var(--secondary))] border border-[hsl(var(--border))]">
-                          <div className="text-3xl font-black text-foreground mb-1">{osintVirusTotal.undetected || 0}</div>
+                          <div className="text-3xl font-black text-foreground mb-1">{osintVirusTotal.undetected ?? 'n/a'}</div>
                           <div className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Undetected</div>
                         </div>
                       </div>

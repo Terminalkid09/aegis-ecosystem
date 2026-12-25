@@ -180,9 +180,42 @@ export const pkiAPI = {
 }
 
 // ─── Alerts ──────────────────────────────────────────────────────────────────
+export interface AlertDispositionPayload {
+  disposition: 'true_positive' | 'false_positive' | 'inconclusive'
+  reason: string
+  evidence?: Record<string, unknown>
+  expected_revision?: number
+}
+
+export interface AlertDispositionRecord {
+  alert_id: number
+  disposition: string | null
+  previous_disposition?: string | null
+  revision: number
+  reason?: string | null
+  evidence?: Record<string, unknown> | null
+  actor?: { id?: number; username?: string; role?: string } | null
+  decided_at?: string | null
+  correction?: boolean
+  changed?: boolean
+  idempotent?: boolean
+}
+
+export interface AlertRemediationRecord {
+  id: number
+  action: string
+  target?: string | null
+  status: string
+  executed_at?: string | null
+  details?: string | null
+}
+
 export const alertsAPI = {
   getAlerts: (params = {}) => apiClient.get('/telemetry/alerts', { params }),
-  getAlert: (id: number) => apiClient.get(`/telemetry/alerts/${id}`),
+  getAlert: (id: number) => apiClient.get<any>(`/telemetry/alerts/${id}`),
+  getDisposition: (id: number) => apiClient.get<AlertDispositionRecord>(`/telemetry/alerts/${id}/disposition`),
+  setDisposition: (id: number, payload: AlertDispositionPayload) =>
+    apiClient.patch<AlertDispositionRecord>(`/telemetry/alerts/${id}/disposition`, payload),
   resolveAlert: (id: number, resolved = true) => apiClient.patch(`/telemetry/alerts/${id}/resolve`, { resolved }),
   resolveAll: () => apiClient.post('/telemetry/alerts/resolve-all'),
   deleteAll: () => apiClient.delete('/telemetry/alerts'),
