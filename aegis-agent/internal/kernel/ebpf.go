@@ -18,8 +18,17 @@ var validEventTypes = map[string]bool{
 }
 
 var v2Strings = []string{
-	"boot_id", "session", "integrity", "proto", "direction", "container_id",
-	"cgroup", "namespace", "provenance", "quality", "sampling", "signature", "publisher",
+	"boot_id", "proto", "direction", "container_id",
+	"cgroup", "provenance", "quality", "sampling", "signature", "publisher",
+}
+
+// v2StringAliases maps raw collector keys to the canonical names documented
+// in EVENT_SCHEMA_V2. A report uses only the canonical names; the canonical
+// spelling is also accepted as input so a newer producer is not dropped.
+var v2StringAliases = []struct{ source, target string }{
+	{"session", "session_id"},
+	{"integrity", "integrity_level"},
+	{"namespace", "net_namespace"},
 }
 
 var v2Ints = []string{"seq", "ts_wall_ns", "proc_start_ns"}
@@ -29,15 +38,21 @@ func ParseLine(line string) (map[string]any, error) {
 		return nil, fmt.Errorf("riga vuota")
 	}
 	var event map[string]any
-	if err := json.Unmarshal([]byte(line), &event); err != nil {
+	dec := json.NewDecoder(strings.NewReader(line))
+	dec.UseNumber()
+	if err := dec.Decode(&event); err != nil {
 		return nil, err
 	}
-	if event == nil || !validEventTypes[toString(event["event_type"])] {
+	eventType := toString(event["event_type"])
+	if event == nil || !validEventTypes[eventType] {
 		return nil, fmt.Errorf("invalid event_type")
 	}
 	pid, ok := toInt(event["pid"])
 	if !ok || pid < 1 {
 		return nil, fmt.Errorf("invalid pid")
+	}
+	if eventType == "CONNECTION_ESTABLISHED" && !strings.Contains(toString(event["remote"]), ":") {
+		return nil, fmt.Errorf("missing remote")
 	}
 	return event, nil
 }
@@ -51,9 +66,15 @@ func EventToReport(event map[string]any, deviceID, hostname, localIP, agentVersi
 		}
 		provenance = defaultProvenance
 	}
+	timestamp := time.Now().UTC()
+	if wall, ok := toInt64(event["ts_wall_ns"]); ok && wall > 0 {
+		// Keep the event time when the producer supplied it; fall back to the
+		// report time only for producers that emit a boot-relative timestamp.
+		timestamp = time.Unix(0, wall).UTC()
+	}
 	report := map[string]any{
 		"agent_id":       deviceID,
-		"timestamp":      time.Now().UTC().Format(time.RFC3339Nano),
+		"timestamp":      timestamp.Format(time.RFC3339Nano),
 		"event_type":     eventType,
 		"event_id":       StableEventID(event, deviceID),
 		"schema_version": intOr(event["schema_version"], 2),
@@ -80,17 +101,33 @@ func EventToReport(event map[string]any, deviceID, hostname, localIP, agentVersi
 			report["process_path"] = path
 		}
 	}
-	if ts := event["ts_ns"]; ts != nil {
-		report["ts_monotonic_ns"] = intOr(ts, 0)
+	if ts, ok := toInt64(event["ts_ns"]); ok && ts >= 0 {
+		report["ts_monotonic_ns"] = ts
 	}
 	for _, key := range v2Strings {
 		if value, ok := event[key].(string); ok && value != "" {
 			report[key] = value
 		}
 	}
+	for _, alias := range v2StringAliases {
+		value := toString(event[alias.target])
+		if value == "" {
+			value = toString(event[alias.source])
+		}
+		if value != "" {
+			report[alias.target] = value
+		}
+	}
 	for _, key := range v2Ints {
-		if value, ok := toInt(event[key]); ok && value >= 0 {
+		if value, ok := toInt64(event[key]); ok && value >= 0 {
 			report[key] = value
+		}
+	}
+	if report["process_name"] == "unknown" {
+		if quality, _ := report["quality"].(string); quality == "" {
+			report["quality"] = "degraded:missing-comm"
+		} else if !strings.Contains(quality, "missing-comm") {
+			report["quality"] = quality + "+missing-comm"
 		}
 	}
 	return report
@@ -266,6 +303,25 @@ func valueString(value any) string {
 		return strconv.Itoa(number)
 	}
 	return fmt.Sprint(value)
+}
+
+func toInt64(value any) (int64, bool) {
+	switch number := value.(type) {
+	case int:
+		return int64(number), true
+	case int64:
+		return number, true
+	case float64:
+		return int64(number), true
+	case json.Number:
+		parsed, err := number.Int64()
+		return parsed, err == nil
+	case string:
+		parsed, err := strconv.ParseInt(number, 10, 64)
+		return parsed, err == nil
+	default:
+		return 0, false
+	}
 }
 
 func toInt(value any) (int, bool) {
