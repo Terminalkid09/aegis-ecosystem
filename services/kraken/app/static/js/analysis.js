@@ -176,8 +176,17 @@ async function loadCapabilities() {
 function verdictBadge(verdict) {
   const value = String(verdict || 'unknown').toLowerCase();
   const tone = value === 'malicious' ? 'badge-critical'
-    : value === 'suspicious' ? 'badge-medium'
+    : (value === 'suspicious' || value === 'indicators_observed') ? 'badge-medium'
       : (value === 'clean' || value === 'benign') ? 'badge-ok'
+        : 'badge-muted';
+  return `<span class="badge ${tone}">${escapeHtml(value)}</span>`;
+}
+
+function triageStatusBadge(status) {
+  const value = String(status || 'unknown').toLowerCase();
+  const tone = value === 'complete' ? 'badge-ok'
+    : value === 'partial' ? 'badge-medium'
+      : value === 'error' ? 'badge-critical'
         : 'badge-muted';
   return `<span class="badge ${tone}">${escapeHtml(value)}</span>`;
 }
@@ -195,6 +204,10 @@ function reportVerdict(report) {
   if (aegis.status === 'completed' && aegis.verdict) return aegis.verdict;
   const det = report.detonation || {};
   if (det.status === 'completed' && det.verdict) return det.verdict;
+  // K4: the static technical judgment is explicit, never labelled "clean".
+  if (report.verdict) return report.verdict;
+  const triage = report.static_triage || {};
+  if (triage.verdict) return triage.verdict;
   return 'unknown';
 }
 
@@ -412,6 +425,41 @@ function renderDetonationSection(report, requested) {
     `<p class="muted" style="margin:0;">Sandbox result status: ${escapeHtml(status)}.</p>`);
 }
 
+function renderStaticTriage(report) {
+  const triage = report.static_triage;
+  if (!triage || typeof triage !== 'object') return '';
+  const findings = Array.isArray(triage.findings) ? triage.findings : [];
+  const findingsHtml = findings.length
+    ? `<div class="table-wrap"><table class="k-table"><thead><tr><th>Rule</th><th>Severity</th><th class="right">Line</th><th>Evidence</th></tr></thead><tbody>${findings.slice(0, 100).map((f) => `
+        <tr><td class="mono">${escapeHtml(f.rule || '—')}</td><td>${severityBadge(f.severity)}</td><td class="right mono">${escapeHtml(f.line ?? '—')}</td><td class="mono" style="font-size:.68rem;">${escapeHtml(f.evidence || '')}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="muted" style="margin:0;">No indicator in the declared static checks.</p>';
+  const checks = Array.isArray((triage.coverage || {}).checks) ? triage.coverage.checks : [];
+  const checksHtml = checks.length
+    ? `<div class="mini-list">${checks.map((c) => `<div class="mini-row"><span class="mono">${escapeHtml(c.name || '')}</span><span class="muted">${escapeHtml(c.status || '')}</span><span class="muted">${escapeHtml(c.detail || '')}</span></div>`).join('')}</div>`
+    : '<p class="muted" style="margin:0;">No coverage detail stored for this job.</p>';
+  const structure = triage.structure || {};
+  const functions = Array.isArray(structure.functions) ? structure.functions.map((f) => f.name || f) : [];
+  const classes = Array.isArray(structure.classes) ? structure.classes.map((c) => c.name || c) : [];
+  const includes = Array.isArray(structure.includes) ? structure.includes : [];
+  const net = triage.network_literals || {};
+  const netValues = [...(net.urls || []), ...(net.domains || []), ...(net.ips || [])];
+  const unknowns = Array.isArray(triage.unknowns) ? triage.unknowns : [];
+  return `
+    <div class="kv-row">
+      <span>File type: <strong>${escapeHtml(triage.file_type || report.file_type || '—')}</strong></span>
+      <span>Analysis status: ${triageStatusBadge(triage.status)}</span>
+      <span>Judgment: ${verdictBadge(triage.verdict)}</span>
+      <span>Confidence: <strong>${escapeHtml(triage.confidence || '—')}</strong>${triage.confidence_reason ? ` <span class="muted">(${escapeHtml(triage.confidence_reason)})</span>` : ''}</span>
+    </div>
+    ${triage.verdict_reason ? `<p style="margin:0;">${escapeHtml(triage.verdict_reason)}</p>` : ''}
+    ${triage.next_step ? `<p class="muted" style="margin:0;">Next step: ${escapeHtml(triage.next_step)}</p>` : ''}
+    <div><div class="section-label" style="margin-bottom:.3rem;">Static findings (${findings.length})</div>${findingsHtml}</div>
+    ${(includes.length || functions.length || classes.length) ? `<div><div class="section-label" style="margin-bottom:.3rem;">Source structure</div><div class="kv-row"><span>Includes: ${escapeHtml(includes.join(', ') || '—')}</span><span>Functions: ${escapeHtml(functions.join(', ') || '—')}</span><span>Classes: ${escapeHtml(classes.join(', ') || '—')}</span><span>Lines: ${escapeHtml(structure.line_count ?? '—')}</span></div></div>` : ''}
+    ${netValues.length ? `<div><div class="section-label" style="margin-bottom:.3rem;">Network literals (${netValues.length})</div>${renderChips(netValues, 40)}</div>` : ''}
+    <div><div class="section-label" style="margin-bottom:.3rem;">Coverage and checks</div>${checksHtml}</div>
+    ${unknowns.length ? `<div><div class="section-label" style="margin-bottom:.3rem;">Unknowns</div><ul style="margin:0;padding-left:1.1rem;color:var(--k-muted-foreground);">${unknowns.map((u) => `<li>${escapeHtml(u)}</li>`).join('')}</ul></div>` : ''}`;
+}
+
 function renderReport(row) {
   const report = row.report || {};
   const title = document.getElementById('analysis-report-title');
@@ -427,8 +475,11 @@ function renderReport(row) {
   const zipEntries = Array.isArray(report.zip_entries) ? report.zip_entries : [];
   const limitations = Array.isArray(report.limitations) ? report.limitations : [];
 
+  const staticStatus = report.analysis_status || (report.static_triage || {}).status || 'complete';
   const summaryStats = [
     ['Verdict', verdictBadge(verdict)],
+    ['Analysis status', triageStatusBadge(staticStatus)],
+    ['File type', escapeHtml(report.file_type || (report.static_triage || {}).file_type || '—')],
     ['Score', score == null ? '—' : `${escapeHtml(score)} / 100`],
     ['Confidence', escapeHtml(report.confidence || '—')],
     ['Engines', escapeHtml(requested.map((id) => engineLabel(id)).join(' + '))],
@@ -457,6 +508,7 @@ function renderReport(row) {
 
   const sigma = typeof report.candidate_sigma === 'string' ? report.candidate_sigma : '';
   const krakenContent = `
+    ${renderStaticTriage(report)}
     <div><div class="section-label" style="margin-bottom:.3rem;">Archive manifest (${zipEntries.length})</div>${zipHtml}</div>
     ${sigma ? `<details><summary>Candidate Sigma rule (requires analyst review)</summary><pre>${escapeHtml(sigma)}</pre></details>` : ''}
     ${limitations.length ? `<div><div class="section-label" style="margin-bottom:.3rem;">Limitations</div><ul style="margin:0;padding-left:1.1rem;color:var(--k-muted-foreground);">${limitations.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul></div>` : ''}`;
@@ -464,7 +516,7 @@ function renderReport(row) {
   const sections = [
     summaryHtml,
     iocSection,
-    reportSection(engineLabel('kraken'), '<span class="badge badge-ok">Completed</span>', krakenContent),
+    reportSection(engineLabel('kraken'), triageStatusBadge(staticStatus), krakenContent),
     renderAegisSection(report, requested),
     renderDetonationSection(report, requested),
     `<details><summary>Raw JSON report</summary><pre>${escapeHtml(JSON.stringify(report, null, 2))}</pre></details>`,

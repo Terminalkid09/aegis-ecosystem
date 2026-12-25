@@ -24,7 +24,7 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
 from app.models.models import AnalysisJob
-from app.services import object_store
+from app.services import object_store, static_triage
 from app.services.detonation import DetonationError, detonate_sample
 from app.services.aegis_ingest import enqueue_detonation_event
 from app.services.aegis_scan import AegisScanError, scan_with_aegis
@@ -170,18 +170,32 @@ def analyze_sample(path: str, filename: str) -> Dict[str, Any]:
         raw = handle.read(settings.FILE_ANALYSIS_MAX_BYTES + 1)
     indicators = _indicators(raw)
     sha = hashlib.sha256(raw).hexdigest()
+    triage = static_triage.triage_sample(raw, filename, indicators)
+    triage["tool"] = {"name": static_triage.TOOL_NAME, "version": settings.APP_VERSION}
+    limitations = [_STATIC_LIMITATION]
+    if triage["status"] != "complete":
+        limitations.insert(0, f"static triage {triage['status']}: {triage['verdict_reason']}")
+    limitations.extend(triage.get("unknowns") or [])
     return {
         "filename": filename[:255],
         "sha256": sha,
         "size": st.st_size,
+        "file_type": triage["file_type"],
+        # K4: analysis state and technical judgment stay separate fields.
+        "analysis_status": triage["status"],
+        "verdict": triage["verdict"],
+        "verdict_reason": triage["verdict_reason"],
+        "confidence": triage["confidence"],
+        "confidence_reason": triage["confidence_reason"],
+        "static_triage": triage,
+        "coverage": triage["coverage"],
         "zip_entries": _zip_manifest(path),
         "iocs": indicators,
         "process_tree": [],
         "dns_history": [],
         "candidate_sigma": _candidate_sigma(sha, filename, indicators),
-        "confidence": "low",
         "provenance": "static-only; no execution, network or sandbox detonation",
-        "limitations": [_STATIC_LIMITATION],
+        "limitations": limitations,
         "analyzed_at": datetime.now(timezone.utc).isoformat(),
     }
 
