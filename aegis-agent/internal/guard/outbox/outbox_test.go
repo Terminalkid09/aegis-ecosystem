@@ -230,3 +230,252 @@ func TestRunFlushesOnAddAndStops(t *testing.T) {
 	}
 	_ = errors.New("keep imports stable")
 }
+
+// scriptedSender makes partial fallback and repeated-error paths deterministic.
+type scriptedSender struct {
+	mu           sync.Mutex
+	batchQueue   []error
+	batchAlways  error
+	singleErrs   map[string]error
+	singleAlways error
+	batchCalls   int
+	oneCalls     int
+	batches      [][][]byte
+	ones         [][]byte
+}
+
+func (s *scriptedSender) SendBatch(_ context.Context, events [][]byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.batchCalls++
+	if s.batchAlways != nil {
+		return s.batchAlways
+	}
+	if len(s.batchQueue) > 0 {
+		err := s.batchQueue[0]
+		s.batchQueue = s.batchQueue[1:]
+		if err != nil {
+			return err
+		}
+	}
+	copied := make([][]byte, len(events))
+	for i := range events {
+		copied[i] = append([]byte(nil), events[i]...)
+	}
+	s.batches = append(s.batches, copied)
+	return nil
+}
+
+func (s *scriptedSender) SendOne(_ context.Context, event []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.oneCalls++
+	if s.singleAlways != nil {
+		return s.singleAlways
+	}
+	if err, ok := s.singleErrs[string(event)]; ok {
+		return err
+	}
+	s.ones = append(s.ones, append([]byte(nil), event...))
+	return nil
+}
+
+func (s *scriptedSender) calls() (int, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.batchCalls, s.oneCalls
+}
+
+func (s *scriptedSender) delivered() map[string]int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]int)
+	for _, batch := range s.batches {
+		for _, event := range batch {
+			out[string(event)]++
+		}
+	}
+	for _, event := range s.ones {
+		out[string(event)]++
+	}
+	return out
+}
+
+func TestBatchFallbackPartialFailureDoesNotResendDelivered(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.spool")
+	sp, err := spool.New(path, "secret", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, two, three := `{"event":"one"}`, `{"event":"two"}`, `{"event":"three"}`
+	sender := &scriptedSender{
+		batchQueue: []error{&transport.HTTPError{StatusCode: http.StatusNotFound}},
+		singleErrs: map[string]error{two: &transport.HTTPError{StatusCode: http.StatusInternalServerError}},
+	}
+	o := New(sender, sp, nil)
+	for _, payload := range []map[string]string{{"event": "one"}, {"event": "two"}, {"event": "three"}} {
+		_ = o.Add(payload)
+	}
+	if err := o.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	remaining, err := sp.ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 2 || string(remaining[0]) != two || string(remaining[1]) != three {
+		t.Fatalf("remaining after partial fallback = %q, want [two three]", remaining)
+	}
+	sender.mu.Lock()
+	sender.singleErrs = nil
+	sender.mu.Unlock()
+	if err := o.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	remaining, err = sp.ReadAll()
+	if err != nil || len(remaining) != 0 {
+		t.Fatalf("spool after recovery: err=%v remaining=%q", err, remaining)
+	}
+	counts := sender.delivered()
+	for _, payload := range []string{one, two, three} {
+		if counts[payload] != 1 {
+			t.Fatalf("delivered %s %d times, want exactly once (counts=%v)", payload, counts[payload], counts)
+		}
+	}
+}
+
+func TestSpoolReplayPartialFallbackKeepsOnlyUndelivered(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.spool")
+	sp, err := spool.New(path, "secret", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, two, three := `{"event":"one"}`, `{"event":"two"}`, `{"event":"three"}`
+	for _, payload := range []string{one, two, three} {
+		if err := sp.Append([]byte(payload)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sender := &scriptedSender{
+		batchQueue: []error{&transport.HTTPError{StatusCode: http.StatusNotFound}},
+		singleErrs: map[string]error{two: &transport.HTTPError{StatusCode: http.StatusInternalServerError}},
+	}
+	o := New(sender, sp, nil)
+	if err := o.Flush(context.Background()); err == nil {
+		t.Fatal("expected the transient single failure to be returned")
+	}
+	remaining, err := sp.ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 2 || string(remaining[0]) != two || string(remaining[1]) != three {
+		t.Fatalf("remaining spool = %q, want [two three]", remaining)
+	}
+	sender.mu.Lock()
+	sender.singleErrs = nil
+	sender.mu.Unlock()
+	if err := o.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	remaining, err = sp.ReadAll()
+	if err != nil || len(remaining) != 0 {
+		t.Fatalf("spool after recovery: err=%v remaining=%q", err, remaining)
+	}
+	counts := sender.delivered()
+	for _, payload := range []string{one, two, three} {
+		if counts[payload] != 1 {
+			t.Fatalf("delivered %s %d times, want exactly once (counts=%v)", payload, counts[payload], counts)
+		}
+	}
+}
+
+func TestSingleNotFoundIsPermanentDuringReplay(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.spool")
+	sp, err := spool.New(path, "secret", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sp.Append([]byte(`{"event":"one"}`)); err != nil {
+		t.Fatal(err)
+	}
+	notFound := &transport.HTTPError{StatusCode: http.StatusNotFound}
+	o := New(&scriptedSender{batchAlways: notFound, singleAlways: notFound}, sp, nil)
+	if err := o.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	remaining, err := sp.ReadAll()
+	if err != nil || len(remaining) != 0 {
+		t.Fatalf("404 must drop the unsupported payload, remaining=%q err=%v", remaining, err)
+	}
+	if stats := o.Stats(); stats.Dropped != 1 || stats.Failed != 1 || stats.Replayed != 0 {
+		t.Fatalf("stats = %+v, want dropped=1 failed=1 replayed=0", stats)
+	}
+}
+
+func TestBatchTooLargeFallsBackToSingles(t *testing.T) {
+	sender := &scriptedSender{batchQueue: []error{&transport.HTTPError{StatusCode: http.StatusRequestEntityTooLarge}}}
+	o := New(sender, nil, nil)
+	_ = o.Add(map[string]string{"event": "one"})
+	_ = o.Add(map[string]string{"event": "two"})
+	if err := o.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	stats := o.Stats()
+	if stats.Sent != 2 || stats.Dropped != 0 {
+		t.Fatalf("stats = %+v, want sent=2 dropped=0 after 413 batch fallback", stats)
+	}
+	if counts := sender.delivered(); counts[`{"event":"one"}`] != 1 || counts[`{"event":"two"}`] != 1 {
+		t.Fatalf("delivered = %v", counts)
+	}
+}
+
+func TestRunPersistsBufferedEventsOnCancel(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.spool")
+	sp, err := spool.New(path, "secret", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sp.Append([]byte(`{"event":"seed"}`)); err != nil {
+		t.Fatal(err)
+	}
+	sender := &scriptedSender{batchAlways: &transport.HTTPError{StatusCode: http.StatusInternalServerError}}
+	o := New(sender, sp, nil)
+	o.flushEvery = time.Hour
+	_ = o.Add(map[string]string{"event": "buffered"})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		o.Run(ctx)
+		close(done)
+	}()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if batchCalls, _ := sender.calls(); batchCalls >= 2 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if batchCalls, _ := sender.calls(); batchCalls < 2 {
+		cancel()
+		t.Fatal("outbox run loop did not process the wake-up flush")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("outbox Run did not stop")
+	}
+	records, err := sp.ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, record := range records {
+		if string(record) == `{"event":"buffered"}` {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("buffered event was lost on shutdown: spool=%q", records)
+	}
+}

@@ -19,10 +19,11 @@ import (
 )
 
 const (
-	DefaultBatchSize    = 25
-	DefaultBufferSize   = 2000
-	DefaultFlushEvery   = 500 * time.Millisecond
-	DefaultReplayLimit  = 100
+	DefaultBatchSize     = 25
+	DefaultBufferSize    = 2000
+	DefaultFlushEvery    = 500 * time.Millisecond
+	DefaultReplayLimit   = 100
+	shutdownFlushTimeout = 2 * time.Second
 )
 
 type Sender interface {
@@ -134,12 +135,37 @@ func (o *Outbox) Run(ctx context.Context) {
 	for {
 		select {
 		case <-runCtx.Done():
+			o.drainBuffer()
 			return
 		case <-ticker.C:
 			_ = o.Flush(runCtx)
 		case <-o.wake:
 			_ = o.Flush(runCtx)
 		}
+	}
+}
+
+// drainBuffer runs when the delivery loop stops. With a spool it appends the
+// buffered payloads so the next start replays them; without a spool it makes
+// one bounded best-effort attempt instead of silently discarding the buffer.
+func (o *Outbox) drainBuffer() {
+	for {
+		o.mu.Lock()
+		if len(o.buffer) == 0 {
+			o.mu.Unlock()
+			return
+		}
+		batch := o.buffer
+		o.buffer = nil
+		o.mu.Unlock()
+
+		if o.spool != nil {
+			o.spoolOrDrop(batch)
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownFlushTimeout)
+		_ = o.deliver(ctx, batch)
+		cancel()
 	}
 }
 
@@ -207,15 +233,21 @@ func (o *Outbox) replaySpool(ctx context.Context) error {
 		if n > len(records) {
 			n = len(records)
 		}
-		if err := o.deliverSpooled(ctx, records[:n]); err != nil {
-			// Keep what was not delivered so the next flush resumes, not restarts.
-			o.failed.Add(uint64(n))
-			if werr := o.spool.Replace(records); werr != nil {
+		delivered, remaining, err := o.deliverBatch(ctx, records[:n])
+		o.replayed.Add(uint64(delivered))
+		if len(remaining) > 0 {
+			// Keep only the records that were not delivered (plus the rest of
+			// the spool) so a partial single fallback never resends a delivered
+			// prefix or resurrects a permanently dropped payload.
+			o.failed.Add(uint64(len(remaining)))
+			keep := make([][]byte, 0, len(remaining)+len(records)-n)
+			keep = append(keep, remaining...)
+			keep = append(keep, records[n:]...)
+			if werr := o.spool.Replace(keep); werr != nil {
 				o.failed.Add(1)
 			}
 			return err
 		}
-		o.replayed.Add(uint64(n))
 		records = records[n:]
 		if len(records) == 0 {
 			if err := o.spool.Clear(); err != nil {
@@ -231,72 +263,52 @@ func (o *Outbox) replaySpool(ctx context.Context) error {
 	return nil
 }
 
-// deliverSpooled sends records that already live in the spool. A transient
-// failure returns the error and leaves the records to the caller, which
-// rewrites the spool; calling spoolOrDrop here re-appended the same events on
-// every failed flush, so the file grew instead of draining.
-func (o *Outbox) deliverSpooled(ctx context.Context, batch [][]byte) error {
+// deliverBatch sends one batch and reports how many payloads were delivered and
+// which suffix, if any, must be retained (a transient failure). Permanent
+// failures are dropped and counted here; events already delivered before a
+// later single failure are never returned in remaining.
+func (o *Outbox) deliverBatch(ctx context.Context, batch [][]byte) (int, [][]byte, error) {
 	if len(batch) == 0 {
-		return nil
+		return 0, nil, nil
 	}
+	delivered := 0
 	err := o.sender.SendBatch(ctx, batch)
 	if err == nil {
 		o.sent.Add(uint64(len(batch)))
-		return nil
+		return len(batch), nil, nil
 	}
 	if batchUnsupported(err) {
-		for _, event := range batch {
-			if singleErr := o.sender.SendOne(ctx, event); singleErr != nil {
-				if permanent(singleErr) {
-					o.dropped.Add(1)
-					o.failed.Add(1)
-					continue
-				}
-				return singleErr
+		for i, event := range batch {
+			singleErr := o.sender.SendOne(ctx, event)
+			if singleErr == nil {
+				o.sent.Add(1)
+				delivered++
+				continue
 			}
-			o.sent.Add(1)
+			if permanent(singleErr) {
+				o.dropped.Add(1)
+				o.failed.Add(1)
+				continue
+			}
+			return delivered, batch[i:], singleErr
 		}
-		return nil
+		return delivered, nil, nil
 	}
 	if permanent(err) {
 		o.dropped.Add(uint64(len(batch)))
 		o.failed.Add(uint64(len(batch)))
-		return nil
+		return 0, nil, nil
 	}
-	return err
+	return 0, batch, err
 }
 
 func (o *Outbox) deliver(ctx context.Context, batch [][]byte) error {
-	if len(batch) == 0 {
+	_, remaining, _ := o.deliverBatch(ctx, batch)
+	if len(remaining) == 0 {
 		return nil
 	}
-	err := o.sender.SendBatch(ctx, batch)
-	if err == nil {
-		o.sent.Add(uint64(len(batch)))
-		return nil
-	}
-	if batchUnsupported(err) {
-		for _, event := range batch {
-			if singleErr := o.sender.SendOne(ctx, event); singleErr != nil {
-				if permanent(singleErr) {
-					o.dropped.Add(1)
-					o.failed.Add(1)
-					continue
-				}
-				o.spoolOrDrop(batch)
-				return nil
-			}
-			o.sent.Add(1)
-		}
-		return nil
-	}
-	if permanent(err) {
-		o.dropped.Add(uint64(len(batch)))
-		o.failed.Add(uint64(len(batch)))
-		return nil
-	}
-	o.failed.Add(uint64(len(batch)))
-	o.spoolOrDrop(batch)
+	o.failed.Add(uint64(len(remaining)))
+	o.spoolOrDrop(remaining)
 	return nil
 }
 
@@ -325,7 +337,7 @@ func statusOf(err error) int {
 
 func batchUnsupported(err error) bool {
 	switch statusOf(err) {
-	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented:
+	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusRequestEntityTooLarge, http.StatusNotImplemented:
 		return true
 	default:
 		return false
@@ -334,7 +346,9 @@ func batchUnsupported(err error) bool {
 
 func permanent(err error) bool {
 	switch statusOf(err) {
-	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity:
+	case http.StatusBadRequest, http.StatusNotFound, http.StatusMethodNotAllowed,
+		http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType,
+		http.StatusUnprocessableEntity, http.StatusNotImplemented:
 		return true
 	default:
 		return false
