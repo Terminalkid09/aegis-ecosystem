@@ -488,6 +488,173 @@ func TestBatchTooLargeFallsBackToSingles(t *testing.T) {
 	}
 }
 
+type queueFakeSpool struct {
+	mu            sync.Mutex
+	records       [][]byte
+	appendBatches [][][]byte
+	removeCalls   []int
+	readLimits    []int
+}
+
+func (f *queueFakeSpool) AppendBatch(payloads [][]byte) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	batch := make([][]byte, len(payloads))
+	for i := range payloads {
+		batch[i] = append([]byte(nil), payloads[i]...)
+	}
+	f.appendBatches = append(f.appendBatches, batch)
+	f.records = append(f.records, batch...)
+	return len(payloads), nil
+}
+
+func (f *queueFakeSpool) ReadBatch(start int64, limit int) ([][]byte, int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.readLimits = append(f.readLimits, limit)
+	if start >= int64(len(f.records)) {
+		return nil, start, nil
+	}
+	end := int(start) + limit
+	if end > len(f.records) {
+		end = len(f.records)
+	}
+	out := make([][]byte, end-int(start))
+	for i := range out {
+		out[i] = append([]byte(nil), f.records[int(start)+i]...)
+	}
+	return out, int64(end), nil
+}
+
+func (f *queueFakeSpool) RemovePrefix(count int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.removeCalls = append(f.removeCalls, count)
+	if count >= len(f.records) {
+		f.records = nil
+		return nil
+	}
+	f.records = append([][]byte(nil), f.records[count:]...)
+	return nil
+}
+
+func (f *queueFakeSpool) Quarantine() error { return nil }
+
+// blockingFakeSpool blocks the first AppendBatch so the test can prove that a
+// concurrent Add and Stats do not wait for the spill fsync while o.mu is held.
+type blockingFakeSpool struct {
+	queueFakeSpool
+	appendStarted chan struct{}
+	appendRelease chan struct{}
+	once          sync.Once
+}
+
+func (b *blockingFakeSpool) AppendBatch(payloads [][]byte) (int, error) {
+	b.once.Do(func() { close(b.appendStarted) })
+	<-b.appendRelease
+	return b.queueFakeSpool.AppendBatch(payloads)
+}
+
+func TestReplayRemovesConsumedPrefixOncePerPass(t *testing.T) {
+	fake := &queueFakeSpool{}
+	for i := 0; i < 250; i++ {
+		fake.records = append(fake.records, []byte(fmt.Sprintf(`{"n":%d}`, i)))
+	}
+	sender := &scriptedSender{}
+	o := New(sender, nil, nil)
+	o.spool = fake
+	o.replayLimit = 100
+	if err := o.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.removeCalls) != 1 || fake.removeCalls[0] != 250 {
+		t.Fatalf("RemovePrefix calls = %v, want one call for 250 records", fake.removeCalls)
+	}
+	if len(sender.batches) != 3 {
+		t.Fatalf("delivery batches = %d, want 3 bounded batches", len(sender.batches))
+	}
+	if len(fake.records) != 0 {
+		t.Fatalf("records left = %d, want 0", len(fake.records))
+	}
+	if stats := o.Stats(); stats.Replayed != 250 || stats.Sent != 250 {
+		t.Fatalf("stats = %+v, want replayed=250 sent=250", stats)
+	}
+}
+
+func TestTransientBatchSpoolsWithOneAppendBatch(t *testing.T) {
+	fake := &queueFakeSpool{}
+	sender := &scriptedSender{batchAlways: &transport.HTTPError{StatusCode: http.StatusInternalServerError}}
+	o := New(sender, nil, nil)
+	o.spool = fake
+	for i := 0; i < 3; i++ {
+		_ = o.Add(map[string]int{"n": i})
+	}
+	if err := o.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.appendBatches) != 1 || len(fake.appendBatches[0]) != 3 {
+		t.Fatalf("AppendBatch calls = %d batches, want one batch of 3", len(fake.appendBatches))
+	}
+	stats := o.Stats()
+	if stats.Spooled != 3 || stats.Failed != 3 {
+		t.Fatalf("stats = %+v, want spooled=3 failed=3", stats)
+	}
+}
+
+func TestOverflowSpillReleasesBufferLockDuringFsync(t *testing.T) {
+	fake := &blockingFakeSpool{
+		appendStarted: make(chan struct{}),
+		appendRelease: make(chan struct{}),
+	}
+	o := New(&scriptedSender{}, nil, nil)
+	o.spool = fake
+	o.bufferSize = 64
+	for i := 0; i < 64; i++ {
+		if err := o.Add(map[string]int{"n": i}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	firstDone := make(chan error, 1)
+	go func() {
+		firstDone <- o.Add(map[string]int{"n": 64})
+	}()
+	select {
+	case <-fake.appendStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("overflow spill did not start")
+	}
+	secondDone := make(chan error, 1)
+	go func() {
+		secondDone <- o.Add(map[string]int{"n": 65})
+	}()
+	select {
+	case err := <-secondDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("second Add blocked while the overflow fsync held the buffer lock")
+	}
+	close(fake.appendRelease)
+	select {
+	case err := <-firstDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("first Add did not finish after spill release")
+	}
+	if stats := o.Stats(); stats.Spooled != 2 || stats.Dropped != 0 {
+		t.Fatalf("stats after spill = %+v, want spooled=2 dropped=0", stats)
+	}
+	fake.mu.Lock()
+	appends := len(fake.appendBatches)
+	fake.mu.Unlock()
+	if appends != 1 {
+		t.Fatalf("AppendBatch calls = %d, want one chunked spill", appends)
+	}
+}
+
 func TestRunPersistsBufferedEventsOnCancel(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.spool")
 	sp, err := spool.New(path, "secret", 1<<20)

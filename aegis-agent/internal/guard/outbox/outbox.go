@@ -1,6 +1,14 @@
 // Package outbox batches endpoint events and falls back to the encrypted
 // spool on transient failures. It deliberately does not know HTTP endpoints:
 // the caller supplies a Sender, which keeps retry/format tests local.
+//
+// Delivery semantics are at-least-once, not exactly-once. A batch is removed
+// from the spool only after the sender accepted it; if the spool rewrite fails
+// after that acceptance (or the process crashes before it), the records stay
+// in the spool and a later flush may send them again. A lost response after a
+// server-side accept has the same duplicate window. Payloads carry event_id
+// where available so consumers can deduplicate, but duplicates are possible
+// by design.
 package outbox
 
 import (
@@ -24,11 +32,21 @@ const (
 	DefaultFlushEvery    = 500 * time.Millisecond
 	DefaultReplayLimit   = 100
 	shutdownFlushTimeout = 2 * time.Second
+	maxOverflowSpillSize = 64
 )
 
 type Sender interface {
 	SendBatch(ctx context.Context, events [][]byte) error
 	SendOne(ctx context.Context, event []byte) error
+}
+
+// spoolStore is the bounded encrypted queue used by the outbox. Tests inject a
+// fake to observe batch/rewrite calls and lock behavior without real fsyncs.
+type spoolStore interface {
+	AppendBatch(payloads [][]byte) (int, error)
+	ReadBatch(start int64, limit int) ([][]byte, int64, error)
+	RemovePrefix(count int) error
+	Quarantine() error
 }
 
 type Stats struct {
@@ -43,7 +61,7 @@ type Stats struct {
 
 type Outbox struct {
 	sender Sender
-	spool  *spool.Spool
+	spool  spoolStore
 	log    *slog.Logger
 
 	batchSize   int
@@ -51,10 +69,11 @@ type Outbox struct {
 	flushEvery  time.Duration
 	replayLimit int
 
-	mu     sync.Mutex
-	buffer [][]byte
-	wake   chan struct{}
-	done   chan struct{}
+	mu      sync.Mutex
+	spillMu sync.Mutex
+	buffer  [][]byte
+	wake    chan struct{}
+	done    chan struct{}
 
 	running atomic.Bool
 	stop    context.CancelFunc
@@ -72,9 +91,13 @@ func New(sender Sender, sp *spool.Spool, logger *slog.Logger) *Outbox {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	var store spoolStore
+	if sp != nil {
+		store = sp
+	}
 	return &Outbox{
 		sender:      sender,
-		spool:       sp,
+		spool:       store,
 		log:         logger,
 		batchSize:   DefaultBatchSize,
 		bufferSize:  DefaultBufferSize,
@@ -83,6 +106,20 @@ func New(sender Sender, sp *spool.Spool, logger *slog.Logger) *Outbox {
 		wake:        make(chan struct{}, 1),
 		done:        make(chan struct{}),
 	}
+}
+
+func overflowSpillBatch(bufferSize int) int {
+	if bufferSize <= 0 {
+		return 0
+	}
+	n := bufferSize / 32
+	if n < 1 {
+		n = 1
+	}
+	if n > maxOverflowSpillSize {
+		n = maxOverflowSpillSize
+	}
+	return n
 }
 
 func (o *Outbox) Stats() Stats {
@@ -102,27 +139,42 @@ func (o *Outbox) Add(value any) error {
 	if err != nil {
 		return fmt.Errorf("outbox marshal: %w", err)
 	}
-	o.mu.Lock()
-	if o.bufferSize > 0 && len(o.buffer) >= o.bufferSize {
-		// Bounded memory: spill the oldest event to the encrypted spool when
-		// it still has room; drop and count it only when the spool is absent
-		// or full. Losing an event while the spool is empty was a false drop.
-		oldest := o.buffer[0]
-		o.buffer = o.buffer[1:]
-		if o.spool != nil {
-			if err := o.spool.Append(oldest); err == nil {
-				o.spooled.Add(1)
-			} else {
-				o.dropped.Add(1)
-				o.failed.Add(1)
-			}
-		} else {
-			o.dropped.Add(1)
-		}
-	}
-	o.buffer = append(o.buffer, payload)
-	o.mu.Unlock()
 	o.received.Add(1)
+	for {
+		o.mu.Lock()
+		if o.bufferSize <= 0 || len(o.buffer) < o.bufferSize {
+			o.buffer = append(o.buffer, payload)
+			o.mu.Unlock()
+			break
+		}
+		o.mu.Unlock()
+
+		// Buffer full: spill a bounded chunk of the oldest events in one
+		// AppendBatch/fsync. o.mu is released before the fsync so concurrent
+		// producers can use the space that the chunk freed.
+		o.spillMu.Lock()
+		o.mu.Lock()
+		if o.bufferSize <= 0 || len(o.buffer) < o.bufferSize {
+			o.mu.Unlock()
+			o.spillMu.Unlock()
+			continue
+		}
+		n := overflowSpillBatch(o.bufferSize)
+		if n > len(o.buffer) {
+			n = len(o.buffer)
+		}
+		spill := make([][]byte, n)
+		copy(spill, o.buffer[:n])
+		for i := 0; i < n; i++ {
+			o.buffer[i] = nil
+		}
+		o.buffer = o.buffer[n:]
+		o.buffer = append(o.buffer, payload)
+		o.mu.Unlock()
+		o.spillBatchLocked(spill)
+		o.spillMu.Unlock()
+		break
+	}
 	select {
 	case o.wake <- struct{}{}:
 	default:
@@ -207,6 +259,9 @@ func (o *Outbox) Flush(ctx context.Context) error {
 		}
 		batch := make([][]byte, n)
 		copy(batch, o.buffer[:n])
+		for i := 0; i < n; i++ {
+			o.buffer[i] = nil
+		}
 		o.buffer = o.buffer[n:]
 		o.mu.Unlock()
 
@@ -224,59 +279,86 @@ func (o *Outbox) replaySpool(ctx context.Context) error {
 	if limit <= 0 {
 		limit = DefaultReplayLimit
 	}
-	// Replay one bounded batch at a time: ReadFirst decrypts only the head
-	// instead of loading the whole 50 MiB spool, and RemovePrefix drops the
-	// delivered/dropped prefix by streaming the remaining encrypted bytes.
-	// Records appended concurrently (for example a buffer overflow spill while
-	// a batch is in flight) stay at the tail and are never overwritten.
+	// Replay in bounded batches, but remove the consumed prefix once at the
+	// end of the pass. Removing after every batch rewrote and fsynced the
+	// whole remaining spool per batch (O(n^2) I/O with a large backlog).
+	// Delivery is at-least-once: if this single rewrite fails after a batch
+	// was accepted, the records stay in the spool and may be sent again.
+	var offset int64
+	consumedTotal := 0
+	terminalRemaining := 0
+	var terminalErr error
+	var readErr error
 	for {
-		records, err := o.spool.ReadFirst(limit)
+		records, nextOffset, err := o.spool.ReadBatch(offset, limit)
 		if err != nil {
-			if errors.Is(err, spool.ErrCorrupt) {
-				o.corrupted.Add(1)
-				if qerr := o.spool.Quarantine(); qerr != nil {
-					o.failed.Add(1)
-				}
-			} else {
-				o.failed.Add(1)
-			}
-			return nil
+			readErr = err
+			break
 		}
 		if len(records) == 0 {
-			return nil
+			break
 		}
 		delivered, remaining, err := o.deliverBatch(ctx, records)
 		o.replayed.Add(uint64(delivered))
 		consumed := len(records) - len(remaining)
 		if consumed > 0 {
-			if rmErr := o.spool.RemovePrefix(consumed); rmErr != nil {
-				o.failed.Add(1)
-				if errors.Is(rmErr, spool.ErrCorrupt) {
-					o.corrupted.Add(1)
-					if qerr := o.spool.Quarantine(); qerr != nil {
-						o.failed.Add(1)
-					}
-					if len(remaining) > 0 {
-						o.failed.Add(uint64(len(remaining)))
-						return err
-					}
-					return nil
-				}
-				if len(remaining) > 0 {
-					o.failed.Add(uint64(len(remaining)))
-					return err
-				}
-				return rmErr
+			consumedTotal += consumed
+			if len(remaining) == 0 {
+				offset = nextOffset
 			}
 		}
 		if len(remaining) > 0 {
-			o.failed.Add(uint64(len(remaining)))
-			return err
+			terminalRemaining = len(remaining)
+			terminalErr = err
+			break
 		}
 		if len(records) < limit {
-			return nil
+			break
 		}
 	}
+	if consumedTotal > 0 {
+		if rmErr := o.spool.RemovePrefix(consumedTotal); rmErr != nil {
+			o.failed.Add(1)
+			if errors.Is(rmErr, spool.ErrCorrupt) {
+				o.corrupted.Add(1)
+				if qerr := o.spool.Quarantine(); qerr != nil {
+					o.failed.Add(1)
+				}
+				if terminalRemaining > 0 {
+					o.failed.Add(uint64(terminalRemaining))
+					if terminalErr != nil {
+						return terminalErr
+					}
+				}
+				return nil
+			}
+			if terminalRemaining > 0 {
+				o.failed.Add(uint64(terminalRemaining))
+				if terminalErr != nil {
+					return terminalErr
+				}
+			}
+			if readErr == nil {
+				return rmErr
+			}
+		}
+	}
+	if readErr != nil {
+		if errors.Is(readErr, spool.ErrCorrupt) {
+			o.corrupted.Add(1)
+			if qerr := o.spool.Quarantine(); qerr != nil {
+				o.failed.Add(1)
+			}
+		} else {
+			o.failed.Add(1)
+		}
+		return nil
+	}
+	if terminalRemaining > 0 {
+		o.failed.Add(uint64(terminalRemaining))
+		return terminalErr
+	}
+	return nil
 }
 
 // deliverBatch sends one batch and reports how many payloads were delivered and
@@ -328,19 +410,38 @@ func (o *Outbox) deliver(ctx context.Context, batch [][]byte) error {
 	return nil
 }
 
-func (o *Outbox) spoolOrDrop(batch [][]byte) {
+// spillBatchLocked writes a spill batch under one fsync. Callers that need to
+// serialize spill batches against each other hold o.spillMu; o.mu is never held
+// during the fsync.
+func (o *Outbox) spillBatchLocked(batch [][]byte) {
+	if len(batch) == 0 {
+		return
+	}
 	if o.spool == nil {
 		o.dropped.Add(uint64(len(batch)))
 		return
 	}
-	for _, event := range batch {
-		if err := o.spool.Append(event); err != nil {
-			o.dropped.Add(1)
-			o.failed.Add(1)
-			continue
-		}
-		o.spooled.Add(1)
+	n, err := o.spool.AppendBatch(batch)
+	if n > 0 {
+		o.spooled.Add(uint64(n))
 	}
+	if n < len(batch) {
+		remaining := uint64(len(batch) - n)
+		o.dropped.Add(remaining)
+		if err != nil {
+			o.failed.Add(remaining)
+		}
+	}
+}
+
+func (o *Outbox) spillBatch(batch [][]byte) {
+	o.spillMu.Lock()
+	defer o.spillMu.Unlock()
+	o.spillBatchLocked(batch)
+}
+
+func (o *Outbox) spoolOrDrop(batch [][]byte) {
+	o.spillBatch(batch)
 }
 
 func statusOf(err error) int {
