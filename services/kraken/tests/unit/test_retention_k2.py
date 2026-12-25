@@ -730,4 +730,186 @@ async def test_s3_orphan_objects_are_reclaimed_after_grace(db_session, monkeypat
     ]
     assert report["orphan_bytes_deleted"] == 11
     assert report["errors"] == []
+    audits = (await db_session.scalars(
+        select(AuditLog).where(
+            AuditLog.action == "retention.analysis_orphan.delete",
+            AuditLog.target_id == f"analysis-0123456789ab/{'e' * 64}",
+        )
+    )).all()
+    assert len(audits) == 1
+    assert audits[0].actor == "system"
+
+
+@pytest.mark.asyncio
+async def test_s3_orphan_delete_failure_is_kept_audited_and_counted(
+    db_session, monkeypatch
+):
+    now = datetime.now(timezone.utc)
+    prefix = "kraken-samples"
+    relative_key = f"analysis-0123456789ab/{'7' * 64}"
+    key = f"{prefix}/{relative_key}"
+    client = _FakeS3Client(pages=[{
+        "Contents": [{"Key": key, "Size": 9, "LastModified": now - timedelta(hours=48)}],
+        "IsTruncated": False,
+    }])
+    store = _fake_store(client, prefix=prefix, bucket="k2-bucket")
+    monkeypatch.setattr(object_store, "get_object_store", lambda: store)
+    err_before = _metric(
+        "kraken_retention_errors_total",
+        {"area": "file_analysis", "reason": "storage_delete_unverified"},
+    )
+    report = await enforce_analysis_retention(
+        db_session,
+        retention_days=90,
+        max_total_bytes=1024 * 1024,
+        now=now,
+        orphan_grace_hours=24,
+    )
+    await db_session.commit()
+    assert report["orphan_objects_deleted"] == []
+    assert any(
+        e["stage"] == "orphan" and e["reason"] == "storage_delete_unverified"
+        for e in report["errors"]
+    )
+    assert _metric(
+        "kraken_retention_errors_total",
+        {"area": "file_analysis", "reason": "storage_delete_unverified"},
+    ) == err_before + 1
+    audits = (await db_session.scalars(
+        select(AuditLog).where(
+            AuditLog.action == "retention.error",
+            AuditLog.target_id == relative_key,
+        )
+    )).all()
+    assert len(audits) == 1
+    assert audits[0].detail["stage"] == "orphan"
+
+
+@pytest.mark.asyncio
+async def test_s3_list_failure_is_visible_and_does_not_abort_quota(
+    db_session, monkeypatch
+):
+    now = datetime.now(timezone.utc)
+
+    class _ListFailingStore:
+        async def list_objects(self):
+            raise ObjectStoreError("listing denied")
+
+        async def usage_bytes(self):
+            return 0
+
+        async def delete_stored_sample(self, ref):
+            raise AssertionError("nothing should be deleted")
+
+    monkeypatch.setattr(object_store, "get_object_store", lambda: _ListFailingStore())
+    err_before = _metric(
+        "kraken_retention_errors_total", {"area": "file_analysis", "reason": "other"}
+    )
+    report = await enforce_analysis_retention(
+        db_session,
+        retention_days=90,
+        max_total_bytes=1024 * 1024,
+        now=now,
+        orphan_grace_hours=24,
+    )
+    await db_session.commit()
+    assert any(
+        e["stage"] == "orphan" and e["reason"].startswith("object_list_unavailable")
+        for e in report["errors"]
+    )
+    assert report["quota"]["used_bytes"] == 0
+    assert report["quota"]["over_quota"] is False
+    assert _metric(
+        "kraken_retention_errors_total", {"area": "file_analysis", "reason": "other"}
+    ) == err_before + 1
+    audits = (await db_session.scalars(
+        select(AuditLog).where(
+            AuditLog.action == "retention.error",
+            AuditLog.target_id == "file_analysis",
+        )
+    )).all()
+    assert any(a.detail.get("stage") == "orphan" for a in audits)
+
+
+@pytest.mark.asyncio
+async def test_s3_list_objects_paginates_and_filters_keys():
+    from app.services.object_store import StoredObject
+
+    now = datetime.now(timezone.utc)
+    prefix = "kraken-samples"
+    good_one = f"analysis-0123456789ab/{'a' * 64}"
+    good_two = f"analysis-ba9876543210/{'b' * 64}"
+    second = now - timedelta(hours=2)
+    client = _FakeS3Client(pages=[
+        {
+            "Contents": [
+                {"Key": f"{prefix}/{good_one}", "Size": 3, "LastModified": now},
+                {"Key": f"{prefix}/notes.txt", "Size": 1, "LastModified": now},
+                {"Key": f"{prefix}/analysis-0123456789ab/not-a-sha", "Size": 1},
+            ],
+            "IsTruncated": True,
+            "NextContinuationToken": "1",
+        },
+        {
+            "Contents": [
+                {"Key": f"{prefix}/{good_two}", "Size": 4, "LastModified": second},
+                {"Key": f"other/{good_one}", "Size": 5, "LastModified": now},
+            ],
+            "IsTruncated": False,
+        },
+    ])
+    store = _fake_store(client, prefix=prefix, bucket="k2-bucket")
+    objects = await store.list_objects()
+    assert [item.key for item in objects] == [good_one, good_two]
+    assert objects[0].size == 3 and objects[0].modified_at == now
+    assert isinstance(objects[1], StoredObject)
+    assert objects[0].ref == f"s3://k2-bucket/{prefix}/{good_one}"
+    list_calls = [kwargs for call, kwargs in client.calls if call == "list"]
+    assert list_calls[0] == {"Bucket": "k2-bucket", "Prefix": f"{prefix}/"}
+    assert list_calls[1]["ContinuationToken"] == "1"
+
+
+@pytest.mark.asyncio
+async def test_full_cycle_orphan_delete_records_metric_and_audit(
+    db_session, test_session_factory, tmp_path, monkeypatch
+):
+    samples = tmp_path / "samples"
+    samples.mkdir()
+    malware = tmp_path / "malware"
+    malware.mkdir()
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    monkeypatch.setattr(settings, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(settings, "FILE_ANALYSIS_STORAGE_DIR", str(samples))
+    monkeypatch.setattr(settings, "MALWARE_DIR", str(malware))
+    monkeypatch.setattr(settings, "OBJECT_STORE_BACKEND", "local")
+    monkeypatch.setattr(report_pro, "REPORTS_DIR", reports)
+    now = datetime.now(timezone.utc)
+    key = f"analysis-0123456789ab/{'9' * 64}"
+    orphan = samples / key
+    orphan.parent.mkdir(parents=True)
+    orphan.write_bytes(b"orphan-data")
+    old_ts = (now - timedelta(hours=48)).timestamp()
+    os.utime(orphan, (old_ts, old_ts))
+    before = _metric(
+        "kraken_retention_deleted_total", {"area": "file_analysis", "reason": "orphan"}
+    )
+
+    report = await run_retention_cycle(now=now, session_factory=test_session_factory)
+
+    assert not orphan.exists()
+    assert report["analysis"]["orphan_objects_deleted"] == [
+        {"key": key, "size": len(b"orphan-data")}
+    ]
+    assert _metric(
+        "kraken_retention_deleted_total", {"area": "file_analysis", "reason": "orphan"}
+    ) == before + 1
+    audits = (await db_session.scalars(
+        select(AuditLog).where(
+            AuditLog.action == "retention.analysis_orphan.delete",
+            AuditLog.target_id == key,
+        )
+    )).all()
+    assert len(audits) == 1
+    assert audits[0].actor == "system"
 
