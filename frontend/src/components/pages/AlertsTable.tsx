@@ -4,7 +4,8 @@ import { AlertTriangle, CheckCircle2, Trash2, RefreshCw, ChevronDown, ChevronUp,
 import { alertsAPI, type AlertDispositionPayload } from '@/services/api'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { EmptyState, ErrorState, LoadingState, Pager, PermissionDeniedState, StaleBanner } from '@/components/common/PageState'
-import { analystDisposition, correlationInfo, dispositionLabel, dispositionOf, evidenceQuality, formatTimestampFull, isRemediationVerified, rawEvidenceInfo, recommendationInfo, remediationOutcome, sensorHealth, sentinelVerdictInfo, sentinelVerdictLines, staleDetail, timestampSeparationInfo } from '@/lib/alertQuality'
+import { analystDisposition, canDecideApproval, correlationInfo, dispositionLabel, dispositionOf, evidenceQuality, formatTimestampFull, isRemediationVerified, rawEvidenceInfo, recommendationInfo, remediationOutcome, remediationRequiredApprover, remediationStatusInfo, sensorHealth, sentinelVerdictInfo, sentinelVerdictLines, staleDetail, timestampSeparationInfo } from '@/lib/alertQuality'
+import { apiErrorMessage } from '@/lib/apiError'
 import { hasAnyPerm } from '@/lib/permissions'
 import { cn, severityBadge, timeAgo } from '@/lib/utils'
 import { useAppStore } from '@/store/appStore'
@@ -346,6 +347,145 @@ function DispositionPanel({ alert, canTriage }: { alert: any; canTriage: boolean
       )}
       {error && <p role="alert" data-testid="disposition-error" className="mt-2 text-xs text-red-300">{error}</p>}
       {notice && <p role="status" data-testid="disposition-notice" className="mt-2 text-xs text-[hsl(var(--severity-ok))]">{notice}</p>}
+    </div>
+  )
+}
+
+function RemediationPanel({ alert, role }: { alert: any; role?: string }) {
+  const qc = useQueryClient()
+  const [reasons, setReasons] = useState<Record<number, string>>({})
+  const [notice, setNotice] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const decideMut = useMutation({
+    mutationFn: ({ remediationId, decision }: { remediationId: number; decision: 'approved' | 'rejected' }) => {
+      const reason = (reasons[remediationId] || '').trim()
+      return alertsAPI.decideRemediation(remediationId, reason ? { decision, reason } : { decision })
+    },
+    onSuccess: (res) => {
+      const saved = res.data
+      const info = remediationStatusInfo(saved.status)
+      setError(null)
+      setNotice(
+        saved.status === 'rejected'
+          ? `Remediation #${saved.id} rejected: no command executed; alert remains unresolved.`
+          : `Remediation #${saved.id} decision saved: status=${saved.status} (${info.label}). ${info.verified ? 'Verified outcome recorded.' : 'Alert remains unresolved until a verified agent ACK.'}`,
+      )
+      setReasons(prev => {
+        const next = { ...prev }
+        delete next[saved.id]
+        return next
+      })
+      qc.invalidateQueries({ queryKey: ['alerts'] })
+      qc.invalidateQueries({ queryKey: ['alert-detail', alert.id] })
+      qc.invalidateQueries({ queryKey: ['remediations'] })
+    },
+    onError: (err: unknown) => {
+      setNotice(null)
+      setError(apiErrorMessage(err))
+    },
+  })
+  const remediations = Array.isArray(alert.remediations) ? alert.remediations : null
+  const roleNorm = String(role || '').trim().toLowerCase()
+
+  return (
+    <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]" data-testid="alert-remediation">
+      <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Remediation actions (verified only when status is ok/success/verified)</p>
+      {remediations === null ? (
+        <p className="text-xs text-muted-foreground">Remediation detail not loaded — outcome stays not verified.</p>
+      ) : remediations.length === 0 ? (
+        <p data-testid="alert-no-remediation" className="text-xs text-muted-foreground">
+          No remediation actions recorded — outcome not verified.
+        </p>
+      ) : (
+        <ul aria-label="Remediation actions" className="space-y-1">
+          {remediations.map((r: any, idx: number) => {
+            const verified = isRemediationVerified(r.status)
+            const info = remediationStatusInfo(r.status)
+            const required = remediationRequiredApprover(r.action)
+            const canDecide = canDecideApproval(role, required.role)
+            const isPending = String(r.status || '').trim().toLowerCase() === 'pending_approval'
+            const disabledReason = canDecide
+              ? ''
+              : `Approval disabled: required role ${required.role}${required.role === 'admin' ? ' (admin only)' : ' or admin'}; your role is ${roleNorm || 'unknown'}.`
+            const toneClass = info.tone === 'verified'
+              ? 'text-emerald-400'
+              : info.tone === 'rejected' || info.tone === 'failed'
+                ? 'text-red-400'
+                : info.tone === 'completed'
+                  ? 'text-sky-300'
+                  : 'text-amber-300'
+            return (
+              <li key={r.id ?? idx} className="flex flex-wrap items-center gap-2 bg-[hsl(var(--background))] rounded p-2 text-xs">
+                <span className="font-mono text-foreground">{r.action || 'action'} → {r.target || 'no target'}</span>
+                <span className={cn('badge', verified ? 'badge-ok' : 'severity-badge-medium')}>
+                  {verified ? 'Verified' : 'Not verified'}
+                </span>
+                <span className="font-mono text-muted-foreground">status={r.status || 'unknown'}</span>
+                <span data-testid={`remediation-status-${r.id}`} className={cn('text-[11px] font-semibold', toneClass)}>
+                  {info.label}
+                </span>
+                <span className="text-muted-foreground">{r.executed_at ? formatTimestampFull(r.executed_at) : 'not executed'}</span>
+                {r.details && <span className="w-full text-[11px] text-muted-foreground">{r.details}</span>}
+                {isPending && (
+                  <div data-testid={`remediation-approval-controls-${r.id}`} className="mt-1 w-full rounded border border-amber-500/25 bg-amber-500/5 p-2 space-y-2">
+                    <p data-testid={`remediation-required-role-${r.id}`} className="text-[11px] text-muted-foreground">
+                      Required role: <span className="font-mono text-foreground">{required.role}</span>
+                      {required.role === 'analyst' ? ' (admin always allowed)' : ' (admin only)'}
+                      {' · '}{required.basis}
+                    </p>
+                    <p data-testid={`remediation-role-note-${r.id}`} className="text-[11px] text-muted-foreground">
+                      Your role: <span className="font-mono text-foreground">{roleNorm || 'unknown'}</span>
+                      {canDecide ? ' — allowed to decide.' : ` — ${disabledReason}`}
+                    </p>
+                    <label className="block text-[10px] uppercase tracking-wider text-muted-foreground">
+                      Reason for remediation #{r.id} (optional, max 500)
+                      <textarea
+                        aria-label={`Reason for remediation ${r.id}`}
+                        value={reasons[r.id] || ''}
+                        onChange={e => setReasons(prev => ({ ...prev, [r.id]: e.target.value }))}
+                        maxLength={500}
+                        rows={2}
+                        placeholder="Why this decision is justified"
+                        className="input mt-0.5 block w-full py-1 text-xs"
+                      />
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid={`remediation-approve-${r.id}`}
+                        aria-label={`Approve remediation #${r.id}`}
+                        disabled={!canDecide || decideMut.isPending}
+                        title={canDecide ? 'Approve and queue the command (still not verified)' : disabledReason}
+                        onClick={() => decideMut.mutate({ remediationId: r.id, decision: 'approved' })}
+                        className="btn btn-primary py-1 px-2 text-xs"
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`remediation-reject-${r.id}`}
+                        aria-label={`Reject remediation #${r.id}`}
+                        disabled={!canDecide || decideMut.isPending}
+                        title={canDecide ? 'Reject without sending any command' : disabledReason}
+                        onClick={() => decideMut.mutate({ remediationId: r.id, decision: 'rejected' })}
+                        className="btn btn-ghost py-1 px-2 text-xs border border-[hsl(var(--border))]"
+                      >
+                        Reject
+                      </button>
+                      {!canDecide && <span className="text-[11px] text-amber-300">{disabledReason}</span>}
+                    </div>
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {notice && <p role="status" data-testid="remediation-approval-notice" className="mt-2 text-xs text-[hsl(var(--severity-ok))]">{notice}</p>}
+      {error && <p role="alert" data-testid="remediation-approval-error" className="mt-2 text-xs text-red-300">{error}</p>}
+      <p className="mt-2 text-[11px] text-[hsl(var(--muted-foreground))]">
+        Remediation approval required role is derived from the canonical action classification because the remediation object exposes no required_approver field; the audit entry records required_approver. Approval queues a command; only a verified agent ACK (ok/success/verified) clears the alert.
+      </p>
     </div>
   )
 }
@@ -806,35 +946,7 @@ export default function AlertsTable() {
                       </p>
                     )}
                     <DispositionPanel alert={viewAlert} canTriage={hasTriagePermission} />
-                    <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]" data-testid="alert-remediation">
-                      <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Remediation actions (verified only when status is ok/success/verified)</p>
-                      {Array.isArray(viewAlert.remediations) ? (
-                        viewAlert.remediations.length === 0 ? (
-                          <p data-testid="alert-no-remediation" className="text-xs text-muted-foreground">
-                            No remediation actions recorded — outcome not verified.
-                          </p>
-                        ) : (
-                          <ul aria-label="Remediation actions" className="space-y-1">
-                            {viewAlert.remediations.map((r: any, idx: number) => {
-                              const verified = isRemediationVerified(r.status)
-                              return (
-                                <li key={r.id ?? idx} className="flex flex-wrap items-center gap-2 bg-[hsl(var(--background))] rounded p-2 text-xs">
-                                  <span className="font-mono text-foreground">{r.action || 'action'} → {r.target || 'no target'}</span>
-                                  <span className={cn('badge', verified ? 'badge-ok' : 'severity-badge-medium')}>
-                                    {verified ? 'Verified' : 'Not verified'}
-                                  </span>
-                                  <span className="font-mono text-muted-foreground">status={r.status || 'unknown'}</span>
-                                  <span className="text-muted-foreground">{r.executed_at ? formatTimestampFull(r.executed_at) : 'not executed'}</span>
-                                  {r.details && <span className="w-full text-[11px] text-muted-foreground">{r.details}</span>}
-                                </li>
-                              )
-                            })}
-                          </ul>
-                        )
-                      ) : (
-                        <p className="text-xs text-muted-foreground">Remediation detail not loaded — outcome stays not verified.</p>
-                      )}
-                    </div>
+                    <RemediationPanel alert={viewAlert} role={userRole} />
                     <p className="mt-2 text-[11px] text-[hsl(var(--muted-foreground))]">
                       Severity describes impact if true. Confidence describes certainty. They are not the same field.
                       Resolved is a triage state, not proof that remediation succeeded. Disposition is triage classification only.

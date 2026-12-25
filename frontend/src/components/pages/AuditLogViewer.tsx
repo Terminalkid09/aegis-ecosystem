@@ -83,6 +83,21 @@ export default function AuditLogViewer() {
               Triage classification only — not remediation and not alert resolution. This entry records the analyst classification; it does not resolve the alert, suppress detections or change rules/policies.
             </p>
           )}
+          {selected.action === 'playbook_approval' && (
+            <p data-testid="audit-playbook-approval-note" className="text-xs text-muted-foreground">
+              Approval gate decision for a playbook execution: requested or decided (approved/rejected). Approval is not execution and not a verified remediation outcome; no action runs before approval.
+            </p>
+          )}
+          {selected.action === 'playbook_action_result' && (
+            <p data-testid="audit-playbook-result-note" className="text-xs text-muted-foreground">
+              Playbook action execution result. Action statuses such as queued remain unverified until an agent ACK; execution completed is not proof that remediation succeeded.
+            </p>
+          )}
+          {selected.action === 'auto_remediation_approval' && (
+            <p data-testid="audit-approval-remediation-note" className="text-xs text-muted-foreground">
+              Analyst/admin decision on a remediation approval request. Only approval queues the command; queued is still unverified and the alert stays open until a verified agent ACK.
+            </p>
+          )}
           <pre className="bg-[hsl(var(--secondary))] p-3 rounded font-mono text-[11px] max-h-72 overflow-auto text-[hsl(var(--muted-foreground))]">
             {selected.details ? JSON.stringify(selected.details, null, 2) : 'No details'}
           </pre>
