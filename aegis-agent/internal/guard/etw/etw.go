@@ -35,6 +35,10 @@ type Source struct {
 	AgentID       string
 	OSName        string
 	AgentVersion  string
+	// sessionName is an optional lab/test override. Production keeps the
+	// default AegisKernelProcess session; tests can isolate their helper from
+	// a real agent on the same host.
+	sessionName string
 }
 
 func New(agentID, osName, agentVersion string, enabled bool, path string, allowUnsigned bool, pinnedSHA256 ...string) *Source {
@@ -163,7 +167,7 @@ func (s *Source) Start(ctx context.Context, emit func(event.Event)) (*Stream, bo
 		return nil, false
 	}
 	runCtx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(runCtx, s.Path, etwArgs()...)
+	cmd := exec.CommandContext(runCtx, s.Path, s.helperArgs()...)
 	cmd.Stderr = os.Stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -198,6 +202,15 @@ func (s *Source) Start(ctx context.Context, emit func(event.Event)) (*Stream, bo
 // retry against the same orphan session forever and never recover live ETW.
 func etwArgs() []string {
 	return []string{"--replace"}
+}
+
+// helperArgs keeps the production arguments (--replace on the default
+// session) unless a lab/test override selected an isolated session name.
+func (s *Source) helperArgs() []string {
+	if s != nil && strings.TrimSpace(s.sessionName) != "" {
+		return []string{"--session", s.sessionName, "--replace"}
+	}
+	return etwArgs()
 }
 
 func ParseLine(agentID, osName, agentVersion, line string) (event.Event, bool) {

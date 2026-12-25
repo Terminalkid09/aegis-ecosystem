@@ -9,6 +9,22 @@ func TestETWArgsReplaceStaleSession(t *testing.T) {
 	}
 }
 
+func TestSourceHelperArgsDefaultAndIsolatedSession(t *testing.T) {
+	if got := (&Source{}).helperArgs(); len(got) != 1 || got[0] != "--replace" {
+		t.Fatalf("default helperArgs = %v, want --replace", got)
+	}
+	got := (&Source{sessionName: "AegisEtwLab-test"}).helperArgs()
+	want := []string{"--session", "AegisEtwLab-test", "--replace"}
+	if len(got) != len(want) {
+		t.Fatalf("isolated helperArgs = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("isolated helperArgs = %v, want %v", got, want)
+		}
+	}
+}
+
 func TestParseETWLine(t *testing.T) {
 	line := `{"pid":42,"ppid":1,"comm":"cmd.exe","event_type":"PROCESS_CREATED","event_id":"e-1","boot_id":"b-1","seq":7,"proc_start_ns":99,"remote":"1.2.3.4:443"}`
 	ev, ok := ParseLine("agent-1", "Windows", "4.3.0", line)
