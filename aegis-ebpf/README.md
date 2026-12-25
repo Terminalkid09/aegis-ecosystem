@@ -76,7 +76,7 @@ The unified release archives carry the helpers with the agent:
   mismatch, so replacing the helper in its admin-only directory fails closed.
 - **Linux** `unified-latest.tar.gz`: `aegis-agent`, `aegis-collector`,
   `aegis_exec.bpf.o`. When both helpers are present, the one-liner writes
-  `NODETRACE_EBPF=1`, `NODETRACE_EBPF_COLLECTOR` and `NODETRACE_EBPF_OBJ` into
+  `AEGIS_EBPF=1`, `AEGIS_EBPF_COLLECTOR` and `AEGIS_EBPF_OBJ` into
   `aegis.env`.
 
 The Go agent only activates eBPF when the collector path is configured and the
