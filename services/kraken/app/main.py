@@ -193,9 +193,14 @@ async def limit_body_size(request: Request, call_next):
     if "chunked" in transfer_encoding.lower():
         from fastapi.responses import JSONResponse
         return JSONResponse({"detail": "Transfer-Encoding not supported."}, status_code=413)
-    if content_length and int(content_length) > max_body:
+    if content_length:
         from fastapi.responses import JSONResponse
-        return JSONResponse({"detail": "Request body too large."}, status_code=413)
+        try:
+            declared_length = int(content_length)
+        except ValueError:
+            return JSONResponse({"detail": "Invalid Content-Length."}, status_code=400)
+        if declared_length > max_body:
+            return JSONResponse({"detail": "Request body too large."}, status_code=413)
     return await call_next(request)
 
 # ── Static & templates ────────────────────────────────────────────────────────

@@ -16,10 +16,11 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from app.core.config import settings
 from app.core.limiter import limiter
@@ -219,40 +220,79 @@ async def analysis_capabilities(_user=Depends(require_permission("ops:read"))):
     }
 
 
-@router.post("/analysis-jobs", status_code=202)
+@router.post(
+    "/analysis-jobs",
+    status_code=202,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["file"],
+                        "properties": {
+                            "file": {"type": "string", "format": "binary"},
+                            "engines": {"type": "string"},
+                        },
+                    }
+                }
+            },
+        }
+    },
+)
 @limiter.limit(settings.RATE_LIMIT_DEFAULT)
 async def create_analysis_job(
     request: Request,
-    file: UploadFile = File(...), engines: Optional[str] = Form(None),
     db: AsyncSession = Depends(get_db),
     admin=Depends(require_permission("samples:upload")),
 ):
+    # Auth and the rate limiter run before the multipart body is read.
+    # Declaring File/Form fields makes FastAPI parse the body before
+    # dependencies, so unauthenticated or over-limit requests would spool up
+    # to 64 MiB. Parse the form here instead, after both checks have passed.
     if not settings.FILE_ANALYSIS_ENABLED:
         raise HTTPException(status_code=503, detail="File analysis is disabled")
-    requested: Optional[list[str]] = None
-    if engines is not None:
-        try:
-            requested = normalize_engines(engines)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc))
-        if ENGINE_AEGIS in requested and not settings.aegis_total_configured():
-            raise HTTPException(status_code=400, detail="Aegis deep static engine is not configured")
-        if ENGINE_DETONATION in requested and not settings.detonation_configured():
-            raise HTTPException(
-                status_code=400,
-                detail=f"{settings.detonation_label()} is not configured",
-            )
-    job_id = f"analysis-{uuid.uuid4().hex[:12]}"
     try:
-        path, sha, size = await store_upload(file, job_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=413, detail=str(exc))
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"Object storage unavailable: {exc}")
+        form = await request.form(max_files=1, max_fields=4)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid multipart upload")
+    try:
+        file = form.get("file")
+        engines = form.get("engines")
+        if not isinstance(file, StarletteUploadFile):
+            raise HTTPException(status_code=422, detail="file is required")
+        if engines is not None and not isinstance(engines, str):
+            raise HTTPException(status_code=422, detail="engines must be a comma-separated list")
+        requested: Optional[list[str]] = None
+        if engines is not None:
+            try:
+                requested = normalize_engines(engines)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc))
+            if ENGINE_AEGIS in requested and not settings.aegis_total_configured():
+                raise HTTPException(status_code=400, detail="Aegis deep static engine is not configured")
+            if ENGINE_DETONATION in requested and not settings.detonation_configured():
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{settings.detonation_label()} is not configured",
+                )
+        job_id = f"analysis-{uuid.uuid4().hex[:12]}"
+        try:
+            path, sha, size = await store_upload(file, job_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=413, detail=str(exc))
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"Object storage unavailable: {exc}")
+        upload_filename = (file.filename or "upload.bin")[:255]
+    finally:
+        await form.close()
     initial_report = {"requested_engines": requested} if requested is not None else {}
     job = AnalysisJob(
         job_id=job_id, sha256=sha,
-        filename=(file.filename or "upload.bin")[:255], size=size,
+        filename=upload_filename, size=size,
         storage_path=path, status="queued", report=initial_report,
     )
     db.add(job)
@@ -262,7 +302,7 @@ async def create_analysis_job(
             target_type="analysis_job", target_id=job_id,
             detail={
                 "sha256": sha,
-                "filename": (file.filename or "upload.bin")[:120],
+                "filename": upload_filename[:120],
                 "size": size,
                 "engines": requested or [],
             },
