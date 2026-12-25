@@ -5,10 +5,11 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import log_audit
+from app.services import alert_lifecycle
 from app.core.deps import get_current_user
 from app.database.connection import get_db
 from app.database.models import (
@@ -174,9 +175,54 @@ async def update_incident(
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     _require_incident_operator(user)
-    inc = await db.get(Incident, incident_id)
+    inc = (await db.execute(
+        select(Incident).where(Incident.id == incident_id).with_for_update()
+    )).scalars().first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
+    if payload.status in ("resolved", "closed"):
+        # Chiudere un incidente mentre un alert collegato e' aperto o una
+        # remediation non e' verificata produce uno stato di successo fittizio.
+        linked_ids = (await db.execute(
+            select(Alert.id)
+            .join(IncidentAlert, IncidentAlert.alert_id == Alert.id)
+            .where(IncidentAlert.incident_id == incident_id)
+        )).scalars().all()
+        open_count = 0
+        if linked_ids:
+            open_count = len((await db.execute(
+                select(Alert.id).where(
+                    Alert.id.in_(linked_ids),
+                    or_(Alert.is_resolved == False, Alert.is_resolved == None),
+                )
+            )).scalars().all())
+        records = await alert_lifecycle.remediation_evidence(db, linked_ids)
+        blockers = alert_lifecycle.remediation_blockers(records)
+        if open_count or blockers:
+            parts = []
+            if open_count:
+                parts.append(f"{open_count} unresolved alert(s)")
+            if blockers:
+                parts.append(
+                    "unverified remediation: "
+                    + alert_lifecycle.remediation_blocker_summary(blockers)
+                )
+            detail = f"Cannot mark incident as {payload.status}: " + "; ".join(parts)
+            await log_audit(
+                db, action="incident_update", resource="incident",
+                resource_id=str(inc.id),
+                details={
+                    "outcome": "refused_unverified_closure",
+                    "requested_status": payload.status,
+                    "unresolved_alerts": open_count,
+                    "remediation_evidence": records[:20],
+                    "reason": detail,
+                },
+                user_id=user.id, username=user.username,
+                ip_address=request.client.host if request else None,
+            )
+            await db.commit()
+            raise HTTPException(status_code=409, detail=detail)
     if payload.title is not None:
         inc.title = payload.title
     if payload.status is not None:

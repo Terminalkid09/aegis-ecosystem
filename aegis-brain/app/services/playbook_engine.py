@@ -6,7 +6,8 @@ from app.database.models import Playbook, PlaybookAction, PlaybookExecution, Ale
 from app.core.logging import get_logger
 import redis.asyncio as redis
 from app.core.config import settings
-from app.services.command_queue import enqueue_command
+from app.services.command_queue import enqueue_command, bind_delivery_remediation
+import uuid
 
 logger = get_logger(__name__)
 rc = redis.from_url(settings.REDIS_URL, decode_responses=True)
@@ -129,7 +130,8 @@ async def check_and_execute_playbooks(
             if await rc.get(cooldown_key):
                 logger.info(f"Playbook {playbook.id} for agent {alert.agent_id} is in cooldown. Skipping.")
                 continue
-            await rc.setex(cooldown_key, 60, "1")
+            from app.core.redis_utils import set_with_expiry
+            await set_with_expiry(rc, cooldown_key, "1", 60)
         except Exception:
             # Cooldown non disponibile: l'idempotenza sopra resta la garanzia
             # forte, quindi si procede (fail-open qui, fail-closed là).
@@ -157,17 +159,43 @@ async def check_and_execute_playbooks(
                 result = await _execute_action(db, pa, alert)
                 actions_result.append(result)
 
-                rem = RemediationAction(
-                    alert_id=alert.id,
-                    agent_id=alert.agent_id,
-                    action=pa.action_type,
-                    target=pa.target,
-                    status=result.get("status", "failed"),
-                    details=result.get("output", ""),
-                )
-                db.add(rem)
+                # `eradicate` e' una catena di comandi distinti: ognuno ha un
+                # proprio delivery_id e una propria riga di remediation, cosi'
+                # un ACK ok su COLLECT_IOC non puo' verificare anche KILL o
+                # REMOVE ancora pendenti/falliti. Il resolve resta bloccato
+                # finche' TUTTE le righe non hanno un esito verificato.
+                chain = result.get("chain") if isinstance(result.get("chain"), list) else None
+                if chain:
+                    for sub in chain:
+                        if not isinstance(sub, dict):
+                            continue
+                        cmd_name = str(sub.get("command") or "unknown").upper()
+                        sub_action = _COMMAND_TO_REMEDIATION_ACTION.get(cmd_name, cmd_name.lower())
+                        rem = RemediationAction(
+                            alert_id=alert.id,
+                            agent_id=alert.agent_id,
+                            action=sub_action[:50],
+                            target=pa.target or "",
+                            status=str(sub.get("status") or "failed")[:20],
+                            details=str(sub.get("output") or "")[:2000],
+                        )
+                        db.add(rem)
+                        await _bind_delivery_tracking(db, rc, rem, alert, sub.get("delivery_id"))
+                else:
+                    rem = RemediationAction(
+                        alert_id=alert.id,
+                        agent_id=alert.agent_id,
+                        action=pa.action_type,
+                        target=pa.target,
+                        status=result.get("status", "failed"),
+                        details=result.get("output", ""),
+                    )
+                    db.add(rem)
+                    await _bind_delivery_tracking(db, rc, rem, alert, result.get("delivery_id"))
 
-            execution.status = "completed"
+            execution.status = "failed" if any(
+                a.get("status") == "failed" for a in actions_result
+            ) else "completed"
             execution.result = {"actions": actions_result}
         except Exception as e:
             execution.status = "failed"
@@ -217,7 +245,11 @@ async def _execute_action(
             }
             async with httpx.AsyncClient(timeout=10) as client:
                 resp = await client.post(target, json=payload)
-                return {"status": "completed" if resp.is_success else "failed", "output": f"HTTP {resp.status_code}"}
+                # Il webhook e' un'azione di notifica: un HTTP 2xx e' l'esito
+                # positivo osservabile del provider. `completed` non e' uno
+                # stato verificato e bloccava il resolve per sempre; 2xx ->
+                # `verified`, non-2xx/errore -> `failed`.
+                return {"status": "verified" if resp.is_success else "failed", "output": f"HTTP {resp.status_code}"}
         except Exception as e:
             return {"status": "failed", "output": str(e)}
 
@@ -356,19 +388,66 @@ async def _execute_action(
             results.append(await _send_agent_command(alert.agent_id, {
                 "command": "VERIFY", "pid": alert.pid, "alert_id": alert.id,
             }))
-        return {"status": "completed", "output": "Eradication chain executed", "chain": results}
+        failed = [r for r in results if r.get("status") == "failed"]
+        queued = [r for r in results if r.get("status") == "queued"]
+        status = "failed" if failed else "queued"
+        output = f"Eradication chain: {len(queued)} queued, {len(failed)} failed"
+        if failed:
+            output += "; " + "; ".join(
+                str(r.get("output") or "") for r in failed[:3]
+            )
+        return {"status": status, "output": output[:2000], "chain": results}
 
     return {"status": "failed", "output": f"Unknown action type: {action_type}"}
 
 
-async def _send_agent_command(agent_id, command: Dict[str, Any]):
+_COMMAND_TO_REMEDIATION_ACTION = {
+    "KILL_PROCESS": "kill_process",
+    "KILL_PROCESS_TREE": "kill_process_tree",
+    "BLOCK_IP": "block_ip",
+    "BLOCK_IP_TEMPORAL": "block_ip_temporal",
+    "ISOLATE_HOST": "isolate_host",
+    "DEISOLATE_HOST": "deisolate_host",
+    "QUARANTINE_BINARY": "quarantine_binary",
+    "REMOVE_PERSISTENCE": "remove_persistence",
+    "DNS_SINKHOLE": "dns_sinkhole",
+    "COLLECT_IOC": "collect_ioc",
+    "VERIFY": "verify",
+    "UPDATE_AGENT": "update_agent",
+}
+
+
+async def _bind_delivery_tracking(db, redis_client, rem, alert, delivery_id):
+    """Persiste la mappa delivery_id -> riga remediation dopo il flush dell'id."""
+    if not delivery_id:
+        return
     try:
-        result = await enqueue_command(rc, str(agent_id), command)
+        await db.flush()
+        rem_id = getattr(rem, "id", None)
+        if rem_id is None:
+            return
+        await bind_delivery_remediation(
+            redis_client, delivery_id,
+            remediation_id=rem_id,
+            alert_id=getattr(alert, "id", None),
+            agent_id=getattr(alert, "agent_id", None),
+        )
+    except Exception as exc:
+        logger.warning("Impossibile associare delivery_id %s: %s", delivery_id, exc)
+
+
+async def _send_agent_command(agent_id, command: Dict[str, Any], *, delivery_id: str | None = None):
+    delivery_id = delivery_id or uuid.uuid4().hex
+    try:
+        result = await enqueue_command(rc, str(agent_id), command, delivery_id=delivery_id)
     except Exception as e:
         logger.warning(f"Command queue unavailable for {agent_id}: {e}")
-        return {"status": "failed", "output": f"Queue unavailable: {command.get('command')}"}
+        return {"status": "failed", "output": f"Queue unavailable: {command.get('command')}",
+                "command": command.get("command"), "delivery_id": delivery_id}
     if not result.get("queued"):
         logger.warning("Command queue full for %s: %s", agent_id, command.get("command"))
         return {"status": "failed",
-                "output": f"Queue full ({result.get('depth')}/{result.get('limit')}): {command.get('command')}"}
-    return {"status": "completed", "output": f"Command queued: {command.get('command')}"}
+                "output": f"Queue full ({result.get('depth')}/{result.get('limit')}): {command.get('command')}",
+                "command": command.get("command"), "delivery_id": delivery_id}
+    return {"status": "queued", "output": f"Command queued: {command.get('command')}",
+            "command": command.get("command"), "delivery_id": delivery_id}

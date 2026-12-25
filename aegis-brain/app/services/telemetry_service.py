@@ -60,9 +60,9 @@ def _last_seen_needs_refresh(value: Any, now: datetime) -> bool:
 # Senza, ogni batch di telemetria ricrea gli stessi alert (FP storm che
 # seppellisce il SOC). Fail-open se Redis è giù.
 ALERT_SUPPRESS_TTL = 3600
-# Dopo resolve: l'analista ha accettato il rumore — non ricreare lo stesso alert
-# per giorni (cooldown ingest resta 1h per storm non triati).
-TRIAGE_MUTE_TTL = 86400 * 7
+# Il resolve di un alert non crea muting: la stessa detection torna visibile
+# secondo il normale cooldown anti-storm di 1h. Nessuna suppression generica
+# derivata dalla chiusura di un singolo alert.
 
 
 def _format_prevalence(prevalence: Any) -> str:
@@ -108,43 +108,16 @@ async def _suppressed(agent_id: Any, key: str) -> bool:
     try:
         if await redis_client.exists(cache_key):
             return True
-        await redis_client.setex(cache_key, ALERT_SUPPRESS_TTL, "1")
+        from app.core.redis_utils import set_with_expiry
+        await set_with_expiry(redis_client, cache_key, "1", ALERT_SUPPRESS_TTL)
         return False
     except Exception:
         return False
-
-
-async def _muted_by_triage(agent_id: Any, fingerprint: str) -> bool:
-    cache_key = f"sup:triage:{agent_id}:{fingerprint}"
-    try:
-        return bool(await redis_client.exists(cache_key))
-    except Exception:
-        return False
-
-
-async def record_triage_mute(agent_id: Any, alert: Alert) -> int:
-    """Registra muting post-resolve. Ritorna TTL in secondi (0 se Redis down)."""
-    from app.services.alert_policy import triage_mute_fingerprint
-
-    fp = triage_mute_fingerprint(alert)
-    cache_key = f"sup:triage:{agent_id}:{fp}"
-    try:
-        await redis_client.setex(cache_key, TRIAGE_MUTE_TTL, "1")
-        return TRIAGE_MUTE_TTL
-    except Exception:
-        return 0
 
 
 async def _skip_new_alert(agent_id: Any, alert: Alert) -> bool:
-    if _lab_ignored(getattr(alert, "process_name", None)):
-        return True
-    from app.services.alert_policy import triage_mute_fingerprint
-
-    fp = triage_mute_fingerprint(alert)
-    if await _muted_by_triage(agent_id, fp):
-        logger.info("Alert skipped (triage mute): %s on %s", alert.process_name, fp[:80])
-        return True
-    return False
+    """True solo per il profilo lab esplicito; il triage non silenzia nulla."""
+    return _lab_ignored(getattr(alert, "process_name", None))
 
 
 async def _finalize_created_alerts(db: AsyncSession, created_alerts: List[Alert]) -> None:
@@ -332,9 +305,11 @@ async def process_system_metrics_batch(
         for anomaly in anomalies:
             top_proc = "unknown"
             context = "host-wide resource spike (no per-process data): "
+            # Un picco risorse senza processo attribuito non e' una detection
+            # confermata: resta visibile come osservazione LOW confidence, non HIGH.
             alert = Alert(
                 agent_id=agent_id,
-                severity=anomaly["severity"],
+                severity=SEV_LOW,
                 process_name=top_proc,
                 event_type="statistical_anomaly",
                 description=(
@@ -342,7 +317,7 @@ async def process_system_metrics_batch(
                     f"(z-score={anomaly['z_score']:.1f}, threshold={anomaly.get('threshold', 3.0):.1f}) "
                     f"{context}"
                     f"current={anomaly['value']:.1f}% — "
-                    f"significantly above normal baseline. "
+                    f"host-wide statistical observation without per-process corroboration. "
                 ),
                 evidence={
                     "source": "anomaly-engine",
@@ -351,6 +326,9 @@ async def process_system_metrics_batch(
                     "z_score": anomaly.get("z_score"),
                     "threshold": anomaly.get("threshold"),
                     "process": top_proc,
+                    "confidence": "low",
+                    "corroborated": False,
+                    "context": "host-wide",
                 },
             )
             if await _suppressed(agent_id, _dedupe_key(
@@ -490,6 +468,7 @@ async def process_telemetry(
     for anomaly in anomalies:
         top_proc = "unknown"
         context = "host-wide resource spike (no per-process data): "
+        corroborated = False
         processes = data.get("processes", [])
         if isinstance(processes, list) and processes:
             try:
@@ -530,22 +509,31 @@ async def process_telemetry(
                 if sorted_procs:
                     top_proc = _proc_str(sorted_procs[0])
                     context = f"on process '{top_proc}': "
+                    corroborated = True
                 elif normalized:
                     top_proc = _proc_str(normalized[0])
                     context = f"heaviest sampled process '{top_proc}', host-wide spike: "
             except Exception:
                 pass
+        # Senza un processo con carico misurato il picco e' solo statistico:
+        # declassato a LOW e dichiarato non corroborato (niente HIGH fittizio).
+        alert_severity = anomaly["severity"] if corroborated else SEV_LOW
+        confidence = "medium" if corroborated else "low"
+        conclusion = (
+            "significantly above normal baseline."
+            if corroborated
+            else "host-wide statistical observation without per-process corroboration."
+        )
         alert = Alert(
             agent_id=agent_id,
-            severity=anomaly["severity"],
+            severity=alert_severity,
             process_name=top_proc,
             event_type="statistical_anomaly",
             description=(
                 f"Suspicious {anomaly['metric'].replace('_', ' ').title()} spike "
                 f"(z-score={anomaly['z_score']:.1f}, threshold={anomaly.get('threshold', 3.0):.1f}) "
                 f"{context}"
-                f"current={anomaly['value']:.1f}% — "
-                f"significantly above normal baseline. "
+                f"current={anomaly['value']:.1f}% — {conclusion} "
             ),
             # Evidence: cosa ha fatto scattare la statistica (metrica, valore,
             # z-score, soglia). Serve al pannello di dettaglio E al fingerprint
@@ -558,6 +546,10 @@ async def process_telemetry(
                 "z_score": anomaly.get("z_score"),
                 "threshold": anomaly.get("threshold"),
                 "process": top_proc,
+                "confidence": confidence,
+                "corroborated": corroborated,
+                "context": "process-attributed" if corroborated else "host-wide",
+                "quality": data.get("quality"),
             },
         )
         if await _suppressed(agent_id, _dedupe_key(
@@ -867,10 +859,21 @@ async def process_telemetry(
                 event_type=raw_event_type,
                 hostname=data.get("hostname"),
                 user=data.get("user") or data.get("username"),
+                session_id=data.get("session_id"),
                 process_name=data.get("process_name") or data.get("owner_process"),
+                src_ip=data.get("src_ip"),
+                src_port=data.get("src_port"),
                 dst_ip=data.get("dst_ip"),
+                dst_port=data.get("dst_port"),
                 dns_qname=data.get("dns_qname"),
                 flow_proto=data.get("flow_proto"),
+                flow_state=data.get("flow_state"),
+                flow_bytes=data.get("flow_bytes"),
+                flow_packets=data.get("flow_packets"),
+                flow_truncated=data.get("flow_truncated"),
+                quality=data.get("quality"),
+                sampling=data.get("sampling"),
+                drop_reason=data.get("drop_reason"),
                 event_id=data.get("event_id") or data.get("eventId"),
             )
             for item in await ueba_engine.analyze_event(event_ev):
@@ -889,7 +892,9 @@ async def process_telemetry(
                         "window": item.get("window"),
                         "host": item.get("host"),
                         "user": item.get("user"),
-                        "quality": item.get("quality"),
+                        "quality": item.get("quality") or event_ev.quality,
+                        "confidence": "low" if (item.get("quality") or event_ev.quality) not in (None, "ok") else "medium",
+                        "provenance": "ueba-engine",
                         "source_events": item.get("source_events") or [],
                     },
                 ))
@@ -1103,7 +1108,7 @@ async def process_telemetry(
     # Redis (async). Niente sync qui: realtime prima di tutto.
 
 
-async def send_command_to_agent(agent_id: Any, command: Dict[str, Any]):
+async def send_command_to_agent(agent_id: Any, command: Dict[str, Any], *, delivery_id: str | None = None):
     """Accoda un comando FIFO e fallisce esplicitamente a coda piena.
 
     Restituire `queued=False` era insufficiente: diversi call-site
@@ -1117,10 +1122,15 @@ async def send_command_to_agent(agent_id: Any, command: Dict[str, Any]):
     """
     from app.services.command_queue import CommandQueueFull, enqueue_command
 
-    result = await enqueue_command(redis_client, str(agent_id), command)
+    if delivery_id:
+        result = await enqueue_command(redis_client, str(agent_id), command, delivery_id=delivery_id)
+    else:
+        result = await enqueue_command(redis_client, str(agent_id), command)
     if not result.get("queued"):
         logger.warning("Command queue full for %s: %s", agent_id, command.get("command"))
         raise CommandQueueFull(
             agent_id, command, result.get("depth", 0), result.get("limit", 0)
         )
+    if delivery_id:
+        result = {**result, "delivery_id": delivery_id}
     return result

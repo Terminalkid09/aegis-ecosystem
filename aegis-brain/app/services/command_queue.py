@@ -115,9 +115,9 @@ def dead_letter_queue_name(agent_id: Any) -> str:
     return f"aegis:commands:{agent_id}:dlq"
 
 
-def _envelope(command: Dict[str, Any]) -> str:
+def _envelope(command: Dict[str, Any], delivery_id: str | None = None) -> str:
     return json.dumps({
-        "id": uuid.uuid4().hex,
+        "id": delivery_id or uuid.uuid4().hex,
         "command": command,
         "attempts": 0,
         "created_at": int(time.time()),
@@ -149,10 +149,18 @@ async def enqueue_command(
     command: Dict[str, Any],
     *,
     max_length: int | None = None,
+    delivery_id: str | None = None,
 ) -> Dict[str, Any]:
+    """Accoda un comando e ritorna l'esito (forma stabile `{queued, depth, limit}`).
+
+    `delivery_id` permette al chiamante di conoscere in anticipo l'id che
+    l'agente ricevera' nel claim e lo usera' nell'ACK, cosi' la remediation
+    puo' essere correlata senza ambiguita'. Il valore e' opzionale: i
+    chiamanti esistenti non cambiano comportamento.
+    """
     limit = max(1, int(max_length or settings.COMMAND_QUEUE_MAX))
     queue = command_queue_name(agent_id)
-    result = await client.eval(_ENQUEUE_LUA, 1, queue, limit, _envelope(command))
+    result = await client.eval(_ENQUEUE_LUA, 1, queue, limit, _envelope(command, delivery_id))
     queued, depth = int(result[0]), int(result[1])
     if not queued:
         try:
@@ -162,6 +170,59 @@ async def enqueue_command(
             pass
         return {"queued": False, "reason": "queue_full", "depth": depth, "limit": limit}
     return {"queued": True, "depth": depth, "limit": limit}
+
+
+DELIVERY_REMEDIATION_TTL_S = 7 * 24 * 3600
+
+
+def delivery_remediation_key(delivery_id: Any) -> str:
+    return f"aegis:commands:delivery:{delivery_id}"
+
+
+async def bind_delivery_remediation(
+    client,
+    delivery_id: Any,
+    *,
+    remediation_id: Any,
+    alert_id: Any = None,
+    agent_id: Any = None,
+    ttl: int | None = None,
+) -> bool:
+    """Associa un delivery_id alla remediation che lo ha generato.
+
+    La mappa vive in Redis con TTL (nessuna migrazione DB): l'ACK agente con
+    `delivery_id` trova la riga esatta anche con piu' comandi sullo stesso
+    alert (es. catena eradicate). Su errore si ritorna False e l'ACK ricade
+    sulla ricerca per alert+agente.
+    """
+    if not delivery_id or remediation_id is None:
+        return False
+    payload = json.dumps({
+        "remediation_id": int(remediation_id),
+        "alert_id": int(alert_id) if alert_id is not None else None,
+        "agent_id": str(agent_id) if agent_id is not None else None,
+    }, separators=(",", ":"))
+    try:
+        await client.set(
+            delivery_remediation_key(delivery_id), payload,
+            ex=int(ttl or DELIVERY_REMEDIATION_TTL_S),
+        )
+        return True
+    except Exception:
+        return False
+
+
+async def lookup_delivery_remediation(client, delivery_id: Any) -> Dict[str, Any] | None:
+    if not delivery_id:
+        return None
+    try:
+        raw = await client.get(delivery_remediation_key(delivery_id))
+        if not raw:
+            return None
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
 
 
 async def reap_expired_commands(

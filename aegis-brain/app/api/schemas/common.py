@@ -83,6 +83,8 @@ class AlertResponse(BaseSchema):
     # pannello "Evidence" non comparirebbe mai (bug trovato end-to-end: la
     # response_model List[AlertResponse] scarta i campi non dichiarati).
     evidence: Optional[Dict[str, Any]] = None
+    # Ultima disposition registrata dall'analista (additivo, C1).
+    disposition: Optional[Dict[str, Any]] = None
     is_resolved: bool
     mitre_tactic_id: Optional[str] = None
     mitre_technique_id: Optional[str] = None
@@ -91,7 +93,7 @@ class AlertResponse(BaseSchema):
 
 
 class ResolveAlertResponse(AlertResponse):
-    """PATCH resolve: feedback esplicito sul muting (resolve che 'fa qualcosa')."""
+    """PATCH resolve: campi legacy mantenuti per C1; il resolve non muta e non uccide."""
     triage_muted_seconds: int = 0
     process_killed: bool = False
 

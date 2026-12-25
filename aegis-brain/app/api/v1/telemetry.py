@@ -4,16 +4,17 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 from datetime import datetime, timezone, timedelta
 from app.database.connection import get_db
 from app.database.models import (
     Alert, Agent, Telemetry, ThreatReport, RemediationAction, RevokedCert,
 )
-from app.core.deps import get_current_user, require_perm, has_perm
+from app.core.deps import get_current_user, require_perm
 from app.core.agent_deps import get_current_agent
 from app.api.schemas.common import AlertResponse, ResolveAlertResponse, AgentResponse, StatsResponse, EventSchema
 from app.services import telemetry_service
+from app.services import alert_lifecycle
 from app.services import event_dedup
 from app.core.audit import log_audit
 from app.core.logging import get_logger
@@ -38,6 +39,13 @@ async def _revoked_agent_ids(db: AsyncSession) -> set[str]:
 
 class ResolveRequest(BaseModel):
     resolved: bool = True
+
+
+class DispositionRequest(BaseModel):
+    disposition: str = Field(..., min_length=1, max_length=32)
+    reason: str = Field(..., min_length=1, max_length=2000)
+    evidence: Optional[Dict[str, Any]] = None
+    expected_revision: Optional[int] = Field(None, ge=0)
 
 @router.get("/alerts", response_model=List[AlertResponse])
 async def get_alerts(
@@ -77,9 +85,13 @@ async def get_alerts(
             select(Agent.agent_id, Agent.hostname).where(Agent.agent_id.in_(agent_ids))
         )
         hosts = {str(r[0]): r[1] for r in rows}
+    dispositions = await alert_lifecycle.latest_dispositions(db, [a.id for a in alerts])
     return [
         AlertResponse.model_validate(a, from_attributes=True).model_copy(
-            update={"agent_hostname": hosts.get(str(a.agent_id))}
+            update={
+                "agent_hostname": hosts.get(str(a.agent_id)),
+                "disposition": dispositions.get(a.id),
+            }
         )
         for a in alerts
     ]
@@ -143,6 +155,7 @@ async def get_alert_detail(
     evidence = alert.evidence if isinstance(alert.evidence, dict) else {}
     rules = evidence.get("rules") if isinstance(evidence.get("rules"), list) else []
     first_rule = rules[0] if rules and isinstance(rules[0], dict) else {}
+    disposition = await alert_lifecycle.latest_disposition(db, alert.id)
     return {
         "id": alert.id,
         "agent_id": str(alert.agent_id),
@@ -164,6 +177,7 @@ async def get_alert_detail(
         "rule_id": first_rule.get("id") or evidence.get("rule_id"),
         "confidence": first_rule.get("confidence"),
         "is_resolved": alert.is_resolved,
+        "disposition": disposition,
         "telemetry": telemetry_sample,
         "threat_reports": threat_reports,
         "remediations": remediations,
@@ -177,30 +191,50 @@ async def resolve_all_alerts(
 ):
     if (_user.role or "user").lower() not in ("admin", "analyst"):
         raise HTTPException(status_code=403, detail="Bulk resolve requires admin/analyst role")
-    stmt = select(Alert).where(or_(Alert.is_resolved == False, Alert.is_resolved == None))
+    stmt = select(Alert).where(
+        or_(Alert.is_resolved == False, Alert.is_resolved == None)
+    ).with_for_update()
     result = await db.execute(stmt)
     alerts = result.scalars().all()
+    records = await alert_lifecycle.remediation_evidence(db, [a.id for a in alerts])
+    by_alert: dict[int, list[dict]] = {}
+    for record in records:
+        by_alert.setdefault(record["alert_id"], []).append(record)
+
     count = 0
-    muted = 0
+    skipped: list[dict] = []
+    decided_at = datetime.now(timezone.utc).isoformat()
     for alert in alerts:
-        if not alert.is_resolved:
-            alert.is_resolved = True
-            count += 1
-            if await telemetry_service.record_triage_mute(alert.agent_id, alert):
-                muted += 1
+        blockers = alert_lifecycle.remediation_blockers(by_alert.get(alert.id, []))
+        if blockers:
+            skipped.append({
+                "alert_id": alert.id,
+                "remediation": blockers,
+            })
+            continue
+        alert.is_resolved = True
+        count += 1
     await db.commit()
     await log_audit(
         db, action="resolve_all_alerts", resource="alert",
-        details={"count": count, "triage_muted": muted},
+        details={
+            "count": count,
+            "triage_muted": 0,
+            "skipped_unverified_remediation": len(skipped),
+            "skipped_sample": skipped[:25],
+            "decided_at": decided_at,
+        },
         user_id=_user.id, username=_user.username,
         ip_address=request.client.host if request else None,
     )
     await db.commit()
-    ttl_days = telemetry_service.TRIAGE_MUTE_TTL // 86400
     return {
         "resolved": count,
-        "triage_muted": muted,
-        "detail": f"Resolved {count} alerts; similar detections muted ~{ttl_days}d for triaged patterns",
+        "triage_muted": 0,
+        "detail": (
+            f"Resolved {count} alerts; skipped {len(skipped)} with unverified "
+            "remediation; no automatic triage muting"
+        ),
     }
 
 @router.delete("/alerts")
@@ -226,68 +260,121 @@ async def delete_all_alerts(
     await db.commit()
     return {"deleted": count, "detail": f"Deleted {count} alerts"}
 
-@router.patch("/alerts/{alert_id}/resolve", response_model=ResolveAlertResponse)
-async def resolve_alert(
-    alert_id: int, body: ResolveRequest,
+@router.get("/alerts/{alert_id}/disposition")
+async def get_alert_disposition(
+    alert_id: int,
     db: AsyncSession = Depends(get_db),
-    # Audit: triage per risolvere; KILL_PROCESS solo con "respond".
-    # Prima bastava un login qualsiasi (viewer compreso).
-    _user = Depends(require_perm("triage", "respond")),
-    request: Request = None,
+    _user = Depends(get_current_user),
 ):
     alert = await db.get(Alert, alert_id)
     if not alert:
         raise HTTPException(status_code=404, detail="Alert not found")
+    latest = await alert_lifecycle.latest_disposition(db, alert_id)
+    return latest or {
+        "alert_id": alert_id, "disposition": None, "previous_disposition": None,
+        "revision": 0, "reason": None, "evidence": None, "actor": None,
+        "decided_at": None, "correction": False,
+    }
 
-    killed = False
-    muted_seconds = 0
-    if not alert.is_resolved and body.resolved:
-        safe_to_kill = alert.event_type in ("PROCESS_CREATED", "custom_rule")
-        can_respond = has_perm(_user.role, "respond")
-        if alert.pid and safe_to_kill and can_respond:
-            try:
-                await telemetry_service.send_command_to_agent(alert.agent_id, {
-                    "command": "KILL_PROCESS",
-                    "pid": alert.pid,
-                    "process_name": alert.process_name,
-                    "alert_id": alert.id
-                })
-                killed = True
-            except Exception:
-                # Queue down (Redis) must not block SOC triage — alert still resolves.
-                killed = False
-        muted_seconds = await telemetry_service.record_triage_mute(alert.agent_id, alert)
 
-    if alert.is_resolved and not body.resolved:
-        # Re-open: rimuovi muting così la detection puo' tornare visibile.
-        from app.services.alert_policy import triage_mute_fingerprint
-        fp = triage_mute_fingerprint(alert)
-        try:
-            await telemetry_service.redis_client.delete(
-                f"sup:triage:{alert.agent_id}:{fp}"
+@router.patch("/alerts/{alert_id}/disposition")
+async def set_alert_disposition(
+    alert_id: int, body: DispositionRequest,
+    db: AsyncSession = Depends(get_db),
+    _user = Depends(require_perm("triage")),
+    request: Request = None,
+):
+    """Classifica il singolo alert (TP/FP/inconclusive) con audit, senza suppressioni."""
+    alert = (await db.execute(
+        select(Alert).where(Alert.id == alert_id).with_for_update()
+    )).scalars().first()
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    try:
+        record = await alert_lifecycle.record_disposition(
+            db, alert, body.disposition, body.reason, _user,
+            evidence=body.evidence, expected_revision=body.expected_revision,
+            ip_address=request.client.host if request else None,
+        )
+    except alert_lifecycle.DispositionValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except alert_lifecycle.DispositionConflict as exc:
+        raise HTTPException(status_code=409, detail={
+            "message": "disposition revision conflict: reload alert and retry",
+            "current_revision": exc.current_revision,
+        })
+    await db.commit()
+    return record
+
+
+@router.patch("/alerts/{alert_id}/resolve", response_model=ResolveAlertResponse)
+async def resolve_alert(
+    alert_id: int, body: ResolveRequest,
+    db: AsyncSession = Depends(get_db),
+    # Il triage chiude/riapre; le azioni di contenimento non partono piu'
+    # implicitamente da qui (richiedono policy, autorizzazione e verifica ACK).
+    _user = Depends(require_perm("triage")),
+    request: Request = None,
+):
+    result = await db.execute(
+        select(Alert).where(Alert.id == alert_id).with_for_update()
+    )
+    alert = result.scalars().first()
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+
+    was_resolved = bool(alert.is_resolved)
+    decided_at = datetime.now(timezone.utc).isoformat()
+    ip_address = request.client.host if request else None
+    remediation_records: list[dict] = []
+
+    if body.resolved and not was_resolved:
+        remediation_records = await alert_lifecycle.remediation_evidence(db, [alert.id])
+        blockers = alert_lifecycle.remediation_blockers(remediation_records)
+        if blockers:
+            detail = (
+                "Cannot resolve alert with unverified remediation: "
+                + alert_lifecycle.remediation_blocker_summary(blockers)
             )
-        except Exception:
-            pass
-        # Riaprire deve rendere di nuovo visibile la detection. Il muting di
-        # triage non e' l'unico blocco: l'ingest tiene un cooldown di un'ora per
-        # (agente, gravita', processo) contro le tempeste di alert. Senza
-        # rimuovere anche quello, "riaperto" restava senza nuovi alert per
-        # un'ora (verificato end-to-end: 1 -> 1 dopo il reopen).
+            await log_audit(
+                db, action="resolve_alert", resource="alert", resource_id=str(alert.id),
+                details={
+                    "resolved": True,
+                    "previous_resolved": was_resolved,
+                    "agent_id": str(alert.agent_id),
+                    "outcome": "refused_unverified_remediation",
+                    "reason": detail,
+                    "remediation_evidence": remediation_records[:20],
+                    "process_killed": False,
+                    "triage_muted_seconds": 0,
+                    "decided_at": decided_at,
+                },
+                user_id=_user.id, username=_user.username,
+                ip_address=ip_address,
+            )
+            await db.commit()
+            raise HTTPException(status_code=409, detail=detail)
+        alert.is_resolved = True
+        outcome = "resolved"
+    elif not body.resolved and was_resolved:
+        # Re-open: rimuovi il cooldown anti-storm dell'ingest per rendere di
+        # nuovo visibile la detection. Nessun muting di triage viene creato.
         try:
             await telemetry_service.redis_client.delete(
                 f"sup:alert:{alert.agent_id}:static:{alert.severity}:{alert.process_name}"
             )
         except Exception:
             pass
-        muted_seconds = 0
+        alert.is_resolved = False
+        outcome = "reopened"
+    else:
+        outcome = "idempotent"
 
-    was_resolved = alert.is_resolved
-    alert.is_resolved = body.resolved
     await db.commit()
     # Notifica di chiusura/riapertura: soltanto sulla TRANSIZIONE (risolvere due
     # volte non rimanda il messaggio) e con la stessa soglia di severita' delle
     # notifiche di apertura. Fail-soft: la triage non dipende da Telegram.
-    if was_resolved != body.resolved:
+    if was_resolved != bool(body.resolved):
         try:
             from app.services.telegram_notifier import notify_alert_resolved
             await notify_alert_resolved(db, alert, reopened=not body.resolved)
@@ -296,21 +383,25 @@ async def resolve_alert(
     await log_audit(
         db, action="resolve_alert", resource="alert", resource_id=str(alert.id),
         details={
-            "resolved": body.resolved,
+            "resolved": bool(body.resolved),
+            "previous_resolved": was_resolved,
             "agent_id": str(alert.agent_id),
-            "killed": killed,
-            "triage_muted_seconds": muted_seconds,
+            "outcome": outcome,
+            "remediation_evidence": remediation_records[:20],
+            "process_killed": False,
+            "triage_muted_seconds": 0,
+            "auto_remediation_attempted": False,
+            "decided_at": decided_at,
         },
         user_id=_user.id, username=_user.username,
-        ip_address=request.client.host if request else None,
+        ip_address=ip_address,
     )
     await db.commit()
     await db.refresh(alert)
     base = ResolveAlertResponse.model_validate(alert, from_attributes=True)
-    return base.model_copy(update={
-        "triage_muted_seconds": muted_seconds if body.resolved else 0,
-        "process_killed": killed,
-    })
+    # Campi legacy mantenuti per compatibilita' C1: il resolve non muta piu'
+    # detection simili e non dichiara kill che non sono stati verificati.
+    return base.model_copy(update={"triage_muted_seconds": 0, "process_killed": False})
 
 @router.get("/agents", response_model=List[AgentResponse])
 async def get_agents(
@@ -773,6 +864,41 @@ class CommandAck(BaseModel):
     delivery_id: Optional[str] = None
 
 
+_ACK_COMMAND_ACTIONS = {
+    "KILL_PROCESS": ("kill_process",),
+    "KILL_PROCESS_TREE": ("kill_process_tree",),
+    "BLOCK_IP": ("block_ip",),
+    "BLOCK_IP_TEMPORAL": ("block_ip_temporal",),
+    "ISOLATE_HOST": ("isolate_host",),
+    "DEISOLATE_HOST": ("deisolate_host", "release_host"),
+    "QUARANTINE_BINARY": ("quarantine_binary",),
+    "REMOVE_PERSISTENCE": ("remove_persistence",),
+    "DNS_SINKHOLE": ("dns_sinkhole",),
+    "COLLECT_IOC": ("collect_ioc",),
+    "VERIFY": ("verify",),
+    "UPDATE_AGENT": ("update_agent",),
+}
+
+
+def _pick_remediation_for_ack(rows, command):
+    """Sceglie la remediation giusta per l'ACK, senza toccare altri alert."""
+    cmd = (command or "").strip().upper()
+    actions = _ACK_COMMAND_ACTIONS.get(cmd, ())
+    if actions:
+        matching = [r for r in rows if (r.action or "").strip().lower() in actions]
+        if matching:
+            pending = [
+                r for r in matching
+                if not alert_lifecycle.is_verified_remediation_status(r.status)
+            ]
+            return (pending or matching)[0]
+    pending = [
+        r for r in rows
+        if not alert_lifecycle.is_verified_remediation_status(r.status)
+    ]
+    return (pending or rows)[0] if rows else None
+
+
 @router.post("/commands/ack")
 async def ack_agent_command(
     payload: CommandAck,
@@ -783,8 +909,12 @@ async def ack_agent_command(
 
     Agents POST here after executing a queued command so the SOC sees
     ok/failed instead of fire-and-forget. If alert_id is supplied the
-    matching RemediationAction is updated too.
+    matching RemediationAction of this agent is updated too. The ACK does
+    not resolve the alert: only an analyst can close triage, and only after
+    the remediation is verified.
     """
+    agent_uuid = agent.agent_id
+    agent_ref = str(agent_uuid)
     # Ack the processing entry before touching DB fields: a retry is harmless
     # and the command must not be replayed just because the DB update failed.
     try:
@@ -816,14 +946,94 @@ async def ack_agent_command(
             await handle_decoy_ack(db, agent.agent_id, payload.command, payload.status, payload.details)
     except Exception:
         pass
-    if payload.alert_id:
-        r = await db.execute(select(RemediationAction).where(RemediationAction.id == payload.alert_id))
-        rec = r.scalars().first()
+    rec = None
+    matched_by = None
+    mapping_conflict = False
+    if payload.delivery_id:
+        # Correlazione esatta: il delivery_id e' stato associato dal Brain
+        # alla riga di remediation quando il comando e' stato accodato.
+        # Evita che ACK di comandi diversi sullo stesso alert si sovrascrivano.
+        mapped = None
+        try:
+            import redis.asyncio as redis
+            from app.core.redis_utils import get_redis_url
+            from app.services.command_queue import lookup_delivery_remediation
+            rc_map = redis.from_url(get_redis_url(), decode_responses=True)
+            try:
+                mapped = await lookup_delivery_remediation(rc_map, payload.delivery_id)
+            finally:
+                await rc_map.aclose()
+        except Exception:
+            mapped = None
+        if mapped:
+            mapped_agent = str(mapped.get("agent_id") or "")
+            mapped_alert = mapped.get("alert_id")
+            if mapped_agent and mapped_agent != agent_ref:
+                logger.warning(
+                    "ACK delivery_id %s di agente %s non corrisponde al proprietario",
+                    payload.delivery_id, agent_ref,
+                )
+            elif (
+                payload.alert_id is not None and mapped_alert is not None
+                and int(payload.alert_id) != int(mapped_alert)
+            ):
+                mapping_conflict = True
+                logger.warning(
+                    "ACK delivery_id %s: alert %s diverso dalla mappa %s",
+                    payload.delivery_id, payload.alert_id, mapped_alert,
+                )
+            else:
+                r = await db.execute(
+                    select(RemediationAction)
+                    .where(
+                        RemediationAction.id == int(mapped.get("remediation_id") or 0),
+                        RemediationAction.agent_id == agent_uuid,
+                    )
+                    .with_for_update()
+                )
+                rec = r.scalars().first()
+                if rec:
+                    matched_by = "delivery_id"
+
+    if rec is None and payload.alert_id and not mapping_conflict:
+        # Fallback (compatibilita' agenti/ACK senza delivery_id noto):
+        # Bug storico: si cercava RemediationAction.id == alert_id. Il campo
+        # inviato dall'agente e' l'alert id; l'aggiornamento deve restare
+        # confinato all'agente autenticato e alla remediation di quell'alert.
+        r = await db.execute(
+            select(RemediationAction)
+            .where(
+                RemediationAction.alert_id == payload.alert_id,
+                RemediationAction.agent_id == agent_uuid,
+            )
+            .order_by(RemediationAction.id.desc())
+            .with_for_update()
+        )
+        rec = _pick_remediation_for_ack(r.scalars().all(), payload.command)
         if rec:
-            rec.status = payload.status
-            if payload.details:
-                rec.details = (payload.details or "")[:2000]
-            await db.commit()
+            matched_by = "alert_agent_heuristic"
+
+    if rec:
+        previous_status = rec.status
+        rec.status = ((payload.status or "unknown").strip().lower()[:20] or "unknown")
+        if payload.details:
+            rec.details = (payload.details or "")[:2000]
+        await db.commit()
+        await log_audit(
+            db, action="remediation_ack", resource="alert",
+            resource_id=str(rec.alert_id),
+            details={
+                "agent_id": agent_ref,
+                "remediation_id": rec.id,
+                "command": payload.command,
+                "status": rec.status,
+                "previous_status": previous_status,
+                "delivery_id": payload.delivery_id,
+                "matched_by": matched_by,
+            },
+            username=f"agent:{agent_ref}",
+        )
+        await db.commit()
     # Signed re-point workflow: reconcile the Brain request with the agent ack.
     try:
         if (payload.command or "").upper() == "REPOINT_BRAIN":

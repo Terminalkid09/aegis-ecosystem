@@ -13,6 +13,7 @@ from app.rules.correlation_engine import correlation_engine
 from app.services.anomaly_engine import anomaly_engine
 from app.services.ueba import ueba_engine
 from app.core.metrics import inc, observe_hist, set_gauge
+from app.core.severity import SEV_LOW
 from sqlalchemy import select
 
 logger = get_logger(__name__)
@@ -172,7 +173,9 @@ class RedisConsumer:
                         "score": item.get("score"),
                         "window": item.get("window"),
                         "host": item.get("host"),
-                        "quality": item.get("quality"),
+                        "quality": item.get("quality") or event.quality,
+                        "confidence": "low" if (item.get("quality") or event.quality) not in (None, "ok") else "medium",
+                        "provenance": "ueba-engine",
                         "source_events": item.get("source_events") or [],
                     },
                 ))
@@ -264,7 +267,9 @@ class RedisConsumer:
                         "window": item.get("window"),
                         "host": item.get("host"),
                         "user": item.get("user"),
-                        "quality": item.get("quality"),
+                        "quality": item.get("quality") or event.quality,
+                        "confidence": "low" if (item.get("quality") or event.quality) not in (None, "ok") else "medium",
+                        "provenance": "ueba-engine",
                         "source_events": item.get("source_events") or [],
                     },
                 ))
@@ -274,34 +279,81 @@ class RedisConsumer:
 
     async def _execute_auto_remediation(self, db, alert, analysis, event):
         from app.database.models import RemediationAction
+        from app.core.audit import log_audit
+        from app.services.command_queue import bind_delivery_remediation
         import datetime
-        action = analysis.auto_remediation
-        logger.warning(f"[AUTO-REMEDIATION] Executing '{action}' for alert {alert.id} on agent {event.agent_id}")
+        action = (analysis.auto_remediation or "").strip().lower()
+        target = event.process_name or event.ip_address or 'unknown'
+        logger.warning(f"[AUTO-REMEDIATION] Requested '{action}' for alert {alert.id} on agent {event.agent_id}")
+
+        if action != 'kill_process':
+            # Solo kill_process ha un'esecuzione automatica supportata. Un
+            # valore sconosciuto/configurato male non deve restare 'queued'
+            # per sempre ne' inviare comandi arbitrari: si registra l'esito
+            # reale e non si tocca l'host.
+            status = 'unsupported'
+            details = f"auto-remediation '{action}' is not supported; no command sent"
+        elif not event.pid:
+            status = 'failed'
+            details = 'No PID available'
+        else:
+            status = 'queued'
+            details = ''
+
         remediation = RemediationAction(
             alert_id=alert.id,
             agent_id=self._get_agent_uuid(event.agent_id),
-            action=action,
-            target=event.process_name or event.ip_address or 'unknown',
-            status='executed',
+            action=action[:50] or 'unknown',
+            target=target,
+            status=status,
+            details=details,
             executed_at=datetime.datetime.now(datetime.timezone.utc)
         )
         db.add(remediation)
-        if action == 'kill_process' and event.pid:
+        await db.flush()
+        delivery_id = None
+
+        if status == 'queued':
             # MAI os.kill qui: questo è il SERVER, il PID vive sull'AGENTE.
             # (Prima: os.kill(event.pid) uccideva un processo casuale del server
             # con lo stesso PID — bug pericoloso.) Si accoda il comando.
+            delivery_id = uuid.uuid4().hex
             try:
-                from app.services.telemetry_service import send_command_to_agent
-                await send_command_to_agent(event.agent_id, {
+                from app.services import telemetry_service as _ts
+                await _ts.send_command_to_agent(event.agent_id, {
                     "command": "KILL_PROCESS",
                     "pid": event.pid,
                     "process_name": event.process_name,
                     "alert_id": alert.id,
-                })
+                }, delivery_id=delivery_id)
+                remediation.details = f"Command queued: KILL_PROCESS (delivery_id={delivery_id})"
+                await bind_delivery_remediation(
+                    _ts.redis_client, delivery_id,
+                    remediation_id=remediation.id,
+                    alert_id=alert.id,
+                    agent_id=remediation.agent_id,
+                )
                 logger.info(f"[AUTO-REMEDIATION] KILL_PROCESS queued for PID {event.pid} on {event.agent_id}")
             except Exception as e:
                 logger.warning(f"[AUTO-REMEDIATION] queue failed: {e}")
                 remediation.status = 'failed'
+                remediation.details = f"Queue unavailable: {type(e).__name__}: {str(e)[:500]}"
+
+        try:
+            await log_audit(
+                db, action="auto_remediation", resource="alert",
+                resource_id=str(alert.id),
+                details={
+                    "remediation_id": remediation.id,
+                    "action": action,
+                    "status": remediation.status,
+                    "delivery_id": delivery_id,
+                    "target": target,
+                },
+                username=f"agent:{event.agent_id}",
+            )
+        except Exception as exc:
+            logger.warning(f"[AUTO-REMEDIATION] audit failed: {type(exc).__name__}")
 
     async def _process_telemetry(self, db, event: EventSchema):
         agent_id_uuid = self._get_agent_uuid(event.agent_id)
@@ -327,12 +379,29 @@ class RedisConsumer:
             
             anomalies = await anomaly_engine.analyze(event.agent_id, metrics)
             for anomaly in anomalies:
+                # Percorso Redis: nessuna attribuzione per-processo qui, quindi
+                # il picco resta un'osservazione LOW non corroborata.
                 alert = Alert(
                     agent_id=agent_id_uuid,
-                    severity=anomaly["severity"],
+                    severity=SEV_LOW,
                     process_name="System",
                     event_type="statistical_anomaly",
-                    description=f"Anomaly in {anomaly['metric']}: {anomaly['value']} (z={anomaly['z_score']:.1f})"
+                    description=(
+                        f"Anomaly in {anomaly['metric']}: {anomaly['value']} "
+                        f"(z={anomaly['z_score']:.1f}) — host-wide observation without per-process corroboration"
+                    ),
+                    evidence={
+                        "source": "anomaly-engine",
+                        "metric": anomaly.get("metric"),
+                        "value": anomaly.get("value"),
+                        "z_score": anomaly.get("z_score"),
+                        "threshold": anomaly.get("threshold"),
+                        "process": "System",
+                        "confidence": "low",
+                        "corroborated": False,
+                        "context": "host-wide",
+                        "quality": event.quality,
+                    },
                 )
                 db.add(alert)
 
