@@ -8,7 +8,7 @@ from app.database.models import Alert
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.core.redis_utils import get_redis_url
+from app.core.redis_utils import get_redis_url, set_with_expiry
 # Audit: unica implementazione (quella di correlation era IPv6, quella statica
 # IPv4-only: ora entrambe usano questa, IPv4+IPv6).
 from app.rules.rule_definitions import _is_private_ip, SUSPICIOUS_PARENT_CHILD
@@ -109,7 +109,7 @@ class CorrelationEngine:
             cool = f"corr:lineage-sent:{event.agent_id}:{parent}:{child}"
             if await self.redis.get(cool):
                 return
-            await self.redis.setex(cool, settings.CORR_LINEAGE_COOLDOWN_S, "1")
+            await set_with_expiry(self.redis, cool, "1", settings.CORR_LINEAGE_COOLDOWN_S)
             await self._generate_alert(
                 db,
                 agent_id=event.agent_id,
@@ -120,7 +120,7 @@ class CorrelationEngine:
             )
             # Mark parent as malicious for future child tracking
             parent_key = f"corr:mal-parent:{event.agent_id}:{event.parent_pid or 'unknown'}"
-            await self.redis.setex(parent_key, settings.CORR_LINEAGE_PARENT_TTL_S, "1")
+            await set_with_expiry(self.redis, parent_key, "1", settings.CORR_LINEAGE_PARENT_TTL_S)
 
     async def _beacon_detection(self, event: EventSchema, db: AsyncSession):
         """
