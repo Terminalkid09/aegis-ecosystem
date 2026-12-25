@@ -16,12 +16,13 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, Response, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.limiter import limiter
 from app.db.session import get_db
 from app.models.models import (
     AnalysisJob, AttackEvent, AuditLog, Campaign, LabRun, MalwareSample, SensorNode,
@@ -219,7 +220,9 @@ async def analysis_capabilities(_user=Depends(require_permission("ops:read"))):
 
 
 @router.post("/analysis-jobs", status_code=202)
+@limiter.limit(settings.RATE_LIMIT_DEFAULT)
 async def create_analysis_job(
+    request: Request,
     file: UploadFile = File(...), engines: Optional[str] = Form(None),
     db: AsyncSession = Depends(get_db),
     admin=Depends(require_permission("samples:upload")),

@@ -168,9 +168,26 @@ async def security_headers(request: Request, call_next):
     return response
 
 # ── Body size limit — reject payloads > MAX_BODY_SIZE ─────────────────────────
+def _body_limit(request: Request) -> int:
+    path = request.url.path.rstrip("/")
+    base = settings.base_path()
+    upload_paths = {"/api/v1/ops/analysis-jobs"}
+    if base:
+        upload_paths.add(f"{base}/api/v1/ops/analysis-jobs")
+    if (
+        request.method == "POST"
+        and settings.FILE_ANALYSIS_ENABLED
+        and path in upload_paths
+    ):
+        # The upload route streams the file and enforces FILE_ANALYSIS_MAX_BYTES.
+        # Allow the multipart envelope within the generic body allowance.
+        return settings.MAX_BODY_SIZE + settings.FILE_ANALYSIS_MAX_BYTES
+    return settings.MAX_BODY_SIZE
+
+
 @app.middleware("http")
 async def limit_body_size(request: Request, call_next):
-    max_body = settings.MAX_BODY_SIZE
+    max_body = _body_limit(request)
     content_length = request.headers.get("content-length")
     transfer_encoding = request.headers.get("transfer-encoding", "")
     if "chunked" in transfer_encoding.lower():
