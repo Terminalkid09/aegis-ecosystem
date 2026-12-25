@@ -14,7 +14,7 @@ function severityClass(sev?: string) {
 }
 
 function shortTime(ts?: string | null) {
-  if (!ts) return '—'
+  if (!ts) return 'Timestamp not collected'
   const d = new Date(ts)
   return Number.isNaN(d.getTime()) ? ts : d.toLocaleString()
 }
@@ -142,12 +142,13 @@ export default function SentinelX() {
               <div className="text-[9px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Open proposals</div>
             </div>
           </div>
-          {sxRulesError && <p className="text-xs text-red-400">SentinelX status unavailable.</p>}
+          {sxRulesError && <p role="alert" className="text-xs text-red-400">SentinelX status unavailable. This is an error, not an empty rule set.</p>}
         </div>
 
         <div className="card p-5 space-y-3" data-testid="sentinel-provider-status">
           <h3 className="text-xs font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">OSINT providers</h3>
-          {providerEntries.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">Loading provider status…</p>}
+          {providerEntries.length === 0 && !sxRulesError && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No provider status reported.</p>}
+          {providerEntries.length === 0 && sxRulesError && <p role="alert" className="text-xs text-red-400">Provider status unavailable.</p>}
           {providerEntries.map(([name, configured]) => (
             <div key={name} className="flex items-center justify-between bg-[hsl(var(--secondary))] rounded-lg p-2.5 border border-[hsl(var(--border))]">
               <span className="text-xs font-mono text-foreground uppercase">{name}</span>
@@ -200,7 +201,8 @@ export default function SentinelX() {
                 </div>
               </div>
             ))}
-            {!sxRulesError && sxRules.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No automatic rules.</p>}
+            {!sxRulesError && sxRules.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No automatic rules configured.</p>}
+            {sxRulesError && sxRules.length === 0 && <p role="alert" className="text-xs text-red-400">Rules unavailable. This is an error, not an empty list.</p>}
           </div>
         </div>
       </div>
@@ -226,6 +228,7 @@ export default function SentinelX() {
               </div>
             ))}
             {!sxVerdictsError && sxVerdicts.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No automatic verdicts yet.</p>}
+            {sxVerdictsError && sxVerdicts.length === 0 && <p role="alert" className="text-xs text-red-400">Verdicts unavailable. This is an error, not zero verdicts.</p>}
           </div>
         </div>
         <div className="card p-5">
@@ -257,6 +260,7 @@ export default function SentinelX() {
               </div>
             ))}
             {!sxProposalsError && sxProposals.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No draft proposals.</p>}
+            {sxProposalsError && sxProposals.length === 0 && <p role="alert" className="text-xs text-red-400">Proposals unavailable. This is an error, not zero proposals.</p>}
           </div>
         </div>
       </div>

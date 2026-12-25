@@ -4,6 +4,7 @@ import { Activity, AlertTriangle, Bug, Clock3, ExternalLink, Loader2, RefreshCcw
 import { timelineAPI } from '@/services/api'
 import { type Page, useAppStore } from '@/store/appStore'
 import { cn, severityBadge, severityColor, timeAgo } from '@/lib/utils'
+import { formatTimestampFull } from '@/lib/alertQuality'
 
 type Source = 'siem' | 'deception' | 'alert' | 'incident' | 'telemetry'
 
@@ -163,11 +164,16 @@ export default function Timeline() {
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card overflow-hidden xl:col-span-2">
           {isFetching && items.length === 0 ? (
-            <div role="status" aria-live="polite" className="py-20 flex items-center justify-center gap-2 text-muted-foreground">
+            <div role="status" aria-live="polite" data-testid="timeline-loading" className="py-20 flex items-center justify-center gap-2 text-muted-foreground">
               <Loader2 size={20} className="animate-spin text-[hsl(var(--primary))]" aria-hidden="true" /> Loading timeline…
             </div>
+          ) : isError && items.length === 0 ? (
+            <div role="alert" data-testid="timeline-error" className="py-20 text-center text-sm text-[hsl(var(--severity-critical))]">
+              Timeline could not be loaded. This is an error, not an empty window.
+              <button type="button" onClick={() => refetch()} className="btn btn-ghost ml-2 py-1 px-2">Retry</button>
+            </div>
           ) : items.length === 0 ? (
-            <div className="py-20 text-center text-sm text-muted-foreground italic">
+            <div data-testid="timeline-empty" className="py-20 text-center text-sm text-muted-foreground italic">
               No events in this window and source selection.
             </div>
           ) : (
@@ -225,8 +231,8 @@ export default function Timeline() {
                       style={{ top: absoluteIndex * ROW_HEIGHT, height: ROW_HEIGHT }}
                       title={`Read details for ${item.title}`}
                     >
-                      <span className="w-24 shrink-0 text-[10px] font-mono text-muted-foreground">
-                        {item.time ? new Date(item.time).toLocaleString() : '—'}
+                      <span className="w-28 shrink-0 text-[10px] font-mono text-muted-foreground" title={formatTimestampFull(item.time)}>
+                        {item.time ? new Date(item.time).toLocaleString() : 'not collected'}
                       </span>
                       <span className={cn('flex w-24 shrink-0 items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide', source.color)}>
                         <Icon size={12} aria-hidden="true" /> {source.label}
@@ -271,7 +277,7 @@ export default function Timeline() {
               <h2 className="section-title break-words">{selectedItem.title}</h2>
               <dl className="text-xs space-y-2">
                 <div><dt className="eyebrow">Source</dt><dd>{selectedItem.source}</dd></div>
-                <div><dt className="eyebrow">Time</dt><dd>{selectedItem.time ? new Date(selectedItem.time).toLocaleString() : '—'}</dd></div>
+                <div><dt className="eyebrow">Time (local + UTC offset)</dt><dd>{formatTimestampFull(selectedItem.time)}</dd></div>
                 <div><dt className="eyebrow">Host / IP</dt><dd className="font-mono">{[selectedItem.host, selectedItem.ip].filter(Boolean).join(' · ') || '—'}</dd></div>
                 {selectedItem.detail && (
                   <div><dt className="eyebrow">Detail</dt><dd className="break-words">{selectedItem.detail}</dd></div>

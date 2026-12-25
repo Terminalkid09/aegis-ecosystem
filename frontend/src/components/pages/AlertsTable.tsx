@@ -3,6 +3,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Trash2, RefreshCw, ChevronDown, ChevronUp, Search } from 'lucide-react'
 import { alertsAPI } from '@/services/api'
 import { PermissionGate } from '@/components/common/PermissionGate'
+import { EmptyState, ErrorState, LoadingState, PermissionDeniedState } from '@/components/common/PageState'
+import { analystDisposition, correlationInfo, evidenceQuality, formatTimestampFull, remediationOutcome, sensorHealth } from '@/lib/alertQuality'
+import { hasAnyPerm } from '@/lib/permissions'
 import { cn, severityBadge, timeAgo } from '@/lib/utils'
 import { useAppStore } from '@/store/appStore'
 
@@ -43,9 +46,11 @@ function alertRuleInfo(alert: any): { ruleId: string; confidence: string } {
     : []
   const first = rules[0] || {}
   const fromDescription = String(alert?.description || '').match(/Confidence=([a-z]+)/i)
+  // Never default missing confidence to "medium": an invented certainty is a
+  // false positive risk. Unknown stays unknown until Brain serves it.
   return {
     ruleId: String(first.id || alert?.rule_id || alert?.mitre_technique_id || 'N/A'),
-    confidence: String(first.confidence || alert?.confidence || (fromDescription ? fromDescription[1] : 'medium')),
+    confidence: String(first.confidence || alert?.confidence || (fromDescription ? fromDescription[1] : 'unknown')),
   }
 }
 
@@ -183,6 +188,8 @@ function buildEvidenceRows(alert: any): EvidenceRow[] {
 export default function AlertsTable() {
   const qc = useQueryClient()
   const setLiveStats = useAppStore(state => state.setLiveStats)
+  const userRole = useAppStore(state => state.user?.role)
+  const hasTriagePermission = hasAnyPerm(userRole, 'triage', 'respond')
   const [expandedId, setExpandedId] = useState<number | null>(null)
   const [search, setSearch] = useState('')
   const [filterSeverity, setFilterSeverity] = useState<string>('ALL')
@@ -353,11 +360,9 @@ export default function AlertsTable() {
       </div>
 
       {isError && (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-xs text-red-300">
-          <span>Alerts could not be loaded. Your existing view is still available.</span>
-          <button onClick={() => refetch()} className="text-foreground underline underline-offset-2">Retry</button>
-        </div>
+        <ErrorState message="Alerts could not be loaded. Showing the last known data if available." onRetry={() => refetch()} />
       )}
+      {!hasTriagePermission && <PermissionDeniedState required="triage or respond" />}
       {(resolveMut.isError || resolveAllMut.isError) && (
         <div className="rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-xs text-red-300">
           The change could not be saved. The alert state was restored.
@@ -441,12 +446,13 @@ export default function AlertsTable() {
       {/* Table */}
       <div className="card overflow-hidden">
         {isLoading ? (
-          <div role="status" aria-live="polite" className="p-8 text-center text-muted-foreground">Loading alerts…</div>
-        ) : filtered.length === 0 ? (
-          <div className="p-10 text-center">
-            <CheckCircle2 size={32} className="mx-auto mb-3 opacity-50 text-[hsl(var(--severity-ok))]" aria-hidden="true" />
-            <p className="text-muted-foreground">No alerts matching current filters.</p>
+          <LoadingState label="Loading alerts…" />
+        ) : isError && filtered.length === 0 ? (
+          <div className="p-6">
+            <ErrorState message="Alerts could not be loaded. This is an error, not an empty queue." onRetry={() => refetch()} />
           </div>
+        ) : filtered.length === 0 ? (
+          <EmptyState title="No alerts matching current filters." hint="Change the severity/resolution filter or clear the search." />
         ) : (
           <div className="divide-y divide-border">
             {filtered.map((alert: any, rowIndex: number) => (
@@ -523,8 +529,27 @@ export default function AlertsTable() {
                       </span>
                     )}
 
+                    {/* Collection quality: degraded sensors must be visible in triage, not assumed healthy. */}
+                    {(() => {
+                      const sensor = sensorHealth({
+                        sensor_mode: alert.sensor_mode ?? alert.capabilities?.sensor_mode ?? alert.evidence?.provenance?.sensor_mode,
+                        provenance: alert.provenance ?? alert.evidence?.provenance?.provenance,
+                        quality: alert.quality ?? alert.evidence?.provenance?.quality,
+                        status: alert.agent_status,
+                      })
+                      return (
+                        <span
+                          className={cn('badge shrink-0 hidden md:inline-flex', sensor.badgeClass)}
+                          title={sensor.note}
+                          data-testid={`alert-sensor-${alert.id}`}
+                        >
+                          {sensor.label}
+                        </span>
+                      )
+                    })()}
+
                     {/* Time */}
-                    <span className="text-xs text-muted-foreground shrink-0">
+                    <span className="text-xs text-muted-foreground shrink-0" title={formatTimestampFull(alert.timestamp)}>
                       {timeAgo(alert.timestamp)}
                     </span>
                   </button>
@@ -562,19 +587,22 @@ export default function AlertsTable() {
                     <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 pt-3 text-xs">
                       {[
                         ['Alert ID', alert.id],
-                        ['Host', (alert as any).agent_hostname || (alert as any).hostname || String(alert.agent_id).slice(0, 8)],
+                        ['Host', (alert as any).agent_hostname || (alert as any).hostname || 'Unknown (not in API)'],
                         ['Agent ID', alert.agent_id],
-                        ['PID', alert.pid ?? 'N/A'],
-                        ['Parent PID', alert.parent_pid ?? 'N/A'],
-                        ['Parent Process', alert.parent_process_name || 'N/A'],
-                        ['Process Path', alert.process_path || 'N/A'],
-                        ['Event Type', alert.event_type || 'N/A'],
+                        ['PID', alert.pid ?? 'Not collected'],
+                        ['Parent PID', alert.parent_pid ?? 'Not collected'],
+                        ['Parent Process', alert.parent_process_name || 'Not collected'],
+                        ['Process Path', alert.process_path || 'Not collected'],
+                        ['Event Type', alert.event_type || 'Not collected'],
                         ['Rule', alertRuleInfo(alert).ruleId],
-                        ['Confidence', alertRuleInfo(alert).confidence],
-                        ['Severity', alert.severity],
-                        ['MITRE Tactic', `${alert.mitre_tactic_id ?? ''} ${alert.mitre_tactic_name ?? ''}`.trim() || 'N/A'],
-                        ['MITRE Technique', `${alert.mitre_technique_id ?? ''} ${alert.mitre_technique_name ?? ''}`.trim() || 'N/A'],
-                        ['Timestamp', new Date(alert.timestamp).toLocaleString()],
+                        ['Severity (impact)', alert.severity],
+                        ['Confidence (certainty)', alertRuleInfo(alert).confidence],
+                        ['Analyst disposition', analystDisposition(alert)],
+                        ['Remediation (verified)', remediationOutcome(alert)],
+                        ['Correlation / dedup', correlationInfo(alert)],
+                        ['MITRE Tactic', `${alert.mitre_tactic_id ?? ''} ${alert.mitre_tactic_name ?? ''}`.trim() || 'Not collected'],
+                        ['MITRE Technique', `${alert.mitre_technique_id ?? ''} ${alert.mitre_technique_name ?? ''}`.trim() || 'Not collected'],
+                        ['Timestamp (local + ISO)', formatTimestampFull(alert.timestamp)],
                         ['Status', alert.is_resolved ? 'Resolved' : 'Unresolved'],
                       ].map(([k, v]) => (
                         <div key={String(k)}>
@@ -583,6 +611,18 @@ export default function AlertsTable() {
                         </div>
                       ))}
                     </div>
+                    <p className="mt-2 text-[11px] text-[hsl(var(--muted-foreground))]">
+                      Severity describes impact if true. Confidence describes certainty. They are not the same field.
+                      Resolved is a triage state, not proof that remediation succeeded.
+                    </p>
+                    {(() => {
+                      const quality = evidenceQuality(alert)
+                      return quality.warning ? (
+                        <div role="status" data-testid="alert-incomplete-evidence" className="mt-2 rounded-md border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs text-amber-200">
+                          {quality.warning}
+                        </div>
+                      ) : null
+                    })()}
                     {/* Evidenza strutturata: process, identity, network, rules,
                         provenance e prevalence sono resi come testo leggibile.
                         Mai String(oggetto) => [object Object]. */}

@@ -115,6 +115,50 @@ function AppShell() {
       : 'Aegis — Security Console'
   }, [currentPage, user])
 
+  // Deep links: a page can be opened as #alerts, #agents, #kraken, and the
+  // browser Back/Forward buttons restore the same page. This keeps context on
+  // refresh and when the suite switches between Aegis and Kraken. The hash is
+  // read once per authenticated shell; after that the page writes the hash, so
+  // normal sidebar navigation is never reverted by a stale hash.
+  const hashBootstrapped = useRef(false)
+  useEffect(() => {
+    if (!user) {
+      hashBootstrapped.current = false
+      return
+    }
+    if (!hashBootstrapped.current) {
+      hashBootstrapped.current = true
+      const fromHash = window.location.hash.replace(/^#\/?/, '')
+      if (fromHash) {
+        const known = navItemForPage(fromHash as Page)
+        if (known && known.id !== currentPage) {
+          setCurrentPage(known.id)
+          return
+        }
+      }
+    }
+    if (window.location.hash !== `#${currentPage}`) {
+      window.history.pushState(null, '', `#${currentPage}`)
+    }
+  }, [user, currentPage, setCurrentPage])
+
+  useEffect(() => {
+    if (!user) return
+    function syncFromLocation() {
+      const target = window.location.hash.replace(/^#\/?/, '') as Page
+      const known = target ? navItemForPage(target) : null
+      if (known && known.id !== useAppStore.getState().currentPage) {
+        setCurrentPage(known.id)
+      }
+    }
+    window.addEventListener('hashchange', syncFromLocation)
+    window.addEventListener('popstate', syncFromLocation)
+    return () => {
+      window.removeEventListener('hashchange', syncFromLocation)
+      window.removeEventListener('popstate', syncFromLocation)
+    }
+  }, [user, setCurrentPage])
+
   // Reset scroll on page change; section switches inside Settings stay in place.
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 })

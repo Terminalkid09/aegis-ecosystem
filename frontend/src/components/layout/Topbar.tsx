@@ -1,4 +1,4 @@
-import { AlertTriangle, Keyboard, Menu, Monitor, Search, ShieldAlert } from 'lucide-react'
+import { AlertTriangle, Bug, Keyboard, Menu, Monitor, Search, ShieldAlert } from 'lucide-react'
 import { navItemForPage } from '@/lib/navigation'
 import { areaDef } from '@/lib/areas'
 import { formatBinding } from '@/lib/shortcuts'
@@ -35,6 +35,13 @@ export function Topbar({
       </button>
 
       <div className="flex min-w-0 items-center gap-2">
+        <span
+          className="hidden items-center gap-1 rounded border border-[hsl(var(--border))] bg-[hsl(var(--surface-1))] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[hsl(var(--primary))] sm:inline-flex"
+          data-testid="service-identity-aegis"
+          title="You are in the Aegis console. Kraken is a separate service."
+        >
+          Aegis
+        </span>
         {showArea && (
           <>
             <span className="hidden text-[11px] font-semibold tracking-[0.02em] text-[hsl(var(--muted-foreground))] sm:inline">
@@ -82,6 +89,16 @@ export function Topbar({
           </div>
         )}
 
+        <button
+          type="button"
+          onClick={() => setCurrentPage('kraken')}
+          className="btn btn-ghost btn-sm hidden md:inline-flex"
+          data-testid="service-link-kraken"
+          title="Open the read-only Kraken correlation view inside Aegis"
+        >
+          <Bug size={13} aria-hidden="true" />
+          <span className="hidden lg:inline">Kraken</span>
+        </button>
         <button
           type="button"
           onClick={onOpenPalette}

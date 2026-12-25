@@ -99,7 +99,7 @@ test.describe('keyboard paths', () => {
     await login(page);
     await keyboardNavigate(page, 'agents');
     await expect(page.getByRole('heading', { name: /Fleet/ })).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText('coverage: ebpf')).toBeVisible();
+    await expect(page.getByText('sensor: collecting (ebpf)')).toBeVisible();
 
     await page.keyboard.press('/');
     await expect(page.getByLabel('Search fleet')).toBeFocused();

@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, RefreshCcw, Loader2, AlertTriangle } from 'lucide-react'
+import { Activity, RefreshCcw, Loader2 } from 'lucide-react'
 import { syslogAPI } from '@/services/api'
 import { cn } from '@/lib/utils'
 import { useRovingList } from '@/hooks/useRovingList'
 import { severityClass, normalizeSeverity } from '@/lib/design-tokens'
+import { formatTimestampFull } from '@/lib/alertQuality'
+import { ErrorState } from '@/components/common/PageState'
 
 const SEVERITY_LABELS: Record<number, string> = { 0: 'Emerg', 1: 'Alert', 2: 'Crit', 3: 'Error', 4: 'Warn', 5: 'Notice', 6: 'Info', 7: 'Debug' }
 
@@ -30,7 +32,7 @@ export default function SyslogViewer() {
   const qc = useQueryClient()
   const [selectedId, setSelectedId] = useState<number | null>(null)
 
-  const { data: events = [], isLoading, isError } = useQuery<SyslogEvent[]>({
+  const { data: events = [], isLoading, isError, refetch } = useQuery<SyslogEvent[]>({
     queryKey: ['syslog-events'],
     queryFn: () => syslogAPI.getEvents({ limit: 200 }).then(r => (Array.isArray(r.data) ? r.data as SyslogEvent[] : [])),
     refetchInterval: 15000,
@@ -77,7 +79,7 @@ export default function SyslogViewer() {
             </span>
           </div>
           <div className="text-xs font-mono text-[hsl(var(--muted-foreground))]">
-            {selected.timestamp ? new Date(selected.timestamp).toLocaleString() : '—'} · {selected.hostname || '—'} · {selected.app_name || '—'}
+            {formatTimestampFull(selected.timestamp)} · {selected.hostname || 'Not collected'} · {selected.app_name || 'Not collected'}
           </div>
           <p className="text-sm font-mono text-foreground break-words whitespace-pre-wrap">{selected.message || '—'}</p>
         </div>
@@ -90,8 +92,8 @@ export default function SyslogViewer() {
             Loading syslog events...
           </div>
         ) : isError ? (
-          <div className="p-8 text-center text-sm text-red-300 flex items-center justify-center gap-2">
-            <AlertTriangle size={16} /> Syslog events are unavailable.
+          <div className="p-6">
+            <ErrorState message="Syslog events are unavailable. This is an error, not an empty syslog." onRetry={() => refetch()} />
           </div>
         ) : events.length === 0 ? (
           <div className="py-16 text-center text-[hsl(var(--muted-foreground))] italic border border-dashed border-[hsl(var(--border))] rounded-lg m-4 bg-[hsl(var(--secondary)/0.5)]">
@@ -122,8 +124,8 @@ export default function SyslogViewer() {
                       selectedId === event.id && 'bg-[hsl(var(--primary)/0.08)]'
                     )}
                   >
-                    <td className="p-4 text-xs text-[hsl(var(--muted-foreground))] font-mono">
-                      {event.timestamp ? new Date(event.timestamp).toLocaleString() : '—'}
+                    <td className="p-4 text-xs text-[hsl(var(--muted-foreground))] font-mono" title={formatTimestampFull(event.timestamp)}>
+                      {event.timestamp ? new Date(event.timestamp).toLocaleString() : 'Not collected'}
                     </td>
                     <td className="p-4">
                       <span className={cn(severityClass(syslogSeverity(event.severity)), 'px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-widest border')}>

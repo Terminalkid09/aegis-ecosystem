@@ -8,6 +8,8 @@ import { siemAPI } from '@/services/api'
 import { cn } from '@/lib/utils'
 import { severityClass } from '@/lib/design-tokens'
 import { useRovingList } from '@/hooks/useRovingList'
+import { formatTimestampFull } from '@/lib/alertQuality'
+import { ErrorState, EmptyState } from '@/components/common/PageState'
 
 const FILTER_FIELDS = ['source', 'source_type', 'severity', 'hostname', 'src_ip', 'dst_ip', 'user', 'process_name'] as const
 
@@ -197,11 +199,12 @@ export default function Search() {
             <Loader2 size={24} className="animate-spin text-emerald-400" /> Searching…
           </div>
         ) : isError && items.length === 0 ? (
-          <div className="py-16 text-center text-sm text-red-300">Search backend unavailable. Try again or widen the filters.</div>
+          <div className="p-6">
+            <ErrorState message="Search backend unavailable. This is an error, not zero matching events." onRetry={() => refetch()} />
+          </div>
         ) : items.length === 0 ? (
-          <div className="py-16 text-center text-[hsl(var(--muted-foreground))] italic border border-dashed border-[hsl(var(--border))] rounded-lg m-4">
-            <SearchCode size={32} className="mx-auto mb-3 opacity-20 text-emerald-400" />
-No events match the filters. Try widening the time window.
+          <div className="m-4 border border-dashed border-[hsl(var(--border))] rounded-lg">
+            <EmptyState title="No events match the filters." hint="Widen the time window or clear a field filter." />
           </div>
         ) : (
           <>
@@ -230,8 +233,8 @@ No events match the filters. Try widening the time window.
                         <td className="p-3 text-[hsl(var(--muted-foreground))]">
                           {expanded === ev.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                         </td>
-                        <td className="p-3 text-xs text-[hsl(var(--muted-foreground))] font-mono whitespace-nowrap">
-                          {ev.time ? new Date(ev.time).toLocaleString() : '—'}
+                        <td className="p-3 text-xs text-[hsl(var(--muted-foreground))] font-mono whitespace-nowrap" title={formatTimestampFull(ev.time)}>
+                          {ev.time ? new Date(ev.time).toLocaleString() : 'Not collected'}
                         </td>
                         <td className="p-3">
                           <span className={cn(severityClass(ev.severity || 'INFO'), 'px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-widest border')}>

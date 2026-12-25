@@ -115,7 +115,7 @@ export default function Kraken() {
             <Bug className="text-rose-400" /> Kraken Deception
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
-            Read-only correlation of deception events ingested from the separate Kraken service.
+            Aegis console · read-only correlation of deception events ingested from the separate Kraken service.
             <span className="ml-2 text-[11px]">↑/↓ select an event · Enter reads it · Esc closes</span>
           </p>
         </div>
@@ -165,9 +165,10 @@ export default function Kraken() {
       {isLoading ? (
         <div className="py-16 text-center text-[hsl(var(--muted-foreground))] italic">Loading Kraken correlation…</div>
       ) : isError ? (
-        <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-6 text-red-300">
+        <div role="alert" data-testid="kraken-unavailable" className="rounded-xl border border-red-500/20 bg-red-500/10 p-6 text-red-300">
           <p className="font-semibold">Kraken overview is unavailable.</p>
-          <p className="text-sm mt-1">The Aegis API did not return the read-only deception view.</p>
+          <p className="text-sm mt-1">The Aegis API did not return the read-only deception view. This page is degraded; the rest of the Aegis console remains available.</p>
+          <button type="button" onClick={() => refetch()} className="btn btn-ghost mt-3 py-1 px-2 text-xs">Retry</button>
         </div>
       ) : (
         <>
