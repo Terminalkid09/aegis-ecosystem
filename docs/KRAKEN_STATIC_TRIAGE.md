@@ -88,16 +88,18 @@ esplicito. Nessun risultato statico viene etichettato `clean`.
 
 ## Test
 
-`tests/unit/test_static_cpp.py` (11 test):
+`tests/unit/test_static_cpp.py` (9 test):
 
 - calcolatrice C++ benigna: stato, giudizio, coverage, struttura, tool,
-  confidenza, nessun `clean`/`unknown`;
+  confidenza, nessun `clean`/`unknown`, nessun dominio IOC falso da
+  `calc.add`;
 - sorgente malformato e commento non chiuso: `partial` / `inconclusive`;
 - sorgente sintetico con `system`, `strcpy`, `socket`/`connect`,
   `LoadLibraryA`, literal `stratum+tcp ... xmrig`: righe, severità, evidenza,
   provenance e network literal;
 - limiti di byte e righe: troncamento, `partial`, `limit` nei checks;
 - file vuoto, binario, PE: mai `clean`;
+- file di testo: stato `complete` e IOC espliciti;
 - sorgente con `system("echo pwned > file")`: nessun file creato e AST del
   modulo senza import di processo (`subprocess`, `os`, ...);
 - job reale `run_analysis_job` su calcolatrice: report con stato e giudizio;
@@ -113,6 +115,8 @@ Comandi: `pytest tests/unit/test_static_cpp.py -q --no-cov`.
   benigno/antivirus.
 - Persistenza `detonation`/`aegis` invariata: `_merge_detonation` e lo scan
   Aegis restano quelli esistenti.
+- Per i sorgenti C/C++ gli IOC `domains` derivano solo dai literal di
+  stringa; identificatori come `calc.add` non sono domini.
 - Nessun parser PE/ELF nuovo: il percorso format-specific resta demandato ad
   Aegis deep static (YARA/disassembly) o a un detonatore isolato.
 - Nessuna prova browser della nuova vista (Chrome non presente

@@ -66,6 +66,9 @@ def test_benign_cpp_calculator_is_complete_with_explicit_coverage(tmp_path):
     assert triage["confidence_reason"]
     assert triage["findings"] == []
     assert triage["network_literals"] == {"urls": [], "domains": [], "ips": []}
+    # C++ member access (calc.add) must not be reported as an IOC domain.
+    assert "calc.add" not in report["iocs"]["domains"]
+    assert report["iocs"]["domains"] == []
     assert triage["next_step"]
 
     checks = {c["name"]: c["status"] for c in triage["coverage"]["checks"]}

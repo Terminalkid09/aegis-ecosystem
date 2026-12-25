@@ -172,6 +172,13 @@ def analyze_sample(path: str, filename: str) -> Dict[str, Any]:
     sha = hashlib.sha256(raw).hexdigest()
     triage = static_triage.triage_sample(raw, filename, indicators)
     triage["tool"] = {"name": static_triage.TOOL_NAME, "version": settings.APP_VERSION}
+    if str(triage.get("file_type", "")).startswith("source_"):
+        # C/C++ identifiers such as ``calc.add`` are not domains: for source
+        # files keep only domains extracted from string literals by the triage.
+        allowed_domains = set((triage.get("network_literals") or {}).get("domains") or [])
+        indicators["domains"] = sorted(
+            domain for domain in indicators.get("domains", []) if domain in allowed_domains
+        )
     limitations = [_STATIC_LIMITATION]
     if triage["status"] != "complete":
         limitations.insert(0, f"static triage {triage['status']}: {triage['verdict_reason']}")
