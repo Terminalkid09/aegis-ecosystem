@@ -138,6 +138,7 @@ class Settings(BaseSettings):
     FILE_ANALYSIS_TIMEOUT_S: int = 30
     FILE_ANALYSIS_STORAGE_DIR: str = ""
     FILE_ANALYSIS_POLL_INTERVAL_S: float = 1.0
+    FILE_ANALYSIS_MAX_CONCURRENT: int = 2
     OBJECT_STORE_BACKEND: str = "local"
     OBJECT_STORE_S3_BUCKET: str = ""
     OBJECT_STORE_S3_PREFIX: str = "kraken-samples"

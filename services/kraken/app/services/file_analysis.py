@@ -13,6 +13,7 @@ import hashlib
 import os
 import re
 import uuid
+import weakref
 import zipfile
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
@@ -245,7 +246,31 @@ async def _get_lock_client():
         return None
 
 
+_ANALYSIS_SEMAPHORES: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[int, asyncio.Semaphore]]" = weakref.WeakKeyDictionary()
+
+
+def _analysis_semaphore() -> asyncio.Semaphore:
+    """One bounded execution semaphore per event loop (per process)."""
+    loop = asyncio.get_running_loop()
+    limit = max(1, int(settings.FILE_ANALYSIS_MAX_CONCURRENT))
+    cached = _ANALYSIS_SEMAPHORES.get(loop)
+    if cached is None or cached[0] != limit:
+        cached = (limit, asyncio.Semaphore(limit))
+        _ANALYSIS_SEMAPHORES[loop] = cached
+    return cached[1]
+
+
 async def run_analysis_job(
+    job_id: str,
+    session_factory=AsyncSessionLocal,
+    lock_client=None,
+) -> bool:
+    """Run one job under the concurrency bound and a Redis lease."""
+    async with _analysis_semaphore():
+        return await _run_analysis_job_locked(job_id, session_factory, lock_client)
+
+
+async def _run_analysis_job_locked(
     job_id: str,
     session_factory=AsyncSessionLocal,
     lock_client=None,
