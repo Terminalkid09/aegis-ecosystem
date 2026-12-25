@@ -107,6 +107,7 @@ def test_parse_real_xrdp_sesman_authfail_with_ip():
     assert event is not None
     assert event["commands"] == ["RDP authentication failed"]
     assert event["session_id"].startswith("rdp-")
+    assert event["credential_success"] is False
     assert "password" not in event
 
 
@@ -126,6 +127,7 @@ def test_parse_real_xrdp_sesman_access_granted_with_ip_and_port():
     assert event["commands"] == ["RDP session success"]
     assert event["attacker_port"] == 52506
     assert event["session_id"].startswith("rdp-")
+    assert event["credential_success"] is True
 
 
 def test_session_event_keeps_its_command():

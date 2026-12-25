@@ -328,6 +328,7 @@ async def _main() -> dict:
         assert any(
             row["commands"] == "RDP session success"
             and "administrator" in (row["usernames"] or "")
+            and row["credential_success"] is True
             for row in rows
         ), rows
         assert any(

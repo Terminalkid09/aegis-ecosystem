@@ -137,6 +137,9 @@ class SensorEventIn(BaseModel):
     session_id: str = Field(..., min_length=8, max_length=64)
     username: Optional[str] = Field(None, max_length=128)
     password: Optional[str] = Field(None, max_length=256)
+    # Outcome reported by sensors that can prove it (RDP access granted vs
+    # AUTHFAIL); None keeps the legacy CredentialAttempt default False.
+    credential_success: Optional[bool] = None
     # NetNTLMv2 response captured by the SMB sensor. It is a challenge
     # response, not a reusable plaintext credential.
     ntlm_hash: Optional[str] = Field(None, max_length=1024)
