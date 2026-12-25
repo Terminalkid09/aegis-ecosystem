@@ -47,6 +47,8 @@ type Agent struct {
 	sensorMu      sync.RWMutex
 	sensorSummary map[string]any
 	streamsReady  bool
+	auditMu       sync.Mutex
+	auditStarted  bool
 
 	guardOutbox     *outbox.Outbox
 	guardActions    *actions.Executor
@@ -499,7 +501,7 @@ func (a *Agent) bootstrapSensorStreams(ctx context.Context) {
 		go a.streamEBPF(ctx)
 	}
 	if auditActive {
-		go a.tailAuditd(ctx, auditPath)
+		a.startAuditd(ctx, auditPath, false)
 	}
 	// S3: /proc/modules is cheap, and a module load is a kernel trust-boundary
 	// change. Polling it is the honest way to see a change on a host where the
@@ -971,8 +973,7 @@ func (a *Agent) capabilities() map[string]any {
 	return caps
 }
 
-func (a *Agent) tailAuditd(ctx context.Context, path string) {
-	tailer := kernel.NewAuditdTailer(path)
+func (a *Agent) runAuditd(ctx context.Context, tailer *kernel.AuditdTailer) {
 	cache := kernel.NewSeenCache(5*time.Second, 10000)
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -983,6 +984,64 @@ func (a *Agent) tailAuditd(ctx context.Context, path string) {
 		case <-ticker.C:
 			a.handleAuditdEvents(tailer.Poll(), cache, time.Now())
 		}
+	}
+}
+
+// auditFallbackPath returns the configured audit log only when auditd is
+// enabled. The fallback must not activate auditd behind the operator's back.
+func (a *Agent) auditFallbackPath() string {
+	if !a.cfg.AuditdEnabled {
+		return ""
+	}
+	path := strings.TrimSpace(a.cfg.AuditLog)
+	if path == "" {
+		path = kernel.AuditdAvailable()
+	}
+	return path
+}
+
+// startAuditd starts the auditd tailer at most once per run and marks the
+// summary accordingly. fromEnd is true for a runtime fallback so the existing
+// audit log is not replayed as new events.
+func (a *Agent) startAuditd(ctx context.Context, path string, fromEnd bool) bool {
+	path = strings.TrimSpace(path)
+	if path == "" || ctx.Err() != nil {
+		return false
+	}
+	a.auditMu.Lock()
+	if a.auditStarted {
+		a.auditMu.Unlock()
+		return false
+	}
+	a.auditStarted = true
+	a.auditMu.Unlock()
+	tailer := kernel.NewAuditdTailer(path)
+	if fromEnd {
+		// Resolve the offset before returning so events written right after the
+		// fallback decision are not skipped by a delayed goroutine start.
+		if err := tailer.SeekEnd(); err != nil {
+			a.log.Warn("auditd fallback senza offset iniziale", "error", err)
+		}
+	}
+	a.setSensorField("auditd", true)
+	go a.runAuditd(ctx, tailer)
+	return true
+}
+
+// handleEBPFFailure declares the honest fallback and, when auditd is enabled
+// and available, starts the auditd tailer in the same run instead of leaving
+// the host without a kernel source until restart.
+func (a *Agent) handleEBPFFailure(ctx context.Context, err error) {
+	a.declareSensorFailure("ebpf", err)
+	if ctx.Err() != nil {
+		return
+	}
+	path := a.auditFallbackPath()
+	if path == "" {
+		return
+	}
+	if a.startAuditd(ctx, path, true) {
+		a.log.Warn("eBPF collector unavailable; auditd fallback started", "path", path)
 	}
 }
 
@@ -1312,11 +1371,11 @@ func (a *Agent) streamEBPF(ctx context.Context) {
 	cmd.Stderr = os.Stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		a.declareSensorFailure("ebpf", err)
+		a.handleEBPFFailure(ctx, err)
 		return
 	}
 	if err := cmd.Start(); err != nil {
-		a.declareSensorFailure("ebpf", err)
+		a.handleEBPFFailure(ctx, err)
 		return
 	}
 	lines := make(chan string, 256)
@@ -1357,7 +1416,7 @@ func (a *Agent) streamEBPF(ctx context.Context) {
 					if waitErr == nil {
 						waitErr = fmt.Errorf("collector terminato senza errore")
 					}
-					a.declareSensorFailure("ebpf", waitErr)
+					a.handleEBPFFailure(ctx, waitErr)
 				}
 				return
 			}
