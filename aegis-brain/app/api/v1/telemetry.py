@@ -880,23 +880,37 @@ _ACK_COMMAND_ACTIONS = {
 }
 
 
+_ACK_NON_EXECUTABLE_STATUSES = frozenset({
+    "pending_approval", "rejected", "unsupported", "blocked",
+})
+
+
 def _pick_remediation_for_ack(rows, command):
-    """Sceglie la remediation giusta per l'ACK, senza toccare altri alert."""
+    """Sceglie la remediation giusta per l'ACK, senza toccare altri alert.
+
+    Un ACK puo' correlare solo una remediation per cui un comando e' stato
+    realmente accodato: mai una richiesta in attesa di approvazione, rifiutata
+    o non supportata. Il comando deve inoltre corrispondere all'azione della
+    riga; niente fallback su azioni diverse.
+    """
+    eligible = [
+        r for r in rows
+        if (r.status or "").strip().lower() not in _ACK_NON_EXECUTABLE_STATUSES
+    ]
+    if not eligible:
+        return None
     cmd = (command or "").strip().upper()
     actions = _ACK_COMMAND_ACTIONS.get(cmd, ())
-    if actions:
-        matching = [r for r in rows if (r.action or "").strip().lower() in actions]
-        if matching:
-            pending = [
-                r for r in matching
-                if not alert_lifecycle.is_verified_remediation_status(r.status)
-            ]
-            return (pending or matching)[0]
+    if not actions:
+        return None
+    matching = [r for r in eligible if (r.action or "").strip().lower() in actions]
+    if not matching:
+        return None
     pending = [
-        r for r in rows
+        r for r in matching
         if not alert_lifecycle.is_verified_remediation_status(r.status)
     ]
-    return (pending or rows)[0] if rows else None
+    return (pending or matching)[0]
 
 
 @router.post("/commands/ack")
@@ -1035,6 +1049,10 @@ async def ack_agent_command(
         if rec:
             matched_by = "alert_agent_heuristic"
 
+    if rec and (rec.status or "").strip().lower() in _ACK_NON_EXECUTABLE_STATUSES:
+        # Difesa ulteriore per la mappa delivery_id: mai sovrascrivere uno
+        # stato che non ha inviato alcun comando.
+        rec = None
     if rec:
         previous_status = rec.status
         rec.status = ((payload.status or "unknown").strip().lower()[:20] or "unknown")

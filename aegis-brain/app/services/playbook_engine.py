@@ -431,19 +431,20 @@ async def decide_playbook_execution(
     result = dict(execution.result or {})
     approval = dict(result.get("approval") or {})
     prior = approval.get("decision")
+    actions_meta = result.get("actions") if isinstance(result.get("actions"), list) else []
+    required = approval.get("required_approver") or _required_approver(actions_meta)
+    # Il controllo del ruolo precede anche i ritorni idempotenti: un attore
+    # non autorizzato non deve ricevere 200 ne' osservare l'execution.
+    if not _actor_allowed(actor_role, required):
+        raise PlaybookApprovalPermissionError(
+            f"approval requires role {required} or admin"
+        )
     if decision == "rejected" and execution.status == "rejected" and prior == "rejected":
         return execution
     if decision == "approved" and prior == "approved" and execution.status in ("running", "completed", "failed"):
         return execution
     if execution.status != "pending_approval" or prior != "pending":
         raise PlaybookApprovalStateError(f"execution is {execution.status}; no pending approval")
-
-    actions_meta = result.get("actions") if isinstance(result.get("actions"), list) else []
-    required = approval.get("required_approver") or _required_approver(actions_meta)
-    if not _actor_allowed(actor_role, required):
-        raise PlaybookApprovalPermissionError(
-            f"approval requires role {required} or admin"
-        )
 
     now = datetime.now(timezone.utc)
     actor = {"id": actor_id, "username": actor_username, "role": (actor_role or "").lower()}
@@ -791,6 +792,12 @@ async def decide_rule_auto_remediation(
         raise LookupError("remediation not found")
 
     details = remediation.details or ""
+    gate = evaluate_action_autonomy(remediation.action, "auto")
+    required = gate.get("approver") or "admin"
+    # Controllo ruolo prima dell'idempotenza: nessuna risposta 200 a un
+    # attore che non potrebbe decidere questa azione.
+    if not _actor_allowed(actor_role, required):
+        raise PlaybookApprovalPermissionError(f"approval requires role {required} or admin")
     if decision == "rejected" and remediation.status == "rejected":
         return remediation
     if decision == "approved" and _REMEDIATION_APPROVAL_MARKER in details and remediation.status in (
@@ -801,11 +808,6 @@ async def decide_rule_auto_remediation(
         raise PlaybookApprovalStateError(
             f"remediation is {remediation.status}; no pending approval"
         )
-
-    gate = evaluate_action_autonomy(remediation.action, "auto")
-    required = gate.get("approver") or "admin"
-    if not _actor_allowed(actor_role, required):
-        raise PlaybookApprovalPermissionError(f"approval requires role {required} or admin")
 
     actor = {"id": actor_id, "username": actor_username, "role": (actor_role or "").lower()}
     if decision == "rejected":

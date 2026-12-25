@@ -298,3 +298,58 @@ async def test_remediation_approval_api_and_audit(
     assert audit[0].details["decision"] == "approved"
     assert audit[0].details["actor"]["username"] == analyst.username
     assert audit[0].details["result_status"] == "queued"
+
+
+async def test_ack_cannot_verify_pending_or_rejected_remediation(
+    client, admin_auth_headers, agent_auth_headers, test_agent, db_session, monkeypatch,
+):
+    from app.services import command_queue
+
+    async def fake_ack(*args, **kwargs):
+        return True
+
+    monkeypatch.setattr(command_queue, "ack_command", fake_ack)
+    alert = Alert(
+        agent_id=test_agent.agent_id, severity="HIGH", pid=7373,
+        process_name="pending.exe", event_type="PROCESS_CREATED",
+        description="[TEST] ack must not bypass approval", is_resolved=False,
+    )
+    db_session.add(alert)
+    await db_session.commit()
+    await db_session.refresh(alert)
+    rem = RemediationAction(
+        alert_id=alert.id, agent_id=test_agent.agent_id, action="kill_process",
+        target="pending.exe", status="pending_approval", details="Approval required",
+    )
+    db_session.add(rem)
+    await db_session.commit()
+    await db_session.refresh(rem)
+
+    r = await client.post(
+        "/api/v1/telemetry/commands/ack", headers=agent_auth_headers,
+        json={"command": "KILL_PROCESS", "status": "ok", "alert_id": alert.id,
+              "details": "fabricated ack"},
+    )
+    assert r.status_code == 200, r.text
+    await db_session.refresh(rem)
+    assert rem.status == "pending_approval"
+    r = await client.patch(
+        f"/api/v1/telemetry/alerts/{alert.id}/resolve",
+        json={"resolved": True}, headers=admin_auth_headers,
+    )
+    assert r.status_code == 409, r.text
+
+    rem.status = "rejected"
+    await db_session.commit()
+    r = await client.post(
+        "/api/v1/telemetry/commands/ack", headers=agent_auth_headers,
+        json={"command": "KILL_PROCESS", "status": "ok", "alert_id": alert.id},
+    )
+    assert r.status_code == 200, r.text
+    await db_session.refresh(rem)
+    assert rem.status == "rejected"
+    r = await client.patch(
+        f"/api/v1/telemetry/alerts/{alert.id}/resolve",
+        json={"resolved": True}, headers=admin_auth_headers,
+    )
+    assert r.status_code == 409, r.text

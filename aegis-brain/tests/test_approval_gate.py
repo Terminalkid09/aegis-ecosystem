@@ -360,3 +360,63 @@ async def test_rule_auto_remediation_reject_and_unauthorized(monkeypatch):
     assert len(audits) == 1
     assert audits[0].details["decision"] == "rejected"
     assert audits[0].details["actor"]["username"] == "analyst"
+
+
+@pytest.mark.asyncio
+async def test_repeated_playbook_decision_still_requires_role(engine):
+    _, executed = engine
+    db = FakeDB([_playbook()], [_action("teleport_host", "auto")])
+    alert = _alert()
+    await playbook_engine.check_and_execute_playbooks(db, alert)
+    execution = _execution(db)
+
+    await playbook_engine.decide_playbook_execution(
+        db, execution.id, "approved", actor_id=1, actor_username="admin",
+        actor_role="admin", execution=execution, alert=alert,
+    )
+    assert len(executed) == 1
+
+    # Un analyst non puo' ripetere una decisione che richiede admin.
+    with pytest.raises(playbook_engine.PlaybookApprovalPermissionError):
+        await playbook_engine.decide_playbook_execution(
+            db, execution.id, "approved", actor_id=2, actor_username="analyst",
+            actor_role="analyst", execution=execution, alert=alert,
+        )
+    assert len(executed) == 1
+
+
+@pytest.mark.asyncio
+async def test_repeated_rule_decision_still_requires_role(monkeypatch):
+    send = AsyncMock()
+    monkeypatch.setattr("app.services.telemetry_service.send_command_to_agent", send)
+    db = FakeDB([], [])
+    alert = SimpleNamespace(id=9, pid=10, process_name="x.exe")
+    rem = SimpleNamespace(
+        id=5, alert_id=9, agent_id="11111111-1111-1111-1111-111111111111",
+        action="teleport_host", target="x.exe", status="pending_approval", details="",
+    )
+    await playbook_engine.decide_rule_auto_remediation(
+        db, 5, "rejected", actor_id=1, actor_username="admin",
+        actor_role="admin", remediation=rem, alert=alert,
+    )
+    assert rem.status == "rejected"
+    with pytest.raises(playbook_engine.PlaybookApprovalPermissionError):
+        await playbook_engine.decide_rule_auto_remediation(
+            db, 5, "rejected", actor_id=2, actor_username="analyst",
+            actor_role="analyst", remediation=rem, alert=alert,
+        )
+    send.assert_not_awaited()
+
+
+def test_ack_picker_ignores_pending_rejected_and_wrong_action():
+    from app.api.v1.telemetry import _pick_remediation_for_ack
+
+    def row(action, status, rid):
+        return SimpleNamespace(id=rid, action=action, status=status)
+
+    assert _pick_remediation_for_ack([row("kill_process", "pending_approval", 1)], "KILL_PROCESS") is None
+    assert _pick_remediation_for_ack([row("kill_process", "rejected", 2)], "KILL_PROCESS") is None
+    assert _pick_remediation_for_ack([row("isolate_host", "queued", 3)], "KILL_PROCESS") is None
+    assert _pick_remediation_for_ack([row("kill_process", "queued", 4)], "UNKNOWN_CMD") is None
+    picked = _pick_remediation_for_ack([row("kill_process", "queued", 5)], "KILL_PROCESS")
+    assert picked.id == 5
