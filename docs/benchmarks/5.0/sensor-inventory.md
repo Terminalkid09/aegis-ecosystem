@@ -245,7 +245,7 @@ it added the provenance fields and the signature values (see §9).
 | Item | Reason |
 |---|---|
 | Live ETW process stream | Measured 2026-12-25 via operator-approved UAC and an isolated lab session (§6, §12.3). Active-ETW CPU overhead, sustained load, buffer pressure and Windows Server remain unmeasured. |
-| Live auditd stream | auditd is not installed in WSL (`systemctl` inactive, no `/var/log/audit`). |
+| Live auditd stream | WSL Ubuntu 24.04.3 (kernel 6.6.87.2-microsoft-standard-WSL2) was tested as root on 2026-12-25: auditd installed temporarily, but kernel audit control is denied (EPERM) from the WSL distro PID namespace even with full capabilities (§12.7). No live records/rotation; parser/tailer remain unit-tested. |
 | Live YARA scan | No `yara64.exe` / rules in the tree; `Available()` is false. |
 | Bare-metal Linux eBPF | Only WSL2 6.6.87.2 was available; BTF and caps are present, but this is not a distribution kernel. |
 | macOS collectors | Not implemented by design (EndpointSecurity entitlement); polling fallback only. |
@@ -454,9 +454,9 @@ stack.
 | Gate | Target / prerequisites | Commands / tests to run | Expected evidence | Status / why not executed here |
 |---|---|---|---|---|
 | Windows ETW live | Windows 11 x64 host, elevated administrator token (`net session` exit 0), MinGW-w64 for the helper build or the released signed helper with its pinned SHA-256 | Build helper with `make aegis-etw.exe` in `aegis-ebpf/` (MinGW), or use the direct `windres` + `gcc` commands in §12.3 when `make` is absent. Configure process-scoped `AEGIS_ETW_ENABLED=true`, `AEGIS_ETW_PATH=<absolute path>`, `AEGIS_ETW_ALLOW_UNSIGNED=true`, `AEGIS_ETW_SHA256=<sha256>` for a pinned unsigned lab helper, then run the elevated agent/service or the opt-in live test. Burst 50 `cmd.exe /c exit` one by one; kill the helper to test the supervisor; inspect `etw_restarts`, `etw_last_reason`, `StartFailures()`/heartbeat counters | 50/50 created + 50/50 exited, distinct PIDs, `ts_wall_ns` populated, stale session replaced, watchdog restarts increment only after a started stream ends | **Executed 2026-12-25 on local lab target with operator-approved UAC: PASS** (§12.3). Heartbeat `etw_start_failures`/FIM and budget/outbox counters were wired and tested after the gate (§12.4); the live gate was not repeated. |
-| Linux auditd live | Linux host with auditd installed and active, root for `/var/log/audit/audit.log` and auditctl | Add an exec rule: `auditctl -a always,exit -F arch=b64 -S execve -k aegis_exec`; run the agent with `AEGIS_AUDITD=true` and `AEGIS_AUDIT_LOG=/var/log/audit/audit.log` (default path when unset); generate execs, rotate `/var/log/audit/audit.log` and append a partial line between polls; verify emitted execs and rotation | Real auditd records parsed, partial/rotated records not lost, missing `exe` yields `degraded:missing-exe` | Blocked: WSL Ubuntu has no auditd installed and this test window does not authorize Linux/WSL privilege elevation or system service changes. |
-| eBPF live and bare-metal Linux | Linux kernel >= 5.8 with `/sys/kernel/btf/vmlinux`, root or `CAP_BPF`+`CAP_PERFMON`, `libbpf1`, Docker `--privileged` or local `clang`/`make`/`bpftool` | From repo root: `docker run --rm --privileged -v "$PWD/aegis-ebpf:/src" debian:bookworm-slim bash /src/ci.sh 300` (build + bench + `test-ebpf.sh`), or locally generate `vmlinux.h` with `bpftool btf dump file /sys/kernel/btf/vmlinux format c > vmlinux.h`, then `make` and run the test script as root; burst check is in §6 | `EBPF_TEST_PASS`, clean collector log, 50/50 created/exited burst, `127.0.0.1:18923` connections, parity with auditd | Blocked: WSL user is uid 1000 without `CAP_BPF`/root; Linux/WSL privilege elevation and Docker `--privileged` are not covered by this authorization; no bare-metal Linux host available. |
-| Install / upgrade / rollback / uninstall | Disposable/restorable Windows host with elevation and Linux root VM, packages built from the same commit, lab stack secrets (not the shared active stack) | Build with `scripts/build-msi.ps1` (Windows) and `scripts/build-deb.sh` (Linux) per `docs/PACKAGING.md`; run install → check → enroll → service/health → upgrade from the previous published asset → verify identity/config/data retention → rollback → uninstall with the documented data policy → verify no services/files/rules remain | Lifecycle transcript, hash/sidecar verification, data retention and residual-service checks | Blocked: local host is not disposable; active `AegisAgent` service (PID 24512) and console agent (PID 2072) are running on the active shared stack. Installing, upgrading or uninstalling would modify a persistent shared service; not authorized. |
+| Linux auditd live | Linux host with auditd installed and active, root for `/var/log/audit/audit.log` and auditctl | Add an exec rule: `auditctl -a always,exit -F arch=b64 -S execve -k aegis_exec`; run the agent with `AEGIS_AUDITD=true` and `AEGIS_AUDIT_LOG=/var/log/audit/audit.log` (default path when unset); generate execs, rotate `/var/log/audit/audit.log` and append a partial line between polls; verify emitted execs and rotation | Real auditd records parsed, partial/rotated records not lost, missing `exe` yields `degraded:missing-exe` | **Blocked 2026-12-25 after trying WSL Ubuntu as root** (§12.7): `auditctl -s`, rule add and `auditd -f` fail with `Operation not permitted`; the kernel has CONFIG_AUDIT=y/CONFIG_AUDITSYSCALL=y and root has full capabilities, but the distro runs in PID namespace `pid:[4026534097]` (not initial), so `audit_netlink_ok()` rejects audit control messages with EPERM. auditd was installed temporarily and purged; no rules/log/daemon remain. Requires a Linux host/VM where audit runs in the initial PID namespace. |
+| eBPF live and bare-metal Linux | Linux kernel >= 5.8 with `/sys/kernel/btf/vmlinux`, root or `CAP_BPF`+`CAP_PERFMON`, `libbpf1`, Docker `--privileged` or local `clang`/`make`/`bpftool` | From repo root: `docker run --rm --privileged -v "$PWD/aegis-ebpf:/src" debian:bookworm-slim bash /src/ci.sh 300` (build + bench + `test-ebpf.sh`), or locally generate `vmlinux.h` with `bpftool btf dump file /sys/kernel/btf/vmlinux format c > vmlinux.h`, then `make` and run the test script as root; burst check is in §6 | `EBPF_TEST_PASS`, clean collector log, 50/50 created/exited burst, `127.0.0.1:18923` connections, parity with auditd | **Blocked 2026-12-25 after trying WSL Ubuntu as root** (§12.7): current-commit build succeeded (artifact hashes recorded), but `test-ebpf.sh` and `bench.sh 50` hung in the kernel before the collector reached listening. Stacks: `perf_event_open` -> `ftrace_set_hash` (kprobe) and `perf_trace_init` (tracepoint); an earlier read-only `grep` on `/proc/sys/kernel/ftrace_enabled` also blocked in `ftrace_enable_sysctl`. Three processes remain unkillable D state; WSL was not restarted because `docker-desktop` shares the kernel with the active stack. No `EBPF_TEST_PASS`, events, 50/50 burst, connection or parity evidence from this run; bare-metal/host with healthy ftrace required. |
+| Install / upgrade / rollback / uninstall | Disposable/restorable Windows host with elevation and Linux root VM, packages built from the same commit, lab stack secrets (not the shared active stack) | Build with `scripts/build-msi.ps1` (Windows) and `scripts/build-deb.sh` (Linux) per `docs/PACKAGING.md`; run install → check → enroll → service/health → upgrade from the previous published asset → verify identity/config/data retention → rollback → uninstall with the documented data policy → verify no services/files/rules remain | Lifecycle transcript, hash/sidecar verification, data retention and residual-service checks | **Partial 2026-12-25** (§12.7): Linux agent .deb lifecycle PASS in an isolated overlay/chroot on WSL Ubuntu (current-commit 5.0.0-wslprev -> 5.0.0-wslnext -> rollback -> `dpkg -r` -> `dpkg -P`; state/identity/operator-config retention checked), with the pre-existing WSL 4.3.0 install and active stack untouched. Not covered: systemd enable/start/service health, enrollment, published-asset upgrade (test packages built from this commit), server packages, and Windows MSI lifecycle. No usable Windows VM: VirtualBox `aegis-gate-vb` entry is inaccessible (no .vbox/disk, empty Logs) and no other Windows VM/disk exists; host with active `AegisAgent` is not authorized. |
 
 ### 12.3 Windows ETW live gate — executed 2026-12-25
 
@@ -569,9 +569,11 @@ Checks run on the Windows test host after the change (no live gate repeated):
 
 Still blocked/coordinated: telemetry cap wire fields (`processes_total`,
 `processes_truncated`, `flows_total`, `flows_truncated`) need the C5/Brain/UI
-proposal in §12.5; `exit_code` and doc/schema drift need the C2 PR; live auditd,
-bare-metal eBPF, install lifecycle and fleet E2E remain blocked by the same
-environment/privilege limits recorded in §12.2–§12.3.
+proposal in §12.5; `exit_code` and doc/schema drift need the C2 PR; live auditd
+and bare-metal eBPF remain blocked by the WSL2/VM limits in §12.7, fleet E2E
+was not run, and the Linux agent package lifecycle passed only in an isolated
+overlay/chroot without systemd service/enrollment or Windows MSI coverage
+(§12.7).
 
 ### 12.5 Telemetry 25/50 cap visibility contract — proposal only (2026-12-25)
 
@@ -702,4 +704,184 @@ Also, on a Windows CRLF checkout `dpkg-deb --info` showed carriage returns in
 the generated control fields, and the MSI `.sha256` sidecar written by Windows
 PowerShell ends in CRLF; the builds still passed. These are recorded for the
 packaging owner; no WS-P file was changed. Install/upgrade/rollback/uninstall
-and the sensor live/lifecycle gates in §12.2 remain open.
+and the sensor live/lifecycle gates in §12.2 were re-tested for WSL/VM
+availability in §12.7: the Linux agent package lifecycle passed in an isolated
+overlay/chroot; live auditd, live eBPF and Windows lifecycle remain blocked.
+
+### 12.7 Privileged WSL/VM gate attempts and isolated lifecycle — 2026-12-25
+
+Raw excerpts: [`raw/wsl-privileged-2026-12-25.txt`](raw/wsl-privileged-2026-12-25.txt).
+No push, merge, tag, deploy, shared-stack change, Docker `--privileged` run or
+Windows host service change was performed. No Brain/frontend/Kraken or shared
+contract file was changed; the telemetry cap fields remain the proposal in
+§12.5.
+
+#### Target verification before privileged tests
+
+- **WSL Ubuntu (used).** `wsl.exe -l -v` shows `Ubuntu` (Running, v2) and
+  `docker-desktop` (Running, v2); `kali-linux` is Stopped. Ubuntu is 24.04.3
+  LTS on `6.6.87.2-microsoft-standard-WSL2` x86_64, systemd PID 1 but
+  `/run/systemd/system` absent (`systemctl` offline/no bus). `wsl.exe -u root`
+  gives `uid=0` with `CapPrm/CapEff/CapBnd=000001ffffffffff` (includes
+  CAP_AUDIT_CONTROL, CAP_BPF, CAP_PERFMON), Seccomp 2, initial user namespace,
+  in distro PID namespace `pid:[4026534097]` (not the initial PID namespace).
+  `/proc/config.gz` has `CONFIG_AUDIT=y`, `CONFIG_AUDITSYSCALL=y`,
+  `CONFIG_BPF=y`, `CONFIG_BPF_SYSCALL=y`, `CONFIG_DEBUG_INFO_BTF=y`,
+  `CONFIG_KPROBES=y`, `CONFIG_KPROBE_EVENTS=y`, `CONFIG_TRACEPOINTS=y`,
+  `CONFIG_FTRACE=y`; `/sys/kernel/btf/vmlinux` is present;
+  `unprivileged_bpf_disabled=2`, `perf_event_paranoid=2`.
+- **Isolation check.** Ubuntu has no Aegis process and no Docker daemon/socket.
+  The active Windows `AegisAgent` service and Docker Desktop stacks (including
+  `aegis-w3`, `aegis` and other lanes' `aegisfe-e2e-*`/`brainv5-verify-*`) were
+  not touched. Ubuntu already had installed 4.3.0 packages (`aegis`,
+  `aegis-agent`, `aegis-suite`, `kraken`) and `/etc/aegis/*.env`; tests did not
+  modify them (version and binary SHA-256 verified before/after). Because
+  `docker-desktop` shares the WSL2 kernel with Ubuntu, no `wsl --shutdown` or
+  distro termination was issued.
+- **Windows VM (not available).** VirtualBox 7.2.4 `list vms` reports all four
+  registered machines as `<inaccessible>`; `showvminfo aegis-gate-vb` returns
+  `VBOX_E_OBJECT_NOT_FOUND` (`Could not find a registered machine named
+  'aegis-gate-vb'`). `C:\Users\ilysm\VirtualBox VMs\aegis-gate-vb` contains
+  only an empty `Logs` directory; no `.vbox`, `.vdi`, `.vmdk`, `.vhd`, `.vhdx`
+  or Windows image exists under VirtualBox VMs or the checked Downloads/
+  Documents/Desktop trees. `VBoxManage list hdds` is empty; `vmrun` and
+  `qemu-system-x86_64` are absent; the host is Windows 11 Home (no `vmms`
+  service; the optional-feature query needs elevation). The Windows host itself
+  is not a target: `AegisAgent` was Running before and after.
+
+#### Linux auditd live — blocked by WSL2 PID-namespace restriction
+
+Prerequisites: WSL Ubuntu above; `auditd` absent before the test; kernel audit
+flags and root capabilities present. Commands (root):
+
+```text
+apt-get install -y --no-install-recommends auditd
+# installed 1:3.1.2-2.1ubuntu0.1; added libauparse0t64; upgraded libaudit1/
+# libaudit-common from 1:3.1.2-2.1build1.1 to 1:3.1.2-2.1ubuntu0.1
+auditctl -s
+# exit 255: Error sending status request (Operation not permitted)
+auditctl -a always,exit -F arch=b64 -S execve -k aegis_exec
+# exit 255: Error sending add rule data request (Operation not permitted)
+auditd -f
+# exit 1: Error sending status request (Operation not permitted)
+#         Error sending enable request (Operation not permitted)
+#         Unable to set initial audit startup state to 'enable', exiting
+```
+
+Result/cause: `auditctl` and `auditd` cannot send audit control messages. The
+distro runs in a non-initial PID namespace; Linux `audit_netlink_ok()` returns
+`-EPERM` for control messages when `task_active_pid_ns(current) !=
+&init_pid_ns`. Root, CAP_AUDIT_CONTROL and `CONFIG_AUDIT=y` do not bypass this
+check. systemd is also offline (`/run/systemd/system` absent). No rule was loaded
+and no `/var/log/audit/audit.log` was produced.
+
+Cleanup: purged `auditd` and `libauparse0t64`; no auditd process, `/etc/audit`,
+`/var/log/audit` or `auditctl` remains. Cleanup restored `libaudit1` and
+`libaudit-common` to the available `1:3.1.2-2.1build1`; the original
+`1:3.1.2-2.1build1.1` is no longer in the configured apt indices, so this small
+package-version delta remains.
+
+Not proven: real auditd record parsing, log rotation, partial-line handling and
+`degraded:missing-exe` through a live daemon; those stay covered only by Go unit
+tests. A Linux host/VM where auditd runs in the initial PID namespace is still
+required.
+
+#### eBPF live — build PASS, live attach blocked by WSL kernel ftrace state
+
+Prerequisites: same WSL root; `clang 18.1.3`, `gcc 13.3.0`, `make 4.3`,
+`libbpf1 1.3.0`; `bpftool` extracted from the `linux-tools-6.8.0-155` package
+into `/tmp` because `/usr/sbin/bpftool` cannot resolve the WSL kernel flavour (no
+system package was installed); BTF present; tracefs initially unmounted.
+
+Commands: copied the current checkout `aegis-ebpf/` to a temporary `/tmp` tree
+(the pre-existing `/src` symlink was left untouched), generated `vmlinux.h` from
+`/sys/kernel/btf/vmlinux`, ran `make`, then ran the repository `test-ebpf.sh`
+and `bench.sh 50` with only their `cd /src` changed to the temp path.
+
+Result: `make` exit 0; artifacts `aegis_exec.bpf.o` 777,880 B SHA-256
+`8e6364eedc84c216501bc2ed80ebfeff4882114ff359fc507ae39800c72d964e` and
+`aegis-collector` 17,384 B SHA-256
+`0587ae7e1ffeabb0b5dbeb4f6a242c9919495990791715a9ee9245d0c1ab6479`.
+`test-ebpf.sh` produced no output; `bench.sh 50` logged `baseline: 31ms for 50
+exec` then stopped after `--- sensor active ---`. Both collectors never reached
+listening, and their output logs/JSONL were 0 bytes. They were in unkillable `D`
+state:
+
+- PID 5433 (`test-ebpf.sh`), wchan `ftrace_set_hash`, stack `perf_event_open` ->
+  `perf_trace_event_init` -> `kprobe_register` -> `enable_kprobe` ->
+  `ftrace_set_hash`.
+- PID 5500 (`bench.sh`), wchan `perf_trace_init`, stack `perf_event_open` ->
+  `perf_trace_event_init` -> `perf_trace_init`.
+- A read-only probe process (PID 5160, `grep ... /proc/sys/kernel/*`, started
+  before both collectors) was already blocked in `ftrace_enable_sysctl` while
+  reading `/proc/sys/kernel/ftrace_enabled`; dmesg also showed
+  `tasks_rcu_exit_srcu_stall` messages before the runs. `kill -9` did not clear
+  the `D` processes.
+
+The gate outcomes (`EBPF_TEST_PASS`, 50/50 created/exited burst,
+`127.0.0.1:18923` connections, parity with auditd) were not produced.
+
+Cleanup: removed `/tmp` build/evidence files, `/tmp/ev*.jsonl` and collector
+logs; the pre-existing `/src` symlink and `/tmp` files were untouched. Tracefs
+remains mounted at `/sys/kernel/tracing` and PIDs 5160/5433/5500 remain in `D`
+state. Clearing them needs a WSL2 kernel/VM restart, not run because
+`docker-desktop` shares that kernel with the active shared stack. This is a
+kernel-level block, not a source or compile defect.
+
+Not proven: live eBPF load/attach, 50/50 burst, TCP connection capture, auditd
+parity or bare-metal behaviour; only the current-commit build passed.
+
+#### Linux agent package lifecycle — PASS in isolated overlay/chroot
+
+Target/preconditions: WSL Ubuntu already has Aegis 4.3.0 installed; to avoid
+modifying it, a private tmpfs-backed overlay (`lowerdir=/`, tmpfs upper/work)
+and chroot at `/tmp/aegis-life/root` were used, with `/dev` bind-mounted. The
+chroot saw the existing dpkg 4.3.0 state in the read-only lower layer and had no
+running systemd (`/run/systemd/system` absent).
+
+Build: two Linux binaries from current HEAD `c2bd1cf` (Go 1.27.4,
+`GOOS=linux GOARCH=amd64 CGO_ENABLED=0`) with versions `5.0.0-wslprev`
+(SHA-256 `cd2778e5fb2b97a49bf134688c203bcb5daacdaa693cba424c6e7afa6310bc55`) and
+`5.0.0-wslnext`
+(SHA-256 `9736d8bdac1d201f28b55747b47a16b99ff29b30346ed8b3e1d7e529614d0e49`).
+`scripts/build-deb.sh` ran in test signing mode with ephemeral GPG keys; `.asc`
+verified in the script and `.signing.json` mode `test`. `.deb` SHA-256:
+prev `1766584f8294e185b782c4774eb86b260e357325eb200ccb963323b638ca1ffb`,
+next `928c53f481261b96846026794327f055f90b886e053230df59a58bc24060d8ce`.
+
+Commands (inside chroot): `dpkg -i prev` over the 4.3.0 state -> `dpkg -i next`
+-> `dpkg -i prev` (rollback) -> `dpkg -r aegis-agent` -> `dpkg -P aegis-agent`,
+with sentinels for `/var/lib/aegis-agent/operator-sentinel` (mode 600),
+`token.json`, `device.key`, `device.crt`, `/etc/aegis-agent/operator.env` and the
+pre-existing `/etc/aegis/server.env`.
+
+Result: all checks passed (`failures=0`, `LIFECYCLE_PASS`): binary version/hash
+matched at each step; state, identity and operator config were preserved across
+install, upgrade and rollback; dirs were 0700/0750; `dpkg -r` removed binary,
+unit and packaged env example while keeping agent state/identity and operator
+env; `dpkg -P` removed `/var/lib/aegis-agent` and kept unowned
+`/etc/aegis-agent/operator.env` and `/etc/aegis/server.env` byte-identical. The
+host WSL stayed at `aegis-agent 4.3.0` with binary SHA-256
+`c6ef341377e023ca0a5bd5d42932763dee2b578fd4536aba47470b0291d74258` and an empty
+`/var/lib/aegis-agent`.
+
+Cleanup: overlay and tmpfs were unmounted by the script trap; `/tmp/aegis-life`
+was removed and verified absent; no host package changed.
+
+Not proven: systemd enable/start/service health, first boot, enrollment/mTLS,
+install on a truly clean system (the chroot inherited 4.3.0), upgrade from a
+published 4.3.0 asset (test packages were built from this commit), server
+package lifecycle (existing `consumption.md`/`kraken-package.md` evidence uses
+fresh containers with stub `systemctl`/`docker`) or Windows MSI lifecycle.
+
+#### Windows lifecycle, ETW and fleet E2E
+
+- Windows install/upgrade/rollback/uninstall: **blocked** — no usable Windows
+  VM (see target verification); the active host `AegisAgent` service was not
+  stopped/started and no `msiexec` command ran. The unsigned MSI build check in
+  §12.6 is the only Windows package evidence.
+- Windows ETW live was not repeated (prior PASS in §12.3).
+- Fleet E2E was not run: other lanes' isolated stacks were active
+  (`aegisfe-e2e-*`, `brainv5-verify-*`) and were not touched; no own isolated
+  stack/UI contract integration was available. The telemetry 25/50 fields remain
+  proposed only (§12.5).
