@@ -106,8 +106,25 @@ def _alert_from_sigma(event: UnifiedEvent, match: Any, agent_id: uuid.UUID) -> A
                     + (f" — {event.message[:200]}" if event.message else ""),
         mitre_tactic_id=tactic[0] if tactic else None,
         mitre_tactic_name=tactic[1] if tactic else None,
-        mitre_technique_id=technique,
+                mitre_technique_id=technique,
         mitre_technique_name=technique_name(technique),
+        evidence={
+            "detector": "sigma",
+            "rule_id": match.rule_id,
+            "rule_title": match.title,
+            "rule_level": match.level,
+            "confidence": "rule_match",
+            "source": event.source,
+            "source_type": event.source_type,
+            "event_id": event.event_id,
+            "event_time": event.time.isoformat() if event.time else None,
+            "hostname": event.hostname,
+            "src_ip": event.src_ip,
+            "dst_ip": event.dst_ip,
+            "user": event.user,
+            "process_name": event.process_name,
+            "message_excerpt": (event.message or "")[:500],
+        },
     )
 
 
@@ -129,6 +146,24 @@ def _alert_from_correlation(match: CorrelationMatch, agent_id: uuid.UUID) -> Ale
         mitre_tactic_name=tactic[1] if tactic else None,
         mitre_technique_id=technique,
         mitre_technique_name=technique_name(technique),
+        evidence={
+            "detector": "correlation",
+            "rule_id": match.rule_id,
+            "rule_title": match.title,
+            "rule_level": match.severity,
+            "confidence": "correlation_match",
+            "group_label": match.group_label,
+            "observed": match.observed,
+            "window_seconds": match.window_seconds,
+            "source": event.source if event else None,
+            "source_type": event.source_type if event else None,
+            "event_id": event.event_id if event else None,
+            "event_time": event.time.isoformat() if event and event.time else None,
+            "hostname": event.hostname if event else None,
+            "src_ip": event.src_ip if event else None,
+            "dst_ip": event.dst_ip if event else None,
+            "user": event.user if event else None,
+        },
     )
 
 
@@ -255,8 +290,16 @@ async def process_events(db: AsyncSession, source_name: str, source_type: str,
 
     fresh: List[UnifiedEvent] = []
     duplicates = 0
+    seen_ids: set = set()
     for event in events:
-        if await siem_store.claim_event(event.event_id):
+        eid = event.event_id
+        # In-batch dedup works even when Redis is down (fail-open claim).
+        if eid and eid in seen_ids:
+            duplicates += 1
+            continue
+        if await siem_store.claim_event(eid):
+            if eid:
+                seen_ids.add(eid)
             fresh.append(event)
         else:
             duplicates += 1
@@ -268,6 +311,10 @@ async def process_events(db: AsyncSession, source_name: str, source_type: str,
             await db.commit()
         except Exception as exc:
             await db.rollback()
+            # The claim happened before the store; release it so the producer's
+            # replay is not swallowed as a duplicate after a DB failure.
+            for event in fresh:
+                await siem_store.release_event(event.event_id)
             logger.error(f"Store eventi fallito per {source_name}: {exc}")
             return {"accepted": len(events), "duplicates": duplicates,
                     "stored": 0, "alerts": 0, "error": "store failed"}
@@ -320,18 +367,24 @@ async def ingest_payload(db: AsyncSession, source_name: str, payload: Any,
 
     meta = dict(meta or {})
     meta.setdefault("source", source_name)
-    meta.setdefault("received_at", datetime.now(timezone.utc).isoformat())
+    if meta.get("received_at") is None:
+        meta["received_at"] = datetime.now(timezone.utc).isoformat()
 
     result = default_registry.parse(parser or source_name, payload, meta)
     events = result.events
+    truncated = 0
     if len(events) > settings.SIEM_MAX_EVENTS_PER_REQUEST:
+        truncated = len(events) - settings.SIEM_MAX_EVENTS_PER_REQUEST
         events = events[: settings.SIEM_MAX_EVENTS_PER_REQUEST]
+        logger.warning("Ingestione %s troncata: %s eventi oltre il limite %s",
+                       source_name, truncated, settings.SIEM_MAX_EVENTS_PER_REQUEST)
 
     outcome: Dict[str, Any] = {
         "source": source_name,
         "parser": result.parser,
         "detected_by": result.detected_by,
         "unparsed": result.unparsed,
+        "truncated": truncated,
         "errors": result.errors[:5],
     }
 

@@ -179,6 +179,34 @@ async def ingest_stats(hours: int = Query(24, ge=1, le=720),
     return stats
 
 
+@router.get("/pipeline")
+async def pipeline_state(user=Depends(get_current_user)):
+    """Stato esplicito della pipeline di ingestione (listener, limiti, dedup)."""
+    from app.services.syslog_server import get_listener
+    from app.ingest.base import MAX_RAW_CHARS
+    listener = get_listener()
+    return {
+        "siem_enabled": settings.SIEM_ENABLED,
+        "dedup": {
+            "backend": "redis",
+            "ttl_seconds": settings.SIEM_EVENT_DEDUP_TTL_S,
+            "fail_open": True,
+            "in_batch": True,
+        },
+        "limits": {
+            "max_events_per_request": settings.SIEM_MAX_EVENTS_PER_REQUEST,
+            "max_raw_chars": MAX_RAW_CHARS,
+            "retention_days": settings.SIEM_RETENTION_DAYS,
+            "syslog_retention_days": settings.RETENTION_SYSLOG_DAYS,
+        },
+        "syslog": (listener.health() if listener is not None else {
+            "enabled": settings.SYSLOG_ENABLED,
+            "running": False,
+            "bind": f"{settings.SYSLOG_BIND}:{settings.SYSLOG_PORT}",
+        }),
+    }
+
+
 @router.get("/detection-coverage")
 async def detection_coverage(user=Depends(get_current_user)):
     """Copertura reale: quante regole Sigma e di correlazione girano, e perché

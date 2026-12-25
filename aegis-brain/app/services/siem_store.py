@@ -138,6 +138,20 @@ async def claim_event(event_id: str) -> bool:
         return True
 
 
+async def release_event(event_id: str) -> None:
+    """Rilascia un claim non accompagnato da uno store riuscito.
+
+    Senza questo, un errore DB dopo `claim_event` renderebbe il replay
+    dell'evento un duplicato e la telemetria andrebbe persa per l'intero TTL.
+    """
+    if not event_id:
+        return
+    try:
+        await rc.delete(f"siem:evt:{event_id}")
+    except Exception:
+        pass
+
+
 # ─── inserimento ─────────────────────────────────────────────────────────────
 
 def _strip_structure(value: Any, changed: List[bool]) -> Any:
@@ -414,10 +428,11 @@ async def purge_expired(db: AsyncSession, retention_days: int = 0) -> Dict[str, 
     days = retention_days or settings.SIEM_RETENTION_DAYS
     dropped = await drop_old_partitions(db, days)
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-    deleted = 0
-    if not dropped:
-        # Tabella piatta (o partizioni non ancora oltre soglia): DELETE bounded.
-        result = await db.execute(
-            sa.delete(SiemEvent).where(SiemEvent.time < cutoff))
-        deleted = result.rowcount or 0
+    # DELETE sempre, anche dopo un DROP: una partizione mista puo' contenere
+    # righe oltre la soglia e deve essere ripulita nello stesso passaggio.
+    # Su tabella piatta resta il percorso bounded; il partition pruning limita
+    # le partizioni rimaste da scandire.
+    result = await db.execute(
+        sa.delete(SiemEvent).where(SiemEvent.time < cutoff))
+    deleted = result.rowcount or 0
     return {"retention_days": days, "partitions_dropped": dropped, "rows_deleted": deleted}

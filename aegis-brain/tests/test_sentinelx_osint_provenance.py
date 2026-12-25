@@ -1,0 +1,288 @@
+"""SentinelX/OSINT provenance, freshness and provider-failure regressions.
+
+Rules under test:
+- missing data or a failed/rate-limited/unconfigured provider never yields a
+  clean ("known") verdict;
+- positive evidence from an available provider still fires even when another
+  provider fails (conflicts are recorded);
+- verdicts carry provenance, coverage, freshness and degraded flags;
+- provider exception text/URLs never leak API keys into cached reports.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import uuid
+
+import pytest
+
+from app.database.models import IPReputation, OSINTReport
+from app.services import osint_service, sentinelx
+
+
+def _ip_report(vt=None, abuse=None, shodan=None, fetched_at=None):
+    return {
+        "target": "198.51.100.10",
+        "fetched_at": fetched_at or datetime.now(timezone.utc).isoformat(),
+        "sources": {
+            "virustotal": vt if vt is not None else {
+                "malicious": 0, "suspicious": 0, "harmless": 12, "undetected": 2,
+            },
+            "abuseipdb": abuse if abuse is not None else {"abuseConfidenceScore": 0},
+            "shodan": shodan if shodan is not None else {"country": "NL", "org": "Example"},
+        },
+    }
+
+
+def _domain_report(vt=None, fetched_at=None):
+    return {
+        "target": "example.com",
+        "fetched_at": fetched_at or datetime.now(timezone.utc).isoformat(),
+        "sources": {
+            "dns": {"error": "resolve_failed"},
+            "virustotal": vt if vt is not None else {
+                "malicious": 0, "suspicious": 0, "harmless": 10, "undetected": 6,
+            },
+        },
+    }
+
+
+def test_complete_fresh_clean_is_known_with_full_provenance():
+    v = sentinelx.evaluate_ip_report("198.51.100.10", _ip_report())
+    assert v["label"] == "known" and v["confidence"] == 0
+    assert v["coverage"]["complete"] is True
+    assert v["coverage"]["responded"] == ["virustotal", "abuseipdb"]
+    assert v["provenance"]["providers"] == {
+        "virustotal": "ok", "abuseipdb": "ok", "shodan": "ok",
+    }
+    assert v["provenance"]["origin"] == "live"
+    assert v["freshness"]["age_seconds"] is not None
+    assert v["freshness"]["age_seconds"] < 60 and v["freshness"]["stale"] is False
+    assert v["degraded"] is False
+    assert v["conflicts"] == []
+
+
+@pytest.mark.parametrize("missing_source", ["virustotal", "abuseipdb"])
+def test_provider_down_or_missing_never_becomes_clean(missing_source):
+    data = _ip_report()
+    data["sources"][missing_source] = {"error": "provider_error", "status": 503}
+    v = sentinelx.evaluate_ip_report("198.51.100.10", data)
+    assert v["label"] == "unknown" and v["confidence"] == 0
+    assert v["coverage"]["complete"] is False
+    assert missing_source in v["coverage"]["missing"]
+    assert v["degraded"] is True
+    assert v["provenance"]["providers"][missing_source] == "provider_error"
+
+
+def test_not_configured_and_rate_limited_are_not_clean():
+    data = _ip_report(
+        vt={"error": "api_key_not_configured"},
+        abuse={"error": "rate_limited", "status": 429},
+        shodan={"error": "auth_error", "status": 401},
+    )
+    v = sentinelx.evaluate_ip_report("198.51.100.10", data)
+    assert v["label"] == "unknown" and v["source"] == "none"
+    assert v["coverage"]["complete"] is False
+    assert v["degraded"] is True
+    assert v["provenance"]["providers"] == {
+        "virustotal": "api_key_not_configured",
+        "abuseipdb": "rate_limited",
+        "shodan": "auth_error",
+    }
+
+
+def test_positive_evidence_still_fires_when_other_provider_down_and_conflict_recorded():
+    data = _ip_report(
+        vt={"malicious": 15, "suspicious": 0, "harmless": 3, "undetected": 2},
+        abuse={"error": "exception", "exception": "TimeoutError"},
+    )
+    v = sentinelx.evaluate_ip_report("198.51.100.10", data)
+    assert v["label"] == "malicious" and v["confidence"] == 75
+    assert v["coverage"]["complete"] is False and v["degraded"] is True
+    assert v["conflicts"] == []
+
+    conflict = _ip_report(
+        vt={"malicious": 12, "suspicious": 0, "harmless": 8, "undetected": 0},
+        abuse={"abuseConfidenceScore": 0},
+    )
+    cv = sentinelx.evaluate_ip_report("198.51.100.10", conflict)
+    assert cv["label"] == "malicious"
+    assert "virustotal_signal_vs_abuseipdb_clean" in cv["conflicts"]
+
+
+def test_abuse_only_positive_is_malicious_even_vt_down():
+    data = _ip_report(
+        vt={"error": "api_key_not_configured"},
+        abuse={"abuseConfidenceScore": 80},
+    )
+    v = sentinelx.evaluate_ip_report("198.51.100.10", data)
+    assert v["label"] == "malicious" and v["confidence"] == 80
+    assert v["degraded"] is True
+
+
+def test_shodan_only_is_context_not_a_clean_verdict():
+    data = {"fetched_at": datetime.now(timezone.utc).isoformat(), "sources": {
+        "virustotal": {"error": "api_key_not_configured"},
+        "abuseipdb": {"error": "api_key_not_configured"},
+        "shodan": {"country": "NL", "org": "Example"},
+    }}
+    v = sentinelx.evaluate_ip_report("198.51.100.10", data)
+    assert v["label"] == "unknown" and v["degraded"] is True
+
+
+def test_stale_or_expired_data_is_not_clean():
+    old = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
+    data = _ip_report(fetched_at=old)
+    data["_cache"] = {"hit": True, "cached_until": old}
+    v = sentinelx.evaluate_ip_report("198.51.100.10", data)
+    assert v["label"] == "unknown"
+    assert v["provenance"]["origin"] == "cache"
+    assert v["freshness"]["stale"] is True and v["degraded"] is True
+
+
+def test_domain_verdict_never_clean_when_vt_down_or_stale():
+    down = sentinelx.evaluate_domain_report("evil.example", {
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
+        "sources": {"dns": {"resolved_ip": "203.0.113.5"},
+                    "virustotal": {"error": "rate_limited", "status": 429}},
+    })
+    assert down["label"] == "unknown" and down["degraded"] is True
+    assert down["source"] == "dns"
+    assert down["provenance"]["providers"]["virustotal"] == "rate_limited"
+
+    clean = sentinelx.evaluate_domain_report("example.com", _domain_report())
+    assert clean["label"] == "known" and clean["coverage"]["complete"] is True
+    assert clean["degraded"] is False
+
+    old = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    stale = sentinelx.evaluate_domain_report("example.com", _domain_report(fetched_at=old))
+    assert stale["label"] == "unknown" and stale["freshness"]["stale"] is True
+
+
+class _Resp:
+    def __init__(self, status_code=200, data=None):
+        self.status_code = status_code
+        self._data = data or {}
+
+    def json(self):
+        return self._data
+
+
+class _FakeClient:
+    def __init__(self, response=None, exc=None):
+        self.response = response
+        self.exc = exc
+        self.calls = []
+
+    async def get(self, url, **kwargs):
+        self.calls.append((url, kwargs))
+        if self.exc:
+            raise self.exc
+        return self.response
+
+
+@pytest.mark.asyncio
+async def test_provider_errors_are_classified_and_never_leak_api_key(monkeypatch):
+    async def key(db, name):
+        return "SUPER-SECRET-KEY-123"
+
+    monkeypatch.setattr(osint_service, "_provider_key", key)
+    secret = "SUPER-SECRET-KEY-123"
+
+    failing = _FakeClient(exc=RuntimeError(f"boom https://api.shodan.io/shodan/host/1.2.3.4?key={secret}"))
+    out = await osint_service._shodan_lookup(failing, "1.2.3.4")
+    assert out == {"error": "exception", "exception": "RuntimeError"}
+    assert secret not in str(out)
+
+    for status, code in ((429, "rate_limited"), (401, "auth_error"), (403, "auth_error"),
+                         (404, "not_found"), (500, "provider_error")):
+        out = await osint_service._abuseipdb_lookup(_FakeClient(_Resp(status)), "1.2.3.4")
+        assert out == {"error": code, "status": status}
+
+    out = await osint_service._virustotal_lookup(_FakeClient(_Resp(200, {"data": {"attributes": {
+        "last_analysis_stats": {"malicious": 2, "suspicious": 1, "harmless": 8, "undetected": 1},
+    }}})), "1.2.3.4")
+    assert out["malicious"] == 2 and secret not in str(out)
+
+
+@pytest.mark.asyncio
+async def test_fetch_rejects_invalid_inputs_without_provider_calls(monkeypatch):
+    class _BoomClient:
+        def __init__(self, *a, **kw):
+            raise AssertionError("httpx client must not be created for invalid input")
+
+    monkeypatch.setattr(osint_service.httpx, "AsyncClient", _BoomClient)
+    assert (await osint_service.fetch_ip_info("not-an-ip"))["error"] == "invalid_ip"
+    assert (await osint_service.fetch_domain_info("bad/../domain"))["error"] == "invalid_domain"
+
+
+@pytest.mark.asyncio
+async def test_cached_report_metadata_marks_origin_cache(db_session):
+    ip = f"198.51.100.{uuid.uuid4().int % 200 + 1}"
+    data = _ip_report()
+    await sentinelx.save_cached_report(db_session, "ip", ip, data)
+    await db_session.commit()
+    loaded = await sentinelx.get_cached_report(db_session, "ip", ip)
+    assert loaded["_cache"]["hit"] is True
+    verdict = sentinelx.evaluate_ip_report(ip, loaded)
+    assert verdict["provenance"]["origin"] == "cache"
+    assert verdict["provenance"]["cache_hit"] is True
+    assert verdict["provenance"]["cached_until"] is not None
+
+
+@pytest.mark.asyncio
+async def test_enrichment_provider_down_does_not_store_reputation_or_long_cache(db_session, monkeypatch):
+    ip = f"203.0.113.{uuid.uuid4().int % 200 + 1}"
+
+    async def all_down(target, db=None):
+        return {"target": target, "fetched_at": datetime.now(timezone.utc).isoformat(), "sources": {
+            "virustotal": {"error": "api_key_not_configured"},
+            "abuseipdb": {"error": "rate_limited", "status": 429},
+            "shodan": {"error": "auth_error", "status": 401},
+        }}
+
+    monkeypatch.setattr(sentinelx, "fetch_ip_info", all_down)
+    verdict, data = await sentinelx.enrich_ip(db_session, ip, fetch_missing=True)
+    await db_session.commit()
+    assert verdict["label"] == "unknown" and verdict["degraded"] is True
+    rep = (await db_session.execute(
+        IPReputation.__table__.select().where(IPReputation.ip_address == ip)
+    )).first()
+    assert rep is None
+    rec = (await db_session.execute(
+        OSINTReport.__table__.select().where(OSINTReport.query == ip)
+    )).first()
+    assert rec is not None
+    remaining = (rec.cached_until - datetime.now(timezone.utc)).total_seconds()
+    assert remaining <= 120
+
+
+@pytest.mark.asyncio
+async def test_partial_clean_is_short_cached_and_does_not_erase_known_bad(db_session, monkeypatch):
+    ip = f"203.0.113.{uuid.uuid4().int % 200 + 1}"
+    db_session.add(IPReputation(
+        ip_address=ip, label="malicious", confidence=90, source="seed",
+        details={"original": "proof"},
+    ))
+    await db_session.commit()
+
+    async def partial(target, db=None):
+        return {"target": target, "fetched_at": datetime.now(timezone.utc).isoformat(), "sources": {
+            "virustotal": {"malicious": 0, "suspicious": 0, "harmless": 10, "undetected": 2},
+            "abuseipdb": {"error": "rate_limited", "status": 429},
+            "shodan": {"country": "NL", "org": "Example"},
+        }}
+
+    monkeypatch.setattr(sentinelx, "fetch_ip_info", partial)
+    verdict, _ = await sentinelx.enrich_ip(db_session, ip, fetch_missing=True)
+    await db_session.commit()
+    assert verdict["label"] == "unknown" and verdict["coverage"]["complete"] is False
+    rep = (await db_session.execute(
+        IPReputation.__table__.select().where(IPReputation.ip_address == ip)
+    )).first()
+    assert rep.label == "malicious" and rep.confidence == 90
+    assert rep.details == {"original": "proof"}
+    rec = (await db_session.execute(
+        OSINTReport.__table__.select().where(OSINTReport.query == ip)
+    )).first()
+    remaining = (rec.cached_until - datetime.now(timezone.utc)).total_seconds()
+    assert remaining <= 360

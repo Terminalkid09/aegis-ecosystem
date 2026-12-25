@@ -36,6 +36,9 @@ MAX_RATE_BUCKETS = 4096
 # percepibile.
 BATCH_SIZE = 200
 BATCH_WINDOW_S = 1.0
+# On shutdown, stop accepting new datagrams and give the consumer this long to
+# flush already queued messages before they are counted as dropped.
+DRAIN_TIMEOUT_S = 5.0
 
 
 class SyslogListener:
@@ -64,17 +67,22 @@ class SyslogListener:
         self._server: Optional[asyncio.AbstractServer] = None
         self._tasks: List[asyncio.Task] = []
         self._running = False
+        self._udp_error: Optional[str] = None
+        self._tcp_error: Optional[str] = None
 
     # ── ciclo di vita ───────────────────────────────────────────────────────
     async def start(self) -> None:
         if self._running:
             return
         loop = asyncio.get_running_loop()
+        self._udp_error = None
+        self._tcp_error = None
         try:
             udp_transport, _ = await loop.create_datagram_endpoint(
                 lambda: _UdpProtocol(self), local_addr=(self.host, self.port))
             self._transports.append(udp_transport)
         except OSError as exc:
+            self._udp_error = f"{type(exc).__name__}: errno={exc.errno}"
             # Con più worker uvicorn ogni processo esegue lo startup: il primo
             # lega la porta, gli altri trovano EADDRINUSE. Un solo listener per
             # porta è il comportamento corretto, quindi non è un guasto — ma un
@@ -92,6 +100,7 @@ class SyslogListener:
                 self._server = await asyncio.start_server(
                     self._handle_tcp, self.host, self.port)
             except OSError as exc:
+                self._tcp_error = f"{type(exc).__name__}: errno={exc.errno}"
                 logger.warning(f"Syslog TCP non avviato su {self.host}:{self.port}: {exc}")
         self._running = True
         consumer = asyncio.create_task(self._consumer())
@@ -114,11 +123,7 @@ class SyslogListener:
 
     async def stop(self) -> None:
         self._running = False
-        for task in self._tasks:
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await task
-        self._tasks.clear()
+        # Close ingress first so no new datagram enters while draining.
         for transport in self._transports:
             with contextlib.suppress(Exception):
                 transport.close()
@@ -128,6 +133,23 @@ class SyslogListener:
             with contextlib.suppress(Exception):
                 await self._server.wait_closed()
             self._server = None
+        if self._tasks:
+            done, pending = await asyncio.wait(self._tasks, timeout=DRAIN_TIMEOUT_S)
+            for task in pending:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+            self._tasks.clear()
+        remaining = 0
+        while True:
+            try:
+                self.queue.get_nowait()
+                remaining += 1
+            except asyncio.QueueEmpty:
+                break
+        if remaining:
+            self.stats["dropped"] += remaining
+            logger.warning("Syslog listener fermato con %s messaggi non consumati", remaining)
         logger.info("Syslog listener fermato")
 
     # ── ingresso messaggi ───────────────────────────────────────────────────
@@ -208,7 +230,7 @@ class SyslogListener:
                     self.stats["syslog_rows"] += await persist_syslog_rows(db, raw_lines)
                     result = await ingest_payload(
                         db, self.source_name, payload,
-                        meta={"source_type": "syslog", "received_at": None},
+                        meta={"source_type": "syslog"},
                         parser="syslog")
                 self.stats["ingested"] += result.get("accepted", 0)
                 self.stats["stored"] += result.get("stored", 0)
@@ -223,9 +245,14 @@ class SyslogListener:
         return {
             "running": self._running,
             "bind": f"{self.host}:{self.port}",
+            "udp": bool(self._transports),
             "tcp": self._server is not None,
+            "udp_error": self._udp_error,
+            "tcp_error": self._tcp_error,
             "queue_depth": self.queue.qsize(),
             "queue_capacity": MAX_QUEUE,
+            "batch_size": BATCH_SIZE,
+            "batch_window_s": BATCH_WINDOW_S,
             **self.stats,
         }
 

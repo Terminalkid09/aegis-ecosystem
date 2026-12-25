@@ -85,7 +85,9 @@ def syslog_row(line: str) -> Optional[Dict[str, Any]]:
     app_name: Optional[str] = None
     message = text
     m = _RFC5424.match(text)
-    if m and m.group("ts") != "-":
+    if m:
+        # RFC5424 NILVALUE timestamp ("-") is valid: keep host/app/msg and
+        # let the normalized event fall back to received_at.
         hostname = m.group("host") if m.group("host") != "-" else None
         app_name = m.group("app") if m.group("app") != "-" else None
         message = (m.group("msg") or m.group("sd") or text).strip()
@@ -102,7 +104,7 @@ def syslog_row(line: str) -> Optional[Dict[str, Any]]:
         "hostname": (hostname or None) and hostname[:255],
         "app_name": (app_name or None) and app_name[:255],
         "message": (message or text)[:4000],
-        "raw": text,
+        "raw": bounded_raw(text),
     }
 
 
@@ -142,12 +144,14 @@ class SyslogParser:
         structured = False
 
         m = _RFC5424.match(line)
-        if m and m.group("ts") != "-":
+        if m:
             g = m.groupdict()
             pri, ts_text, host = g["pri"], g["ts"], g["host"]
             app, procid, msgid, sd = g["app"], g["procid"], g["msgid"], g["sd"]
             msg = g.get("msg")
             structured = True
+            if ts_text == "-":
+                ts_text = None
         else:
             m = _RFC3164.match(line) or _NO_TS.match(line)
             if not m:
@@ -194,6 +198,8 @@ class SyslogParser:
             extra["msgid"] = msgid
         if structured:
             extra["rfc"] = "5424"
+            if g.get("ts") == "-":
+                extra["timestamp_source"] = "received_at"
         elif _RFC3164.match(line):
             extra["rfc"] = "3164"
 

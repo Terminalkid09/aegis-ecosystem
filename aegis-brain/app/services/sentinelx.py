@@ -24,8 +24,12 @@ from app.core.logging import get_logger
 from app.core.severity import SEV_CRITICAL, SEV_HIGH, SEV_LOW, SEV_MEDIUM
 from app.database.connection import AsyncSessionLocal
 from app.database.models import Agent, Alert, AppSetting, IPReputation, OSINTReport
-from app.models.policy import PolicyRule, utc_now
-from app.services.osint_service import fetch_domain_info, fetch_ip_info
+from app.models.policy import PolicyRule
+from app.services.osint_service import (
+    fetch_domain_info,
+    fetch_ip_info,
+    source_status as _osint_source_status,
+)
 from app.services.policy.constants import PolicyError
 from app.services.policy.service import create_rule as policy_create_rule
 
@@ -304,6 +308,64 @@ def _sources(report: Any) -> Dict[str, Any]:
     return {}
 
 
+def _freshness(data: Any) -> Dict[str, Any]:
+    """Age/origin of the provider data without trusting missing timestamps."""
+    data = data if isinstance(data, dict) else {}
+    cache = data.get("_cache") if isinstance(data.get("_cache"), dict) else {}
+    now = datetime.now(timezone.utc)
+    raw = data.get("fetched_at")
+    fetched_at = None
+    age = None
+    stale = False
+    if raw:
+        try:
+            dt = datetime.fromisoformat(str(raw))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            fetched_at = dt.isoformat()
+            age = max(0, int((now - dt).total_seconds()))
+            stale = age > int(settings.OSINT_CACHE_TTL)
+        except (TypeError, ValueError):
+            fetched_at = None
+    cached_until = cache.get("cached_until")
+    if cached_until:
+        try:
+            until = datetime.fromisoformat(str(cached_until))
+            if until.tzinfo is None:
+                until = until.replace(tzinfo=timezone.utc)
+            stale = stale or until < now
+        except (TypeError, ValueError):
+            pass
+    if cache.get("hit"):
+        origin = "cache"
+    elif fetched_at:
+        origin = "live"
+    else:
+        origin = "unavailable"
+    return {
+        "origin": origin,
+        "fetched_at": fetched_at,
+        "age_seconds": age,
+        "cache_hit": bool(cache.get("hit")),
+        "cached_until": cached_until,
+        "ttl_s": int(settings.OSINT_CACHE_TTL),
+        "stale": stale,
+    }
+
+
+def _provenance(sources: Dict[str, Any], names: Iterable[str], freshness: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "providers": {name: _osint_source_status(sources.get(name)) for name in names},
+        "origin": freshness["origin"],
+        "fetched_at": freshness["fetched_at"],
+        "age_seconds": freshness["age_seconds"],
+        "cache_hit": freshness["cache_hit"],
+        "cached_until": freshness["cached_until"],
+        "ttl_s": freshness["ttl_s"],
+        "stale": freshness["stale"],
+    }
+
+
 def evaluate_ip_report(ip: str, data: Any) -> Dict[str, Any]:
     sources = _sources(data)
     vt = sources.get("virustotal") if isinstance(sources.get("virustotal"), dict) else {}
@@ -326,29 +388,74 @@ def evaluate_ip_report(ip: str, data: Any) -> Dict[str, Any]:
             _as_int(vt.get(key))
             for key in ("malicious", "suspicious", "harmless", "undetected")
         )
+    vt_usable = has_vt and vt_total > 0
+    abuse_usable = has_abuse
     vt_pct = (100.0 * vt_malicious / vt_total) if vt_total > 0 else 0.0
     abuse_score = _as_float(abuse.get("abuseConfidenceScore")) if has_abuse else 0.0
     abuse_score = max(0.0, min(100.0, abuse_score))
+    fresh = _freshness(data)
+    provenance = _provenance(sources, ("virustotal", "abuseipdb", "shodan"), fresh)
+    responded = [
+        name for name, usable in (("virustotal", vt_usable), ("abuseipdb", abuse_usable)) if usable
+    ]
+    missing = [n for n in ("virustotal", "abuseipdb") if n not in responded]
+    complete = not missing
 
-    if not has_vt and not has_abuse:
+    conflicts: List[str] = []
+    vt_signal = vt_usable and ((vt_malicious / vt_total) > 0.1 or vt_suspicious > 0)
+    abuse_signal = abuse_usable and abuse_score >= 20
+    if vt_usable and abuse_usable:
+        if vt_signal and not abuse_signal:
+            conflicts.append("virustotal_signal_vs_abuseipdb_clean")
+        if abuse_signal and not vt_signal:
+            conflicts.append("abuseipdb_signal_vs_virustotal_clean")
+
+    if not vt_usable and not abuse_usable:
         label, confidence = "unknown", 0
     else:
-        malicious = (has_vt and vt_total > 0 and (vt_malicious / vt_total) > 0.3) or (
-            has_abuse and abuse_score >= 50
+        malicious = (vt_usable and (vt_malicious / vt_total) > 0.3) or (
+            abuse_usable and abuse_score >= 50
         )
-        suspicious = (has_vt and vt_total > 0 and (vt_malicious / vt_total) > 0.1) or (
-            has_abuse and abuse_score >= 20
+        suspicious = (vt_usable and (vt_malicious / vt_total) > 0.1) or (
+            abuse_usable and abuse_score >= 20
         )
-        label = "malicious" if malicious else "suspicious" if suspicious else "known"
-        confidence = int(round(max(vt_pct, abuse_score))) if label != "known" else 0
+        if malicious:
+            label = "malicious"
+        elif suspicious:
+            label = "suspicious"
+        elif complete:
+            label = "known"
+        else:
+            # A clean answer from one provider while another authoritative
+            # provider is missing/down is partial coverage, not "clean".
+            label = "unknown"
+        if label == "known" and fresh["stale"]:
+            label = "unknown"
+        confidence = int(round(max(vt_pct, abuse_score))) if label not in ("known", "unknown") else 0
         confidence = max(0, min(100, confidence))
 
+    degraded = (
+        not complete
+        or not fresh["fetched_at"]
+        or fresh["stale"]
+        or any(status != "ok" for status in provenance["providers"].values())
+    )
     return {
         "indicator": ip,
         "indicator_type": "ip",
         "label": label,
         "confidence": confidence,
         "source": "osint" if (has_vt or has_abuse or has_shodan) else "none",
+        "coverage": {
+            "authoritative": ["virustotal", "abuseipdb"],
+            "responded": responded,
+            "missing": missing,
+            "complete": complete,
+        },
+        "provenance": provenance,
+        "freshness": fresh,
+        "degraded": degraded,
+        "conflicts": conflicts,
         "evidence": {
             "virustotal": (
                 {
@@ -385,23 +492,47 @@ def evaluate_domain_report(domain: str, data: Any) -> Dict[str, Any]:
         if has_vt
         else 0
     )
-    if not has_vt:
+    vt_usable = has_vt and total > 0
+    fresh = _freshness(data)
+    provenance = _provenance(sources, ("virustotal", "dns"), fresh)
+    complete = vt_usable
+    missing = [] if complete else ["virustotal"]
+    if not vt_usable:
         label, confidence = "unknown", 0
     else:
         confidence = max(0, min(100, mal * 20 + susp * 5))
-        if mal >= 2 or (total > 0 and (mal / total) >= 0.2):
+        if mal >= 2 or (mal / total) >= 0.2:
             label = "malicious"
         elif mal >= 1 or susp >= 1:
             label = "suspicious"
         else:
             label = "known"
             confidence = 0
+        if label == "known" and fresh["stale"]:
+            label = "unknown"
+            confidence = 0
+    degraded = (
+        not complete
+        or not fresh["fetched_at"]
+        or fresh["stale"]
+        or provenance["providers"].get("virustotal") != "ok"
+    )
     return {
         "indicator": domain,
         "indicator_type": "domain",
         "label": label,
         "confidence": confidence,
         "source": "osint" if has_vt else ("dns" if dns else "none"),
+        "coverage": {
+            "authoritative": ["virustotal"],
+            "responded": ["virustotal"] if vt_usable else [],
+            "missing": missing,
+            "complete": complete,
+        },
+        "provenance": provenance,
+        "freshness": fresh,
+        "degraded": degraded,
+        "conflicts": [],
         "evidence": {
             "virustotal": (
                 {"malicious": mal, "suspicious": susp, "total": total}
@@ -427,7 +558,17 @@ async def get_cached_report(db: AsyncSession, scan_type: str, target: str) -> Op
         .order_by(OSINTReport.created_at.desc())
     )
     rec = (await db.execute(stmt)).scalars().first()
-    return rec.data if rec and isinstance(rec.data, dict) else None
+    if not rec or not isinstance(rec.data, dict):
+        return None
+    data = dict(rec.data)
+    cache = dict(data.get("_cache") or {}) if isinstance(data.get("_cache"), dict) else {}
+    cache.update({
+        "hit": True,
+        "cached_until": rec.cached_until.isoformat() if rec.cached_until else None,
+        "created_at": rec.created_at.isoformat() if rec.created_at else None,
+    })
+    data["_cache"] = cache
+    return data
 
 
 async def save_cached_report(
@@ -452,14 +593,26 @@ async def _store_ip_reputation(db: AsyncSession, ip: str, report_data: Dict[str,
     ).scalars().first()
     label = verdict.get("label") or "unknown"
     confidence = _as_int(verdict.get("confidence"))
+    coverage_complete = bool((verdict.get("coverage") or {}).get("complete"))
+    degraded = bool(verdict.get("degraded"))
+    # Never downgrade a known-bad label or overwrite its details with a later
+    # clean/unknown/partial observation; provider failure must not erase proof.
+    rank = {"malicious": 2, "suspicious": 1, "known": 0, "unknown": 0}
     now = datetime.now(timezone.utc)
     if rec:
-        # Never downgrade a known bad label to known/unknown on a later lookup.
-        if label in ("malicious", "suspicious") or rec.label not in ("malicious", "suspicious"):
-            rec.label = label
+        old_label = (rec.label or "unknown").lower()
+        new_rank = rank.get(label, 0)
+        old_rank = rank.get(old_label, 0)
+        if old_rank > new_rank:
+            return
+        if new_rank == 0 and (degraded or not coverage_complete):
+            # Partial/provider-down observations cannot replace a clean row.
+            if old_label == "known":
+                return
+        rec.label = label if new_rank >= old_rank else rec.label
         rec.confidence = max(_as_int(rec.confidence), confidence)
         rec.source = "auto_osint"
-        if report_data:
+        if report_data and (new_rank > 0 or coverage_complete):
             rec.details = report_data
         rec.updated_at = now
     else:
@@ -472,6 +625,16 @@ async def _store_ip_reputation(db: AsyncSession, ip: str, report_data: Dict[str,
         ))
 
 
+def _enrichment_ttl(verdict: Dict[str, Any]) -> int:
+    """Long TTL only for complete, fresh, non-degraded verdicts."""
+    complete = bool((verdict.get("coverage") or {}).get("complete"))
+    if complete and not verdict.get("degraded"):
+        return int(settings.OSINT_CACHE_TTL)
+    if verdict.get("source") == "none":
+        return 60  # all providers failed: short failure cache, no hammering
+    return 300  # partial coverage: retry sooner than a full cache
+
+
 async def enrich_ip(db: AsyncSession, ip: str, *, fetch_missing: bool = True
                     ) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
     data = await get_cached_report(db, "ip", ip)
@@ -481,14 +644,14 @@ async def enrich_ip(db: AsyncSession, ip: str, *, fetch_missing: bool = True
             data = await fetch_ip_info(ip, db=db)
         except Exception as exc:  # provider/network failure never drops ingest
             logger.warning("SentinelX IP enrichment failed for %s: %s", ip, type(exc).__name__)
-            data = {"target": ip, "error": str(exc), "sources": {}}
+            data = {"target": ip, "error": "exception", "exception": type(exc).__name__, "sources": {}}
         fetched = True
     verdict = evaluate_ip_report(ip, data or {})
     if data is not None:
         if fetched:
-            ttl = int(settings.OSINT_CACHE_TTL) if verdict["source"] != "none" else 300
-            await save_cached_report(db, "ip", ip, data, ttl_seconds=ttl)
-        if verdict["label"] != "unknown" or data.get("sources"):
+            await save_cached_report(db, "ip", ip, data, ttl_seconds=_enrichment_ttl(verdict))
+        coverage_complete = bool((verdict.get("coverage") or {}).get("complete"))
+        if verdict["label"] in ("malicious", "suspicious") or coverage_complete:
             await _store_ip_reputation(db, ip, data or {}, verdict)
     return verdict, data
 
@@ -502,12 +665,11 @@ async def enrich_domain(db: AsyncSession, domain: str, *, fetch_missing: bool = 
             data = await fetch_domain_info(domain, db=db)
         except Exception as exc:
             logger.warning("SentinelX domain enrichment failed for %s: %s", domain, type(exc).__name__)
-            data = {"target": domain, "error": str(exc), "sources": {}}
+            data = {"target": domain, "error": "exception", "exception": type(exc).__name__, "sources": {}}
         fetched = True
     verdict = evaluate_domain_report(domain, data or {})
     if data is not None and fetched:
-        ttl = int(settings.OSINT_CACHE_TTL) if verdict["source"] != "none" else 300
-        await save_cached_report(db, "domain", domain, data, ttl_seconds=ttl)
+        await save_cached_report(db, "domain", domain, data, ttl_seconds=_enrichment_ttl(verdict))
     return verdict, data
 
 
@@ -522,6 +684,7 @@ async def lookup_cached_ip_verdict(db: AsyncSession, ip: str) -> Optional[Dict[s
         await db.execute(select(IPReputation).where(IPReputation.ip_address == ip))
     ).scalars().first()
     if rec and (rec.label or "").lower() in ("malicious", "suspicious"):
+        updated_at = rec.updated_at.isoformat() if getattr(rec, "updated_at", None) else None
         return {
             "indicator": ip,
             "indicator_type": "ip",
@@ -529,6 +692,28 @@ async def lookup_cached_ip_verdict(db: AsyncSession, ip: str) -> Optional[Dict[s
             "confidence": _as_int(rec.confidence),
             "source": rec.source or "reputation",
             "evidence": {},
+            "coverage": {"authoritative": ["virustotal", "abuseipdb"], "responded": [], "missing": [], "complete": False},
+            "provenance": {
+                "providers": {"virustotal": "missing", "abuseipdb": "missing", "shodan": "missing"},
+                "origin": "reputation_store",
+                "fetched_at": updated_at,
+                "age_seconds": None,
+                "cache_hit": False,
+                "cached_until": None,
+                "ttl_s": int(settings.OSINT_CACHE_TTL),
+                "stale": False,
+            },
+            "freshness": {
+                "origin": "reputation_store",
+                "fetched_at": updated_at,
+                "age_seconds": None,
+                "cache_hit": False,
+                "cached_until": None,
+                "ttl_s": int(settings.OSINT_CACHE_TTL),
+                "stale": False,
+            },
+            "degraded": True,
+            "conflicts": [],
         }
     return None
 
@@ -878,6 +1063,11 @@ async def _create_verdict_alert(
             "confidence": verdict.get("confidence"),
             "source": verdict.get("source"),
             "evidence": verdict.get("evidence") or {},
+            "coverage": verdict.get("coverage") or {},
+            "provenance": verdict.get("provenance") or {},
+            "freshness": verdict.get("freshness") or {},
+            "degraded": bool(verdict.get("degraded")),
+            "conflicts": verdict.get("conflicts") or [],
         },
         "context": context,
     }
