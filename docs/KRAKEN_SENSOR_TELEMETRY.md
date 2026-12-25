@@ -121,7 +121,10 @@ auth, 403 viewer, 404 sessione assente) restituisce:
 
 - `items` ordinati per `sequence`: sessione, poi credenziali, comandi,
   artefatti per timestamp e, a parità, per tipo (credential, command,
-  artifact) e id riga; ogni item ha `sequence`, `kind`, `timestamp`, dati;
+  artifact) e id riga; ogni item ha `sequence`, `kind`, `timestamp` e
+  `data` (oggetto; la sessione contiene `session_id`, `attacker_ip`,
+  `sensor_type`, `context`; credenziali/comandi/artefatti i campi sotto
+  descritti);
 - credenziali: solo `password_present`, `password_hash_present`,
   `ntlm_hash_present` (mai hash o plaintext);
 - comandi: testo redatto, `redacted` bool (vero anche per righe legacy non
@@ -132,8 +135,11 @@ auth, 403 viewer, 404 sessione assente) restituisce:
   inserimento riga, `redaction`;
 - `ordering` descrive la chiave di ordinamento.
 
-UI: link `Timeline` per sessione in `events.js`; filtri `smb` e `rdp`
-aggiunti al menu sensore in `events.html`. Il link apre il JSON API.
+UI: pulsante `Timeline` per sessione in `events.js`; apre un dialog
+accessibile (`#timeline-dialog`) che legge la timeline con `apiFetch`
+(quindi con token, senza esporre URL API non autenticabili) e mostra
+sequenza, tipo, timestamp, dettaglio redatto e provenance. Filtri `smb` e
+`rdp` aggiunti al menu sensore in `events.html`.
 
 ### Enrollment runner
 

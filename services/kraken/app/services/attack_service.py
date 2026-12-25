@@ -200,10 +200,12 @@ async def get_session_timeline(db: AsyncSession, session_id: str) -> Optional[di
             {
                 "kind": "credential",
                 "timestamp": _ts(cred.timestamp),
-                "username": cred.username,
-                "password_present": bool(cred.password),
-                "password_hash_present": bool(cred.password),
-                "ntlm_hash_present": bool(cred.ntlm_hash),
+                "data": {
+                    "username": cred.username,
+                    "password_present": bool(cred.password),
+                    "password_hash_present": bool(cred.password),
+                    "ntlm_hash_present": bool(cred.ntlm_hash),
+                },
             },
         ))
     for cmd in sorted(event.commands or [], key=lambda item: (item.id or 0)):
@@ -214,8 +216,10 @@ async def get_session_timeline(db: AsyncSession, session_id: str) -> Optional[di
             {
                 "kind": "command",
                 "timestamp": _ts(cmd.timestamp),
-                "command": safe_command,
-                "redacted": safe_command != raw_command,
+                "data": {
+                    "command": safe_command,
+                    "redacted": safe_command != raw_command,
+                },
             },
         ))
     for sample in sorted(event.malware_samples or [], key=lambda item: (item.id or 0)):
@@ -224,9 +228,11 @@ async def get_session_timeline(db: AsyncSession, session_id: str) -> Optional[di
             {
                 "kind": "artifact",
                 "timestamp": _ts(sample.timestamp),
-                "filename": sample.filename,
-                "sha256": sample.sha256,
-                "size": sample.size,
+                "data": {
+                    "filename": sample.filename,
+                    "sha256": sample.sha256,
+                    "size": sample.size,
+                },
             },
         ))
     rows.sort(key=lambda pair: pair[0])

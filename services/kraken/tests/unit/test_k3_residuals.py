@@ -116,16 +116,17 @@ async def test_ingest_redacts_commands_and_timeline_orders_and_hides_secrets(db_
         assert timeline["items"][0]["data"]["context"] == "sensor"
         assert timeline["items"][0]["data"]["attacker_ip"] == "203.0.113.50"
         command_items = [item for item in timeline["items"] if item["kind"] == "command"]
-        assert [item["command"] for item in command_items] == stored
+        assert [item["data"]["command"] for item in command_items] == stored
         assert command_items[0]["sequence"] < command_items[1]["sequence"]
-        assert command_items[1]["redacted"] is False
+        assert command_items[1]["data"]["redacted"] is False
         cred_item = timeline["items"][1]
-        assert cred_item["username"] == "root"
-        assert cred_item["password_hash_present"] is True
-        assert cred_item["ntlm_hash_present"] is False
+        assert cred_item["data"]["username"] == "root"
+        assert cred_item["data"]["password_hash_present"] is True
+        assert cred_item["data"]["ntlm_hash_present"] is False
         artifact = timeline["items"][-1]
-        assert artifact["filename"] == "drop.bin"
-        assert artifact["sha256"] == "c" * 64
+        assert artifact["data"]["filename"] == "drop.bin"
+        assert artifact["data"]["sha256"] == "c" * 64
+        assert all("data" in item for item in timeline["items"])
         serialized = str(timeline)
         for secret in ("plain-password-never-stored", "s3cr3t", "abc123", "/data/malware/drop.bin"):
             assert secret not in serialized
@@ -147,8 +148,8 @@ async def test_timeline_redacts_legacy_unredacted_command_rows(db_session):
     try:
         timeline = await get_session_timeline(db_session, sid)
         item = [i for i in timeline["items"] if i["kind"] == "command"][0]
-        assert item["command"] == "curl -u bob:*** http://x"
-        assert item["redacted"] is True
+        assert item["data"]["command"] == "curl -u bob:*** http://x"
+        assert item["data"]["redacted"] is True
         assert timeline["provenance"]["source"] == "lab"
         assert timeline["items"][0]["data"]["context"] == "lab"
         assert "legacysecret" not in str(timeline)
@@ -184,7 +185,7 @@ async def test_timeline_endpoint_permissions_and_redaction(
         assert body["session_id"] == sid
         assert [i["kind"] for i in body["items"]][:2] == ["session", "credential"]
         command = [i for i in body["items"] if i["kind"] == "command"][0]
-        assert command["command"] == "GET /login?password=*** HTTP/1.1"
+        assert command["data"]["command"] == "GET /login?password=*** HTTP/1.1"
         text = res.text
         assert "apisecret" not in text and "api-plain-password" not in text
         assert (await client.get(
