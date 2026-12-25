@@ -210,6 +210,65 @@ func TestBufferBoundCountsLoss(t *testing.T) {
 	}
 }
 
+func TestBufferOverflowSpillsToSpoolInsteadOfDropping(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.spool")
+	sp, err := spool.New(path, "secret", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := &scriptedSender{}
+	o := New(sender, sp, nil)
+	o.bufferSize = 2
+	for i := 0; i < 4; i++ {
+		if err := o.Add(map[string]int{"n": i}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if o.Stats().Dropped != 0 || o.Stats().Spooled != 2 {
+		t.Fatalf("stats after overflow = %+v, want dropped=0 spooled=2", o.Stats())
+	}
+	spooled, err := sp.ReadAll()
+	if err != nil || len(spooled) != 2 {
+		t.Fatalf("spooled = %q err=%v", spooled, err)
+	}
+	if len(o.buffer) != 2 {
+		t.Fatalf("buffer = %d, want 2 newest events", len(o.buffer))
+	}
+	if err := o.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	counts := sender.delivered()
+	for i := 0; i < 4; i++ {
+		payload := fmt.Sprintf(`{"n":%d}`, i)
+		if counts[payload] != 1 {
+			t.Fatalf("delivered %s %d times, want once (counts=%v)", payload, counts[payload], counts)
+		}
+	}
+	if o.Stats().Dropped != 0 || o.Stats().Spooled != 2 || o.Stats().Sent != 4 {
+		t.Fatalf("final stats = %+v", o.Stats())
+	}
+}
+
+func TestBufferOverflowDropsWhenSpoolIsFull(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.spool")
+	sp, err := spool.New(path, "secret", 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := New(&scriptedSender{}, sp, nil)
+	o.bufferSize = 1
+	for i := 0; i < 4; i++ {
+		_ = o.Add(map[string]string{"padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"})
+	}
+	stats := o.Stats()
+	if stats.Dropped == 0 || stats.Failed == 0 {
+		t.Fatalf("spool-full overflow was silent: stats=%+v", stats)
+	}
+	if len(o.buffer) != 1 {
+		t.Fatalf("buffer = %d, want 1", len(o.buffer))
+	}
+}
+
 func TestRunFlushesOnAddAndStops(t *testing.T) {
 	sender := &fakeSender{}
 	o := New(sender, nil, nil)

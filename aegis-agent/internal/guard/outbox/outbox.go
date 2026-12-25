@@ -103,10 +103,22 @@ func (o *Outbox) Add(value any) error {
 		return fmt.Errorf("outbox marshal: %w", err)
 	}
 	o.mu.Lock()
-	if len(o.buffer) >= o.bufferSize {
-		// Bounded memory: drop the oldest and make the loss visible.
+	if o.bufferSize > 0 && len(o.buffer) >= o.bufferSize {
+		// Bounded memory: spill the oldest event to the encrypted spool when
+		// it still has room; drop and count it only when the spool is absent
+		// or full. Losing an event while the spool is empty was a false drop.
+		oldest := o.buffer[0]
 		o.buffer = o.buffer[1:]
-		o.dropped.Add(1)
+		if o.spool != nil {
+			if err := o.spool.Append(oldest); err == nil {
+				o.spooled.Add(1)
+			} else {
+				o.dropped.Add(1)
+				o.failed.Add(1)
+			}
+		} else {
+			o.dropped.Add(1)
+		}
 	}
 	o.buffer = append(o.buffer, payload)
 	o.mu.Unlock()
@@ -208,59 +220,63 @@ func (o *Outbox) replaySpool(ctx context.Context) error {
 	if o.spool == nil {
 		return nil
 	}
-	records, err := o.spool.ReadAll()
-	if err != nil {
-		if errors.Is(err, spool.ErrCorrupt) {
-			o.corrupted.Add(1)
-			_ = o.spool.Quarantine()
-		}
-		return nil
-	}
-	if len(records) == 0 {
-		return nil
-	}
 	limit := o.replayLimit
 	if limit <= 0 {
 		limit = DefaultReplayLimit
 	}
-	// Delivered records are removed from the spool after every batch. The
-	// previous version only cleared the file when the whole spool fitted in one
-	// replay batch, so a larger spool re-sent its head on every flush: the same
-	// events forever, and a spool that could never drain (observed live: 670
-	// duplicate events/s on one host).
-	for len(records) > 0 {
-		n := limit
-		if n > len(records) {
-			n = len(records)
-		}
-		delivered, remaining, err := o.deliverBatch(ctx, records[:n])
-		o.replayed.Add(uint64(delivered))
-		if len(remaining) > 0 {
-			// Keep only the records that were not delivered (plus the rest of
-			// the spool) so a partial single fallback never resends a delivered
-			// prefix or resurrects a permanently dropped payload.
-			o.failed.Add(uint64(len(remaining)))
-			keep := make([][]byte, 0, len(remaining)+len(records)-n)
-			keep = append(keep, remaining...)
-			keep = append(keep, records[n:]...)
-			if werr := o.spool.Replace(keep); werr != nil {
-				o.failed.Add(1)
-			}
-			return err
-		}
-		records = records[n:]
-		if len(records) == 0 {
-			if err := o.spool.Clear(); err != nil {
+	// Replay one bounded batch at a time: ReadFirst decrypts only the head
+	// instead of loading the whole 50 MiB spool, and RemovePrefix drops the
+	// delivered/dropped prefix by streaming the remaining encrypted bytes.
+	// Records appended concurrently (for example a buffer overflow spill while
+	// a batch is in flight) stay at the tail and are never overwritten.
+	for {
+		records, err := o.spool.ReadFirst(limit)
+		if err != nil {
+			if errors.Is(err, spool.ErrCorrupt) {
+				o.corrupted.Add(1)
+				if qerr := o.spool.Quarantine(); qerr != nil {
+					o.failed.Add(1)
+				}
+			} else {
 				o.failed.Add(1)
 			}
 			return nil
 		}
-		if err := o.spool.Replace(records); err != nil {
-			o.failed.Add(1)
+		if len(records) == 0 {
+			return nil
+		}
+		delivered, remaining, err := o.deliverBatch(ctx, records)
+		o.replayed.Add(uint64(delivered))
+		consumed := len(records) - len(remaining)
+		if consumed > 0 {
+			if rmErr := o.spool.RemovePrefix(consumed); rmErr != nil {
+				o.failed.Add(1)
+				if errors.Is(rmErr, spool.ErrCorrupt) {
+					o.corrupted.Add(1)
+					if qerr := o.spool.Quarantine(); qerr != nil {
+						o.failed.Add(1)
+					}
+					if len(remaining) > 0 {
+						o.failed.Add(uint64(len(remaining)))
+						return err
+					}
+					return nil
+				}
+				if len(remaining) > 0 {
+					o.failed.Add(uint64(len(remaining)))
+					return err
+				}
+				return rmErr
+			}
+		}
+		if len(remaining) > 0 {
+			o.failed.Add(uint64(len(remaining)))
 			return err
 		}
+		if len(records) < limit {
+			return nil
+		}
 	}
-	return nil
 }
 
 // deliverBatch sends one batch and reports how many payloads were delivered and
