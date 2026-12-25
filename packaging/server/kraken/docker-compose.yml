@@ -184,6 +184,13 @@ services:
       FILE_ANALYSIS_STORAGE_DIR: /app/data/samples
       FILE_ANALYSIS_POLL_INTERVAL_S: ${KRAKEN_FILE_ANALYSIS_POLL_INTERVAL_S:-1}
       OBJECT_STORE_BACKEND: ${KRAKEN_OBJECT_STORE_BACKEND:-local}
+      OBJECT_STORE_S3_BUCKET: ${KRAKEN_OBJECT_STORE_S3_BUCKET:-}
+      OBJECT_STORE_S3_PREFIX: ${KRAKEN_OBJECT_STORE_S3_PREFIX:-kraken-samples}
+      OBJECT_STORE_S3_ENDPOINT: ${KRAKEN_OBJECT_STORE_S3_ENDPOINT:-}
+      OBJECT_STORE_S3_ACCESS_KEY: ${KRAKEN_OBJECT_STORE_S3_ACCESS_KEY:-}
+      OBJECT_STORE_S3_SECRET_KEY: ${KRAKEN_OBJECT_STORE_S3_SECRET_KEY:-}
+      OBJECT_STORE_S3_REGION: ${KRAKEN_OBJECT_STORE_S3_REGION:-}
+      OBJECT_STORE_S3_USE_SSL: ${KRAKEN_OBJECT_STORE_S3_USE_SSL:-true}
       DETONATION_ENABLED: ${KRAKEN_DETONATION_ENABLED:-false}
       DETONATION_PROVIDER: ${KRAKEN_DETONATION_PROVIDER:-http}
       DETONATION_URL: ${KRAKEN_DETONATION_URL:-}
@@ -245,6 +252,18 @@ services:
         condition: service_healthy
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # xrdp-sesman stays root to authenticate decoy users and launch their XFCE
+    # session. These are the only capabilities it needs: chown/chmod session
+    # files, switch to the session user, and terminate that user's processes.
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+      - SETGID
+      - SETUID
     expose:
       - "3389"
     networks:

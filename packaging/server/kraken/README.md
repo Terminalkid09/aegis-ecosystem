@@ -34,6 +34,31 @@ It does **not** install Aegis.
 - Automatic host firewall rules. Honeypot exposure is an explicit overlay and
   is lab-only; do not expose sensors without a dedicated VLAN and egress filters.
 
+## Optional S3 object storage
+
+Kraken can keep file-analysis objects in a local directory (default) or in an
+S3-compatible bucket. Set these variables in `/etc/aegis/kraken.env`; the
+packaged Compose file passes them to `aegis-kraken` without storing values in
+the package. Keep access keys and the secret key only in the root-owned env
+file (mode `0600`), never in the repository or a Compose override.
+
+| Variable in `/etc/aegis/kraken.env` | Default | Purpose |
+|---|---|---|
+| `KRAKEN_OBJECT_STORE_BACKEND` | `local` | `local` or `s3` |
+| `KRAKEN_OBJECT_STORE_S3_BUCKET` | empty | Bucket name; required when backend is `s3` |
+| `KRAKEN_OBJECT_STORE_S3_PREFIX` | `kraken-samples` | Object key prefix |
+| `KRAKEN_OBJECT_STORE_S3_ENDPOINT` | empty | Custom S3 endpoint (MinIO, Ceph); empty uses AWS |
+| `KRAKEN_OBJECT_STORE_S3_ACCESS_KEY` | empty | Access key; empty uses the instance profile |
+| `KRAKEN_OBJECT_STORE_S3_SECRET_KEY` | empty | Secret key; never commit or print it |
+| `KRAKEN_OBJECT_STORE_S3_REGION` | empty | Region for signature v4 |
+| `KRAKEN_OBJECT_STORE_S3_USE_SSL` | `true` | TLS for the S3 endpoint |
+
+## RDP endpoint isolation
+
+`aegis-kraken-rdp` runs with `cap_drop: ALL`, `no-new-privileges:true` and only
+the capabilities required by xrdp session management: `CHOWN`, `DAC_OVERRIDE`,
+`FOWNER`, `KILL`, `SETGID`, `SETUID`. It has no host bind mounts.
+
 ## Install and start
 
 ```bash
