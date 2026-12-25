@@ -15,6 +15,11 @@ import (
 // through a buffered channel: the table never performs network I/O
 // while holding its lock, and a full channel drops counted, not silent.
 func (a *Agent) startFlowProducer(ctx context.Context) {
+	a.flowMu.Lock()
+	if a.flowTable != nil {
+		a.flowMu.Unlock()
+		return
+	}
 	capacity, rate := flow.CapEndpoint, flow.RateEndpoint
 	switch {
 	case a.cfg.Profile == config.ProfileRouter:
@@ -22,15 +27,18 @@ func (a *Agent) startFlowProducer(ctx context.Context) {
 	case a.cfg.Mode == config.ModeSensor:
 		capacity, rate = flow.CapServer, flow.RateServer
 	}
-	a.flowCh = make(chan flow.Record, 8192)
-	a.flowTable = flow.NewTable(capacity, func(rec flow.Record) {
+	ch := make(chan flow.Record, 8192)
+	table := flow.NewTable(capacity, func(rec flow.Record) {
 		select {
-		case a.flowCh <- rec:
+		case ch <- rec:
 		default:
 			a.flowDropped.Add(1)
 		}
 	})
-	a.flowTable.SetSampler(flow.NewSampler(rate))
+	table.SetSampler(flow.NewSampler(rate))
+	a.flowCh = ch
+	a.flowTable = table
+	a.flowMu.Unlock()
 	go a.runFlowSender(ctx)
 	go a.runFlowLoop(ctx)
 }
@@ -88,13 +96,11 @@ func (a *Agent) runFlowSender(ctx context.Context) {
 }
 
 func (a *Agent) runFlowLoop(ctx context.Context) {
-	sensor, pushStarted := flow.StartSources(ctx, a.flowTable)
+	table := a.flowTableRef()
+	sensor, pushStarted := flow.StartSources(ctx, table)
 	a.log.Info("flow producer avviato", "flow_sensor", sensor, "push_source", pushStarted,
-		"cap", a.flowTable.Stats().Active)
-	if snap := a.sensorSnapshot(); snap != nil {
-		snap["flow_sensor"] = sensor
-		a.setSensorSummary(snap)
-	}
+		"cap", table.Stats().Active)
+	a.setSensorField("flow_sensor", sensor)
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	poll := time.NewTicker(5 * time.Second)
@@ -107,7 +113,7 @@ func (a *Agent) runFlowLoop(ctx context.Context) {
 			}
 			return
 		case now := <-tick.C:
-			a.flowTable.Tick(now)
+			table.Tick(now)
 		case now := <-poll.C:
 			if !pushStarted {
 				a.pollFlowsOnce(now)

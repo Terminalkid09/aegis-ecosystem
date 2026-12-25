@@ -62,6 +62,9 @@ type Agent struct {
 
 	// WS-R flow producer: one table fed by the platform source,
 	// emitting NETWORK_FLOW records through flowCh to a sender loop.
+	// flowMu protects the startup assignment of flowTable/flowCh against
+	// guard collector goroutines that already call emitGuardEvent.
+	flowMu      sync.RWMutex
 	flowTable   *flow.Table
 	flowCh      chan flow.Record
 	flowDropped atomic.Int64
@@ -415,6 +418,23 @@ func (a *Agent) setSensorSummary(summary map[string]any) {
 	a.sensorMu.Lock()
 	a.sensorSummary = summary
 	a.sensorMu.Unlock()
+}
+
+// setSensorField updates one summary key without replacing fields written
+// concurrently by another sensor goroutine (for example a collector failure).
+func (a *Agent) setSensorField(key string, value any) {
+	a.sensorMu.Lock()
+	if a.sensorSummary == nil {
+		a.sensorSummary = map[string]any{}
+	}
+	a.sensorSummary[key] = value
+	a.sensorMu.Unlock()
+}
+
+func (a *Agent) flowTableRef() *flow.Table {
+	a.flowMu.RLock()
+	defer a.flowMu.RUnlock()
+	return a.flowTable
 }
 
 // declareSensorFailure is the S3 failure path: one warning, one counter
@@ -813,8 +833,8 @@ func (a *Agent) sensorState() map[string]any {
 	out["budget_dropped"] = budgetStats.Dropped
 	out["budget_max_events"] = budgetStats.Max
 	out["budget_max_bytes"] = budgetStats.MaxBytes
-	if a.flowTable != nil {
-		stats := a.flowTable.Stats()
+	if table := a.flowTableRef(); table != nil {
+		stats := table.Stats()
 		out["flow_sensor"] = stats.Sensor
 		out["flow_active"] = stats.Active
 		out["flow_emitted"] = stats.Emitted
@@ -1076,7 +1096,7 @@ func (a *Agent) emitGuardEvent(ev event.Event) {
 	// WS-R R3: an ETW connection event names the owner of a remote
 	// endpoint but no local tuple. Enrich the matching live flow
 	// entry instead of inventing a tuple the helper never sent.
-	if a.flowTable != nil && ev.EventType == "CONNECTION_ESTABLISHED" && len(ev.NetworkFlows) > 0 {
+	if table := a.flowTableRef(); table != nil && ev.EventType == "CONNECTION_ESTABLISHED" && len(ev.NetworkFlows) > 0 {
 		if remote, ok := ev.NetworkFlows[0]["remote"].(string); ok && remote != "" {
 			if host, portStr, splitOK := strings.Cut(remote, ":"); splitOK {
 				var port int
@@ -1087,7 +1107,7 @@ func (a *Agent) emitGuardEvent(ev event.Event) {
 					port = port*10 + int(ch-'0')
 				}
 				if port > 0 {
-					a.flowTable.EnrichByDst(host, port, ev.PID, ev.ProcessName)
+					table.EnrichByDst(host, port, ev.PID, ev.ProcessName)
 				}
 			}
 		}
@@ -1305,7 +1325,11 @@ func (a *Agent) streamEBPF(ctx context.Context) {
 		scanner := bufio.NewScanner(stdout)
 		scanner.Buffer(make([]byte, 64*1024), 1<<20)
 		for scanner.Scan() {
-			lines <- scanner.Text()
+			select {
+			case lines <- scanner.Text():
+			case <-ctx.Done():
+				return
+			}
 		}
 		if err := scanner.Err(); err != nil {
 			a.log.Warn("lettura collector eBPF", "error", err)
@@ -1321,6 +1345,13 @@ func (a *Agent) streamEBPF(ctx context.Context) {
 			return
 		case line, ok := <-lines:
 			if !ok {
+				// If the scanner stopped on an error while the collector is still
+				// alive (for example an oversized line), its stdout pipe is no
+				// longer drained: kill it before Wait or the sensor goroutine blocks
+				// forever and never declares the failure.
+				if ctx.Err() == nil {
+					_ = cmd.Process.Kill()
+				}
 				waitErr := cmd.Wait()
 				if ctx.Err() == nil {
 					if waitErr == nil {
