@@ -12,15 +12,17 @@ import asyncio
 import hashlib
 import os
 import re
+import threading
 import uuid
 import weakref
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from fastapi import UploadFile
 from loguru import logger
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
@@ -260,6 +262,28 @@ def _analysis_semaphore() -> asyncio.Semaphore:
     return cached[1]
 
 
+_ANALYSIS_EXECUTORS: dict[int, ThreadPoolExecutor] = {}
+_ANALYSIS_EXECUTORS_LOCK = threading.Lock()
+
+
+def _analysis_executor() -> ThreadPoolExecutor:
+    """Worker pool bounded by the same limit as the async semaphore.
+
+    A timed-out ``wait_for`` cannot stop a running analysis thread. Bounding
+    the pool itself keeps abandoned threads from exceeding the configured
+    concurrency (and memory) when jobs time out.
+    """
+    limit = max(1, int(settings.FILE_ANALYSIS_MAX_CONCURRENT))
+    with _ANALYSIS_EXECUTORS_LOCK:
+        executor = _ANALYSIS_EXECUTORS.get(limit)
+        if executor is None:
+            executor = ThreadPoolExecutor(
+                max_workers=limit, thread_name_prefix="kraken-analysis"
+            )
+            _ANALYSIS_EXECUTORS[limit] = executor
+        return executor
+
+
 async def run_analysis_job(
     job_id: str,
     session_factory=AsyncSessionLocal,
@@ -302,9 +326,15 @@ async def _run_analysis_job_locked(
             if job is None or job.status == "deleted" or job.status == "completed":
                 return True
             if not settings.FILE_ANALYSIS_ENABLED:
-                job.status = "failed"
-                job.error = "file analysis is disabled by FILE_ANALYSIS_ENABLED"
-                job.finished_at = datetime.now(timezone.utc)
+                await db.execute(
+                    update(AnalysisJob)
+                    .where(AnalysisJob.job_id == job_id, AnalysisJob.status != "deleted")
+                    .values(
+                        status="failed",
+                        error="file analysis is disabled by FILE_ANALYSIS_ENABLED",
+                        finished_at=datetime.now(timezone.utc),
+                    )
+                )
                 await db.commit()
                 return True
             meta = job.report if isinstance(job.report, dict) else {}
@@ -313,18 +343,45 @@ async def _run_analysis_job_locked(
                 requested = normalize_engines(None if legacy_engines else meta.get("requested_engines"))
             except ValueError:
                 requested = default_engines()
-            job.status = "running"
+            claimed = await db.execute(
+                update(AnalysisJob)
+                .where(
+                    AnalysisJob.job_id == job_id,
+                    AnalysisJob.status.notin_(("deleted", "completed")),
+                )
+                .values(status="running")
+            )
             await db.commit()
-            if not job.storage_path:
-                job.status = "failed"
-                job.error = "stored sample is missing"
-                job.finished_at = datetime.now(timezone.utc)
-                await db.commit()
+            if not claimed.rowcount:
                 return True
             try:
+                await db.refresh(job)
+                await db.commit()  # end the read transaction before analysis
+            except Exception:
+                await db.rollback()
+                return True
+            if not job.storage_path:
+                await db.execute(
+                    update(AnalysisJob)
+                    .where(AnalysisJob.job_id == job_id, AnalysisJob.status != "deleted")
+                    .values(
+                        status="failed",
+                        error="stored sample is missing",
+                        finished_at=datetime.now(timezone.utc),
+                    )
+                )
+                await db.commit()
+                return True
+            final_status = "failed"
+            final_error: Optional[str] = "analysis failed"
+            final_report = job.report
+            try:
+                loop = asyncio.get_running_loop()
                 async with object_store.materialize(job.storage_path) as local_path:
                     report = await asyncio.wait_for(
-                        asyncio.to_thread(analyze_sample, local_path, job.filename),
+                        loop.run_in_executor(
+                            _analysis_executor(), analyze_sample, local_path, job.filename
+                        ),
                         timeout=settings.FILE_ANALYSIS_TIMEOUT_S,
                     )
                     report["requested_engines"] = requested
@@ -374,19 +431,33 @@ async def _run_analysis_job_locked(
                         report["detonation"] = {"status": "not_requested"}
                     if aegis_ok and (report.get("detonation") or {}).get("status") != "completed":
                         report["provenance"] = "static+aegis-static"
-                job.report = report
-                job.status = "completed"
-                job.error = None
-                job.finished_at = datetime.now(timezone.utc)
-                enqueue_detonation_event(db, job, report)
+                final_status = "completed"
+                final_error = None
+                final_report = report
             except asyncio.TimeoutError:
-                job.status = "failed"
-                job.error = "analysis timeout"
+                final_status = "failed"
+                final_error = "analysis timeout"
             except Exception as exc:
                 logger.exception("File analysis failed for %s", job_id)
-                job.status = "failed"
-                job.error = str(exc)[:500]
-            job.finished_at = datetime.now(timezone.utc)
+                final_status = "failed"
+                final_error = str(exc)[:500]
+            finished_at = datetime.now(timezone.utc)
+            updated = await db.execute(
+                update(AnalysisJob)
+                .where(AnalysisJob.job_id == job_id, AnalysisJob.status != "deleted")
+                .values(
+                    status=final_status,
+                    error=final_error,
+                    report=final_report,
+                    finished_at=finished_at,
+                )
+            )
+            if updated.rowcount and final_status == "completed" and final_report is not None:
+                job.status = "completed"
+                job.error = None
+                job.report = final_report
+                job.finished_at = finished_at
+                enqueue_detonation_event(db, job, final_report)
             await db.commit()
         return True
     finally:
