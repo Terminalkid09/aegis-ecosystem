@@ -253,17 +253,27 @@ async def create_analysis_job(
         storage_path=path, status="queued", report=initial_report,
     )
     db.add(job)
-    await record_audit(
-        db, actor=admin.username, actor_role=role_of(admin), action="analysis_job.create",
-        target_type="analysis_job", target_id=job_id,
-        detail={
-            "sha256": sha,
-            "filename": (file.filename or "upload.bin")[:120],
-            "size": size,
-            "engines": requested or [],
-        },
-    )
-    await db.commit()
+    try:
+        await record_audit(
+            db, actor=admin.username, actor_role=role_of(admin), action="analysis_job.create",
+            target_type="analysis_job", target_id=job_id,
+            detail={
+                "sha256": sha,
+                "filename": (file.filename or "upload.bin")[:120],
+                "size": size,
+                "engines": requested or [],
+            },
+        )
+        await db.commit()
+    except Exception:
+        # Without the DB row the stored object is unreachable and retention
+        # cannot find it; remove it before propagating the failure.
+        try:
+            await db.rollback()
+        except Exception:
+            pass
+        await delete_stored_sample(path)
+        raise
     await db.refresh(job)
     # Fast path for latency; the durable DB row plus worker lease is what
     # recovers the job if this process exits before the task starts or ends.
