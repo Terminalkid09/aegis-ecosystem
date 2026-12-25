@@ -113,3 +113,63 @@ All findings in this delta are fixed. No open Critical, High or Medium finding
 remains in the reviewed scope. Residual risk stays the inherent risk of running
 decoys and of the Docker-socket broker/controller (SK-04); the standalone dev
 compose defaults to loopback for UI, sensors and internal broker networking.
+
+## 10. Delta review — pass Kraken 5.0 K1–K8 (2026-12-25)
+
+Scope: modifiche Kraken K1–K8 sul branch `feat/kraken` (RBAC/SSO e audit,
+retention/object storage, telemetria/enrollment/timeline/redazione comandi,
+triage statico C/C++, preflight VM read-only, strumenti backup/restore/CI,
+UI dashboard/events/analysis/operations). Revisione interna sul tree di
+lavoro, non certificazione indipendente: la review indipendente sul tree
+congelato resta gate GA.
+
+### Modifiche con impatto security verificato
+
+- **RBAC/SSO/Audit (K1)**: permission matrix chiusa, 403 senza metadati,
+  assertion SSO monouso/iss/aud con Redis reale (prova K2/K3), promozione
+  admin esplicita e auditata, revoca/`token_version`. Browser: viewer riceve
+  403 su upload analysis e timeline; la pagina mostra errore permesso.
+- **Retention (K2)**: cancellazione solo autenticata/admin o job interno;
+  delete oggetto verificato prima di rimuovere il job; errori storage
+  lasciano il job e producono audit/metriche. Prova su Postgres reale.
+- **Comandi catturati (K3)**: `app/core/redaction.py` maschera i valori
+  segreti letterali (`Authorization`, `password/token/...=`, `curl -u`,
+  `sshpass -p`, `--password`, `export *TOKEN/...`) prima di DB, outbox,
+  event bus, Telegram e SIEM. Timeline: credenziali solo come presenza,
+  nessun hash/plaintext, nessun path artefatti. Redazione lessicale
+  best-effort: encoding/opzioni non riconosciute possono sfuggire; limite
+  dichiarato e testato.
+- **Enrollment sensori (K3)**: header `X-Sensor-Key` mai loggato; mismatch
+  profilo riportato come `applied_version=0` (degraded), nessuna
+  applicazione silenziosa.
+- **Triage statico (K4)**: nessuna compilazione/esecuzione; test AST
+  impediscono import di processi nel modulo; report C++ non usa `clean`.
+  Corretto falso positivo IOC `calc.add` come dominio (solo literal di
+  stringa per i sorgenti).
+- **Preflight VM (K3b)**: endpoint read-only, nessun comando/VM creati;
+  profili VM esplicitamente `not available` senza KVM/risorse.
+- **UI (K5)**: nuovi contenuti resi con `escapeHtml`/`textContent`; dialog
+  timeline legge via `apiFetch` autenticato (nessun URL API senza token);
+  browser smoke reale Edge: 0 errori console/pagina, nessun segreto nel DOM.
+- **Backup/restore (K6)**: GPG AES256 con passphrase in file separato 0400
+  mai inclusa nel bundle; checksum verificati; il drill conferma assenza di
+  plaintext nei `.gpg`. Il backup configurazione contiene `.env` cifrato:
+  proteggere la passphrase come segreto separato.
+- **CI (K8)**: secret scan su 171 file tracciati (0 finding, solo
+  file:riga:regola); SBOM CycloneDX 1.5; compose config valido; default
+  loopback invariati.
+
+### Finding aperti / residui
+
+| ID | Severità | Oggetto | Dettaglio | Stato |
+|---|---|---|---|---|
+| **SK-10** | Da confermare (dipendenza) | `pillow` 13.0.0 transitivo | `CVE-2026-137940` / `GHSA-rr9w-vmjp-9cg9`: overflow in `ImageMath` su TIFF craftato, nessuna fix version al 2026-12-25. Kraken non importa PIL né decodifica immagini nei flussi applicativi; pacchetto presente nell'immagine. | **Aperto**: monitorare fix upstream, aggiornare requirements, audit CI rosso finché non risolto/accettato formalmente |
+| **SK-11** | Info (accettato) | Redazione comandi | Redazione lessicale best-effort: possono sfuggire segreti con encoding/opzioni non previste. | Mitigato, limite documentato |
+| **SK-12** | Info (chiuso) | Timeline/UI contract | Item timeline erano piatti mentre la UI leggeva `data`: dettagli vuoti nel dialog. | Corretto (`7127f28`), test unit + browser reale |
+| **SK-13** | Low (chiuso) | IOC sorgenti C/C++ | `calc.add` classificato come dominio IOC. | Corretto (`698e6dc`), test dedicato + browser |
+
+Nessun nuovo Critical/High introdotto nelle modifiche esaminate. Restano
+rischi già accettati (SK-04 Docker socket nel broker/controller; decoy
+esposti solo in rete lab) e il finding dipendenza SK-10. La review
+indipendente sul tree congelato, il clean install/join di suite e le prove
+VM/HA restano gate aperti: Kraken non è dichiarato GA-ready.
