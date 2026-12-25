@@ -257,6 +257,14 @@ async def store_upload(upload, job_id: str) -> tuple[str, str, int]:
         sha = digest.hexdigest()
         key = f"{job_id}/{sha}"
         ref = await store.put_file(handle.name, key)
+        # LocalObjectStore moved the temporary file into place; S3 uploads
+        # leave it behind unless we remove it after a successful transfer.
+        try:
+            os.unlink(handle.name)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            logger.warning("Temporary upload cleanup failed: {}", type(exc).__name__)
         return ref, sha, size
     except Exception:
         handle.close()
