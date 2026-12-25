@@ -84,6 +84,19 @@ Evidenza (exit 0):
   `own_running` vuoto, `clean=true`; stack condiviso 22→22. Il file temporaneo
   locale post-upload S3 è coperto dal test unitario
   `test_s3_upload_cleans_local_temp_file`.
+- rerun post-fix 2026-12-25 dopo `0454115`/`a148853` (multipart post-auth,
+  executor bounded, update condizionali): exit 0, risorse
+  `kraken-s3it-c7a4e95d-net/pg/redis/minio` (porte host 2354/2357/2358),
+  MinIO digest
+  `sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd`,
+  API avviata in 4,782 s; upload `calculator.cpp` 172 B via multipart,
+  analisi `complete`/`no_indicators_in_declared_checks`, delete verificato
+  (`HeadObject` 404, audit), retention ha rimosso job
+  `analysis-327e1761b1eb` e oggetto 172 B con audit conservando il job
+  fresco; con MinIO fermato upload 503 in 6,225 s e `/ops/storage` 200 con
+  `used_bytes=null`, health/ingest 200/201; `cleanup.leftovers` vuoto,
+  `own_running` vuoto, `clean=true`, `shared_stack` 24→24 (`unchanged=true`).
+  L'immagine `elestio/minio:latest` è stata rimossa dopo il probe.
 
 ## 2. K6 backup/restore drill cifrato su PostgreSQL reale
 
@@ -115,10 +128,14 @@ Dettagli operativi in `docs/KRAKEN_BACKUP_RESTORE.md`.
 ## 3. K7 benchmark Kraken-on
 
 Comando: `python scripts/benchmark_kraken.py`. Risultati e limiti in
-`docs/KRAKEN_BENCHMARK.md`. In sintesi (commit `4516fd2`): steady 39,95 rps
-con 0 errori e p95 147,31 ms; burst 120 richieste con 0 errori; recovery
-19,93 rps p95 64,67 ms; 3 SSH + 5 HTTP reali in DB con telemetria 200; 4 job
-di analisi C++ completati con triage atteso; cleanup pulito.
+`docs/KRAKEN_BENCHMARK.md`. Run corrente post-fix (commit `f1da2eb`): idle
+p95 8,25 ms/RSS 139,30 MB; steady 39,90 rps con 0 errori e p95 148,11 ms;
+burst 120 richieste con 0 errori; recovery 19,90 rps 0 errori e p95
+113,28 ms; 3 SSH + 5 HTTP reali in DB con telemetria 200 e drop 0; 4/4 job
+di analisi C++ sequenziali e 4/4 upload concorrenti con
+`FILE_ANALYSIS_MAX_CONCURRENT=2` (wall 0,285 s, 0 errori) completati con
+triage atteso; cleanup pulito, `shared_stack` 24→24. Run precedente
+`4516fd2`: steady 39,95 rps/p95 147,31 ms, 4/4 job, cleanup pulito.
 
 ## 4. K5 browser smoke reale su Kraken standalone
 
@@ -207,8 +224,9 @@ ubuntu:24.04`, rete per costruire le immagini effimere RDP/client.
 
 - Immagini usate: `postgres:16-alpine`, `redis:7-alpine` e `ubuntu:24.04`
   (base delle immagini effimere RDP/client), più `elestio/minio:latest`
-  (scaricata per la prova S3). `elestio/minio:latest` e `ubuntu:24.04` sono
-  state rimosse a fine rerun audit; le immagini temporanee di build/prova
+  (scaricata per la prova S3). `elestio/minio:latest` è stata rimossa a fine
+  rerun audit e nuovamente dopo il rerun post-fix `0454115`/`a148853`;
+  `ubuntu:24.04` è stata rimossa a fine rerun audit; le immagini temporanee di build/prova
   (`kraken-rdp-fixed:probe`, `kraken-rdpit-<token>-rdp`,
   `kraken-rdpit-<token>-client`) sono rimosse dagli script e verificate con
   `images_removed=true`. Per rieseguire gli script servono i `docker pull`/

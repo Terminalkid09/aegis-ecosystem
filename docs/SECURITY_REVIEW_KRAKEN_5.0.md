@@ -205,6 +205,33 @@ congelato resta gate GA.
   Corretto in `f5af8e6` (`from __future__ import annotations` + import),
   verificato con import in container Python 3.11.18 e test
   `test_metrics_runtime_compat.py`.
+- **Hardening upload/analisi/storage (pass 2026-12-25, commit `0454115`,
+  `a148853`, `ca1965a`, `00cc4e8`)**:
+  - `0454115` sposta il parsing multipart dentro l'endpoint, dopo auth e rate
+    limit, con `request.form(max_files=1, max_fields=4)` e `form.close()` in
+    `finally`; FastAPI non legge più il body prima delle dependency. Aggiunge
+    validazione `Content-Length` non numerico (400) e
+    `proxy_request_buffering off` in nginx. Test: `test_upload_limits.py` (11)
+    coprono 64 KiB/64 MiB esatto/oltre, viewer 403 e 61ª richiesta 429 senza
+    consumo del body, raw ASGI oversized, OpenAPI multipart e nginx.
+  - `a148853` usa un `ThreadPoolExecutor` con `max_workers` uguale a
+    `FILE_ANALYSIS_MAX_CONCURRENT` (oltre al semaforo) così un timeout non
+    lascia thread orfani a superare il limite; claim/finalize usano UPDATE
+    condizionali (`status != 'deleted'`) così un delete admin durante
+    l'analisi non viene sovrascritto né rilancia l'outbox. Test:
+    `test_analysis_concurrency.py` (4) e `test_analysis_race.py` (1).
+  - `ca1965a` rende `is_token_blacklisted` fail-closed su errore Redis
+    (richiesta autenticata 401 invece di 500) e `blacklist_token`
+    best-effort con warning senza loggare il valore; test
+    `test_redis_fail_closed.py` (2).
+  - `00cc4e8` gestisce `ValueError` di `os.path.commonpath` (path
+    cross-drive Windows) in `_within_root`, restituendo `ObjectStoreError`
+    invece di un 500 inatteso; test `test_kraken_security_hardening.py` (4:
+    delete fuori root, key traversal, cross-drive, RBAC analyst).
+  - Test mirati: 89 passed (21,83 s); suite completa unit 301 passed,
+    2 skipped (53,97 s), integration 55 passed (16,39 s); secret scan 0
+    finding; `nginx -t` su container disposable OK; `pip_audit` resta exit 1
+    per Pillow 13.0.0; benchmark post-fix e rerun MinIO exit 0.
 
 ### Finding aperti / residui
 
@@ -214,20 +241,29 @@ congelato resta gate GA.
 | **SK-11** | Info (accettato) | Redazione comandi | Redazione lessicale best-effort: possono sfuggire segreti con encoding/opzioni non previste. | Mitigato, limite documentato |
 | **SK-12** | Info (chiuso) | Timeline/UI contract | Item timeline erano piatti mentre la UI leggeva `data`: dettagli vuoti nel dialog. | Corretto (`7127f28`), test unit + browser reale |
 | **SK-13** | Low (chiuso) | IOC sorgenti C/C++ | `calc.add` classificato come dominio IOC. | Corretto (`698e6dc`), test dedicato + browser |
-| **SK-14** | Low (aperto, packaging condiviso) | Compose Kraken confezionato | `packaging/server/kraken/docker-compose.yml` passa solo `KRAKEN_OBJECT_STORE_BACKEND` e non le variabili S3 (bucket/prefix/endpoint/chiavi/regione/SSL); il servizio RDP non ha `cap_drop: ALL` (solo `no-new-privileges`). Default locale non esposto; S3 non configurabile dal pacchetto senza modifica al compose condiviso. | **Aperto da coordinare**: packaging non modificato; richiesta precisa in `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md` (7 env `KRAKEN_OBJECT_STORE_S3_*` → `OBJECT_STORE_S3_*`, `cap_drop: ALL` RDP con verifica live, test statici); attendere owner packaging |
-| **SK-15** | Low (mitigato, residuo limite) | Concorrenza analisi file | Il worker recupera al massimo 20 job per ciclo; l'upload API admin crea un task fast-path aggiuntivo per richiesta. Fix `7b62874`: upload body allineato a 64 MiB e rate limit 60/min per IP client applicato all'upload; fix `5f1c309`: semaforo `FILE_ANALYSIS_MAX_CONCURRENT` default 2 per processo. Limiti compensativi: timeout 30 s, container 1 CPU/1 GiB/300 pids, quota storage 5 GiB applicata dal ciclo retention orario (non admission control); il semaforo è per processo. | **Mitigato, limite residuo**: nessun test di esaurimento oltre T1 né benchmark dopo i fix; valutare coda/limite distribuito se il carico admin cresce |
-| **SK-16** | Low (chiuso) | Upload analysis bloccato a 64 KiB | Nonostante `FILE_ANALYSIS_MAX_BYTES=64 MiB`, middleware body (64 KiB) e nginx (64k) rifiutavano upload oltre 64 KiB; il rate limit upload admin non era effettivo. | Corretto (`7b62874`): esenzione upload nel middleware fino a max+64 KiB, location nginx 65m, `@limiter.limit` sull'endpoint; test `test_upload_limits.py` e ops aggiornato |
-| **SK-17** | Low (chiuso) | File temporanei e oggetti orfani | Upload cancellato lasciava `upload-*`; oggetti orfani senza riga DB (crash/compensazione fallita) mai reclamati. | Corretto (`26cf138`): cleanup in `finally` e riconciliazione oggetti orfani con chiave API oltre grazia in storage locale/S3, delete verificato, audit/metrica; test `test_upload_cleanup.py` e 2 test retention |
+| **SK-14** | Low (aperto, packaging condiviso) | Compose Kraken confezionato | `packaging/server/kraken/docker-compose.yml` passava solo `KRAKEN_OBJECT_STORE_BACKEND` e non le variabili S3; il servizio RDP non aveva `cap_drop: ALL`. | **Aperto da verificare E2E**: diff integratore su `feat/packaging-ci` (`0333aa0` aggiunge le 7 env `KRAKEN_OBJECT_STORE_S3_*` → `OBJECT_STORE_S3_*` con default in `kraken-env.sh` e README; RDP `cap_drop: ALL` + `cap_add: CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID`; `28a92a9` aggiunge test di contratto) rivisto: mapping coincide con `app/core/config.py`, allowlist RDP presente. Prove integrator: container RDP up, `xrdp` ascolta, `xrdp-sesman`/`xrdp-sesrun` creano sessione. **Non verificati**: login completo Xorg/XFCE (immagine locale senza Xorg, non ricostruita dal commit), round-trip S3 reale sul pacchetto, clean install/upgrade/uninstall. Handoff preciso in `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`; nessun file condiviso modificato da questa corsia |
+| **SK-15** | Low (mitigato, residuo limite) | Concorrenza analisi file | Il worker recupera al massimo 20 job per ciclo; l'upload API admin crea un task fast-path aggiuntivo per richiesta. Fix `7b62874`: upload body 64 MiB e rate limit 60/min per IP client; `5f1c309`: semaforo `FILE_ANALYSIS_MAX_CONCURRENT` default 2 per processo; `0454115`: parsing multipart dopo auth/rate limit e nginx streaming; `a148853`: `ThreadPoolExecutor` bounded a `max_workers=2` così il timeout non lascia thread oltre limite, e UPDATE condizionali contro race delete; `ca1965a` Redis fail-closed; `00cc4e8` boundary path. Limiti compensativi: timeout 30 s, container 1 CPU/1 GiB/300 pids, quota storage 5 GiB applicata dal ciclo retention orario (non admission control); il semaforo/executor è per processo. | **Mitigato, residuo limite**: benchmark post-fix `f1da2eb` con 4/4 upload concorrenti completati e test unitari timeout/race verdi; nessun test di esaurimento oltre T1; valutare coda/limite distribuito se il carico admin cresce |
+| **SK-16** | Low (chiuso) | Upload analysis bloccato a 64 KiB | Nonostante `FILE_ANALYSIS_MAX_BYTES=64 MiB`, middleware body (64 KiB) e nginx (64k) rifiutavano upload oltre 64 KiB; il rate limit upload admin non era effettivo. | Corretto (`7b62874`): esenzione upload nel middleware fino a max+64 KiB, location nginx 65m, `@limiter.limit` sull'endpoint; `0454115` completa il fix con parsing post-auth/limiter, `proxy_request_buffering off` e test `test_upload_limits.py` (64 MiB esatto, oltre limite, 60/61 richieste, viewer 403 senza body) |
+| **SK-17** | Low (chiuso) | File temporanei e oggetti orfani | Upload cancellato lasciava `upload-*`; oggetti orfani senza riga DB (crash/compensazione fallita) mai reclamati. | Corretto (`26cf138`): cleanup in `finally` e riconciliazione oggetti orfani con chiave API oltre grazia in storage locale/S3, delete verificato, audit/metrica; test `test_upload_cleanup.py` (5) e `test_retention_k2.py` (18: grazia, delete non verificato, listing failure, paginazione, audit/metriche, ciclo completo) |
+| **SK-18** | Low (chiuso) | Parsing multipart prima di auth/rate limit | FastAPI leggeva/parsava il body multipart prima delle dependency: un viewer/unauth o la 61ª richiesta oltre rate limit spoolava fino a 64 MiB prima di 403/429; nginx bufferizzava l'intero upload. Precondizione: client autenticato o meno che invii body fino a 64 MiB. | Corretto (`0454115`): `request.form(max_files=1, max_fields=4)` dentro l'endpoint dopo auth e limiter, `form.close()` in `finally`, `Content-Length` non numerico 400, `proxy_request_buffering off` in nginx di sviluppo; `openapi_extra` multipart preservato. | `test_upload_limits.py` 11 passed (ASGI raw senza `receive`, 64 MiB esatto/oltre, malformed Content-Length, 60+61ª 429, viewer 403); `nginx -t` disposable exit 0 |
+| **SK-19** | Low (chiuso) | Timeout analisi non fermava il thread | `asyncio.wait_for` annullava il future ma il thread di analisi continuava: più timeout potevano superare `FILE_ANALYSIS_MAX_CONCURRENT` (2) e consumare CPU/memoria oltre il limite. | Corretto (`a148853`): `ThreadPoolExecutor` con `max_workers=limit` condiviso per limite; il semaforo resta per loop; terzo job in attesa dopo timeout di 2 job non esegue e viene elaborato dopo `release`. | `test_analysis_concurrency.py` 4 passed: 4 job con max attivo 2, errore rilascia slot, timeout con executor bounded e terzo job in attesa, lease error rilascia slot |
+| **SK-20** | Low (chiuso) | Race delete admin vs worker | Un delete admin durante l'analisi poteva essere sovrascritto dal worker con `completed`/`failed`, e il worker poteva rilanciare `enqueue_detonation_event` su un job cancellato. | Corretto (`a148853`): claim con `status.notin_(('deleted','completed'))`; finalize con `WHERE status != 'deleted'`; refresh/commit chiude la transazione di lettura prima dell'analisi; enqueue solo se update rowcount e `completed`. | `test_analysis_race.py` 1 passed: delete durante analisi mantenuto `deleted`, storage_path/report cancellati, audit delete presente, nessuna risurrezione |
+| **SK-21** | Low (chiuso) | Redis down su token blacklist/blacklist | Un errore Redis in `is_token_blacklisted`/`blacklist_token` produceva 500 su request/login/refresh/logout invece di degradare in modo sicuro. | Corretto (`ca1965a`): `is_token_blacklisted` fail-closed `True` su eccezione; `blacklist_token` best-effort con warning e solo `type(exc).__name__`; logout non fallisce. | `test_redis_fail_closed.py` 2 passed: richiesta autenticata con Redis rotto -> 401, logout/blacklist non solleva |
+| **SK-22** | Low (chiuso) | `commonpath` cross-drive Windows | `os.path.commonpath` su path di drive diversi solleva `ValueError`, producendo 500 non gestito in validazione/delete storage locale. | Corretto (`00cc4e8`): helper `_within_root` con try/except -> `False`, `ObjectStoreError` in `_safe_local_path` e `LocalObjectStore.delete`. | `test_kraken_security_hardening.py` 4 passed: delete fuori root, key traversal, cross-drive Windows, RBAC analyst su upload/delete |
 
 Nessun nuovo Critical/High introdotto nelle modifiche esaminate; i fix
 dell'audit e del follow-up chiudono leak di file/oggetti, false credenziali
-RDP e problemi Kraken-owned di upload/concorrenza. Restano rischi già accettati
-(SK-04 Docker socket nel broker/controller; decoy esposti solo in rete lab),
-il gap packaging SK-14 (richiesta precisa in
-`docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`, file condivisi non modificati) e il
-finding dipendenza SK-10 (audit rosso, 13.1.0 non pubblicata, patched None).
-S3/MinIO reale (follow-up 2026-12-25 exit 0, stack 24→24, cleanup pulito) e
-RDP live sono stati verificati e non sono più blocker.
+RDP e problemi Kraken-owned di upload/concorrenza/race/fail-closed path. Restano
+rischi già accettati (SK-04 Docker socket nel broker/controller; decoy esposti
+solo in rete lab), il gap packaging SK-14 (diff integratore `0333aa0`/`28a92a9`
+rivisto con mapping corretto, ma manca la verifica E2E su pacchetto ricostruito:
+S3 reale, login completo Xorg/XFCE, clean install/upgrade/uninstall; handoff in
+`docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`, file condivisi non modificati da
+questa corsia) e il finding dipendenza SK-10 (audit rosso riverificato
+2026-12-25, 13.1.0 non pubblicata, patched None). S3/MinIO reale (rerun
+post-fix 2026-12-25 exit 0, stack 24→24, cleanup pulito, immagine rimossa),
+benchmark T1 post-fix (`f1da2eb`, 4/4 upload concorrenti) e test mirati (89
+passed; suite 301 passed/2 skipped, integration 55) sono stati verificati.
 La review indipendente sul tree congelato, il clean install/join di suite,
 l'E2E suite/SSO/failure isolation/cockpit, lo screen reader reale, le prove
 VM/K3b/K4b/CAPE, K8s/HA, audit dipendenze e workflow CI condiviso restano

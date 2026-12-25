@@ -10,12 +10,13 @@ Le soglie sono di Kraken e valgono solo per il profilo single-node misurato
 (`docs/KRAKEN_BENCHMARK.md`), non per Aegis:
 
 - **T0 idle/smoke**: health p95 < 50 ms, 0 errori, RSS API < 300 MB;
-  misurato p95 6,57 ms, RSS 139,31 MB.
+  misurato p95 8,25 ms, RSS 139,30 MB (run `f1da2eb`).
 - **T1 community/piccolo team single-node**: steady 20–40 eventi/s per 8 s
   con 0 errori e p95 < 500 ms; burst ≥100 richieste con concorrenza 40 e 0
   errori; recovery 20 eventi/s con 0 errori e p95 < 200 ms; sensori SSH/HTTP
-  reali con drop 0 e 4 job di analisi C++; misurato 39,95 rps/p95 147,31 ms,
-  0 errori, 4/4 job.
+  reali con drop 0, 4 job di analisi C++ e 4 upload concorrenti con limite 2;
+  misurato 39,90 rps/p95 148,11 ms, 0 errori, 4/4 job sequenziali e 4/4
+  upload concorrenti completati (run `f1da2eb`).
 - **Oltre T1 / HA / K8s / multi-host**: non provato e non dichiarato.
 
 Il target Aegis 100 host / 5.000 eventi/s non si applica a Kraken. Un carico
@@ -25,11 +26,15 @@ riusare numeri Aegis. Non usare i numeri T1 per dimensionare HA o più host.
 
 Limiti configurati per l'analisi file: upload massimo 64 MiB
 (`FILE_ANALYSIS_MAX_BYTES`) applicato dal middleware API e dal proxy nginx di
-sviluppo (commit `7b62874`); timeout di analisi 30 s
-(`FILE_ANALYSIS_TIMEOUT_S`); upload API rate-limited a 60/min per IP client
-(`RATE_LIMIT_DEFAULT`); concorrenza di analisi limitata a
-`FILE_ANALYSIS_MAX_CONCURRENT` (default 2 per processo, commit `5f1c309`);
-batch di recupero worker 20 job per ciclo (`recover_pending_analysis_jobs`).
+sviluppo (commit `7b62874`); il body multipart viene letto solo dopo auth e
+rate limit e nginx usa `proxy_request_buffering off` (commit `0454115`);
+timeout di analisi 30 s (`FILE_ANALYSIS_TIMEOUT_S`); upload API rate-limited a
+60/min per IP client (`RATE_LIMIT_DEFAULT`); concorrenza di analisi limitata a
+`FILE_ANALYSIS_MAX_CONCURRENT` (default 2 per processo, commit `5f1c309`;
+executor bounded e UPDATE condizionali contro delete race in `a148853`); batch
+di recupero worker 20 job per ciclo (`recover_pending_analysis_jobs`). Un
+errore Redis sulla blacklist token rifiuta la richiesta autenticata
+(fail-closed, commit `ca1965a`); il logout resta best-effort.
 Il compose limita l'API a 1 CPU/1 GiB/300 pids, RDP 1 CPU/1 GiB/300 pids,
 sensori 0,5 CPU/512 MiB/200 pids, database 0,5 CPU/512 MiB/200 pids, Redis
 0,25 CPU/256 MiB/100 pids, broker 0,5 CPU/512 MiB/200 pids, controller 0,15
@@ -102,16 +107,16 @@ dalla frequenza di backup scelta; RTO del drill minimo: ~6 s.
   503 e `/ops/storage` segnala l'errore senza fermare health/events/ingest.
   Versioning, delete marker, object lock e lifecycle del bucket restano
   responsabilità dell'operatore e non sono rimossi dall'applicazione.
-- Limite noto del packaging condiviso (non modificato in questa sede):
-  `packaging/server/kraken/docker-compose.yml` passa solo
-  `KRAKEN_OBJECT_STORE_BACKEND`, non le variabili
-  `OBJECT_STORE_S3_BUCKET/PREFIX/ENDPOINT/ACCESS_KEY/SECRET_KEY/REGION/USE_SSL`,
-  quindi S3 non è configurabile dal pacchetto senza una modifica coordinata
-  del compose; il servizio RDP confezionato non ha `cap_drop: ALL` (ha solo
-  `no-new-privileges`). Il compose di sviluppo passa tutte le variabili S3.
-  Richiesta precisa, diff YAML e test per l'integratore sono in
-  `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md` (SK-14); l'owner packaging non è
-  ancora stato applicato.
+- Packaging condiviso (non modificato da questa corsia): il diff
+  dell'integratore su `feat/packaging-ci` (`0333aa0` aggiunge le 7 env
+  `KRAKEN_OBJECT_STORE_S3_*` → `OBJECT_STORE_S3_*` e RDP `cap_drop: ALL` con
+  `cap_add` allowlist; `28a92a9` aggiunge test di contratto) è stato rivisto e
+  il mapping coincide con `app/core/config.py`. Restano da verificare E2E sul
+  pacchetto ricostruito: round-trip S3 reale, login completo Xorg/XFCE,
+  clean install/upgrade/uninstall. Handoff preciso in
+  `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`; SK-14 resta aperto finché
+  l'integratore non completa queste prove. Il compose di sviluppo passa già
+  tutte le variabili S3.
 
 ## Broker o decoy compromesso
 

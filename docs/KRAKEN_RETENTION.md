@@ -57,9 +57,12 @@ errore in un'area non ferma le altre e resta nel report e nelle metriche:
      non referenziati da nessun `analysis_jobs.storage_path` e più vecchi di
      `FILE_ANALYSIS_UPLOAD_STALE_HOURS` vengono cancellati con verifica. Ogni
      cancellazione riuscita scrive audit `retention.analysis_orphan.delete` e
-     incrementa `kraken_retention_deleted_total{reason="orphan"}`; un errore di
-     listing o delete resta in `errors`, audit `retention.error` e viene
-     ritentato al ciclo successivo. Chiavi legacy o non API non sono toccate;
+     incrementa `kraken_retention_deleted_total{reason="orphan"}`; un delete
+     non verificato mantiene l'oggetto e produce `storage_delete_unverified`,
+     audit `retention.error` e incremento `kraken_retention_errors_total`; un
+     listing fallito produce `object_list_unavailable:*`, audit
+     `retention.error` e non abortisce la fase quota; tutto viene ritentato al
+     ciclo successivo. Chiavi legacy o non API non sono toccate;
 4. **Upload parziali**: solo backend `local`; rimuove i file `upload-*` più
    vecchi di `FILE_ANALYSIS_UPLOAD_STALE_HOURS`. Con backend S3 il file
    temporaneo `upload-*` viene rimosso subito dopo il trasferimento riuscito
@@ -126,11 +129,14 @@ Le label usano solo insiemi chiusi di valori.
   `FILE_ANALYSIS_MAX_BYTES` (default 64 MiB): il limite body generico di 64 KiB
   resta per le altre API, mentre per l'upload il middleware consente
   `FILE_ANALYSIS_MAX_BYTES + MAX_BODY_SIZE` e il proxy nginx di sviluppo ha un
-  location dedicato da 65m (commit `7b62874`); l'upload è rate-limited a
+  location dedicato da 65m (commit `7b62874`); il parsing multipart avviene
+  nell'endpoint dopo auth e rate limit (commit `0454115`) e nginx ha
+  `proxy_request_buffering off`; l'upload è rate-limited a
   `RATE_LIMIT_DEFAULT` (default 60/minuto per IP client) e l'analisi
   concorrente è limitata a `FILE_ANALYSIS_MAX_CONCURRENT` (default 2 per
-  processo, commit `5f1c309`). La quota resta applicata dal ciclo retention
-  orario, non è un controllo di ammissione in tempo reale.
+  processo, commit `5f1c309`; executor bounded e update condizionali in
+  `a148853`). La quota resta applicata dal ciclo retention orario, non è un
+  controllo di ammissione in tempo reale.
 - I file `upload-*` interrotti sono quelli lasciati da un crash; un upload
   ancora attivo può essere un file recente e non viene toccato. Con S3 il file
   temporaneo locale viene eliminato dopo upload riuscito e su errore/
@@ -166,11 +172,21 @@ endpoint `/ops/storage` (401 senza auth, 200 per viewer), `expires_at` su job e
 report. `tests/unit/test_file_analysis.py::test_s3_upload_cleans_local_temp_file`
 verifica la rimozione del file temporaneo dopo upload S3;
 `tests/unit/test_ops_upload_cleanup.py` verifica la cancellazione di
-compensazione quando il commit/audit del job fallisce;
-`tests/unit/test_upload_cleanup.py` verifica la rimozione del file temporaneo
-su cancellazione; `tests/unit/test_upload_limits.py` verifica upload oltre il
-limite body generico, limite massimo, limite JSON invariato, rate limit 429 e
-limite nginx; `tests/unit/test_analysis_concurrency.py` verifica il massimo di
-2 analisi concorrenti; `test_retention_k2.py` copre la riconciliazione degli
+compensazione quando il commit/audit del job fallisce e che un delete non
+verificato mantiene job/oggetto e nessun audit di successo;
+`tests/unit/test_upload_cleanup.py` (5 test) verifica la rimozione del file
+temporaneo su successo, errore storage, cancellazione e oltre limite;
+`tests/unit/test_upload_limits.py` (11 test) verifica upload 64 MiB esatto e
+oltre, limite JSON invariato, 60 richieste + 61ª a 429, viewer 403 senza
+consumo body, raw ASGI oversized, `Content-Length` malformato, OpenAPI
+multipart e `proxy_request_buffering off`;
+`tests/unit/test_analysis_concurrency.py` (4 test) verifica il massimo di 2
+analisi concorrenti, rilascio su errore, timeout con executor bounded e terzo
+job in attesa; `test_analysis_race.py` verifica il delete admin durante
+l'analisi; `test_retention_k2.py` (18 test) copre la riconciliazione degli
 oggetti orfani locali e S3 con grazia, chiavi non API e job referenziati
-preservati.
+preservati, delete S3 non verificato mantenuto con audit/metrica, listing
+failure visibile senza abortire la quota, paginazione/filtro `list_objects`,
+ciclo completo orfano con metrica `reason="orphan"` e audit. Il rerun MinIO
+post-fix `0454115`/`a148853` è exit 0 (upload, delete verificato, retention,
+failure isolation, cleanup pulito, stack 24→24).

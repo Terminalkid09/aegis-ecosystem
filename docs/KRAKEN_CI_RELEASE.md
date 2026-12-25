@@ -16,18 +16,19 @@ Lo script locale esegue gli stessi job del workflow proposto:
 | Python compileall | `python -m compileall -q app honeypot scripts activation` | pass |
 | Sintassi JS/CJS | `node --check app/static/js/*.js scripts/*.cjs` | pass |
 | Secret scan | `python scripts/secret_scan.py` (183 file tracciati, esclusi test/docs/.env.example) | pass, 0 finding |
-| Unit test | `pytest tests/unit -q --no-cov` | pass (276 passed, 2 skipped, 50,76 s; 6 test di regressione audit e 9 test follow-up aggiunti) |
-| Integration test | `pytest tests/integration -q --no-cov` | pass (55 passed) |
+| Unit test | `pytest tests/unit -q --no-cov` | pass (301 passed, 2 skipped, 53,97 s; +25 test di regressione in questo passaggio: upload limiti/cleanup, concorrenza/timeout, race delete, Redis fail-closed, boundary path, retention orfani) |
+| Integration test | `pytest tests/integration -q --no-cov` | pass (55 passed, 16,39 s) |
 | Migrazioni | test unit su SQLite (`test_migrations.py`, `test_sensor_telemetry_k3.py`) + prova reale Postgres 0001→0009→0008→0009 (`scripts/k2_real_integration.py`) | pass |
 | Compose config | `docker compose --env-file .env.example -f docker-compose.yml config -q` con env dummy (POSTGRES/REDIS/GRAFANA password, SECRET_KEY, INTERNAL_API_KEY, SANDBOX_BROKER_TOKEN) | pass |
 | Dependency audit | `python -m pip_audit -r requirements.txt --progress-spinner off` | **fail: 1 finding aperto** (vedi §2; riverificato 2026-12-25: invariato) |
 | SBOM | `python scripts/generate_sbom.py build/kraken-sbom.json` (CycloneDX 1.5) | pass, 33 componenti |
 | Backup/restore | `python scripts/k6_backup_restore_drill.py` (Postgres 16 reale, GPG) | pass (vedi `docs/KRAKEN_BACKUP_RESTORE.md`) |
 | Browser smoke | `python scripts/k5_browser_smoke.py` (Edge headless + Playwright, Postgres/Redis reali) | pass, 10 check (vedi `docs/KRAKEN_REAL_INTEGRATION.md`) |
-| S3/MinIO reale | `python scripts/k2_s3_real_integration.py` (MinIO isolato) | pass (upload/delete/retention/failure isolation) |
+| S3/MinIO reale | `python scripts/k2_s3_real_integration.py` (MinIO isolato) | pass (rerun post-fix 2026-12-25 exit 0: upload 172 B, delete verificato, retention job+oggetto, MinIO fermo upload 503 in 6,225 s e health/ingest 200/201, `shared_stack` 24→24, cleanup pulito; immagine MinIO rimossa) |
 | RDP live | `python scripts/k3_rdp_live_probe.py` (xrdp ricostruito + FreeRDP3 + API) | pass (rerun audit: 5 eventi RDP in DB/API, `credential_success=true` persistito, password assenti, `images_removed=true`, cleanup pulito) |
-| Benchmark | `python scripts/benchmark_kraken.py` | pass, tier T0/T1 (vedi `docs/KRAKEN_BENCHMARK.md`) |
-| Contratti packaging (read-only) | `sh -n` su 8 script Kraken + parse YAML compose packaging + `pytest scripts/tests/test_server_packaging.py` | pass (8 script ok, YAML 9 servizi valido, 17 test condivisi pass); gap S3 env/cap_drop RDP in `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`, packaging non modificato |
+| Benchmark | `python scripts/benchmark_kraken.py` | pass, rerun post-fix `f1da2eb`: idle p95 8,25 ms/RSS 139,30 MB; steady 39,90 rps 0 errori p95 148,11 ms; burst 120 richieste 0 errori; recovery 19,90 rps 0 errori p95 113,28 ms; 4/4 analisi sequenziali + 4/4 upload concorrenti (limit 2, wall 0,285 s, 0 errori); cleanup pulito, `shared_stack` 24→24 |
+| Nginx sintassi | `docker run --rm nginx:1.27-alpine nginx -t` con cert dummy e `proxy_request_buffering off` | pass (container disposable rimosso) |
+| Contratti packaging (read-only) | `sh -n` su 8 script Kraken + parse YAML compose packaging + `pytest scripts/tests/test_server_packaging.py` | pass (8 script ok, YAML 9 servizi valido, 17 test condivisi pass); diff integratore `feat/packaging-ci` (`0333aa0` S3 env e RDP `cap_drop: ALL`, `28a92a9` test) rivisto: mapping coincide con `config.py`, restano da verificare E2E pacchetto/S3 reale, login completo Xorg/XFCE e clean install/upgrade/uninstall; handoff in `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`, file condivisi non modificati da questa corsia; SK-14 aperto |
 
 `SKIP_PIP_AUDIT=1 bash scripts/ci_check.sh` esegue tutto tranne l'audit
 dipendenze; non maschera il finding: la CI di release deve fallire finché il
@@ -47,7 +48,8 @@ Kraken, con allowlist per marker dummy/test; stampa solo file:riga:regola.
 ## Finding aperto dipendenze
 
 `pip_audit -r requirements.txt --progress-spinner off` (pip-audit 2.10.1, run
-2026-12-25, exit 1; riverificato dopo i fix: stesso finding; advisory GitHub
+2026-12-25, exit 1; riverificato dopo i fix `0454115`..`00cc4e8`: exit 1,
+stesso finding; advisory GitHub
 consultata il 2026-12-25: `Affected versions <= 13.0.0`, `Patched versions
 None`, severità moderate 5.7 (Local/High complexity), CWE-190; `pip index`
 LATEST 13.0.0 e JSON PyPI 13.1.0 HTTP 404):
@@ -165,5 +167,11 @@ semplice qui sopra.
   del packaging non applica la modifica e non esegue i test su host pulito).
 - Fix Kraken-owned di questo passaggio: `7b62874` (limiti body/rate upload),
   `5f1c309` (limite concorrenza analisi), `26cf138` (cleanup upload su
-  cancellazione e oggetti orfani local/S3). Non chiudono i gate esterni;
-  Kraken resta non GA-ready.
+  cancellazione e oggetti orfani local/S3), `0454115` (multipart dopo auth e
+  rate limit, body limit e nginx streaming), `a148853` (executor bounded e
+  update condizionali delete race), `ca1965a` (Redis fail-closed), `00cc4e8`
+  (boundary path locali), `98d956d` (test cleanup/orfani), `f1da2eb`
+  (benchmark upload concorrenti). Test mirati 89 passed; suite 301 passed/2
+  skipped e integration 55 passed; secret scan 183 file 0 finding;
+  `nginx -t` disposable OK; `pip_audit` resta exit 1 solo Pillow 13.0.0.
+  Non chiudono i gate esterni; Kraken resta non GA-ready.

@@ -231,7 +231,13 @@ Analysis upload limits: `POST /api/v1/ops/analysis-jobs` accepts files up to
 64 MiB (body limit aligned between API middleware and the dev nginx upload
 location), is rate-limited at 60 requests/minute per client IP, and runs at
 most `FILE_ANALYSIS_MAX_CONCURRENT` (default 2) concurrent analyses per
-process. The storage quota remains enforced by the hourly retention cycle.
+process. The multipart form is parsed only after authentication and the rate
+limiter (`0454115`), nginx streams uploads with `proxy_request_buffering off`,
+and the worker uses a bounded `ThreadPoolExecutor` so timed-out analyses
+cannot exceed the limit (`a148853`). Conditional updates keep an admin delete
+authoritative during analysis; Redis token-blacklist errors fail closed
+(`ca1965a`); local storage paths reject out-of-root and cross-drive refs
+(`00cc4e8`). The storage quota remains enforced by the hourly retention cycle.
 
 ## Sensor telemetry (K3)
 
@@ -284,7 +290,11 @@ Kraken non è GA-ready: restano aperti i gate elencati in
 `docs/KRAKEN_CLAIM_MATRIX.md` (suite/clean install/join, VM/K3b/K4b/CAPE,
 E2E suite/SSO/screen reader, K8s/HA, audit Pillow 13.0.0, packaging condiviso
 e review indipendente). S3/MinIO e RDP live sono verificati; il run RDP è
-stato rieseguito dopo il fix `credential_success`.
+stato rieseguito dopo il fix `credential_success`. Il diff integratore su
+`feat/packaging-ci` (`0333aa0`/`28a92a9`) è stato rivisto: mapping S3 e
+allowlist RDP coincidono con il codice, ma la verifica E2E sul pacchetto
+ricostruito resta da completare (handoff in
+`docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`).
 
 ## Sandbox
 
@@ -316,7 +326,7 @@ this permission.
 ## Testing
 
 ```bash
-# Unit tests: 276 passed, 2 skipped (2026-12-25)
+# Unit tests: 301 passed, 2 skipped (2026-12-25)
 pytest tests/unit -q --no-cov
 
 # Integration tests: 55 passed (2026-12-25), separate process

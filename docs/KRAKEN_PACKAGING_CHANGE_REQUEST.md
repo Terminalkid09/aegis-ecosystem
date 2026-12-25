@@ -1,10 +1,11 @@
 # Kraken 5.0 — richiesta di modifica per il packaging condiviso (SK-14)
 
-Data: 2026-12-25. Branch: `feat/kraken`. Stato: **richiesta aperta, in attesa
-dell'owner del packaging**. Nessun file condiviso è stato modificato in questo
-branch. I fix Kraken-owned `7b62874`, `5f1c309` e `26cf138` sono locali e
-verificati; il packaging resta fuori dal perimetro fino all'assegnazione
-dell'ownership.
+Data: 2026-12-25. Branch: `feat/kraken`. Stato: **richiesta aperta; diff
+dell'integratore disponibile su `feat/packaging-ci` e rivisto, manca la
+verifica E2E sul pacchetto ricostruito**. Nessun file condiviso è stato
+modificato da questa corsia. I fix Kraken-owned `7b62874`, `5f1c309`,
+`26cf138`, `0454115`, `a148853`, `ca1965a`, `00cc4e8` sono locali e verificati;
+il packaging resta di ownership dell'integratore.
 
 ## File condivisi interessati
 
@@ -107,3 +108,62 @@ Non lasciare il servizio senza `cap_drop: ALL`.
 - Clean install/upgrade/uninstall e RDP live verificati su target disposable.
 - Aggiornare `docs/SECURITY_REVIEW_KRAKEN_5.0.md` SK-14 e
   `docs/KRAKEN_CLAIM_MATRIX.md`; solo allora SK-14 può passare a chiuso.
+
+## Review del diff integratore (`feat/packaging-ci`)
+
+Revisione read-only del diff disponibile, senza modificare il branch né file
+condivisi:
+
+- `0333aa0` (`fix(packaging): pass Kraken S3 env and drop RDP capabilities`):
+  aggiunge in `packaging/server/kraken/docker-compose.yml` esattamente le 7 env
+  `OBJECT_STORE_S3_*` con mapping `${KRAKEN_OBJECT_STORE_S3_*}` e default
+  coerenti, i default in `kraken-env.sh` (6 vuoti/neutri + `USE_SSL=true`) e la
+  documentazione in `packaging/server/kraken/README.md`; per il servizio RDP
+  aggiunge `cap_drop: ALL` e `cap_add: CHOWN, DAC_OVERRIDE, FOWNER, KILL,
+  SETGID, SETUID`.
+- `28a92a9` (`test(packaging): add static and functional lane contracts`):
+  aggiunge `scripts/tests/test_packaging_ci_contracts.py` con controlli statici
+  sul mapping env/README/RDP e altri contratti di packaging.
+- Esito review: il mapping coincide con i nomi e i default letti da
+  `services/kraken/app/core/config.py` (sotto); l'allowlist RDP è quella
+  richiesta. Prove riportate dall'integratore: container RDP con allowlist
+  resta up, `xrdp` ascolta, `xrdp-sesman` avvia, `xrdp-sesrun` crea sessione.
+- **Non verificato / da completare**: login completo Xorg/XFCE con il commit
+  (l'immagine locale non aveva Xorg ed è stata usata senza ricostruzione dal
+  commit); round-trip S3 reale sul pacchetto; clean
+  install/upgrade/uninstall; esecuzione dei nuovi test sul branch/merge.
+
+## Handoff per l'integratore (nomi letti dal codice Kraken)
+
+Nomi effettivamente letti da `app/core/config.py` (Pydantic settings,
+`OBJECT_STORE_BACKEND=s3` richiede `OBJECT_STORE_S3_BUCKET`, altrimenti
+`validate_secrets` rifiuta l'avvio):
+
+| Variabile pacchetto (Compose) | Variabile app (container) | Default |
+|---|---|---|
+| `KRAKEN_OBJECT_STORE_S3_BUCKET` | `OBJECT_STORE_S3_BUCKET` | `""` (obbligatoria con backend `s3`) |
+| `KRAKEN_OBJECT_STORE_S3_PREFIX` | `OBJECT_STORE_S3_PREFIX` | `kraken-samples` |
+| `KRAKEN_OBJECT_STORE_S3_ENDPOINT` | `OBJECT_STORE_S3_ENDPOINT` | `""` |
+| `KRAKEN_OBJECT_STORE_S3_ACCESS_KEY` | `OBJECT_STORE_S3_ACCESS_KEY` | `""` |
+| `KRAKEN_OBJECT_STORE_S3_SECRET_KEY` | `OBJECT_STORE_S3_SECRET_KEY` | `""` (segreto, non loggare) |
+| `KRAKEN_OBJECT_STORE_S3_REGION` | `OBJECT_STORE_S3_REGION` | `""` |
+| `KRAKEN_OBJECT_STORE_S3_USE_SSL` | `OBJECT_STORE_S3_USE_SSL` | `true` (bool) |
+
+Azioni richieste all'integratore per chiudere SK-14:
+
+1. Eseguire `docker compose --env-file <env-test> -f
+   packaging/server/kraken/docker-compose.yml config -q` con valori S3
+   fittizi e verificare che il container `aegis-kraken` riceva tutte le 7
+   variabili `OBJECT_STORE_S3_*` (valori fittizi, nessun segreto reale).
+2. Su target Linux disposable con package/immagine ricostruiti dallo stesso
+   commit, con backend `local` e poi `s3` verso MinIO disposable: clean
+   install, upload/analisi/delete verificato/retention, `GET /ops/storage`
+   con `backend=s3` e `used_bytes` coerente, oggetto assente dopo delete.
+3. Eseguire il login RDP completo con FreeRDP3 e sessione Xorg/XFCE sul
+   container RDP del pacchetto (non solo `xrdp-sesman`/`xrdp-sesrun`),
+   verificando eventi in DB/API e assenza password.
+4. Eseguire upgrade e uninstall/rollback sul target pulito e allegare esiti;
+   eseguire `pytest scripts/tests/test_packaging_ci_contracts.py
+   scripts/tests/test_server_packaging.py -q --no-cov`.
+5. Solo con queste prove verdi aggiornare SK-14 e la matrice claim; fino ad
+   allora SK-14 resta aperto e Kraken non è GA-ready.
