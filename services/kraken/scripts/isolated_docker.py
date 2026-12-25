@@ -10,6 +10,7 @@ import secrets
 import socket
 import subprocess
 import time
+import urllib.request
 from dataclasses import dataclass, field
 
 
@@ -122,6 +123,40 @@ class IsolatedEnv:
                 return name, port
             time.sleep(0.5)
         raise RuntimeError(f"redis container did not become ready: {name}")
+
+    def start_minio(self, *, user: str = "kraken_minio", password: str = "kraken_minio_pass",
+                    image: str = "elestio/minio:latest") -> tuple[str, int]:
+        """Start an isolated MinIO (S3-compatible) instance on a loopback port."""
+        if not image_exists(image):
+            raise RuntimeError(
+                f"local image not available: {image} (docker pull {image})"
+            )
+        name = f"{self.prefix}-{self.token}-minio"
+        volume = f"{self.prefix}-{self.token}-miniodata"
+        port = free_port()
+        docker("volume", "create", *self.label_args(), volume)
+        self.volumes.append(volume)
+        docker(
+            "run", "-d", "--name", name, *self.label_args(),
+            "--network", self.network,
+            "-p", f"127.0.0.1:{port}:9000",
+            "-e", f"MINIO_ROOT_USER={user}",
+            "-e", f"MINIO_ROOT_PASSWORD={password}",
+            "-v", f"{volume}:/data",
+            image, "server", "/data",
+        )
+        self.containers.append(name)
+        deadline = time.time() + 60
+        url = f"http://127.0.0.1:{port}/minio/health/ready"
+        while time.time() < deadline:
+            try:
+                with urllib.request.urlopen(url, timeout=2) as resp:
+                    if resp.status == 200:
+                        return name, port
+            except Exception:
+                pass
+            time.sleep(0.5)
+        raise RuntimeError(f"minio container did not become ready: {name}")
 
     def cleanup(self) -> None:
         for name in self.containers:

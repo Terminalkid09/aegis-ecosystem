@@ -1,10 +1,11 @@
 # Kraken 5.0 — prove reali di integrazione, browser e pulizia Docker
 
-Data: 2026-12-25. Branch `feat/kraken`. Tutte le prove usano solo immagini
-locali (`postgres:16-alpine`, `redis:7-alpine`), un nome progetto con token
-casuale (`kraken-k2it-*`, `kraken-k6drill-*`, `kraken-bench-*`,
-`kraken-k5ui-*`), rete/volume/container etichettati `kraken.test=<token>`,
-porte host solo `127.0.0.1` effimere. Lo stack condiviso (`aegis-w3`,
+Data: 2026-12-25. Branch `feat/kraken`. Tutte le prove usano immagini Docker
+locali o scaricate per la prova (`postgres:16-alpine`, `redis:7-alpine`,
+`elestio/minio:latest`), un nome progetto con token casuale (`kraken-k2it-*`,
+`kraken-k6drill-*`, `kraken-bench-*`, `kraken-k5ui-*`, `kraken-s3it-*`),
+rete/volume/container etichettati `kraken.test=<token>`, porte host solo
+`127.0.0.1` effimere. Lo stack condiviso (`aegis-w3`,
 `aegis-gate`, UI/Brain/Kraken attivi) è solo elencato prima/dopo per provare
 che non è cambiato. Ogni script rimuove solo le proprie risorse e verifica
 che non restino container, volumi o reti etichettati.
@@ -32,10 +33,45 @@ Evidenza (run finale, exit 0):
 - pulizia: `leftovers` vuoto; stack condiviso 20 container prima e 20 dopo
   (`unchanged=true`).
 
-Limite residuo: MinIO/S3 reale non è stato provato. `docker pull
-minio/minio:latest` risponde `pull access denied` e non esistono immagini
-S3-compatibili locali; l'object store S3 resta coperto da test con client
-finto e contratto documentato in `docs/KRAKEN_RETENTION.md`.
+Limite residuo di questa prova: MinIO/S3 reale non è coperto qui; la prova
+dedicata è nella sezione 1b. Lo stack condiviso di questa esecuzione era di 20
+container prima e 20 dopo; esecuzioni successive hanno rilevato 26 container
+attivi prima/dopo (invariati, non toccati).
+
+## 1b. K2 S3/MinIO reale con MinIO isolato e failure isolation
+
+Comando: `python scripts/k2_s3_real_integration.py`.
+Prerequisito: `docker pull elestio/minio:latest` (immagine community Docker Hub
+con binary MinIO `RELEASE.2025-09-07T16-13-09Z`, digest immagine
+`sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd`).
+Le immagini ufficiali `minio/minio` e `quay.io/minio/minio` non sono
+scaricabili in questo ambiente (repository non trovata/401); `elestio/minio`
+è usata solo come dipendenza di test isolata.
+
+Evidenza (exit 0):
+
+- risorse create: rete `kraken-s3it-627f291f-net`, container
+  `kraken-s3it-627f291f-pg` (porta 32461), `-redis` (32464), `-minio` (32466);
+- migrazioni Alembic 0001→0009 su PostgreSQL 16 reale, API uvicorn avviata in
+  3,43 s;
+- upload `calculator.cpp` (172 byte, SHA-256
+  `17dc5b7789b76ea08921cf23f01ab5ec6bda1268b37943abd5fadf87699cbebe`) con
+  `OBJECT_STORE_BACKEND=s3`: oggetto creato in MinIO con chiave
+  `kraken-samples/<job>/<sha>`; l'analisi lo scarica da MinIO, completa con
+  `file_type=source_cpp`, `status=complete`,
+  `verdict=no_indicators_in_declared_checks`; `GET /api/v1/ops/storage`
+  riporta `backend=s3`, `used_bytes=172`, nessun errore;
+- DELETE verificato via API: `verified=true`, oggetto assente in MinIO
+  (`HeadObject` 404), job `deleted`, 1 audit `analysis_job.delete`;
+- retention su S3 reale: job fresco conservato, job con `created_at` a 120
+  giorni rimosso (job + oggetto) con `deleted_objects=1`, `deleted_bytes=172`,
+  oggetto assente e 1 audit `retention.analysis_job.delete`;
+- failure isolation con MinIO fermato: upload risponde 503
+  `Object storage unavailable` in 6,29 s; `GET /api/v1/ops/storage` risponde
+  200 con `used_bytes=null` ed errore S3 in 6,24 s; health 200, campaigns 200,
+  lista job 200, lettura job 200, ingest evento 201, lista eventi 200;
+- pulizia: `leftovers` vuoto; stack condiviso 26 container prima e 26 dopo
+  (`unchanged=true`).
 
 ## 2. K6 backup/restore drill cifrato su PostgreSQL reale
 
@@ -103,10 +139,13 @@ e richiedono lo stack suite, che non va modificato in questa sede.
 
 ## 5. Stato Docker e risorse rimosse
 
-- Immagini usate: solo `postgres:16-alpine`, `redis:7-alpine` (già locali).
-- Risorse create e rimosse per ogni script: container, volume dati Postgres,
-  rete dedicata, directory temporanea locale.
+- Immagini usate: `postgres:16-alpine`, `redis:7-alpine` (locali) e
+  `elestio/minio:latest` (scaricata per la prova S3; rimossa a fine lavoro,
+  quindi per rieseguire lo script serve `docker pull elestio/minio:latest`).
+- Risorse create e rimosse per ogni script: container, volumi dati Postgres e
+  MinIO, rete dedicata, directory temporanea locale.
 - Verifica finale: `docker ps -a`, `docker network ls`, `docker volume ls`
   filtrati per `label=kraken.test` e per prefissi `kraken-k2it`,
-  `kraken-k6drill`, `kraken-bench`, `kraken-k5ui` non mostrano residui.
+  `kraken-k6drill`, `kraken-bench`, `kraken-k5ui`, `kraken-s3it` non
+  mostrano residui.
 - Non sono stati fermati, riavviati o alterati container dello stack attivo.

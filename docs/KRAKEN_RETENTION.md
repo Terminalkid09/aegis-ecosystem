@@ -106,11 +106,12 @@ Le label usano solo insiemi chiusi di valori.
   eventuali `upload-*` in corso); con S3 include gli oggetti sotto il prefix.
 - I file `upload-*` interrotti sono quelli lasciati da un crash; un upload
   ancora attivo può essere un file recente e non viene toccato.
-- I test usano SQLite temporaneo; non c'è una prova su PostgreSQL/Redis reali
-  né una prova browser della UI in questa fase (Chrome non presente
-  nell'ambiente).
-- Il test S3 usa un client finto (`_FakeS3Client`): non è una prova contro un
-  bucket S3/MinIO reale.
+- I test unitari usano SQLite temporaneo e un client S3 finto
+  (`_FakeS3Client`). Le prove reali separate sono in
+  `docs/KRAKEN_REAL_INTEGRATION.md`: PostgreSQL/Redis reali (K2/K3), MinIO
+  reale con upload/delete/retention/failure isolation (sezione 1b) e browser
+  Edge standalone (sezione 4). Restano non provati: versioning/object lock,
+  quota S3 su milioni di oggetti, storage grande ed evidenza fisica SSD/CoW.
 - La retention non ruota `audit_logs` (nessuna policy in K2).
 
 ## Test
