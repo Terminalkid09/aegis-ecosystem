@@ -30,6 +30,7 @@ test.describe('UI-E2 SOC states: loading, empty, error, stale and permission bou
     await openPage(page, 'sentinel')
     await expect(page.getByTestId('sentinel-verdicts')).toContainText('No automatic verdicts yet.')
     await expect(page.getByTestId('sentinel-proposals')).toContainText('No draft proposals.')
+    await expect(page.getByTestId('sentinel-provider-note')).toContainText('Provider health, freshness, timeout, rate limit and fallback are not reported — contract pending.')
     await expect(page.getByText('Loading provider status')).toHaveCount(0)
   })
 

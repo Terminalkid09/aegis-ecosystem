@@ -29,7 +29,8 @@ try {
   const page = await context.newPage();
   const pageErrors = [];
   const responses = [];
-  page.on('pageerror', (err) => pageErrors.push(String(err)));
+  const watchErrors = (target) => target.on('pageerror', (err) => pageErrors.push(String(err)));
+  watchErrors(page);
   page.on('response', (res) => {
     if (res.url().includes('/api/')) responses.push(`${res.status()} ${new URL(res.url()).pathname}`);
   });
@@ -41,6 +42,13 @@ try {
     await page.locator('form').getByRole('button', { name: 'Sign In' }).click();
   }
   await page.locator('[aria-controls^="alert-detail-"]').first().waitFor({ state: 'visible', timeout: 15000 });
+
+  // Second tab stays on Settings so the Telegram outage/retry path is real too.
+  const settingsPage = await context.newPage();
+  watchErrors(settingsPage);
+  await settingsPage.goto(`${baseUrl}/#settings`);
+  await settingsPage.getByTestId('settings-nav').getByRole('tab', { name: 'Notifications' }).click();
+  await settingsPage.getByTestId('telegram-token-status').waitFor({ state: 'visible', timeout: 15000 });
 
   docker('stop', container);
   stopped = true;
@@ -66,6 +74,34 @@ try {
     throw new Error(`unexpected error state text: ${errorText}`);
   }
 
+  // Telegram settings must show an error + Retry during the same outage.
+  await settingsPage.evaluate(() => { window.location.hash = '#dashboard'; });
+  await settingsPage.evaluate(() => { window.location.hash = '#settings'; });
+  await settingsPage.getByTestId('settings-nav').getByRole('tab', { name: 'Notifications' }).click();
+  await settingsPage.getByTestId('telegram-load-error').waitFor({ state: 'visible', timeout: 25000 });
+  const telegramError = await settingsPage.getByTestId('telegram-load-error').innerText();
+  if (!/Telegram configuration could not be loaded/i.test(telegramError)) {
+    throw new Error(`unexpected Telegram error text: ${telegramError}`);
+  }
+
+  // A fresh page while Brain is down must show a retryable session error,
+  // not silently fall back to the login form or call remember-me.
+  const probeContext = await browser.newContext({
+    baseURL: baseUrl,
+    storageState: existsSync('e2e/.auth/state.json') ? 'e2e/.auth/state.json' : undefined,
+  });
+  const probePage = await probeContext.newPage();
+  watchErrors(probePage);
+  await probePage.goto(`${baseUrl}/`);
+  await probePage.getByTestId('session-probe-error').waitFor({ state: 'visible', timeout: 15000 });
+  const probeText = await probePage.getByTestId('session-probe-error').innerText();
+  if (!/Session could not be verified/i.test(probeText) || !/Retry session check/i.test(probeText)) {
+    throw new Error(`unexpected session error text: ${probeText}`);
+  }
+  if (await probePage.getByTestId('login-email').count()) {
+    throw new Error('login form was shown for a transient session-check failure');
+  }
+
   docker('start', container);
   stopped = false;
   for (let i = 0; i < 40; i += 1) {
@@ -76,8 +112,13 @@ try {
   }
   await page.getByRole('button', { name: 'Retry' }).click();
   await page.locator('[aria-controls^="alert-detail-"]').first().waitFor({ state: 'visible', timeout: 15000 });
+  await settingsPage.getByTestId('telegram-retry').click();
+  await settingsPage.getByTestId('telegram-token-status').waitFor({ state: 'visible', timeout: 15000 });
+  await probePage.getByRole('button', { name: 'Retry session check' }).click();
+  await probePage.locator('#nav-dashboard').waitFor({ state: 'visible', timeout: 15000 });
   if (pageErrors.length) throw new Error(`page errors: ${pageErrors.join(' | ')}`);
-  console.log('OUTAGE_E2E_PASS: error state visible during outage, Retry recovers after Brain restart');
+  console.log('OUTAGE_E2E_PASS: Alerts, Telegram and /auth/me session check show retryable errors during a real 502 outage and recover after Brain restart');
+  await probeContext.close();
   await context.close();
 } catch (err) {
   failure = err;

@@ -289,22 +289,80 @@ function AppShell() {
   }, [liveStats?.current_critical_alerts])
 
   // Hydrate the session on app start. The session lives in an HttpOnly cookie,
-  // so the only source of truth is /auth/me.
+  // so the only source of truth is /auth/me. A transient failure (429 limit,
+  // 5xx or network outage) is NOT proof of logout: show an explicit retry
+  // state and keep authChecked false so remember-me does not fire a second
+  // noisy 401. Only 401/403 means the cookie session is really absent.
   const probed = useRef(false)
-  useEffect(() => {
-    if (probed.current) return
-    probed.current = true
+  const [sessionProbing, setSessionProbing] = useState(true)
+  const [sessionProbeError, setSessionProbeError] = useState<string | null>(null)
+  const probeSession = useCallback(() => {
+    setSessionProbing(true)
+    setSessionProbeError(null)
     authAPI.me()
-      .then(r => login('cookie-session', r.data))
-      .catch(() => {
-        // Never keep (or show) a stale persisted identity when the cookie
-        // session cannot be re-verified. logout() also marks authChecked.
-        useAppStore.getState().logout()
+      .then(r => {
+        login('cookie-session', r.data)
+        setSessionProbing(false)
+      })
+      .catch((error: unknown) => {
+        const status = (error as { response?: { status?: number } })?.response?.status
+        if (status === 401 || status === 403) {
+          useAppStore.getState().logout()
+        } else {
+          setSessionProbeError(
+            status === 429
+              ? 'Session check is rate-limited (HTTP 429). The backend is busy; retry in a minute.'
+              : status
+                ? `Session could not be verified (HTTP ${status}). The backend may be unreachable.`
+                : 'Session could not be verified. The backend may be unreachable.',
+          )
+        }
+        setSessionProbing(false)
       })
   }, [login])
 
+  useEffect(() => {
+    if (probed.current) return
+    probed.current = true
+    probeSession()
+  }, [probeSession])
+
   useLiveStats()
   useAlertNotifications()
+
+  if (sessionProbing && !user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <PageLoader />
+      </div>
+    )
+  }
+
+  if (sessionProbeError && !user) {
+    return (
+      <div role="alert" data-testid="session-probe-error" className="flex min-h-screen items-center justify-center p-6">
+        <div className="card max-w-md space-y-4 p-6 text-center">
+          <h1 className="text-lg font-semibold text-foreground">Session check failed</h1>
+          <p className="text-sm text-muted-foreground">{sessionProbeError}</p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <button type="button" onClick={probeSession} className="btn btn-primary">
+              Retry session check
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSessionProbeError(null)
+                useAppStore.getState().logout()
+              }}
+              className="btn btn-ghost"
+            >
+              Sign in instead
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   if (!authChecked) {
     return (

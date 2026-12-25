@@ -20,6 +20,7 @@ type Agent = {
   revoked?: boolean
   quality?: string
   provenance?: string
+  last_event?: string
   capabilities?: { sensor_mode?: string; device_cert_sha256?: string }
 }
 
@@ -240,6 +241,9 @@ export default function AgentsList() {
                   <div className="text-xs text-muted-foreground min-w-[160px]">
                     <p title={formatTimestampFull(a.last_seen)}>
                       last seen: {a.last_seen ? timeAgo(a.last_seen) : 'never reported'}
+                    </p>
+                    <p title={a.last_event ? formatTimestampFull(a.last_event) : 'Last event timestamp is not reported by the agent API (contract pending)'}>
+                      last event: {a.last_event ? timeAgo(a.last_event) : 'not reported by API'}
                     </p>
                     <p className="font-mono text-[10px]">
                       {a.agent_id.slice(0, 8)}… · sensor_mode: {a.capabilities?.sensor_mode || 'unknown'}

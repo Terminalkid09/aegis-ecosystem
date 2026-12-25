@@ -4,7 +4,7 @@ import { AlertTriangle, CheckCircle2, Trash2, RefreshCw, ChevronDown, ChevronUp,
 import { alertsAPI } from '@/services/api'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { EmptyState, ErrorState, LoadingState, PermissionDeniedState } from '@/components/common/PageState'
-import { analystDisposition, correlationInfo, evidenceQuality, formatTimestampFull, remediationOutcome, sensorHealth } from '@/lib/alertQuality'
+import { analystDisposition, correlationInfo, evidenceQuality, formatTimestampFull, rawEvidenceInfo, recommendationInfo, remediationOutcome, sensorHealth, timestampSeparationInfo } from '@/lib/alertQuality'
 import { hasAnyPerm } from '@/lib/permissions'
 import { cn, severityBadge, timeAgo } from '@/lib/utils'
 import { useAppStore } from '@/store/appStore'
@@ -244,7 +244,7 @@ export default function AlertsTable() {
         ? Math.round(data.triage_muted_seconds / 86400)
         : 0
       const killed = data?.process_killed
-      const parts = ['Marked resolved.']
+      const parts = ['Marked resolved. Triage state only — remediation is not verified.']
       if (days > 0) parts.push(`Similar alerts muted ~${days} days on this host.`)
       if (killed) parts.push('Kill command queued to the agent.')
       else if (data?.pid) parts.push('No kill (needs respond permission or event type).')
@@ -598,12 +598,15 @@ export default function AlertsTable() {
                         ['Severity (impact)', alert.severity],
                         ['Confidence (certainty)', alertRuleInfo(alert).confidence],
                         ['Analyst disposition', analystDisposition(alert)],
+                        ['Recommendation (API)', recommendationInfo(alert)],
                         ['Remediation (verified)', remediationOutcome(alert)],
                         ['Correlation / dedup', correlationInfo(alert)],
                         ['MITRE Tactic', `${alert.mitre_tactic_id ?? ''} ${alert.mitre_tactic_name ?? ''}`.trim() || 'Not collected'],
                         ['MITRE Technique', `${alert.mitre_technique_id ?? ''} ${alert.mitre_technique_name ?? ''}`.trim() || 'Not collected'],
                         ['Timestamp (local + ISO)', formatTimestampFull(alert.timestamp)],
-                        ['Status', alert.is_resolved ? 'Resolved' : 'Unresolved'],
+                        ['Event / received timestamp', timestampSeparationInfo(alert)],
+                        ['Raw evidence link / hash', rawEvidenceInfo(alert)],
+                        ['Triage status', alert.is_resolved ? 'Resolved (triage only)' : 'Unresolved'],
                       ].map(([k, v]) => (
                         <div key={String(k)}>
                           <p className="text-[hsl(var(--muted-foreground))] uppercase tracking-wider mb-0.5">{k}</p>
@@ -631,7 +634,7 @@ export default function AlertsTable() {
                       if (!rows.length) return null
                       return (
                         <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]">
-                          <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Evidence</p>
+                          <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Evidence (observations)</p>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                             {rows.map(([k, v]) => (
                               <div key={k} className="bg-[hsl(var(--background))] rounded p-2">
@@ -644,7 +647,7 @@ export default function AlertsTable() {
                       )
                     })()}
                     <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]">
-                      <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Description</p>
+                      <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Rule inference (description)</p>
                       <p className="text-foreground text-xs">{alertDisplayDescription(alert)}</p>
                     </div>
                   </div>

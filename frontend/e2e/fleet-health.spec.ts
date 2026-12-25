@@ -55,7 +55,22 @@ test.describe('UI-E4 fleet sensor state', () => {
     await expect(sensor).toContainText('degraded — polling fallback')
     await expect(row).toContainText('sensor_mode: fallback')
     await expect(row).toContainText('last seen:')
+    await expect(row).toContainText('last event: not reported by API')
     await expect(row).not.toContainText('sensor: collecting (fallback)')
+
+    await beat('none')
+    await page.reload()
+    await openPage(page, 'agents')
+    await page.getByRole('textbox', { name: 'Search fleet' }).fill(host)
+    await expect(page.getByTestId(`agent-sensor-${enrolled.agent_id}`)).toContainText('not collecting', { timeout: 15000 })
+    await expect(page.locator('ul[aria-label="Fleet nodes"] li').first()).toContainText('sensor_mode: none')
+
+    await beat('etw')
+    await page.reload()
+    await openPage(page, 'agents')
+    await page.getByRole('textbox', { name: 'Search fleet' }).fill(host)
+    await expect(page.getByTestId(`agent-sensor-${enrolled.agent_id}`)).toContainText('collecting (etw)', { timeout: 15000 })
+    await expect(page.locator('ul[aria-label="Fleet nodes"] li').first()).toContainText('sensor_mode: etw')
 
     await beat('ebpf')
     await page.reload()

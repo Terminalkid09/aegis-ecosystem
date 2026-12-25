@@ -103,7 +103,11 @@ export function RuleListSection({
             <span>Provider: {targetLabel(selected)}</span>
             <span>Scope: {selected.scope} · TTL {selected.ttl_s}s · expires {selected.expires_at ? new Date(selected.expires_at).toLocaleString() : 'not applied'}</span>
             <span>Match: {matchSummary(selected) || 'selector only'}</span>
+            <span>Approved by: {selected.approved_by || 'not recorded'}</span>
+            <span>Applied at: {selected.applied_at ? new Date(selected.applied_at).toLocaleString() : 'not applied'}</span>
+            <span>Updated: {selected.updated_at ? new Date(selected.updated_at).toLocaleString() : 'not recorded'}</span>
           </div>
+          <p className="text-[11px] text-muted-foreground">Audit: actor, approval, apply and rollback events are recorded by Brain and visible in Audit log.</p>
           {selected.last_error && <p role="alert" className="text-xs severity-text-critical">Last error: {selected.last_error}</p>}
           {selected.incident_id && (
             <p className="text-[11px] text-muted-foreground">

@@ -447,10 +447,10 @@ function TelegramSection() {
   if (!cfg) {
     return (
       <div className="space-y-3">
-        <div role="alert" className="rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-sm text-red-300">
+        <div role="alert" data-testid="telegram-load-error" className="rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-sm text-red-300">
           {loadError || 'Telegram configuration unavailable: backend unreachable.'}
         </div>
-        <button onClick={load} className="btn btn-ghost btn-sm">
+        <button onClick={load} data-testid="telegram-retry" className="btn btn-ghost btn-sm">
           <RefreshCw size={13} aria-hidden="true" /> Retry
         </button>
       </div>

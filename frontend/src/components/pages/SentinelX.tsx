@@ -67,6 +67,9 @@ export default function SentinelX() {
     p => ['proposed', 'approved', 'delivering'].includes(p.state),
   ).length
   const providerEntries = Object.entries(sxProviders)
+  const osintAbuse = result?.sources?.abuseipdb
+  const osintShodan = result?.sources?.shodan
+  const osintVirusTotal = result?.sources?.virustotal
 
   const { data: history = [], isLoading: historyLoading, isError: historyError } = useQuery({
     queryKey: ['osint-history'],
@@ -158,6 +161,9 @@ export default function SentinelX() {
             </div>
           ))}
           <p className="text-[10px] text-[hsl(var(--muted-foreground))]">Cached reports and seeded reputation work even without live API keys.</p>
+          <p data-testid="sentinel-provider-note" className="text-[10px] text-[hsl(var(--muted-foreground))]">
+            The API reports configured yes/no only. Provider health, freshness, timeout, rate limit and fallback are not reported — contract pending.
+          </p>
         </div>
 
         <div className="card p-5 space-y-3">
@@ -247,6 +253,7 @@ export default function SentinelX() {
                   <span>scope: {p.scope}</span>
                   <span>TTL: {p.ttl_s}s</span>
                 </div>
+                {p.last_error && <p role="alert" className="text-[10px] text-red-400">Last error: {p.last_error}</p>}
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] text-[hsl(var(--muted-foreground))] truncate" title={p.reason}>{p.ticket_ref || p.reason}</span>
                   <button
@@ -377,25 +384,33 @@ export default function SentinelX() {
                       <ShieldAlert size={16}/> AbuseIPDB Reputation
                     </h4>
                     <span className="text-[10px] uppercase font-bold text-[hsl(var(--muted-foreground))] bg-[hsl(var(--secondary))] px-2 py-1 rounded">
-                      Conf: {result.sources?.abuseipdb?.abuseConfidenceScore ?? '—'}%
+                      {osintAbuse ? `Conf: ${osintAbuse.abuseConfidenceScore ?? '—'}%` : 'Not queried'}
                     </span>
                   </div>
-                  <div className="text-center py-6">
-                    <div className="text-6xl font-black text-foreground mb-2">
-                      {result.sources?.abuseipdb?.abuseConfidenceScore || 0}<span className="text-2xl text-[hsl(var(--muted-foreground))]">%</span>
-                    </div>
-                    <p className="text-[10px] text-[hsl(var(--muted-foreground))] uppercase font-bold tracking-[0.2em]">Malicious Confidence Score</p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-4 mt-6 pt-4 border-t border-[hsl(var(--border))]">
-                    <div className="bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
-                      <div className="text-[9px] font-bold text-[hsl(var(--muted-foreground))] uppercase mb-1">Country</div>
-                      <div className="text-sm font-bold text-foreground flex items-center gap-1.5"><MapPin size={12}/> {result.sources?.shodan?.country || 'N/A'}</div>
-                    </div>
-                    <div className="bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
-                      <div className="text-[9px] font-bold text-[hsl(var(--muted-foreground))] uppercase mb-1">Total Reports</div>
-                      <div className="text-sm font-bold text-foreground">{result.sources?.abuseipdb?.totalReports || 0}</div>
-                    </div>
-                  </div>
+                  {!osintAbuse ? (
+                    <p data-testid="osint-abuseipdb-unavailable" className="text-xs text-amber-300 bg-amber-500/5 border border-amber-500/20 rounded-lg p-4">
+                      No data — provider not configured or request failed. This is not a clean verdict.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="text-center py-6">
+                        <div className="text-6xl font-black text-foreground mb-2">
+                          {osintAbuse.abuseConfidenceScore ?? 0}<span className="text-2xl text-[hsl(var(--muted-foreground))]">%</span>
+                        </div>
+                        <p className="text-[10px] text-[hsl(var(--muted-foreground))] uppercase font-bold tracking-[0.2em]">Malicious Confidence Score</p>
+                      </div>
+                      <div className="grid grid-cols-2 gap-4 mt-6 pt-4 border-t border-[hsl(var(--border))]">
+                        <div className="bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
+                          <div className="text-[9px] font-bold text-[hsl(var(--muted-foreground))] uppercase mb-1">Country</div>
+                          <div className="text-sm font-bold text-foreground flex items-center gap-1.5"><MapPin size={12}/> {osintShodan?.country || 'N/A'}</div>
+                        </div>
+                        <div className="bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
+                          <div className="text-[9px] font-bold text-[hsl(var(--muted-foreground))] uppercase mb-1">Total Reports</div>
+                          <div className="text-sm font-bold text-foreground">{osintAbuse.totalReports ?? 0}</div>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {/* Shodan Card */}
@@ -404,27 +419,35 @@ export default function SentinelX() {
                     <h4 className="font-bold text-cyan-400 flex items-center gap-2 uppercase text-xs tracking-widest">
                       <Globe size={16}/> Shodan Intelligence
                     </h4>
-                    <span className="text-[10px] uppercase font-bold text-[hsl(var(--muted-foreground))] bg-[hsl(var(--secondary))] px-2 py-1 rounded">Indexed via API</span>
+                    <span className="text-[10px] uppercase font-bold text-[hsl(var(--muted-foreground))] bg-[hsl(var(--secondary))] px-2 py-1 rounded">
+                      {osintShodan ? 'Indexed via API' : 'Not queried'}
+                    </span>
                   </div>
-                  <div className="space-y-4">
-                    <div className="flex justify-between items-center bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
-                      <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase">ISP / Org</span>
-                      <span className="text-sm font-bold text-foreground">{result.sources?.shodan?.isp || 'Unknown'}</span>
-                    </div>
-                    <div className="flex justify-between items-center bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
-                      <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase">OS</span>
-                      <span className="text-sm font-bold text-foreground">{result.sources?.shodan?.os || 'Unknown'}</span>
-                    </div>
-                    <div className="flex justify-between items-center bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
-                      <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase shrink-0">Open Ports</span>
-                      <div className="flex gap-1 flex-wrap justify-end pl-4">
-                        {(result.sources?.shodan?.ports || []).map((p: any) => (
-                          <span key={p} className="px-2 py-0.5 bg-cyan-500/10 text-cyan-400 rounded text-[10px] font-mono font-bold border border-cyan-500/20">{p}</span>
-                        ))}
-                        {!(result.sources?.shodan?.ports?.length) && <span className="text-xs text-[hsl(var(--muted-foreground))] italic">None detected</span>}
+                  {!osintShodan ? (
+                    <p data-testid="osint-shodan-unavailable" className="text-xs text-amber-300 bg-amber-500/5 border border-amber-500/20 rounded-lg p-4">
+                      No data — provider not configured or request failed. Not a clean verdict.
+                    </p>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="flex justify-between items-center bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
+                        <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase">ISP / Org</span>
+                        <span className="text-sm font-bold text-foreground">{osintShodan.isp || 'Not reported'}</span>
+                      </div>
+                      <div className="flex justify-between items-center bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
+                        <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase">OS</span>
+                        <span className="text-sm font-bold text-foreground">{osintShodan.os || 'Not reported'}</span>
+                      </div>
+                      <div className="flex justify-between items-center bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
+                        <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase shrink-0">Open Ports</span>
+                        <div className="flex gap-1 flex-wrap justify-end pl-4">
+                          {(osintShodan.ports || []).map((p: any) => (
+                            <span key={p} className="px-2 py-0.5 bg-cyan-500/10 text-cyan-400 rounded text-[10px] font-mono font-bold border border-cyan-500/20">{p}</span>
+                          ))}
+                          {!(osintShodan.ports?.length) && <span className="text-xs text-[hsl(var(--muted-foreground))] italic">No ports reported</span>}
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  )}
                 </div>
 
                 {/* VirusTotal Card */}
@@ -433,46 +456,52 @@ export default function SentinelX() {
                     <h4 className="font-bold text-emerald-400 flex items-center gap-2 uppercase text-xs tracking-widest">
                       <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg> VirusTotal Analysis
                     </h4>
-                    <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded ${result.sources?.virustotal?.malicious ? 'bg-red-500/10 text-red-400 border border-red-500/20' : 'bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))]'}`}>
-                      {result.sources?.virustotal ? 'Scanned' : 'No API key'}
+                    <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded ${osintVirusTotal?.malicious ? 'bg-red-500/10 text-red-400 border border-red-500/20' : 'bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))]'}`}>
+                      {osintVirusTotal ? 'Scanned' : 'Not queried'}
                     </span>
                   </div>
-                  
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                    <div className="text-center p-4 rounded-xl bg-red-500/5 border border-red-500/20">
-                      <div className="text-3xl font-black text-red-400 mb-1">{result.sources?.virustotal?.malicious || 0}</div>
-                      <div className="text-[10px] font-bold text-red-400/80 uppercase tracking-widest">Malicious</div>
-                    </div>
-                    <div className="text-center p-4 rounded-xl bg-orange-500/5 border border-orange-500/20">
-                      <div className="text-3xl font-black text-orange-400 mb-1">{result.sources?.virustotal?.suspicious || 0}</div>
-                      <div className="text-[10px] font-bold text-orange-400/80 uppercase tracking-widest">Suspicious</div>
-                    </div>
-                    <div className="text-center p-4 rounded-xl bg-emerald-500/5 border border-emerald-500/20">
-                      <div className="text-3xl font-black text-emerald-400 mb-1">{result.sources?.virustotal?.harmless || 0}</div>
-                      <div className="text-[10px] font-bold text-emerald-400/80 uppercase tracking-widest">Harmless</div>
-                    </div>
-                    <div className="text-center p-4 rounded-xl bg-[hsl(var(--secondary))] border border-[hsl(var(--border))]">
-                      <div className="text-3xl font-black text-foreground mb-1">{result.sources?.virustotal?.undetected || 0}</div>
-                      <div className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Undetected</div>
-                    </div>
-                  </div>
-                  
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 pt-4 border-t border-[hsl(var(--border))]">
-                    {result.sources?.virustotal?.reputation !== undefined && (
-                      <div className="flex justify-between items-center bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
-                        <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase">Reputation</span>
-                        <span className={`text-sm font-bold ${result.sources.virustotal.reputation >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                          {result.sources.virustotal.reputation}
-                        </span>
+                  {!osintVirusTotal ? (
+                    <p data-testid="osint-virustotal-unavailable" className="text-xs text-amber-300 bg-amber-500/5 border border-amber-500/20 rounded-lg p-4">
+                      No data — provider not configured or request failed. This is not a clean verdict.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                        <div className="text-center p-4 rounded-xl bg-red-500/5 border border-red-500/20">
+                          <div className="text-3xl font-black text-red-400 mb-1">{osintVirusTotal.malicious || 0}</div>
+                          <div className="text-[10px] font-bold text-red-400/80 uppercase tracking-widest">Malicious</div>
+                        </div>
+                        <div className="text-center p-4 rounded-xl bg-orange-500/5 border border-orange-500/20">
+                          <div className="text-3xl font-black text-orange-400 mb-1">{osintVirusTotal.suspicious || 0}</div>
+                          <div className="text-[10px] font-bold text-orange-400/80 uppercase tracking-widest">Suspicious</div>
+                        </div>
+                        <div className="text-center p-4 rounded-xl bg-emerald-500/5 border border-emerald-500/20">
+                          <div className="text-3xl font-black text-emerald-400 mb-1">{osintVirusTotal.harmless || 0}</div>
+                          <div className="text-[10px] font-bold text-emerald-400/80 uppercase tracking-widest">Harmless</div>
+                        </div>
+                        <div className="text-center p-4 rounded-xl bg-[hsl(var(--secondary))] border border-[hsl(var(--border))]">
+                          <div className="text-3xl font-black text-foreground mb-1">{osintVirusTotal.undetected || 0}</div>
+                          <div className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Undetected</div>
+                        </div>
                       </div>
-                    )}
-                    {result.sources?.virustotal?.as_owner && (
-                      <div className="flex justify-between items-center bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
-                        <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase">AS Owner</span>
-                        <span className="text-sm font-bold text-foreground truncate ml-4" title={result.sources.virustotal.as_owner}>{result.sources.virustotal.as_owner}</span>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 pt-4 border-t border-[hsl(var(--border))]">
+                        {osintVirusTotal.reputation !== undefined && (
+                          <div className="flex justify-between items-center bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
+                            <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase">Reputation</span>
+                            <span className={`text-sm font-bold ${osintVirusTotal.reputation >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                              {osintVirusTotal.reputation}
+                            </span>
+                          </div>
+                        )}
+                        {osintVirusTotal.as_owner && (
+                          <div className="flex justify-between items-center bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))]">
+                            <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase">AS Owner</span>
+                            <span className="text-sm font-bold text-foreground truncate ml-4" title={osintVirusTotal.as_owner}>{osintVirusTotal.as_owner}</span>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    </>
+                  )}
                 </div>
               </div>
             </div>

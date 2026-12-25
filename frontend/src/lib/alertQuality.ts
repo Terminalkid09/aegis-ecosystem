@@ -114,6 +114,40 @@ export function remediationOutcome(alert: any): string {
   return 'Not verified — no remediation outcome in API'
 }
 
+export function recommendationInfo(alert: any): string {
+  const value =
+    alert?.recommendation ??
+    alert?.recommended_action ??
+    alert?.remediation?.recommendation
+  if (typeof value === 'string' && value.trim()) return value
+  return 'Not provided — contract pending (no recommendation field in API)'
+}
+
+export function rawEvidenceInfo(alert: any): string {
+  const value =
+    alert?.raw_event_url ??
+    alert?.raw_evidence_url ??
+    alert?.evidence_url ??
+    alert?.raw_event_id ??
+    alert?.evidence?.raw_link ??
+    alert?.evidence?.raw_event_id
+  if (value !== undefined && value !== null && String(value).trim() !== '') {
+    return String(value)
+  }
+  return 'Not linked — contract pending (no raw event link/hash in AlertResponse)'
+}
+
+export function timestampSeparationInfo(alert: any): string {
+  const eventTs = alert?.event_timestamp ?? alert?.event_time ?? alert?.occurred_at
+  const receivedTs = alert?.received_timestamp ?? alert?.received_at ?? alert?.ingested_at
+  if (eventTs && receivedTs) {
+    return `Event: ${formatTimestampFull(eventTs)} · Received: ${formatTimestampFull(receivedTs)}`
+  }
+  if (eventTs) return `Event: ${formatTimestampFull(eventTs)} · Received not in API (contract pending)`
+  if (receivedTs) return `Received: ${formatTimestampFull(receivedTs)} · Event not in API (contract pending)`
+  return 'Not separated in API (one timestamp only) — contract pending'
+}
+
 export function correlationInfo(alert: any): string {
   const value =
     alert?.correlation_id ??
