@@ -1,5 +1,7 @@
 #!/bin/bash
-# Kraken backup script — PostgreSQL + configuration, encrypted with GPG.
+# Kraken backup script — PostgreSQL + configuration + sample/object storage,
+# encrypted with GPG (AES256). The passphrase stays in a separate 0400 file
+# outside BACKUP_DIR; it is never written into the backup bundle.
 set -euo pipefail
 umask 077
 
@@ -9,6 +11,7 @@ RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-30}"
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 BACKUP_FILE="${BACKUP_DIR}/kraken_backup_${TIMESTAMP}.sql.gz.gpg"
 CONFIG_BACKUP="${BACKUP_DIR}/kraken_config_${TIMESTAMP}.tar.gz.gpg"
+STORAGE_BACKUP="${BACKUP_DIR}/kraken_storage_${TIMESTAMP}.tar.gz.gpg"
 
 : "${BACKUP_PASSPHRASE_FILE:?BACKUP_PASSPHRASE_FILE must point to a 0400 passphrase file}"
 if [ ! -r "$BACKUP_PASSPHRASE_FILE" ]; then
@@ -17,32 +20,49 @@ if [ ! -r "$BACKUP_PASSPHRASE_FILE" ]; then
 fi
 
 DB_HOST="${DB_HOST:-localhost}"
+DB_PORT="${DB_PORT:-5432}"
 DB_USER="${DB_USER:-kraken}"
 DB_NAME="${DB_NAME:-krakendb}"
 DB_PASSWORD="${DB_PASSWORD:-${POSTGRES_PASSWORD:-}}"
 : "${DB_PASSWORD:?DB_PASSWORD or POSTGRES_PASSWORD must be set}"
+# Optional container mode: run pg_dump inside a running PostgreSQL container
+# when the host has no PostgreSQL client tools installed.
+BACKUP_DB_CONTAINER="${BACKUP_DB_CONTAINER:-}"
 
-GPG_CMD=(gpg --batch --yes --quiet --symmetric --cipher-algo AES256 \
-    --passphrase-file "$BACKUP_PASSPHRASE_FILE")
+GPG_CMD=(gpg --batch --yes --quiet --pinentry-mode loopback --symmetric \
+    --cipher-algo AES256 --passphrase-file "$BACKUP_PASSPHRASE_FILE")
+# MSYS/Git Bash: native Windows paths (C:/...) must become POSIX paths for tar.
+to_tar_path() {
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -u "$1"
+    else
+        printf '%s' "$1"
+    fi
+}
 
 mkdir -p "$BACKUP_DIR"
 DB_TMP=$(mktemp "${BACKUP_DIR}/.db.XXXXXX")
 CONFIG_TMP=$(mktemp "${BACKUP_DIR}/.config.XXXXXX")
+STORAGE_TMP=$(mktemp "${BACKUP_DIR}/.storage.XXXXXX")
 cleanup() {
-    rm -f "$DB_TMP" "$CONFIG_TMP"
+    rm -f "$DB_TMP" "$CONFIG_TMP" "$STORAGE_TMP"
 }
 trap cleanup EXIT
+
+run_db_dump() {
+    if [ -n "$BACKUP_DB_CONTAINER" ]; then
+        docker exec -e PGPASSWORD="$DB_PASSWORD" "$BACKUP_DB_CONTAINER" \
+            pg_dump -U "$DB_USER" -d "$DB_NAME" --no-owner --no-acl
+    else
+        PGPASSWORD="$DB_PASSWORD" pg_dump -h "$DB_HOST" -p "$DB_PORT" \
+            -U "$DB_USER" -d "$DB_NAME" --no-owner --no-acl
+    fi
+}
 
 echo "=== Kraken Backup: $(date) ==="
 
 echo "Backing up PostgreSQL database..."
-PGPASSWORD="$DB_PASSWORD" pg_dump \
-    -h "$DB_HOST" \
-    -U "$DB_USER" \
-    -d "$DB_NAME" \
-    --no-owner \
-    --no-acl \
-    | gzip > "$DB_TMP"
+run_db_dump | gzip > "$DB_TMP"
 "${GPG_CMD[@]}" --output "$BACKUP_FILE" "$DB_TMP"
 sha256sum "$BACKUP_FILE" > "${BACKUP_FILE}.sha256"
 echo "Database backup: $BACKUP_FILE ($(du -h "$BACKUP_FILE" | cut -f1))"
@@ -58,13 +78,40 @@ if [ "${#CONFIG_PATHS[@]}" -eq 0 ]; then
     echo "FATAL: no configuration paths found under $APP_DIR" >&2
     exit 1
 fi
-tar czf "$CONFIG_TMP" -C "$APP_DIR" "${CONFIG_PATHS[@]}"
+tar czf "$(to_tar_path "$CONFIG_TMP")" -C "$(to_tar_path "$APP_DIR")" "${CONFIG_PATHS[@]}"
 "${GPG_CMD[@]}" --output "$CONFIG_BACKUP" "$CONFIG_TMP"
 sha256sum "$CONFIG_BACKUP" > "${CONFIG_BACKUP}.sha256"
 echo "Config backup: $CONFIG_BACKUP"
 
+# Sample/object storage configured outside APP_DIR (for example a mounted
+# volume). Paths already under APP_DIR/data are inside the config archive.
+APP_DIR_REAL=$(cd "$APP_DIR" 2>/dev/null && pwd || echo "$APP_DIR")
+STORAGE_ARGS=()
+STORAGE_COUNT=0
+for path in "${FILE_ANALYSIS_STORAGE_DIR:-}" "${MALWARE_DIR:-}"; do
+    [ -n "$path" ] && [ -d "$path" ] || continue
+    PATH_REAL=$(cd "$path" && pwd)
+    case "$PATH_REAL" in
+        "$APP_DIR_REAL/data"|"$APP_DIR_REAL/data/"*) continue ;;
+    esac
+    parent=$(dirname "$PATH_REAL")
+    base=$(basename "$PATH_REAL")
+    STORAGE_ARGS+=(-C "$(to_tar_path "$parent")" "--transform=s,^${base},storage/${base}," "$base")
+    STORAGE_COUNT=$((STORAGE_COUNT + 1))
+done
+if [ "$STORAGE_COUNT" -gt 0 ]; then
+    echo "Backing up sample/object storage outside APP_DIR/data ($STORAGE_COUNT paths)..."
+    tar czf "$(to_tar_path "$STORAGE_TMP")" "${STORAGE_ARGS[@]}"
+    "${GPG_CMD[@]}" --output "$STORAGE_BACKUP" "$STORAGE_TMP"
+    sha256sum "$STORAGE_BACKUP" > "${STORAGE_BACKUP}.sha256"
+    echo "Storage backup: $STORAGE_BACKUP"
+else
+    echo "Sample/object storage is inside $APP_DIR/data or not configured; included in config backup."
+fi
+
 find "$BACKUP_DIR" -name "kraken_backup_*.gpg" -mtime +"$RETENTION_DAYS" -delete
 find "$BACKUP_DIR" -name "kraken_config_*.gpg" -mtime +"$RETENTION_DAYS" -delete
+find "$BACKUP_DIR" -name "kraken_storage_*.gpg" -mtime +"$RETENTION_DAYS" -delete
 find "$BACKUP_DIR" -name "kraken_*.gpg.sha256" -mtime +"$RETENTION_DAYS" -delete
 
 echo "=== Backup complete ==="
