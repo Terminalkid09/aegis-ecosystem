@@ -117,8 +117,8 @@ async def _main() -> dict:
         pg_name, pg_port = env_res.start_postgres()
         redis_name, redis_port = env_res.start_redis()
         api_port = free_port()
-        internal_key = "k3-rdp-live-internal-key-32-characters-minimum"
-        secret_key = "k3-rdp-live-secret-key-32-characters-minimum"
+        internal_key = f"k3-rdp-live-{secrets.token_hex(16)}"
+        secret_key = f"k3-rdp-live-{secrets.token_hex(24)}"
         env_res.containers.extend([api_name, rdp_name])
         evidence["resources"] = {
             "network": env_res.network,
