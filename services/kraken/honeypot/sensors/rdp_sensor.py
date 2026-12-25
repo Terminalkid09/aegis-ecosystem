@@ -8,6 +8,7 @@ from loguru import logger
 
 from app.core.config import settings
 from app.core.metrics import record_sensor_connection
+from honeypot import telemetry
 from honeypot.sensors.ssh_sensor import _post_ingest
 
 # Minimal X.224 Connection Confirm advertising an RDP server. It is a banner,
@@ -25,6 +26,7 @@ class RDPSensor:
         ip, port = peer[0], peer[1]
         session_id = str(uuid.uuid4())
         record_sensor_connection("rdp")
+        telemetry.record_connection("rdp")
         logger.info(f"[RDP] {ip}:{port} — session {session_id}")
         try:
             await asyncio.wait_for(reader.read(4096), timeout=5.0)
@@ -52,6 +54,7 @@ class RDPSensor:
 
     async def start(self):
         server = await asyncio.start_server(self.handle, self.host, self.port)
+        telemetry.listener_started("rdp")
         logger.info(f"[RDP Sensor] Listening on {self.host}:{self.port}")
         async with server:
             await server.serve_forever()

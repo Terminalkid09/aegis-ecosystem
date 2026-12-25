@@ -2,6 +2,7 @@ import asyncio
 import uuid
 from loguru import logger
 from app.core.config import settings
+from honeypot import telemetry
 from honeypot.shell import FakeShell
 from honeypot.sensors.ssh_sensor import (
     _post_ingest, _sandbox_create, _sandbox_exec, _sandbox_destroy,
@@ -17,6 +18,7 @@ class TelnetSensor:
         peer = writer.get_extra_info("peername") or ("unknown", 0)
         attacker_ip, attacker_port = peer[0], peer[1]
         session_id = str(uuid.uuid4())
+        telemetry.record_connection("telnet")
         logger.info(f"[Telnet] {attacker_ip}:{attacker_port} — session {session_id}")
 
         username = password = None
@@ -96,6 +98,7 @@ class TelnetSensor:
 
     async def start(self):
         server = await asyncio.start_server(self.handle, self.host, self.port)
+        telemetry.listener_started("telnet")
         logger.info(f"[Telnet Sensor] Listening on {self.host}:{self.port}")
         async with server:
             await server.serve_forever()

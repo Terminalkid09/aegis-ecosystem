@@ -24,7 +24,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.models import (
-    AnalysisJob, AttackEvent, AuditLog, Campaign, LabRun, MalwareSample, SensorNode, Topology,
+    AnalysisJob, AttackEvent, AuditLog, Campaign, LabRun, MalwareSample, SensorNode,
+    SensorTelemetry, Topology,
 )
 from app.services.file_analysis import (
     ENGINE_AEGIS,
@@ -397,6 +398,78 @@ async def create_sensor(payload: SensorCreate, db: AsyncSession = Depends(get_db
     await db.refresh(node)
     # Returned exactly once. The database only contains the hash.
     return {**_node_out(node), "sensor_key": raw_key}
+
+
+@router.get("/sensors/telemetry")
+async def sensor_fleet_telemetry(
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(require_permission("ops:read")),
+):
+    """Latest runner telemetry per sensor node (K3).
+
+    Shows listener state and reason, connections, ingest success/drops, peak
+    ingest latency and last error.  A node that stopped reporting is marked
+    ``stale``; a known sensor missing from the profile (or the report) is
+    listed as ``disabled`` so an off sensor is never silent.
+    """
+    now = datetime.now(timezone.utc)
+    stale_after = int(settings.SENSOR_TELEMETRY_STALE_S)
+    rows = (await db.execute(
+        select(SensorTelemetry).order_by(SensorTelemetry.node_id, SensorTelemetry.sensor)
+    )).scalars().all()
+    nodes: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        node = nodes.get(row.node_id)
+        if node is None:
+            reported = row.reported_at
+            if reported is not None and reported.tzinfo is None:
+                reported = reported.replace(tzinfo=timezone.utc)
+            age = max(0.0, (now - reported).total_seconds()) if reported else None
+            node = {
+                "node_id": row.node_id,
+                "profile": row.profile,
+                "version": row.version,
+                "reported_at": reported.isoformat() if reported else None,
+                "age_seconds": round(age, 1) if age is not None else None,
+                "status": "online" if (age is not None and age <= stale_after) else "stale",
+                "enabled": [],
+                "sensors": [],
+            }
+            nodes[row.node_id] = node
+        if row.enabled:
+            node["enabled"].append(row.sensor)
+        node["sensors"].append({
+            "sensor": row.sensor,
+            "listener_up": bool(row.listener_up),
+            "status": "listening" if row.listener_up else "down",
+            "reason": row.listener_reason,
+            "connections": row.connections,
+            "events_ingested": row.events_ingested,
+            "events_dropped": row.events_dropped,
+            "last_event_at": row.last_event_at.isoformat() if row.last_event_at else None,
+            "last_ingest_at": row.last_ingest_at.isoformat() if row.last_ingest_at else None,
+            "last_error": row.last_error,
+            "ingest_latency_seconds": row.ingest_latency_seconds,
+            "max_ingest_latency_seconds": row.max_ingest_latency_seconds,
+        })
+    for node in nodes.values():
+        reported_sensors = {item["sensor"] for item in node["sensors"]}
+        node["enabled"].sort()
+        for name in ("ssh", "http", "ftp", "telnet", "smb", "rdp"):
+            if name in reported_sensors:
+                continue
+            node["sensors"].append({
+                "sensor": name, "listener_up": False, "status": "disabled",
+                "reason": "not in profile", "connections": 0, "events_ingested": 0,
+                "events_dropped": 0, "last_event_at": None, "last_ingest_at": None,
+                "last_error": None, "ingest_latency_seconds": 0.0,
+                "max_ingest_latency_seconds": 0.0,
+            })
+        node["sensors"].sort(key=lambda item: item["sensor"])
+    return {
+        "stale_after_s": stale_after,
+        "nodes": [nodes[key] for key in sorted(nodes)],
+    }
 
 
 @router.get("/sensors/{node_id}/config")

@@ -115,6 +115,9 @@ class Settings(BaseSettings):
     # and protocol settings; SENSOR_PROTOCOLS is legacy and no longer read by
     # the sensor runner.
     SENSOR_PROFILE: str = "web-api"
+    # K3: runner telemetry heartbeat interval and staleness threshold.
+    SENSOR_HEARTBEAT_INTERVAL_S: int = 30
+    SENSOR_TELEMETRY_STALE_S: int = 90
     SENSOR_BIND_HOST: str = "0.0.0.0"
     SENSOR_PROTOCOLS: str = "ssh,http"
     # FTP passive data channel. The range must also be published by the

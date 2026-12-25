@@ -4,6 +4,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
+import httpx
 from loguru import logger
 from app.core.config import settings
 from app.services.profiles import (
@@ -12,6 +13,8 @@ from app.services.profiles import (
     load_profile,
 )
 from app.services.scenario import build_sensor
+from honeypot import telemetry
+from honeypot.sensors.ssh_sensor import _API_BASE, _api_headers
 
 
 HEALTH_HOST = "127.0.0.1"
@@ -55,6 +58,61 @@ async def _serve_health() -> None:
         await server.serve_forever()
 
 
+async def _supervise_listener(name: str, profile, host: str) -> None:
+    """Run one sensor listener and keep its state/failure visible (K3)."""
+    telemetry.register_sensor(name)
+    try:
+        sensor = build_sensor(profile, name, host=host)
+        await sensor.start()
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        reason = f"{type(exc).__name__}: {exc}"[:200]
+        telemetry.listener_failed(name, reason)
+        logger.error(f"Sensor listener {name} stopped: {reason}")
+
+
+def _telemetry_payload(profile_name: str, enabled: list[str]) -> dict:
+    return {
+        "node_id": os.getenv("SENSOR_NODE_ID", "") or None,
+        "profile": profile_name,
+        "version": settings.APP_VERSION,
+        "enabled": enabled,
+        "sensors": telemetry.snapshot(),
+    }
+
+
+async def _heartbeat_loop(
+    profile_name: str, enabled: list[str], stop_event: asyncio.Event
+) -> None:
+    """Periodically report listener/ingest telemetry to the Kraken API."""
+    raw = os.getenv("SENSOR_HEARTBEAT_INTERVAL_S", str(settings.SENSOR_HEARTBEAT_INTERVAL_S))
+    try:
+        interval = max(1.0, float(raw))
+    except ValueError:
+        interval = float(settings.SENSOR_HEARTBEAT_INTERVAL_S)
+    url = f"{_API_BASE}/sensors/telemetry"
+    headers = _api_headers()
+    async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=5.0)) as client:
+        while not stop_event.is_set():
+            try:
+                resp = await client.post(
+                    url,
+                    json=_telemetry_payload(profile_name, enabled),
+                    headers=headers,
+                )
+                if resp.status_code >= 300:
+                    logger.warning(
+                        f"[Telemetry] API rejected report: HTTP {resp.status_code}"
+                    )
+            except Exception as exc:
+                logger.warning(f"[Telemetry] report failed: {type(exc).__name__}")
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=interval)
+            except asyncio.TimeoutError:
+                pass
+
+
 async def main():
     logger.info("🦑 Kraken Sensors starting up...")
     profile_name = os.getenv("SENSOR_PROFILE", settings.SENSOR_PROFILE)
@@ -78,12 +136,17 @@ async def main():
     # not silence every other protocol. Each task is supervised independently.
     # Only services declared by the profile are built; anything else is refused
     # by build_sensor instead of inheriting an implicit default listener.
+    enabled = list(profile.services)
+    for name in enabled:
+        telemetry.register_sensor(name)
+    stop_event = asyncio.Event()
     sensors = [
-        build_sensor(profile, name, host=bind_host).start()
-        for name in profile.services
+        _supervise_listener(name, profile, bind_host)
+        for name in enabled
     ]
+    heartbeat = _heartbeat_loop(profile.name, enabled, stop_event)
     results = await asyncio.gather(
-        _serve_health(), *sensors, return_exceptions=True
+        _serve_health(), heartbeat, *sensors, return_exceptions=True
     )
     for result in results:
         if isinstance(result, Exception):

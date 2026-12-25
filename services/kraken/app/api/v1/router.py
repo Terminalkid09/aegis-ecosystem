@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import auth, events, export, containers, health, plugins, reports, ops, activation, lab
+from app.api.v1.endpoints import auth, events, export, containers, health, plugins, reports, ops, activation, lab, sensors
 
 tags_metadata = [
     {
@@ -43,6 +43,10 @@ tags_metadata = [
         "name": "Lab",
         "description": "Native multi-host lab topologies: schema v2, templates, loopback listeners, events and evidence export.",
     },
+    {
+        "name": "Sensors",
+        "description": "Sensor runner telemetry (listener state, ingest success/drops, latency) via the internal API key.",
+    },
 ]
 
 api_router = APIRouter(prefix="/api/v1")
@@ -56,3 +60,4 @@ api_router.include_router(reports.router, tags=["Reports"])
 api_router.include_router(ops.router, tags=["Operations"])
 api_router.include_router(activation.router, tags=["Activation"])
 api_router.include_router(lab.router, tags=["Lab"])
+api_router.include_router(sensors.router, tags=["Sensors"])

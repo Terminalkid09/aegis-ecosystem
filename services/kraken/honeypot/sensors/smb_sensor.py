@@ -25,6 +25,7 @@ from loguru import logger
 
 from app.core.config import settings
 from app.core.metrics import record_sensor_connection
+from honeypot import telemetry
 from honeypot.sensors.ssh_sensor import _post_ingest
 
 try:  # pragma: no cover - exercised by the integration test when installed
@@ -197,6 +198,7 @@ class SMBSensor:
 
     def _auth_callback(self, smbServer, connData, domain_name, user_name, host_name):
         record_sensor_connection("smb")
+        telemetry.record_connection("smb")
         ip = connData.get("ClientIP") or "unknown"
         try:
             port = int(connData.get("ClientPort") or 0)
@@ -263,6 +265,7 @@ class SMBSensor:
             f"[SMB Sensor] Listening on {self.host}:{self.port} "
             f"(SMB2, share={settings.SMB_SHARE_NAME})"
         )
+        telemetry.listener_started("smb")
         self.ready.set()
         consumer = asyncio.create_task(self._consume())
         try:
@@ -295,6 +298,7 @@ class SMBSensor:
         ip, port = peer[0], peer[1]
         session_id = str(uuid.uuid4())
         record_sensor_connection("smb")
+        telemetry.record_connection("smb")
         logger.info(f"[SMB] {ip}:{port} — session {session_id}")
 
         decoy = self._ensure_decoy()
@@ -345,6 +349,7 @@ class SMBSensor:
     async def _start_raw(self):
         logger.warning("[SMB Sensor] raw negotiation engine enabled; share interaction disabled")
         server = await asyncio.start_server(self._handle_raw, self.host, self.port)
+        telemetry.listener_started("smb")
         logger.info(f"[SMB Sensor] Listening on {self.host}:{self.port} (raw)")
         self.ready.set()
         async with server:

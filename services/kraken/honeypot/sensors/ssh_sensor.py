@@ -1,11 +1,13 @@
 import asyncio
 import asyncssh
+import time
 import uuid
 import httpx
 import os
 from pathlib import Path
 from loguru import logger
 from app.core.config import settings
+from honeypot import telemetry
 from honeypot.shell import FakeShell
 
 _http_client: httpx.AsyncClient = None
@@ -23,16 +25,34 @@ def _api_headers() -> dict:
     return {"X-Internal-API-Key": settings.INTERNAL_API_KEY}
 
 
-async def _post_ingest(payload: dict):
+async def _post_ingest(payload: dict) -> bool:
+    """POST one sensor event and record the outcome for K3 telemetry.
+
+    A non-2xx response is a drop, not a silent success: it increments the
+    sensor drop counter and keeps the short error label (status code or
+    exception type) for the runner heartbeat.
+    """
+    started = time.monotonic()
+    sensor = str(payload.get("sensor_type") or "unknown")
+    ok = False
+    error = None
     try:
         client = await _get_http_client()
-        await client.post(
+        resp = await client.post(
             f"{_API_BASE}/events/ingest",
             json=payload,
             headers=_api_headers(),
         )
+        ok = 200 <= int(resp.status_code) < 300
+        if not ok:
+            error = f"http_{resp.status_code}"
+            logger.warning(f"Ingest rejected for {sensor}: HTTP {resp.status_code}")
     except Exception as e:
+        error = type(e).__name__
         logger.error(f"Ingest report failed: {e}")
+    latency = max(0.0, time.monotonic() - started)
+    telemetry.record_ingest(sensor, ok, latency, error)
+    return ok
 
 
 async def _sandbox_create(session_id: str) -> dict:
@@ -89,6 +109,7 @@ class KrakenSSHServer(asyncssh.SSHServer):
         peer = conn.get_extra_info("peername") or ("unknown", 0)
         self.ip, self.port = peer[0], peer[1]
         conn._kraken_server = self
+        telemetry.record_connection("ssh")
         logger.info(f"[SSH] Connection from {self.ip}:{self.port} - session {self.session_id}")
 
     def connection_lost(self, exc):
@@ -197,5 +218,6 @@ class SSHSensor:
             server_version="OpenSSH_8.9p1 Ubuntu-3ubuntu0.10",
             process_factory=handle_client,
         )
+        telemetry.listener_started("ssh")
         logger.info(f"[SSH Sensor] Listening on {self.host}:{self.port}")
         await asyncio.Event().wait()

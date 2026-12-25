@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, Float, ForeignKey, Index, JSON
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, Float, ForeignKey, Index, JSON, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.db.session import Base
@@ -182,6 +182,37 @@ class SensorNode(Base):
     last_seen = Column(DateTime(timezone=True), nullable=True)
     revoked_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class SensorTelemetry(Base):
+    """Last telemetry snapshot reported by a sensor runner (K3).
+
+    Free-form health is not stored: only counters, listener state/reason and
+    timestamps needed to show up/down, drops, lag and last error per sensor.
+    """
+    __tablename__ = "sensor_telemetry"
+    __table_args__ = (
+        UniqueConstraint("node_id", "sensor", name="uq_sensor_telemetry_node_sensor"),
+    )
+    __allow_unmapped__ = True
+
+    id = Column(Integer, primary_key=True, index=True)
+    node_id = Column(String(64), nullable=False, default="local", index=True)
+    sensor = Column(String(16), nullable=False, index=True)
+    profile = Column(String(64), nullable=False, default="")
+    version = Column(String(32), nullable=False, default="")
+    enabled = Column(Boolean, nullable=False, default=True)
+    listener_up = Column(Boolean, nullable=False, default=False)
+    listener_reason = Column(String(200), nullable=True)
+    connections = Column(Integer, nullable=False, default=0)
+    events_ingested = Column(Integer, nullable=False, default=0)
+    events_dropped = Column(Integer, nullable=False, default=0)
+    last_event_at = Column(DateTime(timezone=True), nullable=True)
+    last_ingest_at = Column(DateTime(timezone=True), nullable=True)
+    last_error = Column(String(200), nullable=True)
+    ingest_latency_seconds = Column(Float, nullable=False, default=0.0)
+    max_ingest_latency_seconds = Column(Float, nullable=False, default=0.0)
+    reported_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
 
 
 class Topology(Base):

@@ -221,6 +221,23 @@ job and report lists include `expires_at`, and delete responses include
 `verified`. See `docs/KRAKEN_RETENTION.md` for the full policy, limits (SSD/CoW,
 S3 versioning/lifecycle) and tests.
 
+## Sensor telemetry (K3)
+
+The honeypot runner reports listener state/reason, connection counts, ingest
+success/drops, peak ingest POST latency and last error per sensor to
+`POST /api/v1/sensors/telemetry` (internal API key) every
+`SENSOR_HEARTBEAT_INTERVAL_S` (default 30). Telemetry is stored in
+`sensor_telemetry` (migration `0009`) and exposed read-only to `ops:read` at
+`GET /api/v1/ops/sensors/telemetry`, with nodes marked `online` or `stale`
+(`SENSOR_TELEMETRY_STALE_S`, default 90) and sensors missing from the profile
+listed as `disabled`. Prometheus gauges: `kraken_sensor_listener_up`,
+`kraken_sensor_events_ingested`, `kraken_sensor_events_dropped`,
+`kraken_sensor_ingest_latency_seconds`,
+`kraken_sensor_last_event_timestamp_seconds`,
+`kraken_sensor_telemetry_last_report_timestamp_seconds`. See
+`docs/KRAKEN_SENSOR_TELEMETRY.md` for measured fields, tests and open K3 items
+(RDP live, high-interaction timeline, secret redaction).
+
 ## Sandbox
 
 Sandboxes are created by the broker, not by the web process:

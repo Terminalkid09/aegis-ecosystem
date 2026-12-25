@@ -302,3 +302,67 @@ class MetricsMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_wrapper)
+
+# K3: sensor runner telemetry (labels from the closed sensor set only).
+SENSOR_TELEMETRY_LABELS = frozenset({"ssh", "http", "ftp", "telnet", "smb", "rdp"})
+
+sensor_listener_up = Gauge(
+    "kraken_sensor_listener_up",
+    "1 if the sensor listener is reported up, else 0",
+    ["sensor"],
+    registry=registry,
+)
+sensor_events_ingested = Gauge(
+    "kraken_sensor_events_ingested",
+    "Events ingested as reported by the sensor runner",
+    ["sensor"],
+    registry=registry,
+)
+sensor_events_dropped = Gauge(
+    "kraken_sensor_events_dropped",
+    "Events dropped by ingest as reported by the sensor runner",
+    ["sensor"],
+    registry=registry,
+)
+sensor_ingest_latency_seconds = Gauge(
+    "kraken_sensor_ingest_latency_seconds",
+    "Peak ingest POST latency observed by the sensor runner",
+    ["sensor"],
+    registry=registry,
+)
+sensor_last_event_timestamp_seconds = Gauge(
+    "kraken_sensor_last_event_timestamp_seconds",
+    "Unix timestamp of the last connection reported per sensor",
+    ["sensor"],
+    registry=registry,
+)
+sensor_telemetry_last_report_timestamp_seconds = Gauge(
+    "kraken_sensor_telemetry_last_report_timestamp_seconds",
+    "Unix timestamp of the last accepted sensor telemetry report",
+    registry=registry,
+)
+
+
+def set_sensor_telemetry(
+    sensor: str,
+    *,
+    listener_up: bool,
+    ingested: int,
+    dropped: int,
+    last_event_at: Optional[float] = None,
+    max_ingest_latency_seconds: float = 0.0,
+) -> None:
+    if sensor not in SENSOR_TELEMETRY_LABELS:
+        return
+    sensor_listener_up.labels(sensor=sensor).set(1 if listener_up else 0)
+    sensor_events_ingested.labels(sensor=sensor).set(max(0, int(ingested)))
+    sensor_events_dropped.labels(sensor=sensor).set(max(0, int(dropped)))
+    sensor_ingest_latency_seconds.labels(sensor=sensor).set(
+        max(0.0, float(max_ingest_latency_seconds))
+    )
+    if last_event_at is not None:
+        sensor_last_event_timestamp_seconds.labels(sensor=sensor).set(float(last_event_at))
+
+
+def set_sensor_telemetry_report(timestamp: float) -> None:
+    sensor_telemetry_last_report_timestamp_seconds.set(float(timestamp))
