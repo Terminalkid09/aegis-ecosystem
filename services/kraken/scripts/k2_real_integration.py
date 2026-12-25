@@ -29,7 +29,7 @@ import alembic.config  # noqa: E402
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from isolated_docker import IsolatedEnv, docker_available, shared_containers  # noqa: E402
+from isolated_docker import IsolatedEnv, cleanup_evidence, docker_available, shared_containers  # noqa: E402
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
@@ -233,16 +233,12 @@ async def _main() -> dict:
         env.cleanup()
         after_containers = shared_containers()
         leftovers = env.leftovers()
-        evidence["shared_stack"] = {
-            "before": len(before_containers),
-            "after": len(after_containers),
-            "unchanged": before_containers == after_containers,
-        }
-        evidence["cleanup"] = {"leftovers": leftovers, "clean": not any(leftovers.values())}
+        result = cleanup_evidence(env.prefix, before_containers, after_containers, leftovers)
+        evidence["shared_stack"] = result["shared_stack"]
+        evidence["cleanup"] = result["cleanup"]
         import shutil
         shutil.rmtree(tmp_root, ignore_errors=True)
-    assert evidence["shared_stack"]["unchanged"], "shared stack container set changed"
-    assert evidence["cleanup"]["clean"], evidence["cleanup"]["leftovers"]
+    assert evidence["cleanup"]["clean"], evidence["cleanup"]
     evidence["finished_at"] = datetime.now(timezone.utc).isoformat()
     return evidence
 

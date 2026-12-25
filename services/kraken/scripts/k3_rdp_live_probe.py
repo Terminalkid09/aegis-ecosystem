@@ -1,12 +1,12 @@
 """K3 real RDP live probe on isolated Docker resources.
 
 Starts disposable PostgreSQL, Redis and a Kraken API container (current
-worktree mounted read-only over the app image), then a real xrdp decoy with
-the current ``rdp/log_shipper.py`` mounted, and a real FreeRDP client
-(``xfreerdp3`` under Xvfb) on the same dedicated network. The client performs
-one failed and one successful login against the decoy accounts; the shipper
-must deliver connection, authentication-failed and session events into
-Kraken's ingest API.
+worktree mounted read-only over the app image), then a real xrdp decoy built
+from the current ``rdp/Dockerfile`` and ``rdp/log_shipper.py``, and a real
+FreeRDP client (``xfreerdp3`` under Xvfb) on the same dedicated network. The
+client performs one failed and one successful login against the decoy
+accounts; the shipper must deliver connection, authentication-failed and
+session events into Kraken's ingest API.
 
 Prerequisites (free/local):
     docker image inspect aegis-kraken:local
@@ -14,8 +14,8 @@ Prerequisites (free/local):
     network access to Ubuntu archives to build both disposable images
 
 Cleanup removes only resources created by this run (containers, network,
-volumes, client image, temporary files); the shared stack is compared
-before/after.
+volumes, RDP/client images, temporary files). External shared-stack churn is
+recorded before/after but does not fail the probe.
 
 Run from services/kraken:
     python scripts/k3_rdp_live_probe.py
@@ -40,7 +40,7 @@ import alembic.command  # noqa: E402
 import alembic.config  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "scripts"))
-from isolated_docker import IsolatedEnv, docker, docker_available, free_port, image_exists, shared_containers  # noqa: E402
+from isolated_docker import IsolatedEnv, cleanup_evidence, docker, docker_available, free_port, image_exists, shared_containers  # noqa: E402
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
@@ -380,24 +380,26 @@ async def _main() -> dict:
             "real_login_proven": True,
         }
     finally:
+        # Remove containers/volumes/network before images that they use;
+        # otherwise an image can stay behind after a failed run.
+        env_res.cleanup()
         if started_client_image:
             docker("image", "rm", "-f", client_image, check=False, timeout=60)
         if started_rdp_image:
             docker("image", "rm", "-f", rdp_image, check=False, timeout=60)
-        env_res.cleanup()
+        images_removed = (
+            (not started_client_image or not image_exists(client_image))
+            and (not started_rdp_image or not image_exists(rdp_image))
+        )
         after_containers = shared_containers()
         leftovers = env_res.leftovers()
-        evidence["shared_stack"] = {
-            "before": len(before_containers),
-            "after": len(after_containers),
-            "unchanged": before_containers == after_containers,
-            "added_outside": sorted(set(after_containers) - set(before_containers)),
-            "removed_outside": sorted(set(before_containers) - set(after_containers)),
-        }
-        evidence["cleanup"] = {"leftovers": leftovers, "clean": not any(leftovers.values())}
+        result = cleanup_evidence(env_res.prefix, before_containers, after_containers, leftovers)
+        result["cleanup"]["images_removed"] = images_removed
+        result["cleanup"]["clean"] = result["cleanup"]["clean"] and images_removed
+        evidence["shared_stack"] = result["shared_stack"]
+        evidence["cleanup"] = result["cleanup"]
         shutil.rmtree(tmp_root, ignore_errors=True)
-    assert evidence["cleanup"]["clean"], evidence["cleanup"]["leftovers"]
-    assert not any(name.startswith(env_res.prefix) for name in after_containers), after_containers
+    assert evidence["cleanup"]["clean"], evidence["cleanup"]
     evidence["finished_at"] = datetime.now(timezone.utc).isoformat()
     return evidence
 

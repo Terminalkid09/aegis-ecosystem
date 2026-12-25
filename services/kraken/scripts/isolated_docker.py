@@ -48,6 +48,39 @@ def shared_containers() -> list[str]:
     return sorted(name.strip() for name in out if name.strip())
 
 
+def cleanup_evidence(
+    prefix: str,
+    before: list[str],
+    after: list[str],
+    leftovers: dict,
+) -> dict:
+    """Summarize cleanup without failing on unrelated stack changes.
+
+    The shared Docker host can change during a run because of other activity.
+    Only resources owned by this run (its label leftovers or names with the
+    run prefix) make cleanup fail; the external before/after diff is recorded
+    as evidence instead.
+    """
+    own_running = sorted(
+        name for name in after
+        if name == prefix or name.startswith(f"{prefix}-")
+    )
+    return {
+        "shared_stack": {
+            "before": len(before),
+            "after": len(after),
+            "unchanged": before == after,
+            "added_outside": sorted(set(after) - set(before)),
+            "removed_outside": sorted(set(before) - set(after)),
+        },
+        "cleanup": {
+            "leftovers": leftovers,
+            "own_running": own_running,
+            "clean": not any(leftovers.values()) and not own_running,
+        },
+    }
+
+
 @dataclass
 class IsolatedEnv:
     prefix: str = "kraken-it"
