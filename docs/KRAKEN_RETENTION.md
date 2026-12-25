@@ -46,11 +46,16 @@ errore in un'area non ferma le altre e resta nel report e nelle metriche:
    - errore storage o cancellazione non verificata: il job resta, il ciclo
      riporta l'errore, registra audit `retention.error` e incrementa il
      contatore errori; il ciclo successivo riprova;
-   - se l'uso non è leggibile (storage non disponibile) la fase quota viene
-     saltata con errore `usage_unavailable` visibile.
+      - se l'uso non è leggibile (storage non disponibile) la fase quota viene
+   saltata con errore `usage_unavailable` visibile;
+   - se audit o commit DB del job falliscono dopo il salvataggio dell'oggetto,
+     `ops.create_analysis_job` esegue rollback e cancella l'oggetto con
+     cancellazione di compensazione (`4575f97`).
 4. **Upload parziali**: solo backend `local`; rimuove i file `upload-*` più
-   vecchi di `FILE_ANALYSIS_UPLOAD_STALE_HOURS`. Con backend S3 si rimanda alla
-   regola lifecycle del bucket (`AbortIncompleteMultipartUpload`).
+   vecchi di `FILE_ANALYSIS_UPLOAD_STALE_HOURS`. Con backend S3 il file
+   temporaneo `upload-*` viene rimosso subito dopo il trasferimento riuscito
+   (`object_store.store_upload`, commit `69e7edf`); la regola lifecycle del
+   bucket (`AbortIncompleteMultipartUpload`) resta per i multipart interrotti.
 5. **Report**: `prune_reports` rimuove report scaduti, voci con id non sicuro
    non vengono toccate (errore `invalid_report_id`), i file `.json` non
    indicizzati (orfani) vengono rimossi per mtime, l'indice è riscritto in modo
@@ -105,7 +110,10 @@ Le label usano solo insiemi chiusi di valori.
 - La quota file-analysis include la root dello storage locale (quindi anche
   eventuali `upload-*` in corso); con S3 include gli oggetti sotto il prefix.
 - I file `upload-*` interrotti sono quelli lasciati da un crash; un upload
-  ancora attivo può essere un file recente e non viene toccato.
+  ancora attivo può essere un file recente e non viene toccato. Con S3 il file
+  temporaneo locale viene eliminato dopo upload riuscito; se la cancellazione
+  di compensazione dopo un errore DB fallisce, l'oggetto può restare orfano e
+  va rimosso con lifecycle del bucket o intervento operatore.
 - I test unitari usano SQLite temporaneo e un client S3 finto
   (`_FakeS3Client`). Le prove reali separate sono in
   `docs/KRAKEN_REAL_INTEGRATION.md`: PostgreSQL/Redis reali (K2/K3), MinIO
@@ -131,4 +139,7 @@ e metriche/audit, prune report (età, orfani, index corrotto, id non sicuro),
 upload parziali, S3 finto (usage paginato/prefix, delete 404 vs esistente vs
 AccessDenied, job con ref S3), ciclo completo con audit/metriche/storage_status,
 endpoint `/ops/storage` (401 senza auth, 200 per viewer), `expires_at` su job e
-report.
+report. `tests/unit/test_file_analysis.py::test_s3_upload_cleans_local_temp_file`
+verifica la rimozione del file temporaneo dopo upload S3;
+`tests/unit/test_ops_upload_cleanup.py` verifica la cancellazione di
+compensazione quando il commit/audit del job fallisce.

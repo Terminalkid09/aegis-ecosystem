@@ -113,4 +113,15 @@ label `kraken.test=<token>`, porte host solo loopback effimere):
   `shared_stack.unchanged=true` (20 container condivisi prima e dopo in quel
   run, non toccati). Run successivi hanno registrato variazioni esterne dello
   stack condiviso (26 e 22 container) senza modifiche da parte degli script
-  Kraken, che rimuovono solo le proprie risorse etichettate.
+  Kraken, che rimuovono solo le proprie risorse etichettate. Dal commit
+  `3a42220` `cleanup_evidence` registra `added_outside`/`removed_outside` e
+  fallisce solo per risorse proprie (`leftovers`, `own_running`); il probe
+  RDP verifica anche `images_removed`. Le misure sopra restano quelle del
+  commit `4516fd2` e non sono state rieseguite dopo i fix di cleanup.
+- Limiti di concorrenza e risorse: un job di analisi statica è limitato a
+  64 MiB (`FILE_ANALYSIS_MAX_BYTES`) e 30 s (`FILE_ANALYSIS_TIMEOUT_S`); il
+  worker recupera al massimo 20 job per ciclo, mentre l'upload admin può
+  creare task fast-path aggiuntivi (rate limit API default 60/min). Il compose
+  limita l'API a 1 CPU/1 GiB/300 pids; questi limiti non sono stati sottoposti
+  a un benchmark di carico superiore a T1 né a test di esaurimento quota
+  oltre i test retention.

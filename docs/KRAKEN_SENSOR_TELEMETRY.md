@@ -199,7 +199,11 @@ Comandi: `pytest tests/unit/test_k3_residuals.py -q --no-cov`.
 - RDP end-to-end live: verificato il 2026-12-25 con
   `scripts/k3_rdp_live_probe.py` (xrdp ricostruito da `rdp/Dockerfile`,
   FreeRDP3 reale, API/DB isolati): eventi auth failed e session success con
-  IP/username, nessuna password salvata; desktop XFCE non revisionato
+  IP/username, nessuna password salvata; l'esito è persistito in
+  `CredentialAttempt.success` (`False` per AUTHFAIL, `True` per access
+  granted; commit `cc32238`, test `test_rdp_credential_success.py`). Rerun
+  audit: 5 eventi in DB/API, `credential_success=true` verificato dal probe,
+  `images_removed=true`, `leftovers` vuoto; desktop XFCE non revisionato
   visivamente né isolato su VM.
 - Browser/UI: smoke Edge/Playwright con 10 check verdi (inclusi tab da
   tastiera, skip link, Escape/focus, viewer 403); screen reader reale non

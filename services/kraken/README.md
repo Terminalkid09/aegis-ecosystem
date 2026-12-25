@@ -64,7 +64,7 @@ sensor process is needed.
 | FTP | `pyftpdlib` | Real login, PASV, LIST/RETR/STOR/DELE/MKD, decoy filesystem, upload SHA-256. |
 | Telnet | asyncio + sandbox | Ubuntu-style login and interactive shell; same fallback shell as SSH. |
 | SMB | `impacket` | SMB2 share, authentication, list/read/write and NetNTLMv2 capture. Relay/signing attacks are not implemented by design. `KRAKEN_SMB_ENGINE=raw` keeps the old negotiation-only probe. |
-| RDP | `xrdp` + XFCE | Real RDP session with `administrator`, `admin` and `kraken` decoy accounts. `rdp/log_shipper.py` (started by `rdp/entrypoint.sh`) parses real `xrdp-sesman` `AUTHFAIL` and access-granted session logs and posts bounded metadata (never passwords) to Kraken's internal ingest endpoint. Verified live on 2026-12-25 with a rebuilt xrdp image and a real FreeRDP3 client: failed and successful logins were stored and readable through the API. XFCE desktop remains a disposable, isolated-network decoy. |
+| RDP | `xrdp` + XFCE | Real RDP session with `administrator`, `admin` and `kraken` decoy accounts. `rdp/log_shipper.py` (started by `rdp/entrypoint.sh`) parses real `xrdp-sesman` `AUTHFAIL` and access-granted session logs and posts bounded metadata (never passwords) to Kraken's internal ingest endpoint. Verified live on 2026-12-25 with a rebuilt xrdp image and a real FreeRDP3 client: failed and successful logins were stored and readable through the API, with the credential outcome in `CredentialAttempt.success` (`False`/`True`); the audit rerun also confirmed `credential_success=true` in storage. XFCE desktop remains a disposable, isolated-network decoy. |
 
 The SMB and RDP statements are deliberately narrower than “full enterprise
 protocol implementation”: there is no SMB relay and no RDP credential relay.
@@ -207,7 +207,9 @@ one failing area does not stop the others:
   error keeps the job and is retried on the next cycle. Recent queued/running
   jobs are skipped by the quota pass; stale running jobs are archived by age;
 - stale `upload-*` partial files in the local storage root after
-  `FILE_ANALYSIS_UPLOAD_STALE_HOURS` (24); on S3 use a bucket lifecycle rule;
+  `FILE_ANALYSIS_UPLOAD_STALE_HOURS` (24); on S3 the temporary upload file is
+  deleted right after a successful transfer (`store_upload`) and a bucket
+  lifecycle rule covers interrupted multipart uploads;
 - report files and `index.json` entries after `REPORT_RETENTION_DAYS` (90),
   plus orphan report files by mtime. A corrupt index is reported and nothing is
   deleted.
@@ -269,8 +271,9 @@ Documenti: `docs/KRAKEN_REAL_INTEGRATION.md`, `docs/KRAKEN_BENCHMARK.md`,
 `docs/KRAKEN_STATIC_TRIAGE.md`, `docs/KRAKEN_SENSOR_TELEMETRY.md`.
 Kraken non è GA-ready: restano aperti i gate elencati in
 `docs/KRAKEN_CLAIM_MATRIX.md` (suite/clean install/join, VM/K3b/K4b/CAPE,
-E2E suite/SSO/screen reader, K8s/HA, audit Pillow 13.0.0 e review
-indipendente). S3/MinIO e RDP live sono verificati.
+E2E suite/SSO/screen reader, K8s/HA, audit Pillow 13.0.0, packaging condiviso
+e review indipendente). S3/MinIO e RDP live sono verificati; il run RDP è
+stato rieseguito dopo il fix `credential_success`.
 
 ## Sandbox
 
@@ -302,7 +305,7 @@ this permission.
 ## Testing
 
 ```bash
-# Unit tests: 261 passed, 2 skipped (2026-12-25)
+# Unit tests: 267 passed, 2 skipped (2026-12-25)
 pytest tests/unit -q --no-cov
 
 # Integration tests: 55 passed (2026-12-25), separate process

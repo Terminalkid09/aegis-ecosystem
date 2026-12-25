@@ -151,7 +151,12 @@ congelato resta gate GA.
   esito, `session_id`) e non password o contenuto sessione; `rdp/Dockerfile`
   include `xorgxrdp` e `dbus` per avviare Xorg. Prova isolata con FreeRDP3
   reale: 5 eventi RDP in DB/API (auth failed + session success), sessione
-  avviata su display 10, nessuna password salvata, cleanup pulito.
+  avviata su display 10, nessuna password salvata, cleanup pulito. Fix audit
+  `cc32238`: `credential_success` viene persistito in `CredentialAttempt`
+  (`False` per AUTHFAIL, `True` per access granted) tramite campo additivo
+  `SensorEventIn.credential_success`; test shipper e ingest aggiunti. Rerun
+  live: `credential_success=true` verificato in DB, `images_removed=true`,
+  cleanup pulito, stack condiviso 20→20.
 - **Triage statico (K4)**: nessuna compilazione/esecuzione; test AST
   impediscono import di processi nel modulo; report C++ non usa `clean`.
   Corretto falso positivo IOC `calc.add` come dominio (solo literal di
@@ -170,7 +175,16 @@ congelato resta gate GA.
   proteggere la passphrase come segreto separato.
 - **CI (K8)**: secret scan su 183 file tracciati (0 finding, solo
   file:riga:regola); SBOM CycloneDX 1.5; compose config valido; default
-  loopback invariati.
+  loopback invariati; suite finale 267 unit passati/2 skipped e 55 integration
+  passati; audit dipendenze rosso per SK-10.
+- **Cleanup risorse e failure (audit finale)**: `69e7edf` elimina il file
+  temporaneo `upload-*` locale dopo upload S3 riuscito; `4575f97` esegue
+  rollback e cancellazione di compensazione dell'oggetto se audit/commit del
+  job fallisce; `3a42220` sostituisce gli assert globali sullo stack condiviso
+  con `cleanup_evidence`, che fallisce solo per risorse proprie (`leftovers`,
+  `own_running`) e registra variazioni esterne; il probe RDP rimuove prima i
+  container e poi le immagini e verifica `images_removed`. Test: 6 nuovi
+  unit di regressione.
 - **Import Python 3.11**: `app/core/metrics.py` usava `Optional[float]`
   senza import; su Python 3.11 (immagine di produzione) l'import di
   `app.main` falliva con `NameError`, mascherato da Python 3.15 locale.
@@ -182,16 +196,20 @@ congelato resta gate GA.
 
 | ID | Severità | Oggetto | Dettaglio | Stato |
 |---|---|---|---|---|
-| **SK-10** | Low (advisory) | `pillow` 13.0.0 transitivo | `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` (pubblicata 2026-12-21): range affetto `0 < 13.1.0`; fix dichiarata 13.1.0 non pubblicata su PyPI al 2026-12-25 (`fix_versions=[]`); upstream PR `python-pillow/Pillow#10641` commit `f1d7ae17`. Transitiva via `reportlab==4.2.0` (`pillow>=9.0.0`); Kraken non importa PIL/ImageMath e non decodifica TIFF, usa ReportLab solo per PDF; impatto SIGFPE/CWE-190 in `ImageMath` su TIFF mode I craftato. | **Aperto, rischio residuo**: nessuna fix installabile; nessuna soppressione, audit CI rosso; aggiornare a `pillow>=13.1.0` appena pubblicata o accettazione formale del proprietario |
+| **SK-10** | Moderate (GHSA advisory) | `pillow` 13.0.0 transitivo | `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` (pubblicata 2026-12-21, CWE-190): range affetto `0 < 13.1.0`; fix dichiarata 13.1.0 non pubblicata su PyPI al 2026-12-25 (`pip index versions pillow` LATEST 13.0.0, `fix_versions=[]`); GitHub advisory senza patched versions; upstream PR `python-pillow/Pillow#10641` commit `f1d7ae17` mergiato 2026-11-27. Transitiva via `reportlab==4.2.0` (`pillow>=9.0.0`); Kraken non importa PIL/ImageMath e non decodifica TIFF, usa ReportLab solo per PDF; impatto SIGFPE in `ImageMath` su TIFF mode I craftato. | **Aperto, rischio residuo**: nessuna fix installabile; nessuna soppressione, `pip_audit` exit 1; aggiornare a `pillow>=13.1.0` appena pubblicata o accettazione formale del proprietario |
 | **SK-11** | Info (accettato) | Redazione comandi | Redazione lessicale best-effort: possono sfuggire segreti con encoding/opzioni non previste. | Mitigato, limite documentato |
 | **SK-12** | Info (chiuso) | Timeline/UI contract | Item timeline erano piatti mentre la UI leggeva `data`: dettagli vuoti nel dialog. | Corretto (`7127f28`), test unit + browser reale |
 | **SK-13** | Low (chiuso) | IOC sorgenti C/C++ | `calc.add` classificato come dominio IOC. | Corretto (`698e6dc`), test dedicato + browser |
+| **SK-14** | Low (aperto, packaging condiviso) | Compose Kraken confezionato | `packaging/server/kraken/docker-compose.yml` passa solo `KRAKEN_OBJECT_STORE_BACKEND` e non le variabili S3 (bucket/prefix/endpoint/chiavi/regione/SSL); il servizio RDP non ha `cap_drop: ALL` (solo `no-new-privileges`). Default locale non esposto; S3 non configurabile dal pacchetto senza modifica al compose condiviso. | **Aperto da coordinare**: packaging non modificato; richiedere pass-through env S3 e `cap_drop: ALL` per RDP all'owner packaging |
+| **SK-15** | Info (limite dichiarato) | Concorrenza analisi file | Il worker recupera al massimo 20 job per ciclo; l'upload API admin crea un task fast-path aggiuntivo per richiesta (rate limit default 60/min), quindi può superare il batch del worker. Limiti compensativi: upload max 64 MiB, timeout 30 s, container 1 CPU/1 GiB/300 pids, quota storage 5 GiB. | **Limite documentato**: nessun test di esaurimento oltre T1; valutare semaforo/coda dedicata se il carico admin cresce |
 
-Nessun nuovo Critical/High introdotto nelle modifiche esaminate. Restano
-rischi già accettati (SK-04 Docker socket nel broker/controller; decoy
-esposti solo in rete lab) e il finding dipendenza SK-10 (audit rosso, 13.1.0
-non pubblicata). S3/MinIO reale e RDP live sono stati verificati in questo
-passaggio e non sono più blocker. La review indipendente sul tree congelato,
-il clean install/join di suite, l'E2E suite/SSO/failure isolation, lo screen
-reader reale, le prove VM/K3b/K4b/CAPE e K8s/HA restano gate aperti: Kraken
-non è dichiarato GA-ready.
+Nessun nuovo Critical/High introdotto nelle modifiche esaminate; i quattro
+fix dell'audit finale chiudono leak di file/oggetti e false credenziali RDP.
+Restano rischi già accettati (SK-04 Docker socket nel broker/controller; decoy
+esposti solo in rete lab), il gap packaging SK-14 (da coordinare) e il finding
+dipendenza SK-10 (audit rosso, 13.1.0 non pubblicata). S3/MinIO reale e RDP
+live sono stati verificati (RDP con rerun audit) e non sono più blocker.
+La review indipendente sul tree congelato, il clean install/join di suite,
+l'E2E suite/SSO/failure isolation/cockpit, lo screen reader reale, le prove
+VM/K3b/K4b/CAPE, K8s/HA, audit dipendenze e workflow CI condiviso restano
+gate aperti: Kraken non è dichiarato GA-ready.

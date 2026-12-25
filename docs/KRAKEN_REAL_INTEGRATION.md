@@ -7,9 +7,11 @@ locali o scaricate per la prova (`postgres:16-alpine`, `redis:7-alpine`,
 `kraken-s3it-*`, `kraken-rdpit-*`),
 rete/volume/container etichettati `kraken.test=<token>`, porte host solo
 `127.0.0.1` effimere. Lo stack condiviso (`aegis-w3`,
-`aegis-gate`, UI/Brain/Kraken attivi) è solo elencato prima/dopo per provare
-che non è cambiato. Ogni script rimuove solo le proprie risorse e verifica
-che non restino container, volumi o reti etichettati.
+`aegis-gate`, UI/Brain/Kraken attivi) è elencato prima/dopo per registrare
+l'evidenza; dal commit `3a42220` le variazioni esterne sono registrate in
+`added_outside`/`removed_outside` e non fanno fallire i probe. Ogni script
+rimuove solo le proprie risorse e verifica `leftovers`, `own_running` e (per
+RDP) `images_removed`: il cleanup è pulito solo se non resta nulla di proprio.
 
 ## 1. K2/K3 backend con PostgreSQL 16 e Redis 7 reali
 
@@ -73,6 +75,15 @@ Evidenza (exit 0):
   lista job 200, lettura job 200, ingest evento 201, lista eventi 200;
 - pulizia: `leftovers` vuoto; stack condiviso 26 container prima e 26 dopo
   (`unchanged=true`).
+- rerun audit 2026-12-25 dopo il fix `69e7edf` (rimozione file temporaneo
+  S3): exit 0, risorse `kraken-s3it-e7d0a60a-net/pg/redis/minio` (porte host
+  37854/37855/37856), MinIO `elestio/minio:latest` digest
+  `sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd`,
+  API avviata in 3,963 s; upload/analisi, delete verificato, retention e
+  failure isolation con MinIO fermo verificati; `cleanup.leftovers` vuoto,
+  `own_running` vuoto, `clean=true`; stack condiviso 22→22. Il file temporaneo
+  locale post-upload S3 è coperto dal test unitario
+  `test_s3_upload_cleans_local_temp_file`.
 
 ## 2. K6 backup/restore drill cifrato su PostgreSQL reale
 
@@ -96,7 +107,8 @@ Evidenza (exit 0):
 - RTO misurato dal drill: 6,32 s (ambiente locale disposable). RPO: non
   misurato — dipende dalla schedulazione dell'operatore; nessuno scheduler di
   backup è incluso;
-- pulizia: `leftovers` vuoto, `unchanged=true`.
+- pulizia: `leftovers` vuoto, `own_running` vuoto, `clean=true` (evidenza
+  del run storico; il campo `own_running` è stato aggiunto da `3a42220`).
 
 Dettagli operativi in `docs/KRAKEN_BACKUP_RESTORE.md`.
 
@@ -138,8 +150,8 @@ Evidenza del run sul commit `871acab`: exit 0, 10 check verdi,
   solo `ops:read`), la pagina analysis mostra `Insufficient permissions.`;
 - screenshot prodotti e ispezionati automaticamente (dimensione > 0):
   dashboard, timeline, report, operations sensors;
-- pulizia: `leftovers` vuoto, stack condiviso 26 container prima/dopo
-  (`unchanged=true`).
+- pulizia: `leftovers` vuoto, `own_running` vuoto, stack condiviso 26
+  container prima/dopo (`unchanged=true` nel run storico).
 
 Test unitari statici UI: `tests/unit/test_ui_k5.py` 7 passed.
 
@@ -178,6 +190,15 @@ ubuntu:24.04`, rete per costruire le immagini effimere RDP/client.
   con admin restituisce 5 voci;
 - pulizia: `leftovers` vuoto; stack condiviso 22 container prima e 22 dopo
   (`unchanged=true`); immagini temporanee RDP/client rimosse dallo script;
+- rerun audit 2026-12-25 dopo i fix `cc32238` (esito credenziale persistito)
+  e `3a42220` (cleanup immagini): exit 0, risorse
+  `kraken-rdpit-27a7caa6-net/pg/redis/api/rdp`, API avviata in 3,621 s,
+  `kraken-rdpit-27a7caa6-rdp` e `-client` rimosse; 5 eventi RDP in DB/API,
+  `RDP authentication failed` + `RDP session success`, username
+  `administrator`, IP `::ffff:172.19.0.6`, `credential_success=true`
+  verificato dal probe, `password_values_in_stored_rows=false`, API read 5,
+  `images_removed=true`, `own_running` vuoto, `clean=true`, stack condiviso
+  20→20; `Session started successfully ... display 10`;
 - limite: la sessione X parte e il client resta connesso fino al timeout di
   prova; non è stata fatta una revisione visiva del desktop XFCE né una prova
   di isolamento su host KVM/VM dedicato.
@@ -186,17 +207,21 @@ ubuntu:24.04`, rete per costruire le immagini effimere RDP/client.
 
 - Immagini usate: `postgres:16-alpine`, `redis:7-alpine` e `ubuntu:24.04`
   (base delle immagini effimere RDP/client), più `elestio/minio:latest`
-  (scaricata per la prova S3). `elestio/minio:latest`, `ubuntu:24.04` e le
-  immagini temporanee di build/prova (`kraken-rdp-fixed:probe`,
-  `kraken-rdpit-<token>-rdp`, `kraken-rdpit-<token>-client`) sono rimosse a
-  fine lavoro; per rieseguire gli script servono i `docker pull`/build
-  indicati nei rispettivi prerequisiti.
+  (scaricata per la prova S3). `elestio/minio:latest` e `ubuntu:24.04` sono
+  state rimosse a fine rerun audit; le immagini temporanee di build/prova
+  (`kraken-rdp-fixed:probe`, `kraken-rdpit-<token>-rdp`,
+  `kraken-rdpit-<token>-client`) sono rimosse dagli script e verificate con
+  `images_removed=true`. Per rieseguire gli script servono i `docker pull`/
+  build indicati nei prerequisiti.
 - Risorse create e rimosse per ogni script: container, volumi dati Postgres e
   MinIO, rete dedicata, directory temporanea locale.
 - Verifica finale: `docker ps -a`, `docker network ls`, `docker volume ls`
   filtrati per `label=kraken.test` e per prefissi `kraken-k2it`,
   `kraken-k6drill`, `kraken-bench`, `kraken-k5ui`, `kraken-s3it`,
-  `kraken-rdpit` non mostrano residui.
+  `kraken-rdpit` non mostrano residui. Dopo i rerun audit sono state rimosse
+  anche `ubuntu:24.04` ed `elestio/minio:latest`, scaricate solo per le prove;
+  restano solo le immagini base preesistenti (`aegis-kraken:local`,
+  `aegis-kraken-rdp:local`, `postgres:16-alpine`, `redis:7-alpine`).
 - Non sono stati fermati, riavviati o alterati container dello stack attivo.
   I conteggi dello stack condiviso sono variati tra run (20, 26, 22) per
   attività esterne; gli script registrano prima/dopo e rimuovono solo le

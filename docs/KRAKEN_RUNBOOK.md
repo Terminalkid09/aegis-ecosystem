@@ -23,6 +23,20 @@ oltre T1 richiede un nuovo benchmark e soglie dedicate; portare Kraken a
 5.000 eventi/s, se richiesto, va misurato e documentato a parte senza
 riusare numeri Aegis. Non usare i numeri T1 per dimensionare HA o più host.
 
+Limiti configurati per l'analisi file: upload massimo 64 MiB
+(`FILE_ANALYSIS_MAX_BYTES`), timeout di analisi 30 s
+(`FILE_ANALYSIS_TIMEOUT_S`), batch di recupero worker 20 job per ciclo
+(`recover_pending_analysis_jobs`); l'upload via API crea anche un task
+fast-path per richiesta (admin, rate limit API default 60/min) e può quindi
+superare temporaneamente il batch del worker. Il compose limita l'API a
+1 CPU/1 GiB/300 pids, RDP 1 CPU/1 GiB/300 pids, sensori 0,5 CPU/512 MiB/200
+pids, database 0,5 CPU/512 MiB/200 pids, Redis 0,25 CPU/256 MiB/100 pids,
+broker 0,5 CPU/512 MiB/200 pids, controller 0,15 CPU/128 MiB/64 pids. Se lo
+storage non è disponibile, upload risponde 503 e `/ops/storage` segnala
+l'errore senza fermare health/events/ingest; un errore audit/commit rimuove
+l'oggetto appena salvato. Questi limiti sono dichiarati, non sottoposti a
+prove di esaurimento oltre T1.
+
 ## Upgrade e rollback applicativo
 
 1. Prima dell'upgrade: backup cifrato (DB + config + storage) e verifica
@@ -70,12 +84,21 @@ dalla frequenza di backup scelta; RTO del drill minimo: ~6 s.
   quota in modo pianificato; un errore storage mantiene il job e registra
   audit/metriche `retention.error`.
 - Upload parziali più vecchi di `FILE_ANALYSIS_UPLOAD_STALE_HOURS` vengono
-  rimossi dal ciclo retention.
+  rimossi dal ciclo retention locale; con backend S3 il file temporaneo
+  `upload-*` viene rimosso subito dopo un upload riuscito e resta la regola
+  lifecycle del bucket per i multipart interrotti.
 - S3/MinIO è provato con MinIO reale (upload, analisi, delete verificato,
   retention, failure isolation): se MinIO/S3 non risponde, upload risponde
   503 e `/ops/storage` segnala l'errore senza fermare health/events/ingest.
   Versioning, delete marker, object lock e lifecycle del bucket restano
   responsabilità dell'operatore e non sono rimossi dall'applicazione.
+- Limite noto del packaging condiviso (non modificato in questa sede):
+  `packaging/server/kraken/docker-compose.yml` passa solo
+  `KRAKEN_OBJECT_STORE_BACKEND`, non le variabili
+  `OBJECT_STORE_S3_BUCKET/PREFIX/ENDPOINT/ACCESS_KEY/SECRET_KEY/REGION/USE_SSL`,
+  quindi S3 non è configurabile dal pacchetto senza una modifica coordinata
+  del compose; il servizio RDP confezionato non ha `cap_drop: ALL` (ha solo
+  `no-new-privileges`). Il compose di sviluppo passa tutte le variabili S3.
 
 ## Broker o decoy compromesso
 
@@ -110,7 +133,18 @@ dalla frequenza di backup scelta; RTO del drill minimo: ~6 s.
   segnali non dichiarare funzionante il desktop RDP.
 - Prova live riproducibile: `python scripts/k3_rdp_live_probe.py` (richiede
   `aegis-kraken:local` e `ubuntu:24.04`; costruisce target RDP dal Dockerfile
-  corrente, client FreeRDP3 effimero e API isolata, poi pulisce).
+  corrente, client FreeRDP3 effimero e API isolata, verifica
+  `credential_success=true` per `RDP session success`, poi pulisce container,
+  rete, volumi e immagini temporanee e controlla `images_removed`).
+
+## Pulizia Docker delle prove
+
+Gli script di prova usano nomi/reti/volumi/porte dedicati ed etichetta
+`kraken.test=<token>`. `scripts/isolated_docker.py::cleanup_evidence`
+considera pulito solo se non restano `leftovers` etichettati né container con
+il proprio prefisso (`own_running`); registra `shared_stack.added_outside` e
+`removed_outside` senza fallire per variazioni esterne dello stack condiviso.
+Il probe RDP include `images_removed` nel risultato `cleanup`.
 
 ## CAPE / analisi dinamica non disponibile
 

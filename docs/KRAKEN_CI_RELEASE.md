@@ -16,7 +16,7 @@ Lo script locale esegue gli stessi job del workflow proposto:
 | Python compileall | `python -m compileall -q app honeypot scripts activation` | pass |
 | Sintassi JS/CJS | `node --check app/static/js/*.js scripts/*.cjs` | pass |
 | Secret scan | `python scripts/secret_scan.py` (183 file tracciati, esclusi test/docs/.env.example) | pass, 0 finding |
-| Unit test | `pytest tests/unit -q --no-cov` | pass (261 passed, 2 skipped) |
+| Unit test | `pytest tests/unit -q --no-cov` | pass (267 passed, 2 skipped, 46,46 s; 6 test di regressione audit aggiunti) |
 | Integration test | `pytest tests/integration -q --no-cov` | pass (55 passed) |
 | Migrazioni | test unit su SQLite (`test_migrations.py`, `test_sensor_telemetry_k3.py`) + prova reale Postgres 0001→0009→0008→0009 (`scripts/k2_real_integration.py`) | pass |
 | Compose config | `docker compose --env-file .env.example -f docker-compose.yml config -q` con env dummy (POSTGRES/REDIS/GRAFANA password, SECRET_KEY, INTERNAL_API_KEY, SANDBOX_BROKER_TOKEN) | pass |
@@ -25,8 +25,9 @@ Lo script locale esegue gli stessi job del workflow proposto:
 | Backup/restore | `python scripts/k6_backup_restore_drill.py` (Postgres 16 reale, GPG) | pass (vedi `docs/KRAKEN_BACKUP_RESTORE.md`) |
 | Browser smoke | `python scripts/k5_browser_smoke.py` (Edge headless + Playwright, Postgres/Redis reali) | pass, 10 check (vedi `docs/KRAKEN_REAL_INTEGRATION.md`) |
 | S3/MinIO reale | `python scripts/k2_s3_real_integration.py` (MinIO isolato) | pass (upload/delete/retention/failure isolation) |
-| RDP live | `python scripts/k3_rdp_live_probe.py` (xrdp ricostruito + FreeRDP3 + API) | pass (5 eventi RDP in DB/API, password assenti) |
+| RDP live | `python scripts/k3_rdp_live_probe.py` (xrdp ricostruito + FreeRDP3 + API) | pass (rerun audit: 5 eventi RDP in DB/API, `credential_success=true` persistito, password assenti, `images_removed=true`, cleanup pulito) |
 | Benchmark | `python scripts/benchmark_kraken.py` | pass, tier T0/T1 (vedi `docs/KRAKEN_BENCHMARK.md`) |
+| Contratti packaging (read-only) | `sh -n` su 8 script Kraken + parse YAML compose packaging + `pytest scripts/tests/test_server_packaging.py` | pass (8 script ok, YAML 9 servizi valido, 17 test condivisi pass); gap S3 env/cap_drop RDP riportati, packaging non modificato |
 
 `SKIP_PIP_AUDIT=1 bash scripts/ci_check.sh` esegue tutto tranne l'audit
 dipendenze; non maschera il finding: la CI di release deve fallire finché il
@@ -46,15 +47,17 @@ Kraken, con allowlist per marker dummy/test; stampa solo file:riga:regola.
 ## Finding aperto dipendenze
 
 `pip_audit -r requirements.txt --progress-spinner off` (pip-audit 2.10.1, run
-2026-12-25, exit 1):
+2026-12-25, exit 1; riverificato dopo i fix: stesso finding):
 
 - pacchetto: `pillow 13.0.0`; `Fix Versions` vuoto. Advisory
-  `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940`, severità advisory **low**,
-  pubblicata il 2026-12-21.
+  `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940`, severità GHSA **moderate**,
+  pubblicata il 2026-12-21 (CWE-190, SIGFPE in `ImageMath`).
 - introduzione e versioni affette: il range CVE è `0 < 13.1.0`, quindi tutte
   le versioni fino alla 13.0.0 sono affette. La 13.1.0 è la versione
   corretta dichiarata dall'advisory, ma al 2026-12-25 **non è pubblicata su
-  PyPI** (ultime versioni disponibili 13.0.0 e 12.3.0). Fix upstream: PR
+  PyPI**: `pip index versions pillow` riporta `LATEST: 13.0.0`, versioni
+  disponibili solo fino a 13.0.0/12.3.0 e nessun file 13.1.0. L'advisory
+  GitHub non elenca patched versions; fix upstream: PR
   `python-pillow/Pillow#10641`, commit `f1d7ae17`, mergiato il 2026-11-27.
 - catena di dipendenza: `requirements.txt` fissa `reportlab==4.2.0`, che
   richiede `pillow>=9.0.0`; anche `reportlab 5.2.0` richiede
@@ -134,5 +137,18 @@ semplice qui sopra.
   Compose containerizzato definitivo; audit dipendenze pulito (pillow
   13.0.0, 13.1.0 non pubblicata); security review indipendente sul tree
   congelato; workflow CI condiviso.
+- Verifica di esecutibilità dei gate: host Windows con stack condiviso attivo
+  (non toccabile); WSL Ubuntu ha `qemu-system-x86_64`/`virsh`/`dpkg-deb` ma
+  niente `/dev/kvm`, niente immagini libvirt, niente CAPE, `sudo -n` richiede
+  password e Docker non è disponibile; host `kubectl` senza contesto, niente
+  `kind`/`minikube`/`helm`, nessun host indipendente; `Narrator.exe` presente
+  ma nessuna sessione screen reader reale automatizzata. Servono un host
+  disposable con root/systemd/Docker per clean install/join, uno stack suite
+  isolato con browser/SSO per E2E, un cluster/più host per K8s/HA e una
+  sessione assistiva reale per lo screen reader. Dettaglio in
+  `docs/KRAKEN_CLAIM_MATRIX.md` §6.
 - Pacchetti (`packaging/server/...`) e file condivisi di suite/CI fuori dal
-  perimetro modificato in questa sessione.
+  perimetro modificato in questa sessione. Packaging statico verificato
+  (script `sh -n`, YAML, 17 test condivisi); restano da coordinare il
+  pass-through delle variabili S3 nel compose Kraken confezionato e
+  `cap_drop: ALL` per il servizio RDP.
