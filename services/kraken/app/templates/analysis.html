@@ -72,6 +72,7 @@
             <button id="analysis-refresh" type="button" class="btn-secondary btn-sm">Refresh</button>
         </div>
         <div id="analysis-error" class="notice error hidden" style="margin:.75rem 1rem 0;" role="alert"></div>
+        <div id="analysis-retention" class="notice hidden" style="margin:.75rem 1rem 0;" role="status"></div>
         <div class="table-wrap">
             <table class="k-table">
                 <thead>
@@ -80,11 +81,12 @@
                         <th>Status</th>
                         <th>Engines</th>
                         <th>Result</th>
+                        <th>Expires</th>
                         <th class="right">Actions</th>
                     </tr>
                 </thead>
                 <tbody id="analysis-body">
-                    <tr><td colspan="5" class="empty-row">Loading analysis jobs…</td></tr>
+                    <tr><td colspan="6" class="empty-row">Loading analysis jobs…</td></tr>
                 </tbody>
             </table>
         </div>

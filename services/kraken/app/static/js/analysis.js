@@ -53,7 +53,8 @@ function fmtBytes(value) {
   const n = Number(value || 0);
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 function fmtDate(value) {
@@ -486,7 +487,7 @@ function renderJobs(rows) {
   const count = document.getElementById('analysis-count');
   if (count) count.textContent = String(rows.length);
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="5" class="empty-row">No analysis jobs yet. Upload a sample to start one.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-row">No analysis jobs yet. Upload a sample to start one.</td></tr>';
     return;
   }
   tbody.innerHTML = rows.map((row) => {
@@ -527,6 +528,7 @@ function renderJobs(rows) {
         <td><span class="badge ${statusTone}">${escapeHtml(status)}</span></td>
         <td><div class="chip-list">${enginesHtml}</div></td>
         <td>${resultHtml}<div class="text-xs muted" style="margin-top:.15rem;">${escapeHtml(fmtDate(row.created_at))}</div></td>
+        <td class="text-xs muted">${row.expires_at ? escapeHtml(fmtDate(row.expires_at)) : (status === 'deleted' ? '—' : '—')}</td>
         <td class="right whitespace-nowrap">${actions}</td>
       </tr>`;
   }).join('');
@@ -537,7 +539,7 @@ async function loadJobs(showLoading = false) {
   jobsLoading = true;
   const tbody = document.getElementById('analysis-body');
   if (showLoading && tbody && !analysisReports.size) {
-    tbody.innerHTML = '<tr><td colspan="5" class="empty-row">Loading analysis jobs…</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-row">Loading analysis jobs…</td></tr>';
   }
   try {
     showJobsError('');
@@ -613,13 +615,41 @@ document.getElementById('analysis-body').addEventListener('click', async (event)
   if (!confirm('Delete this sample and its stored object? The absence is verified after deletion.')) return;
   deleteBtn.disabled = true;
   try {
-    await analysisApi(`/analysis-jobs/${encodeURIComponent(deleteBtn.dataset.job)}`, { method: 'DELETE' });
+    const jobId = deleteBtn.dataset.job;
+    const result = await analysisApi(`/analysis-jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' });
     await loadJobs();
+    if (result && result.verified === true) {
+      showJobsError('');
+      showUploadMessage(`Deleted ${jobId} — sample removal verified`, 'ok');
+    } else {
+      showJobsError(`Deletion of ${jobId} was not verified; retention will retry it.`);
+    }
   } catch (error) {
     showJobsError(`Delete failed: ${error.message}`);
     deleteBtn.disabled = false;
   }
 });
 
+async function loadRetentionBanner() {
+  const el = document.getElementById('analysis-retention');
+  if (!el) return;
+  try {
+    const s = await analysisApi('/storage');
+    const p = s.policy || {};
+    const fa = s.file_analysis || {};
+    const cycle = s.last_cycle || {};
+    const errs = (cycle.errors || []).length
+      + ((cycle.analysis || {}).errors || []).length
+      + ((cycle.reports || {}).errors || []).length
+      + ((cycle.partial_uploads || {}).errors || []).length;
+    el.className = errs ? 'notice error' : 'notice';
+    el.textContent = `Retention: samples and jobs after ${p.file_analysis_retention_days} days; storage ${fmtBytes(fa.used_bytes)} / ${fmtBytes(fa.quota_bytes)}${fa.error ? ' (usage unavailable)' : ''}${errs ? `; ${errs} retention error(s)` : ''}.`;
+    el.classList.remove('hidden');
+  } catch {
+    el.classList.add('hidden');
+  }
+}
+
+loadRetentionBanner();
 loadCapabilities();
 loadJobs(true);

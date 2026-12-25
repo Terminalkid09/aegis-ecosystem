@@ -117,6 +117,72 @@ sensor_connections_total = Counter(
     registry=registry
 )
 
+# K2: storage usage, quota, deletion audit counters and last retention cycle.
+# Label values are closed sets (area: malware|file_analysis|reports|partial_uploads).
+samples_storage_bytes = Gauge(
+    "kraken_samples_storage_bytes",
+    "Bytes currently used by stored samples per area",
+    ["area"],
+    registry=registry,
+)
+
+samples_quota_bytes = Gauge(
+    "kraken_samples_quota_bytes",
+    "Configured sample quota in bytes per area",
+    ["area"],
+    registry=registry,
+)
+
+retention_deleted_total = Counter(
+    "kraken_retention_deleted_total",
+    "Objects or rows deleted by retention",
+    ["area", "reason"],
+    registry=registry,
+)
+
+retention_errors_total = Counter(
+    "kraken_retention_errors_total",
+    "Retention failures by area and reason",
+    ["area", "reason"],
+    registry=registry,
+)
+
+retention_last_run_timestamp_seconds = Gauge(
+    "kraken_retention_last_run_timestamp_seconds",
+    "Unix timestamp of the last completed retention cycle",
+    registry=registry,
+)
+
+RETENTION_AREAS = frozenset({"malware", "file_analysis", "reports", "partial_uploads", "events", "cycle"})
+
+
+def set_samples_storage(area: str, used_bytes: int | None, quota_bytes: int | None = None):
+    label = area if area in RETENTION_AREAS else "cycle"
+    if used_bytes is not None:
+        samples_storage_bytes.labels(area=label).set(max(0, int(used_bytes)))
+    if quota_bytes is not None:
+        samples_quota_bytes.labels(area=label).set(max(0, int(quota_bytes)))
+
+
+def record_retention_deleted(area: str, reason: str, count: int = 1):
+    label = area if area in RETENTION_AREAS else "cycle"
+    safe_reason = reason if reason in {"age", "retention", "quota", "orphan"} else "other"
+    if count > 0:
+        retention_deleted_total.labels(area=label, reason=safe_reason).inc(int(count))
+
+
+def record_retention_error(area: str, reason: str):
+    label = area if area in RETENTION_AREAS else "cycle"
+    safe_reason = reason if reason in {
+        "storage_error", "storage_delete_unverified", "usage_unavailable",
+        "index_unreadable", "exception", "other",
+    } else "other"
+    retention_errors_total.labels(area=label, reason=safe_reason).inc()
+
+
+def set_retention_last_run(timestamp: float):
+    retention_last_run_timestamp_seconds.set(float(timestamp))
+
 def record_http_request(method: str, endpoint: str, status: int, duration: float):
     http_requests_total.labels(method=method, endpoint=endpoint, status=status).inc()
     http_request_duration_seconds.labels(method=method, endpoint=endpoint).observe(duration)

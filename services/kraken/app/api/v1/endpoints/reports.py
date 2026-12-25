@@ -119,7 +119,9 @@ async def delete_report(
         target_type="report", target_id=report_id[:128],
     )
     await db.commit()
-    return {"status": "deleted", "report_id": report_id}
+    from app.services.report_pro import REPORTS_DIR
+    verified = not (REPORTS_DIR / f"{report_id}.json").exists()
+    return {"status": "deleted", "report_id": report_id, "verified": verified}
 
 
 @router.get("/templates")

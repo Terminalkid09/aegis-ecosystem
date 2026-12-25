@@ -13,7 +13,7 @@ import hmac
 import json
 import secrets
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Response, UploadFile, status
@@ -151,11 +151,18 @@ async def summary(db: AsyncSession = Depends(get_db), _user=Depends(require_perm
 
 
 def _job_out(job: AnalysisJob) -> Dict[str, Any]:
+    created_at = job.created_at
+    expires_at = None
+    if created_at is not None:
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        expires_at = (created_at + timedelta(days=settings.FILE_ANALYSIS_RETENTION_DAYS)).isoformat()
     return {
         "job_id": job.job_id, "sha256": job.sha256, "filename": job.filename,
         "size": job.size, "status": job.status, "report": job.report or {},
         "error": job.error,
-        "created_at": job.created_at.isoformat() if job.created_at else None,
+        "created_at": created_at.isoformat() if created_at else None,
+        "expires_at": expires_at,
         "finished_at": job.finished_at.isoformat() if job.finished_at else None,
     }
 
@@ -614,3 +621,14 @@ async def list_audit(
         "outcome": row.outcome,
         "detail": row.detail or {},
     } for row in rows]
+
+
+@router.get("/storage")
+async def storage_overview(
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(require_permission("ops:read")),
+):
+    """Read-only storage usage, quota, next expiries and last retention cycle."""
+    from app.services.retention import storage_status
+
+    return await storage_status(db)

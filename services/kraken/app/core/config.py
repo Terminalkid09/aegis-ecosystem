@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     RETENTION_ENABLED: bool = True
     RETENTION_INTERVAL_S: int = 3600
     EVENT_RETENTION_DAYS: int = 90
+    # K2: file-analysis jobs and objects (local/S3), partial uploads and reports.
+    FILE_ANALYSIS_RETENTION_DAYS: int = 90
+    FILE_ANALYSIS_MAX_TOTAL_BYTES: int = 5 * 1024 * 1024 * 1024
+    FILE_ANALYSIS_UPLOAD_STALE_HOURS: int = 24
+    REPORT_RETENTION_DAYS: int = 90
 
     # Paths — configurabili
     DATA_DIR: str = "/app/data"

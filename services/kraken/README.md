@@ -189,17 +189,37 @@ position are declared in response headers: `X-Total-Count` (matching rows),
 | `GET /api/v1/ops/lab-runs` | `offset`, `limit` | 200 / 200 |
 | `GET /api/v1/ops/samples` | `limit`, `offset`, `sha256`, `sensor_type` | 100 / 500 |
 
-## Scheduled retention (K4)
+## Scheduled retention (K2)
 
 The FastAPI lifespan starts a retention worker that runs at startup and every
-`RETENTION_INTERVAL_S` (default 3600). It deletes `attack_events` older than
-`EVENT_RETENTION_DAYS` (default 90) with their commands/credentials/sample
-rows, and old or over-quota sample files under `MALWARE_DIR` using
-`MALWARE_RETENTION_DAYS` and `MALWARE_MAX_TOTAL_BYTES`. Rows referenced by a
-lab run's `evidence` JSON (`event_id`/`event_ids` or
-`session_id`/`session_ids`) and lab runs themselves are never deleted: a
-scenario assertion keeps its evidence. Each deleted event id and file path is
-logged.
+`RETENTION_INTERVAL_S` (default 3600). Each cycle runs independent areas and
+one failing area does not stop the others:
+
+- `attack_events` older than `EVENT_RETENTION_DAYS` (default 90) with their
+  commands/credentials/sample rows. Rows referenced by a lab run's `evidence`
+  JSON (`event_id`/`event_ids` or `session_id`/`session_ids`) and lab runs
+  themselves are never deleted: a scenario assertion keeps its evidence;
+- sample files under `MALWARE_DIR` using `MALWARE_RETENTION_DAYS` (30) and
+  `MALWARE_MAX_TOTAL_BYTES` (5 GiB);
+- file-analysis jobs and objects (local `FILE_ANALYSIS_STORAGE_DIR` or S3):
+  age `FILE_ANALYSIS_RETENTION_DAYS` (90), quota
+  `FILE_ANALYSIS_MAX_TOTAL_BYTES` (5 GiB). Deletion is verified; a storage
+  error keeps the job and is retried on the next cycle. Recent queued/running
+  jobs are skipped by the quota pass; stale running jobs are archived by age;
+- stale `upload-*` partial files in the local storage root after
+  `FILE_ANALYSIS_UPLOAD_STALE_HOURS` (24); on S3 use a bucket lifecycle rule;
+- report files and `index.json` entries after `REPORT_RETENTION_DAYS` (90),
+  plus orphan report files by mtime. A corrupt index is reported and nothing is
+  deleted.
+
+Every deletion and error is recorded in `audit_logs` (`retention.*`) and in
+Prometheus metrics (`kraken_samples_storage_bytes`, `kraken_samples_quota_bytes`,
+`kraken_retention_deleted_total`, `kraken_retention_errors_total`,
+`kraken_retention_last_run_timestamp_seconds`). `GET /api/v1/ops/storage`
+(`ops:read`) exposes policy, usage, quota, next expiry, last cycle and errors;
+job and report lists include `expires_at`, and delete responses include
+`verified`. See `docs/KRAKEN_RETENTION.md` for the full policy, limits (SSD/CoW,
+S3 versioning/lifecycle) and tests.
 
 ## Sandbox
 

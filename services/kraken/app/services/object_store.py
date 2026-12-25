@@ -74,6 +74,10 @@ class LocalObjectStore:
     async def exists(self, ref: str) -> bool:
         return os.path.isfile(ref)
 
+    async def usage_bytes(self) -> int:
+        """Bytes used under the storage root (samples and partial uploads)."""
+        return await asyncio.to_thread(_local_usage_bytes)
+
 
 class S3ObjectStore:
     backend = "s3"
@@ -161,6 +165,59 @@ class S3ObjectStore:
             return True
         except Exception:
             return False
+
+    async def usage_bytes(self) -> int:
+        """Sum object sizes under the configured prefix (paginated listing).
+
+        Raises ObjectStoreError when the bucket cannot be listed so retention
+        can report the failure instead of guessing.  A listing bound prevents an
+        unbounded walk on a misconfigured shared bucket.
+        """
+        def _sum() -> int:
+            prefix = f"{self.prefix}/" if self.prefix else ""
+            total = 0
+            token: Optional[str] = None
+            pages = 0
+            while True:
+                kwargs = {"Bucket": self.bucket, "Prefix": prefix}
+                if token:
+                    kwargs["ContinuationToken"] = token
+                response = self.client.list_objects_v2(**kwargs)
+                for item in (response.get("Contents") or []):
+                    total += int(item.get("Size") or 0)
+                if not response.get("IsTruncated"):
+                    break
+                token = response.get("NextContinuationToken")
+                if not token:
+                    break
+                pages += 1
+                if pages >= 1000:
+                    raise ObjectStoreError("S3 usage listing exceeded page bound")
+            return total
+
+        try:
+            return await asyncio.to_thread(_sum)
+        except ObjectStoreError:
+            raise
+        except Exception as exc:
+            raise ObjectStoreError(f"S3 usage listing failed: {exc}") from exc
+
+
+def _local_usage_bytes() -> int:
+    root = local_root()
+    total = 0
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for name in filenames:
+            try:
+                total += os.stat(os.path.join(dirpath, name), follow_symlinks=False).st_size
+            except OSError:
+                continue
+    return total
+
+
+async def usage_bytes() -> int:
+    """Bytes used by the configured object store (raises on backend errors)."""
+    return await get_object_store().usage_bytes()
 
 
 def get_object_store():
