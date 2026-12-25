@@ -378,11 +378,16 @@ async def enforce_analysis_retention(
     retention_days: int,
     max_total_bytes: int,
     now: Optional[datetime] = None,
+    orphan_grace_hours: Optional[int] = None,
 ) -> dict[str, Any]:
     """Retention and quota for AnalysisJob rows and their stored objects.
 
     - Age: jobs older than ``retention_days`` are deleted after a verified
       object delete.  A stale in-flight job is included (the lease is minutes).
+    - Orphans: stored objects with the API key shape that no AnalysisJob
+      references and that are older than ``orphan_grace_hours`` are deleted
+      with verification.  Fresh objects are skipped so an upload cannot lose
+      its object before the DB row commits.
     - Quota: when object usage exceeds ``max_total_bytes`` the oldest jobs are
       deleted until usage fits; a recent queued/running job is skipped so the
       worker can finish it.  If the quota still cannot be met, ``over_quota``
@@ -398,6 +403,7 @@ async def enforce_analysis_retention(
     from sqlalchemy import select
 
     from app.core import metrics
+    from app.core.config import settings
     from app.models.models import AnalysisJob
     from app.services import object_store
     from app.services.audit import record_audit
@@ -473,6 +479,62 @@ async def enforce_analysis_retention(
         if job.created_at is not None and _created(job) < cutoff:
             await _remove_job(job, "age", "age")
 
+    grace_hours = (
+        int(orphan_grace_hours)
+        if orphan_grace_hours is not None
+        else int(settings.FILE_ANALYSIS_UPLOAD_STALE_HOURS)
+    )
+    grace_cutoff = current - timedelta(hours=max(0, grace_hours))
+    orphan_objects_deleted: list[dict[str, Any]] = []
+    orphan_bytes_deleted = 0
+    try:
+        stored_objects = await object_store.list_objects()
+    except Exception as exc:
+        stored_objects = []
+        reason = f"object_list_unavailable: {type(exc).__name__}"
+        errors.append({"job_id": "", "reason": reason, "stage": "orphan"})
+        metrics.record_retention_error("file_analysis", "other")
+        logger.warning("[retention] object listing unavailable: {}", str(exc)[:300])
+        await record_audit(
+            db, actor="system", actor_role="system", action="retention.error",
+            target_type="retention", target_id="file_analysis", outcome="error",
+            detail={"stage": "orphan", "reason": reason},
+        )
+    referenced_paths = set(
+        (await db.execute(
+            select(AnalysisJob.storage_path).where(AnalysisJob.storage_path.is_not(None))
+        )).scalars().all()
+    )
+    for stored in stored_objects:
+        if stored.ref in referenced_paths:
+            continue
+        if stored.modified_at is None or stored.modified_at >= grace_cutoff:
+            continue
+        ok, error = await _delete_object(stored.ref)
+        if not ok:
+            reason = error or "storage_delete_unverified"
+            reason_key = reason.split(":")[0]
+            errors.append({
+                "job_id": "", "reason": reason, "stage": "orphan",
+                "object": stored.key,
+            })
+            metrics.record_retention_error("file_analysis", reason_key)
+            logger.warning("[retention] orphan object {} kept: {}", stored.key, reason)
+            await record_audit(
+                db, actor="system", actor_role="system", action="retention.error",
+                target_type="analysis_object", target_id=stored.key, outcome="error",
+                detail={"stage": "orphan", "reason": reason},
+            )
+            continue
+        orphan_objects_deleted.append({"key": stored.key, "size": int(stored.size)})
+        orphan_bytes_deleted += int(stored.size)
+        await record_audit(
+            db, actor="system", actor_role="system",
+            action="retention.analysis_orphan.delete",
+            target_type="analysis_object", target_id=stored.key,
+            detail={"key": stored.key, "size": int(stored.size)},
+        )
+
     remaining = [job for job in jobs if job.job_id not in deleted_ids]
     used: Optional[int]
     usage_error: Optional[str] = None
@@ -523,6 +585,8 @@ async def enforce_analysis_retention(
         "deleted_jobs_quota": deleted_quota,
         "deleted_objects": deleted_objects,
         "deleted_bytes": deleted_bytes,
+        "orphan_objects_deleted": orphan_objects_deleted,
+        "orphan_bytes_deleted": orphan_bytes_deleted,
         "kept_jobs": len(remaining),
         "protected_running": protected_running,
         "errors": errors,
@@ -575,6 +639,7 @@ async def storage_status(db: AsyncSession, *, now: Optional[datetime] = None) ->
             "file_analysis_retention_days": settings.FILE_ANALYSIS_RETENTION_DAYS,
             "file_analysis_quota_bytes": settings.FILE_ANALYSIS_MAX_TOTAL_BYTES,
             "file_analysis_upload_stale_hours": settings.FILE_ANALYSIS_UPLOAD_STALE_HOURS,
+            "file_analysis_orphan_grace_hours": settings.FILE_ANALYSIS_UPLOAD_STALE_HOURS,
             "report_retention_days": settings.REPORT_RETENTION_DAYS,
             "object_store_backend": backend,
             "retention_enabled": settings.RETENTION_ENABLED,
@@ -668,6 +733,7 @@ async def run_retention_cycle(
                 retention_days=settings.FILE_ANALYSIS_RETENTION_DAYS,
                 max_total_bytes=settings.FILE_ANALYSIS_MAX_TOTAL_BYTES,
                 now=current,
+                orphan_grace_hours=settings.FILE_ANALYSIS_UPLOAD_STALE_HOURS,
             )
             await db.commit()
     except Exception as exc:
@@ -675,6 +741,7 @@ async def run_retention_cycle(
         analysis_report = {
             "error": str(exc)[:200], "deleted_job_ids": [], "deleted_jobs_age": [],
             "deleted_jobs_quota": [], "deleted_objects": 0, "deleted_bytes": 0,
+            "orphan_objects_deleted": [], "orphan_bytes_deleted": 0,
             "errors": [], "quota": {},
         }
         errors.append({"area": "analysis", "reason": type(exc).__name__})
@@ -768,6 +835,9 @@ async def run_retention_cycle(
         metrics.record_retention_deleted("malware", "quota", reasons.get("quota", 0))
     metrics.record_retention_deleted("file_analysis", "age", len(analysis_report.get("deleted_jobs_age") or []))
     metrics.record_retention_deleted("file_analysis", "quota", len(analysis_report.get("deleted_jobs_quota") or []))
+    metrics.record_retention_deleted(
+        "file_analysis", "orphan", len(analysis_report.get("orphan_objects_deleted") or [])
+    )
     metrics.record_retention_deleted("reports", "retention", len(report_prune["deleted"]))
     metrics.record_retention_deleted("partial_uploads", "retention", len(partial_report["deleted"]))
 

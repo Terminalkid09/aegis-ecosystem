@@ -622,3 +622,112 @@ def test_list_reports_backfills_expires_at(tmp_path, monkeypatch):
     (tmp_path / "index.json").write_text("{broken", encoding="utf-8")
     assert report_pro.report_pro_service.list_reports() == []
 
+
+@pytest.mark.asyncio
+async def test_local_orphan_objects_are_reclaimed_after_grace(
+    db_session, tmp_path, monkeypatch
+):
+    samples = tmp_path / "samples"
+    samples.mkdir()
+    monkeypatch.setattr(settings, "FILE_ANALYSIS_STORAGE_DIR", str(samples))
+    monkeypatch.setattr(settings, "OBJECT_STORE_BACKEND", "local")
+    now = datetime.now(timezone.utc)
+    orphan_key = f"analysis-0123456789ab/{'b' * 64}"
+    referenced_key = f"analysis-ba9876543210/{'c' * 64}"
+    fresh_key = f"analysis-aaaaaaaaaaaa/{'d' * 64}"
+    unrelated_key = "analysis-ffffffffffff/notes.txt"
+    orphan = samples / orphan_key
+    referenced = samples / referenced_key
+    fresh = samples / fresh_key
+    unrelated = samples / unrelated_key
+    for path, data in (
+        (orphan, b"orphan-old"),
+        (referenced, b"referenced"),
+        (fresh, b"orphan-fresh"),
+        (unrelated, b"not-an-object"),
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    old_ts = (now - timedelta(hours=48)).timestamp()
+    fresh_ts = (now - timedelta(hours=1)).timestamp()
+    for path in (orphan, referenced, unrelated):
+        os.utime(path, (old_ts, old_ts))
+    os.utime(fresh, (fresh_ts, fresh_ts))
+    db_session.add(_job(
+        "k2-orphan-ref", now, size=10, storage_path=str(referenced)
+    ))
+    await db_session.commit()
+
+    report = await enforce_analysis_retention(
+        db_session,
+        retention_days=90,
+        max_total_bytes=1024 * 1024,
+        now=now,
+        orphan_grace_hours=24,
+    )
+    await db_session.commit()
+
+    assert not orphan.exists()
+    assert referenced.exists()
+    assert fresh.exists()
+    assert unrelated.exists()
+    assert report["orphan_objects_deleted"] == [
+        {"key": orphan_key, "size": len(b"orphan-old")}
+    ]
+    assert report["orphan_bytes_deleted"] == len(b"orphan-old")
+    assert report["errors"] == []
+    audits = (await db_session.scalars(
+        select(AuditLog).where(
+            AuditLog.action == "retention.analysis_orphan.delete",
+            AuditLog.target_id == orphan_key,
+        )
+    )).all()
+    assert len(audits) == 1
+    assert audits[0].actor == "system"
+
+
+@pytest.mark.asyncio
+async def test_s3_orphan_objects_are_reclaimed_after_grace(db_session, monkeypatch):
+    now = datetime.now(timezone.utc)
+    prefix = "kraken-samples"
+    orphan_key = f"{prefix}/analysis-0123456789ab/{'e' * 64}"
+    referenced_key = f"{prefix}/analysis-ba9876543210/{'f' * 64}"
+    fresh_key = f"{prefix}/analysis-aaaaaaaaaaaa/{'1' * 64}"
+    pages = [{
+        "Contents": [
+            {"Key": orphan_key, "Size": 11, "LastModified": now - timedelta(hours=48)},
+            {"Key": referenced_key, "Size": 12, "LastModified": now - timedelta(hours=48)},
+            {"Key": fresh_key, "Size": 13, "LastModified": now - timedelta(hours=1)},
+        ],
+        "IsTruncated": False,
+    }]
+    client = _FakeS3Client(pages=pages, head_error=_client_error("NoSuchKey"))
+    store = _fake_store(client, prefix=prefix, bucket="k2-bucket")
+    monkeypatch.setattr(object_store, "get_object_store", lambda: store)
+    db_session.add(_job(
+        "k2-s3-orphan-ref",
+        now,
+        size=12,
+        storage_path=f"s3://k2-bucket/{referenced_key}",
+    ))
+    await db_session.commit()
+
+    report = await enforce_analysis_retention(
+        db_session,
+        retention_days=90,
+        max_total_bytes=1024 * 1024,
+        now=now,
+        orphan_grace_hours=24,
+    )
+    await db_session.commit()
+
+    deleted_keys = [
+        kwargs["Key"] for call, kwargs in client.calls if call == "delete"
+    ]
+    assert deleted_keys == [orphan_key]
+    assert report["orphan_objects_deleted"] == [
+        {"key": f"analysis-0123456789ab/{'e' * 64}", "size": 11}
+    ]
+    assert report["orphan_bytes_deleted"] == 11
+    assert report["errors"] == []
+

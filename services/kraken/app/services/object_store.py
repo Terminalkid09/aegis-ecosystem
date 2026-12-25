@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import tempfile
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import AsyncIterator, Optional
 from urllib.parse import urlparse
 
@@ -21,6 +24,18 @@ from app.core.config import settings
 
 class ObjectStoreError(RuntimeError):
     """The object could not be stored, read, or deleted."""
+
+
+_ANALYSIS_KEY_RE = re.compile(r"^analysis-[0-9a-f]{12}/[0-9a-f]{64}$")
+
+
+@dataclass(frozen=True)
+class StoredObject:
+    """One stored analysis object, used for orphan reconciliation."""
+    ref: str
+    key: str
+    size: int
+    modified_at: Optional[datetime]
 
 
 def local_root() -> str:
@@ -77,6 +92,9 @@ class LocalObjectStore:
     async def usage_bytes(self) -> int:
         """Bytes used under the storage root (samples and partial uploads)."""
         return await asyncio.to_thread(_local_usage_bytes)
+
+    async def list_objects(self) -> list[StoredObject]:
+        return await asyncio.to_thread(_local_list_objects)
 
 
 class S3ObjectStore:
@@ -166,6 +184,52 @@ class S3ObjectStore:
         except Exception:
             return False
 
+    async def list_objects(self) -> list[StoredObject]:
+        """List API-shaped analysis objects under the configured prefix."""
+        def _list() -> list[StoredObject]:
+            prefix = f"{self.prefix}/" if self.prefix else ""
+            objects: list[StoredObject] = []
+            token: Optional[str] = None
+            pages = 0
+            while True:
+                kwargs = {"Bucket": self.bucket, "Prefix": prefix}
+                if token:
+                    kwargs["ContinuationToken"] = token
+                response = self.client.list_objects_v2(**kwargs)
+                for item in (response.get("Contents") or []):
+                    key = str(item.get("Key") or "")
+                    relative = key[len(prefix):] if prefix and key.startswith(prefix) else key
+                    if not _ANALYSIS_KEY_RE.fullmatch(relative):
+                        continue
+                    modified = item.get("LastModified")
+                    if isinstance(modified, datetime):
+                        if modified.tzinfo is None:
+                            modified = modified.replace(tzinfo=timezone.utc)
+                    else:
+                        modified = None
+                    objects.append(StoredObject(
+                        ref=f"s3://{self.bucket}/{key}",
+                        key=relative,
+                        size=int(item.get("Size") or 0),
+                        modified_at=modified,
+                    ))
+                if not response.get("IsTruncated"):
+                    break
+                token = response.get("NextContinuationToken")
+                if not token:
+                    break
+                pages += 1
+                if pages >= 1000:
+                    raise ObjectStoreError("S3 object listing exceeded page bound")
+            return objects
+
+        try:
+            return await asyncio.to_thread(_list)
+        except ObjectStoreError:
+            raise
+        except Exception as exc:
+            raise ObjectStoreError(f"S3 object listing failed: {exc}") from exc
+
     async def usage_bytes(self) -> int:
         """Sum object sizes under the configured prefix (paginated listing).
 
@@ -215,9 +279,49 @@ def _local_usage_bytes() -> int:
     return total
 
 
+def _local_list_objects() -> list[StoredObject]:
+    root = local_root()
+    objects: list[StoredObject] = []
+    try:
+        entries = list(os.scandir(root))
+    except OSError as exc:
+        raise ObjectStoreError(f"local object listing failed: {exc}") from exc
+    for job_dir in entries:
+        if not job_dir.name.startswith("analysis-"):
+            continue
+        try:
+            if not job_dir.is_dir(follow_symlinks=False):
+                continue
+            files = list(os.scandir(job_dir.path))
+        except OSError as exc:
+            raise ObjectStoreError(f"local object listing failed: {exc}") from exc
+        for item in files:
+            key = f"{job_dir.name}/{item.name}"
+            if not _ANALYSIS_KEY_RE.fullmatch(key):
+                continue
+            try:
+                if not item.is_file(follow_symlinks=False):
+                    continue
+                stat = item.stat(follow_symlinks=False)
+            except OSError as exc:
+                raise ObjectStoreError(f"local object listing failed: {exc}") from exc
+            objects.append(StoredObject(
+                ref=os.path.realpath(item.path),
+                key=key,
+                size=int(stat.st_size),
+                modified_at=datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc),
+            ))
+    return objects
+
+
 async def usage_bytes() -> int:
     """Bytes used by the configured object store (raises on backend errors)."""
     return await get_object_store().usage_bytes()
+
+
+async def list_objects() -> list[StoredObject]:
+    """List API-shaped stored analysis objects for orphan reconciliation."""
+    return await get_object_store().list_objects()
 
 
 def get_object_store():
@@ -257,22 +361,20 @@ async def store_upload(upload, job_id: str) -> tuple[str, str, int]:
         sha = digest.hexdigest()
         key = f"{job_id}/{sha}"
         ref = await store.put_file(handle.name, key)
+        return ref, sha, size
+    finally:
         # LocalObjectStore moved the temporary file into place; S3 uploads
-        # leave it behind unless we remove it after a successful transfer.
+        # leave it behind. Clean up after success, errors and cancellation.
+        try:
+            handle.close()
+        except OSError:
+            pass
         try:
             os.unlink(handle.name)
         except FileNotFoundError:
             pass
         except OSError as exc:
             logger.warning("Temporary upload cleanup failed: {}", type(exc).__name__)
-        return ref, sha, size
-    except Exception:
-        handle.close()
-        try:
-            os.unlink(handle.name)
-        except OSError:
-            pass
-        raise
 
 
 async def delete_stored_sample(ref: Optional[str]) -> bool:
