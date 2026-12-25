@@ -129,6 +129,98 @@ export function isRemediationVerified(status: unknown): boolean {
   return VERIFIED_REMEDIATION_STATUSES.has(String(status ?? '').trim().toLowerCase())
 }
 
+export type ApprovalStatusTone = 'pending' | 'rejected' | 'queued' | 'completed' | 'failed' | 'verified' | 'neutral'
+
+export type ApprovalStatusInfo = {
+  key: string
+  label: string
+  tone: ApprovalStatusTone
+  verified: boolean
+}
+
+/** Human labels for the gate states; queued/pending/completed are not success. */
+export function remediationStatusInfo(status: unknown): ApprovalStatusInfo {
+  const key = String(status ?? '').trim().toLowerCase() || 'unknown'
+  if (isRemediationVerified(key)) {
+    return { key, label: 'Verified outcome', tone: 'verified', verified: true }
+  }
+  if (key === 'pending_approval') {
+    return { key, label: 'Pending approval — decision required (not verified)', tone: 'pending', verified: false }
+  }
+  if (key === 'rejected') {
+    return { key, label: 'Rejected — no command executed (not verified)', tone: 'rejected', verified: false }
+  }
+  if (key === 'queued') {
+    return { key, label: 'Queued — awaiting verified agent ACK (not verified)', tone: 'queued', verified: false }
+  }
+  if (key === 'completed') {
+    return { key, label: 'Completed — execution only (not a verified outcome)', tone: 'completed', verified: false }
+  }
+  if (key === 'failed') {
+    return { key, label: 'Failed — not verified', tone: 'failed', verified: false }
+  }
+  return { key, label: key, tone: 'neutral', verified: false }
+}
+
+/** Execution status labels; `completed` never means a verified remediation. */
+export function executionStatusInfo(status: unknown): ApprovalStatusInfo {
+  const key = String(status ?? '').trim().toLowerCase() || 'unknown'
+  if (key === 'pending_approval') {
+    return { key, label: 'Pending approval — no action executed', tone: 'pending', verified: false }
+  }
+  if (key === 'rejected') {
+    return { key, label: 'Rejected — no action executed', tone: 'rejected', verified: false }
+  }
+  if (key === 'running') {
+    return { key, label: 'Running', tone: 'pending', verified: false }
+  }
+  if (key === 'completed') {
+    return { key, label: 'Completed (execution only — outcome not verified)', tone: 'completed', verified: false }
+  }
+  if (key === 'failed') {
+    return { key, label: 'Failed — not verified', tone: 'failed', verified: false }
+  }
+  if (key === 'dry_run') {
+    return { key, label: 'Dry run — no execution', tone: 'neutral', verified: false }
+  }
+  if (isRemediationVerified(key)) {
+    return { key, label: 'Verified outcome', tone: 'verified', verified: true }
+  }
+  if (key === 'queued') {
+    return { key, label: 'Queued — awaiting verified outcome', tone: 'queued', verified: false }
+  }
+  return { key, label: key, tone: 'neutral', verified: false }
+}
+
+/**
+ * Action classification from docs/API_CONTRACTS_5.0.md §3.3: known actions
+ * require approver `analyst` (admin always allowed); unknown actions require
+ * `admin`. The remediation read response does not expose required_approver,
+ * so the UI derives the role from this canonical classification.
+ */
+const ANALYST_APPROVER_ACTIONS = new Set([
+  'webhook', 'verify', 'collect_ioc', 'kill_process', 'kill_process_tree',
+  'quarantine_binary', 'remove_persistence', 'dns_sinkhole', 'block_ip',
+  'block_ip_temporal', 'isolate_host', 'deisolate_host', 'release_host',
+  'update_agent', 'eradicate',
+])
+
+export function remediationRequiredApprover(action: unknown): { role: 'analyst' | 'admin'; basis: string } {
+  const key = String(action ?? '').trim().toLowerCase()
+  if (ANALYST_APPROVER_ACTIONS.has(key)) {
+    return { role: 'analyst', basis: 'known action (approver=analyst; admin always allowed)' }
+  }
+  return { role: 'admin', basis: 'unknown action (approver=admin)' }
+}
+
+/** Fail-closed role check matching Brain `_actor_allowed`. */
+export function canDecideApproval(role: unknown, requiredApprover: unknown): boolean {
+  const actor = String(role ?? '').trim().toLowerCase()
+  const required = String(requiredApprover ?? '').trim().toLowerCase()
+  if (actor === 'admin') return true
+  return actor === 'analyst' && required === 'analyst'
+}
+
 export function dispositionLabel(value: unknown): string {
   const key = String(value ?? '').trim().toLowerCase()
   if (key === 'true_positive') return 'True positive'
