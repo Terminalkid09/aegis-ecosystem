@@ -474,3 +474,98 @@ Additive, versioned C1 fields/endpoints; UI keeps honest `unknown/contract pendi
 8. **SentinelX provider health/provenance:** per-provider `{provider, configured, status: "ok"|"degraded"|"unavailable"|"rate_limited", last_success_at, last_error, timeout_s, freshness_ttl_s, cache_age_s, rate_limit}`; verdicts include `sources[]` with query time/cache age/confidence/status/error/provenance; manual lookup returns explicit per-provider unavailable/degraded rather than empty/clean. Proposals expose approval/apply/audit and never auto-apply without configured authorized autonomy.
 9. **Policy audit/device fields:** stable `approved_by`, `approved_at`, `applied_at`, `rolled_back_at`, `last_error`, `device_verification`/target outcome and `audit_id` on policy rule responses so the UI does not infer lifecycle from timestamps.
 10. **Telegram and session errors:** `POST /api/v1/telegram/test` returns structured `{delivered, provider_message_id?, error_code?, error_message?, retryable?}` and writes audit; settings never return the token; keep bot notification-only/allowlist rules documented. For `/api/v1/auth/me` (and login/limiter responses) return `Retry-After` plus `X-RateLimit-Limit/Remaining/Reset`; review the 30/min/IP budget under reverse proxy/SSO so the documented E2E suite does not exhaust it.
+
+### Follow-up frontend pass (2026-12-25, branch `feat/frontend`): 429 stability, stale/offline, pagination, live region and first paint
+
+Scope: only `frontend/**` and this evidence note. No Brain, sensor or Kraken
+behaviour was changed. The isolated stack `aegisfe-e2e` (Postgres, Redis, existing
+`aegis-w3-aegis-brain:latest` image, nginx serving the current `frontend/dist` on
+`127.0.0.1:28100`) was rebuilt from fresh volumes for this pass and removed at
+the end; shared `aegis-w3`/`aegis-*` stacks were checked intact.
+
+The 429 on `/api/v1/auth/me` is still the real Brain limit (30/min/IP). The UI
+now keeps it visible and recovers instead of hiding it or dropping to logout:
+
+- `App.tsx` session probe shows `session-probe-error` for 429/5xx/network, does
+  not call `/auth/remember`, and retries automatically with backoff 5s, 10s, 15s,
+  20s, 25s (up to 5 attempts; uses `Retry-After` when the backend sends it).
+  Manual **Retry session check** resets the attempts; **Sign in instead** is still
+  explicit. Verified with a real 429: the page showed
+  `Session check is rate-limited (HTTP 429) ... Retrying automatically in 10s
+  (attempt 1)` and then reached the authenticated shell without a second login.
+- E2E helper `waitForAuthRecovery` in `e2e/nav.ts` waits through the visible
+  429 state (or the login form) and the Playwright timeout is 120s so a test can
+  outlive the 60s Brain window. The helper does not bypass or mock the limit.
+
+Evidence from the final isolated runs:
+
+| Check | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 errors, 4 pre-existing `set-state-in-effect` warnings (`SettingsPage.tsx`) |
+| `npx tsc -b` | exit 0 |
+| `MSYS_NO_PATHCONV=1 VITE_API_URL=/api/v1 npm run build` | exit 0; entry `index-*.js` 321.17 kB raw / 101.29 kB gzip, `DashboardOverview` 374.57 kB raw / 108.16 kB gzip, `api` 82.13 kB raw / 29.09 kB gzip, 0 chunks above 250 kB gzip |
+| New spec `e2e/stale-pagination.spec.ts` | 5 passed (+ setup = 6) |
+| Combined 10-spec run (new specs + `keyboard` + `pages`) | **49 passed, exit 0** in one run; repeated in another run where Brain logs recorded 3 new `429` on `/api/v1/auth/me` during the run and it still passed 49/49 |
+| Outage drill `node scripts/e2e-outage-check.mjs` (`E2E_OUTAGE_ALLOW_STOP=1 E2E_OUTAGE_CONTAINER=aegisfe-e2e-brain-1`) | exit 0: real Brain stop -> direct fetch 502; Alerts showed the stale/last-known banner with Retry while alert rows stayed visible; Telegram showed load error + Retry; fresh page showed retryable `/auth/me` state and recovered (manual or automatic retry) after Brain restart |
+| First paint `node frontend/scripts/measure-fcp.mjs http://127.0.0.1:28100` | median FCP 72 ms (runs 92/72/72), DOMContentLoaded 48 ms, load 48 ms, JS transfer 424,466 B over 7 JS resources (local lab, same method as U4; baseline `dev` `ce07cc1` was 344 ms and 759,199 B in the U4 record) |
+
+Frontend changes in this pass:
+
+- **Stale/offline (UI-E2):** `useOnlineStatus` drives a shell banner
+  (`state-offline`) when the browser is offline; `StaleBanner` (`state-stale`,
+  e.g. "Showing last known data from ... — refresh failed. This is not fresh
+  data." plus Retry) is now used on Alerts, Fleet, Syslog, Audit and Timeline
+  when a refetch fails while data is on screen; a cold failure keeps the full
+  `ErrorState`. New `stale-pagination.spec.ts` covers the browser offline banner
+  on Alerts with real data still visible.
+- **Pagination supported by the endpoints:** Alerts uses `skip`/`limit` 50,
+  Syslog and Audit use `skip`/`limit` 100 against the existing Brain parameters
+  (`skip`/`limit` on `/telemetry/alerts`, `/syslog/events`, `/audit/logs`). The
+  shared `Pager` shows `Page N · records on this page` and explicitly states
+  `API has no total — contract pending`; Previous is disabled on page 1, Next is
+  disabled on a short page. Search already had offset pagination. Timeline shows
+  its fixed `limit 500, no offset — contract pending` note instead of inventing
+  pages. Real stack data reached only 3 alerts (duplicate suppression) and no
+  syslog rows, so page 1 plus the `skip=0` request are verified; moving past page
+  1 and large/sparse/paginated datasets remain unverified (UI-E3 still Partial).
+- **Live region (U6):** `alert-live-region` (`role=status`, `aria-live=assertive`)
+  is exercised in `stale-pagination.spec.ts` through Playwright `routeWebSocket`
+  on the real `/api/v1/ws/overview` route connected to the Brain plus one
+  injected `overview` frame raising `current_critical_alerts` to 2; the region
+  reads "2 critical alerts open." This is a deterministic frame, not a
+  Brain-originated new critical and not a screen-reader run (still not done).
+- **429 recovery and tests:** all E2E specs that wait for the shell now use
+  `waitForAuthRecovery`; screenshots were not used as assertions and no API
+  mocks were added to the new spec.
+
+Updated criterion status (supersedes the corresponding rows above):
+
+- U4 — Done for a local lab measurement with the recorded method/baseline; it is
+  not a production-network claim.
+- U6 — Done on semantic tests (keyboard paths, live-region announcement, no new
+  dependency); a real screen-reader pass was not run.
+- UI-E2 — Done: loading, empty, error/retry, 401/403, browser offline banner and
+  stale last-known-data banner were exercised against the real stack, including a
+  real Brain outage. Agent-level stale/offline derivation remains under UI-E4.
+- UI-E3 — Partial: pagination is implemented and page 1/`skip=0` verified;
+  multi-page navigation on real data, large/sparse datasets and chart focus
+  stability were not exercised.
+- UI-E4 — Partial: live seeded `fallback`/`none`/`etw`/`ebpf` transitions pass;
+  an aged stale/offline agent and its recovery were not seeded (requires historical
+  agent state; no test-only backend seed was added).
+- UI-E5, UI-E7, UI-E1 remediation cycle, live SentinelX providers and device
+  remediation — still unverified/contract-bound as stated in the matrix above.
+
+Brain contract items added or clarified by this pass (still no backend change):
+
+11. **Pagination metadata:** return `total`/`has_more` (or a page envelope) on
+    `/telemetry/alerts`, `/syslog/events` and `/audit/logs`, and `offset` support
+    on `/timeline`, so the UI does not infer the end of a list from a short page.
+12. **Session limiter headers:** send `Retry-After` and
+    `X-RateLimit-Limit/Remaining/Reset` on 429 for `/api/v1/auth/me` (and login),
+    and review the 30/min/IP budget behind the reverse proxy so a documented
+    44+ test suite cannot exhaust it. The frontend now shows the limit and
+    retries, but only the Brain can remove the limit interaction.
+13. **Agent historical state for verification:** an authorized way to seed an
+    aged stale/offline agent (or a documented fixture endpoint) so UI-E4 can be
+    verified without writing to the database by hand.
