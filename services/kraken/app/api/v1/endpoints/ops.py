@@ -168,6 +168,14 @@ def _job_out(job: AnalysisJob) -> Dict[str, Any]:
     }
 
 
+@router.get("/runtime/vm-preflight")
+async def runtime_vm_preflight(_user=Depends(require_permission("ops:read"))):
+    """Read-only host readiness for VM-backed profiles (K3b)."""
+    from app.services.vm_preflight import run_vm_preflight
+
+    return run_vm_preflight()
+
+
 @router.get("/analysis-capabilities")
 async def analysis_capabilities(_user=Depends(require_permission("ops:read"))):
     """Scan engines available on this deployment (drives the analysis UI)."""
