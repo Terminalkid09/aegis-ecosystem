@@ -37,15 +37,29 @@ function fmtDate(value) {
   return value ? new Date(value).toLocaleString() : '—';
 }
 
-function selectTab(name) {
+const PANEL_TARGETS = {
+  campaigns: { tbody: 'campaigns-body', cols: 4, loader: () => loadCampaigns() },
+  sensors: { tbody: 'sensors-body', cols: 6, loader: () => loadSensors() },
+  topologies: { tbody: 'topologies-body', cols: 4, loader: () => loadTopologies() },
+  lab: { tbody: 'lab-body', cols: 5, loader: () => loadLabRuns() },
+  samples: { tbody: 'samples-body', cols: 5, loader: () => loadSamples() },
+};
+
+function selectTab(name, { focus = false } = {}) {
+  const target = document.querySelector(`.ops-tab[data-tab="${name}"]`);
+  if (!target) return;
   document.querySelectorAll('.ops-tab').forEach((button) => {
     const active = button.dataset.tab === name;
     button.classList.toggle('active', active);
     button.setAttribute('aria-selected', active ? 'true' : 'false');
+    button.tabIndex = active ? 0 : -1;
   });
   document.querySelectorAll('[data-panel]').forEach((panel) => {
-    panel.classList.toggle('hidden', panel.dataset.panel !== name);
+    const active = panel.dataset.panel === name;
+    panel.classList.toggle('hidden', !active);
+    panel.hidden = !active;
   });
+  if (focus) target.focus();
 }
 
 async function loadCampaigns() {
@@ -176,24 +190,77 @@ async function loadSensorTelemetry() {
   } catch (error) {
     if (error.message === 'unauthorized') return;
     if (status) status.textContent = 'error';
-    body.innerHTML = `<div class="notice error">Sensor telemetry could not be loaded: ${escapeHtml(error.message)} <button type="button" class="btn-secondary btn-sm" id="sensor-telemetry-retry">Retry</button></div>`;
+    body.innerHTML = `<div class="notice error" role="alert">Sensor telemetry could not be loaded: ${escapeHtml(error.message)} <button type="button" class="btn-secondary btn-sm" id="sensor-telemetry-retry">Retry</button></div>`;
     const retry = document.getElementById('sensor-telemetry-retry');
     if (retry) retry.addEventListener('click', loadSensorTelemetry);
   }
 }
 
+function setPanelError(name, message) {
+  const box = document.getElementById(`ops-panel-${name}-error`);
+  if (!box) return;
+  box.textContent = '';
+  if (!message) {
+    box.classList.add('hidden');
+    return;
+  }
+  const text = document.createElement('span');
+  text.textContent = message;
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'btn-secondary btn-sm';
+  retry.dataset.retryPanel = name;
+  retry.textContent = 'Retry';
+  box.append(text, ' ', retry);
+  box.classList.remove('hidden');
+}
+
+async function runPanel(name) {
+  const target = PANEL_TARGETS[name];
+  if (!target) return;
+  setPanelError(name, '');
+  try {
+    await target.loader();
+  } catch (error) {
+    if (error.message === 'unauthorized') return;
+    setPanelError(name, `${name} could not be loaded: ${error.message}`);
+    const tbody = document.getElementById(target.tbody);
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="${target.cols}" class="empty-row">Could not load ${escapeHtml(name)}. Use Retry above.</td></tr>`;
+    }
+  }
+}
+
 async function loadAll() {
   showError('');
-  try {
-    await Promise.all([loadCampaigns(), loadSensors(), loadSensorTelemetry(), loadTopologies(), loadLabRuns(), loadSamples()]);
-  } catch (error) {
-    showError(error.message);
-  }
+  await Promise.all([
+    ...Object.keys(PANEL_TARGETS).map((name) => runPanel(name)),
+    loadSensorTelemetry(),
+  ]);
 }
 
 document.getElementById('ops-tabs').addEventListener('click', (event) => {
   const button = event.target.closest('[data-tab]');
   if (button) selectTab(button.dataset.tab);
+});
+document.getElementById('ops-tabs').addEventListener('keydown', (event) => {
+  const button = event.target.closest('[data-tab]');
+  if (!button) return;
+  const buttons = Array.from(document.querySelectorAll('#ops-tabs [data-tab]'));
+  const index = buttons.indexOf(button);
+  let next = null;
+  if (event.key === 'ArrowRight') next = buttons[(index + 1) % buttons.length];
+  else if (event.key === 'ArrowLeft') next = buttons[(index - 1 + buttons.length) % buttons.length];
+  else if (event.key === 'Home') next = buttons[0];
+  else if (event.key === 'End') next = buttons[buttons.length - 1];
+  if (next) {
+    event.preventDefault();
+    selectTab(next.dataset.tab, { focus: true });
+  }
+});
+document.addEventListener('click', (event) => {
+  const retry = event.target.closest('[data-retry-panel]');
+  if (retry) runPanel(retry.dataset.retryPanel);
 });
 document.getElementById('ops-refresh').addEventListener('click', loadAll);
 document.getElementById('sample-filter').addEventListener('click', loadSamples);

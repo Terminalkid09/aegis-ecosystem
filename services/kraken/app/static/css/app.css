@@ -83,6 +83,12 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 ::-webkit-scrollbar-thumb:hover { background: var(--k-muted-foreground); }
 
 .hidden { display: none !important; }
+.skip-link {
+  position: absolute; left: .75rem; top: -4rem; z-index: 1000;
+  padding: .55rem .8rem; border-radius: 6px; border: 1px solid var(--k-border);
+  background: var(--k-popover); color: var(--k-foreground); font-weight: 600;
+}
+.skip-link:focus { top: .75rem; }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;

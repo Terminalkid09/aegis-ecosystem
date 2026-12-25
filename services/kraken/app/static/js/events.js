@@ -26,6 +26,8 @@ async function loadEvents(reset = false) {
   if (ip) url += `&attacker_ip=${encodeURIComponent(ip)}`;
 
   const tbody = document.getElementById('events-tbody');
+  setEventsError('');
+  tbody.setAttribute('aria-busy', 'true');
   tbody.innerHTML = '<tr><td colspan="7" class="empty-row">Loading…</td></tr>';
 
   try {
@@ -67,9 +69,21 @@ async function loadEvents(reset = false) {
       `Page ${currentPage + 1} · ${events.length} event${events.length === 1 ? '' : 's'}`;
     document.getElementById('btn-prev').disabled = currentPage === 0;
     document.getElementById('btn-next').disabled = events.length < PAGE_SIZE;
-  } catch {
-    tbody.innerHTML = '<tr><td colspan="7" class="empty-row">Failed to load events.</td></tr>';
+  } catch (error) {
+    if (error.message === 'unauthorized') return;
+    setEventsError(`Events could not be loaded: ${error.message || 'request failed'}`);
+    tbody.innerHTML = '<tr><td colspan="7" class="empty-row">Could not load events. Use Retry above.</td></tr>';
+  } finally {
+    tbody.setAttribute('aria-busy', 'false');
   }
+}
+
+function setEventsError(message) {
+  const box = document.getElementById('events-error');
+  const text = document.getElementById('events-error-text');
+  if (!box || !text) return;
+  text.textContent = message || '';
+  box.classList.toggle('hidden', !message);
 }
 
 function changePage(dir) {
@@ -90,6 +104,7 @@ document.getElementById('events-filters').addEventListener('submit', (event) => 
 document.getElementById('reset-filters').addEventListener('click', resetFilters);
 document.getElementById('btn-prev').addEventListener('click', () => changePage(-1));
 document.getElementById('btn-next').addEventListener('click', () => changePage(1));
+document.getElementById('events-retry').addEventListener('click', () => loadEvents());
 
 const timelineDialog = document.getElementById('timeline-dialog');
 const timelineTitle = document.getElementById('timeline-title');

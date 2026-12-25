@@ -16,6 +16,8 @@
     <script src="static/js/base.js"></script>
 </head>
 <body>
+    {% set skip_path = '' if active_page == 'dashboard' else active_page %}
+    <a class="skip-link" href="{{ public_base_path }}/{{ skip_path }}#main-content">Skip to main content</a>
     <aside id="k-sidebar" class="k-sidebar" aria-label="Kraken navigation">
         <div class="k-brand">
             <span class="k-brand-mark" aria-hidden="true">
@@ -90,7 +92,7 @@
                 Live
             </div>
         </header>
-        <main class="k-content">
+        <main class="k-content" id="main-content" tabindex="-1">
             {% block content %}{% endblock %}
         </main>
     </div>
