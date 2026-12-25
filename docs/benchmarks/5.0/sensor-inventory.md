@@ -569,6 +569,137 @@ Checks run on the Windows test host after the change (no live gate repeated):
 
 Still blocked/coordinated: telemetry cap wire fields (`processes_total`,
 `processes_truncated`, `flows_total`, `flows_truncated`) need the C5/Brain/UI
-proposal above; `exit_code` and doc/schema drift need the C2 PR; live auditd,
+proposal in §12.5; `exit_code` and doc/schema drift need the C2 PR; live auditd,
 bare-metal eBPF, install lifecycle and fleet E2E remain blocked by the same
 environment/privilege limits recorded in §12.2–§12.3.
+
+### 12.5 Telemetry 25/50 cap visibility contract — proposal only (2026-12-25)
+
+Status: **proposed, not implemented**. This is the precise handoff contract for
+`processes_total`, `processes_truncated`, `flows_total`, `flows_truncated`
+under C5, prepared for Cristian and the WS-A/WS-U lanes. No production field,
+shared contract, Brain or frontend file was changed. Do not cite this section
+as evidence that the wire fields exist: the acceptance tests below skip until
+the fields are implemented.
+
+**Placement and types.** The four fields are optional additive top-level fields
+of the `METRICS_REPORT` JSON payload, next to `processes` and `network_flows`.
+They are not `EVENT_SCHEMA_V2` fields, not fields of the heartbeat `sensor`
+object, and not capability fields. The canonical wire names are snake_case. The
+proposed Go names on `telemetry.Snapshot` are `ProcessesTotal *int`,
+`ProcessesTruncated *bool`, `FlowsTotal *int` and `FlowsTruncated *bool`, with
+JSON tags `processes_total,omitempty`, `processes_truncated,omitempty`,
+`flows_total,omitempty` and `flows_truncated,omitempty`. Pointers are deliberate:
+a pair is present only when the corresponding enumeration succeeded. Omit the
+pair when the list is omitted or the enumeration failed; never send `0`/`false`
+for an unknown result.
+
+| Wire field | JSON type | Presence | Meaning and invariant |
+|---|---|---|---|
+| `processes_total` | integer >= 0 | Present with `processes` when process enumeration succeeded; omitted when `processes` is omitted or process enumeration failed | Number of valid process records considered before the 25-entry cut. Unreadable or skipped records are not counted because they cannot be ranked or emitted. `len(processes) == min(processes_total, 25)`. This is not the OS PID count. |
+| `processes_truncated` | boolean | Present with `processes_total`, omitted with it | True iff `processes_total > 25`; false when `processes_total <= 25`, including exactly 25. `len(processes) < processes_total` iff true. |
+| `flows_total` | integer >= 0 | Present with `network_flows` when flow enumeration succeeded; omitted when `network_flows` is omitted or flow enumeration failed | Number of eligible flow records before the 50-entry cut: each gopsutil connection record with `Status == "ESTABLISHED"` and a non-empty remote IP, counted once per connection record. `len(network_flows) == min(flows_total, 50)`. It is **not** `active_connections`, which counts all inet sockets including non-established states and empty remote addresses. |
+| `flows_truncated` | boolean | Present with `flows_total`, omitted with it | True iff `flows_total > 50`; false when `flows_total <= 50`, including exactly 50. `len(network_flows) < flows_total` iff true. |
+
+The caps remain 25 processes and 50 flows; list ordering, element shapes, size
+budget and `active_connections` semantics do not change.
+
+**Presence by producer path (`internal/agent/agent.go`):**
+
+| Path | Lists sent | Cap fields |
+|---|---|---|
+| Sensor profile, `sendTelemetry` | `processes` and `network_flows` always | Include each pair whose `Snapshot` field is known; omit an unknown pair. |
+| Unified/endpoint, `sendGuardTelemetry` with `EndpointEnabled() == true` | `processes`, `users`, `network_flows`, `anomalies` | Include both pairs with the lists (subject to the same known-unknown rule). |
+| Unified sensor-only or any path with `EndpointEnabled() == false` | Lists omitted | Omit all four fields; do not send `0`/`false`. |
+| Old agent before implementation | Lists sent | All four absent. Consumers must show/keep "unknown", not "complete". |
+
+**Enumeration and error semantics.** Successful enumeration with zero records
+emits `total: 0`, `truncated: false` and an empty array. On Linux, if gopsutil
+process enumeration fails, the existing `/proc` `processList` fallback supplies
+the list and its pre-cap count; if gopsutil connection enumeration fails, only
+the `/proc/net/tcp*` `establishedConnections()` fallback for `active_connections`
+remains and `network_flows` stays `[]`, with the flow pair omitted as unknown.
+The current collector returns a snapshot when some enrichment sources fail; the
+pair omission is what prevents an empty list from looking like a complete zero.
+
+**Consumer mapping required after C5 approval (not edited here):**
+
+1. WS-A, `aegis-brain/app/api/schemas/common.py`: add optional nullable
+   `processes_total: Optional[int] = Field(None, ge=0)`,
+   `processes_truncated: Optional[bool] = None`,
+   `flows_total: Optional[int] = Field(None, ge=0)` and
+   `flows_truncated: Optional[bool] = None` to `EventSchema`. Today Pydantic's
+   default extra-field behavior drops unknown fields, so an agent-only change
+   would be accepted but invisible to Brain.
+2. WS-A, `aegis-brain/app/database/models.py` and
+   `app/services/telemetry_service.py`: add four nullable `Telemetry` columns
+   (Integer/Boolean, same names) through an additive reversible migration, and
+   copy the four payload values in both `process_telemetry` and
+   `process_system_metrics_batch`; keep `None` for old rows and the Redis
+   consumer path. Expose the four nullable scalar fields in
+   `/api/v1/telemetry/recent` in both full and `slim` rows, since they are small
+   metadata and must remain visible when heavy lists are omitted.
+3. WS-U, frontend: type the four nullable fields and render the cap state from
+   the fields, not from `len(processes)`/`len(network_flows)`: truncated true
+   means e.g. "25 of 26 shown"; false means the count is complete; absent/null
+   means "unknown". Do not label exactly 25 or 50 as truncated without the
+   boolean.
+
+**Compatibility, rollout and rollback.** The change is additive and optional.
+An old Brain ignores the unknown fields (Pydantic default) and still ingests
+the unchanged lists; a new Brain accepts old agents with absent fields and
+stores NULL. Rollout order: Brain schema/migration/API, then agent producer,
+then UI; agent rollback removes the four fields and leaves the nullable
+columns/drop migration reversible. There is no change to the frozen event
+schema, no change to the 25/50 caps, and no new required field. C5 must be
+amended in `docs/PLAN_5.0/CONTRACTS.md` by the contract owner before this is
+implemented.
+
+**Prepared tests (committed with this proposal; not implementation proof):**
+
+| Test / artefact | Current state | Covers |
+|---|---|---|
+| `aegis-agent/internal/telemetry/testdata/telemetry_cap_contract.json` + `telemetry_cap_contract_test.go` `TestTelemetryCapContractFixtures` | PASS | Shared valid/invalid wire vectors: 0, below cap, exact 25/50, 26/51, unknown empty, omitted lists; rejects negative/non-integer totals, non-boolean truncation, half pairs, wrong `min(total, cap)` lengths, false-negative/false-positive truncation and fields without lists. |
+| `telemetry_cap_collector_test.go` `TestCollectorSnapshotListCaps` | PASS | Current collector lists are non-nil and bounded by 25/50; does not claim new fields. |
+| `telemetry_cap_collector_test.go` `TestCollectorTelemetryCapWireContract` | SKIP (proposal not implemented); `AEGIS_TELEMETRY_CAP_CONTRACT_REQUIRED=1` makes it fail | Auto-activates when `Snapshot` JSON carries fields; validates pair presence, types, cap lengths and truncation against a real collector sample. |
+| `internal/agent/telemetry_cap_contract_test.go` `TestTelemetryCapPayloadContract` | SKIP (proposal not implemented); same env gate | Auto-activates when Go fields exist; checks top-level placement in sensor and unified-full payloads, 25/50 list lengths, and omission in unified sensor-only. |
+
+Required implementation acceptance suite (add in the owning PRs, not runnable
+here yet): process boundaries 24/25/26 and flow boundaries 49/50/51; ordering
+preserved after the cut; filter test where `LISTEN` and empty-remote sockets do
+not count in `flows_total` while `active_connections` does; Linux `/proc`
+process fallback and gopsutil failure omitting unknowns; agent JSON paths for
+sensor/unified/endpoint; Brain `EventSchema` accept/reject, both insert paths,
+recent API full/slim, and old payload compatibility; frontend rendering for
+true/false/absent. **Open coordination for Cristian:** confirm (a) C5 approval
+of these names, nullable presence and "valid records before cap" semantics,
+(b) WS-A migration/API ownership, (c) WS-U wording. No shared contract, Brain
+or frontend edit has been made by WS-S.
+
+### 12.6 Packaging and non-destructive verification — 2026-12-25
+
+No build, install, upgrade, rollback, uninstall or test-signing touched the
+active `AegisAgent` service or the shared stack. Temporary artifacts and the
+locally installed WiX tool were kept under ignored `.tmp/` and removed after
+verification.
+
+| Check | Result |
+|---|---|
+| `bash scripts/ws_check.sh p` | Exit 1 **only** because of two pre-existing/environment conditions: `docs/AEGIS_5.0_ACTION_PLAN.md:3` (untracked pre-existing document, excluded from WS-S commits) links a missing `KRAKEN_5.0_ACTION_PLAN.md`; `docker compose -f docker-compose.yml config -q` needs deployment secrets. The other checks passed: `release-signing-tests ok`, `bash -n scripts/build-deb.sh`, `scripts/build-server-deb.sh`, `install.sh` ok. |
+| Docs link scan | All docs links resolve except the same pre-existing untracked `docs/AEGIS_5.0_ACTION_PLAN.md:3`; no broken link from WS-S files. |
+| Compose syntax with all required variables set to inert test values | `docker compose -f docker-compose.yml config -q` exit 0 (no services started). |
+| `python -m pytest scripts/tests/test_server_packaging.py -q` | 17 passed. |
+| `python scripts/release-bundle-selftest.py` | Exit 0: `[OK] release bundle contract: manifest, checksums and smoke test agree`. |
+| `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/tests/test_windows_cli.ps1` | Passed in a temporary directory (`windows cli smoke PASS`); no server/data path touched. |
+| Linux agent `.deb` build in WSL Ubuntu (non-destructive) | Cross-compiled Linux agent to `.tmp`, ran `scripts/build-deb.sh` with `VERSION=5.0.0-contractcheck`, `OUT_DIR` in WSL `/tmp`, default ephemeral test GPG key. Exit 0; `dpkg-deb --info` and `--contents` passed; `.asc` signature verified in the build script; `.sha256` checked OK; `.signing.json` mode `test`. Contents: binary, systemd unit, env example, maintainer scripts; no eBPF collector/object (not built in this tree). |
+| Windows agent `.msi` build (unsigned, local temporary) | Installed WiX 5.0.2 into ignored `.tmp/wix5`; `scripts/build-msi.ps1 -Version 5.0.0 -OutDir .tmp/msi-check` exit 0; `.sha256` matched file and `.signing.json` reported `unsigned`/`NotSigned`. No `TestSign` or certificate-store change, no `msiexec` install/uninstall. |
+| Sensor/agent checks after adding contract tests | `bash scripts/ws_check.sh s` exit 0 (`2 ok, 0 failed, 0 skipped`); `bash scripts/ws_check.sh g` exit 0 (`agent-tests ok`); `GOOS=linux GOARCH=amd64 go vet ./internal/telemetry ./internal/agent` exit 0. |
+
+Packaging observations (WS-P coordination, not modified here): the default
+`packaging.yml` agent jobs do not build or pass `aegis-etw.exe`, `aegis-collector`
+or `aegis_exec.bpf.o`, so their artifacts omit those optional sensor helpers.
+Also, on a Windows CRLF checkout `dpkg-deb --info` showed carriage returns in
+the generated control fields, and the MSI `.sha256` sidecar written by Windows
+PowerShell ends in CRLF; the builds still passed. These are recorded for the
+packaging owner; no WS-P file was changed. Install/upgrade/rollback/uninstall
+and the sensor live/lifecycle gates in §12.2 remain open.
