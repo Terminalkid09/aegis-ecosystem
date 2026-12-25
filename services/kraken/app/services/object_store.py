@@ -44,10 +44,17 @@ def local_root() -> str:
     return directory
 
 
+def _within_root(root: str, target: str) -> bool:
+    try:
+        return os.path.commonpath([root, target]) == root
+    except ValueError:
+        return False
+
+
 def _safe_local_path(key: str) -> str:
     root = os.path.realpath(local_root())
     target = os.path.realpath(os.path.join(root, *key.split("/")))
-    if os.path.commonpath([root, target]) != root:
+    if not _within_root(root, target):
         raise ObjectStoreError("object key escapes the storage root")
     return target
 
@@ -75,7 +82,7 @@ class LocalObjectStore:
     async def delete(self, ref: str) -> bool:
         root = os.path.realpath(local_root())
         target = os.path.realpath(ref)
-        if os.path.commonpath([root, target]) != root:
+        if not _within_root(root, target):
             raise ObjectStoreError("refusing to delete outside the local object root")
         try:
             await asyncio.to_thread(os.unlink, target)
