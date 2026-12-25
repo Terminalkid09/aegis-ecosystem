@@ -84,24 +84,33 @@ async def run_retention_purge(db: AsyncSession, confirmed: bool = False, backup_
     if not backup_verified:
         # Fase 7: testa backup prima della purge — qui verifichiamo che esista
         # almeno un backup recente (<48h) o che l'operatore abbia esplicitamente
-        # confermato con flag.
+        # confermato con flag. In assenza di verifica la purge non distrugge
+        # dati: fail-closed anche se la directory backup non e' disponibile.
         import os
         backup_dir = os.getenv("BACKUP_DIR", "/backups")
-        # Se il backup_dir non è montato (lab), salta il check con warning
-        if os.path.isdir(backup_dir):
-            try:
-                files = [f for f in os.listdir(backup_dir) if f.startswith("aegis_db_")]
-                if not files:
-                    return {"error": "No backup found: run a backup before purging", "dry_run": True, "preview": preview}
-                # Controlla data ultimo backup
-                latest = max(os.path.getmtime(os.path.join(backup_dir, f)) for f in files)
-                age_hours = (datetime.now().timestamp() - latest) / 3600
-                if age_hours > 48:
-                    return {"error": f"Latest backup too old ({age_hours:.1f}h): run a backup before purging", "dry_run": True, "preview": preview}
-            except Exception as e:
-                logger.warning(f"Backup check failed: {e}")
-        else:
-            logger.warning("Backup dir non montato, salto verifica backup (lab)")
+        if not os.path.isdir(backup_dir):
+            logger.error("Backup dir non disponibile (%s): purge bloccata", backup_dir)
+            return {
+                "error": f"Backup directory not available: {backup_dir}",
+                "dry_run": True,
+                "preview": preview,
+            }
+        try:
+            files = [f for f in os.listdir(backup_dir) if f.startswith("aegis_db_")]
+            if not files:
+                return {"error": "No backup found: run a backup before purging", "dry_run": True, "preview": preview}
+            # Controlla data ultimo backup
+            latest = max(os.path.getmtime(os.path.join(backup_dir, f)) for f in files)
+            age_hours = (datetime.now().timestamp() - latest) / 3600
+            if age_hours > 48:
+                return {"error": f"Latest backup too old ({age_hours:.1f}h): run a backup before purging", "dry_run": True, "preview": preview}
+        except Exception as e:
+            logger.error("Backup check failed (%s): purge bloccata", e)
+            return {
+                "error": f"Backup check failed: {e}",
+                "dry_run": True,
+                "preview": preview,
+            }
 
     # Esegue purge in transazione con audit
     from app.services.fleet import retention_cutoffs, purge_statements
@@ -209,8 +218,13 @@ async def _scheduled_purge_once() -> str:
             return "skipped"
         async with AsyncSessionLocal() as db:
             # Audit: backup check REALE + audit log mai toccati in automatico.
-            await run_retention_purge(db, confirmed=True, backup_verified=False,
-                                      include_audit=False)
+            result = await run_retention_purge(
+                db, confirmed=True, backup_verified=False, include_audit=False,
+            )
+        if isinstance(result, dict) and result.get("error"):
+            inc("aegis_retention_runs_total", 1, fmt_labels(outcome="skipped"))
+            logger.warning("Retention purge skipped: %s", result["error"])
+            return "skipped"
         inc("aegis_retention_runs_total", 1, fmt_labels(outcome=outcome))
         return outcome
     finally:

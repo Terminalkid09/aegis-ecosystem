@@ -104,3 +104,23 @@ async def test_redis_down_runs_anyway_as_fallback(monkeypatch, purge_spy, inc_sp
     assert len(purge_spy) == 1  # explicit degradation, never a silent skip
     runs = [c for c in inc_spy if c[0] == "aegis_retention_runs_total"]
     assert len(runs) == 1 and 'outcome="fallback"' in runs[0][2]
+
+
+@pytest.mark.asyncio
+async def test_unverified_backup_skip_is_not_reported_as_ran(monkeypatch, inc_spy):
+    fake = FakeRedis()
+    _install_redis(monkeypatch, fake)
+    calls = []
+
+    async def fake_purge(db, **kwargs):
+        calls.append(kwargs)
+        return {"error": "Backup directory not available: /missing", "dry_run": True}
+
+    monkeypatch.setattr(retention, "run_retention_purge", fake_purge)
+    monkeypatch.setattr("app.database.connection.AsyncSessionLocal",
+                        lambda: _FakeSessionCtx())
+    outcome = await retention._scheduled_purge_once()
+    assert outcome == "skipped"
+    assert len(calls) == 1
+    runs = [c for c in inc_spy if c[0] == "aegis_retention_runs_total"]
+    assert len(runs) == 1 and 'outcome="skipped"' in runs[0][2]
