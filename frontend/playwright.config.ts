@@ -9,9 +9,9 @@ import { defineConfig, devices } from '@playwright/test';
 // suite, non del prodotto.
 export default defineConfig({
   testDir: './e2e',
-  // The Brain limits /auth/me to 30/min per IP with no Retry-After. The app
-  // keeps that limit visible and retries automatically; a test that lands on
-  // the limit needs to outlive the 60s window instead of failing on it.
+  // The Brain limits /auth/me to 300/min per IP and returns Retry-After /
+  // X-RateLimit-* headers. The app keeps the limit visible and retries
+  // automatically; a test that lands on 429 waits through the window.
   timeout: 120_000,
   retries: 0,
   use: {

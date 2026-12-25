@@ -3,104 +3,113 @@ import { openPage, waitForAuthRecovery } from './nav'
 
 const ENROLL_KEY = process.env.E2E_ENROLL_KEY ?? ''
 
-async function ensureUnresolvedAlert(page: import('@playwright/test').Page) {
-  const alerts = await page.evaluate(async () => {
-    const res = await fetch('/api/v1/telemetry/alerts?limit=50')
-    return res.ok ? res.json() : []
-  })
-  const list = Array.isArray(alerts) ? alerts : []
-  let alert = list.find((a: any) => a.process_name === 'powershell.exe') ?? list[0]
-  if (!alert) {
-    if (!ENROLL_KEY) {
-      throw new Error('No alert in isolated Brain and E2E_ENROLL_KEY is not set')
-    }
-    const enrolled = await page.evaluate(async (enrollKey) => {
-      const enroll = await fetch('/api/v1/enroll/enroll', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          hostname: `e2e-alert-${Date.now()}`,
-          os: 'linux',
-          enroll_key: enrollKey,
-          agent_type: 'unified',
-          machine_id: `e2e-alert-${Date.now()}`,
-        }),
-      })
-      if (!enroll.ok) throw new Error(`enroll failed: ${enroll.status}`)
-      return enroll.json()
-    }, ENROLL_KEY)
-    await page.evaluate(async ({ agentId, secret }) => {
-      await fetch('/api/v1/telemetry/report', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Agent-Id': agentId,
-          Authorization: `Bearer ${secret}`,
-        },
-        body: JSON.stringify({
-          agentId,
-          timestamp: new Date().toISOString(),
-          eventType: 'PROCESS_CREATED',
-          hostname: 'e2e-alert-host',
-          os: 'linux',
-          pid: 4242,
-          parentPid: 1000,
-          parentProcessName: 'bash',
-          processName: 'powershell.exe',
-          processPath: 'C:/Users/Public/powershell.exe',
-          commandLine: 'powershell.exe -NoProfile -EncodedCommand SQBFAFgA',
-          provenance: 'polling',
-          quality: 'degraded',
-        }),
-      })
-    }, { agentId: enrolled.agent_id, secret: enrolled.agent_secret })
-    await expect.poll(async () => {
-      return page.evaluate(async () => {
-        const res = await fetch('/api/v1/telemetry/alerts?limit=50')
-        return (await res.json()).length
-      })
-    }, { timeout: 15000 }).toBeGreaterThan(0)
-    const fresh = await page.evaluate(async () => {
-      const res = await fetch('/api/v1/telemetry/alerts?limit=50')
-      return res.json()
+export async function createFreshAlert(page: import('@playwright/test').Page, processName = 'powershell.exe'): Promise<{ id: number; agent_hostname: string; process_name: string }> {
+  if (!ENROLL_KEY) throw new Error('E2E_ENROLL_KEY is not set; cannot create a fresh isolated alert')
+  const stamp = `${Date.now()}-${Math.floor(Math.random() * 10000)}`
+  const hostname = `e2e-alert-${stamp}`
+  const enrolled = await page.evaluate(async ({ enrollKey, hostname, stamp }) => {
+    const enroll = await fetch('/api/v1/enroll/enroll', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        hostname,
+        os: 'linux',
+        enroll_key: enrollKey,
+        agent_type: 'unified',
+        machine_id: `e2e-alert-${stamp}`,
+      }),
     })
-    alert = fresh.find((a: any) => a.process_name === 'powershell.exe') ?? fresh[0]
-  }
-  if (alert.is_resolved) {
-    await page.evaluate(async (id) => {
-      await fetch(`/api/v1/telemetry/alerts/${id}/resolve`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ resolved: false }),
-      })
-    }, alert.id)
-  }
-  return alert as { id: number }
+    if (!enroll.ok) throw new Error(`enroll failed: ${enroll.status} ${await enroll.text()}`)
+    return enroll.json()
+  }, { enrollKey: ENROLL_KEY, hostname, stamp })
+  await page.evaluate(async ({ agentId, secret, hostname, processName }) => {
+    const res = await fetch('/api/v1/telemetry/report', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Agent-Id': agentId,
+        Authorization: `Bearer ${secret}`,
+      },
+      body: JSON.stringify({
+        agentId,
+        timestamp: new Date().toISOString(),
+        eventType: 'PROCESS_CREATED',
+        hostname,
+        os: 'linux',
+        pid: 4242,
+        parentPid: 1000,
+        parentProcessName: 'bash',
+        processName,
+        processPath: `C:/Users/Public/${processName}`,
+        commandLine: `${processName} -NoProfile -EncodedCommand SQBFAFgA`,
+        provenance: 'polling',
+        quality: 'degraded',
+      }),
+    })
+    if (!res.ok) throw new Error(`telemetry report failed: ${res.status} ${await res.text()}`)
+  }, { agentId: enrolled.agent_id, secret: enrolled.agent_secret, hostname, processName })
+  let alert: { id: number; agent_hostname: string; process_name: string } | undefined
+  await expect.poll(async () => {
+    const list = await page.evaluate(async (host) => {
+      const res = await fetch('/api/v1/telemetry/alerts?limit=100')
+      const body = res.ok ? await res.json() : []
+      return Array.isArray(body) ? body.filter((a: any) => a.agent_hostname === host) : []
+    }, hostname)
+    alert = list[0]
+    return alert?.id ?? 0
+  }, { timeout: 20000 }).toBeGreaterThan(0)
+  return alert as { id: number; agent_hostname: string; process_name: string }
+}
+
+async function ensureUnresolvedAlert(page: import('@playwright/test').Page) {
+  const alert = await createFreshAlert(page)
+  await page.evaluate(async (id) => {
+    await fetch(`/api/v1/telemetry/alerts/${id}/resolve`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resolved: false }),
+    })
+  }, alert.id)
+  return alert
 }
 
 test.describe('UI-E1 alert triage and evidence quality', () => {
   test('alert detail separates severity, confidence, provenance, timestamp and honest unknowns', async ({ page }) => {
     await page.goto('/#alerts')
     await waitForAuthRecovery(page)
-    await ensureUnresolvedAlert(page)
+    const alert = await ensureUnresolvedAlert(page)
+    const alertDetail = await page.evaluate(async (id) => {
+      const res = await fetch(`/api/v1/telemetry/alerts/${id}`)
+      return res.ok ? res.json() : null
+    }, alert.id)
+    const recommendations: string[] = Array.isArray(alertDetail?.threat_reports)
+      ? alertDetail.threat_reports.flatMap((report: any) => (
+        Array.isArray(report?.recommended_actions) ? report.recommended_actions.map(String) : []
+      )).filter(Boolean)
+      : []
     await openPage(page, 'alerts')
     await page.getByRole('button', { name: 'Unresolved' }).click()
 
-    const row = page.locator('[aria-controls^="alert-detail-"]').first()
+    const row = page.getByRole('button', { name: `powershell.exe alert ${alert.id}` })
     await expect(row).toBeVisible({ timeout: 15000 })
     await row.focus()
     await page.keyboard.press('Enter')
 
-    const detail = page.getByRole('region', { name: /Alert \d+ details/ }).first()
+    const detail = page.getByRole('region', { name: `Alert ${alert.id} details` })
     await expect(detail).toBeVisible()
     await expect(detail).toContainText('Severity (impact)')
     await expect(detail).toContainText('Confidence (certainty)')
     await expect(detail).toContainText('Analyst disposition')
-    await expect(detail).toContainText('Not classified — contract pending (no disposition field in API)')
+    await expect(detail).toContainText('Not classified — no disposition recorded')
     await expect(detail).toContainText('Recommendation (API)')
-    await expect(detail).toContainText('Not provided — contract pending (no recommendation field in API)')
+    if (recommendations.length) {
+      // Real Brain threat_reports[].recommended_actions are rendered, never invented.
+      await expect(detail).toContainText(`Threat report recommendation: ${recommendations.join(' | ')}`)
+    } else {
+      await expect(detail).toContainText('Not provided — no threat report recommendation in API (contract pending)')
+    }
     await expect(detail).toContainText('Remediation (verified)')
-    await expect(detail).toContainText('Not verified — no remediation outcome in API')
+    await expect(detail).toContainText('Not verified — no remediation actions recorded')
     await expect(detail).toContainText('Correlation / dedup')
     await expect(detail).toContainText('No correlation/dedup link in API')
     await expect(detail).toContainText('Timestamp (local + ISO)')
@@ -135,7 +144,7 @@ test.describe('UI-E1 alert triage and evidence quality', () => {
     await resolveButton.click()
     const resolvedNotice = page.getByRole('status').filter({ hasText: 'Marked resolved' })
     await expect(resolvedNotice).toBeVisible({ timeout: 10000 })
-    await expect(resolvedNotice).toContainText('Triage state only — remediation is not verified.')
+    await expect(resolvedNotice).toContainText('Triage state only — resolve is not a remediation outcome.')
     await page.getByRole('button', { name: 'Undo' }).click()
     await page.getByRole('button', { name: 'Unresolved' }).click()
     await expect(page.getByRole('button', { name: `Resolve alert ${alert.id}` })).toBeVisible({ timeout: 10000 })

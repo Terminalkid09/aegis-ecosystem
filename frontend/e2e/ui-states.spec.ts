@@ -28,9 +28,23 @@ test.describe('UI-E2 SOC states: loading, empty, error, stale and permission bou
   test('sentinel verdicts/proposals show empty states, not loading forever', async ({ page }) => {
     await page.goto('/')
     await openPage(page, 'sentinel')
-    await expect(page.getByTestId('sentinel-verdicts')).toContainText('No automatic verdicts yet.')
-    await expect(page.getByTestId('sentinel-proposals')).toContainText('No draft proposals.')
-    await expect(page.getByTestId('sentinel-provider-note')).toContainText('Provider health, freshness, timeout, rate limit and fallback are not reported — contract pending.')
+    const verdicts = page.getByTestId('sentinel-verdicts')
+    await expect(verdicts).toBeVisible()
+    await expect(verdicts).not.toContainText('Loading')
+    if ((await verdicts.locator('[data-testid^="sentinel-verdict-provenance-"]').count()) === 0) {
+      await expect(verdicts).toContainText('No automatic verdicts yet.')
+    } else {
+      await expect(verdicts).toContainText('Verdict:')
+    }
+    const proposals = page.getByTestId('sentinel-proposals')
+    await expect(proposals).toBeVisible()
+    await expect(proposals).not.toContainText('Loading')
+    if ((await proposals.locator('[data-testid^="sentinel-proposal-"]').count()) === 0) {
+      await expect(proposals).toContainText('No draft proposals.')
+    } else {
+      await expect(proposals).toContainText('proposed')
+    }
+    await expect(page.getByTestId('sentinel-provider-note')).toContainText('The rules endpoint reports configured yes/no only. Provider health, freshness and fallback are shown only when returned by a lookup (provider_status) or by verdict provenance; configured is not proof of health.')
     await expect(page.getByText('Loading provider status')).toHaveCount(0)
   })
 
@@ -53,7 +67,7 @@ test.describe('UI-E2 SOC states: loading, empty, error, stale and permission bou
     await page.goto('/#alerts')
     await openPage(page, 'alerts')
     await expect(page.getByTestId('state-permission-denied')).toBeVisible({ timeout: 15000 })
-    await expect(page.getByTestId('state-permission-denied')).toContainText('triage or respond')
+    await expect(page.getByTestId('state-permission-denied')).toContainText('triage (analyst or admin)')
     await context.close()
   })
 })
