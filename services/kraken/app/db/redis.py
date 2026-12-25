@@ -44,7 +44,10 @@ async def blacklist_token(jti: str, ttl_seconds: int) -> None:
         logger.warning("Redis unavailable — token blacklist skipped")
         return
     key = f"{TOKEN_BLACKLIST_PREFIX}{jti}"
-    await r.set(key, "1", ex=ttl_seconds)
+    try:
+        await r.set(key, "1", ex=ttl_seconds)
+    except Exception as exc:
+        logger.warning("Redis unavailable — token blacklist skipped: {}", type(exc).__name__)
 
 
 async def is_token_blacklisted(jti: str) -> bool:
@@ -53,7 +56,11 @@ async def is_token_blacklisted(jti: str) -> bool:
         logger.warning("Redis unavailable — rejecting request (fail-closed)")
         return True
     key = f"{TOKEN_BLACKLIST_PREFIX}{jti}"
-    return await r.exists(key) == 1
+    try:
+        return await r.exists(key) == 1
+    except Exception as exc:
+        logger.warning("Redis unavailable — rejecting request (fail-closed): {}", type(exc).__name__)
+        return True
 
 
 async def consume_refresh_jti(jti: str, ttl_seconds: int) -> bool:
