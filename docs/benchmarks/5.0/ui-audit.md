@@ -675,3 +675,242 @@ errors; `tsc -b` exit 0.
 | Kraken suite SSO/roles and up/down/403 drill-through | Integration owner | Isolated Kraken + IdP environment; Kraken untouched in this lane. |
 | Telegram real send/test-send success | Operator + Brain | Authorized bot token and chat target; contract #10 for structured response/audit. |
 | Device remediation live cycle | Integration/operator | Authorized enrollable device/target for proposal→approve→dry-run→apply/error/rollback→verify; `live-policy.spec.ts` run. |
+
+### Brain contract 5.0 mismatch report and precise requests (2026-12-25, branch `feat/frontend`)
+
+Source contract: `docs/API_CONTRACTS_5.0.md` on branch `feat/brain`
+(worktree `.tmp/brain-wt`, HEAD `2ed66ba`), compared with a real isolated
+Brain (`aegisfe-contract`, image built from that worktree, host
+`127.0.0.1:28101`, nginx `127.0.0.1:28100`). No backend file was changed.
+
+#### Confirmed mismatches / ambiguities (reported before UI adaptation)
+
+1. **`PATCH /api/v1/telemetry/alerts/{id}/resolve` response loses fields.**
+   Contract §2.3 says the response is the updated alert
+   (`ResolveAlertResponse`, which extends `AlertResponse`). Real response for
+   alert 1 (which had `agent_hostname="contract-host-1798210062"` and a
+   disposition record revision 2) returned `"agent_hostname": null` and
+   `"disposition": null` (also after a successful resolve; `is_resolved: true`,
+   `triage_muted_seconds: 0`, `process_killed: false`). The list and detail
+   endpoints returned both fields populated immediately afterwards.
+   **UI choice:** do not read hostname or disposition from the resolve
+   response; refetch list/detail after resolve.
+   **Request to Brain:** populate `agent_hostname` and the latest `disposition`
+   in the resolve response (or document explicitly that consumers must refetch
+   those two fields). Expected: resolve response equals `GET /alerts/{id}` for
+   those fields.
+
+2. **SentinelX verdict evidence nesting is ambiguous.**
+   Contract §5.1 says `GET /api/v1/sentinelx/verdicts` items have `evidence`
+   that "include provenance/freshness/coverage/conflicts/degraded del
+   verdetto". Real response for verdict 2
+   (`sentinelx_ip_verdict`, indicator `1.2.3.4`) nests those fields under
+   `evidence.verdict`: `{"verdict": {"label": "malicious", "confidence": 92,
+   "coverage": {...}, "provenance": {"providers": {...}, ...}, "freshness":
+   {...}, "degraded": false, "conflicts": []}, "indicator": "1.2.3.4",
+   "proposed_rule_id": ...}`; they are not top-level fields of `evidence`.
+   Contract §5.2 defines the verdict object itself with top-level fields, but
+   does not say the alert evidence wraps it in `verdict`.
+   **UI choice:** read `evidence.verdict` first, with a safe fallback to
+   top-level `evidence`; render only fields actually returned.
+   **Request to Brain:** confirm `evidence.verdict` is the stable shape (and
+   document the wrapper in §5.1), or return top-level fields too as additive
+   aliases.
+
+3. **Recommendation has two possible locations, neither in `AlertResponse`.**
+   Real `GET /alerts/{id}` returns `threat_reports[]` with
+   `recommended_actions`, `summary`, `confidence`, but the contract §2.2 does
+   not define a recommendation field on the alert. In the isolated stack the
+   list was empty (`threat_reports: []`), so no recommendation was served.
+   **UI choice:** show `recommended_actions` only when a real threat report is
+   returned; otherwise keep `Not provided — contract pending`.
+   **Request to Brain:** define whether `threat_reports[].recommended_actions`
+   is the canonical alert recommendation or add an additive `recommendation`
+   field (or both), with source label and timestamp.
+
+4. **Pagination metadata absent from the live responses.**
+   Confirmed real shapes: `/telemetry/alerts`, `/audit/logs`, `/syslog/events`
+   and `/telemetry/remediations` return plain arrays; `/timeline` returns
+   `{counts, generated_at, items, selected_sources, sources, window_end,
+   window_hours, window_start}`; `/soc/incidents` returns `{items}`. None
+   exposes `total`, `has_more` or `offset`. Contract §2/§4 does not define
+   pagination metadata.
+   **UI choice:** keep the pager labels as `API has no total — contract
+   pending`; never invent a total or a next page beyond returned rows.
+   **Request to Brain:** add additive pagination metadata (`total`, `has_more`,
+   `skip`, `limit` on list endpoints, and `offset` on `/timeline`) or document
+   that clients must page until an empty/short page and cannot know totals.
+
+5. **Alert evidence/timestamp/correlation/sensor gaps confirmed absent.**
+   Real `AlertResponse` keys: `id, agent_id, agent_hostname, timestamp,
+   severity, pid, parent_pid, parent_process_name, process_name, process_path,
+   event_type, description, evidence, disposition, is_resolved,
+   mitre_tactic_id, mitre_tactic_name, mitre_technique_id,
+   mitre_technique_name`. Detail adds `rule_id, confidence, telemetry,
+   threat_reports, remediations`. There is no separate event vs received
+   timestamp, no raw event link/hash, no correlation/dedup id, no per-alert
+   `sensor_mode`/sensor health, and no recommendation field (see item 3).
+   **UI choice:** keep explicit `contract pending` / `unknown` labels; do not
+   derive these fields from other values.
+   **Request to Brain (additive fields, exact names):**
+   `event_timestamp`, `received_at`, `raw_event_url` or `raw_event_id`,
+   `raw_event_sha256`, `correlation_id`, `dedup_key`, `duplicate_of`,
+   `recommendation`, `sensor_mode`, `sensor_health` on `AlertResponse` and
+   `GET /alerts/{id}`; include nullability and timestamp format (RFC 3339 with
+   offset).
+
+6. **SentinelX provider health is not in `/sentinelx/rules`.**
+   Contract §5.1 and the real response expose only
+   `providers: {name: boolean}` (configured yes/no). Per-provider error/status
+   was returned in the real OSINT lookup response
+   (`provider_status: {"virustotal":"api_key_not_configured", ...}` inside
+   `data`) and in verdict provenance (`provenance.providers`). No live
+   provider call was made (no authorized keys); UI must not render configured
+   as healthy or "clean".
+   **UI choice:** show configured yes/no from `/sentinelx/rules`, show
+   `provider_status` and verdict provenance only when returned by a lookup or
+   verdict; show unavailable/error states as not clean.
+   **Request to Brain:** confirm `provider_status` in OSINT lookups and
+   `provenance.providers` in verdicts are the canonical per-provider health
+   source; if `/sentinelx/rules` should also return live health, add an
+   additive `provider_health` object (not a boolean change).
+
+7. **Alert disposition contract matches live behaviour.**
+   Verified against the isolated Brain: `GET` empty returns the documented
+   object; `PATCH` returns revision 1, identical replay is idempotent
+   (`changed=false, idempotent=true`), correction returns `correction=true` and
+   `previous_disposition`; stale `expected_revision` returns `409 {"detail":
+   {"message": ..., "current_revision": N}}`; invalid disposition returns
+   `422`; audit rows `action=alert_disposition` contain
+   `effect=none, suppression_created=false, rule_changed=false,
+   resolved_changed=false`. Real `PATCH resolve` with a `queued`
+   `RemediationAction` returns `409 {"detail":"Cannot resolve alert with
+   unverified remediation: ..."}`, and `resolve` succeeds after the row
+   becomes `ok`. No mismatch here.
+
+8. **`/auth/me` rate-limit contract matches live behaviour.**
+   Real 200 has `X-RateLimit-Limit: 300`, `X-RateLimit-Remaining: 299`,
+   `X-RateLimit-Reset` epoch; after 300 requests from one test IP the 301st
+   returns `429`, `Retry-After: 58`, `X-RateLimit-Remaining: 0`,
+   `X-RateLimit-Reset`, body `{"error": "Rate limit exceeded: 300 per 1
+   minute", "detail": "Rate limit exceeded: 300 per 1 minute"}`; another
+   authenticated endpoint (`/auth/config`) stayed `200`; an invalid token
+   returned `401 {"detail": "Invalid token"}`. No mismatch; UI will honour
+   `Retry-After` first, then `X-RateLimit-Reset`, and keep the session.
+
+### Brain 5.0 contract integration: implementation, isolated verification and updated matrix (2026-12-25, branch `feat/frontend`)
+
+Scope: only frontend files and the two assigned docs changed (`cab46c3`,
+`346c371`, `bc26dcc` plus this docs commit). No change to Brain,
+`aegis-agent`, sensors, Kraken or the stack on `127.0.0.1:13000`. Real checks
+used isolated project `aegisfe-contract`: Brain built from `.tmp/brain-wt`
+(`feat/brain`, `2ed66ba`) on `127.0.0.1:28101`, nginx serving the frontend on
+`127.0.0.1:28100`. All probes used real Brain HTTP responses; temporary probe
+scripts/files were removed with the isolated stack. Shared stacks were not
+touched.
+
+#### What changed in the frontend
+- **`/auth/me` 429 is transient:** only `401` clears the cookie session. On
+  `429` the probe reads `Retry-After` first, then `X-RateLimit-Reset`, shows the
+  real limit/remaining/reset values, hides `Sign in instead`, waits the header
+  delay (clamped to 120 s) and retries automatically; success resets the probe
+  status. `403` and `5xx` also do not clear the session.
+- **Disposition is triage only:** alert detail shows the analyst disposition,
+  reason, evidence, actor, revision and correction; the form sends
+  `expected_revision`, shows real `409` conflict details
+  (`message + current_revision`) and `422`/validation errors, and states that
+  saving does not resolve the alert, suppress detections or change rules. The
+  audit viewer labels `alert_disposition` entries as triage, not remediation or
+  resolve.
+- **Remediation outcome is verified only when Brain says so:** alert detail is
+  refetched for `remediations` and `threat_reports`; only
+  `status` in `ok|success|verified` is shown as `Verified`; `queued`/
+  `failed`/other stay `Not verified`. A blocked resolve shows the real `409`
+  detail and keeps the alert unresolved. Resolve no longer reads hostname or
+  disposition from the resolve response (it refetches list/detail) and no
+  longer claims an implicit kill or mute.
+- **Recommendation:** read only from `threat_reports[].recommended_actions`
+  when a real report is returned; otherwise the field stays
+  `Not provided — no threat report recommendation in API (contract pending)`.
+- **SentinelX/OSINT:** verdicts read `evidence.verdict` first with a safe
+  fallback to top-level evidence, and show only returned `coverage`,
+  `provenance`, `freshness`, `degraded` and `conflicts`. OSINT lookups show
+  real `provider_status`, `cached` (`Fresh lookup`/`Cached response`) and
+  `fetched_at`; source `{error}` objects are shown as unavailable data and
+  `not a clean verdict`, never as 0%/clean. `/sentinelx/rules` stays
+  configured yes/no only; the provider note says configured is not proof of
+  health.
+- **Alert evidence and sensor honesty:** SentinelX alert evidence reads real
+  `evidence.verdict` and `evidence.context` network values/proposed rule; sensor
+  badges use only returned collection quality/provenance or agent capability
+  `sensor_mode`, otherwise unknown. Dual timestamps, raw reference/hash and
+  correlation/dedup stay contract pending.
+- **Pagination:** real list responses expose no `total`, `has_more` or
+  `offset`; the pager keeps `API has no total — contract pending` and no total
+  is invented.
+
+#### Verification evidence (isolated `aegisfe-contract`, real Brain)
+- `cd frontend && npm run lint` -> exit 0 (0 errors, 4 pre-existing warnings);
+  `npx tsc -b` -> exit 0; `MSYS_NO_PATHCONV=1 VITE_API_URL=/api/v1 npm run build`
+  -> exit 0 (dist baseURL `/api/v1` verified in bundle).
+- `npx playwright test e2e/brain-contracts.spec.ts` targeted on
+  `E2E_BASE_URL=http://127.0.0.1:28100` with `E2E_NO_SERVER=1`:
+  - disposition test (latest run, 9.1 s, 2 passed with setup): save false
+    positive with reason/evidence revision 1, correction to true positive
+    revision 2, stale tab real `409` detail with `current_revision: 2`, API
+    detail still `is_resolved: false`, audit rows `alert_disposition` with
+    `effect: none` / `resolved_changed: false`, and Audit UI note
+    `Triage classification only — not remediation and not alert resolution.`
+  - remediation tests + OSINT test (targeted run, 11.3 s, 5 passed with setup):
+    webhook playbook -> `verified` -> UI `Verified` + resolve `200`; kill_process
+    playbook -> `queued` -> UI `Not verified` + resolve `409` with real detail
+    `Cannot resolve alert with unverified remediation: alert=... action=kill_process id=... status=queued`; alert stayed unresolved; real `GET /osint/ip/8.8.8.8?force=true`
+    showed `provider_status` (`api_key_not_configured` for shodan/abuseipdb/
+    virustotal), `Fresh lookup`, unavailable messages and degraded warning.
+  - SentinelX verdict test and `/auth/me` 429 test passed in the initial full
+    spec run (3 passed with setup): real Brain verdict 2 (`1.2.3.4`, evidence
+    fixture from isolated DB `osint_reports` + `NETWORK_FLOW`) rendered
+    `Indicator/Verdict/Coverage/Providers/Provenance/Freshness/Degraded` and
+    SentinelX alert context `1.2.3.4`; real 429 test exhausted the 300/min
+    bucket on a dedicated IP, saw `Retry-After`, hid `Sign in instead`, kept
+    `aegis_token`, had no login form, then recovered to the shell automatically
+    and `/auth/me` returned 200 admin.
+- `npx playwright test e2e/alert-case-remediation.spec.ts e2e/ui-states.spec.ts`
+  -> 7 passed (10.3 s): fresh alert detail, real generated threat-report
+  recommendation (`Investigate process powershell.exe on host`), reversible
+  resolve, empty/real SentinelX states, unauth 401 boundary and viewer
+  permission-denied state.
+- Probe results (real HTTP): `/auth/me` 200 headers
+  `x-ratelimit-limit: 300`, `remaining: 299`, `reset`; 301st request `429` with
+  `Retry-After: 58`, `remaining: 0`, body `{error, detail}`; `/auth/config` 200;
+  invalid token 401. Disposition GET/PATCH/replay/correction/409/422 and
+  `alert_disposition` audit conformed. Resolve with DB fixture remediation
+  `queued` returned `409`; with `ok` returned `200` but `agent_hostname: null`,
+  `disposition: null` (mismatch 1). Pagination shapes: alerts/audit/syslog/
+  remediations plain arrays, timeline dict without total/has_more/offset,
+  incidents `{items}`. SentinelX verdicts nested provenance/coverage/freshness/
+  degraded/conflicts under `evidence.verdict` (mismatch 2); OSINT lookup
+  returned `cached:false`, real `provider_status`, source errors.
+- Mismatches/ambiguities were reported above before adapting the UI; precise
+  requests to Brain remain open for items 1–8.
+
+#### Updated matrix (Brain 5.0 contract integration)
+
+| Contract area | Result | Evidence / limit |
+|---|---|---|
+| `/auth/me` 429 transient, headers, no logout, auto recovery | **PASS** | Real 200/401/429 probes; E2E 429 test saw real `Retry-After`, kept cookie, recovered automatically; only 401 logs out. |
+| Disposition GET/PATCH/audit, replay, correction, 409/422 | **PASS** | Real API probes; E2E save, correction, stale `409` UI detail, audit UI note; no resolve/suppression/rule change. |
+| Disposition shown as triage, audit as triage (not remediation/resolve) | **PASS** | Panel/notice + AuditLogViewer note verified in E2E; audit details `effect: none`, `resolved_changed: false`. |
+| Verified remediation displayed only when verified | **PASS** | E2E webhook `verified` -> `Verified` + resolve 200; `queued` -> `Not verified`; only `ok|success|verified` accepted. |
+| Resolve blocked on unverified remediation with real detail | **PASS** | E2E real `409` detail shown in UI; alert stayed unresolved and reopen button present. |
+| Resolve response field loss (`agent_hostname`, `disposition` null) | **PARTIAL** | UI ignores those fields and refetches list/detail; Brain mismatch open (request 1). |
+| Recommendation from `threat_reports[].recommended_actions` | **PASS** | Real generated recommendation displayed in E2E; absent report keeps contract pending; canonical location ambiguity reported (request 3). |
+| SentinelX verdict rendering from real nested `evidence.verdict` | **PASS (fixture)** | Real Brain verdict generated in isolated stack from DB `osint_reports` + `NETWORK_FLOW` fixture; nested wrapper mismatch open (request 2); test skips on a fresh stack without verdicts. |
+| OSINT `provider_status`, cache state, source errors not clean | **PASS** | Real `8.8.8.8?force=true` showed `api_key_not_configured` for all three providers, unavailable cards and degraded warning. |
+| SentinelX/provider live healthy path (keys, timeout, rate limit, fallback) | **UNVERIFIED** | No provider keys configured in the isolated stack; only configured booleans + error/`api_key_not_configured` paths exercised; request 6 open. |
+| Dual event/received timestamp, raw reference/hash, correlation/dedup | **BLOCKED** | Absent from real `AlertResponse`; UI shows `contract pending`/unknown; request 5 open. |
+| Per-alert sensor health/mode | **BLOCKED** | No per-alert health field in real API; UI uses only real collection quality/provenance and agent `sensor_mode`, otherwise unknown; request 5 open. |
+| `total`, `has_more`, `offset` on lists/timeline | **BLOCKED** | Real endpoints expose none (arrays, timeline dict, incidents `{items}`); pager stays `API has no total — contract pending`; request 4 open. |
+| Viewer read-only disposition panel | **UNVERIFIED** | Viewer mutation-denied state and read data passed in `ui-states`; viewer did not open an alert detail in E2E. |
+| Device remediation live ACK cycle | **UNVERIFIED** | No enrolled device/agent ACK in isolated stack; verified webhook outcome and queued kill blocker were exercised. |
+| Existing lane matrix (U1–U6, UI-E2, sensor transitions, Telegram UI, audit page 2, 429 stability) | **PASS (unchanged)** | Prior WS-U evidence remains valid; no regression in targeted `alert-case-remediation`/`ui-states` runs. |
