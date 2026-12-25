@@ -50,10 +50,13 @@ type Monitor struct {
 	running     bool
 	cancel      context.CancelFunc
 	closed      bool
+	loopStopped bool
 	excluded    func(string) bool
 
 	baselineFiles int
 	baselineBytes int64
+	watcherErrors int
+	lastError     string
 }
 
 func New(agentID, osName, agentVersion, hostname string, emit Emitter, logger *slog.Logger) (*Monitor, error) {
@@ -82,7 +85,24 @@ func New(agentID, osName, agentVersion, hostname string, emit Emitter, logger *s
 func (m *Monitor) Available() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.watcher != nil && !m.closed
+	return m.watcher != nil && !m.closed && !m.loopStopped
+}
+
+// Errors returns how many watcher errors fsnotify has reported since Start.
+// Errors are not silent: a watcher that keeps failing (queue overflow, removed
+// root) is visible to the agent instead of leaving only a log line.
+func (m *Monitor) Errors() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.watcherErrors
+}
+
+// LastError returns the most recent watcher error text, or empty when none
+// has been reported.
+func (m *Monitor) LastError() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.lastError
 }
 
 func (m *Monitor) Start(ctx context.Context) {
@@ -147,7 +167,7 @@ func (m *Monitor) pathExcluded(path string) bool {
 // Paths that do not exist are reported but do not abort the other watches.
 func (m *Monitor) Apply(paths []string, recursive bool) (int, []string, error) {
 	m.mu.Lock()
-	if m.closed || m.watcher == nil {
+	if m.closed || m.watcher == nil || m.loopStopped {
 		m.mu.Unlock()
 		return 0, nil, fmt.Errorf("FIM unavailable")
 	}
@@ -294,17 +314,39 @@ func (m *Monitor) loop(ctx context.Context) {
 			return
 		case err, ok := <-watcher.Errors:
 			if !ok {
+				m.markWatcherStopped()
 				return
 			}
 			if err != nil {
+				m.mu.Lock()
+				m.watcherErrors++
+				m.lastError = err.Error()
+				m.mu.Unlock()
 				m.log.Warn("FIM watcher error", "error", err)
 			}
 		case change, ok := <-watcher.Events:
 			if !ok {
+				m.markWatcherStopped()
 				return
 			}
 			m.handle(change)
 		}
+	}
+}
+
+// markWatcherStopped records that the fsnotify loop ended without Close(). A
+// watcher whose channels close silently must not leave Available() true while
+// no file event can be observed.
+func (m *Monitor) markWatcherStopped() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return
+	}
+	m.loopStopped = true
+	m.running = false
+	if m.lastError == "" {
+		m.lastError = "watcher-closed"
 	}
 }
 

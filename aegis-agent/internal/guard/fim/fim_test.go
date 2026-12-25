@@ -2,8 +2,10 @@ package fim
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,5 +93,72 @@ func TestFIMExcludesDecoyPath(t *testing.T) {
 		case <-deadline:
 			t.Fatal("no FIM event for non-decoy file")
 		}
+	}
+}
+
+func TestFIMRecordsWatcherErrors(t *testing.T) {
+	m, err := New("agent-1", "Linux", "4.3", "host", nil, nil)
+	if err != nil {
+		t.Skipf("fsnotify non disponibile: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx)
+	defer m.Close()
+
+	m.mu.Lock()
+	watcher := m.watcher
+	m.mu.Unlock()
+	if watcher == nil {
+		t.Fatal("watcher not created")
+	}
+	select {
+	case watcher.Errors <- errors.New("watch queue overflow"):
+	case <-time.After(2 * time.Second):
+		t.Fatal("FIM loop did not read watcher error")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for m.Errors() < 1 {
+		if time.Now().After(deadline) {
+			t.Fatal("watcher error was not counted")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := m.LastError(); !strings.Contains(got, "watch queue overflow") {
+		t.Fatalf("last error = %q, want watcher error text", got)
+	}
+}
+
+func TestFIMBecomesUnavailableWhenWatcherCloses(t *testing.T) {
+	m, err := New("agent-1", "Linux", "4.3", "host", nil, nil)
+	if err != nil {
+		t.Skipf("fsnotify non disponibile: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx)
+	defer m.Close()
+
+	m.mu.Lock()
+	watcher := m.watcher
+	m.mu.Unlock()
+	if watcher == nil {
+		t.Fatal("watcher not created")
+	}
+	if err := watcher.Close(); err != nil {
+		t.Fatalf("close watcher: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for m.Available() {
+		if time.Now().After(deadline) {
+			t.Fatal("FIM still reports available after the watcher closed")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := m.LastError(); got != "watcher-closed" {
+		t.Fatalf("last error = %q, want watcher-closed", got)
+	}
+	if _, _, err := m.Apply([]string{t.TempDir()}, false); err == nil {
+		t.Fatal("Apply succeeded on a stopped watcher")
 	}
 }
