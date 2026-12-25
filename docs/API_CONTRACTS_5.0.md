@@ -57,9 +57,15 @@ il `429`, mentre un token non valido ha ricevuto `401` con
 `tests/test_rate_limit_headers.py` e
 `tests/integration/test_auth.py::TestAuth::test_auth_me_rate_limit_contract_headers`.
 
-Limite noto: il throttling e' per IP; molti utenti dietro lo stesso NAT
-condividono il bucket. Il limite e' stato alzato da 30/min a 300/min per
-questo motivo, restando anti-DoS.
+Limite effettivo e storia: il vecchio limite era
+`@limiter.limit("30/minute")` hardcoded in `app/api/v1/auth.py`; in fase 3 e'
+stato sostituito intenzionalmente dalla costante hardcoded
+`AUTH_ME_RATE_LIMIT = "300/minute"` in `app/core/rate_limit.py`. Non dipende
+da variabili d'ambiente o configurazione: `RATE_LIMIT_STORAGE_URI` cambia
+solo lo storage (memoria per processo o Redis condiviso), non il numero di
+richieste. Il throttling e' per IP; molti utenti dietro lo stesso NAT
+condividono il bucket. Il 429 e' transitorio e non e' un logout: la UI deve
+rispettare `Retry-After` (o `X-RateLimit-Reset`) e non cancellare la sessione.
 
 ## 2. Triage: disposition, resolve e chiusura incidenti
 
@@ -216,7 +222,9 @@ Request:
   `alert_id` e `delivery_id` opzionali (additivi).
 - Correlazione: se `delivery_id` e' noto, aggiorna **solo** la riga mappata,
   dopo verifica che `agent_id` coincida e, se presente, che `alert_id` non
-  contraddica la mappa. Conflitto -> nessuna scrittura (log warning).
+  contraddica la mappa. Conflitto, proprietario mancante o riga mappata
+  inesistente -> nessuna scrittura e nessun fallback (log warning); il
+  fallback euristica si applica solo quando `delivery_id` non ha una mappa.
 - Fallback per agenti senza `delivery_id` noto: cerca le remediation
   dell'`alert_id` limitate all'agente autenticato e sceglie quella coerente
   con il comando (`_ACK_COMMAND_ACTIONS`), preferendo le non ancora verificate.
@@ -330,6 +338,10 @@ Prova di carico disposable 2026-12-25 (`raw/brain-phase3-siem-load-2026-12-25.js
 
 Limiti: i numeri sopra sono di un singolo processo/VM locale, non un test di
 scala o di rete reale; retention schedulata automatica spenta durante la prova.
+La purge schedulata automatica senza backup verificato e' fail-closed: se
+`BACKUP_DIR` manca, non contiene backup recenti o non e' leggibile, la purge
+non cancella dati e l'esito resta `dry_run=True` con `error` (metrica
+`aegis_retention_runs_total{outcome="skipped"}`).
 
 ## 5. SentinelX e OSINT
 
