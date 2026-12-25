@@ -577,12 +577,15 @@ overlay/chroot without systemd service/enrollment or Windows MSI coverage
 
 ### 12.5 Telemetry 25/50 cap visibility contract — proposal only (2026-12-25)
 
-Status: **proposed, not implemented**. This is the precise handoff contract for
-`processes_total`, `processes_truncated`, `flows_total`, `flows_truncated`
-under C5, prepared for Cristian and the WS-A/WS-U lanes. No production field,
-shared contract, Brain or frontend file was changed. Do not cite this section
-as evidence that the wire fields exist: the acceptance tests below skip until
-the fields are implemented.
+Status: **proposed, not implemented; awaiting explicit Brain (WS-A) and Ember
+(WS-U) sign-off (updated 2026-12-25)**. This is the precise handoff contract
+for `processes_total`, `processes_truncated`, `flows_total`,
+`flows_truncated` under C5. No production field, shared contract, Brain or
+frontend file was changed by WS-S. Do not cite this section as evidence that
+the wire fields exist: the acceptance tests below skip until the fields are
+implemented. WS-S has no direct message channel to the other lanes, so this
+section is the handoff record; the contract owner must relay and collect the
+answers before implementation starts.
 
 **Placement and types.** The four fields are optional additive top-level fields
 of the `METRICS_REPORT` JSON payload, next to `processes` and `network_flows`.
@@ -624,38 +627,60 @@ remains and `network_flows` stays `[]`, with the flow pair omitted as unknown.
 The current collector returns a snapshot when some enrichment sources fail; the
 pair omission is what prevents an empty list from looking like a complete zero.
 
-**Consumer mapping required after C5 approval (not edited here):**
+**Consumer mapping required after C5 approval (consumer code inspected
+read-only on 2026-12-25; not edited here):**
 
-1. WS-A, `aegis-brain/app/api/schemas/common.py`: add optional nullable
+1. WS-A, `aegis-brain/app/api/schemas/common.py`: `EventSchema` uses
+   `alias_generator=to_camel` with `populate_by_name=True`, so snake_case and
+   camelCase input are both accepted, and Pydantic's default extra behavior
+   drops unknown fields today. Add optional nullable fields
    `processes_total: Optional[int] = Field(None, ge=0)`,
    `processes_truncated: Optional[bool] = None`,
    `flows_total: Optional[int] = Field(None, ge=0)` and
-   `flows_truncated: Optional[bool] = None` to `EventSchema`. Today Pydantic's
-   default extra-field behavior drops unknown fields, so an agent-only change
-   would be accepted but invisible to Brain.
+   `flows_truncated: Optional[bool] = None` (camel aliases `processesTotal`,
+   `processesTruncated`, `flowsTotal`, `flowsTruncated`). Do not make them
+   required: old agents omit them.
 2. WS-A, `aegis-brain/app/database/models.py` and
    `app/services/telemetry_service.py`: add four nullable `Telemetry` columns
-   (Integer/Boolean, same names) through an additive reversible migration, and
-   copy the four payload values in both `process_telemetry` and
-   `process_system_metrics_batch`; keep `None` for old rows and the Redis
-   consumer path. Expose the four nullable scalar fields in
-   `/api/v1/telemetry/recent` in both full and `slim` rows, since they are small
-   metadata and must remain visible when heavy lists are omitted.
-3. WS-U, frontend: type the four nullable fields and render the cap state from
-   the fields, not from `len(processes)`/`len(network_flows)`: truncated true
-   means e.g. "25 of 26 shown"; false means the count is complete; absent/null
-   means "unknown". Do not label exactly 25 or 50 as truncated without the
-   boolean.
+   (Integer/Boolean, same names) through an additive reversible migration on
+   top of current head `0033_agent_repoint_requests.py`. Copy the four payload
+   values in `process_telemetry` and `process_system_metrics_batch`; also copy
+   them in `app/services/redis_consumer.py::_process_telemetry` when that path
+   stores a `Telemetry` row, so the optional Redis consumption path does not
+   lose cap metadata. `_FAST_PATH_UNSAFE_FIELDS` needs no new entry for these
+   scalars: an empty list with `total=0,truncated=false` may still take the
+   fast path, and `process_system_metrics_batch` must persist the scalars
+   there too. Keep NULL for old rows and for payloads where the pair is
+   omitted.
+3. WS-A, `aegis-brain/app/api/v1/telemetry.py::get_recent_telemetry`
+   (`GET /api/v1/telemetry/recent`): `slim=true` currently omits the heavy
+   `processes`/`users`/`network_flows` blobs. Expose the four nullable scalar
+   fields in both full and `slim` rows, since they are small metadata and are
+   needed by the dashboard; old rows serialize them as `null`.
+4. WS-U / Ember, `frontend/src/services/api.ts` and
+   `frontend/src/components/pages/DashboardOverview.tsx`: type the four fields
+   as nullable (`number | null`, `boolean | null`; absent = unknown).
+   `DashboardOverview.tsx` currently calls
+   `/telemetry/recent?limit=600&slim=true` and maps only
+   timestamp/hostname/agent_id/cpu_usage/ram_usage; it does not display a
+   process/flow cap state today. When adding a cap indicator, derive it only
+   from the four fields, not from `len(processes)`/`len(network_flows)`:
+   `truncated=true` means e.g. "25 of 26 shown"; `truncated=false` means the
+   count is complete; `null`/absent means "unknown". Do not label exactly 25
+   or 50 as truncated without the boolean, and do not treat a slim row's
+   omitted lists as evidence of truncation. `AlertsTable` process evidence is
+   a different shape and must not be confused with `Telemetry.processes`.
 
 **Compatibility, rollout and rollback.** The change is additive and optional.
 An old Brain ignores the unknown fields (Pydantic default) and still ingests
 the unchanged lists; a new Brain accepts old agents with absent fields and
-stores NULL. Rollout order: Brain schema/migration/API, then agent producer,
-then UI; agent rollback removes the four fields and leaves the nullable
-columns/drop migration reversible. There is no change to the frozen event
-schema, no change to the 25/50 caps, and no new required field. C5 must be
-amended in `docs/PLAN_5.0/CONTRACTS.md` by the contract owner before this is
-implemented.
+stores NULL; an old frontend ignores the added JSON keys, and a new frontend
+against an old Brain receives them absent/null and must show "unknown".
+Rollout order: Brain schema/migration/API, then agent producer, then UI; agent
+rollback removes the four fields and leaves the nullable columns/drop
+migration reversible. There is no change to the frozen event schema, no
+change to the 25/50 caps, and no new required field. C5 must be amended in
+`docs/PLAN_5.0/CONTRACTS.md` by the contract owner before this is implemented.
 
 **Prepared tests (committed with this proposal; not implementation proof):**
 
@@ -671,12 +696,26 @@ here yet): process boundaries 24/25/26 and flow boundaries 49/50/51; ordering
 preserved after the cut; filter test where `LISTEN` and empty-remote sockets do
 not count in `flows_total` while `active_connections` does; Linux `/proc`
 process fallback and gopsutil failure omitting unknowns; agent JSON paths for
-sensor/unified/endpoint; Brain `EventSchema` accept/reject, both insert paths,
+sensor/unified/endpoint; Brain `EventSchema` accept/reject, all insert paths,
 recent API full/slim, and old payload compatibility; frontend rendering for
-true/false/absent. **Open coordination for Cristian:** confirm (a) C5 approval
-of these names, nullable presence and "valid records before cap" semantics,
-(b) WS-A migration/API ownership, (c) WS-U wording. No shared contract, Brain
-or frontend edit has been made by WS-S.
+true/false/absent. **Coordination and open sign-off (2026-12-25):**
+
+- **Brain / WS-A (PENDING):** confirm (a) the four names, optional nullable
+  types and omission rule, (b) `Telemetry` columns through an additive
+  migration and all insert paths (including Redis consumer), (c) `slim` API
+  exposure with `null` for old rows. No Brain reply has been received; WS-S
+  did not edit Brain.
+- **Ember / WS-U (PENDING):** confirm nullable typing, "unknown" vs complete
+  wording, use of the scalar fields instead of list lengths, and whether the
+  dashboard should show cap state now or in a later UI change. No frontend
+  reply has been received; WS-S did not edit frontend.
+- **Cristian / contract owner (PENDING):** approve the C5 amendment in
+  `docs/PLAN_5.0/CONTRACTS.md` before any implementation. No shared contract
+  edit has been made by WS-S.
+
+The four fields remain a proposal until all three confirmations exist; then
+the owning lanes implement their parts and WS-S implements the Go producer
+with the acceptance tests above.
 
 ### 12.6 Packaging and non-destructive verification — 2026-12-25
 
@@ -967,3 +1006,50 @@ the env-example guard test above covers the renamed keys.
   (subject to umask), and decryption failures are quarantined as `.corrupt`
   instead of deleted. Key rotation on token change is not implemented; no new
   secret is logged by the changes in this audit.
+
+### 12.9 §12.8 residual fixes and checks — 2026-12-25
+
+Scope: sensor-owner cleanup on `feat/sensors` after `52c3c85`, in seven local
+atomic commits. No Brain/frontend/Kraken/shared-contract edit, no push, merge,
+tag or deploy, no host install/lifecycle, no shared-stack change and no
+privileged WSL eBPF/auditd test was run. `docs/PLAN_5.0/STATUS.md`,
+`docs/AEGIS_5.0_ACTION_PLAN.md` and `docs/AUDIT_AEGIS_KRAKEN_2026-12-23.md`
+were excluded from staging; the telemetry 25/50 fields remain the proposal in
+§12.5 and are not implemented.
+
+#### Fixes
+
+| Commit | Area | Defect fixed | Regression tests |
+|---|---|---|---|
+| `fc5dcd4` | `internal/guard/fim` | `handle` called `addTree` while holding `m.mu`, deadlocking the FIM loop on a new directory under a recursive watch; baseline byte accounting could exceed the caps after rewrites/deletes. | `TestFIMRecursiveNewDirectoryDoesNotDeadlock`, `TestFIMBaselineStaysWithinCapsAfterChanges`; existing FIM tests pass. |
+| `8a877a7` | `internal/guard/spool` | Replay had to load the whole spool and rewrite it for each batch. Added bounded `ReadFirst(limit)` and streaming `RemovePrefix(count)`; corrupt/short framing is rejected. | `TestSpoolReadFirstAndRemovePrefix`, `TestSpoolRemovePrefixRejectsCorruptOrShortFile`; existing spool tests pass. |
+| `b628717` | `internal/guard/outbox` | A full in-memory buffer dropped the oldest event even when the encrypted spool had room; replay loaded and rewrote the whole spool. Overflow now spills to the spool, and replay drains one bounded batch at a time while preserving concurrent appends. | `TestBufferOverflowSpillsToSpoolInsteadOfDropping`, `TestBufferOverflowDropsWhenSpoolIsFull`; existing outbox tests pass. |
+| `26f85c8` | `internal/kernel` | Audit exec filtering used x86_64 numbers only; a runtime fallback had no way to skip historical audit lines. Added per-arch syscall maps (x86_64, i386, aarch64, arm EABI, textual names), legacy arch-less fallback and `AuditdTailer.SeekEnd()`. | `TestParseAuditExecSyscallNumbersByArchitecture`, `TestAuditdTailerSeekEndSkipsExistingHistory`; existing kernel tests pass. |
+| `d872ba0` | `internal/agent` | An eBPF failure declared the degradation but did not start auditd until restart. When `AEGIS_AUDITD` is enabled, the same run now starts one auditd tailer at the current end of the log and updates the summary. | `TestStreamEBPFFailureStartsAuditdFallbackSameRun`; existing agent tests pass. |
+| `7321bf3` | `aegis-ebpf` | Failed `bpf_ringbuf_reserve` calls were silent; the collector had no final summary and returned 0 after poll errors. Probes increment a per-CPU `drop_count` map; the collector logs rate-limited drops, prints `summary events=... dropped=... exit=...`, closes the object and exits 1 on poll errors. | Static contract check plus non-privileged compile check (see below); no live attach/run. |
+| `388d155` | `scripts/build-deb.sh`, `scripts/build-msi.ps1` | Windows CRLF leaked into the Debian `control` file; `libbpf1` was missing when the bundled collector was present; MSI sidecars used CRLF. Control is normalized, `Depends` adds `libbpf1` only with the collector, and both sidecars are written with LF. | Build-helper stub checks (see below); no install lifecycle. |
+
+#### Checks executed
+
+| Check | Result |
+|---|---|
+| `go test ./internal/guard/fim ./internal/guard/spool ./internal/guard/outbox ./internal/kernel ./internal/agent -count=1 -timeout 180s` | Exit 0; all five packages `ok`. |
+| `go test -race` on the same five packages | Exit 0; all five packages `ok`. |
+| `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...` and `go vet` on the five touched packages | Exit 0 both. |
+| `python aegis-ebpf/check-contract.py` | Exit 0: `RESULT: ALL PASS`. |
+| `bash scripts/ws_check.sh s`, `g`, `r` | Exit 0: `2 ok`, `1 ok`, `2 ok` respectively; 0 failed, 0 skipped. |
+| eBPF/collector non-privileged compile check in WSL (temp copy, no load/attach/perf run) | Exit 0: `clang -target bpf` produced `aegis_exec.bpf.o` and `cc -lbpf -lelf -lz` linked `aegis-collector`. WSL's installed `bpftool` wrapper exits 2 for kernel `6.6.87.2-microsoft`, so a minimal stub `vmlinux.h` with only the referenced structs/types was used; this is a syntax/map/helper compile check, not a BTF verifier load. |
+| Debian packaging helper check with stub `dpkg-deb`, dummy agent and `SKIP_SIGN=1` | Exit 0: control file has LF only; with collector `Depends: ca-certificates, libbpf1`, without collector `Depends: ca-certificates`; `bash -n scripts/build-deb.sh` exit 0. Real `dpkg-deb` build/lifecycle not rerun. |
+| MSI helper check with stub `wix.exe`, dummy agent, unsigned mode | Exit 0: PowerShell parse passed; `.sha256` and `.signing.json` have LF only, digest matches, signing JSON reports `unsigned` with the same digest. Real WiX MSI build and Windows lifecycle not run. |
+| `python -m pytest scripts/tests/test_server_packaging.py -q` | 17 passed. |
+| `git diff --check` | Exit 0. |
+
+Skipped / not claimed: live eBPF attach and drop-counter observation (WSL still has the D-state processes and mounted `tracefs` from §12.7; not touched), live auditd parsing and fallback with a real daemon (WSL2 non-initial PID namespace EPERM), Windows MSI install/upgrade/rollback/uninstall (no VM; host `AegisAgent` not touched), Fleet E2E, real Debian build with `dpkg-deb`, and the four telemetry cap fields. The contract tests for the 25/50 fields remain SKIP until Brain/Ember/contract sign-off and implementation.
+
+#### Residual limits and requested gates after §12.9
+
+- **Still blocked live gates:** eBPF live, auditd live, Windows MSI lifecycle and Fleet E2E remain unproven for the reasons in §12.7. The collector compile check does not prove the kernel verifier accepts the object or that drops are counted live; the agent fallback test uses the fake collector and a temporary audit log, not a real auditd daemon.
+- **Outbox/spool residuals:** overflow spill and bounded replay are fixed, but `Flush` is still synchronous and spilling does an fsync while the outbox lock is held; `RemovePrefix` still copies the remaining spool per batch (memory bounded, I/O grows with the tail), and spool key rotation on token change is still not implemented. At-least-once delivery remains the contract if a spool rewrite fails after a batch was delivered.
+- **Packaging residuals:** the scripts now produce LF control/sidecar files and conditional `libbpf1`, but the default `packaging.yml` agent jobs still do not build or pass `aegis-etw.exe`, `aegis-collector` or `aegis_exec.bpf.o`; changing the workflow is WS-P/gatekeeper territory and was not done. Real `dpkg-deb` and WiX builds were not rerun; the WSL package lifecycle in §12.7 remains the only Linux lifecycle evidence.
+- **WS-R boundary:** `internal/flow` (`pollResolverLog` inode tracking and >64 KiB line handling) was not changed; it remains a WS-R-owned limit.
+- **Telemetry 25/50 proposal:** §12.5 now records the inspected Brain/frontend paths and explicit PENDING confirmations for Brain/WS-A, Ember/WS-U and the C5 contract owner. Until those replies exist, the four fields are only a proposal; WS-S will not add shared fields or modify Brain/frontend/Kraken.
