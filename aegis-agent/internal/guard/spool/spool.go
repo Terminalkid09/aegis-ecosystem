@@ -9,6 +9,7 @@
 package spool
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
@@ -44,6 +45,19 @@ type Spool struct {
 	mu sync.Mutex
 }
 
+func deriveKey(secret string) []byte {
+	digest := sha256.Sum256([]byte(secret))
+	return append([]byte(nil), digest[:]...)
+}
+
+func newGCM(key []byte) (cipher.AEAD, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
 // New derives a 32-byte key from secret. An empty secret is rejected: an
 // unencrypted spool would put command output and process telemetry at rest in
 // clear text.
@@ -57,10 +71,9 @@ func New(path, secret string, maxBytes int64) (*Spool, error) {
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxBytes
 	}
-	digest := sha256.Sum256([]byte(secret))
 	return &Spool{
 		path:     path,
-		key:      append([]byte(nil), digest[:]...),
+		key:      deriveKey(secret),
 		maxBytes: maxBytes,
 	}, nil
 }
@@ -85,47 +98,75 @@ func (s *Spool) Size() (int64, error) {
 func (s *Spool) Append(payload []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return fmt.Errorf("spool directory: %w", err)
+	_, err := s.appendBatchLocked([][]byte{payload})
+	return err
+}
+
+// AppendBatch encrypts and appends payloads in order with one write and one
+// fsync for the whole batch. It returns how many leading records were appended.
+// When the spool cap is reached mid-batch it returns the appended count and
+// ErrFull; the caller must count the remaining payloads as dropped. On a write
+// or sync error it returns 0 and an error.
+func (s *Spool) AppendBatch(payloads [][]byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.appendBatchLocked(payloads)
+}
+
+func (s *Spool) appendBatchLocked(payloads [][]byte) (int, error) {
+	if len(payloads) == 0 {
+		return 0, nil
 	}
-	record, err := s.seal(payload)
-	if err != nil {
-		return err
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return 0, fmt.Errorf("spool directory: %w", err)
 	}
 	info, err := os.Stat(s.path)
 	if err != nil && !os.IsNotExist(err) {
-		return err
+		return 0, err
 	}
 	current := int64(0)
 	if info != nil {
 		current = info.Size()
 	}
-	if current+int64(len(record)) > s.maxBytes {
-		return ErrFull
+	var buf bytes.Buffer
+	appended := 0
+	full := false
+	for _, payload := range payloads {
+		record, err := s.seal(payload)
+		if err != nil {
+			return 0, err
+		}
+		if current+int64(buf.Len())+int64(len(record)) > s.maxBytes {
+			full = true
+			break
+		}
+		buf.Write(record)
+		appended++
+	}
+	if appended == 0 {
+		if full {
+			return 0, ErrFull
+		}
+		return 0, nil
 	}
 	f, err := os.OpenFile(s.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
-		return fmt.Errorf("spool open: %w", err)
+		return 0, fmt.Errorf("spool open: %w", err)
 	}
 	defer f.Close()
-	if _, err := f.Write(record); err != nil {
-		return fmt.Errorf("spool write: %w", err)
+	if _, err := f.Write(buf.Bytes()); err != nil {
+		return 0, fmt.Errorf("spool write: %w", err)
 	}
 	if err := f.Sync(); err != nil {
-		return fmt.Errorf("spool sync: %w", err)
+		return 0, fmt.Errorf("spool sync: %w", err)
 	}
-	return nil
+	if full {
+		return appended, ErrFull
+	}
+	return appended, nil
 }
 
-func (s *Spool) seal(payload []byte) ([]byte, error) {
-	block, err := aes.NewCipher(s.key)
-	if err != nil {
-		return nil, err
-	}
-	aead, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
+func sealWithAEAD(aead cipher.AEAD, payload []byte) ([]byte, error) {
 	nonce := make([]byte, aead.NonceSize())
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
 		return nil, fmt.Errorf("spool nonce: %w", err)
@@ -136,6 +177,14 @@ func (s *Spool) seal(payload []byte) ([]byte, error) {
 	copy(record[recordHeader:], nonce)
 	copy(record[recordHeader+len(nonce):], ciphertext)
 	return record, nil
+}
+
+func (s *Spool) seal(payload []byte) ([]byte, error) {
+	aead, err := newGCM(s.key)
+	if err != nil {
+		return nil, err
+	}
+	return sealWithAEAD(aead, payload)
 }
 
 // ReadAll decrypts every record in order. It never returns a partially
@@ -155,11 +204,7 @@ func (s *Spool) readAllLocked() ([][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	block, err := aes.NewCipher(s.key)
-	if err != nil {
-		return nil, err
-	}
-	aead, err := cipher.NewGCM(block)
+	aead, err := newGCM(s.key)
 	if err != nil {
 		return nil, err
 	}
@@ -192,64 +237,89 @@ func (s *Spool) readAllLocked() ([][]byte, error) {
 func (s *Spool) ReadFirst(limit int) ([][]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	out, _, err := s.readBatchLocked(0, limit)
+	return out, err
+}
+
+// ReadBatch decrypts at most limit records starting at encrypted byte offset
+// start and returns the offset immediately after the last returned record.
+// An offset at EOF returns no records. The offset is opaque to callers and
+// must come from a previous ReadBatch call or be zero.
+func (s *Spool) ReadBatch(start int64, limit int) ([][]byte, int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.readBatchLocked(start, limit)
+}
+
+func (s *Spool) readBatchLocked(start int64, limit int) ([][]byte, int64, error) {
 	if limit <= 0 {
-		return nil, nil
+		return nil, start, nil
+	}
+	if start < 0 {
+		return nil, start, ErrCorrupt
 	}
 	f, err := os.Open(s.path)
 	if os.IsNotExist(err) {
-		return nil, nil
+		return nil, start, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, start, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return nil, start, err
 	}
 	size := info.Size()
-	block, err := aes.NewCipher(s.key)
-	if err != nil {
-		return nil, err
+	if start > size {
+		return nil, start, ErrCorrupt
 	}
-	aead, err := cipher.NewGCM(block)
+	if start == size {
+		return nil, start, nil
+	}
+	if _, err := f.Seek(start, io.SeekStart); err != nil {
+		return nil, start, err
+	}
+	aead, err := newGCM(s.key)
 	if err != nil {
-		return nil, err
+		return nil, start, err
 	}
 	minRecord := int64(aead.NonceSize() + aead.Overhead())
 	out := make([][]byte, 0, limit)
-	var offset int64
+	offset := start
 	var header [recordHeader]byte
 	for len(out) < limit && offset < size {
 		if size-offset < recordHeader {
-			return nil, ErrCorrupt
+			return nil, start, ErrCorrupt
 		}
 		if _, err := io.ReadFull(f, header[:]); err != nil {
-			return nil, ErrCorrupt
+			return nil, start, ErrCorrupt
 		}
 		length := int64(binary.BigEndian.Uint32(header[:]))
 		offset += recordHeader
 		if length < minRecord || offset+length > size {
-			return nil, ErrCorrupt
+			return nil, start, ErrCorrupt
 		}
 		buf := make([]byte, length)
 		if _, err := io.ReadFull(f, buf); err != nil {
-			return nil, ErrCorrupt
+			return nil, start, ErrCorrupt
 		}
 		plain, err := aead.Open(nil, buf[:aead.NonceSize()], buf[aead.NonceSize():], nil)
 		if err != nil {
-			return nil, ErrCorrupt
+			return nil, start, ErrCorrupt
 		}
 		out = append(out, plain)
 		offset += length
 	}
-	return out, nil
+	return out, offset, nil
 }
 
 // RemovePrefix removes the first count records after they have been delivered
 // or permanently rejected. It streams the remaining encrypted bytes to a temp
 // file and renames it atomically; records appended concurrently stay at the
 // tail and are never lost. A count larger than the file is treated as corrupt.
+// The scan is buffered so removing a large consumed prefix does not issue one
+// seek per record.
 func (s *Spool) RemovePrefix(count int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -269,6 +339,7 @@ func (s *Spool) RemovePrefix(count int) error {
 		return err
 	}
 	size := info.Size()
+	reader := bufio.NewReaderSize(f, 32*1024)
 	var offset int64
 	var header [recordHeader]byte
 	for i := 0; i < count; i++ {
@@ -276,7 +347,7 @@ func (s *Spool) RemovePrefix(count int) error {
 			_ = f.Close()
 			return ErrCorrupt
 		}
-		if _, err := io.ReadFull(f, header[:]); err != nil {
+		if _, err := io.ReadFull(reader, header[:]); err != nil {
 			_ = f.Close()
 			return ErrCorrupt
 		}
@@ -286,11 +357,11 @@ func (s *Spool) RemovePrefix(count int) error {
 			_ = f.Close()
 			return ErrCorrupt
 		}
-		offset += length
-		if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		if _, err := reader.Discard(int(length)); err != nil {
 			_ = f.Close()
-			return err
+			return ErrCorrupt
 		}
+		offset += length
 	}
 	if offset >= size {
 		if err := f.Close(); err != nil {
@@ -300,10 +371,6 @@ func (s *Spool) RemovePrefix(count int) error {
 			return err
 		}
 		return nil
-	}
-	if _, err := f.Seek(offset, io.SeekStart); err != nil {
-		_ = f.Close()
-		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		_ = f.Close()
@@ -315,7 +382,7 @@ func (s *Spool) RemovePrefix(count int) error {
 		_ = f.Close()
 		return fmt.Errorf("spool rewrite: %w", err)
 	}
-	if _, err := io.Copy(out, f); err != nil {
+	if _, err := io.Copy(out, reader); err != nil {
 		_ = out.Close()
 		_ = f.Close()
 		_ = os.Remove(tmp)
@@ -391,6 +458,132 @@ func (s *Spool) Replace(records [][]byte) error {
 	if err := os.Rename(tmp, s.path); err != nil {
 		return fmt.Errorf("spool rename: %w", err)
 	}
+	return nil
+}
+
+// RotateKey re-encrypts every queued record from the Spool's current key to a
+// key derived from newSecret. It is fail-closed: an empty new secret, a record
+// that fails authentication with the old key, a capacity violation or an I/O
+// error leaves the existing spool untouched and returns an error. Only after
+// every record has been re-encrypted and fsynced does it atomically replace the
+// file and make the new key active. A missing or empty spool is a no-op that
+// only updates the active key. The old key is never written to disk and no
+// secret is logged.
+func (s *Spool) RotateKey(newSecret string) error {
+	if newSecret == "" {
+		return fmt.Errorf("spool: nuova chiave mancante")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	newKey := deriveKey(newSecret)
+	f, err := os.Open(s.path)
+	if os.IsNotExist(err) {
+		s.key = newKey
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return err
+	}
+	size := info.Size()
+	if size == 0 {
+		if err := f.Close(); err != nil {
+			return err
+		}
+		s.key = newKey
+		return nil
+	}
+	oldAEAD, err := newGCM(s.key)
+	if err != nil {
+		_ = f.Close()
+		return err
+	}
+	newAEAD, err := newGCM(newKey)
+	if err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("spool directory: %w", err)
+	}
+	tmp := s.path + ".tmp"
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		_ = f.Close()
+		return fmt.Errorf("spool rewrite: %w", err)
+	}
+	cleanup := func() {
+		_ = out.Close()
+		_ = f.Close()
+		_ = os.Remove(tmp)
+	}
+	minRecord := int64(oldAEAD.NonceSize() + oldAEAD.Overhead())
+	var offset int64
+	var written int64
+	var header [recordHeader]byte
+	for offset < size {
+		if size-offset < recordHeader {
+			cleanup()
+			return fmt.Errorf("spool rotate: %w", ErrCorrupt)
+		}
+		if _, err := io.ReadFull(f, header[:]); err != nil {
+			cleanup()
+			return fmt.Errorf("spool rotate: %w", ErrCorrupt)
+		}
+		length := int64(binary.BigEndian.Uint32(header[:]))
+		offset += recordHeader
+		if length < minRecord || offset+length > size {
+			cleanup()
+			return fmt.Errorf("spool rotate: %w", ErrCorrupt)
+		}
+		sealed := make([]byte, length)
+		if _, err := io.ReadFull(f, sealed); err != nil {
+			cleanup()
+			return fmt.Errorf("spool rotate: %w", ErrCorrupt)
+		}
+		plain, err := oldAEAD.Open(nil, sealed[:oldAEAD.NonceSize()], sealed[oldAEAD.NonceSize():], nil)
+		if err != nil {
+			cleanup()
+			return fmt.Errorf("spool rotate: %w", ErrCorrupt)
+		}
+		record, err := sealWithAEAD(newAEAD, plain)
+		if err != nil {
+			cleanup()
+			return err
+		}
+		if written+int64(len(record)) > s.maxBytes {
+			cleanup()
+			return ErrFull
+		}
+		if _, err := out.Write(record); err != nil {
+			cleanup()
+			return fmt.Errorf("spool rewrite: %w", err)
+		}
+		written += int64(len(record))
+		offset += length
+	}
+	if err := out.Sync(); err != nil {
+		cleanup()
+		return fmt.Errorf("spool sync: %w", err)
+	}
+	if err := out.Close(); err != nil {
+		cleanup()
+		return fmt.Errorf("spool rewrite: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, s.path); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("spool rename: %w", err)
+	}
+	s.key = newKey
 	return nil
 }
 
