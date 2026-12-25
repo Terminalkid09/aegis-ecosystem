@@ -421,6 +421,8 @@ async def _bind_delivery_tracking(db, redis_client, rem, alert, delivery_id):
     """Persiste la mappa delivery_id -> riga remediation dopo il flush dell'id."""
     if not delivery_id:
         return
+    if str(getattr(rem, "status", "") or "").strip().lower() != "queued":
+        return
     try:
         await db.flush()
         rem_id = getattr(rem, "id", None)

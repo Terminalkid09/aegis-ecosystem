@@ -949,6 +949,7 @@ async def ack_agent_command(
     rec = None
     matched_by = None
     mapping_conflict = False
+    delivery_mapped = False
     if payload.delivery_id:
         # Correlazione esatta: il delivery_id e' stato associato dal Brain
         # alla riga di remediation quando il comando e' stato accodato.
@@ -965,37 +966,58 @@ async def ack_agent_command(
                 await rc_map.aclose()
         except Exception:
             mapped = None
-        if mapped:
+        if mapped is not None:
+            # La presenza della mappa vale come correlazione esplicita: se il
+            # proprietario/alert non coincidono o la riga mappata manca, non
+            # si deve ricadere sull'euristica per alert (aggiornerebbe righe
+            # diverse da quella indicata dal Brain).
+            delivery_mapped = True
             mapped_agent = str(mapped.get("agent_id") or "")
             mapped_alert = mapped.get("alert_id")
-            if mapped_agent and mapped_agent != agent_ref:
-                logger.warning(
-                    "ACK delivery_id %s di agente %s non corrisponde al proprietario",
-                    payload.delivery_id, agent_ref,
-                )
-            elif (
-                payload.alert_id is not None and mapped_alert is not None
-                and int(payload.alert_id) != int(mapped_alert)
-            ):
+            mapped_remediation_raw = mapped.get("remediation_id")
+            if not mapped_agent or mapped_agent != agent_ref:
                 mapping_conflict = True
                 logger.warning(
-                    "ACK delivery_id %s: alert %s diverso dalla mappa %s",
-                    payload.delivery_id, payload.alert_id, mapped_alert,
+                    "ACK delivery_id %s di agente %s non corrisponde al proprietario %s",
+                    payload.delivery_id, agent_ref, mapped_agent or "mancante",
                 )
             else:
-                r = await db.execute(
-                    select(RemediationAction)
-                    .where(
-                        RemediationAction.id == int(mapped.get("remediation_id") or 0),
-                        RemediationAction.agent_id == agent_uuid,
+                try:
+                    alerts_conflict = (
+                        payload.alert_id is not None and mapped_alert is not None
+                        and int(payload.alert_id) != int(mapped_alert)
                     )
-                    .with_for_update()
-                )
-                rec = r.scalars().first()
-                if rec:
-                    matched_by = "delivery_id"
+                except (TypeError, ValueError):
+                    alerts_conflict = True
+                if alerts_conflict:
+                    mapping_conflict = True
+                    logger.warning(
+                        "ACK delivery_id %s: alert %s diverso dalla mappa %s",
+                        payload.delivery_id, payload.alert_id, mapped_alert,
+                    )
+                else:
+                    try:
+                        mapped_remediation_id = int(mapped_remediation_raw or 0)
+                    except (TypeError, ValueError):
+                        mapped_remediation_id = 0
+                    r = await db.execute(
+                        select(RemediationAction)
+                        .where(
+                            RemediationAction.id == mapped_remediation_id,
+                            RemediationAction.agent_id == agent_uuid,
+                        )
+                        .with_for_update()
+                    )
+                    rec = r.scalars().first()
+                    if rec:
+                        matched_by = "delivery_id"
+                    else:
+                        logger.warning(
+                            "ACK delivery_id %s: remediation mappata %s non trovata per agente %s",
+                            payload.delivery_id, mapped_remediation_raw, agent_ref,
+                        )
 
-    if rec is None and payload.alert_id and not mapping_conflict:
+    if rec is None and payload.alert_id and not mapping_conflict and not delivery_mapped:
         # Fallback (compatibilita' agenti/ACK senza delivery_id noto):
         # Bug storico: si cercava RemediationAction.id == alert_id. Il campo
         # inviato dall'agente e' l'alert id; l'aggiornamento deve restare

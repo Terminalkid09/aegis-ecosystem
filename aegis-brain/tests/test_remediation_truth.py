@@ -127,9 +127,12 @@ async def test_eradicates_splits_rows_and_never_marks_partial_chain_completed(mo
     ]
     assert [r.status for r in rems] == outcomes
     assert len(sent) == 5 and len({d for _, d in sent}) == 5
-    for _, delivery_id in sent:
-        stored = fake.kv[f"aegis:commands:delivery:{delivery_id}"]
-        assert json.loads(stored)["remediation_id"] in {r.id for r in rems}
+    for (_, delivery_id), rem in zip(sent, rems):
+        key = f"aegis:commands:delivery:{delivery_id}"
+        if rem.status == "queued":
+            assert json.loads(fake.kv[key])["remediation_id"] == rem.id
+        else:
+            assert key not in fake.kv, "un comando non accodato non deve avere una mappa ACK"
 
 
 @pytest.mark.asyncio
@@ -329,4 +332,112 @@ async def test_ack_with_delivery_id_updates_only_its_row(
     finally:
         for delivery_id in deliveries:
             await rc.delete(command_queue.delivery_remediation_key(delivery_id))
+        await rc.aclose()
+
+
+@pytest.mark.asyncio
+async def test_ack_delivery_owner_mismatch_blocks_heuristic_fallback(
+    client, agent_auth_headers, db_session, test_agent, monkeypatch
+):
+    import uuid
+    import redis.asyncio as redis
+    from app.core.redis_utils import get_redis_url
+    from app.services import command_queue
+
+    rc = redis.from_url(get_redis_url(), decode_responses=True)
+    try:
+        await rc.ping()
+    except Exception:
+        await rc.aclose()
+        pytest.skip("real Redis is required for delivery mapping test")
+
+    monkeypatch.setattr(command_queue, "ack_command", AsyncMock(return_value=True))
+    alert = Alert(
+        agent_id=test_agent.agent_id, severity="HIGH", pid=445,
+        process_name="x.exe", event_type="PROCESS_CREATED", description="owner mismatch",
+    )
+    db_session.add(alert)
+    await db_session.commit()
+    await db_session.refresh(alert)
+    rem = RemediationAction(
+        alert_id=alert.id, agent_id=test_agent.agent_id, action="kill_process",
+        target=str(alert.pid), status="queued",
+    )
+    db_session.add(rem)
+    await db_session.commit()
+    await db_session.refresh(rem)
+    delivery_id = f"d-owner-{uuid.uuid4().hex}"
+    try:
+        assert await command_queue.bind_delivery_remediation(
+            rc, delivery_id, remediation_id=rem.id, alert_id=alert.id,
+            agent_id=str(uuid.uuid4()),
+        )
+        r = await client.post(
+            "/api/v1/telemetry/commands/ack", headers=agent_auth_headers,
+            json={
+                "command": "KILL_PROCESS", "status": "ok",
+                "alert_id": alert.id, "delivery_id": delivery_id,
+            },
+        )
+        assert r.status_code == 200, r.text
+        await db_session.refresh(rem)
+        assert rem.status == "queued", "delivery_id di un altro agente non deve aggiornare righe"
+    finally:
+        await rc.delete(command_queue.delivery_remediation_key(delivery_id))
+        await rc.aclose()
+
+
+@pytest.mark.asyncio
+async def test_ack_mapped_row_missing_does_not_fall_back_to_sibling(
+    client, agent_auth_headers, db_session, test_agent, monkeypatch
+):
+    import uuid
+    import redis.asyncio as redis
+    from app.core.redis_utils import get_redis_url
+    from app.services import command_queue
+
+    rc = redis.from_url(get_redis_url(), decode_responses=True)
+    try:
+        await rc.ping()
+    except Exception:
+        await rc.aclose()
+        pytest.skip("real Redis is required for delivery mapping test")
+
+    monkeypatch.setattr(command_queue, "ack_command", AsyncMock(return_value=True))
+    alert = Alert(
+        agent_id=test_agent.agent_id, severity="HIGH", pid=446,
+        process_name="x.exe", event_type="PROCESS_CREATED", description="missing mapped row",
+    )
+    db_session.add(alert)
+    await db_session.commit()
+    await db_session.refresh(alert)
+    rems = []
+    for action in ("collect_ioc", "kill_process_tree"):
+        rem = RemediationAction(
+            alert_id=alert.id, agent_id=test_agent.agent_id, action=action,
+            target=str(alert.pid), status="queued",
+        )
+        db_session.add(rem)
+        await db_session.commit()
+        await db_session.refresh(rem)
+        rems.append(rem)
+    delivery_id = f"d-missing-{uuid.uuid4().hex}"
+    try:
+        assert await command_queue.bind_delivery_remediation(
+            rc, delivery_id, remediation_id=999999999, alert_id=alert.id,
+            agent_id=str(test_agent.agent_id),
+        )
+        r = await client.post(
+            "/api/v1/telemetry/commands/ack", headers=agent_auth_headers,
+            json={
+                "command": "KILL_PROCESS_TREE", "status": "ok",
+                "alert_id": alert.id, "delivery_id": delivery_id,
+            },
+        )
+        assert r.status_code == 200, r.text
+        for rem in rems:
+            await db_session.refresh(rem)
+            assert rem.status == "queued", "una mappa valida senza riga non deve ricadere sull'euristica"
+    finally:
+        await rc.delete(command_queue.delivery_remediation_key(delivery_id))
         await rc.aclose()
