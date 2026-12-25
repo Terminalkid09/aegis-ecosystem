@@ -147,3 +147,21 @@ func TestSnapshotReportsRealNumbers(t *testing.T) {
 		t.Fatalf("snapshot = %+v, want events=2 bytes=20 max=3 max_bytes=%d", s, 1<<20)
 	}
 }
+
+func TestSnapshotAndDroppedExpireWithWindow(t *testing.T) {
+	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	l := NewWithClock(2, 100, func() time.Time { return now })
+	for i := 0; i < 4; i++ {
+		l.Admit(10)
+	}
+	if s := l.Snapshot(); s.Events != 2 || s.Bytes != 20 || s.Dropped != 2 {
+		t.Fatalf("before expiry snapshot = %+v, want events=2 bytes=20 dropped=2", s)
+	}
+	now = now.Add(61 * time.Second)
+	if s := l.Snapshot(); s.Events != 0 || s.Bytes != 0 || s.Dropped != 0 || s.Max != 2 || s.MaxBytes != 100 {
+		t.Fatalf("after expiry snapshot = %+v, want an empty window with ceilings preserved", s)
+	}
+	if got := l.Dropped(); got != 0 {
+		t.Fatalf("Dropped after expiry = %d, want 0", got)
+	}
+}
