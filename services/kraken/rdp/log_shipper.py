@@ -39,6 +39,13 @@ LOG_PATHS = [
     if item.strip()
 ]
 
+_AUTHFAIL = re.compile(
+    r"(?i)AUTHFAIL:\s+user=(?P<user>\S+)\s+ip=(?P<ip>[0-9a-fA-F:.]+)(?:\s+time=\d+)?"
+)
+_GRANTED = re.compile(
+    r"(?i)created session \(access granted\):\s+username (?P<user>[^\s,]+),\s+"
+    r"ip (?P<ip>[0-9a-fA-F:.]+):(?P<port>\d+)"
+)
 _FAILED = re.compile(
     r"(?i)Failed password for (?:invalid user )?(?P<user>\S+) "
     r"from (?P<ip>[0-9a-fA-F:.]+) port (?P<port>\d+)"
@@ -73,6 +80,38 @@ def parse_log_line(line: str, source: str = "") -> dict | None:
     text = line.strip()
     if not text:
         return None
+
+    # Real xrdp-sesman format: failed PAM authentication with source IP.
+    match = _AUTHFAIL.search(text)
+    if match:
+        groups = match.groupdict()
+        if not _valid_ip(groups["ip"]):
+            return None
+        return {
+            "sensor_type": "rdp",
+            "attacker_ip": groups["ip"],
+            "attacker_port": 1,
+            "username": groups["user"][:128],
+            "result": "failed",
+            "source": source or "xrdp-sesman",
+            "raw_kind": "authentication",
+        }
+
+    # Real xrdp-sesman format: access granted with username, IP and source port.
+    match = _GRANTED.search(text)
+    if match:
+        groups = match.groupdict()
+        if not _valid_ip(groups["ip"]):
+            return None
+        return {
+            "sensor_type": "rdp",
+            "attacker_ip": groups["ip"],
+            "attacker_port": int(groups["port"]),
+            "username": groups["user"][:128],
+            "result": "success",
+            "source": source or "xrdp-sesman",
+            "raw_kind": "session",
+        }
 
     match = _FAILED.search(text) or _ACCEPTED.search(text)
     if match:
