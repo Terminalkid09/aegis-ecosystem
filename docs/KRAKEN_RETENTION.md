@@ -12,6 +12,7 @@ comandi di verifica e i limiti non coperti dai test.
 | Malware | file in `MALWARE_DIR` | 30 giorni | 5 GiB | `MALWARE_RETENTION_DAYS`, `MALWARE_MAX_TOTAL_BYTES` |
 | Analisi file | righe `analysis_jobs` e oggetti (local o S3) | 90 giorni da `created_at` | 5 GiB | `FILE_ANALYSIS_RETENTION_DAYS`, `FILE_ANALYSIS_MAX_TOTAL_BYTES` |
 | Upload parziali | file `upload-*` nella root locale dello storage | 24 ore da mtime | — | `FILE_ANALYSIS_UPLOAD_STALE_HOURS` |
+| Oggetti orfani analisi | oggetti con chiave API `analysis-<12 hex>/<64 hex>` non referenziati da `analysis_jobs` | oltre `FILE_ANALYSIS_UPLOAD_STALE_HOURS` (mtime locale / LastModified S3) | — | `FILE_ANALYSIS_UPLOAD_STALE_HOURS` |
 | Report | file `REPORTS_DIR/<id>.json` e voci in `index.json` | 90 giorni da `created_at` (o mtime per file orfani) | — | `REPORT_RETENTION_DAYS` |
 
 Tutte le soglie sono configurabili via ambiente (`.env.example`,
@@ -50,12 +51,22 @@ errore in un'area non ferma le altre e resta nel report e nelle metriche:
    saltata con errore `usage_unavailable` visibile;
    - se audit o commit DB del job falliscono dopo il salvataggio dell'oggetto,
      `ops.create_analysis_job` esegue rollback e cancella l'oggetto con
-     cancellazione di compensazione (`4575f97`).
+     cancellazione di compensazione (`4575f97`);
+   - oggetti orfani: prima della fase quota vengono elencati gli oggetti con
+     chiave API (`analysis-<12 hex>/<64 hex>`) in storage locale o S3; quelli
+     non referenziati da nessun `analysis_jobs.storage_path` e più vecchi di
+     `FILE_ANALYSIS_UPLOAD_STALE_HOURS` vengono cancellati con verifica. Ogni
+     cancellazione riuscita scrive audit `retention.analysis_orphan.delete` e
+     incrementa `kraken_retention_deleted_total{reason="orphan"}`; un errore di
+     listing o delete resta in `errors`, audit `retention.error` e viene
+     ritentato al ciclo successivo. Chiavi legacy o non API non sono toccate;
 4. **Upload parziali**: solo backend `local`; rimuove i file `upload-*` più
    vecchi di `FILE_ANALYSIS_UPLOAD_STALE_HOURS`. Con backend S3 il file
    temporaneo `upload-*` viene rimosso subito dopo il trasferimento riuscito
-   (`object_store.store_upload`, commit `69e7edf`); la regola lifecycle del
-   bucket (`AbortIncompleteMultipartUpload`) resta per i multipart interrotti.
+   (`object_store.store_upload`, commit `69e7edf`) e anche su errore o
+   cancellazione (`finally` in `store_upload`, commit `26cf138`); la regola
+   lifecycle del bucket (`AbortIncompleteMultipartUpload`) resta per i
+   multipart interrotti.
 5. **Report**: `prune_reports` rimuove report scaduti, voci con id non sicuro
    non vengono toccate (errore `invalid_report_id`), i file `.json` non
    indicizzati (orfani) vengono rimossi per mtime, l'indice è riscritto in modo
@@ -68,6 +79,8 @@ Audit (tabella `audit_logs`, attore `system`):
 
 - `retention.analysis_job.delete` per ogni job rimosso (`reason`: `age`/`quota`,
   `sha256`, `size`, `status` precedente);
+- `retention.analysis_orphan.delete` per ogni oggetto orfano rimosso
+  (`key`, `size`);
 - `retention.malware.delete`, `retention.report.delete`,
   `retention.partial_upload.delete` come riepilogo del ciclo;
 - `retention.error` per ogni errore di fase o di job.
@@ -109,11 +122,22 @@ Le label usano solo insiemi chiusi di valori.
   oltre → `ObjectStoreError`).
 - La quota file-analysis include la root dello storage locale (quindi anche
   eventuali `upload-*` in corso); con S3 include gli oggetti sotto il prefix.
+- L'endpoint `POST /api/v1/ops/analysis-jobs` accetta file fino a
+  `FILE_ANALYSIS_MAX_BYTES` (default 64 MiB): il limite body generico di 64 KiB
+  resta per le altre API, mentre per l'upload il middleware consente
+  `FILE_ANALYSIS_MAX_BYTES + MAX_BODY_SIZE` e il proxy nginx di sviluppo ha un
+  location dedicato da 65m (commit `7b62874`); l'upload è rate-limited a
+  `RATE_LIMIT_DEFAULT` (default 60/minuto per IP client) e l'analisi
+  concorrente è limitata a `FILE_ANALYSIS_MAX_CONCURRENT` (default 2 per
+  processo, commit `5f1c309`). La quota resta applicata dal ciclo retention
+  orario, non è un controllo di ammissione in tempo reale.
 - I file `upload-*` interrotti sono quelli lasciati da un crash; un upload
   ancora attivo può essere un file recente e non viene toccato. Con S3 il file
-  temporaneo locale viene eliminato dopo upload riuscito; se la cancellazione
-  di compensazione dopo un errore DB fallisce, l'oggetto può restare orfano e
-  va rimosso con lifecycle del bucket o intervento operatore.
+  temporaneo locale viene eliminato dopo upload riuscito e su errore/
+  cancellazione; se la cancellazione di compensazione dopo un errore DB
+  fallisce, l'oggetto resta orfano e viene recuperato dal ciclo retention
+  successivo se ha chiave API e supera la grazia (altrimenti lifecycle del
+  bucket o intervento operatore).
 - I test unitari usano SQLite temporaneo e un client S3 finto
   (`_FakeS3Client`). Le prove reali separate sono in
   `docs/KRAKEN_REAL_INTEGRATION.md`: PostgreSQL/Redis reali (K2/K3), MinIO
@@ -142,4 +166,11 @@ endpoint `/ops/storage` (401 senza auth, 200 per viewer), `expires_at` su job e
 report. `tests/unit/test_file_analysis.py::test_s3_upload_cleans_local_temp_file`
 verifica la rimozione del file temporaneo dopo upload S3;
 `tests/unit/test_ops_upload_cleanup.py` verifica la cancellazione di
-compensazione quando il commit/audit del job fallisce.
+compensazione quando il commit/audit del job fallisce;
+`tests/unit/test_upload_cleanup.py` verifica la rimozione del file temporaneo
+su cancellazione; `tests/unit/test_upload_limits.py` verifica upload oltre il
+limite body generico, limite massimo, limite JSON invariato, rate limit 429 e
+limite nginx; `tests/unit/test_analysis_concurrency.py` verifica il massimo di
+2 analisi concorrenti; `test_retention_k2.py` copre la riconciliazione degli
+oggetti orfani locali e S3 con grazia, chiavi non API e job referenziati
+preservati.

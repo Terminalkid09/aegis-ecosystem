@@ -119,9 +119,13 @@ label `kraken.test=<token>`, porte host solo loopback effimere):
   RDP verifica anche `images_removed`. Le misure sopra restano quelle del
   commit `4516fd2` e non sono state rieseguite dopo i fix di cleanup.
 - Limiti di concorrenza e risorse: un job di analisi statica è limitato a
-  64 MiB (`FILE_ANALYSIS_MAX_BYTES`) e 30 s (`FILE_ANALYSIS_TIMEOUT_S`); il
-  worker recupera al massimo 20 job per ciclo, mentre l'upload admin può
-  creare task fast-path aggiuntivi (rate limit API default 60/min). Il compose
-  limita l'API a 1 CPU/1 GiB/300 pids; questi limiti non sono stati sottoposti
-  a un benchmark di carico superiore a T1 né a test di esaurimento quota
-  oltre i test retention.
+  64 MiB (`FILE_ANALYSIS_MAX_BYTES`, ora effettivo via middleware API e proxy
+  nginx di sviluppo, commit `7b62874`) e 30 s (`FILE_ANALYSIS_TIMEOUT_S`);
+  l'upload admin è rate-limited a 60/min per IP client (`RATE_LIMIT_DEFAULT`)
+  e le analisi concorrenti sono limitate a `FILE_ANALYSIS_MAX_CONCURRENT`
+  (default 2 per processo, commit `5f1c309`); il worker recupera al massimo 20
+  job per ciclo. Il compose limita l'API a 1 CPU/1 GiB/300 pids. Questi limiti
+  e i fix `7b62874`/`5f1c309`/`26cf138` non sono stati sottoposti a un nuovo
+  benchmark: i numeri T0/T1 restano quelli del commit `4516fd2`, single-host,
+  senza prova di esaurimento quota/concorrenza oltre T1, senza HA/K8s e senza
+  attribuzione del target Aegis 5.000 eventi/s.

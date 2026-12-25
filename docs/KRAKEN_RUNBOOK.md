@@ -24,18 +24,21 @@ oltre T1 richiede un nuovo benchmark e soglie dedicate; portare Kraken a
 riusare numeri Aegis. Non usare i numeri T1 per dimensionare HA o più host.
 
 Limiti configurati per l'analisi file: upload massimo 64 MiB
-(`FILE_ANALYSIS_MAX_BYTES`), timeout di analisi 30 s
-(`FILE_ANALYSIS_TIMEOUT_S`), batch di recupero worker 20 job per ciclo
-(`recover_pending_analysis_jobs`); l'upload via API crea anche un task
-fast-path per richiesta (admin, rate limit API default 60/min) e può quindi
-superare temporaneamente il batch del worker. Il compose limita l'API a
-1 CPU/1 GiB/300 pids, RDP 1 CPU/1 GiB/300 pids, sensori 0,5 CPU/512 MiB/200
-pids, database 0,5 CPU/512 MiB/200 pids, Redis 0,25 CPU/256 MiB/100 pids,
-broker 0,5 CPU/512 MiB/200 pids, controller 0,15 CPU/128 MiB/64 pids. Se lo
-storage non è disponibile, upload risponde 503 e `/ops/storage` segnala
-l'errore senza fermare health/events/ingest; un errore audit/commit rimuove
-l'oggetto appena salvato. Questi limiti sono dichiarati, non sottoposti a
-prove di esaurimento oltre T1.
+(`FILE_ANALYSIS_MAX_BYTES`) applicato dal middleware API e dal proxy nginx di
+sviluppo (commit `7b62874`); timeout di analisi 30 s
+(`FILE_ANALYSIS_TIMEOUT_S`); upload API rate-limited a 60/min per IP client
+(`RATE_LIMIT_DEFAULT`); concorrenza di analisi limitata a
+`FILE_ANALYSIS_MAX_CONCURRENT` (default 2 per processo, commit `5f1c309`);
+batch di recupero worker 20 job per ciclo (`recover_pending_analysis_jobs`).
+Il compose limita l'API a 1 CPU/1 GiB/300 pids, RDP 1 CPU/1 GiB/300 pids,
+sensori 0,5 CPU/512 MiB/200 pids, database 0,5 CPU/512 MiB/200 pids, Redis
+0,25 CPU/256 MiB/100 pids, broker 0,5 CPU/512 MiB/200 pids, controller 0,15
+CPU/128 MiB/64 pids. Se lo storage non è disponibile, upload risponde 503 e
+`/ops/storage` segnala l'errore senza fermare health/events/ingest; un errore
+audit/commit rimuove l'oggetto appena salvato; i file temporanei `upload-*`
+sono rimossi anche su cancellazione (commit `26cf138`). La quota resta
+applicata dal ciclo retention orario. Questi limiti non sono stati sottoposti
+a prove di esaurimento oltre T1.
 
 ## Upgrade e rollback applicativo
 
@@ -85,8 +88,15 @@ dalla frequenza di backup scelta; RTO del drill minimo: ~6 s.
   audit/metriche `retention.error`.
 - Upload parziali più vecchi di `FILE_ANALYSIS_UPLOAD_STALE_HOURS` vengono
   rimossi dal ciclo retention locale; con backend S3 il file temporaneo
-  `upload-*` viene rimosso subito dopo un upload riuscito e resta la regola
-  lifecycle del bucket per i multipart interrotti.
+  `upload-*` viene rimosso subito dopo un upload riuscito e anche su errore o
+  cancellazione (`finally` in `store_upload`, commit `26cf138`); resta la
+  regola lifecycle del bucket per i multipart interrotti.
+- Oggetti orfani con chiave API (`analysis-<12 hex>/<64 hex>`) non
+  referenziati da job e più vecchi di `FILE_ANALYSIS_UPLOAD_STALE_HOURS`
+  vengono eliminati con verifica dal ciclo retention (locale e S3, commit
+  `26cf138`); audit `retention.analysis_orphan.delete`, metrica
+  `reason="orphan"`. Se listing o delete fallisce resta errore e retry al
+  ciclo successivo; chiavi legacy/non API non sono toccate.
 - S3/MinIO è provato con MinIO reale (upload, analisi, delete verificato,
   retention, failure isolation): se MinIO/S3 non risponde, upload risponde
   503 e `/ops/storage` segnala l'errore senza fermare health/events/ingest.
@@ -99,6 +109,9 @@ dalla frequenza di backup scelta; RTO del drill minimo: ~6 s.
   quindi S3 non è configurabile dal pacchetto senza una modifica coordinata
   del compose; il servizio RDP confezionato non ha `cap_drop: ALL` (ha solo
   `no-new-privileges`). Il compose di sviluppo passa tutte le variabili S3.
+  Richiesta precisa, diff YAML e test per l'integratore sono in
+  `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md` (SK-14); l'owner packaging non è
+  ancora stato applicato.
 
 ## Broker o decoy compromesso
 

@@ -205,11 +205,15 @@ one failing area does not stop the others:
   age `FILE_ANALYSIS_RETENTION_DAYS` (90), quota
   `FILE_ANALYSIS_MAX_TOTAL_BYTES` (5 GiB). Deletion is verified; a storage
   error keeps the job and is retried on the next cycle. Recent queued/running
-  jobs are skipped by the quota pass; stale running jobs are archived by age;
+  jobs are skipped by the quota pass; stale running jobs are archived by age.
+  Orphan objects with API analysis key shape (`analysis-<12hex>/<64hex>`) and
+  older than `FILE_ANALYSIS_UPLOAD_STALE_HOURS` are deleted with verification
+  (local and S3) before the quota pass, with audit and metric;
 - stale `upload-*` partial files in the local storage root after
   `FILE_ANALYSIS_UPLOAD_STALE_HOURS` (24); on S3 the temporary upload file is
-  deleted right after a successful transfer (`store_upload`) and a bucket
-  lifecycle rule covers interrupted multipart uploads;
+  deleted right after a successful transfer (`store_upload`) and on error or
+  cancellation (`finally`), and a bucket lifecycle rule covers interrupted
+  multipart uploads;
 - report files and `index.json` entries after `REPORT_RETENTION_DAYS` (90),
   plus orphan report files by mtime. A corrupt index is reported and nothing is
   deleted.
@@ -222,6 +226,12 @@ Prometheus metrics (`kraken_samples_storage_bytes`, `kraken_samples_quota_bytes`
 job and report lists include `expires_at`, and delete responses include
 `verified`. See `docs/KRAKEN_RETENTION.md` for the full policy, limits (SSD/CoW,
 S3 versioning/lifecycle) and tests.
+
+Analysis upload limits: `POST /api/v1/ops/analysis-jobs` accepts files up to
+64 MiB (body limit aligned between API middleware and the dev nginx upload
+location), is rate-limited at 60 requests/minute per client IP, and runs at
+most `FILE_ANALYSIS_MAX_CONCURRENT` (default 2) concurrent analyses per
+process. The storage quota remains enforced by the hourly retention cycle.
 
 ## Sensor telemetry (K3)
 
@@ -268,7 +278,8 @@ dedicated network/volume/loopback ports, cleanup verified) or local gates:
 Documenti: `docs/KRAKEN_REAL_INTEGRATION.md`, `docs/KRAKEN_BENCHMARK.md`,
 `docs/KRAKEN_BACKUP_RESTORE.md`, `docs/KRAKEN_RUNBOOK.md`,
 `docs/KRAKEN_VM_RUNTIME.md`, `docs/KRAKEN_CI_RELEASE.md`,
-`docs/KRAKEN_STATIC_TRIAGE.md`, `docs/KRAKEN_SENSOR_TELEMETRY.md`.
+`docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`, `docs/KRAKEN_STATIC_TRIAGE.md`,
+`docs/KRAKEN_SENSOR_TELEMETRY.md`.
 Kraken non è GA-ready: restano aperti i gate elencati in
 `docs/KRAKEN_CLAIM_MATRIX.md` (suite/clean install/join, VM/K3b/K4b/CAPE,
 E2E suite/SSO/screen reader, K8s/HA, audit Pillow 13.0.0, packaging condiviso
@@ -305,7 +316,7 @@ this permission.
 ## Testing
 
 ```bash
-# Unit tests: 267 passed, 2 skipped (2026-12-25)
+# Unit tests: 276 passed, 2 skipped (2026-12-25)
 pytest tests/unit -q --no-cov
 
 # Integration tests: 55 passed (2026-12-25), separate process
