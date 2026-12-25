@@ -5,6 +5,8 @@ import { timelineAPI } from '@/services/api'
 import { type Page, useAppStore } from '@/store/appStore'
 import { cn, severityBadge, severityColor, timeAgo } from '@/lib/utils'
 import { formatTimestampFull } from '@/lib/alertQuality'
+import { StaleBanner } from '@/components/common/PageState'
+import { staleDetail } from '@/lib/alertQuality'
 
 type Source = 'siem' | 'deception' | 'alert' | 'incident' | 'telemetry'
 
@@ -50,7 +52,7 @@ export default function Timeline() {
     [selected]
   )
 
-  const { data, isFetching, isError, refetch } = useQuery({
+  const { data, isFetching, isError, refetch, dataUpdatedAt } = useQuery({
     queryKey: ['timeline', hours, sources],
     queryFn: () => timelineAPI.query({ hours, limit: 500, sources: sources.join(',') })
       .then((res) => (res.data ?? {}) as TimelineResponse),
@@ -150,10 +152,13 @@ export default function Timeline() {
           )
         })}
         <span className="ml-auto text-xs text-muted-foreground" role="status" aria-live="polite">
-          {items.length.toLocaleString()} events · virtualised list · Arrow keys select, Enter opens details
+          {items.length.toLocaleString()} events · virtualised list · Arrow keys select, Enter opens details. Showing the first {items.length} of the window (API limit 500, no offset — contract pending).
         </span>
       </div>
 
+      {isError && items.length > 0 && (
+        <StaleBanner detail={staleDetail(dataUpdatedAt)} onRetry={() => refetch()} />
+      )}
       {isError && (
         <div role="alert" className="rounded-lg border border-[hsl(var(--severity-critical)/0.4)] bg-[hsl(var(--severity-critical)/0.08)] px-3 py-2 text-xs flex items-center justify-between gap-3">
           <span>Timeline could not be loaded. Your previous view is still available.</span>

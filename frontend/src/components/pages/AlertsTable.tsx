@@ -3,8 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Trash2, RefreshCw, ChevronDown, ChevronUp, Search } from 'lucide-react'
 import { alertsAPI } from '@/services/api'
 import { PermissionGate } from '@/components/common/PermissionGate'
-import { EmptyState, ErrorState, LoadingState, PermissionDeniedState } from '@/components/common/PageState'
-import { analystDisposition, correlationInfo, evidenceQuality, formatTimestampFull, rawEvidenceInfo, recommendationInfo, remediationOutcome, sensorHealth, timestampSeparationInfo } from '@/lib/alertQuality'
+import { EmptyState, ErrorState, LoadingState, Pager, PermissionDeniedState, StaleBanner } from '@/components/common/PageState'
+import { analystDisposition, correlationInfo, evidenceQuality, formatTimestampFull, rawEvidenceInfo, recommendationInfo, remediationOutcome, sensorHealth, staleDetail, timestampSeparationInfo } from '@/lib/alertQuality'
 import { hasAnyPerm } from '@/lib/permissions'
 import { cn, severityBadge, timeAgo } from '@/lib/utils'
 import { useAppStore } from '@/store/appStore'
@@ -197,14 +197,17 @@ export default function AlertsTable() {
   const [resolveFeedback, setResolveFeedback] = useState<string | null>(null)
   const [focusedId, setFocusedId] = useState<number | null>(null)
   const [lastResolved, setLastResolved] = useState<{ id: number; resolved: boolean } | null>(null)
+  const [page, setPage] = useState(0)
   const rowRefs = useRef<Map<number, HTMLButtonElement>>(new Map())
 
-  const { data: alerts = [], isLoading, isFetching, isError, refetch } = useQuery({
-    queryKey: ['alerts', filterSeverity, filterResolved],
+  const ALERTS_PAGE_SIZE = 50
+  const { data: alerts = [], isLoading, isFetching, isError, refetch, dataUpdatedAt } = useQuery({
+    queryKey: ['alerts', filterSeverity, filterResolved, page],
     queryFn: () => alertsAPI.getAlerts({
       severity: filterSeverity !== 'ALL' ? filterSeverity : undefined,
       is_resolved: filterResolved === 'RESOLVED' ? true : filterResolved === 'UNRESOLVED' ? false : undefined,
-      limit: 200,
+      skip: page * ALERTS_PAGE_SIZE,
+      limit: ALERTS_PAGE_SIZE,
     }).then(r => r.data?.items ?? r.data ?? []),
     refetchInterval: 20000,
   })
@@ -359,9 +362,11 @@ export default function AlertsTable() {
         </div>
       </div>
 
-      {isError && (
+      {isError && (alerts as unknown[]).length > 0 ? (
+        <StaleBanner detail={staleDetail(dataUpdatedAt)} onRetry={() => refetch()} />
+      ) : isError ? (
         <ErrorState message="Alerts could not be loaded. Showing the last known data if available." onRetry={() => refetch()} />
-      )}
+      ) : null}
       {!hasTriagePermission && <PermissionDeniedState required="triage or respond" />}
       {(resolveMut.isError || resolveAllMut.isError) && (
         <div className="rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-xs text-red-300">
@@ -400,7 +405,7 @@ export default function AlertsTable() {
             className="input pl-9"
             placeholder="Search by process, description, MITRE…"
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={e => { setSearch(e.target.value); setPage(0) }}
           />
         </div>
 
@@ -410,7 +415,7 @@ export default function AlertsTable() {
               key={s}
               type="button"
               aria-pressed={filterSeverity === s}
-              onClick={() => setFilterSeverity(s)}
+              onClick={() => { setFilterSeverity(s); setPage(0) }}
               className={cn(
                 'px-3 py-1 rounded text-xs font-semibold uppercase border transition-all',
                 filterSeverity === s
@@ -429,7 +434,7 @@ export default function AlertsTable() {
               key={f.value}
               type="button"
               aria-pressed={filterResolved === f.value}
-              onClick={() => setFilterResolved(f.value)}
+              onClick={() => { setFilterResolved(f.value); setPage(0) }}
               className={cn(
                 'px-3 py-1 rounded text-xs font-medium border transition-all',
                 filterResolved === f.value
@@ -654,6 +659,11 @@ export default function AlertsTable() {
                 )}
               </div>
             ))}
+          </div>
+        )}
+        {!isLoading && !isError && (
+          <div className="border-t border-[hsl(var(--border))]">
+            <Pager page={page} pageSize={ALERTS_PAGE_SIZE} itemCount={filtered.length} onPage={setPage} testId="alerts-pager" />
           </div>
         )}
       </div>

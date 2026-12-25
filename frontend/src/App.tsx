@@ -3,6 +3,7 @@ import { useSessionRenewal } from '@/hooks/useSessionRenewal'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useAppStore, type Page } from '@/store/appStore'
 import { useLiveStats } from '@/hooks/useLiveStats'
+import { useOnlineStatus } from '@/hooks/useOnlineStatus'
 import { useAlertNotifications } from '@/hooks/useAlertNotifications'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { Topbar } from '@/components/layout/Topbar'
@@ -293,14 +294,29 @@ function AppShell() {
   // 5xx or network outage) is NOT proof of logout: show an explicit retry
   // state and keep authChecked false so remember-me does not fire a second
   // noisy 401. Only 401/403 means the cookie session is really absent.
+  //
+  // The Brain rate-limits /auth/me to 30/min per IP with no Retry-After
+  // header. Hiding that limit would make E2E flaky and the product silent.
+  // Instead the probe retries with backoff and says so: the limit stays
+  // visible, the page recovers on its own when the window opens, and a
+  // manual Retry stays available. The backend limit is not changed here.
   const probed = useRef(false)
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const attemptsRef = useRef(0)
+  const probeRef = useRef<(automatic?: boolean) => void>(() => {})
   const [sessionProbing, setSessionProbing] = useState(true)
   const [sessionProbeError, setSessionProbeError] = useState<string | null>(null)
-  const probeSession = useCallback(() => {
+  const probeSession = useCallback((automatic = false) => {
+    if (retryTimer.current) {
+      clearTimeout(retryTimer.current)
+      retryTimer.current = null
+    }
+    if (!automatic) attemptsRef.current = 0
     setSessionProbing(true)
     setSessionProbeError(null)
     authAPI.me()
       .then(r => {
+        attemptsRef.current = 0
         login('cookie-session', r.data)
         setSessionProbing(false)
       })
@@ -308,24 +324,47 @@ function AppShell() {
         const status = (error as { response?: { status?: number } })?.response?.status
         if (status === 401 || status === 403) {
           useAppStore.getState().logout()
-        } else {
-          setSessionProbeError(
-            status === 429
-              ? 'Session check is rate-limited (HTTP 429). The backend is busy; retry in a minute.'
-              : status
-                ? `Session could not be verified (HTTP ${status}). The backend may be unreachable.`
-                : 'Session could not be verified. The backend may be unreachable.',
-          )
+          setSessionProbing(false)
+          return
         }
+        const retryAfter = (error as { response?: { headers?: Record<string, string | undefined> } })?.response?.headers?.['retry-after']
+        const attempts = attemptsRef.current + 1
+        attemptsRef.current = attempts
+        // Backoff: 5s, 10s, 15s, 20s, 25s — the Brain window is 60s, so
+        // five automatic retries outlive it without hammering the limiter.
+        const backoff = Math.min(25, 5 * attempts)
+        const wait = retryAfter
+          ? Math.min(90, Math.max(1, Number(retryAfter) || 0)) * 1000
+          : backoff * 1000
+        const base =
+          status === 429
+            ? 'Session check is rate-limited (HTTP 429). The backend limit is real; the console keeps the limit visible.'
+            : status
+              ? `Session could not be verified (HTTP ${status}). The backend may be unreachable.`
+              : 'Session could not be verified. The backend may be unreachable.'
+        const autoWaiting = attempts <= 5
+        setSessionProbeError(autoWaiting ? `${base} Retrying automatically in ${Math.round(wait / 1000)}s (attempt ${attempts}).` : base)
         setSessionProbing(false)
+        if (autoWaiting) {
+          retryTimer.current = setTimeout(() => probeRef.current(true), wait)
+        }
       })
   }, [login])
+
+  useEffect(() => {
+    probeRef.current = probeSession
+  }, [probeSession])
 
   useEffect(() => {
     if (probed.current) return
     probed.current = true
     probeSession()
+    return () => {
+      if (retryTimer.current) clearTimeout(retryTimer.current)
+    }
   }, [probeSession])
+
+  const online = useOnlineStatus()
 
   useLiveStats()
   useAlertNotifications()
@@ -345,7 +384,7 @@ function AppShell() {
           <h1 className="text-lg font-semibold text-foreground">Session check failed</h1>
           <p className="text-sm text-muted-foreground">{sessionProbeError}</p>
           <div className="flex flex-wrap justify-center gap-2">
-            <button type="button" onClick={probeSession} className="btn btn-primary">
+            <button type="button" onClick={() => probeSession()} className="btn btn-primary">
               Retry session check
             </button>
             <button
@@ -422,7 +461,12 @@ function AppShell() {
         />
         <ContextBar />
         <main id="main-content" ref={mainRef} tabIndex={-1} className="min-w-0 flex-1 overflow-y-auto">
-          <div className="sr-only" role="status" aria-live="assertive" aria-atomic="true">
+          {!online && (
+            <div role="status" aria-live="polite" data-testid="state-offline" className="mx-4 mt-3 rounded-lg border border-[hsl(var(--severity-medium)/0.35)] bg-[hsl(var(--severity-medium)/0.07)] px-3 py-2 text-xs text-[hsl(var(--severity-medium))]">
+              Browser is offline. Showing last known data; actions will fail until reconnected.
+            </div>
+          )}
+          <div className="sr-only" role="status" aria-live="assertive" aria-atomic="true" data-testid="alert-live-region">
             {announcement}
           </div>
           <div className="mx-auto w-full max-w-[1600px] px-4 py-4 md:px-6 md:py-5">

@@ -66,10 +66,64 @@ export function PermissionDeniedState({ required }: { required: string }) {
   )
 }
 
-export function StaleBanner({ detail }: { detail: string }) {
+export function StaleBanner({ detail, onRetry }: { detail: string; onRetry?: () => void }) {
   return (
-    <div role="status" aria-live="polite" data-testid="state-stale" className="rounded-lg border border-[hsl(var(--severity-medium)/0.35)] bg-[hsl(var(--severity-medium)/0.07)] px-3 py-2 text-xs text-[hsl(var(--severity-medium))]">
-      {detail}
+    <div role="status" aria-live="polite" data-testid="state-stale" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[hsl(var(--severity-medium)/0.35)] bg-[hsl(var(--severity-medium)/0.07)] px-3 py-2 text-xs text-[hsl(var(--severity-medium))]">
+      <span>{detail}</span>
+      {onRetry ? (
+        <button type="button" onClick={onRetry} className="btn btn-ghost py-1 px-2 text-xs">
+          Retry
+        </button>
+      ) : null}
     </div>
   )
 }
+
+/**
+ * Honest server-side pager for lists whose API supports skip/limit but
+ * returns a plain array with no total: we never invent a total. "Next" is
+ * disabled when the current page is short, which is the only end-of-list
+ * signal the contract gives us.
+ */
+export function Pager({
+  page,
+  pageSize,
+  itemCount,
+  onPage,
+  testId = 'pager',
+}: {
+  page: number
+  pageSize: number
+  itemCount: number
+  onPage: (page: number) => void
+  testId?: string
+}) {
+  const hasNext = itemCount >= pageSize
+  return (
+    <div data-testid={testId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs">
+      <span className="text-muted-foreground">
+        Page {page + 1} · {itemCount} records on this page (API has no total — contract pending)
+      </span>
+      <span className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => onPage(Math.max(0, page - 1))}
+          disabled={page === 0}
+          className="btn btn-ghost py-1 px-2 disabled:opacity-50"
+        >
+          Previous
+        </button>
+        <button
+          type="button"
+          onClick={() => onPage(page + 1)}
+          disabled={!hasNext}
+          className="btn btn-ghost py-1 px-2 disabled:opacity-50"
+        >
+          Next
+        </button>
+      </span>
+    </div>
+  )
+}
+
+

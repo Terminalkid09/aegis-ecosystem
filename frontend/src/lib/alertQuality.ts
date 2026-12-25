@@ -189,6 +189,14 @@ export function missingEvidence(alert: unknown): string[] {
   return missing
 }
 
+/** Last-known-data notice for when a refetch fails but data is on screen. */
+export function staleDetail(dataUpdatedAt: number): string {
+  const when = dataUpdatedAt
+    ? new Date(dataUpdatedAt).toLocaleTimeString()
+    : 'unknown time'
+  return `Showing last known data from ${when} — refresh failed. This is not fresh data.`
+}
+
 export function evidenceQuality(alert: unknown): { label: string; warning: string | null } {
   const missing = missingEvidence(alert)
   if (missing.length === 0) {

@@ -6,8 +6,8 @@ import { useAppStore } from '@/store/appStore'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { cn, timeAgo, asArray } from '@/lib/utils'
 import { fleetGroup, GROUP_LABEL, GROUP_ORDER, type FleetGroup } from '@/lib/fleetGroup'
-import { formatTimestampFull, sensorHealth } from '@/lib/alertQuality'
-import { EmptyState, ErrorState, LoadingState } from '@/components/common/PageState'
+import { formatTimestampFull, sensorHealth, staleDetail } from '@/lib/alertQuality'
+import { EmptyState, ErrorState, LoadingState, StaleBanner } from '@/components/common/PageState'
 
 type Agent = {
   agent_id: string
@@ -64,7 +64,7 @@ export default function AgentsList() {
   const searchRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
 
-  const { data: agents = [], isLoading, isError, refetch, isFetching } = useQuery({
+  const { data: agents = [], isLoading, isError, refetch, isFetching, dataUpdatedAt } = useQuery({
     queryKey: ['agents'],
     queryFn: () => statsAPI.getAgents({}).then(r => asArray<Agent>(r.data)),
     refetchInterval: 15000,
@@ -162,9 +162,11 @@ export default function AgentsList() {
           {msg}
         </div>
       )}
-      {isError && (
+      {isError && agents.length > 0 ? (
+        <StaleBanner detail={staleDetail(dataUpdatedAt)} onRetry={() => refetch()} />
+      ) : isError ? (
         <ErrorState message="Fleet could not be loaded. Showing the last known data if available." onRetry={() => refetch()} />
-      )}
+      ) : null}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3" aria-label="Fleet health summary">
         <div className="card p-4"><p className="eyebrow">Active</p><p className="text-2xl font-bold text-foreground">{stats?.active_agents ?? 0}</p></div>

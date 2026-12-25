@@ -4,6 +4,8 @@ import { ClipboardList, RefreshCcw, Loader2, AlertTriangle } from 'lucide-react'
 import { auditAPI } from '@/services/api'
 import { cn } from '@/lib/utils'
 import { useRovingList } from '@/hooks/useRovingList'
+import { Pager, StaleBanner } from '@/components/common/PageState'
+import { staleDetail } from '@/lib/alertQuality'
 
 type AuditRow = {
   id: number
@@ -19,10 +21,12 @@ type AuditRow = {
 export default function AuditLogViewer() {
   const qc = useQueryClient()
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [page, setPage] = useState(0)
 
-  const { data: logs = [], isLoading, isError } = useQuery<AuditRow[]>({
-    queryKey: ['audit-logs'],
-    queryFn: () => auditAPI.getLogs({ limit: 200 }).then(r => (Array.isArray(r.data) ? r.data as AuditRow[] : [])),
+  const AUDIT_PAGE_SIZE = 100
+  const { data: logs = [], isLoading, isError, dataUpdatedAt, refetch } = useQuery<AuditRow[]>({
+    queryKey: ['audit-logs', page],
+    queryFn: () => auditAPI.getLogs({ limit: AUDIT_PAGE_SIZE, skip: page * AUDIT_PAGE_SIZE }).then(r => (Array.isArray(r.data) ? r.data as AuditRow[] : [])),
   })
 
   const { containerRef, getItemProps } = useRovingList<HTMLTableSectionElement>({
@@ -56,6 +60,10 @@ export default function AuditLogViewer() {
           Refresh
         </button>
       </div>
+
+      {isError && logs.length > 0 && (
+        <StaleBanner detail={staleDetail(dataUpdatedAt)} onRetry={() => refetch()} />
+      )}
 
       {selected && (
         <div key="detail" data-testid="audit-detail" className="card p-4 border-cyan-500/30 bg-cyan-500/5 space-y-2">
@@ -143,6 +151,11 @@ export default function AuditLogViewer() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {!isLoading && !isError && logs.length > 0 && (
+          <div className="border-t border-[hsl(var(--border))]">
+            <Pager page={page} pageSize={AUDIT_PAGE_SIZE} itemCount={logs.length} onPage={setPage} testId="audit-pager" />
           </div>
         )}
       </div>
