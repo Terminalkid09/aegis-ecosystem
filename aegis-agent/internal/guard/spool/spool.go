@@ -211,13 +211,23 @@ func (s *Spool) Replace(records [][]byte) error {
 		return fmt.Errorf("spool directory: %w", err)
 	}
 	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
 		return fmt.Errorf("spool rewrite: %w", err)
 	}
-	f, err := os.OpenFile(tmp, os.O_WRONLY, 0o600)
-	if err == nil {
-		_ = f.Sync()
+	if _, err := f.Write(buf.Bytes()); err != nil {
 		_ = f.Close()
+		_ = os.Remove(tmp)
+		return fmt.Errorf("spool rewrite: %w", err)
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return fmt.Errorf("spool sync: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("spool rewrite: %w", err)
 	}
 	if err := os.Rename(tmp, s.path); err != nil {
 		return fmt.Errorf("spool rename: %w", err)
