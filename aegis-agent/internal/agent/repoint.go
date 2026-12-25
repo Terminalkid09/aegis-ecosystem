@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/config"
+	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/spool"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/identity"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/repoint"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/transport"
@@ -25,6 +26,29 @@ type pendingRepoint struct {
 	moved      map[string]string // backup path -> original path
 	oldAgentID string
 	oldSecret  string
+}
+
+// rotateSpoolKey re-encrypts the queued encrypted spool when a signed repoint
+// changes the device credential. A missing spool path or an unchanged secret is
+// a no-op. Rotation failure is fail-closed at the spool level and makes the
+// caller roll back the repoint, so the restored old identity still matches the
+// queued records.
+func (a *Agent) rotateSpoolKey(oldSecret, newSecret string) error {
+	path := strings.TrimSpace(a.cfg.SpoolFile)
+	if path == "" || oldSecret == newSecret {
+		return nil
+	}
+	if strings.TrimSpace(oldSecret) == "" || strings.TrimSpace(newSecret) == "" {
+		return fmt.Errorf("spool key rotation requires old and new credentials")
+	}
+	queued, err := spool.New(path, oldSecret, a.cfg.SpoolMaxBytes)
+	if err != nil {
+		return err
+	}
+	if err := queued.RotateKey(newSecret); err != nil {
+		return fmt.Errorf("spool key rotation: %w", err)
+	}
+	return nil
 }
 
 func (a *Agent) activeIdentity() (agentID, secret, pin string, err error) {

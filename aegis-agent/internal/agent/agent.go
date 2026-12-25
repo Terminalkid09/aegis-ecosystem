@@ -103,7 +103,18 @@ func (a *Agent) EnsureIdentity(ctx context.Context) error {
 		}
 		return fmt.Errorf("repoint: enrollment on new Brain failed; old identity restored: %w", err)
 	}
+	if err := a.rotateSpoolKey(pending.oldSecret, a.client.Token); err != nil {
+		if rbErr := pending.Rollback(a); rbErr != nil {
+			return fmt.Errorf("repoint: spool key rotation failed (%v); restore failed: %w", err, rbErr)
+		}
+		return fmt.Errorf("repoint: spool key rotation failed; old identity restored: %w", err)
+	}
 	if err := pending.Commit(a); err != nil {
+		// The spool now uses the new key; restore the old key before rolling
+		// back the identity so the restored host can still decrypt its queue.
+		if keyErr := a.rotateSpoolKey(a.client.Token, pending.oldSecret); keyErr != nil {
+			return fmt.Errorf("repoint commit failed (%v); spool key rollback failed: %w", err, keyErr)
+		}
 		if rbErr := pending.Rollback(a); rbErr != nil {
 			return fmt.Errorf("repoint commit failed (%v); restore failed: %w", err, rbErr)
 		}
