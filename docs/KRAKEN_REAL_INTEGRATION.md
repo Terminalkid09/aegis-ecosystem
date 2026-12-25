@@ -2,8 +2,9 @@
 
 Data: 2026-12-25. Branch `feat/kraken`. Tutte le prove usano immagini Docker
 locali o scaricate per la prova (`postgres:16-alpine`, `redis:7-alpine`,
-`elestio/minio:latest`), un nome progetto con token casuale (`kraken-k2it-*`,
-`kraken-k6drill-*`, `kraken-bench-*`, `kraken-k5ui-*`, `kraken-s3it-*`),
+`elestio/minio:latest`, `ubuntu:24.04`), un nome progetto con token casuale
+(`kraken-k2it-*`, `kraken-k6drill-*`, `kraken-bench-*`, `kraken-k5ui-*`,
+`kraken-s3it-*`, `kraken-rdpit-*`),
 rete/volume/container etichettati `kraken.test=<token>`, porte host solo
 `127.0.0.1` effimere. Lo stack condiviso (`aegis-w3`,
 `aegis-gate`, UI/Brain/Kraken attivi) è solo elencato prima/dopo per provare
@@ -111,41 +112,92 @@ di analisi C++ completati con triage atteso; cleanup pulito.
 
 Comando: `python scripts/k5_browser_smoke.py` (usa Microsoft Edge headless
 tramite il Playwright già presente nel workspace, senza modificarlo).
+Evidenza del run sul commit `871acab`: exit 0, 10 check verdi,
+`console_errors=[]`, `page_errors=[]`, `waitForTimeout` rimosso dallo smoke.
 
-- Edge 159.0.4402.78, Node exit 0, `console_errors=[]`, `page_errors=[]`;
+- Edge 159.0.4402.78, Node exit 0;
 - dashboard: statistiche caricate, nessun banner errore, tabelle testuali
   accessibili per i tre grafici (attacks over time, top countries, sensor
   distribution), `aria-label` sui canvas;
 - events: dialog Timeline con `Ordering`, `Source: sensor`, token mascherato
   `API_TOKEN=***`, password non in chiaro, `password present: yes`, nessun
-  segreto `smoke-secret-value`/`smoke-password` nel DOM;
+  segreto `smoke-secret-value`/`smoke-password` nel DOM; Escape chiude il
+  dialog e riporta il focus al trigger;
 - analysis: upload reale `calculator.cpp`, dialog report con `Analysis
   status`, `File type source_cpp`, `complete`, `Coverage and checks`,
   `No indicator in the declared static checks.`, nessuna parola `clean`,
-  verdetto esplicito `no_indicators_in_declared_checks`;
-- operations: tab Sensors, pannello `Sensor runner telemetry` risolto
+  verdetto esplicito `no_indicators_in_declared_checks`; Escape chiude il
+  dialog e riporta il focus;
+- operations: tab con `role=tablist/tab/tabpanel`, `aria-selected`,
+  `aria-controls`; spostamento da tastiera ArrowLeft/ArrowRight/Home/End con
+  focus sul tab attivo; pannello `Sensor runner telemetry` risolto
   (`0 NODES`, nessun loading infinito);
+- skip link: visibile da tastiera, salta a `#main-content` e porta il focus
+  su `<main tabindex="-1">`;
 - viewer: UI caricata, upload analysis e timeline rispondono 403 (viewer ha
-  solo `ops:read`), la pagina analysis mostra errore di permesso;
+  solo `ops:read`), la pagina analysis mostra `Insufficient permissions.`;
 - screenshot prodotti e ispezionati automaticamente (dimensione > 0):
   dashboard, timeline, report, operations sensors;
-- pulizia: `leftovers` vuoto, stack condiviso 20 container prima/dopo.
+- pulizia: `leftovers` vuoto, stack condiviso 26 container prima/dopo
+  (`unchanged=true`).
+
+Test unitari statici UI: `tests/unit/test_ui_k5.py` 7 passed.
 
 Limiti K5: non eseguiti E2E su suite Aegis+Kraken, SSO reale nel browser,
-failure isolation dei due microservizi, navigazione da cockpit Aegis, test
-screen reader con tecnologia assistiva reale e tastiera completa su ogni
-pagina. Il browser smoke copre Kraken standalone; questi gate restano aperti
-e richiedono lo stack suite, che non va modificato in questa sede.
+failure isolation dei due microservizi, navigazione da cockpit Aegis e test
+con screen reader reale. La tastiera è verificata su tab operations, Escape
+nei dialog e skip link, non su ogni singolo controllo. Il browser smoke copre
+Kraken standalone; questi gate restano aperti e richiedono lo stack suite,
+che non va modificato in questa sede.
+
+## 4b. K3 RDP live reale con xrdp, FreeRDP3 e API Kraken
+
+Comando: `python scripts/k3_rdp_live_probe.py` (da `services/kraken`).
+Prerequisiti: `docker image inspect aegis-kraken:local`, `docker pull
+ubuntu:24.04`, rete per costruire le immagini effimere RDP/client.
+
+- risorse: rete `kraken-rdpit-58cf88dc-net`, Postgres/Redis isolati, API
+  `kraken-rdpit-58cf88dc-api` (immagine `aegis-kraken:local` con worktree
+  montato read-only e `design-tokens.json`), RDP
+  `kraken-rdpit-58cf88dc-rdp`; migrazioni 0001→0009; API health in 3,606 s;
+- immagine RDP ricostruita dal `rdp/Dockerfile` corrente (include `xorgxrdp`,
+  `dbus` e `rdp/log_shipper.py` aggiornato): l'immagine precedente senza
+  `xorgxrdp` falliva l'avvio di Xorg e non riconosceva le righe reali di
+  `xrdp-sesman` (`AUTHFAIL: user=... ip=...`, `++ created session (access
+  granted)`); il fix è nel commit `4a82b62`, con 2 test parser aggiunti;
+- client reale `xfreerdp3` in container Ubuntu 24.04 effimero con Xvfb:
+  un tentativo con password errata e uno con account decoy `administrator`
+  corretto, `/cert:ignore /size:800x600`;
+- log `xrdp-sesman` reali: `created session (access granted): username
+  administrator, ip ::ffff:172.22.0.6:48910` e `Session started successfully
+  for user administrator on display 10`; nessun `Error calling exec`;
+- eventi in DB e API: 5 righe `sensor_type=rdp` (connessioni + `RDP
+  authentication failed` + `RDP session success`), username `administrator`,
+  IP sorgente `::ffff:172.22.0.6`, `session_id` sintetici; `password` assente
+  e nessun valore di password negli eventi salvati; `GET /api/v1/events/?sensor_type=rdp`
+  con admin restituisce 5 voci;
+- pulizia: `leftovers` vuoto; stack condiviso 22 container prima e 22 dopo
+  (`unchanged=true`); immagini temporanee RDP/client rimosse dallo script;
+- limite: la sessione X parte e il client resta connesso fino al timeout di
+  prova; non è stata fatta una revisione visiva del desktop XFCE né una prova
+  di isolamento su host KVM/VM dedicato.
 
 ## 5. Stato Docker e risorse rimosse
 
-- Immagini usate: `postgres:16-alpine`, `redis:7-alpine` (locali) e
-  `elestio/minio:latest` (scaricata per la prova S3; rimossa a fine lavoro,
-  quindi per rieseguire lo script serve `docker pull elestio/minio:latest`).
+- Immagini usate: `postgres:16-alpine`, `redis:7-alpine` e `ubuntu:24.04`
+  (base delle immagini effimere RDP/client), più `elestio/minio:latest`
+  (scaricata per la prova S3). `elestio/minio:latest`, `ubuntu:24.04` e le
+  immagini temporanee di build/prova (`kraken-rdp-fixed:probe`,
+  `kraken-rdpit-<token>-rdp`, `kraken-rdpit-<token>-client`) sono rimosse a
+  fine lavoro; per rieseguire gli script servono i `docker pull`/build
+  indicati nei rispettivi prerequisiti.
 - Risorse create e rimosse per ogni script: container, volumi dati Postgres e
   MinIO, rete dedicata, directory temporanea locale.
 - Verifica finale: `docker ps -a`, `docker network ls`, `docker volume ls`
   filtrati per `label=kraken.test` e per prefissi `kraken-k2it`,
-  `kraken-k6drill`, `kraken-bench`, `kraken-k5ui`, `kraken-s3it` non
-  mostrano residui.
+  `kraken-k6drill`, `kraken-bench`, `kraken-k5ui`, `kraken-s3it`,
+  `kraken-rdpit` non mostrano residui.
 - Non sono stati fermati, riavviati o alterati container dello stack attivo.
+  I conteggi dello stack condiviso sono variati tra run (20, 26, 22) per
+  attività esterne; gli script registrano prima/dopo e rimuovono solo le
+  proprie risorse etichettate.

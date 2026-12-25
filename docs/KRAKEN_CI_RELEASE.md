@@ -15,20 +15,29 @@ Lo script locale esegue gli stessi job del workflow proposto:
 |---|---|---|
 | Python compileall | `python -m compileall -q app honeypot scripts activation` | pass |
 | Sintassi JS/CJS | `node --check app/static/js/*.js scripts/*.cjs` | pass |
-| Secret scan | `python scripts/secret_scan.py` (171 file tracciati, esclusi test/docs/.env.example) | pass, 0 finding |
-| Unit test | `pytest tests/unit -q --no-cov` | pass (253 passed, 2 skipped) |
+| Secret scan | `python scripts/secret_scan.py` (183 file tracciati, esclusi test/docs/.env.example) | pass, 0 finding |
+| Unit test | `pytest tests/unit -q --no-cov` | pass (261 passed, 2 skipped) |
 | Integration test | `pytest tests/integration -q --no-cov` | pass (55 passed) |
 | Migrazioni | test unit su SQLite (`test_migrations.py`, `test_sensor_telemetry_k3.py`) + prova reale Postgres 0001→0009→0008→0009 (`scripts/k2_real_integration.py`) | pass |
 | Compose config | `docker compose --env-file .env.example -f docker-compose.yml config -q` con env dummy (POSTGRES/REDIS/GRAFANA password, SECRET_KEY, INTERNAL_API_KEY, SANDBOX_BROKER_TOKEN) | pass |
 | Dependency audit | `python -m pip_audit -r requirements.txt --progress-spinner off` | **fail: 1 finding aperto** (vedi §2) |
 | SBOM | `python scripts/generate_sbom.py build/kraken-sbom.json` (CycloneDX 1.5) | pass, 33 componenti |
 | Backup/restore | `python scripts/k6_backup_restore_drill.py` (Postgres 16 reale, GPG) | pass (vedi `docs/KRAKEN_BACKUP_RESTORE.md`) |
-| Browser smoke | `python scripts/k5_browser_smoke.py` (Edge headless + Playwright, Postgres/Redis reali) | pass (vedi `docs/KRAKEN_REAL_INTEGRATION.md`) |
-| Benchmark | `python scripts/benchmark_kraken.py` | pass (vedi `docs/KRAKEN_BENCHMARK.md`) |
+| Browser smoke | `python scripts/k5_browser_smoke.py` (Edge headless + Playwright, Postgres/Redis reali) | pass, 10 check (vedi `docs/KRAKEN_REAL_INTEGRATION.md`) |
+| S3/MinIO reale | `python scripts/k2_s3_real_integration.py` (MinIO isolato) | pass (upload/delete/retention/failure isolation) |
+| RDP live | `python scripts/k3_rdp_live_probe.py` (xrdp ricostruito + FreeRDP3 + API) | pass (5 eventi RDP in DB/API, password assenti) |
+| Benchmark | `python scripts/benchmark_kraken.py` | pass, tier T0/T1 (vedi `docs/KRAKEN_BENCHMARK.md`) |
 
 `SKIP_PIP_AUDIT=1 bash scripts/ci_check.sh` esegue tutto tranne l'audit
 dipendenze; non maschera il finding: la CI di release deve fallire finché il
 finding non è risolto o formalmente accettato con motivazione.
+
+Compatibilità Python 3.11: l'immagine di produzione usa Python 3.11 e
+valuta le annotazioni alla definizione; `app/core/metrics.py` usava
+`Optional[float]` senza import (visibile solo su Python 3.11, mascherato da
+Python 3.15). Corretto in `f5af8e6`; verificato con import di `app.main` in
+container Python 3.11.18 e con il test unitario
+`test_metrics_runtime_compat.py` (`get_type_hints`).
 
 `scripts/secret_scan.py` cerca chiavi private PEM, token AWS/GitHub/Slack e
 assegnazioni letterali di segreti (>= 20 caratteri) in codice tracciato
@@ -36,22 +45,36 @@ Kraken, con allowlist per marker dummy/test; stampa solo file:riga:regola.
 
 ## Finding aperto dipendenze
 
-`pip_audit -r requirements.txt` (pip-audit 2.10.1, run 2026-12-25):
+`pip_audit -r requirements.txt --progress-spinner off` (pip-audit 2.10.1, run
+2026-12-25, exit 1):
 
-- pacchetto `pillow` 13.0.0 (dipendenza transitiva, non in
-  `requirements.txt` diretto; non importato direttamente dal codice Kraken),
-  `CVE-2026-137940` / `GHSA-rr9w-vmjp-9cg9`, **nessuna versione fix
-  disponibile** al momento della prova. Descrizione: overflow in
-  `ImageMath` division/modulo su immagini mode `I` (TIFF craftato) può
-  causare crash del processo che esegue `ImageMath`. Kraken non apre né
-  decodifica immagini TIFF con PIL nei flussi applicativi esaminati
-  (`grep` su `app/`, `honeypot/`, `broker/`, `activation/`: nessun import
-  PIL); il rischio è quindi non raggiungibile tramite input Kraken noti, ma
-  il pacchetto è installato nell'immagine.
-- Disposizione: **rischio residuo aperto** (severità da confermare con
-  upstream; impatto potenziale crash di processo se in futuro si usa PIL su
-  input non fidato). Monitorare il rilascio di una versione fix e aggiornare
-  requirements; non dichiarare verde l'audit.
+- pacchetto: `pillow 13.0.0`; `Fix Versions` vuoto. Advisory
+  `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940`, severità advisory **low**,
+  pubblicata il 2026-12-21.
+- introduzione e versioni affette: il range CVE è `0 < 13.1.0`, quindi tutte
+  le versioni fino alla 13.0.0 sono affette. La 13.1.0 è la versione
+  corretta dichiarata dall'advisory, ma al 2026-12-25 **non è pubblicata su
+  PyPI** (ultime versioni disponibili 13.0.0 e 12.3.0). Fix upstream: PR
+  `python-pillow/Pillow#10641`, commit `f1d7ae17`, mergiato il 2026-11-27.
+- catena di dipendenza: `requirements.txt` fissa `reportlab==4.2.0`, che
+  richiede `pillow>=9.0.0`; anche `reportlab 5.2.0` richiede
+  `pillow>=13.0.0`. Nel venv locale sono installati `reportlab 5.1.0` e
+  `pillow 13.0.0`. Non esiste una versione installabile che corregga il
+  finding: 13.1.0 non è scaricabile, il downgrade a 12.x resta nel range
+  affetto e rimuovere `reportlab` eliminerebbe la generazione PDF.
+- uso effettivo: nessun import di `PIL`, `Image`, `ImageMath` o decodifica
+  TIFF in `app/`, `honeypot/`, `broker/`, `activation/`, `rdp/`.
+  `reportlab` è usato solo per generare PDF (`app/services/report.py`,
+  `app/services/report_pro.py`); nessun input Kraken noto passa un TIFF
+  craftato a `ImageMath`.
+- impatto: SIGFPE / CWE-190 (overflow intero) in `ImageMath` `DIV_I`/`MOD_I`
+  con `INT32_MIN / -1` o `% -1` su TIFF mode `I` craftato; può causare il
+  crash del processo che esegue `ImageMath`.
+- disposizione: **rischio residuo aperto e audit rosso**. Non nascondere né
+  sopprimere il finding. Aggiornare a `pillow>=13.1.0` appena pubblicata,
+  rieseguire `pip_audit` e i test; se la release GA deve avvenire prima della
+  pubblicazione, serve un'accettazione formale del rischio firmata dal
+  proprietario, non un silenziamento in CI.
 
 ## Workflow CI proposto (da coordinare, non applicato)
 
@@ -101,11 +124,15 @@ semplice qui sopra.
   non certificazione indipendente: la security review indipendente sul tree
   congelato resta da fare.
 - Nessun push, merge, tag o deploy eseguito; branch locale `feat/kraken`.
+- Verificati e non più blocker: S3/MinIO reale (upload/delete/retention/
+  failure isolation), RDP live (xrdp ricostruito + FreeRDP3 + eventi in
+  API/DB senza password), browser smoke 10 check, import Python 3.11.
 - Gate GA non dimostrati: clean install/upgrade/uninstall su target puliti
   Windows/Linux; install suite e join Aegis-first→Kraken; E2E suite
-  standalone+integrata con SSO reale e failure isolation; restore su host
-  diverso; S3/MinIO reale; RDP live; K3b/K4b/VM; CAPE; K8s/HA; benchmark su
-  host Compose definitivo; audit dipendenze pulito (pillow); security review
-  indipendente sul tree congelato.
+  standalone+integrata con SSO reale, failure isolation e cockpit Aegis;
+  screen reader reale; restore su host diverso; K3b/K4b/VM; CAPE; K8s/HA e
+  Compose containerizzato definitivo; audit dipendenze pulito (pillow
+  13.0.0, 13.1.0 non pubblicata); security review indipendente sul tree
+  congelato; workflow CI condiviso.
 - Pacchetti (`packaging/server/...`) e file condivisi di suite/CI fuori dal
   perimetro modificato in questa sessione.

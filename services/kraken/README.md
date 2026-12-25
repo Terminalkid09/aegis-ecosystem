@@ -64,13 +64,13 @@ sensor process is needed.
 | FTP | `pyftpdlib` | Real login, PASV, LIST/RETR/STOR/DELE/MKD, decoy filesystem, upload SHA-256. |
 | Telnet | asyncio + sandbox | Ubuntu-style login and interactive shell; same fallback shell as SSH. |
 | SMB | `impacket` | SMB2 share, authentication, list/read/write and NetNTLMv2 capture. Relay/signing attacks are not implemented by design. `KRAKEN_SMB_ENGINE=raw` keeps the old negotiation-only probe. |
-| RDP | `xrdp` + XFCE | Real RDP session with `administrator`, `admin` and `kraken` decoy accounts. `rdp/log_shipper.py` (started by `rdp/entrypoint.sh`) parses auth/xrdp logs and posts bounded events to Kraken's internal ingest endpoint; the shipper is unit-tested, end-to-end collection from a live RDP client is not yet in the evidence set. |
+| RDP | `xrdp` + XFCE | Real RDP session with `administrator`, `admin` and `kraken` decoy accounts. `rdp/log_shipper.py` (started by `rdp/entrypoint.sh`) parses real `xrdp-sesman` `AUTHFAIL` and access-granted session logs and posts bounded metadata (never passwords) to Kraken's internal ingest endpoint. Verified live on 2026-12-25 with a rebuilt xrdp image and a real FreeRDP3 client: failed and successful logins were stored and readable through the API. XFCE desktop remains a disposable, isolated-network decoy. |
 
 The SMB and RDP statements are deliberately narrower than “full enterprise
 protocol implementation”: there is no SMB relay and no RDP credential relay.
-The xrdp log shipper exists in `rdp/log_shipper.py` and is started by
-`rdp/entrypoint.sh`; end-to-end xrdp telemetry from a live RDP client is still a
-live-lab gap tracked in `docs/ROADMAP_LIVE_VALIDATION.md`.
+Live xrdp telemetry is covered by `scripts/k3_rdp_live_probe.py`; desktop
+visual review and high-interaction VM isolation remain open (see
+`docs/KRAKEN_CLAIM_MATRIX.md`).
 
 The native lab (`docs/KRAKEN_LAB.md`) is off by default and admin-started. On
 admin stop, captured sessions are stored as LAB-tagged attack events and, when
@@ -236,7 +236,7 @@ listed as `disabled`. Prometheus gauges: `kraken_sensor_listener_up`,
 `kraken_sensor_last_event_timestamp_seconds`,
 `kraken_sensor_telemetry_last_report_timestamp_seconds`. See
 `docs/KRAKEN_SENSOR_TELEMETRY.md` for measured fields, tests and open K3 items
-(RDP live, high-interaction timeline, secret redaction).
+(high-interaction timeline, secret redaction).
 
 ## 5.0 operational scripts and evidence
 
@@ -245,12 +245,18 @@ dedicated network/volume/loopback ports, cleanup verified) or local gates:
 
 - `scripts/k2_real_integration.py` — PostgreSQL 16 + Redis 7 reali:
   migrazioni 0001→0009 e rollback, retention K2, blacklist/refresh/SSO;
+- `scripts/k2_s3_real_integration.py` — MinIO/S3 reale isolato: upload,
+  analisi, delete verificato, retention e failure isolation;
+- `scripts/k3_rdp_live_probe.py` — RDP live reale: xrdp ricostruito dal
+  Dockerfile, client FreeRDP3 effimero, API/DB isolati, password assenti;
 - `scripts/k6_backup_restore_drill.py` — drill backup GPG (DB + config +
   storage) e restore con verifica conteggi/oggetti/config/health;
 - `scripts/benchmark_kraken.py` — benchmark Kraken-on con sensori SSH/HTTP
-  reali e job di analisi C++;
+  reali, job di analisi C++ e workload tier T0/T1 (5.000 eventi/s è target
+  Aegis, non Kraken);
 - `scripts/k5_browser_smoke.py` — browser smoke Edge headless su Kraken
-  standalone isolato (dashboard, timeline, report, telemetry, viewer 403);
+  standalone isolato: 10 check (dashboard, timeline, report, errori pannello,
+  tab da tastiera, skip link, Escape/focus, telemetry, viewer 403);
 - `scripts/ci_check.sh`, `scripts/secret_scan.py`, `scripts/generate_sbom.py`
   — gate locali, secret scan e SBOM CycloneDX;
 - `scripts/backup.sh` / `scripts/restore.sh` — backup cifrato AES256 con
@@ -261,8 +267,10 @@ Documenti: `docs/KRAKEN_REAL_INTEGRATION.md`, `docs/KRAKEN_BENCHMARK.md`,
 `docs/KRAKEN_BACKUP_RESTORE.md`, `docs/KRAKEN_RUNBOOK.md`,
 `docs/KRAKEN_VM_RUNTIME.md`, `docs/KRAKEN_CI_RELEASE.md`,
 `docs/KRAKEN_STATIC_TRIAGE.md`, `docs/KRAKEN_SENSOR_TELEMETRY.md`.
-Kraken non è GA-ready: i gate aperti sono elencati in
-`docs/KRAKEN_CLAIM_MATRIX.md`.
+Kraken non è GA-ready: restano aperti i gate elencati in
+`docs/KRAKEN_CLAIM_MATRIX.md` (suite/clean install/join, VM/K3b/K4b/CAPE,
+E2E suite/SSO/screen reader, K8s/HA, audit Pillow 13.0.0 e review
+indipendente). S3/MinIO e RDP live sono verificati.
 
 ## Sandbox
 
@@ -294,18 +302,18 @@ this permission.
 ## Testing
 
 ```bash
-# Unit tests: 108 passed in the 4.3 audit
+# Unit tests: 261 passed, 2 skipped (2026-12-25)
 pytest tests/unit -q --no-cov
 
-# Integration tests: 46 passed in the 4.3 audit, separate process
+# Integration tests: 55 passed (2026-12-25), separate process
 pytest tests/integration -q --no-cov
-
-# Total: 154 passed
 ```
 
 Unit and integration must run in separate processes: together they share the
 session-scoped SQLite fixture and produce false failures. CI runs them
-separately. The local audit used an isolated Python 3.13 venv; CI uses 3.11.
+separately. The production image uses Python 3.11; `test_metrics_runtime_compat.py`
+protects annotation resolution so missing typing imports cannot be masked by
+the newer local interpreter.
 
 The live audit also verified 13 attack events, 13 deception alerts, 4
 incidents, signed outbox delivery **1/1**, SSO exchange **200**, replay **401**

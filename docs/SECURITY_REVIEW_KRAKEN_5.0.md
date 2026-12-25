@@ -132,6 +132,9 @@ congelato resta gate GA.
 - **Retention (K2)**: cancellazione solo autenticata/admin o job interno;
   delete oggetto verificato prima di rimuovere il job; errori storage
   lasciano il job e producono audit/metriche. Prova su Postgres reale.
+  MinIO reale: upload, `HeadObject` 404 dopo delete, retention rimuove job e
+  oggetto con audit; con MinIO fermo upload 503 e `/ops/storage` 200 con
+  errore senza fermare health/events/ingest.
 - **Comandi catturati (K3)**: `app/core/redaction.py` maschera i valori
   segreti letterali (`Authorization`, `password/token/...=`, `curl -u`,
   `sshpass -p`, `--password`, `export *TOKEN/...`) prima di DB, outbox,
@@ -142,6 +145,13 @@ congelato resta gate GA.
 - **Enrollment sensori (K3)**: header `X-Sensor-Key` mai loggato; mismatch
   profilo riportato come `applied_version=0` (degraded), nessuna
   applicazione silenziosa.
+- **RDP live (K3)**: `rdp/log_shipper.py` riconosce i formati reali di
+  `xrdp-sesman` (`AUTHFAIL: user=... ip=...` e `created session (access
+  granted)` con IP/porta), invia solo metadati limitati (IP, porta, username,
+  esito, `session_id`) e non password o contenuto sessione; `rdp/Dockerfile`
+  include `xorgxrdp` e `dbus` per avviare Xorg. Prova isolata con FreeRDP3
+  reale: 5 eventi RDP in DB/API (auth failed + session success), sessione
+  avviata su display 10, nessuna password salvata, cleanup pulito.
 - **Triage statico (K4)**: nessuna compilazione/esecuzione; test AST
   impediscono import di processi nel modulo; report C++ non usa `clean`.
   Corretto falso positivo IOC `calc.add` come dominio (solo literal di
@@ -150,26 +160,38 @@ congelato resta gate GA.
   profili VM esplicitamente `not available` senza KVM/risorse.
 - **UI (K5)**: nuovi contenuti resi con `escapeHtml`/`textContent`; dialog
   timeline legge via `apiFetch` autenticato (nessun URL API senza token);
-  browser smoke reale Edge: 0 errori console/pagina, nessun segreto nel DOM.
+  errori isolati per pannello con Retry, tab operations con ruoli ARIA e
+  tastiera (Arrow/Home/End), skip link, Escape chiude i dialog e riporta il
+  focus; browser smoke reale Edge con 10 check verdi: 0 errori console/pagina,
+  nessun segreto nel DOM, viewer 403.
 - **Backup/restore (K6)**: GPG AES256 con passphrase in file separato 0400
   mai inclusa nel bundle; checksum verificati; il drill conferma assenza di
   plaintext nei `.gpg`. Il backup configurazione contiene `.env` cifrato:
   proteggere la passphrase come segreto separato.
-- **CI (K8)**: secret scan su 171 file tracciati (0 finding, solo
+- **CI (K8)**: secret scan su 183 file tracciati (0 finding, solo
   file:riga:regola); SBOM CycloneDX 1.5; compose config valido; default
   loopback invariati.
+- **Import Python 3.11**: `app/core/metrics.py` usava `Optional[float]`
+  senza import; su Python 3.11 (immagine di produzione) l'import di
+  `app.main` falliva con `NameError`, mascherato da Python 3.15 locale.
+  Corretto in `f5af8e6` (`from __future__ import annotations` + import),
+  verificato con import in container Python 3.11.18 e test
+  `test_metrics_runtime_compat.py`.
 
 ### Finding aperti / residui
 
 | ID | Severità | Oggetto | Dettaglio | Stato |
 |---|---|---|---|---|
-| **SK-10** | Da confermare (dipendenza) | `pillow` 13.0.0 transitivo | `CVE-2026-137940` / `GHSA-rr9w-vmjp-9cg9`: overflow in `ImageMath` su TIFF craftato, nessuna fix version al 2026-12-25. Kraken non importa PIL né decodifica immagini nei flussi applicativi; pacchetto presente nell'immagine. | **Aperto**: monitorare fix upstream, aggiornare requirements, audit CI rosso finché non risolto/accettato formalmente |
+| **SK-10** | Low (advisory) | `pillow` 13.0.0 transitivo | `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` (pubblicata 2026-12-21): range affetto `0 < 13.1.0`; fix dichiarata 13.1.0 non pubblicata su PyPI al 2026-12-25 (`fix_versions=[]`); upstream PR `python-pillow/Pillow#10641` commit `f1d7ae17`. Transitiva via `reportlab==4.2.0` (`pillow>=9.0.0`); Kraken non importa PIL/ImageMath e non decodifica TIFF, usa ReportLab solo per PDF; impatto SIGFPE/CWE-190 in `ImageMath` su TIFF mode I craftato. | **Aperto, rischio residuo**: nessuna fix installabile; nessuna soppressione, audit CI rosso; aggiornare a `pillow>=13.1.0` appena pubblicata o accettazione formale del proprietario |
 | **SK-11** | Info (accettato) | Redazione comandi | Redazione lessicale best-effort: possono sfuggire segreti con encoding/opzioni non previste. | Mitigato, limite documentato |
 | **SK-12** | Info (chiuso) | Timeline/UI contract | Item timeline erano piatti mentre la UI leggeva `data`: dettagli vuoti nel dialog. | Corretto (`7127f28`), test unit + browser reale |
 | **SK-13** | Low (chiuso) | IOC sorgenti C/C++ | `calc.add` classificato come dominio IOC. | Corretto (`698e6dc`), test dedicato + browser |
 
 Nessun nuovo Critical/High introdotto nelle modifiche esaminate. Restano
 rischi già accettati (SK-04 Docker socket nel broker/controller; decoy
-esposti solo in rete lab) e il finding dipendenza SK-10. La review
-indipendente sul tree congelato, il clean install/join di suite e le prove
-VM/HA restano gate aperti: Kraken non è dichiarato GA-ready.
+esposti solo in rete lab) e il finding dipendenza SK-10 (audit rosso, 13.1.0
+non pubblicata). S3/MinIO reale e RDP live sono stati verificati in questo
+passaggio e non sono più blocker. La review indipendente sul tree congelato,
+il clean install/join di suite, l'E2E suite/SSO/failure isolation, lo screen
+reader reale, le prove VM/K3b/K4b/CAPE e K8s/HA restano gate aperti: Kraken
+non è dichiarato GA-ready.

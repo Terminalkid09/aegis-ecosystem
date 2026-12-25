@@ -4,6 +4,25 @@ Procedure brevi per operazioni Kraken. Stato e limiti aggiornati al
 2026-12-25. Per backup/restore dettagliato vedi
 `docs/KRAKEN_BACKUP_RESTORE.md`.
 
+## Capacità e workload tier Kraken
+
+Le soglie sono di Kraken e valgono solo per il profilo single-node misurato
+(`docs/KRAKEN_BENCHMARK.md`), non per Aegis:
+
+- **T0 idle/smoke**: health p95 < 50 ms, 0 errori, RSS API < 300 MB;
+  misurato p95 6,57 ms, RSS 139,31 MB.
+- **T1 community/piccolo team single-node**: steady 20–40 eventi/s per 8 s
+  con 0 errori e p95 < 500 ms; burst ≥100 richieste con concorrenza 40 e 0
+  errori; recovery 20 eventi/s con 0 errori e p95 < 200 ms; sensori SSH/HTTP
+  reali con drop 0 e 4 job di analisi C++; misurato 39,95 rps/p95 147,31 ms,
+  0 errori, 4/4 job.
+- **Oltre T1 / HA / K8s / multi-host**: non provato e non dichiarato.
+
+Il target Aegis 100 host / 5.000 eventi/s non si applica a Kraken. Un carico
+oltre T1 richiede un nuovo benchmark e soglie dedicate; portare Kraken a
+5.000 eventi/s, se richiesto, va misurato e documentato a parte senza
+riusare numeri Aegis. Non usare i numeri T1 per dimensionare HA o più host.
+
 ## Upgrade e rollback applicativo
 
 1. Prima dell'upgrade: backup cifrato (DB + config + storage) e verifica
@@ -52,6 +71,11 @@ dalla frequenza di backup scelta; RTO del drill minimo: ~6 s.
   audit/metriche `retention.error`.
 - Upload parziali più vecchi di `FILE_ANALYSIS_UPLOAD_STALE_HOURS` vengono
   rimossi dal ciclo retention.
+- S3/MinIO è provato con MinIO reale (upload, analisi, delete verificato,
+  retention, failure isolation): se MinIO/S3 non risponde, upload risponde
+  503 e `/ops/storage` segnala l'errore senza fermare health/events/ingest.
+  Versioning, delete marker, object lock e lifecycle del bucket restano
+  responsabilità dell'operatore e non sono rimossi dall'applicazione.
 
 ## Broker o decoy compromesso
 
@@ -65,6 +89,28 @@ dalla frequenza di backup scelta; RTO del drill minimo: ~6 s.
   aggiunti in `DATA_DIR`.
 - Le decoy non devono essere esposte su Internet senza rete di laboratorio
   isolata (default loopback in compose dev).
+
+## RDP decoy e telemetria
+
+- Il container RDP esegue xrdp reale con account decoy usa-e-getta
+  (`administrator`, `admin`, `kraken`); non usare password reali e non
+  esporlo fuori da rete di laboratorio.
+- `rdp/log_shipper.py` legge `/var/log/auth.log`, `/var/log/xrdp.log` e
+  `/var/log/xrdp-sesman.log` e invia a `POST /api/v1/events/ingest` solo IP,
+  porta, username, esito e `session_id` sintetico; password e contenuto della
+  sessione non escono. Riconosce i formati reali `AUTHFAIL: user=... ip=...`
+  e `++ created session (access granted): username ..., ip IP:PORTA`.
+- Verifica salute: eventi `sensor_type=rdp` in timeline/API; una connessione
+  TCP genera solo l'evento connessione, un login errato genera `RDP
+  authentication failed`, un login riuscito genera `RDP session success`.
+- Se non arrivano eventi: controlla `KRAKEN_RDP_INGEST_ENABLED`,
+  `KRAKEN_RDP_INGEST_URL`, `INTERNAL_API_KEY`, i log xrdp nel container e che
+  l'immagine includa `xorgxrdp`, `dbus` e lo shipper corrente. Il container
+  deve avviare Xorg e loggare `Session started successfully`; senza questi
+  segnali non dichiarare funzionante il desktop RDP.
+- Prova live riproducibile: `python scripts/k3_rdp_live_probe.py` (richiede
+  `aegis-kraken:local` e `ubuntu:24.04`; costruisce target RDP dal Dockerfile
+  corrente, client FreeRDP3 effimero e API isolata, poi pulisce).
 
 ## CAPE / analisi dinamica non disponibile
 

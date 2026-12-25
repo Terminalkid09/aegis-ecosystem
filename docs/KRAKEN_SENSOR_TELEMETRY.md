@@ -196,9 +196,14 @@ Comandi: `pytest tests/unit/test_k3_residuals.py -q --no-cov`.
   inviano ancora un timestamp per singolo comando.
 - Timeline high-interaction (VM) e runtime K3b: restano aperti, dipendono da
   host KVM/VM.
-- RDP end-to-end live con client e target isolato: non eseguito (ambiente
-  senza client/target dedicato).
-- Nessun test browser/UI (Chrome non presente nell'ambiente).
+- RDP end-to-end live: verificato il 2026-12-25 con
+  `scripts/k3_rdp_live_probe.py` (xrdp ricostruito da `rdp/Dockerfile`,
+  FreeRDP3 reale, API/DB isolati): eventi auth failed e session success con
+  IP/username, nessuna password salvata; desktop XFCE non revisionato
+  visivamente né isolato su VM.
+- Browser/UI: smoke Edge/Playwright con 10 check verdi (inclusi tab da
+  tastiera, skip link, Escape/focus, viewer 403); screen reader reale non
+  provato.
 - I profili non vengono ricaricati a caldo dal runner; serve riavvio.
 - Redazione lessicale: possono sfuggire segreti con encoding o opzioni non
   previste.

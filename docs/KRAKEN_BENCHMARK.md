@@ -1,14 +1,32 @@
-# Kraken 5.0 — benchmark Kraken-on e capacità (K7)
+# Kraken 5.0 — benchmark Kraken-on, workload tier e capacità (K7)
 
-Data prova: 2026-12-25. Commit runtime: `4516fd2` (branch `feat/kraken`,
-worktree `../aegis-wt-kraken`). Macchina: Windows 11 (10.0.26300), Python
-3.15.2, 16 CPU logiche, 33.811.169.280 byte di RAM, ~410 GB liberi.
-Ambito: Kraken standalone su host singolo con dipendenze reali isolate
-(PostgreSQL 16 e Redis 7 in container dedicati, API uvicorn e runner sensori
-reali in processi host). Non è un benchmark Kubernetes/HA e non trasferisce a
-Kraken il target Aegis 100 host / 5.000 eventi/s.
+Data prova: 2026-12-25. Commit runtime misurato: `4516fd2` (branch
+`feat/kraken`, worktree `../aegis-wt-kraken`). Macchina: Windows 11
+(10.0.26300), Python 3.15.2, 16 CPU logiche, 33.811.169.280 byte di RAM,
+~410 GB liberi. Ambito: Kraken standalone su host singolo con dipendenze
+reali isolate (PostgreSQL 16 e Redis 7 in container dedicati, API uvicorn e
+runner sensori reali in processi host). Non è un benchmark Kubernetes/HA.
 
-## Soglie dichiarate prima del gate
+## Workload tier Kraken
+
+Queste soglie sono di Kraken, non di Aegis. Il target Aegis 100 host /
+5.000 eventi/s non si applica a Kraken e non va attribuito a Kraken: Kraken
+non è l'ingestore di flotta e non riceve quel carico. Portare Kraken a
+5.000 eventi/s non è un requisito GA; se in futuro sarà richiesto, servirà un
+nuovo workload documentato, infrastruttura dedicata e un benchmark misurato,
+senza riusare numeri Aegis.
+
+| Tier | Profilo | Carico | Soglie di accettazione | Stato |
+|---|---|---|---|---|
+| **T0** | Idle / smoke single-node | sole probe di health, nessun ingest | health p95 < 50 ms, 0 errori, 0 risposte 5xx, RSS API < 300 MB | **PASS misurato** |
+| **T1** | Community / piccolo team, single-node Compose | steady 20–40 eventi/s per 8 s; burst ≥100 richieste con concorrenza 40; recovery 20 eventi/s per 3 s; sensori SSH/HTTP reali; 4 job triage C++ | steady 0 errori e p95 < 500 ms; burst 0 errori e nessuna perdita silenziosa; recovery 0 errori e p95 < 200 ms; sensori in DB/telemetria con drop 0; 4/4 report `complete` | **PASS misurato** su host singolo |
+| **T2+** | Oltre T1: carico sostenuto > 40 eventi/s, Compose containerizzato, multi-host, HA/K8s | non definito | richiede benchmark dedicato prima di qualsiasi soglia | **non provato / blocked** |
+
+T1 è una baseline su un host Windows con dipendenze reali; non prova HA,
+failover, Kubernetes, VM/high-interaction né altri host. Un carico oltre T1
+richiede un nuovo benchmark e una nuova dichiarazione di soglie.
+
+## Soglie dichiarate e risultati T0/T1
 
 | Profilo | Soglia dichiarata | Esito |
 |---|---|---|
@@ -80,11 +98,19 @@ label `kraken.test=<token>`, porte host solo loopback effimere):
 - Non sono stati misurati: latenza DB pool sotto carico prolungato, crescita
   storage su milioni di righe, retention in parallelo, consegna outbox reale,
   failover, HA, Kubernetes.
-- Decisione capacità: Compose single-node è sufficiente per il profilo
-  community/piccolo team definito sopra (steady ≤ 40 eventi/s con 0 errori e
-  p95 < 500 ms sull'host di prova). Qualsiasi numero superiore o HA richiede
-  nuovo benchmark e infrastruttura dedicata; K8s/HA Kraken resta non
-  dimostrato e bloccato da risorse indipendenti.
+- Decisione capacità: Compose single-node è sufficiente per il tier T1
+  definito sopra (steady ≤ 40 eventi/s con 0 errori e p95 < 500 ms sull'host
+  di prova). Qualsiasi numero superiore o HA richiede nuovo benchmark e
+  infrastruttura dedicata; K8s/HA Kraken resta non dimostrato e bloccato da
+  risorse indipendenti.
+- Eventuale obiettivo futuro di 5.000 eventi/s per Kraken: non richiesto dal
+  piano Kraken, non dichiarato e non misurato. Il numero 5.000 eventi/s
+  appartiene al target Aegis (100 host). Se il proprietario vorrà portare
+  anche Kraken a quel target, serviranno workload dedicato (protocolli,
+  payload, durata), hardware definito, harness e benchmark con evidenza raw,
+  documentati separatamente; fino ad allora resta `not proven`.
 - Pulizia: container/volume/rete del test rimossi; `cleanup.clean=true`,
-  `shared_stack.unchanged=true` (20 container condivisi prima e dopo, non
-  toccati).
+  `shared_stack.unchanged=true` (20 container condivisi prima e dopo in quel
+  run, non toccati). Run successivi hanno registrato variazioni esterne dello
+  stack condiviso (26 e 22 container) senza modifiche da parte degli script
+  Kraken, che rimuovono solo le proprie risorse etichettate.
