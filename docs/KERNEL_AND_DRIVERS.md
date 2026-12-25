@@ -120,6 +120,14 @@ stop is not a restart either. `etw_last_reason` keeps the concrete reason
 exposes `StartFailures()`; that counter is not yet part of the heartbeat payload
 (wiring is owned by WS-G).
 
+A live gate on 2026-12-25 (`TestETWLiveHelperBurstAndSupervisor`, operator-approved
+UAC, isolated lab session) verified with the branch-built helper: 50/50
+`cmd.exe` created and 50/50 exited with distinct PIDs and `ts_wall_ns`, stale
+lab session replacement via `--replace`, one supervisor restart after the helper
+was killed with `start_failures=0`, and 3/3 recovery on the restarted stream.
+The active `AegisAgent` service and agents were not touched. Details and
+residuals are in `docs/benchmarks/5.0/sensor-inventory.md` §12.3.
+
 ### Fallback and event visibility (I1, 2026-12-25)
 
 - **auditd fallback.** The auditd tailer consumes only newline-terminated

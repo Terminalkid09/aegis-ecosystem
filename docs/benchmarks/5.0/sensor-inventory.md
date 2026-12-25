@@ -230,20 +230,21 @@ A 50-process burst, same binary, measured separately from the steady state.
 | eBPF collector | Linux / WSL2 | 11 ms | **50/50** | **50/50** | Raw lines, `comm=true`, ppid present on create. |
 | Polling monitor | Linux / WSL2 | 76 ms | **0/50** | **0/50** | 1 s ticker; the processes were gone before the first poll. |
 | Polling monitor | Windows 11 | 16.4 s (Go no-op; ~0.33 s/process) | **5/50** | **0/50** | Host process creation is the bottleneck; the burst is not sub-second, yet 90% was still missed. |
-| ETW helper | Windows 11 elevated | 41.6 s for 50 | **50/50** | **50/50** | Measured 2026-12-12 on an elevated run, 50 distinct PIDs (`s2-windows-etw-burst.md`, §9). The non-elevated session used for the rest of S1 still has no live ETW run. |
+| ETW helper | Windows 11 elevated | 41.6 s for 50 | **50/50** | **50/50** | Measured 2026-12-12 on an elevated run, 50 distinct PIDs (`s2-windows-etw-burst.md`, §9). |
+| ETW helper live gate (Go supervisor) | Windows 11, operator-approved UAC | **4.283 s** for 50 | **50/50** | **50/50** | Measured 2026-12-25 with branch-built helper sha256 `09729afb...`; 50 distinct PIDs, `ts_wall_ns` matched event timestamp, schema v2, provenance `etw`; helper killed, restarted via `--replace`, restarted stream 3/3; `restarts=1`, `start_failures=0` (§12.3). |
 | C no-op control | Windows 11 | 11.1 s for 50 (0.74 s for one) | — | — | Confirms the ~0.2–0.7 s per-process cost is host-side, not the Go harness. |
 
-Consequence for S2: on Linux the eBPF path already satisfies "fully recoverable";
-on Windows the ETW path is the only candidate and it cannot be proven in this
-non-elevated session. The inventory states the limit instead of claiming parity.
-S2 did not change the polling interval; it added the provenance fields and the
-signature values (see §9).
+Consequence for S2: on Linux the eBPF path and on Windows the elevated ETW
+path both satisfy "fully recoverable" with a 50/50 measured burst (Windows
+re-verified 2026-12-25, §12.3). Polling remains the fallback, and its 5/50
+Windows and 0/50 Linux figures stand. S2 did not change the polling interval;
+it added the provenance fields and the signature values (see §9).
 
 ## 7. Not measured, with reason
 
 | Item | Reason |
 |---|---|
-| Live ETW process/network stream | Helper requires an elevated token; this session has a filtered administrator token. The elevated burst evidence in §9 was captured in a separate elevated run; live ETW was not re-run on 2026-12-25. |
+| Live ETW process stream | Measured 2026-12-25 via operator-approved UAC and an isolated lab session (§6, §12.3). Active-ETW CPU overhead, sustained load, buffer pressure and Windows Server remain unmeasured. |
 | Live auditd stream | auditd is not installed in WSL (`systemctl` inactive, no `/var/log/audit`). |
 | Live YARA scan | No `yara64.exe` / rules in the tree; `Available()` is false. |
 | Bare-metal Linux eBPF | Only WSL2 6.6.87.2 was available; BTF and caps are present, but this is not a distribution kernel. |
@@ -345,7 +346,8 @@ single-producer acceptance belongs to WS-R, and S4 adds no second producer.
 ## 11. I1 reliability/visibility delta (2026-12-25)
 
 Code and tests only; byte/rate columns above are not re-measured. No live stack,
-service, driver or host configuration was changed.
+service, driver or host configuration was changed. The separate Windows ETW
+live gate is recorded in §12.3.
 
 | Area | Change | Tests |
 |---|---|---|
@@ -357,6 +359,7 @@ service, driver or host configuration was changed.
 | Process monitor (`guard/monitor/monitor.go`) | `quality=full` is no longer claimed when `fillDetails` leaves path, user or command line empty: reasons `degraded:path-unavailable`, `user-unavailable`, `command-line-unavailable` are appended. The metadata cache keeps the executable path, so a cached parent still contributes `process_path` to a child's `parent_chain`. | `TestMakeEventCarriesProvenanceAndExplicitUnknowns`, `TestMakeEventFullQualityWhenDetailsAreAvailable`, `TestMakeEventReportsDegradations`, `TestScanParentChainCarriesCachedParentPath` |
 | FIM (`guard/fim/fim.go`) | Watcher errors are counted and the last error is retained (`Errors()`, `LastError()`) instead of only being logged. When the fsnotify loop ends because its channels close, the monitor marks itself unavailable (`Available()==false`, `Apply` refuses) and records `watcher-closed`. | `TestFIMRecordsWatcherErrors`, `TestFIMBecomesUnavailableWhenWatcherCloses` |
 | eBPF/auditd report (`kernel/ebpf.go`) | Raw collector keys `session`, `integrity`, `namespace` are mapped to the canonical event names `session_id`, `integrity_level`, `net_namespace`; canonical input is accepted too. | `TestEventToReportUsesCanonicalV2FieldNames` |
+| Live ETW gate (`guard/etw/etw_live_test.go`) | Opt-in test uses the branch-built helper with a pinned SHA-256 and an isolated lab session; it verifies `Source.Available`, a 50-process burst, helper kill/restart with `--replace`, and an explicit Stop. | `TestETWLiveHelperBurstAndSupervisor` (executed elevated 2026-12-25, §12.3); `TestSourceHelperArgsDefaultAndIsolatedSession` |
 
 Still open and outside this lane's write scope:
 
@@ -371,9 +374,10 @@ Still open and outside this lane's write scope:
 - Telemetry caps (25 processes / 50 flows) and partial enrichment failures
   remain silent (blind spots §5.7); the wire marker needs WS-G/C5 wiring
   (proposal in §12.1).
-- Live ETW, live auditd and bare-metal eBPF tests were not run in this pass
-  (same environment limits as §7). Commands and prerequisites for those gates
-  are in §12.2.
+- Live auditd and bare-metal eBPF tests were not run in this pass (same
+  environment limits as §7). The Windows ETW live gate was executed on
+  2026-12-25 with operator-approved UAC and an isolated lab session (§12.3);
+  heartbeat counter wiring remains WS-G.
 
 ## 12. S6 budget, coverage and live gate handoff (2026-12-25)
 
@@ -431,14 +435,87 @@ Still open and outside this lane's write scope:
   document, JSON schema and validator in one contract-change PR; this lane did
   not edit the frozen file out of band.
 
-### 12.2 Live gates not executed here
+### 12.2 Live gate commands and status
 
-All require privilege or a host not authorized in this session. Do not run them
-against the active shared stack.
+The Windows ETW live gate executed on 2026-12-25 with operator-approved UAC and
+an isolated lab session; see §12.3. The remaining gates need privilege or a host
+not authorized for this test window. Do not run them against the active shared
+stack.
 
-| Gate | Target / prerequisites | Commands / tests to run | Expected evidence | Why blocked here |
+| Gate | Target / prerequisites | Commands / tests to run | Expected evidence | Status / why not executed here |
 |---|---|---|---|---|
-| Windows ETW live | Windows 11 x64 host, elevated administrator token (`net session` exit 0), MinGW-w64 for the helper build or the released signed helper with its pinned SHA-256 | Build helper with `make aegis-etw.exe` in `aegis-ebpf/` (MinGW). Configure `AEGIS_ETW_ENABLED=true`, `AEGIS_ETW_PATH=<absolute path>`, `AEGIS_ETW_ALLOW_UNSIGNED=true`, `AEGIS_ETW_SHA256=<sha256>` for a pinned unsigned lab helper, then run the elevated agent/service or helper: `aegis-etw.exe --replace > events.jsonl`. Burst 50 `cmd.exe /c exit` one by one; kill the helper to test the supervisor; inspect `etw_restarts`, `etw_last_reason`, `StartFailures()`/heartbeat counters | 50/50 created + 50/50 exited, distinct PIDs, `ts_wall_ns` populated, stale session replaced, watchdog restarts increment only after a started stream ends | Current shell has a filtered administrator token (`net session` exit 2); helper/service start needs elevation, not authorized |
-| Linux auditd live | Linux host with auditd installed and active, root for `/var/log/audit/audit.log` and auditctl | Add an exec rule: `auditctl -a always,exit -F arch=b64 -S execve -k aegis_exec`; run the agent with `AEGIS_AUDITD=true` and `AEGIS_AUDIT_LOG=/var/log/audit/audit.log` (default path when unset); generate execs, rotate `/var/log/audit/audit.log` and append a partial line between polls; verify emitted execs and rotation | Real auditd records parsed, partial/rotated records not lost, missing `exe` yields `degraded:missing-exe` | WSL Ubuntu has no auditd installed and this session has no root; installing/changing system services is out of bounds |
-| eBPF live and bare-metal Linux | Linux kernel >= 5.8 with `/sys/kernel/btf/vmlinux`, root or `CAP_BPF`+`CAP_PERFMON`, `libbpf1`, Docker `--privileged` or local `clang`/`make`/`bpftool` | From repo root: `docker run --rm --privileged -v "$PWD/aegis-ebpf:/src" debian:bookworm-slim bash /src/ci.sh 300` (build + bench + `test-ebpf.sh`), or locally generate `vmlinux.h` with `bpftool btf dump file /sys/kernel/btf/vmlinux format c > vmlinux.h`, then `make` and run the test script as root; burst check is in §6 | `EBPF_TEST_PASS`, clean collector log, 50/50 created/exited burst, `127.0.0.1:18923` connections, parity with auditd | WSL user is uid 1000 without `CAP_BPF`/root; privilege elevation is not authorized; no bare-metal Linux host available |
-| Install / upgrade / rollback / uninstall | Disposable/restorable Windows host with elevation and Linux root VM, packages built from the same commit, lab stack secrets (not the shared active stack) | Build with `scripts/build-msi.ps1` (Windows) and `scripts/build-deb.sh` (Linux) per `docs/PACKAGING.md`; run install → check → enroll → service/health → upgrade from the previous published asset → verify identity/config/data retention → rollback → uninstall with the documented data policy → verify no services/files/rules remain | Lifecycle transcript, hash/sidecar verification, data retention and residual-service checks | Requires elevated host/VM and service/package installation; host changes and elevation are not authorized here |
+| Windows ETW live | Windows 11 x64 host, elevated administrator token (`net session` exit 0), MinGW-w64 for the helper build or the released signed helper with its pinned SHA-256 | Build helper with `make aegis-etw.exe` in `aegis-ebpf/` (MinGW), or use the direct `windres` + `gcc` commands in §12.3 when `make` is absent. Configure process-scoped `AEGIS_ETW_ENABLED=true`, `AEGIS_ETW_PATH=<absolute path>`, `AEGIS_ETW_ALLOW_UNSIGNED=true`, `AEGIS_ETW_SHA256=<sha256>` for a pinned unsigned lab helper, then run the elevated agent/service or the opt-in live test. Burst 50 `cmd.exe /c exit` one by one; kill the helper to test the supervisor; inspect `etw_restarts`, `etw_last_reason`, `StartFailures()`/heartbeat counters | 50/50 created + 50/50 exited, distinct PIDs, `ts_wall_ns` populated, stale session replaced, watchdog restarts increment only after a started stream ends | **Executed 2026-12-25 on local lab target with operator-approved UAC: PASS** (§12.3). Heartbeat counter wiring remains WS-G. |
+| Linux auditd live | Linux host with auditd installed and active, root for `/var/log/audit/audit.log` and auditctl | Add an exec rule: `auditctl -a always,exit -F arch=b64 -S execve -k aegis_exec`; run the agent with `AEGIS_AUDITD=true` and `AEGIS_AUDIT_LOG=/var/log/audit/audit.log` (default path when unset); generate execs, rotate `/var/log/audit/audit.log` and append a partial line between polls; verify emitted execs and rotation | Real auditd records parsed, partial/rotated records not lost, missing `exe` yields `degraded:missing-exe` | Blocked: WSL Ubuntu has no auditd installed and this test window does not authorize Linux/WSL privilege elevation or system service changes. |
+| eBPF live and bare-metal Linux | Linux kernel >= 5.8 with `/sys/kernel/btf/vmlinux`, root or `CAP_BPF`+`CAP_PERFMON`, `libbpf1`, Docker `--privileged` or local `clang`/`make`/`bpftool` | From repo root: `docker run --rm --privileged -v "$PWD/aegis-ebpf:/src" debian:bookworm-slim bash /src/ci.sh 300` (build + bench + `test-ebpf.sh`), or locally generate `vmlinux.h` with `bpftool btf dump file /sys/kernel/btf/vmlinux format c > vmlinux.h`, then `make` and run the test script as root; burst check is in §6 | `EBPF_TEST_PASS`, clean collector log, 50/50 created/exited burst, `127.0.0.1:18923` connections, parity with auditd | Blocked: WSL user is uid 1000 without `CAP_BPF`/root; Linux/WSL privilege elevation and Docker `--privileged` are not covered by this authorization; no bare-metal Linux host available. |
+| Install / upgrade / rollback / uninstall | Disposable/restorable Windows host with elevation and Linux root VM, packages built from the same commit, lab stack secrets (not the shared active stack) | Build with `scripts/build-msi.ps1` (Windows) and `scripts/build-deb.sh` (Linux) per `docs/PACKAGING.md`; run install → check → enroll → service/health → upgrade from the previous published asset → verify identity/config/data retention → rollback → uninstall with the documented data policy → verify no services/files/rules remain | Lifecycle transcript, hash/sidecar verification, data retention and residual-service checks | Blocked: local host is not disposable; active `AegisAgent` service (PID 24512) and console agent (PID 2072) are running on the active shared stack. Installing, upgrading or uninstalling would modify a persistent shared service; not authorized. |
+
+### 12.3 Windows ETW live gate — executed 2026-12-25
+
+Target checks before the run:
+
+- Local host `MSI`, Windows 10.0.26300.0, user `ilysm`. Active `AegisAgent` service
+  and two `aegis-agent.exe` processes (PIDs 24512 and 2072) were present; they were
+  not stopped, reconfigured or touched. No `aegis-etw.exe` process and no ETW
+  session (in particular no `AegisKernelProcess`) existed before the run.
+- Helper built from branch source `aegis-ebpf/aegis-etw.c` at `716ba73` (helper
+  source unchanged by commits `2a87a5a` and `8b00938`). `make` is not in the Git
+  Bash PATH, so the Makefile steps were executed directly with MinGW-w64 gcc
+  16.2.0 and windres 2.47:
+
+```bash
+cd aegis-ebpf
+windres -i aegis-etw.rc -O coff -o ../.lab-etw/aegis-etw.res.o
+gcc -O2 -Wall -specs=no-default-manifest.specs aegis_etw.c ../.lab-etw/aegis-etw.res.o \
+    -o ../.lab-etw/aegis-etw.exe -ladvapi32 -ltdh -lws2_32
+```
+
+- Lab helper SHA-256: `09729afb5418f5deb5f839ca1bfc5669be8f4728f5157f5c9c1d6fecc0e7bff5`
+  (`requireAdministrator` manifest present). The pin was verified by
+  `Source.Available` inside the live test. The lab binary lived only in the
+  temporary `.lab-etw/` directory and was removed after the run; the released
+  `dist/aegis-etw.exe` was not used or changed.
+- Elevated run: UAC was shown by `Start-Process -Verb RunAs` and approved on
+  screen by the operator. Test variables were set only in the elevated wrapper
+  process and inherited by the test child:
+  `AEGIS_ETW_LIVE_TEST=1`, `AEGIS_ETW_ENABLED=true`,
+  `AEGIS_ETW_PATH=<absolute lab helper>`, `AEGIS_ETW_ALLOW_UNSIGNED=true`,
+  `AEGIS_ETW_SHA256=09729afb...`.
+
+Commands:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .lab-etw/etw_lab_outer.ps1
+# elevated child:
+.\etw-live.test.exe -test.v -test.run '^TestETWLiveHelperBurstAndSupervisor$' -test.timeout 150s
+```
+
+The Go test used its isolated session `AegisEtwLab-10244-987071200`; the wrapper
+reserved a separate guard name that was never created. The test never used the
+default `AegisKernelProcess` session.
+
+| Measure | Actual result |
+|---|---:|
+| Live test exit | **0** (`--- PASS: TestETWLiveHelperBurstAndSupervisor (10.70s)`) |
+| Initial burst, 50 `cmd.exe /c exit` | 4.283 s, 50 distinct PIDs |
+| `cmd.exe` created / exited | **50/50 created, 50/50 exited** |
+| Event contract checks | `schema_version=2`, `provenance=etw`, `ts_wall_ns` present and equal to event timestamp |
+| Helper kill / supervisor restart | helper PID 8096 killed; restarted PID 30888; `restarts=1`, `start_failures=0` |
+| Stale session replacement | helper stderr: `replacing existing session AegisEtwLab-10244-987071200` |
+| Restarted stream | 3 `cmd.exe` burst in 214 ms; **3/3 created, 3/3 exited** |
+| Explicit `Stop()` | `restarts` stayed 1; `start_failures` stayed 0 |
+| Cleanup | no lab helper process; lab session absent; default session absent; `AegisAgent` service and agent PIDs 24512/2072 still Running |
+
+Residuals and limits of this proof:
+
+- The live test proves the package `Source`/`Supervisor`/parser path, not the
+  heartbeat payload: `etw_start_failures` and the other heartbeat counter wiring
+  remain WS-G.
+- Stale-session replacement was proven on the isolated lab session. The default
+  production session name was not exercised against the active service.
+- Launching the helper from a non-elevated Git Bash is stopped by the binary's
+  `requireAdministrator` manifest before helper code (Git Bash exit 126,
+  permission denied). The helper's internal exit 2 applies when a parent starts
+  it with a filtered token (for example the service); that path was not re-run.
+- Active-ETW CPU overhead, long-running load/buffer pressure, Windows Server,
+  Linux auditd live, bare-metal eBPF live, install/upgrade/uninstall and the
+  fleet end-to-end UI gate remain unexecuted.
