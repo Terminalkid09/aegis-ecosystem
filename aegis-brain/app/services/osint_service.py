@@ -12,6 +12,7 @@ or cached with the API key value.
 """
 import asyncio
 import ipaddress
+import math
 import re
 from datetime import datetime, timezone, timedelta
 from typing import Optional, Dict, Any
@@ -65,6 +66,52 @@ def _http_error(status_code: int) -> Dict[str, Any]:
     return {"error": "provider_error", "status": status_code}
 
 
+def _malformed_response() -> Dict[str, Any]:
+    return {"error": "malformed_response"}
+
+
+VT_COUNT_KEYS = ("malicious", "suspicious", "harmless", "undetected")
+_SHODAN_TEXT_KEYS = ("isp", "org", "country_name", "city")
+
+
+def _valid_count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _valid_score(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and 0 <= value <= 100
+    )
+
+
+def has_valid_vt_counts(value: Any) -> bool:
+    """True only when present VirusTotal engine counters are non-negative ints."""
+    if not isinstance(value, dict):
+        return False
+    present = [key for key in VT_COUNT_KEYS if key in value]
+    if not present:
+        return False
+    return all(_valid_count(value.get(key)) for key in present)
+
+
+def has_valid_abuse_score(value: Any) -> bool:
+    if not isinstance(value, dict):
+        return False
+    return _valid_score(value.get("abuseConfidenceScore"))
+
+
+def has_valid_shodan_context(value: Any) -> bool:
+    if not isinstance(value, dict):
+        return False
+    return any(
+        isinstance(value.get(key), str) and bool(value.get(key).strip())
+        for key in _SHODAN_TEXT_KEYS
+    )
+
+
 def source_status(value: Any) -> str:
     """Stable status for one provider payload: ok | <error> | missing."""
     if not isinstance(value, dict) or not value:
@@ -83,9 +130,23 @@ def provider_statuses(data: Optional[Dict[str, Any]]) -> Dict[str, str]:
 
 def usable_provider_data(data: Optional[Dict[str, Any]]) -> bool:
     statuses = provider_statuses(data)
+    src = data.get("sources") if isinstance(data, dict) else None
+    src = src if isinstance(src, dict) else {}
+    validators = {
+        "virustotal": has_valid_vt_counts,
+        "abuseipdb": has_valid_abuse_score,
+        "shodan": has_valid_shodan_context,
+    }
     # DNS is context, not reputation evidence; a failed DNS lookup alone is
-    # not usable OSINT data.
-    return any(status == "ok" for name, status in statuses.items() if name != "dns")
+    # not usable OSINT data. A 200 payload with malformed fields is not usable
+    # either, even if it has no explicit error key.
+    for name, status in statuses.items():
+        if name == "dns" or status != "ok":
+            continue
+        validator = validators.get(name)
+        if validator is None or validator(src.get(name)):
+            return True
+    return False
 
 
 async def get_cached_result(db: AsyncSession, scan_type: str, target: str) -> Optional[Dict[str, Any]]:
@@ -155,6 +216,8 @@ async def _shodan_lookup(client: httpx.AsyncClient, ip: str,
         r = await client.get(url, timeout=PROVIDER_TIMEOUT_S)
         if r.status_code == 200:
             data = r.json()
+            if not has_valid_shodan_context(data):
+                return _malformed_response()
             return {
                 "isp": data.get("isp") or "Unknown",
                 "org": data.get("org") or "Unknown",
@@ -176,10 +239,16 @@ async def _abuseipdb_lookup(client: httpx.AsyncClient, ip: str,
     try:
         r = await client.get(url, headers=headers, params={"ipAddress": ip}, timeout=PROVIDER_TIMEOUT_S)
         if r.status_code == 200:
-            data = r.json().get("data", {})
+            payload = r.json()
+            data = payload.get("data") if isinstance(payload, dict) else None
+            if not isinstance(data, dict) or not _valid_score(data.get("abuseConfidenceScore")):
+                return _malformed_response()
+            total_reports = data.get("totalReports", 0)
+            if not _valid_count(total_reports):
+                return _malformed_response()
             return {
-                "abuseConfidenceScore": data.get("abuseConfidenceScore", 0),
-                "totalReports": data.get("totalReports", 0),
+                "abuseConfidenceScore": data.get("abuseConfidenceScore"),
+                "totalReports": total_reports,
                 "lastReportedAt": data.get("lastReportedAt", "N/A")
             }
         return _http_error(r.status_code)
@@ -197,16 +266,20 @@ async def _virustotal_lookup(client: httpx.AsyncClient, ip: str,
     try:
         r = await client.get(url, headers=headers, timeout=PROVIDER_TIMEOUT_S)
         if r.status_code == 200:
-            data = r.json().get("data", {}).get("attributes", {})
-            last_stats = data.get("last_analysis_stats", {})
+            payload = r.json()
+            data = payload.get("data") if isinstance(payload, dict) else None
+            attrs = data.get("attributes") if isinstance(data, dict) else None
+            last_stats = attrs.get("last_analysis_stats") if isinstance(attrs, dict) else None
+            if not has_valid_vt_counts(last_stats):
+                return _malformed_response()
             return {
                 "malicious": last_stats.get("malicious", 0),
                 "suspicious": last_stats.get("suspicious", 0),
                 "harmless": last_stats.get("harmless", 0),
                 "undetected": last_stats.get("undetected", 0),
-                "reputation": data.get("reputation", 0),
-                "country": data.get("country", ""),
-                "as_owner": data.get("as_owner", ""),
+                "reputation": attrs.get("reputation", 0),
+                "country": attrs.get("country", ""),
+                "as_owner": attrs.get("as_owner", ""),
             }
         return _http_error(r.status_code)
     except Exception as exc:
@@ -240,16 +313,20 @@ async def _virustotal_domain_lookup(client: httpx.AsyncClient, domain: str,
     try:
         r = await client.get(url, headers=headers, timeout=PROVIDER_TIMEOUT_S)
         if r.status_code == 200:
-            data = r.json().get("data", {}).get("attributes", {})
-            last_stats = data.get("last_analysis_stats", {})
+            payload = r.json()
+            data = payload.get("data") if isinstance(payload, dict) else None
+            attrs = data.get("attributes") if isinstance(data, dict) else None
+            last_stats = attrs.get("last_analysis_stats") if isinstance(attrs, dict) else None
+            if not has_valid_vt_counts(last_stats):
+                return _malformed_response()
             return {
                 "malicious": last_stats.get("malicious", 0),
                 "suspicious": last_stats.get("suspicious", 0),
                 "harmless": last_stats.get("harmless", 0),
                 "undetected": last_stats.get("undetected", 0),
-                "reputation": data.get("reputation", 0),
-                "registrar": data.get("registrar", ""),
-                "creation_date": str(data.get("creation_date", "")),
+                "reputation": attrs.get("reputation", 0),
+                "registrar": attrs.get("registrar", ""),
+                "creation_date": str(attrs.get("creation_date", "")),
             }
         return _http_error(r.status_code)
     except Exception as exc:

@@ -29,6 +29,9 @@ from app.services.osint_service import (
     PROVIDER_TIMEOUT_S,
     fetch_domain_info,
     fetch_ip_info,
+    has_valid_abuse_score,
+    has_valid_shodan_context,
+    has_valid_vt_counts,
     source_status as _osint_source_status,
 )
 from app.services.policy.constants import PolicyError
@@ -354,9 +357,22 @@ def _freshness(data: Any) -> Dict[str, Any]:
     }
 
 
-def _provenance(sources: Dict[str, Any], names: Iterable[str], freshness: Dict[str, Any]) -> Dict[str, Any]:
+def _provider_status(
+    payload: Any, *, present: bool, valid: bool, validated: bool = False
+) -> str:
+    """Provider status that marks a 200 payload with invalid fields as malformed."""
+    if present and validated:
+        return "ok" if valid else "malformed_response"
+    return _osint_source_status(payload)
+
+
+def _provenance(sources: Dict[str, Any], names: Iterable[str], freshness: Dict[str, Any],
+                statuses: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     return {
-        "providers": {name: _osint_source_status(sources.get(name)) for name in names},
+        "providers": {
+            name: (statuses or {}).get(name, _osint_source_status(sources.get(name)))
+            for name in names
+        },
         "origin": freshness["origin"],
         "fetched_at": freshness["fetched_at"],
         "age_seconds": freshness["age_seconds"],
@@ -373,13 +389,12 @@ def evaluate_ip_report(ip: str, data: Any) -> Dict[str, Any]:
     abuse = sources.get("abuseipdb") if isinstance(sources.get("abuseipdb"), dict) else {}
     shodan = sources.get("shodan") if isinstance(sources.get("shodan"), dict) else {}
 
-    has_vt = bool(vt) and "error" not in vt and any(
-        key in vt for key in ("malicious", "suspicious", "harmless", "undetected")
-    )
-    has_abuse = bool(abuse) and "error" not in abuse and "abuseConfidenceScore" in abuse
-    has_shodan = bool(shodan) and "error" not in shodan and any(
-        shodan.get(key) for key in ("country", "org", "isp")
-    )
+    vt_present = bool(vt) and "error" not in vt
+    abuse_present = bool(abuse) and "error" not in abuse
+    shodan_present = bool(shodan) and "error" not in shodan
+    has_vt = vt_present and has_valid_vt_counts(vt)
+    has_abuse = abuse_present and has_valid_abuse_score(abuse)
+    has_shodan = shodan_present and has_valid_shodan_context(shodan)
 
     vt_malicious = _as_int(vt.get("malicious")) if has_vt else 0
     vt_suspicious = _as_int(vt.get("suspicious")) if has_vt else 0
@@ -395,7 +410,21 @@ def evaluate_ip_report(ip: str, data: Any) -> Dict[str, Any]:
     abuse_score = _as_float(abuse.get("abuseConfidenceScore")) if has_abuse else 0.0
     abuse_score = max(0.0, min(100.0, abuse_score))
     fresh = _freshness(data)
-    provenance = _provenance(sources, ("virustotal", "abuseipdb", "shodan"), fresh)
+    provider_statuses = {
+        "virustotal": _provider_status(
+            vt, present=vt_present, valid=has_vt, validated=vt_present
+        ),
+        "abuseipdb": _provider_status(
+            abuse, present=abuse_present, valid=has_abuse, validated=abuse_present
+        ),
+        "shodan": _provider_status(
+            shodan, present=shodan_present, valid=has_shodan, validated=shodan_present
+        ),
+    }
+    provenance = _provenance(
+        sources, ("virustotal", "abuseipdb", "shodan"), fresh,
+        statuses=provider_statuses,
+    )
     responded = [
         name for name, usable in (("virustotal", vt_usable), ("abuseipdb", abuse_usable)) if usable
     ]
@@ -483,9 +512,8 @@ def evaluate_domain_report(domain: str, data: Any) -> Dict[str, Any]:
     sources = _sources(data)
     vt = sources.get("virustotal") if isinstance(sources.get("virustotal"), dict) else {}
     dns = sources.get("dns") if isinstance(sources.get("dns"), dict) else {}
-    has_vt = bool(vt) and "error" not in vt and any(
-        key in vt for key in ("malicious", "suspicious", "harmless", "undetected")
-    )
+    vt_present = bool(vt) and "error" not in vt
+    has_vt = vt_present and has_valid_vt_counts(vt)
     mal = _as_int(vt.get("malicious")) if has_vt else 0
     susp = _as_int(vt.get("suspicious")) if has_vt else 0
     total = (
@@ -495,7 +523,15 @@ def evaluate_domain_report(domain: str, data: Any) -> Dict[str, Any]:
     )
     vt_usable = has_vt and total > 0
     fresh = _freshness(data)
-    provenance = _provenance(sources, ("virustotal", "dns"), fresh)
+    provider_statuses = {
+        "virustotal": _provider_status(
+            vt, present=vt_present, valid=has_vt, validated=vt_present
+        ),
+        "dns": _osint_source_status(dns),
+    }
+    provenance = _provenance(
+        sources, ("virustotal", "dns"), fresh, statuses=provider_statuses,
+    )
     complete = vt_usable
     missing = [] if complete else ["virustotal"]
     if not vt_usable:

@@ -182,10 +182,140 @@ async def test_domain_without_provider_key_and_dns_failure_stays_unknown(monkeyp
     assert verdict["coverage"]["complete"] is False
 
 
+def test_malformed_provider_payloads_never_become_clean_or_usable():
+    malformed_ip = _ip_report(
+        vt={"malicious": "0", "suspicious": -1, "harmless": 10, "undetected": 2},
+        abuse={"abuseConfidenceScore": "high"},
+        shodan={"country": ""},
+    )
+    verdict = sentinelx.evaluate_ip_report("198.51.100.10", malformed_ip)
+    assert verdict["label"] == "unknown" and verdict["source"] == "none"
+    assert verdict["coverage"]["complete"] is False
+    assert verdict["coverage"]["responded"] == []
+    assert verdict["degraded"] is True
+    assert verdict["provenance"]["providers"] == {
+        "virustotal": "malformed_response",
+        "abuseipdb": "malformed_response",
+        "shodan": "malformed_response",
+    }
+    assert osint_service.usable_provider_data(malformed_ip) is False
+    assert osint_service.cache_ttl_for(malformed_ip) == 60
+
+    for abuse in ({"abuseConfidenceScore": True}, {"abuseConfidenceScore": -1},
+                  {"abuseConfidenceScore": 150}):
+        v = sentinelx.evaluate_ip_report("198.51.100.10", _ip_report(abuse=abuse))
+        assert v["label"] == "unknown"
+        assert v["provenance"]["providers"]["abuseipdb"] == "malformed_response"
+
+    # Positive control: valid integer counters and in-range score stay usable.
+    valid = _ip_report()
+    assert osint_service.usable_provider_data(valid) is True
+    assert osint_service.cache_ttl_for(valid) > 60
+    assert sentinelx.evaluate_ip_report("198.51.100.10", valid)["label"] == "known"
+
+    malformed_domain = _domain_report(
+        vt={"malicious": "4", "suspicious": 0, "harmless": 10, "undetected": 6}
+    )
+    dv = sentinelx.evaluate_domain_report("example.com", malformed_domain)
+    assert dv["label"] == "unknown" and dv["degraded"] is True
+    assert dv["coverage"]["complete"] is False
+    assert dv["provenance"]["providers"]["virustotal"] == "malformed_response"
+    assert sentinelx.evaluate_domain_report("example.com", _domain_report())["label"] == "known"
+
+
+@pytest.mark.asyncio
+async def test_lookup_200_malformed_is_explicit_error_and_cached_short(monkeypatch):
+    async def key(db, name):
+        return "test-key"
+
+    monkeypatch.setattr(osint_service, "_provider_key", key)
+
+    vt_bad = [
+        {},
+        {"data": {"attributes": {}}},
+        {"data": {"attributes": {"last_analysis_stats": {"malicious": "2", "harmless": 3}}}},
+        {"data": {"attributes": {"last_analysis_stats": {"malicious": -1, "harmless": 3}}}},
+        {"data": "not-a-dict"},
+    ]
+    for payload in vt_bad:
+        out = await osint_service._virustotal_lookup(_FakeClient(_Resp(200, payload)), "1.2.3.4")
+        assert out == {"error": "malformed_response"}, payload
+        out_domain = await osint_service._virustotal_domain_lookup(
+            _FakeClient(_Resp(200, payload)), "example.com"
+        )
+        assert out_domain == {"error": "malformed_response"}, payload
+
+    for payload in ({}, {"data": {}}, {"data": {"abuseConfidenceScore": "80"}},
+                    {"data": {"abuseConfidenceScore": 101}},
+                    {"data": {"abuseConfidenceScore": 80, "totalReports": "5"}}):
+        out = await osint_service._abuseipdb_lookup(_FakeClient(_Resp(200, payload)), "1.2.3.4")
+        assert out == {"error": "malformed_response"}, payload
+
+    for payload in ({}, [], {"country_name": "", "org": None}):
+        out = await osint_service._shodan_lookup(_FakeClient(_Resp(200, payload)), "1.2.3.4")
+        assert out == {"error": "malformed_response"}, payload
+
+    report = {
+        "target": "198.51.100.10",
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
+        "sources": {
+            "virustotal": {"error": "malformed_response"},
+            "abuseipdb": {"error": "malformed_response"},
+            "shodan": {"error": "malformed_response"},
+        },
+        "provider_status": {
+            "virustotal": "malformed_response",
+            "abuseipdb": "malformed_response",
+            "shodan": "malformed_response",
+        },
+    }
+    assert osint_service.usable_provider_data(report) is False
+    assert osint_service.cache_ttl_for(report) == 60
+    verdict = sentinelx.evaluate_ip_report("198.51.100.10", report)
+    assert verdict["label"] == "unknown" and verdict["degraded"] is True
+
+    # Positive control: valid provider payloads still parse and cache normally.
+    vt_ok = await osint_service._virustotal_lookup(_FakeClient(_Resp(200, {
+        "data": {"attributes": {"last_analysis_stats": {
+            "malicious": 0, "suspicious": 0, "harmless": 10, "undetected": 2,
+        }}},
+    })), "1.2.3.4")
+    assert vt_ok["harmless"] == 10
+    abuse_ok = await osint_service._abuseipdb_lookup(
+        _FakeClient(_Resp(200, {"data": {"abuseConfidenceScore": 0, "totalReports": 0}})),
+        "1.2.3.4",
+    )
+    assert abuse_ok["abuseConfidenceScore"] == 0
+    shodan_ok = await osint_service._shodan_lookup(
+        _FakeClient(_Resp(200, {"country_name": "Netherlands", "org": "Example"})),
+        "1.2.3.4",
+    )
+    assert shodan_ok["country"] == "Netherlands"
+
+
+@pytest.mark.asyncio
+async def test_provider_rate_limit_is_single_attempt_no_automatic_retry(monkeypatch):
+    async def key(db, name):
+        return "test-key"
+
+    monkeypatch.setattr(osint_service, "_provider_key", key)
+    client = _FakeClient(_Resp(429, {}))
+    out = await osint_service._abuseipdb_lookup(client, "1.2.3.4")
+    assert out == {"error": "rate_limited", "status": 429}
+    assert len(client.calls) == 1
+
+    # Timeout is explicitly classified, attempted once, and never leaks the key.
+    timeout_client = _FakeClient(exc=TimeoutError("timeout for test-key"))
+    out = await osint_service._virustotal_lookup(timeout_client, "1.2.3.4")
+    assert out == {"error": "exception", "exception": "TimeoutError"}
+    assert len(timeout_client.calls) == 1
+    assert "test-key" not in str(out)
+
+
 class _Resp:
     def __init__(self, status_code=200, data=None):
         self.status_code = status_code
-        self._data = data or {}
+        self._data = {} if data is None else data
 
     def json(self):
         return self._data
