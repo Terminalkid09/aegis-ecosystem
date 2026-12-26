@@ -99,6 +99,19 @@ function applyCapabilities(data) {
   const label = document.getElementById('engine-detonation-label');
   if (label) label.textContent = engineLabel('detonation');
 
+  const managedVmEl = document.getElementById('analysis-managed-vm');
+  if (managedVmEl) {
+    const managed = data.managed_vm_profiles;
+    const profile = managed && managed.profiles ? managed.profiles.dynamic_analysis : null;
+    if (managed && managed.runtime_implemented === false && profile && profile.status !== 'available') {
+      managedVmEl.textContent = `Managed VM profiles are unavailable on this host: ${profile.reason || 'VM runtime not implemented'}. Static analysis remains available; the native lab is an in-process simulation, not a VM sandbox.`;
+    } else if (managed && profile && profile.status === 'available') {
+      managedVmEl.textContent = '';
+    } else {
+      managedVmEl.textContent = 'Managed VM profile status is unknown; no VM or native-lab fallback is used.';
+    }
+  }
+
   const limit = document.getElementById('analysis-limit');
   if (limit && data.limits && data.limits.max_file_bytes) {
     limit.textContent = `Select one file, up to ${fmtBytes(data.limits.max_file_bytes)}. ZIP archives are listed as a manifest, not extracted.`;

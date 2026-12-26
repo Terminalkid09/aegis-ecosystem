@@ -147,6 +147,16 @@ async def test_analysis_capabilities_and_engine_validation(client, admin_auth_he
     assert "C/C++" in engines["kraken"]["description"]
     assert engines["aegis"]["available"] is False and engines["aegis"]["reason"]
     assert engines["detonation"]["available"] is False and engines["detonation"]["reason"]
+    assert "Managed VM profiles are not available" in engines["detonation"]["reason"]
+    assert "No fallback to the native lab or static mode" in engines["detonation"]["reason"]
+    assert engines["detonation"]["managed_vm_profile"] == "dynamic_analysis"
+    assert engines["detonation"]["managed_vm_status"] == "not available"
+    assert engines["detonation"]["managed_vm_reason"]
+    managed = caps.json()["managed_vm_profiles"]
+    assert managed["runtime_implemented"] is False
+    assert managed["profiles"]["high_interaction"]["status"] == "not available"
+    assert managed["profiles"]["dynamic_analysis"]["status"] == "not available"
+    assert "native lab is an in-process simulation" in managed["fallback"]
     assert caps.json()["default"] == ["kraken"]
 
     bad_base = await client.post(

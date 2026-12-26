@@ -182,13 +182,31 @@ async def runtime_vm_preflight(_user=Depends(require_permission("ops:read"))):
 async def analysis_capabilities(_user=Depends(require_permission("ops:read"))):
     """Scan engines available on this deployment (drives the analysis UI)."""
     from app.services import static_triage
+    from app.services.vm_preflight import run_vm_preflight
 
     det_configured = settings.detonation_configured()
     aegis_configured = settings.aegis_total_configured()
+    vm = run_vm_preflight()
+    managed_profiles = {
+        "runtime_implemented": vm["runtime_implemented"],
+        "host_ready": vm["available"],
+        "reasons": list(vm.get("reasons") or []),
+        "profiles": vm["profiles"],
+        "provisioning": vm["provisioning"],
+        "egress_policy": vm["egress_policy"],
+        "fallback": "none: static analysis stays available; the native lab is an in-process simulation, not a VM sandbox",
+    }
+    dynamic_profile = vm["profiles"]["dynamic_analysis"]
+    dynamic_reason = None if det_configured else (
+        "Configure CAPEv2 (CAPE_URL) or a detonation worker (DETONATION_URL). "
+        f"Managed VM profiles are not available on this host: {dynamic_profile['reason']}. "
+        "No fallback to the native lab or static mode is used."
+    )
     default = [ENGINE_KRAKEN]
     if det_configured:
         default.append(ENGINE_DETONATION)
     return {
+        "managed_vm_profiles": managed_profiles,
         "engines": [
             {
                 "id": ENGINE_KRAKEN,
@@ -214,10 +232,13 @@ async def analysis_capabilities(_user=Depends(require_permission("ops:read"))):
             {
                 "id": ENGINE_DETONATION,
                 "label": settings.detonation_label(),
-                "description": "Runs the sample in the configured isolated sandbox and imports process tree, DNS history, behaviour and ATT&CK techniques.",
+                "description": "Submits the sample to the explicitly configured external sandbox worker or CAPEv2 and imports process tree, DNS history, behaviour and ATT&CK techniques. This is not the managed VM profile and never falls back to the native lab.",
                 "available": det_configured,
                 "required": False,
-                "reason": None if det_configured else "Configure CAPEv2 (CAPE_URL) or a detonation worker (DETONATION_URL)",
+                "reason": dynamic_reason,
+                "managed_vm_profile": "dynamic_analysis",
+                "managed_vm_status": dynamic_profile["status"],
+                "managed_vm_reason": dynamic_profile["reason"],
             },
         ],
         "default": default,

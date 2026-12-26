@@ -88,6 +88,9 @@ def test_skip_link_and_accessible_dialogs():
     assert ".skip-link:focus" in css
     assert 'aria-labelledby="analysis-report-title"' in analysis
     assert 'aria-describedby="analysis-report-subtitle"' in analysis
+    js = (_root() / "app" / "static" / "js" / "analysis.js").read_text(encoding="utf-8")
+    assert 'id="analysis-managed-vm"' in analysis
+    assert "managed_vm_profiles" in js and "not a VM sandbox" in js
 
 
 def test_browser_smoke_covers_keyboard_paths_without_sleeps():
