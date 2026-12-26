@@ -13,8 +13,13 @@ import (
 // and no flags are parsed before the env check, so the extra collector args are
 // harmless.
 func TestMain(m *testing.M) {
-	if os.Getenv("AEGIS_FAKE_EBPF_COLLECTOR") == "1" {
+	switch os.Getenv("AEGIS_FAKE_EBPF_COLLECTOR") {
+	case "1":
 		payload := `{"event_type":"PROCESS_CREATED","pid":1,"pad":"` + strings.Repeat("x", 4<<20) + `"}` + "\n"
+		_, _ = os.Stdout.WriteString(payload)
+		os.Exit(0)
+	case "clean-exit":
+		payload := `{"schema_version":2,"event_type":"PROCESS_CREATED","pid":4242,"ppid":1,"comm":"curl","filename":"/usr/bin/curl","ts_ns":1710000000123456789,"boot_id":"boot-a"}` + "\n"
 		_, _ = os.Stdout.WriteString(payload)
 		os.Exit(0)
 	}
