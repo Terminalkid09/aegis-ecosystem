@@ -110,7 +110,7 @@ Linux live isolated containers (`nf-live-*`, image `aegis-w3-aegis-brain:latest`
 - Hooks active, `acct=1`: `TestLinuxProcNetLiveLoopback` PASS 0.03s; `TestLinuxConntrackLiveLoopback` PASS 8.72s; `TestLinuxAFPacketLiveAllInterfaces` PASS 2.31s; `TestLinuxAFPacketLiveDNSCorrelation` PASS 3.30s; `TestLinuxConntrackLiveShortFlowBeforeRefresh` PASS 0.26s.
 - Primary conntrack + resolver log: `TestLinuxResolverLogWithConntrackPrimaryLive` PASS 0.80s (`agent_flow.test`, isolated privileged container with hooks/acct=1; dnsmasq query line for client IP, outbound conntrack probe, `DNSQname=primary-dns.example`, direction outbound).
 
-Evidence files (lane-created): `.tmp/nf-live-20261226/{clean,noacct_hooks,acct_hooks,repeat,memory,primary_dns,bench_flow_final}.out/.txt` (note: `memory.txt` holds memory/sampling output; `.out` files are final runs; benchmark output `bench_flow_final.txt`).
+Lane-created transient test logs under `.tmp/nf-live-20261226/` were removed during end-of-lane cleanup; the measurements from those runs are recorded below and in the tables above.
 
 Synthetic benchmarks (final run, `-cpu=1`, `-benchtime=1s`, Windows host, `go test -cpu=1 -run '^$' -bench 'BenchmarkTableObserveAtCap|BenchmarkTableMixedAtCap|BenchmarkTableObserveUpdate|BenchmarkParseConntrackMessage|BenchmarkConntrackDumpRefresh' -benchmem ./internal/flow/`):
 
