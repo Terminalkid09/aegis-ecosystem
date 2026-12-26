@@ -522,3 +522,84 @@ Limiti finali: il corpus operativo etichettato/autorizzato resta il blocker
 principale per FP/precision/recall; i valori 0,0705 e i conteggi storici non
 sono usati come prova corrente; Aegis non e' dichiarato GA e la corsia non e'
 chiusa come "FP risolti".
+
+## 10. Robustezza correlazioni, qualità alert endpoint e remediation no-PID (2026-12-26)
+
+Commit locali non pushati sul branch `feat/brain`: `4f7843d`
+(caricamento correlazioni e `source_event_ids`), `f15de58` (alert del
+correlation engine endpoint), `dd80596` (guard no-PID sulla remediation).
+
+### 10.1 Modifiche implementate
+
+1. **Caricamento correlazioni fail-soft** (`app/services/correlation.py`):
+   prima un singolo YAML malformato o un `threshold`/`window_seconds` non
+   numerico poteva far fallire l'intero `load_correlation_rules`, spegnendo
+   la detection SIEM in `siem_pipeline._detect_and_alert`. Ora ogni documento
+   viene caricato in modo indipendente, i campi lista scalari vengono
+   normalizzati o la regola viene scartata come `unsupported`, e
+   `_eval_sequence` legge il contatore senza assumere un intero valido.
+2. **Riferimenti agli eventi originali** (`correlation.py`,
+   `siem_pipeline.py`, `flow_detections.py`, `alert_explanation.py`):
+   `CorrelationMatch` porta `source_event_ids` (max 50, lista Redis con TTL
+   fisso della finestra, fail-open), incluso in `to_dict`, nell'evidenza
+   degli alert SIEM/flow e nelle spiegazioni come fatto
+   `correlation.source_event_ids`; l'evidenza riporta anche il conteggio.
+3. **Qualità alert del correlation engine endpoint**
+   (`app/rules/correlation_engine.py`, `alert_explanation.py`): brute force,
+   lineage e beacon ora emettono evidenza strutturata con provenienza
+   `correlation-engine`, facts, `pid`/lineage, campi MITRE canonici (TA0006/T1110,
+   TA0011/T1071; per lineage tattica/tecnica/severità della coppia canonica
+   trovata, non più CRITICAL fisso) e spiegazione con `facts`, `inferences`,
+   `unknowns`, `rationale` e `contributors`. Il marker del parent flaggato è
+   JSON con metadati MITRE; resta compatibile con il vecchio valore `"1"`
+   senza inventare tecnica. L'unknown `correlation.prior_event_ids` resta
+   dichiarato.
+4. **Remediation approvata senza PID** (`app/services/playbook_engine.py`):
+   un `kill_process` approvato su alert senza `alert.pid` non viene più
+   accodato con `pid=None`; la remediation passa a `failed` con dettaglio
+   `No PID available`, audit `auto_remediation_approval` con
+   `result_status=failed` e `delivery_id=None`, nessun comando all'agente e
+   replay idempotente. Approvazioni e livelli di autonomia non cambiano.
+
+### 10.2 Test effettivi (Python globale 3.15.2, pytest 9.2.0)
+
+Ambiente: Windows 11, Git Bash, worktree `.tmp/brain-wt`, `AEGIS_ENROLL_TOKEN_FILE`
+rimosso. Il venv `.venv315` non esiste in questa sessione.
+
+| Comando / file | Exit code | Esito |
+|---|---|---|
+| `pytest tests/test_correlation_engine.py tests/test_siem_pipeline.py tests/test_siem_reliability.py tests/test_alert_explanation.py tests/test_correlation_alerts_quality.py -q -p no:cacheprovider --no-cov` | 0 | **59 passed** |
+| `pytest tests/test_detection_quality.py tests/test_detection_hardening.py tests/test_detection_rules.py tests/test_siem_pipeline.py tests/test_siem_reliability.py tests/test_netflow_collector.py tests/test_correlation_engine.py tests/test_correlation_alerts_quality.py tests/test_alert_explanation.py tests/test_approval_gate.py tests/test_remediation_truth.py tests/test_command_queue.py -q -p no:cacheprovider --no-cov -rs` | 0 | **279 passed, 10 skipped** |
+| `pytest tests/test_approval_gate.py tests/test_remediation_truth.py tests/test_alert_resolve_truth.py -q -p no:cacheprovider --no-cov` | 0 | **34 passed, 21 skipped** |
+| Integrazione disposable Postgres 16 + Redis 7 (`aegis-brain-verify-20261226-pg`/`-redis`, porte 25433/26380, DB `aegis_test`): `pytest tests/integration/test_siem_ingest.py tests/integration/test_approval_gate_api.py tests/integration/test_alert_disposition.py -q -p no:cacheprovider --no-cov` con `REQUIRE_INTEGRATION=1` | 0 | **35 passed** |
+| Integrazione disposable (stessa coppia ricreata): `pytest tests/integration/test_siem_ingest.py -q -p no:cacheprovider --no-cov` con `REQUIRE_INTEGRATION=1`, dopo l'aggiunta dell'assert su `source_event_ids` | 0 | **29 passed** |
+| `python -m ruff check` sui file modificati | 0 | `All checks passed!` |
+| `git diff --check` | 0 | nessun errore |
+
+Nuovi test aggiunti: 7 (3 caricamento correlazioni, 2 `source_event_ids`, 4
+qualità alert endpoint, 1 remediation no-PID; il conteggio include
+l'estensione all'integrazione SIEM). Skipped nella suite mirata: 5
+`Database not available` (`test_detection_quality.py`, `test_remediation_truth.py`),
+5 `real Redis is required for delivery tests` (`test_command_queue.py`).
+Warning: 21 per esecuzione, OpenTelemetry/FastAPI e 20 da `slowapi`
+(`asyncio.iscoroutinefunction` deprecato); non legati alle modifiche.
+Contenitori disposable fermati e rimossi; stack live `127.0.0.1:13000` e
+altri stack non toccati.
+
+### 10.3 Esito per gate
+
+| Gate | Esito | Motivo |
+|---|---|---|
+| Robustezza caricamento correlazioni | **PASS** (test) | YAML malformati e valori non numerici isolati; test unit su regole sorelle e sequenze |
+| Qualità alert correlazione endpoint | **PASS** (test/contratto) / **BLOCKED** (FP) | Evidenza, spiegazione e MITRE verificati su FakeRedis/FakeDB; integrazione Redis/DB verifica `source_event_ids`; manca corpus per FP |
+| Remediation approvata no-PID | **PASS** (test) / **BLOCKED** (host reali) | Guard e audit verificati; nessun invio all'agente; apply/rollback reale non verificato |
+| Integrazione Redis/DB | **PASS** | Test SIEM e approval/disposition su Postgres/Redis disposable, risorse rimosse |
+| FP/precision/recall | **BLOCKED** | Nessun corpus operativo etichettato/autorizzato; nessun claim |
+| Prestazioni end-to-end | **BLOCKED** | Non rimisurate in questa sessione; la lista `source_event_ids` aggiunge operazioni Redis O(1) per evento che matcha una regola, senza stima misurata |
+
+Limiti: i test unit usano FakeRedis/FakeDB per il correlation engine
+endpoint; non sono stati eseguiti browser/UI, provider OSINT reali, host
+reali per remediation, soak o scala multi-worker. Le modifiche sono
+additive nell'evidenza degli alert (nuovi campi `source_event_ids`,
+`source_event_ids_count` e fatti di spiegazione); nessun handoff necessario
+verso altri componenti.
