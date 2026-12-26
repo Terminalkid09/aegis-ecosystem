@@ -1003,13 +1003,17 @@ async def process_telemetry(
         try:
             from app.services.sentinelx import observe_flow
 
-            created_alerts.extend(await observe_flow(db, agent_id, data) or [])
+            created_alerts.extend(await observe_flow(
+                db, agent_id, data, rollback_callbacks=rollback_callbacks,
+            ) or [])
         except Exception:
             logger.exception("SentinelX flow evaluation failed for %s", agent_id)
         try:
             from app.services.flow_detections import evaluate_flow
 
-            created_alerts.extend(await evaluate_flow(db, agent_id, data))
+            created_alerts.extend(await evaluate_flow(
+                db, agent_id, data, rollback_callbacks=rollback_callbacks,
+            ))
         except Exception:
             logger.exception("Flow Sigma/correlation evaluation failed for %s", agent_id)
 
@@ -1165,7 +1169,9 @@ async def process_telemetry(
 
         try:
             created_alerts.extend(
-                await handle_file_event(db, EventSchema(**data)) or []
+                await handle_file_event(
+                    db, EventSchema(**data), rollback_callbacks=rollback_callbacks,
+                ) or []
             )
         except Exception:
             logger.exception("Gestione evento file (FIM/YARA) fallita")

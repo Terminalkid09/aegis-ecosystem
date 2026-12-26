@@ -982,6 +982,22 @@ async def _claim_cooldown(key: str, ttl: int) -> bool:
         return True
 
 
+async def _release_cooldown(key: str) -> None:
+    """Release a cooldown claim when the alert transaction rolled back.
+
+    Cooldowns are Redis/in-process state claimed before the DB commit. If the
+    transaction fails, the producer retry must be able to create the alert
+    again instead of being silently suppressed by the stale claim.
+    """
+    full_key = f"sentinelx:cd:{key}"
+    _LOCAL_COOLDOWN.pop(full_key, None)
+    try:
+        client = await _redis_client()
+        await client.delete(full_key)
+    except Exception:
+        pass
+
+
 # ── policy proposals ───────────────────────────────────────────────────────
 
 
@@ -1213,6 +1229,7 @@ async def _create_verdict_alert(
 
 async def handle_alert_verdicts(
     db: AsyncSession, alert: Alert, verdicts: Iterable[Dict[str, Any]],
+    rollback_callbacks=None,
 ) -> List[Alert]:
     """Turn enrichment verdicts for an alert into SentinelX alerts/proposals."""
     try:
@@ -1238,6 +1255,11 @@ async def handle_alert_verdicts(
             )
             if not await _claim_cooldown(cooldown_key, DEFAULT_COOLDOWN_S):
                 continue
+            if rollback_callbacks is not None:
+                async def _release_alert_cooldown(key=cooldown_key):
+                    await _release_cooldown(key)
+
+                rollback_callbacks.append(_release_alert_cooldown)
             if verdict.get("indicator_type") == "ip":
                 role = _role_from_evidence(alert, verdict["indicator"])
             else:
@@ -1252,6 +1274,7 @@ async def handle_alert_verdicts(
                     role=role,
                 ))
             except Exception:
+                await _release_cooldown(cooldown_key)
                 logger.exception(
                     "SentinelX verdict handling failed for %s rule %s",
                     verdict.get("indicator"), rule.get("id"),
@@ -1270,7 +1293,10 @@ def _role_from_evidence(alert: Alert, indicator: str) -> Optional[str]:
     return None
 
 
-async def observe_flow(db: AsyncSession, agent_id: Any, data: Dict[str, Any]) -> List[Alert]:
+async def observe_flow(
+    db: AsyncSession, agent_id: Any, data: Dict[str, Any],
+    rollback_callbacks=None,
+) -> List[Alert]:
     """Evaluate a NETWORK_FLOW against cached SentinelX verdicts/rules.
 
     Never calls external providers inline: unknown indicators are enriched in
@@ -1316,6 +1342,11 @@ async def observe_flow(db: AsyncSession, agent_id: Any, data: Dict[str, Any]) ->
             cooldown_key = f"flow:{rule['id']}:{indicator}:{agent_id}"
             if not await _claim_cooldown(cooldown_key, DEFAULT_COOLDOWN_S):
                 continue
+            if rollback_callbacks is not None:
+                async def _release_flow_cooldown(key=cooldown_key):
+                    await _release_cooldown(key)
+
+                rollback_callbacks.append(_release_flow_cooldown)
             try:
                 created.extend(await _create_verdict_alert(
                     db, rule, verdict,
@@ -1326,6 +1357,7 @@ async def observe_flow(db: AsyncSession, agent_id: Any, data: Dict[str, Any]) ->
                     role=role,
                 ))
             except Exception:
+                await _release_cooldown(cooldown_key)
                 logger.exception(
                     "SentinelX flow verdict handling failed for %s rule %s",
                     indicator, rule.get("id"),

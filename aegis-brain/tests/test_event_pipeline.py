@@ -1,5 +1,6 @@
 """M1 Fase 2: schema v2 accettato e backward-compat + dedup/seq (tutto senza DB)."""
 import json
+import uuid
 from datetime import datetime, timezone
 
 import pytest
@@ -446,13 +447,20 @@ async def test_consumer_acks_only_on_success(monkeypatch):
     from app.rules.heuristic_engine import HeuristicEngine
     consumer._engine = HeuristicEngine()
     monkeypatch.setattr(rc, "AsyncSessionLocal", FakeSession)
+    from app.services import event_dedup
 
-    ok = await consumer._process_raw(_benign_raw())
-    assert ok is True
-    fake.lists["aegis:events:processing"].append("x")
-    await fake.lrem("aegis:events:processing", 1, "x")
-    assert await fake.llen("aegis:events:processing") == 0
-    assert await fake.llen("aegis:events:dlq") == 0
+    payload = json.loads(_benign_raw())
+    event_id = f"unit-{uuid.uuid4().hex}"
+    payload["eventId"] = event_id
+    try:
+        ok = await consumer._process_raw(json.dumps(payload))
+        assert ok is True
+        fake.lists["aegis:events:processing"].append("x")
+        await fake.lrem("aegis:events:processing", 1, "x")
+        assert await fake.llen("aegis:events:processing") == 0
+        assert await fake.llen("aegis:events:dlq") == 0
+    finally:
+        await event_dedup.release(payload["agent_id"], event_id)
 
 
 @pytest.mark.asyncio

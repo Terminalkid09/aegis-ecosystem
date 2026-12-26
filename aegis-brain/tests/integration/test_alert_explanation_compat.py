@@ -324,6 +324,10 @@ async def test_legacy_redis_consumer_static_alert_has_persisted_explanation(
         "command_line": "sekurlsa::logonpasswords",
     })
     from app.services import alert_bus
+    from app.services.event_dedup import DEDUP, fingerprint
+    from app.api.schemas.common import EventSchema
+
+    event_key = fingerprint(EventSchema.model_validate(json.loads(raw)).model_dump())
     bus_queue = alert_bus.subscribe()
     try:
         assert await consumer._process_raw(raw) is True
@@ -332,6 +336,8 @@ async def test_legacy_redis_consumer_static_alert_has_persisted_explanation(
             bus_events.append(bus_queue.get_nowait())
     finally:
         alert_bus.unsubscribe(bus_queue)
+        DEDUP.discard(str(test_agent.agent_id), event_key)
+        await real_redis.delete(f"dedup:{test_agent.agent_id}:{event_key}")
 
     alerts = (await db_session.execute(
         select(Alert).where(

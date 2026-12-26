@@ -118,10 +118,21 @@ async def enrich_alert(alert_id: int):
         db.add(report)
         await db.commit()
 
+        rollback_callbacks = []
         try:
-            created = await sentinelx.handle_alert_verdicts(db, alert, verdicts)
+            created = await sentinelx.handle_alert_verdicts(
+                db, alert, verdicts, rollback_callbacks=rollback_callbacks,
+            )
             if created:
-                await db.commit()
+                try:
+                    await db.commit()
+                except Exception:
+                    from app.rules.correlation_engine import run_callbacks
+                    await run_callbacks(rollback_callbacks)
+                    raise
+                # Alerts and cooldowns are now committed: a later failure in
+                # the report bookkeeping must not release the claims.
+                rollback_callbacks.clear()
                 try:
                     from app.services.alert_bus import publish_alert
                     for item in created:
@@ -140,6 +151,8 @@ async def enrich_alert(alert_id: int):
                     report.recommended_actions = actions
                     await db.commit()
         except Exception:
+            from app.rules.correlation_engine import run_callbacks
+            await run_callbacks(rollback_callbacks)
             await db.rollback()
             logger.exception("SentinelX verdict handling failed for alert %s", alert_id)
 

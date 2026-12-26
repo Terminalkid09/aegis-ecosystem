@@ -90,12 +90,28 @@ class RedisConsumer:
 
     async def _process_raw(self, raw_data):
         import time as _time
+        from app.services import event_dedup
+
         _t0 = _time.perf_counter()
         commit_callbacks = []
         rollback_callbacks = []
+        event_key = None
+        agent_key = None
+        dedup_claimed = False
+        committed = False
         try:
             data = json.loads(raw_data) if isinstance(raw_data, str) else raw_data
             event = EventSchema.model_validate(data)
+            agent_key = str(event.agent_id)
+            event_key = event.event_id or event_dedup.fingerprint(event.model_dump())
+            # The gateway queue is at-least-once: a crash after commit (before
+            # LREM) or a re-delivery replays the same raw payload. Claim the
+            # event before any DB/queue side effect; release it only when the
+            # transaction did not commit so a retry can still create the alert.
+            if await event_dedup.is_duplicate(agent_key, event_key):
+                inc("aegis_events_duplicate_total", 1, f'agent="{agent_key}"')
+                return True
+            dedup_claimed = True
 
             created_alerts = []
             async with AsyncSessionLocal() as db:
@@ -104,13 +120,16 @@ class RedisConsumer:
 
                 # 2. Process by Type
                 if event.event_type == "PROCESS_CREATED":
-                    created_alerts.extend(await self._process_security_event(db, event) or [])
+                    created_alerts.extend(await self._process_security_event(
+                        db, event, commit_callbacks=commit_callbacks) or [])
 
                 elif event.event_type == "NETWORK_FLOW":
-                    created_alerts.extend(await self._process_network_flow_event(db, event) or [])
+                    created_alerts.extend(await self._process_network_flow_event(
+                        db, event, rollback_callbacks=rollback_callbacks) or [])
 
                 elif event.event_type in ("FILE_MODIFIED", "YARA_MATCH"):
-                    created_alerts.extend(await self._process_file_event(db, event) or [])
+                    created_alerts.extend(await self._process_file_event(
+                        db, event, rollback_callbacks=rollback_callbacks) or [])
 
                 elif event.event_type in ["METRICS_REPORT", "AGENT_HEARTBEAT"]:
                     created_alerts.extend(await self._process_telemetry(db, event) or [])
@@ -121,6 +140,7 @@ class RedisConsumer:
                     rollback_callbacks=rollback_callbacks) or [])
 
                 await db.commit()
+                committed = True
                 await run_callbacks(commit_callbacks)
                 if created_alerts:
                     from app.services.telemetry_service import _finalize_created_alerts
@@ -130,7 +150,14 @@ class RedisConsumer:
             set_gauge("aegis_queue_depth", depth, 'stage="redis"')
             return True
         except Exception as e:
+            if committed:
+                # The alert/event is durable and the dedup claim must stay:
+                # a metric or queue-depth failure must not trigger a replay.
+                logger.warning(f"Post-commit consumer bookkeeping error: {e}")
+                return True
             await run_callbacks(rollback_callbacks)
+            if dedup_claimed:
+                await event_dedup.release(agent_key, event_key)
             inc("aegis_events_lost_total", 1, 'reason="consumer_error"')
             logger.error(f"Processing error: {e}")
             return False
@@ -142,7 +169,7 @@ class RedisConsumer:
             # Generate deterministic UUID for network devices or custom string IDs
             return uuid.uuid5(uuid.NAMESPACE_DNS, agent_id_str)
 
-    async def _process_network_flow_event(self, db, event: EventSchema):
+    async def _process_network_flow_event(self, db, event: EventSchema, rollback_callbacks=None):
         """Persist NETWORK_FLOW from Redis queue and run UEBA + SentinelX."""
         from app.database.models import FlowRecord
 
@@ -207,18 +234,24 @@ class RedisConsumer:
         try:
             from app.services.sentinelx import observe_flow
 
-            created.extend(await observe_flow(db, agent_id_uuid, event.model_dump()) or [])
+            created.extend(await observe_flow(
+                db, agent_id_uuid, event.model_dump(),
+                rollback_callbacks=rollback_callbacks,
+            ) or [])
         except Exception:
             logger.exception("SentinelX flow evaluation failed for %s", event.agent_id)
         try:
             from app.services.flow_detections import evaluate_flow
 
-            created.extend(await evaluate_flow(db, agent_id_uuid, event.model_dump()) or [])
+            created.extend(await evaluate_flow(
+                db, agent_id_uuid, event.model_dump(),
+                rollback_callbacks=rollback_callbacks,
+            ) or [])
         except Exception:
             logger.exception("Flow Sigma/correlation evaluation failed for %s", event.agent_id)
         return created
 
-    async def _process_file_event(self, db, event: EventSchema):
+    async def _process_file_event(self, db, event: EventSchema, rollback_callbacks=None):
         """FILE_MODIFIED (FIM) e YARA_MATCH: delega al servizio condiviso.
 
         La logica (alert MITRE + evento SIEM) vive in
@@ -227,7 +260,9 @@ class RedisConsumer:
         """
         from app.services.file_event_service import handle_file_event
 
-        return await handle_file_event(db, event) or []
+        return await handle_file_event(
+            db, event, rollback_callbacks=rollback_callbacks,
+        ) or []
 
     async def _update_agent(self, db, event: EventSchema):
         agent_id_uuid = self._get_agent_uuid(event.agent_id)
@@ -240,7 +275,7 @@ class RedisConsumer:
             if event.ip_address: agent.ip_address = event.ip_address
             db.add(agent)
 
-    async def _process_security_event(self, db, event: EventSchema):
+    async def _process_security_event(self, db, event: EventSchema, commit_callbacks=None):
         agent_id_uuid = self._get_agent_uuid(event.agent_id)
         created: List[Alert] = []
 
@@ -277,8 +312,14 @@ class RedisConsumer:
             created.append(alert)
             logger.warning(f"THREAT DETECTED on {event.agent_id}: {analysis.description}")
 
-            asyncio.ensure_future(self._enrich_alert_async(alert.id))
-            
+            async def _schedule_enrich(alert_id=alert.id):
+                asyncio.ensure_future(self._enrich_alert_async(alert_id))
+
+            if commit_callbacks is not None:
+                commit_callbacks.append(_schedule_enrich)
+            else:
+                asyncio.ensure_future(self._enrich_alert_async(alert.id))
+
             if analysis.auto_remediation:
                 await self._execute_auto_remediation(db, alert, analysis, event)
 

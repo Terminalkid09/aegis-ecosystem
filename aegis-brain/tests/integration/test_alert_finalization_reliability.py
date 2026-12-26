@@ -4,13 +4,14 @@ Covers SIEM bus publication after commit, detection-failure replay without
 duplicate raw events, deferred correlation Redis state, suppression cleanup,
 FIM/YARA finalization, and HTTP dedup release after processing failures.
 """
+import json
 import os
 import uuid
 from datetime import datetime, timezone
 
 import pytest
 import redis.asyncio as redis
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from app.api.schemas.common import EventSchema
 from app.core.config import settings
@@ -483,3 +484,354 @@ async def test_http_batch_releases_dedup_for_regular_and_fast_events(
         assert fast_calls["count"] == 2
     finally:
         await app_redis.delete(f"dedup:{test_agent.agent_id}:{fast_id}")
+
+
+# ── Redis consumer: real DB transaction, retry and replay ──────────────────
+
+from app.core.security import hash_password
+from app.database.connection import AsyncSessionLocal as AppSessionLocal
+from app.database.models import Agent
+from app.services import redis_consumer as rcmod
+from app.services import event_dedup
+
+
+class _FailOnceConsumerContext:
+    """Real session context that rolls back and fails its first commit."""
+
+    def __init__(self, real_factory):
+        self._real_factory = real_factory
+        self._ctx = None
+        self._db = None
+
+    async def __aenter__(self):
+        self._ctx = self._real_factory()
+        self._db = await self._ctx.__aenter__()
+        return _FailOnceConsumerSession(self._db)
+
+    async def __aexit__(self, *exc):
+        return await self._ctx.__aexit__(*exc)
+
+
+class _FailOnceConsumerSession:
+    def __init__(self, db):
+        self._db = db
+
+    def __getattr__(self, name):
+        return getattr(self._db, name)
+
+    async def commit(self):
+        await self._db.rollback()
+        raise RuntimeError("simulated commit failure")
+
+
+async def _make_committed_agent() -> uuid.UUID:
+    agent_id = uuid.uuid4()
+    async with AppSessionLocal() as session:
+        session.add(Agent(
+            agent_id=agent_id,
+            hostname=f"consumer-e2e-{agent_id.hex[:8]}",
+            os_type="linux",
+            agent_type="unified",
+            device_token_hash=hash_password("consumer-e2e-token"),
+        ))
+        await session.commit()
+    return agent_id
+
+
+async def _consumer_counts(agent_id):
+    async with AppSessionLocal() as session:
+        alerts = (await session.execute(
+            select(Alert).where(Alert.agent_id == agent_id)
+        )).scalars().all()
+        siem = (await session.execute(
+            select(SiemEvent).where(SiemEvent.source == f"agent:{agent_id}")
+        )).scalars().all()
+        alert_rows = [
+            (a.id, a.event_type, a.description, a.evidence)
+            for a in alerts
+        ]
+        siem_rows = [
+            (e.event_id, e.ocsf_class_uid, e.source_type)
+            for e in siem
+        ]
+        return alert_rows, siem_rows
+
+
+async def _cleanup_committed_agent(agent_id, event_keys):
+    async with AppSessionLocal() as session:
+        await session.execute(delete(Alert).where(Alert.agent_id == agent_id))
+        await session.execute(delete(SiemEvent).where(
+            SiemEvent.source == f"agent:{agent_id}"))
+        await session.execute(delete(Agent).where(Agent.agent_id == agent_id))
+        await session.commit()
+    async with redis.from_url(get_redis_url(), decode_responses=True) as client:
+        for key in event_keys:
+            event_dedup.DEDUP.discard(str(agent_id), key)
+            await client.delete(
+                f"dedup:{agent_id}:{key}",
+                f"siem:evt:{key}",
+            )
+
+
+@pytest.mark.parametrize("with_event_id", [True, False])
+async def test_redis_consumer_file_event_commit_failure_retry_and_replay_are_idempotent(
+    with_event_id, monkeypatch,
+):
+    from app.database.connection import AsyncSessionLocal as real_session_factory
+
+    agent_id = await _make_committed_agent()
+    event_id = f"fim-{uuid.uuid4().hex}" if with_event_id else None
+    path = rf"C:\Temp\consumer-{uuid.uuid4().hex}.txt"
+    data = {
+        "agentId": str(agent_id),
+        "eventType": "FILE_MODIFIED",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "hostname": "consumer-e2e-host",
+        "processName": "fim-test.exe",
+        "commandLine": f"[FIM] created: {path}",
+    }
+    if event_id is not None:
+        data["eventId"] = event_id
+    raw = json.dumps(data)
+    validated = EventSchema.model_validate(data)
+    event_key = event_id or event_dedup.fingerprint(validated.model_dump())
+    expected_siem_id = event_id or str(uuid.uuid5(
+        uuid.NAMESPACE_DNS, f"{agent_id}:{validated.timestamp}:{path}"))
+
+    monkeypatch.setattr(file_event_service._rate, "allow", lambda kind: True)
+    notified = []
+    playbooks = []
+
+    async def fake_notify(db, alert):
+        notified.append(alert.id)
+
+    async def fake_playbooks(db, alert, *args, **kwargs):
+        playbooks.append(alert.id)
+        return 0
+
+    monkeypatch.setattr(telegram_notifier, "notify_alert", fake_notify)
+    monkeypatch.setattr(playbook_engine, "check_and_execute_playbooks", fake_playbooks)
+
+    fail_state = {"fail": True}
+
+    def fail_once_factory():
+        if fail_state["fail"]:
+            fail_state["fail"] = False
+            return _FailOnceConsumerContext(real_session_factory)
+        return real_session_factory()
+
+    monkeypatch.setattr(rcmod, "AsyncSessionLocal", fail_once_factory)
+    consumer = rcmod.RedisConsumer.__new__(rcmod.RedisConsumer)
+    consumer._engine = rcmod.HeuristicEngine()
+    app_redis_client = redis.from_url(get_redis_url(), decode_responses=True)
+    consumer._client = app_redis_client
+    bus_queue = alert_bus.subscribe()
+    try:
+        assert await consumer._process_raw(raw) is False
+        assert _drain(bus_queue) == []
+        assert notified == []
+        assert playbooks == []
+        assert await _consumer_counts(agent_id) == ([], [])
+        assert not await app_redis_client.exists(f"dedup:{agent_id}:{event_key}")
+
+        assert await consumer._process_raw(raw) is True
+        alert_rows, siem_rows = await _consumer_counts(agent_id)
+        assert len(alert_rows) == 1
+        assert len(siem_rows) == 1
+        alert_id, event_type, description, evidence = alert_rows[0]
+        assert event_type == "fim_file_change"
+        assert path in description
+        assert evidence["explanation"]["version"]
+        assert siem_rows[0] == (expected_siem_id, 1001, "agent_file")
+        assert notified == [alert_id]
+        assert playbooks == [alert_id]
+        messages = _drain(bus_queue)
+        assert [m["id"] for m in messages] == [alert_id]
+
+        # Re-delivery after a successful commit (e.g. crash before LREM).
+        assert await consumer._process_raw(raw) is True
+        assert await _consumer_counts(agent_id) == (alert_rows, siem_rows)
+        assert notified == [alert_id]
+        assert playbooks == [alert_id]
+        assert _drain(bus_queue) == []
+        assert await app_redis_client.ttl(f"dedup:{agent_id}:{event_key}") > 0
+    finally:
+        alert_bus.unsubscribe(bus_queue)
+        await app_redis_client.aclose()
+        await _cleanup_committed_agent(agent_id, [event_key])
+
+
+async def test_redis_consumer_post_commit_bookkeeping_error_keeps_dedup_claim(
+    monkeypatch,
+):
+    agent_id = await _make_committed_agent()
+    event_id = f"fim-{uuid.uuid4().hex}"
+    path = rf"C:\Temp\bookkeeping-{uuid.uuid4().hex}.txt"
+    raw = json.dumps({
+        "agentId": str(agent_id),
+        "eventId": event_id,
+        "eventType": "FILE_MODIFIED",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "hostname": "consumer-e2e-host",
+        "processName": "fim-test.exe",
+        "commandLine": f"[FIM] created: {path}",
+    })
+
+    class _DepthFailureClient:
+        async def llen(self, *args, **kwargs):
+            raise RuntimeError("redis unavailable after commit")
+
+    monkeypatch.setattr(file_event_service._rate, "allow", lambda kind: True)
+    monkeypatch.setattr(playbook_engine, "check_and_execute_playbooks", _noop_playbooks)
+
+    async def fake_notify(db, alert):
+        return None
+
+    monkeypatch.setattr(telegram_notifier, "notify_alert", fake_notify)
+    consumer = rcmod.RedisConsumer.__new__(rcmod.RedisConsumer)
+    consumer._engine = rcmod.HeuristicEngine()
+    consumer._client = _DepthFailureClient()
+    app_redis_client = redis.from_url(get_redis_url(), decode_responses=True)
+    bus_queue = alert_bus.subscribe()
+    try:
+        assert await consumer._process_raw(raw) is True
+        alert_rows, siem_rows = await _consumer_counts(agent_id)
+        assert len(alert_rows) == 1
+        assert len(siem_rows) == 1
+        assert await app_redis_client.exists(f"dedup:{agent_id}:{event_id}") == 1
+        assert await consumer._process_raw(raw) is True
+        assert await _consumer_counts(agent_id) == (alert_rows, siem_rows)
+        assert _drain(bus_queue) != []
+        assert _drain(bus_queue) == []
+    finally:
+        alert_bus.unsubscribe(bus_queue)
+        await app_redis_client.aclose()
+        await _cleanup_committed_agent(agent_id, [event_id])
+
+
+async def test_file_event_rate_slot_released_after_rollback_and_retry(
+    db_session, test_agent, monkeypatch,
+):
+    agent_uuid = test_agent.agent_id
+    path = rf"C:\Temp\rate-{uuid.uuid4().hex}.txt"
+    data = {
+        "agent_id": str(agent_uuid),
+        "event_id": f"fim-rate-{uuid.uuid4().hex}",
+        "event_type": "FILE_MODIFIED",
+        "timestamp": datetime.now(timezone.utc),
+        "hostname": "finalization-host",
+        "process_name": "fim-test.exe",
+        "command_line": f"[FIM] created: {path}",
+    }
+    monkeypatch.setattr(file_event_service, "FIM_ALERTS_PER_MINUTE", 1)
+    monkeypatch.setattr(file_event_service, "_rate", file_event_service._RateWindow())
+    monkeypatch.setattr(playbook_engine, "check_and_execute_playbooks", _noop_playbooks)
+
+    async def fake_notify(db, alert):
+        return None
+
+    monkeypatch.setattr(telegram_notifier, "notify_alert", fake_notify)
+    with pytest.raises(RuntimeError):
+        await telemetry_service.process_telemetry(
+            _FailNextCommit(db_session), agent_uuid, data, agent=test_agent,
+        )
+    assert file_event_service._rate.counts["fim"] == 0
+    await db_session.rollback()
+    await telemetry_service.process_telemetry(
+        db_session, agent_uuid, data, agent=test_agent,
+    )
+    alerts = (await db_session.execute(
+        select(Alert).where(Alert.agent_id == agent_uuid)
+    )).scalars().all()
+    assert len([a for a in alerts if path in (a.description or "")]) == 1
+    await db_session.rollback()
+
+
+async def test_sentinelx_flow_cooldown_released_on_rollback(
+    db_session, test_agent, app_redis, monkeypatch,
+):
+    from app.database.models import IPReputation
+    from app.services import sentinelx
+
+    agent_uuid = test_agent.agent_id
+    ip = f"45.33.32.{uuid.uuid4().int % 200 + 1}"
+    db_session.add(IPReputation(
+        ip_address=ip, label="malicious", confidence=90, source="itest", details={},
+    ))
+    await db_session.flush()
+    flow = {
+        "flow_id": f"sx-rollback-{uuid.uuid4().hex}",
+        "src_ip": "10.0.0.9",
+        "src_port": 51111,
+        "dst_ip": ip,
+        "dst_port": 443,
+        "flow_proto": "tcp",
+        "direction": "outbound",
+        "owner_process": "curl",
+        "timestamp": datetime.now(timezone.utc),
+    }
+    pattern = f"sentinelx:cd:flow:*{agent_uuid}*"
+    rollback_callbacks = []
+    try:
+        created = await sentinelx.observe_flow(
+            db_session, agent_uuid, flow,
+            rollback_callbacks=rollback_callbacks,
+        )
+        assert created
+        assert rollback_callbacks
+        keys = [key async for key in app_redis.scan_iter(match=pattern)]
+        assert keys, "the SentinelX flow alert claim must be visible before rollback"
+        await db_session.rollback()
+        await run_callbacks(rollback_callbacks)
+        assert [key async for key in app_redis.scan_iter(match=pattern)] == []
+    finally:
+        keys = [key async for key in app_redis.scan_iter(match=pattern)]
+        if keys:
+            await app_redis.delete(*keys)
+        await db_session.rollback()
+
+
+async def test_flow_detection_cooldown_released_on_rollback(
+    db_session, test_agent, app_redis,
+):
+    from app.services import flow_detections
+
+    agent_uuid = test_agent.agent_id
+    data = {
+        "event_type": "NETWORK_FLOW",
+        "timestamp": datetime.now(timezone.utc),
+        "flow_id": f"fd-rollback-{uuid.uuid4().hex}",
+        "src_ip": "10.2.2.5",
+        "src_port": 51234,
+        "dst_ip": "45.33.32.200",
+        "dst_port": 4444,
+        "flow_proto": "tcp",
+        "direction": "outbound",
+        "owner_process": "curl",
+        "flow_sensor": "af_packet",
+    }
+    pattern = f"sentinelx:cd:flowdet:*{agent_uuid}*"
+    rollback_callbacks = []
+    try:
+        alerts = await flow_detections.evaluate_flow(
+            db_session, agent_uuid, data,
+            rollback_callbacks=rollback_callbacks,
+        )
+        assert alerts
+        assert rollback_callbacks
+        keys = [key async for key in app_redis.scan_iter(match=pattern)]
+        assert keys, "the flow detection cooldown must be visible before rollback"
+        await db_session.rollback()
+        await run_callbacks(rollback_callbacks)
+        assert [key async for key in app_redis.scan_iter(match=pattern)] == []
+        retry_callbacks = []
+        retry = await flow_detections.evaluate_flow(
+            db_session, agent_uuid, data,
+            rollback_callbacks=retry_callbacks,
+        )
+        assert retry, "retry after rollback must recreate the flow alert"
+    finally:
+        keys = [key async for key in app_redis.scan_iter(match=pattern)]
+        if keys:
+            await app_redis.delete(*keys)
+        await db_session.rollback()

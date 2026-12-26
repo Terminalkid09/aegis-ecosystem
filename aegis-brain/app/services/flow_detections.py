@@ -147,7 +147,10 @@ def _indicator(event: UnifiedEvent) -> str:
     return f"{event.dst_ip or '-'}:{event.dst_port if event.dst_port is not None else '-'}"
 
 
-async def evaluate_flow(db: AsyncSession, agent_id: Any, data: Dict[str, Any]) -> List[Alert]:
+async def evaluate_flow(
+    db: AsyncSession, agent_id: Any, data: Dict[str, Any],
+    rollback_callbacks=None,
+) -> List[Alert]:
     """Run Sigma + correlation detections for one NETWORK_FLOW (best effort)."""
     skip_reason = flow_detection_skip_reason(data)
     if skip_reason:
@@ -183,6 +186,11 @@ async def evaluate_flow(db: AsyncSession, agent_id: Any, data: Dict[str, Any]) -
         cooldown = f"flowdet:sigma:{match.rule_id}:{agent_uuid}:{indicator}"
         if not await sentinelx._claim_cooldown(cooldown, 900):
             continue
+        if rollback_callbacks is not None:
+            async def _release_sigma_cooldown(key=cooldown):
+                await sentinelx._release_cooldown(key)
+
+            rollback_callbacks.append(_release_sigma_cooldown)
         technique = match.mitre_techniques[0] if match.mitre_techniques else None
         tactic = tactic_from_tags(match.tags)
         confidence = "low" if severity == SEV_INFO else "medium"
@@ -237,6 +245,11 @@ async def evaluate_flow(db: AsyncSession, agent_id: Any, data: Dict[str, Any]) -
         key = f"flowdet:corr:{match.rule_id}:{agent_uuid}:{match.group_key}"
         if not await sentinelx._claim_cooldown(key, 900):
             continue
+        if rollback_callbacks is not None:
+            async def _release_corr_cooldown(cd_key=key):
+                await sentinelx._release_cooldown(cd_key)
+
+            rollback_callbacks.append(_release_corr_cooldown)
         technique = match.mitre[0] if match.mitre else None
         tactic = tactic_from_tags(match.tags)
         flow_evidence = _flow_evidence(data, agent_uuid)

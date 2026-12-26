@@ -54,6 +54,18 @@ class _RateWindow:
         self.counts[kind] = self.counts.get(kind, 0) + 1
         return True
 
+    def release(self, kind: str) -> None:
+        """Return a slot claimed by an alert whose transaction rolled back.
+
+        The rate window is in-process state, so a failed DB commit must not
+        consume budget: otherwise the retry of the same FIM/YARA event can be
+        rate-limited and lose its alert even though no alert was committed.
+        """
+        if self.window_start is None or time.time() - self.window_start >= 60:
+            return
+        if self.counts.get(kind, 0) > 0:
+            self.counts[kind] -= 1
+
 
 _rate = _RateWindow()
 
@@ -68,7 +80,9 @@ def classify_fim_mitre(path: str) -> tuple[str, str, str]:
     return "Impact", "T1565.001", "Stored Data Manipulation"
 
 
-async def handle_file_event(db, event: EventSchema) -> list[Alert]:
+async def handle_file_event(
+    db, event: EventSchema, rollback_callbacks=None,
+) -> list[Alert]:
     """Alert MITRE statico + evento normalizzato nel SIEM store.
 
     Chiamato da telemetry_service (pipeline `report` agenti) e da
@@ -145,6 +159,11 @@ async def handle_file_event(db, event: EventSchema) -> list[Alert]:
         db.add(alert)
         await db.flush()  # PK disponibile per finalizzazione post-commit
         created.append(alert)
+        if rollback_callbacks is not None:
+            async def _release_rate_slot(slot=kind):
+                _rate.release(slot)
+
+            rollback_callbacks.append(_release_rate_slot)
 
     # Evento nel SIEM store (ricercabile in Log Search, OCSF File Activity).
     # Sempre, anche se l'alert è stato rate-limitato.
@@ -153,9 +172,9 @@ async def handle_file_event(db, event: EventSchema) -> list[Alert]:
             time=event.timestamp,
             source=f"agent:{event.agent_id}",
             source_type="agent_file",
-            event_id=event.event_id or uuid.uuid5(
+            event_id=event.event_id or str(uuid.uuid5(
                 uuid.NAMESPACE_DNS, f"{event.agent_id}:{event.timestamp}:{path}"
-            ),
+            )),
             ocsf_class_uid=1001,
             severity="NOTICE" if kind == "fim" else SEV_HIGH,
             hostname=event.hostname,
