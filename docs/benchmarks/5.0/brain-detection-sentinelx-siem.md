@@ -744,7 +744,141 @@ additivi spetta al lavoro Frontend successivo; payload e comportamento attesi:
 
 Nessun corpus operativo etichettato/autorizzato: FP, precision e recall
 restano `BLOCKED`. Non sono disponibili host reali isolati/autorizzati per
-apply/rollback remediation, credenziali o quota provider OSINT, `yara-python`
-e `dnsmasq`: quei gate restano `BLOCKED`/skipped. Non sono stati eseguiti
-browser/UI, soak, scala multi-worker o misure end-to-end di throughput e
-consumo. Aegis e Brain non sono dichiarati GA.
+apply/rollback remediation, credenziali o quota provider OSINT: quei gate
+restano `BLOCKED`. Nell'ambiente globale Python 3.15 di questo giro
+`yara-python` e `dnsmasq` erano assenti (test skipped, non PASS); la verifica
+in ambienti supportati e' riportata nella sez. 12 e vale solo per quegli
+ambienti. Non sono stati eseguiti browser/UI, soak, scala multi-worker o
+misure end-to-end di throughput e consumo. Aegis e Brain non sono dichiarati
+GA.
+
+## 12. Consumer campi additivi, spiegazione SentinelX, finalizzazione alert e verifica YARA/dnsmasq in ambienti supportati (2026-12-26)
+
+Commit locali non pushati sul branch `feat/brain` (base `a1e2390`):
+`e486f1a` (spiegazione SentinelX e bus payload additivo), `26a82a3`
+(finalizzazione alert da correlazione/telemetria/coda), `16ff090` (export
+OCSF additivo).
+
+### 12.1 Modifiche implementate
+
+1. **Spiegazione verdetto SentinelX** (`app/services/alert_explanation.py`,
+   `app/services/sentinelx.py`): `build_sentinelx_explanation` produce facts
+   per indicatore/tipo/regola/verdetto/confidence/degraded/coverage/conflicts/
+   freshness/contesto/proposta, inferences per verdetto/coverage/conflitto/
+   proposta, unknowns per copertura provider, approvazione proposta,
+   osservazione host e payload raw, rationales separati per severita' e
+   confidence, contributor `rule`. `_create_verdict_alert` la salva in
+   `evidence["explanation"]` in modo fail-soft; vale sia per l'enrichment
+   degli alert sia per `observe_flow`.
+2. **Payload bus realtime additivo** (`app/services/alert_bus.py`):
+   `publish_alert` include `process_path`, `is_resolved`, `mitre_tactic_id`,
+   `mitre_tactic_name`, `mitre_technique_id`, `mitre_technique_name` ed
+   `evidence` solo se JSON-serializzabile, conservando i campi legacy. Lo usa
+   `_finalize_created_alerts` e `alert_enrichment.enrich_alert` dopo il commit
+   degli alert SentinelX.
+3. **Finalizzazione alert nuovi** (`app/rules/correlation_engine.py`,
+   `app/services/telemetry_service.py`, `app/services/redis_consumer.py`):
+   `analyze` e i tre detector restituiscono `List[Alert]` (fail-open `[]`).
+   Il percorso HTTP colleziona gli alert di correlazione
+   `PROCESS_CREATED`/`SYSLOG_NETWORK`, il ramo beacon `CONNECTION_ESTABLISHED`
+   (con finalize prima del return), gli alert UEBA e `observe_flow`; il
+   consumer Redis colleziona alert statici, UEBA, anomalie, network flow,
+   SentinelX, flow detections e correlazione e chiama la finalizzazione dopo
+   il commit. Gli eventi file restano sul percorso `file_event_service`
+   esistente per evitare un doppio invio Telegram.
+4. **OCSF additivo** (`app/services/ocsf.py`): `alert_to_ocsf` copia in
+   `unmapped.aegis` `evidence["explanation"]` (oggetto) e
+   `evidence["source_event_ids"]` (lista non vuota) quando presenti; gli
+   alert legacy senza questi campi restano invariati. Lo schema descrive la
+   mappatura additiva.
+5. **Ispezione consumer Frontend (sola lettura, nessuna modifica)**:
+   `AlertsTable.tsx` (`buildEvidenceRows` legge solo campi noti e ignora
+   `explanation`, `source_event_ids` e chiavi `correlation.*`),
+   `SentinelX.tsx` (usa `evidence.proposed_rule_id`/`proposed_state`, non
+   `explanation`) e `useAlertNotifications.ts` (usa solo `type`, `id`,
+   `severity`, `process_name`, `description` e invalida le query): i campi
+   additivi non rompono i consumer attuali. Non e' stato eseguito un browser
+   (Chrome assente) e lo stack live non e' stato usato come prova.
+6. **Verifica nativa YARA e dnsmasq**: eseguita in ambienti supportati, non
+   nel Python globale 3.15. Dettagli e raw in sez. 12.2.
+
+### 12.2 Test effettivi (Python 3.13 venv YARA / Python 3.12 WSL; pytest 9.2.0)
+
+Ambiente: Windows 11, Git Bash; Postgres disposable `127.0.0.1:25435`
+(`aegis_test`) e Redis disposable `127.0.0.1:26382` (db 0/15) in WSL Ubuntu;
+`AEGIS_ENROLL_TOKEN_FILE` rimosso e `REQUIRE_INTEGRATION=1`. Raw:
+`docs/benchmarks/5.0/raw/brain-alert-consumer-2026-12-26.txt`,
+`brain-yara-native-2026-12-26.txt`, `brain-dnsmasq-yara-2026-12-26.txt`.
+
+| Comando / file | Exit code | Esito |
+|---|---|---|
+| `pytest tests/test_alert_explanation.py tests/test_alert_bus.py tests/test_ocsf.py tests/test_correlation_alerts_quality.py tests/test_sentinelx.py tests/integration/test_alert_explanation_compat.py tests/integration/test_correlation_engine_e2e.py tests/test_event_pipeline.py -q -p no:cacheprovider --no-cov -rs` | 0 | **64 passed, 1 warning** (nessuno skipped) |
+| Python 3.13.14 + `yara-python 4.5.4` (Windows): `pytest tests/test_fim_yara.py tests/test_yara_feed.py -q -p no:cacheprovider --no-cov -rs` | 0 | **17 passed, 0 skipped** |
+| WSL Ubuntu, Python 3.12.3, `dnsmasq 2.91`, `yara-python 4.5.4`: `pytest tests/test_fim_yara.py tests/test_yara_feed.py tests/test_policy_dnsmasq.py tests/test_policy_api.py::test_dns_sinkhole_rule_applies_and_rolls_back_via_api tests/test_policy_validation.py::test_state_machine_and_audit_transitions -q -p no:cacheprovider --no-cov -rs` | 0 | **21 passed, 0 skipped** |
+| `ruff check` sui 15 file modificati/aggiunti | 0 | `All checks passed!` |
+| `git diff --check` | 0 | nessun errore |
+| `bash scripts/ws_check.sh d` | 0 | `docs-links ok` (1 ok, 0 failed, 0 skipped) |
+
+Copertura aggiunta: `test_alert_explanation.py` (spiegazione SentinelX con
+coverage degradata, conflitti, proposta, unknowns e rationales separati),
+`test_alert_bus.py` (payload additivo con explanation/source_event_ids/MITRE,
+fallback senza evidence JSON), `test_sentinelx.py` (explanation persistita
+con proposta draft), `test_correlation_alerts_quality.py` (`analyze` restituisce
+gli alert creati), integrazione `test_correlation_engine_e2e.py` (beacon HTTP
+pubblica sul bus l'alert con explanation) e
+`test_alert_explanation_compat.py` (consumer Redis legacy finalizza e
+pubblica l'alert statico con explanation), `test_ocsf.py` (campi additivi e
+retrocompatibilita'). La suite completa globale, la suite OSINT completa e i
+test di queue/DLQ/incident/cases gia' verificati non sono stati ripetuti in
+questo giro; `test_sentinelx_osint_provenance.py` eseguito senza DB ha dato
+12 passed e 3 skipped per `Database not available` (skipped non contati come
+PASS).
+
+### 12.3 Esito per gate
+
+| Gate | Esito | Motivo |
+|---|---|---|
+| Campi additivi consumabili (WS bus + export OCSF) | **PASS** (codice/test) | Payload bus e campi `unmapped.aegis` verificati su test unitari/integrati; consumer legacy tolleranti |
+| Spiegazione SentinelX | **PASS** (codice/test) / **BLOCKED** (OSINT reale) | Facts/inferences/unknowns/rationales verificati; provider reali senza credenziali/quota |
+| Finalizzazione alert correlazione/telemetria/coda | **PASS** (codice/test DB/Redis disposable) | Collect e finalize post-commit verificati; bus E2E beacon e consumer Redis |
+| YARA nativo | **PASS** (ambienti supportati) | 17 passed su Windows Python 3.13 e 21 passed in WSL con `yara-python`; 0 skipped |
+| dnsmasq reale | **PASS** (ambiente supportato WSL) | Regole sinkhole e rollback testati con `dnsmasq 2.91` reale; 0 skipped |
+| Validazione browser/UI campi additivi | **BLOCKED** (non avviata) | Chrome/browser assente e Frontend fuori ownership; solo ispezione statica; stack live non usato come prova |
+| OSINT provider reali | **BLOCKED** | Credenziali/quota provider assenti; nessun verdetto reale dichiarato |
+| Remediation runtime apply/rollback | **BLOCKED** | Nessun host Windows/Linux isolato autorizzato; nessun mock usato come host |
+| FP/precision/recall | **BLOCKED** | Corpus operativo etichettato/autorizzato assente; nessun ground truth inventato |
+| Prestazioni end-to-end, soak, scala multi-worker, suite completa | **NOT STARTED** | Non misurati/rieseguiti in questo giro; nessun claim di throughput o consumo |
+
+### 12.4 Handoff Frontend
+
+Nessuna modifica UI in questo turno; la validazione browser resta al lavoro
+Frontend successivo. Payload additivo disponibile:
+
+- WebSocket `/api/v1/ws/alerts`: oltre a `type`, `id`, `severity`,
+  `event_type`, `process_name`, `description`, `agent_id`, `timestamp` sono
+  ora presenti `process_path`, `is_resolved`, `mitre_tactic_id`,
+  `mitre_tactic_name`, `mitre_technique_id`, `mitre_technique_name` e
+  `evidence` (oggetto JSON, `null` se non serializzabile). Gli alert di
+  correlazione, statici, UEBA e SentinelX possono portare
+  `evidence.explanation`; i consumer devono accettare payload legacy e campi
+  mancanti.
+- REST lista/dettaglio alert: invariati nell'uso; il dettaglio continua a
+  esporre `evidence.explanation` (inclusa la nuova spiegazione SentinelX con
+  `facts` su regola/verdetto/coverage/conflicts/proposta e `unknowns` su
+  approvazione/copertura) e `mitre_*`.
+- Export OCSF: `unmapped.aegis.explanation` e
+  `unmapped.aegis.source_event_ids` opzionali; gli export preesistenti senza
+  questi campi restano validi.
+- `AlertsTable.tsx::buildEvidenceRows` puo' aggiungere una sezione che mostra
+  `explanation.facts`, `inferences`, `unknowns`, `severity.rationale` e
+  `confidence.rationale`; `SentinelX.tsx` puo' mostrare coverage/conflicts e
+  stato proposta dalla stessa struttura. Non modificato in Brain.
+
+### 12.5 Limiti residui
+
+YARA e dnsmasq sono verificati solo negli ambienti supportati sopra (Python
+3.13/3.12 con dipendenze native); nell'ambiente globale Python 3.15 restano
+skipped e non sono dichiarati PASS globali. Restano `BLOCKED` provider OSINT
+reali, remediation runtime su host isolati e FP/precision/recall. Restano non
+avviati browser/UI, soak, scala multi-worker, misure end-to-end e suite
+completa. Brain e Aegis non sono dichiarati GA.
