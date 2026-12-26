@@ -272,6 +272,12 @@ def test_static_capability_summary_matches_declared_coverage():
     assert "compilation" in summary["skipped"]
     assert "execution" in summary["skipped"]
     assert summary["limits"]["max_source_bytes"] == static_triage.SOURCE_MAX_BYTES
+    assert summary["limits"]["max_source_seconds"] == static_triage.SOURCE_MAX_SECONDS
+    assert summary["engine"] == {
+        "name": "kraken-static",
+        "version": static_triage.ENGINE_VERSION,
+    }
+    assert summary["statuses"] == ["complete", "partial", "unsupported", "error"]
     assert summary["judgments"] == [
         "indicators_observed",
         "no_indicators_in_declared_checks",
@@ -320,7 +326,7 @@ def test_triage_never_executes_or_compiles_and_has_no_process_imports(tmp_path):
         for node in ast.walk(tree)
         if isinstance(node, ast.ImportFrom) and node.module
     }
-    assert imported <= {"__future__", "re", "bisect", "typing"}
+    assert imported <= {"__future__", "re", "bisect", "typing", "hashlib", "time"}
     for banned in ("subprocess", "os", "shutil", "ctypes", "tempfile"):
         assert banned not in imported
 
@@ -360,6 +366,282 @@ async def test_cpp_source_job_report_keeps_status_and_judgment(
         assert report["detonation"]["status"] in ("disabled", "not_requested")
         await db.delete(row)
         await db.commit()
+
+
+def test_calculator_report_exposes_engine_hash_limits_and_summary(tmp_path):
+    path = tmp_path / "calculator.cpp"
+    data = CALCULATOR_CPP.encode("utf-8")
+    path.write_bytes(data)
+
+    report = analyze_sample(str(path), "calculator.cpp")
+    triage = report["static_triage"]
+    expected_sha = hashlib.sha256(data).hexdigest()
+
+    assert report["sha256"] == expected_sha
+    assert triage["sha256"] == expected_sha
+    assert report["size"] == len(data)
+    assert triage["size"] == len(data)
+    assert triage["tool"]["version"] == settings.APP_VERSION
+    assert triage["engine"] == {
+        "name": "kraken-static",
+        "version": static_triage.ENGINE_VERSION,
+    }
+    assert report["engine"] == triage["engine"]
+    assert triage["status"] == "complete"
+    assert triage["error"] is None
+    limits = triage["coverage"]["limits"]
+    assert limits["max_source_seconds"] == static_triage.SOURCE_MAX_SECONDS
+    assert limits["max_string_literals_scanned"] == static_triage.MAX_LITERALS_SCANNED
+    summary = triage["summary"]
+    assert "format_detection" in summary["checks_run"]
+    assert "risky_api_scan" in summary["checks_run"]
+    assert "preprocessor_expansion" in summary["checks_skipped"]
+    assert "execution" in summary["checks_skipped"]
+    assert summary["findings_count"] == 0
+    assert summary["not_an_antivirus_verdict"] is True
+    assert "not an antivirus verdict" in summary["statement"].lower()
+    assert "not a benign verdict" in triage["verdict_reason"]
+    assert triage["provenance"]["engine"] == triage["engine"]
+    assert triage["provenance"]["method"] == "bounded_lexical_scan"
+    assert triage["provenance"]["observed"]
+    assert triage["provenance"]["inferred"]
+    assert report["analysis_status"] == "complete"
+
+
+def test_minimal_c_h_hpp_sources_are_complete_without_indicators(tmp_path):
+    fixtures = {
+        "minimal.c": ("int main(void) { return 0; }\n", "source_c"),
+        "minimal.h": (
+            "#ifndef MINIMAL_H\n#define MINIMAL_H\nint add(int a, int b);\n#endif\n",
+            "source_c_header",
+        ),
+        "minimal.hpp": (
+            "struct Point { int x; int y; };\n",
+            "source_cpp_header",
+        ),
+    }
+    for name, (source, expected_type) in fixtures.items():
+        path = tmp_path / name
+        path.write_text(source, encoding="utf-8")
+        report = analyze_sample(str(path), name)
+        triage = report["static_triage"]
+        assert triage["file_type"] == expected_type
+        assert triage["status"] == "complete"
+        assert triage["verdict"] == "no_indicators_in_declared_checks"
+        assert triage["findings"] == []
+        assert triage["structure"]["malformed"] == []
+        assert triage["error"] is None
+
+
+def test_raw_strings_comments_and_multiline_literals_are_masked_with_offsets(tmp_path):
+    source = (
+        "#include <string>\n"
+        "// system(\"fake\"); {\n"
+        "/* socket(connect( */\n"
+        "static const char *doc = R\"DOC(\n"
+        "system(\"not code\");\n"
+        "strcpy(buf, \"x\");\n"
+        "}{\n"
+        ")DOC\";\n"
+        "std::string q = \"balanced { brac\"\n"
+        "    \"es and // comment\";\n"
+        "int main() {\n"
+        "    return 0;\n"
+        "}\n"
+    )
+    path = tmp_path / "raw.cpp"
+    path.write_text(source, encoding="utf-8")
+    report = analyze_sample(str(path), "raw.cpp")
+    triage = report["static_triage"]
+
+    assert triage["status"] == "complete"
+    assert triage["verdict"] == "no_indicators_in_declared_checks"
+    assert triage["findings"] == []
+    assert triage["structure"]["malformed"] == []
+    assert triage["structure"]["includes"] == ["string"]
+    functions = {entry["name"]: entry for entry in triage["structure"]["functions"]}
+    assert "main" in functions
+
+    real = (
+        "int main() {\n"
+        "  const char *raw = R\"X(system(\"not code\"))X\";\n"
+        "  system(\"true positive\");\n"
+        "}\n"
+    )
+    real_path = tmp_path / "real.cpp"
+    real_path.write_text(real, encoding="utf-8")
+    triage = analyze_sample(str(real_path), "real.cpp")["static_triage"]
+    assert [item["rule"] for item in triage["findings"]] == ["command_exec"]
+    finding = triage["findings"][0]
+    assert finding["line"] == 3
+    assert finding["column"] == 3
+    assert finding["offset"] >= 0
+    assert finding["end_offset"] > finding["offset"]
+    assert finding["provenance"]["kind"] == "observed"
+    assert finding["provenance"]["method"] == "lexical_regex"
+    assert finding["provenance"]["column"] == 3
+
+
+def test_unterminated_literal_nul_and_utf16_are_partial_not_no_indicators(tmp_path):
+    broken = tmp_path / "unterminated.cpp"
+    broken.write_text('int main() { const char *s = "unfinished;\nreturn 0; }\n', encoding="utf-8")
+    triage = analyze_sample(str(broken), "unterminated.cpp")["static_triage"]
+    assert triage["status"] == "partial"
+    assert triage["verdict"] == "inconclusive"
+    assert any("unterminated string literal" in item for item in triage["structure"]["malformed"])
+    checks = {c["name"]: c["status"] for c in triage["coverage"]["checks"]}
+    assert checks["syntax_consistency"] == "limit"
+
+    nul = tmp_path / "nul.c"
+    nul.write_bytes(b"int main() {\x00 return 0; }\n")
+    triage = analyze_sample(str(nul), "nul.c")["static_triage"]
+    assert triage["status"] == "partial"
+    assert triage["verdict"] == "inconclusive"
+    assert any("null bytes" in item for item in triage["structure"]["malformed"])
+
+    utf16 = tmp_path / "utf16.cpp"
+    utf16.write_bytes("int main() { return 0; }\n".encode("utf-16"))
+    triage = analyze_sample(str(utf16), "utf16.cpp")["static_triage"]
+    assert triage["status"] == "partial"
+    assert triage["verdict"] == "inconclusive"
+    assert any("UTF-16" in item for item in triage["structure"]["malformed"])
+    assert triage["verdict"] != "no_indicators_in_declared_checks"
+
+
+def test_time_budget_is_declared_and_stops_as_partial(tmp_path, monkeypatch):
+    source = tmp_path / "budget.cpp"
+    source.write_text("int main() { system(\"id\"); return 0; }\n", encoding="utf-8")
+    values = [0.0, 5.0]
+    monkeypatch.setattr(
+        static_triage.time, "monotonic",
+        lambda: values.pop(0) if values else 10.0,
+    )
+    report = analyze_sample(str(source), "budget.cpp")
+    triage = report["static_triage"]
+    assert triage["status"] == "partial"
+    assert triage["verdict"] == "inconclusive"
+    assert "time budget" in triage["verdict_reason"]
+    checks = {c["name"]: c["status"] for c in triage["coverage"]["checks"]}
+    assert checks["time_budget"] == "limit"
+    assert "max_source_seconds" in triage["coverage"]["limits"]
+
+
+def test_unexpected_engine_error_is_structured_and_never_no_indicators(tmp_path, monkeypatch):
+    source = tmp_path / "error.cpp"
+    source.write_text("int main() { return 0; }\n", encoding="utf-8")
+
+    def explode(*args, **kwargs):
+        raise RuntimeError("parser exploded")
+
+    monkeypatch.setattr(static_triage, "_triage_source", explode)
+    report = analyze_sample(str(source), "error.cpp")
+    triage = report["static_triage"]
+
+    assert report["analysis_status"] == "error"
+    assert report["verdict"] == "inconclusive"
+    assert report["verdict"] != "no_indicators_in_declared_checks"
+    assert "parser exploded" in report["error"]
+    assert triage["status"] == "error"
+    assert triage["verdict"] == "inconclusive"
+    assert triage["error"] == "RuntimeError: parser exploded"
+    checks = {c["name"]: c["status"] for c in triage["coverage"]["checks"]}
+    assert checks["static_engine"] == "limit"
+    assert "not treat as benign" in triage["next_step"]
+    assert report["sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
+
+
+@pytest.mark.asyncio
+async def test_engine_error_job_is_failed_with_structured_report_preserved(
+    tmp_path, monkeypatch, test_session_factory
+):
+    monkeypatch.setattr(settings, "FILE_ANALYSIS_STORAGE_DIR", str(tmp_path))
+    source = tmp_path / "error-job.cpp"
+    source.write_text("int main() { return 0; }\n", encoding="utf-8")
+    job_id = "k4-error-job"
+    async with test_session_factory() as db:
+        await db.execute(delete(AnalysisJob).where(AnalysisJob.job_id == job_id))
+        db.add(AnalysisJob(
+            job_id=job_id, sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+            filename="error-job.cpp", size=source.stat().st_size,
+            storage_path=str(source), status="queued",
+            report={"requested_engines": ["kraken"]},
+        ))
+        await db.commit()
+
+    def explode(*args, **kwargs):
+        raise RuntimeError("parser exploded")
+
+    monkeypatch.setattr(static_triage, "_triage_source", explode)
+    assert await run_analysis_job(job_id, test_session_factory) is True
+    async with test_session_factory() as db:
+        row = (await db.execute(
+            select(AnalysisJob).where(AnalysisJob.job_id == job_id)
+        )).scalars().first()
+        assert row.status == "failed"
+        assert "parser exploded" in row.error
+        assert row.report["analysis_status"] == "error"
+        assert row.report["verdict"] == "inconclusive"
+        assert row.report["requested_engines"] == ["kraken"]
+        assert row.report["static_triage"]["status"] == "error"
+        assert row.report["verdict"] != "no_indicators_in_declared_checks"
+        assert row.report["detonation"]["status"] == "not_run"
+
+
+def test_full_sample_sha256_when_static_prefix_is_bounded(tmp_path, monkeypatch):
+    payload = (
+        b"int main() { system(\"id\"); return 0; }\n"
+        + b"// filler line\n" * 100
+    )
+    path = tmp_path / "large.cpp"
+    path.write_bytes(payload)
+    monkeypatch.setattr(settings, "FILE_ANALYSIS_MAX_BYTES", 96)
+    monkeypatch.setattr(static_triage, "SOURCE_MAX_BYTES", 64)
+
+    report = analyze_sample(str(path), "large.cpp")
+    triage = report["static_triage"]
+    expected_sha = hashlib.sha256(payload).hexdigest()
+    assert report["sha256"] == expected_sha
+    assert report["size"] == len(payload)
+    assert triage["sha256"] == expected_sha
+    assert triage["size"] == len(payload)
+    assert triage["status"] == "partial"
+    assert triage["structure"]["truncated"] is True
+    checks = {c["name"]: c["status"] for c in triage["coverage"]["checks"]}
+    assert checks["c_structure_scan"] == "limit"
+    assert triage["coverage"]["limits"]["max_source_bytes"] == 64
+
+
+def test_network_literal_references_keep_line_and_column_provenance(tmp_path):
+    source = (
+        "#include <cstdlib>\n"
+        "int main() {\n"
+        "    const char *url = \"https://c2.example.net/a\";\n"
+        "    const char *ip = \"203.0.113.77\";\n"
+        "    system(\"id\");\n"
+        "    return 0;\n"
+        "}\n"
+    )
+    path = tmp_path / "refs.c"
+    path.write_bytes(source.encode("utf-8"))
+    triage = analyze_sample(str(path), "refs.c")["static_triage"]
+
+    assert triage["status"] == "complete"
+    assert triage["verdict"] == "indicators_observed"
+    assert "c2.example.net" in triage["network_literals"]["domains"]
+    assert "203.0.113.77" in triage["network_literals"]["ips"]
+    assert "https://c2.example.net/a" in triage["network_literals"]["urls"]
+    refs = triage["network_literal_references"]
+    url_ref = next(item for item in refs if item["type"] == "url")
+    assert url_ref["line"] == 3
+    assert url_ref["column"] > 0
+    assert url_ref["offset"] == source.index("https://c2.example.net/a")
+    assert url_ref["provenance"] == "string_literal"
+    ip_ref = next(item for item in refs if item["type"] == "ip")
+    assert ip_ref["line"] == 4
+    command = next(item for item in triage["findings"] if item["rule"] == "command_exec")
+    assert command["line"] == 5
+    assert command["column"] == 5
+    assert command["provenance"]["line"] == 5
 
 
 def test_analysis_ui_renders_triage_fields():

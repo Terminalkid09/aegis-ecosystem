@@ -166,15 +166,86 @@ def _candidate_sigma(sha: str, filename: str, indicators: Dict[str, list[str]]) 
     return "\n".join(lines) + "\n"
 
 
+def _error_analysis_report(
+    filename: str,
+    sha256: str,
+    size: int,
+    message: str,
+    *,
+    requested: Optional[list[str]] = None,
+) -> Dict[str, Any]:
+    """Structured report for an analysis failure; never a no-indicator result."""
+    text = str(message or "analysis failed")[:500]
+    triage = static_triage.make_error_report(
+        text, filename=filename, file_type="binary", sha256=sha256 or "", size=int(size or 0)
+    )
+    triage["tool"] = {"name": static_triage.TOOL_NAME, "version": settings.APP_VERSION}
+    report: Dict[str, Any] = {
+        "filename": (filename or "")[:255],
+        "sha256": sha256 or "",
+        "size": int(size or 0),
+        "file_type": triage.get("file_type", "binary"),
+        "analysis_status": "error",
+        "verdict": "inconclusive",
+        "verdict_reason": triage["verdict_reason"],
+        "confidence": "low",
+        "confidence_reason": triage["confidence_reason"],
+        "static_triage": triage,
+        "coverage": triage["coverage"],
+        "zip_entries": [],
+        "iocs": {"ips": [], "domains": [], "urls": [], "sha256": [], "emails": []},
+        "process_tree": [],
+        "dns_history": [],
+        "candidate_sigma": "",
+        "provenance": "static-only; static triage error; no execution, network or sandbox detonation",
+        "limitations": [f"static triage error: {text}", _STATIC_LIMITATION],
+        "analyzed_at": datetime.now(timezone.utc).isoformat(),
+        "error": text,
+        "engine": triage["engine"],
+        "detonation": {"status": "not_run"},
+    }
+    if requested is not None:
+        report["requested_engines"] = requested
+    return report
+
+
 def analyze_sample(path: str, filename: str) -> Dict[str, Any]:
     """Pure, bounded static analysis. Never executes the sample."""
     st = os.stat(path)
+    max_prefix = settings.FILE_ANALYSIS_MAX_BYTES + 1
+    digest = hashlib.sha256()
+    chunks: list[bytes] = []
+    kept = 0
+    # Hash the complete stored sample while retaining only the bounded prefix
+    # needed by the bounded static triage.  Hashing only the prefix would give
+    # a wrong SHA-256 for samples larger than FILE_ANALYSIS_MAX_BYTES.
     with open(path, "rb") as handle:
-        raw = handle.read(settings.FILE_ANALYSIS_MAX_BYTES + 1)
-    indicators = _indicators(raw)
-    sha = hashlib.sha256(raw).hexdigest()
-    triage = static_triage.triage_sample(raw, filename, indicators)
+        while True:
+            chunk = handle.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+            if kept < max_prefix:
+                part = chunk[: max_prefix - kept]
+                chunks.append(part)
+                kept += len(part)
+    raw = b"".join(chunks)
+    sha = digest.hexdigest()
+    try:
+        indicators = _indicators(raw)
+        triage = static_triage.triage_sample(
+            raw, filename, indicators, sha256=sha, size=st.st_size
+        )
+    except Exception as exc:
+        logger.exception("Static triage failed for %s", filename)
+        return _error_analysis_report(
+            filename, sha, st.st_size, f"{type(exc).__name__}: {exc}"
+        )
     triage["tool"] = {"name": static_triage.TOOL_NAME, "version": settings.APP_VERSION}
+    triage["engine"] = triage.get("engine") or {
+        "name": static_triage.TOOL_NAME,
+        "version": static_triage.ENGINE_VERSION,
+    }
     if str(triage.get("file_type", "")).startswith("source_"):
         # C/C++ identifiers such as ``calc.add`` are not domains: for source
         # files keep only domains extracted from string literals by the triage.
@@ -198,6 +269,7 @@ def analyze_sample(path: str, filename: str) -> Dict[str, Any]:
         "confidence": triage["confidence"],
         "confidence_reason": triage["confidence_reason"],
         "static_triage": triage,
+        "engine": triage.get("engine"),
         "coverage": triage["coverage"],
         "zip_entries": _zip_manifest(path),
         "iocs": indicators,
@@ -207,6 +279,7 @@ def analyze_sample(path: str, filename: str) -> Dict[str, Any]:
         "provenance": "static-only; no execution, network or sandbox detonation",
         "limitations": limitations,
         "analyzed_at": datetime.now(timezone.utc).isoformat(),
+        "error": triage.get("error"),
     }
 
 
@@ -385,8 +458,9 @@ async def _run_analysis_job_locked(
                         timeout=settings.FILE_ANALYSIS_TIMEOUT_S,
                     )
                     report["requested_engines"] = requested
+                    static_error = report.get("analysis_status") == "error"
                     aegis_ok = False
-                    if ENGINE_AEGIS in requested:
+                    if ENGINE_AEGIS in requested and not static_error:
                         try:
                             aegis_report = await scan_with_aegis(
                                 local_path, job.filename, report["sha256"]
@@ -406,7 +480,7 @@ async def _run_analysis_job_locked(
                                 "status": "failed",
                                 "reason": f"Aegis deep static failed: {type(exc).__name__}",
                             }
-                    if ENGINE_DETONATION in requested:
+                    if ENGINE_DETONATION in requested and not static_error:
                         if settings.DETONATION_ENABLED:
                             try:
                                 detonation = await detonate_sample(
@@ -425,22 +499,38 @@ async def _run_analysis_job_locked(
                                 report["limitations"] = [f"static-only: detonation failed: {exc}"]
                         else:
                             report["detonation"] = {"status": "disabled"}
+                    elif static_error:
+                        report["detonation"] = {"status": "not_run"}
                     elif legacy_engines and not settings.DETONATION_ENABLED:
                         report["detonation"] = {"status": "disabled"}
                     else:
                         report["detonation"] = {"status": "not_requested"}
                     if aegis_ok and (report.get("detonation") or {}).get("status") != "completed":
                         report["provenance"] = "static+aegis-static"
-                final_status = "completed"
-                final_error = None
+                if report.get("analysis_status") == "error":
+                    final_status = "failed"
+                    final_error = str(
+                        report.get("error")
+                        or (report.get("static_triage") or {}).get("error")
+                        or "static triage error"
+                    )[:500]
+                else:
+                    final_status = "completed"
+                    final_error = None
                 final_report = report
             except asyncio.TimeoutError:
                 final_status = "failed"
                 final_error = "analysis timeout"
+                final_report = _error_analysis_report(
+                    job.filename, job.sha256, job.size, final_error, requested=requested
+                )
             except Exception as exc:
                 logger.exception("File analysis failed for %s", job_id)
                 final_status = "failed"
                 final_error = str(exc)[:500]
+                final_report = _error_analysis_report(
+                    job.filename, job.sha256, job.size, final_error, requested=requested
+                )
             finished_at = datetime.now(timezone.utc)
             updated = await db.execute(
                 update(AnalysisJob)
