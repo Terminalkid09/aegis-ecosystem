@@ -426,3 +426,56 @@ async def test_aegis_and_detonation_provenance_are_combined(
     assert row.report["detonation"]["status"] == "completed"
     assert row.report["provenance"] == "static+aegis-static+detonation:cape"
     assert "cape.example" in row.report["iocs"]["domains"]
+
+
+@pytest.mark.asyncio
+async def test_kvm_ready_host_still_blocks_managed_vm_profiles_without_runtime(
+    client, admin_auth_headers, monkeypatch,
+):
+    """Host readiness must never unlock high-interaction or fall back to the native lab."""
+    from app.services import vm_preflight
+    from app.services.lab_runtime import ISOLATION
+
+    monkeypatch.setattr(vm_preflight.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(vm_preflight, "_kvm_present", lambda: True)
+    monkeypatch.setattr(vm_preflight, "_available_memory_bytes", lambda: 8 * 1024 ** 3)
+    monkeypatch.setattr(vm_preflight, "_free_disk_bytes", lambda: 20 * 1024 ** 3)
+    monkeypatch.setattr(settings, "DETONATION_ENABLED", False)
+    monkeypatch.setattr(settings, "DETONATION_URL", "")
+    monkeypatch.setattr(settings, "CAPE_URL", "")
+
+    caps = await client.get("/api/v1/ops/analysis-capabilities", headers=admin_auth_headers)
+    assert caps.status_code == 200, caps.text
+    body = caps.json()
+    managed = body["managed_vm_profiles"]
+    assert managed["host_ready"] is True
+    assert managed["runtime_implemented"] is False
+    assert managed["fallback"].startswith("none:")
+    assert "native lab is an in-process simulation" in managed["fallback"]
+    assert set(managed["profiles"]) == {"high_interaction", "dynamic_analysis"}
+    for profile_name, profile in managed["profiles"].items():
+        assert profile["status"] == "not available", profile_name
+        assert "not implemented" in profile["reason"]
+    engines = {row["id"]: row for row in body["engines"]}
+    assert engines["detonation"]["available"] is False
+    assert engines["detonation"]["managed_vm_status"] == "not available"
+    assert "No fallback to the native lab or static mode is used" in engines["detonation"]["reason"]
+    assert ISOLATION["guest_isolation"] is False
+
+    # Requesting the dynamic engine without an explicit external provider must
+    # be rejected instead of silently running in-process lab or static analysis.
+    rejected = await client.post(
+        "/api/v1/ops/analysis-jobs",
+        files={"file": ("a.txt", b"not executed", "text/plain")},
+        data={"engines": "kraken,detonation"},
+        headers=admin_auth_headers,
+    )
+    assert rejected.status_code == 400, rejected.text
+    assert "not configured" in rejected.json()["detail"]
+
+    status = await client.get("/api/v1/lab/status", headers=admin_auth_headers)
+    assert status.status_code == 200
+    lab_status = status.json()
+    assert lab_status["isolation"]["guest_isolation"] is False
+    assert lab_status["isolation"]["process_isolation"] is False
+    assert "Not a substitute for a VM-backed high-interaction sandbox" in lab_status["warning"]
