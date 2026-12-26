@@ -65,18 +65,28 @@ to_tar_path() {
 }
 
 # Verify the sidecar from the archive directory. New sidecars store only the
-# archive basename (portable across hosts); fall back to the legacy absolute
-# path format when the archive is still at the recorded location.
+# archive basename (portable across hosts) and are checked in the archive
+# directory with no fallback, so a bad hash or missing file fails closed. Only
+# sidecars that reference another path use the legacy absolute-path check.
 verify_checksum() {
     local file="$1"
-    local posix_file dir base
+    local posix_file dir base recorded_hash="" recorded_name=""
     posix_file=$(to_tar_path "$file")
     dir=$(dirname "$posix_file")
     base=$(basename "$posix_file")
-    if ( cd "$dir" && sha256sum -c "${base}.sha256" ); then
-        return 0
+    if [ ! -r "${posix_file}.sha256" ]; then
+        echo "Checksum file not found: ${posix_file}.sha256" >&2
+        return 1
     fi
-    sha256sum -c "${file}.sha256"
+    read -r recorded_hash recorded_name < "${posix_file}.sha256" || true
+    recorded_name="${recorded_name%$'\r'}"
+    recorded_name="${recorded_name#\*}"
+    recorded_name="${recorded_name#\\}"
+    if [ "$recorded_name" = "$base" ]; then
+        ( cd "$dir" && sha256sum -c "${base}.sha256" )
+    else
+        sha256sum -c "${file}.sha256"
+    fi
 }
 
 echo "=== Kraken Restore: $(date) ==="
