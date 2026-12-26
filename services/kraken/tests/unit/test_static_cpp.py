@@ -69,7 +69,8 @@ def test_benign_cpp_calculator_is_complete_with_explicit_coverage(tmp_path):
     # C++ member access (calc.add) must not be reported as an IOC domain.
     assert "calc.add" not in report["iocs"]["domains"]
     assert report["iocs"]["domains"] == []
-    assert triage["next_step"]
+    assert "do not treat as benign" in triage["next_step"]
+    assert "no further action required" not in triage["next_step"]
 
     checks = {c["name"]: c["status"] for c in triage["coverage"]["checks"]}
     assert checks["format_detection"] == "ran"
@@ -101,6 +102,15 @@ def test_benign_cpp_calculator_is_complete_with_explicit_coverage(tmp_path):
     assert report["sha256"] == hashlib.sha256(CALCULATOR_CPP.encode()).hexdigest()
 
 
+def test_text_without_indicators_warns_not_to_treat_as_benign(tmp_path):
+    path = tmp_path / "note.txt"
+    path.write_text("hello world", encoding="utf-8")
+    triage = analyze_sample(str(path), "note.txt")["static_triage"]
+    assert triage["verdict"] == "no_indicators_in_declared_checks"
+    assert "not a benign verdict" in triage["verdict_reason"]
+    assert "do not treat as benign" in triage["next_step"]
+
+
 def test_malformed_source_is_partial_and_inconclusive(tmp_path):
     path = tmp_path / "broken.cpp"
     path.write_text("int main() {\n  if (x) {\n    return 1;\n", encoding="utf-8")
@@ -113,7 +123,7 @@ def test_malformed_source_is_partial_and_inconclusive(tmp_path):
     assert triage["verdict"] == "inconclusive"
     assert "unbalanced braces" in triage["verdict_reason"]
     assert triage["confidence"] == "low"
-    assert triage["next_step"]
+    assert "do not treat as benign" in triage["next_step"]
     assert triage["structure"]["truncated"] is False
     assert any("unbalanced braces" in item for item in triage["structure"]["malformed"])
     checks = {c["name"]: c["status"] for c in triage["coverage"]["checks"]}

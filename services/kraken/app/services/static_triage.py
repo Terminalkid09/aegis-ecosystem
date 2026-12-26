@@ -322,7 +322,7 @@ def _triage_source(raw: bytes, filename: str, file_type: str) -> Dict[str, Any]:
     elif verdict == "indicators_observed":
         next_step = "review findings with line references; use Aegis deep static or an isolated detonator to confirm behaviour"
     else:
-        next_step = "no further action required for the declared static checks; dynamic confirmation requires Aegis deep static or an isolated detonator"
+        next_step = "no indicators in the declared static checks only; do not treat as benign; dynamic confirmation requires Aegis deep static or an isolated detonator"
 
     return {
         "tool": {"name": TOOL_NAME, "version": "K4"},
@@ -470,7 +470,7 @@ def triage_sample(
         next_step = (
             "review extracted indicators and enable Aegis deep static or an isolated detonator"
             if has_iocs
-            else "no indicator in declared text checks; behaviour can only be confirmed dynamically"
+            else "no indicator in declared text checks only; do not treat as benign; behaviour can only be confirmed dynamically"
         )
         confidence, confidence_reason = (
             "low" if has_iocs else "medium",
