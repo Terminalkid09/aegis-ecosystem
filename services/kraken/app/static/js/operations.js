@@ -42,6 +42,7 @@ function selectTab(name) {
     const active = button.dataset.tab === name;
     button.classList.toggle('active', active);
     button.setAttribute('aria-selected', active ? 'true' : 'false');
+    button.tabIndex = active ? 0 : -1;
   });
   document.querySelectorAll('[data-panel]').forEach((panel) => {
     panel.classList.toggle('hidden', panel.dataset.panel !== name);
@@ -124,18 +125,63 @@ async function loadSamples() {
     </tr>`).join('') : '<tr><td colspan="5" class="empty-row">No samples match the filter.</td></tr>';
 }
 
-async function loadAll() {
-  showError('');
+const PANEL_LOADERS = {
+  campaigns: loadCampaigns,
+  sensors: loadSensors,
+  topologies: loadTopologies,
+  lab: loadLabRuns,
+  samples: loadSamples,
+};
+
+// Each panel loads independently: a failing endpoint shows an error with
+// a Retry button inside that panel only, and never blocks the others.
+async function runPanel(name) {
+  const box = document.getElementById(`ops-error-${name}`);
+  if (box) { box.textContent = ''; box.classList.add('hidden'); }
   try {
-    await Promise.all([loadCampaigns(), loadSensors(), loadTopologies(), loadLabRuns(), loadSamples()]);
+    await PANEL_LOADERS[name]();
   } catch (error) {
-    showError(error.message);
+    if (!box) { showError(error.message); return; }
+    box.textContent = '';
+    const span = document.createElement('span');
+    span.textContent = error.message;
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'btn-secondary btn-sm';
+    retry.textContent = 'Retry';
+    retry.addEventListener('click', () => runPanel(name));
+    box.append(span, retry);
+    box.classList.remove('hidden');
   }
+}
+
+async function loadAll() {
+  // Panel errors are isolated per panel; concurrent loaders never throw.
+  await Promise.all(Object.keys(PANEL_LOADERS).map(runPanel));
 }
 
 document.getElementById('ops-tabs').addEventListener('click', (event) => {
   const button = event.target.closest('[data-tab]');
-  if (button) selectTab(button.dataset.tab);
+  if (button) {
+    selectTab(button.dataset.tab);
+    runPanel(button.dataset.tab);
+  }
+});
+
+document.getElementById('ops-tabs').addEventListener('keydown', (event) => {
+  const buttons = Array.from(document.querySelectorAll('.ops-tab'));
+  const current = buttons.indexOf(document.activeElement);
+  if (current === -1) return;
+  let next = null;
+  if (event.key === 'ArrowRight') next = (current + 1) % buttons.length;
+  else if (event.key === 'ArrowLeft') next = (current - 1 + buttons.length) % buttons.length;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = buttons.length - 1;
+  if (next == null) return;
+  event.preventDefault();
+  buttons[next].focus();
+  selectTab(buttons[next].dataset.tab);
+  runPanel(buttons[next].dataset.tab);
 });
 document.getElementById('ops-refresh').addEventListener('click', loadAll);
 document.getElementById('sample-filter').addEventListener('click', loadSamples);

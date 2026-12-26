@@ -9,11 +9,11 @@
 </div>
 
 <div class="k-tabs" id="ops-tabs" role="tablist" aria-label="Operations sections">
-    <button type="button" data-tab="campaigns" class="ops-tab active" role="tab">Campaigns</button>
-    <button type="button" data-tab="sensors" class="ops-tab" role="tab">Sensors</button>
-    <button type="button" data-tab="topologies" class="ops-tab" role="tab">Topologies</button>
-    <button type="button" data-tab="lab" class="ops-tab" role="tab">Lab runs</button>
-    <button type="button" data-tab="samples" class="ops-tab" role="tab">Samples</button>
+    <button type="button" data-tab="campaigns" id="ops-tab-campaigns" class="ops-tab active" role="tab" aria-selected="true" aria-controls="ops-panel-campaigns" tabindex="0">Campaigns</button>
+    <button type="button" data-tab="sensors" id="ops-tab-sensors" class="ops-tab" role="tab" aria-selected="false" aria-controls="ops-panel-sensors" tabindex="-1">Sensors</button>
+    <button type="button" data-tab="topologies" id="ops-tab-topologies" class="ops-tab" role="tab" aria-selected="false" aria-controls="ops-panel-topologies" tabindex="-1">Topologies</button>
+    <button type="button" data-tab="lab" id="ops-tab-lab" class="ops-tab" role="tab" aria-selected="false" aria-controls="ops-panel-lab" tabindex="-1">Lab runs</button>
+    <button type="button" data-tab="samples" id="ops-tab-samples" class="ops-tab" role="tab" aria-selected="false" aria-controls="ops-panel-samples" tabindex="-1">Samples</button>
 </div>
 
 <div id="ops-error" class="notice error hidden mb-4" role="alert"></div>
@@ -21,7 +21,8 @@
     <span><strong>Sensor key (shown once):</strong> <code id="ops-key-value" class="mono" style="word-break:break-all;"></code></span>
 </div>
 
-<section data-panel="campaigns" class="ops-section">
+<section data-panel="campaigns" id="ops-panel-campaigns" class="ops-section" role="tabpanel" aria-labelledby="ops-tab-campaigns" tabindex="0">
+    <div id="ops-error-campaigns" class="notice error hidden mb-4" role="alert"></div>
     <div class="card ops-form-card">
         <h2>New campaign</h2>
         <form id="campaign-form" class="ops-grid-form">
@@ -40,7 +41,8 @@
     </div>
 </section>
 
-<section data-panel="sensors" class="hidden ops-section">
+<section data-panel="sensors" id="ops-panel-sensors" class="hidden ops-section" role="tabpanel" aria-labelledby="ops-tab-sensors" tabindex="0">
+    <div id="ops-error-sensors" class="notice error hidden mb-4" role="alert"></div>
     <div class="card ops-form-card">
         <h2>Enrol sensor node</h2>
         <form id="sensor-form" class="ops-grid-form four">
@@ -61,7 +63,8 @@
     </div>
 </section>
 
-<section data-panel="topologies" class="hidden ops-section">
+<section data-panel="topologies" id="ops-panel-topologies" class="hidden ops-section" role="tabpanel" aria-labelledby="ops-tab-topologies" tabindex="0">
+    <div id="ops-error-topologies" class="notice error hidden mb-4" role="alert"></div>
     <div class="card ops-form-card">
         <h2>New topology</h2>
         <form id="topology-form" class="ops-grid-form">
@@ -80,7 +83,8 @@
     </div>
 </section>
 
-<section data-panel="lab" class="hidden ops-section">
+<section data-panel="lab" id="ops-panel-lab" class="hidden ops-section" role="tabpanel" aria-labelledby="ops-tab-lab" tabindex="0">
+    <div id="ops-error-lab" class="notice error hidden mb-4" role="alert"></div>
     <div class="card ops-form-card">
         <h2>Start shadow Lab run</h2>
         <form id="lab-form" class="ops-grid-form">
@@ -100,7 +104,8 @@
     </div>
 </section>
 
-<section data-panel="samples" class="hidden ops-section">
+<section data-panel="samples" id="ops-panel-samples" class="hidden ops-section" role="tabpanel" aria-labelledby="ops-tab-samples" tabindex="0">
+    <div id="ops-error-samples" class="notice error hidden mb-4" role="alert"></div>
     <div class="card flush">
         <div class="filter-row" style="margin:0;padding:.8rem 1rem;border-bottom:1px solid var(--k-border);">
             <input id="sample-sha" maxlength="64" placeholder="Filter SHA-256" aria-label="Filter SHA-256" class="input wide" />

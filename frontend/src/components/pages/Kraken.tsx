@@ -87,14 +87,20 @@ export default function Kraken() {
   })
   const selectedEvent = events.find(event => event.id === selectedEventId) ?? null
 
-  async function openKraken() {
+  // target is one of the Kraken console pages from the sso.js allowlist
+  // ('./' for the dashboard, or '/events', '/analysis', …); it is carried
+  // in the URL fragment so the assertion is never sent to a server. The
+  // Kraken side validates it against its allowlist and resolves it
+  // relative to its own mount point, so in the suite it never leaves
+  // the /kraken/ prefix.
+  async function openKraken(target: string = './') {
     setMsg('')
     // Open synchronously so the popup keeps the user gesture; the assertion
     // itself is fetched after, so it never appears in Aegis history/logs.
     const popup = window.open('about:blank', '_blank')
     try {
       const { data: sso } = await deceptionAPI.ssoToken()
-      const url = `${sso.sso_url || '/kraken/sso'}#token=${encodeURIComponent(sso.token)}`
+      const url = `${sso.sso_url || '/kraken/sso'}#token=${encodeURIComponent(sso.token)}&return=${encodeURIComponent(target)}`
       if (popup) {
         popup.opener = null
         popup.location.replace(url)
@@ -129,7 +135,7 @@ export default function Kraken() {
           </button>
           <button
             data-testid="open-kraken"
-            onClick={openKraken}
+            onClick={() => openKraken('./')}
             disabled={ssoDisabled || isLoading}
             aria-describedby={ssoDisabled ? 'kraken-disabled-note' : undefined}
             title={ssoDisabled ? 'Kraken is not enabled in this installation' : 'Open the Kraken UI with delegated sign-in'}
@@ -182,6 +188,16 @@ export default function Kraken() {
               <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
                 Process: {selectedEvent.process_name || '—'} · Category: {selectedEvent.category || '—'} · Event id: {selectedEvent.event_id || '—'}
               </p>
+              <button
+                type="button"
+                data-testid="kraken-event-open"
+                onClick={() => openKraken('/events')}
+                disabled={ssoDisabled}
+                title={ssoDisabled ? 'Kraken is not enabled in this installation' : 'Open the Kraken events view with delegated sign-in'}
+                className="btn btn-ghost py-1 px-2 text-xs border border-[hsl(var(--border))] disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <ExternalLink size={13} /> Open in Kraken events
+              </button>
             </div>
           )}
 

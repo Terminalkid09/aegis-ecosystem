@@ -7,6 +7,8 @@ const SENSOR_TONES = {
   http: 'badge-low',
   ftp: 'badge-medium',
   telnet: 'badge-high',
+  smb: 'badge-info',
+  rdp: 'badge-high',
 };
 
 function sensorBadge(s) {
@@ -31,7 +33,12 @@ async function loadEvents(reset = false) {
   try {
     const res = await apiFetch(url);
     if (res.status === 401) { window.location.href = 'login'; return; }
-    if (!res.ok) throw new Error(`events failed (${res.status})`);
+    if (!res.ok) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty-row">Failed to load events (${res.status}). <button type="button" id="events-retry" class="btn-secondary btn-sm">Retry</button></td></tr>`;
+      const retry = document.getElementById('events-retry');
+      if (retry) retry.addEventListener('click', () => loadEvents(true));
+      return;
+    }
     const events = await res.json();
 
     if (!events.length) {

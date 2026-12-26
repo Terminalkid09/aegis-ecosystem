@@ -64,7 +64,18 @@ function destroyCharts() {
   if (sensorsChart) { sensorsChart.destroy(); sensorsChart = null; }
 }
 
+// Every chart has an equivalent data table in a <details> block, so the
+// numbers are readable with a screen reader or the charts disabled.
+function fillChartTable(bodyId, headerL, headerR, rows, labelFn, countFn) {
+  const body = document.getElementById(bodyId);
+  if (!body) return;
+  body.innerHTML = rows.length
+    ? rows.map((row) => `<tr><td>${escapeHtml(labelFn(row))}</td><td class="right">${escapeHtml(fmt.format(countFn(row)))}</td></tr>`).join('')
+    : `<tr><td colspan="2" class="empty-row">No data.</td></tr>`;
+}
+
 function renderTimeline(points, theme) {
+  fillChartTable('timeline-table-body', 'Day', 'Attacks', points, (x) => x.day, (x) => x.count);
   const line = theme.colors[0];
   const singlePoint = points.length === 1;
   timelineChart = new Chart(document.getElementById('timelineChart'), {
@@ -138,6 +149,7 @@ function renderTimeline(points, theme) {
 }
 
 function renderCountries(rows, theme) {
+  fillChartTable('countries-table-body', 'Country', 'Attacks', rows, (c) => c.country || 'Unknown', (c) => c.count);
   countriesChart = new Chart(document.getElementById('countriesChart'), {
     type: 'bar',
     data: {
@@ -193,6 +205,7 @@ function renderCountries(rows, theme) {
 }
 
 function renderSensors(rows, theme) {
+  fillChartTable('sensors-table-body', 'Sensor', 'Attacks', rows, (s) => String(s.sensor || '').toUpperCase(), (s) => s.count);
   sensorsChart = new Chart(document.getElementById('sensorsChart'), {
     type: 'doughnut',
     data: {
