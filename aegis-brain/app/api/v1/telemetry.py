@@ -846,6 +846,37 @@ async def agent_heartbeat(data: dict, db: AsyncSession = Depends(get_db), agent:
     await db.commit()
     return {"status": "ok"}
 
+async def _pop_commands_with_reconciliation(rc, db, agent_ref: str, limit: int):
+    from app.services.command_queue import (
+        list_pending_reconciliation_ids,
+        pop_commands_detail,
+        push_reconciliation_ids,
+        remove_pending_reconciliation_ids,
+    )
+
+    detail = await pop_commands_detail(rc, agent_ref, limit)
+    await push_reconciliation_ids(rc, agent_ref, detail.get("delivery_ids") or [])
+    pending = await list_pending_reconciliation_ids(rc, agent_ref)
+    if pending:
+        from app.services.playbook_engine import reconcile_dead_lettered_remediations
+        try:
+            outcome = await reconcile_dead_lettered_remediations(
+                db, rc, agent_ref, pending
+            )
+            await remove_pending_reconciliation_ids(
+                rc, agent_ref, outcome.get("processed_ids") or []
+            )
+        except Exception:
+            try:
+                await db.rollback()
+            except Exception:
+                pass
+            logger.exception(
+                "Dead-letter remediation reconciliation failed for agent %s", agent_ref
+            )
+    return list(detail.get("commands") or [])
+
+
 @router.get("/commands")
 async def get_agent_commands(
     agent: Agent = Depends(get_current_agent),
@@ -853,10 +884,11 @@ async def get_agent_commands(
 ):
     import redis.asyncio as redis
     from app.core.redis_utils import get_redis_url
-    from app.services.command_queue import pop_commands
     rc = redis.from_url(get_redis_url(), decode_responses=True)
     try:
-        commands = await pop_commands(rc, str(agent.agent_id), 1)
+        commands = await _pop_commands_with_reconciliation(
+            rc, db, str(agent.agent_id), 1
+        )
         return commands[0] if commands else None
     finally:
         await rc.aclose()
@@ -871,10 +903,11 @@ async def get_agent_commands_batch(
     """Claim fino a N comandi; restano in processing finché l'agente non fa ack."""
     import redis.asyncio as redis
     from app.core.redis_utils import get_redis_url
-    from app.services.command_queue import pop_commands
     rc = redis.from_url(get_redis_url(), decode_responses=True)
     try:
-        return await pop_commands(rc, str(agent.agent_id), n)
+        return await _pop_commands_with_reconciliation(
+            rc, db, str(agent.agent_id), n
+        )
     except Exception:
         return []
     finally:

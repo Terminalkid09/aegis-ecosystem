@@ -1,4 +1,4 @@
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from datetime import datetime, timezone
@@ -6,7 +6,11 @@ from app.database.models import Playbook, PlaybookAction, PlaybookExecution, Ale
 from app.core.logging import get_logger
 import redis.asyncio as redis
 from app.core.config import settings
-from app.services.command_queue import enqueue_command, bind_delivery_remediation
+from app.services.command_queue import (
+    enqueue_command,
+    bind_delivery_remediation,
+    lookup_delivery_remediation,
+)
 from app.core.audit import log_audit
 import uuid
 
@@ -735,6 +739,98 @@ async def _bind_delivery_tracking(db, redis_client, rem, alert, delivery_id):
         )
     except Exception as exc:
         logger.warning("Impossibile associare delivery_id %s: %s", delivery_id, exc)
+
+
+async def reconcile_dead_lettered_remediations(
+    db,
+    redis_client,
+    agent_id: Any,
+    delivery_ids: List[str],
+) -> Dict[str, Any]:
+    """Close the loop for queued remediations whose command was dead-lettered.
+
+    The command is never replayed: a delivery that exhausted retries or was
+    quarantined becomes `failed` and gets an audit row. The alert stays open.
+    Returns `processed_ids` so callers can clear only reconciled delivery ids;
+    a database error propagates so the id stays pending for the next poll.
+    """
+    agent_ref = str(agent_id)
+    result: Dict[str, Any] = {
+        "reconciled": [], "unchanged": 0, "unmapped": 0,
+        "conflicts": 0, "processed_ids": [],
+    }
+    seen: set[str] = set()
+    for delivery_id in delivery_ids or []:
+        delivery_id = str(delivery_id or "")
+        if not delivery_id or delivery_id in seen:
+            continue
+        seen.add(delivery_id)
+        mapped = await lookup_delivery_remediation(redis_client, delivery_id)
+        if not mapped:
+            result["unmapped"] += 1
+            result["processed_ids"].append(delivery_id)
+            logger.warning(
+                "Dead-lettered delivery %s has no remediation mapping", delivery_id
+            )
+            continue
+        mapped_agent = str(mapped.get("agent_id") or "")
+        if not mapped_agent or mapped_agent != agent_ref:
+            result["conflicts"] += 1
+            result["processed_ids"].append(delivery_id)
+            logger.warning(
+                "Dead-lettered delivery %s belongs to %s, not %s",
+                delivery_id, mapped_agent or "missing", agent_ref,
+            )
+            continue
+        try:
+            remediation_id = int(mapped.get("remediation_id"))
+        except (TypeError, ValueError):
+            result["unmapped"] += 1
+            result["processed_ids"].append(delivery_id)
+            continue
+        rem = await db.get(RemediationAction, remediation_id, with_for_update=True)
+        if rem is None:
+            result["unmapped"] += 1
+            result["processed_ids"].append(delivery_id)
+            continue
+        if str(rem.agent_id) != agent_ref:
+            result["conflicts"] += 1
+            result["processed_ids"].append(delivery_id)
+            continue
+        current = (rem.status or "").strip().lower()
+        if current != "queued":
+            result["unchanged"] += 1
+            result["processed_ids"].append(delivery_id)
+            continue
+        previous_status = rem.status
+        rem.status = "failed"
+        marker = f"[dead_lettered delivery_id={delivery_id[:64]} reason=max_deliveries]"
+        details = rem.details or ""
+        if marker not in details:
+            rem.details = f"{details} {marker}".strip()
+        await db.flush()
+        await log_audit(
+            db, action="remediation_dead_lettered", resource="alert",
+            resource_id=str(rem.alert_id),
+            details={
+                "agent_id": agent_ref,
+                "remediation_id": rem.id,
+                "delivery_id": delivery_id,
+                "previous_status": previous_status,
+                "status": rem.status,
+                "reason": "command_dead_lettered",
+            },
+            username=f"system:command-queue:{agent_ref}",
+        )
+        result["reconciled"].append({
+            "remediation_id": rem.id,
+            "alert_id": rem.alert_id,
+            "delivery_id": delivery_id,
+        })
+        result["processed_ids"].append(delivery_id)
+    if result["reconciled"]:
+        await db.commit()
+    return result
 
 
 async def _send_agent_command(agent_id, command: Dict[str, Any], *, delivery_id: str | None = None):
