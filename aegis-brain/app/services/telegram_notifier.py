@@ -205,6 +205,7 @@ async def notify_alert(db: AsyncSession, alert: Any) -> None:
 
     Mai sollevare: un problema Telegram non deve mai far fallire l'ingest.
     """
+    token: Optional[str] = None
     try:
         await _ensure_cache(db)
         if not _is_enabled():
@@ -231,7 +232,6 @@ async def notify_alert(db: AsyncSession, alert: Any) -> None:
         last = _last_sent.get(cooldown_key)
         if last is not None and now - last < _COOLDOWN_SECONDS:
             return
-        _last_sent[cooldown_key] = now
 
         # Hostname: campo cosmetico del messaggio. La lookup e' incapsulata
         # perche' un fallimento qui NON deve mai sopprimere la notifica (gia'
@@ -240,10 +240,19 @@ async def notify_alert(db: AsyncSession, alert: Any) -> None:
         agent_id = str(getattr(alert, "agent_id", "") or "")
         hostname = await _hostname_for(db, agent_id)
         text = _format_message(_alert_dict(alert), hostname)
-        await _send(token, chat_id, text)
+        error = await _send(token, chat_id, text)
+        if error:
+            # A failed delivery must not consume the cooldown: the next alert
+            # of the same class must be retried instead of silently suppressed.
+            logger.warning(
+                "telegram: notification failed for %s alert on %s: %s",
+                sev, hostname or agent_id[:8], _redact_token(error, token),
+            )
+            return
+        _last_sent[cooldown_key] = time.monotonic()
         logger.info("telegram: notified %s alert on %s", sev, hostname or agent_id[:8])
-    except Exception:  # noqa: BLE001 — fail-soft per contratto
-        logger.exception("telegram: notification failed (alert ingest unaffected)")
+    except Exception as exc:  # noqa: BLE001 — fail-soft per contratto
+        _log_redacted_error("telegram: notification failed (alert ingest unaffected)", exc, token)
 
 
 # `sup:tg-resolved:<id>` evita il doppio messaggio quando l'operatore risolve
@@ -264,6 +273,7 @@ async def notify_alert_resolved(db: AsyncSession, alert: Any,
 
     Mai sollevare: la triage dell'operatore non deve dipendere da Telegram.
     """
+    token: Optional[str] = None
     try:
         await _ensure_cache(db)
         if not _is_enabled():
@@ -279,17 +289,28 @@ async def notify_alert_resolved(db: AsyncSession, alert: Any,
         now = time.monotonic()
         if key in _RESOLVED_SENT and now - _RESOLVED_SENT[key] < _RESOLVED_TTL_SECONDS:
             return
-        _RESOLVED_SENT[key] = now
-        if len(_RESOLVED_SENT) > 500:
-            _RESOLVED_SENT.clear()
-            _RESOLVED_SENT[key] = now
         agent_id = str(getattr(alert, "agent_id", "") or "")
         hostname = await _hostname_for(db, agent_id)
-        await _send(token, chat_id, _format_resolved(_alert_dict(alert), hostname, reopened))
+        error = await _send(
+            token, chat_id, _format_resolved(_alert_dict(alert), hostname, reopened)
+        )
+        if error:
+            # Dedupe only a delivered transition; a failed send is retryable.
+            logger.warning(
+                "telegram: %s notification failed for alert %s on %s: %s",
+                "reopen" if reopened else "resolve", getattr(alert, "id", "?"),
+                hostname or agent_id[:8], _redact_token(error, token),
+            )
+            return
+        sent_at = time.monotonic()
+        _RESOLVED_SENT[key] = sent_at
+        if len(_RESOLVED_SENT) > 500:
+            _RESOLVED_SENT.clear()
+            _RESOLVED_SENT[key] = sent_at
         logger.info("telegram: notified %s %s on %s", sev,
                     "reopen" if reopened else "resolve", hostname or agent_id[:8])
-    except Exception:  # noqa: BLE001 — fail-soft per contratto
-        logger.exception("telegram: resolve notification failed (triage unaffected)")
+    except Exception as exc:  # noqa: BLE001 — fail-soft per contratto
+        _log_redacted_error("telegram: resolve notification failed (triage unaffected)", exc, token)
 
 
 def _severity_allows(sev: str) -> bool:
@@ -340,6 +361,14 @@ def _redact_token(value: Any, token: Optional[str]) -> str:
     if token:
         text = text.replace(token, "***")
     return text
+
+
+def _log_redacted_error(message: str, exc: Exception, token: Optional[str]) -> None:
+    """Log an exception message without ever exposing the bot token."""
+    logger.error(
+        "%s: %s: %s", message, type(exc).__name__,
+        _redact_token(str(exc), token)[:300],
+    )
 
 
 def _failure_from_status(status_code: int) -> tuple[str, bool]:
@@ -555,10 +584,11 @@ async def detect_chats(db: AsyncSession) -> Dict[str, Any]:
     try:
         resp = await _get_updates(token)
     except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": str(exc)[:200]}
+        return {"ok": False, "error": _redact_token(str(exc), token)[:200]}
     if resp.status_code != 200:
         return {"ok": False,
-                "error": f"telegram answered {resp.status_code}: {resp.text[:200]}"}
+                "error": f"telegram answered {resp.status_code}: "
+                         f"{_redact_token(resp.text[:200], token)}"}
 
     chats: Dict[int, Dict[str, Any]] = dict(_known_chats)
     try:
@@ -733,6 +763,7 @@ async def _command_loop() -> None:
     offset = 0
     while True:
         db = None
+        token: Optional[str] = None
         try:
             await asyncio.sleep(_commands_interval())
             db = _session_factory()
@@ -758,8 +789,8 @@ async def _command_loop() -> None:
                     await _send(token, str((msg.get("chat") or {}).get("id")), reply)
         except asyncio.CancelledError:
             return
-        except Exception:  # noqa: BLE001
-            logger.exception("telegram: command loop error")
+        except Exception as exc:  # noqa: BLE001
+            _log_redacted_error("telegram: command loop error", exc, token)
         finally:
             if db is not None:
                 try:
@@ -806,6 +837,7 @@ async def _heartbeat_loop() -> None:
     last_run = time.monotonic()
     while True:
         db = None
+        token: Optional[str] = None
         try:
             await asyncio.sleep(HEARTBEAT_TICK_SECONDS)
             db = _session_factory()
@@ -821,8 +853,8 @@ async def _heartbeat_loop() -> None:
                 await _send(token, chat_id, "\U0001F41D Aegis heartbeat: platform is up and watching.")
         except asyncio.CancelledError:
             return
-        except Exception:  # noqa: BLE001
-            logger.exception("telegram: heartbeat loop error")
+        except Exception as exc:  # noqa: BLE001
+            _log_redacted_error("telegram: heartbeat loop error", exc, token)
         finally:
             if db is not None:
                 try:
