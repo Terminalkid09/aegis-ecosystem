@@ -213,3 +213,130 @@ Verifica di sicurezza proporzionata:
   Windows/Linux per apply/rollback remediation; UI/frontend; test
   multi-worker/host reali; soak/load SIEM; i test nativi skippati dalla suite
   (8) non sono contati come passati.
+
+## 8. Anti-FP, baseline statistiche e spiegabilità alert (2026-12-26)
+
+Ambito: solo `aegis-brain/**` e questo documento; nessuna modifica a
+frontend, sensori/agent, `NETWORK_FLOW`, schema/API condivisi, Kraken o
+documenti condivisi. Worktree `feat/brain` partito pulito da `2ec07db`
+(prima dei nuovi commit locali di questa sessione).
+
+### 8.1 Percorso evento -> alert verificato
+
+1. `POST /api/v1/telemetry/report` valida l'evento con `EventSchema` e lo
+   persiste (telemetria/flow record) prima delle detection.
+2. **Static rules** (`PROCESS_CREATED`): `ALL_RULES` -> `stamp_result` ->
+   filtri allowlist/trust/canary esistenti -> `detection_context.fetch_context`
+   (prevalenza/first-last seen) -> `build_evidence` -> punteggio cumulativo
+   (CRITICAL 100, HIGH 50, MEDIUM 25, LOW 10; regole `confidence=low` = 10)
+   -> `Alert` con `evidence["explanation"]`; cooldown per severità/regola.
+3. **UEBA** (`ueba_engine` su Redis): first-seen processo, istogramma ora
+   login UTC, rate DNS/TCP per minuto median/MAD; gate qualità flow, poi
+   cooldown per protocollo/host; alert con baseline, soglia e spiegazione.
+4. **Anomaly engine** (`cpu_usage`/`ram_usage`): storico Redis per agente e
+   metrica -> z-score direzionale sopra soglia 3.0 -> corroborazione
+   per-processo in `telemetry_service` (senza processo: LOW, low confidence,
+   host-wide) -> cooldown per metrica/processo.
+5. **Flow/SIEM**: `flow_detections.evaluate_flow` (Sigma + correlazione su
+   flow normalizzato) e `siem_pipeline` (Sigma + correlazione su log
+   normalizzati) -> `Alert` con evidenza e spiegazione; cooldown/dedup
+   esistenti invariati.
+6. **File event** (`file_event_service`): FIM e YARA -> alert MITRE con
+   evidenza e spiegazione; rate-limit alert esistente invariato.
+7. **Consumer Redis legacy** (`redis_consumer`): stesso formato di
+   spiegazione per static max-rule, UEBA, anomalia e flow; la deduplica
+   eventi/alert resta quella esistente, non modificata.
+
+### 8.2 Modifiche implementate
+
+- Nuovo `app/services/alert_explanation.py` (schema additivo
+  `evidence["explanation"]`, `version: 1`): `facts` (valori osservati con
+  `source`), `inferences` (conclusioni di regola/detector/scoring/identity),
+  `unknowns` (campi mancanti o non calcolati), `severity {level, rationale}`
+  e `confidence {level, rationale}` separati, `contributors` con regola/
+  detector, severità, confidenza, descrizione e contributo al punteggio.
+  I builder non sollevano eccezioni su campi opzionali mancanti e sono
+  collegati a: statiche live, UEBA (live + consumer), anomalie (live +
+  consumer), flow Sigma/correlazione, SIEM Sigma/correlazione, FIM/YARA,
+  statiche del consumer legacy.
+- `ueba.py`: `robust_score` accetta `min_scale` opzionale; il rate
+  DNS/TCP passa `min_scale=1.0` (risoluzione di 1 evento/minuto) e mantiene
+  la soglia 3.5. Con MAD=0 un passaggio 1 -> 2 eventi/min non e' piu' score
+  10/HIGH (score 1.0); un burst resta anomalo dal quinto evento (score 4.0).
+  Eventi con timestamp retrogrado non riavvolgono piu' stato/baseline;
+  i minuti mancanti brevi (<=60 min) vengono rappresentati come bucket 0,
+  una pausa >60 min o la scadenza dello stato (3600 s) azzera anche lo
+  storico residuo e richiede warm-up; valori di storico non numerici/NaN/
+  inf/negativi vengono ignorati. L'alert espone
+  `threshold`, `baseline.scale_floor` e la mediana/MAD.
+- `anomaly_engine.py`: input non finiti/non numerici/bool non vengono
+  persistiti ne' valutati; lo storico Redis viene filtrato da membri
+  malformati/NaN/inf prima di media/std; baseline costante (`std<=0`) resta
+  fail-closed; il dict anomalia include `baseline {mean, std, samples,
+  window_size, min_samples}`. `analyze` e `analyze_batch` condividono la
+  stessa validazione.
+- `telemetry_service.py`, `flow_detections.py`, `siem_pipeline.py`,
+  `file_event_service.py`, `redis_consumer.py`: evidenza/explanation
+  additiva; nessuna modifica a soglie, dedup, allowlist, cooldown o schema.
+
+### 8.3 Classificazione dei casi (senza inventare ground truth)
+
+- **FP riproducibili corretti**: (a) baseline rate piatta 1/min con MAD=0
+  produceva un alert HIGH su un normale secondo evento nello stesso minuto
+  (score 10); ora il pavimento di risoluzione 1/min lo tratta come benigno
+  finche' il conteggio non supera 3.5 (5/min); (b) un evento ritardato di un
+  minuto gia' chiuso riavvolgeva lo stato e inseriva nella baseline un
+  bucket corretto/duplicato; ora viene ignorato senza mutare stato/storico;
+  (c) un valore NaN/inf o una riga corrotta nello storico anomalie poteva
+  restare in Redis e rendere media/std non finiti, producendo alert
+  statistici fuorvianti; ora non viene persistito e lo storico viene
+  filtrato; (d) gap lunghi di telemetria non azzeravano la baseline del
+  rate; ora oltre 60 minuti si riparte da warm-up.
+- **Casi benigni separati**: flow loopback-only, zero-byte/chiusi/troncati o
+  da sensore degraded restano esclusi dai gate esistenti; l'uptick 1 -> 2
+  eventi/min e' coperto da regressione dedicata. Le regole low-confidence
+  continuano a pesare 10 nel punteggio cumulativo.
+- **Casi malevoli non soppressi**: burst rate >=5/min, port sweep esterno,
+  picchi con processo reale e regole statiche HIGH/CRITICAL restano alert;
+  le regressioni esistenti e nuove verificano che il pavimento non alzi la
+  soglia 3.5 ne' cambi la severity del detector.
+- **Non classificabili**: manca un corpus operativo etichettato e
+  autorizzato. Il valore recall 0,0705 del report esterno resta evidenza
+  storica (`detection-quality-real.md`), non ground truth produttivo: non
+  sono dichiarate precision/recall/FP rate ne' baseline per regola/fonte/OS.
+  I test usano fixture negative/positive e casi candidati, non un campione
+  statistico.
+
+### 8.4 Remediation e approval gate
+
+Verificato nel codice e dai test esistenti senza modifiche al flusso:
+`/alerts/{id}/resolve` rifiuta con `409` una remediation non verificata;
+`resolve-all` salta quelle non verificate; l'ACK non chiude l'alert; il
+controllo di autonomia (`evaluate_action_autonomy` in `playbook_engine` e
+`_execute_auto_remediation` nel consumer) lascia `kill_process` automatico
+in `pending_approval` finche' il gate non lo consente. I test unitari
+`test_remediation_truth.py` e `test_alert_resolve_truth.py` passano; i casi
+che richiedono DB/Redis reali sono skippati in questa sessione perche' non
+e' stato avviato uno stack disposable.
+
+### 8.5 Comandi, esiti e limiti di questa sessione
+
+Ambiente: Windows 11, Git Bash, Python venv `.venv315`; variabili
+`AEGIS_ENROLL_TOKEN_FILE`, `DATABASE_URL`, `REDIS_URL`,
+`AEGIS_TEST_REDIS_URL` rimosse dall'ambiente dei test unitari. Nessun
+container/stack avviato o modificato; `http://127.0.0.1:13000/` non toccato.
+
+| Comando | Exit code | Esito |
+|---|---|---|
+| `pytest tests/test_ueba.py tests/test_false_positive_gates.py tests/test_false_positive_regressions.py tests/test_detection_context.py tests/test_detection_quality.py tests/test_siem_pipeline.py tests/test_alert_explanation.py tests/test_siem_reliability.py tests/test_detection_hardening.py -q --no-cov` | 0 | **116 passed, 3 skipped, 20 warnings in 0.84s** |
+| `pytest tests/test_network_coverage.py tests/test_event_pipeline.py tests/test_detection_rules.py tests/test_telemetry.py -q --no-cov` | 0 | **171 passed, 3 skipped, 20 warnings in 16.26s** |
+| `pytest tests/test_remediation_truth.py tests/test_alert_resolve_truth.py -q --no-cov` | 0 | **8 passed, 21 skipped, 20 warnings in 0.47s** (integration DB/Redis skippati) |
+| `python -m ruff check` sui file Brain modificati | 0 | `All checks passed!` |
+| `python -m pip check` | 0 | `No broken requirements found.` |
+| `git diff --check` dal worktree | 0 | nessun errore |
+
+Limiti: i test DB/Redis di integrazione, soak, scala 5.000/s, multi-worker
+e remediation reale non sono stati rieseguiti; provider OSINT reali e test
+su host reali restano non verificabili qui. I nuovi test coprono benigno,
+malevolo/burst, input mancanti/malformati, timestamp fuori ordine, gap e
+storico anomalie corrotto; non sostituiscono il corpus anti-FP etichettato.
