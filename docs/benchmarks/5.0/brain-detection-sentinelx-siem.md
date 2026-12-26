@@ -603,3 +603,148 @@ reali per remediation, soak o scala multi-worker. Le modifiche sono
 additive nell'evidenza degli alert (nuovi campi `source_event_ids`,
 `source_event_ids_count` e fatti di spiegazione); nessun handoff necessario
 verso altri componenti.
+
+## 11. Resilienza DLQ, correlation engine HTTP E2E, hardening incidenti e gate OSINT (2026-12-26)
+
+Commit locali non pushati sul branch `feat/brain`: `c9f0b46` (coda/DLQ e
+riconciliazione remediation), `ea649fd` (correlation engine sul report HTTP),
+`dd3f0a1` (validazione assegnatari e rimozione N+1 incidenti), `4546b76`
+(test OSINT senza credenziali), `45998d0` (regressione errore DB sugli
+incidenti).
+
+### 11.1 Modifiche implementate
+
+1. **Coda Redis, DLQ e riconciliazione remediation**
+   (`app/services/command_queue.py`, `app/services/playbook_engine.py`,
+   `app/api/v1/telemetry.py`): gli script Lua di pop, ack, reap e processing
+   usano `pcall(cjson.decode, raw)` e spostano payload corrotti o malformati
+   in DLQ senza crash né perdita silenziosa; i payload legacy validi restano
+   consegnabili e ackabili. Il pop detail espone i delivery ID finiti in DLQ
+   con motivo (`max_deliveries` o `corrupt`) e la metrica
+   `aegis_commands_dlq_total`; la riconciliazione persiste gli ID dead-lettered
+   validi nella lista Redis `aegis:commands:{agent}:dlq:reconcile`, marca le
+   remediation `queued` come `failed` con marker di dettaglio e audit
+   `remediation_dead_lettered`, lasciando l'alert aperto. Un errore DB
+   transitorio conserva gli ID pending per il retry; ripetizioni e ID già
+   processati sono idempotenti; nessun replay cieco o invio di comandi non
+   autorizzati.
+2. **Correlation engine sul percorso HTTP**
+   (`app/services/telemetry_service.py`, `app/rules/correlation_engine.py`):
+   `process_telemetry` invoca `correlation_engine.analyze` anche per
+   `PROCESS_CREATED` e `SYSLOG_NETWORK` dal report HTTP, non solo dal
+   consumer Redis; il ping beacon propaga `event_id`, `hostname`, `pid`,
+   `user`, `provenance` e `quality`. La chiamata resta fail-open. L'E2E usa
+   Postgres e Redis reali disposable e verifica brute force, lineage (coppia
+   sospetta e ramo `previously_flagged_parent`) e beacon con payload
+   controllati, inclusi persistenza alert, campi sorgente, provenienza,
+   MITRE, severity, confidence, evidenza strutturata e spiegazione
+   (`facts`, `inferences`, `unknowns`, `rationale`, `contributors`).
+3. **API incident/cases** (`app/api/v1/incidents.py`): create e update
+   validano che l'assegnatario esista, sia attivo e abbia ruolo `admin` o
+   `analyst`; un utente non operatore riceve 403. L'audit di creazione
+   include `assignee_id` e `agent_id`; l'update registra
+   `previous_assignee_id`, `assignee_changed` e `assignee_id`, compreso il
+   caso `assignee_id: null`. La serializzazione usa query batch per alert,
+   utenti e agenti invece di N+1; la lista tollera `agent_id` non UUID
+   (`kraken`) senza rompersi. Il test di regressione su errore DB verifica
+   una risposta 500 generica, nessun dettaglio interno esposto e sessione
+   ancora utilizzabile.
+4. **Remediation reale e gate di sicurezza**: nessun indebolimento di
+   approvazioni, audit, idempotenza o autonomia. Una remediation partita in
+   coda e poi dead-lettered passa a `failed` e resta non verificata; l'alert
+   resta aperto. Non essendo disponibili host Windows/Linux isolati e
+   autorizzati, la prova runtime apply/rollback resta `BLOCKED` e non è
+   sostituita da mock.
+5. **OSINT, YARA e provider**: i test verificano `/osint/ip` senza chiavi
+   provider (`SHODAN_API_KEY`, `ABUSEIPDB_API_KEY`, `VIRUSTOTAL_API_KEY`
+   assenti) con `api_key_not_configured`, verdetto `unknown`/`degraded`, TTL
+   cache breve e 401 anonimo; per il dominio senza chiave e con DNS fallito
+   il verdetto resta `unknown`/`degraded`. `yara-python` e `dnsmasq` non sono
+   installati: i test nativi restano skipped e il gate nativo non è dichiarato
+   superato; nessun servizio a pagamento introdotto.
+
+### 11.2 Test effettivi (Python globale 3.15.2, pytest 9.2.0)
+
+Ambiente: Windows 11, Git Bash, worktree `.tmp/brain-wt`, `AEGIS_ENROLL_TOKEN_FILE`
+rimosso; Postgres 16 e Redis 7 disposable `aegis-brain-verify-20261226-pg`
+(porta 25433, DB `aegis_test`) e `-redis` (porta 26380), poi rimossi.
+Variabili per l'integrazione: `TEST_DATABASE_URL` e `DATABASE_URL` verso il DB
+disposable, `REDIS_URL`/`AEGIS_TEST_REDIS_URL`, `REQUIRE_INTEGRATION=1`.
+
+| Comando / file | Exit code | Esito |
+|---|---|---|
+| `pytest` su 11 file mirati: `test_command_queue.py`, `test_command_queue_reconciliation.py`, `test_incidents_api_hardening.py`, `test_correlation_engine_e2e.py`, `test_correlation_alerts_quality.py`, `test_correlation_engine.py`, `test_osint_no_credentials.py`, `test_sentinelx_osint_provenance.py`, `test_soc_flow.py`, `test_approval_gate.py`, `test_remediation_truth.py` | 0 | **102 passed** |
+| `pytest tests/integration/test_telemetry.py tests/test_telemetry.py tests/integration/test_siem_ingest.py` | 0 | **41 passed** |
+| `pytest tests/integration/test_osint_no_credentials.py tests/test_sentinelx_osint_provenance.py tests/test_fim_yara.py tests/test_yara_feed.py` | 0 | **29 passed, 4 skipped** (`YARA_AVAILABLE=False`, `No module named 'yara'`; `dnsmasq` assente) |
+| `pytest tests -q -p no:cacheprovider --no-cov -rs` con `REQUIRE_INTEGRATION=1` e DB/Redis disposable | 0 | **1243 passed, 8 skipped, 25 warnings in 150.48s** |
+| `pytest tests/integration/test_incidents_api_hardening.py` dopo l'aggiunta della regressione errore DB | 0 | **4 passed, 21 warnings** |
+| `python -m ruff check` sui file modificati/nuovi | 0 | `All checks passed!` |
+| `git diff --check` | 0 | nessun errore di whitespace |
+
+Skipped della suite completa: 4 test YARA (`yara-python` non disponibile) e
+4 test `dnsmasq` (binario non installato). Un primo tentativo di suite senza
+`DATABASE_URL` aveva 6 fallimenti ambientali in `test_retention_siem.py` e
+`test_syslog_listener.py`, che aprono l'engine applicativo invece della sola
+sessione di test; con il DB disposable assegnato anche a `DATABASE_URL` la
+suite termina con exit 0. Il conteggio 1243 non include la regressione errore
+DB aggiunta dopo (4 passed nel file mirato).
+
+### 11.3 Esito per gate
+
+| Gate | Esito | Motivo |
+|---|---|---|
+| Resilienza coda/Redis/DLQ | **PASS** (test Redis reale) | Payload corrotti, legacy, ack misto, retry e riconciliazione idempotente verificati su Redis disposable; nessun failover di cluster o soak misurato |
+| Correlation engine Redis/DB | **PASS** (E2E controllato) / **BLOCKED** (ground truth) | Brute force, lineage e beacon verificati via HTTP su Postgres/Redis reali con payload controllati; manca un corpus etichettato per FP/precision/recall |
+| API incident/cases | **PASS** (test API) | Assegnatari attivi/ruolo, 400/403, audit assegnazione, query costanti (N+1 rimosso), `agent_id` non UUID ed errore DB coperti; UI non eseguita |
+| Remediation reale host | **PASS** (solo control-plane) / **BLOCKED** (runtime) | Chiusura alert solo con esito verificato e dead-letter -> failed con audit; nessun host isolato autorizzato per apply/rollback reale, nessun mock usato come host |
+| OSINT provider reali | **PASS** (senza credenziali) / **BLOCKED** (provider reali) | Percorsi senza chiave esplicitamente `unknown`/`degraded`; nessuna credenziale/quota provider disponibile per la prova reale |
+| YARA nativo e dnsmasq | **BLOCKED** | `yara-python` e binario `dnsmasq` assenti; skipped registrati, gate non dichiarato superato |
+| FP/precision/recall | **BLOCKED** | Corpus operativo etichettato e autorizzato assente; nessun claim |
+| Prestazioni end-to-end, soak, consumo | **NOT STARTED** | Non misurati in questa sessione; nessun claim di throughput, soak o consumo end-to-end |
+
+### 11.4 Handoff Frontend
+
+Nessuna modifica UI in questo turno. La validazione browser dei campi
+additivi spetta al lavoro Frontend successivo; payload e comportamento attesi:
+
+- `POST /api/v1/telemetry/report` con `SYSLOG_NETWORK` (brute force),
+  `PROCESS_CREATED` (lineage) e `CONNECTION_ESTABLISHED` (beacon) risponde 200
+  e persiste alert con `event_type` `correlation_bruteforce`,
+  `correlation_lineage` o `correlation_beacon`. Il dettaglio alert espone
+  `mitre_tactic_id`/`mitre_tactic_name`/`mitre_technique_id`/
+  `mitre_technique_name`, `confidence` e `evidence`:
+  `source="correlation-engine"`, `detector_kind`, `rule_id`, `event_id`,
+  `event_time`, `event_type`, `hostname`, `agent_id`, `user`, `pid`,
+  `parent_pid`, `parent_process_name`, `quality`, `provenance`,
+  `event_provenance`, `confidence`, `mitre_techniques`, chiavi
+  `correlation.*` e oggetto `explanation` (`version`, `facts`, `inferences`,
+  `unknowns`, `rationale`, `severity`, `confidence`, `contributors`).
+- Fatti attesi per detector: brute force `correlation.reason=
+  failed_auth_threshold` con `count`, `threshold`, `window_seconds` e
+  `process_name="syslog_auth"`; lineage `suspicious_parent_child` o
+  `previously_flagged_parent` con `parent_process_name`/`child_process_name`
+  e metadati del parent flaggato; beacon `periodic_connections` con
+  `remote_host`, `samples`, `window_seconds`, `pid` e processo sorgente.
+- `POST`/`PATCH /api/v1/soc/incidents`: `assignee_id` deve essere un utente
+  attivo `admin` o `analyst`; assegnatario inesistente/inattivo/non operatore
+  restituisce 400 `Assignee not found or inactive`, viewer 403,
+  `assignee_id: null` rimuove l'assegnatario. Audit: `incident_create` con
+  `assignee_id`/`agent_id`/`alerts`; `incident_update` con `assignee_id`,
+  `previous_assignee_id`, `assignee_changed`. La lista incidenti mantiene
+  `timeline`, `alert_count`, `agent_hostname`, `assignee`; per `agent_id`
+  non UUID (`kraken`) `agent_hostname` è `null`.
+- Un errore DB sulla lista incidenti risponde 500 generico con `detail`
+  `Internal server error` e `request_id`, senza esporre l'eccezione: la UI
+  deve mostrare errore e non interpretare la risposta come lista vuota.
+- Per la coda non cambia il contratto HTTP di pop/ack; la riconciliazione
+  interna produce remediation `failed` con audit `remediation_dead_lettered`
+  e alert ancora aperto, visibile nelle viste remediation/audit esistenti.
+
+### 11.5 Limiti residui
+
+Nessun corpus operativo etichettato/autorizzato: FP, precision e recall
+restano `BLOCKED`. Non sono disponibili host reali isolati/autorizzati per
+apply/rollback remediation, credenziali o quota provider OSINT, `yara-python`
+e `dnsmasq`: quei gate restano `BLOCKED`/skipped. Non sono stati eseguiti
+browser/UI, soak, scala multi-worker o misure end-to-end di throughput e
+consumo. Aegis e Brain non sono dichiarati GA.
