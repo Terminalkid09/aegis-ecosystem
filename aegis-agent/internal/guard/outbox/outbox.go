@@ -171,7 +171,7 @@ func (o *Outbox) Add(value any) error {
 		o.buffer = o.buffer[n:]
 		o.buffer = append(o.buffer, payload)
 		o.mu.Unlock()
-		o.spillBatchLocked(spill)
+		o.spillBatchLocked(spill, true)
 		o.spillMu.Unlock()
 		break
 	}
@@ -406,14 +406,19 @@ func (o *Outbox) deliver(ctx context.Context, batch [][]byte) error {
 		return nil
 	}
 	o.failed.Add(uint64(len(remaining)))
-	o.spoolOrDrop(remaining)
+	// The delivery failure is already counted above; a failed spool write
+	// after this point must not count the same events as failed twice.
+	o.spillMu.Lock()
+	o.spillBatchLocked(remaining, false)
+	o.spillMu.Unlock()
 	return nil
 }
 
 // spillBatchLocked writes a spill batch under one fsync. Callers that need to
 // serialize spill batches against each other hold o.spillMu; o.mu is never held
-// during the fsync.
-func (o *Outbox) spillBatchLocked(batch [][]byte) {
+// during the fsync. countFailure is false when the caller already counted the
+// batch as a delivery failure.
+func (o *Outbox) spillBatchLocked(batch [][]byte, countFailure bool) {
 	if len(batch) == 0 {
 		return
 	}
@@ -428,7 +433,7 @@ func (o *Outbox) spillBatchLocked(batch [][]byte) {
 	if n < len(batch) {
 		remaining := uint64(len(batch) - n)
 		o.dropped.Add(remaining)
-		if err != nil {
+		if err != nil && countFailure {
 			o.failed.Add(remaining)
 		}
 	}
@@ -437,7 +442,7 @@ func (o *Outbox) spillBatchLocked(batch [][]byte) {
 func (o *Outbox) spillBatch(batch [][]byte) {
 	o.spillMu.Lock()
 	defer o.spillMu.Unlock()
-	o.spillBatchLocked(batch)
+	o.spillBatchLocked(batch, true)
 }
 
 func (o *Outbox) spoolOrDrop(batch [][]byte) {
