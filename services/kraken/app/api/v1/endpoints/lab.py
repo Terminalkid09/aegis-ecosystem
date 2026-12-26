@@ -196,12 +196,15 @@ async def lab_start(
         raise HTTPException(status_code=422, detail=str(exc))
 
     if not lab_runtime.running:
+        reconciled: list[str] = []
         try:
             reconciled = await _reconcile_stale_runs(db)
             if reconciled:
                 await db.commit()
         except Exception:
             await db.rollback()
+            for stale_id in reconciled:
+                lab_runtime.release_finalization(stale_id)
             logger.exception("Lab stale run reconciliation before start failed")
     try:
         status = await lab_runtime.start(topology, template=template_name)
@@ -256,7 +259,9 @@ async def lab_stop(
         run = (await db.execute(
             select(LabRun).where(LabRun.run_id == run_id)
         )).scalars().first()
+    claimed = False
     if was_running and run_id:
+        claimed = lab_runtime.claim_finalization(run_id)
         ingest = await _persist_lab_snapshot(
             db, events_snapshot, run_id=run_id, topology_name=topology_name,
         )
@@ -278,15 +283,21 @@ async def lab_stop(
         last = result.get("last_run") or {}
         matches = last.get("run_id") == run_id
         last_status = last.get("status") if matches else None
-        if last_status != "completed" and lab_runtime.claim_finalization(run_id):
-            new_status = "expired" if last_status == "expired" else "aborted"
+        if lab_runtime.claim_finalization(run_id):
+            claimed = True
+            if last_status == "completed":
+                new_status = "completed"
+            elif last_status == "expired":
+                new_status = "expired"
+            else:
+                new_status = "aborted"
             finished_at = datetime.now(timezone.utc)
             if matches and last.get("stopped_at"):
                 try:
                     finished_at = datetime.fromisoformat(last["stopped_at"])
                 except (TypeError, ValueError):
                     pass
-            if new_status == "expired" and events_snapshot:
+            if new_status in ("expired", "completed") and events_snapshot:
                 ingest = await _persist_lab_snapshot(
                     db, events_snapshot, run_id=run_id,
                     topology_name=topology_name or run.scenario_id,
@@ -315,7 +326,13 @@ async def lab_stop(
             "ingest_error": bool(ingest.get("error")),
         },
     )
-    await db.commit()
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        if claimed:
+            lab_runtime.release_finalization(run_id)
+        raise
     return result
 
 

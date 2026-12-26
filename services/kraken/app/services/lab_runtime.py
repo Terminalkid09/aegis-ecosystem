@@ -241,11 +241,16 @@ class LabRuntime:
             await self.stop(status="aborted")
 
     def claim_finalization(self, run_id: str | None) -> bool:
-        """Return True once per run id for DB reconciliation of a stopped run."""
+        """Return True once per run id for DB finalization/reconciliation."""
         if not run_id or self._finalized_run_id == run_id:
             return False
         self._finalized_run_id = run_id
         return True
+
+    def release_finalization(self, run_id: str | None) -> None:
+        """Release a claim after a failed DB commit so a retry can finalize."""
+        if run_id and self._finalized_run_id == run_id:
+            self._finalized_run_id = None
 
     async def _ttl_watchdog(self, run_id: str, generation: int, seconds: float) -> None:
         try:
