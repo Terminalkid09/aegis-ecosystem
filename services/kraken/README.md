@@ -72,8 +72,12 @@ Live xrdp telemetry is covered by `scripts/k3_rdp_live_probe.py`; desktop
 visual review and high-interaction VM isolation remain open (see
 `docs/KRAKEN_CLAIM_MATRIX.md`).
 
-The native lab (`docs/KRAKEN_LAB.md`) is off by default and admin-started. On
-admin stop, captured sessions are stored as LAB-tagged attack events and, when
+The native lab (`docs/KRAKEN_LAB.md`) is off by default and admin-started. It
+is an in-process loopback-only simulation: at most 64 concurrent connections
+(16 per listener), 500 events and a 900 s TTL watchdog that auto-stops the run;
+`/lab/templates` declares that there is no OS-level process/CPU/RAM/storage
+isolation. On admin stop (or reconciliation of an expired run), captured
+sessions are stored as LAB-tagged attack events and, when
 `AEGIS_INGEST_ENABLED=true`, queued in the outbox with `context=lab` so Aegis
 keeps them as shadow deception sessions. The built-in `redteam-assault`
 template uses action-level assertion checkpoints across DMZ and internal hosts.

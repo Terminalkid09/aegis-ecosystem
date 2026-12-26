@@ -63,9 +63,34 @@ Rules enforced by `app/services/lab_topology.py`:
   forwards packets, never opens outbound connections and binds loopback only.
 - Start validates and binds all listeners atomically: if any bind fails, all
   previous listeners are closed and the error is returned (`409`).
-- Only one native lab run is active at a time. `stop` closes listeners and
-  cancels handlers; app shutdown calls the same cleanup. The running panel polls
-  `/api/v1/lab/events` every 2 seconds (no manual refresh control).
+- Only one native lab run is active at a time. `stop` takes the runtime lock,
+  invalidates pending callbacks, closes listeners and cancels handlers before
+  building an internal snapshot of events/run id; app shutdown calls the same
+  cleanup. The running panel polls `/api/v1/lab/events` every 2 seconds (no
+  manual refresh control).
+- **Connection limits (2026-12-26)**: at most 64 concurrent connections across
+  the run (`MAX_CONCURRENT_CONNECTIONS`) and 16 per listener
+  (`MAX_CONNECTIONS_PER_LISTENER`). Excess connections are closed immediately,
+  counted in `resource_usage.connections_active/connections_rejected` and per
+  listener `active_connections/rejected_connections`; rejected connections are
+  not recorded as captured events and cannot satisfy assertions.
+- **TTL / auto-stop**: `MAX_RUN_SECONDS = 900` starts a watchdog at `start`.
+  At expiry the runtime stops itself with `last_run.status=expired`, closes
+  listeners and cancels handlers; `/lab/status` exposes `max_run_seconds` and
+  `deadline` in `resource_usage`. The normal `/lab/stop` or the next
+  `/lab/start` reconciles the `LabRun` row to `expired`, persists captured
+  sessions once to LAB-tagged events/outbox, and marks evidence
+  `reconciled=true`. A stale `running` row from a previous process becomes
+  `aborted`. Repeated `/lab/stop` calls do not duplicate ingestion.
+- **Bounded per connection**: 10 commands (`MAX_COMMANDS`), 8 KiB HTTP head
+  (`MAX_HTTP_HEAD`), 512-byte line (`MAX_LINE`), short read timeouts
+  (0.5–3 s); events deque max 500 (`MAX_EVENTS`).
+- **Not isolated at OS level**: the native lab is an in-process simulation
+  sharing the API process; it has no CPU/RAM/storage quota, no per-host
+  container/VM and no routing/egress (by construction). `/lab/templates`
+  declares `process_isolation=false` and `cpu_ram_storage_limits=false`. Real
+  isolation requires the VM/high-interaction runtime, which is not available
+  (see `docs/KRAKEN_VM_RUNTIME.md`).
 - Custom topology save/load is not implemented: `/lab/start` rejects
   `save_topology=true` with 422 instead of silently ignoring it. Run evidence is
   persisted on stop as a `LabRun`; abrupt process stop loses in-memory evidence.
@@ -93,7 +118,7 @@ Rules enforced by `app/services/lab_topology.py`:
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| GET | `/lab/templates` | user | List templates, limits (`assertion_actions` included), isolation warnings |
+| GET | `/lab/templates` | user | List templates, limits (events, connections, TTL, commands, buffers, `assertion_actions`) and isolation declarations (`outbound=false`, `process_isolation=false`, `cpu_ram_storage_limits=false`) |
 | GET | `/lab/templates/{name}` | user | Template definition |
 | POST | `/lab/validate` | user | Validate a topology payload (no side effects) |
 | GET | `/lab/status` | user | Running state, topology, listeners, usage, warning |
@@ -105,12 +130,18 @@ Rules enforced by `app/services/lab_topology.py`:
 
 ## Verification
 
-- Unit/integration: `services/kraken/tests/unit/test_lab_wave7.py` (13 tests:
+- Unit/integration: `services/kraken/tests/unit/test_lab_wave7.py` (18 tests:
   schema negatives including bad/duplicate assertion actions, 3 templates,
   multi-host same-port start, action-filtered checkpoints with session/peer
   metadata, SSH/HTTP/Telnet/FTP banners, credential policy without password
   capture, bind-failure cleanup, API auth/admin/start/stop/history, LAB-tagged
-  event persistence and `context=lab` outbox rows). Raw output in
+  event persistence and `context=lab` outbox rows; plus 2026-12-26: TTL
+  auto-stop closing listeners, global connection cap followed by recovery,
+  per-listener connection cap, actual bound sockets only on `127.77.0.x` with
+  `127.0.0.1:<same port>` refused and AST check that the runtime imports/uses
+  no outbound or connection primitives, API reconciliation of a stale running
+  row to `aborted` and of a TTL-expired run to `expired` with exactly one
+  ingested session, no duplicate on repeated `/lab/stop`). Raw output in
   `docs/benchmarks/5.0/kraken-lab.md`.
 - Live UI: Kraken dashboard panel (`#native-lab-panel`) driven through the
   Aegis → Kraken SSO path; see the benchmark evidence file.
