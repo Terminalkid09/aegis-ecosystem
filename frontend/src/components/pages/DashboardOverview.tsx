@@ -12,6 +12,7 @@ import { cn, formatDisk, timeAgo, asArray } from '@/lib/utils'
 import { fleetGroup, GROUP_LABEL } from '@/lib/fleetGroup'
 import { useRovingList } from '@/hooks/useRovingList'
 import { formatTimestampFull, sensorHealth } from '@/lib/alertQuality'
+import { buildTelemetryChartData, toTelemetryRows } from '@/lib/telemetryChart'
 import { ErrorState } from '@/components/common/PageState'
 
 const HEALTH_NAMES = ['database', 'redis', 'pipeline', 'pki', 'mtls'] as const
@@ -102,28 +103,9 @@ export default function DashboardOverview() {
     }
   }, [stats])
 
-  // Per-host telemetry inheritance: a row without CPU/RAM keeps the last known
-  // value of the same host, so bucket averages are not distorted by zeros.
-  const telemetryRows = useMemo(() => {
-    const rows = (telemetry as any[])
-      .map(t => ({
-        ts: new Date(t.timestamp).getTime(),
-        host: t.hostname || t.agent_id || 'unknown',
-        cpu: t.cpu_usage as number | null,
-        ram: t.ram_usage as number | null,
-      }))
-      .filter(r => Number.isFinite(r.ts))
-    const last = new Map<string, { cpu: number | null; ram: number | null }>()
-    for (const r of rows.sort((a, b) => a.ts - b.ts)) {
-      const known = last.get(r.host) || { cpu: null, ram: null }
-      if (typeof r.cpu === 'number') known.cpu = r.cpu
-      if (typeof r.ram === 'number') known.ram = r.ram
-      r.cpu = known.cpu
-      r.ram = known.ram
-      last.set(r.host, known)
-    }
-    return rows.filter(r => Number.isFinite(r.cpu) && Number.isFinite(r.ram))
-  }, [telemetry])
+  // CPU series reads `cpu_usage` and RAM series reads `ram_usage`;
+  // toTelemetryRows keeps the last known value per host (see lib/telemetryChart).
+  const telemetryRows = useMemo(() => toTelemetryRows(telemetry as any[]), [telemetry])
 
   const hosts = useMemo(() => {
     const counts = new Map<string, number>()
@@ -134,38 +116,10 @@ export default function DashboardOverview() {
   const [chartHost, setChartHost] = useState<string>('all')
   const [chartWindow, setChartWindow] = useState<number>(15 * 60_000)
 
-  const chartData = useMemo(() => {
-    const rows = telemetryRows.filter(r => chartHost === 'all' || r.host === chartHost)
-    const win = chartWindow > 0
-      ? rows.filter(r => r.ts >= (rows[rows.length - 1]?.ts ?? 0) - chartWindow)
-      : rows
-
-    if (chartHost !== 'all') {
-      return win.map(r => ({
-        time: r.ts,
-        cpu: +(r.cpu ?? 0).toFixed(1),
-        ram: +(r.ram ?? 0).toFixed(1),
-        points: 1,
-      }))
-    }
-
-    const buckets = new Map<number, { cpu: number[]; ram: number[] }>()
-    win.forEach(r => {
-      const key = Math.floor(r.ts / 10000) * 10000
-      const b = buckets.get(key) ?? { cpu: [], ram: [] }
-      b.cpu.push(r.cpu ?? 0)
-      b.ram.push(r.ram ?? 0)
-      buckets.set(key, b)
-    })
-    return [...buckets.entries()]
-      .sort((a, b) => a[0] - b[0])
-      .map(([key, b]) => ({
-        time: key,
-        cpu: +(b.cpu.reduce((s, v) => s + v, 0) / b.cpu.length).toFixed(1),
-        ram: +(b.ram.reduce((s, v) => s + v, 0) / b.ram.length).toFixed(1),
-        points: b.cpu.length,
-      }))
-  }, [telemetryRows, chartHost, chartWindow])
+  const chartData = useMemo(
+    () => buildTelemetryChartData(telemetryRows, chartHost, chartWindow),
+    [telemetryRows, chartHost, chartWindow],
+  )
 
   const visibleSpan = chartData.length < 2
     ? 0
