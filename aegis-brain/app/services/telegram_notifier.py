@@ -335,8 +335,76 @@ async def _hostname_for(db: AsyncSession, agent_id: str) -> Optional[str]:
     return None
 
 
+def _redact_token(value: Any, token: Optional[str]) -> str:
+    text = str(value or "")
+    if token:
+        text = text.replace(token, "***")
+    return text
+
+
+def _failure_from_status(status_code: int) -> tuple[str, bool]:
+    if status_code == 400:
+        return "invalid_request", False
+    if status_code == 401:
+        return "unauthorized", False
+    if status_code == 403:
+        return "forbidden", False
+    if status_code == 404:
+        return "not_found", False
+    if status_code == 429:
+        return "rate_limited", True
+    if 500 <= status_code <= 599:
+        return "provider_unavailable", True
+    if 400 <= status_code <= 499:
+        return "client_error", False
+    return "send_failed", False
+
+
+def _failure_from_exception(exc: Exception) -> tuple[str, bool]:
+    if isinstance(exc, (httpx.TimeoutException, TimeoutError, asyncio.TimeoutError)):
+        return "timeout", True
+    if isinstance(exc, (httpx.HTTPError, OSError)):
+        return "network_error", True
+    return "send_failed", False
+
+
+def _provider_message_id(resp: Any) -> Optional[str]:
+    try:
+        data = resp.json()
+    except Exception:
+        return None
+    if isinstance(data, dict):
+        result = data.get("result")
+        if isinstance(result, dict) and result.get("message_id") is not None:
+            return str(result.get("message_id"))
+    return None
+
+
+def _record_success(outcome: Optional[Dict[str, Any]], resp: Any) -> None:
+    if outcome is not None:
+        outcome.update({
+            "delivered": True,
+            "provider_message_id": _provider_message_id(resp),
+            "error_code": None,
+            "retryable": False,
+        })
+
+
+def _record_failure(
+    outcome: Optional[Dict[str, Any]], code: str, retryable: bool
+) -> None:
+    if outcome is not None:
+        outcome.update({
+            "delivered": False,
+            "provider_message_id": None,
+            "error_code": code,
+            "retryable": retryable,
+        })
+
+
 async def _send(token: str, chat_id: str, text: str,
-                parse_mode: str = "HTML") -> Optional[str]:
+                parse_mode: str = "HTML", *,
+                outcome: Optional[Dict[str, Any]] = None) -> Optional[str]:
     """Chiamata HTTP reale a Bot API (isolata per i test).
 
     Unico punto di I/O verso Telegram: le notifiche, i comandi e il pulsante
@@ -361,7 +429,8 @@ async def _send(token: str, chat_id: str, text: str,
                                  json=payload)
         if resp.status_code != 200:
             logger.error("telegram: sendMessage failed %s: %s",
-                         resp.status_code, resp.text[:200])
+                         resp.status_code,
+                         _redact_token(resp.text[:200], token))
             if parse_mode and resp.status_code == 400:
                 logger.warning("telegram: retry senza formattazione (testo semplice)")
                 retry = await client.post(
@@ -369,8 +438,17 @@ async def _send(token: str, chat_id: str, text: str,
                     json={"chat_id": chat_id, "text": text,
                           "disable_web_page_preview": True})
                 if retry.status_code == 200:
+                    _record_success(outcome, retry)
                     return None
-            return f"telegram answered {resp.status_code}: {resp.text[:200]}"
+                code, retryable = _failure_from_status(retry.status_code)
+                _record_failure(outcome, code, retryable)
+                return (f"telegram answered {retry.status_code}: "
+                        f"{_redact_token(retry.text[:200], token)}")
+            code, retryable = _failure_from_status(resp.status_code)
+            _record_failure(outcome, code, retryable)
+            return (f"telegram answered {resp.status_code}: "
+                    f"{_redact_token(resp.text[:200], token)}")
+    _record_success(outcome, resp)
     return None
 
 
@@ -390,21 +468,57 @@ async def send_test_message(db: AsyncSession) -> Dict[str, Any]:
     # l'operatore non sapeva QUALE dei due rimediare (e provava a risalvare
     # il token che invece era corretto).
     if not token:
-        return {"ok": False, "error": "bot token missing — save it in Integrations & API Keys (full format: 123456789:ABC...)"}
+        return {
+            "ok": False,
+            "error": "bot token missing — save it in Integrations & API Keys (full format: 123456789:ABC...)",
+            "delivered": False,
+            "provider_message_id": None,
+            "error_code": "token_missing",
+            "retryable": False,
+        }
     if not chat_id:
-        return {"ok": False, "error": "chat_id missing — use 'Detect chat ID' below after sending your bot a message"}
+        return {
+            "ok": False,
+            "error": "chat_id missing — use 'Detect chat ID' below after sending your bot a message",
+            "delivered": False,
+            "provider_message_id": None,
+            "error_code": "chat_id_missing",
+            "retryable": False,
+        }
     text = ("\u2705 <b>Aegis</b> \u2014 test message\n"
             + "\u2500" * 18 + "\n"
             + "Notifications are working: this is the same format you will "
               "get for alerts, plus <b>/status</b> and <b>/alerts</b> as "
               "remote commands.")
+    outcome: Dict[str, Any] = {}
     try:
-        error = await _send(token, chat_id, text)
+        error = await _send(token, chat_id, text, outcome=outcome)
     except Exception as exc:  # noqa: BLE001 — l'errore va MOSTRATO, non inghiottito
-        return {"ok": False, "error": str(exc)[:200]}
+        code, retryable = _failure_from_exception(exc)
+        return {
+            "ok": False,
+            "error": _redact_token(str(exc), token)[:200],
+            "delivered": False,
+            "provider_message_id": None,
+            "error_code": code,
+            "retryable": retryable,
+        }
     if error:
-        return {"ok": False, "error": error}
-    return {"ok": True}
+        return {
+            "ok": False,
+            "error": _redact_token(error, token),
+            "delivered": bool(outcome.get("delivered", False)),
+            "provider_message_id": outcome.get("provider_message_id"),
+            "error_code": outcome.get("error_code") or "send_failed",
+            "retryable": bool(outcome.get("retryable", False)),
+        }
+    return {
+        "ok": True,
+        "delivered": True,
+        "provider_message_id": outcome.get("provider_message_id"),
+        "error_code": None,
+        "retryable": False,
+    }
 
 
 async def _get_updates(token: str, offset: int = 0,

@@ -8,8 +8,10 @@ dalla rete.
 """
 from app.core.severity import SEV_HIGH
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.audit import log_audit
 from app.core.deps import get_current_user, has_perm
 from app.core.rate_limit import limiter
 from app.database.connection import get_db
@@ -125,10 +127,42 @@ async def send_test(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                             detail="Insufficient permissions")
     result = await telegram_notifier.send_test_message(db)
-    if not result.get("ok"):
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY,
-                            detail=result.get("error", "test failed"))
-    return {"status": "sent", "detail": "Check your Telegram chat."}
+    delivered = bool(result.get("ok"))
+    payload = {
+        "delivered": delivered,
+        "provider_message_id": result.get("provider_message_id"),
+        "error_code": result.get("error_code"),
+        "retryable": bool(result.get("retryable", False)),
+    }
+    try:
+        await log_audit(
+            db,
+            action="telegram_test",
+            resource="telegram",
+            resource_id="settings",
+            details=payload,
+            user_id=user.id,
+            username=user.username,
+            ip_address=request.client.host if request and request.client else None,
+            user_agent=request.headers.get("user-agent") if request else None,
+        )
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
+    if not delivered:
+        return JSONResponse(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            content={
+                "detail": result.get("error", "test failed"),
+                **payload,
+            },
+        )
+    return {
+        "status": "sent",
+        "detail": "Check your Telegram chat.",
+        **payload,
+    }
 
 
 @router.post("/detect")
