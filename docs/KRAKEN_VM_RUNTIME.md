@@ -11,7 +11,8 @@ esegue comandi; non apre socket.
 
 Risposta:
 
-- `platform` (linux/windows/altro), `available` (bool), `reasons` (lista);
+- `platform` (linux/windows/altro), `available` (bool, sola idoneità
+  dell'host), `runtime_implemented` (false), `reasons` (lista);
 - `checks`: `hypervisor_kvm`/`hypervisor_vm`, `memory` (minimo 2 GiB
   disponibili), `disk` (minimo 5 GiB liberi su `DATA_DIR`);
 - `limits`: `max_concurrent_vms=1`, `vm_timeout_seconds=300`,
@@ -27,12 +28,17 @@ Risposta:
 Comportamento su questo host (Windows 11, senza runtime VM gestito):
 `available=false`, `hypervisor_vm ok=false`, entrambi i profili `not
 available`, reason esplicita. Su Linux il check richiede `/dev/kvm`; con KVM,
-RAM e disco sufficienti `available=true` ma il provisioning resta non
-implementato e l'egress non è verificato (nessun claim di supporto VM).
+RAM e disco sufficienti `available=true` (host pronto) ma
+`runtime_implemented=false` e i profili restano comunque `not available` con
+motivo esplicito: nessuna VM viene creata, avviata, resettata o sottoposta a
+prove di isolamento e l'egress non è verificato (nessun claim di supporto
+VM). Il preflight è read-only e non crea `DATA_DIR`: se la directory manca,
+la misura dello spazio usa l'antenato esistente più vicino.
 
-Test: `tests/unit/test_vm_preflight_k3b.py` (5 test: Windows, Linux senza
-KVM, RAM insufficiente, Linux con KVM+risorse, endpoint 401/contratto). Il
-test con KVM simulato verifica solo la logica di preflight, non una VM reale.
+Test: `tests/unit/test_vm_preflight_k3b.py` (6 test: Windows, Linux senza
+KVM, RAM insufficiente, Linux con KVM+risorse con profili `not available`,
+nessuna creazione di `DATA_DIR`, endpoint 401/contratto). Il test con KVM
+simulato verifica solo la logica di preflight, non una VM reale.
 
 ## Cosa resta bloccato e prerequisiti
 

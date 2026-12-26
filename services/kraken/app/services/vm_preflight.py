@@ -17,6 +17,10 @@ MIN_AVAILABLE_MEMORY_BYTES = 2 * 1024 * 1024 * 1024
 MAX_CONCURRENT_VMS = 1
 VM_TTL_SECONDS = 900
 VM_TIMEOUT_SECONDS = 300
+# Host readiness is not the same thing as a supported VM runtime.  No VM is
+# provisioned, started, reset or verified by this module, so the profiles stay
+# explicitly unavailable even when the host has KVM and enough resources.
+VM_RUNTIME_IMPLEMENTED = False
 
 PROFILE_HIGH_INTERACTION = "high_interaction"
 PROFILE_DYNAMIC_ANALYSIS = "dynamic_analysis"
@@ -37,8 +41,11 @@ def _available_memory_bytes() -> int | None:
 
 def _free_disk_bytes() -> int | None:
     try:
-        directory = settings.DATA_DIR or "."
-        Path(directory).mkdir(parents=True, exist_ok=True)
+        directory = Path(settings.DATA_DIR or ".")
+        # Read-only preflight: never create DATA_DIR.  Measure the nearest
+        # existing ancestor so a missing target directory is still reported.
+        while not directory.exists() and directory != directory.parent:
+            directory = directory.parent
         return int(shutil.disk_usage(directory).free)
     except Exception:
         return None
@@ -108,12 +115,22 @@ def run_vm_preflight() -> dict:
     if not disk_ok:
         reasons.append("insufficient free disk space for a clean VM snapshot")
 
-    available = all(check["ok"] for check in checks)
-    profile_status = "available" if available else "not available"
-    profile_reason = None if available else "; ".join(reasons)
+    host_ready = all(check["ok"] for check in checks)
+    profile_reasons = list(reasons)
+    if not VM_RUNTIME_IMPLEMENTED:
+        profile_reasons.append(
+            "VM runtime and provisioning are not implemented; no VM image is "
+            "created, started, reset or isolation-tested"
+        )
+    profile_status = (
+        "available" if host_ready and VM_RUNTIME_IMPLEMENTED else "not available"
+    )
+    profile_reason = None if profile_status == "available" else "; ".join(profile_reasons)
     return {
         "platform": system or "unknown",
-        "available": available,
+        # Host readiness only: a true value does not mean a VM profile is usable.
+        "available": host_ready,
+        "runtime_implemented": VM_RUNTIME_IMPLEMENTED,
         "reasons": reasons,
         "checks": checks,
         "limits": {

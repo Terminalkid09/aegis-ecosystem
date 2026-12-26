@@ -49,18 +49,32 @@ def test_preflight_requires_memory_and_disk_even_with_kvm(monkeypatch):
     assert result["profiles"]["dynamic_analysis"]["status"] == "not available"
 
 
-def test_preflight_linux_with_kvm_and_resources_reports_available_no_side_effects(monkeypatch):
+def test_preflight_linux_with_kvm_and_resources_reports_host_ready_but_profiles_unavailable(monkeypatch):
     monkeypatch.setattr(vm_preflight.platform, "system", lambda: "Linux")
     monkeypatch.setattr(vm_preflight, "_kvm_present", lambda: True)
     monkeypatch.setattr(vm_preflight, "_available_memory_bytes", lambda: 8 * 1024 ** 3)
     monkeypatch.setattr(vm_preflight, "_free_disk_bytes", lambda: 20 * 1024 ** 3)
     result = vm_preflight.run_vm_preflight()
-    # The preflight reports host readiness only; it still does not provision.
+    # Host readiness only: with no VM runtime implemented the profiles must
+    # never be advertised as available on a KVM host.
     assert result["available"] is True
+    assert result["runtime_implemented"] is False
     assert result["reasons"] == []
-    assert result["profiles"]["high_interaction"]["status"] == "available"
+    for profile in ("high_interaction", "dynamic_analysis"):
+        assert result["profiles"][profile]["status"] == "not available"
+        assert "not implemented" in result["profiles"][profile]["reason"]
     assert "not implemented" in result["provisioning"]
     assert "not verified" in result["egress_policy"]
+
+
+def test_preflight_does_not_create_missing_data_dir(monkeypatch, tmp_path):
+    from app.core.config import settings
+
+    missing = tmp_path / "missing" / "data"
+    monkeypatch.setattr(settings, "DATA_DIR", str(missing))
+    assert vm_preflight._free_disk_bytes() is not None
+    assert not missing.exists()
+    assert not missing.parent.exists()
 
 
 @pytest.mark.asyncio
