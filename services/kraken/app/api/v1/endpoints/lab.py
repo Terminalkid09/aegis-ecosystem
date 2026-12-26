@@ -17,6 +17,8 @@ from app.models.models import LabRun
 from app.services.audit import record_audit
 from app.services.lab_bridge import persist_lab_events
 from app.services.lab_runtime import (
+    HTTP_HEAD_TIMEOUT,
+    ISOLATION,
     MAX_COMMANDS,
     MAX_CONCURRENT_CONNECTIONS,
     MAX_CONNECTIONS_PER_LISTENER,
@@ -59,18 +61,12 @@ async def lab_templates(_user=Depends(require_permission("ops:read"))):
             "max_run_seconds": MAX_RUN_SECONDS,
             "max_commands_per_connection": MAX_COMMANDS,
             "max_http_head_bytes": MAX_HTTP_HEAD,
+            "max_http_head_seconds": HTTP_HEAD_TIMEOUT,
             "max_line_bytes": MAX_LINE,
             "protocols": ["ssh", "http", "telnet", "ftp"],
             "assertion_actions": list(LAB_ACTIONS),
         },
-        "isolation": {
-            "bind": "127.77.0.x loopback aliases only",
-            "routing": False,
-            "outbound": False,
-            "process_isolation": False,
-            "cpu_ram_storage_limits": False,
-            "lab_default": "off",
-        },
+        "isolation": dict(ISOLATION),
     }
 
 

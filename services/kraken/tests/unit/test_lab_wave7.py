@@ -895,16 +895,18 @@ async def test_runtime_listeners_bind_loopback_alias_only_and_no_egress_primitiv
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module.split(".")[0])
     assert imported <= {
-        "__future__", "asyncio", "uuid", "collections", "datetime", "typing",
+        "__future__", "asyncio", "html", "uuid", "collections", "datetime", "typing",
         "loguru", "app",
     }
     forbidden_attrs = {
         "open_connection", "create_connection", "create_datagram_endpoint",
-        "connect", "urlopen", "Popen",
+        "connect", "urlopen", "Popen", "open", "eval", "exec", "compile",
     }
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
             assert node.func.attr not in forbidden_attrs
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            assert node.func.id not in forbidden_attrs
 
     port = _free_port_on_hosts("127.77.0.1", "127.0.0.1")
     topology = validate_topology_data(_http_topology(
@@ -1009,3 +1011,117 @@ async def test_lab_expired_run_is_reconciled_and_ingested_once(
         assert lab_events_second == lab_events_after
     finally:
         await lab_runtime.stop()
+
+
+def test_lab_template_names_cannot_escape_templates_directory():
+    for name in ("../enterprise-dmz", "..\\enterprise-dmz", "/etc/passwd",
+                 "enterprise-dmz/../redteam-range", "", "..", "a b"):
+        with pytest.raises(TopologyError, match="invalid template name"):
+            load_template(name)
+    assert load_template("enterprise-dmz").name == "enterprise-dmz"
+
+
+@pytest.mark.asyncio
+async def test_runtime_http_head_timeout_blocks_trickle_and_incomplete_head(monkeypatch):
+    monkeypatch.setattr(lab_runtime_module, "HTTP_HEAD_TIMEOUT", 0.3)
+    port = _free_port("127.77.0.1")
+    topology = validate_topology_data(_http_topology(port, name="trickle-lab"))
+    runtime = LabRuntime()
+    try:
+        await runtime.start(topology)
+        reader, writer = await _open("127.77.0.1", port)
+        writer.write(b"G")
+        await writer.drain()
+        await asyncio.sleep(0.1)
+        writer.write(b"E")
+        await writer.drain()
+        await _assert_server_closed(reader)
+        await _close(writer)
+        status = runtime.status()
+        assert status["resource_usage"]["connections_active"] == 0
+        events = runtime.events()
+        assert any(e["action"] == "tcp_probe" and e["detail"] == "incomplete HTTP head" for e in events)
+        assert not any(e["action"] == "http_request" for e in events)
+        assert status["assertions"][0]["observed"] == 0
+        assert status["assertions"][0]["passed"] is False
+    finally:
+        await runtime.stop()
+
+
+@pytest.mark.asyncio
+async def test_runtime_http_escapes_host_os_html():
+    port = _free_port("127.77.0.1")
+    topology = validate_topology_data({
+        "topology_version": 2,
+        "name": "escape-lab",
+        "networks": [{"name": "lab-net", "subnet": "10.77.19.0/24"}],
+        "hosts": [{
+            "name": "web-01", "network": "lab-net", "ip": "10.77.19.10",
+            "os": "<script>alert(1)</script>",
+            "services": [{"name": "http", "port": port}],
+        }],
+        "assertions": [],
+    })
+    runtime = LabRuntime()
+    try:
+        await runtime.start(topology)
+        reader, writer = await _open("127.77.0.1", port)
+        writer.write(b"GET / HTTP/1.1\r\nHost: web-01\r\n\r\n")
+        await writer.drain()
+        raw = await _read_until(reader, b"</html>")
+        await _close(writer)
+        assert b"<script>" not in raw
+        assert b"&lt;script&gt;alert(1)&lt;/script&gt;" in raw
+    finally:
+        await runtime.stop()
+
+
+@pytest.mark.asyncio
+async def test_runtime_stop_cancels_active_connections_and_allows_restart():
+    port = _free_port("127.77.0.1")
+    topology = validate_topology_data(_http_topology(port, name="stop-lab"))
+    runtime = LabRuntime()
+    writer = None
+    try:
+        await runtime.start(topology)
+        reader, writer = await _open("127.77.0.1", port)
+        writer.write(b"G")
+        await writer.drain()
+        await asyncio.sleep(0.1)
+        assert runtime.status()["resource_usage"]["connections_active"] == 1
+        stopped = await runtime.stop()
+        assert stopped["was_running"] is True
+        await _assert_server_closed(reader)
+        await _close(writer)
+        writer = None
+        assert runtime.status()["resource_usage"]["connections_active"] == 0
+        assert runtime._client_tasks == set()
+        restarted = await runtime.start(topology)
+        assert restarted["running"] is True
+    finally:
+        if writer is not None:
+            await _close(writer)
+        await runtime.stop()
+
+
+@pytest.mark.asyncio
+async def test_lab_api_declares_no_guest_isolation_and_managed_vm_reason(
+    client, auth_headers,
+):
+    templates = await client.get("/api/v1/lab/templates", headers=auth_headers)
+    assert templates.status_code == 200
+    body = templates.json()
+    isolation = body["isolation"]
+    assert isolation["process_isolation"] is False
+    assert isolation["guest_isolation"] is False
+    assert isolation["network_namespace_isolation"] is False
+    assert isolation["filesystem_isolation"] is False
+    assert isolation["shared_host_loopback"] is True
+    assert isolation["cpu_ram_storage_limits"] is False
+    assert body["limits"]["max_http_head_seconds"] == lab_runtime_module.HTTP_HEAD_TIMEOUT
+    assert "snapshot" in isolation["reset"]
+    status = await client.get("/api/v1/lab/status", headers=auth_headers)
+    assert status.status_code == 200
+    assert status.json()["isolation"]["guest_isolation"] is False
+    assert "No guest VM/container" in status.json()["warning"]
+    assert "Not a substitute for a VM-backed high-interaction sandbox" in status.json()["warning"]

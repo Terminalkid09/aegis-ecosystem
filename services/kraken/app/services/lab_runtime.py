@@ -9,6 +9,7 @@ actions in memory and exports them as evidence.
 from __future__ import annotations
 
 import asyncio
+import html
 import uuid
 from collections import deque
 from datetime import datetime, timedelta, timezone
@@ -26,16 +27,34 @@ from app.services.lab_topology import (
 MAX_EVENTS = 500
 MAX_LINE = 512
 MAX_HTTP_HEAD = 8192
+HTTP_HEAD_TIMEOUT = 3.0
 MAX_COMMANDS = 10
 MAX_CONCURRENT_CONNECTIONS = 64
 MAX_CONNECTIONS_PER_LISTENER = 16
 MAX_RUN_SECONDS = 900
 LOOPBACK_PREFIX = "127.77.0"
 WARNING = (
-    "Native simulation: listeners bind only loopback aliases 127.77.0.x. "
-    "Virtual IPs are metadata, no routing or outbound traffic is created, "
-    "and the lab is off until an admin starts it."
+    "Native simulation only: in-process handlers share the Kraken API process "
+    "and bind loopback aliases 127.77.0.x reachable by local processes on this "
+    "host. Virtual IPs are metadata. No guest VM/container, no OS, CPU, RAM or "
+    "storage isolation, no routing or outbound traffic, and no snapshot/reset "
+    "beyond closing listeners and cancelling handlers on stop. Not a substitute "
+    "for a VM-backed high-interaction sandbox."
 )
+ISOLATION = {
+    "bind": "127.77.0.x loopback aliases only",
+    "routing": False,
+    "outbound": False,
+    "guest_isolation": False,
+    "process_isolation": False,
+    "network_namespace_isolation": False,
+    "filesystem_isolation": False,
+    "shared_host_loopback": True,
+    "host_process_access": False,
+    "cpu_ram_storage_limits": False,
+    "lab_default": "off",
+    "reset": "stop closes listeners and cancels handlers; evidence is persisted as LabRun; no guest snapshot or reset exists",
+}
 
 
 class LabError(RuntimeError):
@@ -309,6 +328,7 @@ class LabRuntime:
                     "max_concurrent_connections": MAX_CONCURRENT_CONNECTIONS,
                     "max_connections_per_listener": MAX_CONNECTIONS_PER_LISTENER,
                     "max_run_seconds": MAX_RUN_SECONDS,
+                    "max_http_head_seconds": HTTP_HEAD_TIMEOUT,
                     "deadline": (
                         (self.started_at + timedelta(seconds=MAX_RUN_SECONDS)).isoformat()
                         if self.started_at else None
@@ -316,6 +336,7 @@ class LabRuntime:
                     "events_captured": len(self._events),
                     "events_capacity": MAX_EVENTS,
                 },
+                "isolation": dict(ISOLATION),
                 "started_at": self.started_at.isoformat() if self.started_at else None,
                 "stopped_at": None,
                 "assertions": self._evaluate_assertions(),
@@ -363,10 +384,12 @@ class LabRuntime:
                 "max_concurrent_connections": MAX_CONCURRENT_CONNECTIONS,
                 "max_connections_per_listener": MAX_CONNECTIONS_PER_LISTENER,
                 "max_run_seconds": MAX_RUN_SECONDS,
+                "max_http_head_seconds": HTTP_HEAD_TIMEOUT,
                 "deadline": None,
                 "events_captured": len(self._events),
                 "events_capacity": MAX_EVENTS,
             },
+            "isolation": dict(ISOLATION),
             "started_at": self.started_at.isoformat() if self.started_at else None,
             "stopped_at": self.stopped_at.isoformat() if self.stopped_at else None,
             "assertions": self._evaluate_assertions(),
@@ -583,15 +606,23 @@ class LabRuntime:
         peer_ip: str, peer_port: int, session_id: str,
         reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
     ) -> None:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + float(HTTP_HEAD_TIMEOUT)
         raw = b""
         try:
             while len(raw) < MAX_HTTP_HEAD and b"\r\n\r\n" not in raw:
-                chunk = await asyncio.wait_for(reader.read(1024), timeout=3.0)
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    break
+                chunk = await asyncio.wait_for(
+                    reader.read(min(1024, MAX_HTTP_HEAD - len(raw))), timeout=remaining
+                )
                 if not chunk:
                     break
                 raw += chunk
         except (asyncio.TimeoutError, ConnectionError, OSError):
             pass
+        complete = b"\r\n\r\n" in raw
         text = raw[:MAX_HTTP_HEAD].decode("utf-8", "ignore")
         lines = text.split("\r\n")
         request_line = lines[0].strip() if lines and lines[0] else ""
@@ -600,21 +631,25 @@ class LabRuntime:
             if line.lower().startswith("host:"):
                 host_header = line.split(":", 1)[1].strip()
                 break
-        if request_line:
-            detail = request_line[:300] + (f" host={host_header}" if host_header else "")
+        if not (complete and request_line):
+            detail = "empty HTTP connection" if not raw else "incomplete HTTP head"
             self._record(
-                host, service, listener, peer_ip, "http_request", detail,
+                host, service, listener, peer_ip, "tcp_probe", detail,
                 session_id=session_id, peer_port=peer_port,
             )
-        else:
-            self._record(
-                host, service, listener, peer_ip, "tcp_probe", "empty HTTP connection",
-                session_id=session_id, peer_port=peer_port,
-            )
+            return
+        detail = request_line[:300] + (f" host={host_header}" if host_header else "")
+        self._record(
+            host, service, listener, peer_ip, "http_request", detail,
+            session_id=session_id, peer_port=peer_port,
+        )
         banner = service.banner or "Apache/2.4.57 (Ubuntu)"
+        safe_name = html.escape(host.name, quote=True)
+        safe_ip = html.escape(host.ip, quote=True)
+        safe_os = html.escape(host.os, quote=True)
         body = (
-            f"<!DOCTYPE html><html><head><title>{host.name}</title></head>"
-            f"<body><h1>{host.name}</h1><p>{host.ip} · {host.os}</p></body></html>"
+            f"<!DOCTYPE html><html><head><title>{safe_name}</title></head>"
+            f"<body><h1>{safe_name}</h1><p>{safe_ip} · {safe_os}</p></body></html>"
         ).encode("utf-8")
         head = (
             "HTTP/1.1 200 OK\r\n"
