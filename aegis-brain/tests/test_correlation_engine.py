@@ -22,6 +22,7 @@ class FakeRedis:
     def __init__(self):
         self.data = {}
         self.ttl = {}
+        self.lists = {}
 
     async def incr(self, key):
         self.data[key] = int(self.data.get(key, 0)) + 1
@@ -50,6 +51,23 @@ class FakeRedis:
 
     async def get(self, key):
         return self.data.get(key)
+
+    async def rpush(self, key, value):
+        self.lists.setdefault(key, []).append(value)
+        return len(self.lists[key])
+
+    async def ltrim(self, key, start, end):
+        items = self.lists.get(key, [])
+        if start < 0:
+            start = max(0, len(items) + start)
+        stop = len(items) if end == -1 else end + 1
+        self.lists[key] = items[start:stop]
+        return True
+
+    async def lrange(self, key, start, end):
+        items = self.lists.get(key, [])
+        stop = len(items) if end == -1 else end + 1
+        return list(items[start:stop])
 
 
 class BrokenRedis:
@@ -260,3 +278,92 @@ def test_match_dict_is_ui_ready(fake_redis):
     assert payload["engine"] == "correlation"
     assert payload["group"] == "203.0.113.9"
     assert payload["mitre_techniques"]
+
+
+# ── robustezza caricamento YAML ──────────────────────────────────────────────
+def _write_rule(directory, name, text):
+    (directory / name).write_text(text, encoding="utf-8")
+
+
+def test_malformed_rule_does_not_break_sibling_rules(tmp_path):
+    """Una soglia non numerica isola la regola corrotta, non il motore."""
+    _write_rule(tmp_path, "01_bad.yml",
+                "title: Bad threshold\nid: corr-bad-threshold\ntype: threshold\n"
+                "threshold: many\nwindow_seconds: 60\ngroup_by: src_ip\n"
+                "match:\n  src_ip: 203.0.113.9\n")
+    _write_rule(tmp_path, "02_valid.yml",
+                "title: Good threshold\nid: corr-good-threshold\ntype: threshold\n"
+                "threshold: 2\nwindow_seconds: 60\ngroup_by: src_ip\n"
+                "severity: high\nmatch:\n  src_ip: 203.0.113.9\n")
+    engine = CorrelationEngine(str(tmp_path))
+    ids = {r.id for r in engine.rules()}
+    assert ids == {"corr-bad-threshold", "corr-good-threshold"}
+    bad = engine.get_rule("corr-bad-threshold")
+    good = engine.get_rule("corr-good-threshold")
+    assert not bad.executable
+    assert any("threshold" in reason for reason in bad.unsupported)
+    assert good.executable
+    coverage = engine.coverage()
+    excluded = {item["id"]: item["reason"] for item in coverage["excluded"]}
+    assert "corr-bad-threshold" in excluded
+    assert "corr-good-threshold" not in excluded
+
+
+def test_shapeless_yaml_values_are_normalized_or_rejected(tmp_path):
+    """Stringhe scalari valgono come lista; dict e step non-mapping si escludono."""
+    _write_rule(tmp_path, "scalar.yml",
+                "title: Scalar lists\nid: corr-scalar\ntype: threshold\n"
+                "threshold: 3\nwindow_seconds: 30\ngroup_by: src_ip\n"
+                "mitre: T1110\ntags: attack.credential_access\n"
+                "source_types: syslog\nmatch:\n  src_ip: 203.0.113.9\n")
+    _write_rule(tmp_path, "badtypes.yml",
+                "title: Bad lists\nid: corr-bad-lists\ntype: threshold\n"
+                "group_by: {a: 1}\nmitre: [T1110, {x: 1}]\n"
+                "match:\n  src_ip: 203.0.113.9\n")
+    _write_rule(tmp_path, "badseq.yml",
+                "title: Bad sequence\nid: corr-bad-seq\ntype: sequence\n"
+                "window_seconds: 60\ngroup_by: src_ip\n"
+                "steps:\n  - match:\n      src_ip: 203.0.113.9\n  - not-a-mapping\n")
+    engine = CorrelationEngine(str(tmp_path))
+    scalar = engine.get_rule("corr-scalar")
+    assert scalar.executable
+    assert scalar.group_by == ["src_ip"]
+    assert scalar.mitre == ["T1110"]
+    assert scalar.tags == ["attack.credential_access"]
+    assert scalar.source_types == ["syslog"]
+    assert not engine.get_rule("corr-bad-lists").executable
+    assert not engine.get_rule("corr-bad-seq").executable
+
+
+def test_threshold_non_numeric_in_bundled_style_file_never_raises(tmp_path):
+    """Anche un documento non-lista o con tipo errato non interrompe il load."""
+    _write_rule(tmp_path, "weird.yml",
+                "- title: Null match\n  id: corr-null\n  type: threshold\n  match:\n"
+                "- title: Good after bad\n  id: corr-after\n  type: threshold\n"
+                "  threshold: 1\n  window_seconds: 10\n  group_by: src_ip\n"
+                "  match:\n    src_ip: 203.0.113.9\n")
+    engine = CorrelationEngine(str(tmp_path))
+    assert engine.get_rule("corr-after").executable
+
+
+# ── riferimenti agli eventi originali ────────────────────────────────────────
+async def test_threshold_match_preserves_source_event_ids(fake_redis):
+    engine = CorrelationEngine()
+    events = _auth_failures(5)
+    events = [e.__class__(**{**e.__dict__, "event_id": f"evt-corr-{i}"}) for i, e in enumerate(events)]
+    matches = await engine.evaluate(events)
+    assert [m.rule_id for m in matches] == ["corr-ssh-bruteforce"]
+    assert matches[0].source_event_ids == [f"evt-corr-{i}" for i in range(5)]
+    assert matches[0].to_dict()["source_event_ids"] == matches[0].source_event_ids
+
+
+async def test_sequence_match_preserves_step_events_and_trigger(fake_redis):
+    engine = CorrelationEngine()
+    failures = _auth_failures(5)
+    failures = [e.__class__(**{**e.__dict__, "event_id": f"fail-{i}"}) for i, e in enumerate(failures)]
+    success = _auth_success()
+    success = success.__class__(**{**success.__dict__, "event_id": "success-0"})
+    matches = await engine.evaluate(failures + [success])
+    seq = next(m for m in matches if m.rule_id == "corr-bruteforce-success")
+    assert seq.source_event_ids[:5] == [f"fail-{i}" for i in range(5)]
+    assert seq.source_event_ids[-1] == "success-0"

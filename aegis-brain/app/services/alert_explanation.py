@@ -700,6 +700,7 @@ def build_flow_explanation(
     group: Any = None,
     rule_level: Any = None,
     mitre_techniques: Optional[Iterable[Any]] = None,
+    source_event_ids: Optional[Iterable[Any]] = None,
 ) -> dict[str, Any]:
     """Explain a Sigma or correlation alert raised on NETWORK_FLOW metadata."""
     flow = flow if isinstance(flow, dict) else {}
@@ -746,6 +747,7 @@ def build_flow_explanation(
         _fact(facts, "correlation.observed", observed, "detector")
         _fact(facts, "correlation.window_seconds", window_seconds, "detector")
         _fact(facts, "correlation.group", group, "detector")
+        _fact(facts, "correlation.source_event_ids", source_event_ids, "detector")
         _inference(
             inferences,
             (
@@ -881,6 +883,7 @@ def build_siem_explanation(
         _fact(facts, "correlation.observed", evidence.get("observed"), "detector")
         _fact(facts, "correlation.window_seconds", evidence.get("window_seconds"), "detector")
         _fact(facts, "correlation.group", evidence.get("group_label"), "detector")
+        _fact(facts, "correlation.source_event_ids", evidence.get("source_event_ids"), "log")
     for key in ("hostname", "event_id"):
         if evidence.get(key) is None:
             _unknown(unknowns, f"event.{key}", "not supplied by the log source")
@@ -941,6 +944,136 @@ def build_siem_explanation(
         severity=severity,
         severity_rationale=severity_rationale,
         confidence=confidence,
+        confidence_rationale=confidence_rationale,
+        contributors=contributors,
+    )
+
+
+def build_correlation_engine_explanation(
+    event: Any,
+    *,
+    detector: str,
+    event_type: str,
+    severity: Any,
+    description: str = "",
+    correlation_facts: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    """Explain an endpoint correlation alert (brute force, lineage, beacon).
+
+    The legacy correlation engine keeps aggregate counters in Redis: it does
+    not retain the identifiers of the earlier events that reached the
+    threshold. The explanation states that limit instead of inventing a list
+    of source events.
+    """
+    detector_name = str(detector or "correlation").strip().lower() or "correlation"
+    facts_in = correlation_facts if isinstance(correlation_facts, dict) else {}
+    facts, unknowns = _event_bits(event, {})
+    inferences: list[dict[str, Any]] = []
+    _fact(facts, "detector", "endpoint-correlation", "detector")
+    _fact(facts, "detector.kind", detector_name, "detector")
+    _fact(facts, "rule.id", event_type, "detector")
+    _fact(facts, "rule.description", description, "detector")
+    for name, value in facts_in.items():
+        _fact(facts, name, value, "detector")
+    reason = str(facts_in.get("correlation.reason") or "")
+
+    if detector_name == "bruteforce":
+        _inference(
+            inferences,
+            (
+                f"Correlation engine counted {facts_in.get('correlation.count')} failed "
+                f"authentication event(s) within {facts_in.get('correlation.window_seconds')}s "
+                f"for user '{getattr(event, 'user', None) or 'unknown'}'."
+            ),
+            kind="correlation",
+            rule_id=event_type,
+            observed=facts_in.get("correlation.count"),
+            window_seconds=facts_in.get("correlation.window_seconds"),
+        )
+        severity_rationale = (
+            f"{normalize_severity(severity, default=SEV_CRITICAL)}: declared by the "
+            "brute-force correlation detector once the failure threshold is reached."
+        )
+    elif detector_name == "lineage":
+        if reason == "suspicious_parent_child":
+            _inference(
+                inferences,
+                (
+                    f"Parent process '{getattr(event, 'parent_process_name', None) or 'unknown'}' "
+                    f"spawned child '{getattr(event, 'process_name', None) or 'unknown'}'; "
+                    "the pair is in the suspicious parent-child table."
+                ),
+                kind="correlation",
+                rule_id=event_type,
+            )
+        else:
+            _inference(
+                inferences,
+                (
+                    f"Child process '{getattr(event, 'process_name', None) or 'unknown'}' "
+                    "was spawned by a parent previously flagged as suspicious."
+                ),
+                kind="correlation",
+                rule_id=event_type,
+            )
+        severity_rationale = (
+            f"{normalize_severity(severity, default=SEV_HIGH)}: declared by the "
+            "lineage correlation detector for the matched parent-child relationship."
+        )
+    elif detector_name == "beacon":
+        _inference(
+            inferences,
+            (
+                f"Connections to {facts_in.get('correlation.remote_host') or 'a public IP'} "
+                f"occurred at regular intervals (average "
+                f"{facts_in.get('correlation.avg_interval_s')}s, variance "
+                f"{facts_in.get('correlation.variance')}), which the beacon detector "
+                "treats as possible command-and-control traffic."
+            ),
+            kind="correlation",
+            rule_id=event_type,
+            observed=facts_in.get("correlation.samples"),
+            window_seconds=facts_in.get("correlation.window_seconds"),
+        )
+        severity_rationale = (
+            f"{normalize_severity(severity, default=SEV_HIGH)}: declared by the "
+            "beacon correlation detector after the periodic-connection check passed."
+        )
+    else:
+        _inference(
+            inferences,
+            f"Correlation detector '{detector_name}' emitted this alert.",
+            kind="correlation",
+            rule_id=event_type,
+        )
+        severity_rationale = (
+            f"{normalize_severity(severity, default=SEV_MEDIUM)}: declared by the "
+            "correlation detector."
+        )
+
+    _unknown(
+        unknowns,
+        "correlation.prior_event_ids",
+        "correlation counters do not retain the identifiers of earlier contributing events",
+    )
+    confidence_rationale = (
+        "Medium: deterministic aggregation of observed events; prior contributing "
+        "events are represented by counters and were not independently re-read."
+    )
+    contributors = [{
+        "kind": "detector",
+        "id": f"correlation_{detector_name}",
+        "severity": normalize_severity(severity, default=SEV_MEDIUM),
+        "confidence": "medium",
+        "description": (description or event_type or detector_name)[:300],
+    }]
+    return build_explanation(
+        facts=facts,
+        inferences=inferences,
+        unknowns=unknowns,
+        severity=severity,
+        severity_rationale=severity_rationale,
+        confidence="medium",
         confidence_rationale=confidence_rationale,
         contributors=contributors,
     )

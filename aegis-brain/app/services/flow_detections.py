@@ -240,6 +240,9 @@ async def evaluate_flow(db: AsyncSession, agent_id: Any, data: Dict[str, Any]) -
         technique = match.mitre[0] if match.mitre else None
         tactic = tactic_from_tags(match.tags)
         flow_evidence = _flow_evidence(data, agent_uuid)
+        source_event_ids = list(match.source_event_ids or [])
+        if event.event_id and event.event_id not in source_event_ids:
+            source_event_ids.append(event.event_id)
         evidence_corr = {
             "source": "flow-detection",
             "engine": "correlation",
@@ -251,6 +254,8 @@ async def evaluate_flow(db: AsyncSession, agent_id: Any, data: Dict[str, Any]) -
             "mitre_techniques": match.mitre,
             "event_id": event.event_id,
             "event_time": event.time.isoformat(),
+            "source_event_ids": source_event_ids[:50],
+            "source_event_ids_count": len(source_event_ids[:50]),
             "confidence": "medium",
             "flow": flow_evidence,
         }
@@ -269,6 +274,7 @@ async def evaluate_flow(db: AsyncSession, agent_id: Any, data: Dict[str, Any]) -
                 window_seconds=match.window_seconds,
                 group=match.group_label,
                 mitre_techniques=match.mitre,
+                source_event_ids=source_event_ids[:50],
             )
         except Exception:
             pass

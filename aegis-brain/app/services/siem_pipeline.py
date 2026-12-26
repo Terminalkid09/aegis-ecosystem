@@ -142,6 +142,9 @@ def _alert_from_correlation(match: CorrelationMatch, agent_id: uuid.UUID) -> Ale
     technique = match.mitre[0] if match.mitre else None
     tactic = tactic_from_tags(match.tags)
     detail = f" ({match.group_label})" if match.group_label else ""
+    source_event_ids = list(match.source_event_ids or [])
+    if event and event.event_id and event.event_id not in source_event_ids:
+        source_event_ids.append(event.event_id)
     evidence = {
         "detector": "correlation",
         "rule_id": match.rule_id,
@@ -151,6 +154,8 @@ def _alert_from_correlation(match: CorrelationMatch, agent_id: uuid.UUID) -> Ale
         "group_label": match.group_label,
         "observed": match.observed,
         "window_seconds": match.window_seconds,
+        "source_event_ids": source_event_ids[:50],
+        "source_event_ids_count": len(source_event_ids[:50]),
         "source": event.source if event else None,
         "source_type": event.source_type if event else None,
         "event_id": event.event_id if event else None,

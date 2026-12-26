@@ -244,7 +244,10 @@ class TestIngestPipeline:
         rows = (await db_session.execute(
             select(Alert).where(Alert.event_type == "CORRELATION"))).scalars().all()
         assert rows, "la correlazione brute-force non ha prodotto alert"
-        assert any("corr-ssh-bruteforce" in (r.description or "") for r in rows)
+        row = next(r for r in rows if "corr-ssh-bruteforce" in (r.description or ""))
+        assert row.evidence.get("observed") == 5
+        ids = row.evidence.get("source_event_ids") or []
+        assert len(ids) == 5 and len(set(ids)) == 5
 
     async def test_unparseable_payload_is_422_with_diagnosis(self, client, admin_auth_headers):
         response = await client.post(f"/api/v1/ingest/{_source('garbage')}",
