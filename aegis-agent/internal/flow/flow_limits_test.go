@@ -428,3 +428,166 @@ func TestTableConcurrentSamplingInvalidAndTick(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordValidRejectsMalformedValues(t *testing.T) {
+	valid := []Record{
+		recTuple("tcp", "10.0.0.1", 4000, "203.0.113.10", 443),
+		recTuple("udp", "2001:db8::1", 4000, "2001:db8::2", 53),
+		{Proto: "icmp", SrcIP: "10.0.0.1", DstIP: "203.0.113.10"},
+	}
+	for i, rec := range valid {
+		if !rec.Valid() {
+			t.Fatalf("valid case %d rejected: %+v", i, rec)
+		}
+	}
+	base := recTuple("tcp", "10.0.0.1", 4000, "203.0.113.10", 443)
+	invalid := []struct {
+		name string
+		rec  Record
+	}{
+		{"empty src", func() Record { r := base; r.SrcIP = ""; return r }()},
+		{"bad src", func() Record { r := base; r.SrcIP = "not-an-ip"; return r }()},
+		{"bad dst", func() Record { r := base; r.DstIP = "10.0.0.999"; return r }()},
+		{"zoned ipv6", func() Record { r := base; r.SrcIP = "fe80::1%eth0"; r.DstIP = "2001:db8::1"; return r }()},
+		{"port zero", func() Record { r := base; r.SrcPort = 0; return r }()},
+		{"port high", func() Record { r := base; r.DstPort = 65536; return r }()},
+		{"negative bytes", func() Record { r := base; r.Bytes = -1; return r }()},
+		{"negative packets", func() Record { r := base; r.Packets = -1; return r }()},
+		{"bad proto", func() Record { r := base; r.Proto = "gre"; return r }()},
+		{"bad direction", func() Record { r := base; r.Direction = "sideways"; return r }()},
+		{"bad sensor", func() Record { r := base; r.Sensor = "magic"; return r }()},
+		{"bad state", func() Record { r := base; r.State = "stale"; return r }()},
+		{"icmp with ports", Record{Proto: "icmp", SrcIP: "10.0.0.1", DstIP: "203.0.113.10", SrcPort: 1}},
+	}
+	for _, tc := range invalid {
+		if tc.rec.Valid() {
+			t.Errorf("%s accepted: %+v", tc.name, tc.rec)
+		}
+	}
+	var emitted []Record
+	tb := NewTable(4, func(r Record) { emitted = append(emitted, r) })
+	tb.Observe(invalid[2].rec, time.Unix(1700000000, 0))
+	if len(emitted) != 0 || tb.Stats().BadRecord != 1 || tb.Stats().Dropped != 1 {
+		t.Fatalf("invalid record reached table: emitted=%d stats=%+v", len(emitted), tb.Stats())
+	}
+}
+
+func TestSYNRetransmitStaysNewUntilEstablished(t *testing.T) {
+	tb := NewTable(4, func(Record) {})
+	t0 := time.Unix(1700000000, 0)
+	syn := Record{
+		Proto: "tcp", SrcIP: "10.0.0.1", SrcPort: 40000, DstIP: "203.0.113.10", DstPort: 443,
+		Sensor: SensorConntrack, State: StateNew, Packets: 2, Bytes: 120,
+	}
+	tb.Observe(syn, t0)
+	tb.mu.Lock()
+	if len(tb.entries) != 1 {
+		tb.mu.Unlock()
+		t.Fatalf("active entries = %d, want 1", len(tb.entries))
+	}
+	var ent *entry
+	for _, e := range tb.entries {
+		ent = e
+	}
+	state := ent.rec.State
+	tb.mu.Unlock()
+	if state != StateNew {
+		t.Fatalf("SYN retransmit promoted state to %q, want new", state)
+	}
+	est := syn
+	est.State, est.Packets, est.Bytes = StateEstablished, 3, 180
+	tb.Observe(est, t0.Add(time.Second))
+	tb.mu.Lock()
+	state = ent.rec.State
+	tb.mu.Unlock()
+	if state != StateEstablished {
+		t.Fatalf("established update left state %q", state)
+	}
+}
+
+func TestOwnerIdentityMergeNeverMixesPIDAndName(t *testing.T) {
+	tb := NewTable(4, func(Record) {})
+	t0 := time.Unix(1700000000, 0)
+	rec := recTuple("tcp", "10.0.0.1", 4000, "203.0.113.10", 443)
+	rec.OwnerPID, rec.OwnerProcess = 100, ""
+	tb.Observe(rec, t0)
+	other := rec
+	other.OwnerPID, other.OwnerProcess = 200, "other.exe"
+	tb.Observe(other, t0.Add(time.Second))
+	noPID := rec
+	noPID.OwnerPID, noPID.OwnerProcess = 0, "guessed.exe"
+	tb.Observe(noPID, t0.Add(2*time.Second))
+	same := rec
+	same.OwnerPID, same.OwnerProcess = 100, "chrome.exe"
+	tb.Observe(same, t0.Add(3*time.Second))
+	tb.mu.Lock()
+	defer tb.mu.Unlock()
+	ent := tb.lruTail
+	if ent == nil || ent.rec.OwnerPID != 100 || ent.rec.OwnerProcess != "chrome.exe" {
+		t.Fatalf("merged owner = %+v, want pid 100 chrome.exe", ent)
+	}
+}
+
+func TestEnrichTCPOnlyAndNeverCrossAttachesPID(t *testing.T) {
+	var emitted []Record
+	tb := NewTable(8, func(r Record) { emitted = append(emitted, r) })
+	tb.SetLocalIPs([]string{"10.0.0.5"})
+	t0 := time.Unix(1700000000, 0)
+	udp := recTuple("udp", "10.0.0.5", 50000, "203.0.113.10", 443)
+	tb.Observe(udp, t0)
+	if got := tb.EnrichByDst("203.0.113.10", 443, 777, "dns.exe"); got != 0 {
+		t.Fatalf("UDP flow enriched by TCP connect attempt: changed=%d", got)
+	}
+	tcp := recTuple("tcp", "10.0.0.5", 50001, "203.0.113.10", 443)
+	tcp.OwnerPID = 100
+	tb.Observe(tcp, t0)
+	if got := tb.EnrichByDst("203.0.113.10", 443, 200, "browser.exe"); got != 0 {
+		t.Fatalf("conflicting PID enrichment changed %d entries", got)
+	}
+	if got := tb.EnrichByDst("203.0.113.10", 443, 0, "nobody.exe"); got != 0 {
+		t.Fatalf("PID-less enrichment changed %d entries", got)
+	}
+	if got := tb.EnrichByDst("203.0.113.10", 443, 100, "browser.exe"); got != 1 {
+		t.Fatalf("same-PID enrichment changed %d entries, want 1", got)
+	}
+	tb.mu.Lock()
+	defer tb.mu.Unlock()
+	for _, ent := range tb.entries {
+		if ent.rec.Proto == "udp" && (ent.rec.OwnerPID != 0 || ent.rec.OwnerProcess != "") {
+			t.Fatalf("UDP owner polluted: %+v", ent.rec)
+		}
+		if ent.rec.Proto == "tcp" && (ent.rec.OwnerPID != 100 || ent.rec.OwnerProcess != "browser.exe") {
+			t.Fatalf("TCP owner wrong: %+v", ent.rec)
+		}
+	}
+	_ = emitted
+}
+
+func TestConntrackReopenAfterCloseIsNotSuppressed(t *testing.T) {
+	var emitted []Record
+	tb := NewTable(8, func(r Record) { emitted = append(emitted, r) })
+	t0 := time.Unix(1700000000, 0)
+	live := Record{
+		Proto: "udp", SrcIP: "10.0.0.5", SrcPort: 53000, DstIP: "203.0.113.5", DstPort: 53,
+		Sensor: SensorConntrack, Direction: DirOutbound, State: StateEstablished, Packets: 1, Bytes: 60,
+	}
+	tb.Observe(live, t0)
+	closed := live
+	closed.State, closed.CloseSeen = StateClosed, true
+	tb.Observe(closed, t0.Add(time.Second))
+	if len(emitted) != 1 || emitted[0].State != StateClosed || tb.Stats().Active != 0 {
+		t.Fatalf("close = %+v active=%d", emitted, tb.Stats().Active)
+	}
+	fresh := live
+	fresh.Packets, fresh.Bytes = 1, 80
+	tb.Observe(fresh, t0.Add(2*time.Second))
+	if st := tb.Stats(); st.Active != 1 {
+		t.Fatalf("new conntrack flow after close was suppressed: %+v", st)
+	}
+	freshClose := fresh
+	freshClose.State, freshClose.CloseSeen = StateClosed, true
+	tb.Observe(freshClose, t0.Add(3*time.Second))
+	if len(emitted) != 2 {
+		t.Fatalf("second conntrack close emitted %d records, want 2", len(emitted))
+	}
+}

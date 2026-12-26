@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -139,18 +140,63 @@ func (r Record) reverseKey() string {
 	return fmt.Sprintf("%s|%s|%d|%s|%d", r.Proto, r.DstIP, r.DstPort, r.SrcIP, r.SrcPort)
 }
 
-// Valid reports whether the record carries a full 5-tuple. ICMP has
-// no ports by construction, so its tuple is the address pair alone.
-// A record without a tuple is dropped by the producer and counted,
-// never emitted.
+// Valid reports whether the record carries a full 5-tuple and values
+// inside the frozen contract's closed sets. ICMP has no ports by
+// construction, so its tuple is the address pair alone. A record that
+// fails validation is dropped by the producer and counted, never
+// emitted.
 func (r Record) Valid() bool {
-	if r.SrcIP == "" || r.DstIP == "" {
+	if !validIP(r.SrcIP) || !validIP(r.DstIP) {
+		return false
+	}
+	if r.Bytes < 0 || r.Packets < 0 {
+		return false
+	}
+	if r.Direction != "" && !validDirection(r.Direction) {
+		return false
+	}
+	if r.Sensor != "" && !validSensor(r.Sensor) {
+		return false
+	}
+	if r.State != "" && !validState(r.State) {
 		return false
 	}
 	switch r.Proto {
 	case "tcp", "udp":
-		return r.SrcPort > 0 && r.DstPort > 0
+		return r.SrcPort > 0 && r.SrcPort <= 65535 && r.DstPort > 0 && r.DstPort <= 65535
 	case "icmp":
+		return r.SrcPort == 0 && r.DstPort == 0
+	default:
+		return false
+	}
+}
+
+func validIP(s string) bool {
+	addr, err := netip.ParseAddr(s)
+	return err == nil && addr.Zone() == ""
+}
+
+func validDirection(d string) bool {
+	switch d {
+	case DirInbound, DirOutbound, DirTransit, DirUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+func validSensor(s string) bool {
+	switch s {
+	case SensorConntrack, SensorAFPacket, SensorETW, SensorProc, SensorNetflow, SensorUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+func validState(s string) bool {
+	switch s {
+	case StateNew, StateEstablished, StateClosed, StateExpired:
 		return true
 	default:
 		return false
@@ -381,6 +427,13 @@ func flowPairKey(rec Record) string {
 }
 
 func (t *Table) postCloseSuppressedLocked(rec Record, now time.Time) bool {
+	if rec.Sensor == SensorConntrack {
+		// ctnetlink closes are kernel lifecycle events, not per-packet
+		// observations: a later non-close entry for the same tuple after
+		// a destroy/TIME_WAIT close is a new conntrack entry (for example
+		// a reused UDP socket tuple), not a trailing packet.
+		return false
+	}
 	if len(t.recentClose) == 0 {
 		return false
 	}
@@ -401,6 +454,9 @@ func (t *Table) postCloseSuppressedLocked(rec Record, now time.Time) bool {
 }
 
 func (t *Table) rememberClosedLocked(rec Record, now time.Time) {
+	if rec.Sensor == SensorConntrack {
+		return
+	}
 	key := flowPairKey(rec)
 	if len(t.recentClose) >= recentCloseCap {
 		t.pruneRecentCloseLocked(now)
@@ -507,12 +563,7 @@ func (t *Table) Observe(rec Record, now time.Time) {
 				ent.rec.Packets = rec.Packets
 			}
 		}
-		if rec.OwnerPID > 0 && ent.rec.OwnerPID == 0 {
-			ent.rec.OwnerPID = rec.OwnerPID
-		}
-		if rec.OwnerProcess != "" && ent.rec.OwnerProcess == "" {
-			ent.rec.OwnerProcess = rec.OwnerProcess
-		}
+		mergeOwnerIdentity(&ent.rec, rec)
 		if rec.DNSQname != "" && ent.rec.DNSQname == "" {
 			ent.rec.DNSQname = rec.DNSQname
 		}
@@ -531,7 +582,7 @@ func (t *Table) Observe(rec Record, now time.Time) {
 		}
 		ent.lastSeen = now
 	}
-	if ent.rec.State == StateNew && (rec.State == StateEstablished || ent.rec.Packets > 1) {
+	if ent.rec.State == StateNew && rec.State == StateEstablished {
 		ent.rec.State = StateEstablished
 	}
 	if rec.CloseSeen || (ent.finForward && ent.finReverse) {
@@ -637,17 +688,25 @@ func (t *Table) evictOldestLocked(now time.Time) {
 }
 
 // EnrichByDst attaches owner identity learned out-of-band (Windows
-// ETW) to a live entry whose remote endpoint matches either the flow
-// destination (outbound) or source (inbound). The helper event carries
-// no local tuple, so enrichment is applied only when exactly one live
-// entry matches: with multiple candidates the owner would be a guess,
-// so all stay unknown and the return value is 0.
+// ETW connect attempt) to a live TCP entry whose remote endpoint
+// matches either the flow destination (outbound) or source (inbound).
+// The helper event carries no local tuple and is a TCP connect attempt,
+// so UDP/ICMP entries are never matched and enrichment is applied only
+// when exactly one live TCP entry matches. A process name is never
+// attached to a different existing PID: with multiple candidates or a
+// conflicting PID the owner stays unknown and the return value is 0.
 func (t *Table) EnrichByDst(dstIP string, dstPort int, ownerPID int, ownerProcess string) int {
+	if ownerPID <= 0 {
+		return 0
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	var match *entry
 	matches := 0
 	for _, ent := range t.entries {
+		if ent.rec.Proto != "tcp" {
+			continue
+		}
 		if !((ent.rec.DstIP == dstIP && ent.rec.DstPort == dstPort) ||
 			(ent.rec.SrcIP == dstIP && ent.rec.SrcPort == dstPort)) {
 			continue
@@ -661,8 +720,14 @@ func (t *Table) EnrichByDst(dstIP string, dstPort int, ownerPID int, ownerProces
 	if match == nil {
 		return 0
 	}
+	if match.rec.OwnerPID != 0 && match.rec.OwnerPID != ownerPID {
+		return 0
+	}
+	if match.rec.OwnerProcess != "" && ownerProcess != "" && match.rec.OwnerProcess != ownerProcess {
+		return 0
+	}
 	changed := false
-	if ownerPID > 0 && match.rec.OwnerPID == 0 {
+	if match.rec.OwnerPID == 0 {
 		match.rec.OwnerPID = ownerPID
 		changed = true
 	}
@@ -674,6 +739,30 @@ func (t *Table) EnrichByDst(dstIP string, dstPort int, ownerPID int, ownerProces
 		return 0
 	}
 	return 1
+}
+
+// mergeOwnerIdentity updates a live record's owner as a PID/name pair.
+// A name observed with a different PID is never attached to the existing
+// PID; a missing name for the same PID is still filled in.
+func mergeOwnerIdentity(dst *Record, src Record) {
+	if src.OwnerPID <= 0 && src.OwnerProcess == "" {
+		return
+	}
+	if dst.OwnerPID == 0 {
+		if dst.OwnerProcess != "" && src.OwnerProcess != "" && dst.OwnerProcess != src.OwnerProcess {
+			return
+		}
+		if src.OwnerPID > 0 {
+			dst.OwnerPID = src.OwnerPID
+		}
+		if dst.OwnerProcess == "" && src.OwnerProcess != "" {
+			dst.OwnerProcess = src.OwnerProcess
+		}
+		return
+	}
+	if src.OwnerPID == dst.OwnerPID && dst.OwnerProcess == "" && src.OwnerProcess != "" {
+		dst.OwnerProcess = src.OwnerProcess
+	}
 }
 
 func (t *Table) Stats() Stats {
