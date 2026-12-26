@@ -26,6 +26,7 @@ Run from services/kraken:
 from __future__ import annotations
 
 import asyncio
+import gzip
 import hashlib
 import json
 import os
@@ -147,12 +148,14 @@ async def _main() -> dict:
     transfer_dir_b = host_b_dir / "transferred-backups"
     restore_app_dir_b = host_b_dir / "restored-app"
     passphrase_file_b = host_b_dir / "backup_passphrase"
+    negative_dir_b = host_b_dir / "negative-archives"
     for directory in (
         app_dir_a / "data" / "malware",
         app_dir_a / "data" / "reports",
         backup_dir_a,
         external_storage_a,
         transfer_dir_b,
+        negative_dir_b,
     ):
         directory.mkdir(parents=True, exist_ok=True)
 
@@ -299,6 +302,28 @@ async def _main() -> dict:
                 assert marker not in raw, f"plaintext marker in {archive.name}"
         assert b"SECRET_KEY" not in config_backup.read_bytes()
 
+        # Backup status/RPO observability: status written by backup.sh must be
+        # valid, verify the recorded archives and include S3 coverage.
+        backup_status_file = backup_dir_a / "kraken_backup_status.json"
+        assert backup_status_file.exists(), "backup status file missing"
+        status_proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "backup_status.py"),
+             "check", "--status-file", str(backup_status_file), "--verify-content"],
+            env=base_env, text=True, capture_output=True, timeout=120,
+        )
+        assert status_proc.returncode == 0, status_proc.stdout + status_proc.stderr
+        backup_status_evidence = json.loads(status_proc.stdout)
+        assert backup_status_evidence["state"] == "ok", backup_status_evidence
+        assert backup_status_evidence["alert"] is False
+        assert backup_status_evidence["rpo_exceeded"] is False
+        assert backup_status_evidence["checksum_validation"]["checked"] is True
+        assert backup_status_evidence["coverage"]["s3"]["expected"] is True
+        assert backup_status_evidence["coverage"]["s3"]["included"] is True
+        assert backup_status_evidence["coverage"]["storage_local"]["mode"] == "archive_and_in_config"
+        for secret_value in (passphrase, minio_password_a, pg_password_a):
+            assert secret_value not in status_proc.stdout
+            assert secret_value not in status_proc.stderr
+
         # ── Transfer to host B and destroy host A completely ───────────────
         transferred_files = sorted(
             p.name for p in backup_files
@@ -440,6 +465,162 @@ async def _main() -> dict:
         assert int(restored_s3_head["ContentLength"]) == len(S3_OBJECT_BYTES)
         assert [item["Key"] for item in s3_contents] == [S3_OBJECT_KEY]
 
+        async def snapshot_db() -> tuple[dict[str, int], str | None]:
+            snapshot_conn = await asyncpg.connect(
+                user="kraken", password=pg_password_b, host="127.0.0.1",
+                port=pg_b_port, database="krakendb",
+            )
+            try:
+                snapshot_counts = {}
+                for table in ("users", "attack_events", "attack_commands", "analysis_jobs"):
+                    snapshot_counts[table] = await snapshot_conn.fetchval(
+                        f"SELECT count(*) FROM {table}"
+                    )
+                snapshot_version = await snapshot_conn.fetchval(
+                    "SELECT version_num FROM alembic_version"
+                )
+                rollback_table = await snapshot_conn.fetchval(
+                    "SELECT to_regclass('public.k6_should_rollback')"
+                )
+                assert rollback_table is None, rollback_table
+                return snapshot_counts, snapshot_version
+            finally:
+                await snapshot_conn.close()
+
+        failure_modes: dict = {}
+
+        # 1) Checksum mismatch: fails closed before touching the database.
+        checksum_dir = negative_dir_b / "checksum"
+        checksum_dir.mkdir(parents=True, exist_ok=True)
+        checksum_bad = checksum_dir / db_backup_b.name
+        checksum_bad.write_bytes(db_backup_b.read_bytes() + b"tampered")
+        shutil.copy2(f"{db_backup_b}.sha256", f"{checksum_bad}.sha256")
+        checksum_proc = subprocess.run(
+            [bash, str(ROOT / "scripts" / "restore.sh"), "--yes", str(checksum_bad)],
+            env=restore_env, text=True, capture_output=True, timeout=120,
+        )
+        assert checksum_proc.returncode != 0
+        assert "FAILED" in (checksum_proc.stdout + checksum_proc.stderr)
+        checksum_counts, checksum_version = await snapshot_db()
+        assert checksum_counts == counts_after and checksum_version == "0009"
+        failure_modes["checksum_mismatch"] = {
+            "exit_code": checksum_proc.returncode,
+            "rejected_before_db_change": True,
+            "rows_preserved": True,
+            "schema_version_preserved": True,
+        }
+
+        # 2) Database unavailable: docker exec into a missing container fails,
+        #    existing rows and schema stay intact.
+        db_down_env = dict(restore_env)
+        db_down_env["RESTORE_DB_CONTAINER"] = "kraken-k6drill-missing-db"
+        db_down_proc = subprocess.run(
+            [bash, str(ROOT / "scripts" / "restore.sh"), "--yes", str(db_backup_b)],
+            env=db_down_env, text=True, capture_output=True, timeout=120,
+        )
+        assert db_down_proc.returncode != 0
+        db_down_counts, db_down_version = await snapshot_db()
+        assert db_down_counts == counts_after and db_down_version == "0009"
+        failure_modes["database_unavailable"] = {
+            "exit_code": db_down_proc.returncode,
+            "rows_preserved": True,
+            "schema_version_preserved": True,
+        }
+
+        # 3) Interrupted/failing SQL restore: psql --single-transaction rolls
+        #    back the partial table and keeps existing rows.
+        rollback_archive = negative_dir_b / "kraken_backup_rollback.sql.gz.gpg"
+        rollback_plain = negative_dir_b / "rollback.sql.gz"
+        rollback_plain.write_bytes(gzip.compress(
+            b"CREATE TABLE k6_should_rollback (id integer);\n"
+            b"SELECT * FROM k6_table_that_does_not_exist;\n"
+        ))
+        gpg_bin = shutil.which("gpg")
+        if not gpg_bin:
+            raise RuntimeError("gpg not found")
+        gpg_proc = subprocess.run(
+            [gpg_bin, "--batch", "--yes", "--quiet", "--pinentry-mode", "loopback",
+             "--symmetric", "--cipher-algo", "AES256", "--passphrase-file",
+             str(passphrase_file_b), "--output", str(rollback_archive), str(rollback_plain)],
+            text=True, capture_output=True, timeout=120,
+        )
+        if gpg_proc.returncode != 0:
+            raise RuntimeError(f"gpg failed: {gpg_proc.stderr}")
+        rollback_archive.with_name(rollback_archive.name + ".sha256").write_text(
+            f"{_sha256(rollback_archive)}  {rollback_archive.name}\n", encoding="utf-8", newline="\n",
+        )
+        rollback_proc = subprocess.run(
+            [bash, str(ROOT / "scripts" / "restore.sh"), "--yes", str(rollback_archive)],
+            env=restore_env, text=True, capture_output=True, timeout=120,
+        )
+        assert rollback_proc.returncode != 0
+        rollback_counts, rollback_version = await snapshot_db()
+        assert rollback_counts == counts_after and rollback_version == "0009"
+        for secret_name, secret_value in (
+            ("passphrase", passphrase), ("target DB password", pg_password_b),
+        ):
+            assert secret_value not in (rollback_proc.stdout + rollback_proc.stderr), (
+                f"{secret_name} printed in rollback restore logs"
+            )
+        failure_modes["interrupted_sql_rollback"] = {
+            "exit_code": rollback_proc.returncode,
+            "partial_table_rolled_back": True,
+            "rows_preserved": True,
+            "schema_version_preserved": True,
+            "secrets_in_logs": False,
+        }
+
+        # 4) S3 unavailable: DB/file restore completes, S3 import fails; after
+        #    the backend is reachable again, re-running restore recovers.
+        await asyncio.to_thread(s3_b.delete_object, Bucket=S3_BUCKET, Key=S3_OBJECT_KEY)
+        s3_down_env = dict(restore_env)
+        s3_down_env["OBJECT_STORE_S3_ENDPOINT"] = "http://127.0.0.1:9"
+        s3_down_proc = subprocess.run(
+            [bash, str(ROOT / "scripts" / "restore.sh"), "--yes",
+             "--files", str(config_backup_b), "--files", str(storage_backup_b),
+             "--files", str(s3_backup_b), str(db_backup_b)],
+            env=s3_down_env, text=True, capture_output=True, timeout=180,
+        )
+        assert s3_down_proc.returncode != 0
+        s3_empty_after_failure = await asyncio.to_thread(
+            s3_b.list_objects_v2, Bucket=S3_BUCKET, Prefix=f"{S3_PREFIX}/"
+        )
+        assert not (s3_empty_after_failure.get("Contents") or [])
+        s3_retry_proc = subprocess.run(
+            [bash, str(ROOT / "scripts" / "restore.sh"), "--yes",
+             "--files", str(config_backup_b), "--files", str(storage_backup_b),
+             "--files", str(s3_backup_b), str(db_backup_b)],
+            env=restore_env, text=True, capture_output=True, timeout=180,
+        )
+        assert s3_retry_proc.returncode == 0, s3_retry_proc.stdout + s3_retry_proc.stderr
+        s3_retry_counts, s3_retry_version = await snapshot_db()
+        assert s3_retry_counts == counts_after and s3_retry_version == "0009"
+        retry_head = await asyncio.to_thread(
+            s3_b.head_object, Bucket=S3_BUCKET, Key=S3_OBJECT_KEY
+        )
+        def _retry_object_body() -> bytes:
+            return s3_b.get_object(Bucket=S3_BUCKET, Key=S3_OBJECT_KEY)["Body"].read()
+
+        retry_body = await asyncio.to_thread(_retry_object_body)
+        assert retry_body == S3_OBJECT_BYTES
+        assert int(retry_head["ContentLength"]) == len(S3_OBJECT_BYTES)
+        for secret_name, secret_value in (
+            ("passphrase", passphrase), ("target MinIO secret", minio_password_b),
+            ("target DB password", pg_password_b),
+        ):
+            for label, proc in (("s3 down", s3_down_proc), ("s3 retry", s3_retry_proc)):
+                assert secret_value not in (proc.stdout + proc.stderr), (
+                    f"{secret_name} printed in {label} logs"
+                )
+        failure_modes["s3_unavailable_then_retry"] = {
+            "first_exit_code": s3_down_proc.returncode,
+            "retry_exit_code": s3_retry_proc.returncode,
+            "s3_objects_after_failure": 0,
+            "rows_and_schema_preserved_after_retry": True,
+            "restored_s3_object_sha256_ok": True,
+            "secrets_in_logs": False,
+        }
+
         minio_image_id = docker(
             "image", "inspect", "elestio/minio:latest", "--format", "{{.Id}}"
         ).stdout.strip()
@@ -521,17 +702,35 @@ async def _main() -> dict:
                 "target_seconds": RPO_TARGET_SECONDS,
                 "schedule": "daily at 02:00 in Dockerfile.backup crontab (backup container)",
                 "measured": False,
+                "observable_backup_status": True,
                 "note": (
                     "RPO is policy: with one successful daily backup the maximum data "
                     "loss is the backup interval (up to 24 h) plus time to detect and "
-                    "repair a failed run. The drill measures backup window and RTO, "
-                    "not RPO."
+                    "repair a failed run. backup.sh records last valid backup, age, "
+                    "coverage, checksums and failures in backup_status.json; "
+                    "backup_status.py and GET /api/v1/ops/backup-status expose the "
+                    "age and an explicit alert when the target is exceeded or a "
+                    "backup fails. The drill verifies status/archives and measures "
+                    "backup window and RTO, not production RPO over time."
                 ),
             },
+            "backup_status": {
+                "state": backup_status_evidence["state"],
+                "alert": backup_status_evidence["alert"],
+                "rpo_target_seconds": backup_status_evidence["rpo_target_seconds"],
+                "rpo_exceeded": backup_status_evidence["rpo_exceeded"],
+                "checksums_verified": backup_status_evidence["checksum_validation"]["checked"],
+                "verified_archives": backup_status_evidence["checksum_validation"].get(
+                    "verified_archives", []
+                ),
+                "coverage": backup_status_evidence["coverage"],
+            },
+            "failure_modes": failure_modes,
             "rpo_note": (
                 "RPO declared (daily 02:00 schedule in Dockerfile.backup -> target "
-                "<=24 h) and not measured by the drill; no scheduler failure alert "
-                "is bundled."
+                "<=24 h); backup status now measures age of last valid backup and "
+                "alerts on failure/exceeded target. Production RPO over time is not "
+                "measured by this drill."
             ),
             "backup_stdout_tail": [line for line in backup_out.stdout.splitlines() if line.strip()][-5:],
             "secrets_in_logs": False,
