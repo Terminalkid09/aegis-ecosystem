@@ -1163,3 +1163,101 @@ packaging-ci branch's artifact layout and static contract:
   skipped-line count is logged at debug, not exported as a counter; outbox stays
   at-least-once with possible duplicates after a failed prefix rewrite, and
   overflow spill still blocks on the spool fsync.
+
+### 12.11 Resolver-log reconciliation, sensor reliability tests and flow limits — 2026-12-26
+
+Branch `feat/sensors`, on top of `cca49df`; `internal/flow/**` was not modified.
+Commits: `8f0746c` (agent resolver-log polling with push source active),
+`1cfb821` (outbox spill failure counted once + at-least-once/spill tests),
+`3110041` (spool limit/error-path tests), `dcf699f` (sensor enrollment,
+heartbeat/fallback/failure tests), `ccb80d9` (flow-capture alignment).
+
+#### Resolver-log reconciliation (Network report item)
+
+- `Agent.runFlowLoop` called `pollFlowsOnce` only when `!pushStarted`, and the
+  Linux `pollFlowsOnce` was the only caller of `pollResolverLog`: with
+  conntrack or AF_PACKET active, `/var/log/dnsmasq.log` was never read. Fixed
+  with cross-platform `Agent.pollFlows(now, pushStarted)` (`flow_resolver.go`):
+  the proc poll still runs only without a push source, and `pollResolverLog`
+  now runs on every 5 s poll tick. Linux keeps `/var/log/dnsmasq.log` as the
+  default path; Windows/other define an empty path and keep resolver polling a
+  no-op. `37b33e8` inode-bound rotation, 64 KiB oversized-line skip, truncation
+  reset and partial-line handling remain in `internal/flow`.
+- `docs/benchmarks/5.0/flow-capture.md` now separates the R0 target from what
+  the `feat/sensors` producer actually does: Linux ctnetlink/AF_PACKET/proc
+  limits (IPv4 only, AF_PACKET `lo` only with no BPF filter, no runtime source
+  failover, router profile = caps only), Windows `GetExtendedTcpTable` IPv4
+  TCP only with ETW enrichment by destination (ETW is not a `NETWORK_FLOW`
+  producer), other-OS empty source, resolver log (dnsmasq only, client-IP
+  FIFO with global 4 096 cap, no 50/s gate or answer-IP check), table caps,
+  timeouts, periodic updates, sampler, channel/outbox delivery, heartbeat
+  counter subset (no Prometheus `aegis_flow_*`/`aegis_capture_*` series), and
+  capture actual caps/watermark/upload/limits versus the R0 design. It also
+  records that the Network branch's newer producer hardening and live flow
+  tests are not merged here.
+
+#### Sensor reliability verification added
+
+| Area | New/relevant tests | Positive / negative evidence |
+|---|---|---|
+| Resolver polling wiring | `TestPollResolverLogAdoptsQueriesAcrossRotationAndOversizedLine`, `TestPollResolverLogMissingFileIsNoop` (`internal/agent`) | With `pushStarted=true` the resolver query is adopted and attached to a closed flow; an oversized (>64 KiB) line is skipped and logged at debug while the next line is parsed; no replay of an already-consumed query; a replaced inode larger than the old offset resets and parses the new query; missing file is a silent no-op. Existing `internal/flow` `TestTailResolverLog*` still cover inode rotation, truncation and partial-line waits. |
+| Enrollment | `TestEnsureIdentitySensorEnrollmentFailureLeavesNoIdentity`, `TestEnsureIdentitySensorRejectsChangedServerPin` | 403 enrollment returns an error, makes one request, writes no token file and sets no client credentials; a stored server pin that no longer matches the configured server makes **zero** enrollment calls and leaves the stored identity unchanged. |
+| Heartbeat/capabilities/fallback | `TestSensorHeartbeatWithoutSummaryReportsFallbackAndHidesSecret`, `TestHandleEBPFFailureWithoutAuditdLeavesAuditdFalse`, `TestStreamEBPFCollectorCleanExitEmitsThenDeclaresFallback` | Sensor host without bootstrap summary sends `sensor.mode=fallback` and `capabilities.sensor_mode=fallback`, `telemetry=true`, with no device secret in the body; 503 heartbeat returns an error containing `heartbeat`. eBPF failure with `AuditdEnabled=false` sets fallback, `ebpf=false`, keeps `auditd=false`, increments `sensor_start_failures`, sets `last_error`, and does not start the auditd tailer. Fake collector (`clean-exit`) emits one valid `PROCESS_CREATED` event, then exit-without-error triggers fallback, `ebpf=false`, `auditd=false`, failure count 1 and `last_error` containing `collector terminato senza errore`. |
+| Drop/error counters | `TestSensorStateExposesDroppedEventsAndFlowFailures`, existing `TestSensorReportBudgetSamplingDropAndLogs`, `TestSensorHeartbeatPayloadCarriesCounters` | A 64-byte spool under a transient sender failure yields `outbox_dropped=3`, `outbox_failed=3` (was double-counted before `1cfb821`), and channel-full flow drops appear as `flow_dropped`; existing tests cover budget drops and heartbeat counter carriage. |
+| Outbox/spool error paths | `TestReplayPrefixRemovalFailureDuplicatesOnNextPass`, `TestSpillPartialFullCountsSpooledAndDropped`, `TestSpoolDisabledMissingAndEmptyBatch`, `TestSpoolRotateKeyMissingAndEmptyUpdatesKeyOnly`, `TestSpoolRotateKeyCapacityFailureFailsClosed`, `TestSpoolReplaceOverCapPreservesExisting` | Prefix-removal failure after delivery leaves records queued and the next pass resends the same `event_id` (documented at-least-once duplicate window); partial-full spill counts `Spooled=1`, `Dropped=1`, `Failed=1` and keeps newest buffer payloads. Spool empty path returns `ErrDisabled`; default cap applies for 0; empty batch is a no-op without creating a file; all-over-cap batch returns `0, ErrFull` without creating a file; `RotateKey` on missing/empty files updates only the key and new records need it; capacity failure preserves file, temp-file cleanup and old key; over-cap `Replace` preserves existing spool and leaves no temp file. |
+
+#### Checks executed on 2026-12-26
+
+| Check | Result |
+|---|---|
+| `go test ./internal/agent ./internal/flow ./internal/guard/spool ./internal/guard/outbox ./internal/kernel ./internal/telemetry ./internal/event ./internal/networkscan ./internal/guard/etw ./internal/guard/fim ./internal/guard/monitor ./internal/guard/yara ./internal/guard/budget ./internal/guard/platform -count=1 -timeout 240s` | PASS (exit 0; all 14 packages `ok`). |
+| `go test -race ./internal/agent ./internal/flow ./internal/guard/spool ./internal/guard/outbox ./internal/kernel -count=1 -timeout 300s` | PASS (exit 0). |
+| `go vet ./...`; `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...`; `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go vet ./internal/agent ./internal/flow ./internal/guard/spool ./internal/guard/outbox ./internal/kernel` | PASS (exit 0 each; includes Linux `flow_linux.go`/agent wiring and Windows host build). |
+| `python aegis-ebpf/check-contract.py` | PASS: `RESULT: ALL PASS`. |
+| `bash scripts/ws_check.sh s g r` | PASS: 5 ok, 0 failed, 0 skipped. |
+| `bash scripts/ws_check.sh d` | FAIL (exit 1) only on pre-existing untracked excluded `docs/AEGIS_5.0_ACTION_PLAN.md:3` linking missing `KRAKEN_5.0_ACTION_PLAN.md`; no broken link from this change set. |
+| `python -m pytest scripts/tests/test_agent_packaging_helpers.py scripts/tests/test_server_packaging.py -q` | PASS: 21 passed. |
+| `git diff --check` | PASS: exit 0 (only Git LF/CRLF notices on Windows). |
+
+#### Pass / fail / blocked / not started and handoff
+
+- **PASS:** resolver-log wiring with push active + rotation/oversized/missing
+  tests; enrollment positive/negative; heartbeat fallback/capabilities/secret
+  absence; eBPF clean-exit and auditd-disabled fallback; drop/error counters;
+  outbox at-least-once duplicate window and spill accounting; spool missing,
+  disabled, capacity, rotate and replace paths; targeted tests, race, host vet,
+  Linux cross-build/vet, contract check, ws `s`/`g`/`r`, packaging pytest,
+  `git diff --check`.
+- **FAIL:** `ws_check.sh d` only for the pre-existing untracked excluded
+  `docs/AEGIS_5.0_ACTION_PLAN.md` link (not staged, not modified here).
+- **BLOCKED / NOT STARTED (not claimed as live):** live eBPF attach and drop
+  counters (WSL D-state PIDs 5160/5433/5500 + `tracefs`), live auditd (PID
+  namespace EPERM), live Linux router/OpenWrt flow capture, live Windows
+  MSI/ETW or ETW flow production, flow loadtest/soak/CPU/RSS and spool MB/s,
+  live Linux capture/tap + Brain capture-storage/expiry E2E, Fleet E2E on an
+  isolated stack (none owned by this lane), real package builds, and the 25/50
+  telemetry contract tests (proposal PENDING C5, Brain/WS-A, Ember/WS-U).
+- **Last event / ingest lag / stale UI:** the sensor heartbeat exposes flow and
+  outbox counters but no `last_event` timestamp or ingest-lag field; stale and
+  `last_seen` presentation is Brain/WS-A and Fleet UI/WS-U ownership. It was
+  not implemented or verified in this lane; handoff to those lanes rather than
+  claiming evidence here.
+- **Handoff to Network (WS-R):** `37b33e8` resolver rotation is present and now
+  polled while push sources are active; `flow-capture.md` is aligned to this
+  branch's producer. The Network branch's newer flow hardening (close-time
+  timestamps, ambiguous-DNS drop, 50 qnames/s gate, IPv6/proc6 coverage,
+  all-interface BPF packet source, owner resolution, live flow tests) remains
+  unmerged and must be reconciled in the Network/WS-R lane.
+- **Residual sensor limits:** resolver path is fixed to `/var/log/dnsmasq.log`;
+  DNS orphan/sampled and skipped-line counters are not exported to heartbeat or
+  Prometheus; flow source selection has no runtime failover; no Prometheus
+  `aegis_flow_*`/`aegis_capture_*` series; capture role check/Brain audit rows
+  and Brain-side expiry are not in this branch; spool rewrite still lacks parent
+  directory fsync; outbox remains at-least-once with duplicates possible after
+  failed prefix removal and overflow spill still holds the spill lock during
+  fsync.
+- **Cleanup:** no live stack (`127.0.0.1:13000`) or containers were touched;
+  new tests use `t.TempDir()` and `httptest` servers closed in the test; the
+  `/proc` and kernel live gates were not invoked. Temporary test files/dirs are
+  removed by the Go test framework; no project files outside the commits were
+  changed or staged.
