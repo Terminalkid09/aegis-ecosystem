@@ -576,9 +576,9 @@ rimosso. Il venv `.venv315` non esiste in questa sessione.
 | `python -m ruff check` sui file modificati | 0 | `All checks passed!` |
 | `git diff --check` | 0 | nessun errore |
 
-Nuovi test aggiunti: 7 (3 caricamento correlazioni, 2 `source_event_ids`, 4
-qualità alert endpoint, 1 remediation no-PID; il conteggio include
-l'estensione all'integrazione SIEM). Skipped nella suite mirata: 5
+Nuovi test aggiunti: 10 (3 caricamento correlazioni, 2 `source_event_ids`, 4
+qualità alert endpoint, 1 remediation no-PID), più l'assert su
+`source_event_ids` nel test di integrazione SIEM. Skipped nella suite mirata: 5
 `Database not available` (`test_detection_quality.py`, `test_remediation_truth.py`),
 5 `real Redis is required for delivery tests` (`test_command_queue.py`).
 Warning: 21 per esecuzione, OpenTelemetry/FastAPI e 20 da `slowapi`
