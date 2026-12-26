@@ -1,11 +1,12 @@
 # Kraken 5.0 — richiesta di modifica per il packaging condiviso (SK-14)
 
-Data: 2026-12-25. Branch: `feat/kraken`. Stato: **richiesta aperta; diff
+Data: 2026-12-26. Branch: `feat/kraken`. Stato: **richiesta aperta; diff
 dell'integratore disponibile su `feat/packaging-ci` e rivisto, manca la
-verifica E2E sul pacchetto ricostruito**. Nessun file condiviso è stato
-modificato da questa corsia. I fix Kraken-owned `7b62874`, `5f1c309`,
-`26cf138`, `0454115`, `a148853`, `ca1965a`, `00cc4e8` sono locali e verificati;
-il packaging resta di ownership dell'integratore.
+verifica E2E sul pacchetto ricostruito; aggiunta richiesta per il servizio
+`kraken_backup` (env S3)**. Nessun file condiviso è stato modificato da questa
+corsia. I fix Kraken-owned `7b62874`, `5f1c309`, `26cf138`, `0454115`,
+`a148853`, `ca1965a`, `00cc4e8`, `4bc30f5`, `ab68c66`, `b57dca7` sono locali e
+verificati; il packaging resta di ownership dell'integratore.
 
 ## File condivisi interessati
 
@@ -16,9 +17,13 @@ il packaging resta di ownership dell'integratore.
 - `scripts/tests/test_server_packaging.py` (contratti statici del packaging)
 - Documentazione condivisa del bundle, se l'owner la aggiorna
 
-Oggi il compose di sviluppo `services/kraken/docker-compose.yml` passa già
-tutte le variabili S3; il compose confezionato no. La prova S3/MinIO reale è
-passata sul compose di sviluppo, quindi il gap è solo nel pacchetto.
+Il compose di sviluppo `services/kraken/docker-compose.yml` passa già tutte le
+variabili S3 al servizio API e, dal commit `b57dca7`, anche al servizio
+`kraken_backup` (test in `tests/unit/test_compose_exposure.py`, `docker compose
+config` verificato con env S3 fittizie). Il compose confezionato no: il gap di
+pass-through resta nel pacchetto, per API e backup. La prova S3/MinIO reale e
+il drill K6 sono passati sul compose di sviluppo con MinIO disposable, quindi
+il gap è solo nel pacchetto.
 
 ## Richiesta 1 — pass-through delle variabili S3 nel compose Kraken
 
@@ -65,7 +70,37 @@ Per il pacchetto Windows: se S3 è in perimetro, aggiungere gli stessi campi in
 `KRAKEN_OBJECT_STORE_BACKEND` (righe circa 216 e 404). Se Windows resta
 `local`-only, va dichiarato nel README del bundle; il compose Linux non cambia.
 
-## Richiesta 2 — `cap_drop: ALL` per il servizio RDP
+## Richiesta 2 — pass-through S3 al servizio `kraken_backup` nel compose confezionato
+
+Nel compose confezionato `packaging/server/kraken/docker-compose.yml`, il
+servizio backup (nome da verificare nel file: `aegis-kraken-backup` o simile)
+deve ricevere, con lo stesso mapping dell'app:
+
+```yaml
+      OBJECT_STORE_BACKEND: ${KRAKEN_OBJECT_STORE_BACKEND:-local}
+      OBJECT_STORE_S3_BUCKET: ${KRAKEN_OBJECT_STORE_S3_BUCKET:-}
+      OBJECT_STORE_S3_PREFIX: ${KRAKEN_OBJECT_STORE_S3_PREFIX:-kraken-samples}
+      OBJECT_STORE_S3_ENDPOINT: ${KRAKEN_OBJECT_STORE_S3_ENDPOINT:-}
+      OBJECT_STORE_S3_ACCESS_KEY: ${KRAKEN_OBJECT_STORE_S3_ACCESS_KEY:-}
+      OBJECT_STORE_S3_SECRET_KEY: ${KRAKEN_OBJECT_STORE_S3_SECRET_KEY:-}
+      OBJECT_STORE_S3_REGION: ${KRAKEN_OBJECT_STORE_S3_REGION:-}
+      OBJECT_STORE_S3_USE_SSL: ${KRAKEN_OBJECT_STORE_S3_USE_SSL:-true}
+```
+
+Il backup usa le stesse variabili dell'app, con `OBJECT_STORE_S3_PREFIX` non
+vuoto (prefisso vuoto rifiutato) e `OBJECT_STORE_BACKEND=s3`. Senza questo
+pass-through il servizio backup del pacchetto salta o fallisce il backup S3
+anche quando l'app è configurata con S3. Il `Dockerfile.backup` Kraken-owned
+include già `python3`, `py3-boto3` e `object_store_backup.py`.
+
+Test d'accettazione richiesti: test statico sul compose confezionato che
+verifichi le otto variabili nel servizio backup (parità con
+`services/kraken/docker-compose.yml`); `docker compose config` con env S3
+fittizie; sul target disposable con MinIO isolato, backup e restore
+(`--files kraken_s3_<ts>.tar.gz.gpg`) con verifica dell'oggetto ripristinato e
+assenza di segreti nei log/archivi.
+
+## Richiesta 3 — `cap_drop: ALL` per il servizio RDP
 
 In `packaging/server/kraken/docker-compose.yml`, servizio `aegis-kraken-rdp`,
 aggiungere sotto `security_opt: - no-new-privileges:true`:
@@ -87,8 +122,11 @@ Non lasciare il servizio senza `cap_drop: ALL`.
 
 1. Aggiungere a `scripts/tests/test_server_packaging.py` (o a un test dedicato)
    controlli statici che caricano il YAML e verificano:
-   - tutte e sette le chiavi `OBJECT_STORE_S3_*` presenti nell'ambiente di
-     `aegis-kraken` con il mapping `KRAKEN_OBJECT_STORE_S3_*`;
+   - tutte e sette le chiavi `OBJECT_STORE_S3_*` (e `OBJECT_STORE_BACKEND`)
+     presenti nell'ambiente di `aegis-kraken` con il mapping
+     `KRAKEN_OBJECT_STORE_S3_*`;
+   - stesse variabili presenti nel servizio `kraken_backup` del compose
+     confezionato (parità con `services/kraken/docker-compose.yml`);
    - `aegis-kraken-rdp.cap_drop == ["ALL"]`;
    - parità con `services/kraken/docker-compose.yml` per le variabili S3.
    Comando: `pytest scripts/tests/test_server_packaging.py -q --no-cov`.
@@ -103,8 +141,9 @@ Non lasciare il servizio senza `cap_drop: ALL`.
 
 ## Criterio di chiusura SK-14
 
-- Modifica applicata da chi ha l'ownership del packaging, con i test statici
-  verdi e il compose reso valido.
+- Modifica applicata da chi ha l'ownership del packaging (incluso il
+  pass-through S3 al servizio backup), con i test statici verdi e il compose
+  reso valido.
 - Clean install/upgrade/uninstall e RDP live verificati su target disposable.
 - Aggiornare `docs/SECURITY_REVIEW_KRAKEN_5.0.md` SK-14 e
   `docs/KRAKEN_CLAIM_MATRIX.md`; solo allora SK-14 può passare a chiuso.
@@ -128,9 +167,10 @@ condivisi:
   `services/kraken/app/core/config.py` (sotto); l'allowlist RDP è quella
   richiesta. Prove riportate dall'integratore: container RDP con allowlist
   resta up, `xrdp` ascolta, `xrdp-sesman` avvia, `xrdp-sesrun` crea sessione.
-- **Non verificato / da completare**: login completo Xorg/XFCE con il commit
-  (l'immagine locale non aveva Xorg ed è stata usata senza ricostruzione dal
-  commit); round-trip S3 reale sul pacchetto; clean
+- **Non verificato / da completare**: pass-through `OBJECT_STORE_*` al
+  servizio backup nel compose confezionato (richiesta 2 sopra); login completo
+  Xorg/XFCE con il commit (l'immagine locale non aveva Xorg ed è stata usata
+  senza ricostruzione dal commit); round-trip S3 reale sul pacchetto; clean
   install/upgrade/uninstall; esecuzione dei nuovi test sul branch/merge.
 
 ## Handoff per l'integratore (nomi letti dal codice Kraken)
@@ -153,8 +193,9 @@ Azioni richieste all'integratore per chiudere SK-14:
 
 1. Eseguire `docker compose --env-file <env-test> -f
    packaging/server/kraken/docker-compose.yml config -q` con valori S3
-   fittizi e verificare che il container `aegis-kraken` riceva tutte le 7
-   variabili `OBJECT_STORE_S3_*` (valori fittizi, nessun segreto reale).
+   fittizi e verificare che i container `aegis-kraken` e del servizio backup
+   ricevano tutte le variabili `OBJECT_STORE_*` attese (valori fittizi,
+   nessun segreto reale).
 2. Su target Linux disposable con package/immagine ricostruiti dallo stesso
    commit, con backend `local` e poi `s3` verso MinIO disposable: clean
    install, upload/analisi/delete verificato/retention, `GET /ops/storage`

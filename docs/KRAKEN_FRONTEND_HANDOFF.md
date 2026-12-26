@@ -1,7 +1,9 @@
 # Kraken 5.0 — handoff Frontend (`feat/frontend` → `feat/kraken`)
 
-Data: 2026-12-26. Documento di sola riconciliazione: questa corsia Kraken
-**non copia né modifica** file del branch Frontend. Le modifiche UI Frontend
+Data: 2026-12-26. Punta Kraken verificata: `b57dca7` (fix contenimento lab
+`4bc30f5`, capabilities profili VM `ab68c66`, backup Compose `b57dca7`;
+precedenti `31a74f2`/`52698c3` docs-only). Documento di sola riconciliazione:
+questa corsia Kraken **non copia né modifica** file del branch Frontend. Le modifiche UI Frontend
 restano di proprietà Frontend/coordinatore e vanno riconciliate sul branch
 Kraken senza regressioni del backend K4 già presente qui.
 
@@ -35,11 +37,28 @@ Kraken senza regressioni del backend K4 già presente qui.
   giudizio esplicito; un `.cpp` vuoto è `empty`/`unsupported`/`inconclusive`.
 - `analysis.html` di questo branch descrive Kraken static con C/C++,
   strings/IOC, manifest ZIP, Sigma candidata e nessuna esecuzione.
-- Native lab: `/lab/templates` espone limiti aggiornati (500 eventi, 64
-  connessioni globali, 16 per listener, TTL 900 s, comandi/buffer) e
-  `isolation` (`outbound=false`, `process_isolation=false`,
-  `cpu_ram_storage_limits=false`); `/lab/status` espone
-  `connections_active/rejected`, `max_*`, `deadline`.
+- Native lab: `/lab/templates` e `/lab/status` espongono limiti aggiornati
+  (500 eventi, 64 connessioni globali, 16 per listener, TTL 900 s, comandi/
+  buffer, `max_http_head_seconds=3.0`) e `isolation` esplicito
+  (`outbound=false`, `routing=false`, `process_isolation=false`,
+  `guest_isolation=false`, `network_namespace_isolation=false`,
+  `filesystem_isolation=false`, `host_process_access=false`,
+  `shared_host_loopback=true`, `cpu_ram_storage_limits=false`, `reset`).
+  `/lab/status` espone `connections_active/rejected`, `max_*`, `deadline` e
+  `warning` aggiornato: simulazione in-process, nessuna guest isolation, non
+  sostituto di sandbox VM high-interaction. Il pannello dashboard mostra già
+  `data.warning`: preservare questo comportamento.
+- Profili VM gestiti: `GET /api/v1/ops/analysis-capabilities` restituisce
+  `managed_vm_profiles` (`runtime_implemented=false`, `host_ready`, `reasons`,
+  `profiles.high_interaction/dynamic_analysis` con `status`/`reason`,
+  `provisioning`, `egress_policy`, `fallback`) e, per l'engine `detonation`,
+  `managed_vm_profile`, `managed_vm_status`, `managed_vm_reason`; `reason`
+  dell'engine non configurato include il motivo VM e dichiara assenza di
+  fallback. `analysis.html` aggiunge `<p id="analysis-managed-vm">` e
+  `analysis.js::applyCapabilities` lo popola con `textContent` (nessun HTML
+  injection). La riconciliazione Frontend deve mantenere questo elemento e non
+  sostituirlo con un messaggio generico né riabilitare il sandbox come se il
+  profilo VM fosse disponibile.
 
 ## Riconciliazione richiesta (Frontend/coordinatore)
 
@@ -70,7 +89,13 @@ Kraken senza regressioni del backend K4 già presente qui.
    caricamento indipendente per pannello con errore+retry locale, tabelle
    grafici accessibili, mantenendo `tabIndex` e navigazione tastiera già
    coperte da `test_ui_k5.py`/smoke K5 di questo branch.
-6. **Test**: adeguare `frontend/e2e/kraken.spec.ts` e i test UI Kraken
+6. **Contratti aggiornati 2026-12-26**: verificare i campi `managed_vm_profiles`
+   e `isolation` sopra; un test UI deve controllare che, con
+   `runtime_implemented=false`, sia visibile il motivo dei profili VM non
+   disponibili e che il native lab dichiari `guest_isolation=false` e non sia
+   presentato come VM sandbox. Lo stato `isolated` del lab non implica alcun
+   isolamento guest.
+7. **Test**: adeguare `frontend/e2e/kraken.spec.ts` e i test UI Kraken
    (`tests/unit/test_ui_k5.py`, `tests/unit/test_static_cpp.py`) al backend
    reale: un report C++ benigno deve mostrare
    `no_indicators_in_declared_checks` (non “not assessed”/`unknown`/`clean`);

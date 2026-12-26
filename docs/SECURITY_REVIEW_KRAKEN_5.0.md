@@ -237,11 +237,11 @@ congelato resta gate GA.
 
 | ID | Severità | Oggetto | Dettaglio | Stato |
 |---|---|---|---|---|
-| **SK-10** | Moderate (GHSA advisory) | `pillow` 13.0.0 transitivo | `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` (pubblicata 2026-12-21, CWE-190): range affetto `0 < 13.1.0`; advisory GitHub verificata il 2026-12-25: `Affected versions <= 13.0.0`, `Patched versions None`, CVSS 5.7 (Local/High complexity); fix dichiarata 13.1.0 non pubblicata su PyPI (`pip index versions pillow` LATEST 13.0.0, JSON release 13.1.0 HTTP 404, `fix_versions=[]`); upstream PR `python-pillow/Pillow#10641` commit `f1d7ae17` mergiato 2026-11-27. Transitiva via `reportlab==4.2.0` (`pillow>=9.0.0`); Kraken non importa PIL/ImageMath e non decodifica TIFF, usa ReportLab solo per PDF; impatto SIGFPE in `ImageMath` su TIFF mode I craftato. | **Aperto, rischio residuo**: nessuna fix installabile; nessuna soppressione, `pip_audit` exit 1. Chiusura esatta: pubblicazione di `pillow>=13.1.0` con wheel compatibile Python 3.11, pin in `requirements.txt` compatibile con `reportlab==4.2.0`, rebuild ambiente/container, SBOM, `pip_audit` exit 0 e test verdi; in alternativa accettazione formale del rischio firmata dal proprietario |
+| **SK-10** | Moderate (GHSA advisory) | `pillow` 13.0.0 transitivo | `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` (OSV/GitHub: pubblicata 2026-12-22T00:26:04Z, CWE-190, CVSS v4 `AV:L/AC:H/AT:P/PR:N/UI:P/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N`): range affetto `0 < 13.1.0`; advisory verificata 2026-12-26: `last_affected 13.0.0`, `Patched versions None`, `Fix Versions` vuoto; `pip index versions pillow` LATEST 13.0.0, JSON PyPI 13.1.0 HTTP 404; upstream PR `python-pillow/Pillow#10641` commit `f1d7ae17` mergiato 2026-11-27. Transitiva via `reportlab==4.2.0` (`Requires-Dist: pillow >=9.0.0`); il codice Kraken non importa `PIL`/`ImageMath` direttamente e non decodifica TIFF, ma `reportlab/lib/utils.py` importa `from PIL import Image` e l'import di `reportlab.platypus` carica `PIL`/`PIL.Image` (verificato sul wheel 4.2.0 e nel venv locale con reportlab 5.1.0; `PIL.ImageMath` non caricato). ReportLab genera solo PDF testuali; impatto SIGFPE in `ImageMath` su TIFF mode I craftato. | **Aperto, rischio residuo**: nessuna fix installabile; nessuna soppressione, `pip_audit` exit 1. Mitigazione temporanea non fuorviante: nessun input immagine/TIFF è esposto ai report Kraken e `ImageMath` non è usato, ma la dipendenza vulnerabile è richiesta e importata transitivamente; il gate resta FAIL. Chiusura esatta: pubblicazione di `pillow>=13.1.0` con wheel compatibile Python 3.11, pin in `requirements.txt` compatibile con `reportlab==4.2.0`, rebuild ambiente/container, SBOM, `pip_audit` exit 0 e test verdi; in alternativa accettazione formale del rischio firmata dal proprietario |
 | **SK-11** | Info (accettato) | Redazione comandi | Redazione lessicale best-effort: possono sfuggire segreti con encoding/opzioni non previste. | Mitigato, limite documentato |
 | **SK-12** | Info (chiuso) | Timeline/UI contract | Item timeline erano piatti mentre la UI leggeva `data`: dettagli vuoti nel dialog. | Corretto (`7127f28`), test unit + browser reale |
 | **SK-13** | Low (chiuso) | IOC sorgenti C/C++ | `calc.add` classificato come dominio IOC. | Corretto (`698e6dc`), test dedicato + browser |
-| **SK-14** | Low (aperto, packaging condiviso) | Compose Kraken confezionato | `packaging/server/kraken/docker-compose.yml` passava solo `KRAKEN_OBJECT_STORE_BACKEND` e non le variabili S3; il servizio RDP non aveva `cap_drop: ALL`. | **Aperto da verificare E2E**: diff integratore su `feat/packaging-ci` (`0333aa0` aggiunge le 7 env `KRAKEN_OBJECT_STORE_S3_*` → `OBJECT_STORE_S3_*` con default in `kraken-env.sh` e README; RDP `cap_drop: ALL` + `cap_add: CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID`; `28a92a9` aggiunge test di contratto) rivisto: mapping coincide con `app/core/config.py`, allowlist RDP presente. Prove integrator: container RDP up, `xrdp` ascolta, `xrdp-sesman`/`xrdp-sesrun` creano sessione. **Non verificati**: login completo Xorg/XFCE (immagine locale senza Xorg, non ricostruita dal commit), round-trip S3 reale sul pacchetto, clean install/upgrade/uninstall. Handoff preciso in `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`; nessun file condiviso modificato da questa corsia |
+| **SK-14** | Low (aperto, packaging condiviso) | Compose Kraken confezionato | `packaging/server/kraken/docker-compose.yml` passava solo `KRAKEN_OBJECT_STORE_BACKEND` e non le variabili S3; il servizio RDP non aveva `cap_drop: ALL`. | **Aperto da verificare E2E**: diff integratore su `feat/packaging-ci` (`0333aa0` aggiunge le 7 env `KRAKEN_OBJECT_STORE_S3_*` → `OBJECT_STORE_S3_*` con default in `kraken-env.sh` e README; RDP `cap_drop: ALL` + `cap_add: CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID`; `28a92a9` aggiunge test di contratto) rivisto: mapping coincide con `app/core/config.py`, allowlist RDP presente. Prove integrator: container RDP up, `xrdp` ascolta, `xrdp-sesman`/`xrdp-sesrun` creano sessione. **Non verificati**: login completo Xorg/XFCE (immagine locale senza Xorg, non ricostruita dal commit), round-trip S3 reale sul pacchetto, clean install/upgrade/uninstall. Aggiornamento 2026-12-26: il compose di sviluppo Kraken-owned passa ora `OBJECT_STORE_BACKEND`/`OBJECT_STORE_S3_*` anche a `kraken_backup` (`b57dca7`, test + `docker compose config`); il compose confezionato deve ancora aggiungere lo stesso pass-through al servizio backup (richiesta 2 e test di accettazione in `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`). Handoff preciso in `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`; nessun file condiviso modificato da questa corsia |
 | **SK-15** | Low (mitigato, residuo limite) | Concorrenza analisi file | Il worker recupera al massimo 20 job per ciclo; l'upload API admin crea un task fast-path aggiuntivo per richiesta. Fix `7b62874`: upload body 64 MiB e rate limit 60/min per IP client; `5f1c309`: semaforo `FILE_ANALYSIS_MAX_CONCURRENT` default 2 per processo; `0454115`: parsing multipart dopo auth/rate limit e nginx streaming; `a148853`: `ThreadPoolExecutor` bounded a `max_workers=2` così il timeout non lascia thread oltre limite, e UPDATE condizionali contro race delete; `ca1965a` Redis fail-closed; `00cc4e8` boundary path. Limiti compensativi: timeout 30 s, container 1 CPU/1 GiB/300 pids, quota storage 5 GiB applicata dal ciclo retention orario (non admission control); il semaforo/executor è per processo. | **Mitigato, residuo limite**: benchmark post-fix `f1da2eb` con 4/4 upload concorrenti completati e test unitari timeout/race verdi; nessun test di esaurimento oltre T1; valutare coda/limite distribuito se il carico admin cresce |
 | **SK-16** | Low (chiuso) | Upload analysis bloccato a 64 KiB | Nonostante `FILE_ANALYSIS_MAX_BYTES=64 MiB`, middleware body (64 KiB) e nginx (64k) rifiutavano upload oltre 64 KiB; il rate limit upload admin non era effettivo. | Corretto (`7b62874`): esenzione upload nel middleware fino a max+64 KiB, location nginx 65m, `@limiter.limit` sull'endpoint; `0454115` completa il fix con parsing post-auth/limiter, `proxy_request_buffering off` e test `test_upload_limits.py` (64 MiB esatto, oltre limite, 60/61 richieste, viewer 403 senza body) |
 | **SK-17** | Low (chiuso) | File temporanei e oggetti orfani | Upload cancellato lasciava `upload-*`; oggetti orfani senza riga DB (crash/compensazione fallita) mai reclamati. | Corretto (`26cf138`): cleanup in `finally` e riconciliazione oggetti orfani con chiave API oltre grazia in storage locale/S3, delete verificato, audit/metrica; test `test_upload_cleanup.py` (5) e `test_retention_k2.py` (18: grazia, delete non verificato, listing failure, paginazione, audit/metriche, ciclo completo) |
@@ -251,8 +251,8 @@ congelato resta gate GA.
 | **SK-21** | Low (chiuso) | Redis down su token blacklist/blacklist | Un errore Redis in `is_token_blacklisted`/`blacklist_token` produceva 500 su request/login/refresh/logout invece di degradare in modo sicuro. | Corretto (`ca1965a`): `is_token_blacklisted` fail-closed `True` su eccezione; `blacklist_token` best-effort con warning e solo `type(exc).__name__`; logout non fallisce. | `test_redis_fail_closed.py` 2 passed: richiesta autenticata con Redis rotto -> 401, logout/blacklist non solleva |
 | **SK-22** | Low (chiuso) | `commonpath` cross-drive Windows | `os.path.commonpath` su path di drive diversi solleva `ValueError`, producendo 500 non gestito in validazione/delete storage locale. | Corretto (`00cc4e8`): helper `_within_root` con try/except -> `False`, `ObjectStoreError` in `_safe_local_path` e `LocalObjectStore.delete`. | `test_kraken_security_hardening.py` 4 passed: delete fuori root, key traversal, cross-drive Windows, RBAC analyst su upload/delete |
 | **SK-23** | Low (chiuso) | Plugin id e path traversal | `PluginManager.install_plugin`/`_load_user_plugins` accettavano qualsiasi `pid` come nome directory; un id `../...` poteva far caricare/eseguire un `__init__.py` fuori da `DATA_DIR/plugins` (admin o manifest manipolato). | Corretto (`1d39d97`): allowlist `^[a-z0-9][a-z0-9_-]{0,63}$` in install/load/activate, verifica `resolve()`/`is_relative_to(PLUGINS_DIR)`, manifest non-dict scartato, endpoint `POST /plugins/{pid}/install` risponde 422 su id non valido. | `test_plugin_security.py` 5 passed: allowlist, install rifiutato senza scrivere manifest, manifest con id traversal ignorato senza eseguire il file, attivazione con path fuori root bloccata, endpoint 422 |
-| **SK-24** | Low (chiuso) | Native lab connessioni/TTL/stop race | Il runtime lab non limitava le connessioni concorrenti né aveva TTL; `/lab/stop` leggeva `was_running`/`run_id` fuori dallo snapshot e due stop potevano duplicare l'ingest; un run scaduto restava `running` in DB. | Corretto (`92ddd8e`, `8146dde`): cap globale 64 e per listener 16 con chiusura immediata e contatori; watchdog TTL 900 s con stop `expired`; snapshot eventi/run sotto lock; claim/release finalization e riconciliazione `expired`/`aborted` con ingest una sola volta; limiti e `process_isolation=false` esposti. | `test_lab_wave7.py` 18 passed (5 nuovi: TTL e listener chiuso, cap globale + recupero, cap per listener, socket solo `127.77.0.x` + AST senza primitive egress, riconciliazione stale/expired con no duplicati) |
-| **SK-25** | Low (chiuso) | Preflight VM fuorviante e side effect | Su host con KVM/risorse il preflight dichiarava i profili high-interaction/dynamic `available` senza runtime VM; `_free_disk_bytes` creava `DATA_DIR`. | Corretto (`5690d34`): `runtime_implemented=false`, profili sempre `not available` con motivo provisioning/egress non verificato, misura disco read-only sull'antenato esistente. | `test_vm_preflight_k3b.py` 6 passed (KVM simulato → host ready ma profili `not available`; nessuna creazione `DATA_DIR`) |
+| **SK-24** | Low (chiuso) | Native lab connessioni/TTL/stop race | Il runtime lab non limitava le connessioni concorrenti né aveva TTL; `/lab/stop` leggeva `was_running`/`run_id` fuori dallo snapshot e due stop potevano duplicare l'ingest; un run scaduto restava `running` in DB. | Corretto (`92ddd8e`, `8146dde`, `4bc30f5`): cap globale 64 e per listener 16 con chiusura immediata e contatori; watchdog TTL 900 s con stop `expired`; snapshot eventi/run sotto lock; claim/release finalization e riconciliazione `expired`/`aborted` con ingest una sola volta; budget totale 3 s per HTTP head (blocca trickle/slowloris, testa incompleta = `tcp_probe`, nessuna risposta 200 e nessuna assertion soddisfatta); `os`/nome/IP host HTML-escaped; allowlist nome template contro path traversal; `isolation` esplicito in `/lab/templates` e `/lab/status` (`guest_isolation=false`, `network_namespace_isolation=false`, `filesystem_isolation=false`, `shared_host_loopback=true`, `host_process_access=false`, `cpu_ram_storage_limits=false`, `reset`); warning aggiornato (in-process, nessuna guest isolation, non sostituto VM). | `test_lab_wave7.py` 23 passed (10 nuovi rispetto al passaggio precedente: 5 sopra più template path traversal, HTTP trickle/timeout, HTML escape, stop/reset con connessione attiva, dichiarazioni API isolation/managed VM) |
+| **SK-25** | Low (chiuso) | Preflight VM fuorviante e side effect | Su host con KVM/risorse il preflight dichiarava i profili high-interaction/dynamic `available` senza runtime VM; `_free_disk_bytes` creava `DATA_DIR`. | Corretto (`5690d34`, `ab68c66`): `runtime_implemented=false`, profili sempre `not available` con motivo provisioning/egress non verificato, misura disco read-only sull'antenato esistente; `analysis-capabilities` espone `managed_vm_profiles` e il motivo nell'engine detonation senza fallback a native lab/statico; `analysis.html`/`analysis.js` mostrano `#analysis-managed-vm` con `textContent`. | `test_vm_preflight_k3b.py` 6 passed (KVM simulato → host ready ma profili `not available`; nessuna creazione `DATA_DIR`); `test_analysis_engines.py` verifica `managed_vm_profiles`, reason e assenza fallback; `test_ui_k5.py` verifica l'elemento UI |
 
 Nessun nuovo Critical/High introdotto nelle modifiche esaminate; i fix
 dell'audit e del follow-up chiudono leak di file/oggetti, false credenziali
@@ -278,15 +278,61 @@ Restano rischi già accettati (SK-04 Docker socket nel broker/controller;
 decoy esposti solo in rete lab), il limite dichiarato del native lab (nessun
 isolamento OS/CPU/RAM/storage), il gap packaging SK-14 (diff integratore
 `0333aa0`/`28a92a9` rivisto con mapping corretto; `Dockerfile.backup` include
-l'helper ma il compose non passa ancora `OBJECT_STORE_S3_*` al servizio backup;
+l'helper; il compose di sviluppo Kraken ora passa `OBJECT_STORE_BACKEND` e
+`OBJECT_STORE_S3_*` a `kraken_backup` (`b57dca7`), mentre il compose
+**confezionato** non passa ancora l'env al servizio backup (richiesta 2);
 manca la verifica E2E su pacchetto ricostruito: S3 reale, login completo
 Xorg/XFCE, clean install/upgrade/uninstall; handoff in
 `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`, file condivisi non modificati da
 questa corsia) e il finding dipendenza SK-10 (audit rosso riverificato
-2026-12-26, 13.1.0 non pubblicata, patched None). S3/MinIO reale, backup S3
+2026-12-26, 13.1.0 non pubblicata, patched None; Pillow è importata
+transitivamente come `PIL`/`PIL.Image` via reportlab, `PIL.ImageMath` non
+caricato). S3/MinIO reale, backup S3
 reale, benchmark T1 post-fix (`f1da2eb`; non rieseguito il 2026-12-26), RDP
 live e test mirati sono stati verificati; la review indipendente sul tree
 congelato, il clean install/join di suite, l'E2E suite/SSO/failure
 isolation/cockpit, lo screen reader reale, le prove VM/K3b/K4b/CAPE, K8s/HA,
 audit dipendenze e workflow CI condiviso restano gate aperti: Kraken non è
 dichiarato GA-ready.
+
+### Aggiornamento 2026-12-26 — contenimento lab, profili VM, backup Compose, Pillow
+
+- **Contenimento native lab** (`4bc30f5`): audit della superficie (bind,
+egress, filesystem, processi host, risorse, reset) in `docs/KRAKEN_LAB.md`.
+Bind solo `127.77.0.x` condivisi con il loopback host (nessuna network
+namespace); runtime senza import/call di rete in uscita, filesystem o processi
+(AST test); HTTP head con budget totale 3 s e testa incompleta trattata come
+`tcp_probe` senza risposta; escape HTML dei campi visualizzati; nomi template
+validati; metadati `isolation` completi in `/lab/templates` e `/lab/status` e
+warning che esclude claim di guest isolation; stop cancella handler attivi e
+consente restart. `test_lab_wave7.py` 23 passed. **Guest isolation/escape/high-
+interaction restano BLOCKED** su host KVM dedicato: requisiti e matrice prove
+in `docs/KRAKEN_VM_RUNTIME.md`; nessun container dichiarato sostituto.
+- **Profili VM in API/UI** (`ab68c66`): `/ops/analysis-capabilities` espone
+`managed_vm_profiles`; l'engine detonation esplicita worker/CAPEv2 esterno,
+stato `not available` del profilo gestito e assenza fallback; la pagina analisi
+mostra il motivo via `#analysis-managed-vm`. Test preflight 6 + capabilities/UI.
+- **Backup S3** (`b57dca7`): compose di sviluppo passa `OBJECT_STORE_*` a
+`kraken_backup` (`docker compose config` verificato con env fittizie; test
+compose 4 passed); K6 rieseguito con MinIO disposable
+(`kraken-k6drill-b52d046f-*`): exit 0, 4 archivi (DB 4.299 B, config 395 B,
+storage 270 B, S3 565 B), backup 16,994 s, restore 11,844 s, oggetto S3 27 B
+con SHA-256 e riga DB, `secrets_in_logs=false`, cleanup pulito, stack 22→22,
+immagine MinIO rimossa. `test_object_store_backup.py` 10 passed (errore client
+inatteso senza stampa chiavi/segreti). Il compose confezionato resta a carico
+di Packaging/CI (richiesta 2 aggiornata).
+- **Pillow** (SK-10): OSV/GitHub confermano `GHSA-rr9w-vmjp-9cg9` /
+`CVE-2026-137940` (pubblicata 2026-12-22T00:26:04Z, `last_affected 13.0.0`,
+`Patched versions None`), `pip index` LATEST 13.0.0, PyPI 13.1.0 HTTP 404,
+`pip_audit` exit 1. Verificato che `reportlab==4.2.0` richiede
+`pillow>=9.0.0` e che `from reportlab.platypus import SimpleDocTemplate,
+Paragraph` carica `PIL`/`PIL.Image` (non `PIL.ImageMath`) sia dal wheel 4.2.0
+sia nel venv locale (reportlab 5.1.0); il codice Kraken non usa `ImageMath` né
+accetta immagini/TIFF nei PDF, ma il finding resta **FAIL** e non soppresso.
+- **Verifica locale** sul codice `b57dca7`: `SKIP_PIP_AUDIT=1 ci_check.sh` exit
+0 (unit 330 passed/2 skipped in 60,10 s, integration 55 in 15,93 s, secret
+scan 184 file 0 finding, compose config, SBOM 33 componenti);
+`pip_audit -r requirements.txt` exit 1 solo Pillow; `git diff --check` e
+`ws_check.sh d` ok. Restano gate esterni/bloccati: clean install/join, E2E
+suite/SSO/failure isolation/cockpit, screen reader, VM/K3b/K4b/CAPE, K8s/HA,
+packaging SK-14, review indipendente, workflow CI condiviso.

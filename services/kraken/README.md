@@ -273,7 +273,9 @@ dedicated network/volume/loopback ports, cleanup verified) or local gates:
   Dockerfile, client FreeRDP3 effimero, API/DB isolati, password assenti;
 - `scripts/k6_backup_restore_drill.py` — drill backup GPG (DB + config +
   storage + oggetti S3 su MinIO isolato) e restore con verifica
-  conteggi/oggetti/config/health/oggetto S3;
+  conteggi/oggetti/config/health/oggetto S3 e assenza di passphrase/password
+  MinIO nei log; il compose di sviluppo passa `OBJECT_STORE_BACKEND` e le 7
+  `OBJECT_STORE_S3_*` anche a `kraken_backup`;
 - `scripts/benchmark_kraken.py` — benchmark Kraken-on con sensori SSH/HTTP
   reali, job di analisi C++ e workload tier T0/T1 (5.000 eventi/s è target
   Aegis, non Kraken);
@@ -288,7 +290,9 @@ dedicated network/volume/loopback ports, cleanup verified) or local gates:
   `OBJECT_STORE_BACKEND=s3`, esportazione/import verificata degli oggetti
   sotto `OBJECT_STORE_S3_PREFIX` tramite `scripts/object_store_backup.py`
   (manifest con checksum, bucket/prefisso verificati; `Dockerfile.backup`
-  include `python3`, `py3-boto3` e l'helper).
+  include `python3`, `py3-boto3` e l'helper). Backup prefissato e non
+  incrementale, senza versioning/object lock; il compose confezionato attende
+  il pass-through S3 al servizio backup dall'owner Packaging/CI.
 
 Documenti: `docs/KRAKEN_REAL_INTEGRATION.md`, `docs/KRAKEN_BENCHMARK.md`,
 `docs/KRAKEN_BACKUP_RESTORE.md`, `docs/KRAKEN_RUNBOOK.md`,
@@ -299,8 +303,11 @@ Kraken non è GA-ready: restano aperti i gate elencati in
 `docs/KRAKEN_CLAIM_MATRIX.md` (suite/clean install/join, VM/K3b/K4b/CAPE,
 E2E suite/SSO/screen reader, K8s/HA, audit Pillow 13.0.0, packaging condiviso,
 riconciliazione Frontend e review indipendente). S3/MinIO, backup/restore con
-MinIO e RDP live sono verificati (RDP rieseguito dopo il fix
-`credential_success`); la riconciliazione di `feat/frontend` è in
+MinIO e RDP live sono verificati (RDP rieseguito
+dopo il fix `credential_success`; K6 con MinIO rieseguito il 2026-12-26); il
+native lab dichiara `guest_isolation=false` e non è un sostituto VM; i profili
+VM restano `not available` (`runtime_implemented=false`, gate BLOCKED). La
+riconciliazione di `feat/frontend` è in
 `docs/KRAKEN_FRONTEND_HANDOFF.md` (nessun file Frontend copiato). Il diff integratore su
 `feat/packaging-ci` (`0333aa0`/`28a92a9`) è stato rivisto: mapping S3 e
 allowlist RDP coincidono con il codice, ma la verifica E2E sul pacchetto

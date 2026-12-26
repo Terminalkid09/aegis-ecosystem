@@ -1,6 +1,6 @@
 # Kraken 5.0 — preflight runtime VM e blocker K3b/K4b (K3b)
 
-Data: 2026-12-25. Ambito: parte eseguibile K3b senza hypervisor/VM.
+Data: 2026-12-26. Ambito: parte eseguibile K3b senza hypervisor/VM.
 
 ## Endpoint preflight (read-only)
 
@@ -35,24 +35,77 @@ prove di isolamento e l'egress non è verificato (nessun claim di supporto
 VM). Il preflight è read-only e non crea `DATA_DIR`: se la directory manca,
 la misura dello spazio usa l'antenato esistente più vicino.
 
+## Spiegazione in API e UI (2026-12-26)
+
+`GET /api/v1/ops/analysis-capabilities` ora include:
+
+- `managed_vm_profiles`: `runtime_implemented`, `host_ready`, `reasons`,
+  `profiles` (`high_interaction`/`dynamic_analysis` con `status`/`reason`),
+  `provisioning`, `egress_policy` e `fallback: "none: static analysis stays
+  available; the native lab is an in-process simulation, not a VM sandbox"`;
+- per l'engine `detonation`: `managed_vm_profile=dynamic_analysis`,
+  `managed_vm_status`, `managed_vm_reason`; quando l'engine esterno non è
+  configurato, `reason` include il motivo dei profili VM non disponibili e
+  dichiara che non c'è fallback al native lab né a modalità statiche;
+- descrizione esplicita che l'engine detonation usa un worker/CAPEv2 esterno
+  configurato esplicitamente, non il profilo VM gestito, e non fa fallback al
+  native lab.
+
+La UI `analysis.html`/`analysis.js` mostra `#analysis-managed-vm` con il
+motivo dei profili VM non disponibili (testo da `managed_vm_profiles`,
+`textContent`) mantenendo disponibile il triage statico. Il native lab non
+viene offerto come sostituto di un profilo VM.
+
 Test: `tests/unit/test_vm_preflight_k3b.py` (6 test: Windows, Linux senza
 KVM, RAM insufficiente, Linux con KVM+risorse con profili `not available`,
-nessuna creazione di `DATA_DIR`, endpoint 401/contratto). Il test con KVM
-simulato verifica solo la logica di preflight, non una VM reale.
+nessuna creazione di `DATA_DIR`, endpoint 401/contratto) e
+`tests/unit/test_analysis_engines.py::test_analysis_capabilities_and_engine_validation`
+(contratto `managed_vm_profiles`, motivo detonation e assenza fallback);
+`tests/unit/test_ui_k5.py` verifica l'elemento UI e il riferimento JS. Il test
+con KVM simulato verifica solo la logica di preflight, non una VM reale.
 
-## Cosa resta bloccato e prerequisiti
+## Gate high-interaction / isolamento guest: BLOCKED
 
-K3b completo (wizard preflight+provisioning guidato, immagini gratuite,
-lifecycle, snapshot pulito, reset, diagnostica; VM disposable per sessione,
-egress negato, niente clipboard/cartelle/USB, TTL, limiti CPU/RAM/disk)
-richiede un host Linux/KVM dedicato con licenza/hypervisor e permessi
-verificati, più una VM/immagine pulita. Questo ambiente non ha KVM né VM
-Windows guest dedicate; nessuna prova di isolamento/escape/egress può essere
-eseguita qui.
+Il native lab è in-process (`process_isolation=false`,
+`guest_isolation=false`, `shared_host_loopback=true`) e non soddisfa il confine
+richiesto. Nessuna soluzione basata su container viene dichiarata equivalente.
+Su questo host il gate resta **BLOCKED** finché non esistono runtime/hardware
+e prove sotto.
 
-K4 detonazione dinamica (CAPE opzionale) e K4b cyber-range multi-host
-richiedono lo stesso tipo di risorse (host KVM e VM/host indipendenti) o un
-CAPEv2 esterno isolato; restano bloccati e non dichiarati supportati. Il
+### Requisiti tecnici minimi
+
+1. Host Linux dedicato con `/dev/kvm` utilizzabile dal processo/servizio VM,
+   CPU con virtualizzazione, almeno 8 GiB RAM liberi e 20 GiB disco liberi;
+   permessi verificati (niente Docker privilegiato).
+2. Hypervisor/libvirt o QEMU gestito da Kraken con provisioning idempotente di
+   una VM guest pulita da immagine snapshot; per Windows media e licenza
+   forniti dall'operatore, nessuna immagine redistribuita.
+3. Rete guest isolata: bridge/tap dedicato senza route verso host/LAN/Internet,
+   politica egress deny-by-default verificata anche a livello di hypervisor/
+   firewall, DNS assente o filtrato; niente condivisione clipboard, cartelle,
+   USB o socket host.
+4. Limiti applicati e misurati: CPU (vCPU quota), RAM, storage, PIDs/processi
+   guest, timeout sessione e TTL (900 s), reset da snapshot pulito tra sessioni,
+   cleanup delle risorse create (VM, dischi, rete, processi).
+5. Separazione credenziali: nessun segreto host montato nella guest; output
+  /log raccolti senza password né dump di memoria non necessari.
+
+### Prove e criteri di accettazione richiesti
+
+| Prova | Criterio |
+|---|---|
+| Preflight reale | `/ops/runtime/vm-preflight` su host KVM dedicato: `available=true` con `runtime_implemented=true` solo dopo provisioning reale; altrimenti profili `not available` |
+| Lifecycle VM | Creazione da snapshot pulito, avvio, timeout/TTL, stop, reset e cleanup verificati; nessun residuo dopo il ciclo |
+| Isolamento rete negativo | Dalla guest: host, LAN, Internet, metadata/IMDS e DNS non raggiungibili (test negativi registrati); egress tentato e bloccato |
+| Isolamento host negativo | Nessun accesso a filesystem host, socket Docker, dispositivi, clipboard/cartelle condivise o processi host; tentativi di escape falliti e registrati |
+| Limiti risorse | CPU/RAM/storage/PIDs misurati e limitati; esaurimento controllato senza impatto su API/DB host |
+| Reset e concorrenza | Dopo reset nessun artefatto di sessione precedente; un solo profilo VM attivo (`max_concurrent_vms=1`) e richieste concorrenti rifiutate in modo esplicito |
+| Evidenza | Esecuzione su ambiente disposable approvato, log/exit code e pulizia; nessun campione malevolo o test di escape su host condiviso/non isolato |
+
+Tutte le prove su guest/escape restano da eseguire: richiedono host KVM/VM
+disposable non disponibile in questa corsia. K4 detonazione dinamica (CAPE
+opzionale) e K4b cyber-range multi-host richiedono lo stesso tipo di risorse o
+un CAPEv2 esterno isolato; restano bloccati e non dichiarati supportati. Il
 native lab attuale resta bounded e locale, non è il cyber-range K4b.
 
 K7 HA/Kubernetes e failover multi-host richiedono nodi/host indipendenti non
@@ -60,11 +113,12 @@ disponibili; decisione rinviata dopo benchmark K7 e prova multi-host.
 
 ## Passo successivo per chi avrà l'host
 
-1. Host Linux con `/dev/kvm` utilizzabile dal processo Kraken (o servizio VM
-   separato), CPU con virtualizzazione, ≥ 8 GiB RAM liberi e ≥ 20 GiB disco.
-2. Immagine guest pulita e gratuita (per Windows l'operatore fornisce media
-   e licenza; nessuna immagine redistribuita).
-3. Provisioning idempotente con snapshot pulito, reset dopo ogni sessione,
-   TTL, rete isolata e deny egress; test negativi di accesso host/LAN/
-   Internet e di escape; poi collegare `available` del preflight a
-   `analysis-capabilities`/profili.
+1. Fornire l'host Linux/KVM con i requisiti sopra e un'immagine guest pulita
+   con licenza/media dove necessario.
+2. Implementare provisioning, snapshot/reset, rete isolata e limiti risorse nel
+   servizio VM (non nel native lab), collegandoli a `VM_RUNTIME_IMPLEMENTED` e
+   al preflight.
+3. Eseguire la matrice di prove negative su ambiente disposable e allegare
+   evidenza; solo allora aggiornare `managed_vm_profiles`/UI, matrice claim e
+   security review. Fino ad allora i profili restano `not available` e il gate
+   high-interaction resta **BLOCKED**.

@@ -1,6 +1,6 @@
 # Kraken 5.0 — backup, restore e drill (K6)
 
-Data prova: 2026-12-26. Script: `services/kraken/scripts/backup.sh`,
+Data prova: 2026-12-26 (ultimo rerun con MinIO: `kraken-k6drill-b52d046f-*`). Script: `services/kraken/scripts/backup.sh`,
 `services/kraken/scripts/restore.sh`,
 `services/kraken/scripts/object_store_backup.py`, harness
 `services/kraken/scripts/k6_backup_restore_drill.py`.
@@ -43,9 +43,14 @@ Variabili S3 lette dall'helper (le stesse dell'app):
 container `Dockerfile.backup` sono installati `python3` e `py3-boto3`
 (immagine costruita e verificata il 2026-12-26: boto3 1.28.12, helper
 eseguibile); su host usare `PYTHON_BIN` per puntare al Python con boto3.
-Il compose di sviluppo non passa queste variabili al servizio `kraken_backup`:
-l'operatore/integratore del packaging deve aggiungerle (vedi
-`docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`).
+Il compose di sviluppo `services/kraken/docker-compose.yml` ora passa
+`OBJECT_STORE_BACKEND` e tutte le sette variabili `OBJECT_STORE_S3_*` al
+servizio `kraken_backup` (commit `b57dca7`; test
+`test_compose_exposure.py::test_backup_service_receives_object_store_env_without_literal_secrets`
+e `docker compose config` verificato con valori fittizi). Il compose del
+pacchetto (`packaging/server/kraken/docker-compose.yml`, ownership
+Packaging/CI) deve ancora ricevere lo stesso pass-through: richiesta e criteri
+di accettazione in `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`.
 
 ## Modalità container e restore
 
@@ -72,13 +77,16 @@ l'operatore/integratore del packaging deve aggiungerle (vedi
 Eseguito il 2026-12-26 con PostgreSQL 16 e MinIO (S3 reale, `elestio/minio:latest`)
 in container isolati (vedi `docs/KRAKEN_REAL_INTEGRATION.md`):
 
-- backup: 14,753 s (run finale 2026-12-26); quattro archivi cifrati: DB 4.298 byte, config 395 byte,
-  storage locale 269 byte, S3 565 byte (manifest + 1 oggetto da 27 byte);
-  nessun marker in chiaro (SQL, contenuti, passphrase, `SECRET_KEY`,
-  password MinIO); checksum ok;
+- backup: 16,994 s (rerun 2026-12-26 con controllo segreti nei log; run
+  precedente 14,753 s); quattro archivi cifrati: DB 4.299 byte, config 395
+  byte, storage locale 270 byte, S3 565 byte (manifest + 1 oggetto da 27
+  byte); nessun marker in chiaro (SQL, contenuti, passphrase, `SECRET_KEY`,
+  password MinIO); checksum ok; passphrase e password MinIO assenti da
+  stdout/stderr di `backup.sh` e `restore.sh` (`secrets_in_logs=false`,
+  asserzioni nello script K6);
 - distruzione reale di stato DB (righe delete), file locali e oggetto S3
   (bucket verificato vuoto) prima del restore;
-- restore: 11,036 s (run finale 2026-12-26); conteggi identici prima/dopo (`users=1`,
+- restore: 11,844 s (rerun 2026-12-26; run precedente 11,036 s); conteggi identici prima/dopo (`users=1`,
   `attack_events=1`, `attack_commands=1`, `analysis_jobs=2`), schema `0009`,
   health query ok, comando ripristinato `id`, SHA-256 di malware e oggetto
   locale ripristinati, `.env` e report ripristinati;
@@ -87,12 +95,14 @@ in container isolati (vedi `docs/KRAKEN_REAL_INTEGRATION.md`):
   27 byte, riga `analysis_jobs` S3 e `storage_path` ripristinati; un solo
   oggetto nel prefisso dopo il restore;
 - pulizia: `leftovers` vuoto, `own_running` vuoto, `clean=true`; stack
-  condiviso 22 container prima e 22 dopo (`unchanged=true`).
+  condiviso 22 container prima e 22 dopo (`unchanged=true`); immagine MinIO
+  rimossa dopo il run.
 - storico: il drill locale del 2026-12-25 (solo PostgreSQL, nessun S3) era
   8,806 s backup / 6,32 s restore con `analysis_jobs=1`; il primo run
-  2026-12-26 con MinIO era 14,991 s backup / 10,091 s restore.
-- RTO misurato: 11,036 s (disposable locale, dataset minimo; non è un RTO di
-  produzione con storage grande).
+  2026-12-26 con MinIO era 14,991 s backup / 10,091 s restore; il run finale
+  del mattino era 14,753 s backup / 11,036 s restore.
+- RTO misurato: 11,844 s ultimo rerun (11,036 s run precedente; disposable
+  locale, dataset minimo; non è un RTO di produzione con storage grande).
 - RPO: **dichiarato, non misurato**. Dipende dalla frequenza con cui
   l'operatore lancia il backup; non esiste uno scheduler incluso. Un RPO
   tipico dichiarabile è l'intervallo tra backup pianificati (es. 24 h), da
@@ -111,6 +121,7 @@ in container isolati (vedi `docs/KRAKEN_REAL_INTEGRATION.md`):
   lifecycle del bucket restano dell'operatore. Non è un backup incrementale:
   ogni run esporta l'intero prefisso (limite 100.000 oggetti, 1.000 pagine
   di listing).
+- Test unit helper: 10 test (`test_object_store_backup.py`) inclusi export/import con fake S3, manifest/checksum, tamper rifiutato prima dell'upload, path/prefisso/bucket errati, HeadObject, validazione env e un errore inatteso del client che non stampa chiavi/segreti.
 - DB, file locali e S3 non sono ripristinati in modo atomico: se l'import
   S3 fallisce dopo il restore DB, correggere la causa (env/credenziali/rete)
   e rieseguire `restore.sh` con lo stesso archivio; il manifest e i checksum

@@ -16,14 +16,15 @@ Lo script locale esegue gli stessi job del workflow proposto:
 | Python compileall | `python -m compileall -q app honeypot scripts activation` | pass |
 | Sintassi JS/CJS | `node --check app/static/js/*.js scripts/*.cjs` | pass |
 | Secret scan | `python scripts/secret_scan.py` (184 file tracciati, esclusi test/docs/.env.example) | pass, 0 finding |
-| Unit test | `pytest tests/unit -q --no-cov` | pass (323 passed, 2 skipped, 62,42 s; +22 test 2026-12-26: plugin security 5, backup S3 helper 9, lab caps/TTL 5, static coverage/vuoto 2, preflight VM 1) |
-| Integration test | `pytest tests/integration -q --no-cov` | pass (55 passed, 18,63 s) |
+| Unit test | `pytest tests/unit -q --no-cov` | pass (330 passed, 2 skipped, 60,10 s; +7 test 2026-12-26 pomeridiano: lab containment 5, backup compose 1, backup helper secret 1; passaggio precedente 323) |
+| Integration test | `pytest tests/integration -q --no-cov` | pass (55 passed, 15,93 s) |
 | Migrazioni | test unit su SQLite (`test_migrations.py`, `test_sensor_telemetry_k3.py`) + prova reale Postgres 0001→0009→0008→0009 (`scripts/k2_real_integration.py`) | pass |
-| Compose config | `docker compose --env-file .env.example -f docker-compose.yml config -q` con env dummy (POSTGRES/REDIS/GRAFANA password, SECRET_KEY, INTERNAL_API_KEY, SANDBOX_BROKER_TOKEN) | pass |
+| Compose config | `docker compose --env-file .env.example -f docker-compose.yml config -q` con env dummy (POSTGRES/REDIS/GRAFANA password, SECRET_KEY, INTERNAL_API_KEY, SANDBOX_BROKER_TOKEN) | pass; render con env S3 fittizie verificato: `kraken_backup` riceve `OBJECT_STORE_BACKEND` e le 7 `OBJECT_STORE_S3_*` (`test_compose_exposure.py` 4 passed) |
 | Dependency audit | `python -m pip_audit -r requirements.txt --progress-spinner off` | **fail: 1 finding aperto** (vedi §2; riverificato 2026-12-26: invariato) |
 | SBOM | `python scripts/generate_sbom.py build/kraken-sbom.json` (CycloneDX 1.5) | pass, 33 componenti |
-| Backup/restore | `python scripts/k6_backup_restore_drill.py` (Postgres 16 reale + MinIO isolato, GPG) | pass (2026-12-26: 4 archivi DB/config/storage/S3, backup 14,753 s, restore 11,036 s, oggetto S3 27 B ripristinato con SHA-256 e riga DB, cleanup pulito, stack 22→22; vedi `docs/KRAKEN_BACKUP_RESTORE.md`) |
-| Backup S3 helper | `pytest tests/unit/test_object_store_backup.py -q --no-cov` + `docker build -f Dockerfile.backup` e `import boto3` | pass (9 unit test con fake S3: export paginato, manifest/checksum, round-trip, tamper, path/prefisso/bucket errati, head size, env/secret; immagine backup Alpine costruita, boto3 1.28.12 e helper eseguibile, immagine rimossa) |
+| Lab containment | `pytest tests/unit/test_lab_wave7.py -q --no-cov` | pass (23 test: schema/template, path traversal, cap connessioni/TTL, HTTP head timeout/trickle, XSS escape, stop/reset, isolamento dichiarato, outbox; dettagli `docs/KRAKEN_LAB.md`) |
+| Backup/restore | `python scripts/k6_backup_restore_drill.py` (Postgres 16 reale + MinIO isolato, GPG) | pass (rerun 2026-12-26 `kraken-k6drill-b52d046f-*`: 4 archivi DB 4.299/config 395/storage 270/S3 565 B, backup 16,994 s, restore 11,844 s, oggetto S3 27 B con SHA-256 e riga DB, `secrets_in_logs=false`, cleanup pulito, stack 22→22, immagine MinIO rimossa; run precedente 14,753/11,036 s; vedi `docs/KRAKEN_BACKUP_RESTORE.md`) |
+| Backup S3 helper | `pytest tests/unit/test_object_store_backup.py -q --no-cov` + `docker build -f Dockerfile.backup` e `import boto3` | pass (10 unit test con fake S3: export paginato, manifest/checksum, round-trip, tamper, path/prefisso/bucket errati, head size, env/secret, errore client inatteso senza credenziali nei log; immagine backup Alpine costruita, boto3 1.28.12 e helper eseguibile, immagine rimossa) |
 | Browser smoke | `python scripts/k5_browser_smoke.py` (Edge headless + Playwright, Postgres/Redis reali) | pass, 10 check (rerun 2026-12-26: report C++ con verdict esplicito, 0 errori console/pagina, cleanup pulito, stack 22→22; vedi `docs/KRAKEN_REAL_INTEGRATION.md`) |
 | S3/MinIO reale | `python scripts/k2_s3_real_integration.py` (MinIO isolato) | pass (rerun 2026-12-26 exit 0: upload 172 B, analisi `complete`/`no_indicators_in_declared_checks`, delete verificato, retention job+oggetto, MinIO fermo upload 503 in 6,183 s e health/ingest 200/201, `shared_stack` 22→22, cleanup pulito; immagine MinIO rimossa dopo le prove) |
 | RDP live | `python scripts/k3_rdp_live_probe.py` (xrdp ricostruito + FreeRDP3 + API) | pass (rerun audit 2026-12-25: 5 eventi RDP in DB/API, `credential_success=true` persistito, password assenti, `images_removed=true`, cleanup pulito; non rieseguito il 2026-12-26, nessuna modifica RDP) |
@@ -34,10 +35,11 @@ Lo script locale esegue gli stessi job del workflow proposto:
 `SKIP_PIP_AUDIT=1 bash scripts/ci_check.sh` esegue tutto tranne l'audit
 dipendenze; non maschera il finding: la CI di release deve fallire finché il
 finding non è risolto o formalmente accettato con motivazione. Esecuzione
-2026-12-26 sul codice `52698c3`: exit 0, secret scan 184 file 0 finding, unit
-323 passed/2 skipped, integration 55 passed, compose config, SBOM 33
-componenti; `bash scripts/ws_check.sh d` → docs-links ok; `git diff --check`
-exit 0.
+2026-12-26 sul codice `b57dca7`: exit 0, secret scan 184 file 0 finding, unit
+330 passed/2 skipped (60,10 s), integration 55 passed (15,93 s), compose
+config, SBOM 33 componenti; `bash scripts/ws_check.sh d` → docs-links ok;
+`git diff --check` exit 0. `pip_audit -r requirements.txt` resta exit 1 solo
+Pillow 13.0.0; `pip check` → `No broken requirements found`.
 
 Compatibilità Python 3.11: l'immagine di produzione usa Python 3.11 e
 valuta le annotazioni alla definizione; `app/core/metrics.py` usava
@@ -53,15 +55,17 @@ Kraken, con allowlist per marker dummy/test; stampa solo file:riga:regola.
 ## Finding aperto dipendenze
 
 `pip_audit -r requirements.txt --progress-spinner off` (pip-audit 2.10.1, run
-2026-12-26, exit 1; stesso finding; riverificato 2026-12-26: `pip index
-versions pillow` LATEST 13.0.0, 13.1.0 non pubblicata; advisory GitHub
-consultata il 2026-12-25: `Affected versions <= 13.0.0`, `Patched versions
-None`, severità moderate 5.7 (Local/High complexity), CWE-190; `pip index`
-LATEST 13.0.0 e JSON PyPI 13.1.0 HTTP 404):
+2026-12-26, exit 1; stesso finding; `pip index versions pillow` LATEST
+13.0.0, JSON PyPI 13.1.0 HTTP 404; OSV/GitHub
+`GHSA-rr9w-vmjp-9cg9` verificato 2026-12-26: pubblicato
+2026-12-22T00:26:04Z, `last_affected 13.0.0`, `Patched versions None`,
+CWE-190, CVSS v4 `AV:L/AC:H/AT:P/PR:N/UI:P/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N`,
+severità moderate):
 
 - pacchetto: `pillow 13.0.0`; `Fix Versions` vuoto. Advisory
   `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940`, severità GHSA **moderate**,
-  pubblicata il 2026-12-21 (CWE-190, SIGFPE in `ImageMath`).
+  OSV/GitHub pubblicata il 2026-12-22T00:26:04Z (CWE-190, SIGFPE in
+  `ImageMath`).
 - introduzione e versioni affette: il range CVE è `0 < 13.1.0`, quindi tutte
   le versioni fino alla 13.0.0 sono affette. La 13.1.0 è la versione
   corretta dichiarata dall'advisory, ma al 2026-12-26 **non è pubblicata su
@@ -76,11 +80,17 @@ LATEST 13.0.0 e JSON PyPI 13.1.0 HTTP 404):
   `pillow 13.0.0`. Non esiste una versione installabile che corregga il
   finding: 13.1.0 non è scaricabile, il downgrade a 12.x resta nel range
   affetto e rimuovere `reportlab` eliminerebbe la generazione PDF.
-- uso effettivo: nessun import di `PIL`, `Image`, `ImageMath` o decodifica
-  TIFF in `app/`, `honeypot/`, `broker/`, `activation/`, `rdp/`.
-  `reportlab` è usato solo per generare PDF (`app/services/report.py`,
-  `app/services/report_pro.py`); nessun input Kraken noto passa un TIFF
-  craftato a `ImageMath`.
+- uso effettivo: il codice Kraken (`app/`, `honeypot/`, `broker/`,
+  `activation/`, `rdp/`) non importa direttamente `PIL`, `Image`, `ImageMath`
+  e non decodifica TIFF; `reportlab` è usato solo per generare PDF testuali
+  (`app/services/report.py`, `app/services/report_pro.py`). **Pillow non è
+  assente dal processo**: il wheel `reportlab==4.2.0` dichiara
+  `Requires-Dist: pillow >=9.0.0` e `reportlab/lib/utils.py` esegue
+  `from PIL import Image`; importare `reportlab.platypus` carica `PIL` e
+  `PIL.Image` (verificato sul wheel 4.2.0 e nel venv locale con reportlab
+  5.1.0), mentre `PIL.ImageMath` non viene caricato. Nessun input Kraken
+  espone immagini/TIFF e `ImageMath` non è chiamato; la mitigazione temporanea
+  limita l'esposizione ma non rende sicura la dipendenza, il gate resta FAIL.
 - impatto: SIGFPE / CWE-190 (overflow intero) in `ImageMath` `DIV_I`/`MOD_I`
   con `INT32_MIN / -1` o `% -1` su TIFF mode `I` craftato; può causare il
   crash del processo che esegue `ImageMath`.
@@ -184,6 +194,15 @@ semplice qui sopra.
   (benchmark upload concorrenti). Test mirati 89 passed; suite 301 passed/2
   skipped e integration 55 passed; secret scan 183 file 0 finding;
   `nginx -t` disposable OK; `pip_audit` resta exit 1 solo Pillow 13.0.0.
+- Fix Kraken-owned 2026-12-26 pomeridiano (`4bc30f5`, `ab68c66`, `b57dca7`):
+  contenimento lab (HTTP head deadline 3 s contro trickle, testa incompleta =
+  `tcp_probe` senza risposta, HTML escape, template allowlist, `isolation`
+  esplicito in `/lab/templates`/`/lab/status`, stop/reset), profili VM spiegati
+  in `/ops/analysis-capabilities` (`managed_vm_profiles`, motivo e nessun
+  fallback) e UI `#analysis-managed-vm`, Compose dev `kraken_backup` con
+  `OBJECT_STORE_*` e K6 con controllo segreti nei log. Il compose confezionato
+  attende il pass-through backup dall'owner Packaging/CI
+  (`docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`).
 - Fix Kraken-owned 2026-12-26 (commit `5690d34`, `1d39d97`, `9d866d4`,
   `ef86a82`, `92ddd8e`, `8146dde`, docs `52698c3`): preflight VM
   `runtime_implemented=false` e read-only, allowlist plugin id/path,

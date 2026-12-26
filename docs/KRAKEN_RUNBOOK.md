@@ -69,7 +69,11 @@ S3, includi `--files kraken_s3_<ts>.tar.gz.gpg` ed esporta
 backup: bucket e prefisso devono coincidere con il manifest. Verifica dopo:
 conteggi tabelle, `schema_version`, `/api/v1/health`, oggetti campioni, oggetti
 S3 e config. RPO dipende dalla frequenza di backup scelta; RTO del drill
-minimo: 11,036 s con S3/MinIO (2026-12-26; esclusi dataset grandi).
+minimo: 11,844 s ultimo rerun con S3/MinIO (2026-12-26; run precedente
+11,036 s; esclusi dataset grandi). Il compose di sviluppo passa
+`OBJECT_STORE_BACKEND`/`OBJECT_STORE_S3_*` al servizio `kraken_backup`; il
+pacchetto attende la stessa modifica dall'owner Packaging/CI
+(`docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`).
 
 ## Rotazione credenziali
 
