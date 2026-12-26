@@ -340,3 +340,185 @@ e remediation reale non sono stati rieseguiti; provider OSINT reali e test
 su host reali restano non verificabili qui. I nuovi test coprono benigno,
 malevolo/burst, input mancanti/malformati, timestamp fuori ordine, gap e
 storico anomalie corrotto; non sostituiscono il corpus anti-FP etichettato.
+
+## 9. Verifica integrazione Redis/DB, compatibilità e misure (2026-12-26)
+
+Ambito: solo `aegis-brain/**` e questo documento. Branch `feat/brain`, base
+`6f89368` (piu' `26ae6ab`), nuovo commit codice `613e5b4`; nessuna modifica a
+frontend, sensori/agent, `NETWORK_FLOW`, schema/API condivisi, Kraken o
+documenti condivisi. `http://127.0.0.1:13000/` e gli stack/container live non
+sono stati usati, riavviati o modificati.
+
+### 9.1 Risorse disposable
+
+Porte 25433 e 26380 verificate libere; nessun container `brainint-*`
+presente prima della prova. Creati solo:
+
+- `brainint-20261226-pg`: `postgres:16-alpine`, `127.0.0.1:25433->5432`,
+tmpfs, DB `aegis_test`;
+- `brainint-20261226-redis`: `redis:7-alpine`, `127.0.0.1:26380->6379`,
+password di test, tmpfs, nessuna persistenza.
+
+Nessun volume nominato creato. Entrambi i container sono stati rimossi a fine
+verifica per nome esatto; controllo finale: nessun residuo `brainint-*`.
+
+### 9.2 Integrazione e compatibilità verificata
+
+Nuovo `aegis-brain/tests/integration/test_alert_explanation_compat.py`
+(Postgres e Redis reali disposable, `REQUIRE_INTEGRATION=1`):
+
+1. **Round-trip DB/API/OCSF**: alert nuovi con spiegazione completa
+   (`version`, `facts`, `inferences`, `unknowns`, `severity`,
+   `confidence`, `contributors`), alert legacy senza `explanation` e
+   spiegazione parziale vengono letti da `GET /api/v1/telemetry/alerts`,
+   dettaglio e export OCSF con gli stessi campi e valori; nessuna
+   riscrittura del payload legacy.
+2. **Evidenza malformata**: prima della correzione una riga con `evidence`
+   lista/stringa causava `500` su `GET /alerts` (`ValidationError` di
+   `AlertResponse`). Ora `_safe_alert_evidence`/`_alert_model_data` in
+   `app/api/v1/telemetry.py` normalizzano a `None` solo per la risposta
+   (con warning), senza mutare la riga ne' lo schema condiviso; lista,
+   dettaglio e `PATCH resolve` rispondono `200`; un oggetto con
+   `explanation` malformata resta un campo opaco additivo ed e' restituito
+   invariato; OCSF resta `200`.
+3. **Producer anomalie reale**: 20 campioni baseline variabili (49.5/50.5) e
+   uno spike a 99.0 via `telemetry_service.process_telemetry` con Redis e
+   Postgres reali producono un alert `statistical_anomaly` `LOW`,
+   `confidence: low`, senza attribuzione di processo; l'explanation contiene
+   i fatti della baseline e l'unknown `process.attribution`; il dettaglio
+   API restituisce la stessa spiegazione persistita.
+4. **Consumer Redis legacy reale**: `RedisConsumer._process_raw` con Redis
+   reale e sessione DB reale su evento `PROCESS_CREATED` mimikatz persiste un
+   alert con `evidence["explanation"]` versione 1, `contributors` e
+   severità coerente; il dettaglio API la rilegge identica. Nel test
+   l'enrichment asincrono AI/OSINT e' sostituito da un no-op per isolare la
+   catena detection/storage/API.
+5. **Redis corrotto**: tipo errato sulla chiave di stato UEBA, campo `count`
+   non numerico, storico rate con valori non numerici/NaN/inf/negativi,
+   membri anomalia corrotti e chiave anomalia di tipo errato non causano
+   crash ne' verdetti piu' forti; i record vengono ripuliti/riavviati con
+   warning e warm-up. `ueba.py` ripara lo stato di rate di proprieta'
+   (`_parse_count`, reset di `state/hist/events` su tipo o conteggio
+   corrotto); `anomaly_engine.py` elimina e ricrea la propria chiave storico
+   su `ResponseError`. Regressione unitaria aggiunta in
+   `tests/test_ueba.py::test_rate_corrupt_count_resets_bucket_without_alert`.
+
+### 9.3 Compatibilità consumer
+
+- `evidence["explanation"]` e' additiva dentro il JSON `evidence`; i campi
+  esterni esistenti (`source`, `rules`, `process`, `identity`, `network`,
+  `provenance`, `prevalence`, `context`, `verdict`, ecc.) non cambiano. Gli
+  alert preesistenti senza `explanation` e le spiegazioni parziali restano
+  leggibili.
+- Ispezione del frontend (`frontend/src/components/pages/AlertsTable.tsx`):
+  `isObject(alert?.evidence)` e `buildEvidenceRows` leggono solo campi noti;
+  `explanation` non e' consumata ne' iterata, quindi non rompe la lista o il
+  dettaglio. Non e' stato eseguito un browser ne' modificato il frontend.
+- Consumer Brain verificati senza modifiche: export OCSF (non usa
+  `evidence`), dettaglio/lista/resolve, enrichment/disposition/SentinelX
+  (ignorano o preservano il nuovo campo). Nessun consumer esterno alla
+  ownership richiede una modifica.
+- Contratto per un futuro consumer: `evidence.explanation` oggetto
+  versionato (`version: 1`), con `facts[]` (valori osservati + `source`),
+  `inferences[]`, `unknowns[]`, `severity {level, rationale}`,
+  `confidence {level, rationale}`, `contributors[]`; i consumer devono
+  accettare campi mancanti/parziali e versioni sconosciute come additive.
+
+### 9.4 Misura prudente delle prestazioni
+
+Script temporaneo isolato (rimosso dopo la prova), seed/workload sintetico:
+un evento `PROCESS_CREATED` benigno con 1 regola statica HIGH (punteggio 50)
+vincente (`S001`) e contesto prevalenza; per ogni alert si eseguono
+`build_evidence` + (solo modalita' `with`) `build_static_explanation` +
+`json.dumps(..., separators=(",", ":"), default=str)`. Nessun DB, Redis,
+FastAPI, frontend o rete; 20.000 alert per ripetizione, 7 ripetizioni,
+200 warm-up, ordine alternato, 300 alert trattenuti per la memoria
+`tracemalloc`. Due esecuzioni indipendenti:
+
+| Metrica (per alert) | Senza explanation | Con explanation | Delta |
+|---|---:|---:|---:|
+| Latenza wall mediana (ms) | 0,0085 / 0,0075 | 0,0457 / 0,0432 | +0,0372 / +0,0357 |
+| CPU processo mediana (ms) | 0,0086 / 0,0070 | 0,0445 / 0,0398 | +0,0359 / +0,0328 |
+| Payload JSON (byte) | 576 | 2.848 | +2.272 (4,9x) |
+| Memoria trattenuta `tracemalloc` (KiB) | 2,10 | 10,32 / 10,31 | +8,22 |
+| Picco `tracemalloc` per 300 alert (KiB) | 630,1 | 3.096,9 / 3.095,2 | +2.466,8 |
+
+RSS mediano delta: 0 / 0,0039 MiB (risoluzione troppo grossa per essere
+usata come stima memoria). Baseline RSS processo ~21,66 MiB. Su Windows
+`process_time` e' quantizzato (~15,6 ms per tick) e le mediane tra le due
+esecuzioni variano ~7-12%; i valori assoluti valgono solo per questo host e
+solo per il percorso puro misurato. Non sono misurati latenza/CPU/throughput
+di Brain completo, DB/Redis, coda, multi-worker, soak o stack totale: non
+estrapolare da questa micro-misura il consumo dello stack.
+
+### 9.5 Valutazione detector e copertura test
+
+Copertura esplicita verificata nella suite:
+
+- baseline costante anomalia (`std<=0` fail-closed):
+  `test_false_positive_gates.py::test_anomaly_engine_rejects_non_finite_values_and_poisoned_history`;
+- MAD=0 con pavimento di risoluzione rate: `test_ueba.py::test_robust_statistics_median_and_mad`
+  e `test_rate_benign_uptick_does_not_alert_with_zero_mad_floor`;
+- eventi fuori ordine: `test_rate_out_of_order_event_does_not_rewind_state`;
+- gap brevi e lunghi: `test_dns_and_tcp_rate_baseline_and_cooldown` e
+  `test_rate_long_gap_resets_baseline_instead_of_alerting`;
+- stato scaduto/reset storico: `test_rate_expired_state_resets_stale_history`
+  e `test_redis_restart_resets_to_cold_start`;
+- input invalidi/storico corrotto: `test_malformed_event_does_not_raise`,
+  `test_rate_history_ignores_malformed_values`,
+  `test_anomaly_engine_rejects_non_finite_values_and_poisoned_history`,
+  `test_anomaly_batch_skips_invalid_values_without_persisting_them` e
+  `test_rate_corrupt_count_resets_bucket_without_alert`.
+
+Non viene dichiarato alcun miglioramento di precision/recall/FP: manca un
+corpus operativo etichettato e autorizzato. Il valore storico 0,0705 resta
+un dato storico, non prova corrente. Formato minimo proposto per il corpus
+(non raccolto qui, nessun dato inventato): JSONL con un caso per riga,
+`schema_version`, `case_id`, `label` (`benign`/`positive`),
+`label_source`/`confirmed_by`, `captured_at`, `host_id` pseudonimizzato,
+`os`, `sensor_version`, `event` normalizzato (o hash + riferimento allo
+store autorizzato) e `alert` prodotto all'epoca (regola/detector, versione,
+severita', evidenza senza explanation), `provenance`/autorizzazione e
+eventuale flag di redazione PII/segrete. Servono casi benigni e positivi
+per regola/detector/OS, con holdout dichiarato, prima di qualunque claim.
+
+### 9.6 Comandi, esiti, skipped e warning
+
+Ambiente: Windows 11, Git Bash, venv `.venv315`; Postgres/Redis disposable
+sopra; `AEGIS_ENROLL_TOKEN_FILE` rimosso; `REQUIRE_INTEGRATION=1` per
+l'integrazione. Comandi eseguiti da `.tmp/brain-wt/aegis-brain` con
+`../../../.venv315/Scripts/python.exe -m pytest`:
+
+| Comando / file | Exit code | Esito |
+|---|---|---|
+| `pytest tests/integration -q -p no:cacheprovider --no-cov -rs` | 0 | **157 passed, 20 warnings in 96.15s** (152 esistenti + 5 nuovi) |
+| `pytest tests/test_ueba.py tests/test_false_positive_gates.py tests/test_false_positive_regressions.py tests/test_detection_context.py tests/test_detection_quality.py tests/test_siem_pipeline.py tests/test_alert_explanation.py tests/test_siem_reliability.py tests/test_detection_hardening.py tests/test_fim_yara.py tests/test_alert_policy.py tests/test_execution_trust.py tests/test_remediation_truth.py tests/test_alert_resolve_truth.py -q -p no:cacheprovider --no-cov -rs` | 0 | **169 passed, 3 skipped, 20 warnings in 7.17s** |
+| `pytest tests/test_telemetry.py -q -p no:cacheprovider --no-cov -rs` | 0 | **1 passed, 20 warnings in 1.09s** |
+| `pytest tests/test_false_positive_gates.py tests/test_false_positive_regressions.py tests/test_alert_explanation.py tests/test_ueba.py tests/integration/test_alert_explanation_compat.py -q -p no:cacheprovider --no-cov` | 0 | **58 passed, 20 warnings in 2.88s** (dopo l'ultima correzione anomalia) |
+| `python -m ruff check` sui 5 file modificati | 0 | `All checks passed!` |
+| `git diff --check` dal worktree | 0 | nessun errore (solo warning LF->CRLF di Git) |
+
+Skipped: 3 test YARA in `tests/test_fim_yara.py` (righe 16, 27, 38),
+motivo `yara-python is unavailable on this Python/platform`; gli altri test
+FIM/DB sono passati. Warning: 20 `DeprecationWarning` da
+`slowapi/extension.py:720` (`asyncio.iscoroutinefunction` deprecato); non
+legati alle modifiche. Prerequisiti integrazione: DB `aegis_test` e Redis
+disposable raggiungibili, `REQUIRE_INTEGRATION=1`, variabili
+`DATABASE_URL`/`TEST_DATABASE_URL`/`REDIS_URL`/`AEGIS_TEST_REDIS_URL`
+assegnate ai servizi disposable. Test non eseguiti qui: YARA nativo,
+provider OSINT reali, host reali, soak/scala/multi-worker, remediation
+reale, browser/UI.
+
+### 9.7 Esito per gate
+
+| Gate | Esito | Motivo |
+|---|---|---|
+| Integrazione Redis/DB | **PASS** | 157 test integrazione passati su Postgres/Redis reali disposable; nuovi round-trip/compatibilita' e corruzione Redis coperti; risorse rimosse |
+| Compatibilita' consumer | **PASS** | Payload nuovi/legacy/parziali/malformati verificati via DB/API/OCSF/resolve; fix 500 su evidence non-oggetto; frontend/consumer ispezionati, nessuna modifica esterna necessaria (UI non eseguita in browser) |
+| Regressioni detector | **PASS** (test) / **BLOCKED** (FP/precision/recall) | Suite e casi limite verdi (3 skipped YARA); nessun corpus etichettato autorizzato, quindi nessun claim su falsi positivi o metriche operative |
+| Misurazione prestazioni | **PASS** (costo isolato spiegazione) / **BLOCKED** (end-to-end stack) | Micro-misura ripetibile con/senza explanation su 20.000 alert x7 x2 esecuzioni: +~0,033-0,037 ms CPU/wall e +2.272 byte payload per alert; memoria `tracemalloc` ~2,1 -> 10,3 KiB/alert; nessuna stima end-to-end Brain/stack |
+
+Limiti finali: il corpus operativo etichettato/autorizzato resta il blocker
+principale per FP/precision/recall; i valori 0,0705 e i conteggi storici non
+sono usati come prova corrente; Aegis non e' dichiarato GA e la corsia non e'
+chiusa come "FP risolti".
