@@ -250,22 +250,43 @@ congelato resta gate GA.
 | **SK-20** | Low (chiuso) | Race delete admin vs worker | Un delete admin durante l'analisi poteva essere sovrascritto dal worker con `completed`/`failed`, e il worker poteva rilanciare `enqueue_detonation_event` su un job cancellato. | Corretto (`a148853`): claim con `status.notin_(('deleted','completed'))`; finalize con `WHERE status != 'deleted'`; refresh/commit chiude la transazione di lettura prima dell'analisi; enqueue solo se update rowcount e `completed`. | `test_analysis_race.py` 1 passed: delete durante analisi mantenuto `deleted`, storage_path/report cancellati, audit delete presente, nessuna risurrezione |
 | **SK-21** | Low (chiuso) | Redis down su token blacklist/blacklist | Un errore Redis in `is_token_blacklisted`/`blacklist_token` produceva 500 su request/login/refresh/logout invece di degradare in modo sicuro. | Corretto (`ca1965a`): `is_token_blacklisted` fail-closed `True` su eccezione; `blacklist_token` best-effort con warning e solo `type(exc).__name__`; logout non fallisce. | `test_redis_fail_closed.py` 2 passed: richiesta autenticata con Redis rotto -> 401, logout/blacklist non solleva |
 | **SK-22** | Low (chiuso) | `commonpath` cross-drive Windows | `os.path.commonpath` su path di drive diversi solleva `ValueError`, producendo 500 non gestito in validazione/delete storage locale. | Corretto (`00cc4e8`): helper `_within_root` con try/except -> `False`, `ObjectStoreError` in `_safe_local_path` e `LocalObjectStore.delete`. | `test_kraken_security_hardening.py` 4 passed: delete fuori root, key traversal, cross-drive Windows, RBAC analyst su upload/delete |
-| **SK-23** | Low (chiuso) | Plugin id e path traversal | `PluginManager.install_plugin`/`_load_user_plugins` accettavano qualsiasi `pid` come nome directory; un id `../...` poteva far caricare/eseguire un `__init__.py` fuori da `DATA_DIR/plugins` (admin o manifest manipolato). | Corretto: allowlist `^[a-z0-9][a-z0-9_-]{0,63}$` in install/load/activate, verifica `resolve()`/`is_relative_to(PLUGINS_DIR)`, manifest non-dict scartato, endpoint `POST /plugins/{pid}/install` risponde 422 su id non valido. | `test_plugin_security.py` 5 passed: allowlist, install rifiutato senza scrivere manifest, manifest con id traversal ignorato senza eseguire il file, attivazione con path fuori root bloccata, endpoint 422 |
+| **SK-23** | Low (chiuso) | Plugin id e path traversal | `PluginManager.install_plugin`/`_load_user_plugins` accettavano qualsiasi `pid` come nome directory; un id `../...` poteva far caricare/eseguire un `__init__.py` fuori da `DATA_DIR/plugins` (admin o manifest manipolato). | Corretto (`1d39d97`): allowlist `^[a-z0-9][a-z0-9_-]{0,63}$` in install/load/activate, verifica `resolve()`/`is_relative_to(PLUGINS_DIR)`, manifest non-dict scartato, endpoint `POST /plugins/{pid}/install` risponde 422 su id non valido. | `test_plugin_security.py` 5 passed: allowlist, install rifiutato senza scrivere manifest, manifest con id traversal ignorato senza eseguire il file, attivazione con path fuori root bloccata, endpoint 422 |
+| **SK-24** | Low (chiuso) | Native lab connessioni/TTL/stop race | Il runtime lab non limitava le connessioni concorrenti né aveva TTL; `/lab/stop` leggeva `was_running`/`run_id` fuori dallo snapshot e due stop potevano duplicare l'ingest; un run scaduto restava `running` in DB. | Corretto (`92ddd8e`, `8146dde`): cap globale 64 e per listener 16 con chiusura immediata e contatori; watchdog TTL 900 s con stop `expired`; snapshot eventi/run sotto lock; claim/release finalization e riconciliazione `expired`/`aborted` con ingest una sola volta; limiti e `process_isolation=false` esposti. | `test_lab_wave7.py` 18 passed (5 nuovi: TTL e listener chiuso, cap globale + recupero, cap per listener, socket solo `127.77.0.x` + AST senza primitive egress, riconciliazione stale/expired con no duplicati) |
+| **SK-25** | Low (chiuso) | Preflight VM fuorviante e side effect | Su host con KVM/risorse il preflight dichiarava i profili high-interaction/dynamic `available` senza runtime VM; `_free_disk_bytes` creava `DATA_DIR`. | Corretto (`5690d34`): `runtime_implemented=false`, profili sempre `not available` con motivo provisioning/egress non verificato, misura disco read-only sull'antenato esistente. | `test_vm_preflight_k3b.py` 6 passed (KVM simulato → host ready ma profili `not available`; nessuna creazione `DATA_DIR`) |
 
 Nessun nuovo Critical/High introdotto nelle modifiche esaminate; i fix
 dell'audit e del follow-up chiudono leak di file/oggetti, false credenziali
-RDP e problemi Kraken-owned di upload/concorrenza/race/fail-closed path. Restano
-rischi già accettati (SK-04 Docker socket nel broker/controller; decoy esposti
-solo in rete lab), il gap packaging SK-14 (diff integratore `0333aa0`/`28a92a9`
-rivisto con mapping corretto, ma manca la verifica E2E su pacchetto ricostruito:
-S3 reale, login completo Xorg/XFCE, clean install/upgrade/uninstall; handoff in
+RDP e problemi Kraken-owned di upload/concorrenza/race/fail-closed path.
+
+### Aggiornamento 2026-12-26
+
+Pass di hardening Kraken-owned su codice `52698c3`: SK-23 plugin id/path
+traversal (`1d39d97`), SK-24 limiti/TTL/riconciliazione native lab (`92ddd8e`,
+`8146dde`), SK-25 preflight VM onesto/read-only (`5690d34`), contratto
+`coverage` del triage statico e `.cpp` vuoto `unsupported` (`9d866d4`),
+backup/restore S3 con manifest/checksum/prefisso verificati (`ef86a82`).
+Nessun segreto stampato dall'helper backup; credenziali MinIO solo via env e
+non presenti negli archivi cifrati. Evidenza 2026-12-26: unit 323 passed/2
+skipped, integration 55 passed, secret scan 184 file 0 finding, K2 reale
+Postgres/Redis e K2 S3/MinIO exit 0, K6 backup/restore con MinIO exit 0
+(`kraken_s3_*.tar.gz.gpg` verificato, RTO 11,036 s, cleanup pulito, stack
+22→22), K5 browser smoke 10 check, `Dockerfile.backup` costruito e boto3
+1.28.12 verificato, immagine MinIO rimossa. `pip_audit` resta exit 1 per
+Pillow 13.0.0 (riverificato 2026-12-26).
+
+Restano rischi già accettati (SK-04 Docker socket nel broker/controller;
+decoy esposti solo in rete lab), il limite dichiarato del native lab (nessun
+isolamento OS/CPU/RAM/storage), il gap packaging SK-14 (diff integratore
+`0333aa0`/`28a92a9` rivisto con mapping corretto; `Dockerfile.backup` include
+l'helper ma il compose non passa ancora `OBJECT_STORE_S3_*` al servizio backup;
+manca la verifica E2E su pacchetto ricostruito: S3 reale, login completo
+Xorg/XFCE, clean install/upgrade/uninstall; handoff in
 `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`, file condivisi non modificati da
 questa corsia) e il finding dipendenza SK-10 (audit rosso riverificato
-2026-12-25, 13.1.0 non pubblicata, patched None). S3/MinIO reale (rerun
-post-fix 2026-12-25 exit 0, stack 24→24, cleanup pulito, immagine rimossa),
-benchmark T1 post-fix (`f1da2eb`, 4/4 upload concorrenti) e test mirati (89
-passed; suite 301 passed/2 skipped, integration 55) sono stati verificati.
-La review indipendente sul tree congelato, il clean install/join di suite,
-l'E2E suite/SSO/failure isolation/cockpit, lo screen reader reale, le prove
-VM/K3b/K4b/CAPE, K8s/HA, audit dipendenze e workflow CI condiviso restano
-gate aperti: Kraken non è dichiarato GA-ready.
+2026-12-26, 13.1.0 non pubblicata, patched None). S3/MinIO reale, backup S3
+reale, benchmark T1 post-fix (`f1da2eb`; non rieseguito il 2026-12-26), RDP
+live e test mirati sono stati verificati; la review indipendente sul tree
+congelato, il clean install/join di suite, l'E2E suite/SSO/failure
+isolation/cockpit, lo screen reader reale, le prove VM/K3b/K4b/CAPE, K8s/HA,
+audit dipendenze e workflow CI condiviso restano gate aperti: Kraken non è
+dichiarato GA-ready.

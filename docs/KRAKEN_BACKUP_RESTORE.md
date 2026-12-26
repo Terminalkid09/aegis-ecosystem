@@ -72,13 +72,13 @@ l'operatore/integratore del packaging deve aggiungerle (vedi
 Eseguito il 2026-12-26 con PostgreSQL 16 e MinIO (S3 reale, `elestio/minio:latest`)
 in container isolati (vedi `docs/KRAKEN_REAL_INTEGRATION.md`):
 
-- backup: 14,991 s; quattro archivi cifrati: DB 4.298 byte, config 396 byte,
-  storage locale 269 byte, S3 566 byte (manifest + 1 oggetto da 27 byte);
+- backup: 14,753 s (run finale 2026-12-26); quattro archivi cifrati: DB 4.298 byte, config 395 byte,
+  storage locale 269 byte, S3 565 byte (manifest + 1 oggetto da 27 byte);
   nessun marker in chiaro (SQL, contenuti, passphrase, `SECRET_KEY`,
   password MinIO); checksum ok;
 - distruzione reale di stato DB (righe delete), file locali e oggetto S3
   (bucket verificato vuoto) prima del restore;
-- restore: 10,091 s; conteggi identici prima/dopo (`users=1`,
+- restore: 11,036 s (run finale 2026-12-26); conteggi identici prima/dopo (`users=1`,
   `attack_events=1`, `attack_commands=1`, `analysis_jobs=2`), schema `0009`,
   health query ok, comando ripristinato `id`, SHA-256 di malware e oggetto
   locale ripristinati, `.env` e report ripristinati;
@@ -87,10 +87,11 @@ in container isolati (vedi `docs/KRAKEN_REAL_INTEGRATION.md`):
   27 byte, riga `analysis_jobs` S3 e `storage_path` ripristinati; un solo
   oggetto nel prefisso dopo il restore;
 - pulizia: `leftovers` vuoto, `own_running` vuoto, `clean=true`; stack
-  condiviso 24 container prima e 24 dopo (`unchanged=true`).
+  condiviso 22 container prima e 22 dopo (`unchanged=true`).
 - storico: il drill locale del 2026-12-25 (solo PostgreSQL, nessun S3) era
-  8,806 s backup / 6,32 s restore con `analysis_jobs=1`.
-- RTO misurato: 10,091 s (disposable locale, dataset minimo; non è un RTO di
+  8,806 s backup / 6,32 s restore con `analysis_jobs=1`; il primo run
+  2026-12-26 con MinIO era 14,991 s backup / 10,091 s restore.
+- RTO misurato: 11,036 s (disposable locale, dataset minimo; non è un RTO di
   produzione con storage grande).
 - RPO: **dichiarato, non misurato**. Dipende dalla frequenza con cui
   l'operatore lancia il backup; non esiste uno scheduler incluso. Un RPO

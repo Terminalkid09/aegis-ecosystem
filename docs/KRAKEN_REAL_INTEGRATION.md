@@ -1,6 +1,6 @@
 # Kraken 5.0 — prove reali di integrazione, browser e pulizia Docker
 
-Data: 2026-12-25. Branch `feat/kraken`. Tutte le prove usano immagini Docker
+Data: 2026-12-26 (sezioni storiche datate 2026-12-25). Branch `feat/kraken`. Tutte le prove usano immagini Docker
 locali o scaricate per la prova (`postgres:16-alpine`, `redis:7-alpine`,
 `elestio/minio:latest`, `ubuntu:24.04`), un nome progetto con token casuale
 (`kraken-k2it-*`, `kraken-k6drill-*`, `kraken-bench-*`, `kraken-k5ui-*`,
@@ -40,6 +40,14 @@ Limite residuo di questa prova: MinIO/S3 reale non è coperto qui; la prova
 dedicata è nella sezione 1b. Lo stack condiviso di questa esecuzione era di 20
 container prima e 20 dopo; esecuzioni successive hanno rilevato 26 container
 attivi prima/dopo (invariati, non toccati).
+
+Rerun 2026-12-26 sul codice `52698c3` (exit 0): risorse
+`kraken-k2it-1930d3ee-net/pg/redis` (porte host 24696/24699), migrazioni
+0001→0009 in 0,915 s (15 tabelle, `sensor_telemetry` presente), rollback
+0009→0008→0009 in 0,141 s, retention Postgres reale con job
+`k2-pg-expired` rimosso (1 oggetto, 14 byte, 1 audit) e `k2-pg-fresh`
+conservato, Redis reale (PING, blacklist TTL 30 s, refresh/SSO monouso),
+`cleanup.clean=true`, `shared_stack` 22→22 (`unchanged=true`).
 
 ## 1b. K2 S3/MinIO reale con MinIO isolato e failure isolation
 
@@ -97,6 +105,19 @@ Evidenza (exit 0):
   `used_bytes=null`, health/ingest 200/201; `cleanup.leftovers` vuoto,
   `own_running` vuoto, `clean=true`, `shared_stack` 24→24 (`unchanged=true`).
   L'immagine `elestio/minio:latest` è stata rimossa dopo il probe.
+- rerun finale 2026-12-26 sul codice `52698c3` (exit 0): risorse
+  `kraken-s3it-a3923769-net/pg/redis/minio` (porte host 24717/24718/24721),
+  MinIO digest
+  `sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd`,
+  API avviata in 3,926 s; upload `calculator.cpp` 172 B con
+  `OBJECT_STORE_BACKEND=s3`: oggetto in MinIO, analisi
+  `source_cpp`/`complete`/`no_indicators_in_declared_checks`, delete
+  verificato (`HeadObject` 404, audit), retention ha rimosso
+  `analysis-1140b2809e6b` e l'oggetto da 172 B conservando il job fresco;
+  con MinIO fermato upload 503 in 6,183 s, `/ops/storage` 200 con
+  `used_bytes=null` in 6,229 s, health/campaigns/jobs/ingest 200/200/200/201;
+  `cleanup.leftovers` e `own_running` vuoti, `clean=true`, `shared_stack`
+  22→22 (`unchanged=true`). L'immagine MinIO è stata rimossa dopo le prove.
 
 ## 2. K6 backup/restore drill cifrato su PostgreSQL e MinIO reali
 
@@ -104,32 +125,34 @@ Comando: `python scripts/k6_backup_restore_drill.py`.
 Prerequisito: `docker pull elestio/minio:latest` (stessa immagine/digest della
 sezione 1b).
 
-Evidenza del run 2026-12-26 (exit 0):
+Evidenza del run finale 2026-12-26 sul codice `52698c3` (exit 0):
 
-- risorse: rete `kraken-k6drill-13ed8f4a-net`, container
-  `kraken-k6drill-13ed8f4a-pg` (PostgreSQL 16) e `kraken-k6drill-13ed8f4a-minio`
-  (porta host 50729, `elestio/minio:latest` digest
+- risorse: rete `kraken-k6drill-b773857c-net`, container
+  `kraken-k6drill-b773857c-pg` (PostgreSQL 16) e `kraken-k6drill-b773857c-minio`
+  (porta host 24866, `elestio/minio:latest` digest
   `sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd`);
 - fixture: DB con 2 `analysis_jobs` (file locale + oggetto S3), file
   config/storage, oggetto S3 `kraken-samples/k6-s3-job/dddd...` da 27 byte nel
   bucket `kraken-samples`;
-- backup `scripts/backup.sh` con GPG AES256: 14,991 s; quattro archivi cifrati:
-  DB 4.298 byte, config 396 byte, storage locale 269 byte, S3 566 byte
+- backup `scripts/backup.sh` con GPG AES256: 14,753 s; quattro archivi cifrati:
+  DB 4.298 byte, config 395 byte, storage locale 269 byte, S3 565 byte
   (`kraken_s3_<ts>.tar.gz.gpg`), più `.sha256`; nessun marker in chiaro (SQL,
   contenuti malware/oggetto locale/oggetto S3, passphrase, `SECRET_KEY`,
   password MinIO) nei `.gpg`; checksum verificati;
 - distruzione: righe DB cancellate, file locali rimossi, oggetto S3 eliminato
   e bucket verificato vuoto; `scripts/restore.sh --yes` con `--files` per
-  configurazione, storage e archivio S3: 10,091 s;
+  configurazione, storage e archivio S3: 11,036 s;
 - verifica post-restore: conteggi identici (`users=1`, `attack_events=1`,
   `attack_commands=1`, `analysis_jobs=2`), schema `0009`, health query ok,
   comando `id`, SHA-256 malware/oggetto locale/config ok; oggetto S3
   ripristinato (27 byte, SHA-256 uguale, `HeadObject` 27, 1 solo oggetto nel
   prefisso) e riga `analysis_jobs` con `storage_path` S3 ripristinata;
-- RTO misurato dal drill: 10,091 s (disposable locale). RPO: non misurato,
+- RTO misurato dal drill: 11,036 s (disposable locale). RPO: non misurato,
   dipende dalla schedulazione dell'operatore;
 - pulizia: `leftovers` vuoto, `own_running` vuoto, `clean=true`, stack
-  condiviso 24→24 (`unchanged=true`);
+  condiviso 22→22 (`unchanged=true`);
+- run precedente 2026-12-26 (`kraken-k6drill-13ed8f4a-*`): 14,991 s backup,
+  10,091 s restore, stessi conteggi/oggetti; conservato come storico;
 - verifica immagine backup: `docker build -f Dockerfile.backup` ok, container
   effimero con `python3 -c "import boto3"` → 1.28.12 e helper eseguibile;
   immagine di prova rimossa.
@@ -175,6 +198,14 @@ Comando: `python scripts/k5_browser_smoke.py` (usa Microsoft Edge headless
 tramite il Playwright già presente nel workspace, senza modificarlo).
 Evidenza del run sul commit `871acab`: exit 0, 10 check verdi,
 `console_errors=[]`, `page_errors=[]`, `waitForTimeout` rimosso dallo smoke.
+
+Rerun 2026-12-26 sul codice `52698c3`: exit 0, 10 check verdi,
+`console_errors=[]`, `page_errors=[]`; risorse
+`kraken-k5ui-4e34c952-net/pg/redis`, API avviata in 4,789 s, report C++ con
+`VERDICT NO_INDICATORS_IN_DECLARED_CHECKS`, `analysis_status=complete`,
+file type `source_cpp`, coverage/struttura/unknowns e nessuna parola `clean`;
+screenshot dashboard 70.193 B, timeline 71.172 B, report 94.696 B, operations
+58.399 B; `cleanup.clean=true`, `shared_stack` 22→22.
 
 - Edge 159.0.4402.78, Node exit 0;
 - dashboard: statistiche caricate, nessun banner errore, tabelle testuali
@@ -256,8 +287,11 @@ ubuntu:24.04`, rete per costruire le immagini effimere RDP/client.
 
 - Immagini usate: `postgres:16-alpine`, `redis:7-alpine` e `ubuntu:24.04`
   (base delle immagini effimere RDP/client), più `elestio/minio:latest`
-  (scaricata per la prova S3). `elestio/minio:latest` è stata rimossa a fine
-  rerun audit e nuovamente dopo il rerun post-fix `0454115`/`a148853`;
+  (scaricata per le prove S3 2026-12-26). `elestio/minio:latest` è stata
+  rimossa dopo il rerun finale 2026-12-26 (verificato: nessuna immagine MinIO
+  residua) e anche dopo i run precedenti; l'immagine di prova
+  `kraken-backup-smoke:test` (build `Dockerfile.backup`) è stata rimossa subito
+  dopo il controllo `python3 -c "import boto3"` (1.28.12) e helper eseguibile;
   `ubuntu:24.04` è stata rimossa a fine rerun audit; le immagini temporanee di build/prova
   (`kraken-rdp-fixed:probe`, `kraken-rdpit-<token>-rdp`,
   `kraken-rdpit-<token>-client`) sono rimosse dagli script e verificate con

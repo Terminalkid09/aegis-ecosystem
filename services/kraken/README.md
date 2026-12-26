@@ -294,12 +294,14 @@ Documenti: `docs/KRAKEN_REAL_INTEGRATION.md`, `docs/KRAKEN_BENCHMARK.md`,
 `docs/KRAKEN_BACKUP_RESTORE.md`, `docs/KRAKEN_RUNBOOK.md`,
 `docs/KRAKEN_VM_RUNTIME.md`, `docs/KRAKEN_CI_RELEASE.md`,
 `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`, `docs/KRAKEN_STATIC_TRIAGE.md`,
-`docs/KRAKEN_SENSOR_TELEMETRY.md`.
+`docs/KRAKEN_SENSOR_TELEMETRY.md`, `docs/KRAKEN_FRONTEND_HANDOFF.md`.
 Kraken non è GA-ready: restano aperti i gate elencati in
 `docs/KRAKEN_CLAIM_MATRIX.md` (suite/clean install/join, VM/K3b/K4b/CAPE,
-E2E suite/SSO/screen reader, K8s/HA, audit Pillow 13.0.0, packaging condiviso
-e review indipendente). S3/MinIO e RDP live sono verificati; il run RDP è
-stato rieseguito dopo il fix `credential_success`. Il diff integratore su
+E2E suite/SSO/screen reader, K8s/HA, audit Pillow 13.0.0, packaging condiviso,
+riconciliazione Frontend e review indipendente). S3/MinIO, backup/restore con
+MinIO e RDP live sono verificati (RDP rieseguito dopo il fix
+`credential_success`); la riconciliazione di `feat/frontend` è in
+`docs/KRAKEN_FRONTEND_HANDOFF.md` (nessun file Frontend copiato). Il diff integratore su
 `feat/packaging-ci` (`0333aa0`/`28a92a9`) è stato rivisto: mapping S3 e
 allowlist RDP coincidono con il codice, ma la verifica E2E sul pacchetto
 ricostruito resta da completare (handoff in

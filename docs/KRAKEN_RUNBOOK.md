@@ -1,7 +1,7 @@
 # Kraken 5.0 — runbook operativo (K6)
 
 Procedure brevi per operazioni Kraken. Stato e limiti aggiornati al
-2026-12-25. Per backup/restore dettagliato vedi
+2026-12-26. Per backup/restore dettagliato vedi
 `docs/KRAKEN_BACKUP_RESTORE.md`.
 
 ## Capacità e workload tier Kraken
@@ -69,7 +69,7 @@ S3, includi `--files kraken_s3_<ts>.tar.gz.gpg` ed esporta
 backup: bucket e prefisso devono coincidere con il manifest. Verifica dopo:
 conteggi tabelle, `schema_version`, `/api/v1/health`, oggetti campioni, oggetti
 S3 e config. RPO dipende dalla frequenza di backup scelta; RTO del drill
-minimo: 10,091 s con S3/MinIO (2026-12-26; esclusi dataset grandi).
+minimo: 11,036 s con S3/MinIO (2026-12-26; esclusi dataset grandi).
 
 ## Rotazione credenziali
 
