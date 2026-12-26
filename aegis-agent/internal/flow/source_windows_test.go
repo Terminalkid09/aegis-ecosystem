@@ -53,6 +53,9 @@ func TestWindowsTCPTableSeesLiveConnection(t *testing.T) {
 			if rec.OwnerPID <= 0 {
 				t.Errorf("record for held connection has no owner pid: %+v", rec)
 			}
+			if rec.OwnerProcess == "" {
+				t.Errorf("record for held connection has no resolved owner process: %+v", rec)
+			}
 			if rec.State != StateEstablished {
 				t.Errorf("held connection state = %q, want established: %+v", rec.State, rec)
 			}

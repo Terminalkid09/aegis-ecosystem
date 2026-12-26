@@ -1,6 +1,8 @@
 package flow
 
 import (
+	"fmt"
+	"net"
 	"strconv"
 	"strings"
 )
@@ -13,8 +15,10 @@ import (
 //
 //	tcp      6 431999 ESTABLISHED src=10.0.0.5 dst=203.0.113.10 sport=51244 dport=443 packets=12 bytes=4096 src=203.0.113.10 dst=10.0.0.5 sport=443 dport=51244 packets=10 bytes=2048 [ASSURED] mark=0 zone=0 use=2
 //
-// The first tuple/counters pair is the original direction. UDP lines
-// carry no state token; absence maps to StateNew.
+// The first tuple is the original direction. Counters from both legs
+// are summed so flow_bytes/flow_packets mean the whole flow, matching
+// the conntrack netlink and AF_PACKET sources. TIME_WAIT/CLOSE rows
+// are skipped: they are lingering dead entries, not live flows.
 func ParseNfConntrack(content string) []Record {
 	var out []Record
 	for _, line := range strings.Split(content, "\n") {
@@ -30,54 +34,66 @@ func ParseNfConntrack(content string) []Record {
 		if proto == "" {
 			continue
 		}
-		rec := Record{Proto: proto, Sensor: SensorProc, Direction: DirUnknown}
-		seenFirstTuple := false
-		for _, tok := range fields[1:] {
-			switch {
-			case tok == "ESTABLISHED":
+		rec := Record{Proto: proto, Sensor: SensorProc, Direction: DirUnknown, State: StateNew}
+		type leg struct {
+			src, dst       string
+			sport, dport   int
+			packets, bytes int64
+		}
+		var legs []leg
+		cur := -1
+		skip := false
+		for _, tok := range fields[3:] {
+			switch tok {
+			case "ESTABLISHED":
 				rec.State = StateEstablished
-			case tok == "TIME_WAIT" || tok == "CLOSE" || tok == "CLOSE_WAIT":
-				rec.State = StateClosed
-			case tok == "SYN_SENT" || tok == "SYN_RECV" || tok == "FIN_WAIT" || tok == "LAST_ACK":
+				continue
+			case "SYN_SENT", "SYN_RECV", "RETRANS", "UNACK":
 				rec.State = StateNew
+				continue
+			case "FIN_WAIT", "CLOSE_WAIT", "LAST_ACK", "CLOSING":
+				rec.State = StateEstablished
+				continue
+			case "TIME_WAIT", "CLOSE":
+				skip = true
+				continue
 			}
 			key, value, found := strings.Cut(tok, "=")
 			if !found {
 				continue
 			}
-			if !seenFirstTuple {
-				switch key {
-				case "src":
-					rec.SrcIP = value
-				case "dst":
-					rec.DstIP = value
-				case "sport":
-					rec.SrcPort, _ = strconv.Atoi(value)
-				case "dport":
-					rec.DstPort, _ = strconv.Atoi(value)
-					seenFirstTuple = true
-				}
+			if key == "src" {
+				legs = append(legs, leg{})
+				cur = len(legs) - 1
+			}
+			if cur < 0 {
 				continue
 			}
-			// Reply tuple: only original-direction counters are kept,
-			// the table merges by tuple identity anyway.
 			switch key {
+			case "src":
+				legs[cur].src = value
+			case "dst":
+				legs[cur].dst = value
+			case "sport":
+				legs[cur].sport, _ = strconv.Atoi(value)
+			case "dport":
+				legs[cur].dport, _ = strconv.Atoi(value)
 			case "packets":
-				if n, err := strconv.ParseInt(value, 10, 64); err == nil && rec.Packets == 0 {
-					rec.Packets = n
-				}
+				legs[cur].packets, _ = strconv.ParseInt(value, 10, 64)
 			case "bytes":
-				if n, err := strconv.ParseInt(value, 10, 64); err == nil && rec.Bytes == 0 {
-					rec.Bytes = n
-				}
+				legs[cur].bytes, _ = strconv.ParseInt(value, 10, 64)
 			}
 		}
-		// Original counters precede the reply tuple in the line, so a
-		// second pass over the first pair is needed when the loop
-		// above consumed them as reply values. Reparse strictly:
-		rec2 := parseNfCounters(fields, rec)
-		if rec2.Bytes != 0 || rec2.Packets != 0 {
-			rec.Bytes, rec.Packets = rec2.Bytes, rec2.Packets
+		if skip || len(legs) == 0 {
+			continue
+		}
+		rec.SrcIP, rec.DstIP = legs[0].src, legs[0].dst
+		if proto == "tcp" || proto == "udp" {
+			rec.SrcPort, rec.DstPort = legs[0].sport, legs[0].dport
+		}
+		for _, l := range legs {
+			rec.Packets += l.packets
+			rec.Bytes += l.bytes
 		}
 		if rec.Valid() {
 			out = append(out, rec)
@@ -86,54 +102,30 @@ func ParseNfConntrack(content string) []Record {
 	return out
 }
 
-func parseNfCounters(fields []string, rec Record) Record {
-	pairs := 0
-	for _, tok := range fields {
-		key, value, found := strings.Cut(tok, "=")
-		if !found {
-			continue
-		}
-		switch key {
-		case "src":
-			pairs++
-			if pairs == 1 {
-				rec.SrcIP = value
-			}
-		case "dst":
-			if pairs == 1 {
-				rec.DstIP = value
-			}
-		case "sport":
-			if pairs == 1 {
-				rec.SrcPort, _ = strconv.Atoi(value)
-			}
-		case "dport":
-			if pairs == 1 {
-				rec.DstPort, _ = strconv.Atoi(value)
-			}
-		case "packets":
-			if pairs == 1 {
-				rec.Packets, _ = strconv.ParseInt(value, 10, 64)
-			}
-		case "bytes":
-			if pairs == 1 {
-				rec.Bytes, _ = strconv.ParseInt(value, 10, 64)
-			}
-		}
-	}
-	return rec
-}
-
-// ParseProcNet parses /proc/net/tcp or /proc/net/udp content (IPv4).
-// Addresses and ports are hex; the port is the low 16 bits after the
-// colon. Counters are not exposed by these files, so they stay zero
-// and the table treats the record as presence-only evidence.
+// ParseProcNet parses /proc/net/tcp, tcp6, udp or udp6 content, IPv4
+// and IPv6. Addresses are hex; /proc/net/tcp stores IPv4 address bytes
+// little-endian and tcp6 stores four little-endian 32-bit words.
+//
+// These files expose no byte/packet counters, so counters stay zero
+// (omitted on the wire) and the table treats the record as presence-only
+// evidence. A TCP row whose local port has a LISTEN socket is oriented
+// as the accepted inbound leg; other rows are outbound from the local
+// endpoint. Loopback rows stay direction=unknown. TIME_WAIT/CLOSE and
+// LISTEN rows are skipped instead of becoming zero-counter closed noise.
 func ParseProcNet(content string, proto string) []Record {
 	proto = NormalizeProto(proto)
 	if proto == "" {
 		return nil
 	}
-	var out []Record
+	type row struct {
+		localIP    string
+		localPort  int
+		remoteIP   string
+		remotePort int
+		state      string
+	}
+	listenPorts := make(map[int]bool)
+	var rows []row
 	for i, line := range strings.Split(content, "\n") {
 		if i == 0 {
 			continue // header
@@ -142,23 +134,54 @@ func ParseProcNet(content string, proto string) []Record {
 		if len(fields) < 4 {
 			continue
 		}
-		srcIP, srcPort, ok1 := parseHexAddrPort(fields[1])
-		dstIP, dstPort, ok2 := parseHexAddrPort(fields[2])
-		if !ok1 || !ok2 {
+		localIP, localPort, ok1 := parseProcAddr(fields[1])
+		if !ok1 {
 			continue
 		}
-		rec := Record{
-			SrcIP: srcIP, SrcPort: srcPort,
-			DstIP: dstIP, DstPort: dstPort,
-			Proto: proto, Sensor: SensorProc, Direction: DirUnknown,
+		state := fields[3]
+		if state == "0A" { // LISTEN: a socket, not a flow yet
+			if proto == "tcp" {
+				listenPorts[localPort] = true
+			}
+			continue
 		}
-		switch fields[3] {
-		case "01": // ESTABLISHED
+		remoteIP, remotePort, ok2 := parseProcAddr(fields[2])
+		if !ok2 || remotePort == 0 || remoteIP == "0.0.0.0" || remoteIP == "::" {
+			continue
+		}
+		rows = append(rows, row{
+			localIP: localIP, localPort: localPort,
+			remoteIP: remoteIP, remotePort: remotePort,
+			state: state,
+		})
+	}
+	var out []Record
+	for _, r := range rows {
+		switch r.state {
+		case "06", "07", "0A": // TIME_WAIT, CLOSE, LISTEN
+			continue
+		}
+		rec := Record{Proto: proto, Sensor: SensorProc}
+		loopback := isLoopbackIP(r.localIP) && isLoopbackIP(r.remoteIP)
+		if proto == "tcp" && listenPorts[r.localPort] {
+			rec.SrcIP, rec.SrcPort = r.remoteIP, r.remotePort
+			rec.DstIP, rec.DstPort = r.localIP, r.localPort
+			rec.Direction = DirInbound
+		} else {
+			rec.SrcIP, rec.SrcPort = r.localIP, r.localPort
+			rec.DstIP, rec.DstPort = r.remoteIP, r.remotePort
+			rec.Direction = DirOutbound
+		}
+		if loopback {
+			rec.Direction = DirUnknown
+		}
+		switch r.state {
+		case "01":
 			rec.State = StateEstablished
-		case "05": // TIME_WAIT
-			rec.State = StateClosed
-		case "0A": // LISTEN: a socket, not a flow yet
-			continue
+		case "02", "03", "0C":
+			rec.State = StateNew
+		case "04", "05", "08", "09", "0B":
+			rec.State = StateEstablished // closing but still present
 		default:
 			rec.State = StateNew
 		}
@@ -171,28 +194,38 @@ func ParseProcNet(content string, proto string) []Record {
 	return out
 }
 
-func parseHexAddrPort(s string) (string, int, bool) {
+func parseProcAddr(s string) (string, int, bool) {
 	addrHex, portHex, found := strings.Cut(s, ":")
-	if !found || len(addrHex) != 8 {
+	if !found {
 		return "", 0, false
 	}
 	port, err := strconv.ParseInt(portHex, 16, 32)
 	if err != nil || port <= 0 || port > 65535 {
 		return "", 0, false
 	}
-	v, err := strconv.ParseUint(addrHex, 16, 32)
-	if err != nil {
+	switch len(addrHex) {
+	case 8:
+		v, err := strconv.ParseUint(addrHex, 16, 32)
+		if err != nil {
+			return "", 0, false
+		}
+		// /proc/net/tcp stores the IPv4 address little-endian.
+		ip := []byte{byte(v), byte(v >> 8), byte(v >> 16), byte(v >> 24)}
+		return fmt.Sprintf("%d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3]), int(port), true
+	case 32:
+		raw := make([]byte, 16)
+		for w := 0; w < 4; w++ {
+			v, err := strconv.ParseUint(addrHex[w*8:(w+1)*8], 16, 32)
+			if err != nil {
+				return "", 0, false
+			}
+			raw[w*4] = byte(v)
+			raw[w*4+1] = byte(v >> 8)
+			raw[w*4+2] = byte(v >> 16)
+			raw[w*4+3] = byte(v >> 24)
+		}
+		return net.IP(raw).String(), int(port), true
+	default:
 		return "", 0, false
 	}
-	// /proc/net/tcp stores the IPv4 address little-endian.
-	ip := []byte{byte(v), byte(v >> 8), byte(v >> 16), byte(v >> 24)}
-	return strings.Join(intsToStrings(ip), "."), int(port), true
-}
-
-func intsToStrings(b []byte) []string {
-	out := make([]string, len(b))
-	for i, v := range b {
-		out[i] = strconv.Itoa(int(v))
-	}
-	return out
 }

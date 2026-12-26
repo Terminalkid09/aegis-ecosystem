@@ -15,14 +15,14 @@ import (
 // through a buffered channel: the table never performs network I/O
 // while holding its lock, and a full channel drops counted, not silent.
 func (a *Agent) startFlowProducer(ctx context.Context) {
-	capacity, rate := flow.CapEndpoint, flow.RateEndpoint
+	capacity, rate, queue := flow.CapEndpoint, flow.RateEndpoint, 4096
 	switch {
 	case a.cfg.Profile == config.ProfileRouter:
-		capacity, rate = flow.CapRouter, flow.RateRouter
+		capacity, rate, queue = flow.CapRouter, flow.RateRouter, 1024
 	case a.cfg.Mode == config.ModeSensor:
-		capacity, rate = flow.CapServer, flow.RateServer
+		capacity, rate, queue = flow.CapServer, flow.RateServer, 8192
 	}
-	a.flowCh = make(chan flow.Record, 8192)
+	a.flowCh = make(chan flow.Record, queue)
 	a.flowTable = flow.NewTable(capacity, func(rec flow.Record) {
 		select {
 		case a.flowCh <- rec:
@@ -31,6 +31,8 @@ func (a *Agent) startFlowProducer(ctx context.Context) {
 		}
 	})
 	a.flowTable.SetSampler(flow.NewSampler(rate))
+	a.flowTable.SetLocalIPs(flow.DiscoverLocalIPs())
+	a.flowTable.SetTransitEnabled(a.cfg.Profile == config.ProfileRouter)
 	go a.runFlowSender(ctx)
 	go a.runFlowLoop(ctx)
 }
@@ -93,6 +95,7 @@ func (a *Agent) runFlowLoop(ctx context.Context) {
 	defer tick.Stop()
 	poll := time.NewTicker(5 * time.Second)
 	defer poll.Stop()
+	lastLocalIPs := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
@@ -102,10 +105,15 @@ func (a *Agent) runFlowLoop(ctx context.Context) {
 			return
 		case now := <-tick.C:
 			a.flowTable.Tick(now)
+			if now.Sub(lastLocalIPs) >= 30*time.Second {
+				a.flowTable.SetLocalIPs(flow.DiscoverLocalIPs())
+				lastLocalIPs = now
+			}
 		case now := <-poll.C:
 			if !pushStarted {
 				a.pollFlowsOnce(now)
 			}
+			a.pollResolverLog(now)
 		}
 	}
 }

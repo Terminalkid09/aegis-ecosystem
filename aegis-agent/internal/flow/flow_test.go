@@ -124,11 +124,11 @@ func TestParseNfConntrack(t *testing.T) {
 		t.Fatalf("records = %+v", recs)
 	}
 	tcp := recs[0]
-	if tcp.SrcIP != "10.0.0.5" || tcp.DstPort != 443 || tcp.Packets != 12 || tcp.Bytes != 4096 || tcp.State != StateEstablished {
-		t.Fatalf("tcp record = %+v", tcp)
+	if tcp.SrcIP != "10.0.0.5" || tcp.DstPort != 443 || tcp.Packets != 22 || tcp.Bytes != 6144 || tcp.State != StateEstablished {
+		t.Fatalf("tcp record = %+v, want both legs summed (22 pkts, 6144 bytes)", tcp)
 	}
-	if recs[1].Proto != "udp" || recs[1].DstIP != "8.8.8.8" {
-		t.Fatalf("udp record = %+v", recs[1])
+	if recs[1].Proto != "udp" || recs[1].DstIP != "8.8.8.8" || recs[1].Packets != 2 || recs[1].Bytes != 214 {
+		t.Fatalf("udp record = %+v, want both legs summed", recs[1])
 	}
 }
 
@@ -176,8 +176,13 @@ func TestParseFrameTCPAndUDP(t *testing.T) {
 	}
 	fin := buildFrame(6, FlagFIN|FlagACK)
 	rec, _, ok = ParseFrame(fin)
+	if !ok || !rec.FinSeen || rec.CloseSeen {
+		t.Fatalf("FIN frame = %+v ok=%v, want FinSeen half-close only", rec, ok)
+	}
+	rst := buildFrame(6, FlagRST|FlagACK)
+	rec, _, ok = ParseFrame(rst)
 	if !ok || !rec.CloseSeen {
-		t.Fatalf("FIN frame = %+v ok=%v, want CloseSeen", rec, ok)
+		t.Fatalf("RST frame = %+v ok=%v, want CloseSeen", rec, ok)
 	}
 	if _, _, ok := ParseFrame([]byte{0x01, 0x02}); ok {
 		t.Fatal("short frame accepted")
@@ -213,10 +218,35 @@ func attrBytes(typ uint16, data []byte) []byte {
 	return out
 }
 
+func nestedAttrBytes(typ uint16, data []byte) []byte {
+	return attrBytes(typ|0x8000, data) // NLA_F_NESTED, as the kernel sends
+}
+
+func conntrackCounters(packets, bytes uint64) []byte {
+	pk := make([]byte, 8)
+	binary.BigEndian.PutUint64(pk, packets)
+	by := make([]byte, 8)
+	binary.BigEndian.PutUint64(by, bytes)
+	return append(attrBytes(ctaCountersPackets, pk), attrBytes(ctaCountersBytes, by)...)
+}
+
+func conntrackProtoInfo(tcpState byte) []byte {
+	return nestedAttrBytes(ctaProtoInfo, nestedAttrBytes(ctaProtoInfoTCP, attrBytes(ctaProtoInfoState, []byte{tcpState})))
+}
+
+func wrapConntrackMsg(family byte, kind int, body []byte) []byte {
+	total := 16 + 4 + len(body)
+	msg := make([]byte, total)
+	binary.LittleEndian.PutUint32(msg[0:4], uint32(total))
+	binary.LittleEndian.PutUint16(msg[4:6], uint16(ctSubsystem<<8|kind))
+	msg[16] = family
+	copy(msg[20:], body)
+	return msg
+}
+
 func buildConntrackMsg() []byte {
 	var body []byte
 	ipAttrs := append(attrBytes(ctaTupleIPSrc, []byte{10, 0, 0, 1}), attrBytes(ctaTupleIPDst, []byte{203, 0, 113, 7})...)
-	body = append(body, attrBytes(ctaTupleIP, ipAttrs)...)
 	protoAttrs := attrBytes(ctaTupleProtoNum, []byte{6})
 	sp := make([]byte, 2)
 	binary.BigEndian.PutUint16(sp, 51244)
@@ -224,24 +254,15 @@ func buildConntrackMsg() []byte {
 	dp := make([]byte, 2)
 	binary.BigEndian.PutUint16(dp, 443)
 	protoAttrs = append(protoAttrs, attrBytes(ctaTupleProtoDport, dp)...)
-	body = append(body, attrBytes(ctaTupleProto, protoAttrs)...)
+	tuple := append(attrBytes(ctaTupleIP, ipAttrs), nestedAttrBytes(ctaTupleProto, protoAttrs)...)
+	body = append(body, nestedAttrBytes(ctaTupleOrig, tuple)...)
 	st := make([]byte, 4)
-	binary.LittleEndian.PutUint32(st, ipsConfirmed)
+	binary.BigEndian.PutUint32(st, ipsConfirmed|ipsSeenReply) // CTA_STATUS is network order
 	body = append(body, attrBytes(ctaStatus, st)...)
-	pk := make([]byte, 8)
-	binary.BigEndian.PutUint64(pk, 12)
-	by := make([]byte, 8)
-	binary.BigEndian.PutUint64(by, 4096)
-	counters := append(attrBytes(ctaCountersPackets, pk), attrBytes(ctaCountersBytes, by)...)
-	body = append(body, attrBytes(ctaCountersOrig, counters)...)
-
-	total := 16 + 4 + len(body)
-	msg := make([]byte, total)
-	binary.LittleEndian.PutUint32(msg[0:4], uint32(total))
-	binary.LittleEndian.PutUint16(msg[4:6], uint16(ctSubsystem<<8|ctMsgNew))
-	msg[16] = 2 // AF_INET
-	copy(msg[20:], body)
-	return msg
+	body = append(body, conntrackProtoInfo(tcpConntrackEstablished)...)
+	body = append(body, nestedAttrBytes(ctaCountersOrig, conntrackCounters(12, 4096))...)
+	body = append(body, nestedAttrBytes(ctaCountersReply, conntrackCounters(10, 2048))...)
+	return wrapConntrackMsg(nfgenAFInet, ctMsgNew, body)
 }
 
 func TestParseConntrackMessage(t *testing.T) {
@@ -250,12 +271,48 @@ func TestParseConntrackMessage(t *testing.T) {
 		t.Fatal("conntrack message rejected")
 	}
 	if rec.SrcIP != "10.0.0.1" || rec.DstIP != "203.0.113.7" || rec.SrcPort != 51244 ||
-		rec.DstPort != 443 || rec.Packets != 12 || rec.Bytes != 4096 || rec.State != StateEstablished {
-		t.Fatalf("record = %+v", rec)
+		rec.DstPort != 443 || rec.Packets != 22 || rec.Bytes != 6144 || rec.State != StateEstablished {
+		t.Fatalf("record = %+v, want established with both legs summed", rec)
+	}
+	del := buildConntrackMsg()
+	binary.LittleEndian.PutUint16(del[4:6], uint16(ctSubsystem<<8|ctMsgDelete))
+	drec, ok := ParseConntrackMessage(del)
+	if !ok || drec.State != StateClosed || !drec.CloseSeen || !drec.closeOnly {
+		t.Fatalf("delete record = %+v ok=%v, want closed delete notification", drec, ok)
 	}
 	msgs := SplitNetlinkMessages(append(buildConntrackMsg(), buildConntrackMsg()...))
 	if len(msgs) != 2 {
 		t.Fatalf("split = %d messages, want 2", len(msgs))
+	}
+}
+
+func TestParseConntrackIPv6Message(t *testing.T) {
+	var body []byte
+	src := make([]byte, 16)
+	copy(src, []byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1})
+	dst := make([]byte, 16)
+	copy(dst, []byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2})
+	ipAttrs := append(attrBytes(ctaTupleIPv6Src, src), attrBytes(ctaTupleIPv6Dst, dst)...)
+	protoAttrs := attrBytes(ctaTupleProtoNum, []byte{6})
+	sp := make([]byte, 2)
+	binary.BigEndian.PutUint16(sp, 40000)
+	protoAttrs = append(protoAttrs, attrBytes(ctaTupleProtoSport, sp)...)
+	dp := make([]byte, 2)
+	binary.BigEndian.PutUint16(dp, 443)
+	protoAttrs = append(protoAttrs, attrBytes(ctaTupleProtoDport, dp)...)
+	tuple := append(attrBytes(ctaTupleIP, ipAttrs), nestedAttrBytes(ctaTupleProto, protoAttrs)...)
+	body = append(body, nestedAttrBytes(ctaTupleOrig, tuple)...)
+	st := make([]byte, 4)
+	binary.BigEndian.PutUint32(st, ipsConfirmed)
+	body = append(body, attrBytes(ctaStatus, st)...)
+	body = append(body, conntrackProtoInfo(tcpConntrackEstablished)...)
+	body = append(body, nestedAttrBytes(ctaCountersOrig, conntrackCounters(3, 600))...)
+	rec, ok := ParseConntrackMessage(wrapConntrackMsg(nfgenAFInet6, ctMsgNew, body))
+	if !ok {
+		t.Fatal("IPv6 conntrack message rejected")
+	}
+	if rec.SrcIP != "2001:db8::1" || rec.DstIP != "2001:db8::2" || rec.Packets != 3 || rec.Bytes != 600 {
+		t.Fatalf("IPv6 record = %+v", rec)
 	}
 }
 
@@ -275,7 +332,7 @@ func TestParseTCPTable(t *testing.T) {
 		t.Fatalf("records = %+v", recs)
 	}
 	r := recs[0]
-	if r.SrcIP != "192.168.1.10" || r.SrcPort != 49152 || r.DstPort != 443 || r.OwnerPID != 1234 || r.State != StateEstablished {
+	if r.SrcIP != "192.168.1.10" || r.SrcPort != 49152 || r.DstPort != 443 || r.OwnerPID != 1234 || r.State != StateEstablished || r.Direction != DirOutbound {
 		t.Fatalf("record = %+v", r)
 	}
 }
