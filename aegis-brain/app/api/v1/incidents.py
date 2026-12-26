@@ -2,6 +2,7 @@
 from app.core.severity import SEV_MEDIUM
 from datetime import datetime, timezone
 from typing import List, Optional
+import uuid as _uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -45,6 +46,20 @@ class IncidentPatch(BaseModel):
         description="Nota analyst: registrata in audit trail, mai diagnosi automatica")
 
 
+ASSIGNEE_ROLES = {"admin", "analyst"}
+
+
+async def _validate_assignee(db: AsyncSession, assignee_id: int) -> User:
+    target = await db.get(User, assignee_id)
+    if (
+        not target
+        or not target.active
+        or (target.role or "").strip().lower() not in ASSIGNEE_ROLES
+    ):
+        raise HTTPException(status_code=400, detail="Assignee not found or inactive")
+    return target
+
+
 def _severity_of(alerts) -> str:
     best, rank = SEV_MEDIUM, -1
     for a in alerts:
@@ -54,26 +69,7 @@ def _severity_of(alerts) -> str:
     return best
 
 
-async def _incident_out(db: AsyncSession, inc: Incident) -> dict:
-    r = await db.execute(select(Alert).join(
-        IncidentAlert, IncidentAlert.alert_id == Alert.id).where(
-        IncidentAlert.incident_id == inc.id).order_by(Alert.timestamp.asc()))
-    alerts = r.scalars().all()
-    assignee = None
-    if inc.assignee_id:
-        u = await db.get(User, inc.assignee_id)
-        assignee = u.username if u else None
-    agent_hostname = None
-    if inc.agent_id:
-        # Gli incidenti Kraken hanno agent_id="kraken" (non UUID): in quel caso
-        # non esiste una riga Agent e la UI mostra l'identificativo del sensore.
-        try:
-            import uuid as _uuid
-            ag = await db.get(Agent, _uuid.UUID(str(inc.agent_id)))
-            if ag:
-                agent_hostname = ag.hostname
-        except (ValueError, TypeError, AttributeError):
-            pass
+def _incident_payload(inc: Incident, alerts, assignee, agent_hostname) -> dict:
     return {
         "id": inc.id, "title": inc.title, "severity": inc.severity,
         "status": inc.status, "assignee_id": inc.assignee_id,
@@ -93,6 +89,69 @@ async def _incident_out(db: AsyncSession, inc: Incident) -> dict:
     }
 
 
+async def _incidents_out(db: AsyncSession, incidents) -> List[dict]:
+    """Serialize incidents with one batch query per relation (no N+1)."""
+    incident_list = list(incidents)
+    if not incident_list:
+        return []
+    incident_ids = [inc.id for inc in incident_list]
+    rows = (await db.execute(
+        select(IncidentAlert.incident_id, Alert)
+        .join(Alert, Alert.id == IncidentAlert.alert_id)
+        .where(IncidentAlert.incident_id.in_(incident_ids))
+        .order_by(IncidentAlert.incident_id, Alert.timestamp.asc())
+    )).all()
+    alerts_by_incident = {incident_id: [] for incident_id in incident_ids}
+    for incident_id, alert in rows:
+        alerts_by_incident.setdefault(incident_id, []).append(alert)
+
+    user_ids = {inc.assignee_id for inc in incident_list if inc.assignee_id}
+    usernames = {}
+    if user_ids:
+        users = (await db.execute(
+            select(User).where(User.id.in_(user_ids))
+        )).scalars().all()
+        usernames = {u.id: u.username for u in users}
+
+    agent_uuids = set()
+    for inc in incident_list:
+        if not inc.agent_id:
+            continue
+        # Gli incidenti Kraken hanno agent_id="kraken" (non UUID): in quel caso
+        # non esiste una riga Agent e la UI mostra l'identificativo del sensore.
+        try:
+            agent_uuids.add(_uuid.UUID(str(inc.agent_id)))
+        except (ValueError, TypeError, AttributeError):
+            continue
+    hostnames = {}
+    if agent_uuids:
+        agents = (await db.execute(
+            select(Agent).where(Agent.agent_id.in_(agent_uuids))
+        )).scalars().all()
+        hostnames = {ag.agent_id: ag.hostname for ag in agents}
+
+    out = []
+    for inc in incident_list:
+        hostname = None
+        if inc.agent_id:
+            try:
+                hostname = hostnames.get(_uuid.UUID(str(inc.agent_id)))
+            except (ValueError, TypeError, AttributeError):
+                hostname = None
+        out.append(_incident_payload(
+            inc,
+            alerts_by_incident.get(inc.id, []),
+            usernames.get(inc.assignee_id) if inc.assignee_id else None,
+            hostname,
+        ))
+    return out
+
+
+async def _incident_out(db: AsyncSession, inc: Incident) -> dict:
+    rows = await _incidents_out(db, [inc])
+    return rows[0]
+
+
 @router.get("/incidents")
 async def list_incidents(
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
@@ -104,7 +163,7 @@ async def list_incidents(
             raise HTTPException(status_code=400, detail="Invalid status")
         stmt = stmt.where(Incident.status == status)
     result = await db.execute(stmt)
-    return {"items": [await _incident_out(db, i) for i in result.scalars().all()]}
+    return {"items": await _incidents_out(db, result.scalars().all())}
 
 
 @router.get("/incidents/assignees")
@@ -138,9 +197,8 @@ async def create_incident(
         alerts = r.scalars().all()
         if len(alerts) != len(set(payload.alert_ids)):
             raise HTTPException(status_code=400, detail="Some alert_ids not found")
-    if payload.assignee_id:
-        if not await db.get(User, payload.assignee_id):
-            raise HTTPException(status_code=400, detail="Assignee not found")
+    if payload.assignee_id is not None:
+        await _validate_assignee(db, payload.assignee_id)
     agent_id = str(alerts[0].agent_id) if alerts and len({str(a.agent_id) for a in alerts}) == 1 else None
     inc = Incident(
         title=payload.title, severity=_severity_of(alerts) if alerts else SEV_MEDIUM,
@@ -154,7 +212,12 @@ async def create_incident(
     await db.commit()
     await db.refresh(inc)
     await log_audit(db, action="incident_create", resource="incident", resource_id=str(inc.id),
-                    details={"title": payload.title, "alerts": len(alerts)},
+                    details={
+                        "title": payload.title,
+                        "alerts": len(alerts),
+                        "assignee_id": inc.assignee_id,
+                        "agent_id": inc.agent_id,
+                    },
                     user_id=user.id, username=user.username,
                     ip_address=request.client.host if request else None)
     await db.commit()
@@ -236,15 +299,22 @@ async def update_incident(
     # `assignee_id: null` esplicito significa "rimuovi assegnatario": con il
     # solo `is not None` il campo veniva ignorato e la UI non poteva annullare
     # l'assegnazione (restava l'utente precedente).
+    previous_assignee_id = inc.assignee_id
+    assignee_changed = False
     if "assignee_id" in payload.model_fields_set:
         if payload.assignee_id is not None:
-            target = await db.get(User, payload.assignee_id)
-            if not target or not target.active:
-                raise HTTPException(status_code=400, detail="Assignee not found or inactive")
+            await _validate_assignee(db, payload.assignee_id)
+        if inc.assignee_id != payload.assignee_id:
+            assignee_changed = True
         inc.assignee_id = payload.assignee_id
     await db.commit()
     await db.refresh(inc)
-    details = {"status": inc.status, "assignee_id": inc.assignee_id}
+    details = {
+        "status": inc.status,
+        "assignee_id": inc.assignee_id,
+        "previous_assignee_id": previous_assignee_id,
+        "assignee_changed": assignee_changed,
+    }
     action = "incident_update"
     if payload.note:
         # Feedback analyst: audit trail dedicato (niente colonna dedicata,
