@@ -882,3 +882,198 @@ skipped e non sono dichiarati PASS globali. Restano `BLOCKED` provider OSINT
 reali, remediation runtime su host isolati e FP/precision/recall. Restano non
 avviati browser/UI, soak, scala multi-worker, misure end-to-end e suite
 completa. Brain e Aegis non sono dichiarati GA.
+
+## 13. Suite completa, finalizzazione post-commit, Telegram strutturato, provider health e procedura prestazioni (2026-12-26)
+
+data: 2026-12-26
+branch: `feat/brain`
+base: `5a1bcce`; commit locali non pushati: `5bd14b2` (finalizzazione e stato Redis), `91f5150` (Telegram test strutturato), `b5f9a84` (SentinelX provider health), `09221d5` (compatibilita' legacy/malformati), `96f3919` (microbenchmark spiegazione)
+ambito: solo `aegis-brain/**` e documenti/raw Brain; nessuna modifica a Frontend, agenti/sensori, Kraken, schema condiviso o stack live
+
+### 13.1 Modifiche implementate
+
+1. **Finalizzazione alert dopo commit e stato Redis**
+   (`app/services/telemetry_service.py`, `app/rules/correlation_engine.py`,
+   `app/services/event_dedup.py`, `app/services/siem_store.py`,
+   `app/services/siem_pipeline.py`, `app/services/file_event_service.py`,
+   `app/services/redis_consumer.py`, `app/api/v1/telemetry.py`):
+   - tutti i percorsi alert (statici, correlazione, UEBA, flow, SentinelX,
+     FIM/YARA, coda) raccolgono gli alert e eseguono playbook, Telegram,
+     bus WebSocket e pubblicazione solo dopo il commit; su commit fallito
+     cancellano le chiavi di soppressione e ripristinano lo stato di
+     correlazione (brute force e lineage) con callback di rollback;
+   - `siem_store.store_events` salta gli `event_id` gia' presenti, quindi un
+     replay dopo fallimento di detection non duplica la riga grezza; il claim
+     `siem:evt:{id}` viene rilasciato su detection failure e il bus viene
+     pubblicato solo per alert committati;
+   - `EventDedup.release` e' invocata su errore di processing per report
+     singolo, batch normale e batch fast metrics; `file_event_service` non
+     notifica piu' prima del commit e restituisce gli alert al chiamante;
+     `redis_consumer` usa gli stessi callback e la stessa finalizzazione.
+2. **Telegram test strutturato e audit**
+   (`app/services/telegram_notifier.py`, `app/api/v1/telegram.py`):
+   - `POST /api/v1/telegram/test` mantiene i campi legacy e aggiunge
+     `delivered`, `provider_message_id`, `error_code`, `retryable` sia su 200
+     sia su 502; gli errori HTTP/timeout/rete vengono classificati
+     (`invalid_request`, `unauthorized`, `forbidden`, `not_found`,
+     `rate_limited`, `provider_unavailable`, `client_error`, `timeout`,
+     `network_error`, `token_missing`, `chat_id_missing`, `send_failed`);
+   - token e chat id non compaiono in risposta, log o audit; ogni tentativo
+     scrive audit `telegram_test` con i soli campi strutturati; il fallback
+     400 -> testo semplice e il limite 5/min restano invariati.
+3. **SentinelX provider health (prossimo gap della matrice Ember)**
+   (`app/services/sentinelx.py`, `app/api/v1/sentinelx.py`):
+   - `GET /api/v1/sentinelx/rules` aggiunge `provider_health`, mappa per
+     `virustotal`, `abuseipdb`, `shodan`, `dns` con `provider`, `configured`,
+     `requires_key`, `status`, `last_checked_at`, `last_success_at`,
+     `last_error`, `timeout_s`;
+   - lo stato deriva solo da configurazione e ultimi 200 report OSINT in
+     cache: `missing` se la chiave manca, `unknown` se configurato ma mai
+     usato, `ok` o codice d'errore sanitizzato dell'ultima verifica; nessuna
+     chiamata esterna, nessun segreto esposto; `providers` booleani e
+     `data.sources` restano invariati;
+   - la matrice `docs/benchmarks/5.0/brain-ember-integration-response.md`
+     e' aggiornata per #8 e #10.
+4. **Compatibilita' OCSF/bus** (`tests/integration/test_alert_explanation_compat.py`,
+   `tests/test_alert_bus.py`): verificati `unmapped.aegis.explanation` e
+   `source_event_ids` per payload full/partial/legacy/malformato; il bus
+   preserva i payload legacy senza evidence/MITRE e non inventa campi su
+   `explanation` malformata.
+5. **Procedura prestazioni** (`scripts/bench_alert_explanation.py`): script
+   microbenchmark puro e riproducibile, non eseguito in questa sessione.
+
+### 13.2 Test effettivi (Python globale 3.15.2, pytest 9.2.0)
+
+Ambiente: Windows 11, Git Bash, worktree `.tmp/brain-wt`,
+`AEGIS_ENROLL_TOKEN_FILE` rimosso; PostgreSQL 19 e Redis disposable WSL su
+`127.0.0.1:25435` (DB `aegis_test`, utente `ilysm`, auth trust) e
+`127.0.0.1:26382` (`REDIS_URL` DB 0, `AEGIS_TEST_REDIS_URL` DB 15). Variabili:
+`TEST_DATABASE_URL` e `DATABASE_URL` verso il DB disposable,
+`REDIS_URL`/`AEGIS_TEST_REDIS_URL`, `REQUIRE_INTEGRATION=1`.
+
+| Comando / file | Exit code | Esito |
+|---|---|---|
+| `pytest tests -q -p no:cacheprovider --no-cov -rs` (suite completa) | 0 | **1274 passed, 8 skipped, 24 warnings in 153.36s** |
+| `pytest` mirato su 13 file: finalizzazione, Telegram test/UX/notifier, compat explanation/alert bus, provider health, SIEM reliability/pipeline, correlation E2E, SentinelX provenance/OSINT, FIM/YARA | 0 | **118 passed, 3 skipped, 20 warnings in 8.54s** |
+| `python -m ruff check` sui file modificati/nuovi | 0 | `All checks passed!` |
+| `git diff --check` | 0 | nessun errore di whitespace |
+
+Skipped della suite completa (exit 0 ma non PASS dei gate nativi in questo
+ambiente): 4 test YARA (`yara-python` assente) e 4 test dnsmasq (binario
+assente). Raw: `docs/benchmarks/5.0/raw/brain-full-suite-2026-12-26.txt` e
+`docs/benchmarks/5.0/raw/brain-finalization-compat-2026-12-26.txt`. I 118 test
+mirati includono i nuovi casi di finalizzazione su DB/Redis reali e i test
+esistenti di ack/DLQ/payload legacy del consumer; non e' stato aggiunto un
+nuovo E2E del consumer Redis file-event con rollback DB, che condivide
+`handle_file_event` e i callback con il percorso HTTP verificato.
+
+### 13.3 Esito per gate
+
+| Gate | Esito | Motivo |
+|---|---|---|
+| Suite supportata completa Python 3.15 | **PASS** (suite eseguita, exit 0) | 1274 passed, 8 skipped dichiarati; gli skipped sono dipendenze native YARA/dnsmasq assenti in 3.15, non failure |
+| Bus/finalizzazione post-commit | **PASS** (DB/Redis disposable) | SIEM replay senza duplicati, bus solo post-commit, rollback correlazione/soppressioni, FIM, dedup release singolo/batch/fast e retry verificati; consumer Redis aggiornato e test legacy/ack/DLQ verdi |
+| OCSF/compatibilita' | **PASS** (test unit/integration/export) | Campi full/partial/legacy/malformati verificati via API, bus ed export; nessun campo inventato, consumer legacy tolleranti |
+| Visualizzazione Frontend | **BLOCKED / non verificata** | Frontend fuori ownership; Chrome assente; handoff payload/mapping sotto, nessuna modifica o verifica browser |
+| YARA/dnsmasq | **PASS solo ambienti supportati gia' documentati** | Windows Python 3.13 YARA e WSL Python 3.12 dnsmasq 2.91/YARA; in Python 3.15 restano skipped e non sono dichiarati PASS globali |
+| OSINT provider reali | **BLOCKED** | Credenziali/quota assenti; `provider_health` usa solo configurazione e cache, nessuna chiamata live |
+| Remediation runtime apply/rollback | **BLOCKED** | Nessun host Windows/Linux isolato autorizzato; nessun mock usato come host |
+| Corpus anti-FP / precision-recall | **BLOCKED** | Corpus operativo etichettato/autorizzato assente; nessun ground truth inventato |
+| Prestazioni end-to-end, soak, scala multi-worker | **NOT STARTED** | Solo procedura/script preparati; nessun benchmark o soak avviato in questa sessione |
+
+### 13.4 Handoff Frontend
+
+Nessuna modifica UI in Brain. Esempio payload WebSocket `/api/v1/ws/alerts`
+(campi legacy + additivi; `evidence` puo' essere `null` su alert legacy):
+
+```json
+{
+  "type": "alert",
+  "id": 101,
+  "severity": "HIGH",
+  "event_type": "PROCESS_CREATED",
+  "process_name": "powershell.exe",
+  "process_path": "C:\\Temp\\powershell.exe",
+  "description": "Encoded PowerShell command",
+  "agent_id": "00000000-0000-0000-0000-000000000001",
+  "timestamp": "2026-12-26T12:00:00+00:00",
+  "is_resolved": false,
+  "mitre_tactic_id": "TA0002",
+  "mitre_tactic_name": "Execution",
+  "mitre_technique_id": "T1059.001",
+  "mitre_technique_name": "PowerShell",
+  "evidence": {
+    "source": "static-rules",
+    "rules": [{"id": "AEGIS-S003", "version": "1.0", "severity": "HIGH", "confidence": "high", "description": "Encoded PowerShell command", "mitre": "T1059.001"}],
+    "explanation": {
+      "version": 1,
+      "facts": [{"name": "process.name", "value": "powershell.exe", "source": "event"}],
+      "inferences": [{"type": "rule_match", "statement": "Rule AEGIS-S003 matched at declared severity HIGH with confidence high: Encoded PowerShell command", "rule_id": "AEGIS-S003", "severity": "HIGH", "confidence": "high"}],
+      "unknowns": [{"field": "identity.file_hash", "reason": "not reported by sensor"}],
+      "severity": {"level": "HIGH", "rationale": "HIGH: cumulative rule weight 50 (thresholds MEDIUM>=25, HIGH>=50, CRITICAL>=100; low-confidence rules count 10); highest-declared rule AEGIS-S003 (HIGH, confidence=high) contributes 50."},
+      "confidence": {"level": "high", "rationale": "High: the highest-declared contributing rule AEGIS-S003 declares confidence=high; 1 rule(s) matched. Detector confidence reflects rule specificity, not analyst confirmation."},
+      "contributors": [{"kind": "rule", "id": "AEGIS-S003", "severity": "HIGH", "confidence": "high", "description": "Encoded PowerShell command", "contribution": 50, "version": "1.0", "mitre": "T1059.001"}]
+    }
+  }
+}
+```
+
+Mapping UI atteso:
+
+- sezione "Explanation" solo se `evidence.explanation` e' un oggetto con
+  `version`; in assenza (alert legacy o malformato) non mostrare dati inventati;
+- `facts`: etichetta `name` + valore + `source`; `inferences`: `statement` con
+  badge `type` e, se presenti, `rule_id`/`severity`/`confidence`; `unknowns`:
+  `field` + `reason` (mostrare come dati mancanti, non come esito negativo);
+- `severity.rationale` e `confidence.rationale` in due blocchi separati;
+  `contributors` con `id`, `contribution` e `description`;
+- OCSF export: `unmapped.aegis.explanation` e
+  `unmapped.aegis.source_event_ids` opzionali; `source_event_ids` e' presente
+  solo se lista non vuota;
+- `GET /api/v1/sentinelx/rules` ora espone `provider_health` (mappa per
+  provider) con i campi sopra: stati `missing`/`unknown` non vanno mostrati
+  come healthy; `last_error` e' un codice sanitizzato, non un messaggio con
+  segreti;
+- `POST /api/v1/telegram/test`: 200 `{status:"sent", detail, delivered:true,
+  provider_message_id, error_code:null, retryable:false}`; 502
+  `{detail, delivered:false, provider_message_id:null, error_code,
+  retryable}` con audit `telegram_test`.
+
+### 13.5 Procedura prestazioni e soak (non eseguita)
+
+Distinguere sempre le tre misure:
+
+1. **Microbenchmark puro della spiegazione** (solo CPU/JSON/`tracemalloc`,
+   nessun DB/Redis/HTTP/stack):
+   ```bash
+   cd aegis-brain
+   ../../../.venv315/Scripts/python.exe scripts/bench_alert_explanation.py \
+     --json-out ../docs/benchmarks/5.0/raw/bench-alert-explanation.json
+   ```
+   Default: 20.000 alert per campione, 7 ripetizioni per modalita', 200
+   warm-up per modalita', ordine alternato senza/con explanation, 300 oggetti
+   trattenuti per `tracemalloc`. Eseguire solo in una finestra non concorrente;
+   registrare host, Python e output JSON. Non e' il consumo dell'intero stack.
+2. **Benchmark HTTP end-to-end** su stack dedicato (non quello live
+   `127.0.0.1:13000`), con `scripts/bench_ingest.py`: usare `--dry-run` per
+   controllare il piano, poi `--events`/`--concurrency`/`--batch-size` o
+   `--hosts`/`--events-per-second`/`--duration-minutes` con
+   `AGENT_ENROLL_KEY` dello stack dedicato e `--base` esplicito. Misura
+   throughput e p50/p95/p99 includendo DB/Redis/HTTP.
+3. **Soak multi-giorno** su stack pilot dedicato con `scripts/soak_7d.py`
+   (`--agents 20 --duration 7d --base <dedicato> --out-dir <artefatti>`),
+   con `AGENT_ENROLL_KEY`; il runner usa `pilot_soak.py`, campiona readiness,
+   eventi persi e RSS container e fallisce su gap di continuita' o crescita
+   oltre soglia. Non lanciare soak e benchmark in parallelo. In questa
+   sessione nessuno dei tre comandi e' stato eseguito; i raw prestazionali
+   restano da produrre in una finestra dedicata.
+
+### 13.6 Limiti residui
+
+Restano `BLOCKED` provider OSINT reali (credenziali/quota), remediation
+runtime su host isolati autorizzati e corpus operativo etichettato per
+FP/precision/recall. Restano non verificati in browser i campi additivi
+(handoff sopra). YARA e dnsmasq restano PASS solo negli ambienti supportati
+citati; in Python 3.15 sono skipped. Prestazioni end-to-end, soak, scala
+multi-worker e consumo dell'intero stack restano `NOT STARTED`. Brain e Aegis
+non sono dichiarati GA; nessun push, merge, tag o deploy e' stato eseguito.

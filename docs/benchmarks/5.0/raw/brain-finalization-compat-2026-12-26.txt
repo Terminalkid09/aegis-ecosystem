@@ -1,0 +1,18 @@
+# Brain finalization, compatibility, Telegram and SentinelX health tests — 2026-12-26
+# env: Windows 11 Git Bash, Python 3.15.2 (.venv315), pytest 9.2.0
+# disposable: PostgreSQL 19 127.0.0.1:25435/aegis_test, Redis 127.0.0.1:26382/0 (test Redis /15)
+# command: env -u AEGIS_ENROLL_TOKEN_FILE ... REQUIRE_INTEGRATION=1 python -m pytest <files> -q -p no:cacheprovider --no-cov -rs
+
+........................................................................ [ 59%]
+..........................................sss....                        [100%]
+============================== warnings summary ===============================
+..\..\..\.venv315\Lib\site-packages\slowapi\extension.py:720: 20 warnings
+  C:\Users\ilysm\desktop\github\aegis-ecosystem\.venv315\Lib\site-packages\slowapi\extension.py:720: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead
+    if asyncio.iscoroutinefunction(func):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_fim_yara.py:16: yara-python is unavailable on this Python/platform
+SKIPPED [1] tests\test_fim_yara.py:27: yara-python is unavailable on this Python/platform
+SKIPPED [1] tests\test_fim_yara.py:38: yara-python is unavailable on this Python/platform
+118 passed, 3 skipped, 20 warnings in 8.54s

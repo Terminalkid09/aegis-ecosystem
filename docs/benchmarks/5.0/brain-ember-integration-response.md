@@ -44,9 +44,9 @@ live nuova.
 | 5 | Per-alert sensor health | **Non implementata su alert**. `AlertResponse` non ha `sensor_mode`/`sensor_health`. `Agent` ha `status` derivato da `last_seen` e `capabilities` opache. | Non serializzare `unknown` come healthy; salute per-alert resta pending. |
 | 6 | Verified remediation outcome | **Parziale**. Dettaglio alert con `remediations[]` (`id, action, target, status, executed_at, details`); verificato solo se `status` case-insensitive e' `ok|success|verified`; `resolve` blocca con 409 se esiste una remediation non verificata. Manca l'oggetto `remediation: {proposal_id, state, outcome, ...}`. | Usare `remediations[]`/`status`; non dedurre successo da `queued`/`completed`/errori/rollback. |
 | 7 | Agent last event + capabilities | **Endpoint diverso**: `GET /api/v1/telemetry/agents` (non `/api/v1/agents`). Espone `last_seen`, `status`, `site`, `revoked`, `capabilities`. Mancano `last_event_at`/`last_event_type`. | Usare `/telemetry/agents`; last event resta pending. |
-| 8 | SentinelX provider health/provenance | **Parziale**. `/sentinelx/rules` da' `providers` con booleani configurato; verdicts hanno `evidence` con provenance/freshness/coverage/conflicts/degraded; OSINT restituisce `data.sources` (mappa) e `provider_status`. Mancano oggetto health per-provider e `sources[]` come richiesto. | Leggere `evidence.verdict.*` / report OSINT reale; non aspettarsi `sources[]` array ne' `status/last_success_at/timeout_s`. |
+| 8 | SentinelX provider health/provenance | **Implementata (additiva)**. `/sentinelx/rules` include `provider_health` per `virustotal`, `abuseipdb`, `shodan` e `dns` (`configured`, `requires_key`, `status`, `last_checked_at`, `last_success_at`, `last_error`, `timeout_s`) derivato da configurazione e report OSINT cache, senza chiamate esterne ne' segreti; `providers` booleani restano invariati. Verdicts e `data.sources`/`provider_status` restano come prima. | Usare `provider_health` per lo stato UI; `unknown` non significa healthy e `sources` resta una mappa. |
 | 9 | Policy audit/device fields | **Parziale**. Presenti `state`, `approved_by`, `approved_at`, `applied_at`, `last_error`, `pending_target_state`, `rollback_token`; devices via `GET .../rules/{id}/devices`. Mancano `rolled_back_at`, `device_verification`, `audit_id`. | Usare campi reali + devices; audit/lifecycle derivato dai timestamp resta pending. |
-| 10 | Telegram structured test + limiter 429 | **Parziale/diverso**. `POST /telegram/test` (permesso `manage`, 5/min): 200 `{status:"sent", detail:"Check your Telegram chat."}`, 502 `{detail:"<errore>"}`; nessun audit ne' `{delivered, provider_message_id, error_code, retryable}`. `/auth/me`: 300/min + header su 200/429 su `feat/brain`. Login: doppio throttle con forme di 429 diverse. | Gestire le forme reali e 429 con o senza header; non aspettarsi struttura Telegram proposta. |
+| 10 | Telegram structured test + limiter 429 | **Implementata (additiva)**. `POST /telegram/test` (permesso `manage`, 5/min): 200 `{status, detail, delivered, provider_message_id, error_code, retryable}`, 502 `{detail, delivered, provider_message_id, error_code, retryable}`, con audit `telegram_test` senza token/chat. `/auth/me`: 300/min + header su 200/429 su `feat/brain`. Login: doppio throttle con forme di 429 diverse. | Gestire i campi additivi e il 502 strutturato; consegna reale non verificata senza token/chat autorizzati. |
 | 11 | Pagination totals/offset | **Parziale**. `skip`/`limit` su alert, syslog/events, audit/logs; risposte bare array e nessun `total`/`has_more`. `/timeline` ha `hours/limit/sources` e envelope con `counts`/`items`, ma nessun `offset`. | Continuare con `skip`/`limit` e stato "API has no total"; total/offset pending. |
 | 12 | Limiter headers/budget `/auth/me` e login | **`/auth/me` implementato su `feat/brain`**: 300/min, header su 200 e 429, `Retry-After` solo 429, 429 non e' logout. Login: limiter IP 10/min + throttle per-account. Immagine attiva su `:13000` puo' essere vecchia (30/min, senza header). | Non fare logout su 429; rispettare header se presenti e funzionare anche senza; il branch e' 300/min. |
 | 13 | Seed agente stale/offline | **Non implementata**. Nessun endpoint fixture/seed. | Tenere BLOCKED; solo seed SQL manuale su DB disposable e autorizzato. |
@@ -275,13 +275,17 @@ OSINT:
 - `GET /api/v1/osint/history?limit=10` (1..100) — `{items:[{query, source,
   created_at, cached_until}]}`.
 
-Non esistono un oggetto per-provider
-`{provider, configured, status, last_success_at, last_error, timeout_s,
-freshness_ttl_s, cache_age_s, rate_limit}` ne' un array `sources[]` come
-richiesto. Il timeout interno e' 10 s per tentativo, non esposto come campo.
-Nessuna chiamata live e' stata eseguita o autorizzata in questa fase (chiavi
-e quota live restano un gate operativo). La richiesta #8 e'
-**parzialmente coperta**; la forma proposta resta pending.
+`GET /api/v1/sentinelx/rules` include ora anche `provider_health`, mappa per
+`virustotal`, `abuseipdb`, `shodan` e `dns` con `provider`, `configured`,
+`requires_key`, `status`, `last_checked_at`, `last_success_at`, `last_error` e
+`timeout_s`. Lo stato deriva dalla chiave configurata e dagli ultimi report
+OSINT in cache (`unknown` se configurato ma mai usato, `missing` se la chiave
+manca, altrimenti `ok` o il codice d'errore sanitizzato); non esegue chiamate
+ai provider e non espone segreti. Il timeout resta 10 s per i provider con
+chiave e 2 s per DNS; non sono esposti `freshness_ttl_s`, `cache_age_s` o
+`rate_limit`. `data.sources` resta una mappa. La richiesta #8 e' coperta nella
+parte di stato per-provider senza chiamate live; provider reali e quota restano
+un gate operativo `BLOCKED`.
 
 ### 3.9 Policy: campi audit e device
 
@@ -327,13 +331,19 @@ Telegram:
 - `PUT /api/v1/telegram/settings` (limiter 10/min, permesso `manage`) salva i
   campi non segreti; `403` per permesso mancante, `400` per valori non validi.
 - `POST /api/v1/telegram/test` (limiter 5/min, permesso `manage`):
-  - successo `200`: `{"status":"sent","detail":"Check your Telegram chat."}`;
-  - errore invio/configurazione `502`: `{"detail":"<errore>"}`;
+  - successo `200`: `status, detail, delivered, provider_message_id,
+    error_code, retryable` (es. `delivered=true`, `error_code=null`);
+  - errore invio/configurazione `502`: gli stessi campi additivi con
+    `delivered=false`, codice classificato (`invalid_request`, `unauthorized`,
+    `forbidden`, `not_found`, `rate_limited`, `provider_unavailable`,
+    `timeout`, `network_error`, `token_missing`, `chat_id_missing`, `client_error`,
+    `send_failed`) e `retryable`;
   - permesso mancante `403`: `{"detail":"Insufficient permissions"}`.
-- Non esistono `{delivered, provider_message_id, error_code, error_message,
-  retryable}` ne' una scrittura audit esplicita nel blocco endpoint test.
-  `GET /settings` non espone segreti. La consegna reale non e' verificata senza
-  token/chat autorizzati.
+- Ogni tentativo scrive audit `telegram_test` con
+  `{delivered, provider_message_id, error_code, retryable}` senza token ne'
+  chat id. Gli errori provider e i log redigono il token. `GET /settings` non
+  espone segreti. La consegna reale non e' verificata senza token/chat
+  autorizzati.
 
 Sessione/rate limit:
 
@@ -358,9 +368,10 @@ Sessione/rate limit:
   header. La UI deve funzionare in entrambi i casi: trattare il 429 come
   transitorio, mostrare attesa/retry e non cancellare la sessione.
 
-La richiesta #10 e' **diversa/parzialmente coperta** per Telegram; per `/auth/me`
-la parte header/budget e' gia' implementata sul branch. Per `/auth/login` la
-forma del 429 dipende dal throttle che scatta.
+La richiesta #10 e' coperta per Telegram sul branch (forma additiva e audit);
+`/auth/me` ha header/budget gia' implementati. Per `/auth/login` la forma del
+429 dipende dal throttle che scatta. La consegna Telegram reale resta
+`BLOCKED` senza token/chat autorizzati.
 
 ### 3.11 Paginazione
 
