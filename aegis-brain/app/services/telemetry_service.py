@@ -647,13 +647,24 @@ async def process_telemetry(
             if data.get("remote") and not conns:
                 conns = [{"remote": data["remote"], "state": "ESTABLISHED"}]
             if conns:
-                ping = EventSchema(
-                    agent_id=str(agent_id), timestamp=datetime.now(timezone.utc),
-                    event_type="CONNECTION_ESTABLISHED",
-                    process_name=data.get("process_name") or data.get("comm") or "unknown",
-                    network_connections=conns,
-                )
+                ping_fields = {
+                    "agent_id": str(agent_id),
+                    "timestamp": datetime.now(timezone.utc),
+                    "event_type": "CONNECTION_ESTABLISHED",
+                    "event_id": data.get("event_id") or data.get("eventId"),
+                    "hostname": data.get("hostname"),
+                    "pid": data.get("pid"),
+                    "process_name": data.get("process_name") or data.get("comm") or "unknown",
+                    "user": data.get("user"),
+                    "provenance": data.get("provenance"),
+                    "quality": data.get("quality"),
+                    "network_connections": conns,
+                }
                 try:
+                    ping = EventSchema(**{
+                        key: value for key, value in ping_fields.items()
+                        if value is not None
+                    })
                     await _ce.analyze(ping, db)
                 except Exception:
                     pass
@@ -783,6 +794,25 @@ async def process_telemetry(
                         logger.warning(f"THREAT DETECTED on {agent_id}: {alert.description} | evidence={evidence}")
         except Exception as e:
             logger.error("Failed to process static rules for event: %s", str(e))
+
+    # 4.a Endpoint correlation engine also runs on the HTTP telemetry path
+    # for process lineage and syslog brute force, not only on the Redis
+    # consumer. Fail-open: a correlation error must not drop the report.
+    if event_type in ("PROCESS_CREATED", "SYSLOG_NETWORK"):
+        try:
+            from app.rules.correlation_engine import correlation_engine as _ce
+            corr_payload = dict(data)
+            corr_payload["agent_id"] = corr_payload.get("agent_id") or str(agent_id)
+            corr_payload["timestamp"] = (
+                corr_payload.get("timestamp") or datetime.now(timezone.utc)
+            )
+            corr_payload["event_type"] = event_type
+            await _ce.analyze(EventSchema(**corr_payload), db)
+        except Exception:
+            logger.warning(
+                "Correlation engine failed for %s on agent %s", event_type, agent_id,
+                exc_info=True,
+            )
 
     # 4.b Kernel module changes (S3). A /proc/modules diff is host-level: there
     # is no loader PID and no process collector to attribute it to. It still

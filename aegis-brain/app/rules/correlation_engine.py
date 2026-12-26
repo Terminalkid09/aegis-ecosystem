@@ -31,9 +31,9 @@ class CorrelationEngine:
 
     async def _brute_force_detection(self, event: EventSchema, db: AsyncSession):
         # Audit: il messaggio di autenticazione NON e' mai stato in file_hash
-        # (hash = identita' file, max 64 char) e nessun producer emette
-        # SYSLOG_NETWORK. Si legge il testo libero (command_line) e si
-        # chiave per (agent, user).
+        # (hash = identita' file, max 64 char). Arriva in command_line sia dal
+        # consumer Redis sia dal report HTTP SYSLOG_NETWORK/sshd. Si chiave per
+        # (agent, user).
         if event.event_type == "SYSLOG_NETWORK" or (
                 event.process_name or "").lower() in {"sshd", "sshd.exe", "winlogon.exe"}:
             msg = (event.command_line or "").lower()
