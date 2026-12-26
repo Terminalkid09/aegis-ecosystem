@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.services.plugin_manager import plugin_manager, HOOK_POINTS
+from app.services.plugin_manager import plugin_manager, HOOK_POINTS, valid_plugin_id
 from app.services.audit import record_audit
 from app.core.event_bus import event_bus
 from app.core.rbac import role_of
@@ -87,7 +87,12 @@ async def install_plugin(
     admin=Depends(require_permission("plugins:manage")),
     db: AsyncSession = Depends(get_db),
 ):
-    plugin = await plugin_manager.install_plugin(pid, manifest)
+    if not valid_plugin_id(pid):
+        raise HTTPException(status_code=422, detail="Invalid plugin id")
+    try:
+        plugin = await plugin_manager.install_plugin(pid, manifest)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     if not plugin:
         raise HTTPException(status_code=409, detail="Plugin already exists")
     await record_audit(
