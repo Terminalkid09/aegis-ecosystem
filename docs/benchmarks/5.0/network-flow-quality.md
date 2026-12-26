@@ -1,151 +1,164 @@
 # NETWORK_FLOW quality investigation (5.0 Wave 3)
 
 Lane: `NETWORK_FLOW` end-to-end producer and event boundary.
-Worktree: `.tmp/network-flow-wt`, branch `feat/network-flow`, base `8613137`.
-Ownership: agent flow producer/transport/event mapping/flow tests and this lane document.
-Not changed: Brain/detection, Frontend, shared schema/API, non-flow sensors, shared docs, or the live stack `127.0.0.1:13000`.
+Worktree: `.tmp/network-flow-wt`, branch `feat/network-flow`.
+Commits: `6eb3dd2` (capture/attribution hardening), `c8a1fa5` (quality evidence), plus the atomic follow-up commits on this branch (accounting/liveness/DNS, Windows IPv6, load benchmarks, report). Base before this lane: `8613137`.
+Ownership: agent flow producer/capture/lifecycle/attribution, flow tests, and this lane document.
+Not changed: Brain/detection, Frontend, Sensori non-flow, shared schema/API, `docs/benchmarks/5.0/flow-capture.md`, or the live stack `127.0.0.1:13000`.
+
+Integration reference (read-only): branch `feat/integration-frontend-network-flow`, HEAD `c757a65 fix(frontend): keep unknown flow counters out of zero traffic`, merge `f2e5847` of `feat/frontend` (`731394f`) and `feat/network-flow` (`c8a1fa5`), matrix `docs/FRONTEND_READINESS_MATRIX.md`. The Frontend fix lives only on that branch; it is not part of `feat/network-flow`.
 
 ## 1. Gate verdict
 
-| Gate | Verdict | Evidence |
+Labels: `PASS`, `FAIL`, `BLOCKED`, `NOT STARTED`. A `BLOCKED` gate has its real prerequisite listed; no synthetic benchmark or compile-only result is promoted to a live pass.
+
+| Gate | Verdict | Evidence / prerequisite |
 |---|---|---|
-| G0 isolated worktree/branch and ownership respected | PASS | Branch `feat/network-flow` from `8613137`; only `aegis-agent/internal/{flow,agent}` and this new lane doc changed; no Brain/UI/shared contract edits. |
+| G0 isolated worktree/branch and ownership | PASS | All work in `.tmp/network-flow-wt` on `feat/network-flow`; only `aegis-agent/internal/{flow,agent}` and this lane doc changed; no branch rewrites, merges, tags, deploy, or edits to Brain/Frontend/Sensori/shared docs/live stack. |
 | G1 event contract and honest absences | PASS | `python aegis-ebpf/check-contract.py` -> `RESULT: ALL PASS` (includes NETWORK_FLOW linux/windows/netflow validates); `TestEventJSONHonestAbsences` proves counters/owner are omitted, not zeroed. |
-| G2 semantics, lifecycle, DNS logic, concurrency | PASS | `go test -count=1 ./internal/flow/... ./internal/agent/... ./internal/event/...` ok; `go test -race -count=1 ./internal/flow/...` ok; `go vet` exit 0 for host and `GOOS=linux GOARCH=amd64`. |
-| G3 Linux live conntrack counters and close lifecycle | PASS (with prerequisites) | Isolated privileged container (`aegis-w3-aegis-brain:latest`, disposable netns, iptables installed to register conntrack hooks, `nf_conntrack_acct=1`): `TestLinuxConntrackLiveLoopback` PASS 8.72s: loopback 512 B + refresh, closed promptly after FIN, counters `bytes>512`, `packets>=4`, no duplicate after destroy. |
-| G4 Linux default kernels with `nf_conntrack_acct=0` counters | BLOCKED (kernel default) | Live confirmed default `nf_conntrack_acct=0`: ctnetlink dump/event attrs carry no `CTA_COUNTERS_ORIG/REPLY`; events never carry counters even with `acct=1`. Counters therefore stay absent on wire; not a parser failure. |
-| G5 Linux proc and AF_PACKET live paths | PASS per component | Container live tests all three PASS (privileged); unprivileged-caps container: proc PASS, AF_PACKET PASS, conntrack test SKIP (`nf_conntrack_acct is not enabled`). WSL Ubuntu proc loopback PASS. |
-| G6 Windows live TCP table and owner resolution | PASS on this Windows host | `TestWindowsTCPTableSeesLiveConnection` PASS 3.01s (loopback held TCP): tuple and state established; `OwnerPID > 0` and `OwnerProcess` non-empty resolved with `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` + `QueryFullProcessImageName`. |
-| G7 Windows field parity (counters, UDP, IPv6, ETW push) | BLOCKED | Active Windows flow source is the IPv4 TCP owner table poll only (`flow_sensor=proc`): no counters, no UDP, no IPv6; ETW only enriches an existing tuple owner, it does not produce flow tuples. No live ETW flow test. |
-| G8 DNS quality | PASS unit / BLOCKED live | Unit tests cover strict client key, 120 s window, no consumption by DNS traffic, pending cap 4096, 50 qnames/s ceiling, orphan/sampled counters, resolver log parser; router resolver-log poll now runs while a push source is active. No live DNS capture test; Linux conntrack-primary path does not start AF_PACKET, so endpoint UDP/53 inline DNS is inactive there; Windows has no DNS source; no live router/OpenWrt test. |
-| G9 Linux router/OpenWrt transit and resolver-log path | BLOCKED | Router profile (`transit` direction, resolver log polling) is compile-checked and unit-tested only; no router hardware/OpenWrt live run. |
-| G10 load, memory, backpressure | PASS synthetic / BLOCKED live capacity | Synthetic measurements below; no production/live throughput or Linux CPU budget measured; full-table eviction is O(n). |
-| G11 agent -> Brain -> Frontend live ingest | BLOCKED (out of lane / not run) | Serialized JSON validated against contract and Go event tests; no isolated full-stack agent->Brain->UI run was performed; Brain/UI were read-only and retain the handoff items below. |
+| G2 semantics, lifecycle, DNS logic, concurrency | PASS | Host `go test -race -count=1 ./internal/flow/ ./internal/agent/ ./internal/event/` PASS; `go vet` host and Linux PASS; DNS ambiguity test, LRU invariants, lifecycle tests. |
+| G3 Linux live conntrack counters and close lifecycle | PASS (with prerequisites) | Isolated privileged container `nf-live-*`, hooks installed, `nf_conntrack_acct=1`: `TestLinuxConntrackLiveLoopback` PASS 8.72s (loopback 512 B + refresh; closed after FIN; counters bytes>512/packets>=4; no duplicate after destroy); `TestLinuxConntrackLiveShortFlowBeforeRefresh` PASS 0.26s (closed before first dump: counters omitted, no `flow_bytes`/`flow_packets`). Prerequisites: root/CAP_NET_ADMIN, ctnetlink, active conntrack hook, `nf_conntrack_acct=1`. |
+| G4 Linux default kernels with `nf_conntrack_acct=0` | PASS (honest absence) | Live isolated container with active hooks and `nf_conntrack_acct=0`: `TestLinuxConntrackLiveNoAccounting` PASS 0.50s; ctnetlink dump/events carry no counters; counters stay absent on wire and `flow_counters=unknown`; parser does not invent zero. Kernel sysctl is never changed by the agent. |
+| G5 Linux source liveness and fallback | PASS | Unit + live: conntrack initial handshake/liveness monitor (`/proc/net/dev` vs ctnetlink records), explicit degraded status when hooks are absent or primary produces no events, bounded `/proc` fallback (5 s poll, `SourceOptions{DisableFallback:true}` test); `TestLinuxConntrackLivenessFallback` PASS 1.49s (subtests disabled 0.77s, active 0.47s); clean container `ProcNet` PASS 0.03s, `AFPacket` PASS 0.26s. |
+| G6 Linux proc, AF_PACKET and DNS paths | PASS per component | Clean acct=0: `TestLinuxProcNetLiveLoopback` PASS 0.03s, `TestLinuxAFPacketLiveAllInterfaces` PASS 0.26s, `TestLinuxAFPacketLiveDNSCorrelation` PASS 0.24s. Hooks+acct=1: proc 0.03s, AF_PACKET 2.31s, AF_PACKET DNS 3.30s, resolver-log-with-conntrack-primary PASS 0.80s. AF_PACKET fd close uses `sync.Once`, `EINTR`/`ENOBUFS` handled. |
+| G7 Windows live TCP owner table (IPv4+IPv6) | PASS on this Windows host | `TestWindowsTCPTableSeesLiveConnection` PASS 3.00s (IPv4 loopback TCP; tuple, state, `OwnerPID > 0`, `OwnerProcess` non-empty); `TestWindowsTCP6TableSeesLiveConnection` PASS 2.00s (IPv6 loopback TCP owner table parsed and resolved). |
+| G8 Windows remaining field parity (counters, UDP, ETW push) | BLOCKED (source limit) | Active Windows source is TCP owner table poll (`flow_sensor=proc`): IPv4+IPv6 TCP only; no counters, no UDP, no ETW tuple producer. Existing ETW code only enriches an existing tuple owner on `CONNECTION_ESTABLISHED`; do not describe it as an active tuple producer. Prerequisites for parity: owned ETW kernel-network tuple source + live Windows ETW test; UDP table/ETW producer + live test. |
+| G9 Linux endpoint DNS | PASS (resolver log primary / AF_PACKET fallback) | Conntrack primary has no inline DNS; agent polls `/var/log/dnsmasq.log` while conntrack is active. Live isolated test `TestLinuxResolverLogWithConntrackPrimaryLive` PASS 0.80s: dnsmasq query line -> `ObserveDNS` -> new outbound conntrack flow gets `dns_qname` and `direction=outbound`. AF_PACKET fallback inline UDP/53 live `TestLinuxAFPacketLiveDNSCorrelation` PASS (3.30s with acct=1, 0.24s clean). Concurrent pending queries for one client are all dropped and counted `flow_dns_ambiguous`; no FIFO guess. Limit: resolver log must be readable and dnsmasq must log queries; still correlation, never proof or process attribution. |
+| G10 Linux router/OpenWrt transit and resolver log | BLOCKED runtime; PASS unit | Router profile (`transit` direction when both endpoints non-local, local-IP refresh, resolver-log polling independent of push source) compile-checked and unit-tested (`flow_quality_test.go`, `flow_test.go`, `go build` linux amd64/arm64/arm/mipsle). No router hardware/OpenWrt runtime. Prerequisite: real OpenWrt device with readable resolver log and real traffic. |
+| G11 load, memory, eviction and conntrack cost | PASS synthetic caps; BLOCKED real traffic | Repeated `-cpu=1` benchmarks at cap 4096 and 10000 (table below): O(1) intrusive LRU eviction ~1.33 us at 4096, ~1.37 us at 10000; memory ~507/504 B/flow; conntrack parse 417 ns/msg, synthetic dump refresh 835 ns/entry. Real traffic/netlink dump CPU and memory budget NOT measured -> BLOCKED (needs production-like isolated traffic run; do not extrapolate). |
+| G12 integrated agent -> Brain -> Frontend (G11 in Frontend matrix) | PASS on integration branch tree; incomplete after new lane changes | Integration branch `c757a65` (merge of `f2e5847`, producer `c8a1fa5`) on one Windows host: isolated Brain, compiled Windows agent, enrollment, real flows through UI, fields verified; matrix records 7/7 PASS. Scope: Windows `flow_sensor=proc` only, no counters, no Linux/router. Because this lane changed DNS/strategy semantics and heartbeat fields after `c8a1fa5`, the integrated run was NOT repeated on the new HEAD -> post-change integrated gate BLOCKED until an isolated merged-tree rerun; no payload/schema change, event shape stable. |
 
 ## 2. Reported symptoms: cause, evidence, disposition
 
-| Symptom in live data | Root cause found | Disposition |
+| Symptom | Root cause found | Disposition |
 |---|---|---|
-| Missing flows / conntrack produced almost nothing | ctnetlink parser used wrong message type IDs (`NEW=1` instead of 0; destroy=3 instead of DELETE=2), read root `CTA_TUPLE_IP` where `CTA_TUPLE_ORIG` is required, did not walk nested tuple IP/proto levels, did not mask `NLA_F_NESTED`/`NLA_F_NET_BYTEORDER` (`0x3fff`), and rejected valid messages. | Fixed in `flow/conntrack.go` against kernel UAPI/headers and verified against real ctnetlink bytes in a privileged isolated netns. |
-| Flows with 0/0 counters or wrong counters | ctnetlink counters were read from `CTA_NAT_SRC`/`CTA_TIMEOUT` IDs 6/7 instead of `CTA_COUNTERS_ORIG/REPLY` 9/10, in host byte order instead of big-endian u64, and only one leg. Kernel event notifications never include counters; dumps do only with `nf_conntrack_acct=1`. /proc/net/tcp and Windows owner table have no counters. | Fixed IDs/endianness/nesting and sum orig+reply; initial dump + refresh every 5 s; zero counters omitted on wire. Default-kernel no-acct and Windows table remain genuinely unknown (omitted, not zero). |
-| `tcp closed` on short/lingering flows and duplicates | Parser lacked TCP protoinfo state; `IPS_CONFIRMED` wrongly `0x2` (`IPS_SEEN_REPLY` is bit 1, `IPS_CONFIRMED` bit 3); a single FIN closed AF_PACKET flows; conntrack destroy could re-emit; TIME_WAIT rows were not distinguished from live entries. | TCP state parsed from `CTA_PROTOINFO(4)->CTA_PROTOINFO_TCP(1)->CTA_PROTOINFO_TCP_STATE(1)`; TIME_WAIT/CLOSE close an existing entry only (`closeOnly`), delete closes without duplicate; AF_PACKET FIN closes only when both directions saw FIN, RST immediate, post-close 5 s suppression bypassed by SYN; startup/refresh dump TIME_WAIT rows ignored instead of creating zero-counter closed flows. |
-| Flow shown as loopback/probing | Loopback traffic is real local traffic and appears twice on `lo`; old AF_PACKET skipped `PACKET_OUTGOING` only partially and bound a single interface; direction was guessed as inbound/outbound without a local-IP set; the contract has no `local` direction. | AF_PACKET binds all interfaces and skips outgoing loopback copy; direction derived from discovered local IPs: loopback or both/neither local -> `unknown`; only router profile classifies non-local/non-local as `transit`; local IP set refreshes every ~30 s. Loops remain visible with honest `direction=unknown` and are not mislabeled. |
-| `unknown process` | Windows owner table exposed PID only; Linux conntrack/AF_PACKET/proc expose no owner PID. Windows ETW enrichment only fills a tuple by destination; old code did not resolve PID to a name from the table. | Windows table resolves executable basename per unique PID per poll (`owner_process`) and keeps `pid`; failure/exit race leaves owner absent. Linux owner absence is a source limit and stays omitted. Windows live test proves PID+name for a real loopback connection. |
-| Missing/incorrect DNS | Resolver-log polling only ran when no push source started (`pollFlowsOnce`), so router DNS was lost when conntrack/AF_PACKET was active. Correlation lacked caps/gating; unrelated flows could consume names. | Resolver log is polled every 5 s regardless of push source on Linux (no-op stubs on Windows/other); DNS consumed only on new outbound non-DNS flows, strict client key, 120 s window, FIFO queue, cap 4096, 50 qnames/s ceiling, sampled/orphan counters. Live limitations and correlation ambiguity remain documented in §6. |
-| Timestamps looked like creation time | Events used first-seen time; long-lived periodic updates and final close shared FlowID with stale timestamp. | `timestamp` is now close/expire/emit time (`seenAt`, firstSeen only as fallback); `flow_id` remains hash of start 5-tuple so periodic updates/final close correlate but need timestamp-aware dedupe. |
+| Missing flows / conntrack empty | Wrong ctnetlink IDs, root tuple offsets, nested flag masking. | Fixed in `flow/conntrack.go` against kernel UAPI and real bytes in privileged netns. |
+| Flows with 0/0 or wrong counters | Wrong attribute IDs 6/7 vs 9/10, host byte order, only one leg. Events never carry counters; dumps only with `nf_conntrack_acct=1`. | Fixed IDs/endianness/nesting, sum orig+reply, 5 s refresh, zero counters omitted; default acct=0 remains genuinely unknown. |
+| Short/lingering flows closed early or duplicated | Missing TCP protoinfo state, wrong `IPS_CONFIRMED` bit, single FIN closed AF_PACKET, destroy re-emitted, TIME_WAIT rows. | Fixed parser/lifecycle; short flow before refresh tested to omit counters. |
+| Loopback/probing direction | Loopback is real and appears twice on `lo`; old AF_PACKET assigned received only; direction guessed. | All-interface AF_PACKET, loopback outgoing copy skipped; loopback/ambiguous -> `unknown`; only router profile -> `transit`. |
+| `unknown process` | Windows only exposed PID; Linux has no owner. | Windows resolves executable basename per unique PID per poll, IPv4+IPv6; owner omitted on failure/exit race; Linux owner absent. |
+| Missing/incorrect DNS | Resolver log only polled with no push source; no caps/gating. | Linux resolver log polled every 5 s with push active; strict client key, 120 s window, cap 4096, 50 qnames/s ceiling, sampled/orphan counters; multiple pending queries for one client are ambiguous and dropped (`DNSAmbiguous`), not FIFO-guessed. |
+| Timestamps looked like creation time | First-seen timestamp reused with stable FlowID. | `timestamp` is close/expire/emit time; FlowID stable over tuple; consumers key on `(agent_id, flow_id, timestamp, flow_state)`. |
 
 ## 3. Platform x field matrix
 
-Labels: PASS-live = exercised against real OS/kernel in this lane; PASS-unit = deterministic unit test only; N/A-absent = source cannot supply and field is omitted, never zero/empty owner invented; BLOCKED = path unavailable/unverified.
+Labels: PASS-live = real OS/kernel in this lane; PASS-unit = deterministic unit test; N/A-absent = source cannot supply and field is omitted, never zero; BLOCKED = unverified path.
 
 | Platform / source | 5-tuple + proto | Direction | State / close | Bytes + packets | PID / owner_process | DNS qname | Prerequisites | Tests | Limits |
 |---|---|---|---|---|---|---|---|---|---|
-| Linux conntrack netlink (endpoint/server) | IPv4+IPv6 TCP/UDP/ICMP from orig tuple; PASS-live | Local-IP classification; loopback `unknown`; PASS-live | NEW/ESTABLISHED from status; TIME_WAIT/CLOSE/delete -> closed; PASS-live | Orig+reply sum from dump; absent if `nf_conntrack_acct=0` or before first 5 s refresh; PASS-live with acct=1 | N/A-absent (netlink has no owner) | N/A from conntrack; only resolver log on Linux if readable | root/CAP_NET_ADMIN; ctnetlink socket; conntrack hooks loaded (iptables/nft rule); `nf_conntrack_acct=1` for counters | unit fixtures + real kernel bytes; privileged container PASS 8.72s | Events omit counters; short flows may close before refresh; hooks absent -> no events even though bind succeeds; periodic full dump cost unmeasured |
-| Linux AF_PACKET fallback | IPv4 TCP/UDP/ICMP only (EtherType 0x0800; no IPv6/VLAN in parser); PASS-live | Local-IP set; loopback `unknown`; external `outbound`; PASS-live | SYN/new, SYN+ACK/established, FIN both ways, RST immediate; PASS-unit + live UDP; FIN lifecycle unit | Per-packet deltas, both directions summed (IP bytes, not Ethernet); PASS-live loopback once (1028 B) and external once (228 B) | N/A-absent | Inline UDP/53 question parser (AF_PACKET fallback only); PASS-unit, no live DNS test | root/CAP_NET_RAW; binds all interfaces | live unit + container PASS | No BPF filter implemented (all packets copied to userspace -> CPU risk on busy hosts); not started when conntrack socket starts; no live DNS correlation |
-| Linux proc/nf_conntrack fallback | `/proc/net/nf_conntrack` else `/proc/net/tcp,tcp6,udp,udp6`; IPv4+IPv6; PASS-live loopback `/proc/net/tcp` | Listener-port orientation; both loopback -> `unknown`; PASS-live | ESTABLISHED/NEW; dead/LISTEN skip; close after 2 missing 5 s snapshots; PASS-unit + live | `/proc/net/nf_conntrack` only, both legs; `/proc/net/tcp*` produces absent counters; PASS-unit + live absent | N/A-absent | N/A | readable `/proc/net/{tcp,udp}*`; nf_conntrack file root-readable | WSL + container live PASS 0.03s | 5 s poll can miss short flows; no owner/counters on proc net files |
-| Linux router profile (OpenWrt) | Same sources; transit tuple support | `transit` only when both endpoints non-local; resolver-log polling; PASS-unit | Same as source | Same as source | N/A-absent | dnsmasq query log `/var/log/dnsmasq.log` (client + qname) parsed; poll now runs with push active; PASS-unit | resolver log readable | compile/vet/unit only | BLOCKED: no router/OpenWrt live test; resolver-log rotation fix from `feat/sensors` (`37b33e8`) is not in this base; no answer-IP correlation |
-| Windows TCP owner table (`flow_sensor=proc`) | IPv4 TCP only; listener-port orientation; PASS-live loopback | Loopback both -> `unknown`; listener ports inbound, else outbound; PASS-unit + live | SYN states new, ESTABLISHED/closing established; dead/LISTEN/TIME_WAIT/CLOSED/DELETE_TCB skipped; snapshot disappearance closes after 2 polls; PASS-unit + live established | N/A-absent (table has no counters) | PID from table + executable basename resolved in poll; PASS-live non-empty both | N/A-absent | normal user; no ETW elevation needed for this path | unit + Windows host live PASS 3.01s | IPv4 TCP only; no counters/UDP/IPv6; short flows between 5 s polls missed; process exit race can leave owner absent while PID present |
-| Windows ETW kernel-network | design says primary | — | — | — | existing tuple enrichment by remote host:port on CONNECTION_ESTABLISHED only | — | elevated ETW helper | BLOCKED: no flow tuple producer integration/live test in this lane | `flow-capture.md` describes ETW primary + counters; current agent starts no ETW flow source, so parity gap |
-| Other OS (`source_other.go`) | no source (declared) | — | — | — | — | — | — | compile only | Not covered by this investigation. |
+| Linux conntrack netlink | IPv4+IPv6 TCP/UDP/ICMP; PASS-live | Local-IP classification; loopback `unknown`; PASS-live | NEW/ESTABLISHED; TIME_WAIT/CLOSE/delete closed; PASS-live | Orig+reply from dump; absent if `acct=0` or before first refresh; PASS-live acct=1 and acct=0 | N/A-absent | N/A inline; resolver log on Linux | root/CAP_NET_ADMIN, ctnetlink, conntrack hook, `acct=1` for counters | unit fixtures + privileged container PASS 8.72s / short-flow 0.26s / no-acct 0.50s | Events omit counters; short flows before dump lack counters; hooks absent -> degraded/liveness fallback; real traffic cost unmeasured |
+| Linux AF_PACKET fallback | IPv4 TCP/UDP/ICMP (EtherType 0x0800; no IPv6/VLAN); PASS-live | Local-IP set; loopback unknown; external outbound; PASS-live | SYN/new, SYN+ACK/established, FIN both ways, RST immediate; PASS-unit+live | Per-packet deltas, both directions summed (IP bytes); PASS-live | N/A-absent | Inline UDP/53 question parser; PASS-live correlation | root/CAP_NET_RAW; binds all interfaces | live container PASS all-interfaces + DNS | No BPF filter (all packets to userspace -> CPU risk); not started when conntrack primary starts |
+| Linux proc / nf_conntrack fallback | `/proc/net/nf_conntrack` else `/proc/net/{tcp,tcp6,udp,udp6}`; PASS-live | Listener-port orientation; both loopback unknown; PASS-live | ESTABLISHED/NEW; dead/LISTEN skip; close after 2 missing 5 s snapshots; PASS-live | nf_conntrack only both legs; `/proc/net/tcp*` produces absent counters | N/A-absent | N/A | readable proc files | live container PASS 0.03s | 5 s poll misses short flows; no owner/counters on proc files |
+| Linux router profile (OpenWrt) | Same sources + transit classification | `transit` only both endpoints non-local; PASS-unit | Same sources | Same sources | N/A-absent | dnsmasq query log `/var/log/dnsmasq.log` parsed and polled with push active; PASS-unit | readable resolver log | compile/vet/unit only | BLOCKED: no real router/OpenWrt; resolver rotation fix `37b33e8` not in base; no answer-IP correlation |
+| Windows TCP owner table (`flow_sensor=proc`) | IPv4+IPv6 TCP only; listener-port orientation; PASS-live IPv4 loopback (3.00s) and IPv6 loopback (2.00s) | Loopback unknown; listener inbound else outbound; PASS-unit+live | SYN new; ESTABLISHED/closing; dead/LISTEN/TIME_WAIT/CLOSED/DELETE_TCB skipped; snapshot disappearance closes after 2 polls; PASS-unit+live | N/A-absent | PID + executable basename resolved in poll; PASS-live non-empty both | N/A-absent | normal user; no ETW elevation needed | unit + Windows host live IPv4/IPv6 PASS | TCP only; no counters/UDP; short flows between 5 s polls missed; exit race can omit owner process |
+| Windows ETW kernel-network | design only | — | — | — | enrichment of existing tuple by remote host:port on CONNECTION_ESTABLISHED | — | elevated ETW helper | BLOCKED: no tuple producer integration/live test | `flow-capture.md` claims ETW primary + counters; not true for current agent |
+| Other OS (`source_other.go`) | no source (declared) | — | — | — | — | — | — | compile only; degraded unsupported_platform | Not covered. |
 
 Provenance/confidence:
 - 5-tuple/proto: high (kernel source or packet header).
-- Counters: high when present (conntrack dump acct=1 or AF_PACKET per-packet); unknown when absent (default conntrack acct=0, pre-refresh close, proc files, Windows owner table). Never turn absent into 0.
+- Counters: high when present (conntrack dump acct=1 or AF_PACKET); unknown when absent (acct=0, pre-refresh close, proc files, Windows owner table). Never turn absent into 0.
 - Owner: Windows PID high, name high for live process / unknown after exit race; Linux always unknown.
-- DNS: heuristic correlation (client IP + FIFO within 120 s, no resolver answer IP); confidence medium; never proof of which domain a specific connection used, and qname attaches only on new outbound non-DNS flow creation.
-- State: TCP conntrack/time-wait/delete and AF_PACKET FIN/RST observed; UDP/ICMP are presence/timeout based; Windows proc snapshot presence-based.
-- Direction: high for non-loopback non-local vs local; `unknown` for loopback/ambiguous/missing local IP set, by contract.
+- DNS: heuristic correlation (client IP + single pending query within 120 s, no resolver answer IP); confidence medium; never proof of which domain a connection used, and qname attaches only on new outbound non-DNS flow creation. Concurrent queries are dropped, not guessed.
+- State: TCP conntrack/time-wait/delete and AF_PACKET FIN/RST observed; UDP/ICMP presence/timeout; Windows snapshot presence-based.
+- Direction: high for non-loopback non-local vs local; `unknown` for loopback/ambiguous/missing local set; `transit` only router profile both endpoints non-local.
 
 ## 4. Semantics at the event boundary
 
-- `flow_bytes`/`flow_packets`: sum of both directions observed by the source. Present only if > 0; absent (not 0) when the source cannot observe them. AF_PACKET counts IP length (header + payload), not Ethernet framing.
+- `flow_bytes`/`flow_packets`: sum of both directions observed by the source; present only if > 0; absent (not 0) when the source cannot observe them. AF_PACKET counts IP length (header + payload), not Ethernet framing.
 - `direction`: `inbound` / `outbound` / `transit` (router profile only) / `unknown`. Loopback and non-classifiable flows are `unknown`; contract has no `local`.
 - `flow_state`: `new`, `established`, `closed`, `expired`; TCP FIN closes AF_PACKET only after both directions saw FIN; conntrack closes at TIME_WAIT/CLOSE/delete. Eviction emits `expired` with `flow_truncated=true`.
 - `timestamp`: close/expire/emit observation time. `flow_id`: stable hash of start 5-tuple; periodic updates (every 300 s, or +1 MiB / +100k packets) and final close reuse it with a newer timestamp.
-- `flow_sensor`: `conntrack` / `af_packet` / `proc` / `etw` / `unknown`; degradation visible per event and in heartbeat.
-- Sampling: `sampling: "sampled:1-in-N"` on flows admitted while the new-flow sampler was active; heartbeat adds `flow_sample_factor`, `flow_bad_record`, `flow_dns_orphan`, `flow_dns_sampled`; dropped queue count stays `flow_dropped`.
-- Ownership/backpressure: per-profile table caps `CapRouter=2048`, `CapEndpoint=4096`, `CapServer=10000`; rates `RateRouter=200`, `RateEndpoint=1000`, `RateServer=2000`; queue depths router 1024 / endpoint 4096 / server 8192; full queue counted drop.
+- `flow_sensor`: `conntrack` / `af_packet` / `proc` / `etw` / `unknown`; degradation visible per event and heartbeat.
+- Sampling: `sampling: "sampled:1-in-N"` on admitted flows while sampler active; heartbeat adds `flow_sample_factor`, `flow_sampled`, `flow_bad_record`, `flow_dns_orphan`, `flow_dns_sampled`, `flow_dns_correlated`, `flow_dns_ambiguous`, `flow_source_health`, `flow_source_reason`, `flow_source_fallback`, `flow_counters`, `flow_dropped`. Source health: `ok` or `degraded`; reason examples `conntrack_no_events_with_traffic`, `conntrack_recv_error`, `push_sources_unavailable`, `unsupported_platform`; fallback `proc`; counters `conntrack_dump_refresh`, `unavailable_acct_off`, `packet_capture`, `unavailable`, `unknown`.
+- Ownership/backpressure: caps `CapRouter=2048`, `CapEndpoint=4096`, `CapServer=10000`; rates `RateRouter=200`, `RateEndpoint=1000`, `RateServer=2000`; queue depths router 1024 / endpoint 4096 / server 8192; full queue counted drop.
 
-## 5. Commands and observed evidence
+## 5. Commands and measured evidence
 
-All commands from `.tmp/network-flow-wt` unless noted.
+All commands from `.tmp/network-flow-wt` unless noted. Host: Windows 11, Intel Core Ultra 9 285H, Go toolchain in repo, Docker Desktop/WSL2 Linux containers.
 
 ```
 cd aegis-agent
-go test -count=1 ./internal/flow/... ./internal/agent/... ./internal/event/...
-# ok flow 3.513s, agent 1.585s, event 0.399s
-go test -race -count=1 ./internal/flow/...
-# ok flow 6.016s
-go test -count=1 -v -run TestWindowsTCPTableSeesLiveConnection ./internal/flow/
-# PASS 3.01s (Windows host, loopback TCP, OwnerPID > 0, OwnerProcess non-empty)
+go test -race -count=1 ./internal/flow/ ./internal/agent/ ./internal/event/
+# PASS (flow 7.907s, agent 2.657s, event 1.709s; final run recorded below)
 go vet ./internal/flow/... ./internal/agent/... ./internal/event/...
-# exit 0
-GOOS=linux GOARCH=amd64 go vet ./internal/flow/... ./internal/agent/... ./internal/event/...
-# exit 0
+# PASS
+GOOS=linux GOARCH=amd64 go vet ./internal/flow/... ./internal/agent/...
+# PASS
+GOOS=linux GOARCH=amd64 go build ./... && GOOS=linux GOARCH=arm64 go build ./... \
+  && GOOS=linux GOARCH=arm GOARM=7 go build ./... && GOOS=linux GOARCH=mipsle go build ./... \
+  && GOOS=windows GOARCH=amd64 go build ./...
+# CROSS_BUILD_OK
+go test -count=1 -v -run TestWindowsTCPTableSeesLiveConnection ./internal/flow/
+# PASS 3.00s (Windows host, loopback TCP IPv4; OwnerPID > 0, OwnerProcess non-empty)
+go test -count=1 -v -run TestWindowsTCP6TableSeesLiveConnection ./internal/flow/
+# PASS 2.00s (Windows host, loopback TCP IPv6; parsed owner table and resolved owner)
 ```
 
-Contract validator:
+Contract / hygiene:
 
 ```
 python aegis-ebpf/check-contract.py
-# RESULT: ALL PASS (NETWORK_FLOW linux/windows/netflow validates; invalid direction/field rejected)
+# RESULT: ALL PASS
 git diff --check
-# exit 0
+# exit 0 (only Git LF->CRLF notices on Windows)
 ```
 
-Linux live tests (isolated disposable container, no live stack touched):
+Linux live isolated containers (`nf-live-*`, image `aegis-w3-aegis-brain:latest`, disposable, `--privileged --user 0:0 --entrypoint /bin/bash`, read-only mount `.tmp/nf-live-20261226:/nf`; no live stack touched). Container scripts install `iptables` and set `nf_conntrack_acct` explicitly, never the agent:
+
+- Clean (no hooks, `acct=0`): `TestLinuxProcNetLiveLoopback` PASS 0.03s; `TestLinuxAFPacketLiveAllInterfaces` PASS 0.26s; `TestLinuxConntrackLivenessFallback` PASS 1.49s (disabled 0.77s, active 0.47s); `TestLinuxAFPacketLiveDNSCorrelation` PASS 0.24s; conntrack accounting tests SKIP (expected: no hooks/acct).
+- Hooks active, `acct=0`: `TestLinuxConntrackLiveNoAccounting` PASS 0.50s.
+- Hooks active, `acct=1`: `TestLinuxProcNetLiveLoopback` PASS 0.03s; `TestLinuxConntrackLiveLoopback` PASS 8.72s; `TestLinuxAFPacketLiveAllInterfaces` PASS 2.31s; `TestLinuxAFPacketLiveDNSCorrelation` PASS 3.30s; `TestLinuxConntrackLiveShortFlowBeforeRefresh` PASS 0.26s.
+- Primary conntrack + resolver log: `TestLinuxResolverLogWithConntrackPrimaryLive` PASS 0.80s (`agent_flow.test`, isolated privileged container with hooks/acct=1; dnsmasq query line for client IP, outbound conntrack probe, `DNSQname=primary-dns.example`, direction outbound).
+
+Evidence files (lane-created): `.tmp/nf-live-20261226/{clean,noacct_hooks,acct_hooks,repeat,memory,primary_dns,bench_flow_final}.out/.txt` (note: `memory.txt` holds memory/sampling output; `.out` files are final runs; benchmark output `bench_flow_final.txt`).
+
+Synthetic benchmarks (final run, `-cpu=1`, `-benchtime=1s`, Windows host, `go test -cpu=1 -run '^$' -bench 'BenchmarkTableObserveAtCap|BenchmarkTableMixedAtCap|BenchmarkTableObserveUpdate|BenchmarkParseConntrackMessage|BenchmarkConntrackDumpRefresh' -benchmem ./internal/flow/`):
+
+| Benchmark | ns/op | B/op | allocs/op | Derived rate (synthetic) |
+|---|---:|---:|---:|---|
+| TableObserveAtCap4096 (new flow + O(1) eviction) | 1331 | 653 | 14 | ~751k new flows/s; at 1000 admitted/s ~0.133% of one core |
+| TableObserveAtCap10000 | 1370 | 653 | 14 | ~730k new flows/s; at 2000/s ~0.274% of one core |
+| TableMixedAtCap4096 | 812.3 | 307 | 11 | ~1.23M mixed ops/s |
+| TableMixedAtCap10000 | 907.3 | 297 | 10 | ~1.10M mixed ops/s |
+| TableObserveUpdate | 405.5 | 120 | 7 | ~2.47M updates/s |
+| ParseConntrackMessage | 417.4 | 24 | 2 | ~2.40M netlink messages/s |
+| ConntrackDumpRefresh | 835.2 | 144 | 9 | ~1.20M entries/s; 10k-entry synthetic refresh ~8.35 ms per 5 s |
+
+Memory and sampling (Windows host, synthetic tuples):
 
 ```
-cd aegis-agent
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o ../../../.tmp/nf-test/flow.test ./internal/flow
-cd ../../..
-MSYS2_ARG_CONV_EXCL='*' docker run --rm --user 0:0 --name nf-live-flow-test --privileged \
-  -v "$(cd .tmp/nf-test && pwd -W):/nf:ro" --entrypoint /bin/bash \
-  aegis-w3-aegis-brain:latest /nf/run_live.sh
-# script sets nf_conntrack_acct=1, nf_conntrack_tcp_timeout_time_wait=1, installs iptables in the container netns, runs:
-#   TestLinuxProcNetLiveLoopback       PASS 0.03s
-#   TestLinuxConntrackLiveLoopback     PASS 8.72s
-#   TestLinuxAFPacketLiveAllInterfaces PASS 0.16s
-```
-
-Unprivileged caps variant (`--cap-add NET_ADMIN --cap-add NET_RAW`, no `--privileged`): proc PASS, AF_PACKET PASS, conntrack SKIP because `nf_conntrack_acct` is not enabled and sysctl is read-only. WSL Ubuntu cross-compiled `/tmp/flow.test -test.run TestLinuxProcNetLiveLoopback` PASS. Default container before enabling sysctl: conntrack dump/event notifications had no counter attributes and dump lacked counters; after hooks+acct=1 dump carried attrs `1,2,3,8,12,11,7,4,9,10` and nested counters parsed 7 packets/892 bytes in the debug probe; event update notifications carried no counter attrs.
-
-Load/memory (Windows host, synthetic tuples, Go 1.x, Intel Core Ultra 9 285H):
-
-```
-go test -count=1 -v -run TestTableCapEvictionLoad ./internal/flow/
-# PASS (CapEndpoint 4096 + 500 -> active 4096, 500 evicted, all emitted expired+truncated)
-go test -count=1 -v -run TestTableSamplingLoad ./internal/flow/
-# synthetic 20000 new tuples in 11.8762ms: admitted=3125 sampled=16875 evicted=0 factor=32 rate=1684040 records/s
-# (earlier run: 15.749ms, 1.27M records/s; variance noted)
-go test -count=1 -v -run TestFlowTableMemoryFootprint ./internal/flow/
-# retained heap delta for 4096 active flows: 1946688 bytes (475.3 bytes/flow, synthetic)
-go test -run '^$' -bench 'BenchmarkTableObserve(New|Update)$' -benchtime=200ms -benchmem ./internal/flow/
-# BenchmarkTableObserveNew-16    195264   163329 ns/op   1880 B/op   13 allocs/op
-# BenchmarkTableObserveUpdate-16  929079      348.1 ns/op  120 B/op    7 allocs/op
+TestFlowTableMemoryFootprint:
+# 4096 active flows: 2,077,184 B (507.1 B/flow)
+# 10000 active flows: 5,036,184 B (503.6 B/flow)
+TestTableSamplingLoad:
+# synthetic 20,000 new tuples in 13.8412 ms: admitted=3125 sampled=16875 factor=32
+# rate ~1,444,961 records/s
 ```
 
 Interpretation and unmeasured items:
-- The synthetic sampler test does not prove 1000 admitted new flows/s on real traffic; it shows the token-bucket gate admits ~1000/s, reports factor 32 on a 20k burst, and drops nothing silently (all 20k accounted as admitted or sampled).
-- `BenchmarkTableObserveNew` runs at a full endpoint table, so eviction scans entries O(n): ~163 us/op on this host. At 1000 admitted new flows/s that is ~16% of one core; at server cap 10000 the scan cost is higher and unmeasured. Live Linux CPU/memory budget under real traffic is unmeasured.
-- Table memory excludes conntrack dump buffers, batch queue, resolver pending DNS, and Go runtime overhead beyond the synthetic measurement.
+- The old O(n) eviction scan (~163 us/op, ~16% of a core at 1000 new flows/s) was replaced by an intrusive O(1) LRU; eviction is now included in the ~1.33/1.37 us new-flow op at caps 4096/10000. These are synthetic table operations, not real traffic.
+- Memory excludes conntrack dump buffers, batch queue, resolver pending DNS, and Go runtime overhead beyond the synthetic measurement.
+- Conntrack parse and dump-refresh benchmarks are synthetic parser/table updates, not measured netlink/real-traffic cost. Real-traffic dump CPU cost remains BLOCKED.
+- Deployment caps: single-host endpoint default 4096; server sensor profile 10000; router profile 2048 (router runtime BLOCKED).
 
-## 6. Limits and follow-ups (not hidden)
+## 6. Limits, blocked gates and prerequisites
 
-1. Counters require `nf_conntrack_acct=1` on host kernels; default is 0. Conntrack event notifications omit counters even when accounting is on; only the 5 s dump fills them, so flows closing before a refresh can legitimately have no counters.
-2. Conntrack socket bind succeeds in a container/netns without conntrack hooks; if no iptables/nft conntrack rule exists, no ctnetlink events arrive while `flow_sensor=conntrack` is advertised. No automatic liveness fallback is implemented.
-3. Linux conntrack primary does not start AF_PACKET, so inline UDP/53 DNS is only captured on the AF_PACKET fallback (non-root/no NETLINK) unless a readable resolver log exists. Endpoint DNS live path is BLOCKED.
-4. DNS is heuristic: client IP + FIFO within 120 s, no answer IP; concurrent queries from one client can misattribute a qname to the next new outbound flow. Pending cap and 50/s ceiling can sample/drop names (counted).
-5. AF_PACKET has no BPF filter and parses IPv4 only; all packets enter userspace. Do not use it on high-throughput links without a filter. Windows ETW flow tuple production is not integrated; only TCP owner table polling is active, IPv4 only, no counters/UDP/IPv6.
-6. Windows owner lookup can fail if the process exits between table read and query; PID stays present, `owner_process` is omitted. Linux sources do not provide owner PID/name.
-7. Existing `flow_linux.go` resolver-log rotation logic is the base version; `feat/sensors` commit `37b33e8` fixes inode binding but is not part of this branch. Shared `docs/benchmarks/5.0/flow-capture.md` still claims Windows ETW primary/AF_PACKET BPF/answer-IP DNS; the shared-doc owner should align it.
-8. Full agent->Brain->Frontend ingest was not run; Brain/UI are unchanged and the UI displays unknown counters wrongly today (handoff below).
+1. Accounting: counters require `nf_conntrack_acct=1`; default kernels have 0. The agent detects `/proc/sys/net/netfilter/nf_conntrack_acct`, exposes `flow_counters=unknown` when unavailable, and never invents zero. Events never carry counters; only the 5 s dump fills them, so flows closing before refresh legitimately have no counters (tested). Operational requirement: enable accounting explicitly on the host if byte/packet fields are required; do not enable automatically.
+2. Liveness: ctnetlink bind succeeds without hooks; liveness monitor marks degraded and can fall back to bounded `/proc` poll (5 s, optional `DisableFallback`). Fallback never starts AF_PACKET or changes privileges automatically.
+3. DNS: conntrack primary has no inline DNS; uses readable `/var/log/dnsmasq.log` (live tested in isolated container). AF_PACKET fallback parses inline UDP/53. Windows has no DNS source. Concurrent queries for one client are dropped/counted, never misattributed. Resolver log rotation hardening (`37b33e8`) is on `feat/sensors` and not in this base: handoff to owner.
+4. Windows: TCP IPv4+IPv6 owner table live tested; no counters, no UDP, no ETW tuple producer. Do not declare ETW live; only existing tuple owner enrichment. Remaining parity is BLOCKED until an owned ETW/UDP source and live tests exist.
+5. AF_PACKET fallback: no BPF filter, IPv4 only, all packets to userspace; not started when conntrack primary starts. Avoid on high-throughput links without a filter.
+6. Owner lookup race: Windows process exit between table read and query leaves PID present and `owner_process` omitted; Linux sources never provide owner.
+7. Router/OpenWrt: runtime BLOCKED (no real device). Unit/compile coverage only: transit direction classification, resolver log parser/polling, no device traffic; resolver log rotation and firewall integration unverified.
+8. Real-traffic load and conntrack dump cost: BLOCKED; requires isolated production-like traffic run.
+9. Integrated E2E after new lane changes: BLOCKED (not rerun); prior G11 PASS is on integration tree `c757a65`/`f2e5847` with producer `c8a1fa5`, Windows host only, `flow_sensor=proc` without counters; rerun on merged tree with new HEAD required before claiming new integrated PASS. Frontend fix `isZeroTraffic`/port unknown is on integration branch only.
+10. GA: `NETWORK_FLOW` is NOT declared GA. Remaining capability/platform gates: Windows ETW/UDP/counters, real OpenWrt, real-traffic cost, post-change integrated rerun.
 
-## 7. Handoff: payload examples and consumer/UI proposals
+## 7. Handoff: payload examples and consumer/UI items
 
-All examples below are actual serialized `event.Event` JSON from `TestEventJSONHonestAbsences` (identity/timestamp are synthetic test values).
+Examples are serialized `event.Event` JSON from `TestEventJSONHonestAbsences` (identity/timestamp synthetic).
 
-1) Linux conntrack closed with counters, no owner fields, DNS correlated:
+1) Linux conntrack closed with counters, no owner, DNS correlated:
 
 ```json
 {"agent_id":"a1","timestamp":"2026-12-26T10:00:00Z","event_type":"NETWORK_FLOW","hostname":"host","os":"linux","agent_version":"2.0.0","schema_version":2,"direction":"outbound","flow_id":"365754813adcb1af","src_ip":"10.0.0.5","src_port":51244,"dst_ip":"203.0.113.10","dst_port":443,"flow_proto":"tcp","flow_state":"closed","flow_bytes":4096,"flow_packets":12,"dns_qname":"example.com","flow_sensor":"conntrack"}
@@ -163,26 +176,28 @@ All examples below are actual serialized `event.Event` JSON from `TestEventJSONH
 {"agent_id":"a2","timestamp":"2026-12-26T10:00:00Z","event_type":"NETWORK_FLOW","hostname":"winhost","os":"windows","agent_version":"2.0.0","pid":4321,"schema_version":2,"direction":"outbound","flow_id":"aaaf175f4ad2a978","src_ip":"192.168.1.10","src_port":50000,"dst_ip":"93.184.216.34","dst_port":443,"flow_proto":"tcp","flow_state":"closed","owner_process":"chrome.exe","flow_sensor":"proc"}
 ```
 
-Sampled event: same payload plus `"sampling":"sampled:1-in-32"` (field name `sampling`, string; already in frozen agent event and Brain schema).
+Sampled event: same payload plus `"sampling":"sampled:1-in-32"`.
 
-Proposals (not implemented here; require Frontend/Brain ownership):
-- **Frontend `isZeroTraffic` bug**: `frontend/src/lib/policyDisplay.ts:17-19` uses `(flow.flow_bytes ?? 0) === 0 && (flow.flow_packets ?? 0) === 0`. Missing/null counters mean *unknown*, not zero, so `policyShared.tsx:500,514` shows badge `zero traffic` and the `zeroOnly` filter (`policyDisplay.ts:84`) includes flows whose counters were never observed (examples 2 and 3). Proposal: require both fields to be actual numbers equal to 0 (`typeof flow.flow_bytes === 'number' && typeof flow.flow_packets === 'number' && flow.flow_bytes === 0 && flow.flow_packets === 0`), or show a distinct `unknown traffic` state; keep `formatFlowBytes` returning `unknown` and optionally show `/ unknown pkts`. Impact: removes false zero-traffic labels on Windows and proc-fallback flows; no payload/schema change.
-- **Timestamp/FlowID semantics**: `flow_id` is stable across periodic updates and final close; `timestamp` is emission/close/expire time (example 1 uses close time). Brain `flow_detections` identity includes timestamp (inspected); API `flow_records` persists each report as a row. Consumers must key/dedupe on `(agent_id, flow_id, timestamp, flow_state)`, not `flow_id` alone, and order by `timestamp`. Confirm UI row key (`policyShared.tsx:502`) already includes timestamp.
-- **Loopback/direction**: `direction=unknown` on loopback is intentional; UI already badges loopback via IP addresses. Do not coerce `unknown` to outbound/inbound in Brain/UI; treat loopback as local traffic.
-- **Owner absence**: only Windows proc currently supplies `pid`/`owner_process`; Linux sources and Windows lookup races omit both/name. Keep rendering missing owner as unknown/blank, never `"unknown process"` fabricated or PID-derived guesses. Brain schema already optional (`common.py:194`).
-- **Counters**: treat absent `flow_bytes`/`flow_packets` as unmeasured; do not chart them as zero. Bidirectional-sum semantics (orig+reply) are intentional and match across conntrack/proc nf_conntrack/AF_PACKET; document this where charts compare flow bytes with interface counters. Windows owner-table events will always lack counters until an ETW flow source is integrated.
-- **DNS confidence**: display `dns_qname` as correlated hint; avoid using it for enforcement attribution when multiple queries share a client/time window. Linux conntrack-primary and Windows endpoints generally have no qname; router resolver log now works with conntrack active only on Linux and requires `/var/log/dnsmasq.log` readability.
-- **Shared doc/rotation conflict**: shared `docs/benchmarks/5.0/flow-capture.md` needs owner update for ETW/AF_PACKET-BPF discrepancies; integration owner should reconcile resolver-log rotation fix `37b33e8` (`feat/sensors`) with this branch's unconditional resolver polling in `agent/flow.go` / `flow_linux.go`.
+Handoff items (not edited here; require other ownership):
+- **Frontend `isZeroTraffic`**: resolved on `feat/integration-frontend-network-flow` `c757a65` (missing counters shown as unknown, not zero traffic; port unknown filter fixed). Not present on `feat/network-flow`; integration owner keeps parity. Brain does not persist/expose `provenance`/`sampling` -> Brain owner.
+- **Timestamp/FlowID semantics**: consumers key/dedupe on `(agent_id, flow_id, timestamp, flow_state)`, not `flow_id` alone; order by `timestamp`.
+- **Loopback/direction**: `direction=unknown` on loopback is intentional; do not coerce to outbound/inbound.
+- **Owner absence**: only Windows proc supplies `pid`/`owner_process`; keep missing owner unknown/blank, never fabricated.
+- **Counters**: absent means unmeasured; do not chart as zero. Bidirectional-sum semantics (orig+reply) intentional.
+- **DNS confidence**: display `dns_qname` as correlated hint; avoid enforcement attribution on concurrent queries.
+- **Shared docs ownership**: `docs/benchmarks/5.0/flow-capture.md` still describes Windows ETW primary/counters, AF_PACKET BPF, and answer-IP DNS; owner must align it with actual producer. Resolver rotation fix `37b33e8` (`feat/sensors`) must be reconciled with `agent/flow_linux.go` polling (handoff to Sensori/agent flow owner; do not edit in this lane).
+- **Integration rerun**: after this lane's semantics changes (DNS ambiguity, liveness/accounting status, Windows IPv6), rerun isolated agent->Brain->Frontend on the merged tree before declaring the new HEAD integrated PASS.
 
 ## 8. Files changed in this lane
 
 - `aegis-agent/internal/flow/conntrack.go`: corrected ctnetlink parser (IDs, nesting flags, status bits, protoinfo TCP state, IPv6, orig+reply counters, delete/dump closeOnly).
-- `aegis-agent/internal/flow/flow.go`: direction, FIN both-way/RST/suppression, DNS gating/caps/sampling, sampling metadata, periodic/timestamp semantics, closeOnly, stats, both-leg enrichment, ICMP protocol mapping.
+- `aegis-agent/internal/flow/flow.go`: direction, FIN both-way/RST/suppression, DNS gating/caps/ambiguity/sampling, sampling metadata, periodic/timestamp semantics, closeOnly, stats/source status, intrusive O(1) LRU eviction, both-leg enrichment, ICMP mapping.
 - `aegis-agent/internal/flow/localips.go` (new): local IP discovery/canonicalization/direction helpers.
 - `aegis-agent/internal/flow/packet.go`: SYN/FIN/RST flags.
 - `aegis-agent/internal/flow/proc.go`, `proc_source.go`: nf_conntrack both legs/state skip, IPv4+IPv6 `/proc/net` parsing, dead-state skip, listener orientation.
-- `aegis-agent/internal/flow/source_linux.go`: conntrack binding/groups/buffer/refresh dump; AF_PACKET all interfaces, loopback outgoing skip, buffer; source order.
-- `aegis-agent/internal/flow/tcptable.go`, `source_windows.go`: owner-table orientation/state skip; Windows PID->basename resolution.
-- `aegis-agent/internal/agent/flow.go`, `flow_linux.go`, `flow_windows.go`, `flow_other.go`, `agent.go`: profile queue sizes, local IP/transit wiring, periodic local-IP refresh, resolver-log polling independent of push source, new heartbeat stats.
-- Tests: `flow_test.go`, `flow_quality_test.go` (new), `flow_load_test.go` (new), `source_linux_test.go` (new), `source_windows_test.go`.
+- `aegis-agent/internal/flow/source_linux.go`: conntrack binding/groups/buffer/refresh dump, handshake/liveness monitor, `/proc` bounded fallback with options, accounting detection/status, AF_PACKET all interfaces, loopback outgoing skip, buffer, `sync.Once` fd close, `EINTR`/`ENOBUFS` handling; source order.
+- `aegis-agent/internal/flow/source_other.go`: `StartSourcesWithOptions` degraded status on unsupported platform.
+- `aegis-agent/internal/flow/source_windows.go`, `tcptable.go`: IPv4+IPv6 TCP owner table parsing, orientation/state skip, Windows PID->basename resolution.
+- `aegis-agent/internal/agent/agent.go`: heartbeat fields for DNS correlation/ambiguity, source health/reason/fallback and counters; existing profile queue/local-IP/transit/resolver polling wiring.
+- Tests: `flow_test.go`, `flow_quality_test.go`, `flow_load_test.go`, `source_linux_test.go`, `source_windows_test.go`, `internal/agent/flow_linux_test.go` (new primary DNS live test).
 - This lane document only; no shared docs, Brain, Frontend, schema, or non-flow sensor edits.
