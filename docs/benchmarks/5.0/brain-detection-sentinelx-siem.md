@@ -1077,3 +1077,43 @@ FP/precision/recall. Restano non verificati in browser i campi additivi
 citati; in Python 3.15 sono skipped. Prestazioni end-to-end, soak, scala
 multi-worker e consumo dell'intero stack restano `NOT STARTED`. Brain e Aegis
 non sono dichiarati GA; nessun push, merge, tag o deploy e' stato eseguito.
+
+## 14. Consumer Redis/file-event: idempotenza, rollback e release degli slot (2026-12-26)
+
+### 14.1 Perimetro e modifiche
+
+Branch `feat/brain`, worktree `.tmp/brain-wt`; commit base `4cfb258`. Modifiche solo in `aegis-brain/app/services/**` e test Brain, piu' questa documentazione, `STATUS.md` e raw. Nessuna modifica a frontend, sensori, Kraken, API/schema/migrazioni o file condivisi.
+
+- `aegis-brain/app/services/redis_consumer.py`: prima della transazione, il consumer calcola la chiave evento (`event.event_id` oppure fingerprint del payload) e chiama `event_dedup.is_duplicate(agent_key, event_key)`. Un duplicato viene confermato (`ack`) senza effetti DB/alert/bus/Telegram/playbook, con metrica `aegis_events_duplicate_total`. Un errore pre-commit esegue i callback di rollback e rilascia il claim dedup; dopo un commit riuscito, un errore di bookkeeping (`observe_hist`/`llen`/gauge) ritorna `True` senza rilasciare il claim, evitando che un retry ricrei gli effetti. L'arricchimento alert (`_enrich_alert_async`) e' differito post-commit tramite callback; `_process_security_event`, `_process_network_flow_event` e `_process_file_event` propagano i callback di rollback.
+- `aegis-brain/app/services/file_event_service.py`: corretto il fallback `event_id` per eventi legacy/OCSF senza `event_id` (`uuid.uuid5(...)` ora convertito in `str`, altrimenti `UnifiedEvent` sollevava `ValidationError` e l'evento veniva perso). `_RateWindow.release(kind)` libera lo slot FIM/YARA quando la transazione fallisce; `handle_file_event` accetta `rollback_callbacks`.
+- `aegis-brain/app/services/telemetry_service.py`: propaga `rollback_callbacks` a `handle_file_event`, `observe_flow` e `evaluate_flow`.
+- `aegis-brain/app/services/sentinelx.py`: `_release_cooldown` e callback di rollback in `observe_flow` e `handle_alert_verdicts` dopo il claim del cooldown, rilasciato se la creazione alert fallisce o il commit non avviene.
+- `aegis-brain/app/services/flow_detections.py`: `evaluate_flow` registra callback di rilascio cooldown Sigma/correlazione.
+- `aegis-brain/app/services/alert_enrichment.py`: rilascia i callback se il primo commit degli alert fallisce; una volta committati gli alert, svuota i callback affinche' un errore successivo di bookkeeping del report non liberi i cooldown.
+- Test aggiunti in `tests/integration/test_alert_finalization_reliability.py`: E2E consumer Redis/file-event su PostgreSQL 19 e Redis 7 disposable con commit reale fallito e rollback (`test_redis_consumer_file_event_commit_failure_retry_and_replay_are_idempotent[True/False]`): nessun bus/Telegram/playbook, retry con 1 alert e 1 evento SIEM OCSF legacy classe 1001 con `event_id` UUID string, replay idempotente sotto dedup; `test_redis_consumer_post_commit_bookkeeping_error_keeps_dedup_claim`; `test_file_event_rate_slot_released_after_rollback_and_retry`; `test_sentinelx_flow_cooldown_released_on_rollback`; `test_flow_detection_cooldown_released_on_rollback`. Aggiornati `tests/integration/test_alert_explanation_compat.py` e `tests/test_event_pipeline.py` per rilasciare la chiave dedup nei test legacy/ack.
+
+### 14.2 Evidenze eseguite
+
+- Suite mirata consumer/alert/SentinelX/SIEM (15 file, inclusi i nuovi test): `150 passed, 20 warnings in 10.77s`, exit 0; raw `docs/benchmarks/5.0/raw/brain-consumer-reliability-targeted-2026-12-26.txt`.
+- Suite completa Python 3.15.2 su PostgreSQL 19/Redis 7 disposable WSL (porte locali 25435/26382): `1280 passed, 8 skipped, 24 warnings in 135.04s (0:02:15)`, exit 0; raw `docs/benchmarks/5.0/raw/brain-full-suite-2026-12-26-consumer-reliability.txt`.
+- Skipped dichiarati: 4 test YARA (`yara-python` assente in Python 3.15/Windows) e 4 test dnsmasq (binario assente in WSL). Non sono dichiarati PASS globali.
+- `ruff check` sui 9 file sorgente/test modificati: `All checks passed!`, exit 0.
+- Servizi disposable WSL fermati (`pg_ctl stop` e `redis-cli shutdown nosave`) e directory/log temporanei rimossi.
+
+### 14.3 Esito per gate (aggiornamento)
+
+| Gate | Esito | Motivo |
+|---|---|---|
+| Suite supportata completa Python 3.15 | **PASS** (suite eseguita, exit 0) | 1280 passed, 8 skipped dichiarati; skipped nativi YARA/dnsmasq |
+| Consumer Redis/file-event + rollback DB | **PASS** (PostgreSQL/Redis disposable reali) | Dedup pre-transazione, ack duplicati senza effetti, retry/replay idempotenti, nessuna pubblicazione pre-commit, finalizzazione e OCSF legacy al commit effettivo, release slot rate/cooldown su rollback |
+| Bus/finalizzazione post-commit | **PASS** (DB/Redis disposable) | Test esistenti e nuovi verdi; nessun effetto bus/Telegram/playbook su rollback |
+| OCSF/compatibilita' legacy | **PASS** (test unit/integration) | Evento OCSF legacy 1001 senza `event_id` ora conservato con UUID string; compat malformati invariata |
+| Visualizzazione Frontend | **BLOCKED / non verificata** | Fuori ownership; Chrome assente; nessuna modifica UI |
+| OSINT provider reali | **BLOCKED** | Credenziali/quota assenti; nessuna chiamata live |
+| Remediation runtime apply/rollback | **BLOCKED** | Nessun host isolato autorizzato; nessun mock usato come host |
+| Corpus anti-FP / precision-recall | **BLOCKED** | Corpus operativo etichettato/autorizzato assente; nessun ground truth sintetico |
+| Prestazioni end-to-end, soak, scala multi-worker | **NOT STARTED** | Nessuna finestra dedicata verificabile; microbenchmark non eseguito |
+
+### 14.4 Limiti
+
+Le prove mutative usano esclusivamente PostgreSQL/Redis disposable WSL su porte locali dedicate; lo stack live `127.0.0.1:13000` non e' stato usato per test mutativi. Restano `BLOCKED` provider OSINT reali, remediation su host autorizzati e corpus operativo etichettato; non vengono pubblicati precision/recall/FP rate. Brain/Aegis non sono dichiarati GA ne' vicini alla GA; nessun push, merge, tag o deploy e' stato eseguito in questa sessione.
