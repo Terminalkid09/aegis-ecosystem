@@ -19,6 +19,25 @@ from app.services.lab_topology import (
 )
 
 
+EXPECTED_ISOLATION = {
+    "bind": "127.77.0.x loopback aliases only",
+    "routing": False,
+    "outbound": False,
+    "guest_isolation": False,
+    "process_isolation": False,
+    "network_namespace_isolation": False,
+    "filesystem_isolation": False,
+    "shared_host_loopback": True,
+    "host_process_access": False,
+    "cpu_ram_storage_limits": False,
+    "lab_default": "off",
+    "reset": (
+        "stop closes listeners and cancels handlers; evidence is persisted as "
+        "LabRun; no guest snapshot or reset exists"
+    ),
+}
+
+
 def _free_port(host: str = "127.77.0.1") -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind((host, 0))
@@ -249,6 +268,8 @@ async def test_runtime_starts_multiple_hosts_on_loopback_with_same_port_and_capt
     try:
         status = await runtime.start(topology)
         assert status["running"] is True
+        assert status["isolation"] == EXPECTED_ISOLATION
+        assert runtime.status()["isolation"] == EXPECTED_ISOLATION
         assert len(status["listeners"]) == 3
         assert {l["bind_host"] for l in status["listeners"]} == {"127.77.0.1", "127.77.0.2"}
         assert all(l["bind_host"].startswith("127.77.0.") for l in status["listeners"])
@@ -1120,8 +1141,48 @@ async def test_lab_api_declares_no_guest_isolation_and_managed_vm_reason(
     assert isolation["cpu_ram_storage_limits"] is False
     assert body["limits"]["max_http_head_seconds"] == lab_runtime_module.HTTP_HEAD_TIMEOUT
     assert "snapshot" in isolation["reset"]
+    assert isolation == EXPECTED_ISOLATION
     status = await client.get("/api/v1/lab/status", headers=auth_headers)
     assert status.status_code == 200
     assert status.json()["isolation"]["guest_isolation"] is False
     assert "No guest VM/container" in status.json()["warning"]
     assert "Not a substitute for a VM-backed high-interaction sandbox" in status.json()["warning"]
+
+
+@pytest.mark.asyncio
+async def test_lab_start_and_running_status_report_full_non_isolation_boundary(
+    client, admin_auth_headers,
+):
+    from app.services.lab_runtime import lab_runtime
+
+    port = _free_port("127.77.0.1")
+    topology = _http_topology(
+        port, name="isolation-boundary-lab", subnet="10.77.21.0/24", ip="10.77.21.10",
+    )
+    try:
+        started = await client.post(
+            "/api/v1/lab/start", json={"topology": topology}, headers=admin_auth_headers,
+        )
+        assert started.status_code == 200, started.text
+        start_body = started.json()
+        assert start_body["running"] is True
+        assert start_body["isolation"] == EXPECTED_ISOLATION
+        for field in (
+            "guest_isolation", "process_isolation", "network_namespace_isolation",
+            "filesystem_isolation", "cpu_ram_storage_limits", "outbound", "routing",
+        ):
+            assert start_body["isolation"][field] is False
+        assert start_body["isolation"]["shared_host_loopback"] is True
+        assert start_body["warning"].startswith("Native simulation")
+        assert "No guest VM/container" in start_body["warning"]
+        assert "Not a substitute for a VM-backed high-interaction sandbox" in start_body["warning"]
+
+        running = await client.get("/api/v1/lab/status", headers=admin_auth_headers)
+        assert running.status_code == 200
+        running_body = running.json()
+        assert running_body["running"] is True
+        assert running_body["isolation"] == EXPECTED_ISOLATION
+        assert running_body["warning"] == start_body["warning"]
+        assert running_body["resource_usage"]["listeners"] == 1
+    finally:
+        await lab_runtime.stop()

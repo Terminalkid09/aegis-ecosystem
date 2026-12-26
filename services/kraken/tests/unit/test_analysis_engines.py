@@ -177,6 +177,48 @@ async def test_analysis_capabilities_and_engine_validation(client, admin_auth_he
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("provider", "detonation_url", "cape_url"),
+    [
+        ("http", "http://127.0.0.1:9/detonate", ""),
+        ("cape", "", "http://127.0.0.1:9"),
+    ],
+)
+async def test_external_detonation_keeps_managed_vm_profiles_not_available(
+    client, admin_auth_headers, monkeypatch, provider, detonation_url, cape_url,
+):
+    monkeypatch.setattr(settings, "DETONATION_ENABLED", True)
+    monkeypatch.setattr(settings, "DETONATION_PROVIDER", provider)
+    monkeypatch.setattr(settings, "DETONATION_URL", detonation_url)
+    monkeypatch.setattr(settings, "CAPE_URL", cape_url)
+
+    caps = await client.get("/api/v1/ops/analysis-capabilities", headers=admin_auth_headers)
+    assert caps.status_code == 200, caps.text
+    body = caps.json()
+    engines = {row["id"]: row for row in body["engines"]}
+    assert engines["detonation"]["available"] is True
+    assert engines["detonation"]["reason"] is None
+    assert body["default"] == ["kraken", "detonation"]
+    assert engines["detonation"]["managed_vm_profile"] == "dynamic_analysis"
+    assert engines["detonation"]["managed_vm_status"] == "not available"
+    assert engines["detonation"]["managed_vm_reason"]
+
+    managed = body["managed_vm_profiles"]
+    assert managed["runtime_implemented"] is False
+    assert managed["fallback"].startswith("none:")
+    assert "native lab is an in-process simulation" in managed["fallback"]
+    assert set(managed["profiles"]) == {"high_interaction", "dynamic_analysis"}
+    for profile_name, profile in managed["profiles"].items():
+        assert profile["status"] == "not available", profile_name
+        assert profile["reason"], profile_name
+
+    preflight = await client.get("/api/v1/ops/runtime/vm-preflight", headers=admin_auth_headers)
+    assert preflight.status_code == 200
+    assert preflight.json()["runtime_implemented"] is False
+    assert preflight.json()["profiles"]["dynamic_analysis"]["status"] == "not available"
+
+
+@pytest.mark.asyncio
 async def test_worker_merges_aegis_deep_static_report(tmp_path, monkeypatch, test_session_factory):
     server = _start_server()
     try:
