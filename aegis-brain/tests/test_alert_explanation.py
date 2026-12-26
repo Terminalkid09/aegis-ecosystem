@@ -9,6 +9,7 @@ from app.services.alert_explanation import (
     build_file_event_explanation,
     build_flow_explanation,
     build_heuristic_explanation,
+    build_sentinelx_explanation,
     build_siem_explanation,
     build_static_explanation,
     build_ueba_explanation,
@@ -268,6 +269,58 @@ def test_file_event_explanation_marks_unseen_file_content():
     assert fim["confidence"]["level"] == "low"
     assert "file.content" in _unknown_fields(fim)
     assert any(i["type"] == "fim_change" for i in fim["inferences"])
+
+
+def test_sentinelx_explanation_states_coverage_proposal_and_unknowns():
+    explanation = build_sentinelx_explanation(
+        rule={
+            "id": "SX-IP-MALICIOUS", "name": "Public IP malicious",
+            "kind": "ip_reputation", "match_label": "malicious",
+            "min_confidence": 70, "auto_propose": True,
+            "severity": "HIGH",
+        },
+        verdict={
+            "indicator": "45.33.32.156", "indicator_type": "ip",
+            "label": "malicious", "confidence": 85, "source": "virustotal",
+            "degraded": True,
+            "coverage": {"complete": False, "providers": ["virustotal"]},
+            "conflicts": ["abuseipdb:clean"],
+            "freshness": {"stale": True, "age_seconds": 7200, "cache_hit": True},
+        },
+        indicator="45.33.32.156",
+        indicator_type="ip",
+        context={
+            "trigger": "alert_enrichment", "source_alert_id": 7,
+            "dst_ip": "45.33.32.156", "dst_port": 443,
+            "process_name": "curl.exe",
+        },
+        severity="HIGH",
+        proposal_outcome="proposed",
+        proposal_rule_id=12,
+        proposal_provider="aegis_agent",
+        proposal_action="block",
+    )
+    assert explanation["severity"]["level"] == "HIGH"
+    assert "SX-IP-MALICIOUS" in explanation["severity"]["rationale"]
+    assert explanation["confidence"]["level"] == "high"
+    assert "partial" in explanation["confidence"]["rationale"]
+    assert "degraded" in explanation["confidence"]["rationale"]
+    facts = _fact_names(explanation)
+    assert "verdict.label" in facts
+    assert "verdict.coverage" in facts
+    assert "verdict.conflicts" in facts
+    assert "verdict.freshness.stale" in facts
+    assert "context.dst_ip" in facts
+    assert "proposal.rule_id" in facts
+    unknowns = _unknown_fields(explanation)
+    assert "osint.provider_coverage" in unknowns
+    assert "proposal.approval" in unknowns
+    assert "host.observation" in unknowns
+    assert any("admin approval" in item["statement"]
+               for item in explanation["inferences"])
+    assert any("Providers disagreed" in item["statement"] or "disagreed" in item["statement"]
+               for item in explanation["inferences"])
+    assert explanation["contributors"][0]["kind"] == "rule"
 
 
 def test_siem_explanation_lists_missing_event_fields_as_unknowns():

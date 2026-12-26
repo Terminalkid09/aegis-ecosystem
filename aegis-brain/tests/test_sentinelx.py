@@ -1,11 +1,10 @@
 """SentinelX automatic enrichment, configurable rules and draft proposals."""
-from datetime import datetime, timezone
 import socket
 
 import pytest
 from sqlalchemy import select
 
-from app.database.models import Alert, AuditLog, IPReputation, OSINTReport
+from app.database.models import Alert, AuditLog, IPReputation
 from app.models.policy import PolicyRule
 from app.services import osint_service, sentinelx
 
@@ -187,6 +186,14 @@ async def test_enrichment_creates_alert_and_draft_firewall_proposal_with_dedupe(
     ev = created[0].evidence
     assert ev["source"] == "sentinelx" and ev["sentinelx_rule_id"] == "SX-IP-MALICIOUS"
     rule_id = ev["proposed_rule_id"]
+    explanation = ev["explanation"]
+    assert explanation["version"] == 1
+    assert explanation["severity"]["level"] == "HIGH"
+    assert any(f["name"] == "indicator" and f["value"] == ip
+               for f in explanation["facts"])
+    assert any(f["name"] == "proposal.rule_id" for f in explanation["facts"])
+    assert any(u["field"] == "proposal.approval" for u in explanation["unknowns"])
+    assert any("admin approval" in i["statement"] for i in explanation["inferences"])
     rule = await db_session.get(PolicyRule, rule_id)
     assert rule.state == "proposed" and rule.created_by == "sentinelx"
     assert rule.provider == "aegis_agent" and rule.action == "block"

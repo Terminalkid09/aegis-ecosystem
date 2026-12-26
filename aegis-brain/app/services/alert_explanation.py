@@ -786,6 +786,171 @@ def build_flow_explanation(
     )
 
 
+def build_sentinelx_explanation(
+    *,
+    rule: dict[str, Any],
+    verdict: dict[str, Any],
+    indicator: str,
+    indicator_type: str,
+    context: Optional[dict[str, Any]] = None,
+    severity: Any,
+    proposal_outcome: Optional[str] = None,
+    proposal_rule_id: Any = None,
+    proposal_provider: Optional[str] = None,
+    proposal_action: Optional[str] = None,
+    proposal_note: Optional[str] = None,
+) -> dict[str, Any]:
+    """Explain a SentinelX verdict alert.
+
+    Facts come from the matched SentinelX rule, the OSINT verdict and the
+    triggering alert/flow context. The explanation states provider coverage
+    or degradation and that a draft policy proposal still needs approval.
+    """
+    rule = rule if isinstance(rule, dict) else {}
+    verdict = verdict if isinstance(verdict, dict) else {}
+    context = context if isinstance(context, dict) else {}
+    facts: list[dict[str, Any]] = []
+    unknowns: list[dict[str, Any]] = []
+    inferences: list[dict[str, Any]] = []
+
+    _fact(facts, "indicator", indicator, "verdict")
+    _fact(facts, "indicator.type", indicator_type, "verdict")
+    _fact(facts, "rule.id", rule.get("id"), "rule")
+    _fact(facts, "rule.name", rule.get("name"), "rule")
+    _fact(facts, "rule.kind", rule.get("kind"), "rule")
+    _fact(facts, "rule.match_label", rule.get("match_label"), "rule")
+    _fact(facts, "rule.min_confidence", rule.get("min_confidence"), "rule")
+    _fact(facts, "rule.auto_propose", rule.get("auto_propose"), "rule")
+    label = str(verdict.get("label") or "unknown").lower()
+    _fact(facts, "verdict.label", label, "osint")
+    _fact(facts, "verdict.confidence", verdict.get("confidence"), "osint")
+    _fact(facts, "verdict.source", verdict.get("source"), "osint")
+    _fact(facts, "verdict.degraded", bool(verdict.get("degraded")), "osint")
+    _fact(facts, "verdict.coverage", verdict.get("coverage"), "osint")
+    _fact(facts, "verdict.conflicts", verdict.get("conflicts"), "osint")
+    freshness = verdict.get("freshness") if isinstance(verdict.get("freshness"), dict) else {}
+    _fact(facts, "verdict.freshness.stale", freshness.get("stale"), "osint")
+    _fact(facts, "verdict.freshness.age_seconds", freshness.get("age_seconds"), "osint")
+    _fact(facts, "verdict.freshness.cache_hit", freshness.get("cache_hit"), "osint")
+    for key in (
+        "trigger", "flow_id", "src_ip", "src_port", "dst_ip", "dst_port",
+        "dns_qname", "flow_proto", "owner_process", "source_alert_id",
+        "source_event_type", "process_name", "process_path",
+    ):
+        if context.get(key) is not None:
+            _fact(facts, f"context.{key}", context.get(key), "context")
+    if proposal_rule_id is not None:
+        _fact(facts, "proposal.rule_id", proposal_rule_id, "policy")
+        _fact(facts, "proposal.outcome", proposal_outcome, "policy")
+        _fact(facts, "proposal.provider", proposal_provider, "policy")
+        _fact(facts, "proposal.action", proposal_action, "policy")
+
+    confidence_pct = 0
+    try:
+        confidence_pct = int(float(verdict.get("confidence") or 0))
+    except (TypeError, ValueError):
+        confidence_pct = 0
+    confidence_pct = max(0, min(100, confidence_pct))
+    confidence_level = (
+        "high" if confidence_pct >= 80
+        else "medium" if confidence_pct >= 50
+        else "low"
+    )
+
+    _inference(
+        inferences,
+        (
+            f"SentinelX rule {rule.get('id') or 'unknown'} matched {indicator_type or 'indicator'} "
+            f"'{indicator}' with OSINT verdict '{label}' at {confidence_pct}% confidence."
+        ),
+        kind="verdict",
+        rule_id=rule.get("id"),
+        label=label,
+        confidence=confidence_pct,
+    )
+    coverage = verdict.get("coverage") if isinstance(verdict.get("coverage"), dict) else {}
+    coverage_complete = bool(coverage.get("complete"))
+    degraded = bool(verdict.get("degraded"))
+    if degraded or not coverage_complete:
+        _inference(
+            inferences,
+            "Provider coverage is partial or degraded; the verdict is not a complete OSINT result.",
+            kind="coverage",
+        )
+        _unknown(
+            unknowns,
+            "osint.provider_coverage",
+            "one or more OSINT providers are missing, failed, stale or degraded",
+        )
+    conflicts = verdict.get("conflicts") if isinstance(verdict.get("conflicts"), list) else []
+    if conflicts:
+        _inference(
+            inferences,
+            "OSINT providers disagreed: " + ", ".join(str(item) for item in conflicts[:5]),
+            kind="conflict",
+        )
+    if proposal_rule_id is not None:
+        _inference(
+            inferences,
+            (
+                f"A draft policy proposal {proposal_rule_id} ({proposal_provider or 'policy'} "
+                f"{proposal_action or 'block'}) was created in state "
+                f"{proposal_outcome or 'proposed'}; it requires admin approval before application."
+            ),
+            kind="proposal",
+            rule_id=proposal_rule_id,
+        )
+        _unknown(
+            unknowns,
+            "proposal.approval",
+            "draft policy proposal is not applied until an admin approves it",
+        )
+    elif proposal_note:
+        _inference(
+            inferences,
+            f"No policy proposal was created: {proposal_note}",
+            kind="proposal",
+        )
+    _unknown(
+        unknowns,
+        "host.observation",
+        "OSINT verdict is external reputation context, not an independent observation on the host",
+    )
+    _unknown(
+        unknowns,
+        "osint.provider_raw",
+        "raw provider payloads are kept in the OSINT cache/report, not duplicated in the explanation",
+    )
+
+    severity_rationale = (
+        f"{normalize_severity(severity, default=SEV_HIGH)}: declared by SentinelX rule "
+        f"{rule.get('id') or 'unknown'} for a {label} {indicator_type or 'indicator'} verdict."
+    )
+    confidence_rationale = (
+        f"{confidence_level.capitalize()}: OSINT verdict confidence is {confidence_pct}%; "
+        f"provider coverage is {'complete' if coverage_complete else 'partial'}"
+        f"{' and degraded' if degraded else ''}. "
+        "Confidence reflects OSINT aggregation, not analyst confirmation."
+    )
+    contributors = [{
+        "kind": "rule",
+        "id": str(rule.get("id") or "sentinelx")[:100],
+        "severity": normalize_severity(severity, default=SEV_HIGH),
+        "confidence": confidence_level,
+        "description": str(rule.get("description") or rule.get("name") or "")[:300],
+    }]
+    return build_explanation(
+        facts=facts,
+        inferences=inferences,
+        unknowns=unknowns,
+        severity=severity,
+        severity_rationale=severity_rationale,
+        confidence=confidence_level,
+        confidence_rationale=confidence_rationale,
+        contributors=contributors,
+    )
+
+
 def build_file_event_explanation(
     event: Any,
     *,

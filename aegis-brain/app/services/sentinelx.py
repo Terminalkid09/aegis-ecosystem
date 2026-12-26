@@ -1081,6 +1081,27 @@ async def _create_verdict_alert(
     elif proposal_note:
         evidence["proposal_note"] = proposal_note
 
+    try:
+        from app.services.alert_explanation import build_sentinelx_explanation
+        evidence["explanation"] = build_sentinelx_explanation(
+            rule=rule,
+            verdict={**verdict, "indicator_type": indicator_type},
+            indicator=indicator,
+            indicator_type=indicator_type,
+            context=context,
+            severity=rule.get("severity") or SEV_HIGH,
+            proposal_outcome=(
+                (evidence.get("proposed_state") if proposal is not None else None)
+                or proposal_outcome
+            ),
+            proposal_rule_id=(proposal.id if proposal is not None else None),
+            proposal_provider=(getattr(proposal, "provider", None) if proposal is not None else None),
+            proposal_action=(getattr(proposal, "action", None) if proposal is not None else None),
+            proposal_note=proposal_note,
+        )
+    except Exception:
+        logger.exception("Failed to build SentinelX alert explanation")
+
     if indicator_type == "ip":
         tactic = "Command and Control"
         technique_id = "T1071"
