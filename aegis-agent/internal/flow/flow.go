@@ -292,7 +292,7 @@ func (t *Table) ObserveDNS(clientIP, qname string, now time.Time) {
 	t.dnsPend[clientIP] = append(t.dnsPend[clientIP], pendingDNS{qname: qname, at: now})
 }
 
-func (t *Table) takeDNSLocked(clientIP string, now time.Time) string {
+func (t *Table) takeDNSLocked(clientIP string, now time.Time, attribute bool) string {
 	list := t.dnsPend[clientIP]
 	for len(list) > 0 && now.Sub(list[0].at) > DNSCorrelationWindow {
 		t.stats.DNSOrphan++
@@ -313,7 +313,13 @@ func (t *Table) takeDNSLocked(clientIP string, now time.Time) string {
 	}
 	name := list[0].qname
 	delete(t.dnsPend, clientIP)
-	t.stats.DNSCorrelated++
+	if attribute {
+		t.stats.DNSCorrelated++
+	} else {
+		// The outbound flow was sampled out before admission; consume
+		// its pending name so a later flow cannot inherit a wrong qname.
+		t.stats.DNSOrphan++
+	}
 	return name
 }
 
@@ -366,38 +372,36 @@ func (t *Table) removeEntryLocked(ent *entry) {
 	t.lruRemoveLocked(ent)
 }
 
+func flowPairKey(rec Record) string {
+	k1, k2 := rec.key(), rec.reverseKey()
+	if k2 < k1 {
+		return k2
+	}
+	return k1
+}
+
 func (t *Table) postCloseSuppressedLocked(rec Record, now time.Time) bool {
 	if len(t.recentClose) == 0 {
 		return false
 	}
-	k1, k2 := rec.key(), rec.reverseKey()
-	c1, ok1 := t.recentClose[k1]
-	c2, ok2 := t.recentClose[k2]
-	var at time.Time
-	found := false
-	if ok1 {
-		at, found = c1, true
-	}
-	if ok2 && (!found || c2.After(at)) {
-		at, found = c2, true
-	}
-	if !found {
+	key := flowPairKey(rec)
+	at, ok := t.recentClose[key]
+	if !ok {
 		return false
 	}
 	if now.Sub(at) > postCloseSuppressWindow {
-		delete(t.recentClose, k1)
-		delete(t.recentClose, k2)
+		delete(t.recentClose, key)
 		return false
 	}
 	if rec.SynSeen {
-		delete(t.recentClose, k1)
-		delete(t.recentClose, k2)
+		delete(t.recentClose, key)
 		return false
 	}
 	return true
 }
 
-func (t *Table) rememberClosedLocked(key string, now time.Time) {
+func (t *Table) rememberClosedLocked(rec Record, now time.Time) {
+	key := flowPairKey(rec)
 	if len(t.recentClose) >= recentCloseCap {
 		t.pruneRecentCloseLocked(now)
 		if len(t.recentClose) >= recentCloseCap {
@@ -459,6 +463,9 @@ func (t *Table) Observe(rec Record, now time.Time) {
 			return
 		}
 		if t.sampler != nil && !t.sampler.Allow(now) {
+			if rec.DNSQname == "" && rec.Direction == DirOutbound && !isDNSTraffic(rec) {
+				_ = t.takeDNSLocked(rec.SrcIP, now, false)
+			}
 			t.stats.Sampled++
 			return
 		}
@@ -478,7 +485,7 @@ func (t *Table) Observe(rec Record, now time.Time) {
 			cp.Sampling = fmt.Sprintf("sampled:1-in-%d", factor)
 		}
 		if cp.DNSQname == "" && cp.Direction == DirOutbound && !isDNSTraffic(cp) {
-			cp.DNSQname = t.takeDNSLocked(cp.SrcIP, now)
+			cp.DNSQname = t.takeDNSLocked(cp.SrcIP, now, true)
 		}
 		ent = &entry{rec: cp, firstSeen: now, lastSeen: now, mapKey: key}
 		if rec.FinSeen {
@@ -532,8 +539,7 @@ func (t *Table) Observe(rec Record, now time.Time) {
 		recOut.State = StateClosed
 		recOut.seenAt = now
 		t.removeEntryLocked(ent)
-		t.rememberClosedLocked(ent.rec.key(), now)
-		t.rememberClosedLocked(ent.rec.reverseKey(), now)
+		t.rememberClosedLocked(ent.rec, now)
 		t.emitLocked(recOut)
 		return
 	}
@@ -559,7 +565,7 @@ func (t *Table) ObserveSnapshot(records []Record, now time.Time, pollInterval ti
 		if _, ok := seen[key]; ok {
 			continue
 		}
-		if ent.lastSeen.Before(staleBefore) {
+		if !ent.lastSeen.After(staleBefore) {
 			out := ent.rec
 			out.State = StateClosed
 			out.seenAt = now
@@ -631,32 +637,43 @@ func (t *Table) evictOldestLocked(now time.Time) {
 }
 
 // EnrichByDst attaches owner identity learned out-of-band (Windows
-// ETW) to live entries whose remote endpoint matches either the flow
-// destination (outbound) or source (inbound). It returns how many
-// entries changed.
+// ETW) to a live entry whose remote endpoint matches either the flow
+// destination (outbound) or source (inbound). The helper event carries
+// no local tuple, so enrichment is applied only when exactly one live
+// entry matches: with multiple candidates the owner would be a guess,
+// so all stay unknown and the return value is 0.
 func (t *Table) EnrichByDst(dstIP string, dstPort int, ownerPID int, ownerProcess string) int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	n := 0
+	var match *entry
+	matches := 0
 	for _, ent := range t.entries {
 		if !((ent.rec.DstIP == dstIP && ent.rec.DstPort == dstPort) ||
 			(ent.rec.SrcIP == dstIP && ent.rec.SrcPort == dstPort)) {
 			continue
 		}
-		changed := false
-		if ownerPID > 0 && ent.rec.OwnerPID == 0 {
-			ent.rec.OwnerPID = ownerPID
-			changed = true
-		}
-		if ownerProcess != "" && ent.rec.OwnerProcess == "" {
-			ent.rec.OwnerProcess = ownerProcess
-			changed = true
-		}
-		if changed {
-			n++
+		matches++
+		match = ent
+		if matches > 1 {
+			return 0
 		}
 	}
-	return n
+	if match == nil {
+		return 0
+	}
+	changed := false
+	if ownerPID > 0 && match.rec.OwnerPID == 0 {
+		match.rec.OwnerPID = ownerPID
+		changed = true
+	}
+	if ownerProcess != "" && match.rec.OwnerProcess == "" {
+		match.rec.OwnerProcess = ownerProcess
+		changed = true
+	}
+	if !changed {
+		return 0
+	}
+	return 1
 }
 
 func (t *Table) Stats() Stats {
@@ -773,9 +790,13 @@ func NewSampler(ceilingPerSecond int) *Sampler {
 func (s *Sampler) Allow(now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.window.IsZero() || now.Sub(s.window) >= time.Second {
-		if !s.window.IsZero() && s.count <= s.ceiling && s.factor > 1 {
-			s.factor--
+	backward := !s.window.IsZero() && now.Before(s.window)
+	if s.window.IsZero() || backward || now.Sub(s.window) >= time.Second {
+		if !s.window.IsZero() && !backward && s.count <= s.ceiling && s.factor > 1 {
+			// Halve the factor after a full window under the ceiling;
+			// subtracting one would produce non-powers-of-two and can
+			// grow past the 64 ceiling on the next doubling step.
+			s.factor /= 2
 		}
 		s.window = now
 		s.count = 0
