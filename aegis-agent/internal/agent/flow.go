@@ -115,9 +115,7 @@ func (a *Agent) runFlowLoop(ctx context.Context) {
 		case now := <-tick.C:
 			table.Tick(now)
 		case now := <-poll.C:
-			if !pushStarted {
-				a.pollFlowsOnce(now)
-			}
+			a.pollFlows(now, pushStarted)
 		}
 	}
 }

@@ -8,6 +8,9 @@ import (
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/flow"
 )
 
+// Windows has no managed resolver-log source.
+var resolverLogPath = ""
+
 // pollFlowsOnce folds the TCP owner table into the flow table. ETW
 // connection events enrich owner identity by destination (see
 // emitGuardEvent); the tuples themselves come from this table.
