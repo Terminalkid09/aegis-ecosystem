@@ -26,6 +26,7 @@ from app.database.connection import AsyncSessionLocal
 from app.database.models import Agent, Alert, AppSetting, IPReputation, OSINTReport
 from app.models.policy import PolicyRule
 from app.services.osint_service import (
+    PROVIDER_TIMEOUT_S,
     fetch_domain_info,
     fetch_ip_info,
     source_status as _osint_source_status,
@@ -871,6 +872,75 @@ async def provider_status(db: AsyncSession) -> Dict[str, bool]:
         except Exception:
             out[name] = False
     return out
+
+
+_OSINT_KEYED_PROVIDERS = ("virustotal", "abuseipdb", "shodan")
+_OSINT_HEALTH_SOURCES = ("virustotal", "abuseipdb", "shodan", "dns")
+_OSINT_HEALTH_REPORT_LIMIT = 200
+_DNS_HEALTH_TIMEOUT_S = 2.0
+
+
+async def provider_health(db: AsyncSession) -> Dict[str, Dict[str, Any]]:
+    """Provider health derived from configuration and cached OSINT reports.
+
+    Never calls external providers and never returns an API key. A configured
+    provider with no recorded lookup stays ``unknown``; an unconfigured keyed
+    provider is ``missing`` even if an older cached lookup succeeded. Cached
+    reports only provide ``last_checked_at``/``last_success_at``/``last_error``
+    so the UI can distinguish configured, never-used and failing providers.
+    """
+    configured = await provider_status(db)
+    rows = (await db.execute(
+        select(OSINTReport)
+        .order_by(OSINTReport.created_at.desc(), OSINTReport.id.desc())
+        .limit(_OSINT_HEALTH_REPORT_LIMIT)
+    )).scalars().all()
+    health: Dict[str, Dict[str, Any]] = {}
+    for name in _OSINT_HEALTH_SOURCES:
+        requires_key = name in _OSINT_KEYED_PROVIDERS
+        is_configured = bool(configured.get(name, True)) if requires_key else True
+        latest_status: Optional[str] = None
+        last_checked_at: Optional[str] = None
+        last_success_at: Optional[str] = None
+        last_error: Optional[str] = None
+        for rec in rows:
+            data = rec.data if isinstance(rec.data, dict) else {}
+            sources = data.get("sources") if isinstance(data.get("sources"), dict) else {}
+            if name not in sources:
+                continue
+            status = _osint_source_status(sources.get(name))
+            checked_at = rec.created_at.isoformat() if rec.created_at else None
+            if last_checked_at is None:
+                last_checked_at = checked_at
+                latest_status = status
+                if status != "ok":
+                    last_error = status
+            if status == "ok" and last_success_at is None:
+                last_success_at = checked_at
+            if last_checked_at is not None and last_success_at is not None:
+                break
+        if requires_key and not is_configured:
+            status = "missing"
+            last_error = "api_key_not_configured"
+        elif latest_status is None:
+            status = "unknown"
+            last_error = None
+        elif latest_status == "ok":
+            status = "ok"
+            last_error = None
+        else:
+            status = latest_status
+        health[name] = {
+            "provider": name,
+            "configured": is_configured,
+            "requires_key": requires_key,
+            "status": status,
+            "last_checked_at": last_checked_at,
+            "last_success_at": last_success_at,
+            "last_error": last_error,
+            "timeout_s": PROVIDER_TIMEOUT_S if requires_key else _DNS_HEALTH_TIMEOUT_S,
+        }
+    return health
 
 
 # ── cooldown ───────────────────────────────────────────────────────────────

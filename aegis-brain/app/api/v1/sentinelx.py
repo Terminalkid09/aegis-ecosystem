@@ -22,6 +22,7 @@ async def get_sentinelx_rules(
     return {
         "rules": await sentinelx.load_rules(db),
         "providers": await sentinelx.provider_status(db),
+        "provider_health": await sentinelx.provider_health(db),
     }
 
 
