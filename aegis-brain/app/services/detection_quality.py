@@ -152,6 +152,8 @@ def ueba_flow_skip_reason(event: Any) -> str | None:
     src_ip = _field(event, "src_ip")
     dst_ip = _field(event, "dst_ip")
     hostname = _field(event, "hostname")
+    if not _text(src_ip) and not _text(dst_ip):
+        return "missing_endpoints"
     if is_loopback_flow(src_ip, dst_ip, hostname):
         return "loopback_only"
     state = _text(_field(event, "flow_state")).lower()

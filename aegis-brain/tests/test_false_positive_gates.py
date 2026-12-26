@@ -224,6 +224,9 @@ async def test_ueba_rate_excludes_loopback_zero_payload_and_degraded():
     ] + [
         _flow_event(base + timedelta(minutes=3, seconds=s), truncated=True)
         for s in range(8)
+    ] + [
+        _flow_event(base + timedelta(minutes=3, seconds=s), src=None, dst=None)
+        for s in range(8)
     ]
     for ev in bad:
         alerts = await engine.analyze_event(ev)
@@ -264,9 +267,16 @@ async def test_ueba_login_degraded_identity_low_and_sensor_degraded_skipped():
 
 
 def test_ueba_flow_skip_reason_matches_quality_gate():
-    assert ueba_flow_skip_reason(_flow_event(datetime.now(timezone.utc), src="127.0.0.1", dst="127.0.0.1")) == "loopback_only"
-    assert ueba_flow_skip_reason(_flow_event(datetime.now(timezone.utc), nbytes=0)) == "zero_payload"
-    assert ueba_flow_skip_reason(_flow_event(datetime.now(timezone.utc), q="degraded:etw-disabled")) == "event_quality_degraded"
+    ts = datetime.now(timezone.utc)
+    assert ueba_flow_skip_reason(_flow_event(ts, src="127.0.0.1", dst="127.0.0.1")) == "loopback_only"
+    assert ueba_flow_skip_reason(_flow_event(ts, nbytes=0)) == "zero_payload"
+    assert ueba_flow_skip_reason(_flow_event(ts, q="degraded:etw-disabled")) == "event_quality_degraded"
+    # Negative: a flow without either endpoint is malformed for both gates.
+    assert ueba_flow_skip_reason(_flow_event(ts, src=None, dst=None)) == "missing_endpoints"
+    assert ueba_flow_skip_reason(_flow_event(ts, src="", dst="  ")) == "missing_endpoints"
+    # Positive: one non-loopback endpoint remains usable, as in the Sigma gate.
+    assert ueba_flow_skip_reason(_flow_event(ts, src=None, dst="45.33.32.200")) is None
+    assert ueba_flow_skip_reason(_flow_event(ts, nbytes=120, packets=4)) is None
 
 
 def test_anomaly_engine_ignores_downward_drop_and_flags_upward_spike():
