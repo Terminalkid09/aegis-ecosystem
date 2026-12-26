@@ -420,3 +420,37 @@ def test_ack_picker_ignores_pending_rejected_and_wrong_action():
     assert _pick_remediation_for_ack([row("kill_process", "queued", 4)], "UNKNOWN_CMD") is None
     picked = _pick_remediation_for_ack([row("kill_process", "queued", 5)], "KILL_PROCESS")
     assert picked.id == 5
+
+
+@pytest.mark.asyncio
+async def test_rule_auto_remediation_without_pid_fails_without_queueing(monkeypatch):
+    """Approvare un kill senza PID non deve lasciare la remediation in queued."""
+    send = AsyncMock()
+    monkeypatch.setattr("app.services.telemetry_service.send_command_to_agent", send)
+    db = FakeDB([], [])
+    alert = SimpleNamespace(id=9, pid=None, process_name="x.exe")
+    rem = SimpleNamespace(
+        id=5, alert_id=9, agent_id="11111111-1111-1111-1111-111111111111",
+        action="kill_process", target="x.exe", status="pending_approval", details="",
+    )
+    await playbook_engine.decide_rule_auto_remediation(
+        db, 5, "approved", actor_id=2, actor_username="analyst",
+        actor_role="analyst", reason="ok", remediation=rem, alert=alert,
+    )
+    assert rem.status == "failed"
+    assert "No PID available" in rem.details
+    send.assert_not_awaited()
+    audits = _audits(db, "auto_remediation_approval")
+    assert len(audits) == 1
+    assert audits[0].details["decision"] == "approved"
+    assert audits[0].details["result_status"] == "failed"
+    assert audits[0].details["delivery_id"] is None
+
+    # Replay idempotente: nessun nuovo invio ne' nuova voce di audit.
+    await playbook_engine.decide_rule_auto_remediation(
+        db, 5, "approved", actor_id=2, actor_username="analyst",
+        actor_role="analyst", reason="ok", remediation=rem, alert=alert,
+    )
+    assert rem.status == "failed"
+    send.assert_not_awaited()
+    assert len(_audits(db, "auto_remediation_approval")) == 1

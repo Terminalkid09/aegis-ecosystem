@@ -836,6 +836,32 @@ async def decide_rule_auto_remediation(
         raise PlaybookApprovalStateError(
             f"approved execution is not supported for action {remediation.action}"
         )
+    if not getattr(alert, "pid", None):
+        # Senza PID il comando non e' eseguibile dall'agente: accodarlo
+        # lascerebbe la remediation in `queued` per sempre (e l'alert non
+        # potrebbe mai essere chiuso). Si registra l'esito reale e non si invia.
+        remediation.status = "failed"
+        remediation.details = _remediation_approval_details(
+            details, "approved", actor_username, reason,
+            "No PID available: KILL_PROCESS not queued",
+        )
+        await log_audit(
+            db, action="auto_remediation_approval", resource="alert",
+            resource_id=str(remediation.alert_id),
+            details={
+                "decision": "approved", "actor": actor,
+                "reason": (reason or "")[:500] or None,
+                "remediation_id": remediation.id, "alert_id": remediation.alert_id,
+                "action": remediation.action, "target": remediation.target,
+                "risk": gate.get("risk"), "reversible": gate.get("reversible"),
+                "required_approver": required, "result_status": remediation.status,
+                "delivery_id": None,
+                "error": "No PID available",
+            },
+            user_id=actor_id, username=actor_username,
+        )
+        await db.commit()
+        return remediation
 
     import uuid as _uuid
     from app.services import telemetry_service as _ts
