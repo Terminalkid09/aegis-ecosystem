@@ -1,12 +1,15 @@
 # Kraken 5.0 — handoff Frontend (`feat/frontend` → `feat/kraken`)
 
-Data: 2026-12-26. Punta Kraken verificata: `f99df51` (backup status/RPO e
-restore fail-closed `a2ab8a7`, drill failure-mode `91feab6`, regressione
-lockout VM `f99df51`; precedenti `b57dca7`, `4bc30f5`, `ab68c66`;
-precedenti `31a74f2`/`52698c3` docs-only). Documento di sola riconciliazione:
-questa corsia Kraken **non copia né modifica** file del branch Frontend. Le modifiche UI Frontend
-restano di proprietà Frontend/coordinatore e vanno riconciliate sul branch
-Kraken senza regressioni del backend K4 già presente qui.
+Data: 2026-12-26 (aggiornamento triage C/C++ e pipeline sensori). Punta
+Kraken verificata: `6e46d49` (pipeline sensori K3), `2de4200` (triage statico
+C/C++), sopra `ebee3b2`/`f99df51` (backup status/RPO e restore fail-closed
+`a2ab8a7`, drill failure-mode `91feab6`, regressione lockout VM `f99df51`;
+precedenti `b57dca7`, `4bc30f5`, `ab68c66`; precedenti
+`31a74f2`/`52698c3` docs-only). Documento di sola riconciliazione: questa
+corsia Kraken **non copia né modifica** file del branch Frontend. Le
+modifiche UI Frontend restano di proprietà Frontend/coordinatore e vanno
+riconciliate sul branch Kraken senza regressioni del backend K4 già presente
+qui.
 
 ## Riferimenti verificati
 
@@ -27,15 +30,46 @@ Kraken senza regressioni del backend K4 già presente qui.
 
 - `static_triage` separa stato (`complete|partial|unsupported|error`) e
   giudizio (`indicators_observed|no_indicators_in_declared_checks|inconclusive`);
-  il verdetto non è mai `clean`/`unknown`. Campi: `analysis_status`,
+  il verdetto non è mai `clean`/`safe`/`unknown`. Campi: `analysis_status`,
   `file_type`, `static_triage.verdict`, `verdict_reason`, `confidence`,
   `coverage`, `findings`, `structure`, `unknowns`, `next_step`.
+  Dal 2026-12-26 (`2de4200`) sono additivi: top-level e blocco triage
+  `sha256` (hash dell'intero file anche se l'analisi legge un prefisso
+  bounded), `size`, `engine` (`{name: "kraken-static", version:
+  "k4.1-lexical"}`), `error`; `static_triage.summary` (`checks_run`,
+  `checks_limited`, `checks_skipped`, `findings_count`,
+  `network_literals_count`, `statement`, `not_an_antivirus_verdict`);
+  `static_triage.provenance` (`observed`/`inferred`/`not_run`/`offset_unit`);
+  `network_literal_references` con riga/colonna/offset; findings con
+  `column`/`end_offset`/`provenance`; struttura con `include_references` e
+  colonna/offset; `limits` con `max_source_seconds` e
+  `max_string_literals_scanned`. Un errore motore dà `analysis_status=error`
+  e `verdict=inconclusive` con report strutturato; il job è `failed` ma
+  conserva il report (mostrare l'errore, non “nessun indicatore”).
+  La UI può mostrare i nuovi campi quando disponibili e ignorarli se assenti;
+  nessun file UI è stato modificato qui.
 - `GET /api/v1/ops/analysis-capabilities` espone per `kraken` il blocco
   `coverage` (`complete`, `partial_strings_only`, `unsupported`,
   `source_extensions`, `checks`, `skipped`, `limits`, `judgments`,
-  `verdict_note`) e una descrizione con C/C++ e “mai eseguito né compilato”.
+  `verdict_note`, più `engine`, `statuses` e limiti tempo/literal aggiornati)
+  e una descrizione con C/C++ e “mai eseguito né compilato”.
   I sorgenti C/C++ (`.c/.h/.cpp/.cc/.cxx/.hpp/.hh`) sono `complete` con
   giudizio esplicito; un `.cpp` vuoto è `empty`/`unsupported`/`inconclusive`.
+- Telemetria sensori (`6e46d49`): `GET /api/v1/ops/sensors/telemetry` accetta
+  il bucket chiuso `unknown` (visibile come riga `disabled` con
+  drop/last_error, label Prometheus chiusa `unknown`) e non fa sparire un nodo
+  con profilo disabilitato/vuoto: restituisce il nodo `online`/`stale` con
+  `enabled: []` e sei sensori `disabled` (`reason: "not in profile"`). Una
+  riga non presente in `enabled` ha `status: "disabled"`; un sensore rimosso
+  da un report non vuoto viene eliminato con reset dei gauge. La UI deve
+  mostrare questi stati invece di trattare un nodo senza sensori come
+  assente.
+- Timeline (`6e46d49`): `provenance` include `observed`, `inferred` e
+  `not_observed`; il flag `redacted` per comando è `true` solo per righe
+  legacy mascherate in lettura (i comandi nuovi sono già redatti all'ingest).
+  Redazione estesa a Cookie/Set-Cookie, credenziali in URL e
+  sessionid/csrftoken; `ntlm_hash`/`password` esclusi da Telegram/outbox e
+  solo presenza in timeline.
 - `analysis.html` di questo branch descrive Kraken static con C/C++,
   strings/IOC, manifest ZIP, Sigma candidata e nessuna esecuzione.
 - Native lab: `/lab/templates` e `/lab/status` espongono limiti aggiornati

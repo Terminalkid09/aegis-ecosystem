@@ -446,3 +446,62 @@ Codici verificati: `a2ab8a7` (stato backup/RPO, restore fail-closed, test),
   isolation/cockpit, screen reader, VM/K3b/K4b/CAPE, K8s/HA, SK-14
   (incluso mount status/alert nel compose confezionato), review indipendente,
   workflow CI condiviso e Pillow; Kraken non è dichiarato GA-ready.
+
+### Aggiornamento 2026-12-26 — triage statico C/C++ e pipeline sensori K3
+
+Ambito: commit `2de4200` (`static_triage.py`, `file_analysis.py`) e `6e46d49`
+(`honeypot/runner.py`, `app/api/v1/endpoints/{sensors,ops}.py`,
+`app/core/{redaction,metrics}.py`, `app/schemas/schemas.py`,
+`app/services/attack_service.py`). Nessuna modifica a frontend Aegis/Kraken,
+UI React/JS/TPL, Frontend, Packaging/CI, Compose o workflow release.
+
+- **Triage statico**: il motore resta locale e bounded (2 MiB, 20.000 righe,
+  2 s, 100 finding, 500 literal, 2.000 literal scansionati, 50 struttura,
+  150 riferimenti network). Il lexer lineare gestisce commenti, stringhe con
+  escape/continuazioni, raw string C++ e separatori numerici preservando
+  newline e offset; NUL, UTF-16, UTF-8 non valido e costrutti non chiusi
+  rendono `partial`/`inconclusive` con motivo. Un errore imprevisto diventa
+  report strutturato `status="error"`/`verdict="inconclusive"` e job `failed`
+  con report conservato, mai `no_indicators_in_declared_checks`. SHA-256 è
+  calcolato sull'intero file in streaming anche quando l'analisi legge solo
+  un prefisso. Il modulo non importa processi, filesystem o rete (AST test
+  ammette solo `__future__`, `re`, `bisect`, `typing`, `hashlib`, `time`);
+  non compila, non esegue e non apre connessioni. Restano limiti lessicali
+  dichiarati (niente preprocessore/semantica/format parser) e nessuna prova
+  browser/UI in questo passaggio.
+- **Pipeline sensori**: il bucket telemetria chiuso `unknown` viene accettato,
+  persistito e reso visibile (riga `disabled`, drop/last_error, label
+  Prometheus chiusa `unknown`) invece di far rifiutare l'intero snapshot con
+  422; un profilo disabilitato/vuoto mantiene il nodo visibile con sei righe
+  `disabled`; i sensori rimossi da un report non vuoto vengono eliminati e i
+  gauge azzerati. `_enrolled_heartbeat` scarta config non JSON/versione non
+  intera senza loggare la chiave e senza fermare il loop telemetria. La
+  redazione comandi copre anche Cookie/Set-Cookie, credenziali userinfo in
+  URL e `sessionid`/`session_id`/`csrf`/`csrftoken`; `password` e `ntlm_hash`
+  non sono inviati a Telegram né serializzati nell'outbox e la timeline
+  espone solo presenze e provenienza `observed`/`inferred`/`not_observed`.
+  Restano: redazione lessicale best-effort (encoding/header non standard
+  possono sfuggire), timestamp per-comando = ora di inserimento riga, nessun
+  ricaricamento a caldo del profilo, nessun nuovo test live RDP/browser/guest;
+  high-interaction/guest isolation/K3b restano **BLOCKED** su host KVM
+  dedicato. I test fixture/socket locali non sostituiscono i gate install/
+  join/E2E/SSO/screen reader, che restano non PASS.
+- **Pillow/supply chain (riverifica audit attuale)**: `python -m pip_audit -r
+  requirements.txt --progress-spinner off` → exit 1, 1 finding `pillow 13.0.0`
+  CVE-2026-137940, `Fix Versions` vuoto; `pip index versions pillow` →
+  LATEST 13.0.0; PyPI 13.1.0 JSON → HTTP 404; `pip check` → nessun requisito
+  rotto. Finding **FAIL/aperto**, nessuna soppressione e nessuna versione
+  fixed inventata; serve `pillow>=13.1.0` pubblicata/installabile o
+  accettazione formale del rischio.
+- **Evidenza locale**: `SKIP_PIP_AUDIT=1 PYTHON_BIN=... bash
+  services/kraken/scripts/ci_check.sh` → exit 0: compileall, JS syntax,
+  secret scan 185 file 0 finding, unit 378 passed/2 skipped (353.35 s),
+  integration 55 passed (12.92 s), compose config, SBOM CycloneDX 1.5/33
+  componenti; test mirati `test_static_cpp.py` (21), `test_file_analysis.py`,
+  `test_analysis_engines.py`, `test_sensor_pipeline_k3.py` (6),
+  `test_k3_residuals.py`, `test_sensor_telemetry_k3.py` → 64 passed;
+  `pip_audit` come sopra exit 1. Restano aperti/bloccati: Pillow, clean
+  install/upgrade/uninstall/join, E2E suite/SSO browser/failure isolation/
+  cockpit, screen reader reale, VM/K3b/K4b/CAPE/cyber-range guest, K8s/HA,
+  SK-14 packaging, review indipendente e workflow CI condiviso. Kraken non è
+  dichiarato GA-ready.

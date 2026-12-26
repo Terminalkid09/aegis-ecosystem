@@ -255,19 +255,28 @@ authoritative during analysis; Redis token-blacklist errors fail closed
 ## Sensor telemetry (K3)
 
 The honeypot runner reports listener state/reason, connection counts, ingest
-success/drops, peak ingest POST latency and last error per sensor to
-`POST /api/v1/sensors/telemetry` (internal API key) every
-`SENSOR_HEARTBEAT_INTERVAL_S` (default 30). Telemetry is stored in
+success/drops (including malformed-ingest 422 drops), peak ingest POST latency
+and last error per sensor to `POST /api/v1/sensors/telemetry` (internal API
+key) every `SENSOR_HEARTBEAT_INTERVAL_S` (default 30). Telemetry is stored in
 `sensor_telemetry` (migration `0009`) and exposed read-only to `ops:read` at
 `GET /api/v1/ops/sensors/telemetry`, with nodes marked `online` or `stale`
 (`SENSOR_TELEMETRY_STALE_S`, default 90) and sensors missing from the profile
-listed as `disabled`. Prometheus gauges: `kraken_sensor_listener_up`,
+listed as `disabled`. A disabled/empty profile keeps the node visible with
+six disabled rows; the bounded `unknown` telemetry bucket is persisted and
+visible instead of rejecting the whole snapshot; removed sensors reset their
+Prometheus gauges. Timeline items carry observed/inferred/not_observed
+provenance, and command redaction covers Cookie/URL credentials and session
+tokens; password and NTLM material never reach Telegram or the outbox.
+Prometheus gauges: `kraken_sensor_listener_up`,
 `kraken_sensor_events_ingested`, `kraken_sensor_events_dropped`,
 `kraken_sensor_ingest_latency_seconds`,
 `kraken_sensor_last_event_timestamp_seconds`,
-`kraken_sensor_telemetry_last_report_timestamp_seconds`. See
-`docs/KRAKEN_SENSOR_TELEMETRY.md` for measured fields, tests and open K3 items
-(high-interaction timeline, secret redaction).
+`kraken_sensor_telemetry_last_report_timestamp_seconds`. Static triage for
+C/C++ uses a bounded linear lexer, explicit time/byte/line limits, offset
+provenance, full-sample SHA-256 and structured `error` reports. See
+`docs/KRAKEN_SENSOR_TELEMETRY.md` and `docs/KRAKEN_STATIC_TRIAGE.md` for
+measured fields, tests and open K3/K4 items (high-interaction/guest isolation
+remain BLOCKED; redaction remains best-effort).
 
 ## 5.0 operational scripts and evidence
 
