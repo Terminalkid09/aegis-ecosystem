@@ -158,6 +158,30 @@ def test_domain_verdict_never_clean_when_vt_down_or_stale():
     assert stale["label"] == "unknown" and stale["freshness"]["stale"] is True
 
 
+@pytest.mark.asyncio
+async def test_domain_without_provider_key_and_dns_failure_stays_unknown(monkeypatch):
+    async def no_key(db, name):
+        return ""
+
+    def dns_failure(host):
+        raise OSError("dns unavailable in offline test")
+
+    monkeypatch.setattr(osint_service, "_provider_key", no_key)
+    monkeypatch.setattr("socket.gethostbyname", dns_failure)
+
+    data = await osint_service.fetch_domain_info("evil.example")
+    assert data["sources"]["dns"]["error"] == "resolve_failed"
+    assert data["sources"]["virustotal"] == {"error": "api_key_not_configured"}
+    assert data["provider_status"] == {
+        "dns": "resolve_failed",
+        "virustotal": "api_key_not_configured",
+    }
+    verdict = sentinelx.evaluate_domain_report("evil.example", data)
+    assert verdict["label"] == "unknown"
+    assert verdict["degraded"] is True
+    assert verdict["coverage"]["complete"] is False
+
+
 class _Resp:
     def __init__(self, status_code=200, data=None):
         self.status_code = status_code
