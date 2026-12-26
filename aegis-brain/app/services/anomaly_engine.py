@@ -57,6 +57,15 @@ class AnomalyEngine:
             members = await rc.zrange(key, 0, -1)
             # member format is "value:uuid"; ignore malformed/non-finite rows.
             return _parse_members(members)
+        except redis.ResponseError as e:
+            # A wrong Redis type on our own history key poisons it forever:
+            # delete only that key and start a fresh baseline.
+            logger.warning("Corrupt anomaly history key %s (%s); resetting", key, e)
+            try:
+                await rc.delete(key)
+            except Exception:
+                pass
+            return []
         except Exception as e:
             logger.warning(f"Failed to load anomaly history: {e}")
             return []
@@ -69,12 +78,20 @@ class AnomalyEngine:
             return
         rc = await self._get_redis()
         key = f"anomaly:{agent_id}:{metric_name}"
+        member = f"{numeric}:{uuid.uuid4().hex}"
         try:
             # Use timestamp as score for correct chronological ordering and trimming
-            member = f"{numeric}:{uuid.uuid4().hex}"
             await rc.zadd(key, {member: timestamp})
             # Trim to window_size (remove lowest scores/oldest timestamps)
             await rc.zremrangebyrank(key, 0, -self.window_size - 1)
+        except redis.ResponseError as e:
+            logger.warning("Corrupt anomaly history key %s (%s); resetting", key, e)
+            try:
+                await rc.delete(key)
+                await rc.zadd(key, {member: timestamp})
+                await rc.zremrangebyrank(key, 0, -self.window_size - 1)
+            except Exception as retry_exc:
+                logger.warning("Failed to reset anomaly history key %s: %s", key, retry_exc)
         except Exception as e:
             logger.warning(f"Failed to save anomaly value: {e}")
 

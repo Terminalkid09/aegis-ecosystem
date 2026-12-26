@@ -41,6 +41,30 @@ class ResolveRequest(BaseModel):
     resolved: bool = True
 
 
+def _safe_alert_evidence(alert: Alert) -> Optional[Dict[str, Any]]:
+    """Return stored evidence only when it is an object.
+
+    Legacy rows or corrupted JSON may contain a list/string. Returning None
+    keeps list/detail/resolve responses valid and logged instead of a 500.
+    """
+    evidence = alert.evidence
+    if evidence is None or isinstance(evidence, dict):
+        return evidence
+    logger.warning(
+        "Ignoring malformed evidence on alert %s (%s)", alert.id, type(evidence).__name__,
+    )
+    return None
+
+
+def _alert_model_data(alert: Alert) -> Dict[str, Any]:
+    data = {
+        column.name: getattr(alert, column.name)
+        for column in Alert.__table__.columns
+    }
+    data["evidence"] = _safe_alert_evidence(alert)
+    return data
+
+
 class DispositionRequest(BaseModel):
     disposition: str = Field(..., min_length=1, max_length=32)
     reason: str = Field(..., min_length=1, max_length=2000)
@@ -87,7 +111,7 @@ async def get_alerts(
         hosts = {str(r[0]): r[1] for r in rows}
     dispositions = await alert_lifecycle.latest_dispositions(db, [a.id for a in alerts])
     return [
-        AlertResponse.model_validate(a, from_attributes=True).model_copy(
+        AlertResponse.model_validate(_alert_model_data(a)).model_copy(
             update={
                 "agent_hostname": hosts.get(str(a.agent_id)),
                 "disposition": dispositions.get(a.id),
@@ -152,7 +176,8 @@ async def get_alert_detail(
             "network_flows": tel.network_flows,
         }
     
-    evidence = alert.evidence if isinstance(alert.evidence, dict) else {}
+    safe_evidence = _safe_alert_evidence(alert)
+    evidence = safe_evidence if isinstance(safe_evidence, dict) else {}
     rules = evidence.get("rules") if isinstance(evidence.get("rules"), list) else []
     first_rule = rules[0] if rules and isinstance(rules[0], dict) else {}
     disposition = await alert_lifecycle.latest_disposition(db, alert.id)
@@ -169,7 +194,7 @@ async def get_alert_detail(
         "process_path": alert.process_path,
         "event_type": alert.event_type,
         "description": alert.description,
-        "evidence": alert.evidence,
+        "evidence": safe_evidence,
         "mitre_tactic_id": alert.mitre_tactic_id,
         "mitre_technique_id": alert.mitre_technique_id,
         "mitre_tactic_name": alert.mitre_tactic_name,
@@ -398,7 +423,7 @@ async def resolve_alert(
     )
     await db.commit()
     await db.refresh(alert)
-    base = ResolveAlertResponse.model_validate(alert, from_attributes=True)
+    base = ResolveAlertResponse.model_validate(_alert_model_data(alert))
     # Campi legacy mantenuti per compatibilita' C1: il resolve non muta piu'
     # detection simili e non dichiara kill che non sono stati verificati.
     return base.model_copy(update={"triage_muted_seconds": 0, "process_killed": False})

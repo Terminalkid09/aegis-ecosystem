@@ -104,6 +104,14 @@ def _parse_count_history(raw_history: list[Any]) -> list[float]:
     return history
 
 
+def _parse_count(raw: Any) -> int | None:
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if value >= 0 else None
+
+
 def derive_login_session(event: Any) -> dict[str, Any]:
     """U1: derive a login session from PROCESS_CREATED telemetry.
 
@@ -227,7 +235,20 @@ class UEBAEngine:
         state_key = f"ueba:rate:{proto}:{host_part}:cur"
         hist_key = f"ueba:rate:{proto}:{host_part}:hist"
         events_key = f"ueba:rate:{proto}:{host_part}:events"
-        prev_raw = await rc.hget(state_key, "minute")
+        try:
+            prev_raw = await rc.hget(state_key, "minute")
+        except Exception as exc:
+            # A wrong Redis type on our own rate key is corrupted state, not a
+            # reason to lose this host forever: reset the bucket and continue.
+            logger.warning(
+                "UEBA rate state invalid for %s/%s (%s); resetting",
+                proto, host, type(exc).__name__,
+            )
+            try:
+                await rc.delete(state_key, hist_key, events_key)
+            except Exception:
+                pass
+            prev_raw = None
         if prev_raw is not None:
             try:
                 prev_minute = int(prev_raw)
@@ -244,18 +265,25 @@ class UEBAEngine:
                     )
                     return None
                 if minute > prev_minute:
-                    old_count = int(await rc.hget(state_key, "count") or 0)
-                    gap = minute - prev_minute - 1
-                    if gap > _RATE_MAX_GAP_MINUTES:
-                        # Long silence is missing data, not a zero-traffic run:
-                        # reset the baseline and require a fresh warm-up.
+                    old_count = _parse_count(await rc.hget(state_key, "count"))
+                    if old_count is None:
+                        logger.warning(
+                            "UEBA rate count corrupt for %s/%s; resetting baseline",
+                            proto, host,
+                        )
                         await rc.delete(hist_key, events_key)
                     else:
-                        for _ in range(max(0, gap)):
-                            await rc.lpush(hist_key, 0)
-                        await rc.lpush(hist_key, old_count)
-                        await rc.ltrim(hist_key, 0, _RATE_WINDOW - 1)
-                        await rc.expire(hist_key, 3600)
+                        gap = minute - prev_minute - 1
+                        if gap > _RATE_MAX_GAP_MINUTES:
+                            # Long silence is missing data, not a zero-traffic run:
+                            # reset the baseline and require a fresh warm-up.
+                            await rc.delete(hist_key, events_key)
+                        else:
+                            for _ in range(max(0, gap)):
+                                await rc.lpush(hist_key, 0)
+                            await rc.lpush(hist_key, old_count)
+                            await rc.ltrim(hist_key, 0, _RATE_WINDOW - 1)
+                            await rc.expire(hist_key, 3600)
                     await rc.hset(state_key, mapping={"minute": str(minute), "count": "0"})
             else:
                 await rc.delete(hist_key, events_key)
@@ -265,8 +293,21 @@ class UEBAEngine:
             # idle period. Old buckets are not a valid baseline anymore.
             await rc.delete(hist_key, events_key)
             await rc.hset(state_key, mapping={"minute": str(minute), "count": "0"})
-        await rc.hincrby(state_key, "count", 1)
-        await rc.expire(state_key, 3600)
+        try:
+            current = _parse_count(await rc.hincrby(state_key, "count", 1))
+            if current is None:
+                raise ValueError("non-numeric rate count")
+        except Exception as exc:
+            # Corrupt count field (or a concurrent wrong-type key): reset the
+            # owned bucket and count this event from a fresh baseline.
+            logger.warning(
+                "UEBA rate count state invalid for %s/%s (%s); resetting",
+                proto, host, type(exc).__name__,
+            )
+            await rc.delete(state_key, hist_key, events_key)
+            await rc.hset(state_key, mapping={"minute": str(minute), "count": "1"})
+            await rc.expire(state_key, 3600)
+            current = 1
         source_ref = str(getattr(event, "event_id", None) or f"{host}:{ts.isoformat()}")
         try:
             await rc.lpush(events_key, source_ref)
@@ -274,7 +315,6 @@ class UEBAEngine:
             await rc.expire(events_key, 3600)
         except Exception:
             pass
-        current = int(await rc.hget(state_key, "count") or 0)
         raw_history = await rc.lrange(hist_key, 0, -1)
         history = _parse_count_history(raw_history)
         if len(history) < self.min_samples:

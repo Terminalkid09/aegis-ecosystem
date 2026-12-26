@@ -300,6 +300,28 @@ async def test_rate_history_ignores_malformed_values():
     assert rate[0]["baseline"]["samples"] == 3
 
 
+async def test_rate_corrupt_count_resets_bucket_without_alert():
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=3, threshold=3.5, cooldown_s=600)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    for m in range(3):
+        await engine.analyze_event(_flow(base + timedelta(minutes=m), dns="example.com"))
+    state_key = next(k for k, h in rc.hashes.items() if "minute" in h)
+    rc.hashes[state_key]["count"] = "corrupt"
+    # Same-minute event repairs the owned bucket and starts a fresh baseline.
+    assert await engine.analyze_event(
+        _flow(base + timedelta(minutes=2, seconds=30), dns="example.com")
+    ) == []
+    assert int(rc.hashes[state_key]["count"]) == 1
+
+    # A corrupt previous count across a short gap must not invent an anomaly.
+    rc.hashes[state_key]["count"] = "corrupt"
+    assert await engine.analyze_event(
+        _flow(base + timedelta(minutes=3, seconds=10), dns="example.com")
+    ) == []
+    assert int(rc.hashes[state_key]["count"]) == 1
+
+
 async def test_dns_flow_proto_without_qname_uses_dns_rate_bucket():
     rc = FakeRedis()
     engine = UEBAEngine(client=rc, min_samples=3, threshold=3.5, cooldown_s=600)
