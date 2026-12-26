@@ -2,6 +2,8 @@ package flow
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -180,4 +182,96 @@ func TestETWNetworkDataMergesWithoutCountersOrClose(t *testing.T) {
 	if !strings.Contains(text, `"flow_sensor":"etw"`) || !strings.Contains(text, `"pid":200`) {
 		t.Fatalf("ETW event lacks sensor/pid: %s", text)
 	}
+	if strings.Contains(text, `"owner_process"`) {
+		t.Fatalf("ETW event invented an owner process name: %s", text)
+	}
+}
+
+// TestConsumeETWNetworkDataStreamSkipsMalformedAndMergesSendRecv checks
+// the flow-owned consumer: one flow per tuple across many send/receive
+// lines, malformed and non-tuple lines rejected and counted, and no
+// close or counters emitted.
+func TestConsumeETWNetworkDataStreamSkipsMalformedAndMergesSendRecv(t *testing.T) {
+	t0 := time.Unix(1700000000, 0)
+	stream := strings.Join([]string{
+		`{"event_type":"NETWORK_DATA","etw_id":42,"pid":200,"saddr":"10.0.0.5","sport":5353,"daddr":"10.0.0.10","dport":53,"size":54}`,
+		`{bad json`,
+		`{"event_type":"CONNECTION_ESTABLISHED","pid":200,"remote":"10.0.0.10:53"}`,
+		`{"event_type":"NETWORK_DATA","etw_id":43,"pid":200,"saddr":"10.0.0.10","sport":53,"daddr":"10.0.0.5","dport":5353,"size":120}`,
+		``,
+		`{"event_type":"NETWORK_DATA","etw_id":42,"pid":200,"saddr":"10.0.0.5","sport":5353,"daddr":"10.0.0.10","dport":53,"size":54}`,
+		`{"event_type":"NETWORK_DATA","etw_id":43,"pid":200,"saddr":"10.0.0.10","sport":53,"daddr":"10.0.0.5","dport":5353,"size":120}`,
+	}, "\n")
+	var emitted []Record
+	tb := NewTable(10, func(r Record) { emitted = append(emitted, r) })
+	tb.SetLocalIPs([]string{"10.0.0.5"})
+	stats, err := ConsumeETWNetworkDataStream(strings.NewReader(stream), tb, func() time.Time { return t0 })
+	if err != nil {
+		t.Fatalf("consume stream: %v", err)
+	}
+	if stats.Lines != 7 || stats.Mapped != 4 || stats.Rejected != 3 {
+		t.Fatalf("stream stats = %+v, want lines=7 mapped=4 rejected=3", stats)
+	}
+	if tb.Stats().Active != 1 || len(emitted) != 0 {
+		t.Fatalf("event-per-line instead of one flow: active=%d emitted=%d", tb.Stats().Active, len(emitted))
+	}
+	tb.Tick(t0.Add(61 * time.Second))
+	if len(emitted) != 1 {
+		t.Fatalf("idle expiry emitted %d records, want 1", len(emitted))
+	}
+	if emitted[0].State != StateExpired || emitted[0].Bytes != 0 || emitted[0].Packets != 0 {
+		t.Fatalf("ETW expiry invented state or counters: %+v", emitted[0])
+	}
+}
+
+// TestConsumeETWNetworkDataStreamReaderEndConditions covers a helper
+// that dies mid-line or whose pipe fails (process terminated), and a
+// short TCP socket that never sees a close event: it expires honestly
+// on the TCP timeout without a fabricated close.
+func TestConsumeETWNetworkDataStreamReaderEndConditions(t *testing.T) {
+	t0 := time.Unix(1700000000, 0)
+	var emitted []Record
+	tb := NewTable(10, func(r Record) { emitted = append(emitted, r) })
+	tb.SetLocalIPs([]string{"10.0.0.5"})
+	shortTCP := `{"event_type":"NETWORK_DATA","etw_id":10,"pid":300,"saddr":"10.0.0.5","sport":50000,"daddr":"203.0.113.5","dport":443,"size":100}` + "\n"
+	broken := &failAfterReader{data: []byte(shortTCP), err: errors.New("pipe closed")}
+	stats, err := ConsumeETWNetworkDataStream(broken, tb, func() time.Time { return t0 })
+	if err == nil || !strings.Contains(err.Error(), "pipe closed") {
+		t.Fatalf("reader error not propagated: %v", err)
+	}
+	if stats.Mapped != 1 || stats.Rejected != 0 {
+		t.Fatalf("stats before reader error = %+v, want mapped=1 rejected=0", stats)
+	}
+	tb.Tick(t0.Add(61 * time.Second))
+	if len(emitted) != 0 || tb.Stats().Active != 1 {
+		t.Fatalf("short TCP flow expired before TCP timeout: emitted=%d active=%d", len(emitted), tb.Stats().Active)
+	}
+	tb.Tick(t0.Add(301 * time.Second))
+	if len(emitted) != 1 || emitted[0].State != StateExpired || emitted[0].Bytes != 0 || emitted[0].Packets != 0 {
+		t.Fatalf("short TCP flow did not expire honestly: %+v", emitted)
+	}
+	ev := emitted[0].ToEvent("a1", "winhost", "windows", "2.0.0", t0)
+	raw, _ := json.Marshal(ev)
+	if strings.Contains(string(raw), `"owner_process"`) || strings.Contains(string(raw), `"flow_bytes"`) {
+		t.Fatalf("short TCP expiry carries unobserved fields: %s", raw)
+	}
+}
+
+type failAfterReader struct {
+	data []byte
+	err  error
+	done bool
+}
+
+func (r *failAfterReader) Read(p []byte) (int, error) {
+	if len(r.data) > 0 {
+		n := copy(p, r.data)
+		r.data = r.data[n:]
+		return n, nil
+	}
+	if !r.done {
+		r.done = true
+		return 0, r.err
+	}
+	return 0, io.EOF
 }

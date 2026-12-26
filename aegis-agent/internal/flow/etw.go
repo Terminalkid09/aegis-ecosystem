@@ -1,9 +1,13 @@
 package flow
 
 import (
+	"bufio"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net"
 	"strings"
+	"time"
 )
 
 // Microsoft-Windows-Kernel-Network data event IDs. The schema below was
@@ -75,6 +79,12 @@ func ParseETWNetworkDataLine(line string) (Record, bool) {
 // direction and owner PID. Loopback is unknown. The event stream gives
 // no process name, close state or counters, so those fields stay empty
 // (unknown), never zeroed as observed data.
+//
+// The manifest message calls size "%2 bytes transmitted/received", so
+// it is a per-event reported size, not a demonstrated flow total:
+// retransmission, offload and loopback duplication semantics need a
+// live check. Size is decoded for a future binding and deliberately
+// left out of flow_bytes/flow_packets.
 func MapETWNetworkData(ev ETWNetworkData) (Record, bool) {
 	if ev.EventType != ETWEventNetworkData || ev.Size < 0 {
 		return Record{}, false
@@ -129,6 +139,48 @@ func MapETWNetworkData(ev ETWNetworkData) (Record, bool) {
 		return Record{}, false
 	}
 	return rec, true
+}
+
+// ETWStreamStats counts what a helper stream consumer saw. Rejected
+// lines are malformed, incomplete, unsupported or non-NETWORK_DATA
+// lines; they are skipped and counted, never repaired.
+type ETWStreamStats struct {
+	Lines    int64
+	Mapped   int64
+	Rejected int64
+}
+
+// ConsumeETWNetworkDataStream reads NETWORK_DATA JSONL lines from r and
+// folds mapped records into table until EOF or a reader error. It is a
+// flow-owned consumer for the wiring owner to call once an elevated
+// helper emits the proposed stream; it does not start a helper, request
+// elevation, resolve process names or claim a live source. A closed
+// pipe or killed helper ends the stream with EOF or the pipe error;
+// the caller owns lifecycle, health status and drop accounting.
+func ConsumeETWNetworkDataStream(r io.Reader, table *Table, now func() time.Time) (ETWStreamStats, error) {
+	if r == nil || table == nil {
+		return ETWStreamStats{}, fmt.Errorf("etw stream: nil reader or table")
+	}
+	if now == nil {
+		now = time.Now
+	}
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 64*1024), 1<<20)
+	var stats ETWStreamStats
+	for scanner.Scan() {
+		stats.Lines++
+		rec, ok := ParseETWNetworkDataLine(scanner.Text())
+		if !ok {
+			stats.Rejected++
+			continue
+		}
+		table.Observe(rec, now())
+		stats.Mapped++
+	}
+	if err := scanner.Err(); err != nil {
+		return stats, err
+	}
+	return stats, nil
 }
 
 // etwIP validates and canonicalizes one endpoint. The family must match
