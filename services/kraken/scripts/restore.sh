@@ -80,6 +80,9 @@ DB_PASSWORD="${DB_PASSWORD:-${POSTGRES_PASSWORD:-}}"
 : "${DB_PASSWORD:?DB_PASSWORD or POSTGRES_PASSWORD must be set}"
 RESTORE_DB_CONTAINER="${RESTORE_DB_CONTAINER:-}"
 RESTORE_APP_DIR="${RESTORE_APP_DIR:-/app}"
+OBJECT_STORE_BACKEND="${OBJECT_STORE_BACKEND:-local}"
+PYTHON_BIN="${PYTHON_BIN:-python3}"
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 GPG_DECRYPT=(gpg --batch --yes --quiet --pinentry-mode loopback --decrypt \
     --passphrase-file "$BACKUP_PASSPHRASE_FILE")
 
@@ -117,12 +120,35 @@ gunzip -c "$TMP_SQL" | run_psql
 
 for archive in "${FILE_ARCHIVES[@]}"; do
     name=$(basename "$archive")
-    echo "Restoring files from $name into $RESTORE_APP_DIR..."
     TMP_TAR="$TMP_DIR/$name"
     TMP_TAR="${TMP_TAR%.gpg}"
     "${GPG_DECRYPT[@]}" --output "$TMP_TAR" "$archive"
-    mkdir -p "$RESTORE_APP_DIR"
-    tar xzf "$TMP_TAR" -C "$(to_tar_path "$RESTORE_APP_DIR")"
+    case "$name" in
+        kraken_s3_*.tar.gz.gpg)
+            echo "Restoring S3 objects from $name..."
+            if [ "$OBJECT_STORE_BACKEND" != "s3" ]; then
+                echo "Error: S3 backup supplied but OBJECT_STORE_BACKEND is '$OBJECT_STORE_BACKEND' (expected s3)." >&2
+                exit 1
+            fi
+            if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
+                echo "Error: $PYTHON_BIN is required to restore S3 objects." >&2
+                exit 1
+            fi
+            if [ ! -f "$SCRIPT_DIR/object_store_backup.py" ]; then
+                echo "Error: object_store_backup.py is missing next to restore.sh" >&2
+                exit 1
+            fi
+            S3_IMPORT_DIR="$TMP_DIR/s3-import"
+            mkdir -p "$S3_IMPORT_DIR"
+            tar xzf "$TMP_TAR" -C "$(to_tar_path "$S3_IMPORT_DIR")"
+            "$PYTHON_BIN" "$SCRIPT_DIR/object_store_backup.py" import --input "$S3_IMPORT_DIR"
+            ;;
+        *)
+            echo "Restoring files from $name into $RESTORE_APP_DIR..."
+            mkdir -p "$RESTORE_APP_DIR"
+            tar xzf "$TMP_TAR" -C "$(to_tar_path "$RESTORE_APP_DIR")"
+            ;;
+    esac
 done
 
 echo "=== Restore complete ==="

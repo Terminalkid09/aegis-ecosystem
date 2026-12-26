@@ -268,7 +268,8 @@ dedicated network/volume/loopback ports, cleanup verified) or local gates:
 - `scripts/k3_rdp_live_probe.py` — RDP live reale: xrdp ricostruito dal
   Dockerfile, client FreeRDP3 effimero, API/DB isolati, password assenti;
 - `scripts/k6_backup_restore_drill.py` — drill backup GPG (DB + config +
-  storage) e restore con verifica conteggi/oggetti/config/health;
+  storage + oggetti S3 su MinIO isolato) e restore con verifica
+  conteggi/oggetti/config/health/oggetto S3;
 - `scripts/benchmark_kraken.py` — benchmark Kraken-on con sensori SSH/HTTP
   reali, job di analisi C++ e workload tier T0/T1 (5.000 eventi/s è target
   Aegis, non Kraken);
@@ -278,8 +279,12 @@ dedicated network/volume/loopback ports, cleanup verified) or local gates:
 - `scripts/ci_check.sh`, `scripts/secret_scan.py`, `scripts/generate_sbom.py`
   — gate locali, secret scan e SBOM CycloneDX;
 - `scripts/backup.sh` / `scripts/restore.sh` — backup cifrato AES256 con
-  supporto `BACKUP_DB_CONTAINER`/`RESTORE_DB_CONTAINER` e restore anche di
-  configurazione e storage esterno (`--files`).
+  supporto `BACKUP_DB_CONTAINER`/`RESTORE_DB_CONTAINER`, backup/restore di
+  configurazione e storage esterno (`--files`) e, con
+  `OBJECT_STORE_BACKEND=s3`, esportazione/import verificata degli oggetti
+  sotto `OBJECT_STORE_S3_PREFIX` tramite `scripts/object_store_backup.py`
+  (manifest con checksum, bucket/prefisso verificati; `Dockerfile.backup`
+  include `python3`, `py3-boto3` e l'helper).
 
 Documenti: `docs/KRAKEN_REAL_INTEGRATION.md`, `docs/KRAKEN_BENCHMARK.md`,
 `docs/KRAKEN_BACKUP_RESTORE.md`, `docs/KRAKEN_RUNBOOK.md`,

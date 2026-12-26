@@ -98,11 +98,43 @@ Evidenza (exit 0):
   `own_running` vuoto, `clean=true`, `shared_stack` 24→24 (`unchanged=true`).
   L'immagine `elestio/minio:latest` è stata rimossa dopo il probe.
 
-## 2. K6 backup/restore drill cifrato su PostgreSQL reale
+## 2. K6 backup/restore drill cifrato su PostgreSQL e MinIO reali
 
 Comando: `python scripts/k6_backup_restore_drill.py`.
+Prerequisito: `docker pull elestio/minio:latest` (stessa immagine/digest della
+sezione 1b).
 
-Evidenza (exit 0):
+Evidenza del run 2026-12-26 (exit 0):
+
+- risorse: rete `kraken-k6drill-13ed8f4a-net`, container
+  `kraken-k6drill-13ed8f4a-pg` (PostgreSQL 16) e `kraken-k6drill-13ed8f4a-minio`
+  (porta host 50729, `elestio/minio:latest` digest
+  `sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd`);
+- fixture: DB con 2 `analysis_jobs` (file locale + oggetto S3), file
+  config/storage, oggetto S3 `kraken-samples/k6-s3-job/dddd...` da 27 byte nel
+  bucket `kraken-samples`;
+- backup `scripts/backup.sh` con GPG AES256: 14,991 s; quattro archivi cifrati:
+  DB 4.298 byte, config 396 byte, storage locale 269 byte, S3 566 byte
+  (`kraken_s3_<ts>.tar.gz.gpg`), più `.sha256`; nessun marker in chiaro (SQL,
+  contenuti malware/oggetto locale/oggetto S3, passphrase, `SECRET_KEY`,
+  password MinIO) nei `.gpg`; checksum verificati;
+- distruzione: righe DB cancellate, file locali rimossi, oggetto S3 eliminato
+  e bucket verificato vuoto; `scripts/restore.sh --yes` con `--files` per
+  configurazione, storage e archivio S3: 10,091 s;
+- verifica post-restore: conteggi identici (`users=1`, `attack_events=1`,
+  `attack_commands=1`, `analysis_jobs=2`), schema `0009`, health query ok,
+  comando `id`, SHA-256 malware/oggetto locale/config ok; oggetto S3
+  ripristinato (27 byte, SHA-256 uguale, `HeadObject` 27, 1 solo oggetto nel
+  prefisso) e riga `analysis_jobs` con `storage_path` S3 ripristinata;
+- RTO misurato dal drill: 10,091 s (disposable locale). RPO: non misurato,
+  dipende dalla schedulazione dell'operatore;
+- pulizia: `leftovers` vuoto, `own_running` vuoto, `clean=true`, stack
+  condiviso 24→24 (`unchanged=true`);
+- verifica immagine backup: `docker build -f Dockerfile.backup` ok, container
+  effimero con `python3 -c "import boto3"` → 1.28.12 e helper eseguibile;
+  immagine di prova rimossa.
+
+Evidenza storica del drill locale 2026-12-25 (solo PostgreSQL, exit 0):
 
 - container isolato `kraken-k6drill-7503eaa8-pg` (`postgres:16-alpine`),
   rete `kraken-k6drill-7503eaa8-net`;

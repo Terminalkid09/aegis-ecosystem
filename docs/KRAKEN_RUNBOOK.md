@@ -47,8 +47,9 @@ a prove di esaurimento oltre T1.
 
 ## Upgrade e rollback applicativo
 
-1. Prima dell'upgrade: backup cifrato (DB + config + storage) e verifica
-   checksum; conserva l'immagine precedente taggata come rollback.
+1. Prima dell'upgrade: backup cifrato (DB + config + storage + oggetti S3
+   se `OBJECT_STORE_BACKEND=s3`) e verifica checksum; conserva l'immagine
+   precedente taggata come rollback.
 2. Applica le migrazioni con `alembic upgrade head` (in container o host con
    `DATABASE_URL` impostato). Le migrazioni 0001–0009 sono reversibili su
    SQLite (test) e Postgres reale (prova K2: 0009→0008→0009).
@@ -62,9 +63,13 @@ a prove di esaurimento oltre T1.
 ## Restore da backup
 
 Usa `scripts/restore.sh --yes [--files ...] <db.sql.gz.gpg>` in finestra di
-manutenzione (droppa lo schema `public`). Verifica dopo: conteggi tabelle,
-`schema_version`, `/api/v1/health`, oggetti campioni e config. RPO dipende
-dalla frequenza di backup scelta; RTO del drill minimo: ~6 s.
+manutenzione (droppa lo schema `public`). Per ripristinare anche gli oggetti
+S3, includi `--files kraken_s3_<ts>.tar.gz.gpg` ed esporta
+`OBJECT_STORE_BACKEND=s3` con le stesse variabili `OBJECT_STORE_S3_*` del
+backup: bucket e prefisso devono coincidere con il manifest. Verifica dopo:
+conteggi tabelle, `schema_version`, `/api/v1/health`, oggetti campioni, oggetti
+S3 e config. RPO dipende dalla frequenza di backup scelta; RTO del drill
+minimo: 10,091 s con S3/MinIO (2026-12-26; esclusi dataset grandi).
 
 ## Rotazione credenziali
 
