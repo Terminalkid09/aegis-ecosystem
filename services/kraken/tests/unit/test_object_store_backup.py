@@ -242,3 +242,15 @@ def test_key_within_prefix_rules():
     assert not osb.key_within_prefix("/kraken-samples/a", prefix)
     assert not osb.key_within_prefix("kraken-samples/a\\b", prefix)
     assert not osb.key_within_prefix("", prefix)
+
+
+def test_unexpected_client_error_does_not_print_credentials(capsys):
+    def failing_factory(config):
+        raise RuntimeError(f"client failed with {SECRET} and {config['access_key']}")
+
+    code = osb.main(["export", "--output", "unused"], env=_env(), client_factory=failing_factory)
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "RuntimeError" in captured.err
+    assert SECRET not in captured.out and SECRET not in captured.err
+    assert "kraken_minio" not in captured.out and "kraken_minio" not in captured.err

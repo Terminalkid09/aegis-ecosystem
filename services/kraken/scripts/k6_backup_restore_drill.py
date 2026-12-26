@@ -277,6 +277,10 @@ async def _main() -> dict:
         restore_seconds = round(time.perf_counter() - started, 3)
         if restore_proc.returncode != 0:
             raise RuntimeError(f"restore.sh failed: {restore_proc.stdout}\n{restore_proc.stderr}")
+        for label, proc in (("backup", backup_out), ("restore", restore_proc)):
+            log_blob = f"{proc.stdout}\n{proc.stderr}"
+            assert passphrase not in log_blob, f"passphrase printed in {label} logs"
+            assert minio_password not in log_blob, f"S3 secret printed in {label} logs"
 
         conn = await asyncpg.connect(
             user="kraken", password="kraken_it_pass", host="127.0.0.1",
@@ -370,6 +374,7 @@ async def _main() -> dict:
             "rpo_seconds": None,
             "rpo_note": "RPO depends on the operator backup schedule; no scheduler is bundled, so RPO is declared, not measured.",
             "backup_stdout_tail": [line for line in backup_out.stdout.splitlines() if line.strip()][-5:],
+            "secrets_in_logs": False,
         })
     finally:
         env_res.cleanup()
