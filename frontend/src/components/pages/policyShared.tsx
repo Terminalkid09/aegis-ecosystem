@@ -508,7 +508,7 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
                     <span className="block text-muted-foreground">{flowValue(flow.flow_sensor)} · {flowValue(flow.direction)}</span>
                   </td>
                   <td className="p-3 font-mono">
-                    {flowValue(flow.src_ip)}:{flow.src_port ?? '*'} → {flowValue(flow.dst_ip)}:{flow.dst_port ?? '*'}
+                    {flowValue(flow.src_ip)}:{typeof flow.src_port === 'number' ? flow.src_port : 'unknown'} → {flowValue(flow.dst_ip)}:{typeof flow.dst_port === 'number' ? flow.dst_port : 'unknown'}
                     <span className="block mt-1 space-x-1">
                       {loopback && <span className="badge severity-badge-low">loopback</span>}
                       {zero && <span className="badge severity-badge-low">zero traffic</span>}

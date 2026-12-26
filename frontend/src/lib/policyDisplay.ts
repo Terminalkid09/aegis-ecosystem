@@ -14,8 +14,18 @@ export function isLoopbackIp(ip?: string | null): boolean {
   return value === '::1' || value.startsWith('127.')
 }
 
+/**
+ * True only when both counters are present and numeric and both are zero.
+ * A missing/null counter is unknown (e.g. no conntrack accounting or the
+ * Windows owner table), never zero, so it must not match the zero-traffic
+ * badge or the zero-only filter.
+ */
 export function isZeroTraffic(flow: FlowRecord): boolean {
-  return (flow.flow_bytes ?? 0) === 0 && (flow.flow_packets ?? 0) === 0
+  const bytes = flow.flow_bytes
+  const packets = flow.flow_packets
+  const bytesZero = typeof bytes === 'number' && Number.isFinite(bytes) && bytes === 0
+  const packetsZero = typeof packets === 'number' && Number.isFinite(packets) && packets === 0
+  return bytesZero && packetsZero
 }
 
 export function formatFlowBytes(bytes?: number | null): string {

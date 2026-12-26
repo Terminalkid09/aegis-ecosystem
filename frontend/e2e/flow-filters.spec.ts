@@ -38,6 +38,11 @@ test.describe('firewall flow filters', () => {
       { id: 1, agent_id: 'web-01', agent_hostname: 'web-01', flow_id: 'f-1', timestamp: now, src_ip: '127.0.0.1', src_port: 51000, dst_ip: '127.0.0.1', dst_port: 8080, flow_proto: 'tcp', direction: 'inbound', flow_state: 'closed', flow_bytes: 0, flow_packets: 0, owner_process: 'healthcheck', dns_qname: null, flow_sensor: 'conntrack', flow_truncated: false },
       // Ordinary outbound traffic with a DNS name.
       { id: 2, agent_id: 'web-01', agent_hostname: 'web-01', flow_id: 'f-2', timestamp: now, src_ip: '10.0.0.5', src_port: 51244, dst_ip: '203.0.113.10', dst_port: 443, flow_proto: 'tcp', direction: 'outbound', flow_state: 'established', flow_bytes: 4096, flow_packets: 12, owner_process: 'curl', dns_qname: 'ads.example', flow_sensor: 'conntrack', flow_truncated: false },
+      // Same flow_id, later update: the UI must not discard either record.
+      { id: 4, agent_id: 'web-01', agent_hostname: 'web-01', flow_id: 'f-2', timestamp: new Date(new Date(now).getTime() + 5000).toISOString(), src_ip: '10.0.0.5', src_port: 51244, dst_ip: '203.0.113.10', dst_port: 443, flow_proto: 'tcp', direction: 'outbound', flow_state: 'closed', flow_bytes: 8192, flow_packets: 20, owner_process: 'curl', dns_qname: null, flow_sensor: 'conntrack', flow_truncated: false },
+      // Windows owner-table flow: counters and ports unknown, direction
+      // unknown. Unknown must stay readable, never zero traffic.
+      { id: 5, agent_id: 'win-01', agent_hostname: 'win-01', flow_id: 'f-5', timestamp: now, src_ip: '10.0.0.7', src_port: null, dst_ip: '198.51.100.20', dst_port: null, flow_proto: 'tcp', direction: 'unknown', flow_state: 'established', flow_bytes: null, flow_packets: null, owner_process: 'svchost.exe', dns_qname: null, flow_sensor: 'proc', flow_truncated: false },
       // UDP with missing process/state: unknown must stay readable.
       { id: 3, agent_id: 'web-01', agent_hostname: 'web-01', flow_id: 'f-3', timestamp: now, src_ip: '10.0.0.5', src_port: 5353, dst_ip: '198.51.100.53', dst_port: 53, flow_proto: 'udp', direction: 'outbound', flow_state: null, flow_bytes: 512, flow_packets: 4, owner_process: null, dns_qname: null, flow_sensor: 'conntrack', flow_truncated: false },
     ];
@@ -65,10 +70,18 @@ test.describe('firewall flow filters', () => {
     await expect(page.getByRole('heading', { name: /Firewall Policy/ })).toBeVisible({ timeout: 15000 });
 
     const flowTable = page.getByTestId('policy-flows-table');
-    await expect(flowTable.locator('tbody tr')).toHaveCount(3);
+    // Null counters stay unknown: no zero-traffic badge, no invented
+    // wildcard port; both f-2 updates stay visible; direction unknown
+    // is not forced into inbound/outbound.
+    await expect(flowTable.locator('tbody tr')).toHaveCount(5);
     await expect(flowTable).toContainText('loopback');
     await expect(flowTable).toContainText('zero traffic');
     await expect(flowTable).toContainText('unknown');
+    await expect(flowTable).toContainText('4.0 KB');
+    await expect(flowTable).toContainText('8.0 KB');
+    await expect(flowTable.locator('tbody tr')).toHaveCount(5);
+    const zeroBadges = await flowTable.getByText('zero traffic').count();
+    expect(zeroBadges).toBe(1);
     await expect(page.getByText('observation, not a verdict')).toBeVisible();
 
     // Protocol filter: UDP leaves the loopback TCP row out.
@@ -83,18 +96,27 @@ test.describe('firewall flow filters', () => {
     await expect(flowTable.locator('tbody tr')).toHaveCount(1);
     await expect(flowTable).toContainText('healthcheck');
 
-    // Zero-traffic-only narrows the same way.
+    // Zero-traffic-only narrows to flows with both counters numeric zero;
+    // the null-counter Windows flow must not match.
     await page.getByLabel('Show loopback flows only').uncheck();
     await page.getByLabel('Show zero-traffic flows only').check();
     await expect(flowTable.locator('tbody tr')).toHaveCount(1);
     await expect(flowTable).toContainText('healthcheck');
+    // Direction filter keeps unknown selectable and exact.
+    await page.getByLabel('Show zero-traffic flows only').uncheck();
+    await page.getByLabel('Filter by direction').selectOption('unknown');
+    await expect(flowTable.locator('tbody tr')).toHaveCount(1);
+    await expect(flowTable).toContainText('svchost.exe');
+    await expect(flowTable).not.toContainText('healthcheck');
+    await page.getByLabel('Filter by direction').selectOption('');
+    await page.getByLabel('Show zero-traffic flows only').check();
 
     // A combination matching nothing is explicit and recoverable.
     await page.getByLabel('Filter by protocol').selectOption('udp');
     await expect(flowTable).toHaveCount(0);
     await expect(page.getByText(/No flows match the current filters/)).toBeVisible();
-    await page.getByRole('button', { name: /Clear filters to see all 3 records/ }).click();
-    await expect(flowTable.locator('tbody tr')).toHaveCount(3);
+    await page.getByRole('button', { name: /Clear filters to see all 5 records/ }).click();
+    await expect(flowTable.locator('tbody tr')).toHaveCount(5);
 
     // Rule filters: state narrows the rules table, clear restores it.
     const ruleTable = page.getByTestId('policy-rules-table');
