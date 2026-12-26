@@ -65,12 +65,18 @@ func ParseFrame(frame []byte) (Record, uint8, bool) {
 		rec.SrcPort = int(binary.BigEndian.Uint16(body[0:2]))
 		rec.DstPort = int(binary.BigEndian.Uint16(body[2:4]))
 		flags = body[13]
+		rec.SynSeen = flags&FlagSYN != 0
 		if flags&FlagSYN != 0 && flags&FlagACK == 0 {
 			rec.State = StateNew
 		} else {
 			rec.State = StateEstablished
 		}
-		if flags&(FlagFIN|FlagRST) != 0 {
+		// A FIN is half-closed: the table closes only after both
+		// directions saw FIN (or any RST / a source close event).
+		if flags&FlagFIN != 0 {
+			rec.FinSeen = true
+		}
+		if flags&FlagRST != 0 {
 			rec.CloseSeen = true
 		}
 	case 17: // UDP

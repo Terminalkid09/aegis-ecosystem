@@ -19,3 +19,6 @@ func (a *Agent) pollFlowsOnce(now time.Time) {
 	}
 	a.flowTable.ObserveSnapshot(records, now, 5*time.Second)
 }
+
+// pollResolverLog: no managed resolver log is read on Windows.
+func (a *Agent) pollResolverLog(now time.Time) {}
