@@ -374,3 +374,75 @@ packaging SK-14, review indipendente, workflow CI condiviso.
   SK-14, review indipendente/workflow CI condiviso, Pillow; Kraken non è
   dichiarato GA-ready. Configurazione e acceptance criteria per la futura
   integrazione sono in `docs/KRAKEN_CI_RELEASE.md` §Integrazione futura.
+
+### Aggiornamento 2026-12-26 — backup status/RPO osservabile, failure-mode restore, lockout VM
+
+Codici verificati: `a2ab8a7` (stato backup/RPO, restore fail-closed, test),
+`91feab6` (drill K6 esteso), `f99df51` (regressione KVM-ready/lockout).
+
+- **Superficie API**: `GET /api/v1/ops/backup-status` è read-only, richiede
+  `ops:read` (401 senza auth, 403 senza permesso) e non espone operazioni di
+  backup/restore né path arbitrari. La risposta contiene stato, motivo
+  d'allarme, età/target RPO, copertura, nomi archivi, SHA-256, timestamp,
+  stage/codice errore redatto; nessun segreto, stack trace o contenuto di
+  archivio. File stato mancante o JSON non valido produce `never_run` o
+  `invalid` con `alert=true`, mai `ok`; il parser non esegue comandi né
+  valuta contenuto come codice.
+- **Stato backup**: `backup_status.py` scrive il JSON con rename atomico e
+  permessi `0600`; `record-success` valida archivi, dimensione, sidecar e
+  copertura prima di scrivere; `record-failure` conserva `last_success` e
+  registra solo stage/codice errore. `backup.sh` usa staging sotto
+  `BACKUP_DIR` e `on_exit` pulisce lo staging; un archivio/checksum mancante o
+  manomesso è `invalid` (exit 4/`alert=true`), non un successo parziale.
+  `check --verify-content` ricalcola gli SHA-256; il default verifica
+  sidecar/dimensione. I test iniettano stringhe segrete in passphrase,
+  password DB/S3 e verificano assenza in stato/log (`secrets_in_logs=false`).
+- **Rischio residuo stato/alert**: il file contiene metadati operativi
+  (nomi archivi/hash/timestamp) non segreti ma utili a fingerprint; va
+  protetto da mount/permessi (handoff Packaging in
+  `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`). CLI/API sono un segnale
+  d'allarme, non un trasporto di notifica: non c'è email/pager configurato.
+  L'RPO produttivo nel tempo resta da misurare in esercizio; il drill
+  verifica stato, età, checksum e copertura, non l'RPO storico.
+- **Restore fail-closed**: `restore.sh` verifica checksum, decrittografia e
+  contenuto di tutti gli archivi (incluso `object_store_backup.py validate`
+  per manifest/oggetti S3, senza client S3) prima di modificare DB, file o
+  bucket. Il DB viene ripristinato con `psql -v ON_ERROR_STOP=1
+  --single-transaction`; un errore SQL annulla la transazione e preserva righe
+  e schema. File e S3 vengono applicati dopo il DB; l'import S3 ricontrolla
+  manifest/bucket/prefisso/checksum e carica solo dopo la validazione. Il
+  sidecar portabile con hash errato fallisce chiuso; il fallback legacy resta
+  limitato ai sidecar con path assoluto. Il drill su stack B ha verificato
+  checksum manomesso, DB non disponibile, SQL parziale con rollback, S3 non
+  disponibile + retry, `secrets_in_logs=false`, cleanup pulito. **Limiti**:
+  DB/file/S3 non sono atomici tra loro; volumi grandi, interruzione durante
+  upload S3, versioning/object lock e host fisico separato/Windows pulito non
+  sono provati. L'operatore deve risolvere la causa e rieseguire il restore
+  con gli stessi archivi; il DB torna allo stato del backup, non a metà dump.
+- **Lab/VM**: la regressione `f99df51` simula host Linux KVM-ready con RAM e
+  disco sufficienti e verifica che `managed_vm_profiles` resti `not
+  available` (`runtime_implemented=false`, motivo esplicito, fallback `none`)
+  e che `POST /ops/analysis-jobs` con `kraken,detonation` risponda 400 `not
+  configured` senza ricadere nel native lab. Non è stata eseguita alcuna VM,
+  guest, CAPE o prova di escape: il gate guest isolation/high-interaction
+  resta **BLOCKED**; acceptance negative operative in
+  `docs/KRAKEN_VM_RUNTIME.md`.
+- **Pillow/supply chain**: riverifica finale invariata — `pip_audit -r
+  requirements.txt` exit 1 con `pillow 13.0.0` CVE-2026-137940 /
+  GHSA-rr9w-vmjp-9cg9, `Fix Versions` vuoto, `pip index versions pillow`
+  LATEST 13.0.0, PyPI 13.1.0 HTTP 404; `pip check` nessun requisito rotto;
+  import locale `PIL`/`PIL.Image` 13.0.0 con `PIL.ImageMath` non caricato.
+  Finding **FAIL/aperto**, nessuna soppressione; serve `pillow>=13.1.0`
+  pubblicata installabile o accettazione formale del rischio.
+- **Evidenza locale**: `SKIP_PIP_AUDIT=1 ci_check.sh` exit 0 sul codice
+  `a2ab8a7`/`91feab6`/`f99df51`: unit 363 passed/2 skipped (361,87 s),
+  integration 55 passed (13,37 s), secret scan 184 file 0 finding, compose
+  config, SBOM 33 componenti; test mirati backup status/scripts/object
+  store/analysis verdi; K6 reale exit 0 (`kraken-k6drill-672ead88-*` →
+  `kraken-k6drill-55468945-*`): backup 25,195 s, restore 13,756 s, 4 archivi
+  DB 4.305 B/config 394 B/storage 271 B/S3 564 B, stato ok/alert false,
+  failure-mode tutti come sopra, cleanup pulito, stack 20→20, MinIO rimosso.
+  Restano aperti/bloccati: clean install/join, E2E suite/SSO/failure
+  isolation/cockpit, screen reader, VM/K3b/K4b/CAPE, K8s/HA, SK-14
+  (incluso mount status/alert nel compose confezionato), review indipendente,
+  workflow CI condiviso e Pillow; Kraken non è dichiarato GA-ready.

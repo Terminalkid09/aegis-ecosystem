@@ -139,13 +139,23 @@ sandbox. The dashboard displays `warning` from `/lab/status`.
 ## High-interaction / VM gate: BLOCKED
 
 Native lab TTL, connection caps and loopback-only binds are **not** guest
-isolation. The VM-backed high-interaction profile stays `not available`
-(`runtime_implemented=false`) on this host. Closing that gate requires a
-dedicated Linux/KVM host, a clean guest image with license/media where
-applicable, and disposable negative proof of host/LAN/Internet/filesystem/
-process isolation, egress deny, CPU/RAM/storage limits and snapshot reset. See
-`docs/KRAKEN_VM_RUNTIME.md` for the requirement and evidence matrix. No
-container-based substitute is claimed to satisfy the guest boundary.
+isolation. `guest_isolation=false` means the high-interaction profile is not
+supported without a proven isolated VM: the VM-backed high-interaction
+profile stays `not available` (`runtime_implemented=false`) on this host.
+Closing that gate requires a dedicated Linux/KVM host, a clean guest image
+with license/media where applicable, and disposable negative proof of
+host/LAN/Internet/filesystem/process isolation, egress deny, CPU/RAM/storage
+limits and snapshot reset. See `docs/KRAKEN_VM_RUNTIME.md` for the
+requirement, the implementable inventory and the negative acceptance matrix.
+No container-based substitute is claimed to satisfy the guest boundary.
+
+**Regressioni 2026-12-26 (`f99df51`)**: `test_kvm_ready_host_still_blocks_managed_vm_profiles_without_runtime`
+simula un host Linux con `/dev/kvm`, RAM e disco sufficienti e verifica che
+`GET /ops/analysis-capabilities` esponga comunque `managed_vm_profiles`
+`not available` (`runtime_implemented=false`, motivo esplicito, nessun
+fallback) e che `POST /ops/analysis-jobs` con engine `kraken,detonation`
+rifiuti con 400 `not configured` senza cadere nel lab in-process. Il test
+non esegue VM né prova isolamento: il gate resta **BLOCKED**.
 
 ## API (prefix `/api/v1`)
 
@@ -181,6 +191,15 @@ container-based substitute is claimed to satisfy the guest boundary.
   `ISOLATION` equality and the strengthened warning are asserted on
   `/lab/start` and on `/lab/status` while running (all isolation/resource
   flags false, `shared_host_loopback=true`).
+- Boundary/VM lockout: `test_analysis_engines.py` (11 test) include
+  `test_kvm_ready_host_still_blocks_managed_vm_profiles_without_runtime`
+  (host KVM-ready simulato: profili gestiti ancora `not available`, nessun
+  fallback al native lab, upload detonation rifiutato 400) e il lockout con
+  detonation esterna `http`/`cape`; `test_vm_preflight_k3b.py` (6 test) copre
+  preflight Windows/Linux senza KVM/RAM insufficiente/KVM simulato/read-only.
+  Inventario e acceptance negative per il futuro host sono in
+  `docs/KRAKEN_VM_RUNTIME.md`; nessuna prova su VM/guest reale è stata
+eseguita.
 - Raw output in `docs/benchmarks/5.0/kraken-lab.md` (historical live UI/bench
   run).
 - Live UI: Kraken dashboard panel (`#native-lab-panel`) driven through the

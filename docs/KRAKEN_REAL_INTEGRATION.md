@@ -125,7 +125,48 @@ Comando: `python scripts/k6_backup_restore_drill.py`.
 Prerequisito: `docker pull elestio/minio:latest` (stessa immagine/digest della
 sezione 1b).
 
-Evidenza del run cross-host 2026-12-26 sui codici `c44e0d7` + `981f021` (exit 0):
+Evidenza del run cross-host esteso 2026-12-26 sui codici `a2ab8a7` + `91feab6`
+(exit 0, stato/RPO + failure-mode):
+
+- risorse: **stack sorgente A** rete `kraken-k6drill-672ead88-net`,
+  `kraken-k6drill-672ead88-pg` (porta host 43723),
+  `kraken-k6drill-672ead88-minio` (porta host 43724); **stack destinazione
+  B** rete `kraken-k6drill-55468945-net`, `kraken-k6drill-55468945-pg` (porta
+  host 43758), `kraken-k6drill-55468945-minio` (porta host 43760); credenziali
+  DB e MinIO differenti; bucket destinazione verificato vuoto prima del
+  restore;
+- backup: 25,195 s; quattro archivi cifrati DB 4.305 byte, config 394 byte,
+  storage locale 271 byte, S3 564 byte, più sidecar `.sha256` con solo il
+  basename; nessun marker in chiaro e `secrets_in_logs=false`; stato/RPO
+  verificato con `backup_status.py check --verify-content` → `state=ok`,
+  `alert=false`, `rpo_target_seconds=86400`, `rpo_exceeded=false`,
+  `checksums_verified=true`, copertura DB/config/storage/S3
+  (`storage_local.mode=archive_and_in_config`, `s3.mode=included`);
+- trasferimento e distruzione: 4 `.gpg` + 4 `.sha256` copiati in
+  `transferred-backups`, passphrase a parte in file `0400`; stack A distrutto
+  prima del restore con `leftovers` vuoto; restore su B: 13,756 s, conteggi
+  identici 1/1/1/2, schema 0009, health, `id`, SHA-256 malware/oggetto/config,
+  oggetto S3 27 B con stessa chiave/SHA/HeadObject e riga DB;
+- failure-mode reali su stack B (prima dello stato finale): checksum mismatch
+  → exit 1 con righe/schema preservati; container DB mancante → exit 1 con
+  righe/schema preservati; SQL invalido con tabella parziale → exit 1,
+  tabella assente e rollback `--single-transaction` con righe/schema
+  preservati; S3 endpoint errato → exit 1, 0 oggetti caricati, poi retry con
+  endpoint corretto → exit 0 e oggetto S3 corretto con riga/schema
+  preservati; `secrets_in_logs=false` in tutti i casi;
+- RTO misurato: 13,756 s (secondo stack isolato, dataset minimo). RPO:
+  `rpo_target_seconds=86400`, `rpo_definition.measured=false`,
+  `rpo_definition.observable_backup_status=true`, `rpo_seconds=null`: età e
+  stato osservabili ma RPO produttivo nel tempo non misurato, nessun
+  trasporto email/pager;
+- pulizia: `leftovers` vuoto, `own_running` vuoto, `clean=true`, stack
+  condiviso 20→20 (`unchanged=true`), directory temporanee rimosse, immagine
+  MinIO rimossa dopo il run;
+- limite: secondo stack sullo stesso demone Docker, non un host fisico
+  separato; DB/file/S3 non atomici tra loro; volumi grandi, versioning/
+  object lock e interruzione a metà upload S3 non provati.
+
+Evidenza storica del run cross-host 2026-12-26 sui codici `c44e0d7` + `981f021` (exit 0):
 
 - risorse: **stack sorgente A** rete `kraken-k6drill-79deccdf-net`,
   `kraken-k6drill-79deccdf-pg` (porta host 55549),
@@ -329,10 +370,11 @@ ubuntu:24.04`, rete per costruire le immagini effimere RDP/client.
 - Immagini usate: `postgres:16-alpine`, `redis:7-alpine` e `ubuntu:24.04`
   (base delle immagini effimere RDP/client), più `elestio/minio:latest`
   (scaricata per le prove S3 e K6 del 2026-12-26). `elestio/minio:latest` è
-  stata rimossa dopo il run cross-host K6 del 2026-12-26 (verificato: nessuna
-  immagine MinIO residua) e anche dopo i run precedenti; l'immagine di prova
-  `kraken-backup-smoke:test` (build `Dockerfile.backup`) è stata rimossa subito
-  dopo il controllo `python3 -c "import boto3"` (1.28.12) e helper eseguibile;
+  stata rimossa dopo il run cross-host K6 esteso del 2026-12-26 (verificato:
+  nessuna immagine MinIO residua) e anche dopo i run precedenti; l'immagine di
+  prova `kraken-backup-smoke:test` (build `Dockerfile.backup`) è stata rimossa
+  subito dopo il controllo `python3 -c "import boto3"` (1.28.12), helper
+  `object_store_backup.py` e `backup_status.py` eseguibili;
   `ubuntu:24.04` è stata rimossa a fine rerun audit; le immagini temporanee di build/prova
   (`kraken-rdp-fixed:probe`, `kraken-rdpit-<token>-rdp`,
   `kraken-rdpit-<token>-client`) sono rimosse dagli script e verificate con

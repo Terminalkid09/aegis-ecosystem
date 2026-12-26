@@ -1,8 +1,9 @@
 # Kraken 5.0 — backup, restore e drill (K6)
 
 Data prova: 2026-12-26 (drill cross-host con due stack isolati:
-`kraken-k6drill-79deccdf-*` sorgente → `kraken-k6drill-1d942531-*`
-destinazione). Script: `services/kraken/scripts/backup.sh`,
+`kraken-k6drill-672ead88-*` sorgente → `kraken-k6drill-55468945-*`
+destinazione, con stato/RPO osservabile e failure-mode restore). Script:
+`services/kraken/scripts/backup.sh`, `scripts/backup_status.py`,
 `services/kraken/scripts/restore.sh`,
 `services/kraken/scripts/object_store_backup.py`, harness
 `services/kraken/scripts/k6_backup_restore_drill.py`.
@@ -49,6 +50,25 @@ La passphrase sta in un file separato (`BACKUP_PASSPHRASE_FILE`, permessi
 stampata nei log. La retention dei backup è `BACKUP_RETENTION_DAYS`
 (default 30) per `.gpg` e `.sha256` (inclusi `kraken_s3_*.gpg`).
 
+Ogni run scrive prima gli archivi in una directory di staging
+`${BACKUP_DIR}/.stage.<timestamp>.<pid>` sotto `BACKUP_DIR`: verifica i
+checksum lì, poi pubblica archivi e sidecar nella directory finale. Un run
+interrotto o fallito non lascia archivi parziali visibili e lo staging viene
+rimosso all'uscita. Dopo la pubblicazione, `backup_status.py record-success`
+verifica esistenza, dimensione, sidecar e copertura di DB/config/storage/S3 e
+scrive atomicamente lo stato (`0600`); `on_exit` di `backup.sh` registra
+invece `record-failure` conservando l'ultimo successo valido. Storage locale
+configurato ma mancante è un errore esplicito (`storage_path_missing`), non
+una copertura silenziosamente ridotta.
+
+`backup.sh` supporta retry configurabili: `BACKUP_RETRY_ATTEMPTS` (default 1,
+numero di tentativi totali) e `BACKUP_RETRY_DELAY_SECONDS` (default 10). Ogni
+tentativo riesegue lo script in un processo pulito e incrementa `attempt`; se
+tutti falliscono lo stato resta `failed` con `consecutive_failures` e l'ultimo
+successo precedente resta in `last_success`. Gli errori registrati sono
+codici/stage redatti: nessuna password, passphrase o chiave S3 finisce nello
+stato o nei log.
+
 Variabili S3 lette dall'helper (le stesse dell'app):
 `OBJECT_STORE_BACKEND=s3`, `OBJECT_STORE_S3_BUCKET`,
 `OBJECT_STORE_S3_PREFIX` (default `kraken-samples`, prefisso vuoto rifiutato),
@@ -74,16 +94,27 @@ di accettazione in `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`.
 - `RESTORE_DB_CONTAINER=<container>`: esegue `psql` dentro il container per
   drop schema, restore e verifica.
 - `restore.sh [--yes] [--files <archive.tar.gz.gpg>]... <backup.sql.gz.gpg>`:
-  verifica il sidecar `.sha256` dalla directory dell'archivio (basename
-  portabile, fallback legacy), decifra, droppa e ricrea lo schema `public`,
-  ripristina il dump con `psql -v ON_ERROR_STOP=1`, poi estrae gli archivi
-  file in `RESTORE_APP_DIR`. Un archivio con nome `kraken_s3_*.tar.gz.gpg`
-  viene invece estratto in una directory temporanea e importato in S3 con
-  `object_store_backup.py`; richiede `OBJECT_STORE_BACKEND=s3` e le stesse
-  variabili `OBJECT_STORE_S3_*` usate dal backup (bucket e prefisso devono
-  coincidere con il manifest, altrimenti l'import fallisce senza caricare
-  nulla). `--yes` o `RESTORE_YES=1` saltano la conferma interattiva (per
-  drill/automazione).
+  esegue un pre-stage fail-closed **prima** di toccare DB o file:
+  verifica i sidecar `.sha256` dalla directory dell'archivio (basename
+  portabile, fallback legacy solo per sidecar legacy), decifra ogni archivio
+  in una directory temporanea e valida l'integrità; per gli archivi
+  `kraken_s3_*.tar.gz.gpg` esegue `object_store_backup.py validate`
+  (manifest, chiavi, dimensione e SHA-256 degli oggetti) senza creare client
+  S3 né contattare il bucket. Se un archivio è corrotto, incompleto o con
+  manifest incoerente, il restore termina prima di qualsiasi modifica.
+  Solo dopo il pre-stage droppa e ricrea lo schema `public` e ripristina il
+  dump con `psql -v ON_ERROR_STOP=1 --single-transaction` (un errore SQL
+  annulla l'intera transazione e lo schema/righe precedenti restano
+  leggibili). Poi copia gli archivi file staged in `RESTORE_APP_DIR` e per
+  ultimo importa in S3 con `object_store_backup.py` gli oggetti validati;
+  l'import richiede `OBJECT_STORE_BACKEND=s3` e le stesse variabili
+  `OBJECT_STORE_S3_*` del backup (bucket/prefisso verificati contro il
+  manifest, upload dopo la verifica di tutti gli oggetti). `--yes` o
+  `RESTORE_YES=1` saltano la conferma interattiva (per drill/automazione).
+  Se il restore è interrotto tra DB, file e S3, lo stato non è atomico tra le
+  tre risorse: correggere la causa e rieseguire `restore.sh` con gli stessi
+  archivi (operazione ripetibile; l'import S3 ricarica oggetti con gli stessi
+  checksum).
 - Trasferimento su un altro host: copiare nella stessa directory di
   destinazione tutti i `.gpg` e i rispettivi `.gpg.sha256`; trasferire la
   passphrase separatamente (secret manager o canale sicuro, mai nello stesso
@@ -98,47 +129,75 @@ di accettazione in `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`.
 
 ## Esito del drill reale
 
-### Run cross-host 2026-12-26 (codici `c44e0d7` + `981f021`)
+### Run cross-host 2026-12-26 con status/RPO e failure-mode (codici `a2ab8a7` + `91feab6`)
 
-Eseguito con PostgreSQL 16 e MinIO (`elestio/minio:latest`) in **due stack
-Docker isolati separati** sullo stesso demone Docker: è una prova di restore
-su un secondo stack usa-e-getta, non su un secondo host fisico. Dettaglio in
-`docs/KRAKEN_REAL_INTEGRATION.md`.
+Eseguito con PostgreSQL 16 e MinIO (`elestio/minio:latest`, digest
+`sha256:25348a...`) in **due stack Docker isolati separati** sullo stesso
+demone Docker: è una prova di restore su un secondo stack usa-e-getta, non su
+un secondo host fisico. Dettaglio in `docs/KRAKEN_REAL_INTEGRATION.md`.
 
-- sorgente A: rete `kraken-k6drill-79deccdf-net`, Postgres 16
-  `kraken-k6drill-79deccdf-pg` (porta host 55549), MinIO
-  `kraken-k6drill-79deccdf-minio` (porta host 55550);
-- destinazione B: rete `kraken-k6drill-1d942531-net`, Postgres 16
-  `kraken-k6drill-1d942531-pg` (porta host 55888), MinIO
-  `kraken-k6drill-1d942531-minio` (porta host 55891), con password DB e
-  credenziali MinIO diverse da A; bucket destinazione verificato vuoto prima
-  del restore;
-- backup `backup.sh`: 16,635 s; quattro archivi cifrati DB 4.303 byte, config
-  393 byte, storage locale 270 byte, S3 564 byte (manifest + 1 oggetto da 27
-  byte); sidecar `.sha256` con solo il basename dell'archivio (verificato),
-  checksum ok; nessun marker in chiaro (SQL, contenuti, oggetto S3,
-  passphrase, `SECRET_KEY`, password DB/MinIO); passphrase e password assenti
-  da stdout/stderr di `backup.sh` e `restore.sh` (`secrets_in_logs=false`);
+- sorgente A: rete `kraken-k6drill-672ead88-net`, Postgres 16
+  `kraken-k6drill-672ead88-pg` (porta host 43723), MinIO
+  `kraken-k6drill-672ead88-minio` (porta host 43724);
+- destinazione B: rete `kraken-k6drill-55468945-net`, Postgres 16
+  `kraken-k6drill-55468945-pg` (porta host 43758), MinIO
+  `kraken-k6drill-55468945-minio` (porta host 43760), con credenziali DB e
+  MinIO diverse da A; bucket destinazione verificato vuoto prima del restore;
+- backup `backup.sh`: 25,195 s; quattro archivi cifrati DB 4.305 byte, config
+  394 byte, storage locale 271 byte, S3 564 byte (manifest + 1 oggetto da 27
+  byte); sidecar `.sha256` con solo il basename dell'archivio, checksum ok;
+  nessun marker in chiaro (SQL, contenuti, oggetto S3, passphrase,
+  `SECRET_KEY`, password DB/MinIO); passphrase e password assenti da
+  stdout/stderr di `backup.sh` e `restore.sh` (`secrets_in_logs=false`);
+- stato/RPO: `backup_status.json` verificato con
+  `backup_status.py check --verify-content` → `state=ok`, `alert=false`,
+  `rpo_target_seconds=86400`, `rpo_exceeded=false`, `checksums_verified=true`,
+  copertura DB/config/storage/S3 (`storage_local.mode=archive_and_in_config`,
+  `s3.mode=included`), nessun segreto nello stato o nei log; endpoint
+  `GET /api/v1/ops/backup-status` coperto dai test unitari/API (richiede
+  `ops:read`, 401 senza auth, `alert=true` su stato mancante/scaduto/fallito);
 - trasferimento: solo i 4 `.gpg` e i 4 `.sha256` copiati in una directory
   distinta (`transferred-backups`); passphrase copiata a parte in un file
   `0400` separato; **prima del restore** stack A distrutto (container, volumi,
   network) e directory locali rimosse, con `leftovers` A vuoto;
-- restore su B: 15,293 s; conteggi identici prima/dopo (`users=1`,
+- restore su B: 13,756 s; conteggi identici prima/dopo (`users=1`,
   `attack_events=1`, `attack_commands=1`, `analysis_jobs=2`), schema `0009`,
   health query ok, comando `id`, SHA-256 di malware e oggetto locale, `.env`
-  e report ripristinati;
-- oggetto S3 ripristinato con la stessa chiave
+  e report ripristinati; oggetto S3 ripristinato con la stessa chiave
   `kraken-samples/k6-s3-job/dddd...`, 27 byte, SHA-256 uguale, `HeadObject`
   27 byte, riga `analysis_jobs` S3 e `storage_path` ripristinati; un solo
   oggetto nel prefisso dopo il restore;
+- failure-mode reali su host B (tutti su stack B usa-e-getta, prima dello
+  stato finale ripristinato):
+  - **checksum mismatch**: archivio DB manomesso → `restore.sh` exit 1,
+    righe e schema preservati (`rows_preserved=true`,
+    `schema_version_preserved=true`), nessuna modifica a DB/file;
+  - **container DB mancante**: `RESTORE_DB_CONTAINER` inesistente → exit 1,
+    righe e schema preservati;
+  - **restore interrotto/SQL invalido**: payload SQL con `CREATE TABLE`
+    parziale + errore → exit 1, tabella parziale assente e
+    `--single-transaction` mantiene righe/schema precedenti;
+    `secrets_in_logs=false`;
+  - **S3 non disponibile poi retry**: endpoint MinIO errato al primo restore →
+    exit 1, 0 oggetti S3 caricati, nessuna perdita di righe/schema; secondo
+    restore con endpoint corretto → exit 0, oggetto S3 con SHA-256 corretto e
+    riga/schema preservati; `secrets_in_logs=false`;
 - pulizia: `leftovers` vuoto, `own_running` vuoto, `clean=true`; stack
-  condiviso 20 container prima e 20 dopo (`unchanged=true`); immagine MinIO
-  `sha256:25348a...` rimossa dopo il run e directory temporanee rimosse.
-- RTO misurato: 15,293 s (secondo stack isolato, dataset minimo; non è un
+  condiviso 20 container prima e 20 dopo (`unchanged=true`); directory
+  temporanee rimosse; immagine MinIO rimossa dopo il run completo.
+- RTO misurato: 13,756 s (secondo stack isolato, dataset minimo; non è un
   RTO di produzione con storage grande).
-- RPO: target 86.400 s (24 h) con schedule giornaliero; `rpo_seconds=null` e
-  `measured=false` nel JSON del drill. Il drill misura finestra di backup e
-  RTO, non l'RPO.
+- RPO: target 86.400 s (24 h) con schedule giornaliero; il drill verifica
+  che l'età dell'ultimo backup valido sia osservabile e sotto target
+  (`status.age_seconds`), ma `rpo_seconds=null` e `measured=false` nel JSON:
+  la prova non misura l'RPO produttivo nel tempo.
+
+### Run cross-host precedente 2026-12-26 (codici `c44e0d7` + `981f021`)
+
+Stesso schema A→B minimo: `kraken-k6drill-79deccdf-*` → `kraken-k6drill-1d942531-*`,
+backup 16,635 s / restore 15,293 s, 4 archivi DB 4.303 B/config 393 B/storage
+270 B/S3 564 B, `secrets_in_logs=false`, cleanup pulito e stack 20→20.
+Conservato come storico; superato dal run con status/RPO e failure-mode.
 
 ### Run storici (stack singolo)
 
@@ -150,7 +209,7 @@ su un secondo stack usa-e-getta, non su un secondo host fisico. Dettaglio in
 - drill locale 2026-12-25 (solo PostgreSQL, nessun S3): 8,806 s backup /
   6,32 s restore con `analysis_jobs=1`.
 
-## RPO e schedulazione
+## RPO osservabile, stato e schedulazione
 
 `Dockerfile.backup` include il crontab:
 
@@ -158,26 +217,65 @@ su un secondo stack usa-e-getta, non su un secondo host fisico. Dettaglio in
 0 2 * * * /usr/local/bin/backup.sh >> /var/log/backup.log 2>&1
 ```
 
-Quindi l'immagine del servizio backup **contiene uno scheduler giornaliero
-alle 02:00** (fuso orario del container); la nota precedente "nessuno scheduler
-incluso" era imprecisa e si applica solo all'esecuzione manuale su host senza
-container/scheduler esterno.
+L'immagine del servizio backup contiene quindi uno scheduler giornaliero alle
+02:00 (fuso orario del container). **Il cron configurato non equivale a RPO
+rispettato**: l'RPO si misura dall'età dell'ultimo backup valido e da un
+fallimento rilevato. `backup.sh` ora registra lo stato in
+`BACKUP_STATUS_FILE` (default `${BACKUP_DIR}/kraken_backup_status.json`,
+formato `kraken-backup-status-v1`, permessi `0600`, scritto con rename
+atomico, senza segreti):
+
+- `last_attempt`: timestamp inizio/fine, durata, esito, `attempt`, stage/codice
+  errore redatto;
+- `last_success`: timestamp inizio/fine, durata, lista archivi (`database`,
+  `config`, `storage`, `s3`) con nome, dimensione e SHA-256, copertura
+  (`storage_local` e `s3`: incluso/atteso/non configurato), `checksums_verified`
+  e `rpo` (target default 86400 s, schedule `0 2 * * *`);
+- `consecutive_failures` e `updated_at`.
+
+`backup_status.py check --status-file <file> [--archive-dir <dir>]
+[--verify-content] [--now <iso>]` valuta lo stato e stampa il JSON:
+
+| Exit | `state` | Significato |
+|---|---|---|
+| 0 | `ok` | ultimo backup valido presente, checksum/archivi verificati, età ≤ RPO target, nessun fallimento pendente |
+| 1 | `stale` | età dall'ultimo successo superiore al target RPO (o `alert` per ritardo) |
+| 2 | `never_run` | stato o `last_success` assenti: nessun backup valido registrato |
+| 3 | `failed` | ultimo tentativo fallito (`consecutive_failures > 0`) |
+| 4 | `invalid` | stato JSON non valido, archivio/sidecar mancante, dimensione o SHA-256/checksum errato, target RPO non valido |
+
+Senza `--verify-content` controlla esistenza, dimensione e sidecar/checksum
+dichiarati; con `--verify-content` ricalcola lo SHA-256 del contenuto degli
+archivi. `status_file` mancante o JSON malformato fallisce chiuso (`invalid` o
+`never_run`, non `ok`). L'età è calcolata da `last_success.finished_at`.
+
+Lo stesso valutatore è esposto in sola lettura da
+`GET /api/v1/ops/backup-status` (permesso `ops:read`, 401 senza auth):
+restituisce `state`, `alert`, `alert_reasons`, `rpo_target_seconds`,
+`rpo_exceeded`, `age_seconds`, `last_success`, `last_attempt`,
+`consecutive_failures`, `coverage`, `checksums_verified` e
+`status_file_present`. La risposta è un segnale esplicito di allarme
+(`alert=true` e `state` in `never_run`/`stale`/`failed`/`invalid`), non un
+invio di notifiche: l'integrazione con un consumer di monitoring/pager
+(lettura periodica dell'endpoint o `backup_status.py check` con exit code)
+resta a carico dell'operatore/owner monitoring. L'endpoint legge
+`BACKUP_STATUS_FILE` (default `/backups/kraken_backup_status.json` nel
+container API); nel compose confezionato il mount leggibile del volume/status
+file verso il container API è un handoff all'owner Packaging
+(`docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`), non ancora applicato.
 
 - **Target RPO: ≤ 24 h** con un backup giornaliero riuscito. L'RPO effettivo
-  è l'intervallo dall'ultimo backup valido (fino a 24 h con schedule 02:00)
-  più il tempo di rilevare e riparare un run fallito: senza monitoraggio
-  l'RPO non è garantito.
-- **Alerting non incluso**: `backup.sh` logga in `/var/log/backup.log` ed
-  esce con codice diverso da zero in caso di errore, ma non c'è un alert
-  automatico. L'operatore deve monitorare log/esito del job, presenza e
-  aggiornamento degli archivi/checksum e retention, e programmare restore
-  drill periodici; in deployment con scheduler esterno va mantenuta la stessa
-  frequenza o una più alta se serve un RPO minore.
-- **Non misurato dal drill**: il K6 cross-host espone `rpo_target_seconds:
-  86400`, `rpo_seconds: null`, `rpo_definition.measured: false` e
-  `rpo_definition.schedule`; misura la finestra di backup e il RTO.
-- Host senza container/scheduler: l'operatore deve pianificare `backup.sh`
-  (cron/systemd timer) e monitorarne l'esito.
+  è l'età dall'ultimo backup valido (fino a 24 h con schedule 02:00) più il
+  tempo di rilevare e riparare un run fallito: lo stato e l'allarme
+  osservabili permettono di rilevarlo, ma l'RPO produttivo nel tempo non è
+  misurato dal drill e nessun pager/email è incluso.
+- **Non misurato dal drill**: il K6 espone `rpo_target_seconds: 86400`,
+  `rpo_seconds: null`, `rpo_definition.measured: false`,
+  `rpo_definition.observable_backup_status: true` e
+  `backup_status.state=ok`; misura finestra di backup, stato, età e RTO.
+- Host senza container/scheduler: pianificare `backup.sh` (cron/systemd
+  timer) e configurare un controllo periodico di `backup_status.py check`
+  (exit diverso da 0 = allarme) o dell'endpoint API.
 
 ## Limiti e rischi
 
@@ -190,21 +288,34 @@ container/scheduler esterno.
   dopo la distruzione del primo stack; S3/MinIO è coperto con un oggetto e un
   prefisso dedicati. Non è un RTO/RPO di produzione.
 - RPO/alert: il target ≤24 h dipende dallo scheduler incluso o da uno esterno
-  e dal monitoraggio dei fallimenti; nessun alert automatico è incluso.
+  e dal monitoraggio dei fallimenti; stato JSON, CLI ed endpoint API espongono
+  il segnale di allarme, ma non è configurato alcun trasporto di notifica
+  (email/pager) né un alert automatico esterno. L'RPO produttivo nel tempo
+  resta da misurare in esercizio.
 - La verifica legacy di `restore.sh` controlla il path assoluto registrato nel
   vecchio sidecar: se l'archivio è stato spostato senza rigenerare il sidecar
   e il vecchio path non esiste più, il restore rifiuta il backup (comportamento
   fail-closed).
+- Il ripristino DB usa `psql --single-transaction`: un errore SQL annulla la
+  transazione, ma il restore non è atomico tra DB, file locali e S3 (vedi
+  sopra). Non sono provati volumi grandi, interruzioni a metà upload S3,
+  versioning/object lock né restore su host fisico separato/Windows pulito.
+- Stato e API backup contengono nomi archivi, SHA-256, timestamp, stage/codice
+  errore e copertura, non segreti; lo stato è `0600` sul filesystem del
+  container backup. Se il file viene montato nell'API per l'endpoint, il suo
+  accesso dipende dai permessi del mount (handoff Packaging).
 - Il backup S3 copre solo gli oggetti sotto `OBJECT_STORE_S3_PREFIX`
   (prefisso vuoto rifiutato); versioning, delete marker, object lock e
   lifecycle del bucket restano dell'operatore. Non è un backup incrementale:
   ogni run esporta l'intero prefisso (limite 100.000 oggetti, 1.000 pagine
   di listing).
-- Test unit helper: 10 test (`test_object_store_backup.py`) inclusi export/import con fake S3, manifest/checksum, tamper rifiutato prima dell'upload, path/prefisso/bucket errati, HeadObject, validazione env e un errore inatteso del client che non stampa chiavi/segreti.
+- Test unit: `test_backup_status.py` (15: stato/RPO, archivio mancante/parziale/tamper, exit code CLI, API 401/stale/failed, redazione), `test_backup_scripts.py` (12: staging/status/copertura, fallimento DB/S3, storage mancante, retry e recovery, restore single-transaction, checksum/tar/S3 invalidi prima di DB/file, S3 failure+retry, nessun segreto), `test_object_store_backup.py` (11, incluso `validate` senza client S3), più `test_compose_exposure.py` (4) e test retention/storage esistenti.
 - DB, file locali e S3 non sono ripristinati in modo atomico: se l'import
   S3 fallisce dopo il restore DB, correggere la causa (env/credenziali/rete)
   e rieseguire `restore.sh` con lo stesso archivio; il manifest e i checksum
-  impediscono import parziali da file corrotti.
+  impediscono import parziali da file corrotti. Il pre-stage e la transazione
+  DB evitano modifiche su archivio/SQL invalido, ma non esiste un commit
+  distribuito tra PostgreSQL, filesystem e S3.
 - Il ripristino DB droppa lo schema `public`: richiede finestra di
   manutenzione e stop del traffico API.
 - I file di backup hanno `umask 077`; verificarne i permessi sul filesystem di
@@ -213,6 +324,14 @@ container/scheduler esterno.
 ## Verifica rapida operatore
 
 ```bash
+# Stato/RPO: exit 0 ok, 1 stale, 2 never_run, 3 failed, 4 invalid
+python scripts/backup_status.py check \
+  --status-file /backups/kraken_backup_status.json \
+  --archive-dir /backups --verify-content
+# Endpoint API (richiede token con ops:read)
+# curl -fsS -H "Authorization: Bearer $TOKEN" \
+#   http://127.0.0.1:8000/api/v1/ops/backup-status
+
 # Backup (esempio Linux/Compose, pg_dump locale)
 BACKUP_PASSPHRASE_FILE=/run/secrets/backup_passphrase \
 BACKUP_DIR=/backups APP_DIR=/app DB_HOST=... DB_USER=... DB_PASSWORD=... DB_NAME=... \

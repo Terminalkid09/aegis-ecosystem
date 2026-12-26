@@ -1,7 +1,8 @@
 # Kraken 5.0 — handoff Frontend (`feat/frontend` → `feat/kraken`)
 
-Data: 2026-12-26. Punta Kraken verificata: `b57dca7` (fix contenimento lab
-`4bc30f5`, capabilities profili VM `ab68c66`, backup Compose `b57dca7`;
+Data: 2026-12-26. Punta Kraken verificata: `f99df51` (backup status/RPO e
+restore fail-closed `a2ab8a7`, drill failure-mode `91feab6`, regressione
+lockout VM `f99df51`; precedenti `b57dca7`, `4bc30f5`, `ab68c66`;
 precedenti `31a74f2`/`52698c3` docs-only). Documento di sola riconciliazione:
 questa corsia Kraken **non copia né modifica** file del branch Frontend. Le modifiche UI Frontend
 restano di proprietà Frontend/coordinatore e vanno riconciliate sul branch
@@ -59,6 +60,17 @@ Kraken senza regressioni del backend K4 già presente qui.
   injection). La riconciliazione Frontend deve mantenere questo elemento e non
   sostituirlo con un messaggio generico né riabilitare il sandbox come se il
   profilo VM fosse disponibile.
+- Backup status/RPO: `GET /api/v1/ops/backup-status` (permesso `ops:read`,
+  401 senza auth) restituisce `state` (`ok|stale|never_run|failed|invalid`),
+  `alert`, `alert_reasons`, `rpo_target_seconds`, `rpo_exceeded`,
+  `age_seconds`, `last_success`, `last_attempt`, `consecutive_failures`,
+  `coverage`, `checksums_verified`, `status_file_present`. La UI Frontend
+  può mostrare in Operations un banner/indicatore quando `alert=true` con
+  stato/motivo, età dall'ultimo successo e ultimo errore redatto; non deve
+  trasformare `never_run`/`invalid` in stato verde né inventare backup
+  eseguiti. Il backend non espone segreti (solo nomi archivi, SHA-256,
+  timestamp, stage/codice errore). Handoff separato per il mount dello status
+  file nel compose confezionato in `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`.
 
 ## Riconciliazione richiesta (Frontend/coordinatore)
 
@@ -104,6 +116,11 @@ Kraken senza regressioni del backend K4 già presente qui.
    evidenza Frontend l'esito della suite isolata e del browser smoke sul
    branch riconciliato; non dichiarare chiusi i gate E2E suite/SSO/screen
    reader con questa sola riconciliazione.
+8. **Backup status UI (se in perimetro Frontend)**: aggiungere un test che
+   con `state=stale`/`failed`/`never_run`/`invalid` e `alert=true` mostri
+   testo esplicito e non verde; con `state=ok` mostri età e ultimo successo;
+   nessun segreto; preservare il comportamento in assenza del mount (il
+   backend risponde `never_run`, che va mostrato come allarme e non nascosto).
 
 ## Cosa non è stato fatto qui
 

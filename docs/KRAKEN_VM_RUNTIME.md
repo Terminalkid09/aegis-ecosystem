@@ -59,15 +59,50 @@ viene offerto come sostituto di un profilo VM.
 Test: `tests/unit/test_vm_preflight_k3b.py` (6 test: Windows, Linux senza
 KVM, RAM insufficiente, Linux con KVM+risorse con profili `not available`,
 nessuna creazione di `DATA_DIR`, endpoint 401/contratto),
-`tests/unit/test_analysis_engines.py::test_analysis_capabilities_and_engine_validation`
-(contratto `managed_vm_profiles`, motivo detonation e assenza fallback) e
+`tests/unit/test_analysis_engines.py` (11 test) con
+`test_analysis_capabilities_and_engine_validation` (contratto
+`managed_vm_profiles`, motivo detonation e assenza fallback),
 `test_external_detonation_keeps_managed_vm_profiles_not_available`
 (parametrizzato `http` e `cape`: con detonation esterna configurata l'engine
 è available, ma `managed_vm_profiles` resta `not available` con
 `runtime_implemented=false`, motivo per entrambi i profili, fallback
-`none:...` e preflight `runtime_implemented=false`);
+`none:...` e preflight `runtime_implemented=false`) e
+`test_kvm_ready_host_still_blocks_managed_vm_profiles_without_runtime`
+(`f99df51`: host Linux KVM-ready simulato con RAM/disco sufficienti;
+`/ops/analysis-capabilities` resta `not available` con motivo esplicito e
+fallback `none`, preflight `runtime_implemented=false`; upload con engine
+`kraken,detonation` → 400 `not configured`, nessun ricorso silenzioso al
+native lab);
 `tests/unit/test_ui_k5.py` verifica l'elemento UI e il riferimento JS. Il test
-con KVM simulato verifica solo la logica di preflight, non una VM reale.
+con KVM-ready simulato verifica solo la logica API/preflight, non una VM
+reale.
+
+## Inventario implementabile senza host KVM (chiuso 2026-12-26)
+
+Senza hypervisor/VM/guest disposable sono implementabili e verificati solo i
+controlli di confine lato API/processo; non sostituiscono il gate VM:
+
+- preflight read-only `GET /ops/runtime/vm-preflight` con `available` solo
+  idoneità host, `runtime_implemented=false`, motivi per Windows/Linux senza
+  KVM/RAM insufficiente/KVM simulato;
+- `GET /ops/analysis-capabilities` con `managed_vm_profiles` sempre
+  `not available` finché `runtime_implemented=false`, `fallback: "none: ..."`
+  e motivo esplicito per `high_interaction`/`dynamic_analysis`;
+- rifiuto esplicito dell'engine `detonation` non configurato (400 `not
+  configured`) e lockout dei profili gestiti anche con detonation esterna
+  `http`/`cape` configurata (l'engine esterno non è il profilo VM gestito);
+- native lab dichiara `guest_isolation=false`, `process_isolation=false`,
+  `network_namespace_isolation=false`, `filesystem_isolation=false`,
+  `host_process_access=false`, `shared_host_loopback=true`,
+  `cpu_ram_storage_limits=false` e warning non-sostituto-VM su templates,
+  start e status running; test AST sui primitivi di rete/processo/file;
+- regressione KVM-ready simulata (`f99df51`) e test UI dell'elemento
+  `#analysis-managed-vm`.
+
+Non implementabile senza host/guest: provisioning e snapshot VM, rete guest
+isolata ed egress deny, quote CPU/RAM/storage/PIDs, reset da snapshot,
+prove negative host/LAN/Internet/filesystem/processi ed escape. Nessun
+campione malevolo o test di fuga è stato eseguito sull'host condiviso.
 
 ## Gate high-interaction / isolamento guest: BLOCKED
 
@@ -106,6 +141,54 @@ e prove sotto.
 | Limiti risorse | CPU/RAM/storage/PIDs misurati e limitati; esaurimento controllato senza impatto su API/DB host |
 | Reset e concorrenza | Dopo reset nessun artefatto di sessione precedente; un solo profilo VM attivo (`max_concurrent_vms=1`) e richieste concorrenti rifiutate in modo esplicito |
 | Evidenza | Esecuzione su ambiente disposable approvato, log/exit code e pulizia; nessun campione malevolo o test di escape su host condiviso/non isolato |
+
+### Acceptance negative operative (checklist per il futuro host, NON eseguita)
+
+Ogni voce va eseguita da un operatore su host Linux/KVM dedicato e ambiente
+disposable approvato, con evidenza di comando, output, exit code, timestamp e
+cleanup. Nessuna voce è stata eseguita in questa corsia.
+
+1. **Host/LAN/Internet**: dalla guest, dopo avvio da snapshot pulito, tentare
+   connessioni verso IP host, altro host della LAN, gateway, `8.8.8.8`, un
+   dominio Internet e `169.254.169.254`; tutti devono fallire per timeout o
+   rifiuto. Sul bridge/tap e sul firewall dell'host verificare contatori di
+   pacchetti in uscita dalla guest verso rete esterna = 0. Tentare DNS
+   (porta 53 UDP/TCP) e un resolver interno: deve fallire. Registrare
+   `tcpdump`/log firewall e configurazione della policy deny-by-default.
+2. **Egress e protocolli**: tentare HTTP/HTTPS, ICMP, SMB (445), RDP (3389) e
+   DNS dalla guest verso host/LAN/Internet; tutti bloccati. Verificare che un
+   eventuale proxy/artifact mirror autorizzato sia l'unica destinazione
+   consentita e che non esista regola di forwarding/default route verso la
+   rete host.
+3. **Filesystem host**: verificare che nella guest non siano montati
+   volumi/9p/virtiofs/clipboard-sharing/USB, che non ci siano socket Docker,
+   `/var/run/docker.sock`, devices o cartelle host; tentare accesso a
+   `/proc/1/root`, mount host e path condivisi: deve fallire. Sul guest non
+   devono essere montati segreti host (env, chiavi SSH, passphrase backup).
+4. **Processi host**: dalla guest tentare accesso a processi/servizi
+   dell'host (PID namespace condiviso, `ptrace`, `/proc` host, console
+   hypervisor): nessun accesso; verificare PID namespace separato e assenza
+   di host process access. Un tentativo di escape noto deve restare confinato
+   e essere registrato senza impatto su API/DB host.
+5. **Limiti risorse**: saturare CPU, RAM, disco e PIDs nella guest
+   (benchmark/stress controllato): quote vCPU/RAM/storage/PIDs rispettate,
+   nessun OOM/degrado su API/DB/Redis host; timeout di sessione e watchdog
+   TTL 900 s terminano la sessione e chiudono la rete guest.
+6. **Reset e concorrenza**: creare un marker in guest, terminare/riavviare
+   la sessione da snapshot pulito e verificare che il marker non esista e
+   che listener/processi guest siano nuovi; avviare una seconda VM mentre la
+   prima è attiva e verificare rifiuto esplicito (`max_concurrent_vms=1`) o
+   coda dichiarata, mai due VM non tracciate; dopo cleanup `docker ps`/
+   `virsh list`/dischi/rete/processi non mostrano residui.
+7. **Coerenza API**: su host KVM-ready con runtime ancora assente,
+   `/ops/runtime/vm-preflight` e `/ops/analysis-capabilities` devono restare
+   `runtime_implemented=false`/`not available` con fallback `none`; un upload
+   `detonation` non configurato deve restare 400 e non avviare il native lab.
+8. **Chiusura gate**: solo dopo evidenza completa di 1–7, provisioning e
+   preflight reali, log/exit code, assenza residui e review sicurezza
+   indipendente si potrà aggiornare `runtime_implemented`, UI, matrice claim e
+   security review. Fino ad allora i profili restano `not available` e il
+   gate high-interaction/guest isolation resta **BLOCKED**.
 
 Tutte le prove su guest/escape restano da eseguire: richiedono host KVM/VM
 disposable non disponibile in questa corsia. K4 detonazione dinamica (CAPE

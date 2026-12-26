@@ -83,17 +83,55 @@ distrutto lo stack sorgente A prima del restore su uno stack B separato
 (nuova rete/volumi/porte/credenziali/directory), ma sullo stesso demone
 Docker: non è un host fisico separato né un RTO di produzione.
 
-**RPO**: `Dockerfile.backup` include il cron giornaliero
-`0 2 * * * /usr/local/bin/backup.sh >> /var/log/backup.log 2>&1`, quindi il
-target RPO è ≤24 h con un backup giornaliero riuscito. Senza monitoraggio dei
-fallimenti (log/exit code, assenza o ritardo degli archivi) l'RPO effettivo
-non è garantito; nessun alert automatico è incluso. Il drill non misura
-l'RPO. RTO misurato nel run cross-host 2026-12-26: 15,293 s su secondo stack
-isolato con dataset minimo (run same-stack precedente 11,844 s; esclusi
-dataset grandi). Il compose di sviluppo passa
-`OBJECT_STORE_BACKEND`/`OBJECT_STORE_S3_*` al servizio `kraken_backup`; il
-pacchetto attende la stessa modifica dall'owner Packaging/CI
-(`docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`).
+**Backup e restore fail-closed**: `backup.sh` scrive in staging sotto
+`BACKUP_DIR`, verifica i checksum prima di pubblicare archivi e sidecar
+e registra lo stato in `BACKUP_STATUS_FILE` (default
+`${BACKUP_DIR}/kraken_backup_status.json`, formato
+`kraken-backup-status-v1`, `0600`, senza segreti). `restore.sh` fa il
+pre-stage/decrittografia di tutti gli archivi (inclusi file e S3) e
+`object_store_backup.py validate` prima di toccare DB o file; il DB viene
+ripristinato in una singola transazione (`psql --single-transaction`), poi i
+file e infine gli oggetti S3. Un archivio corrotto, un checksum errato o un
+manifest S3 incoerente fanno fallire il restore prima di qualunque modifica.
+DB, file e S3 non sono atomici tra loro: se l'import S3 o il restore DB
+fallisce, correggere la causa e rieseguire `restore.sh` con gli stessi archivi
+(il DB viene riportato allo stato del backup, non a metà dump). Per il retry
+del backup usare `BACKUP_RETRY_ATTEMPTS` (default 1) e
+`BACKUP_RETRY_DELAY_SECONDS` (default 10); ogni tentativo fallito resta
+registrato con stage/codice redatto e l'ultimo successo valido è preservato.
+
+**Stato e RPO osservabili**: il cron `0 2 * * *` in `Dockerfile.backup` è
+solo la schedulazione e non dimostra da solo il rispetto dell'RPO. Eseguire
+periodicamente:
+
+```bash
+python scripts/backup_status.py check \
+  --status-file /backups/kraken_backup_status.json \
+  --archive-dir /backups --verify-content
+# exit 0 ok; 1 stale/RPO superato; 2 never_run; 3 ultimo tentativo fallito; 4 invalid/archivio o checksum errato
+```
+
+Oppure leggere `GET /api/v1/ops/backup-status` (token con `ops:read`):
+restituisce `state`, `alert`, `alert_reasons`, età dall'ultimo successo
+(`age_seconds`), target RPO (`rpo_target_seconds`), `rpo_exceeded`, copertura
+DB/config/storage/S3, `last_success`, `last_attempt` e
+`consecutive_failures`. Un `alert=true` o un exit diverso da 0 richiede
+intervento (controllare log, `last_attempt.error`, spazio disco, DB/S3,
+checksum/archivi e retention). L'endpoint e la CLI sono il segnale di
+allarme: non c'è invio automatico email/pager; configurare un consumer di
+monitoring che interroghi uno dei due. Se lo stato manca o è illeggibile
+l'API/CLI segnala `never_run`/`invalid`, non `ok`. Nel compose confezionato
+il mount leggibile dello status file verso il container API e il pass-through
+S3 al backup sono handoff all'owner Packaging (SK-14).
+
+**Prova**: il drill K6 2026-12-26 (`a2ab8a7`/`91feab6`) ha verificato
+`state=ok`, `alert=false`, checksum e copertura su stack A, failure-mode su
+stack B (checksum errato, DB non disponibile, SQL invalido con rollback,
+S3 non disponibile + retry) e cleanup pulito; RTO 13,756 s su secondo stack
+isolato con dataset minimo. L'RPO produttivo nel tempo non è misurato dal
+drill. Il compose di sviluppo passa `OBJECT_STORE_BACKEND` e le sette
+`OBJECT_STORE_S3_*` a `kraken_backup`; il pacchetto attende la stessa
+modifica dall'owner Packaging/CI (`docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`).
 
 ## Rotazione credenziali
 

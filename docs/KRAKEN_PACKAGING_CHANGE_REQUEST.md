@@ -2,11 +2,13 @@
 
 Data: 2026-12-26. Branch: `feat/kraken`. Stato: **richiesta aperta; diff
 dell'integratore disponibile su `feat/packaging-ci` e rivisto, manca la
-verifica E2E sul pacchetto ricostruito; aggiunta richiesta per il servizio
-`kraken_backup` (env S3)**. Nessun file condiviso è stato modificato da questa
+verifica E2E sul pacchetto ricostruito; aggiunte richieste per il servizio
+`kraken_backup` (env S3) e per stato backup/RPO leggibile dall'API (mount
+status file/helper)**. Nessun file condiviso è stato modificato da questa
 corsia. I fix Kraken-owned `7b62874`, `5f1c309`, `26cf138`, `0454115`,
-`a148853`, `ca1965a`, `00cc4e8`, `4bc30f5`, `ab68c66`, `b57dca7` sono locali e
-verificati; il packaging resta di ownership dell'integratore.
+`a148853`, `ca1965a`, `00cc4e8`, `4bc30f5`, `ab68c66`, `b57dca7`, `a2ab8a7`,
+`91feab6`, `f99df51` sono locali e verificati; il packaging resta di ownership
+dell'integratore.
 
 ## File condivisi interessati
 
@@ -91,7 +93,8 @@ Il backup usa le stesse variabili dell'app, con `OBJECT_STORE_S3_PREFIX` non
 vuoto (prefisso vuoto rifiutato) e `OBJECT_STORE_BACKEND=s3`. Senza questo
 pass-through il servizio backup del pacchetto salta o fallisce il backup S3
 anche quando l'app è configurata con S3. Il `Dockerfile.backup` Kraken-owned
-include già `python3`, `py3-boto3` e `object_store_backup.py`.
+include già `python3`, `py3-boto3`, `object_store_backup.py` e
+`backup_status.py`.
 
 Test d'accettazione richiesti: test statico sul compose confezionato che
 verifichi le otto variabili nel servizio backup (parità con
@@ -122,6 +125,34 @@ xrdp non riesce più a cambiare utente o a creare la sessione, aggiungere solo
 le capacità minime necessarie con `cap_add` (candidati da verificare:
 `SETUID`, `SETGID`, `CHOWN`, `DAC_OVERRIDE`, `FOWNER`) e registrare l'evidenza.
 Non lasciare il servizio senza `cap_drop: ALL`.
+
+## Richiesta 4 — stato backup/RPO leggibile dall'API e helper nel pacchetto
+
+Il backend Kraken espone `GET /api/v1/ops/backup-status` (`ops:read`) che
+legge `BACKUP_STATUS_FILE` (default `/backups/kraken_backup_status.json`).
+Perché il segnale funzioni nel pacchetto serve che l'owner Packaging/CI:
+
+- includa `scripts/backup_status.py` nell'immagine del servizio backup del
+  pacchetto (il `Dockerfile.backup` Kraken-owned aggiornato lo copia già; se il
+  pacchetto costruisce da un Dockerfile/contesto separato, va aggiunto lì);
+- renda leggibile lo status file al container API senza indebolire i permessi:
+  `backup_status.py` scrive `0600` in rename atomico e il file contiene solo
+  nomi archivi, SHA-256, timestamp, stage/codice errore e copertura, non
+  segreti. Usare un mount read-only del volume/directory backup con UID/GID
+  allineati o un permesso di gruppo `0640` gestito dal packaging (non
+  world-readable), e impostare `BACKUP_STATUS_FILE` allo stesso path in
+  backup e API se diverso dal default;
+- passi `BACKUP_RPO_SECONDS` (default 86400) al servizio backup e,
+  opzionalmente, all'API se si vuole lo stesso target nella risposta; il
+  cron `0 2 * * *` va mantenuto come da `Dockerfile.backup`;
+- aggiunga un test statico sul compose confezionato che verifichi il mount
+  read-only dello status file (o il path condiviso) e l'env, più una prova E2E
+  sul target disposable: dopo un backup del servizio, l'endpoint restituisce
+  `state=ok`/`alert=false` con copertura DB/config/storage/S3; con stato
+  mancante o simulato scaduto/fallito restituisce `alert=true` e motivo
+  esplicito; nessun segreto nello status o nei log. L'assenza del mount non
+  deve essere mascherata: oggi l'API risponde `never_run`/allarme, che resta
+  un segnale onesto ma non dimostra il backup del pacchetto.
 
 ## Test e verifica richiesti all'integratore
 

@@ -1868,3 +1868,52 @@ changed: `c44e0d7` (`fix(kraken): make backup checksums portable and drill cross
 check: `SKIP_PIP_AUDIT=1 PYTHON_BIN=/c/Users/ilysm/desktop/github/aegis-ecosystem/.venv315/Scripts/python.exe bash scripts/ci_check.sh` -> exit 0 (unit 334 passed/2 skipped in 63,77 s, integration 55 in 16,56 s, secret scan 184 file 0 finding, compose config, SBOM CycloneDX 1.5 33 componenti, compileall/JS ok); `pytest tests/unit/test_static_cpp.py tests/unit/test_lab_wave7.py tests/unit/test_analysis_engines.py -q` -> 46 passed (18,78 s); `python -m pip_audit -r requirements.txt --progress-spinner off` -> exit 1 solo `pillow 13.0.0` CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9 (riverifica 2026-12-26: `pip index` LATEST 13.0.0, PyPI 13.1.0 HTTP 404, `Fix Versions` vuoto; `PIL.Image` importata via reportlab, `ImageMath` non usata; nessuna soppressione); `python scripts/k6_backup_restore_drill.py` -> exit 0 cross-host (`kraken-k6drill-79deccdf-*` -> `kraken-k6drill-1d942531-*`: backup 16,635 s, restore 15,293 s, 4 archivi DB 4.303/config 393/storage 270/S3 564 B, sidecar basename, A distrutto prima del restore, B credenziali/porte/rete/volumi diversi e bucket vuoto, conteggi 1/1/1/2, schema 0009, oggetto S3 27 B, `secrets_in_logs=false`, `leftovers`/`own_running` vuoti, stack 20->20, `clean=true`); test fail-closed checksum (`981f021`): archivio corrotto con decoy nella CWD -> exit 1 (`archive.gpg: FAILED`), archivio valido -> exit 0 (`OK`); `docker rmi elestio/minio:latest` -> immagine rimossa, nessun container/rete/volume/temp `kraken-k6drill` residuo; `bash scripts/ws_check.sh d` -> docs-links ok; `git diff --check` -> exit 0
 evidence: commits `c44e0d7`, `981f021`, `2bb999e`, `24bddf4` + commit docs; `docs/KRAKEN_CLAIM_MATRIX.md` §1d/§2-§7, `docs/KRAKEN_CI_RELEASE.md` §Integrazione futura, `docs/KRAKEN_BACKUP_RESTORE.md`, `docs/KRAKEN_RUNBOOK.md`, `docs/KRAKEN_REAL_INTEGRATION.md`, `docs/KRAKEN_STATIC_TRIAGE.md`, `docs/KRAKEN_LAB.md`, `docs/KRAKEN_VM_RUNTIME.md`, `docs/SECURITY_REVIEW_KRAKEN_5.0.md`, `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`, `services/kraken/README.md`
 notes: solo commit locali su `feat/kraken`, nessun push/merge/tag/deploy; nessuna modifica a Frontend, Packaging/CI o altri branch; stack live `127.0.0.1:13000` non toccato; prove mutative solo in risorse `kraken-*` isolate create e rimosse dalla corsia; nessun campione malevolo o test di escape su host non isolato. Backup/restore: cross-host provato su secondo stack Docker isolato sullo stesso demone (non host fisico separato/Windows pulito); sidecar checksum portabili con fallback legacy limitato ai sidecar legacy e fail-closed per hash errato (`981f021`); RPO target ≤24 h grazie al cron 02:00 in `Dockerfile.backup`, RPO non misurato dal drill e nessun alert automatico incluso; il compose confezionato attende ancora il pass-through S3 a `kraken_backup` dall'owner Packaging/CI (SK-14). Lab: contenimento locale e `ISOLATION` completo in start/status running verificati; guest isolation/high-interaction e VM/K3b/K4b/CAPE restano **BLOCKED** (serve host KVM dedicato con `/dev/kvm`, guest pulita/licenziata, egress deny, snapshot/reset, limiti risorse e matrice prove negative); `managed_vm_profiles` resta `not available` anche con detonation esterna http/cape. Triage statico: copertura lessicale invariata, `next_step` esplicita "do not treat as benign" e nessun `clean`. Pillow: FAIL/aperto, nessuna fix PyPI (13.1.0 HTTP 404), GA bloccata. Clean install/join/E2E suite: configurazione e acceptance criteria separati dai test unitari preparati in `docs/KRAKEN_CI_RELEASE.md`, non eseguiti per assenza di target/owner; restano **SKIP/BLOCKED** insieme a screen reader, K8s/HA, SK-14, review indipendente e workflow CI condiviso. Kraken non è GA-ready.
+
+### [Kraken] Backup status/RPO osservabile, failure-mode restore e lockout VM (Kraken non GA-ready)
+
+Data: 2026-12-26. Branch: `feat/kraken`; commit base `629199d`; commit di
+questo passaggio `a2ab8a7` (stato backup/RPO, restore fail-closed, test),
+`91feab6` (drill K6 esteso con status e failure-mode), `f99df51` (regressione
+KVM-ready/lockout managed VM), più commit docs successivo.
+
+test: `SKIP_PIP_AUDIT=1 PYTHON_BIN=... bash scripts/ci_check.sh` -> exit 0
+(secret scan 184 file 0 finding, unit 363 passed/2 skipped in 361,87 s,
+integration 55 passed in 13,37 s, compose config, SBOM 33 componenti); test
+mirati `test_backup_status.py` 15, `test_backup_scripts.py` 12 (fake
+gpg/docker/boto3), `test_object_store_backup.py` 11, `test_analysis_engines.py`
+11; `python scripts/k6_backup_restore_drill.py` -> exit 0 cross-host esteso
+(`kraken-k6drill-672ead88-*` -> `kraken-k6drill-55468945-*`: backup 25,195 s,
+restore 13,756 s, 4 archivi DB 4.305/config 394/storage 271/S3 564 B,
+`backup_status.py check --verify-content` `state=ok`/`alert=false`/checksum e
+copertura ok; failure-mode su B: checksum errato exit 1 con righe/schema
+preservati, DB container mancante exit 1, SQL parziale con rollback
+`--single-transaction`, S3 non disponibile -> 0 oggetti -> retry exit 0 con
+oggetto SHA-256/riga/schema; `secrets_in_logs=false`, cleanup pulito,
+`leftovers`/`own_running` vuoti, stack 20->20, MinIO rimosso);
+`python -m pip_audit -r requirements.txt --progress-spinner off` -> exit 1
+solo `pillow 13.0.0` CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9 (riverifica finale:
+`pip index` LATEST 13.0.0, PyPI 13.1.0 HTTP 404, `Fix Versions` vuoto,
+`pip check` ok, `PIL.Image` via reportlab, `PIL.ImageMath` non caricato;
+nessuna soppressione); `bash scripts/ws_check.sh d` -> docs-links ok;
+`git diff --check` -> exit 0.
+evidence: commit `a2ab8a7`, `91feab6`, `f99df51` + commit docs; `docs/KRAKEN_CLAIM_MATRIX.md` §1e/§2-§7, `docs/KRAKEN_CI_RELEASE.md` §Checklist ripetibile/§Integrazione futura, `docs/KRAKEN_BACKUP_RESTORE.md`, `docs/KRAKEN_RUNBOOK.md`, `docs/KRAKEN_REAL_INTEGRATION.md`, `docs/KRAKEN_LAB.md`, `docs/KRAKEN_VM_RUNTIME.md`, `docs/SECURITY_REVIEW_KRAKEN_5.0.md`, `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`, `docs/KRAKEN_FRONTEND_HANDOFF.md`, `services/kraken/README.md`
+notes: backup/RPO: stato JSON atomico `0600` senza segreti, CLI exit code
+0/1/2/3/4, endpoint `GET /api/v1/ops/backup-status` (`ops:read`), staging e
+retry; lo stato/età/alert sono osservabili ma nessun trasporto email/pager è
+configurato e l'RPO produttivo nel tempo non è misurato dal drill; il compose
+confezionato attende ancora pass-through S3 e mount read-only dello status
+file verso API (richieste 2 e 4, SK-14). Restore: pre-stage/decrittografia e
+`object_store_backup.py validate` prima di DB/file, DB
+`--single-transaction`, import S3 dopo validazione; DB/file/S3 non atomici,
+host fisico separato/Windows pulito, volumi grandi, versioning/object lock e
+interruzione upload S3 non provati. Lab/VM: `guest_isolation=false`,
+profili gestiti `not available` anche su host KVM-ready simulato (`f99df51`),
+nessun fallback al native lab; inventario e checklist negative operative in
+`docs/KRAKEN_VM_RUNTIME.md`, non eseguita; guest isolation/high-interaction e
+K3b/K4b/CAPE restano **BLOCKED**. Pillow: FAIL/aperto, GA bloccata. Clean
+install/join/E2E suite/browser suite, screen reader, K8s/HA, SK-14, review
+indipendente e workflow CI condiviso restano **SKIP/BLOCKED**; nessuna
+modifica a Frontend, Packaging/CI o altri branch; stack live
+`127.0.0.1:13000` non toccato; prove mutative solo in risorse `kraken-*`
+isolate create e rimosse; nessun campione malevolo o test di escape su host
+non isolato. Kraken non è GA-ready.

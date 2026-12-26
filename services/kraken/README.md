@@ -193,6 +193,15 @@ position are declared in response headers: `X-Total-Count` (matching rows),
 | `GET /api/v1/ops/lab-runs` | `offset`, `limit` | 200 / 200 |
 | `GET /api/v1/ops/samples` | `limit`, `offset`, `sha256`, `sensor_type` | 100 / 500 |
 
+Endpoint operativo read-only: `GET /api/v1/ops/backup-status` (permesso
+`ops:read`, 401 senza auth) restituisce `state` (`ok|stale|never_run|failed|invalid`),
+`alert`/`alert_reasons`, età dall'ultimo successo (`age_seconds`), target RPO,
+`rpo_exceeded`, `coverage`, `last_success`, `last_attempt` e
+`consecutive_failures`. Stato/età/alert derivano da `backup_status.py` e dallo
+status JSON `0600` scritto da `backup.sh`; un file mancante o non valido produce
+`never_run`/`invalid` con `alert=true`, mai `ok`. L'endpoint è un segnale di
+allarme: non invia notifiche (nessun trasporto email/pager configurato).
+
 ## Scheduled retention (K2)
 
 The FastAPI lifespan starts a retention worker that runs at startup and every
@@ -276,9 +285,12 @@ dedicated network/volume/loopback ports, cleanup verified) or local gates:
   archivi e sidecar `.sha256` portabili (basename), restore su stack B fresco
   con rete/volumi/porte/credenziali diverse, verifica di
   conteggi/oggetti/config/health/oggetto S3, assenza di passphrase/password
-  nei log, RPO target ≤24 h (cron in `Dockerfile.backup`) e RTO misurato; il
-  compose di sviluppo passa `OBJECT_STORE_BACKEND` e le 7 `OBJECT_STORE_S3_*`
-  anche a `kraken_backup`;
+  nei log, `backup_status.py check --verify-content` (`state=ok`/`alert=false`),
+  failure-mode su stack B (checksum errato, DB non disponibile, SQL parziale
+  con rollback `--single-transaction`, S3 non disponibile→0 oggetti→retry),
+  RPO target ≤24 h (cron in `Dockerfile.backup`, età/alert osservabili; RPO
+  produttivo non misurato) e RTO misurato; il compose di sviluppo passa
+  `OBJECT_STORE_BACKEND` e le 7 `OBJECT_STORE_S3_*` anche a `kraken_backup`;
 - `scripts/benchmark_kraken.py` — benchmark Kraken-on con sensori SSH/HTTP
   reali, job di analisi C++ e workload tier T0/T1 (5.000 eventi/s è target
   Aegis, non Kraken);
@@ -287,18 +299,32 @@ dedicated network/volume/loopback ports, cleanup verified) or local gates:
   tab da tastiera, skip link, Escape/focus, telemetry, viewer 403);
 - `scripts/ci_check.sh`, `scripts/secret_scan.py`, `scripts/generate_sbom.py`
   — gate locali, secret scan e SBOM CycloneDX;
-- `scripts/backup.sh` / `scripts/restore.sh` — backup cifrato AES256 con
-  supporto `BACKUP_DB_CONTAINER`/`RESTORE_DB_CONTAINER`, backup/restore di
+- `scripts/backup.sh` / `scripts/backup_status.py` / `scripts/restore.sh` —
+  backup cifrato AES256 con staging e verifica checksum prima della
+  pubblicazione, retry configurabili (`BACKUP_RETRY_ATTEMPTS`,
+  `BACKUP_RETRY_DELAY_SECONDS`), stato atomico `0600`
+  (`kraken-backup-status-v1`) con `last_attempt`, `last_success`, copertura
+  DB/config/storage/S3, `consecutive_failures` e target RPO; l'helper
+  `backup_status.py check` espone exit code 0/1/2/3/4 e `GET
+  /api/v1/ops/backup-status` (`ops:read`) restituisce `state`/`alert`/età
+  dall'ultimo successo. `restore.sh` esegue prima il pre-stage/decrittografia
+  di tutti gli archivi e `object_store_backup.py validate` (manifest/checksum
+  S3 senza client), poi ripristina il DB in una transazione singola
+  (`psql --single-transaction`), copia i file e importa S3 dopo la
+  validazione; DB, file e S3 non sono atomici tra loro. Supporto
+  `BACKUP_DB_CONTAINER`/`RESTORE_DB_CONTAINER`, backup/restore di
   configurazione e storage esterno (`--files`) e, con
   `OBJECT_STORE_BACKEND=s3`, esportazione/import verificata degli oggetti
   sotto `OBJECT_STORE_S3_PREFIX` tramite `scripts/object_store_backup.py`
   (manifest con checksum, bucket/prefisso verificati; `Dockerfile.backup`
-  include `python3`, `py3-boto3`, l'helper e il cron giornaliero 02:00 per il
-  target RPO ≤24 h). I sidecar `.sha256` registrano solo il basename
-  dell'archivio per il trasferimento tra host; `restore.sh` verifica dalla
-  directory dell'archivio con fallback legacy. Backup prefissato e non
-  incrementale, senza versioning/object lock; il compose confezionato attende
-  il pass-through S3 al servizio backup dall'owner Packaging/CI.
+  include `python3`, `py3-boto3`, gli helper e il cron giornaliero 02:00). I
+  sidecar `.sha256` registrano solo il basename dell'archivio per il
+  trasferimento tra host; `restore.sh` verifica dalla directory dell'archivio
+  con fallback legacy. Backup prefissato e non incrementale, senza
+  versioning/object lock; il compose confezionato attende il pass-through S3
+  al servizio backup e il mount leggibile dello status file verso l'API
+  dall'owner Packaging/CI; l'RPO produttivo nel tempo non è misurato e il
+  segnale di allarme non include un trasporto email/pager.
 
 Documenti: `docs/KRAKEN_REAL_INTEGRATION.md`, `docs/KRAKEN_BENCHMARK.md`,
 `docs/KRAKEN_BACKUP_RESTORE.md`, `docs/KRAKEN_RUNBOOK.md`,
@@ -309,10 +335,13 @@ Kraken non è GA-ready: restano aperti i gate elencati in
 `docs/KRAKEN_CLAIM_MATRIX.md` (suite/clean install/join, VM/K3b/K4b/CAPE,
 E2E suite/SSO/screen reader, K8s/HA, audit Pillow 13.0.0, packaging condiviso,
 riconciliazione Frontend e review indipendente). S3/MinIO, backup/restore con
-MinIO e RDP live sono verificati (RDP rieseguito
-dopo il fix `credential_success`; K6 con MinIO rieseguito il 2026-12-26); il
+MinIO (stato/RPO osservabili via CLI/API e failure-mode restore verificati su
+stack isolati il 2026-12-26; RPO produttivo non misurato e notifiche alert non
+configurate) e RDP live sono verificati (RDP rieseguito dopo il fix
+`credential_success`); il
 native lab dichiara `guest_isolation=false` e non è un sostituto VM; i profili
-VM restano `not available` (`runtime_implemented=false`, gate BLOCKED). La
+VM restano `not available` (`runtime_implemented=false`, gate BLOCKED) anche
+con host KVM-ready simulato (`f99df51`). La
 riconciliazione di `feat/frontend` è in
 `docs/KRAKEN_FRONTEND_HANDOFF.md` (nessun file Frontend copiato). Il diff integratore su
 `feat/packaging-ci` (`0333aa0`/`28a92a9`) è stato rivisto: mapping S3 e
