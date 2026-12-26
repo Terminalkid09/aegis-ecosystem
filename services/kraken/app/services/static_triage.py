@@ -363,9 +363,55 @@ def _has_iocs(indicators: Optional[Dict[str, Any]]) -> bool:
     return any(isinstance(values, list) and values for values in indicators.values())
 
 
+def capability_summary() -> Dict[str, Any]:
+    """Machine-readable coverage contract for the Kraken static engine.
+
+    Exposed by ``GET /api/v1/ops/analysis-capabilities`` so the UI and API
+    consumers can state what the engine actually checks and what it does not
+    run, independently of any verdict wording.
+    """
+    return {
+        "complete": ["text", *sorted(SOURCE_TYPES)],
+        "partial_strings_only": ["pe", "elf", "zip", "binary"],
+        "unsupported": ["empty"],
+        "source_extensions": sorted(SOURCE_EXTENSIONS),
+        "checks": [
+            "format_detection",
+            "c_structure_scan",
+            "risky_api_scan",
+            "string_literal_scan",
+            "strings_ioc_extract",
+        ],
+        "skipped": [
+            "preprocessor_expansion",
+            "compilation",
+            "execution",
+            "format_parser",
+        ],
+        "limits": {
+            "max_source_bytes": SOURCE_MAX_BYTES,
+            "max_source_lines": SOURCE_MAX_LINES,
+            "max_findings": MAX_FINDINGS,
+            "max_string_literals": MAX_LITERALS,
+            "ioc_scan_bytes": 8 * 1024 * 1024,
+        },
+        "judgments": [
+            "indicators_observed",
+            "no_indicators_in_declared_checks",
+            "inconclusive",
+        ],
+        "verdict_note": (
+            "technical judgment from the declared static checks; not an "
+            "antivirus verdict"
+        ),
+    }
+
+
 def detect_file_type(raw: bytes, filename: str) -> str:
     name = (filename or "").lower()
     ext = "." + name.rsplit(".", 1)[1] if "." in name else ""
+    if not raw:
+        return "empty"
     if raw[:2] == b"MZ":
         return "pe"
     if raw[:4] == b"\x7fELF":
@@ -376,8 +422,6 @@ def detect_file_type(raw: bytes, filename: str) -> str:
         return SOURCE_EXTENSIONS[ext]
     if ext in TEXT_EXTENSIONS:
         return "text"
-    if not raw:
-        return "empty"
     sample = raw[:4096]
     printable = sum(1 for byte in sample if byte in (9, 10, 13) or 32 <= byte < 127)
     if len(sample) and printable / len(sample) >= 0.9:

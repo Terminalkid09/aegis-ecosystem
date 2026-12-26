@@ -181,6 +181,8 @@ async def runtime_vm_preflight(_user=Depends(require_permission("ops:read"))):
 @router.get("/analysis-capabilities")
 async def analysis_capabilities(_user=Depends(require_permission("ops:read"))):
     """Scan engines available on this deployment (drives the analysis UI)."""
+    from app.services import static_triage
+
     det_configured = settings.detonation_configured()
     aegis_configured = settings.aegis_total_configured()
     default = [ENGINE_KRAKEN]
@@ -191,10 +193,15 @@ async def analysis_capabilities(_user=Depends(require_permission("ops:read"))):
             {
                 "id": ENGINE_KRAKEN,
                 "label": "Kraken static",
-                "description": "Always-on local static analysis: strings, IOC, ZIP manifest, candidate Sigma.",
+                "description": (
+                    "Always-on local static triage: bounded C/C++ source structure "
+                    "and API checks, strings/IOC extraction, ZIP manifest, candidate "
+                    "Sigma. Samples are never executed or compiled."
+                ),
                 "available": bool(settings.FILE_ANALYSIS_ENABLED),
                 "required": True,
                 "reason": None if settings.FILE_ANALYSIS_ENABLED else "File analysis is disabled",
+                "coverage": static_triage.capability_summary(),
             },
             {
                 "id": ENGINE_AEGIS,

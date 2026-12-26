@@ -74,7 +74,34 @@ riga, coverage con i controlli `ran`/`skipped` e `next_step` esplicito.
   `next_step` che indica Aegis deep static o un detonatore isolato. Il file
   non viene eseguito né decompresso in analisi oltre al manifest ZIP già
   esistente.
-- **file vuoto**: `unsupported` / `inconclusive`.
+- **file vuoto**: `unsupported` / `inconclusive`. Il controllo del contenuto
+  vuoto precede l'estensione: un `.cpp` vuoto è `file_type=empty`, non
+  `source_cpp`/`partial`.
+
+## Contratto di copertura esposto dall'API
+
+`GET /api/v1/ops/analysis-capabilities` include, per l'engine `kraken`, il
+blocco `coverage` prodotto da `static_triage.capability_summary()`:
+
+- `complete`: `text`, `source_c`, `source_c_header`, `source_cpp`,
+  `source_cpp_header`;
+- `partial_strings_only`: `pe`, `elf`, `zip`, `binary`;
+- `unsupported`: `empty`;
+- `source_extensions`: `.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hh`, `.hpp`;
+- `checks`: `format_detection`, `c_structure_scan`, `risky_api_scan`,
+  `string_literal_scan`, `strings_ioc_extract`;
+- `skipped`: `preprocessor_expansion`, `compilation`, `execution`,
+  `format_parser`;
+- `limits`: `max_source_bytes` (2 MiB), `max_source_lines` (20.000),
+  `max_findings` (100), `max_string_literals` (500), `ioc_scan_bytes`
+  (8 MiB);
+- `judgments`: `indicators_observed`, `no_indicators_in_declared_checks`,
+  `inconclusive`;
+- `verdict_note`: il giudizio è tecnico, non un verdetto antivirus.
+
+La descrizione dell'engine e il testo in `analysis.html` dichiarano C/C++,
+strings/IOC, manifest ZIP, Sigma candidata e che il campione non viene mai
+eseguito né compilato.
 
 ## UI
 
@@ -88,7 +115,7 @@ esplicito. Nessun risultato statico viene etichettato `clean`.
 
 ## Test
 
-`tests/unit/test_static_cpp.py` (9 test):
+`tests/unit/test_static_cpp.py` (11 test):
 
 - calcolatrice C++ benigna: stato, giudizio, coverage, struttura, tool,
   confidenza, nessun `clean`/`unknown`, nessun dominio IOC falso da
@@ -99,13 +126,21 @@ esplicito. Nessun risultato statico viene etichettato `clean`.
   provenance e network literal;
 - limiti di byte e righe: troncamento, `partial`, `limit` nei checks;
 - file vuoto, binario, PE: mai `clean`;
+- file vuoto con estensione sorgente `.cpp`: `empty` / `unsupported` /
+  `inconclusive`, mai `source_cpp`/`partial`;
+- riepilogo `capability_summary()` coerente con formati, estensioni,
+  controlli saltati, limiti e giudizi dichiarati;
 - file di testo: stato `complete` e IOC espliciti;
 - sorgente con `system("echo pwned > file")`: nessun file creato e AST del
   modulo senza import di processo (`subprocess`, `os`, ...);
 - job reale `run_analysis_job` su calcolatrice: report con stato e giudizio;
 - presenza dei campi triage in `analysis.js`.
 
-Comandi: `pytest tests/unit/test_static_cpp.py -q --no-cov`.
+`tests/unit/test_analysis_engines.py` verifica anche che
+`analysis-capabilities` esponga `coverage` con formati, estensioni, limiti e
+`verdict_note`.
+
+Comandi: `pytest tests/unit/test_static_cpp.py tests/unit/test_analysis_engines.py -q --no-cov`.
 
 ## Limiti dichiarati
 

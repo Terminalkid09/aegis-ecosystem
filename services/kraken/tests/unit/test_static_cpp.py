@@ -239,6 +239,36 @@ def test_empty_binary_and_pe_never_claim_clean(tmp_path):
     assert report["verdict"] in ("indicators_observed", "inconclusive")
 
 
+def test_empty_source_extension_is_unsupported_not_partial(tmp_path):
+    path = tmp_path / "empty.cpp"
+    path.write_bytes(b"")
+    report = analyze_sample(str(path), "empty.cpp")
+    assert report["file_type"] == "empty"
+    assert report["analysis_status"] == "unsupported"
+    assert report["verdict"] == "inconclusive"
+    assert report["verdict"] not in ("clean", "unknown")
+
+
+def test_static_capability_summary_matches_declared_coverage():
+    summary = static_triage.capability_summary()
+    assert summary["complete"] == [
+        "text", "source_c", "source_c_header", "source_cpp", "source_cpp_header"
+    ]
+    assert set(summary["source_extensions"]) == {
+        ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hh"
+    }
+    assert summary["partial_strings_only"] == ["pe", "elf", "zip", "binary"]
+    assert summary["unsupported"] == ["empty"]
+    assert "compilation" in summary["skipped"]
+    assert "execution" in summary["skipped"]
+    assert summary["limits"]["max_source_bytes"] == static_triage.SOURCE_MAX_BYTES
+    assert summary["judgments"] == [
+        "indicators_observed",
+        "no_indicators_in_declared_checks",
+        "inconclusive",
+    ]
+
+
 def test_text_file_status_is_complete_and_indicators_are_explicit(tmp_path):
     path = tmp_path / "notes.txt"
     path.write_text("contact c2.example.com or 203.0.113.9\n", encoding="utf-8")

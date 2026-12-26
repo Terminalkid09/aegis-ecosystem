@@ -137,6 +137,14 @@ async def test_analysis_capabilities_and_engine_validation(client, admin_auth_he
     assert caps.status_code == 200, caps.text
     engines = {row["id"]: row for row in caps.json()["engines"]}
     assert engines["kraken"]["required"] is True and engines["kraken"]["available"] is True
+    coverage = engines["kraken"]["coverage"]
+    assert "source_cpp" in coverage["complete"] and "text" in coverage["complete"]
+    assert ".cpp" in coverage["source_extensions"] and ".c" in coverage["source_extensions"]
+    assert set(coverage["partial_strings_only"]) == {"pe", "elf", "zip", "binary"}
+    assert coverage["unsupported"] == ["empty"]
+    assert "preprocessor_expansion" in coverage["skipped"]
+    assert "not an antivirus verdict" in coverage["verdict_note"]
+    assert "C/C++" in engines["kraken"]["description"]
     assert engines["aegis"]["available"] is False and engines["aegis"]["reason"]
     assert engines["detonation"]["available"] is False and engines["detonation"]["reason"]
     assert caps.json()["default"] == ["kraken"]
