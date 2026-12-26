@@ -71,8 +71,10 @@ func fetchTCPFamily(af uintptr) ([]Record, error) {
 // tables as flow records (the Windows local-leg source of R3). Owner
 // PIDs are resolved to an executable basename per snapshot; a process
 // that exits between table read and lookup stays unknown. These tables
-// carry no byte/packet counters and no UDP remote endpoint, so Windows
-// flows report counters unknown and UDP is not claimed.
+// carry no byte/packet counters. The OS UDP owner table exposes only
+// local bound endpoints (no remote address, state or counters), so it
+// cannot form a UDP 5-tuple; Windows flows report counters unknown and
+// UDP is not claimed.
 func FetchTCPTableRecords() ([]Record, error) {
 	records, err := fetchTCPFamily(afInet)
 	if err != nil {
