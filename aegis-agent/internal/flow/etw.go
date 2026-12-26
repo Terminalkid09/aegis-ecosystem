@@ -86,7 +86,7 @@ func ParseETWNetworkDataLine(line string) (Record, bool) {
 // live check. Size is decoded for a future binding and deliberately
 // left out of flow_bytes/flow_packets.
 func MapETWNetworkData(ev ETWNetworkData) (Record, bool) {
-	if ev.EventType != ETWEventNetworkData || ev.Size < 0 {
+	if ev.EventType != ETWEventNetworkData || ev.Size < 0 || ev.Size > int64(^uint32(0)) {
 		return Record{}, false
 	}
 	var proto, direction string
@@ -111,7 +111,7 @@ func MapETWNetworkData(ev ETWNetworkData) (Record, bool) {
 	default:
 		return Record{}, false
 	}
-	if ev.PID <= 0 || ev.SrcPort <= 0 || ev.SrcPort > 65535 || ev.DstPort <= 0 || ev.DstPort > 65535 {
+	if ev.PID <= 0 || int64(ev.PID) > int64(^uint32(0)) || ev.SrcPort <= 0 || ev.SrcPort > 65535 || ev.DstPort <= 0 || ev.DstPort > 65535 {
 		return Record{}, false
 	}
 	srcIP, ok := etwIP(ev.SrcAddr, wantV6)

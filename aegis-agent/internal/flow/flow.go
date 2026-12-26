@@ -318,7 +318,7 @@ func (t *Table) SetSampler(s *Sampler) {
 // orphans, never as queued work. Above the 50 qnames/s ceiling and at
 // the pending cap, names are sampled and counted instead of queued.
 func (t *Table) ObserveDNS(clientIP, qname string, now time.Time) {
-	if clientIP == "" || qname == "" {
+	if clientIP == "" || !validQnameText(qname) {
 		return
 	}
 	t.mu.Lock()

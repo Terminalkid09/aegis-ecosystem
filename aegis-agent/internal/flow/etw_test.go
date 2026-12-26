@@ -126,6 +126,8 @@ func TestParseETWNetworkDataLineRejectsIncompleteOrInvalid(t *testing.T) {
 		"unspecified v6":       `{"event_type":"NETWORK_DATA","etw_id":58,"pid":10,"saddr":"::","sport":50000,"daddr":"2001:db8::2","dport":443}`,
 		"negative size":        `{"event_type":"NETWORK_DATA","etw_id":10,"pid":10,"saddr":"192.0.2.10","sport":50000,"daddr":"203.0.113.5","dport":443,"size":-1}`,
 		"zone in address":      `{"event_type":"NETWORK_DATA","etw_id":26,"pid":10,"saddr":"fe80::1%12","sport":50000,"daddr":"fe80::2","dport":443}`,
+		"oversized size":       `{"event_type":"NETWORK_DATA","etw_id":10,"pid":10,"saddr":"192.0.2.10","sport":50000,"daddr":"203.0.113.5","dport":443,"size":4294967296}`,
+		"oversized pid":        `{"event_type":"NETWORK_DATA","etw_id":10,"pid":4294967296,"saddr":"192.0.2.10","sport":50000,"daddr":"203.0.113.5","dport":443}`,
 	}
 	for name, line := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -473,7 +473,9 @@ func StartSourcesWithOptions(ctx context.Context, table *Table, opts SourceOptio
 			return SensorAFPacket, true
 		}
 	}
+	// No push source started: the caller runs the proc poller as the
+	// fallback source, so heartbeat must report it as the fallback too.
 	table.SetSensor(SensorProc)
-	table.SetSourceStatus("degraded", "push_sources_unavailable", "", "unavailable")
+	table.SetSourceStatus("degraded", "push_sources_unavailable", SensorProc, "unavailable")
 	return SensorProc, false
 }

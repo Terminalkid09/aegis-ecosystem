@@ -3,6 +3,7 @@ package flow
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"net"
 )
 
@@ -81,21 +82,27 @@ type attr struct {
 // walkAttrs walks one netlink attribute level, invoking fn per entry.
 // NLA_F_NESTED / NLA_F_NET_BYTEORDER flag bits are stripped from the
 // type before fn sees it: the kernel sets NLA_F_NESTED on every nested
-// CTA_TUPLE_ORIG/CTA_COUNTERS_* attribute.
-func walkAttrs(b []byte, fn func(attr)) {
-	for len(b) >= 4 {
+// CTA_TUPLE_ORIG/CTA_COUNTERS_* attribute. It returns false when the
+// buffer is truncated or has unaligned trailing bytes, so a malformed
+// nested attribute is never silently skipped.
+func walkAttrs(b []byte, fn func(attr)) bool {
+	for len(b) > 0 {
+		if len(b) < 4 {
+			return false
+		}
 		length := int(binary.LittleEndian.Uint16(b[0:2]))
 		if length < 4 || length > len(b) {
-			return
+			return false
 		}
 		typ := binary.LittleEndian.Uint16(b[2:4]) & nlaTypeMask
 		fn(attr{typ: typ, data: b[4:length]})
 		padded := (length + 3) &^ 3
-		if padded >= len(b) {
-			return
+		if padded > len(b) {
+			return false
 		}
 		b = b[padded:]
 	}
+	return true
 }
 
 func dotted4(b []byte) string {
@@ -112,32 +119,45 @@ func beUint16(b []byte) int {
 	return int(binary.BigEndian.Uint16(b[0:2]))
 }
 
-func beUint64(b []byte) int64 {
-	if len(b) < 8 {
-		return 0
-	}
-	return int64(binary.BigEndian.Uint64(b[0:8]))
-}
-
 // parseConntrackCounters reads the nested CTA_COUNTERS_* attribute.
 // Both CTA_COUNTERS_PACKETS and CTA_COUNTERS_BYTES are network order
-// u64 values in the kernel's ctnetlink encoding.
-func parseConntrackCounters(data []byte) (packets, bytes int64) {
-	walkAttrs(data, func(a attr) {
+// u64 values in the kernel's ctnetlink encoding. ok=false reports a
+// truncated attribute or a malformed nested attribute list.
+func parseConntrackCounters(data []byte) (packets, bytes uint64, ok bool) {
+	valid := true
+	walkOK := walkAttrs(data, func(a attr) {
 		switch a.typ {
 		case ctaCountersPackets:
-			packets = beUint64(a.data)
+			if len(a.data) < 8 {
+				valid = false
+				return
+			}
+			packets = binary.BigEndian.Uint64(a.data[:8])
 		case ctaCountersBytes:
-			bytes = beUint64(a.data)
+			if len(a.data) < 8 {
+				valid = false
+				return
+			}
+			bytes = binary.BigEndian.Uint64(a.data[:8])
 		}
 	})
-	return packets, bytes
+	return packets, bytes, walkOK && valid
+}
+
+func addConntrackCounter(dst *int64, add uint64) bool {
+	if add > uint64(math.MaxInt64-*dst) {
+		return false
+	}
+	*dst += int64(add)
+	return true
 }
 
 // ParseConntrackMessage parses one netlink message (with its nlmsghdr)
 // from a ctnetlink stream. ok=false for messages that are not flow
-// entries (errors, done markers, partial writes). Addresses, ports and
-// counters are network order; CTA_STATUS is network order too.
+// entries (errors, done markers, partial writes), have malformed or
+// truncated attributes, or counters that do not fit non-negative int64.
+// Addresses, ports and counters are network order; CTA_STATUS is
+// network order too.
 func ParseConntrackMessage(msg []byte) (Record, bool) {
 	if len(msg) < 16+4 {
 		return Record{}, false
@@ -168,72 +188,127 @@ func ParseConntrackMessage(msg []byte) (Record, bool) {
 	var sport, dport int
 	var status uint32
 	var origPackets, origBytes, replyPackets, replyBytes int64
-	walkAttrs(body, func(a attr) {
+	valid := true
+	sawOrig := false
+	bodyOK := walkAttrs(body, func(a attr) {
 		switch a.typ {
 		case ctaTupleOrig:
-			walkAttrs(a.data, func(inner attr) {
+			if sawOrig {
+				valid = false
+				return
+			}
+			sawOrig = true
+			if !walkAttrs(a.data, func(inner attr) {
 				switch inner.typ {
 				case ctaTupleIP:
-					walkAttrs(inner.data, func(ip attr) {
+					if !walkAttrs(inner.data, func(ip attr) {
 						switch ip.typ {
 						case ctaTupleIPSrc:
 							if family == nfgenAFInet {
+								if len(ip.data) < 4 {
+									valid = false
+									return
+								}
 								srcIP = dotted4(ip.data)
 							}
 						case ctaTupleIPDst:
 							if family == nfgenAFInet {
+								if len(ip.data) < 4 {
+									valid = false
+									return
+								}
 								dstIP = dotted4(ip.data)
 							}
 						case ctaTupleIPv6Src:
-							if family == nfgenAFInet6 && len(ip.data) >= 16 {
+							if family == nfgenAFInet6 {
+								if len(ip.data) < 16 {
+									valid = false
+									return
+								}
 								srcIP = net.IP(ip.data[:16]).String()
 							}
 						case ctaTupleIPv6Dst:
-							if family == nfgenAFInet6 && len(ip.data) >= 16 {
+							if family == nfgenAFInet6 {
+								if len(ip.data) < 16 {
+									valid = false
+									return
+								}
 								dstIP = net.IP(ip.data[:16]).String()
 							}
 						}
-					})
+					}) {
+						valid = false
+					}
 				case ctaTupleProto:
-					walkAttrs(inner.data, func(pr attr) {
+					if !walkAttrs(inner.data, func(pr attr) {
 						switch pr.typ {
 						case ctaTupleProtoNum:
-							if len(pr.data) >= 1 {
-								protoNum = int(pr.data[0])
+							if len(pr.data) < 1 {
+								valid = false
+								return
 							}
+							protoNum = int(pr.data[0])
 						case ctaTupleProtoSport:
+							if len(pr.data) < 2 {
+								valid = false
+								return
+							}
 							sport = beUint16(pr.data)
 						case ctaTupleProtoDport:
+							if len(pr.data) < 2 {
+								valid = false
+								return
+							}
 							dport = beUint16(pr.data)
 						}
-					})
+					}) {
+						valid = false
+					}
 				}
-			})
-		case ctaStatus:
-			if len(a.data) >= 4 {
-				status = binary.BigEndian.Uint32(a.data[0:4])
+			}) {
+				valid = false
 			}
+		case ctaStatus:
+			if len(a.data) < 4 {
+				valid = false
+				return
+			}
+			status = binary.BigEndian.Uint32(a.data[0:4])
 		case ctaProtoInfo:
-			walkAttrs(a.data, func(pi attr) {
+			if !walkAttrs(a.data, func(pi attr) {
 				if pi.typ != ctaProtoInfoTCP {
 					return
 				}
-				walkAttrs(pi.data, func(t attr) {
-					if t.typ == ctaProtoInfoState && len(t.data) >= 1 {
-						tcpState = int(t.data[0])
+				if !walkAttrs(pi.data, func(t attr) {
+					if t.typ != ctaProtoInfoState {
+						return
 					}
-				})
-			})
+					if len(t.data) < 1 {
+						valid = false
+						return
+					}
+					tcpState = int(t.data[0])
+				}) {
+					valid = false
+				}
+			}) {
+				valid = false
+			}
 		case ctaCountersOrig:
-			p, b := parseConntrackCounters(a.data)
-			origPackets += p
-			origBytes += b
+			p, b, ok := parseConntrackCounters(a.data)
+			if !ok || !addConntrackCounter(&origPackets, p) || !addConntrackCounter(&origBytes, b) {
+				valid = false
+			}
 		case ctaCountersReply:
-			p, b := parseConntrackCounters(a.data)
-			replyPackets += p
-			replyBytes += b
+			p, b, ok := parseConntrackCounters(a.data)
+			if !ok || !addConntrackCounter(&replyPackets, p) || !addConntrackCounter(&replyBytes, b) {
+				valid = false
+			}
 		}
 	})
+	if !bodyOK || !valid {
+		return Record{}, false
+	}
 	rec.SrcIP, rec.DstIP = srcIP, dstIP
 	rec.Proto = NormalizeProto(fmt.Sprint(protoNum))
 	if rec.Proto == "" {
@@ -258,6 +333,7 @@ func ParseConntrackMessage(msg []byte) (Record, bool) {
 			rec.closeOnly = true
 		case tcpConntrackSynSent, tcpConntrackSynRecv, tcpConntrackSynSent2:
 			rec.State = StateNew
+			rec.SynSeen = true
 		default:
 			if status&ipsSeenReply != 0 {
 				rec.State = StateEstablished
@@ -268,9 +344,14 @@ func ParseConntrackMessage(msg []byte) (Record, bool) {
 	}
 	// flow_bytes/flow_packets are the whole flow as the source observed
 	// it: both conntrack legs count, matching the AF_PACKET source which
-	// sums every captured frame in either direction.
-	rec.Packets = origPackets + replyPackets
-	rec.Bytes = origBytes + replyBytes
+	// sums every captured frame in either direction. Overflow in either
+	// leg or in the combined total is rejected, never wrapped.
+	rec.Packets = origPackets
+	rec.Bytes = origBytes
+	if !addConntrackCounter(&rec.Packets, uint64(replyPackets)) ||
+		!addConntrackCounter(&rec.Bytes, uint64(replyBytes)) {
+		return Record{}, false
+	}
 	if kind == ctMsgDelete {
 		rec.State = StateClosed
 		rec.CloseSeen = true

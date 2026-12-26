@@ -45,6 +45,22 @@ func DiscoverLocalIPs() []string {
 	return out
 }
 
+// listenerKey identifies a listening TCP endpoint. Orientation checks
+// exact local address plus the wildcard listeners; port alone is not
+// enough because two local addresses can reuse the same port.
+type listenerKey struct {
+	ip   string
+	port int
+}
+
+func isListenerFor(listeners map[listenerKey]bool, ip string, port int) bool {
+	if listeners[listenerKey{ip: ip, port: port}] {
+		return true
+	}
+	return listeners[listenerKey{ip: "0.0.0.0", port: port}] ||
+		listeners[listenerKey{ip: "::", port: port}]
+}
+
 func canonicalIP(s string) string {
 	s = strings.TrimSpace(s)
 	if i := strings.IndexByte(s, '%'); i >= 0 {

@@ -852,3 +852,21 @@ func TestLinuxConntrackLiveShortFlowBeforeRefresh(t *testing.T) {
 		}
 	}
 }
+
+func TestLinuxStartSourcesStartupProcFallbackStatus(t *testing.T) {
+	tb := NewTable(16, func(Record) {})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	sensor, started := StartSourcesWithOptions(ctx, tb, SourceOptions{})
+	if started {
+		t.Skipf("push source available (%s); startup proc fallback branch not exercised", sensor)
+	}
+	if sensor != SensorProc {
+		t.Fatalf("startup fallback sensor = %q, want proc", sensor)
+	}
+	st := tb.Stats()
+	if st.Sensor != SensorProc || st.SourceHealth != "degraded" || st.SourceReason != "push_sources_unavailable" ||
+		st.SourceFallback != SensorProc || st.Counters != "unavailable" {
+		t.Fatalf("startup fallback status = %+v, want degraded push_sources_unavailable with proc fallback", st)
+	}
+}
