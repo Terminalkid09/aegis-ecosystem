@@ -44,6 +44,17 @@ to_tar_path() {
     fi
 }
 
+# The sidecar stores only the archive basename, so the encrypted archive and
+# its checksum can be copied to another host or directory and verified there.
+write_checksum() {
+    local file="$1"
+    local posix_file dir base
+    posix_file=$(to_tar_path "$file")
+    dir=$(dirname "$posix_file")
+    base=$(basename "$posix_file")
+    ( cd "$dir" && sha256sum -- "$base" ) > "${posix_file}.sha256"
+}
+
 mkdir -p "$BACKUP_DIR"
 DB_TMP=$(mktemp "${BACKUP_DIR}/.db.XXXXXX")
 CONFIG_TMP=$(mktemp "${BACKUP_DIR}/.config.XXXXXX")
@@ -73,7 +84,7 @@ echo "=== Kraken Backup: $(date) ==="
 echo "Backing up PostgreSQL database..."
 run_db_dump | gzip > "$DB_TMP"
 "${GPG_CMD[@]}" --output "$BACKUP_FILE" "$DB_TMP"
-sha256sum "$BACKUP_FILE" > "${BACKUP_FILE}.sha256"
+write_checksum "$BACKUP_FILE"
 echo "Database backup: $BACKUP_FILE ($(du -h "$BACKUP_FILE" | cut -f1))"
 
 echo "Backing up configuration files..."
@@ -89,7 +100,7 @@ if [ "${#CONFIG_PATHS[@]}" -eq 0 ]; then
 fi
 tar czf "$(to_tar_path "$CONFIG_TMP")" -C "$(to_tar_path "$APP_DIR")" "${CONFIG_PATHS[@]}"
 "${GPG_CMD[@]}" --output "$CONFIG_BACKUP" "$CONFIG_TMP"
-sha256sum "$CONFIG_BACKUP" > "${CONFIG_BACKUP}.sha256"
+write_checksum "$CONFIG_BACKUP"
 echo "Config backup: $CONFIG_BACKUP"
 
 # Sample/object storage configured outside APP_DIR (for example a mounted
@@ -112,7 +123,7 @@ if [ "$STORAGE_COUNT" -gt 0 ]; then
     echo "Backing up sample/object storage outside APP_DIR/data ($STORAGE_COUNT paths)..."
     tar czf "$(to_tar_path "$STORAGE_TMP")" "${STORAGE_ARGS[@]}"
     "${GPG_CMD[@]}" --output "$STORAGE_BACKUP" "$STORAGE_TMP"
-    sha256sum "$STORAGE_BACKUP" > "${STORAGE_BACKUP}.sha256"
+    write_checksum "$STORAGE_BACKUP"
     echo "Storage backup: $STORAGE_BACKUP"
 else
     echo "Sample/object storage is inside $APP_DIR/data or not configured; included in config backup."
@@ -132,7 +143,7 @@ if [ "$OBJECT_STORE_BACKEND" = "s3" ]; then
     "$PYTHON_BIN" "$SCRIPT_DIR/object_store_backup.py" export --output "$S3_TMP_DIR"
     tar czf "$(to_tar_path "$S3_TMP_TAR")" -C "$(to_tar_path "$S3_TMP_DIR")" manifest.json objects
     "${GPG_CMD[@]}" --output "$S3_BACKUP" "$S3_TMP_TAR"
-    sha256sum "$S3_BACKUP" > "${S3_BACKUP}.sha256"
+    write_checksum "$S3_BACKUP"
     echo "S3 object backup: $S3_BACKUP ($(du -h "$S3_BACKUP" | cut -f1))"
 else
     echo "Object store backend is $OBJECT_STORE_BACKEND; S3 object backup skipped."

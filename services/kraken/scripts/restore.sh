@@ -56,12 +56,35 @@ for archive in "${FILE_ARCHIVES[@]}"; do
     fi
 done
 
+to_tar_path() {
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -u "$1"
+    else
+        printf '%s' "$1"
+    fi
+}
+
+# Verify the sidecar from the archive directory. New sidecars store only the
+# archive basename (portable across hosts); fall back to the legacy absolute
+# path format when the archive is still at the recorded location.
+verify_checksum() {
+    local file="$1"
+    local posix_file dir base
+    posix_file=$(to_tar_path "$file")
+    dir=$(dirname "$posix_file")
+    base=$(basename "$posix_file")
+    if ( cd "$dir" && sha256sum -c "${base}.sha256" ); then
+        return 0
+    fi
+    sha256sum -c "${file}.sha256"
+}
+
 echo "=== Kraken Restore: $(date) ==="
 echo "Restoring from: $BACKUP_FILE"
 
-sha256sum -c "${BACKUP_FILE}.sha256"
+verify_checksum "$BACKUP_FILE"
 for archive in "${FILE_ARCHIVES[@]}"; do
-    sha256sum -c "${archive}.sha256"
+    verify_checksum "$archive"
 done
 
 if [ "$ASSUME_YES" != "1" ]; then
@@ -93,14 +116,6 @@ run_psql() {
     else
         PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" \
             -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" "$@"
-    fi
-}
-
-to_tar_path() {
-    if command -v cygpath >/dev/null 2>&1; then
-        cygpath -u "$1"
-    else
-        printf '%s' "$1"
     fi
 }
 

@@ -1,12 +1,21 @@
-"""K6 backup/restore drill on an isolated disposable PostgreSQL container.
+"""K6 backup/restore drill across two isolated disposable Docker stacks.
 
-Creates an isolated Docker project (network/volume/containers with a unique
-label), applies real migrations, seeds rows and files, a local-storage fixture
-and an object under an isolated MinIO S3 bucket, runs scripts/backup.sh
-(encrypted with GPG), destroys the database, files and S3 object, runs
-scripts/restore.sh and verifies row counts, file hashes, config files, schema
-version, health query and the restored S3 object.  Only resources created by
-this run are removed and cleanup is verified.
+Host A: isolated Docker project (network/volumes/containers with a unique
+label), real migrations, seeded rows/files, a local-storage fixture and an
+object under an isolated MinIO S3 bucket. It runs scripts/backup.sh (encrypted
+with GPG) and verifies checksums, portable basename sidecars and absence of
+plaintext markers. Host A is then destroyed (containers, volumes, network and
+local directories) and only the encrypted archives, checksum sidecars and a
+separate passphrase copy are transferred to host B.
+
+Host B is a separate fresh isolated stack (new network, Postgres/MinIO
+volumes, loopback ports, different database and MinIO credentials and new
+directories). scripts/restore.sh restores the database, configuration files,
+local storage and the S3 object there; the drill verifies row counts, file
+hashes, config, schema version, health query and the restored S3 object. This
+proves restore on a separate disposable stack, not on a separate physical host.
+
+Only resources created by this run are removed and cleanup is verified.
 
 Prerequisite (not built from the shared stack):
     docker pull elestio/minio:latest
@@ -42,6 +51,14 @@ from isolated_docker import IsolatedEnv, cleanup_evidence, docker, docker_availa
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
+MALWARE_BYTES = b"kraken-k6-malware-fixture"
+OBJECT_BYTES = b"kraken-k6-object-storage-fixture"
+S3_OBJECT_BYTES = b"kraken-k6-s3-object-fixture"
+S3_BUCKET = "kraken-samples"
+S3_PREFIX = "kraken-samples"
+S3_OBJECT_KEY = f"{S3_PREFIX}/k6-s3-job/{'d' * 64}"
+RPO_TARGET_SECONDS = 86400
+
 
 def _alembic_cfg():
     cfg = alembic.config.Config(str(ROOT / "alembic.ini"))
@@ -51,6 +68,34 @@ def _alembic_cfg():
 
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _rmtree(path: Path) -> None:
+    """Remove a temp tree, making 0400 files writable on Windows first."""
+    if not path.exists():
+        return
+
+    def _on_error(func, target, _exc):
+        try:
+            os.chmod(target, 0o700)
+            func(target)
+        except OSError:
+            pass
+
+    shutil.rmtree(path, onerror=_on_error)
+
+
+def _checksum_sidecar(archive: Path) -> tuple[str, str]:
+    """Return (hash, archive name) from a sha256sum sidecar.
+
+    New sidecars record only the archive basename; GNU coreutils may prefix
+    the filename with '*' in binary mode, and Windows backslashes are escaped
+    with a leading backslash for legacy absolute-path sidecars.
+    """
+    parts = Path(f"{archive}.sha256").read_text(encoding="utf-8").split()
+    if len(parts) != 2:
+        raise AssertionError(f"unexpected checksum sidecar for {archive.name}: {parts}")
+    return parts[0].lstrip("\\"), parts[1].lstrip("*\\")
 
 
 def _s3_client(endpoint: str, access_key: str, secret_key: str):
@@ -89,67 +134,88 @@ async def _main() -> dict:
     if not docker_available():
         raise RuntimeError("Docker daemon is not available")
     evidence: dict = {"started_at": datetime.now(timezone.utc).isoformat()}
-    env_res = IsolatedEnv(prefix="kraken-k6drill")
+    env_a = IsolatedEnv(prefix="kraken-k6drill")
+    env_b = IsolatedEnv(prefix="kraken-k6drill")
+    before_containers = shared_containers()
     tmp_root = Path(tempfile.mkdtemp(prefix="kraken-k6drill-"))
-    app_dir = tmp_root / "app"
-    backup_dir = tmp_root / "backups"
-    restore_app_dir = tmp_root / "restored-app"
-    external_storage = tmp_root / "external-object-store"
-    passphrase_file = tmp_root / "backup_passphrase"
-    for directory in (app_dir / "data" / "malware", app_dir / "data" / "reports",
-                      backup_dir, external_storage):
+    host_a_dir = tmp_root / "host-a"
+    host_b_dir = tmp_root / "host-b"
+    app_dir_a = host_a_dir / "app"
+    backup_dir_a = host_a_dir / "backups"
+    external_storage_a = host_a_dir / "external-object-store"
+    passphrase_file_a = host_a_dir / "backup_passphrase"
+    transfer_dir_b = host_b_dir / "transferred-backups"
+    restore_app_dir_b = host_b_dir / "restored-app"
+    passphrase_file_b = host_b_dir / "backup_passphrase"
+    for directory in (
+        app_dir_a / "data" / "malware",
+        app_dir_a / "data" / "reports",
+        backup_dir_a,
+        external_storage_a,
+        transfer_dir_b,
+    ):
         directory.mkdir(parents=True, exist_ok=True)
 
     passphrase = secrets.token_hex(24)
-    passphrase_file.write_text(passphrase + "\n", encoding="utf-8")
+    passphrase_file_a.write_text(passphrase + "\n", encoding="utf-8")
     try:
-        os.chmod(passphrase_file, 0o400)
+        os.chmod(passphrase_file_a, 0o400)
     except OSError:
         pass
 
-    # Fixtures: config, sample/object files.
-    (app_dir / ".env").write_text("SECRET_KEY=drill-dummy-not-a-real-secret\n", encoding="utf-8")
-    (app_dir / "data" / "reports" / "r.json").write_text('{"report": "k6"}', encoding="utf-8")
-    malware_bytes = b"kraken-k6-malware-fixture"
-    (app_dir / "data" / "malware" / "sample.bin").write_bytes(malware_bytes)
-    object_bytes = b"kraken-k6-object-storage-fixture"
-    external_object = external_storage / "obj-1.bin"
-    external_object.write_bytes(object_bytes)
+    # Fixtures: config, sample/object files on host A.
+    (app_dir_a / ".env").write_text("SECRET_KEY=drill-dummy-not-a-real-secret\n", encoding="utf-8")
+    (app_dir_a / "data" / "reports" / "r.json").write_text('{"report": "k6"}', encoding="utf-8")
+    (app_dir_a / "data" / "malware" / "sample.bin").write_bytes(MALWARE_BYTES)
+    external_object_a = external_storage_a / "obj-1.bin"
+    external_object_a.write_bytes(OBJECT_BYTES)
 
-    minio_user = "kraken_minio"
-    minio_password = "kraken_minio_pass_123"
-    s3_bucket = "kraken-samples"
-    s3_prefix = "kraken-samples"
-    s3_object_bytes = b"kraken-k6-s3-object-fixture"
-    s3_object_key = f"{s3_prefix}/k6-s3-job/{'d' * 64}"
+    minio_user_a = "kraken_minio"
+    minio_password_a = "kraken_minio_pass_123"
+    pg_password_a = "kraken_it_pass"
+    # Host B has different credentials: restore must not depend on host A's
+    # database password or MinIO keys.
+    minio_user_b = "kraken_hostb_minio"
+    minio_password_b = "kraken_hostb_minio_pass_456"
+    pg_password_b = "kraken_hostb_pg_pass_456"
 
-    env_res.create_network()
-    before_containers = shared_containers()
+    pg_a_name = ""
+    minio_a_name = ""
+    pg_b_name = ""
+    minio_b_name = ""
+    transferred_files: list[str] = []
+    backup_archive_names: list[str] = []
+    backup_sizes: dict[str, int] = {}
+
     try:
-        pg_name, pg_port = env_res.start_postgres()
-        minio_name, minio_port = env_res.start_minio(user=minio_user, password=minio_password)
-        minio_endpoint = f"http://127.0.0.1:{minio_port}"
-        s3 = _s3_client(minio_endpoint, minio_user, minio_password)
-        await asyncio.to_thread(s3.create_bucket, Bucket=s3_bucket)
+        # ── Host A: seed and back up ────────────────────────────────────────
+        env_a.create_network()
+        pg_a_name, pg_a_port = env_a.start_postgres()
+        minio_a_name, minio_a_port = env_a.start_minio(
+            user=minio_user_a, password=minio_password_a
+        )
+        minio_a_endpoint = f"http://127.0.0.1:{minio_a_port}"
+        s3_a = _s3_client(minio_a_endpoint, minio_user_a, minio_password_a)
+        await asyncio.to_thread(s3_a.create_bucket, Bucket=S3_BUCKET)
         await asyncio.to_thread(
-            s3.put_object, Bucket=s3_bucket, Key=s3_object_key, Body=s3_object_bytes
+            s3_a.put_object, Bucket=S3_BUCKET, Key=S3_OBJECT_KEY, Body=S3_OBJECT_BYTES
         )
         os.environ.update({
-            "DATABASE_URL": f"postgresql+asyncpg://kraken:kraken_it_pass@127.0.0.1:{pg_port}/krakendb",
+            "DATABASE_URL": f"postgresql+asyncpg://kraken:{pg_password_a}@127.0.0.1:{pg_a_port}/krakendb",
             "DEBUG": "true",
             "SECRET_KEY": "k6-drill-secret-key-32-characters-minimum",
             "INTERNAL_API_KEY": "k6-drill-internal-key-32-characters-minimum",
-            "DATA_DIR": str(app_dir / "data"),
-            "MALWARE_DIR": str(app_dir / "data" / "malware"),
-            "LOGS_DIR": str(app_dir / "data" / "logs"),
-            "SIEM_LOG_FILE": str(app_dir / "data" / "logs" / "siem.jsonl"),
+            "DATA_DIR": str(app_dir_a / "data"),
+            "MALWARE_DIR": str(app_dir_a / "data" / "malware"),
+            "LOGS_DIR": str(app_dir_a / "data" / "logs"),
+            "SIEM_LOG_FILE": str(app_dir_a / "data" / "logs" / "siem.jsonl"),
         })
         await asyncio.to_thread(alembic.command.upgrade, _alembic_cfg(), "head")
 
         import asyncpg
         conn = await asyncpg.connect(
-            user="kraken", password="kraken_it_pass", host="127.0.0.1",
-            port=pg_port, database="krakendb",
+            user="kraken", password=pg_password_a, host="127.0.0.1",
+            port=pg_a_port, database="krakendb",
         )
         try:
             await conn.execute(
@@ -166,12 +232,12 @@ async def _main() -> dict:
             await conn.execute(
                 "INSERT INTO analysis_jobs (job_id, sha256, filename, size, storage_path, status, report) "
                 "VALUES ('k6-drill-job', $1, 'sample.bin', $2, $3, 'completed', '{}'::json)",
-                "c" * 64, len(malware_bytes), str(external_object),
+                "c" * 64, len(MALWARE_BYTES), str(external_object_a),
             )
             await conn.execute(
                 "INSERT INTO analysis_jobs (job_id, sha256, filename, size, storage_path, status, report) "
                 "VALUES ('k6-s3-job', $1, 's3-sample.bin', $2, $3, 'completed', '{}'::json)",
-                "d" * 64, len(s3_object_bytes), f"s3://{s3_bucket}/{s3_object_key}",
+                "d" * 64, len(S3_OBJECT_BYTES), f"s3://{S3_BUCKET}/{S3_OBJECT_KEY}",
             )
             counts_before = {}
             for table in ("users", "attack_events", "attack_commands", "analysis_jobs"):
@@ -182,24 +248,24 @@ async def _main() -> dict:
 
         base_env = os.environ.copy()
         base_env.update({
-            "BACKUP_DIR": str(backup_dir),
-            "APP_DIR": str(app_dir),
+            "BACKUP_DIR": str(backup_dir_a),
+            "APP_DIR": str(app_dir_a),
             "DB_HOST": "127.0.0.1",
-            "DB_PORT": str(pg_port),
+            "DB_PORT": str(pg_a_port),
             "DB_USER": "kraken",
-            "DB_PASSWORD": "kraken_it_pass",
+            "DB_PASSWORD": pg_password_a,
             "DB_NAME": "krakendb",
-            "BACKUP_PASSPHRASE_FILE": str(passphrase_file),
-            "FILE_ANALYSIS_STORAGE_DIR": str(external_storage),
-            "MALWARE_DIR": str(app_dir / "data" / "malware"),
-            "BACKUP_DB_CONTAINER": pg_name,
+            "BACKUP_PASSPHRASE_FILE": str(passphrase_file_a),
+            "FILE_ANALYSIS_STORAGE_DIR": str(external_storage_a),
+            "MALWARE_DIR": str(app_dir_a / "data" / "malware"),
+            "BACKUP_DB_CONTAINER": pg_a_name,
             "PYTHON_BIN": Path(sys.executable).as_posix(),
             "OBJECT_STORE_BACKEND": "s3",
-            "OBJECT_STORE_S3_BUCKET": s3_bucket,
-            "OBJECT_STORE_S3_PREFIX": s3_prefix,
-            "OBJECT_STORE_S3_ENDPOINT": minio_endpoint,
-            "OBJECT_STORE_S3_ACCESS_KEY": minio_user,
-            "OBJECT_STORE_S3_SECRET_KEY": minio_password,
+            "OBJECT_STORE_S3_BUCKET": S3_BUCKET,
+            "OBJECT_STORE_S3_PREFIX": S3_PREFIX,
+            "OBJECT_STORE_S3_ENDPOINT": minio_a_endpoint,
+            "OBJECT_STORE_S3_ACCESS_KEY": minio_user_a,
+            "OBJECT_STORE_S3_SECRET_KEY": minio_password_a,
             "OBJECT_STORE_S3_REGION": "us-east-1",
             "OBJECT_STORE_S3_USE_SSL": "false",
         })
@@ -207,61 +273,101 @@ async def _main() -> dict:
         started = time.perf_counter()
         backup_out = _run_script("backup.sh", base_env)
         backup_seconds = round(time.perf_counter() - started, 3)
-        backup_files = sorted(p for p in backup_dir.iterdir() if p.is_file())
+        backup_files = sorted(p for p in backup_dir_a.iterdir() if p.is_file())
         db_backup = next(p for p in backup_files if p.name.startswith("kraken_backup_") and p.name.endswith(".gpg"))
         config_backup = next(p for p in backup_files if p.name.startswith("kraken_config_") and p.name.endswith(".gpg"))
         storage_backup = next(p for p in backup_files if p.name.startswith("kraken_storage_") and p.name.endswith(".gpg"))
         s3_backup = next(p for p in backup_files if p.name.startswith("kraken_s3_") and p.name.endswith(".gpg"))
+        backup_archive_names = [p.name for p in backup_files if p.name.endswith(".gpg")]
+        backup_sizes = {p.name: p.stat().st_size for p in backup_files if p.name.endswith(".gpg")}
 
-        # Checksums and encryption checks (no plaintext in the bundle).
+        # Checksums, portable sidecar names and encryption checks (no plaintext
+        # or lab passwords in the encrypted bundle).
         for archive in (db_backup, config_backup, storage_backup, s3_backup):
-            # GNU coreutils escapes Windows backslashes with a leading '\'.
-            recorded = Path(f"{archive}.sha256").read_text(encoding="utf-8").split()[0].lstrip("\\")
-            assert recorded == _sha256(archive), f"checksum mismatch for {archive.name}"
+            recorded_hash, recorded_name = _checksum_sidecar(archive)
+            assert recorded_hash == _sha256(archive), f"checksum mismatch for {archive.name}"
+            assert recorded_name == archive.name, (
+                f"checksum sidecar for {archive.name} is not portable: {recorded_name!r}"
+            )
+            assert "/" not in recorded_name and "\\" not in recorded_name
             raw = archive.read_bytes()
-            for marker in (b"CREATE TABLE", malware_bytes, object_bytes, s3_object_bytes, passphrase.encode(), minio_password.encode()):
+            for marker in (
+                b"CREATE TABLE", MALWARE_BYTES, OBJECT_BYTES, S3_OBJECT_BYTES,
+                passphrase.encode(), minio_password_a.encode(),
+                minio_password_b.encode(), pg_password_b.encode(),
+            ):
                 assert marker not in raw, f"plaintext marker in {archive.name}"
         assert b"SECRET_KEY" not in config_backup.read_bytes()
 
-        # Destroy DB rows, local files and the S3 object to prove restore.
-        conn = await asyncpg.connect(
-            user="kraken", password="kraken_it_pass", host="127.0.0.1",
-            port=pg_port, database="krakendb",
+        # ── Transfer to host B and destroy host A completely ───────────────
+        transferred_files = sorted(
+            p.name for p in backup_files
+            if p.name.endswith(".gpg") or p.name.endswith(".gpg.sha256")
         )
+        for name in transferred_files:
+            shutil.copy2(backup_dir_a / name, transfer_dir_b / name)
+        passphrase_file_b.write_text(passphrase + "\n", encoding="utf-8")
         try:
-            await conn.execute("DELETE FROM analysis_jobs")
-            await conn.execute("DELETE FROM attack_commands")
-            await conn.execute("DELETE FROM attack_events")
-            await conn.execute("DELETE FROM users")
-        finally:
-            await conn.close()
-        shutil.rmtree(app_dir)
-        shutil.rmtree(external_storage)
-        await asyncio.to_thread(s3.delete_object, Bucket=s3_bucket, Key=s3_object_key)
-        remaining = await asyncio.to_thread(
-            s3.list_objects_v2, Bucket=s3_bucket, Prefix=f"{s3_prefix}/"
+            os.chmod(passphrase_file_b, 0o400)
+        except OSError:
+            pass
+
+        env_a.cleanup()
+        _rmtree(host_a_dir)
+        leftovers_a_after_cleanup = env_a.leftovers()
+        source_host_removed = not any(leftovers_a_after_cleanup.values())
+        assert source_host_removed, leftovers_a_after_cleanup
+        assert not host_a_dir.exists()
+
+        db_backup_b = transfer_dir_b / db_backup.name
+        config_backup_b = transfer_dir_b / config_backup.name
+        storage_backup_b = transfer_dir_b / storage_backup.name
+        s3_backup_b = transfer_dir_b / s3_backup.name
+
+        # ── Host B: fresh stack, empty bucket, restore ─────────────────────
+        env_b.create_network()
+        pg_b_name, pg_b_port = env_b.start_postgres(password=pg_password_b)
+        minio_b_name, minio_b_port = env_b.start_minio(
+            user=minio_user_b, password=minio_password_b
         )
-        assert not (remaining.get("Contents") or []), remaining
-        restore_app_dir.mkdir(parents=True, exist_ok=True)
+        minio_b_endpoint = f"http://127.0.0.1:{minio_b_port}"
+        s3_b = _s3_client(minio_b_endpoint, minio_user_b, minio_password_b)
+        await asyncio.to_thread(s3_b.create_bucket, Bucket=S3_BUCKET)
+        empty_before = await asyncio.to_thread(
+            s3_b.list_objects_v2, Bucket=S3_BUCKET, Prefix=f"{S3_PREFIX}/"
+        )
+        assert not (empty_before.get("Contents") or []), empty_before
+        restore_app_dir_b.mkdir(parents=True, exist_ok=True)
 
         restore_env = os.environ.copy()
+        # Do not leak host A connection settings into the host B restore.
+        for key in (
+            "DATABASE_URL", "DATA_DIR", "MALWARE_DIR", "LOGS_DIR", "SIEM_LOG_FILE",
+            "FILE_ANALYSIS_STORAGE_DIR", "BACKUP_DIR", "APP_DIR", "DB_HOST",
+            "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME", "BACKUP_DB_CONTAINER",
+            "OBJECT_STORE_BACKEND", "OBJECT_STORE_S3_BUCKET", "OBJECT_STORE_S3_PREFIX",
+            "OBJECT_STORE_S3_ENDPOINT", "OBJECT_STORE_S3_ACCESS_KEY",
+            "OBJECT_STORE_S3_SECRET_KEY", "OBJECT_STORE_S3_REGION",
+            "OBJECT_STORE_S3_USE_SSL",
+        ):
+            restore_env.pop(key, None)
         restore_env.update({
-            "BACKUP_PASSPHRASE_FILE": str(passphrase_file),
+            "BACKUP_PASSPHRASE_FILE": str(passphrase_file_b),
             "DB_HOST": "127.0.0.1",
-            "DB_PORT": str(pg_port),
+            "DB_PORT": str(pg_b_port),
             "DB_USER": "kraken",
-            "DB_PASSWORD": "kraken_it_pass",
+            "DB_PASSWORD": pg_password_b,
             "DB_NAME": "krakendb",
-            "RESTORE_DB_CONTAINER": pg_name,
-            "RESTORE_APP_DIR": str(restore_app_dir),
+            "RESTORE_DB_CONTAINER": pg_b_name,
+            "RESTORE_APP_DIR": str(restore_app_dir_b),
             "RESTORE_YES": "1",
             "PYTHON_BIN": Path(sys.executable).as_posix(),
             "OBJECT_STORE_BACKEND": "s3",
-            "OBJECT_STORE_S3_BUCKET": s3_bucket,
-            "OBJECT_STORE_S3_PREFIX": s3_prefix,
-            "OBJECT_STORE_S3_ENDPOINT": minio_endpoint,
-            "OBJECT_STORE_S3_ACCESS_KEY": minio_user,
-            "OBJECT_STORE_S3_SECRET_KEY": minio_password,
+            "OBJECT_STORE_S3_BUCKET": S3_BUCKET,
+            "OBJECT_STORE_S3_PREFIX": S3_PREFIX,
+            "OBJECT_STORE_S3_ENDPOINT": minio_b_endpoint,
+            "OBJECT_STORE_S3_ACCESS_KEY": minio_user_b,
+            "OBJECT_STORE_S3_SECRET_KEY": minio_password_b,
             "OBJECT_STORE_S3_REGION": "us-east-1",
             "OBJECT_STORE_S3_USE_SSL": "false",
         })
@@ -270,8 +376,8 @@ async def _main() -> dict:
         bash = shutil.which("bash")
         restore_proc = subprocess.run(
             [bash, str(ROOT / "scripts" / "restore.sh"), "--yes",
-             "--files", str(config_backup), "--files", str(storage_backup),
-             "--files", str(s3_backup), str(db_backup)],
+             "--files", str(config_backup_b), "--files", str(storage_backup_b),
+             "--files", str(s3_backup_b), str(db_backup_b)],
             env=restore_env, text=True, capture_output=True, timeout=300,
         )
         restore_seconds = round(time.perf_counter() - started, 3)
@@ -279,12 +385,18 @@ async def _main() -> dict:
             raise RuntimeError(f"restore.sh failed: {restore_proc.stdout}\n{restore_proc.stderr}")
         for label, proc in (("backup", backup_out), ("restore", restore_proc)):
             log_blob = f"{proc.stdout}\n{proc.stderr}"
-            assert passphrase not in log_blob, f"passphrase printed in {label} logs"
-            assert minio_password not in log_blob, f"S3 secret printed in {label} logs"
+            for secret_name, secret_value in (
+                ("passphrase", passphrase),
+                ("source MinIO secret", minio_password_a),
+                ("target MinIO secret", minio_password_b),
+                ("target DB password", pg_password_b),
+            ):
+                assert secret_value not in log_blob, f"{secret_name} printed in {label} logs"
 
+        # ── Verify restored state on host B ────────────────────────────────
         conn = await asyncpg.connect(
-            user="kraken", password="kraken_it_pass", host="127.0.0.1",
-            port=pg_port, database="krakendb",
+            user="kraken", password=pg_password_b, host="127.0.0.1",
+            port=pg_b_port, database="krakendb",
         )
         try:
             counts_after = {}
@@ -302,41 +414,51 @@ async def _main() -> dict:
         finally:
             await conn.close()
 
-        restored_s3 = await asyncio.to_thread(s3.get_object, Bucket=s3_bucket, Key=s3_object_key)
+        restored_s3 = await asyncio.to_thread(s3_b.get_object, Bucket=S3_BUCKET, Key=S3_OBJECT_KEY)
         restored_s3_bytes = restored_s3["Body"].read()
-        restored_s3_head = await asyncio.to_thread(s3.head_object, Bucket=s3_bucket, Key=s3_object_key)
+        restored_s3_head = await asyncio.to_thread(s3_b.head_object, Bucket=S3_BUCKET, Key=S3_OBJECT_KEY)
         s3_listing = await asyncio.to_thread(
-            s3.list_objects_v2, Bucket=s3_bucket, Prefix=f"{s3_prefix}/"
+            s3_b.list_objects_v2, Bucket=S3_BUCKET, Prefix=f"{S3_PREFIX}/"
         )
         s3_contents = s3_listing.get("Contents") or []
 
-        restored_env = restore_app_dir / ".env"
-        restored_report = restore_app_dir / "data" / "reports" / "r.json"
-        restored_malware = restore_app_dir / "data" / "malware" / "sample.bin"
-        restored_object = restore_app_dir / "storage" / external_storage.name / "obj-1.bin"
+        restored_env = restore_app_dir_b / ".env"
+        restored_report = restore_app_dir_b / "data" / "reports" / "r.json"
+        restored_malware = restore_app_dir_b / "data" / "malware" / "sample.bin"
+        restored_object = restore_app_dir_b / "storage" / external_storage_a.name / "obj-1.bin"
         assert counts_after == counts_before, (counts_before, counts_after)
         assert version_after == version_before == "0009"
         assert restored_command == "id"
         assert health_ok is True
         assert restored_env.read_text(encoding="utf-8") == "SECRET_KEY=drill-dummy-not-a-real-secret\n"
         assert restored_report.exists()
-        assert _sha256(restored_malware) == hashlib.sha256(malware_bytes).hexdigest()
-        assert _sha256(restored_object) == hashlib.sha256(object_bytes).hexdigest()
-        assert restored_s3_storage_path == f"s3://{s3_bucket}/{s3_object_key}"
-        assert restored_s3_bytes == s3_object_bytes
-        assert hashlib.sha256(restored_s3_bytes).hexdigest() == hashlib.sha256(s3_object_bytes).hexdigest()
-        assert int(restored_s3_head["ContentLength"]) == len(s3_object_bytes)
-        assert [item["Key"] for item in s3_contents] == [s3_object_key]
+        assert _sha256(restored_malware) == hashlib.sha256(MALWARE_BYTES).hexdigest()
+        assert _sha256(restored_object) == hashlib.sha256(OBJECT_BYTES).hexdigest()
+        assert restored_s3_storage_path == f"s3://{S3_BUCKET}/{S3_OBJECT_KEY}"
+        assert restored_s3_bytes == S3_OBJECT_BYTES
+        assert hashlib.sha256(restored_s3_bytes).hexdigest() == hashlib.sha256(S3_OBJECT_BYTES).hexdigest()
+        assert int(restored_s3_head["ContentLength"]) == len(S3_OBJECT_BYTES)
+        assert [item["Key"] for item in s3_contents] == [S3_OBJECT_KEY]
 
         minio_image_id = docker(
             "image", "inspect", "elestio/minio:latest", "--format", "{{.Id}}"
         ).stdout.strip()
         evidence.update({
             "resources": {
-                "network": env_res.network,
-                "postgres_container": pg_name,
-                "minio_container": minio_name,
-                "minio_host_port": minio_port,
+                "source_host": {
+                    "network": env_a.network,
+                    "postgres_container": pg_a_name,
+                    "postgres_host_port": pg_a_port,
+                    "minio_container": minio_a_name,
+                    "minio_host_port": minio_a_port,
+                },
+                "target_host": {
+                    "network": env_b.network,
+                    "postgres_container": pg_b_name,
+                    "postgres_host_port": pg_b_port,
+                    "minio_container": minio_b_name,
+                    "minio_host_port": minio_b_port,
+                },
                 "images": {
                     "postgres": "postgres:16-alpine",
                     "minio": "elestio/minio:latest",
@@ -345,13 +467,35 @@ async def _main() -> dict:
             },
             "backup": {
                 "seconds": backup_seconds,
-                "archives": [p.name for p in backup_files if p.name.endswith(".gpg")],
-                "sizes_bytes": {p.name: p.stat().st_size for p in backup_files if p.name.endswith(".gpg")},
+                "archives": backup_archive_names,
+                "sizes_bytes": backup_sizes,
                 "database_archive": db_backup.name,
                 "config_archive": config_backup.name,
                 "storage_archive": storage_backup.name,
                 "s3_archive": s3_backup.name,
+                "checksum_sidecars_relative": True,
                 "plaintext_markers_found": False,
+            },
+            "transfer": {
+                "files": transferred_files,
+                "destination_dir": transfer_dir_b.name,
+                "source_host_removed_before_restore": True,
+                "source_local_dirs_removed": True,
+            },
+            "cross_host": {
+                "mode": (
+                    "isolated second Docker stack (new network, volumes, loopback "
+                    "ports, credentials and directories); not a separate physical host"
+                ),
+                "source_removed_before_restore": True,
+                "distinct_network": env_a.network != env_b.network,
+                "distinct_containers": pg_a_name != pg_b_name and minio_a_name != minio_b_name,
+                "distinct_ports": pg_a_port != pg_b_port and minio_a_port != minio_b_port,
+                "different_minio_credentials": (
+                    (minio_user_a, minio_password_a) != (minio_user_b, minio_password_b)
+                ),
+                "different_db_password": pg_password_b != pg_password_a,
+                "target_bucket_empty_before_restore": True,
             },
             "restore": {
                 "seconds": restore_seconds,
@@ -363,7 +507,7 @@ async def _main() -> dict:
                 "restored_malware_sha256_ok": True,
                 "restored_object_sha256_ok": True,
                 "restored_config_ok": True,
-                "restored_s3_object_key": s3_object_key,
+                "restored_s3_object_key": S3_OBJECT_KEY,
                 "restored_s3_object_bytes": len(restored_s3_bytes),
                 "restored_s3_object_sha256_ok": True,
                 "restored_s3_db_row_ok": True,
@@ -372,18 +516,40 @@ async def _main() -> dict:
             },
             "rto_seconds_measured": restore_seconds,
             "rpo_seconds": None,
-            "rpo_note": "RPO depends on the operator backup schedule; no scheduler is bundled, so RPO is declared, not measured.",
+            "rpo_target_seconds": RPO_TARGET_SECONDS,
+            "rpo_definition": {
+                "target_seconds": RPO_TARGET_SECONDS,
+                "schedule": "daily at 02:00 in Dockerfile.backup crontab (backup container)",
+                "measured": False,
+                "note": (
+                    "RPO is policy: with one successful daily backup the maximum data "
+                    "loss is the backup interval (up to 24 h) plus time to detect and "
+                    "repair a failed run. The drill measures backup window and RTO, "
+                    "not RPO."
+                ),
+            },
+            "rpo_note": (
+                "RPO declared (daily 02:00 schedule in Dockerfile.backup -> target "
+                "<=24 h) and not measured by the drill; no scheduler failure alert "
+                "is bundled."
+            ),
             "backup_stdout_tail": [line for line in backup_out.stdout.splitlines() if line.strip()][-5:],
             "secrets_in_logs": False,
         })
     finally:
-        env_res.cleanup()
+        env_a.cleanup()
+        env_b.cleanup()
         after_containers = shared_containers()
-        leftovers = env_res.leftovers()
-        result = cleanup_evidence(env_res.prefix, before_containers, after_containers, leftovers)
+        leftovers_a = env_a.leftovers()
+        leftovers_b = env_b.leftovers()
+        leftovers = {
+            key: sorted(set(leftovers_a.get(key, [])) | set(leftovers_b.get(key, [])))
+            for key in ("containers", "volumes", "networks")
+        }
+        result = cleanup_evidence("kraken-k6drill", before_containers, after_containers, leftovers)
         evidence["shared_stack"] = result["shared_stack"]
         evidence["cleanup"] = result["cleanup"]
-        shutil.rmtree(tmp_root, ignore_errors=True)
+        _rmtree(tmp_root)
     assert evidence["cleanup"]["clean"], evidence["cleanup"]
     evidence["finished_at"] = datetime.now(timezone.utc).isoformat()
     return evidence
