@@ -1,0 +1,156 @@
+package flow
+
+import (
+	"encoding/json"
+	"net"
+	"strings"
+)
+
+// Microsoft-Windows-Kernel-Network data event IDs. The schema below was
+// read from the provider manifest with TDH on Windows: every data event
+// carries PID (uint32), size (uint32), saddr/daddr (uint32 for IPv4,
+// 16-byte binary for IPv6), sport/dport (uint16), seqnum (uint32) and
+// connid (uint32). IPv4 send/receive and IPv4 UDP use events 10/11 and
+// 42/43; IPv6 uses 26/27 and 58/59.
+//
+// This is a pure parser and mapping for the proposed extended helper
+// JSONL stream. It is not started by the agent: the live ETW session
+// needs an Administrator token and a helper extension, so UDP and
+// counters stay absent/unknown on Windows until a live elevated test
+// validates the pipeline.
+const (
+	etwTCPv4Send = 10
+	etwTCPv4Recv = 11
+	etwTCPv6Send = 26
+	etwTCPv6Recv = 27
+	etwUDPv4Send = 42
+	etwUDPv4Recv = 43
+	etwUDPv6Send = 58
+	etwUDPv6Recv = 59
+
+	// ETWEventNetworkData is the JSONL event type proposed for data
+	// send/receive events emitted by the extended helper. It separates
+	// these tuple events from the process and connect-attempt lines.
+	ETWEventNetworkData = "NETWORK_DATA"
+)
+
+// ETWNetworkData is one data event from the extended ETW helper. The
+// helper converts the TDH fields to canonical IP strings and keeps the
+// original numeric event ID so the mapping does not trust a guessed
+// proto or direction. Size, SeqNum and ConnID are decoded for the
+// future binding but are not mapped to flow counters yet: retransmit,
+// offload and loopback semantics need a live check before claiming
+// byte/packet totals.
+type ETWNetworkData struct {
+	EventType string `json:"event_type"`
+	ETWID     int    `json:"etw_id"`
+	PID       int    `json:"pid"`
+	SrcAddr   string `json:"saddr"`
+	SrcPort   int    `json:"sport"`
+	DstAddr   string `json:"daddr"`
+	DstPort   int    `json:"dport"`
+	Size      int64  `json:"size,omitempty"`
+	SeqNum    uint32 `json:"seqnum,omitempty"`
+	ConnID    uint32 `json:"connid,omitempty"`
+}
+
+// ParseETWNetworkDataLine parses one helper JSONL line and maps it into
+// a flow Record. Lines that are not NETWORK_DATA, have an unsupported
+// event ID, a missing/invalid endpoint or an address family that does
+// not match the event ID are rejected, never repaired with defaults.
+func ParseETWNetworkDataLine(line string) (Record, bool) {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return Record{}, false
+	}
+	var ev ETWNetworkData
+	if err := json.Unmarshal([]byte(line), &ev); err != nil {
+		return Record{}, false
+	}
+	return MapETWNetworkData(ev)
+}
+
+// MapETWNetworkData converts a validated Kernel-Network send/receive
+// event into a Record with the full 4-tuple plus protocol, host-relative
+// direction and owner PID. Loopback is unknown. The event stream gives
+// no process name, close state or counters, so those fields stay empty
+// (unknown), never zeroed as observed data.
+func MapETWNetworkData(ev ETWNetworkData) (Record, bool) {
+	if ev.EventType != ETWEventNetworkData || ev.Size < 0 {
+		return Record{}, false
+	}
+	var proto, direction string
+	var wantV6 bool
+	switch ev.ETWID {
+	case etwTCPv4Send:
+		proto, direction, wantV6 = "tcp", DirOutbound, false
+	case etwTCPv4Recv:
+		proto, direction, wantV6 = "tcp", DirInbound, false
+	case etwUDPv4Send:
+		proto, direction, wantV6 = "udp", DirOutbound, false
+	case etwUDPv4Recv:
+		proto, direction, wantV6 = "udp", DirInbound, false
+	case etwTCPv6Send:
+		proto, direction, wantV6 = "tcp", DirOutbound, true
+	case etwTCPv6Recv:
+		proto, direction, wantV6 = "tcp", DirInbound, true
+	case etwUDPv6Send:
+		proto, direction, wantV6 = "udp", DirOutbound, true
+	case etwUDPv6Recv:
+		proto, direction, wantV6 = "udp", DirInbound, true
+	default:
+		return Record{}, false
+	}
+	if ev.PID <= 0 || ev.SrcPort <= 0 || ev.SrcPort > 65535 || ev.DstPort <= 0 || ev.DstPort > 65535 {
+		return Record{}, false
+	}
+	srcIP, ok := etwIP(ev.SrcAddr, wantV6)
+	if !ok {
+		return Record{}, false
+	}
+	dstIP, ok := etwIP(ev.DstAddr, wantV6)
+	if !ok {
+		return Record{}, false
+	}
+	if isLoopbackIP(srcIP) && isLoopbackIP(dstIP) {
+		direction = DirUnknown
+	}
+	rec := Record{
+		SrcIP:     srcIP,
+		SrcPort:   ev.SrcPort,
+		DstIP:     dstIP,
+		DstPort:   ev.DstPort,
+		Proto:     proto,
+		Direction: direction,
+		OwnerPID:  ev.PID,
+		Sensor:    SensorETW,
+	}
+	if !rec.Valid() {
+		return Record{}, false
+	}
+	return rec, true
+}
+
+// etwIP validates and canonicalizes one endpoint. The family must match
+// the event ID (IPv4 events carry uint32 addresses, IPv6 events 16-byte
+// addresses), and unspecified addresses cannot be part of a flow.
+func etwIP(raw string, wantV6 bool) (string, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" || strings.ContainsAny(s, "%[]") {
+		return "", false
+	}
+	ip := net.ParseIP(s)
+	if ip == nil {
+		return "", false
+	}
+	if v4 := ip.To4(); v4 != nil {
+		if wantV6 || v4.IsUnspecified() {
+			return "", false
+		}
+		return v4.String(), true
+	}
+	if !wantV6 || ip.IsUnspecified() {
+		return "", false
+	}
+	return ip.String(), true
+}
