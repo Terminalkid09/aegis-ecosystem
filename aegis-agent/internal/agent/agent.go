@@ -805,6 +805,12 @@ func (a *Agent) sensorState() map[string]any {
 		out["flow_bad_record"] = stats.BadRecord
 		out["flow_dns_orphan"] = stats.DNSOrphan
 		out["flow_dns_sampled"] = stats.DNSSampled
+		out["flow_dns_correlated"] = stats.DNSCorrelated
+		out["flow_dns_ambiguous"] = stats.DNSAmbiguous
+		out["flow_source_health"] = stats.SourceHealth
+		out["flow_source_reason"] = stats.SourceReason
+		out["flow_source_fallback"] = stats.SourceFallback
+		out["flow_counters"] = stats.Counters
 		out["flow_dropped"] = a.flowDropped.Load()
 	}
 	if a.guardOutbox != nil {

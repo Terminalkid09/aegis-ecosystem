@@ -7,6 +7,10 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -40,16 +44,173 @@ func conntrackDumpRequest() []byte {
 	return req
 }
 
-// conntrackRefreshInterval bounds how long active flows can go
-// without refreshed counters on the conntrack source. Events carry no
-// counters; dumps do (only with accounting enabled).
-const conntrackRefreshInterval = 5 * time.Second
+// Intervals can be shortened by tests. Production values are the
+// declared refresh cadence and a bounded two-interval liveness grace.
+var (
+	conntrackRefreshInterval              = 5 * time.Second
+	conntrackHandshakeTimeout             = 2 * time.Second
+	conntrackHealthInterval               = 5 * time.Second
+	conntrackNoEventGrace                 = 2
+	conntrackTrafficPacketThreshold int64 = 20
+	conntrackFallbackPollInterval         = 5 * time.Second
+)
 
-// StartConntrackListener subscribes to ctnetlink events. It returns
-// an error (and the caller falls back) when the kernel refuses the
-// socket or the bind: absence of conntrack is a declared degradation,
-// never a silent zero.
+// conntrackMonitor counts evidence received from ctnetlink. A bound
+// socket without hooks or events looks identical to an idle host on
+// the socket alone, so the health loop also compares host packet growth
+// against observed flow records.
+type conntrackMonitor struct {
+	records      atomic.Int64
+	dumpRequests atomic.Int64
+	dumpDone     atomic.Int64
+	recvErrors   atomic.Int64
+}
+
+func clearSocketTimeout(fd int) {
+	_ = unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{})
+}
+
+func netlinkErrorCode(msg []byte) int32 {
+	if len(msg) < 20 {
+		return -int32(unix.EINVAL)
+	}
+	return int32(binary.LittleEndian.Uint32(msg[16:20]))
+}
+
+// conntrackHandshake sends the initial dump and waits for its completion or
+// error. A bind alone is not proof of life: if the kernel rejects the dump or
+// sends nothing within the timeout, start fails so the caller can fall back
+// instead of advertising conntrack with no data path.
+func conntrackHandshake(fd int, table *Table, mon *conntrackMonitor) error {
+	deadline := time.Now().Add(conntrackHandshakeTimeout)
+	tv := unix.NsecToTimeval(int64(conntrackHandshakeTimeout))
+	if err := unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv); err != nil {
+		return fmt.Errorf("conntrack timeout: %w", err)
+	}
+	dumpAddr := &unix.SockaddrNetlink{Family: unix.AF_NETLINK}
+	if err := unix.Sendto(fd, conntrackDumpRequest(), 0, dumpAddr); err != nil {
+		return fmt.Errorf("conntrack dump send: %w", err)
+	}
+	mon.dumpRequests.Add(1)
+	buf := make([]byte, 65535)
+	for {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return fmt.Errorf("conntrack dump timeout")
+		}
+		tv := unix.NsecToTimeval(int64(remaining))
+		_ = unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv)
+		n, _, err := unix.Recvfrom(fd, buf, 0)
+		if err != nil {
+			if err == unix.EINTR {
+				continue
+			}
+			if err == unix.EAGAIN || err == unix.EWOULDBLOCK {
+				return fmt.Errorf("conntrack dump timeout")
+			}
+			return fmt.Errorf("conntrack dump recv: %w", err)
+		}
+		now := time.Now()
+		for _, msg := range SplitNetlinkMessages(buf[:n]) {
+			if len(msg) >= 6 {
+				mtype := binary.LittleEndian.Uint16(msg[4:6])
+				switch mtype {
+				case nlMsgError:
+					code := netlinkErrorCode(msg)
+					if code != 0 {
+						errno := unix.Errno(-code)
+						return fmt.Errorf("conntrack dump rejected: %w", errno)
+					}
+					continue
+				case nlMsgDone:
+					mon.dumpDone.Add(1)
+					clearSocketTimeout(fd)
+					return nil
+				}
+			}
+			if rec, ok := ParseConntrackMessage(msg); ok {
+				mon.records.Add(1)
+				table.Observe(rec, now)
+			}
+		}
+	}
+}
+
+func conntrackAccountingCounters() string {
+	data, err := os.ReadFile("/proc/sys/net/netfilter/nf_conntrack_acct")
+	if err != nil {
+		return "unknown"
+	}
+	if strings.TrimSpace(string(data)) == "1" {
+		return "conntrack_dump_refresh"
+	}
+	return "unavailable_acct_off"
+}
+
+// parseProcNetDevPackets sums rx+tx packet counters from /proc/net/dev.
+// It is used only as a bounded liveness signal: packets moving while
+// conntrack reports zero records means the hooks are not feeding events.
+func parseProcNetDevPackets(content string) int64 {
+	var total int64
+	for _, line := range strings.Split(content, "\n") {
+		_, data, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		fields := strings.Fields(data)
+		if len(fields) < 10 {
+			continue
+		}
+		// fields[1] = rx packets, fields[9] = tx packets.
+		var rx, tx int64
+		fmt.Sscan(fields[1], &rx)
+		fmt.Sscan(fields[9], &tx)
+		total += rx + tx
+	}
+	return total
+}
+
+func readProcNetDevPackets() (int64, error) {
+	data, err := os.ReadFile("/proc/net/dev")
+	if err != nil {
+		return 0, err
+	}
+	return parseProcNetDevPackets(string(data)), nil
+}
+
+// startProcFallback switches the table to the safe, bounded /proc poller
+// after conntrack proved unproductive. The degraded health and reason stay
+// visible; records are tagged proc, so the broken primary is not masked.
+func startProcFallback(ctx context.Context, table *Table, reason string) {
+	table.SetSensor(SensorProc)
+	table.SetSourceStatus("degraded", reason, SensorProc, "unavailable")
+	go func() {
+		poll := func() {
+			_, _ = PollProcOnce(os.ReadFile, table, time.Now(), conntrackFallbackPollInterval)
+		}
+		poll()
+		ticker := time.NewTicker(conntrackFallbackPollInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				poll()
+			}
+		}
+	}()
+}
+
+// StartConntrackListener subscribes to ctnetlink events with the
+// default startup-only fallback policy. It returns an error when the
+// kernel refuses the socket/handshake; absence of conntrack is a
+// declared degradation, never a silent zero.
 func StartConntrackListener(ctx context.Context, table *Table) error {
+	return startConntrackListener(ctx, table, false)
+}
+
+func startConntrackListener(ctx context.Context, table *Table, runtimeFallback bool) error {
 	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW, unix.NETLINK_NETFILTER)
 	if err != nil {
 		return fmt.Errorf("conntrack socket: %w", err)
@@ -64,29 +225,87 @@ func StartConntrackListener(ctx context.Context, table *Table) error {
 		_ = unix.Close(fd)
 		return fmt.Errorf("conntrack bind: %w", err)
 	}
+	mon := &conntrackMonitor{}
+	if err := conntrackHandshake(fd, table, mon); err != nil {
+		_ = unix.Close(fd)
+		return err
+	}
+	counters := conntrackAccountingCounters()
 	table.SetSensor(SensorConntrack)
+	table.SetSourceStatus("ok", "", "", counters)
+	if runtimeFallback {
+		// Nothing to start here; fallback is selected only after a
+		// verified liveness failure below.
+	}
 	dumpAddr := &unix.SockaddrNetlink{Family: unix.AF_NETLINK}
-	// Best effort: a kernel that refuses the dump still delivers the
-	// subscribed events through the same socket.
-	_ = unix.Sendto(fd, conntrackDumpRequest(), 0, dumpAddr)
+	var closeOnce sync.Once
+	closeFD := func() { closeOnce.Do(func() { _ = unix.Close(fd) }) }
+	stop := make(chan struct{})
+	var stopOnce sync.Once
+	stopSource := func() { stopOnce.Do(func() { close(stop) }) }
+	var degradeOnce sync.Once
+	degrade := func(reason string) {
+		degradeOnce.Do(func() {
+			table.SetSourceStatus("degraded", reason, "", "unavailable")
+			stopSource()
+			closeFD()
+			if runtimeFallback {
+				startProcFallback(ctx, table, reason)
+			}
+		})
+	}
 	go func() {
-		defer func() { _ = unix.Close(fd) }()
-		go func() {
-			<-ctx.Done()
-			_ = unix.Close(fd)
-		}()
-		go func() {
-			ticker := time.NewTicker(conntrackRefreshInterval)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-ctx.Done():
+		<-ctx.Done()
+		stopSource()
+		closeFD()
+	}()
+	// Periodic dumps refresh counters and provide liveness evidence.
+	go func() {
+		dumpTicker := time.NewTicker(conntrackRefreshInterval)
+		defer dumpTicker.Stop()
+		healthTicker := time.NewTicker(conntrackHealthInterval)
+		defer healthTicker.Stop()
+		havePackets := false
+		var lastPackets int64
+		lastRecords := mon.records.Load()
+		noEventStreak := 0
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-stop:
+				return
+			case <-dumpTicker.C:
+				if err := unix.Sendto(fd, conntrackDumpRequest(), 0, dumpAddr); err == nil {
+					mon.dumpRequests.Add(1)
+				}
+			case <-healthTicker.C:
+				records := mon.records.Load()
+				packets, err := readProcNetDevPackets()
+				var delta int64
+				if err == nil {
+					if havePackets && packets > lastPackets {
+						delta = packets - lastPackets
+					}
+					lastPackets, havePackets = packets, true
+				}
+				if records > lastRecords {
+					noEventStreak = 0
+				} else if delta >= conntrackTrafficPacketThreshold {
+					noEventStreak++
+				} else {
+					noEventStreak = 0
+				}
+				lastRecords = records
+				if noEventStreak >= conntrackNoEventGrace {
+					degrade("conntrack_no_events_with_traffic")
 					return
-				case <-ticker.C:
-					_ = unix.Sendto(fd, conntrackDumpRequest(), 0, dumpAddr)
 				}
 			}
-		}()
+		}
+	}()
+	go func() {
+		defer closeFD()
 		buf := make([]byte, 65535)
 		for {
 			n, _, err := unix.Recvfrom(fd, buf, 0)
@@ -94,11 +313,26 @@ func StartConntrackListener(ctx context.Context, table *Table) error {
 				if err == unix.ENOBUFS || err == unix.EINTR {
 					continue
 				}
+				if ctx.Err() != nil {
+					return
+				}
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				mon.recvErrors.Add(1)
+				degrade("conntrack_recv_error")
 				return
 			}
 			now := time.Now()
 			for _, msg := range SplitNetlinkMessages(buf[:n]) {
+				if len(msg) >= 6 && binary.LittleEndian.Uint16(msg[4:6]) == nlMsgDone {
+					mon.dumpDone.Add(1)
+					continue
+				}
 				if rec, ok := ParseConntrackMessage(msg); ok {
+					mon.records.Add(1)
 					table.Observe(rec, now)
 				}
 			}
@@ -136,16 +370,22 @@ func StartAFPacketListener(ctx context.Context, table *Table) error {
 		}
 	}
 	table.SetSensor(SensorAFPacket)
+	table.SetSourceStatus("ok", "", "", "packet_capture")
+	var closeOnce sync.Once
+	closeFD := func() { closeOnce.Do(func() { _ = unix.Close(fd) }) }
 	go func() {
-		defer func() { _ = unix.Close(fd) }()
+		defer closeFD()
 		go func() {
 			<-ctx.Done()
-			_ = unix.Close(fd)
+			closeFD()
 		}()
 		buf := make([]byte, 65535)
 		for {
 			n, from, err := unix.Recvfrom(fd, buf, 0)
 			if err != nil {
+				if err == unix.EINTR || err == unix.ENOBUFS {
+					continue
+				}
 				return
 			}
 			if ll, ok := from.(*unix.SockaddrLinklayer); ok &&
@@ -168,11 +408,22 @@ func StartAFPacketListener(ctx context.Context, table *Table) error {
 // the one that actually started. started=false means the caller
 // should run the proc poller as the source.
 func StartSources(ctx context.Context, table *Table) (string, bool) {
-	if err := StartConntrackListener(ctx, table); err == nil {
+	return StartSourcesWithOptions(ctx, table, SourceOptions{})
+}
+
+// StartSourcesWithOptions is StartSources with explicit fallback control.
+// DisableFallback is used to verify the degraded path without masking a
+// broken conntrack source: the source stops and health reports degraded.
+func StartSourcesWithOptions(ctx context.Context, table *Table, opts SourceOptions) (string, bool) {
+	if err := startConntrackListener(ctx, table, !opts.DisableFallback); err == nil {
 		return SensorConntrack, true
 	}
-	if err := StartAFPacketListener(ctx, table); err == nil {
-		return SensorAFPacket, true
+	if !opts.DisableFallback {
+		if err := StartAFPacketListener(ctx, table); err == nil {
+			return SensorAFPacket, true
+		}
 	}
+	table.SetSensor(SensorProc)
+	table.SetSourceStatus("degraded", "push_sources_unavailable", "", "unavailable")
 	return SensorProc, false
 }

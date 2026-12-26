@@ -81,6 +81,13 @@ const recentCloseCap = 4096
 // dnsQnameRateCeiling is the sustained qnames/s cap per host (R0 §4).
 const dnsQnameRateCeiling = 50
 
+// SourceOptions controls startup/runtime fallback for flow sources.
+// DisableFallback keeps a failed or unproductive primary visible as
+// degraded instead of switching to another source.
+type SourceOptions struct {
+	DisableFallback bool
+}
+
 // Record is one observed flow. Counters are cumulative as observed by
 // the source. SeenAt is set by the producer, never by a source.
 type Record struct {
@@ -170,16 +177,22 @@ func isDNSTraffic(r Record) bool {
 // Stats are the producer counters of R0 §5 (agent-side names; the Brain
 // exposition maps them to the aegis_flow_* series).
 type Stats struct {
-	Emitted      int64
-	Evicted      int64
-	Sampled      int64
-	Dropped      int64
-	BadRecord    int64
-	DNSOrphan    int64
-	DNSSampled   int64
-	Active       int
-	Sensor       string
-	SampleFactor int
+	Emitted        int64
+	Evicted        int64
+	Sampled        int64
+	Dropped        int64
+	BadRecord      int64
+	DNSOrphan      int64
+	DNSSampled     int64
+	DNSCorrelated  int64
+	DNSAmbiguous   int64
+	Active         int
+	Sensor         string
+	SampleFactor   int
+	SourceHealth   string
+	SourceReason   string
+	SourceFallback string
+	Counters       string
 }
 
 type entry struct {
@@ -191,6 +204,12 @@ type entry struct {
 	emitPackets int64
 	finForward  bool
 	finReverse  bool
+	// Intrusive LRU links: live entries are ordered from least-recently
+	// seen (head) to most-recently seen (tail). Eviction and update stay
+	// O(1) without a map scan or a second allocation per flow.
+	mapKey string
+	prev   *entry
+	next   *entry
 }
 
 // Table is a bounded flow table. Expiry and eviction emit records
@@ -199,6 +218,8 @@ type Table struct {
 	mu          sync.Mutex
 	cap         int
 	entries     map[string]*entry
+	lruHead     *entry
+	lruTail     *entry
 	stats       Stats
 	emit        func(Record)
 	sampler     *Sampler
@@ -234,6 +255,7 @@ func NewTable(capacity int, emit func(Record)) *Table {
 		dnsSampler:  NewSampler(dnsQnameRateCeiling),
 		localIPs:    make(map[string]struct{}),
 		recentClose: make(map[string]time.Time),
+		stats:       Stats{SourceHealth: "ok", Counters: "unknown"},
 	}
 }
 
@@ -280,19 +302,68 @@ func (t *Table) takeDNSLocked(clientIP string, now time.Time) string {
 		delete(t.dnsPend, clientIP)
 		return ""
 	}
-	name := list[0].qname
-	list = list[1:]
-	if len(list) == 0 {
+	// With more than one pending query from the same client there is no
+	// answer IP or other verifiable link to tell which name belongs to
+	// this flow. Guessing FIFO would attribute a wrong domain, so the
+	// whole ambiguous set is dropped and counted instead.
+	if len(list) > 1 {
+		t.stats.DNSAmbiguous += int64(len(list))
 		delete(t.dnsPend, clientIP)
-	} else {
-		t.dnsPend[clientIP] = list
+		return ""
 	}
+	name := list[0].qname
+	delete(t.dnsPend, clientIP)
+	t.stats.DNSCorrelated++
 	return name
 }
 
 func (t *Table) emitLocked(rec Record) {
 	t.stats.Emitted++
 	t.emit(rec)
+}
+
+func (t *Table) lruPushBackLocked(ent *entry) {
+	ent.prev = t.lruTail
+	ent.next = nil
+	if t.lruTail != nil {
+		t.lruTail.next = ent
+	} else {
+		t.lruHead = ent
+	}
+	t.lruTail = ent
+}
+
+func (t *Table) lruRemoveLocked(ent *entry) {
+	if ent.prev != nil {
+		ent.prev.next = ent.next
+	} else if t.lruHead == ent {
+		t.lruHead = ent.next
+	}
+	if ent.next != nil {
+		ent.next.prev = ent.prev
+	} else if t.lruTail == ent {
+		t.lruTail = ent.prev
+	}
+	ent.prev = nil
+	ent.next = nil
+}
+
+func (t *Table) lruTouchLocked(ent *entry) {
+	if t.lruTail == ent {
+		return
+	}
+	t.lruRemoveLocked(ent)
+	t.lruPushBackLocked(ent)
+}
+
+func (t *Table) removeEntryLocked(ent *entry) {
+	if ent == nil {
+		return
+	}
+	if cur, ok := t.entries[ent.mapKey]; ok && cur == ent {
+		delete(t.entries, ent.mapKey)
+	}
+	t.lruRemoveLocked(ent)
 }
 
 func (t *Table) postCloseSuppressedLocked(rec Record, now time.Time) bool {
@@ -373,6 +444,7 @@ func (t *Table) Observe(rec Record, now time.Time) {
 	}
 	key := rec.key()
 	ent, ok := t.entries[key]
+	existing := ok
 	if !ok {
 		if rev, rok := t.entries[rec.reverseKey()]; rok {
 			ent, ok = rev, true
@@ -408,12 +480,14 @@ func (t *Table) Observe(rec Record, now time.Time) {
 		if cp.DNSQname == "" && cp.Direction == DirOutbound && !isDNSTraffic(cp) {
 			cp.DNSQname = t.takeDNSLocked(cp.SrcIP, now)
 		}
-		ent = &entry{rec: cp, firstSeen: now, lastSeen: now}
+		ent = &entry{rec: cp, firstSeen: now, lastSeen: now, mapKey: key}
 		if rec.FinSeen {
 			ent.finForward = true
 		}
 		t.entries[key] = ent
+		t.lruPushBackLocked(ent)
 	} else {
+		existing = true
 		// Merge counters: cumulative sources replace, push sources add.
 		if rec.Incremental {
 			ent.rec.Bytes += rec.Bytes
@@ -457,10 +531,14 @@ func (t *Table) Observe(rec Record, now time.Time) {
 		recOut := ent.rec
 		recOut.State = StateClosed
 		recOut.seenAt = now
-		delete(t.entries, key)
+		t.removeEntryLocked(ent)
 		t.rememberClosedLocked(ent.rec.key(), now)
 		t.rememberClosedLocked(ent.rec.reverseKey(), now)
 		t.emitLocked(recOut)
+		return
+	}
+	if existing {
+		t.lruTouchLocked(ent)
 	}
 }
 
@@ -485,7 +563,7 @@ func (t *Table) ObserveSnapshot(records []Record, now time.Time, pollInterval ti
 			out := ent.rec
 			out.State = StateClosed
 			out.seenAt = now
-			delete(t.entries, key)
+			t.removeEntryLocked(ent)
 			t.emitLocked(out)
 		}
 	}
@@ -512,12 +590,12 @@ func (t *Table) Tick(now time.Time) {
 		}
 	}
 	t.pruneRecentCloseLocked(now)
-	for key, ent := range t.entries {
+	for _, ent := range t.entries {
 		if now.Sub(ent.lastSeen) >= idleTimeout(ent.rec.Proto) {
 			out := ent.rec
 			out.State = StateExpired
 			out.seenAt = now
-			delete(t.entries, key)
+			t.removeEntryLocked(ent)
 			t.emitLocked(out)
 			continue
 		}
@@ -539,13 +617,7 @@ func (t *Table) Tick(now time.Time) {
 }
 
 func (t *Table) evictOldestLocked(now time.Time) {
-	var oldestKey string
-	var oldest *entry
-	for key, ent := range t.entries {
-		if oldest == nil || ent.lastSeen.Before(oldest.lastSeen) {
-			oldest, oldestKey = ent, key
-		}
-	}
+	oldest := t.lruHead
 	if oldest == nil {
 		return
 	}
@@ -553,7 +625,7 @@ func (t *Table) evictOldestLocked(now time.Time) {
 	out.State = StateExpired
 	out.Truncated = true
 	out.seenAt = now
-	delete(t.entries, oldestKey)
+	t.removeEntryLocked(oldest)
 	t.stats.Evicted++
 	t.emitLocked(out)
 }
@@ -602,6 +674,21 @@ func (t *Table) Stats() Stats {
 func (t *Table) SetSensor(sensor string) {
 	t.mu.Lock()
 	t.stats.Sensor = sensor
+	t.mu.Unlock()
+}
+
+// SetSourceStatus records the health of the active flow source so a degraded
+// or fallback source is visible in the heartbeat instead of looking healthy.
+// Health is "ok" or "degraded"; reason, fallback and counters are explicit
+// codes (empty when not applicable).
+func (t *Table) SetSourceStatus(health, reason, fallback, counters string) {
+	t.mu.Lock()
+	t.stats.SourceHealth = health
+	t.stats.SourceReason = reason
+	t.stats.SourceFallback = fallback
+	if counters != "" {
+		t.stats.Counters = counters
+	}
 	t.mu.Unlock()
 }
 

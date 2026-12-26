@@ -200,6 +200,32 @@ func TestDNSCorrelationStrictClientAndNonDNSFlow(t *testing.T) {
 	}
 }
 
+func TestDNSConcurrentQueriesAreNotMisattributed(t *testing.T) {
+	var emitted []Record
+	tb := NewTable(16, func(r Record) { emitted = append(emitted, r) })
+	tb.SetLocalIPs([]string{"10.0.0.5"})
+	t0 := time.Unix(1700000000, 0)
+	tb.ObserveDNS("10.0.0.5", "first.example", t0)
+	tb.ObserveDNS("10.0.0.5", "second.example", t0.Add(100*time.Millisecond))
+	flow := recTuple("tcp", "10.0.0.5", 52000, "93.184.216.34", 443)
+	if got := closeFlow(t, tb, &emitted, flow, t0.Add(time.Second)); got.DNSQname != "" {
+		t.Fatalf("concurrent DNS queries misattributed qname %q", got.DNSQname)
+	}
+	st := tb.Stats()
+	if st.DNSAmbiguous != 2 || st.DNSCorrelated != 0 {
+		t.Fatalf("dns stats ambiguous=%d correlated=%d, want 2/0", st.DNSAmbiguous, st.DNSCorrelated)
+	}
+	// A single pending query is still correlated and counted.
+	tb.ObserveDNS("10.0.0.5", "single.example", t0.Add(2*time.Second))
+	next := recTuple("tcp", "10.0.0.5", 52001, "93.184.216.34", 443)
+	if got := closeFlow(t, tb, &emitted, next, t0.Add(3*time.Second)); got.DNSQname != "single.example" {
+		t.Fatalf("single query qname = %q, want single.example", got.DNSQname)
+	}
+	if got := tb.Stats().DNSCorrelated; got != 1 {
+		t.Fatalf("dns correlated = %d, want 1", got)
+	}
+}
+
 func TestDNSQnameCapsAreCounted(t *testing.T) {
 	var emitted []Record
 	tb := NewTable(16, func(r Record) { emitted = append(emitted, r) })

@@ -5,6 +5,8 @@ package flow
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -12,6 +14,18 @@ import (
 	"testing"
 	"time"
 )
+
+func dumpLiveTable(t *testing.T, tb *Table) {
+	t.Helper()
+	tb.mu.Lock()
+	defer tb.mu.Unlock()
+	t.Logf("live table entries=%d stats=%+v", len(tb.entries), tb.stats)
+	for _, ent := range tb.entries {
+		if ent.rec.Sensor == SensorAFPacket {
+			t.Logf("afpacket entry: %+v", ent.rec)
+		}
+	}
+}
 
 func tableEntry(tb *Table, match func(Record) bool, timeout time.Duration) (Record, bool) {
 	deadline := time.Now().Add(timeout)
@@ -176,38 +190,52 @@ func TestLinuxAFPacketLiveAllInterfaces(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("requires root/CAP_NET_RAW for AF_PACKET")
 	}
-	var emitted []Record
-	tb := NewTable(64, func(r Record) { emitted = append(emitted, r) })
+	tb := NewTable(64, func(Record) {})
 	tb.SetLocalIPs(DiscoverLocalIPs())
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	defer func() {
+		cancel()
+		time.Sleep(100 * time.Millisecond)
+	}()
 	if err := StartAFPacketListener(ctx, tb); err != nil {
 		t.Skipf("AF_PACKET unavailable: %v", err)
 	}
 	time.Sleep(100 * time.Millisecond)
 
-	// One loopback UDP datagram: captured once (outgoing loopback copy
-	// filtered), with IP length 20+8+1000 = 1028.
-	srv, err := net.ListenPacket("udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("udp listen: %v", err)
+	// Loopback UDP datagram: captured once (outgoing loopback copy
+	// filtered), with IP length 20+8+1000 = 1028. A virtualized kernel
+	// can drop a single AF_PACKET tap copy under load, so probe on new
+	// ports repeatedly; a duplicate copy still fails the count.
+	var loop Record
+	var serverPort int
+	captured := false
+	for attempt := 0; attempt < 6 && !captured; attempt++ {
+		srv, err := net.ListenPacket("udp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("udp listen: %v", err)
+		}
+		serverPort = srv.LocalAddr().(*net.UDPAddr).Port
+		cli, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: serverPort})
+		if err != nil {
+			_ = srv.Close()
+			t.Fatalf("udp dial: %v", err)
+		}
+		clientPort := cli.LocalAddr().(*net.UDPAddr).Port
+		_, werr := cli.Write(make([]byte, 1000))
+		if werr != nil {
+			_ = cli.Close()
+			_ = srv.Close()
+			t.Fatalf("udp write: %v", werr)
+		}
+		loop, captured = tableEntry(tb, func(r Record) bool {
+			return r.Proto == "udp" && r.SrcIP == "127.0.0.1" && r.DstIP == "127.0.0.1" &&
+				r.SrcPort == clientPort && r.DstPort == serverPort
+		}, time.Second)
+		_ = cli.Close()
+		_ = srv.Close()
 	}
-	defer srv.Close()
-	serverPort := srv.LocalAddr().(*net.UDPAddr).Port
-	cli, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: serverPort})
-	if err != nil {
-		t.Fatalf("udp dial: %v", err)
-	}
-	defer cli.Close()
-	clientPort := cli.LocalAddr().(*net.UDPAddr).Port
-	if _, err := cli.Write(make([]byte, 1000)); err != nil {
-		t.Fatalf("udp write: %v", err)
-	}
-	loop, ok := tableEntry(tb, func(r Record) bool {
-		return r.Proto == "udp" && r.SrcIP == "127.0.0.1" && r.DstIP == "127.0.0.1" &&
-			r.SrcPort == clientPort && r.DstPort == serverPort
-	}, 2*time.Second)
-	if !ok {
+	if !captured {
+		dumpLiveTable(t, tb)
 		t.Fatal("loopback UDP datagram not captured")
 	}
 	if loop.Packets != 1 || loop.Bytes != 1028 {
@@ -217,24 +245,35 @@ func TestLinuxAFPacketLiveAllInterfaces(t *testing.T) {
 		t.Fatalf("loopback direction = %q, want unknown", loop.Direction)
 	}
 
-	// One non-loopback UDP datagram proves the socket is bound to all
+	// Non-loopback UDP datagram proves the socket is bound to all
 	// interfaces, not only lo.
 	if !hasNonLoopbackIPv4() {
 		t.Skip("no non-loopback IPv4 interface in this environment")
 	}
-	ext, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 9})
-	if err != nil {
-		t.Skipf("no route for external capture check: %v", err)
+	probeIP := defaultGatewayIPv4()
+	if probeIP == "" {
+		t.Skip("no IPv4 default gateway for external capture check")
 	}
-	defer ext.Close()
-	extPort := ext.LocalAddr().(*net.UDPAddr).Port
-	if _, err := ext.Write(make([]byte, 200)); err != nil {
-		t.Skipf("external UDP write: %v", err)
+	var remote Record
+	captured = false
+	for attempt := 0; attempt < 6 && !captured; attempt++ {
+		ext, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.ParseIP(probeIP), Port: 9})
+		if err != nil {
+			t.Skipf("no route for external capture check: %v", err)
+		}
+		extPort := ext.LocalAddr().(*net.UDPAddr).Port
+		_, werr := ext.Write(make([]byte, 200))
+		if werr != nil {
+			_ = ext.Close()
+			t.Skipf("external UDP write: %v", werr)
+		}
+		remote, captured = tableEntry(tb, func(r Record) bool {
+			return r.Proto == "udp" && r.DstIP == probeIP && r.SrcPort == extPort
+		}, time.Second)
+		_ = ext.Close()
 	}
-	remote, ok := tableEntry(tb, func(r Record) bool {
-		return r.Proto == "udp" && r.DstIP == "192.0.2.1" && r.SrcPort == extPort
-	}, 2*time.Second)
-	if !ok {
+	if !captured {
+		dumpLiveTable(t, tb)
 		t.Fatal("external UDP datagram not captured (socket bound only to loopback?)")
 	}
 	if remote.SrcIP == "127.0.0.1" {
@@ -246,6 +285,36 @@ func TestLinuxAFPacketLiveAllInterfaces(t *testing.T) {
 	if remote.Direction != DirOutbound {
 		t.Fatalf("external direction = %q, want outbound", remote.Direction)
 	}
+}
+
+// defaultGatewayIPv4 reads the IPv4 default gateway from /proc/net/route.
+// Live capture probes use a routable on-link next hop instead of TEST-NET
+// addresses so a stale ARP entry cannot hide a single AF_PACKET probe.
+func defaultGatewayIPv4() string {
+	data, err := os.ReadFile("/proc/net/route")
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(data), "\n")[1:] {
+		fields := strings.Fields(line)
+		if len(fields) < 8 || fields[1] != "00000000" || fields[7] != "00000000" {
+			continue
+		}
+		raw := fields[2]
+		if len(raw) != 8 {
+			continue
+		}
+		b := make([]byte, 4)
+		for i := 0; i < 4; i++ {
+			var v byte
+			if _, err := fmt.Sscanf(raw[i*2:i*2+2], "%02x", &v); err != nil {
+				return ""
+			}
+			b[3-i] = v
+		}
+		return net.IPv4(b[0], b[1], b[2], b[3]).String()
+	}
+	return ""
 }
 
 func hasNonLoopbackIPv4() bool {
@@ -268,4 +337,407 @@ func hasNonLoopbackIPv4() bool {
 		}
 	}
 	return false
+}
+
+func TestLinuxConntrackLiveNoAccounting(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root/CAP_NET_ADMIN for conntrack netlink")
+	}
+	acct, err := os.ReadFile("/proc/sys/net/netfilter/nf_conntrack_acct")
+	if err != nil || strings.TrimSpace(string(acct)) != "0" {
+		t.Skip("requires nf_conntrack_acct=0 (run in a separate test container)")
+	}
+	if !conntrackHooksActiveInNetns() {
+		t.Skip("conntrack hooks are not active in this netns")
+	}
+	events := make(chan Record, 64)
+	tb := NewTable(64, func(r Record) {
+		select {
+		case events <- r:
+		default:
+		}
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := StartConntrackListener(ctx, tb); err != nil {
+		t.Skipf("conntrack unavailable: %v", err)
+	}
+	if st := tb.Stats(); st.SourceHealth != "ok" || st.Counters != "unavailable_acct_off" {
+		t.Fatalf("source status health=%q counters=%q, want ok/unavailable_acct_off", st.SourceHealth, st.Counters)
+	}
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+	client, err := net.Dial("tcp4", ln.Addr().String())
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	srv, err := ln.Accept()
+	if err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	if _, err := client.Write(bytes.Repeat([]byte("y"), 256)); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	buf := make([]byte, 256)
+	if _, err := io.ReadFull(srv, buf); err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	_ = client.Close()
+	_ = srv.Close()
+
+	matched := func(rec Record) bool {
+		return rec.Proto == "tcp" && rec.SrcIP == "127.0.0.1" && rec.DstIP == "127.0.0.1" &&
+			(rec.SrcPort == port || rec.DstPort == port) && rec.State == StateClosed
+	}
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case rec := <-events:
+			if !matched(rec) {
+				continue
+			}
+			if rec.Bytes != 0 || rec.Packets != 0 {
+				t.Fatalf("no-acct conntrack invented counters: %+v", rec)
+			}
+			raw, err := json.Marshal(rec.ToEvent("a1", "host", "linux", "dev", time.Now()))
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			if strings.Contains(string(raw), `"flow_bytes"`) || strings.Contains(string(raw), `"flow_packets"`) {
+				t.Fatalf("no-acct event contains zeroed counters: %s", raw)
+			}
+			return
+		case <-deadline:
+			t.Fatalf("no closed conntrack record without accounting for port %d", port)
+		}
+	}
+}
+
+func conntrackHooksActiveInNetns() bool {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return false
+	}
+	defer ln.Close()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		conn, err := net.Dial("tcp4", ln.Addr().String())
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		time.Sleep(250 * time.Millisecond)
+	}()
+	srv, err := ln.Accept()
+	if err != nil {
+		return false
+	}
+	defer srv.Close()
+	time.Sleep(100 * time.Millisecond)
+	data, err := os.ReadFile("/proc/net/nf_conntrack")
+	active := err == nil && strings.TrimSpace(string(data)) != ""
+	<-done
+	return active
+}
+
+func TestLinuxConntrackLivenessFallback(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root/CAP_NET_ADMIN for conntrack netlink")
+	}
+	if conntrackHooksActiveInNetns() {
+		t.Skip("conntrack hooks are active in this netns; run in a clean netns without an iptables/nft conntrack rule")
+	}
+	oldRefresh, oldHealth, oldGrace, oldThreshold, oldPoll, oldHandshake :=
+		conntrackRefreshInterval, conntrackHealthInterval, conntrackNoEventGrace,
+		conntrackTrafficPacketThreshold, conntrackFallbackPollInterval, conntrackHandshakeTimeout
+	conntrackRefreshInterval = 300 * time.Millisecond
+	conntrackHealthInterval = 150 * time.Millisecond
+	conntrackNoEventGrace = 2
+	conntrackTrafficPacketThreshold = 4
+	conntrackFallbackPollInterval = 200 * time.Millisecond
+	conntrackHandshakeTimeout = time.Second
+	defer func() {
+		conntrackRefreshInterval, conntrackHealthInterval, conntrackNoEventGrace =
+			oldRefresh, oldHealth, oldGrace
+		conntrackTrafficPacketThreshold, conntrackFallbackPollInterval, conntrackHandshakeTimeout =
+			oldThreshold, oldPoll, oldHandshake
+	}()
+
+	runTraffic := func(ctx context.Context, stop <-chan struct{}) (int, net.Listener, net.Conn, net.Conn) {
+		ln, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen: %v", err)
+		}
+		port := ln.Addr().(*net.TCPAddr).Port
+		client, err := net.Dial("tcp4", ln.Addr().String())
+		if err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+		srv, err := ln.Accept()
+		if err != nil {
+			t.Fatalf("accept: %v", err)
+		}
+		go func() {
+			buf := make([]byte, 64)
+			ticker := time.NewTicker(50 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-stop:
+					return
+				case <-ticker.C:
+					_, _ = client.Write([]byte("probe-packet"))
+					_ = srv.SetReadDeadline(time.Now().Add(40 * time.Millisecond))
+					_, _ = srv.Read(buf)
+				}
+			}
+		}()
+		return port, ln, client, srv
+	}
+
+	t.Run("disabled", func(t *testing.T) {
+		tb := NewTable(32, func(Record) {})
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		sensor, started := StartSourcesWithOptions(ctx, tb, SourceOptions{DisableFallback: true})
+		if sensor != SensorConntrack || !started {
+			t.Fatalf("source = %q started=%t, want conntrack", sensor, started)
+		}
+		stop := make(chan struct{})
+		_, ln, client, srv := runTraffic(ctx, stop)
+		defer ln.Close()
+		defer client.Close()
+		defer srv.Close()
+		deadline := time.Now().Add(3 * time.Second)
+		var st Stats
+		for time.Now().Before(deadline) {
+			st = tb.Stats()
+			if st.SourceHealth == "degraded" {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if st.SourceHealth != "degraded" || st.SourceReason != "conntrack_no_events_with_traffic" || st.SourceFallback != "" {
+			t.Fatalf("disabled fallback status health=%q reason=%q fallback=%q", st.SourceHealth, st.SourceReason, st.SourceFallback)
+		}
+		time.Sleep(300 * time.Millisecond)
+		if got := tb.Stats().Active; got != 0 {
+			t.Fatalf("fallback-disabled table has %d active proc entries, want 0", got)
+		}
+		close(stop)
+	})
+
+	t.Run("active", func(t *testing.T) {
+		tb := NewTable(32, func(Record) {})
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		sensor, started := StartSourcesWithOptions(ctx, tb, SourceOptions{})
+		if sensor != SensorConntrack || !started {
+			t.Fatalf("source = %q started=%t, want conntrack", sensor, started)
+		}
+		stop := make(chan struct{})
+		port, ln, client, srv := runTraffic(ctx, stop)
+		defer ln.Close()
+		defer client.Close()
+		defer srv.Close()
+		deadline := time.Now().Add(4 * time.Second)
+		var st Stats
+		for time.Now().Before(deadline) {
+			st = tb.Stats()
+			if st.SourceHealth == "degraded" && st.SourceFallback == SensorProc {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if st.SourceHealth != "degraded" || st.SourceFallback != SensorProc || st.Sensor != SensorProc {
+			t.Fatalf("active fallback status health=%q fallback=%q sensor=%q", st.SourceHealth, st.SourceFallback, st.Sensor)
+		}
+		if _, ok := tableEntry(tb, func(r Record) bool {
+			return r.Sensor == SensorProc && (r.SrcPort == port || r.DstPort == port)
+		}, 2*time.Second); !ok {
+			t.Fatal("proc fallback did not observe the live loopback flow")
+		}
+		close(stop)
+	})
+}
+
+func buildDNSQuery(qname string) []byte {
+	msg := []byte{0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0}
+	for _, label := range strings.Split(qname, ".") {
+		msg = append(msg, byte(len(label)))
+		msg = append(msg, label...)
+	}
+	return append(msg, 0, 0, 1, 0, 1)
+}
+
+func TestLinuxAFPacketLiveDNSCorrelation(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root/CAP_NET_RAW for AF_PACKET")
+	}
+	if !hasNonLoopbackIPv4() {
+		t.Skip("no non-loopback IPv4 interface in this environment")
+	}
+	probeIP := defaultGatewayIPv4()
+	if probeIP == "" {
+		t.Skip("no IPv4 default gateway for DNS capture check")
+	}
+	var tb *Table
+	var clientIP string
+	pending := false
+	for attempt := 0; attempt < 6 && !pending; attempt++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		cur := NewTable(32, func(Record) {})
+		if err := StartAFPacketListener(ctx, cur); err != nil {
+			cancel()
+			t.Skipf("AF_PACKET unavailable: %v", err)
+		}
+		time.Sleep(100 * time.Millisecond)
+		resolver, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.ParseIP(probeIP), Port: 53})
+		if err != nil {
+			cancel()
+			t.Skipf("no route for DNS capture check: %v", err)
+		}
+		cur.SetLocalIPs([]string{resolver.LocalAddr().(*net.UDPAddr).IP.String()})
+		clientIP = resolver.LocalAddr().(*net.UDPAddr).IP.String()
+		if _, err := resolver.Write(buildDNSQuery("live-dns.example")); err != nil {
+			_ = resolver.Close()
+			cancel()
+			t.Skipf("DNS write: %v", err)
+		}
+		deadline := time.Now().Add(time.Second)
+		for time.Now().Before(deadline) {
+			cur.mu.Lock()
+			pending = len(cur.dnsPend[clientIP]) > 0
+			cur.mu.Unlock()
+			if pending {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		_ = resolver.Close()
+		if pending {
+			tb = cur
+			t.Cleanup(func() {
+				cancel()
+				time.Sleep(100 * time.Millisecond)
+			})
+			break
+		}
+		cancel()
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !pending {
+		t.Fatalf("AF_PACKET did not observe live DNS query from %s", clientIP)
+	}
+	var rec Record
+	ok := false
+	for attempt := 0; attempt < 6 && !ok; attempt++ {
+		dataConn, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.ParseIP(probeIP), Port: 443})
+		if err != nil {
+			t.Skipf("no route for flow capture check: %v", err)
+		}
+		dataPort := dataConn.LocalAddr().(*net.UDPAddr).Port
+		if _, err := dataConn.Write([]byte("x")); err != nil {
+			_ = dataConn.Close()
+			t.Skipf("data write: %v", err)
+		}
+		rec, ok = tableEntry(tb, func(r Record) bool {
+			return r.Sensor == SensorAFPacket && r.DstIP == probeIP && r.DstPort == 443 &&
+				r.SrcPort == dataPort
+		}, time.Second)
+		_ = dataConn.Close()
+	}
+	if !ok {
+		dumpLiveTable(t, tb)
+		t.Fatal("AF_PACKET did not observe outbound flow after DNS query")
+	}
+	if rec.DNSQname != "live-dns.example" {
+		t.Fatalf("live DNS correlation qname = %q, want live-dns.example", rec.DNSQname)
+	}
+	if tb.Stats().DNSCorrelated == 0 {
+		t.Fatal("live DNS correlation not counted")
+	}
+}
+
+func TestLinuxConntrackLiveShortFlowBeforeRefresh(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root/CAP_NET_ADMIN for conntrack netlink")
+	}
+	acct, err := os.ReadFile("/proc/sys/net/netfilter/nf_conntrack_acct")
+	if err != nil || strings.TrimSpace(string(acct)) != "1" {
+		t.Skip("requires nf_conntrack_acct=1")
+	}
+	if !conntrackHooksActiveInNetns() {
+		t.Skip("conntrack hooks are not active in this netns")
+	}
+	events := make(chan Record, 64)
+	tb := NewTable(64, func(r Record) {
+		select {
+		case events <- r:
+		default:
+		}
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := StartConntrackListener(ctx, tb); err != nil {
+		t.Skipf("conntrack unavailable: %v", err)
+	}
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+	client, err := net.Dial("tcp4", ln.Addr().String())
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	srv, err := ln.Accept()
+	if err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	if _, err := client.Write([]byte("short-flow")); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	buf := make([]byte, 32)
+	if _, err := io.ReadFull(srv, buf[:10]); err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	_ = client.Close()
+	_ = srv.Close()
+
+	matched := func(rec Record) bool {
+		return rec.Proto == "tcp" && rec.SrcIP == "127.0.0.1" && rec.DstIP == "127.0.0.1" &&
+			(rec.SrcPort == port || rec.DstPort == port) && rec.State == StateClosed
+	}
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case rec := <-events:
+			if !matched(rec) {
+				continue
+			}
+			if rec.Bytes != 0 || rec.Packets != 0 {
+				t.Fatalf("short flow before first dump had counters %d/%d, want unknown", rec.Bytes, rec.Packets)
+			}
+			raw, err := json.Marshal(rec.ToEvent("a1", "host", "linux", "dev", time.Now()))
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			if strings.Contains(string(raw), `"flow_bytes"`) || strings.Contains(string(raw), `"flow_packets"`) {
+				t.Fatalf("short-flow event contains zeroed counters: %s", raw)
+			}
+			return
+		case <-deadline:
+			t.Fatalf("no closed record for short flow on port %d", port)
+		}
+	}
 }
