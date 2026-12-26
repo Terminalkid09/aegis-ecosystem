@@ -63,14 +63,34 @@ a prove di esaurimento oltre T1.
 ## Restore da backup
 
 Usa `scripts/restore.sh --yes [--files ...] <db.sql.gz.gpg>` in finestra di
-manutenzione (droppa lo schema `public`). Per ripristinare anche gli oggetti
-S3, includi `--files kraken_s3_<ts>.tar.gz.gpg` ed esporta
-`OBJECT_STORE_BACKEND=s3` con le stesse variabili `OBJECT_STORE_S3_*` del
-backup: bucket e prefisso devono coincidere con il manifest. Verifica dopo:
-conteggi tabelle, `schema_version`, `/api/v1/health`, oggetti campioni, oggetti
-S3 e config. RPO dipende dalla frequenza di backup scelta; RTO del drill
-minimo: 11,844 s ultimo rerun con S3/MinIO (2026-12-26; run precedente
-11,036 s; esclusi dataset grandi). Il compose di sviluppo passa
+manutenzione (droppa lo schema `public`). `restore.sh` verifica il sidecar
+`.sha256` dalla directory dell'archivio: il sidecar contiene solo il nome base
+(portabile tra directory/host), con fallback per i vecchi sidecar a path
+assoluto. Per ripristinare anche gli oggetti S3, includi `--files
+kraken_s3_<ts>.tar.gz.gpg` ed esporta `OBJECT_STORE_BACKEND=s3` con le stesse
+variabili `OBJECT_STORE_S3_*` del backup: bucket e prefisso devono coincidere
+con il manifest e il bucket deve esistere sullo stack di destinazione.
+Verifica dopo: conteggi tabelle, `schema_version`, `/api/v1/health`, oggetti
+campioni, oggetti S3 e config.
+
+**Trasferimento cross-host**: copia i `.gpg` e i rispettivi `.gpg.sha256`
+insieme nella stessa directory di destinazione e trasferisci la passphrase
+separatamente (secret manager/canale sicuro, file `0400` fuori dalla directory
+backup). Su host B serve uno stack fresco con proprie credenziali DB/MinIO;
+verifica con `cd <dir> && for f in kraken_*.gpg; do sha256sum -c "$f.sha256"; done`
+e poi esegui `restore.sh` dalla stessa directory. Il drill K6 2026-12-26 ha
+distrutto lo stack sorgente A prima del restore su uno stack B separato
+(nuova rete/volumi/porte/credenziali/directory), ma sullo stesso demone
+Docker: non è un host fisico separato né un RTO di produzione.
+
+**RPO**: `Dockerfile.backup` include il cron giornaliero
+`0 2 * * * /usr/local/bin/backup.sh >> /var/log/backup.log 2>&1`, quindi il
+target RPO è ≤24 h con un backup giornaliero riuscito. Senza monitoraggio dei
+fallimenti (log/exit code, assenza o ritardo degli archivi) l'RPO effettivo
+non è garantito; nessun alert automatico è incluso. Il drill non misura
+l'RPO. RTO misurato nel run cross-host 2026-12-26: 15,293 s su secondo stack
+isolato con dataset minimo (run same-stack precedente 11,844 s; esclusi
+dataset grandi). Il compose di sviluppo passa
 `OBJECT_STORE_BACKEND`/`OBJECT_STORE_S3_*` al servizio `kraken_backup`; il
 pacchetto attende la stessa modifica dall'owner Packaging/CI
 (`docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`).

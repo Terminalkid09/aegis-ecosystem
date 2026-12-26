@@ -58,9 +58,14 @@ viene offerto come sostituto di un profilo VM.
 
 Test: `tests/unit/test_vm_preflight_k3b.py` (6 test: Windows, Linux senza
 KVM, RAM insufficiente, Linux con KVM+risorse con profili `not available`,
-nessuna creazione di `DATA_DIR`, endpoint 401/contratto) e
+nessuna creazione di `DATA_DIR`, endpoint 401/contratto),
 `tests/unit/test_analysis_engines.py::test_analysis_capabilities_and_engine_validation`
-(contratto `managed_vm_profiles`, motivo detonation e assenza fallback);
+(contratto `managed_vm_profiles`, motivo detonation e assenza fallback) e
+`test_external_detonation_keeps_managed_vm_profiles_not_available`
+(parametrizzato `http` e `cape`: con detonation esterna configurata l'engine
+è available, ma `managed_vm_profiles` resta `not available` con
+`runtime_implemented=false`, motivo per entrambi i profili, fallback
+`none:...` e preflight `runtime_implemented=false`);
 `tests/unit/test_ui_k5.py` verifica l'elemento UI e il riferimento JS. Il test
 con KVM simulato verifica solo la logica di preflight, non una VM reale.
 

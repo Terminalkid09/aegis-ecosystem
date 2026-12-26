@@ -72,7 +72,8 @@ Rules enforced by `app/services/lab_topology.py`:
 | Resources | Max 64 concurrent connections overall and 16 per listener, 16 listeners, 8 hosts, 4 networks, 10 commands per connection, 512-byte line, 8 KiB HTTP head, 3 s total HTTP head budget, 500 events, TTL 900 s watchdog. Per-connection SSH/telnet/FTP reads are bounded by 0.5–3 s timeouts and command caps. | **No CPU, RAM, storage quota or cgroup**, no process isolation; the runtime shares the Kraken API process/event loop and port space. TTL is fixed at 900 s (not an env setting). |
 | Reset | `stop` closes listeners, cancels client tasks, clears active connection counts and keeps bounded evidence in memory for LabRun persistence/reconciliation. Restart on the same port is verified. | No guest snapshot/reset or filesystem rollback; abrupt process stop loses in-memory evidence (no ingest). |
 
-Explicit declarations exposed by `/api/v1/lab/templates` and `/lab/status`:
+Explicit declarations exposed by `/api/v1/lab/templates`, `/lab/start` and
+`/lab/status` (also while running):
 `outbound=false`, `routing=false`, `process_isolation=false`,
 `guest_isolation=false`, `network_namespace_isolation=false`,
 `filesystem_isolation=false`, `host_process_access=false`,
@@ -162,7 +163,7 @@ container-based substitute is claimed to satisfy the guest boundary.
 
 ## Verification
 
-- Unit/integration: `services/kraken/tests/unit/test_lab_wave7.py` (23 tests):
+- Unit/integration: `services/kraken/tests/unit/test_lab_wave7.py` (24 tests):
   schema negatives including bad/duplicate assertion actions, 3 templates,
   multi-host same-port start, action-filtered checkpoints with session/peer
   metadata, SSH/HTTP/Telnet/FTP banners, credential policy without password
@@ -176,7 +177,10 @@ container-based substitute is claimed to satisfy the guest boundary.
   names rejected, HTTP trickle/slowloris blocked by total head timeout with
   `tcp_probe` and no `http_request` assertion, host OS HTML escaped, stop
   cancels active handlers and restart reuses the port, `/lab/templates` and
-  `/lab/status` declare no guest isolation and managed-VM warning.
+  `/lab/status` declare no guest isolation and managed-VM warning; full
+  `ISOLATION` equality and the strengthened warning are asserted on
+  `/lab/start` and on `/lab/status` while running (all isolation/resource
+  flags false, `shared_host_loopback=true`).
 - Raw output in `docs/benchmarks/5.0/kraken-lab.md` (historical live UI/bench
   run).
 - Live UI: Kraken dashboard panel (`#native-lab-panel`) driven through the

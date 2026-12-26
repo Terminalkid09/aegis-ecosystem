@@ -125,7 +125,47 @@ Comando: `python scripts/k6_backup_restore_drill.py`.
 Prerequisito: `docker pull elestio/minio:latest` (stessa immagine/digest della
 sezione 1b).
 
-Evidenza del run finale 2026-12-26 sul codice `52698c3` (exit 0):
+Evidenza del run cross-host 2026-12-26 sui codici `c44e0d7` + `981f021` (exit 0):
+
+- risorse: **stack sorgente A** rete `kraken-k6drill-79deccdf-net`,
+  `kraken-k6drill-79deccdf-pg` (porta host 55549),
+  `kraken-k6drill-79deccdf-minio` (porta host 55550); **stack destinazione
+  B** rete `kraken-k6drill-1d942531-net`, `kraken-k6drill-1d942531-pg` (porta
+  host 55888), `kraken-k6drill-1d942531-minio` (porta host 55891); credenziali
+  DB e MinIO differenti; bucket destinazione verificato vuoto prima del
+  restore;
+- fixture su A: DB con 2 `analysis_jobs` (file locale + oggetto S3), file
+  config/storage, oggetto S3 `kraken-samples/k6-s3-job/dddd...` da 27 byte;
+- backup: 16,635 s; quattro archivi cifrati DB 4.303 byte, config 393 byte,
+  storage locale 270 byte, S3 564 byte, più sidecar `.sha256` con **solo il
+  basename** (verificato portabile); nessun marker in chiaro (SQL, contenuti,
+  oggetto S3, passphrase, `SECRET_KEY`, password DB/MinIO); checksum ok;
+  `secrets_in_logs=false`;
+- trasferimento e distruzione: solo 4 `.gpg` + 4 `.sha256` copiati in
+  `transferred-backups`; passphrase copiata a parte in file `0400` separato;
+  **prima del restore** stack A distrutto (container, volumi, network) e
+  directory locali rimosse (`leftovers` A vuoto);
+- restore su B: 15,293 s; conteggi identici (`users=1`, `attack_events=1`,
+  `attack_commands=1`, `analysis_jobs=2`), schema `0009`, health query ok,
+  comando `id`, SHA-256 malware/oggetto locale/config ok; oggetto S3
+  ripristinato (27 byte, SHA-256 uguale, `HeadObject` 27, 1 solo oggetto nel
+  prefisso) e riga `analysis_jobs` con `storage_path` S3 ripristinata;
+- verifica fail-closed del checksum portabile (fix `981f021`): archivio
+  corrotto con file omonimo valido nella CWD → `archive.gpg: FAILED` ed exit
+  non-zero; archivio valido verificato dalla directory → `archive.gpg: OK`
+  (exit 0);
+- RTO misurato: 15,293 s (secondo stack isolato, dataset minimo). RPO:
+  `rpo_target_seconds=86400` (schedule giornaliero 02:00 in
+  `Dockerfile.backup`), `rpo_seconds=null`, `rpo_definition.measured=false`;
+  il drill non misura l'RPO; nessun alert automatico sui fallimenti;
+- pulizia: `leftovers` vuoto, `own_running` vuoto, `clean=true`, stack
+  condiviso 20→20 (`unchanged=true`); immagine MinIO
+  `sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd`
+  rimossa dopo il run e directory temporanee rimosse;
+- limite della prova: il secondo stack è sullo stesso demone Docker, non un
+  secondo host fisico; non è un RTO/RPO di produzione.
+
+Evidenza del run same-stack precedente 2026-12-26 sul codice `52698c3` (exit 0):
 
 - risorse: rete `kraken-k6drill-b773857c-net`, container
   `kraken-k6drill-b773857c-pg` (PostgreSQL 16) e `kraken-k6drill-b773857c-minio`
@@ -173,8 +213,9 @@ Evidenza storica del drill locale 2026-12-25 (solo PostgreSQL, exit 0):
   query health `SELECT 1` ok, comando ripristinato `id`, SHA-256 di malware e
   oggetto ripristinati ok, `.env` e report ripristinati ok;
 - RTO misurato dal drill: 6,32 s (ambiente locale disposable). RPO: non
-  misurato — dipende dalla schedulazione dell'operatore; nessuno scheduler di
-  backup è incluso;
+  misurato; il run storico non usava uno scheduler esterno. `Dockerfile.backup`
+  include il cron giornaliero 02:00 (target RPO ≤24 h con run riuscito; vedi
+  `docs/KRAKEN_BACKUP_RESTORE.md` §RPO e schedulazione);
 - pulizia: `leftovers` vuoto, `own_running` vuoto, `clean=true` (evidenza
   del run storico; il campo `own_running` è stato aggiunto da `3a42220`).
 
@@ -287,9 +328,9 @@ ubuntu:24.04`, rete per costruire le immagini effimere RDP/client.
 
 - Immagini usate: `postgres:16-alpine`, `redis:7-alpine` e `ubuntu:24.04`
   (base delle immagini effimere RDP/client), più `elestio/minio:latest`
-  (scaricata per le prove S3 2026-12-26). `elestio/minio:latest` è stata
-  rimossa dopo il rerun finale 2026-12-26 (verificato: nessuna immagine MinIO
-  residua) e anche dopo i run precedenti; l'immagine di prova
+  (scaricata per le prove S3 e K6 del 2026-12-26). `elestio/minio:latest` è
+  stata rimossa dopo il run cross-host K6 del 2026-12-26 (verificato: nessuna
+  immagine MinIO residua) e anche dopo i run precedenti; l'immagine di prova
   `kraken-backup-smoke:test` (build `Dockerfile.backup`) è stata rimossa subito
   dopo il controllo `python3 -c "import boto3"` (1.28.12) e helper eseguibile;
   `ubuntu:24.04` è stata rimossa a fine rerun audit; le immagini temporanee di build/prova

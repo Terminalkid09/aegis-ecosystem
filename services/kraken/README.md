@@ -271,11 +271,14 @@ dedicated network/volume/loopback ports, cleanup verified) or local gates:
   analisi, delete verificato, retention e failure isolation;
 - `scripts/k3_rdp_live_probe.py` — RDP live reale: xrdp ricostruito dal
   Dockerfile, client FreeRDP3 effimero, API/DB isolati, password assenti;
-- `scripts/k6_backup_restore_drill.py` — drill backup GPG (DB + config +
-  storage + oggetti S3 su MinIO isolato) e restore con verifica
-  conteggi/oggetti/config/health/oggetto S3 e assenza di passphrase/password
-  MinIO nei log; il compose di sviluppo passa `OBJECT_STORE_BACKEND` e le 7
-  `OBJECT_STORE_S3_*` anche a `kraken_backup`;
+- `scripts/k6_backup_restore_drill.py` — drill cross-host con due stack
+  isolati: backup su stack A, distruzione completa di A, trasferimento di
+  archivi e sidecar `.sha256` portabili (basename), restore su stack B fresco
+  con rete/volumi/porte/credenziali diverse, verifica di
+  conteggi/oggetti/config/health/oggetto S3, assenza di passphrase/password
+  nei log, RPO target ≤24 h (cron in `Dockerfile.backup`) e RTO misurato; il
+  compose di sviluppo passa `OBJECT_STORE_BACKEND` e le 7 `OBJECT_STORE_S3_*`
+  anche a `kraken_backup`;
 - `scripts/benchmark_kraken.py` — benchmark Kraken-on con sensori SSH/HTTP
   reali, job di analisi C++ e workload tier T0/T1 (5.000 eventi/s è target
   Aegis, non Kraken);
@@ -290,7 +293,10 @@ dedicated network/volume/loopback ports, cleanup verified) or local gates:
   `OBJECT_STORE_BACKEND=s3`, esportazione/import verificata degli oggetti
   sotto `OBJECT_STORE_S3_PREFIX` tramite `scripts/object_store_backup.py`
   (manifest con checksum, bucket/prefisso verificati; `Dockerfile.backup`
-  include `python3`, `py3-boto3` e l'helper). Backup prefissato e non
+  include `python3`, `py3-boto3`, l'helper e il cron giornaliero 02:00 per il
+  target RPO ≤24 h). I sidecar `.sha256` registrano solo il basename
+  dell'archivio per il trasferimento tra host; `restore.sh` verifica dalla
+  directory dell'archivio con fallback legacy. Backup prefissato e non
   incrementale, senza versioning/object lock; il compose confezionato attende
   il pass-through S3 al servizio backup dall'owner Packaging/CI.
 

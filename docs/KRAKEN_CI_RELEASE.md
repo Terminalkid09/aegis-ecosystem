@@ -16,14 +16,15 @@ Lo script locale esegue gli stessi job del workflow proposto:
 | Python compileall | `python -m compileall -q app honeypot scripts activation` | pass |
 | Sintassi JS/CJS | `node --check app/static/js/*.js scripts/*.cjs` | pass |
 | Secret scan | `python scripts/secret_scan.py` (184 file tracciati, esclusi test/docs/.env.example) | pass, 0 finding |
-| Unit test | `pytest tests/unit -q --no-cov` | pass (330 passed, 2 skipped, 60,10 s; +7 test 2026-12-26 pomeridiano: lab containment 5, backup compose 1, backup helper secret 1; passaggio precedente 323) |
-| Integration test | `pytest tests/integration -q --no-cov` | pass (55 passed, 15,93 s) |
+| Unit test | `pytest tests/unit -q --no-cov` | pass (334 passed, 2 skipped, 63,77 s; +4 vs `b57dca7`: lab boundary 1, triage wording 1, detonation/managed VM lockout 2 parametrizzati; precedenti 330 e 323) |
+| Integration test | `pytest tests/integration -q --no-cov` | pass (55 passed, 16,56 s) |
 | Migrazioni | test unit su SQLite (`test_migrations.py`, `test_sensor_telemetry_k3.py`) + prova reale Postgres 0001→0009→0008→0009 (`scripts/k2_real_integration.py`) | pass |
 | Compose config | `docker compose --env-file .env.example -f docker-compose.yml config -q` con env dummy (POSTGRES/REDIS/GRAFANA password, SECRET_KEY, INTERNAL_API_KEY, SANDBOX_BROKER_TOKEN) | pass; render con env S3 fittizie verificato: `kraken_backup` riceve `OBJECT_STORE_BACKEND` e le 7 `OBJECT_STORE_S3_*` (`test_compose_exposure.py` 4 passed) |
 | Dependency audit | `python -m pip_audit -r requirements.txt --progress-spinner off` | **fail: 1 finding aperto** (vedi §2; riverificato 2026-12-26: invariato) |
 | SBOM | `python scripts/generate_sbom.py build/kraken-sbom.json` (CycloneDX 1.5) | pass, 33 componenti |
-| Lab containment | `pytest tests/unit/test_lab_wave7.py -q --no-cov` | pass (23 test: schema/template, path traversal, cap connessioni/TTL, HTTP head timeout/trickle, XSS escape, stop/reset, isolamento dichiarato, outbox; dettagli `docs/KRAKEN_LAB.md`) |
-| Backup/restore | `python scripts/k6_backup_restore_drill.py` (Postgres 16 reale + MinIO isolato, GPG) | pass (rerun 2026-12-26 `kraken-k6drill-b52d046f-*`: 4 archivi DB 4.299/config 395/storage 270/S3 565 B, backup 16,994 s, restore 11,844 s, oggetto S3 27 B con SHA-256 e riga DB, `secrets_in_logs=false`, cleanup pulito, stack 22→22, immagine MinIO rimossa; run precedente 14,753/11,036 s; vedi `docs/KRAKEN_BACKUP_RESTORE.md`) |
+| Lab containment | `pytest tests/unit/test_lab_wave7.py -q --no-cov` | pass (24 test: schema/template, path traversal, cap connessioni/TTL, HTTP head timeout/trickle, XSS escape, stop/reset, isolamento completo dichiarato in `/lab/templates`, `/lab/start` e `/lab/status` running, outbox; dettagli `docs/KRAKEN_LAB.md`) |
+| Triage statico / capability | `pytest tests/unit/test_static_cpp.py tests/unit/test_analysis_engines.py -q --no-cov` | pass (12 test C/C++ incluso `next_step` "do not treat as benign" per sorgenti e testo senza indicatori; 10 test analysis engines incluso `http`/`cape` esterni configurati con `managed_vm_profiles` ancora `not available`) |
+| Backup/restore | `python scripts/k6_backup_restore_drill.py` (Postgres 16 reale + MinIO isolato, GPG, due stack isolati A→B) | pass (cross-host 2026-12-26 `kraken-k6drill-79deccdf-*` → `kraken-k6drill-1d942531-*`: backup 16,635 s, restore 15,293 s, 4 archivi DB 4.303/config 393/storage 270/S3 564 B, sidecar `.sha256` con solo basename portabile, stack A distrutto prima del restore, stack B con rete/volumi/porte/credenziali diverse e bucket vuoto, oggetto S3 27 B con SHA-256 e riga DB, `secrets_in_logs=false`, RPO target 86400 s non misurato, cleanup pulito, stack 20→20, immagine MinIO rimossa; verifica fail-closed checksum `981f021` negativa/positiva; run same-stack precedente `b52d046f` 16,994/11,844 s; vedi `docs/KRAKEN_BACKUP_RESTORE.md`) |
 | Backup S3 helper | `pytest tests/unit/test_object_store_backup.py -q --no-cov` + `docker build -f Dockerfile.backup` e `import boto3` | pass (10 unit test con fake S3: export paginato, manifest/checksum, round-trip, tamper, path/prefisso/bucket errati, head size, env/secret, errore client inatteso senza credenziali nei log; immagine backup Alpine costruita, boto3 1.28.12 e helper eseguibile, immagine rimossa) |
 | Browser smoke | `python scripts/k5_browser_smoke.py` (Edge headless + Playwright, Postgres/Redis reali) | pass, 10 check (rerun 2026-12-26: report C++ con verdict esplicito, 0 errori console/pagina, cleanup pulito, stack 22→22; vedi `docs/KRAKEN_REAL_INTEGRATION.md`) |
 | S3/MinIO reale | `python scripts/k2_s3_real_integration.py` (MinIO isolato) | pass (rerun 2026-12-26 exit 0: upload 172 B, analisi `complete`/`no_indicators_in_declared_checks`, delete verificato, retention job+oggetto, MinIO fermo upload 503 in 6,183 s e health/ingest 200/201, `shared_stack` 22→22, cleanup pulito; immagine MinIO rimossa dopo le prove) |
@@ -35,11 +36,14 @@ Lo script locale esegue gli stessi job del workflow proposto:
 `SKIP_PIP_AUDIT=1 bash scripts/ci_check.sh` esegue tutto tranne l'audit
 dipendenze; non maschera il finding: la CI di release deve fallire finché il
 finding non è risolto o formalmente accettato con motivazione. Esecuzione
-2026-12-26 sul codice `b57dca7`: exit 0, secret scan 184 file 0 finding, unit
-330 passed/2 skipped (60,10 s), integration 55 passed (15,93 s), compose
-config, SBOM 33 componenti; `bash scripts/ws_check.sh d` → docs-links ok;
-`git diff --check` exit 0. `pip_audit -r requirements.txt` resta exit 1 solo
-Pillow 13.0.0; `pip check` → `No broken requirements found`.
+2026-12-26 sul codice `981f021` (commit `c44e0d7`, `2bb999e`, `24bddf4`,
+`981f021`): exit 0, secret scan 184 file 0 finding, unit 334 passed/2
+skipped (63,77 s), integration 55 passed (16,56 s), compose config, SBOM 33
+componenti;
+`bash scripts/ws_check.sh d` → docs-links ok; `git diff --check` exit 0.
+`pip_audit -r requirements.txt` resta exit 1 solo Pillow 13.0.0;
+`pip check` → `No broken requirements found`. Test mirati triage/lab/engines:
+46 passed (18,78 s).
 
 Compatibilità Python 3.11: l'immagine di produzione usa Python 3.11 e
 valuta le annotazioni alla definizione; `app/core/metrics.py` usava
@@ -146,6 +150,136 @@ browser smoke con Edge/Playwright) richiedono un runner con Docker e browser:
 vanno eseguiti su smoke disposable o job dedicato, non sul runner Python
 semplice qui sopra.
 
+## Integrazione futura: configurazione e acceptance criteria (clean install, join, E2E suite)
+
+Questa sezione prepara la fase d'integrazione successiva e separa i test
+unitari/d'integrazione locali (già eseguiti) dalle prove di accettazione su
+target puliti. **Nessun test di questa sezione è stato eseguito**: richiede
+coordinamento con gli owner Packaging, CI e suite. Lo stack live
+`127.0.0.1:13000` e `aegis-w3` non vanno usati. Riferimenti:
+`packaging/server/{kraken,aegis-suite}/`, `scripts/tests/test_server_packaging.py`,
+`docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`, `docs/KRAKEN_FRONTEND_HANDOFF.md`.
+
+| Livello | Cosa copre | Dove gira | Stato |
+|---|---|---|---|
+| Unit/integration locali | logica Kraken, API, migrazioni SQLite, fake S3/Redis | worktree `services/kraken`, SQLite temporaneo + Redis finto | PASS (334 passed/2 skipped, 55 integration; non sostituisce install/E2E) |
+| Clean install/upgrade/uninstall Kraken | pacchetto `.deb`/`.msi`, primo avvio, S3, RDP, backup/restore, uninstall | host/VM disposable Linux/Windows con root/admin, systemd e Docker Engine | **BLOCKED** (target pulito assente; SK-14 aperto) |
+| Clean install suite + join Aegis-first → Kraken | Aegis prima, join Kraken, segreti SSO/ingest, upgrade, uninstall ordinato | due host/VM disposable (o host pulito) con pacchetti stesso commit | **BLOCKED** (stack suite pulito assente) |
+| E2E browser suite | SSO browser, navigazione, cockpit Aegis, failure isolation, cleanup | stack suite isolato approvato + Playwright/Edge headless | **BLOCKED** (target/owner assenti; smoke standalone Kraken non basta) |
+
+### A. Clean install / upgrade / uninstall Kraken standalone (Linux `.deb`, Windows `.msi`)
+
+Configurazione richiesta:
+
+- host/VM disposable senza dati o servizi condivisi, snapshot/pulizia dopo
+  ogni prova, root/`sudo -n` su Linux o admin su Windows, systemd, Docker
+  Engine; Linux e Windows provati separatamente;
+- pacchetti Kraken e immagini costruiti dallo **stesso commit** candidato e
+  relativi manifest/checksum/SBOM, con l'eventuale diff Packaging/CI già
+  integrato; nessun riuso di immagini/stack live;
+- configurazione da `.env`/`kraken-env.sh`: `SECRET_KEY`,
+  `INTERNAL_API_KEY`, password Postgres/Redis e account di prova fittizi,
+  `KRAKEN_OBJECT_STORE_BACKEND` (`local` e poi `s3`), sette variabili
+  `KRAKEN_OBJECT_STORE_S3_*` verso un MinIO isolato (bucket/prefix dedicati),
+  passphrase backup in file `0400` fuori da `BACKUP_DIR`;
+- per la prova S3: MinIO disposable con endpoint loopback interno, oggetto
+  campione e log senza segreti; per RDP: client FreeRDP3 reale e rete di test
+  isolata, non esposta fuori dal lab.
+
+Acceptance criteria (tutti obbligatori per il pacchetto):
+
+1. install pulito exit 0; servizio/container attivi, `/api/v1/health` 200,
+   UI raggiungibile; setup token monouso funzionante e password admin
+   iniziale cambiata; nessun segreto in log o file world-readable.
+2. upload/analisi di un sorgente C++ via UI/API: report
+   `complete`/`no_indicators_in_declared_checks` con verdetto esplicito e mai
+   `clean`; con backend `s3` upload, analisi, delete verificato, retention e
+   `GET /ops/storage` coerenti; RDP live completo fino a sessione Xorg/XFCE
+   con FreeRDP3, eventi in API/DB, password assenti e `cap_drop: ALL` con
+   allowlist funzionante.
+3. backup cifrato eseguito dal servizio backup del pacchetto: il compose
+   confezionato deve passare `OBJECT_STORE_BACKEND` + sette
+   `OBJECT_STORE_S3_*` anche a `kraken_backup` (richiesta 2/SK-14); quattro
+   archivi (DB, config, storage, S3 se configurato) con sidecar `.sha256`
+   portabili; cron giornaliero 02:00 presente nel container backup e riga di
+   log generata; restore su un secondo stack/host fresco (prima distruzione del
+   primo, credenziali diverse, bucket vuoto) con verifica conteggi, file,
+   config, schema e oggetto S3; RTO misurato e RPO target ≤24 h documentati.
+4. upgrade dal pacchetto precedente conserva DB, config e backup; migrazioni
+   applicate e verificate; rollback immagine con downgrade/restore provato;
+   uninstall rimuove servizi, file, container, reti e volumi creati (senza
+   cancellare backup dichiarati dall'operatore) e non lascia residui Docker.
+5. pulizia e artefatti: host/VM distrutto o riportato allo stato pulito;
+   allegare commit pacchetto, comandi, exit code, log/trace, checksum, esito
+   cleanup. SK-14 può chiudersi solo con questi esiti verdi.
+
+### B. Clean install suite e join Aegis-first → Kraken
+
+Configurazione richiesta:
+
+- due host/VM disposable (o un host pulito con Aegis installato per primo) con
+  Docker/systemd, rete isolata e nomi/porte dedicati; oppure lo stesso host
+  solo se il packaging lo supporta e i test di isolamento lo consentono;
+- pacchetti Aegis, Kraken e suite dello stesso commit, con `aegisctl` e wiring
+  `packaging/server/aegis-suite/wire.sh`; `KRAKEN_SSO_SECRET`,
+  `INTERNAL_API_KEY` e segreti ingest temporanei allineati tra i servizi;
+- account di prova admin/analyst/viewer, backup pre-join e snapshot del
+  target; nessun accesso a Internet richiesto salvo dipendenze già nel
+  pacchetto; MinIO locale solo se si prova S3.
+
+Acceptance criteria:
+
+1. install pulita di Aegis verificata (health, login, DB) **prima** di
+   installare Kraken; poi join con il comando supportato (`aegisctl join` /
+   `kraken-join.sh`), exit 0, configurazione `aegis_shared`/rete coerente e
+   retry idempotente o errore esplicito senza duplicati.
+2. segreti SSO/ingest corrispondenti tra Aegis, Kraken e frontend ma distinti
+   dagli altri segreti; nessun segreto stampato in stdout/log; audit del join
+   presente.
+3. login browser attraverso la suite (SSO) con i tre ruoli; upload analisi
+   C++ ed eventi da Kraken visibili in Aegis secondo il contratto; 403 per
+   viewer; nessun fallback a `clean`/lab VM su errore.
+4. failure isolation: con Kraken fermo health/login Aegis restano disponibili;
+   con Aegis/Brain fermo Kraken mostra errore esplicito e non perde dati;
+   riavvio/riconnessione documentati; backup/restore Kraken funzionante anche
+   dopo il join.
+5. upgrade suite e uninstall ordinato (Kraken prima di Aegis) senza residui;
+   evidenza completa allegata. File condivisi modificati solo dall'owner
+   Packaging/suite, non da questa corsia.
+
+### C. E2E suite browser (SSO, cockpit Aegis, failure isolation)
+
+Configurazione richiesta:
+
+- stack suite isolato approvato (Postgres/Redis, Brain, Kraken, frontend,
+  reverse proxy/TLS di test) con account e dati seed E2E del packaging, mai
+  dati/stack di produzione o `127.0.0.1:13000`;
+- browser Playwright con versione pinnata (Edge headless è disponibile in
+  questo ambiente; Chrome non è presente; usare il browser installato dal
+  runner) e skill `e2e-playwright` per la futura esecuzione;
+- trace/screenshot/log conservati come artefatti; stack avviato da zero
+  (cold start) per ogni run e distrutto a fine prova, solo risorse della
+  corsia.
+
+Acceptance criteria:
+
+1. suite Playwright eseguita da zero su stack pulito, exit 0, 0 errori
+   console/pagina, versione/build verificati nel processo in esecuzione; i
+   test unit/integration non contano come E2E.
+2. percorsi coperti: login SSO suite con viewer/analyst/admin; navigazione
+   dashboard/events/analysis/operations; upload C++ con verdetto esplicito
+   (`no_indicators_in_declared_checks`, mai `clean`); timeline con redazione
+   segreti; cockpit Aegis che mostra eventi Kraken; 403 viewer; tastiera,
+   skip link ed Escape; failure isolation (Kraken giù / Aegis giù) con
+   messaggi espliciti; nessun dato residuo dopo cleanup.
+3. artefatti: report Playwright, screenshot/trace, log, esito cleanup e
+   riferimenti ai commit/pacchetti; la prova con screen reader reale resta
+   una sessione manuale separata, non simulata dall'E2E.
+4. aggiornare solo con esiti verdi `docs/KRAKEN_CLAIM_MATRIX.md` §6/§7,
+   `docs/SECURITY_REVIEW_KRAKEN_5.0.md` (SK-14) e
+   `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`; fino ad allora questi gate
+   restano **BLOCKED/SKIP** e Kraken non è GA-ready.
+
 ## Freeze, security review e gate GA
 
 - Revisione di sicurezza: aggiornata in `docs/SECURITY_REVIEW_KRAKEN_5.0.md`
@@ -164,7 +298,9 @@ semplice qui sopra.
 - Gate GA non dimostrati: clean install/upgrade/uninstall su target puliti
   Windows/Linux; install suite e join Aegis-first→Kraken; E2E suite
   standalone+integrata con SSO reale, failure isolation e cockpit Aegis;
-  screen reader reale; restore su host diverso; K3b/K4b/VM; CAPE; K8s/HA e
+  screen reader reale; restore su host fisico separato/Windows pulito (il
+  cross-host su secondo stack Docker isolato è ora coperto dal drill 2026-12-26);
+  K3b/K4b/VM; CAPE; K8s/HA e
   Compose containerizzato definitivo; audit dipendenze pulito (pillow
   13.0.0, 13.1.0 non pubblicata); security review indipendente sul tree
   congelato; workflow CI condiviso.
@@ -203,6 +339,18 @@ semplice qui sopra.
   `OBJECT_STORE_*` e K6 con controllo segreti nei log. Il compose confezionato
   attende il pass-through backup dall'owner Packaging/CI
   (`docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`).
+- Fix Kraken-owned 2026-12-26 (`c44e0d7`, `2bb999e`, `24bddf4`, `981f021`):
+  sidecar checksum portabili con solo basename e verifica da directory
+  archivio (fallback legacy limitato ai sidecar legacy; un sidecar basename con
+  hash errato fallisce chiuso, test negativo/positivo); K6 cross-host con due
+  stack isolati, distruzione A,
+  credenziali/porte/rete/volumi distinti su B, RPO target ≤24 h; test lab
+  completo su `/lab/start` e `/lab/status` running, lockout
+  `managed_vm_profiles` con detonation `http`/`cape`, wording triage
+  "do not treat as benign". Gate: ci_check 334 passed/2 skipped + 55
+  integration, `pip_audit` exit 1 solo Pillow, K6 cross-host exit 0, cleanup
+  pulito; restano aperti tutti i gate esterni e la sezione Integrazione
+  futura sopra.
 - Fix Kraken-owned 2026-12-26 (commit `5690d34`, `1d39d97`, `9d866d4`,
   `ef86a82`, `92ddd8e`, `8146dde`, docs `52698c3`): preflight VM
   `runtime_implemented=false` e read-only, allowlist plugin id/path,

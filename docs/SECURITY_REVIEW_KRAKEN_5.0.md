@@ -251,8 +251,8 @@ congelato resta gate GA.
 | **SK-21** | Low (chiuso) | Redis down su token blacklist/blacklist | Un errore Redis in `is_token_blacklisted`/`blacklist_token` produceva 500 su request/login/refresh/logout invece di degradare in modo sicuro. | Corretto (`ca1965a`): `is_token_blacklisted` fail-closed `True` su eccezione; `blacklist_token` best-effort con warning e solo `type(exc).__name__`; logout non fallisce. | `test_redis_fail_closed.py` 2 passed: richiesta autenticata con Redis rotto -> 401, logout/blacklist non solleva |
 | **SK-22** | Low (chiuso) | `commonpath` cross-drive Windows | `os.path.commonpath` su path di drive diversi solleva `ValueError`, producendo 500 non gestito in validazione/delete storage locale. | Corretto (`00cc4e8`): helper `_within_root` con try/except -> `False`, `ObjectStoreError` in `_safe_local_path` e `LocalObjectStore.delete`. | `test_kraken_security_hardening.py` 4 passed: delete fuori root, key traversal, cross-drive Windows, RBAC analyst su upload/delete |
 | **SK-23** | Low (chiuso) | Plugin id e path traversal | `PluginManager.install_plugin`/`_load_user_plugins` accettavano qualsiasi `pid` come nome directory; un id `../...` poteva far caricare/eseguire un `__init__.py` fuori da `DATA_DIR/plugins` (admin o manifest manipolato). | Corretto (`1d39d97`): allowlist `^[a-z0-9][a-z0-9_-]{0,63}$` in install/load/activate, verifica `resolve()`/`is_relative_to(PLUGINS_DIR)`, manifest non-dict scartato, endpoint `POST /plugins/{pid}/install` risponde 422 su id non valido. | `test_plugin_security.py` 5 passed: allowlist, install rifiutato senza scrivere manifest, manifest con id traversal ignorato senza eseguire il file, attivazione con path fuori root bloccata, endpoint 422 |
-| **SK-24** | Low (chiuso) | Native lab connessioni/TTL/stop race | Il runtime lab non limitava le connessioni concorrenti né aveva TTL; `/lab/stop` leggeva `was_running`/`run_id` fuori dallo snapshot e due stop potevano duplicare l'ingest; un run scaduto restava `running` in DB. | Corretto (`92ddd8e`, `8146dde`, `4bc30f5`): cap globale 64 e per listener 16 con chiusura immediata e contatori; watchdog TTL 900 s con stop `expired`; snapshot eventi/run sotto lock; claim/release finalization e riconciliazione `expired`/`aborted` con ingest una sola volta; budget totale 3 s per HTTP head (blocca trickle/slowloris, testa incompleta = `tcp_probe`, nessuna risposta 200 e nessuna assertion soddisfatta); `os`/nome/IP host HTML-escaped; allowlist nome template contro path traversal; `isolation` esplicito in `/lab/templates` e `/lab/status` (`guest_isolation=false`, `network_namespace_isolation=false`, `filesystem_isolation=false`, `shared_host_loopback=true`, `host_process_access=false`, `cpu_ram_storage_limits=false`, `reset`); warning aggiornato (in-process, nessuna guest isolation, non sostituto VM). | `test_lab_wave7.py` 23 passed (10 nuovi rispetto al passaggio precedente: 5 sopra più template path traversal, HTTP trickle/timeout, HTML escape, stop/reset con connessione attiva, dichiarazioni API isolation/managed VM) |
-| **SK-25** | Low (chiuso) | Preflight VM fuorviante e side effect | Su host con KVM/risorse il preflight dichiarava i profili high-interaction/dynamic `available` senza runtime VM; `_free_disk_bytes` creava `DATA_DIR`. | Corretto (`5690d34`, `ab68c66`): `runtime_implemented=false`, profili sempre `not available` con motivo provisioning/egress non verificato, misura disco read-only sull'antenato esistente; `analysis-capabilities` espone `managed_vm_profiles` e il motivo nell'engine detonation senza fallback a native lab/statico; `analysis.html`/`analysis.js` mostrano `#analysis-managed-vm` con `textContent`. | `test_vm_preflight_k3b.py` 6 passed (KVM simulato → host ready ma profili `not available`; nessuna creazione `DATA_DIR`); `test_analysis_engines.py` verifica `managed_vm_profiles`, reason e assenza fallback; `test_ui_k5.py` verifica l'elemento UI |
+| **SK-24** | Low (chiuso) | Native lab connessioni/TTL/stop race | Il runtime lab non limitava le connessioni concorrenti né aveva TTL; `/lab/stop` leggeva `was_running`/`run_id` fuori dallo snapshot e due stop potevano duplicare l'ingest; un run scaduto restava `running` in DB. | Corretto (`92ddd8e`, `8146dde`, `4bc30f5`): cap globale 64 e per listener 16 con chiusura immediata e contatori; watchdog TTL 900 s con stop `expired`; snapshot eventi/run sotto lock; claim/release finalization e riconciliazione `expired`/`aborted` con ingest una sola volta; budget totale 3 s per HTTP head (blocca trickle/slowloris, testa incompleta = `tcp_probe`, nessuna risposta 200 e nessuna assertion soddisfatta); `os`/nome/IP host HTML-escaped; allowlist nome template contro path traversal; `isolation` esplicito in `/lab/templates` e `/lab/status` (`guest_isolation=false`, `network_namespace_isolation=false`, `filesystem_isolation=false`, `shared_host_loopback=true`, `host_process_access=false`, `cpu_ram_storage_limits=false`, `reset`); warning aggiornato (in-process, nessuna guest isolation, non sostituto VM). | `test_lab_wave7.py` 24 passed (10 nuovi rispetto al passaggio precedente più 1 di `2bb999e`: template path traversal, HTTP trickle/timeout, HTML escape, stop/reset con connessione attiva, dichiarazioni API isolation/managed VM, assert completo `ISOLATION` in `/lab/start` e `/lab/status` running) |
+| **SK-25** | Low (chiuso) | Preflight VM fuorviante e side effect | Su host con KVM/risorse il preflight dichiarava i profili high-interaction/dynamic `available` senza runtime VM; `_free_disk_bytes` creava `DATA_DIR`. | Corretto (`5690d34`, `ab68c66`): `runtime_implemented=false`, profili sempre `not available` con motivo provisioning/egress non verificato, misura disco read-only sull'antenato esistente; `analysis-capabilities` espone `managed_vm_profiles` e il motivo nell'engine detonation senza fallback a native lab/statico; `analysis.html`/`analysis.js` mostrano `#analysis-managed-vm` con `textContent`. | `test_vm_preflight_k3b.py` 6 passed (KVM simulato → host ready ma profili `not available`; nessuna creazione `DATA_DIR`); `test_analysis_engines.py` verifica `managed_vm_profiles`, reason e assenza fallback e lockout con detonation http/cape esterna (`2bb999e`); `test_ui_k5.py` verifica l'elemento UI |
 
 Nessun nuovo Critical/High introdotto nelle modifiche esaminate; i fix
 dell'audit e del follow-up chiudono leak di file/oggetti, false credenziali
@@ -336,3 +336,41 @@ scan 184 file 0 finding, compose config, SBOM 33 componenti);
 `ws_check.sh d` ok. Restano gate esterni/bloccati: clean install/join, E2E
 suite/SSO/failure isolation/cockpit, screen reader, VM/K3b/K4b/CAPE, K8s/HA,
 packaging SK-14, review indipendente, workflow CI condiviso.
+
+### Aggiornamento 2026-12-26 — restore cross-host, RPO e wording triage
+
+- **Backup/restore portabile e cross-host** (`c44e0d7`, `981f021`): i sidecar
+  `.sha256` registrano solo il basename dell'archivio; `restore.sh` verifica
+  dalla directory dell'archivio e usa il fallback legacy solo per sidecar
+  legacy (un sidecar basename con hash errato fallisce chiuso; verificato con
+  test negativo `archive.gpg: FAILED` e positivo `OK`). K6 eseguito su due
+  stack Docker isolati (`kraken-k6drill-79deccdf-*` → `...1d942531-*`):
+  backup 16,635 s, restore 15,293 s, 4 archivi, stack A distrutto prima del
+  restore, stack B con rete/volumi/porte/credenziali DB/MinIO diverse e bucket
+  vuoto, conteggi/file/oggetto S3 27 B verificati, `secrets_in_logs=false`,
+  cleanup pulito, stack 20→20, MinIO rimosso. È un secondo stack isolato sullo
+  stesso demone Docker, non un host fisico separato: il restore su host
+  fisico/Windows pulito e volumi grandi resta da provare. `Dockerfile.backup`
+  include il cron giornaliero 02:00: target RPO ≤24 h con run riuscito, RPO
+  non misurato (`rpo_seconds=null`) e nessun alert automatico sui fallimenti;
+  il target è valido solo con monitoraggio operativo.
+- **Boundary lab e profili VM** (`2bb999e`): test aggiuntivi verificano
+  `ISOLATION` completo e warning su `/lab/start` e `/lab/status` running; con
+  detonation esterna `http` o `cape` configurata l'engine è available ma
+  `managed_vm_profiles` e preflight restano `not available`
+  (`runtime_implemented=false`) senza fallback. Nessun cambiamento al gate
+  high-interaction: resta **BLOCKED** su host KVM dedicato.
+- **Triage statico** (`24bddf4`): per assenza di indicatori in controlli
+  dichiarati `next_step` dice "do not treat as benign" (sorgenti C/C++ e
+  testo), evitando di suggerire che non serva altro; il giudizio resta
+  tecnico/lessicale, mai `clean` o benigno.
+- **Verifica locale** sul codice `981f021`: `SKIP_PIP_AUDIT=1 ci_check.sh`
+  exit 0 (unit 334 passed/2 skipped in 63,77 s, integration 55 in 16,56 s,
+  secret scan 184 file 0 finding, compose config, SBOM 33 componenti); test
+  mirati 46 passed; `pip_audit -r requirements.txt` exit 1 solo Pillow 13.0.0
+  (FAIL, nessuna soppressione); `ws_check.sh d` e `git diff --check` ok.
+  Restano aperti/bloccati: clean install/join, E2E suite/SSO/failure
+  isolation/cockpit, screen reader, VM/K3b/K4b/CAPE, K8s/HA, packaging
+  SK-14, review indipendente/workflow CI condiviso, Pillow; Kraken non è
+  dichiarato GA-ready. Configurazione e acceptance criteria per la futura
+  integrazione sono in `docs/KRAKEN_CI_RELEASE.md` §Integrazione futura.

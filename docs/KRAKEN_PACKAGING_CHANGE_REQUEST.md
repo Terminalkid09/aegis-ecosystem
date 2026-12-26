@@ -97,8 +97,13 @@ Test d'accettazione richiesti: test statico sul compose confezionato che
 verifichi le otto variabili nel servizio backup (parità con
 `services/kraken/docker-compose.yml`); `docker compose config` con env S3
 fittizie; sul target disposable con MinIO isolato, backup e restore
-(`--files kraken_s3_<ts>.tar.gz.gpg`) con verifica dell'oggetto ripristinato e
-assenza di segreti nei log/archivi.
+(`--files kraken_s3_<ts>.tar.gz.gpg`) con verifica dell'oggetto ripristinato,
+sidecar `.sha256` con solo basename portabile e assenza di segreti nei
+log/archivi; verificare anche il cron giornaliero 02:00 in `Dockerfile.backup`
+e il restore cross-host su secondo stack/host fresco (prima distruzione del
+primo, credenziali diverse, bucket vuoto) con RPO target ≤24 h documentato.
+La configurazione e gli acceptance criteria completi per clean install, join
+e E2E suite sono in `docs/KRAKEN_CI_RELEASE.md` §Integrazione futura.
 
 ## Richiesta 3 — `cap_drop: ALL` per il servizio RDP
 

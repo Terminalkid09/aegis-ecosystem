@@ -62,12 +62,18 @@ Il campione benigno di riferimento (calcolatrice C++ con `Calculator`,
 `status=complete`, `verdict=no_indicators_in_declared_checks`,
 `confidence=medium`, findings vuoti, funzioni/classi/includes con numero di
 riga, coverage con i controlli `ran`/`skipped` e `next_step` esplicito.
+Quando i controlli dichiarati non trovano indicatori, `next_step` dice
+esplicitamente **"do not treat as benign"** ("no indicators in the declared
+static checks only"): l'assenza di indicatori lessicali non è un giudizio di
+benignità e la conferma del comportamento richiede Aegis deep static o un
+detonatore isolato.
 
 ## Altri formati
 
 - **text**: `complete`; lo scan è solo strings/IOC (URL, domini, IP, SHA256,
   email); `indicators_observed` se trova IOC, altrimenti
-  `no_indicators_in_declared_checks`.
+  `no_indicators_in_declared_checks`; anche in questo caso `next_step` dice
+  "do not treat as benign".
 - **PE / ELF / ZIP / binary**: `partial` con solo lo scan strings/IOC; il
   parser di formato non esiste in Kraken static; giudizio
   `indicators_observed` se ci sono IOC, altrimenti `inconclusive` con
@@ -115,11 +121,11 @@ esplicito. Nessun risultato statico viene etichettato `clean`.
 
 ## Test
 
-`tests/unit/test_static_cpp.py` (11 test):
+`tests/unit/test_static_cpp.py` (12 test):
 
 - calcolatrice C++ benigna: stato, giudizio, coverage, struttura, tool,
   confidenza, nessun `clean`/`unknown`, nessun dominio IOC falso da
-  `calc.add`;
+  `calc.add`, `next_step` con `do not treat as benign` e senza "no further action required";
 - sorgente malformato e commento non chiuso: `partial` / `inconclusive`;
 - sorgente sintetico con `system`, `strcpy`, `socket`/`connect`,
   `LoadLibraryA`, literal `stratum+tcp ... xmrig`: righe, severità, evidenza,
@@ -130,7 +136,9 @@ esplicito. Nessun risultato statico viene etichettato `clean`.
   `inconclusive`, mai `source_cpp`/`partial`;
 - riepilogo `capability_summary()` coerente con formati, estensioni,
   controlli saltati, limiti e giudizi dichiarati;
-- file di testo: stato `complete` e IOC espliciti;
+- file di testo: stato `complete` e IOC espliciti; testo senza indicatori
+  con `verdict=no_indicators_in_declared_checks` e `next_step` "do not treat
+  as benign";
 - sorgente con `system("echo pwned > file")`: nessun file creato e AST del
   modulo senza import di processo (`subprocess`, `os`, ...);
 - job reale `run_analysis_job` su calcolatrice: report con stato e giudizio;
