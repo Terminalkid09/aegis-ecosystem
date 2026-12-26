@@ -181,10 +181,14 @@ class SensorEventIn(BaseModel):
 # ── Sensor telemetry (K3) ────────────────────────────────────────────────────
 
 _SENSOR_TELEMETRY_NAMES = ("ssh", "http", "ftp", "telnet", "smb", "rdp")
+_SENSOR_TELEMETRY_BUCKETS = (*_SENSOR_TELEMETRY_NAMES, "unknown")
 
 
 class SensorTelemetryItem(BaseModel):
-    sensor: str = Field(..., pattern=r"^(ssh|http|ftp|telnet|smb|rdp)$")
+    # ``unknown`` is the bounded bucket for malformed sensor labels reported
+    # by the runner; keeping it accepted prevents one bad label from rejecting
+    # the whole telemetry snapshot (and hiding the drop).
+    sensor: str = Field(..., pattern=r"^(ssh|http|ftp|telnet|smb|rdp|unknown)$")
     listener_up: bool = False
     listener_reason: Optional[str] = Field(None, max_length=200)
     connections: int = Field(0, ge=0, le=1_000_000_000)

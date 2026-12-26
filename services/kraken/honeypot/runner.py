@@ -105,8 +105,15 @@ async def _enrolled_heartbeat(
             f"[Enrollment] config fetch for {node_id} failed: HTTP {config_resp.status_code}"
         )
         return None
-    signed = config_resp.json() if isinstance(config_resp.json(), dict) else {}
-    desired_version = int(signed.get("version") or 0)
+    try:
+        raw_config = config_resp.json()
+        signed = raw_config if isinstance(raw_config, dict) else {}
+        desired_version = int(signed.get("version") or 0)
+    except (TypeError, ValueError, AttributeError) as exc:
+        logger.warning(
+            f"[Enrollment] malformed config for {node_id}: {type(exc).__name__}"
+        )
+        return None
     desired = signed.get("config") if isinstance(signed.get("config"), dict) else {}
     desired_profile = desired.get("profile")
     if desired_profile and str(desired_profile) != profile_name:

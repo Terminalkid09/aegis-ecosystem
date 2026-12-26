@@ -96,11 +96,12 @@ async def ingest_sensor_event(db: AsyncSession, payload: SensorEventIn) -> Attac
     # L'invio ad Aegis è demandato alla outbox: un Brain spento non perde
     # l'evento e non blocca la risposta al sensore.
     try:
-        # La password in chiaro non deve mai uscire dal percorso di ingest.
-        # Telegram riceve solo i campi che servono all'alert: il dump completo
-        # includeva anche `password`, anche se il formatter non la stampava.
+        # La password in chiaro e il materiale NTLM non devono mai uscire dal
+        # percorso di ingest. Telegram riceve solo i campi che servono
+        # all'alert: il dump completo includeva anche `password` e `ntlm_hash`,
+        # anche se il formatter non li stampava.
         await telegram_service.send_alert({
-            **sanitized_payload.model_dump(exclude={"password"}),
+            **sanitized_payload.model_dump(exclude={"password", "ntlm_hash"}),
             "country": geo.get("country"),
             "city": geo.get("city"),
         })
@@ -267,7 +268,23 @@ async def get_session_timeline(db: AsyncSession, session_id: str) -> Optional[di
                 "per-action timestamps are row insert times; sensors do not yet send "
                 "a per-command capture timestamp"
             ),
-            "redaction": "literal secret values in commands are masked with ***; stored passwords are keyed hashes",
+            "redaction": "literal secret values in commands are masked with ***; stored passwords are keyed hashes and NTLM material is stored only as presence in this view",
+            "observed": [
+                "session_id, attacker IP/port and sensor from the sensor payload",
+                "command text and credential presence captured by sensors",
+                "artifact metadata from the stored record",
+                "row insertion order and insertion timestamps recorded by Kraken",
+            ],
+            "inferred": [
+                "context (sensor or lab) from threat_tags",
+                "redacted flag from comparing the stored command with redaction output",
+                "per-action timestamps are row insert times, not sensor capture times",
+            ],
+            "not_observed": [
+                "per-command sensor capture timestamps",
+                "sensor-side packet order independent of ingest arrival order",
+                "high-interaction guest telemetry",
+            ],
         },
         "items": items,
     }

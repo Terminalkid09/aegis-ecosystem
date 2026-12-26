@@ -17,9 +17,13 @@ MAX_TEXT = 4096
 _AUTH_SCHEME = re.compile(
     r"(?i)\b(authorization\s*:\s*(?:bearer|basic|token|digest))\s+[^\s\"']+"
 )
+_COOKIE_HEADER = re.compile(
+    r"(?i)\b((?:set-)?cookie\s*:\s*)(\"[^\"]*\"|'[^']*'|[^'\"\r\n]+)(['\"]?)"
+)
+_URL_USERINFO = re.compile(r"(?i)(https?://[^/\s:@]+:)([^@\s/]+)(@)")
 _KEY_VALUE = re.compile(
     r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|"
-    r"private[_-]?key|client[_-]?secret)\s*([=:])\s*(\"[^\"]*\"|'[^']*'|[^\s\"';|&]+)"
+    r"private[_-]?key|client[_-]?secret|sessionid|session[_-]?id|csrf(?:token)?)\s*([=:])\s*(\"[^\"]*\"|'[^']*'|[^\s\"';|&]+)"
 )
 _CURL_USER = re.compile(
     r"(?i)((?:^|\s)(?:curl|wget|http)\b[^|;&]*?\s(?:-u|--user|--http-user)\s+)([^\s:]+):([^\s\"';|&]+)"
@@ -38,6 +42,8 @@ def redact_command(text: object) -> str:
         text = "" if text is None else str(text)
     value = text[:MAX_TEXT]
     value = _AUTH_SCHEME.sub(lambda m: f"{m.group(1)} ***", value)
+    value = _COOKIE_HEADER.sub(lambda m: f"{m.group(1)}***{m.group(3)}", value)
+    value = _URL_USERINFO.sub(lambda m: f"{m.group(1)}***{m.group(3)}", value)
     value = _KEY_VALUE.sub(lambda m: f"{m.group(1)}{m.group(2)}***", value)
     value = _CURL_USER.sub(lambda m: f"{m.group(1)}{m.group(2)}:***", value)
     value = _SSHPASS.sub(lambda m: f"{m.group(1)} ***", value)

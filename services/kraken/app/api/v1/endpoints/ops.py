@@ -541,8 +541,11 @@ async def sensor_fleet_telemetry(
         node["sensors"].append({
             "sensor": row.sensor,
             "listener_up": bool(row.listener_up),
-            "status": "listening" if row.listener_up else "down",
-            "reason": row.listener_reason,
+            "status": (
+                "disabled" if not row.enabled
+                else ("listening" if row.listener_up else "down")
+            ),
+            "reason": row.listener_reason or (None if row.enabled else "not in profile"),
             "connections": row.connections,
             "events_ingested": row.events_ingested,
             "events_dropped": row.events_dropped,

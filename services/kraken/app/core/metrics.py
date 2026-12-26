@@ -308,7 +308,7 @@ class MetricsMiddleware:
         await self.app(scope, receive, send_wrapper)
 
 # K3: sensor runner telemetry (labels from the closed sensor set only).
-SENSOR_TELEMETRY_LABELS = frozenset({"ssh", "http", "ftp", "telnet", "smb", "rdp"})
+SENSOR_TELEMETRY_LABELS = frozenset({"ssh", "http", "ftp", "telnet", "smb", "rdp", "unknown"})
 
 sensor_listener_up = Gauge(
     "kraken_sensor_listener_up",

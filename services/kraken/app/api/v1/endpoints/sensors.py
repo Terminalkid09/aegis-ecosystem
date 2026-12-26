@@ -18,7 +18,7 @@ from app.core import metrics
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.models import SensorTelemetry
-from app.schemas.schemas import SensorTelemetryIn
+from app.schemas.schemas import SensorTelemetryIn, _SENSOR_TELEMETRY_NAMES
 
 router = APIRouter(prefix="/sensors", tags=["Sensors"])
 
@@ -96,9 +96,43 @@ async def report_sensor_telemetry(
             max_ingest_latency_seconds=item.max_ingest_latency_seconds,
         )
 
-    removed = [row.id for sensor, row in by_sensor.items() if sensor not in seen]
-    if removed:
-        await db.execute(delete(SensorTelemetry).where(SensorTelemetry.id.in_(removed)))
+    if not seen:
+        # A disabled/empty profile is still a node report.  Keep one disabled
+        # row per known sensor so the node stays visible in fleet telemetry
+        # instead of disappearing (and looking like a missing report).
+        for name in _SENSOR_TELEMETRY_NAMES:
+            row = by_sensor.get(name)
+            if row is None:
+                row = SensorTelemetry(node_id=node_id, sensor=name)
+                db.add(row)
+            row.profile = payload.profile[:64]
+            row.version = payload.version[:32]
+            row.enabled = False
+            row.listener_up = False
+            row.listener_reason = "not in profile"
+            row.reported_at = now
+            metrics.set_sensor_telemetry(
+                name,
+                listener_up=False,
+                ingested=int(row.events_ingested or 0),
+                dropped=int(row.events_dropped or 0),
+                last_event_at=None,
+                max_ingest_latency_seconds=0.0,
+            )
+    else:
+        removed = [row for sensor, row in by_sensor.items() if sensor not in seen]
+        for row in removed:
+            metrics.set_sensor_telemetry(
+                row.sensor,
+                listener_up=False,
+                ingested=0,
+                dropped=0,
+                last_event_at=None,
+                max_ingest_latency_seconds=0.0,
+            )
+        removed_ids = [row.id for row in removed]
+        if removed_ids:
+            await db.execute(delete(SensorTelemetry).where(SensorTelemetry.id.in_(removed_ids)))
     await db.commit()
     metrics.set_sensor_telemetry_report(now.timestamp())
     return {"status": "ok", "node_id": node_id, "sensors": len(seen)}
