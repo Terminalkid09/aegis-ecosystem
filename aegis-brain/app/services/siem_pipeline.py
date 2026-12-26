@@ -6,8 +6,11 @@ Sequenza (e perché in quest'ordine):
 2. **dedup + store + commit** — i dati grezzi si salvano *prima* della
    detection: un bug nel motore non deve far perdere telemetria;
 3. **detection** (Sigma + correlazione) e creazione alert in una seconda
-   transazione, best-effort: un errore qui viene loggato e non annulla lo store;
-4. **playbook SOAR** sugli alert nuovi, riusando il motore esistente.
+   transazione, best-effort: un errore qui viene loggato e non annulla lo store,
+   ma rilascia i claim Redis per consentire un replay che ricrei l'alert senza
+   duplicare gli eventi gia' salvati;
+4. **playbook SOAR** e **pubblicazione sul bus** (dopo il commit) sugli alert
+   nuovi, riusando il motore esistente.
 
 Gli alert generati da sorgenti esterne entrano nello stesso flusso degli
 agenti: ogni sorgente ha un agente "logsource" sintetico, così UI, triage,
@@ -348,6 +351,8 @@ async def process_events(db: AsyncSession, source_name: str, source_type: str,
             await db.commit()
         except Exception as exc:
             await db.rollback()
+            for event in fresh:
+                await siem_store.release_event(event.event_id)
             logger.error(f"Detection fallita per {source_name}: {exc}")
             detection = {"sigma": 0, "correlation": 0, "alerts": 0, "error": "detection failed"}
 
@@ -369,6 +374,22 @@ async def process_events(db: AsyncSession, source_name: str, source_type: str,
                 await notify_alert(db, alert)
         except Exception:
             logger.exception("telegram notification failed (SIEM pipeline)")
+
+    # Bus UI/WebSocket: dopo il commit degli alert, fail-soft come nel
+    # percorso agenti. Il payload additivo e' lo stesso di publish_alert.
+    if detection.get("alert_ids"):
+        try:
+            from app.services.alert_bus import publish_alert
+            result = await db.execute(
+                select(Alert).where(Alert.id.in_(list(detection["alert_ids"])[:200])))
+            for alert in result.scalars().all():
+                publish_alert(alert)
+        except Exception:
+            try:
+                await db.rollback()
+            except Exception:
+                pass
+            logger.exception("alert bus publish failed (SIEM pipeline)")
 
     return {
         "accepted": len(events),

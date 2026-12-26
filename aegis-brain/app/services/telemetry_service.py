@@ -103,16 +103,47 @@ def _dedupe_key(severity: Any, key: str) -> str:
     return f"{normalize_severity(severity)}:{key}"
 
 
-async def _suppressed(agent_id: Any, key: str) -> bool:
+async def _suppressed(
+    agent_id: Any, key: str, pending_keys: List[str] | None = None
+) -> bool:
     cache_key = f"sup:alert:{agent_id}:{key}"
     try:
         if await redis_client.exists(cache_key):
             return True
         from app.core.redis_utils import set_with_expiry
         await set_with_expiry(redis_client, cache_key, "1", ALERT_SUPPRESS_TTL)
+        if pending_keys is not None:
+            pending_keys.append(cache_key)
         return False
     except Exception:
         return False
+
+
+async def _commit_with_cleanup(
+    db: AsyncSession,
+    suppression_keys: List[str] | None = None,
+    commit_callbacks: List[Any] | None = None,
+    rollback_callbacks: List[Any] | None = None,
+) -> None:
+    """Commit alert state, then apply deferred Redis state changes.
+
+    Cooldown keys and correlation state must not advance before the DB
+    transaction commits: if the commit fails, the producer retry has to be
+    able to create the alert again. On failure the pending suppression keys
+    are removed and rollback callbacks restore the previous Redis state.
+    """
+    from app.rules.correlation_engine import run_callbacks
+    try:
+        await db.commit()
+    except Exception:
+        for key in suppression_keys or []:
+            try:
+                await redis_client.delete(key)
+            except Exception:
+                pass
+        await run_callbacks(rollback_callbacks)
+        raise
+    await run_callbacks(commit_callbacks)
 
 
 async def _skip_new_alert(agent_id: Any, alert: Alert) -> bool:
@@ -293,6 +324,9 @@ async def process_system_metrics_batch(
 
     anomaly_lists = await anomaly_engine.analyze_batch(str(agent_id), anomaly_inputs)
     created_alerts: List[Alert] = []
+    suppression_keys: List[str] = []
+    commit_callbacks: List[Any] = []
+    rollback_callbacks: List[Any] = []
     for anomalies in anomaly_lists:
         for anomaly in anomalies:
             top_proc = "unknown"
@@ -333,13 +367,15 @@ async def process_system_metrics_batch(
                 evidence=evidence,
             )
             if await _suppressed(agent_id, _dedupe_key(
-                    alert.severity, f"anomaly:{anomaly['metric']}:{top_proc}")):
+                    alert.severity, f"anomaly:{anomaly['metric']}:{top_proc}"),
+                    suppression_keys):
                 logger.debug(f"Anomaly alert suppressed (cooldown): {anomaly['metric']} on {top_proc}")
             elif not await _skip_new_alert(agent_id, alert):
                 db.add(alert)
                 created_alerts.append(alert)
 
-    await db.commit()
+    await _commit_with_cleanup(
+        db, suppression_keys, commit_callbacks, rollback_callbacks)
     if created_alerts:
         await _finalize_created_alerts(db, created_alerts)
     return len(events)
@@ -377,6 +413,9 @@ async def process_telemetry(
     # un alert non risolto ri-attivava il playbook ogni 60s (cooldown scaduto),
     # rieseguendo contenimento (kill/isolate) su un incidente già gestito.
     created_alerts: List[Alert] = []
+    suppression_keys: List[str] = []
+    commit_callbacks: List[Any] = []
+    rollback_callbacks: List[Any] = []
 
     # 1. Store raw telemetry (bounded: vedi _bound_telemetry_data)
     data = _bound_telemetry_data(data)
@@ -564,7 +603,8 @@ async def process_telemetry(
             evidence=evidence,
         )
         if await _suppressed(agent_id, _dedupe_key(
-                alert.severity, f"anomaly:{anomaly['metric']}:{top_proc}")):
+                alert.severity, f"anomaly:{anomaly['metric']}:{top_proc}"),
+                suppression_keys):
             logger.debug(f"Anomaly alert suppressed (cooldown): {anomaly['metric']} on {top_proc}")
         elif not await _skip_new_alert(agent_id, alert):
             db.add(alert)
@@ -607,7 +647,8 @@ async def process_telemetry(
                         rule.trigger_count = (rule.trigger_count or 0) + 1
                         rule.last_triggered = datetime.now(timezone.utc)
                         if await _suppressed(agent_id, _dedupe_key(
-                                rule.severity, f"custom:{rule.id}:{proc_name}")):
+                                rule.severity, f"custom:{rule.id}:{proc_name}"),
+                                suppression_keys):
                             logger.debug(f"Custom rule '{rule.name}' suppressed (cooldown) on '{proc_name}'")
                             break
                         alert = Alert(
@@ -657,12 +698,15 @@ async def process_telemetry(
                         key: value for key, value in ping_fields.items()
                         if value is not None
                     })
-                    created_alerts.extend(await _ce.analyze(ping, db) or [])
+                    created_alerts.extend(await _ce.analyze(
+                        ping, db, commit_callbacks=commit_callbacks,
+                        rollback_callbacks=rollback_callbacks) or [])
                 except Exception:
                     pass
         except Exception:
             pass
-        await db.commit()
+        await _commit_with_cleanup(
+            db, suppression_keys, commit_callbacks, rollback_callbacks)
         if created_alerts:
             await _finalize_created_alerts(db, created_alerts)
         return
@@ -743,7 +787,8 @@ async def process_telemetry(
                 # Suppressione per severity massima: un LOW non deve mai
                 # nascondere un CRITICAL successivo (buco di detection).
                 if await _suppressed(agent_id, _dedupe_key(
-                        overall_severity, f"static:{event.process_name}")):
+                        overall_severity, f"static:{event.process_name}"),
+                        suppression_keys):
                     logger.debug("Multi-static rule suppressed (cooldown)")
                 else:
                     descriptions = " | ".join(res.description for res in triggered_rules)
@@ -802,7 +847,11 @@ async def process_telemetry(
             )
             corr_payload["event_type"] = event_type
             created_alerts.extend(
-                await _ce.analyze(EventSchema(**corr_payload), db) or []
+                await _ce.analyze(
+                    EventSchema(**corr_payload), db,
+                    commit_callbacks=commit_callbacks,
+                    rollback_callbacks=rollback_callbacks,
+                ) or []
             )
         except Exception:
             logger.warning(
@@ -849,7 +898,8 @@ async def process_telemetry(
                     },
                 )
                 key = f"kernel-module:{event.module_action}:{event.module_name}"
-                if await _suppressed(agent_id, _dedupe_key(alert.severity, key)):
+                if await _suppressed(agent_id, _dedupe_key(alert.severity, key),
+                                     suppression_keys):
                     logger.debug("Kernel module alert suppressed (cooldown): %s", key)
                 elif not await _skip_new_alert(agent_id, alert):
                     db.add(alert)
@@ -1016,7 +1066,7 @@ async def process_telemetry(
         mapping = BEHAVIORAL_TAG_MITRE.get(tag)
         severity, tactic, technique_id, technique_name = mapping if mapping else (SEV_MEDIUM, "Unknown", None, tag)
         sup_key = _dedupe_key(severity, f"btag:{tag}:{data.get('process_name', 'unknown')}")
-        if await _suppressed(agent_id, sup_key):
+        if await _suppressed(agent_id, sup_key, suppression_keys):
             continue
         cmd_line = data.get("command_line") or data.get("commandLine") or ""
         alert = Alert(
@@ -1086,7 +1136,7 @@ async def process_telemetry(
         mapping = BEHAVIORAL_TAG_MITRE.get(tag_key)
         severity, tactic, technique_id, technique_name = mapping if mapping else (SEV_MEDIUM, "Unknown", None, tag_key)
         sup_key = _dedupe_key(severity, f"anomaly_nt:{str(anomaly)[:80]}")
-        if not await _suppressed(agent_id, sup_key):
+        if not await _suppressed(agent_id, sup_key, suppression_keys):
             alert = Alert(
                 agent_id=agent_id,
                 severity=severity,
@@ -1114,7 +1164,9 @@ async def process_telemetry(
         from app.services.file_event_service import handle_file_event
 
         try:
-            await handle_file_event(db, EventSchema(**data))
+            created_alerts.extend(
+                await handle_file_event(db, EventSchema(**data)) or []
+            )
         except Exception:
             logger.exception("Gestione evento file (FIM/YARA) fallita")
 
@@ -1135,7 +1187,8 @@ async def process_telemetry(
         except Exception:
             logger.exception("Gestione evento honeytoken fallita")
 
-    await db.commit()
+    await _commit_with_cleanup(
+        db, suppression_keys, commit_callbacks, rollback_callbacks)
 
     if created_alerts:
         await _finalize_created_alerts(db, created_alerts)

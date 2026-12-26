@@ -9,7 +9,7 @@ from app.database.connection import AsyncSessionLocal
 from app.database.models import Agent, Alert, Telemetry
 from app.api.schemas.common import EventSchema
 from app.rules.heuristic_engine import HeuristicEngine
-from app.rules.correlation_engine import correlation_engine
+from app.rules.correlation_engine import correlation_engine, run_callbacks
 from app.services.anomaly_engine import anomaly_engine
 from app.services.ueba import ueba_engine
 from app.core.metrics import inc, observe_hist, set_gauge
@@ -91,6 +91,8 @@ class RedisConsumer:
     async def _process_raw(self, raw_data):
         import time as _time
         _t0 = _time.perf_counter()
+        commit_callbacks = []
+        rollback_callbacks = []
         try:
             data = json.loads(raw_data) if isinstance(raw_data, str) else raw_data
             event = EventSchema.model_validate(data)
@@ -108,15 +110,18 @@ class RedisConsumer:
                     created_alerts.extend(await self._process_network_flow_event(db, event) or [])
 
                 elif event.event_type in ("FILE_MODIFIED", "YARA_MATCH"):
-                    await self._process_file_event(db, event)
+                    created_alerts.extend(await self._process_file_event(db, event) or [])
 
                 elif event.event_type in ["METRICS_REPORT", "AGENT_HEARTBEAT"]:
                     created_alerts.extend(await self._process_telemetry(db, event) or [])
 
                 # 3. Process Correlation (for all events)
-                created_alerts.extend(await correlation_engine.analyze(event, db) or [])
+                created_alerts.extend(await correlation_engine.analyze(
+                    event, db, commit_callbacks=commit_callbacks,
+                    rollback_callbacks=rollback_callbacks) or [])
 
                 await db.commit()
+                await run_callbacks(commit_callbacks)
                 if created_alerts:
                     from app.services.telemetry_service import _finalize_created_alerts
                     await _finalize_created_alerts(db, created_alerts)
@@ -125,6 +130,7 @@ class RedisConsumer:
             set_gauge("aegis_queue_depth", depth, 'stage="redis"')
             return True
         except Exception as e:
+            await run_callbacks(rollback_callbacks)
             inc("aegis_events_lost_total", 1, 'reason="consumer_error"')
             logger.error(f"Processing error: {e}")
             return False
@@ -221,7 +227,7 @@ class RedisConsumer:
         """
         from app.services.file_event_service import handle_file_event
 
-        await handle_file_event(db, event)
+        return await handle_file_event(db, event) or []
 
     async def _update_agent(self, db, event: EventSchema):
         agent_id_uuid = self._get_agent_uuid(event.agent_id)

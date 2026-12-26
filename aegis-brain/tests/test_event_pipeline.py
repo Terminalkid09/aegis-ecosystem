@@ -152,7 +152,7 @@ async def test_process_telemetry_nested_processes_no_500(monkeypatch):
         return [{"metric": "cpu_usage", "value": 15.8, "z_score": 3.2,
                  "threshold": 3.0, "severity": "MEDIUM"}]
 
-    async def no_suppress(agent_id, key):
+    async def no_suppress(agent_id, key, pending_keys=None):
         return False
 
     import app.services.anomaly_engine as ae
@@ -185,7 +185,7 @@ async def test_structured_anomaly_alert_has_evidence(monkeypatch):
     async def fake_analyze(agent_id, metrics):
         return []
 
-    async def no_suppress(agent_id, key):
+    async def no_suppress(agent_id, key, pending_keys=None):
         return False
 
     import app.services.anomaly_engine as ae
@@ -226,7 +226,7 @@ async def test_string_anomaly_ip_never_becomes_process_name(monkeypatch):
     async def fake_analyze(agent_id, metrics):
         return []
 
-    async def no_suppress(agent_id, key):
+    async def no_suppress(agent_id, key, pending_keys=None):
         return False
 
     import app.services.anomaly_engine as ae
@@ -255,7 +255,7 @@ async def test_string_anomaly_process_name_kept_for_processes(monkeypatch):
     async def fake_analyze(agent_id, metrics):
         return []
 
-    async def no_suppress(agent_id, key):
+    async def no_suppress(agent_id, key, pending_keys=None):
         return False
 
     import app.services.anomaly_engine as ae
@@ -284,7 +284,7 @@ async def test_guard_btag_alert_carries_evidence(monkeypatch):
     async def fake_analyze(agent_id, metrics):
         return []
 
-    async def no_suppress(agent_id, key):
+    async def no_suppress(agent_id, key, pending_keys=None):
         return False
 
     import app.services.anomaly_engine as ae
@@ -589,7 +589,7 @@ async def test_kernel_module_change_creates_a_host_level_alert(monkeypatch):
     async def fake_analyze(agent_id, metrics):
         return []
 
-    async def no_suppress(agent_id, key):
+    async def no_suppress(agent_id, key, pending_keys=None):
         return False
 
     monkeypatch.setattr(ae.anomaly_engine, "analyze", fake_analyze)

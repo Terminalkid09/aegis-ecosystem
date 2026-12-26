@@ -658,6 +658,7 @@ async def agent_report(request: Request, payload: EventSchema, db: AsyncSession 
     try:
         await telemetry_service.process_telemetry(db, agent.agent_id, data, agent=agent)
     except Exception:
+        await event_dedup.release(payload.agent_id, event_key)
         inc("aegis_agent_errors_total", 1, f'agent="{agent.agent_id}",error="process_telemetry"')
         raise
     observe_hist("aegis_ingestion_latency_seconds", _time.perf_counter() - _t0)
@@ -748,13 +749,16 @@ async def agent_report_batch(
         agent_ref, [event_key for event_key, _ in validated]
     )
     pending_fast: List[dict] = []
+    pending_fast_keys: List[str] = []
 
     async def flush_fast_metrics() -> None:
         nonlocal accepted, rejected, agent
         if not pending_fast:
             return
         batch_events = list(pending_fast)
+        batch_keys = list(pending_fast_keys)
         pending_fast.clear()
+        pending_fast_keys.clear()
         try:
             await telemetry_service.process_system_metrics_batch(
                 db, agent_id, batch_events, agent=agent
@@ -762,6 +766,8 @@ async def agent_report_batch(
             accepted += len(batch_events)
         except Exception as exc:
             rejected += len(batch_events)
+            for key in batch_keys:
+                await event_dedup.release(agent_ref, key)
             try:
                 await db.rollback()
             except Exception:
@@ -783,6 +789,7 @@ async def agent_report_batch(
         clean = sanitize_event(dumped)
         if telemetry_service.is_fast_metrics_event(clean):
             pending_fast.append(clean)
+            pending_fast_keys.append(event_key)
             continue
         await flush_fast_metrics()
         try:
@@ -790,6 +797,7 @@ async def agent_report_batch(
             accepted += 1
         except Exception as exc:
             rejected += 1
+            await event_dedup.release(agent_ref, event_key)
             # Audit L2: senza rollback la sessione resta pending-rollback e
             # TUTTI gli eventi successivi del batch fallivano: un solo evento
             # rotto ne scartava fino a 99 sani.

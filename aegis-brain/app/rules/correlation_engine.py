@@ -2,7 +2,7 @@ from app.core.severity import SEV_HIGH, SEV_CRITICAL
 import json
 import uuid
 from datetime import datetime, timezone
-from typing import List
+from typing import Any, List, Optional
 import redis.asyncio as redis
 from app.api.schemas.common import EventSchema
 from app.database.models import Alert
@@ -16,23 +16,43 @@ from app.rules.rule_definitions import _is_private_ip, SUSPICIOUS_PARENT_CHILD
 
 logger = get_logger(__name__)
 
+
+async def run_callbacks(callbacks: Optional[List[Any]]) -> None:
+    """Run deferred best-effort Redis actions; never raise."""
+    for callback in callbacks or []:
+        try:
+            await callback()
+        except Exception:
+            pass
+
+
 class CorrelationEngine:
     def __init__(self):
         self.redis = redis.from_url(get_redis_url(), decode_responses=True)
 
-    async def analyze(self, event: EventSchema, db: AsyncSession) -> List[Alert]:
+    async def analyze(
+        self, event: EventSchema, db: AsyncSession, *,
+        commit_callbacks: Optional[List[Any]] = None,
+        rollback_callbacks: Optional[List[Any]] = None,
+    ) -> List[Alert]:
         # Fail-open: se Redis è giù, la correlazione salta ma l'evento
         # è già stato processato dalle regole statiche (niente 500 a cascata).
         created: List[Alert] = []
         try:
-            created.extend(await self._brute_force_detection(event, db))
-            created.extend(await self._process_lineage_alert(event, db))
-            created.extend(await self._beacon_detection(event, db))
+            created.extend(await self._brute_force_detection(
+                event, db, commit_callbacks=commit_callbacks))
+            created.extend(await self._process_lineage_alert(
+                event, db, rollback_callbacks=rollback_callbacks))
+            created.extend(await self._beacon_detection(
+                event, db, commit_callbacks=commit_callbacks))
         except Exception as e:
             logger.warning(f"Correlation engine skipped (redis down?): {e}")
         return created
 
-    async def _brute_force_detection(self, event: EventSchema, db: AsyncSession) -> List[Alert]:
+    async def _brute_force_detection(
+        self, event: EventSchema, db: AsyncSession, *,
+        commit_callbacks: Optional[List[Any]] = None,
+    ) -> List[Alert]:
         created: List[Alert] = []
         # Audit: il messaggio di autenticazione NON e' mai stato in file_hash
         # (hash = identita' file, max 64 char). Arriva in command_line sia dal
@@ -72,10 +92,21 @@ class CorrelationEngine:
                     )
                     if alert is not None:
                         created.append(alert)
-                    await self.redis.delete(key)
+                    if commit_callbacks is not None:
+                        async def _cleanup_bf(k=key):
+                            try:
+                                await self.redis.delete(k)
+                            except Exception:
+                                pass
+                        commit_callbacks.append(_cleanup_bf)
+                    else:
+                        await self.redis.delete(key)
         return created
 
-    async def _process_lineage_alert(self, event: EventSchema, db: AsyncSession) -> List[Alert]:
+    async def _process_lineage_alert(
+        self, event: EventSchema, db: AsyncSession, *,
+        rollback_callbacks: Optional[List[Any]] = None,
+    ) -> List[Alert]:
         """
         Track parent-child process relationships over time.
         If parent was previously flagged as suspicious, escalate child.
@@ -154,6 +185,13 @@ class CorrelationEngine:
             if await self.redis.get(cool):
                 return created
             await set_with_expiry(self.redis, cool, "1", settings.CORR_LINEAGE_COOLDOWN_S)
+            if rollback_callbacks is not None:
+                async def _release_cool(k=cool):
+                    try:
+                        await self.redis.delete(k)
+                    except Exception:
+                        pass
+                rollback_callbacks.append(_release_cool)
             # Stessa severità e stesso mapping MITRE della coppia canonica in
             # rule_definitions.SUSPICIOUS_PARENT_CHILD (non un CRITICAL fisso).
             pair_severity = matched_rule[2] or SEV_CRITICAL
@@ -185,6 +223,15 @@ class CorrelationEngine:
             # Mark parent as malicious for future child tracking, keeping the
             # technique metadata for later child alerts.
             parent_key = f"corr:mal-parent:{event.agent_id}:{event.parent_pid or 'unknown'}"
+            previous_parent = None
+            previous_ttl = None
+            if rollback_callbacks is not None:
+                try:
+                    previous_parent = await self.redis.get(parent_key)
+                    if previous_parent is not None:
+                        previous_ttl = await self.redis.ttl(parent_key)
+                except Exception:
+                    previous_parent = None
             parent_meta = {
                 "event_type": event.event_type,
                 "tactic_id": tactic_id,
@@ -196,9 +243,25 @@ class CorrelationEngine:
                 self.redis, parent_key, json.dumps(parent_meta),
                 settings.CORR_LINEAGE_PARENT_TTL_S,
             )
+            if rollback_callbacks is not None:
+                async def _restore_parent(k=parent_key, prev=previous_parent, ttl=previous_ttl):
+                    try:
+                        if prev is None:
+                            await self.redis.delete(k)
+                        else:
+                            await set_with_expiry(
+                                self.redis, k, prev,
+                                max(1, int(ttl or settings.CORR_LINEAGE_PARENT_TTL_S)),
+                            )
+                    except Exception:
+                        pass
+                rollback_callbacks.append(_restore_parent)
         return created
 
-    async def _beacon_detection(self, event: EventSchema, db: AsyncSession) -> List[Alert]:
+    async def _beacon_detection(
+        self, event: EventSchema, db: AsyncSession, *,
+        commit_callbacks: Optional[List[Any]] = None,
+    ) -> List[Alert]:
         """
         Detect C2 beaconing by tracking processes that connect to the same
         remote IP at regular time intervals.
@@ -274,8 +337,17 @@ class CorrelationEngine:
                             )
                             if alert is not None:
                                 created.append(alert)
-                            # Reset counter to avoid duplicate alerts
-                            await self.redis.delete(beacon_key)
+                            # Reset counter after commit; on rollback samples stay
+                            # so the producer's retry can produce the alert.
+                            if commit_callbacks is not None:
+                                async def _reset_beacon(k=beacon_key):
+                                    try:
+                                        await self.redis.delete(k)
+                                    except Exception:
+                                        pass
+                                commit_callbacks.append(_reset_beacon)
+                            else:
+                                await self.redis.delete(beacon_key)
             except Exception as e:
                 logger.warning(f"Beacon detection error: {e}")
         return created

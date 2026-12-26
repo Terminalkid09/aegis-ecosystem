@@ -68,13 +68,16 @@ def classify_fim_mitre(path: str) -> tuple[str, str, str]:
     return "Impact", "T1565.001", "Stored Data Manipulation"
 
 
-async def handle_file_event(db, event: EventSchema) -> None:
+async def handle_file_event(db, event: EventSchema) -> list[Alert]:
     """Alert MITRE statico + evento normalizzato nel SIEM store.
 
     Chiamato da telemetry_service (pipeline `report` agenti) e da
-    redis_consumer (pipeline batch del gateway). Non committa: la transazione
-    la possiede il chiamante.
+    redis_consumer (pipeline batch del gateway). Non committa e non notifica:
+    la transazione e gli effetti post-commit (playbook, Telegram, bus)
+    appartengono al chiamante, cosi' un rollback non lascia alert fantasma.
+    Restituisce gli alert creati (vuoto se rate-limitati).
     """
+    created: list[Alert] = []
     kind = "yara" if event.event_type == "YARA_MATCH" else "fim"
 
     agent_id_str = str(event.agent_id)
@@ -140,12 +143,8 @@ async def handle_file_event(db, event: EventSchema) -> None:
         logger.debug("Rate-limit alert %s su %s (evento comunque in SIEM store)", kind, path)
     else:
         db.add(alert)
-        await db.flush()  # timestamp/PK popolati prima della notifica
-        try:
-            from app.services.telegram_notifier import notify_alert
-            await notify_alert(db, alert)
-        except Exception:
-            logger.exception("telegram notification failed (file event)")
+        await db.flush()  # PK disponibile per finalizzazione post-commit
+        created.append(alert)
 
     # Evento nel SIEM store (ricercabile in Log Search, OCSF File Activity).
     # Sempre, anche se l'alert è stato rate-limitato.
@@ -170,3 +169,4 @@ async def handle_file_event(db, event: EventSchema) -> None:
         await siem_store.store_events(db, [unified])
     except Exception:
         logger.exception("SIEM store evento file fallito")
+    return created

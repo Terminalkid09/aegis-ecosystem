@@ -401,7 +401,7 @@ async def test_host_wide_anomaly_alert_is_low_and_not_corroborated(monkeypatch):
         return [{"metric": "cpu_usage", "value": 99.0, "z_score": 8.0,
                  "threshold": 3.0, "severity": SEV_HIGH}]
 
-    async def no_suppress(agent_id, key):
+    async def no_suppress(agent_id, key, pending_keys=None):
         return False
 
     import app.services.anomaly_engine as ae
@@ -434,7 +434,7 @@ async def test_process_attributed_anomaly_keeps_severity_and_marks_corroborated(
         return [{"metric": "cpu_usage", "value": 99.0, "z_score": 8.0,
                  "threshold": 3.0, "severity": SEV_HIGH}]
 
-    async def no_suppress(agent_id, key):
+    async def no_suppress(agent_id, key, pending_keys=None):
         return False
 
     import app.services.anomaly_engine as ae

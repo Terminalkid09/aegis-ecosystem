@@ -228,11 +228,32 @@ def event_to_row(event: UnifiedEvent) -> Dict[str, Any]:
 
 
 async def store_events(db: AsyncSession, events: Sequence[UnifiedEvent]) -> int:
-    """Inserisce eventi in blocco. Ritorna il numero di righe scritte."""
+    """Inserisce eventi in blocco. Ritorna il numero di righe scritte.
+
+    Gli event_id gia' presenti non vengono reinseriti: dopo un fallimento
+    della detection il claim Redis viene rilasciato per consentire il replay,
+    e il replay deve poter ricreare l'alert senza duplicare la riga grezza.
+    """
     if not events:
         return 0
     await ensure_monthly_partitions(db)
-    rows = [event_to_row(e) for e in events]
+    event_ids = list({e.event_id for e in events if e.event_id})
+    existing: set[str] = set()
+    if event_ids:
+        result = await db.execute(
+            sa.select(SiemEvent.event_id).where(SiemEvent.event_id.in_(event_ids)))
+        existing = set(result.scalars().all())
+    seen = set(existing)
+    new_events: List[UnifiedEvent] = []
+    for event in events:
+        if event.event_id:
+            if event.event_id in seen:
+                continue
+            seen.add(event.event_id)
+        new_events.append(event)
+    if not new_events:
+        return 0
+    rows = [event_to_row(e) for e in new_events]
     await db.execute(sa.insert(SiemEvent), rows)
     return len(rows)
 
