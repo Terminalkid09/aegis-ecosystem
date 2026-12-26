@@ -2,8 +2,6 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-import pytest
-
 from app.services.ueba import (
     UEBAEngine, derive_login_session, median, robust_score,
 )
@@ -68,6 +66,15 @@ class FakeRedis:
     async def expire(self, key, seconds):
         self.ttl[key] = seconds
 
+    async def delete(self, *keys):
+        removed = 0
+        for key in keys:
+            for store in (self.data, self.hashes, self.lists, self.sets, self.ttl):
+                if key in store:
+                    del store[key]
+                    removed += 1
+        return removed
+
 
 def _proc(ts, host="pc-01", user="alice", session="s1", process="powershell.exe", eid=None):
     return SimpleNamespace(
@@ -91,6 +98,10 @@ def test_robust_statistics_median_and_mad():
     assert score > 5
     assert robust_score(5, [5, 5, 5])[0] == 0
     assert robust_score(9, [5, 5, 5])[0] == 10
+    # Count baselines use a one-event/minute floor instead of score 10 on MAD=0.
+    assert robust_score(5, [5, 5, 5], min_scale=1.0)[0] == 0
+    assert robust_score(6, [5, 5, 5], min_scale=1.0)[0] == 1.0
+    assert robust_score(9, [5, 5, 5], min_scale=1.0)[0] == 4.0
 
 
 def test_login_session_quality_and_missing_fields():
@@ -181,18 +192,112 @@ async def test_dns_and_tcp_rate_baseline_and_cooldown():
     # three slow minutes: 1 event each
     for m in range(3):
         await engine.analyze_event(_flow(base + timedelta(minutes=m), dns="example.com"))
-    # burst in minute 3: first two events no alert, high rate alerts once
+    # burst in minute 3: the zero-MAD baseline keeps a 1/min scale floor, so
+    # the first alert fires when the count reaches 5 (score 4.0 > 3.5).
     alerts = []
     for s in range(8):
         alerts += await engine.analyze_event(_flow(base + timedelta(minutes=3, seconds=s), dns="example.com"))
     kinds = [a["kind"] for a in alerts]
     assert kinds.count("dns_rate") == 1
-    assert alerts[0]["observed"] == 2
+    assert alerts[0]["observed"] == 5
+    assert alerts[0]["score"] == 4.0
+    assert alerts[0]["threshold"] == 3.5
+    assert alerts[0]["baseline"]["scale_floor"] == 1.0
     # another burst in the same cooldown does not create another alert
     more = []
     for s in range(8):
         more += await engine.analyze_event(_flow(base + timedelta(minutes=3, seconds=30 + s), dns="example.com"))
     assert [a for a in more if a["kind"] == "dns_rate"] == []
+
+
+async def test_rate_benign_uptick_does_not_alert_with_zero_mad_floor():
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=3, threshold=3.5, cooldown_s=600)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    for m in range(3):
+        await engine.analyze_event(_flow(base + timedelta(minutes=m), dns="example.com"))
+    # A second lookup in the same minute is benign: 2/min vs a 1/min baseline
+    # must not produce a score-10 alert.
+    for s in range(2):
+        assert await engine.analyze_event(
+            _flow(base + timedelta(minutes=3, seconds=s * 10), dns="example.com")
+        ) == []
+
+
+async def test_rate_out_of_order_event_does_not_rewind_state():
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=3, threshold=3.5, cooldown_s=600)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    for m in range(3):
+        await engine.analyze_event(_flow(base + timedelta(minutes=m), dns="example.com"))
+    state = next(h for h in rc.hashes.values() if "minute" in h)
+    state_before = dict(state)
+    hist_key = next(
+        key for key, values in rc.lists.items()
+        if values and all(isinstance(item, int) for item in values)
+    )
+    hist_before = list(rc.lists[hist_key])
+    # Delayed event from minute 1 arrives after minute 2 closed.
+    assert await engine.analyze_event(
+        _flow(base + timedelta(minutes=1, seconds=30), dns="example.com")
+    ) == []
+    assert dict(state) == state_before
+    assert rc.lists[hist_key] == hist_before
+
+
+async def test_rate_long_gap_resets_baseline_instead_of_alerting():
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=3, threshold=3.5, cooldown_s=600)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    for m in range(4):
+        await engine.analyze_event(_flow(base + timedelta(minutes=m), dns="example.com"))
+    # 62 idle minutes are missing data, not zero traffic: baseline restarts.
+    start = base + timedelta(minutes=66)
+    alerts = []
+    for s in range(8):
+        alerts += await engine.analyze_event(
+            _flow(start + timedelta(seconds=s), dns="example.com")
+        )
+    assert [a for a in alerts if a["kind"] == "dns_rate"] == []
+    state = next(h for h in rc.hashes.values() if "minute" in h)
+    assert int(state["count"]) == 8
+
+
+async def test_rate_expired_state_resets_stale_history():
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=3, threshold=3.5, cooldown_s=600)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    for m in range(4):
+        await engine.analyze_event(_flow(base + timedelta(minutes=m), dns="example.com"))
+    state_key = next(k for k, h in rc.hashes.items() if "minute" in h)
+    await rc.delete(state_key)
+    alerts = []
+    for s in range(8):
+        alerts += await engine.analyze_event(_flow(
+            base + timedelta(minutes=3, seconds=10 + s), dns="example.com"
+        ))
+    assert [a for a in alerts if a["kind"] == "dns_rate"] == []
+
+
+async def test_rate_history_ignores_malformed_values():
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=3, threshold=3.5, cooldown_s=600)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    for m in range(3):
+        await engine.analyze_event(_flow(base + timedelta(minutes=m), dns="example.com"))
+    hist_key = next(
+        key for key, values in rc.lists.items()
+        if values and all(isinstance(item, int) for item in values)
+    )
+    rc.lists[hist_key].extend(["nan", "inf", "garbage", -4])
+    alerts = []
+    for s in range(8):
+        alerts += await engine.analyze_event(
+            _flow(base + timedelta(minutes=3, seconds=s), dns="example.com")
+        )
+    rate = [a for a in alerts if a["kind"] == "dns_rate"]
+    assert len(rate) == 1
+    assert rate[0]["baseline"]["samples"] == 3
 
 
 async def test_dns_flow_proto_without_qname_uses_dns_rate_bucket():

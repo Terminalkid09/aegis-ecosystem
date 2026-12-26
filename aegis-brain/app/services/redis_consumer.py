@@ -159,25 +159,34 @@ class RedisConsumer:
             logger.exception("Failed to persist NETWORK_FLOW from Redis")
         try:
             for item in await ueba_engine.analyze_event(event):
+                evidence_ueba = {
+                    "ueba": True,
+                    "kind": item.get("kind"),
+                    "observed": item.get("observed"),
+                    "baseline": item.get("baseline"),
+                    "score": item.get("score"),
+                    "threshold": item.get("threshold"),
+                    "window": item.get("window"),
+                    "host": item.get("host"),
+                    "quality": item.get("quality") or event.quality,
+                    "confidence": "low" if (item.get("quality") or event.quality) not in (None, "ok") else "medium",
+                    "provenance": "ueba-engine",
+                    "source_events": item.get("source_events") or [],
+                }
+                try:
+                    from app.services.alert_explanation import build_ueba_explanation
+                    evidence_ueba["explanation"] = build_ueba_explanation(
+                        item, event_quality=event.quality,
+                    )
+                except Exception:
+                    pass
                 db.add(Alert(
                     agent_id=agent_id_uuid,
                     severity=item.get("severity") or "MEDIUM",
                     process_name=(item.get("process_name") or event.owner_process or "network-flow")[:255],
                     event_type=f"ueba_{item.get('kind', 'signal')}"[:100],
                     description=str(item.get("description") or "UEBA signal")[:2000],
-                    evidence={
-                        "ueba": True,
-                        "kind": item.get("kind"),
-                        "observed": item.get("observed"),
-                        "baseline": item.get("baseline"),
-                        "score": item.get("score"),
-                        "window": item.get("window"),
-                        "host": item.get("host"),
-                        "quality": item.get("quality") or event.quality,
-                        "confidence": "low" if (item.get("quality") or event.quality) not in (None, "ok") else "medium",
-                        "provenance": "ueba-engine",
-                        "source_events": item.get("source_events") or [],
-                    },
+                    evidence=evidence_ueba,
                 ))
         except Exception as exc:
             logger.warning(f"UEBA skipped for flow {event.event_id}: {type(exc).__name__}")
@@ -221,6 +230,17 @@ class RedisConsumer:
 
         analysis = await self._engine.analyze(event, db)
         if analysis.is_threat:
+            triggered = list(getattr(analysis, "triggered_rules", None) or [])
+            evidence_static = {}
+            try:
+                from app.services.alert_explanation import build_heuristic_explanation
+                from app.services.detection_context import build_evidence
+                evidence_static = build_evidence(event, triggered, {})
+                evidence_static["explanation"] = build_heuristic_explanation(
+                    event, triggered, analysis.severity, analysis.description,
+                )
+            except Exception:
+                evidence_static = {}
             alert = Alert(
                 agent_id=agent_id_uuid,
                 severity=analysis.severity,
@@ -234,6 +254,7 @@ class RedisConsumer:
                 mitre_tactic_name=analysis.mitre_tactic,
                 mitre_technique_name=analysis.mitre_technique,
                 mitre_technique_id=analysis.mitre_technique_id,
+                evidence=evidence_static or None,
             )
             db.add(alert)
             await db.flush()
@@ -248,6 +269,28 @@ class RedisConsumer:
         # isolation or remediation. A failure here must never drop the event.
         try:
             for item in await ueba_engine.analyze_event(event):
+                evidence_ueba = {
+                    "ueba": True,
+                    "kind": item.get("kind"),
+                    "observed": item.get("observed"),
+                    "baseline": item.get("baseline"),
+                    "score": item.get("score"),
+                    "threshold": item.get("threshold"),
+                    "window": item.get("window"),
+                    "host": item.get("host"),
+                    "user": item.get("user"),
+                    "quality": item.get("quality") or event.quality,
+                    "confidence": "low" if (item.get("quality") or event.quality) not in (None, "ok") else "medium",
+                    "provenance": "ueba-engine",
+                    "source_events": item.get("source_events") or [],
+                }
+                try:
+                    from app.services.alert_explanation import build_ueba_explanation
+                    evidence_ueba["explanation"] = build_ueba_explanation(
+                        item, event_quality=event.quality,
+                    )
+                except Exception:
+                    pass
                 db.add(Alert(
                     agent_id=agent_id_uuid,
                     severity=item.get("severity") or "MEDIUM",
@@ -258,20 +301,7 @@ class RedisConsumer:
                     process_path=event.process_path,
                     event_type=f"ueba_{item.get('kind', 'signal')}"[:100],
                     description=str(item.get("description") or "UEBA signal")[:2000],
-                    evidence={
-                        "ueba": True,
-                        "kind": item.get("kind"),
-                        "observed": item.get("observed"),
-                        "baseline": item.get("baseline"),
-                        "score": item.get("score"),
-                        "window": item.get("window"),
-                        "host": item.get("host"),
-                        "user": item.get("user"),
-                        "quality": item.get("quality") or event.quality,
-                        "confidence": "low" if (item.get("quality") or event.quality) not in (None, "ok") else "medium",
-                        "provenance": "ueba-engine",
-                        "source_events": item.get("source_events") or [],
-                    },
+                    evidence=evidence_ueba,
                 ))
             await db.flush()
         except Exception as exc:
@@ -397,6 +427,27 @@ class RedisConsumer:
             for anomaly in anomalies:
                 # Percorso Redis: nessuna attribuzione per-processo qui, quindi
                 # il picco resta un'osservazione LOW non corroborata.
+                evidence_anomaly = {
+                    "source": "anomaly-engine",
+                    "metric": anomaly.get("metric"),
+                    "value": anomaly.get("value"),
+                    "z_score": anomaly.get("z_score"),
+                    "threshold": anomaly.get("threshold"),
+                    "process": "System",
+                    "confidence": "low",
+                    "corroborated": False,
+                    "context": "host-wide",
+                    "quality": event.quality,
+                }
+                try:
+                    from app.services.alert_explanation import build_anomaly_explanation
+                    evidence_anomaly["explanation"] = build_anomaly_explanation(
+                        anomaly, severity=SEV_LOW, confidence="low",
+                        corroborated=False, process="System",
+                        quality=event.quality,
+                    )
+                except Exception:
+                    pass
                 alert = Alert(
                     agent_id=agent_id_uuid,
                     severity=SEV_LOW,
@@ -406,18 +457,7 @@ class RedisConsumer:
                         f"Anomaly in {anomaly['metric']}: {anomaly['value']} "
                         f"(z={anomaly['z_score']:.1f}) — host-wide observation without per-process corroboration"
                     ),
-                    evidence={
-                        "source": "anomaly-engine",
-                        "metric": anomaly.get("metric"),
-                        "value": anomaly.get("value"),
-                        "z_score": anomaly.get("z_score"),
-                        "threshold": anomaly.get("threshold"),
-                        "process": "System",
-                        "confidence": "low",
-                        "corroborated": False,
-                        "context": "host-wide",
-                        "quality": event.quality,
-                    },
+                    evidence=evidence_anomaly,
                 )
                 db.add(alert)
 

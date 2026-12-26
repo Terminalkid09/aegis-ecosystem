@@ -93,6 +93,15 @@ class FakeRedis:
     async def expire(self, key, seconds):
         self.ttl[key] = seconds
 
+    async def delete(self, *keys):
+        removed = 0
+        for key in keys:
+            for store in (self.data, self.hashes, self.lists, self.sets, self.ttl):
+                if key in store:
+                    del store[key]
+                    removed += 1
+        return removed
+
 
 def _flow_event(ts, *, src="10.1.1.5", dst="45.33.32.200", proto="tcp",
                 dns=None, state=None, nbytes=None, packets=None, q="ok",
@@ -228,7 +237,8 @@ async def test_ueba_rate_excludes_loopback_zero_payload_and_degraded():
         ))
     tcp = [a for a in alerts if a["kind"] == "tcp_rate"]
     assert len(tcp) == 1
-    assert tcp[0]["observed"] == 2
+    assert tcp[0]["observed"] == 5
+    assert tcp[0]["baseline"]["scale_floor"] == 1.0
     assert "flow-0" in tcp[0]["source_events"] and "flow-1" in tcp[0]["source_events"]
     assert tcp[0]["quality"] == "ok"
 
@@ -266,6 +276,89 @@ def test_anomaly_engine_ignores_downward_drop_and_flags_upward_spike():
     assert engine._detect(history, "cpu_usage", 5.0) is None
     spike = engine._detect(history, "cpu_usage", 99.0)
     assert spike is not None and spike["value"] == 99.0 and spike["z_score"] > 2.0
+    assert spike["baseline"]["samples"] == 5
+    assert spike["baseline"]["mean"] > 80.0
+    assert spike["baseline"]["std"] > 0.0
+
+
+def test_anomaly_engine_rejects_non_finite_values_and_poisoned_history():
+    engine = AnomalyEngine(min_samples=5, threshold=2.0)
+    assert engine._detect([80.0] * 5, "cpu_usage", float("nan")) is None
+    assert engine._detect([80.0] * 5, "cpu_usage", float("inf")) is None
+    assert engine._detect([80.0] * 5, "cpu_usage", "not-a-number") is None
+    # A constant baseline has no dispersion; fail closed rather than alerting.
+    assert engine._detect([80.0] * 5, "cpu_usage", 99.0) is None
+    poisoned = [80.0, 82.0, 81.0, 83.0, float("nan"), float("inf"), 80.0]
+    spike = engine._detect(poisoned, "cpu_usage", 99.0)
+    assert spike is not None
+    assert spike["baseline"]["samples"] == 5
+    assert spike["z_score"] > 2.0
+
+
+class _AnomalyFakeRedis:
+    def __init__(self, stored=None):
+        self.zsets = {k: list(v) for k, v in (stored or {}).items()}
+
+    async def zrange(self, key, start, end):
+        return list(self.zsets.get(key, []))
+
+    async def zadd(self, key, mapping):
+        self.zsets.setdefault(key, []).extend(mapping.keys())
+
+    async def zremrangebyrank(self, key, start, end):
+        return 0
+
+    def pipeline(self, transaction=False):
+        return _AnomalyFakePipeline(self)
+
+
+class _AnomalyFakePipeline:
+    def __init__(self, owner):
+        self.owner = owner
+        self.ops = []
+
+    def zrange(self, key, start, end):
+        self.ops.append(("zrange", key))
+        return self
+
+    def zadd(self, key, mapping):
+        self.ops.append(("zadd", key, mapping))
+        return self
+
+    def zremrangebyrank(self, key, start, end):
+        self.ops.append(("zremrangebyrank", key))
+        return self
+
+    async def execute(self):
+        results = []
+        for op in self.ops:
+            if op[0] == "zrange":
+                results.append(list(self.owner.zsets.get(op[1], [])))
+            elif op[0] == "zadd":
+                self.owner.zsets.setdefault(op[1], []).extend(op[2].keys())
+                results.append(1)
+            else:
+                results.append(0)
+        return results
+
+
+@pytest.mark.asyncio
+async def test_anomaly_batch_skips_invalid_values_without_persisting_them():
+    key = "anomaly:agent-1:cpu_usage"
+    baseline = [f"{value}:id{i}" for i, value in enumerate([80.0, 82.0, 81.0, 83.0, 80.0])]
+    rc = _AnomalyFakeRedis({key: baseline})
+    engine = AnomalyEngine(min_samples=5, threshold=2.0)
+    engine._redis_client = rc
+    results = await engine.analyze_batch("agent-1", [
+        {"cpu_usage": float("nan")},
+        {"cpu_usage": "bad"},
+        {"cpu_usage": 99.0},
+    ])
+    assert results[0] == [] and results[1] == []
+    assert len(results[2]) == 1
+    assert results[2][0]["value"] == 99.0
+    added = [m for m in rc.zsets[key] if m not in baseline]
+    assert len(added) == 1 and added[0].startswith("99.0:")
 
 
 class _FakeResult:
@@ -324,6 +417,11 @@ async def test_host_wide_anomaly_alert_is_low_and_not_corroborated(monkeypatch):
     assert alerts[0].severity == SEV_LOW
     assert alerts[0].evidence["corroborated"] is False
     assert alerts[0].evidence["confidence"] == "low"
+    explanation = alerts[0].evidence["explanation"]
+    assert explanation["severity"]["level"] == SEV_LOW
+    assert explanation["confidence"]["level"] == "low"
+    assert explanation["severity"]["rationale"] != explanation["confidence"]["rationale"]
+    assert any(u["field"] == "process.attribution" for u in explanation["unknowns"])
     assert "host-wide statistical observation" in alerts[0].description
 
 
@@ -353,3 +451,8 @@ async def test_process_attributed_anomaly_keeps_severity_and_marks_corroborated(
     assert alerts[0].process_name == "build.exe"
     assert alerts[0].evidence["corroborated"] is True
     assert alerts[0].evidence["confidence"] == "medium"
+    explanation = alerts[0].evidence["explanation"]
+    assert explanation["severity"]["level"] == SEV_HIGH
+    assert explanation["confidence"]["level"] == "medium"
+    assert "build.exe" in explanation["severity"]["rationale"]
+    assert any(u["field"] == "baseline" for u in explanation["unknowns"])

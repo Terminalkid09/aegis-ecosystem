@@ -93,9 +93,34 @@ def _alert_from_sigma(event: UnifiedEvent, match: Any, agent_id: uuid.UUID) -> A
     event_type = ("DECEPTION" if event.source_type == "kraken"
                   else str(event.extra.get("event_type") or event.source_type))
     from app.core.severity import level_to_severity
+    severity = level_to_severity(match.level)
+    evidence = {
+        "detector": "sigma",
+        "rule_id": match.rule_id,
+        "rule_title": match.title,
+        "rule_level": match.level,
+        "confidence": "rule_match",
+        "source": event.source,
+        "source_type": event.source_type,
+        "event_id": event.event_id,
+        "event_time": event.time.isoformat() if event.time else None,
+        "hostname": event.hostname,
+        "src_ip": event.src_ip,
+        "dst_ip": event.dst_ip,
+        "user": event.user,
+        "process_name": event.process_name,
+        "message_excerpt": (event.message or "")[:500],
+    }
+    try:
+        from app.services.alert_explanation import build_siem_explanation
+        evidence["explanation"] = build_siem_explanation(
+            evidence, severity=severity, confidence="medium",
+        )
+    except Exception:
+        pass
     return Alert(
         agent_id=agent_id,
-        severity=level_to_severity(match.level),
+        severity=severity,
         pid=event.pid,
         parent_pid=event.parent_pid,
         parent_process_name=event.parent_process_name,
@@ -106,25 +131,9 @@ def _alert_from_sigma(event: UnifiedEvent, match: Any, agent_id: uuid.UUID) -> A
                     + (f" — {event.message[:200]}" if event.message else ""),
         mitre_tactic_id=tactic[0] if tactic else None,
         mitre_tactic_name=tactic[1] if tactic else None,
-                mitre_technique_id=technique,
+        mitre_technique_id=technique,
         mitre_technique_name=technique_name(technique),
-        evidence={
-            "detector": "sigma",
-            "rule_id": match.rule_id,
-            "rule_title": match.title,
-            "rule_level": match.level,
-            "confidence": "rule_match",
-            "source": event.source,
-            "source_type": event.source_type,
-            "event_id": event.event_id,
-            "event_time": event.time.isoformat() if event.time else None,
-            "hostname": event.hostname,
-            "src_ip": event.src_ip,
-            "dst_ip": event.dst_ip,
-            "user": event.user,
-            "process_name": event.process_name,
-            "message_excerpt": (event.message or "")[:500],
-        },
+        evidence=evidence,
     )
 
 
@@ -133,6 +142,31 @@ def _alert_from_correlation(match: CorrelationMatch, agent_id: uuid.UUID) -> Ale
     technique = match.mitre[0] if match.mitre else None
     tactic = tactic_from_tags(match.tags)
     detail = f" ({match.group_label})" if match.group_label else ""
+    evidence = {
+        "detector": "correlation",
+        "rule_id": match.rule_id,
+        "rule_title": match.title,
+        "rule_level": match.severity,
+        "confidence": "correlation_match",
+        "group_label": match.group_label,
+        "observed": match.observed,
+        "window_seconds": match.window_seconds,
+        "source": event.source if event else None,
+        "source_type": event.source_type if event else None,
+        "event_id": event.event_id if event else None,
+        "event_time": event.time.isoformat() if event and event.time else None,
+        "hostname": event.hostname if event else None,
+        "src_ip": event.src_ip if event else None,
+        "dst_ip": event.dst_ip if event else None,
+        "user": event.user if event else None,
+    }
+    try:
+        from app.services.alert_explanation import build_siem_explanation
+        evidence["explanation"] = build_siem_explanation(
+            evidence, severity=match.severity, confidence="medium",
+        )
+    except Exception:
+        pass
     return Alert(
         agent_id=agent_id,
         severity=match.severity,
@@ -146,24 +180,7 @@ def _alert_from_correlation(match: CorrelationMatch, agent_id: uuid.UUID) -> Ale
         mitre_tactic_name=tactic[1] if tactic else None,
         mitre_technique_id=technique,
         mitre_technique_name=technique_name(technique),
-        evidence={
-            "detector": "correlation",
-            "rule_id": match.rule_id,
-            "rule_title": match.title,
-            "rule_level": match.severity,
-            "confidence": "correlation_match",
-            "group_label": match.group_label,
-            "observed": match.observed,
-            "window_seconds": match.window_seconds,
-            "source": event.source if event else None,
-            "source_type": event.source_type if event else None,
-            "event_id": event.event_id if event else None,
-            "event_time": event.time.isoformat() if event and event.time else None,
-            "hostname": event.hostname if event else None,
-            "src_ip": event.src_ip if event else None,
-            "dst_ip": event.dst_ip if event else None,
-            "user": event.user if event else None,
-        },
+        evidence=evidence,
     )
 
 

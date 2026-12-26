@@ -185,6 +185,35 @@ async def evaluate_flow(db: AsyncSession, agent_id: Any, data: Dict[str, Any]) -
             continue
         technique = match.mitre_techniques[0] if match.mitre_techniques else None
         tactic = tactic_from_tags(match.tags)
+        confidence = "low" if severity == SEV_INFO else "medium"
+        flow_evidence = _flow_evidence(data, agent_uuid)
+        evidence_sigma = {
+            "source": "flow-detection",
+            "engine": "sigma",
+            "rule_id": match.rule_id,
+            "rule_title": match.title,
+            "mitre_techniques": match.mitre_techniques,
+            "event_id": event.event_id,
+            "event_time": event.time.isoformat(),
+            "confidence": confidence,
+            "flow": flow_evidence,
+        }
+        try:
+            from app.services.alert_explanation import build_flow_explanation
+            evidence_sigma["explanation"] = build_flow_explanation(
+                engine="sigma",
+                rule_id=match.rule_id,
+                rule_title=match.title,
+                severity=severity,
+                confidence=confidence,
+                flow=flow_evidence,
+                event_id=event.event_id,
+                event_time=event.time.isoformat(),
+                rule_level=match.level,
+                mitre_techniques=match.mitre_techniques,
+            )
+        except Exception:
+            pass
         alerts.append(Alert(
             agent_id=agent_uuid,
             severity=severity,
@@ -199,17 +228,7 @@ async def evaluate_flow(db: AsyncSession, agent_id: Any, data: Dict[str, Any]) -
             mitre_tactic_name=tactic[1] if tactic else None,
             mitre_technique_id=technique,
             mitre_technique_name=technique_name(technique),
-            evidence={
-                "source": "flow-detection",
-                "engine": "sigma",
-                "rule_id": match.rule_id,
-                "rule_title": match.title,
-                "mitre_techniques": match.mitre_techniques,
-                "event_id": event.event_id,
-                "event_time": event.time.isoformat(),
-                "confidence": "low" if severity == SEV_INFO else "medium",
-                "flow": _flow_evidence(data, agent_uuid),
-            },
+            evidence=evidence_sigma,
         ))
 
     for match in correlation_matches:
@@ -220,6 +239,39 @@ async def evaluate_flow(db: AsyncSession, agent_id: Any, data: Dict[str, Any]) -
             continue
         technique = match.mitre[0] if match.mitre else None
         tactic = tactic_from_tags(match.tags)
+        flow_evidence = _flow_evidence(data, agent_uuid)
+        evidence_corr = {
+            "source": "flow-detection",
+            "engine": "correlation",
+            "rule_id": match.rule_id,
+            "rule_title": match.title,
+            "observed": match.observed,
+            "window_seconds": match.window_seconds,
+            "group": match.group_label,
+            "mitre_techniques": match.mitre,
+            "event_id": event.event_id,
+            "event_time": event.time.isoformat(),
+            "confidence": "medium",
+            "flow": flow_evidence,
+        }
+        try:
+            from app.services.alert_explanation import build_flow_explanation
+            evidence_corr["explanation"] = build_flow_explanation(
+                engine="correlation",
+                rule_id=match.rule_id,
+                rule_title=match.title,
+                severity=match.severity,
+                confidence="medium",
+                flow=flow_evidence,
+                event_id=event.event_id,
+                event_time=event.time.isoformat(),
+                observed=match.observed,
+                window_seconds=match.window_seconds,
+                group=match.group_label,
+                mitre_techniques=match.mitre,
+            )
+        except Exception:
+            pass
         alerts.append(Alert(
             agent_id=agent_uuid,
             severity=match.severity,
@@ -234,20 +286,7 @@ async def evaluate_flow(db: AsyncSession, agent_id: Any, data: Dict[str, Any]) -
             mitre_tactic_name=tactic[1] if tactic else None,
             mitre_technique_id=technique,
             mitre_technique_name=technique_name(technique),
-            evidence={
-                "source": "flow-detection",
-                "engine": "correlation",
-                "rule_id": match.rule_id,
-                "rule_title": match.title,
-                "observed": match.observed,
-                "window_seconds": match.window_seconds,
-                "group": match.group_label,
-                "mitre_techniques": match.mitre,
-                "event_id": event.event_id,
-                "event_time": event.time.isoformat(),
-                "confidence": "medium",
-                "flow": _flow_evidence(data, agent_uuid),
-            },
+            evidence=evidence_corr,
         ))
     for alert in alerts:
         db.add(alert)

@@ -307,6 +307,25 @@ async def process_system_metrics_batch(
             context = "host-wide resource spike (no per-process data): "
             # Un picco risorse senza processo attribuito non e' una detection
             # confermata: resta visibile come osservazione LOW confidence, non HIGH.
+            evidence = {
+                "source": "anomaly-engine",
+                "metric": anomaly.get("metric"),
+                "value": anomaly.get("value"),
+                "z_score": anomaly.get("z_score"),
+                "threshold": anomaly.get("threshold"),
+                "process": top_proc,
+                "confidence": "low",
+                "corroborated": False,
+                "context": "host-wide",
+            }
+            try:
+                from app.services.alert_explanation import build_anomaly_explanation
+                evidence["explanation"] = build_anomaly_explanation(
+                    anomaly, severity=SEV_LOW, confidence="low",
+                    corroborated=False, process=top_proc,
+                )
+            except Exception:
+                pass
             alert = Alert(
                 agent_id=agent_id,
                 severity=SEV_LOW,
@@ -319,17 +338,7 @@ async def process_system_metrics_batch(
                     f"current={anomaly['value']:.1f}% — "
                     f"host-wide statistical observation without per-process corroboration. "
                 ),
-                evidence={
-                    "source": "anomaly-engine",
-                    "metric": anomaly.get("metric"),
-                    "value": anomaly.get("value"),
-                    "z_score": anomaly.get("z_score"),
-                    "threshold": anomaly.get("threshold"),
-                    "process": top_proc,
-                    "confidence": "low",
-                    "corroborated": False,
-                    "context": "host-wide",
-                },
+                evidence=evidence,
             )
             if await _suppressed(agent_id, _dedupe_key(
                     alert.severity, f"anomaly:{anomaly['metric']}:{top_proc}")):
@@ -524,6 +533,31 @@ async def process_telemetry(
             if corroborated
             else "host-wide statistical observation without per-process corroboration."
         )
+        # Evidence: cosa ha fatto scattare la statistica (metrica, valore,
+        # z-score, soglia). Serve al pannello di dettaglio E al fingerprint
+        # del muting post-resolve: senza la metrica, risolvere un'anomalia
+        # di CPU silenzierebbe per 7 giorni anche quelle di rete.
+        evidence = {
+            "source": "anomaly-engine",
+            "metric": anomaly.get("metric"),
+            "value": anomaly.get("value"),
+            "z_score": anomaly.get("z_score"),
+            "threshold": anomaly.get("threshold"),
+            "process": top_proc,
+            "confidence": confidence,
+            "corroborated": corroborated,
+            "context": "process-attributed" if corroborated else "host-wide",
+            "quality": data.get("quality"),
+        }
+        try:
+            from app.services.alert_explanation import build_anomaly_explanation
+            evidence["explanation"] = build_anomaly_explanation(
+                anomaly, severity=alert_severity, confidence=confidence,
+                corroborated=corroborated, process=top_proc,
+                quality=data.get("quality"),
+            )
+        except Exception:
+            pass
         alert = Alert(
             agent_id=agent_id,
             severity=alert_severity,
@@ -535,22 +569,7 @@ async def process_telemetry(
                 f"{context}"
                 f"current={anomaly['value']:.1f}% — {conclusion} "
             ),
-            # Evidence: cosa ha fatto scattare la statistica (metrica, valore,
-            # z-score, soglia). Serve al pannello di dettaglio E al fingerprint
-            # del muting post-resolve: senza la metrica, risolvere un'anomalia
-            # di CPU silenzierebbe per 7 giorni anche quelle di rete.
-            evidence={
-                "source": "anomaly-engine",
-                "metric": anomaly.get("metric"),
-                "value": anomaly.get("value"),
-                "z_score": anomaly.get("z_score"),
-                "threshold": anomaly.get("threshold"),
-                "process": top_proc,
-                "confidence": confidence,
-                "corroborated": corroborated,
-                "context": "process-attributed" if corroborated else "host-wide",
-                "quality": data.get("quality"),
-            },
+            evidence=evidence,
         )
         if await _suppressed(agent_id, _dedupe_key(
                 alert.severity, f"anomaly:{anomaly['metric']}:{top_proc}")):
@@ -711,23 +730,11 @@ async def process_telemetry(
                     ctx = await fetch_context(db, event)
                 except Exception:
                     ctx = {}
-                score_map = {SEV_CRITICAL: 100, SEV_HIGH: 50, SEV_MEDIUM: 25, SEV_LOW: 10}
+                from app.services.alert_explanation import score_static_rules
                 # Le regole a bassa confidenza (rumore noto: interpreti di script,
                 # LOLBin, beacon) contano come LOW nel punteggio cumulativo:
                 # N regole deboli non devono fabbricare un HIGH.
-                total_score = sum(
-                    (10 if getattr(res, "confidence", None) == "low" else score_map.get(res.severity, 10))
-                    for res in triggered_rules
-                )
-
-                if total_score >= 100:
-                    overall_severity = SEV_CRITICAL
-                elif total_score >= 50:
-                    overall_severity = SEV_HIGH
-                elif total_score >= 25:
-                    overall_severity = SEV_MEDIUM
-                else:
-                    overall_severity = SEV_LOW
+                total_score, overall_severity, best_res = score_static_rules(triggered_rules)
                 # Suppressione per severity massima: un LOW non deve mai
                 # nascondere un CRITICAL successivo (buco di detection).
                 if await _suppressed(agent_id, _dedupe_key(
@@ -735,10 +742,14 @@ async def process_telemetry(
                     logger.debug("Multi-static rule suppressed (cooldown)")
                 else:
                     descriptions = " | ".join(res.description for res in triggered_rules)
-                    best_res = max(triggered_rules, key=lambda x: score_map.get(x.severity, 10))
                     try:
+                        from app.services.alert_explanation import build_static_explanation
                         from app.services.detection_context import build_evidence
                         evidence = build_evidence(event, triggered_rules, ctx)
+                        evidence["explanation"] = build_static_explanation(
+                            event, triggered_rules, ctx, overall_severity,
+                            total_score, best_res,
+                        )
                         reason = _compose_static_alert_reason(best_res, evidence, event, ctx)
                     except Exception:
                         evidence = {}
@@ -877,26 +888,35 @@ async def process_telemetry(
                 event_id=data.get("event_id") or data.get("eventId"),
             )
             for item in await ueba_engine.analyze_event(event_ev):
+                evidence_ueba = {
+                    "ueba": True,
+                    "kind": item.get("kind"),
+                    "observed": item.get("observed"),
+                    "baseline": item.get("baseline"),
+                    "score": item.get("score"),
+                    "threshold": item.get("threshold"),
+                    "window": item.get("window"),
+                    "host": item.get("host"),
+                    "user": item.get("user"),
+                    "quality": item.get("quality") or event_ev.quality,
+                    "confidence": "low" if (item.get("quality") or event_ev.quality) not in (None, "ok") else "medium",
+                    "provenance": "ueba-engine",
+                    "source_events": item.get("source_events") or [],
+                }
+                try:
+                    from app.services.alert_explanation import build_ueba_explanation
+                    evidence_ueba["explanation"] = build_ueba_explanation(
+                        item, event_quality=event_ev.quality,
+                    )
+                except Exception:
+                    pass
                 db.add(Alert(
                     agent_id=agent_id,
                     severity=item.get("severity") or SEV_MEDIUM,
                     process_name=(item.get("process_name") or event_ev.process_name or "system")[:255],
                     event_type=f"ueba_{item.get('kind', 'signal')}"[:100],
                     description=str(item.get("description") or "UEBA signal")[:2000],
-                    evidence={
-                        "ueba": True,
-                        "kind": item.get("kind"),
-                        "observed": item.get("observed"),
-                        "baseline": item.get("baseline"),
-                        "score": item.get("score"),
-                        "window": item.get("window"),
-                        "host": item.get("host"),
-                        "user": item.get("user"),
-                        "quality": item.get("quality") or event_ev.quality,
-                        "confidence": "low" if (item.get("quality") or event_ev.quality) not in (None, "ok") else "medium",
-                        "provenance": "ueba-engine",
-                        "source_events": item.get("source_events") or [],
-                    },
+                    evidence=evidence_ueba,
                 ))
         except Exception:
             logger.warning("UEBA skipped for %s event on %s", raw_event_type, agent_id)

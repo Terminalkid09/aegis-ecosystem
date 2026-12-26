@@ -34,6 +34,8 @@ PROCESS_EVENT = "PROCESS_CREATED"
 AUTH_EVENTS = {"AUTH_LOGON", "AUTH_SUCCESS", "LOGIN_SUCCESS"}
 FLOW_EVENTS = {"NETWORK_FLOW", "NETWORK_CONNECTION"}
 _RATE_WINDOW = 180  # completed one-minute buckets kept per host/protocol
+_RATE_MIN_SCALE = 1.0  # count/minute resolution floor for a zero-MAD baseline
+_RATE_MAX_GAP_MINUTES = 60  # longer idle gaps reset the rate baseline
 
 
 def _key(value: str) -> str:
@@ -59,20 +61,47 @@ def median(values: list[float]) -> float:
     return (float(ordered[mid - 1]) + float(ordered[mid])) / 2.0
 
 
-def robust_score(value: float, history: list[float]) -> tuple[float, float, float]:
+def robust_score(
+    value: float,
+    history: list[float],
+    min_scale: float = 0.0,
+) -> tuple[float, float, float]:
     """Median/MAD robust z-score. Returns (score, median, mad).
 
-    When MAD is zero, a value equal to the median scores 0; any other value is
-    strongly anomalous (score 10) rather than dividing by zero.
+    When MAD is zero and no ``min_scale`` is supplied, a value equal to the
+    median scores 0 and any other value scores 10 rather than dividing by zero.
+    Discrete per-minute counts pass ``min_scale=1.0`` so a zero-MAD baseline
+    (for example every observed minute had 1 event) keeps a one-event/minute
+    resolution instead of treating a 1->2 step as a score-10 anomaly.
     """
     if not history:
         return 0.0, 0.0, 0.0
     med = median(history)
     mad = median([abs(item - med) for item in history])
     scale = 1.4826 * mad
+    try:
+        floor = max(0.0, float(min_scale))
+        if not math.isfinite(floor):
+            floor = 0.0
+    except (TypeError, ValueError):
+        floor = 0.0
+    if floor > 0:
+        scale = max(scale, floor)
     if scale <= 0:
         return (0.0 if value == med else 10.0), med, mad
     return (value - med) / scale, med, mad
+
+
+def _parse_count_history(raw_history: list[Any]) -> list[float]:
+    history: list[float] = []
+    for raw in raw_history or []:
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(value) and value >= 0:
+            history.append(value)
+    return history
 
 
 def derive_login_session(event: Any) -> dict[str, Any]:
@@ -198,13 +227,43 @@ class UEBAEngine:
         state_key = f"ueba:rate:{proto}:{host_part}:cur"
         hist_key = f"ueba:rate:{proto}:{host_part}:hist"
         events_key = f"ueba:rate:{proto}:{host_part}:events"
-        prev_minute = await rc.hget(state_key, "minute")
-        if prev_minute is not None and str(prev_minute) != str(minute):
-            old_count = int(await rc.hget(state_key, "count") or 0)
-            await rc.lpush(hist_key, old_count)
-            await rc.ltrim(hist_key, 0, _RATE_WINDOW - 1)
-            await rc.hset(state_key, mapping={"minute": str(minute), "count": "0"})
-        elif prev_minute is None:
+        prev_raw = await rc.hget(state_key, "minute")
+        if prev_raw is not None:
+            try:
+                prev_minute = int(prev_raw)
+            except (TypeError, ValueError):
+                prev_minute = None
+            if prev_minute is not None:
+                if minute < prev_minute:
+                    # Delayed/out-of-order event for a minute already closed:
+                    # do not rewind state, mutate the baseline or raise a new
+                    # alert from stale telemetry.
+                    logger.debug(
+                        "UEBA rate ignored out-of-order %s event on %s",
+                        proto, host,
+                    )
+                    return None
+                if minute > prev_minute:
+                    old_count = int(await rc.hget(state_key, "count") or 0)
+                    gap = minute - prev_minute - 1
+                    if gap > _RATE_MAX_GAP_MINUTES:
+                        # Long silence is missing data, not a zero-traffic run:
+                        # reset the baseline and require a fresh warm-up.
+                        await rc.delete(hist_key, events_key)
+                    else:
+                        for _ in range(max(0, gap)):
+                            await rc.lpush(hist_key, 0)
+                        await rc.lpush(hist_key, old_count)
+                        await rc.ltrim(hist_key, 0, _RATE_WINDOW - 1)
+                        await rc.expire(hist_key, 3600)
+                    await rc.hset(state_key, mapping={"minute": str(minute), "count": "0"})
+            else:
+                await rc.delete(hist_key, events_key)
+                await rc.hset(state_key, mapping={"minute": str(minute), "count": "0"})
+        else:
+            # No active bucket: first event, or the state key expired after an
+            # idle period. Old buckets are not a valid baseline anymore.
+            await rc.delete(hist_key, events_key)
             await rc.hset(state_key, mapping={"minute": str(minute), "count": "0"})
         await rc.hincrby(state_key, "count", 1)
         await rc.expire(state_key, 3600)
@@ -217,10 +276,10 @@ class UEBAEngine:
             pass
         current = int(await rc.hget(state_key, "count") or 0)
         raw_history = await rc.lrange(hist_key, 0, -1)
-        history = [float(v) for v in raw_history if str(v).replace(".", "", 1).isdigit()]
+        history = _parse_count_history(raw_history)
         if len(history) < self.min_samples:
             return None
-        score, med, mad = robust_score(float(current), history)
+        score, med, mad = robust_score(float(current), history, min_scale=_RATE_MIN_SCALE)
         if score <= self.threshold:
             return None
         if not await self._cooldown_ok(rc, f"ueba:cool:rate:{proto}:{host_part}"):
@@ -234,10 +293,17 @@ class UEBAEngine:
             "kind": f"{proto}_rate",
             "severity": SEV_HIGH,
             "description": (f"UEBA: {proto.upper()} rate {current}/min on {host} is anomalous "
-                            f"(baseline median {med:.1f}, score {score:.1f})"),
+                            f"(baseline median {med:.1f}, MAD {mad:.1f}, score {score:.1f}, "
+                            f"threshold {self.threshold:.1f})"),
             "observed": current,
             "score": round(score, 2),
-            "baseline": {"median": med, "mad": mad, "samples": len(history)},
+            "threshold": self.threshold,
+            "baseline": {
+                "median": med,
+                "mad": mad,
+                "samples": len(history),
+                "scale_floor": _RATE_MIN_SCALE,
+            },
             "window": "1m",
             "source_events": source_events,
             "host": host,

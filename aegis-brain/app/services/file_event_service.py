@@ -96,28 +96,45 @@ async def handle_file_event(db, event: EventSchema) -> None:
             break
 
     if kind == "yara":
-        alert = Alert(
-            agent_id=agent_uuid,
-            severity=SEV_HIGH,
-            process_name=event.process_name,  # nome della regola YARA
-            event_type="yara_match",
-            description=f"YARA match '{event.process_name}': {path}",
-            mitre_tactic_name="Execution",
-            mitre_technique_id="T1204",
-            mitre_technique_name="User Execution",
-        )
+        alert_severity = SEV_HIGH
+        mitre_technique_id = "T1204"
+        mitre_technique_name = "User Execution"
+        description = f"YARA match '{event.process_name}': {path}"
+        event_type = "yara_match"
+        tactic_name = "Execution"
     else:
-        tactic, tech_id, tech_name = classify_fim_mitre(path)
-        alert = Alert(
-            agent_id=agent_uuid,
-            severity=SEV_MEDIUM,
-            event_type="fim_file_change",
-            description=f"FIM: file {change}: {path}",
-            process_name=event.process_name or "file",
-            mitre_tactic_name=tactic,
-            mitre_technique_id=tech_id,
-            mitre_technique_name=tech_name,
+        alert_severity = SEV_MEDIUM
+        tactic_name, mitre_technique_id, mitre_technique_name = classify_fim_mitre(path)
+        description = f"FIM: file {change}: {path}"
+        event_type = "fim_file_change"
+    evidence = {
+        "source": "file-event",
+        "kind": kind,
+        "file_path": path,
+        "change": change if kind == "fim" else None,
+        "mitre_technique_id": mitre_technique_id,
+        "mitre_technique_name": mitre_technique_name,
+    }
+    try:
+        from app.services.alert_explanation import build_file_event_explanation
+        evidence["explanation"] = build_file_event_explanation(
+            event, kind=kind, path=path, change=change,
+            severity=alert_severity, mitre_technique_id=mitre_technique_id,
+            mitre_technique_name=mitre_technique_name,
         )
+    except Exception:
+        pass
+    alert = Alert(
+        agent_id=agent_uuid,
+        severity=alert_severity,
+        process_name=(event.process_name if kind == "yara" else (event.process_name or "file")),
+        event_type=event_type,
+        description=description,
+        mitre_tactic_name=tactic_name,
+        mitre_technique_id=mitre_technique_id,
+        mitre_technique_name=mitre_technique_name,
+        evidence=evidence,
+    )
 
     if not _rate.allow(kind):
         logger.debug("Rate-limit alert %s su %s (evento comunque in SIEM store)", kind, path)
