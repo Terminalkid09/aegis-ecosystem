@@ -1,6 +1,9 @@
 """Incident API: assignee validation, assignment audit, constant query count."""
 import pytest
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event, select
+
+from app.main import app
 
 from app.core.security import hash_password
 from app.database.models import Alert, AuditLog, Incident, IncidentAlert, User
@@ -195,3 +198,32 @@ async def test_incident_list_tolerates_non_uuid_agent_id(
     assert row["agent_id"] == "kraken"
     assert row["agent_hostname"] is None
     assert row["timeline"] == []
+
+
+async def test_incident_list_surfaces_db_error_without_false_empty_result(
+    client, db_session, admin_auth_headers, monkeypatch
+):
+    original_execute = db_session.execute
+    failed = {"done": False}
+
+    async def flaky_execute(*args, **kwargs):
+        statement = str(args[0]) if args else ""
+        if "FROM incidents" in statement and not failed["done"]:
+            failed["done"] = True
+            raise RuntimeError("database unavailable")
+        return await original_execute(*args, **kwargs)
+
+    monkeypatch.setattr(db_session, "execute", flaky_execute)
+
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://test") as calm:
+        r = await calm.get("/api/v1/soc/incidents", headers=admin_auth_headers)
+
+    assert r.status_code == 500, r.text
+    assert r.json()["detail"] == "Internal server error"
+    assert "database unavailable" not in r.text
+    # La sessione resta utilizzabile: il guasto transitorio non corrompe lo
+    # stato e il successivo fetch restituisce una risposta valida.
+    ok = await client.get("/api/v1/soc/incidents", headers=admin_auth_headers)
+    assert ok.status_code == 200, ok.text
+    assert "items" in ok.json()
