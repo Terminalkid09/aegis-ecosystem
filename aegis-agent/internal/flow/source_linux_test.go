@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -566,6 +567,116 @@ func TestLinuxConntrackLivenessFallback(t *testing.T) {
 			t.Fatal("proc fallback did not observe the live loopback flow")
 		}
 		close(stop)
+	})
+}
+
+func sourceStackMarkerCount(marker string) int {
+	buf := make([]byte, 1<<20)
+	n := runtime.Stack(buf, true)
+	return strings.Count(string(buf[:n]), marker)
+}
+
+func openFDCount() int {
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		return -1
+	}
+	return len(entries)
+}
+
+func TestLinuxSourceStopReleasesWorkers(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root/CAP_NET_RAW for live sources")
+	}
+	waitMarker := func(marker string, baseline int, running bool, timeout time.Duration) (int, bool) {
+		deadline := time.Now().Add(timeout)
+		for {
+			count := sourceStackMarkerCount(marker)
+			if (running && count > baseline) || (!running && count <= baseline) {
+				return count, true
+			}
+			if time.Now().After(deadline) {
+				return count, false
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	drainMarker := func(marker string) int {
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			count := sourceStackMarkerCount(marker)
+			if count == 0 || time.Now().After(deadline) {
+				return count
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+
+	t.Run("af_packet", func(t *testing.T) {
+		marker := "internal/flow.startAFPacketListener"
+		if count := drainMarker(marker); count != 0 {
+			t.Fatalf("existing AF_PACKET workers did not stop before test: %d", count)
+		}
+		baseline := sourceStackMarkerCount(marker)
+
+		fdBefore := openFDCount()
+		for cycle := 0; cycle < 3; cycle++ {
+			ctx, cancel := context.WithCancel(context.Background())
+			tb := NewTable(16, func(Record) {})
+			if err := startAFPacketListener(ctx, tb, false); err != nil {
+				cancel()
+				t.Skipf("AF_PACKET unavailable: %v", err)
+			}
+			if _, ok := waitMarker(marker, baseline, true, time.Second); !ok {
+				cancel()
+				t.Fatalf("cycle %d: AF_PACKET worker did not start", cycle)
+			}
+			startCancel := time.Now()
+			cancel()
+			if count, ok := waitMarker(marker, baseline, false, 2*time.Second); !ok {
+				t.Fatalf("cycle %d: AF_PACKET workers still running after cancel (count=%d)", cycle, count)
+			}
+			if elapsed := time.Since(startCancel); elapsed > 1500*time.Millisecond {
+				t.Fatalf("cycle %d: AF_PACKET stop took %v with a bounded recv timeout", cycle, elapsed)
+			}
+		}
+		if fdBefore >= 0 {
+			if fdAfter := openFDCount(); fdAfter > fdBefore+2 {
+				t.Fatalf("AF_PACKET stop/restart leaked descriptors: before=%d after=%d", fdBefore, fdAfter)
+			}
+		}
+	})
+
+	t.Run("conntrack", func(t *testing.T) {
+		marker := "internal/flow.startConntrackListener"
+		if count := drainMarker(marker); count != 0 {
+			t.Fatalf("existing conntrack workers did not stop before test: %d", count)
+		}
+		baseline := sourceStackMarkerCount(marker)
+		fdBefore := openFDCount()
+		ctx, cancel := context.WithCancel(context.Background())
+		tb := NewTable(16, func(Record) {})
+		if err := startConntrackListener(ctx, tb, false); err != nil {
+			cancel()
+			t.Skipf("conntrack unavailable: %v", err)
+		}
+		if _, ok := waitMarker(marker, baseline, true, time.Second); !ok {
+			cancel()
+			t.Fatal("conntrack workers did not start")
+		}
+		startCancel := time.Now()
+		cancel()
+		if count, ok := waitMarker(marker, baseline, false, 2*time.Second); !ok {
+			t.Fatalf("conntrack workers still running after cancel (count=%d)", count)
+		}
+		if elapsed := time.Since(startCancel); elapsed > 1500*time.Millisecond {
+			t.Fatalf("conntrack stop took %v with a bounded recv timeout", elapsed)
+		}
+		if fdBefore >= 0 {
+			if fdAfter := openFDCount(); fdAfter > fdBefore+2 {
+				t.Fatalf("conntrack stop leaked descriptors: before=%d after=%d", fdBefore, fdAfter)
+			}
+		}
 	})
 }
 

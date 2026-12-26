@@ -46,6 +46,8 @@ func conntrackDumpRequest() []byte {
 
 // Intervals can be shortened by tests. Production values are the
 // declared refresh cadence and a bounded two-interval liveness grace.
+const sourceRecvTimeout = 500 * time.Millisecond
+
 var (
 	conntrackRefreshInterval              = 5 * time.Second
 	conntrackHandshakeTimeout             = 2 * time.Second
@@ -230,37 +232,33 @@ func startConntrackListener(ctx context.Context, table *Table, runtimeFallback b
 		_ = unix.Close(fd)
 		return err
 	}
+	tv := unix.NsecToTimeval(int64(sourceRecvTimeout))
+	if err := unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv); err != nil {
+		_ = unix.Close(fd)
+		return fmt.Errorf("conntrack recv timeout: %w", err)
+	}
 	counters := conntrackAccountingCounters()
 	table.SetSensor(SensorConntrack)
 	table.SetSourceStatus("ok", "", "", counters)
-	if runtimeFallback {
-		// Nothing to start here; fallback is selected only after a
-		// verified liveness failure below.
-	}
 	dumpAddr := &unix.SockaddrNetlink{Family: unix.AF_NETLINK}
-	var closeOnce sync.Once
-	closeFD := func() { closeOnce.Do(func() { _ = unix.Close(fd) }) }
+	closeFD := func() { _ = unix.Close(fd) }
 	stop := make(chan struct{})
 	var stopOnce sync.Once
 	stopSource := func() { stopOnce.Do(func() { close(stop) }) }
+	fallbackReason := make(chan string, 1)
 	var degradeOnce sync.Once
 	degrade := func(reason string) {
 		degradeOnce.Do(func() {
 			table.SetSourceStatus("degraded", reason, "", "unavailable")
 			stopSource()
-			closeFD()
-			if runtimeFallback {
-				startProcFallback(ctx, table, reason)
-			}
+			fallbackReason <- reason
 		})
 	}
-	go func() {
-		<-ctx.Done()
-		stopSource()
-		closeFD()
-	}()
+	var wg sync.WaitGroup
+	wg.Add(2)
 	// Periodic dumps refresh counters and provide liveness evidence.
 	go func() {
+		defer wg.Done()
 		dumpTicker := time.NewTicker(conntrackRefreshInterval)
 		defer dumpTicker.Stop()
 		healthTicker := time.NewTicker(conntrackHealthInterval)
@@ -305,13 +303,32 @@ func startConntrackListener(ctx context.Context, table *Table, runtimeFallback b
 		}
 	}()
 	go func() {
-		defer closeFD()
+		defer wg.Done()
 		buf := make([]byte, 65535)
 		for {
 			n, _, err := unix.Recvfrom(fd, buf, 0)
 			if err != nil {
 				if err == unix.ENOBUFS || err == unix.EINTR {
-					continue
+					if ctx.Err() != nil {
+						return
+					}
+					select {
+					case <-stop:
+						return
+					default:
+						continue
+					}
+				}
+				if err == unix.EAGAIN || err == unix.EWOULDBLOCK {
+					if ctx.Err() != nil {
+						return
+					}
+					select {
+					case <-stop:
+						return
+					default:
+						continue
+					}
 				}
 				if ctx.Err() != nil {
 					return
@@ -338,6 +355,20 @@ func startConntrackListener(ctx context.Context, table *Table, runtimeFallback b
 			}
 		}
 	}()
+	// The socket has a bounded receive timeout and is closed only after
+	// all workers have stopped, so cancellation cannot close a descriptor
+	// under a blocked Recvfrom/Sendto in another goroutine.
+	go func() {
+		wg.Wait()
+		closeFD()
+		select {
+		case reason := <-fallbackReason:
+			if runtimeFallback && ctx.Err() == nil {
+				startProcFallback(ctx, table, reason)
+			}
+		default:
+		}
+	}()
 	return nil
 }
 
@@ -348,6 +379,10 @@ func startConntrackListener(ctx context.Context, table *Table, runtimeFallback b
 // outgoing and an incoming copy), so the outgoing loopback copy is
 // skipped to avoid double counters and duplicate DNS queries.
 func StartAFPacketListener(ctx context.Context, table *Table) error {
+	return startAFPacketListener(ctx, table, true)
+}
+
+func startAFPacketListener(ctx context.Context, table *Table, runtimeFallback bool) error {
 	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_RAW, int(htons(unix.ETH_P_ALL)))
 	if err != nil {
 		return fmt.Errorf("af_packet socket: %w", err)
@@ -361,6 +396,11 @@ func StartAFPacketListener(ctx context.Context, table *Table) error {
 		_ = unix.Close(fd)
 		return fmt.Errorf("af_packet bind: %w", err)
 	}
+	tv := unix.NsecToTimeval(int64(sourceRecvTimeout))
+	if err := unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv); err != nil {
+		_ = unix.Close(fd)
+		return fmt.Errorf("af_packet recv timeout: %w", err)
+	}
 	loIndexes := make(map[int]bool)
 	if ifaces, ierr := net.Interfaces(); ierr == nil {
 		for _, ifi := range ifaces {
@@ -371,20 +411,30 @@ func StartAFPacketListener(ctx context.Context, table *Table) error {
 	}
 	table.SetSensor(SensorAFPacket)
 	table.SetSourceStatus("ok", "", "", "packet_capture")
-	var closeOnce sync.Once
-	closeFD := func() { closeOnce.Do(func() { _ = unix.Close(fd) }) }
 	go func() {
-		defer closeFD()
-		go func() {
-			<-ctx.Done()
-			closeFD()
-		}()
+		defer func() { _ = unix.Close(fd) }()
 		buf := make([]byte, 65535)
 		for {
 			n, from, err := unix.Recvfrom(fd, buf, 0)
 			if err != nil {
 				if err == unix.EINTR || err == unix.ENOBUFS {
+					if ctx.Err() != nil {
+						return
+					}
 					continue
+				}
+				if err == unix.EAGAIN || err == unix.EWOULDBLOCK {
+					if ctx.Err() != nil {
+						return
+					}
+					continue
+				}
+				if ctx.Err() != nil {
+					return
+				}
+				table.SetSourceStatus("degraded", "af_packet_recv_error", "", "unavailable")
+				if runtimeFallback {
+					startProcFallback(ctx, table, "af_packet_recv_error")
 				}
 				return
 			}
@@ -419,7 +469,7 @@ func StartSourcesWithOptions(ctx context.Context, table *Table, opts SourceOptio
 		return SensorConntrack, true
 	}
 	if !opts.DisableFallback {
-		if err := StartAFPacketListener(ctx, table); err == nil {
+		if err := startAFPacketListener(ctx, table, true); err == nil {
 			return SensorAFPacket, true
 		}
 	}
