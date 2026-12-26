@@ -24,6 +24,11 @@ func ParseTCPTable(buf []byte) []Record {
 		return nil
 	}
 	count := int(binary.LittleEndian.Uint32(buf[0:4]))
+	if maxRows := (len(buf) - 4) / 24; count > maxRows {
+		// Never trust the entry count for capacity: a truncated or
+		// malformed buffer must not trigger a huge allocation.
+		count = maxRows
+	}
 	type row struct {
 		state      uint32
 		localIP    string
@@ -107,6 +112,11 @@ func ParseTCP6Table(buf []byte) []Record {
 		return nil
 	}
 	count := int(binary.LittleEndian.Uint32(buf[0:4]))
+	if maxRows := (len(buf) - 4) / 56; count > maxRows {
+		// Never trust the entry count for capacity: a truncated or
+		// malformed buffer must not trigger a huge allocation.
+		count = maxRows
+	}
 	type row struct {
 		state      uint32
 		localIP    string
