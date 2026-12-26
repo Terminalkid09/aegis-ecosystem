@@ -99,6 +99,12 @@ evidenza positiva) e `degraded=true`.
 - Errori HTTP mappati: `429 -> rate_limited`, `401/403 -> auth_error`,
   `404 -> not_found`, altri -> `provider_error`; eccezioni ->
   `{"error":"exception","exception":"<Classe>"}`.
+- Una risposta HTTP 200 con JSON non valido o campi mancanti/malformati
+  (contatori VirusTotal non interi/non negativi, `abuseConfidenceScore` non
+  numerico o fuori 0..100, contesto Shodan vuoto) diventa
+  `{"error":"malformed_response"}`: non e' `ok`, non produce un verdetto
+  `known` e usa la cache breve di 60 s. La provenance SentinelX marca il
+  provider come `malformed_response` anche per payload presenti in cache.
 - Le risposte di errore e i log non includono URL, header o chiavi API.
 - Rate limiting/cooldown applicativi: cooldown Redis `sentinelx:cd:<key>` con
   fallback in-memory limitato a 1024 voci se Redis non è disponibile; usato

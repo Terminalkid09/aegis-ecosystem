@@ -1117,3 +1117,67 @@ Branch `feat/brain`, worktree `.tmp/brain-wt`; commit base `4cfb258`. Modifiche 
 ### 14.4 Limiti
 
 Le prove mutative usano esclusivamente PostgreSQL/Redis disposable WSL su porte locali dedicate; lo stack live `127.0.0.1:13000` non e' stato usato per test mutativi. Restano `BLOCKED` provider OSINT reali, remediation su host autorizzati e corpus operativo etichettato; non vengono pubblicati precision/recall/FP rate. Brain/Aegis non sono dichiarati GA ne' vicini alla GA; nessun push, merge, tag o deploy e' stato eseguito in questa sessione.
+
+## 15. Quality gate UEBA, risposte provider malformate, Telegram failure/redaction (2026-12-26)
+
+### 15.1 Perimetro e mappa delle famiglie di alert
+
+Branch `feat/brain`, worktree `.tmp/brain-wt`; base verificata `a928a7f` con working tree pulito. Questa sezione copre solo file Brain di ownership: servizi di detection/OSINT/Telegram e relativi test. Nessuna modifica a frontend, sensori, Kraken, API/schema o migrazioni. La mappa sotto deriva da ispezione statica di codice, YAML e test al commit corrente; non e' stata eseguita una lettura di viste live e non esiste un corpus operativo etichettato.
+
+| Famiglia | File/regole | Sorgenti e campi richiesti | Severita/confidenza | Spiegazione, dedup/correlazione, test |
+|---|---|---|---|---|
+| Regole statiche endpoint | `app/rules/rule_definitions.py` (`AEGIS-S001`..`S022`, 22 regole dichiarate) + `HeuristicEngine` | Evento endpoint normalizzato; campi per regola (`process_name`, `command_line`, path, registry, scheduled task, ecc.) | Severita' e confidenza dichiarate per regola; cumulo con soglie MEDIUM>=25, HIGH>=50, CRITICAL>=100 | `alert_explanation.build_static_explanation` separa facts/inferences/unknowns e rationale; test `test_alert_explanation.py`, `test_false_positive_regressions.py`, `test_approval_gate.py` |
+| Sigma | 26 file YAML in `app/rules/sigma/rules/` + `SigmaEngine`/matcher | `logsource` verificato contro `source_type`/event_type; modificatori unsupported escludono la regola | Livello Sigma mappato a severita' interna; evidenza con regola e MITRE | Regole eseguite su eventi SIEM e flussi `aegis/flow`; test `test_siem_pipeline.py`, `test_network_coverage.py`, suite completa |
+| Correlazione | 10 file YAML in `app/rules/correlation/` | Finestre/threshold su eventi normalizzati; `source_event_ids` nell'evidenza | Severita' della regola; stato in Redis con TTL finestra | `correlation.py` carica ogni documento fail-soft; port-sweep flow esclude loopback; test `test_false_positive_gates.py`, `test_siem_reliability.py` |
+| Flow detection | `flow_detections.py` + `detection_quality.py` | `NETWORK_FLOW`: endpoint, protocollo, porta, DNS, byte/packet, qualita' sensore | Severita' Sigma/correlazione; dati degradati/parziali non promossi | Gate condivisi loopback/zero-byte/chiuso/troncato/quality/sampling/drop/missing-endpoints; cooldown con release su rollback; test `test_false_positive_gates.py` |
+| UEBA | `ueba.py` | `PROCESS_CREATED` (`new_process`), login (`unusual_login_hour`), flussi DNS/TCP (`dns_rate`/`tcp_rate`) | `medium`/`low` da baseline e qualita' identita'; confidenza esplicita | Baseline Redis con MAD/scale floor, cooldown; identita' degradata declassata; `build_ueba_explanation`; test `test_ueba.py`, `test_false_positive_gates.py` |
+| Anomalie risorse CPU/RAM | `anomaly_engine.py` | Serie storiche host/processo; valori non finiti rifiutati | Picco attribuito a processo reale mantiene severita'; picco host-wide LOW non corroborato | Cali ignorati, baseline costante senza alert, storia avvelenata filtrata; test `test_false_positive_gates.py` |
+| SentinelX | `sentinelx.py` + `osint_service.py`; regole `SX-IP-*`/`SX-DOMAIN-*` | IP/dominio da evidenza alert o flusso; VirusTotal e AbuseIPDB autorevoli, Shodan/DNS solo contesto | Severita' da regola; confidenza 0..100; `unknown` se copertura incompleta | Provenance/coverage/freshness/degraded/conflicts; cache e cooldown con release; proposte policy solo draft; test `test_sentinelx.py`, `test_sentinelx_osint_provenance.py`, `test_sentinelx_provider_health.py` |
+| SIEM/file-event | `siem_pipeline.py`, `file_event_service.py`, regole deception | Log SIEM esterni, eventi file/FIM; YARA/dnsmasq dipendenze native | Severita' regola/file; esito file non verificato senza contenuto | Dedup/rollback consumer coperti nel blocco precedente; 4 test YARA e 4 dnsmasq restano skipped in Python 3.15; test `test_siem_reliability.py`, suite completa |
+
+Riconciliazione dei casi indicati dal piano Aegis:
+
+- **TCP-rate/CPU-RAM ripetute**: le anomalie di rate UEBA usano baseline statistiche e i gate escludono loopback, zero-byte, flussi chiusi senza payload, troncati, campionati/degradati e ora anche flussi senza endpoint; le anomalie risorse ignorano cali, valori non finiti e baseline senza dispersione, declassano i picchi host-wide a LOW non corroborato e mantengono il picco attribuito a un processo reale. Sono prove di regressione sintetiche, non una misura di precisione su traffico operativo.
+- **Port-sweep su loopback**: la regola di correlazione flow esclude il traffico loopback, mentre un flusso esterno continua a generare il match; il test copre IPv4/IPv6/localhost/mapped IPv6. Non sono stati ispezionati contatori live di porta.
+- **Sensori degraded e perdita eventi**: quality/sampling/drop/truncation impediscono la promozione ad alert ma non nascondono la telemetria grezza; il blocco consumer/dedup/rollback precedente resta l'evidenza per la perdita eventi e non e' stato riscritto in questa sessione. Nessuna misura live di perdita eventi e' stata eseguita qui.
+
+### 15.2 Fixture negative deterministiche
+
+| Fixture/test | Cosa prova | Cosa non prova |
+|---|---|---|
+| `test_false_positive_gates.py`: loopback (`127.0.0.1`, `::1`, `localhost`, `::ffff:127.0.0.1`), port-sweep flow | Il gate e la regola flow escludono il loopback; un flusso esterno resta positivo | Nessuna stima di FP/precision su rete reale |
+| Stessi test: zero-byte, stato chiuso senza payload, troncato, quality degraded, sampling, drop_reason, endpoint mancanti | Le condizioni di telemetria assente/degradata non promuovono alert; ora il gate UEBA e quello flow concordano su `missing_endpoints` | Non prova che il sensore reale invii o preservi tutti i campi; non sostituisce un corpus |
+| `test_sentinelx_osint_provenance.py`: provider assente/non configurato, 429, timeout, risposta 200 malformata (non-dict, contatori stringa/negativi/bool, score fuori range, Shodan vuoto), cache stale, conflitto tra fonti | Errori e malformazioni restano espliciti (`error`/`malformed_response`), non diventano `known`/`ok`, il TTL scende a 60 s, la chiamata e' singola senza retry e il token non compare nei risultati | Non prova chiamate reali ai provider ne' quota/rate limit del servizio esterno; i payload sono simulati offline |
+| `test_telegram_notifier.py`: `_send` fallito con 500/429 o eccezione/timeout, invio resolve fallito, redazione token in detect/errori | Un fallimento non consuma cooldown/dedup e il messaggio successivo viene ritentato; il successo confermato applica il dedup; il token non appare nei log/errori | Non prova la consegna reale a Telegram, il rate limit del Bot API o il test-send con token reale |
+| Test lifecycle esistenti (`test_alert_resolve_truth.py`, `test_remediation_truth.py`, `test_approval_gate.py`) | ACK non equivale a remediation verificata; la chiusura alert resta bloccata senza esito verificato; errori/rollback non producono stato positivo | Nessun apply/rollback su host reale autorizzato; nessun mock e' usato come prova host |
+
+### 15.3 Modifiche implementate
+
+1. **Gate UEBA endpoint mancanti** (`app/services/detection_quality.py`): `ueba_flow_skip_reason` restituisce `missing_endpoints` quando mancano entrambi gli endpoint, allineandosi a `flow_detection_skip_reason`. Regressioni in `tests/test_false_positive_gates.py` per assenza endpoint (negativo) e flusso esterno con un endpoint valido (positivo), oltre al burst UEBA che non deve generare `tcp_rate`.
+2. **Validazione risposte OSINT/SentinelX** (`app/services/osint_service.py`, `app/services/sentinelx.py`): i lookup HTTP 200 verificano la forma dei payload (dizionari, contatori VirusTotal interi non negativi, `abuseConfidenceScore` numerico finito 0..100, contesto Shodan non vuoto) e restituiscono `{"error":"malformed_response"}`; `source_status`/`usable_provider_data` non considerano usabili i payload malformati, con cache breve 60 s. `evaluate_ip_report`/`evaluate_domain_report` validano i payload anche se arrivano da cache/input diretto, marcano il provider `malformed_response` nella provenance e non producono mai `known` da dati malformati o parziali. Test offline in `tests/test_sentinelx_osint_provenance.py` per lookup, provenance, TTL, timeout, 429 e controlli positivi.
+3. **Telegram cooldown/dedup e redazione** (`app/services/telegram_notifier.py`): `notify_alert` e `notify_alert_resolved` registrano cooldown/dedup solo dopo un invio confermato (`_send` ritorna `None`); un errore HTTP o un'eccezione viene loggato come failure senza token e il messaggio successivo viene ritentato. `detect_chats`, i loop comandi/heartbeat e i catch fail-soft usano la redazione del token. Test offline in `tests/test_telegram_notifier.py` per failure/exception/retry, dedup dopo successo, resolve e token rosso in detect.
+4. **Documentazione**: questa sezione, `docs/SENTINELX_OSINT.md` (contratto `malformed_response` e cache breve) e `docs/PLAN_5.0/STATUS.md` aggiornati in append-only; nessuna modifica a Frontend o altri componenti.
+
+### 15.4 Evidenze eseguite
+
+Ambiente: Windows/Git Bash, worktree `.tmp/brain-wt`, Python 3.15.2, pytest 9.2.0, PostgreSQL 19.0 e Redis 7.0.15 disposable WSL su porte locali 25435/26382 (DB `aegis_test`), `REQUIRE_INTEGRATION=1`, stack live `127.0.0.1:13000` non usato.
+
+- Suite mirata 17 file (detection/FP, SentinelX/OSINT, Telegram, lifecycle/remediation/approval, explanation, UEBA): **207 passed, 20 warnings in 11.31s**, exit code 0; raw `docs/benchmarks/5.0/raw/brain-detection-sentinelx-telegram-targeted-2026-12-26.txt`.
+- Suite completa: **1287 passed, 8 skipped, 24 warnings in 135.32s (0:02:15)**, exit code 0; raw `docs/benchmarks/5.0/raw/brain-full-suite-2026-12-26-detection-sentinelx-telegram.txt`.
+- Skipped dichiarati: 4 test YARA (`yara-python` assente in Python 3.15/Windows) e 4 test dnsmasq (binario assente in WSL); restano skipped, non PASS.
+- `ruff check` sui 7 file sorgente/test modificati: `All checks passed!`, exit code 0; `git diff --check` exit code 0.
+- Nessun benchmark, soak o prova su host/stack live eseguito in questa sessione.
+
+### 15.5 Esito per gate (aggiornamento)
+
+| Gate | Esito | Motivo |
+|---|---|---|
+| Detection e regressioni anti-FP (test) | **PASS** (test) / **BLOCKED** (FP/precision/recall) | Suite e fixture verdi; corpus operativo etichettato assente, nessun claim statistico |
+| SentinelX/OSINT offline | **PASS** (test offline) / **BLOCKED** (provider reali) | Errori, timeout, 429, malformati, cache stale, conflitti e controlli positivi coperti; credenziali/quota reali assenti |
+| Telegram offline | **PASS** (test offline) / **BLOCKED** (consegna reale) | Configurazione, threshold, failure/retry, dedup e redazione token testati con `_send` fake; nessun token reale |
+| Lifecycle resolve/remediation | **PASS** (test) / **BLOCKED** (host reale) | ACK non verificato e chiusura bloccata testati; apply/rollback reale senza target disposable autorizzato |
+| Prestazioni end-to-end, soak, scala multi-worker | **NOT STARTED** | Nessuna finestra isolata dimostrabile; nessun microbenchmark o soak eseguito |
+
+### 15.6 Limiti e handoff
+
+Le prove sono deterministiche e offline per provider/Telegram; DB/Redis sono disposable locali. Non sono state eseguite chiamate OSINT reali, consegne Telegram reali, prove browser Frontend, ne' apply/rollback su host. Restano `BLOCKED` corpus operativo etichettato, provider reali, host disposable autorizzato e finestra prestazioni/soak. Brain/Aegis non sono dichiarati GA ne' vicini alla GA; nessun push, merge, tag o deploy e' stato eseguito.
