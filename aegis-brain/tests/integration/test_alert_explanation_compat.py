@@ -87,6 +87,7 @@ async def test_evidence_roundtrip_preserves_new_legacy_and_partial_payloads(
             "source": "static-rules",
             "rules": [{"id": "S001", "severity": "CRITICAL", "confidence": "high"}],
             "explanation": explanation,
+            "source_event_ids": ["evt-1", "evt-2"],
         },
         "legacy": {
             "source": "legacy-rule",
@@ -136,9 +137,22 @@ async def test_evidence_roundtrip_preserves_new_legacy_and_partial_payloads(
 
     exported = await client.get("/api/v1/ocsf/alerts?limit=1000", headers=admin_auth_headers)
     assert exported.status_code == 200, exported.text
-    exported_ids = {event["metadata"]["uid"] for event in exported.json()["events"]}
-    for alert in created.values():
-        assert f"aegis-alert-{alert.id}" in exported_ids
+    exported_by_uid = {
+        event["metadata"]["uid"]: event for event in exported.json()["events"]
+    }
+    for name, alert in created.items():
+        exported_event = exported_by_uid.get(f"aegis-alert-{alert.id}")
+        assert exported_event is not None, name
+        aegis = exported_event["unmapped"]["aegis"]
+        if name == "full":
+            assert aegis["explanation"] == payloads[name]["explanation"]
+            assert aegis["source_event_ids"] == ["evt-1", "evt-2"]
+        elif name == "partial":
+            assert aegis["explanation"] == payloads[name]["explanation"]
+            assert "source_event_ids" not in aegis
+        else:
+            assert "explanation" not in aegis
+            assert "source_event_ids" not in aegis
 
 
 async def test_malformed_stored_evidence_does_not_break_alert_read_paths(
@@ -202,6 +216,13 @@ async def test_malformed_stored_evidence_does_not_break_alert_read_paths(
 
     exported = await client.get("/api/v1/ocsf/alerts?limit=1000", headers=admin_auth_headers)
     assert exported.status_code == 200, exported.text
+    exported_by_uid = {
+        event["metadata"]["uid"]: event for event in exported.json()["events"]
+    }
+    for alert in (list_alert, string_alert, bad_explanation):
+        aegis = exported_by_uid[f"aegis-alert-{alert.id}"]["unmapped"]["aegis"]
+        assert "explanation" not in aegis
+        assert "source_event_ids" not in aegis
 
     resolved = await client.patch(
         f"/api/v1/telemetry/alerts/{list_alert.id}/resolve",
