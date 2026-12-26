@@ -14,6 +14,7 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.core.redis_utils import get_redis_url
 from app.database.models import Alert
+from app.services import alert_bus
 
 pytestmark = pytest.mark.asyncio
 
@@ -206,6 +207,7 @@ async def test_beacon_connection_http_persists_alert_with_source_payload(
     agent_id = test_agent.agent_id
     samples = max(2, settings.CORR_BEACON_MIN_SAMPLES)
     last_event_id = None
+    bus_queue = alert_bus.subscribe()
     try:
         for _ in range(samples):
             last_event_id = f"bcn-{uuid.uuid4().hex}"
@@ -227,6 +229,9 @@ async def test_beacon_connection_http_persists_alert_with_source_payload(
             assert response.status_code == 200, response.text
             assert response.json() == {"status": "ok"}
 
+        bus_events = []
+        while not bus_queue.empty():
+            bus_events.append(bus_queue.get_nowait())
         alerts = await _alerts(db_session, agent_id, "correlation_beacon")
         assert len(alerts) == 1
         alert = alerts[0]
@@ -251,5 +256,10 @@ async def test_beacon_connection_http_persists_alert_with_source_payload(
         assert evidence["correlation.window_seconds"] == settings.CORR_BEACON_WINDOW_S
         assert evidence["confidence"] == "medium"
         await _assert_explanation(alert)
+        published = next(e for e in bus_events if e.get("id") == alert.id)
+        assert published["event_type"] == "correlation_beacon"
+        assert published["mitre_technique_id"] == "T1071"
+        assert published["evidence"]["explanation"]["version"] == 1
     finally:
+        alert_bus.unsubscribe(bus_queue)
         await _cleanup_correlation_keys(app_redis, agent_id)

@@ -302,7 +302,15 @@ async def test_legacy_redis_consumer_static_alert_has_persisted_explanation(
         "process_path": "C:\\Temp\\mimikatz.exe",
         "command_line": "sekurlsa::logonpasswords",
     })
-    assert await consumer._process_raw(raw) is True
+    from app.services import alert_bus
+    bus_queue = alert_bus.subscribe()
+    try:
+        assert await consumer._process_raw(raw) is True
+        bus_events = []
+        while not bus_queue.empty():
+            bus_events.append(bus_queue.get_nowait())
+    finally:
+        alert_bus.unsubscribe(bus_queue)
 
     alerts = (await db_session.execute(
         select(Alert).where(
@@ -312,6 +320,8 @@ async def test_legacy_redis_consumer_static_alert_has_persisted_explanation(
     )).scalars().all()
     assert alerts
     alert = alerts[-1]
+    published = next(e for e in bus_events if e.get("id") == alert.id)
+    assert published["evidence"]["explanation"]["version"] == EXPLANATION_VERSION
     explanation = alert.evidence["explanation"]
     assert explanation["version"] == EXPLANATION_VERSION
     assert explanation["facts"]

@@ -191,6 +191,22 @@ async def test_lineage_reads_legacy_parent_marker_without_inventing_mitre():
 
 
 @pytest.mark.asyncio
+async def test_analyze_returns_created_correlation_alerts():
+    engine = CorrelationEngine()
+    engine.redis = FakeRedis()
+    db = FakeDB()
+    event = _event(
+        process_name="wscript.exe", parent_process_name="winword.exe",
+        pid=200, parent_pid=100,
+    )
+    created = await engine.analyze(event, db)
+    assert len(created) == 1
+    assert created[0] is db.alerts()[0]
+    assert created[0].event_type == "correlation_lineage"
+    assert created[0].evidence["explanation"]["version"] == 1
+
+
+@pytest.mark.asyncio
 async def test_beacon_alert_has_remote_facts_and_mitre():
     engine = CorrelationEngine()
     engine.redis = FakeRedis()

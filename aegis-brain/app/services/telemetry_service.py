@@ -142,17 +142,9 @@ async def _finalize_created_alerts(db: AsyncSession, created_alerts: List[Alert]
     except Exception:
         logger.exception("telegram notification failed")
     try:
-        from app.services.alert_bus import publish
+        from app.services.alert_bus import publish_alert
         for alert in created_alerts:
-            publish({
-                "id": alert.id,
-                "severity": alert.severity,
-                "event_type": alert.event_type,
-                "process_name": alert.process_name,
-                "description": alert.description,
-                "agent_id": str(alert.agent_id),
-                "timestamp": alert.timestamp.isoformat() if alert.timestamp else None,
-            })
+            publish_alert(alert)
     except Exception:
         logger.exception("alert bus publish failed")
 
@@ -665,12 +657,14 @@ async def process_telemetry(
                         key: value for key, value in ping_fields.items()
                         if value is not None
                     })
-                    await _ce.analyze(ping, db)
+                    created_alerts.extend(await _ce.analyze(ping, db) or [])
                 except Exception:
                     pass
         except Exception:
             pass
         await db.commit()
+        if created_alerts:
+            await _finalize_created_alerts(db, created_alerts)
         return
     if event_type == "PROCESS_CREATED":
         try:
@@ -807,7 +801,9 @@ async def process_telemetry(
                 corr_payload.get("timestamp") or datetime.now(timezone.utc)
             )
             corr_payload["event_type"] = event_type
-            await _ce.analyze(EventSchema(**corr_payload), db)
+            created_alerts.extend(
+                await _ce.analyze(EventSchema(**corr_payload), db) or []
+            )
         except Exception:
             logger.warning(
                 "Correlation engine failed for %s on agent %s", event_type, agent_id,
@@ -940,14 +936,16 @@ async def process_telemetry(
                     )
                 except Exception:
                     pass
-                db.add(Alert(
+                ueba_alert = Alert(
                     agent_id=agent_id,
                     severity=item.get("severity") or SEV_MEDIUM,
                     process_name=(item.get("process_name") or event_ev.process_name or "system")[:255],
                     event_type=f"ueba_{item.get('kind', 'signal')}"[:100],
                     description=str(item.get("description") or "UEBA signal")[:2000],
                     evidence=evidence_ueba,
-                ))
+                )
+                db.add(ueba_alert)
+                created_alerts.append(ueba_alert)
         except Exception:
             logger.warning("UEBA skipped for %s event on %s", raw_event_type, agent_id)
 
@@ -955,7 +953,7 @@ async def process_telemetry(
         try:
             from app.services.sentinelx import observe_flow
 
-            await observe_flow(db, agent_id, data)
+            created_alerts.extend(await observe_flow(db, agent_id, data) or [])
         except Exception:
             logger.exception("SentinelX flow evaluation failed for %s", agent_id)
         try:

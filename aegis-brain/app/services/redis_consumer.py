@@ -15,6 +15,7 @@ from app.services.ueba import ueba_engine
 from app.core.metrics import inc, observe_hist, set_gauge
 from app.core.severity import SEV_LOW
 from sqlalchemy import select
+from typing import List
 
 logger = get_logger(__name__)
 
@@ -94,27 +95,31 @@ class RedisConsumer:
             data = json.loads(raw_data) if isinstance(raw_data, str) else raw_data
             event = EventSchema.model_validate(data)
 
+            created_alerts = []
             async with AsyncSessionLocal() as db:
                 # 1. Update Agent Status
                 await self._update_agent(db, event)
 
                 # 2. Process by Type
                 if event.event_type == "PROCESS_CREATED":
-                    await self._process_security_event(db, event)
+                    created_alerts.extend(await self._process_security_event(db, event) or [])
 
                 elif event.event_type == "NETWORK_FLOW":
-                    await self._process_network_flow_event(db, event)
+                    created_alerts.extend(await self._process_network_flow_event(db, event) or [])
 
                 elif event.event_type in ("FILE_MODIFIED", "YARA_MATCH"):
                     await self._process_file_event(db, event)
 
                 elif event.event_type in ["METRICS_REPORT", "AGENT_HEARTBEAT"]:
-                    await self._process_telemetry(db, event)
+                    created_alerts.extend(await self._process_telemetry(db, event) or [])
 
                 # 3. Process Correlation (for all events)
-                await correlation_engine.analyze(event, db)
+                created_alerts.extend(await correlation_engine.analyze(event, db) or [])
 
                 await db.commit()
+                if created_alerts:
+                    from app.services.telemetry_service import _finalize_created_alerts
+                    await _finalize_created_alerts(db, created_alerts)
             observe_hist("aegis_detection_latency_seconds", _time.perf_counter() - _t0)
             depth = await self._client.llen("aegis:events")
             set_gauge("aegis_queue_depth", depth, 'stage="redis"')
@@ -135,6 +140,7 @@ class RedisConsumer:
         """Persist NETWORK_FLOW from Redis queue and run UEBA + SentinelX."""
         from app.database.models import FlowRecord
 
+        created: List[Alert] = []
         agent_id_uuid = self._get_agent_uuid(event.agent_id)
         ts = event.timestamp
         if ts is not None and ts.tzinfo is None:
@@ -180,28 +186,31 @@ class RedisConsumer:
                     )
                 except Exception:
                     pass
-                db.add(Alert(
+                alert = Alert(
                     agent_id=agent_id_uuid,
                     severity=item.get("severity") or "MEDIUM",
                     process_name=(item.get("process_name") or event.owner_process or "network-flow")[:255],
                     event_type=f"ueba_{item.get('kind', 'signal')}"[:100],
                     description=str(item.get("description") or "UEBA signal")[:2000],
                     evidence=evidence_ueba,
-                ))
+                )
+                db.add(alert)
+                created.append(alert)
         except Exception as exc:
             logger.warning(f"UEBA skipped for flow {event.event_id}: {type(exc).__name__}")
         try:
             from app.services.sentinelx import observe_flow
 
-            await observe_flow(db, agent_id_uuid, event.model_dump())
+            created.extend(await observe_flow(db, agent_id_uuid, event.model_dump()) or [])
         except Exception:
             logger.exception("SentinelX flow evaluation failed for %s", event.agent_id)
         try:
             from app.services.flow_detections import evaluate_flow
 
-            await evaluate_flow(db, agent_id_uuid, event.model_dump())
+            created.extend(await evaluate_flow(db, agent_id_uuid, event.model_dump()) or [])
         except Exception:
             logger.exception("Flow Sigma/correlation evaluation failed for %s", event.agent_id)
+        return created
 
     async def _process_file_event(self, db, event: EventSchema):
         """FILE_MODIFIED (FIM) e YARA_MATCH: delega al servizio condiviso.
@@ -227,6 +236,7 @@ class RedisConsumer:
 
     async def _process_security_event(self, db, event: EventSchema):
         agent_id_uuid = self._get_agent_uuid(event.agent_id)
+        created: List[Alert] = []
 
         analysis = await self._engine.analyze(event, db)
         if analysis.is_threat:
@@ -258,6 +268,7 @@ class RedisConsumer:
             )
             db.add(alert)
             await db.flush()
+            created.append(alert)
             logger.warning(f"THREAT DETECTED on {event.agent_id}: {analysis.description}")
 
             asyncio.ensure_future(self._enrich_alert_async(alert.id))
@@ -291,7 +302,7 @@ class RedisConsumer:
                     )
                 except Exception:
                     pass
-                db.add(Alert(
+                alert = Alert(
                     agent_id=agent_id_uuid,
                     severity=item.get("severity") or "MEDIUM",
                     pid=event.pid,
@@ -302,10 +313,13 @@ class RedisConsumer:
                     event_type=f"ueba_{item.get('kind', 'signal')}"[:100],
                     description=str(item.get("description") or "UEBA signal")[:2000],
                     evidence=evidence_ueba,
-                ))
+                )
+                db.add(alert)
+                created.append(alert)
             await db.flush()
         except Exception as exc:
             logger.warning(f"UEBA skipped for event {event.event_id}: {type(exc).__name__}")
+        return created
 
     async def _execute_auto_remediation(self, db, alert, analysis, event):
         from app.database.models import RemediationAction
@@ -403,6 +417,7 @@ class RedisConsumer:
 
     async def _process_telemetry(self, db, event: EventSchema):
         agent_id_uuid = self._get_agent_uuid(event.agent_id)
+        created: List[Alert] = []
 
         # Store Telemetry
         if event.cpu_usage is not None or event.ram_usage is not None:
@@ -460,6 +475,8 @@ class RedisConsumer:
                     evidence=evidence_anomaly,
                 )
                 db.add(alert)
+                created.append(alert)
+        return created
 
     async def _enrich_alert_async(self, alert_id: int):
         try:

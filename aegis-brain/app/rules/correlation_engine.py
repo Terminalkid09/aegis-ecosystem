@@ -2,6 +2,7 @@ from app.core.severity import SEV_HIGH, SEV_CRITICAL
 import json
 import uuid
 from datetime import datetime, timezone
+from typing import List
 import redis.asyncio as redis
 from app.api.schemas.common import EventSchema
 from app.database.models import Alert
@@ -19,17 +20,20 @@ class CorrelationEngine:
     def __init__(self):
         self.redis = redis.from_url(get_redis_url(), decode_responses=True)
 
-    async def analyze(self, event: EventSchema, db: AsyncSession):
+    async def analyze(self, event: EventSchema, db: AsyncSession) -> List[Alert]:
         # Fail-open: se Redis è giù, la correlazione salta ma l'evento
         # è già stato processato dalle regole statiche (niente 500 a cascata).
+        created: List[Alert] = []
         try:
-            await self._brute_force_detection(event, db)
-            await self._process_lineage_alert(event, db)
-            await self._beacon_detection(event, db)
+            created.extend(await self._brute_force_detection(event, db))
+            created.extend(await self._process_lineage_alert(event, db))
+            created.extend(await self._beacon_detection(event, db))
         except Exception as e:
             logger.warning(f"Correlation engine skipped (redis down?): {e}")
+        return created
 
-    async def _brute_force_detection(self, event: EventSchema, db: AsyncSession):
+    async def _brute_force_detection(self, event: EventSchema, db: AsyncSession) -> List[Alert]:
+        created: List[Alert] = []
         # Audit: il messaggio di autenticazione NON e' mai stato in file_hash
         # (hash = identita' file, max 64 char). Arriva in command_line sia dal
         # consumer Redis sia dal report HTTP SYSLOG_NETWORK/sshd. Si chiave per
@@ -47,7 +51,7 @@ class CorrelationEngine:
                     await self.redis.expire(key, window)
 
                 if count >= threshold:
-                    await self._generate_alert(
+                    alert = await self._generate_alert(
                         db,
                         agent_id=event.agent_id,
                         severity=SEV_CRITICAL,
@@ -66,18 +70,22 @@ class CorrelationEngine:
                         mitre_technique_id="T1110",
                         mitre_technique_name="Brute Force",
                     )
+                    if alert is not None:
+                        created.append(alert)
                     await self.redis.delete(key)
+        return created
 
-    async def _process_lineage_alert(self, event: EventSchema, db: AsyncSession):
+    async def _process_lineage_alert(self, event: EventSchema, db: AsyncSession) -> List[Alert]:
         """
         Track parent-child process relationships over time.
         If parent was previously flagged as suspicious, escalate child.
         Uses Redis to store recent suspicious parent PIDs.
         """
+        created: List[Alert] = []
         if event.event_type != "PROCESS_CREATED":
-            return
+            return created
         if not event.parent_process_name:
-            return
+            return created
 
         # Check if parent was recently flagged as malicious
         parent_key = f"corr:mal-parent:{event.agent_id}:{event.parent_pid or 'unknown'}"
@@ -91,7 +99,7 @@ class CorrelationEngine:
             except (TypeError, ValueError):
                 # Valore legacy "1": il padre era segnalato, senza metadati MITRE.
                 parent_context = {}
-            await self._generate_alert(
+            alert = await self._generate_alert(
                 db,
                 agent_id=event.agent_id,
                 severity=SEV_HIGH,
@@ -111,6 +119,8 @@ class CorrelationEngine:
                 mitre_technique_id=parent_context.get("technique_id"),
                 mitre_technique_name=parent_context.get("technique_name"),
             )
+            if alert is not None:
+                created.append(alert)
 
         # Check for suspicious parent-child combinations (stem matching,
         # non substring: "mywordviewer" non deve matchare "word").
@@ -142,7 +152,7 @@ class CorrelationEngine:
             # altrimenti ogni evento del figlio rifà l'alert (FP storm).
             cool = f"corr:lineage-sent:{event.agent_id}:{parent}:{child}"
             if await self.redis.get(cool):
-                return
+                return created
             await set_with_expiry(self.redis, cool, "1", settings.CORR_LINEAGE_COOLDOWN_S)
             # Stessa severità e stesso mapping MITRE della coppia canonica in
             # rule_definitions.SUSPICIOUS_PARENT_CHILD (non un CRITICAL fisso).
@@ -151,7 +161,7 @@ class CorrelationEngine:
             tactic_name = matched_rule[5] if len(matched_rule) > 5 else None
             technique_name = matched_rule[6] if len(matched_rule) > 6 else None
             technique_id = matched_rule[7] if len(matched_rule) > 7 else None
-            await self._generate_alert(
+            alert = await self._generate_alert(
                 db,
                 agent_id=event.agent_id,
                 severity=pair_severity,
@@ -170,6 +180,8 @@ class CorrelationEngine:
                 mitre_technique_id=technique_id,
                 mitre_technique_name=technique_name,
             )
+            if alert is not None:
+                created.append(alert)
             # Mark parent as malicious for future child tracking, keeping the
             # technique metadata for later child alerts.
             parent_key = f"corr:mal-parent:{event.agent_id}:{event.parent_pid or 'unknown'}"
@@ -184,15 +196,17 @@ class CorrelationEngine:
                 self.redis, parent_key, json.dumps(parent_meta),
                 settings.CORR_LINEAGE_PARENT_TTL_S,
             )
+        return created
 
-    async def _beacon_detection(self, event: EventSchema, db: AsyncSession):
+    async def _beacon_detection(self, event: EventSchema, db: AsyncSession) -> List[Alert]:
         """
         Detect C2 beaconing by tracking processes that connect to the same
         remote IP at regular time intervals.
         Uses Redis sorted set to track connection timestamps per (agent, pid, remote_ip).
         """
+        created: List[Alert] = []
         if not event.network_connections:
-            return
+            return created
 
         now = datetime.now(timezone.utc).timestamp()
 
@@ -234,7 +248,7 @@ class CorrelationEngine:
                             ports_used = list(set([json.loads(e).get("port", "") for e in entries]))
                             port_str = ",".join(ports_used[:5])
 
-                            await self._generate_alert(
+                            alert = await self._generate_alert(
                                 db,
                                 agent_id=event.agent_id,
                                 severity=SEV_HIGH,
@@ -258,10 +272,13 @@ class CorrelationEngine:
                                 mitre_technique_id="T1071",
                                 mitre_technique_name="Application Layer Protocol",
                             )
+                            if alert is not None:
+                                created.append(alert)
                             # Reset counter to avoid duplicate alerts
                             await self.redis.delete(beacon_key)
             except Exception as e:
                 logger.warning(f"Beacon detection error: {e}")
+        return created
 
     async def _generate_alert(self, db: AsyncSession, agent_id: str, severity: str,
                                process_name: str, event_type: str, description: str,
@@ -270,7 +287,7 @@ class CorrelationEngine:
                                mitre_tactic_id: str | None = None,
                                mitre_tactic_name: str | None = None,
                                mitre_technique_id: str | None = None,
-                               mitre_technique_name: str | None = None):
+                               mitre_technique_name: str | None = None) -> Alert | None:
         try:
             agent_id_uuid = uuid.UUID(agent_id)
         except ValueError:
@@ -334,5 +351,6 @@ class CorrelationEngine:
         db.add(alert)
         await db.flush()
         logger.warning(f"CORRELATION ALERT: {description}")
+        return alert
 
 correlation_engine = CorrelationEngine()
