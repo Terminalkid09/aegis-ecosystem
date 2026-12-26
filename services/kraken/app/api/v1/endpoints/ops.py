@@ -178,6 +178,17 @@ async def runtime_vm_preflight(_user=Depends(require_permission("ops:read"))):
     return run_vm_preflight()
 
 
+@router.get("/backup-status")
+async def backup_status(_user=Depends(require_permission("ops:read"))):
+    """Read-only backup freshness, RPO age and failure/checksum validation."""
+    from scripts.backup_status import evaluate_backup_status
+
+    return evaluate_backup_status(
+        settings.BACKUP_STATUS_FILE,
+        rpo_target_seconds=settings.BACKUP_RPO_SECONDS,
+    )
+
+
 @router.get("/analysis-capabilities")
 async def analysis_capabilities(_user=Depends(require_permission("ops:read"))):
     """Scan engines available on this deployment (drives the analysis UI)."""

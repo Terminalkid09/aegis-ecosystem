@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     FILE_ANALYSIS_MAX_TOTAL_BYTES: int = 5 * 1024 * 1024 * 1024
     FILE_ANALYSIS_UPLOAD_STALE_HOURS: int = 24
     REPORT_RETENTION_DAYS: int = 90
+    # Backup observability (K6): status file written by scripts/backup.sh.
+    # The API container needs read access to the file (for example a read-only
+    # mount of the backup volume); a missing file is reported as never_run.
+    BACKUP_STATUS_FILE: str = "/backups/kraken_backup_status.json"
+    BACKUP_RPO_SECONDS: int = 86400
 
     # Paths — configurabili
     DATA_DIR: str = "/app/data"

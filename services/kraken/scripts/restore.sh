@@ -135,14 +135,13 @@ cleanup() {
 }
 trap cleanup EXIT
 TMP_SQL="$TMP_DIR/backup.sql.gz"
-"${GPG_DECRYPT[@]}" --output "$TMP_SQL" "$BACKUP_FILE"
+STAGE_FILES="$TMP_DIR/files-stage"
+S3_IMPORT_DIR="$TMP_DIR/s3-import"
+S3_STAGED=0
+mkdir -p "$STAGE_FILES"
 
-echo "Dropping existing schema..."
-run_psql -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
-
-echo "Restoring database..."
-gunzip -c "$TMP_SQL" | run_psql
-
+# Decrypt and stage every file/S3 archive before changing the database. A
+# corrupt or truncated archive therefore fails without touching DB or app dirs.
 for archive in "${FILE_ARCHIVES[@]}"; do
     name=$(basename "$archive")
     TMP_TAR="$TMP_DIR/$name"
@@ -150,7 +149,7 @@ for archive in "${FILE_ARCHIVES[@]}"; do
     "${GPG_DECRYPT[@]}" --output "$TMP_TAR" "$archive"
     case "$name" in
         kraken_s3_*.tar.gz.gpg)
-            echo "Restoring S3 objects from $name..."
+            echo "Validating S3 objects from $name..."
             if [ "$OBJECT_STORE_BACKEND" != "s3" ]; then
                 echo "Error: S3 backup supplied but OBJECT_STORE_BACKEND is '$OBJECT_STORE_BACKEND' (expected s3)." >&2
                 exit 1
@@ -163,17 +162,35 @@ for archive in "${FILE_ARCHIVES[@]}"; do
                 echo "Error: object_store_backup.py is missing next to restore.sh" >&2
                 exit 1
             fi
-            S3_IMPORT_DIR="$TMP_DIR/s3-import"
             mkdir -p "$S3_IMPORT_DIR"
             tar xzf "$TMP_TAR" -C "$(to_tar_path "$S3_IMPORT_DIR")"
-            "$PYTHON_BIN" "$SCRIPT_DIR/object_store_backup.py" import --input "$S3_IMPORT_DIR"
+            "$PYTHON_BIN" "$SCRIPT_DIR/object_store_backup.py" validate --input "$S3_IMPORT_DIR"
+            S3_STAGED=1
             ;;
         *)
-            echo "Restoring files from $name into $RESTORE_APP_DIR..."
-            mkdir -p "$RESTORE_APP_DIR"
-            tar xzf "$TMP_TAR" -C "$(to_tar_path "$RESTORE_APP_DIR")"
+            echo "Staging files from $name..."
+            tar xzf "$TMP_TAR" -C "$(to_tar_path "$STAGE_FILES")"
             ;;
     esac
 done
+
+"${GPG_DECRYPT[@]}" --output "$TMP_SQL" "$BACKUP_FILE"
+
+echo "Restoring database in a single transaction..."
+if ! { printf 'DROP SCHEMA public CASCADE;\nCREATE SCHEMA public;\n'; gunzip -c "$TMP_SQL"; } | run_psql --single-transaction; then
+    echo "Error: database restore failed; the transaction was rolled back and existing data was kept." >&2
+    exit 1
+fi
+
+if [ -n "$(ls -A "$STAGE_FILES" 2>/dev/null)" ]; then
+    echo "Restoring staged files into $RESTORE_APP_DIR..."
+    mkdir -p "$RESTORE_APP_DIR"
+    cp -R "$STAGE_FILES"/. "$RESTORE_APP_DIR"/
+fi
+
+if [ "$S3_STAGED" = "1" ]; then
+    echo "Restoring S3 objects..."
+    "$PYTHON_BIN" "$SCRIPT_DIR/object_store_backup.py" import --input "$S3_IMPORT_DIR"
+fi
 
 echo "=== Restore complete ==="

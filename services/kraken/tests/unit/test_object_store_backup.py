@@ -244,6 +244,39 @@ def test_key_within_prefix_rules():
     assert not osb.key_within_prefix("", prefix)
 
 
+def test_validate_command_checks_manifest_without_creating_a_client(tmp_path, capsys):
+    fake = FakeS3(_fixture_objects())
+    out = tmp_path / "s3-export"
+    assert osb.main(["export", "--output", str(out)], env=_env(),
+                    client_factory=lambda cfg: fake) == 0
+    fake.uploaded.clear()
+    capsys.readouterr()
+
+    def forbidden_factory(config):
+        raise AssertionError("validate must not create an S3 client")
+
+    code = osb.main(["validate", "--input", str(out)], env=_env(),
+                    client_factory=forbidden_factory)
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    summary = json.loads(captured.out)
+    assert summary["action"] == "validate"
+    assert summary["valid"] is True
+    assert summary["objects"] == 3
+    assert summary["bucket"] == "kraken-samples"
+    assert fake.uploaded == []
+    assert SECRET not in captured.out and SECRET not in captured.err
+
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    target = out / manifest["objects"][0]["file"]
+    target.write_bytes(b"tampered")
+    assert osb.main(["validate", "--input", str(out)], env=_env(),
+                    client_factory=forbidden_factory) == 1
+    tampered = capsys.readouterr()
+    assert SECRET not in tampered.out and SECRET not in tampered.err
+    assert fake.uploaded == []
+
+
 def test_unexpected_client_error_does_not_print_credentials(capsys):
     def failing_factory(config):
         raise RuntimeError(f"client failed with {SECRET} and {config['access_key']}")

@@ -235,8 +235,7 @@ def _read_manifest(root: Path) -> Dict[str, Any]:
     return manifest
 
 
-def import_objects(client, bucket: str, prefix: str, source: str | Path) -> Dict[str, Any]:
-    root = Path(source)
+def _validate_import(root: Path, bucket: str, prefix: str) -> tuple[Dict[str, Any], list[Dict[str, Any]]]:
     manifest = _read_manifest(root)
     if manifest.get("format") != FORMAT or manifest.get("backend") != "s3":
         raise BackupError("unsupported backup manifest format")
@@ -290,6 +289,27 @@ def import_objects(client, bucket: str, prefix: str, source: str | Path) -> Dict
         seen_files.add(file_name)
         validated.append({"key": key, "path": path, "size": size})
 
+    return manifest, validated
+
+
+def validate_import(bucket: str, prefix: str, source: str | Path) -> Dict[str, Any]:
+    """Validate manifest and every object file without contacting S3."""
+    root = Path(source)
+    manifest, validated = _validate_import(root, bucket, prefix)
+    return {
+        "action": "validate",
+        "valid": True,
+        "objects": len(validated),
+        "bytes": sum(int(item["size"]) for item in validated),
+        "bucket": bucket,
+        "prefix": prefix,
+        "format": manifest.get("format"),
+    }
+
+
+def import_objects(client, bucket: str, prefix: str, source: str | Path) -> Dict[str, Any]:
+    root = Path(source)
+    _manifest, validated = _validate_import(root, bucket, prefix)
     restored_bytes = 0
     for item in validated:
         key = item["key"]
@@ -322,17 +342,22 @@ def main(argv: Optional[Iterable[str]] = None,
     export_cmd.add_argument("--output", required=True)
     import_cmd = sub.add_parser("import", help="upload verified backup objects back to S3")
     import_cmd.add_argument("--input", required=True)
+    validate_cmd = sub.add_parser("validate", help="validate a backup directory without uploading")
+    validate_cmd.add_argument("--input", required=True)
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     current_env = dict(os.environ if env is None else env)
     try:
         config = _s3_env(current_env)
-        factory = client_factory or make_client
-        client = factory(config)
-        if args.command == "export":
-            summary = export_objects(client, config["bucket"], config["prefix"], args.output)
+        if args.command == "validate":
+            summary = validate_import(config["bucket"], config["prefix"], args.input)
         else:
-            summary = import_objects(client, config["bucket"], config["prefix"], args.input)
+            factory = client_factory or make_client
+            client = factory(config)
+            if args.command == "export":
+                summary = export_objects(client, config["bucket"], config["prefix"], args.output)
+            else:
+                summary = import_objects(client, config["bucket"], config["prefix"], args.input)
     except BackupError as exc:
         print(f"object-store-backup: error: {exc}", file=sys.stderr)
         return 1
