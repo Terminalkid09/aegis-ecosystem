@@ -25,8 +25,8 @@ func TestParseETWNetworkDataLineMapsTupleDirectionAndPID(t *testing.T) {
 			"tcp", DirOutbound, "192.168.1.10", "93.184.216.34", 4321,
 		},
 		{
-			"tcp4 recv inbound",
-			`{"event_type":"NETWORK_DATA","etw_id":11,"pid":4321,"saddr":"93.184.216.34","sport":443,"daddr":"192.168.1.10","dport":50000,"size":1400}`,
+			"tcp4 recv inbound live local->remote order",
+			`{"event_type":"NETWORK_DATA","etw_id":11,"pid":4321,"saddr":"192.168.1.10","sport":50000,"daddr":"93.184.216.34","dport":443,"size":1400}`,
 			"tcp", DirInbound, "93.184.216.34", "192.168.1.10", 4321,
 		},
 		{
@@ -35,8 +35,8 @@ func TestParseETWNetworkDataLineMapsTupleDirectionAndPID(t *testing.T) {
 			"tcp", DirOutbound, "2001:db8::10", "2001:db8::20", 100,
 		},
 		{
-			"tcp6 recv inbound",
-			`{"event_type":"NETWORK_DATA","etw_id":27,"pid":100,"saddr":"2001:db8::20","sport":443,"daddr":"2001:db8::10","dport":51000,"size":1200}`,
+			"tcp6 recv inbound live local->remote order",
+			`{"event_type":"NETWORK_DATA","etw_id":27,"pid":100,"saddr":"2001:db8::10","sport":51000,"daddr":"2001:db8::20","dport":443,"size":1200}`,
 			"tcp", DirInbound, "2001:db8::20", "2001:db8::10", 100,
 		},
 		{
@@ -82,6 +82,25 @@ func TestParseETWNetworkDataLineMapsTupleDirectionAndPID(t *testing.T) {
 				t.Fatalf("ETW mapping invented counters from size: %+v", rec)
 			}
 		})
+	}
+}
+
+func TestParseETWNetworkDataLineTCPRecvSwapsLiveSocketOrder(t *testing.T) {
+	// Live Windows Kernel-Network TCP DataReceived IDs 11/27 carry local
+	// receiver as saddr/sport and remote sender as daddr/dport. Mapping must
+	// swap both addresses and ports to sender->receiver order.
+	tcp4, ok := ParseETWNetworkDataLine(`{"event_type":"NETWORK_DATA","etw_id":11,"pid":4321,"saddr":"192.168.1.10","sport":50000,"daddr":"93.184.216.34","dport":443,"size":1400}`)
+	if !ok || tcp4.SrcIP != "93.184.216.34" || tcp4.SrcPort != 443 || tcp4.DstIP != "192.168.1.10" || tcp4.DstPort != 50000 || tcp4.Direction != DirInbound {
+		t.Fatalf("tcp4 recv mapping = %+v ok=%v, want remote 93.184.216.34:443 -> local 192.168.1.10:50000 inbound", tcp4, ok)
+	}
+	tcp6, ok := ParseETWNetworkDataLine(`{"event_type":"NETWORK_DATA","etw_id":27,"pid":100,"saddr":"2001:db8::10","sport":51000,"daddr":"2001:db8::20","dport":443,"size":1200}`)
+	if !ok || tcp6.SrcIP != "2001:db8::20" || tcp6.SrcPort != 443 || tcp6.DstIP != "2001:db8::10" || tcp6.DstPort != 51000 || tcp6.Direction != DirInbound {
+		t.Fatalf("tcp6 recv mapping = %+v ok=%v, want remote 2001:db8::20:443 -> local 2001:db8::10:51000 inbound", tcp6, ok)
+	}
+	// UDP receive IDs 43/59 already carry remote sender -> local receiver.
+	udp4, ok := ParseETWNetworkDataLine(`{"event_type":"NETWORK_DATA","etw_id":43,"pid":200,"saddr":"10.0.0.10","sport":53,"daddr":"10.0.0.5","dport":5353,"size":120}`)
+	if !ok || udp4.SrcIP != "10.0.0.10" || udp4.SrcPort != 53 || udp4.DstIP != "10.0.0.5" || udp4.DstPort != 5353 || udp4.Direction != DirInbound {
+		t.Fatalf("udp4 recv mapping = %+v ok=%v, want remote 10.0.0.10:53 -> local 10.0.0.5:5353 inbound", udp4, ok)
 	}
 }
 

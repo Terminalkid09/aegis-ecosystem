@@ -11,11 +11,21 @@ import (
 )
 
 // Microsoft-Windows-Kernel-Network data event IDs. The schema below was
-// read from the provider manifest with TDH on Windows: every data event
-// carries PID (uint32), size (uint32), saddr/daddr (uint32 for IPv4,
-// 16-byte binary for IPv6), sport/dport (uint16), seqnum (uint32) and
-// connid (uint32). IPv4 send/receive and IPv4 UDP use events 10/11 and
-// 42/43; IPv6 uses 26/27 and 58/59.
+// read from the provider manifest with TDH and verified live on Windows 11
+// build 26300 with an elevated probe: every data event carries PID
+// (uint32), size (uint32), saddr/daddr (uint32 for IPv4, 16-byte binary
+// for IPv6), sport/dport (uint16), seqnum (uint32) and connid (uint32).
+// Kernel-Network IPv4 events need keyword 0x10 and IPv6 events need
+// keyword 0x20 (0x30 enables both). IPv4 TCP send/receive use events
+// 10/11, IPv4 UDP 42/43; IPv6 TCP 26/27, IPv6 UDP 58/59.
+//
+// Live tuple order differs by event: TCP send (10/26) reports local sender
+// as saddr/sport and remote peer as daddr/dport; TCP receive (11/27)
+// reports local receiver as saddr/sport and remote sender as daddr/dport
+// (socket-local order), so the mapper swaps those two events into canonical
+// sender->receiver order. UDP send/receive (42/43/58/59) already report
+// sender->receiver order (remote->local for receive). Mapped records keep
+// the flow contract: inbound means remote source to local destination.
 //
 // This is a pure parser and mapping for the proposed extended helper
 // JSONL stream. It is not started by the agent: the live ETW session
@@ -90,12 +100,12 @@ func MapETWNetworkData(ev ETWNetworkData) (Record, bool) {
 		return Record{}, false
 	}
 	var proto, direction string
-	var wantV6 bool
+	var wantV6, swapTCPRecv bool
 	switch ev.ETWID {
 	case etwTCPv4Send:
 		proto, direction, wantV6 = "tcp", DirOutbound, false
 	case etwTCPv4Recv:
-		proto, direction, wantV6 = "tcp", DirInbound, false
+		proto, direction, wantV6, swapTCPRecv = "tcp", DirInbound, false, true
 	case etwUDPv4Send:
 		proto, direction, wantV6 = "udp", DirOutbound, false
 	case etwUDPv4Recv:
@@ -103,7 +113,7 @@ func MapETWNetworkData(ev ETWNetworkData) (Record, bool) {
 	case etwTCPv6Send:
 		proto, direction, wantV6 = "tcp", DirOutbound, true
 	case etwTCPv6Recv:
-		proto, direction, wantV6 = "tcp", DirInbound, true
+		proto, direction, wantV6, swapTCPRecv = "tcp", DirInbound, true, true
 	case etwUDPv6Send:
 		proto, direction, wantV6 = "udp", DirOutbound, true
 	case etwUDPv6Recv:
@@ -122,14 +132,23 @@ func MapETWNetworkData(ev ETWNetworkData) (Record, bool) {
 	if !ok {
 		return Record{}, false
 	}
+	srcPort, dstPort := ev.SrcPort, ev.DstPort
+	if swapTCPRecv {
+		// Live Kernel-Network TCP DataReceived uses local receiver as
+		// saddr/sport and remote sender as daddr/dport. Swap to canonical
+		// sender->receiver order so inbound records keep remote source and
+		// local destination.
+		srcIP, dstIP = dstIP, srcIP
+		srcPort, dstPort = dstPort, srcPort
+	}
 	if isLoopbackIP(srcIP) && isLoopbackIP(dstIP) {
 		direction = DirUnknown
 	}
 	rec := Record{
 		SrcIP:     srcIP,
-		SrcPort:   ev.SrcPort,
+		SrcPort:   srcPort,
 		DstIP:     dstIP,
-		DstPort:   ev.DstPort,
+		DstPort:   dstPort,
 		Proto:     proto,
 		Direction: direction,
 		OwnerPID:  ev.PID,

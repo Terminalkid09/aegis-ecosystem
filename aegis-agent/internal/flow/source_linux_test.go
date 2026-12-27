@@ -627,16 +627,20 @@ func TestLinuxSourceStopReleasesWorkers(t *testing.T) {
 				cancel()
 				t.Skipf("AF_PACKET unavailable: %v", err)
 			}
+			startWait := time.Now()
 			if _, ok := waitMarker(marker, baseline, true, time.Second); !ok {
 				cancel()
 				t.Fatalf("cycle %d: AF_PACKET worker did not start", cycle)
 			}
+			startElapsed := time.Since(startWait)
 			startCancel := time.Now()
 			cancel()
 			if count, ok := waitMarker(marker, baseline, false, 2*time.Second); !ok {
 				t.Fatalf("cycle %d: AF_PACKET workers still running after cancel (count=%d)", cycle, count)
 			}
-			if elapsed := time.Since(startCancel); elapsed > 1500*time.Millisecond {
+			elapsed := time.Since(startCancel)
+			t.Logf("TIMING af_packet cycle=%d start_wait=%v stop=%v threshold=1500ms", cycle, startElapsed, elapsed)
+			if elapsed > 1500*time.Millisecond {
 				t.Fatalf("cycle %d: AF_PACKET stop took %v with a bounded recv timeout", cycle, elapsed)
 			}
 		}
@@ -660,16 +664,20 @@ func TestLinuxSourceStopReleasesWorkers(t *testing.T) {
 			cancel()
 			t.Skipf("conntrack unavailable: %v", err)
 		}
+		startWait := time.Now()
 		if _, ok := waitMarker(marker, baseline, true, time.Second); !ok {
 			cancel()
 			t.Fatal("conntrack workers did not start")
 		}
+		startElapsed := time.Since(startWait)
 		startCancel := time.Now()
 		cancel()
 		if count, ok := waitMarker(marker, baseline, false, 2*time.Second); !ok {
 			t.Fatalf("conntrack workers still running after cancel (count=%d)", count)
 		}
-		if elapsed := time.Since(startCancel); elapsed > 1500*time.Millisecond {
+		elapsed := time.Since(startCancel)
+		t.Logf("TIMING conntrack start_wait=%v stop=%v threshold=1500ms", startElapsed, elapsed)
+		if elapsed > 1500*time.Millisecond {
 			t.Fatalf("conntrack stop took %v with a bounded recv timeout", elapsed)
 		}
 		if fdBefore >= 0 {

@@ -1,0 +1,527 @@
+//go:build linux
+
+package flow
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// TestLinuxFlowLoadProbe is the reproducible isolated load probe for the
+// conntrack source. It stays skipped in normal runs and runs only inside a
+// disposable privileged container with an isolated network namespace
+// (AEGIS_FLOW_LOAD_PROBE=1, root, active hooks, nf_conntrack_acct=1).
+//
+// The traffic generator runs in a separate child process so /proc/self/stat
+// measures only the flow listener/table, not the client/server sockets. The
+// workload is short loopback TCP connections closed with RST (SO_LINGER=0)
+// to avoid TIME_WAIT/ephemeral-port exhaustion across tens of thousands of
+// flows. Each phase reports offered/completed throughput, listener CPU and
+// RSS, sampled/evicted/dropped counters, and dial-to-echo latency. Limits and
+// the measured numbers are recorded in docs/benchmarks/5.0/network-flow-quality.md.
+const (
+	loadProbeEnv      = "AEGIS_FLOW_LOAD_PROBE"
+	loadHelperEnv     = "AEGIS_FLOW_LOAD_HELPER"
+	loadHelperRateEnv = "AEGIS_FLOW_LOAD_RATE"
+	loadHelperDurEnv  = "AEGIS_FLOW_LOAD_DURATION_MS"
+	loadHelperWorkers = 16
+	loadPayloadLen    = 64
+	loadQueueCap      = 8192
+	loadWaitIdle      = 10 * time.Second
+)
+
+type loadLatency struct {
+	N   int     `json:"n"`
+	Min float64 `json:"min_ms"`
+	Avg float64 `json:"avg_ms"`
+	P50 float64 `json:"p50_ms"`
+	P95 float64 `json:"p95_ms"`
+	P99 float64 `json:"p99_ms"`
+	Max float64 `json:"max_ms"`
+}
+
+type loadHelperResult struct {
+	Mode           string      `json:"mode"`
+	RateTarget     int         `json:"rate_target"`
+	RequestedMs    int64       `json:"requested_duration_ms"`
+	Completed      int64       `json:"completed"`
+	Errors         int64       `json:"errors"`
+	PayloadBytes   int64       `json:"payload_bytes"`
+	StartUnixNano  int64       `json:"start_unix_nano"`
+	EndUnixNano    int64       `json:"end_unix_nano"`
+	WallMs         float64     `json:"wall_ms"`
+	CPUMs          float64     `json:"cpu_ms"`
+	RSSBytes       int64       `json:"rss_bytes"`
+	HWMBytes       int64       `json:"hwm_bytes"`
+	Latency        loadLatency `json:"latency"`
+	SetupError     string      `json:"setup_error,omitempty"`
+	FirstErrorText string      `json:"first_error,omitempty"`
+}
+
+type selfSnapshot struct {
+	at       time.Time
+	cpuUS    int64
+	rssBytes int64
+	hwmBytes int64
+}
+
+func takeSelfSnapshot() selfSnapshot {
+	ticks := int64(0)
+	if data, err := os.ReadFile("/proc/self/stat"); err == nil {
+		s := string(data)
+		if i := strings.LastIndex(s, ")"); i >= 0 {
+			fields := strings.Fields(s[i+1:])
+			if len(fields) > 12 {
+				u, err1 := strconv.ParseInt(fields[11], 10, 64)
+				st, err2 := strconv.ParseInt(fields[12], 10, 64)
+				if err1 == nil && err2 == nil {
+					ticks = u + st
+				}
+			}
+		}
+	}
+	rssKB, _ := readCostField("/proc/self/status", "VmRSS:")
+	hwmKB, _ := readCostField("/proc/self/status", "VmHWM:")
+	return selfSnapshot{at: time.Now(), cpuUS: ticks * 10000, rssBytes: rssKB * 1024, hwmBytes: hwmKB * 1024}
+}
+
+func (s selfSnapshot) deltaMS(prev selfSnapshot) float64 {
+	return float64(s.cpuUS-prev.cpuUS) / 1000
+}
+
+func summarizeLoadLatency(in []time.Duration) loadLatency {
+	if len(in) == 0 {
+		return loadLatency{}
+	}
+	ds := append([]time.Duration(nil), in...)
+	sort.Slice(ds, func(i, j int) bool { return ds[i] < ds[j] })
+	var total time.Duration
+	for _, d := range ds {
+		total += d
+	}
+	pct := func(p int) time.Duration {
+		idx := (len(ds)*p+99)/100 - 1
+		if idx < 0 {
+			idx = 0
+		}
+		if idx >= len(ds) {
+			idx = len(ds) - 1
+		}
+		return ds[idx]
+	}
+	ms := func(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
+	return loadLatency{
+		N:   len(ds),
+		Min: ms(ds[0]),
+		Avg: ms(total / time.Duration(len(ds))),
+		P50: ms(pct(50)),
+		P95: ms(pct(95)),
+		P99: ms(pct(99)),
+		Max: ms(ds[len(ds)-1]),
+	}
+}
+
+// TestLinuxFlowLoadGeneratorHelper is not a test: it is the child-process
+// traffic generator started by TestLinuxFlowLoadProbe. It skips unless
+// invoked with AEGIS_FLOW_LOAD_HELPER=1 by the parent.
+func TestLinuxFlowLoadGeneratorHelper(t *testing.T) {
+	if os.Getenv(loadHelperEnv) != "1" {
+		t.Skip("helper process only")
+	}
+	rate, _ := strconv.Atoi(os.Getenv(loadHelperRateEnv))
+	durMS, _ := strconv.Atoi(os.Getenv(loadHelperDurEnv))
+	if durMS <= 0 {
+		durMS = 1000
+	}
+	result := runLoadGenerator(rate, time.Duration(durMS)*time.Millisecond)
+	raw, err := json.Marshal(result)
+	if err != nil {
+		t.Fatalf("marshal helper result: %v", err)
+	}
+	fmt.Printf("LOAD_HELPER %s\n", raw)
+}
+
+func runLoadGenerator(rate int, duration time.Duration) loadHelperResult {
+	res := loadHelperResult{Mode: "paced", RateTarget: rate, RequestedMs: duration.Milliseconds()}
+	if rate == 0 {
+		res.Mode = "unthrottled"
+	}
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		res.SetupError = err.Error()
+		return res
+	}
+	defer ln.Close()
+	addr := ln.Addr().String()
+	var serverWG sync.WaitGroup
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			serverWG.Add(1)
+			go func(c net.Conn) {
+				defer serverWG.Done()
+				defer c.Close()
+				_ = c.SetDeadline(time.Now().Add(2 * time.Second))
+				buf := make([]byte, loadPayloadLen)
+				if _, err := io.ReadFull(c, buf); err != nil {
+					return
+				}
+				if _, err := c.Write(buf); err != nil {
+					return
+				}
+				// Wait for the client's RST close so the server side does
+				// not send a FIN with unread client data still pending.
+				_, _ = io.Copy(io.Discard, c)
+			}(conn)
+		}
+	}()
+	defer func() {
+		_ = ln.Close()
+		serverWG.Wait()
+	}()
+
+	payload := bytes.Repeat([]byte("l"), loadPayloadLen)
+	jobs := make(chan struct{}, 256)
+	type workerResult struct {
+		completed int64
+		errors    int64
+		bytes     int64
+		latency   []time.Duration
+		firstErr  string
+	}
+	results := make(chan workerResult, loadHelperWorkers)
+	var wg sync.WaitGroup
+	for i := 0; i < loadHelperWorkers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var out workerResult
+			buf := make([]byte, loadPayloadLen)
+			for range jobs {
+				start := time.Now()
+				conn, err := net.DialTimeout("tcp4", addr, 2*time.Second)
+				if err != nil {
+					out.errors++
+					if out.firstErr == "" {
+						out.firstErr = err.Error()
+					}
+					continue
+				}
+				if tcp, ok := conn.(*net.TCPConn); ok {
+					_ = tcp.SetLinger(0)
+				}
+				_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+				if _, err := conn.Write(payload); err == nil {
+					if _, err = io.ReadFull(conn, buf); err == nil {
+						out.completed++
+						out.bytes += int64(loadPayloadLen * 2)
+						out.latency = append(out.latency, time.Since(start))
+					} else {
+						out.errors++
+						if out.firstErr == "" {
+							out.firstErr = err.Error()
+						}
+					}
+				} else {
+					out.errors++
+					if out.firstErr == "" {
+						out.firstErr = err.Error()
+					}
+				}
+				_ = conn.Close()
+			}
+			results <- out
+		}()
+	}
+
+	startSnap := takeSelfSnapshot()
+	start := time.Now()
+	deadline := start.Add(duration)
+	if rate > 0 {
+		// Dispatch in 5 ms batches to avoid per-flow timer overhead while
+		// still pacing close to the requested offered rate.
+		batch := rate / 200
+		if batch < 1 {
+			batch = 1
+		}
+		ticker := time.NewTicker(5 * time.Millisecond)
+		defer ticker.Stop()
+		for time.Now().Before(deadline) {
+			select {
+			case <-ticker.C:
+				for i := 0; i < batch; i++ {
+					jobs <- struct{}{}
+				}
+			case <-time.After(time.Until(deadline)):
+				goto doneDispatch
+			}
+		}
+	doneDispatch:
+	} else {
+		for time.Now().Before(deadline) {
+			jobs <- struct{}{}
+		}
+	}
+	close(jobs)
+	wg.Wait()
+	endSnap := takeSelfSnapshot()
+	res.StartUnixNano = start.UnixNano()
+	res.EndUnixNano = endSnap.at.UnixNano()
+	res.WallMs = float64(endSnap.at.Sub(start)) / float64(time.Millisecond)
+	res.CPUMs = endSnap.deltaMS(startSnap)
+	res.RSSBytes = endSnap.rssBytes
+	res.HWMBytes = endSnap.hwmBytes
+	var allLatency []time.Duration
+	for i := 0; i < loadHelperWorkers; i++ {
+		wr := <-results
+		res.Completed += wr.completed
+		res.Errors += wr.errors
+		res.PayloadBytes += wr.bytes
+		if res.FirstErrorText == "" && wr.firstErr != "" {
+			res.FirstErrorText = wr.firstErr
+		}
+		allLatency = append(allLatency, wr.latency...)
+	}
+	res.Latency = summarizeLoadLatency(allLatency)
+	return res
+}
+
+func runLoadHelperProcess(t *testing.T, rate int, duration time.Duration) loadHelperResult {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("executable: %v", err)
+	}
+	cmd := exec.Command(exe, "-test.run=^TestLinuxFlowLoadGeneratorHelper$", "-test.count=1", "-test.v=false")
+	cmd.Env = append(os.Environ(),
+		loadProbeEnv+"=1",
+		loadHelperEnv+"=1",
+		loadHelperRateEnv+"="+strconv.Itoa(rate),
+		loadHelperDurEnv+"="+strconv.FormatInt(duration.Milliseconds(), 10),
+	)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("helper stdout: %v", err)
+	}
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start helper: %v", err)
+	}
+	var result loadHelperResult
+	found := false
+	scanner := bufio.NewScanner(stdout)
+	scanner.Buffer(make([]byte, 64*1024), 1<<20)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if !strings.HasPrefix(line, "LOAD_HELPER ") {
+			continue
+		}
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "LOAD_HELPER ")), &result); err != nil {
+			t.Fatalf("decode helper result: %v", err)
+		}
+		found = true
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("helper failed: %v", err)
+	}
+	if !found {
+		t.Fatal("helper produced no LOAD_HELPER result line")
+	}
+	if result.SetupError != "" {
+		t.Fatalf("helper setup failed: %s", result.SetupError)
+	}
+	return result
+}
+
+func TestLinuxFlowLoadProbe(t *testing.T) {
+	if os.Getenv(loadProbeEnv) != "1" {
+		t.Skip("set AEGIS_FLOW_LOAD_PROBE=1 inside a disposable isolated container")
+	}
+	if os.Geteuid() != 0 {
+		t.Skip("requires root/CAP_NET_ADMIN and CAP_NET_RAW")
+	}
+	if !conntrackHooksActiveInNetns() {
+		t.Fatal("load probe requires active conntrack hooks in this netns")
+	}
+	acct := readCostTrim("/proc/sys/net/netfilter/nf_conntrack_acct")
+	if acct != "1" {
+		t.Fatalf("load probe requires nf_conntrack_acct=1 in this netns, got %q", acct)
+	}
+	t.Logf("PROBE load_config: kernel=%s acct=%s gomaxprocs=%d numcpu=%d table_cap=%d rate_ceiling=%d queue_cap=%d workers=%d payload_len=%d traffic=loopback_tcp_rst",
+		readCostTrim("/proc/sys/kernel/osrelease"), acct, runtime.GOMAXPROCS(0), runtime.NumCPU(), CapServer, RateServer, loadQueueCap, loadHelperWorkers, loadPayloadLen)
+
+	events := make(chan Record, loadQueueCap)
+	var queueDropped atomic.Int64
+	var sentEvents atomic.Int64
+	tb := NewTable(CapServer, func(rec Record) {
+		select {
+		case events <- rec:
+			sentEvents.Add(1)
+		default:
+			queueDropped.Add(1)
+		}
+	})
+	tb.SetSampler(NewSampler(RateServer))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := StartConntrackListener(ctx, tb); err != nil {
+		t.Fatalf("start conntrack: %v", err)
+	}
+	st0 := tb.Stats()
+	if st0.Sensor != SensorConntrack || st0.SourceHealth != "ok" || st0.Counters != "conntrack_dump_refresh" {
+		t.Fatalf("initial conntrack status = %+v", st0)
+	}
+
+	var collectorWG sync.WaitGroup
+	var closedEvents, expiredEvents, otherEvents, processed atomic.Int64
+	collectorWG.Add(1)
+	go func() {
+		defer collectorWG.Done()
+		for {
+			select {
+			case rec := <-events:
+				switch rec.State {
+				case StateClosed:
+					closedEvents.Add(1)
+				case StateExpired:
+					expiredEvents.Add(1)
+				default:
+					otherEvents.Add(1)
+				}
+				processed.Add(1)
+			case <-ctx.Done():
+				for {
+					select {
+					case rec := <-events:
+						switch rec.State {
+						case StateClosed:
+							closedEvents.Add(1)
+						case StateExpired:
+							expiredEvents.Add(1)
+						default:
+							otherEvents.Add(1)
+						}
+						processed.Add(1)
+					default:
+						return
+					}
+				}
+			}
+		}
+	}()
+
+	phaseDur := 6 * time.Second
+	if v := os.Getenv("AEGIS_FLOW_LOAD_DURATION_MS"); v != "" {
+		if ms, err := strconv.Atoi(v); err == nil && ms >= 500 {
+			phaseDur = time.Duration(ms) * time.Millisecond
+		}
+	}
+	phases := []struct {
+		name string
+		rate int
+	}{
+		{"r6_1x", RateServer},
+		{"r6_2x", 2 * RateServer},
+		{"unthrottled", 0},
+	}
+	for _, phase := range phases {
+		if err := waitCostIdle(tb, loadWaitIdle); err != nil {
+			t.Fatalf("%s: pre-phase idle: %v", phase.name, err)
+		}
+		stBefore := tb.Stats()
+		closedBefore := closedEvents.Load()
+		expiredBefore := expiredEvents.Load()
+		otherBefore := otherEvents.Load()
+		qBefore := queueDropped.Load()
+		phaseStartSnap := takeSelfSnapshot()
+		gen := runLoadHelperProcess(t, phase.rate, phaseDur)
+		genReturn := time.Now()
+		genEndSnap := takeSelfSnapshot()
+		if gen.Errors > 0 {
+			t.Logf("PROBE load_warn phase=%s generator_errors=%d first_error=%q", phase.name, gen.Errors, gen.FirstErrorText)
+		}
+		idleStart := time.Now()
+		if err := waitCostIdle(tb, loadWaitIdle); err != nil {
+			t.Fatalf("%s: post-phase idle: %v (stats=%+v)", phase.name, err, tb.Stats())
+		}
+		idleWait := time.Since(idleStart)
+		drainStart := time.Now()
+		deadline := time.Now().Add(2 * time.Second)
+		for processed.Load() < sentEvents.Load() && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+		drainWait := time.Since(drainStart)
+		pendingEvents := sentEvents.Load() - processed.Load()
+		tb.mu.Lock()
+		sampledOutPending := len(tb.sampledOut)
+		tb.mu.Unlock()
+		endSnap := takeSelfSnapshot()
+		stAfter := tb.Stats()
+		closedDelta := closedEvents.Load() - closedBefore
+		expiredDelta := expiredEvents.Load() - expiredBefore
+		otherDelta := otherEvents.Load() - otherBefore
+		qDelta := queueDropped.Load() - qBefore
+		sampledDelta := stAfter.Sampled - stBefore.Sampled
+		emittedDelta := stAfter.Emitted - stBefore.Emitted
+		evictedDelta := stAfter.Evicted - stBefore.Evicted
+		badDelta := stAfter.BadRecord - stBefore.BadRecord
+		droppedDelta := stAfter.Dropped - stBefore.Dropped
+		admittedExpected := gen.Completed - sampledDelta
+		missing := admittedExpected - closedDelta
+		genRate := float64(gen.Completed) / (gen.WallMs / 1000)
+		evRate := float64(closedDelta) / (gen.WallMs / 1000)
+		listenerPhaseCPU := genEndSnap.deltaMS(phaseStartSnap)
+		listenerPhaseWall := genEndSnap.at.Sub(phaseStartSnap.at)
+		listenerDrainCPU := endSnap.deltaMS(genEndSnap)
+		listenerCPU := endSnap.deltaMS(phaseStartSnap)
+		listenerWall := endSnap.at.Sub(phaseStartSnap.at)
+		t.Logf("PROBE load phase=%s rate_target=%d requested_ms=%d completed=%d errors=%d gen_wall_ms=%.3f gen_cpu_ms=%.3f gen_cpu_pct=%.2f achieved_flows_s=%.0f event_flows_s=%.0f latency[%s] helper_return_ms=%.3f idle_wait_ms=%.3f drain_wait_ms=%.3f pending_events=%d sampled_out_pending=%d listener_phase_wall_ms=%.3f listener_phase_cpu_ms=%.3f listener_phase_cpu_pct=%.2f listener_drain_cpu_ms=%.3f listener_wall_ms=%.3f listener_cpu_ms=%.3f listener_cpu_pct=%.2f rss_bytes=%d hwm_bytes=%d rss_delta_bytes=%d emitted_delta=%d closed_events=%d expired_events=%d other_events=%d sampled_delta=%d sample_factor=%d evicted_delta=%d table_dropped_delta=%d bad_delta=%d queue_dropped_delta=%d missing_events=%d source_health=%s counters=%s",
+			phase.name, phase.rate, phaseDur.Milliseconds(), gen.Completed, gen.Errors,
+			gen.WallMs, gen.CPUMs, costCPUPercent(gen.CPUMs, time.Duration(gen.WallMs)*time.Millisecond),
+			genRate, evRate, loadLatencyString(gen.Latency),
+			float64(genReturn.Sub(phaseStartSnap.at))/float64(time.Millisecond), float64(idleWait)/float64(time.Millisecond), float64(drainWait)/float64(time.Millisecond), pendingEvents, sampledOutPending,
+			float64(listenerPhaseWall)/float64(time.Millisecond), listenerPhaseCPU, costCPUPercent(listenerPhaseCPU, listenerPhaseWall), listenerDrainCPU,
+			float64(listenerWall)/float64(time.Millisecond), listenerCPU, costCPUPercent(listenerCPU, listenerWall),
+			endSnap.rssBytes, endSnap.hwmBytes, endSnap.rssBytes-phaseStartSnap.rssBytes,
+			emittedDelta, closedDelta, expiredDelta, otherDelta, sampledDelta, stAfter.SampleFactor,
+			evictedDelta, droppedDelta, badDelta, qDelta, missing, stAfter.SourceHealth, stAfter.Counters)
+		if stAfter.SourceHealth != "ok" || stAfter.Counters != "conntrack_dump_refresh" || stAfter.Sensor != SensorConntrack {
+			t.Fatalf("%s: degraded source status: %+v", phase.name, stAfter)
+		}
+		if stAfter.Active != 0 {
+			t.Fatalf("%s: active=%d after idle", phase.name, stAfter.Active)
+		}
+	}
+	finalSnap := takeSelfSnapshot()
+	cancel()
+	collectorWG.Wait()
+	st := tb.Stats()
+	if st.Active != 0 || st.SourceHealth != "ok" || st.Counters != "conntrack_dump_refresh" {
+		t.Fatalf("final load status = %+v", st)
+	}
+	t.Logf("PROBE load_final: emitted=%d sampled=%d evicted=%d table_dropped=%d bad=%d queue_dropped=%d sample_factor=%d rss_bytes=%d hwm_bytes=%d",
+		st.Emitted, st.Sampled, st.Evicted, st.Dropped, st.BadRecord, queueDropped.Load(), st.SampleFactor, finalSnap.rssBytes, finalSnap.hwmBytes)
+}
+
+func loadLatencyString(l loadLatency) string {
+	return fmt.Sprintf("n=%d avg=%.3fms min=%.3fms p50=%.3fms p95=%.3fms p99=%.3fms max=%.3fms",
+		l.N, l.Avg, l.Min, l.P50, l.P95, l.P99, l.Max)
+}

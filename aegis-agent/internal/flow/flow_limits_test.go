@@ -87,6 +87,64 @@ func TestSamplerConcurrentNoCounterLoss(t *testing.T) {
 	}
 }
 
+func TestSampledOutTupleDoesNotReenterSampler(t *testing.T) {
+	var emitted []Record
+	tb := NewTable(16, func(r Record) { emitted = append(emitted, r) })
+	tb.SetSampler(NewSampler(2))
+	t0 := time.Unix(1700000000, 0)
+	a := recTuple("tcp", "10.0.0.1", 10001, "203.0.113.10", 443)
+	b := recTuple("tcp", "10.0.0.1", 10002, "203.0.113.10", 443)
+	c := recTuple("tcp", "10.0.0.1", 10003, "203.0.113.10", 443)
+	tb.Observe(a, t0)
+	tb.Observe(b, t0)
+	tb.Observe(c, t0) // third tuple in the window is sampled out once
+	if st := tb.Stats(); st.Sampled != 1 || st.Active != 2 {
+		t.Fatalf("initial sample stats = %+v, want sampled=1 active=2", st)
+	}
+
+	// A later update and the reverse leg of the same sampled-out tuple must
+	// not consume the sampler counter or admit the flow mid-life.
+	update := c
+	update.State = StateEstablished
+	update.Bytes = 100
+	update.Packets = 2
+	tb.Observe(update, t0.Add(time.Millisecond))
+	reverse := recTuple("tcp", "203.0.113.10", 443, "10.0.0.1", 10003)
+	reverse.State = StateEstablished
+	tb.Observe(reverse, t0.Add(2*time.Millisecond))
+	if st := tb.Stats(); st.Sampled != 1 || st.Active != 2 || st.Emitted != 0 {
+		t.Fatalf("sampled-out tuple re-entered sampler: %+v emitted=%d", st, len(emitted))
+	}
+
+	// The destroy event clears the sampled-out marker without creating or
+	// emitting a record.
+	closed := c
+	closed.State = StateClosed
+	closed.CloseSeen = true
+	closed.closeOnly = true
+	tb.Observe(closed, t0.Add(3*time.Millisecond))
+	if st := tb.Stats(); st.Sampled != 1 || st.Active != 2 || len(emitted) != 0 {
+		t.Fatalf("sampled-out close changed table: %+v emitted=%d", st, len(emitted))
+	}
+
+	// A fresh tuple event after close is eligible for a new draw again.
+	tb.Observe(c, t0.Add(4*time.Millisecond))
+	st := tb.Stats()
+	if st.Active != 3 || st.Sampled != 1 {
+		t.Fatalf("fresh event after sampled-out close = %+v, want active=3 sampled=1", st)
+	}
+	tb.mu.Lock()
+	ent, ok := tb.entries[c.key()]
+	label := ""
+	if ok {
+		label = ent.rec.Sampling
+	}
+	tb.mu.Unlock()
+	if !ok || label != "sampled:1-in-2" {
+		t.Fatalf("fresh sampled flow missing or unlabeled: ok=%t label=%q", ok, label)
+	}
+}
+
 func TestSampledOutboundFlowDiscardsPendingDNS(t *testing.T) {
 	t.Run("single query", func(t *testing.T) {
 		var emitted []Record

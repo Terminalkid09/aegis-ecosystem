@@ -79,6 +79,14 @@ const postCloseSuppressWindow = 5 * time.Second
 // recentCloseCap bounds the post-close suppression map.
 const recentCloseCap = 4096
 
+// sampledOutCap bounds tuples rejected by the new-flow sampler so repeated
+// observations of the same flow do not re-enter the sampler or consume its
+// counter. A sampled-out TCP flow can stay alive for up to TCPIdleTimeout.
+const (
+	sampledOutCap = 10000
+	sampledOutTTL = TCPIdleTimeout
+)
+
 // dnsQnameRateCeiling is the sustained qnames/s cap per host (R0 §4).
 const dnsQnameRateCeiling = 50
 
@@ -275,6 +283,7 @@ type Table struct {
 	localIPs    map[string]struct{}
 	transit     bool
 	recentClose map[string]time.Time
+	sampledOut  map[string]time.Time
 }
 
 // pendingDNS is one adopted qname waiting for its flow (R4). The
@@ -301,6 +310,7 @@ func NewTable(capacity int, emit func(Record)) *Table {
 		dnsSampler:  NewSampler(dnsQnameRateCeiling),
 		localIPs:    make(map[string]struct{}),
 		recentClose: make(map[string]time.Time),
+		sampledOut:  make(map[string]time.Time),
 		stats:       Stats{SourceHealth: "ok", Counters: "unknown"},
 	}
 }
@@ -478,6 +488,31 @@ func (t *Table) pruneRecentCloseLocked(now time.Time) {
 	}
 }
 
+func (t *Table) rememberSampledOutLocked(pairKey string, now time.Time) {
+	if len(t.sampledOut) >= sampledOutCap {
+		for k, at := range t.sampledOut {
+			if now.Sub(at) > sampledOutTTL {
+				delete(t.sampledOut, k)
+			}
+		}
+		if len(t.sampledOut) >= sampledOutCap {
+			for k := range t.sampledOut {
+				delete(t.sampledOut, k)
+				break
+			}
+		}
+	}
+	t.sampledOut[pairKey] = now
+}
+
+func (t *Table) pruneSampledOutLocked(now time.Time) {
+	for k, at := range t.sampledOut {
+		if now.Sub(at) > sampledOutTTL {
+			delete(t.sampledOut, k)
+		}
+	}
+}
+
 // Observe folds one source record into the table. Push sources report
 // the same tuple from both legs; the reverse leg updates counters of
 // the original entry instead of creating a second flow.
@@ -512,18 +547,29 @@ func (t *Table) Observe(rec Record, now time.Time) {
 		}
 	}
 	if !ok {
+		pairKey := flowPairKey(rec)
 		if rec.closeOnly {
+			delete(t.sampledOut, pairKey)
 			return
 		}
 		if t.postCloseSuppressedLocked(rec, now) {
 			return
 		}
-		if t.sampler != nil && !t.sampler.Allow(now) {
-			if rec.DNSQname == "" && rec.Direction == DirOutbound && !isDNSTraffic(rec) {
-				_ = t.takeDNSLocked(rec.SrcIP, now, false)
+		if t.sampler != nil {
+			// Repeated updates or the reverse leg of a tuple rejected earlier
+			// must not re-enter the sampler: one flow is sampled once, and
+			// its Sampled counter is incremented once.
+			if _, skipped := t.sampledOut[pairKey]; skipped {
+				return
 			}
-			t.stats.Sampled++
-			return
+			if !t.sampler.Allow(now) {
+				if rec.DNSQname == "" && rec.Direction == DirOutbound && !isDNSTraffic(rec) {
+					_ = t.takeDNSLocked(rec.SrcIP, now, false)
+				}
+				t.stats.Sampled++
+				t.rememberSampledOutLocked(pairKey, now)
+				return
+			}
 		}
 		factor := 1
 		if t.sampler != nil {
@@ -647,6 +693,7 @@ func (t *Table) Tick(now time.Time) {
 		}
 	}
 	t.pruneRecentCloseLocked(now)
+	t.pruneSampledOutLocked(now)
 	for _, ent := range t.entries {
 		if now.Sub(ent.lastSeen) >= idleTimeout(ent.rec.Proto) {
 			out := ent.rec
