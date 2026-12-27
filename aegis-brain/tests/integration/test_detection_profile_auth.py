@@ -139,3 +139,40 @@ async def test_admin_authorized_transition_is_audited_and_unauthorized_denied(
     )).scalars().all()
     assert [row.details["to"] for row in transitions] == ["dev", "standard"]
     assert transitions[1].details["reason"] == "workstation returned to standard"
+
+
+@pytest.mark.asyncio
+async def test_batch_capabilities_cannot_self_authorize_dev(
+    client, agent_auth_headers, test_agent, db_session,
+):
+    now = datetime.now(timezone.utc).isoformat()
+    batch = [
+        {
+            "agent_id": str(test_agent.agent_id),
+            "timestamp": now,
+            "event_type": "METRICS_REPORT",
+            "cpu_usage": 41.0,
+            "ram_usage": 61.0,
+            "capabilities": {"detection_profile": "dev", "role": "developer"},
+        },
+        {
+            "agent_id": str(test_agent.agent_id),
+            "timestamp": now,
+            "event_type": "METRICS_REPORT",
+            "cpu_usage": 42.0,
+            "ram_usage": 62.0,
+            "capabilities": {"detection_profile": "dev"},
+        },
+    ]
+    r = await client.post(
+        "/api/v1/telemetry/report/batch", json=batch, headers=agent_auth_headers,
+    )
+    assert r.status_code == 200, r.text
+    await db_session.refresh(test_agent)
+    assert "detection_profile" not in (test_agent.capabilities or {})
+    assert "detection_profile" not in (test_agent.meta or {})
+    assert profile_from_agent(test_agent) == "standard"
+    rows = (await db_session.execute(
+        select(AuditLog).where(AuditLog.action == "detection_profile_changed")
+    )).scalars().all()
+    assert rows == []
