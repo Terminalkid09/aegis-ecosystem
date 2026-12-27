@@ -21,12 +21,18 @@ type SyslogEvent = {
 }
 
 function syslogSeverity(severity?: number | null): string {
-  const value = severity ?? 7
+  if (severity === null || severity === undefined) return normalizeSeverity('unknown')
+  const value = severity
   if (value <= 1) return normalizeSeverity('critical')
   if (value <= 3) return normalizeSeverity('high')
   if (value === 4) return normalizeSeverity('medium')
   if (value === 5) return normalizeSeverity('low')
   return normalizeSeverity('info')
+}
+
+function syslogSeverityLabel(severity?: number | null): string {
+  if (severity === null || severity === undefined) return 'unknown'
+  return SEVERITY_LABELS[severity] ?? String(severity)
 }
 
 export default function SyslogViewer() {
@@ -50,6 +56,11 @@ export default function SyslogViewer() {
     onEscape: () => setSelectedId(null),
   })
   const selected = events.find(event => event.id === selectedId) ?? null
+  const latestEvent = events.reduce<string | null>((latest, event) => {
+    if (!event.timestamp) return latest
+    if (!latest) return event.timestamp
+    return new Date(event.timestamp).getTime() > new Date(latest).getTime() ? event.timestamp : latest
+  }, null)
 
   return (
     <div className="space-y-6 animate-slide-in">
@@ -76,13 +87,20 @@ export default function SyslogViewer() {
       {isError && events.length > 0 && (
         <StaleBanner detail={staleDetail(dataUpdatedAt)} onRetry={() => refetch()} />
       )}
+      {!isLoading && !isError && (
+        <p data-testid="syslog-freshness" className="text-[11px] text-[hsl(var(--muted-foreground))]">
+          {latestEvent
+            ? `Latest event on this page: ${formatTimestampFull(latestEvent)}. The API returns paged rows without a total; this is not a completeness claim.`
+            : 'No event timestamp available on this page.'}
+        </p>
+      )}
 
       {selected && (
         <div key="detail" data-testid="syslog-detail" className="card p-4 border-purple-500/30 bg-purple-500/5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-widest text-purple-300">Selected syslog event</span>
             <span className={cn(severityClass(syslogSeverity(selected.severity)), 'px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-widest border')}>
-              {SEVERITY_LABELS[selected.severity ?? 7] ?? selected.severity ?? 'Info'}
+              {syslogSeverityLabel(selected.severity)}
             </span>
           </div>
           <div className="text-xs font-mono text-[hsl(var(--muted-foreground))]">
@@ -136,7 +154,7 @@ export default function SyslogViewer() {
                     </td>
                     <td className="p-4">
                       <span className={cn(severityClass(syslogSeverity(event.severity)), 'px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-widest border')}>
-                        {SEVERITY_LABELS[event.severity ?? 7] ?? event.severity ?? 'Info'}
+                        {syslogSeverityLabel(event.severity)}
                       </span>
                     </td>
                     <td className="p-4 text-foreground font-medium">{event.hostname || '—'}</td>

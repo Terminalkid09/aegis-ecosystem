@@ -359,8 +359,8 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
           </h2>
           <p className="text-xs text-muted-foreground">
             {mode === 'dns'
-              ? 'DNS qnames seen in NETWORK_FLOW records, matched to enrolled hostnames. Pick a query to prefill a DNS rule.'
-              : 'NETWORK_FLOW records sent by enrolled agents (and NetFlow exporters): 5-tuple, counters, owning process and DNS qname when available.'}
+              ? 'DNS qnames attached to NETWORK_FLOW observations (resolver-log or exporter enrichment). Correlation can be heuristic; a qname is not proof of ownership or maliciousness. Pick a query to prefill a DNS rule.'
+              : 'NETWORK_FLOW records sent by enrolled agents (and NetFlow exporters): 5-tuple, counters, owning process and DNS qname when available. A DNS name is a resolver observation (heuristic, may be missing), not a verdict.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -490,7 +490,7 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
                 <th className="p-3 text-left">Source → destination</th>
                 <th className="p-3 text-left">Proto / state</th>
                 <th className="p-3 text-left">Bytes / packets</th>
-                <th className="p-3 text-left">Process / DNS</th>
+                <th className="p-3 text-left">Process / DNS observation</th>
                 <th className="p-3 text-left">Actions</th>
               </tr>
             </thead>
@@ -505,7 +505,10 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
                   </td>
                   <td className="p-3">
                     <span className="block text-foreground">{endpointLabel(flow)}</span>
-                    <span className="block text-muted-foreground">{flowValue(flow.flow_sensor)} · {flowValue(flow.direction)}</span>
+                    <span className="block text-muted-foreground">
+                      sensor: {flowValue(flow.flow_sensor)} · direction: {flowValue(flow.direction)}
+                      {flowValue(flow.direction).toLowerCase() === 'unknown' ? ' (ambiguous or not reported — not a certainty)' : ''}
+                    </span>
                   </td>
                   <td className="p-3 font-mono">
                     {flowValue(flow.src_ip)}:{typeof flow.src_port === 'number' ? flow.src_port : 'unknown'} → {flowValue(flow.dst_ip)}:{typeof flow.dst_port === 'number' ? flow.dst_port : 'unknown'}
@@ -519,7 +522,12 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
                   <td className="p-3">{formatFlowBytes(flow.flow_bytes)}{typeof flow.flow_packets === 'number' ? ` / ${flow.flow_packets} pkts` : ''}</td>
                   <td className="p-3">
                     <span className="block">{flowValue(flow.owner_process)}</span>
-                    {flow.dns_qname && <span className="block text-[hsl(var(--primary))] font-mono">{flow.dns_qname}</span>}
+                    {flow.dns_qname && (
+                      <span className="block text-[hsl(var(--primary))] font-mono">
+                        <span title="DNS qname from resolver-log or exporter enrichment; correlation can be heuristic and is not proof of ownership" data-testid={mode === 'dns' ? 'flow-dns-qname' : undefined}>{flow.dns_qname}</span>
+                        <span className="ml-1 font-sans text-[10px] text-muted-foreground">DNS observation (heuristic)</span>
+                      </span>
+                    )}
                   </td>
                   <td className="p-3">
                     <div className="flex flex-wrap gap-1">
@@ -549,7 +557,7 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
         </div>
       )}
       <div className="border-t border-[hsl(var(--border))] px-3 py-2 text-[11px] text-muted-foreground">
-        {visible.length} records shown (limit 100). Flows are metadata only: no payload, no TLS content. A flow record is an observation, not a verdict: it does not mean the traffic is malicious.
+        {visible.length} records shown (limit 100). Flows are metadata only: no payload, no TLS content. A flow record is an observation, not a verdict: it does not mean the traffic is malicious. direction=unknown means loopback/ambiguous local endpoints or the source does not report direction (never guessed). DNS names come from resolver-log or exporter enrichment and can be heuristic; missing counters stay unknown, not zero.
       </div>
     </div>
   )

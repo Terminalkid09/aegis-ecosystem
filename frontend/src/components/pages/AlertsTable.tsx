@@ -4,7 +4,7 @@ import { AlertTriangle, CheckCircle2, Trash2, RefreshCw, ChevronDown, ChevronUp,
 import { alertsAPI, type AlertDispositionPayload } from '@/services/api'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { EmptyState, ErrorState, LoadingState, Pager, PermissionDeniedState, StaleBanner } from '@/components/common/PageState'
-import { analystDisposition, canDecideApproval, correlationInfo, dispositionLabel, dispositionOf, evidenceQuality, formatTimestampFull, isRemediationVerified, rawEvidenceInfo, recommendationInfo, remediationOutcome, remediationRequiredApprover, remediationStatusInfo, sensorHealth, sentinelVerdictInfo, sentinelVerdictLines, staleDetail, timestampSeparationInfo } from '@/lib/alertQuality'
+import { analystDisposition, canDecideApproval, canVerifyRemediation, correlationInfo, dispositionLabel, dispositionOf, evidenceQuality, formatTimestampFull, isRemediationVerified, rawEvidenceInfo, recommendationInfo, remediationOutcome, remediationRequiredApprover, remediationStatusInfo, sensorHealth, sentinelVerdictInfo, sentinelVerdictLines, staleDetail, timestampSeparationInfo } from '@/lib/alertQuality'
 import { apiErrorMessage } from '@/lib/apiError'
 import { hasAnyPerm } from '@/lib/permissions'
 import { cn, severityBadge, timeAgo } from '@/lib/utils'
@@ -354,6 +354,9 @@ function DispositionPanel({ alert, canTriage }: { alert: any; canTriage: boolean
 function RemediationPanel({ alert, role }: { alert: any; role?: string }) {
   const qc = useQueryClient()
   const [reasons, setReasons] = useState<Record<number, string>>({})
+  const [verifyOutcomes, setVerifyOutcomes] = useState<Record<number, 'verified' | 'failed'>>({})
+  const [verifyReasons, setVerifyReasons] = useState<Record<number, string>>({})
+  const [verifyEvidence, setVerifyEvidence] = useState<Record<number, string>>({})
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const decideMut = useMutation({
@@ -368,7 +371,7 @@ function RemediationPanel({ alert, role }: { alert: any; role?: string }) {
       setNotice(
         saved.status === 'rejected'
           ? `Remediation #${saved.id} rejected: no command executed; alert remains unresolved.`
-          : `Remediation #${saved.id} decision saved: status=${saved.status} (${info.label}). ${info.verified ? 'Verified outcome recorded.' : 'Alert remains unresolved until a verified agent ACK.'}`,
+          : `Remediation #${saved.id} decision saved: status=${saved.status} (${info.label}). ${info.verified ? 'Analyst-attested verified outcome recorded.' : 'Alert remains unresolved until an analyst records the outcome attestation after an execution ACK.'}`,
       )
       setReasons(prev => {
         const next = { ...prev }
@@ -384,12 +387,68 @@ function RemediationPanel({ alert, role }: { alert: any; role?: string }) {
       setError(apiErrorMessage(err))
     },
   })
+  const verifyMut = useMutation({
+    mutationFn: ({ remediationId, outcome, reason, evidence }: { remediationId: number; outcome: 'verified' | 'failed'; reason: string; evidence?: Record<string, unknown> }) =>
+      alertsAPI.verifyRemediation(remediationId, { outcome, reason, ...(evidence ? { evidence } : {}) }),
+    onSuccess: (res, vars) => {
+      const saved = res.data
+      const verification = saved?.verification
+      const outcome = verification?.outcome || vars.outcome
+      const status = saved?.status || verification?.status || 'unknown'
+      setError(null)
+      setNotice(
+        `Remediation #${vars.remediationId} outcome recorded by analyst attestation: ${outcome} (status=${status}${verification?.idempotent ? ', identical replay' : ''}). `
+        + 'This is an operator-recorded attestation, not a device-side check. Audit: remediation_outcome_'
+        + `${outcome}.`,
+      )
+      setVerifyReasons(prev => { const next = { ...prev }; delete next[vars.remediationId]; return next })
+      setVerifyEvidence(prev => { const next = { ...prev }; delete next[vars.remediationId]; return next })
+      qc.invalidateQueries({ queryKey: ['alerts'] })
+      qc.invalidateQueries({ queryKey: ['alert-detail', alert.id] })
+      qc.invalidateQueries({ queryKey: ['remediations'] })
+    },
+    onError: (err: unknown) => {
+      setNotice(null)
+      setError(apiErrorMessage(err))
+    },
+  })
   const remediations = Array.isArray(alert.remediations) ? alert.remediations : null
   const roleNorm = String(role || '').trim().toLowerCase()
+  const canAttest = hasAnyPerm(role, 'triage')
+
+  function submitVerification(remediationId: number, status: string) {
+    const outcome = verifyOutcomes[remediationId] || (canVerifyRemediation(status, 'verified') ? 'verified' : 'failed')
+    const reason = (verifyReasons[remediationId] || '').trim()
+    if (reason.length < 3) {
+      setNotice(null)
+      setError('Verification reason is required (at least 3 characters after redaction).')
+      return
+    }
+    let evidence: Record<string, unknown> | undefined
+    const evidenceText = (verifyEvidence[remediationId] || '').trim()
+    if (evidenceText) {
+      try {
+        const parsed = JSON.parse(evidenceText)
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          setNotice(null)
+          setError('Verification evidence must be a JSON object, for example {"ticket":"CHG-1234"}.')
+          return
+        }
+        evidence = parsed as Record<string, unknown>
+      } catch {
+        setNotice(null)
+        setError('Verification evidence is not valid JSON. Use an object, for example {"ticket":"CHG-1234"}.')
+        return
+      }
+    }
+    setNotice(null)
+    setError(null)
+    verifyMut.mutate({ remediationId, outcome, reason, ...(evidence ? { evidence } : {}) })
+  }
 
   return (
     <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]" data-testid="alert-remediation">
-      <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Remediation actions (verified only when status is ok/success/verified)</p>
+      <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Remediation actions (verified only when status=verified, recorded as an analyst attestation)</p>
       {remediations === null ? (
         <p className="text-xs text-muted-foreground">Remediation detail not loaded — outcome stays not verified.</p>
       ) : remediations.length === 0 ? (
@@ -404,6 +463,11 @@ function RemediationPanel({ alert, role }: { alert: any; role?: string }) {
             const required = remediationRequiredApprover(r.action)
             const canDecide = canDecideApproval(role, required.role)
             const isPending = String(r.status || '').trim().toLowerCase() === 'pending_approval'
+            const statusKey = String(r.status || '').trim().toLowerCase()
+            const canRecordVerified = canVerifyRemediation(statusKey, 'verified')
+            const canRecordFailed = canVerifyRemediation(statusKey, 'failed')
+            const canRecordOutcome = !verified && (canRecordVerified || canRecordFailed)
+            const selectedOutcome = verifyOutcomes[r.id] || (canRecordVerified ? 'verified' : 'failed')
             const disabledReason = canDecide
               ? ''
               : `Approval disabled: required role ${required.role}${required.role === 'admin' ? ' (admin only)' : ' or admin'}; your role is ${roleNorm || 'unknown'}.`
@@ -426,6 +490,76 @@ function RemediationPanel({ alert, role }: { alert: any; role?: string }) {
                 </span>
                 <span className="text-muted-foreground">{r.executed_at ? formatTimestampFull(r.executed_at) : 'not executed'}</span>
                 {r.details && <span className="w-full text-[11px] text-muted-foreground">{r.details}</span>}
+                {canRecordOutcome && (
+                  <div data-testid={`remediation-verify-controls-${r.id}`} className="mt-1 w-full rounded border border-sky-500/25 bg-sky-500/5 p-2 space-y-2">
+                    <p className="text-[11px] text-muted-foreground">
+                      <span className="font-semibold text-foreground">Analyst attestation</span> — operator-recorded outcome, not a device-side check.
+                      Recorded after the agent execution ACK; the backend accepts verified only after a positive ACK, failed after an execution attempt. Audited with actor, reason and evidence hash.
+                    </p>
+                    {canAttest ? (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-end gap-2">
+                          <label className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                            Outcome
+                            <select
+                              aria-label={`Verification outcome for remediation ${r.id}`}
+                              value={selectedOutcome}
+                              onChange={e => setVerifyOutcomes(prev => ({ ...prev, [r.id]: e.target.value as 'verified' | 'failed' }))}
+                              className="input mt-0.5 block py-1 text-xs"
+                            >
+                              {canRecordVerified && <option value="verified">Verified — observed outcome confirmed</option>}
+                              {canRecordFailed && <option value="failed">Failed — observed outcome not achieved</option>}
+                            </select>
+                          </label>
+                          <label className="text-[10px] uppercase tracking-wider text-muted-foreground flex-1 min-w-48">
+                            Reason (required)
+                            <input
+                              aria-label={`Verification reason for remediation ${r.id}`}
+                              value={verifyReasons[r.id] || ''}
+                              onChange={e => setVerifyReasons(prev => ({ ...prev, [r.id]: e.target.value }))}
+                              maxLength={500}
+                              placeholder="What did you observe to justify this outcome?"
+                              className="input mt-0.5 block w-full py-1 text-xs"
+                            />
+                          </label>
+                          <label className="text-[10px] uppercase tracking-wider text-muted-foreground flex-1 min-w-48">
+                            Evidence JSON (optional)
+                            <input
+                              aria-label={`Verification evidence JSON for remediation ${r.id}`}
+                              value={verifyEvidence[r.id] || ''}
+                              onChange={e => setVerifyEvidence(prev => ({ ...prev, [r.id]: e.target.value }))}
+                              placeholder='{"ticket":"CHG-1234"}'
+                              className="input mt-0.5 block w-full py-1 text-xs font-mono"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            data-testid={`remediation-verify-${r.id}`}
+                            aria-label={`Record analyst outcome for remediation ${r.id}`}
+                            disabled={verifyMut.isPending}
+                            title="Record the analyst-attested outcome (not a device-side check)"
+                            onClick={() => submitVerification(r.id, statusKey)}
+                            className="btn btn-primary py-1 px-2 text-xs"
+                          >
+                            {verifyMut.isPending ? 'Recording…' : 'Record analyst outcome'}
+                          </button>
+                        </div>
+                        <p data-testid={`remediation-attestation-note-${r.id}`} className="text-[11px] text-muted-foreground">
+                          Your role: <span className="font-mono text-foreground">{roleNorm || 'unknown'}</span> — allowed to record attestation (triage permission).
+                        </p>
+                      </div>
+                    ) : (
+                      <p data-testid={`remediation-attestation-readonly-${r.id}`} className="text-[11px] text-muted-foreground">
+                        Read-only: recording a verification attestation requires analyst or admin (triage permission). Your role is {roleNorm || 'unknown'}.
+                      </p>
+                    )}
+                  </div>
+                )}
+                {!canRecordOutcome && !verified && (
+                  <p data-testid={`remediation-verify-blocked-${r.id}`} className="w-full text-[11px] text-muted-foreground">
+                    Verification attestation not available for status={r.status || 'unknown'}: an execution ACK (or failed execution attempt) is required first.
+                  </p>
+                )}
                 {isPending && (
                   <div data-testid={`remediation-approval-controls-${r.id}`} className="mt-1 w-full rounded border border-amber-500/25 bg-amber-500/5 p-2 space-y-2">
                     <p data-testid={`remediation-required-role-${r.id}`} className="text-[11px] text-muted-foreground">
@@ -484,7 +618,7 @@ function RemediationPanel({ alert, role }: { alert: any; role?: string }) {
       {notice && <p role="status" data-testid="remediation-approval-notice" className="mt-2 text-xs text-[hsl(var(--severity-ok))]">{notice}</p>}
       {error && <p role="alert" data-testid="remediation-approval-error" className="mt-2 text-xs text-red-300">{error}</p>}
       <p className="mt-2 text-[11px] text-[hsl(var(--muted-foreground))]">
-        Remediation approval required role is derived from the canonical action classification because the remediation object exposes no required_approver field; the audit entry records required_approver. Approval queues a command; only a verified agent ACK (ok/success/verified) clears the alert.
+        Remediation approval required role is derived from the canonical action classification because the remediation object exposes no required_approver field; the audit entry records required_approver. Approval queues a command. An agent execution ACK proves execution only; the alert stays blocked until an analyst with triage permission records a verification attestation (status=verified), which is operator-recorded evidence and not a device-side probe.
       </p>
     </div>
   )
@@ -492,7 +626,6 @@ function RemediationPanel({ alert, role }: { alert: any; role?: string }) {
 
 export default function AlertsTable() {
   const qc = useQueryClient()
-  const setLiveStats = useAppStore(state => state.setLiveStats)
   const userRole = useAppStore(state => state.user?.role)
   const hasTriagePermission = hasAnyPerm(userRole, 'triage')
   const [expandedId, setExpandedId] = useState<number | null>(null)
@@ -525,30 +658,13 @@ export default function AlertsTable() {
     refetchInterval: expandedId !== null ? 15000 : false,
   })
 
+  // Resolve/open is confirmed by the backend only: no optimistic row removal or
+  // counter change, so the UI never shows "resolved" before Brain accepts it.
   const resolveMut = useMutation({
     mutationFn: ({ id, resolved }: { id: number; resolved: boolean }) =>
       alertsAPI.resolveAlert(id, resolved),
-    onMutate: async ({ id, resolved }) => {
-      await qc.cancelQueries({ queryKey: ['alerts'] })
+    onMutate: () => {
       setResolveError(null)
-      const previous = qc.getQueriesData({ queryKey: ['alerts'] })
-      qc.setQueriesData({ queryKey: ['alerts'] }, (current: any) => {
-        if (!Array.isArray(current)) return current
-        if (filterResolved === 'UNRESOLVED' && resolved) {
-          return current.filter((alert: any) => alert.id !== id)
-        }
-        return current.map((alert: any) =>
-          alert.id === id ? { ...alert, is_resolved: resolved } : alert
-        )
-      })
-      const live = useAppStore.getState().liveStats
-      if (live && resolved && filterResolved === 'UNRESOLVED') {
-        setLiveStats({
-          ...live,
-          unresolved_alerts: Math.max(0, (live.unresolved_alerts ?? 1) - 1),
-        })
-      }
-      return { previous }
     },
     onSuccess: (res, { id, resolved }) => {
       const data = res?.data
@@ -567,9 +683,8 @@ export default function AlertsTable() {
 
       setResolveFeedback(parts.join(' '))
     },
-    onError: (error: unknown, _variables, context) => {
-      context?.previous.forEach(([key, data]) => qc.setQueryData(key, data))
-      setResolveError(apiDetail(error) || 'The change could not be saved. The alert state was restored.')
+    onError: (error: unknown) => {
+      setResolveError(apiDetail(error) || 'Resolve was not accepted by the backend; the alert remains unresolved. Reload and retry.')
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['alerts'] })
@@ -579,24 +694,11 @@ export default function AlertsTable() {
 
   const resolveAllMut = useMutation({
     mutationFn: () => alertsAPI.resolveAll(),
-    onMutate: async () => {
-      await qc.cancelQueries({ queryKey: ['alerts'] })
+    onMutate: () => {
       setResolveError(null)
-      const previous = qc.getQueriesData({ queryKey: ['alerts'] })
-      qc.setQueriesData({ queryKey: ['alerts'] }, (current: any) => {
-        if (!Array.isArray(current)) return current
-        return current.map(alert => ({ ...alert, is_resolved: true }))
-      })
-      const currentLiveStats = useAppStore.getState().liveStats
-      if (currentLiveStats) {
-        setLiveStats({ ...currentLiveStats, unresolved_alerts: 0,
-          current_critical_alerts: 0, current_high_alerts: 0, current_medium_alerts: 0 })
-      }
-      return { previous }
     },
-    onError: (error: unknown, _variables, context) => {
-      context?.previous.forEach(([key, data]) => qc.setQueryData(key, data))
-      setResolveError(apiDetail(error) || 'The change could not be saved. The alert state was restored.')
+    onError: (error: unknown) => {
+      setResolveError(apiDetail(error) || 'Bulk resolve was not accepted by the backend.')
     },
     onSuccess: (res) => {
       const n = res?.data?.resolved
@@ -604,7 +706,9 @@ export default function AlertsTable() {
       setResolveFeedback(
         typeof detail === 'string' && detail
           ? detail
-          : `Resolved ${n ?? 0} alerts. Alerts with unverified remediation stay open.`
+          : (typeof n === 'number'
+            ? `Resolved ${n} alerts. Alerts with unverified remediation stay open.`
+            : 'Bulk resolve accepted. Alerts with unverified remediation stay open.')
       )
     },
     onSettled: () => {
@@ -925,7 +1029,7 @@ export default function AlertsTable() {
                         ['Confidence (certainty)', alertRuleInfo(viewAlert).confidence],
                         ['Analyst disposition', analystDisposition(viewAlert)],
                         ['Recommendation (API)', recommendationInfo(viewAlert)],
-                        ['Remediation (verified)', remediationOutcome(viewAlert)],
+                        ['Remediation outcome (analyst-attested)', remediationOutcome(viewAlert)],
                         ['Correlation / dedup', correlationInfo(viewAlert)],
                         ['MITRE Tactic', `${viewAlert.mitre_tactic_id ?? ''} ${viewAlert.mitre_tactic_name ?? ''}`.trim() || 'Not collected'],
                         ['MITRE Technique', `${viewAlert.mitre_technique_id ?? ''} ${viewAlert.mitre_technique_name ?? ''}`.trim() || 'Not collected'],

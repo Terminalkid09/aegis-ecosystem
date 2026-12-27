@@ -3,7 +3,45 @@ import { waitForAuthRecovery } from './nav'
 
 test.describe('UI-E3 graphs, timeline and timestamps', () => {
   test('dashboard chart exposes an accessible table and explicit timezone', async ({ page }) => {
+    const enrollKey = process.env.E2E_ENROLL_KEY ?? ''
+    if (!enrollKey) throw new Error('E2E_ENROLL_KEY is not set; cannot seed real telemetry for the chart test')
     await page.goto('/')
+    await waitForAuthRecovery(page)
+    // Seed real telemetry so the chart and its accessible table exist on a cold stack.
+    const host = `e2e-chart-${Date.now()}`
+    const reported = await page.evaluate(async ({ key, hostname }) => {
+      const enres = await fetch('/api/v1/enroll/enroll', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hostname, os: 'linux', enroll_key: key, agent_type: 'unified', machine_id: hostname }),
+      })
+      if (!enres.ok) throw new Error(`enroll failed: ${enres.status}`)
+      const enrolled = await enres.json()
+      let ok = 0
+      for (let i = 0; i < 5; i += 1) {
+        const res = await fetch('/api/v1/telemetry/report', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Agent-Id': enrolled.agent_id,
+            Authorization: `Bearer ${enrolled.agent_secret}`,
+          },
+          body: JSON.stringify({
+            agentId: enrolled.agent_id,
+            timestamp: new Date(Date.now() - (5 - i) * 5000).toISOString(),
+            eventType: 'METRICS_REPORT',
+            hostname,
+            os: 'linux',
+            cpu_usage: 10 + i,
+            ram_usage: 20 + i,
+          }),
+        })
+        if (res.ok) ok += 1
+      }
+      return ok
+    }, { key: enrollKey, hostname: host })
+    expect(reported).toBe(5)
+    await page.reload()
     await waitForAuthRecovery(page)
     const chart = page.getByRole('heading', { name: 'Host telemetry' })
     await expect(chart).toBeVisible({ timeout: 20000 })

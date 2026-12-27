@@ -38,7 +38,7 @@ export default function SentinelX() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [ruleNotice, setRuleNotice] = useState<string | null>(null)
 
-  const { data: sxRulesData, isError: sxRulesError } = useQuery({
+  const { data: sxRulesData, isError: sxRulesError, isLoading: sxRulesLoading, refetch: refetchRules } = useQuery({
     queryKey: ['sentinelx-rules'],
     queryFn: () => sentinelxAPI.getRules().then(r => r.data),
     refetchInterval: 30000,
@@ -46,12 +46,12 @@ export default function SentinelX() {
   const sxRules: SentinelXRule[] = sxRulesData?.rules || []
   const sxProviders = sxRulesData?.providers || {}
 
-  const { data: sxVerdicts = [], isError: sxVerdictsError } = useQuery({
+  const { data: sxVerdicts = [], isError: sxVerdictsError, isLoading: sxVerdictsLoading, refetch: refetchVerdicts } = useQuery({
     queryKey: ['sentinelx-verdicts'],
     queryFn: () => sentinelxAPI.getVerdicts({ limit: 12 }).then(r => r.data.items || []),
     refetchInterval: 15000,
   })
-  const { data: sxProposals = [], isError: sxProposalsError } = useQuery({
+  const { data: sxProposals = [], isError: sxProposalsError, isLoading: sxProposalsLoading, refetch: refetchProposals } = useQuery({
     queryKey: ['sentinelx-proposals'],
     queryFn: () => sentinelxAPI.getProposals({ limit: 12 }).then(r => r.data.items || []),
     refetchInterval: 15000,
@@ -87,10 +87,17 @@ export default function SentinelX() {
   const providerStatusEntries = Object.entries(providerStatus)
   const providerStatusDegraded = providerStatusEntries.some(([, status]) => String(status).toLowerCase() !== 'ok')
 
-  const { data: history = [], isLoading: historyLoading, isError: historyError } = useQuery({
+  const { data: history = [], isLoading: historyLoading, isError: historyError, refetch: refetchHistory } = useQuery({
     queryKey: ['osint-history'],
     queryFn: () => osintAPI.getHistory({ limit: 10 }).then(r => r.data.items || []),
   })
+  const engineBadge = sxRulesError
+    ? { label: 'UNAVAILABLE', cls: 'bg-red-500/10 text-red-300 border-red-500/30' }
+    : sxRulesLoading
+      ? { label: 'CHECKING', cls: 'bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))]' }
+      : sxRules.length
+        ? { label: 'CONFIGURED', cls: 'bg-purple-500/10 text-purple-300 border-purple-500/30' }
+        : { label: 'NO RULES', cls: 'bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))]' }
 
   const scanMut = useMutation({
     mutationFn: (args: { target: string, type: 'ip'|'domain' }) => {
@@ -144,32 +151,44 @@ export default function SentinelX() {
         <div className="card p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Automatic engine</h3>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded border bg-purple-500/10 text-purple-300 border-purple-500/30">ACTIVE</span>
+            <span data-testid="sentinel-engine-state" className={`text-[10px] font-bold px-2 py-0.5 rounded border ${engineBadge.cls}`}>{engineBadge.label}</span>
           </div>
           <p className="text-xs text-[hsl(var(--muted-foreground))]">
             Alerts and NETWORK_FLOW events are enriched automatically from structured evidence and OSINT cache/providers. Malicious verdicts create SentinelX alerts and propose firewall/DNS rules that stay in <span className="font-mono text-foreground">proposed</span> until an admin approves them.
           </p>
           <div className="grid grid-cols-3 gap-2 text-center">
             <div className="bg-[hsl(var(--secondary))] rounded-lg p-2 border border-[hsl(var(--border))]">
-              <div className="text-lg font-black text-foreground">{enabledCount}/{sxRules.length}</div>
+              <div className="text-lg font-black text-foreground">{sxRulesError || sxRulesLoading ? '—' : `${enabledCount}/${sxRules.length}`}</div>
               <div className="text-[9px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Rules on</div>
             </div>
             <div className="bg-[hsl(var(--secondary))] rounded-lg p-2 border border-[hsl(var(--border))]">
-              <div className="text-lg font-black text-foreground">{sxVerdicts.length}</div>
-              <div className="text-[9px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Verdicts</div>
+              <div className="text-lg font-black text-foreground">{sxVerdictsError || sxVerdictsLoading ? '—' : sxVerdicts.length}</div>
+              <div className="text-[9px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Verdicts (latest 12)</div>
             </div>
             <div className="bg-[hsl(var(--secondary))] rounded-lg p-2 border border-[hsl(var(--border))]">
-              <div className="text-lg font-black text-foreground">{openProposals}</div>
-              <div className="text-[9px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Open proposals</div>
+              <div className="text-lg font-black text-foreground">{sxProposalsError || sxProposalsLoading ? '—' : openProposals}</div>
+              <div className="text-[9px] uppercase font-bold text-[hsl(var(--muted-foreground))]">Open proposals (latest 12)</div>
             </div>
           </div>
-          {sxRulesError && <p role="alert" className="text-xs text-red-400">SentinelX status unavailable. This is an error, not an empty rule set.</p>}
+          {sxRulesError && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-red-400">
+              <span>SentinelX status unavailable. This is an error, not an empty rule set.</span>
+              <button type="button" onClick={() => refetchRules()} className="btn btn-ghost py-1 px-2 text-xs">Retry</button>
+            </div>
+          )}
+          <p className="text-[10px] text-[hsl(var(--muted-foreground))]">Counts cover only the latest loaded window (limit 12); the API exposes no total.</p>
         </div>
 
         <div className="card p-5 space-y-3" data-testid="sentinel-provider-status">
           <h3 className="text-xs font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">OSINT providers</h3>
-          {providerEntries.length === 0 && !sxRulesError && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No provider status reported.</p>}
-          {providerEntries.length === 0 && sxRulesError && <p role="alert" className="text-xs text-red-400">Provider status unavailable.</p>}
+          {providerEntries.length === 0 && sxRulesLoading && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">Loading provider status…</p>}
+          {providerEntries.length === 0 && !sxRulesLoading && !sxRulesError && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No provider status reported.</p>}
+          {providerEntries.length === 0 && sxRulesError && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-red-400">
+              <span>Provider status unavailable.</span>
+              <button type="button" onClick={() => refetchRules()} className="btn btn-ghost py-1 px-2 text-xs">Retry</button>
+            </div>
+          )}
           {providerEntries.map(([name, configured]) => (
             <div key={name} className="flex items-center justify-between bg-[hsl(var(--secondary))] rounded-lg p-2.5 border border-[hsl(var(--border))]">
               <span className="text-xs font-mono text-foreground uppercase">{name}</span>
@@ -225,8 +244,14 @@ export default function SentinelX() {
                 </div>
               </div>
             ))}
-            {!sxRulesError && sxRules.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No automatic rules configured.</p>}
-            {sxRulesError && sxRules.length === 0 && <p role="alert" className="text-xs text-red-400">Rules unavailable. This is an error, not an empty list.</p>}
+            {sxRulesLoading && sxRules.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">Loading automatic rules…</p>}
+            {!sxRulesLoading && !sxRulesError && sxRules.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No automatic rules configured.</p>}
+            {sxRulesError && sxRules.length === 0 && (
+              <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-red-400">
+                <span>Rules unavailable. This is an error, not an empty list.</span>
+                <button type="button" onClick={() => refetchRules()} className="btn btn-ghost py-1 px-2 text-xs">Retry</button>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -236,7 +261,13 @@ export default function SentinelX() {
         <div className="card p-5">
           <h3 className="text-xs font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest mb-3">Recent automatic verdicts</h3>
           <div className="space-y-2" data-testid="sentinel-verdicts">
-            {sxVerdictsError && <p className="text-xs text-red-400">Verdicts unavailable.</p>}
+            {sxVerdictsError && (
+              <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-red-400">
+                <span>Verdicts unavailable.</span>
+                <button type="button" onClick={() => refetchVerdicts()} className="btn btn-ghost py-1 px-2 text-xs">Retry</button>
+              </div>
+            )}
+            {sxVerdictsLoading && sxVerdicts.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">Loading verdicts…</p>}
             {(sxVerdicts as SentinelXVerdict[]).map((v) => (
               <div key={v.id} className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-2.5 space-y-1">
                 <div className="flex items-center justify-between gap-2">
@@ -262,14 +293,20 @@ export default function SentinelX() {
                 })()}
               </div>
             ))}
-            {!sxVerdictsError && sxVerdicts.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No automatic verdicts yet.</p>}
+            {!sxVerdictsLoading && !sxVerdictsError && sxVerdicts.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No automatic verdicts yet.</p>}
             {sxVerdictsError && sxVerdicts.length === 0 && <p role="alert" className="text-xs text-red-400">Verdicts unavailable. This is an error, not zero verdicts.</p>}
           </div>
         </div>
         <div className="card p-5">
           <h3 className="text-xs font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest mb-3">Draft block proposals</h3>
           <div className="space-y-2" data-testid="sentinel-proposals">
-            {sxProposalsError && <p className="text-xs text-red-400">Proposals unavailable.</p>}
+            {sxProposalsError && (
+              <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-red-400">
+                <span>Proposals unavailable.</span>
+                <button type="button" onClick={() => refetchProposals()} className="btn btn-ghost py-1 px-2 text-xs">Retry</button>
+              </div>
+            )}
+            {sxProposalsLoading && sxProposals.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">Loading proposals…</p>}
             {(sxProposals as SentinelXProposal[]).map((p) => (
               <div key={p.id} data-testid={`sentinel-proposal-${p.id}`} className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -295,7 +332,7 @@ export default function SentinelX() {
                 </div>
               </div>
             ))}
-            {!sxProposalsError && sxProposals.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No draft proposals.</p>}
+            {!sxProposalsLoading && !sxProposalsError && sxProposals.length === 0 && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No draft proposals.</p>}
             {sxProposalsError && sxProposals.length === 0 && <p role="alert" className="text-xs text-red-400">Proposals unavailable. This is an error, not zero proposals.</p>}
           </div>
         </div>
@@ -359,7 +396,12 @@ export default function SentinelX() {
             <p className="text-[10px] text-[hsl(var(--muted-foreground))] mb-3">↑/↓ select a query · Enter loads it into the form</p>
             <div ref={historyRef} className="space-y-2" data-testid="sentinel-history">
               {historyLoading && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">Loading recent queries…</p>}
-              {historyError && <p className="text-xs text-red-400">Recent queries unavailable.</p>}
+              {historyError && (
+                <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-red-400">
+                  <span>Recent queries unavailable.</span>
+                  <button type="button" onClick={() => refetchHistory()} className="btn btn-ghost py-1 px-2 text-xs">Retry</button>
+                </div>
+              )}
               {history.map((h: { query?: string; source?: string }, i: number) => (
                 <button
                   type="button"
@@ -399,9 +441,19 @@ export default function SentinelX() {
           ) : (
             <div className="animate-fade-in space-y-6">
               {errorMsg && (
-                <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-4 rounded-lg flex items-start gap-3">
+                <div role="alert" className="bg-red-500/10 border border-red-500/20 text-red-400 p-4 rounded-lg flex items-start gap-3">
                   <AlertCircle size={16} className="shrink-0 mt-0.5" />
                   <span className="text-sm font-medium">{errorMsg}</span>
+                  {target.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => scanMut.mutate({ target: target.trim(), type: scanType })}
+                      disabled={scanMut.isPending}
+                      className="btn btn-ghost ml-auto py-1 px-2 text-xs"
+                    >
+                      Retry lookup
+                    </button>
+                  )}
                 </div>
               )}
               

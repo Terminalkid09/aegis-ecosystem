@@ -207,8 +207,31 @@ export interface AlertRemediationRecord {
   action: string
   target?: string | null
   status: string
+  verified?: boolean
   executed_at?: string | null
   details?: string | null
+}
+
+export interface RemediationVerificationPayload {
+  outcome: 'verified' | 'failed'
+  reason: string
+  evidence?: Record<string, unknown>
+}
+
+export interface RemediationVerificationResult extends AlertRemediationRecord {
+  verification?: {
+    remediation_id?: number
+    alert_id?: number
+    outcome?: string
+    status?: string
+    previous_status?: string
+    reason?: string
+    changed?: boolean
+    idempotent?: boolean
+    evidence_sha256?: string | null
+    actor?: { id?: number; username?: string; role?: string }
+  }
+  idempotent?: boolean
 }
 
 export const alertsAPI = {
@@ -221,6 +244,8 @@ export const alertsAPI = {
     apiClient.get<AlertRemediationRecord[]>('/telemetry/remediations', { params }),
   decideRemediation: (remediationId: number, payload: ApprovalDecisionPayload) =>
     apiClient.post<AlertRemediationRecord>(`/telemetry/remediations/${remediationId}/approval`, payload),
+  verifyRemediation: (remediationId: number, payload: RemediationVerificationPayload) =>
+    apiClient.post<RemediationVerificationResult>(`/telemetry/remediations/${remediationId}/verify`, payload),
   resolveAlert: (id: number, resolved = true) => apiClient.patch(`/telemetry/alerts/${id}/resolve`, { resolved }),
   resolveAll: () => apiClient.post('/telemetry/alerts/resolve-all'),
   deleteAll: () => apiClient.delete('/telemetry/alerts'),

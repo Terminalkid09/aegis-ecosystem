@@ -125,7 +125,7 @@ export default function PlaybookManager() {
       } else {
         setApprovalNotice(
           `Execution #${saved.id} decision recorded: status=${saved.status} (${info.label}). `
-          + 'Execution completed is not a verified remediation outcome; the alert stays unresolved until a verified agent ACK.',
+          + 'Execution completed is not a verified remediation outcome; the alert stays unresolved until an analyst records the outcome attestation after an execution ACK.',
         )
       }
       qc.invalidateQueries({ queryKey: ['playbook-executions'] })
@@ -365,7 +365,7 @@ export default function PlaybookManager() {
                         data-testid="playbook-approve-button"
                         aria-label={`Approve execution #${selectedExecution.id}`}
                         disabled={!canDecide || approvalMut.isPending}
-                        title={canDecide ? 'Approve and execute the action sequence (outcome still needs verified ACK)' : roleReason}
+                        title={canDecide ? 'Approve and execute the action sequence (outcome still needs analyst verification after ACK)' : roleReason}
                         onClick={() => approvalMut.mutate({ executionId: selectedExecution.id, decision: 'approved' })}
                         className="btn btn-primary py-1 px-2 text-xs"
                       >
@@ -451,7 +451,7 @@ export default function PlaybookManager() {
               <section data-testid="playbook-execution-outcome" className="rounded border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-2 space-y-1">
                 <div className="text-[10px] font-bold uppercase tracking-widest text-cyan-300">Verified outcome (separate from execution status)</div>
                 <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
-                  Only an agent ACK with status ok/success/verified verifies remediation. This page never resolves the alert.
+                  An agent execution ACK is not a verified outcome. Only an analyst attestation recorded from the alert (status=verified) counts; it is operator-recorded, not a device-side check. This page never resolves the alert.
                 </p>
                 {selectedAlertRemediations === null ? (
                   <p className="text-[hsl(var(--muted-foreground))]">

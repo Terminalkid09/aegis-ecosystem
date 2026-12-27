@@ -85,15 +85,18 @@ export function sensorHealth(input: {
  * The alert API only serves one timestamp today; event vs. received
  * time is a Brain contract request (see docs/benchmarks/5.0/ui-audit.md).
  */
+export function localUtcOffsetLabel(date: Date = new Date()): string {
+  const offsetMinutes = -date.getTimezoneOffset()
+  const sign = offsetMinutes >= 0 ? '+' : '-'
+  const abs = Math.abs(offsetMinutes)
+  return `UTC${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`
+}
+
 export function formatTimestampFull(value: unknown): string {
   if (!value) return 'Timestamp not collected'
   const date = new Date(String(value))
   if (Number.isNaN(date.getTime())) return String(value)
-  const offsetMinutes = -date.getTimezoneOffset()
-  const sign = offsetMinutes >= 0 ? '+' : '-'
-  const abs = Math.abs(offsetMinutes)
-  const offset = `UTC${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`
-  return `${date.toLocaleString()} (${offset}) · ISO ${date.toISOString()}`
+  return `${date.toLocaleString()} (${localUtcOffsetLabel(date)}) · ISO ${date.toISOString()}`
 }
 
 type LooseRecord = Record<string, unknown>
@@ -123,10 +126,30 @@ export type RemediationRecord = {
   details?: string | null
 }
 
-const VERIFIED_REMEDIATION_STATUSES = new Set(['ok', 'success', 'verified'])
+/**
+ * Current Brain contract (feat/brain 1725164): only an explicitly recorded
+ * analyst verification sets the remediation status to `verified`. An agent
+ * execution ACK (`ack_ok`, `ok`, `success`) proves execution only and does
+ * not close the alert; `ok`/`success` are accepted as pre-verification ACK
+ * input, never as a verified outcome.
+ */
+const VERIFIED_REMEDIATION_STATUSES = new Set(['verified'])
+
+/** Statuses after a positive or negative execution attempt that allow an analyst attestation. */
+const REMEDIATION_VERIFIABLE_SUCCESS_STATUSES = new Set(['ack_ok', 'ok', 'success'])
+const REMEDIATION_VERIFIABLE_FAILURE_STATUSES = new Set([
+  'ack_ok', 'ok', 'success', 'failed', 'timeout', 'offline', 'error', 'denied',
+])
 
 export function isRemediationVerified(status: unknown): boolean {
   return VERIFIED_REMEDIATION_STATUSES.has(String(status ?? '').trim().toLowerCase())
+}
+
+export function canVerifyRemediation(status: unknown, outcome: 'verified' | 'failed'): boolean {
+  const key = String(status ?? '').trim().toLowerCase()
+  return outcome === 'verified'
+    ? REMEDIATION_VERIFIABLE_SUCCESS_STATUSES.has(key)
+    : REMEDIATION_VERIFIABLE_FAILURE_STATUSES.has(key)
 }
 
 export type ApprovalStatusTone = 'pending' | 'rejected' | 'queued' | 'completed' | 'failed' | 'verified' | 'neutral'
@@ -142,7 +165,10 @@ export type ApprovalStatusInfo = {
 export function remediationStatusInfo(status: unknown): ApprovalStatusInfo {
   const key = String(status ?? '').trim().toLowerCase() || 'unknown'
   if (isRemediationVerified(key)) {
-    return { key, label: 'Verified outcome', tone: 'verified', verified: true }
+    return { key, label: 'Verified outcome — analyst attestation recorded', tone: 'verified', verified: true }
+  }
+  if (key === 'ack_ok' || key === 'ok' || key === 'success') {
+    return { key, label: 'Execution ACK received — outcome not yet verified (requires analyst attestation)', tone: 'completed', verified: false }
   }
   if (key === 'pending_approval') {
     return { key, label: 'Pending approval — decision required (not verified)', tone: 'pending', verified: false }
@@ -151,7 +177,7 @@ export function remediationStatusInfo(status: unknown): ApprovalStatusInfo {
     return { key, label: 'Rejected — no command executed (not verified)', tone: 'rejected', verified: false }
   }
   if (key === 'queued') {
-    return { key, label: 'Queued — awaiting verified agent ACK (not verified)', tone: 'queued', verified: false }
+    return { key, label: 'Queued — awaiting agent execution ACK (not verified)', tone: 'queued', verified: false }
   }
   if (key === 'completed') {
     return { key, label: 'Completed — execution only (not a verified outcome)', tone: 'completed', verified: false }
@@ -277,8 +303,8 @@ export function remediationOutcome(alert: unknown): string {
     const detail = rows
       .map(r => `${r.action || 'action'} ${String(r.status || 'unknown').toLowerCase()}`)
       .join(', ')
-    if (verified === rows.length) return `Verified — ${verified}/${rows.length} action(s): ${detail}`
-    return `Not verified — ${verified}/${rows.length} action(s) verified: ${detail}`
+    if (verified === rows.length) return `Verified (analyst attestation) — ${verified}/${rows.length} action(s): ${detail}`
+    return `Not verified — ${verified}/${rows.length} action(s) analyst-attested: ${detail}`
   }
   if (a.process_killed === true) return 'Kill queued (not a verified outcome)'
   return 'Not verified — no remediation outcome in API'

@@ -11,7 +11,7 @@ import { useAppStore } from '@/store/appStore'
 import { cn, formatDisk, timeAgo, asArray } from '@/lib/utils'
 import { fleetGroup, GROUP_LABEL } from '@/lib/fleetGroup'
 import { useRovingList } from '@/hooks/useRovingList'
-import { formatTimestampFull, sensorHealth } from '@/lib/alertQuality'
+import { formatTimestampFull, localUtcOffsetLabel, sensorHealth } from '@/lib/alertQuality'
 import { buildTelemetryChartData, toTelemetryRows } from '@/lib/telemetryChart'
 import { ErrorState } from '@/components/common/PageState'
 
@@ -26,25 +26,25 @@ export default function DashboardOverview() {
     refetchInterval: 30000,
   })
 
-  const { data: telemetry = [], isError: telemetryError, refetch: refetchTelemetry } = useQuery({
+  const { data: telemetry = [], isLoading: telemetryLoading, isError: telemetryError, refetch: refetchTelemetry } = useQuery({
     queryKey: ['telemetry-recent'],
     queryFn: () => statsAPI.getRecentTelemetry({ limit: 600, slim: true }).then(r => asArray(r.data)),
     refetchInterval: 5000,
   })
 
-  const { data: activity = [], isError: activityError } = useQuery({
+  const { data: activity = [], isLoading: activityLoading, isError: activityError } = useQuery({
     queryKey: ['activity'],
     queryFn: () => statsAPI.getActivity({ limit: 15 }).then(r => asArray(r.data)),
     refetchInterval: 15000,
   })
 
-  const { data: agents = [] } = useQuery({
+  const { data: agents = [], isLoading: agentsLoading, isError: agentsError } = useQuery({
     queryKey: ['agents-overview'],
     queryFn: () => statsAPI.getAgents({ limit: 200 }).then(r => asArray(r.data)),
     refetchInterval: 30000,
   })
 
-  const { data: incidentsData } = useQuery({
+  const { data: incidentsData, isLoading: incidentsLoading, isError: incidentsError } = useQuery({
     queryKey: ['incidents-overview'],
     queryFn: () => incidentsAPI.list({}).then(r => r.data),
     refetchInterval: 30000,
@@ -59,13 +59,38 @@ export default function DashboardOverview() {
   const stats = useMemo(() => ({ ...statsData, ...liveStats }), [statsData, liveStats])
 
   const threatLevel = useMemo(() => {
-    const hasCounts = [stats?.current_critical_alerts, stats?.current_high_alerts, stats?.current_medium_alerts, stats?.unresolved_alerts].some((v) => v != null)
-    if (!hasCounts) {
+    const counterKeys = [
+      ['critical alerts', stats?.current_critical_alerts],
+      ['high alerts', stats?.current_high_alerts],
+      ['medium alerts', stats?.current_medium_alerts],
+      ['unresolved alerts', stats?.unresolved_alerts],
+    ] as const
+    const missing = counterKeys.filter(([, value]) => value == null).map(([label]) => label)
+    if (missing.length === counterKeys.length) {
       return {
         label: 'Not available',
         badge: '',
         text: 'text-[hsl(var(--muted-foreground))]',
         description: 'Alert counts have not arrived yet, so posture cannot be assessed.',
+      }
+    }
+    const criticalKnown = typeof stats?.current_critical_alerts === 'number' ? stats.current_critical_alerts : 0
+    if (criticalKnown > 0) {
+      return {
+        label: 'Critical',
+        badge: 'badge-critical',
+        text: 'severity-text-critical',
+        description: `${criticalKnown} critical alert${criticalKnown === 1 ? ' is' : 's are'} open. Triage them first.`,
+      }
+    }
+    if (missing.length > 0) {
+      // A missing count is not zero: a missing critical count is not ruled out
+      // as safe. Give the known summary without adopting a reassuring posture.
+      return {
+        label: 'Partial data',
+        badge: 'badge-medium',
+        text: 'text-[hsl(var(--severity-medium))]',
+        description: `Some alert counts have not arrived (${missing.join(', ')}); posture cannot be fully assessed and missing counts are not zero.`,
       }
     }
     const critical = stats?.current_critical_alerts ?? 0
@@ -173,6 +198,13 @@ export default function DashboardOverview() {
     ? null
     : (stats?.events_seq_gaps ?? 0) + (stats?.events_duplicated ?? 0)
   const openIncidents = (incidents as any[]).filter((i: any) => i.status === 'open' || i.status === 'investigating').length
+  const incidentsSummary: number | string = incidentsLoading || incidentsError || incidentsData === undefined
+    ? '—'
+    : openIncidents
+  const agentsSummary: number | string = agentsLoading || agentsError
+    ? '—'
+    : degradedCount
+  const localZone = localUtcOffsetLabel()
 
   const healthItems = useMemo(() => {
     const checks = (healthData as any)?.checks ?? {}
@@ -257,8 +289,8 @@ export default function DashboardOverview() {
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[hsl(var(--border))] pt-3 text-[11px] text-[hsl(var(--muted-foreground))]">
-            <span>Incidents open <span className="font-semibold tabular-nums text-foreground">{openIncidents}</span></span>
-            <span>Sensors degraded <span className={cn('font-semibold tabular-nums', degradedCount > 0 ? 'text-[hsl(var(--severity-medium))]' : 'text-foreground')}>{degradedCount}</span></span>
+            <span>Incidents open <span className="font-semibold tabular-nums text-foreground">{incidentsSummary}</span></span>
+            <span>Sensors degraded or unknown <span className={cn('font-semibold tabular-nums', degradedCount > 0 ? 'text-[hsl(var(--severity-medium))]' : 'text-foreground')}>{agentsSummary}</span></span>
             <span>Events lost <span className="font-semibold tabular-nums text-foreground">{eventsLost ?? '—'}</span></span>
             {riskByGroup.length > 0 && (
               <span className="inline-flex flex-wrap items-center gap-1.5">
@@ -346,7 +378,7 @@ export default function DashboardOverview() {
           <div className="min-w-0">
             <h2 className="section-title text-sm">Host telemetry</h2>
             <p className="mt-0.5 text-[11px] text-[hsl(var(--muted-foreground))]">
-              CPU and memory reported by telemetry agents; the Guard sensor emits process events, not host metrics.
+              CPU and memory reported by telemetry agents; the Guard sensor emits process events, not host metrics. Gaps mean a metric was not collected for that sample, not zero.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -392,6 +424,7 @@ export default function DashboardOverview() {
             <span>
               {chartData.length} samples
               {chartHost === 'all' && hosts.length > 0 && ` · average across ${hosts.length} host${hosts.length > 1 ? 's' : ''}`}
+              {` · times in local time (${localZone})`}
             </span>
           </div>
           {latestAge === null ? (
@@ -461,9 +494,9 @@ export default function DashboardOverview() {
                   }}
                   labelStyle={{ color: 'hsl(var(--muted-foreground))', fontSize: '10px', marginBottom: '4px' }}
                   itemStyle={{ padding: '1px 0' }}
-                  labelFormatter={(t: any) => new Date(Number(t)).toLocaleString()}
+                  labelFormatter={(t: any) => `${new Date(Number(t)).toLocaleString()} (${localZone})`}
                   formatter={(v: any, name: any) => [
-                    `${Number(v).toFixed(1)}%`,
+                    v === null || v === undefined ? 'not collected' : `${Number(v).toFixed(1)}%`,
                     name === 'cpu' ? 'CPU' : 'RAM',
                   ]}
                 />
@@ -474,12 +507,14 @@ export default function DashboardOverview() {
                   strokeWidth={1.75}
                   fill="url(#cpuFill)"
                   dot={false}
+                  connectNulls={false}
                   activeDot={{ r: 3, strokeWidth: 0 }}
                   isAnimationActive={false}
                 />
                 <Area
                   type="monotone"
                   dataKey="ram"
+                  connectNulls={false}
                   stroke="hsl(var(--chart-ram))"
                   strokeWidth={1.75}
                   fill="url(#ramFill)"
@@ -489,6 +524,10 @@ export default function DashboardOverview() {
                 />
               </AreaChart>
             </ResponsiveContainer>
+          ) : telemetryLoading ? (
+            <div role="status" aria-live="polite" className="flex h-full items-center justify-center text-xs text-[hsl(var(--muted-foreground))]">
+              Loading telemetry…
+            </div>
           ) : telemetryError ? (
             <div className="flex h-full items-center justify-center text-xs text-[hsl(var(--severity-critical))]">
               Telemetry unavailable — this is an error, not an empty fleet.
@@ -502,14 +541,14 @@ export default function DashboardOverview() {
         {chartData.length > 0 && (
           <details className="border-t border-[hsl(var(--border))] px-4 py-2 text-xs">
             <summary className="cursor-pointer text-[hsl(var(--muted-foreground))]">
-              Accessible data table ({chartData.length} samples, local time)
+              Accessible data table ({chartData.length} samples, local time {localZone})
             </summary>
             <div className="mt-2 max-h-56 overflow-auto">
               <table className="w-full text-left text-[11px]">
-                <caption className="sr-only">Host telemetry chart data: time, CPU percent, RAM percent</caption>
+                <caption className="sr-only">Host telemetry chart data: time in local time ({localZone}), CPU percent, RAM percent. Missing values are shown as not collected, not zero.</caption>
                 <thead>
                   <tr>
-                    <th scope="col" className="py-1 pr-3">Time (local)</th>
+                    <th scope="col" className="py-1 pr-3">Time (local, {localZone})</th>
                     <th scope="col" className="py-1 pr-3">CPU %</th>
                     <th scope="col" className="py-1">RAM %</th>
                   </tr>
@@ -574,7 +613,10 @@ export default function DashboardOverview() {
                 </div>
               ))}
             </div>
-            {telemetry.length === 0 && !telemetryError && (
+            {telemetry.length === 0 && telemetryLoading && !telemetryError && (
+              <p role="status" aria-live="polite" data-testid="telemetry-list-loading" className="py-8 text-center text-xs text-[hsl(var(--muted-foreground))]">Loading telemetry…</p>
+            )}
+            {telemetry.length === 0 && !telemetryLoading && !telemetryError && (
               <p className="py-8 text-center text-xs text-[hsl(var(--muted-foreground))]">No telemetry received yet.</p>
             )}
             {telemetry.length === 0 && telemetryError && (
@@ -607,7 +649,10 @@ export default function DashboardOverview() {
                 </div>
               </div>
             ))}
-            {activity.length === 0 && !activityError && (
+            {activity.length === 0 && activityLoading && !activityError && (
+              <p role="status" aria-live="polite" data-testid="activity-loading" className="py-8 text-center text-xs text-[hsl(var(--muted-foreground))]">Loading activity…</p>
+            )}
+            {activity.length === 0 && !activityLoading && !activityError && (
               <p className="py-8 text-center text-xs text-[hsl(var(--muted-foreground))]">No agent activity yet.</p>
             )}
             {activity.length === 0 && activityError && (

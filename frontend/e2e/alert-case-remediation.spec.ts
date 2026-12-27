@@ -108,7 +108,7 @@ test.describe('UI-E1 alert triage and evidence quality', () => {
     } else {
       await expect(detail).toContainText('Not provided — no threat report recommendation in API (contract pending)')
     }
-    await expect(detail).toContainText('Remediation (verified)')
+    await expect(detail).toContainText('Remediation outcome (analyst-attested)')
     await expect(detail).toContainText('Not verified — no remediation actions recorded')
     await expect(detail).toContainText('Correlation / dedup')
     await expect(detail).toContainText('No correlation/dedup link in API')

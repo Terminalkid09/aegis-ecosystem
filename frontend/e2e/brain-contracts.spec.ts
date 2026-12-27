@@ -153,7 +153,10 @@ test.describe('Brain 5.0 alert contracts', () => {
     await expect(detail).toContainText('Unresolved')
 
     // Correction uses the latest revision returned by the refetched detail.
-    await expect(panel.getByTestId('alert-disposition-current')).toContainText('by e2e-admin')
+    const me = await apiCall(page, '/auth/me')
+    const actorUsername = String(me.body?.username ?? '')
+    expect(actorUsername).toBeTruthy()
+    await expect(panel.getByTestId('alert-disposition-current')).toContainText(`by ${actorUsername}`)
     await panel.getByLabel('Disposition classification').selectOption('true_positive')
     await panel.getByLabel('Disposition reason').fill('Confermata attivita sospetta dopo verifica')
     const secondPatch = page.waitForResponse(r => (
@@ -234,7 +237,7 @@ test.describe('Brain 5.0 alert contracts', () => {
     await expect(auditDetail).toContainText('"resolved_changed": false')
   })
 
-  test('verified remediation is shown as Verified and allows resolve', async ({ page }) => {
+  test('execution ACK requires analyst attestation before resolve; verified outcome allows resolve', async ({ page }) => {
     await page.goto('/')
     await waitForAuthRecovery(page)
     await cleanupContractPlaybooks(page)
@@ -246,11 +249,11 @@ test.describe('Brain 5.0 alert contracts', () => {
         method: 'POST',
         body: {
           name,
-          description: 'temporary isolated playbook: verified webhook outcome',
+          description: 'temporary isolated playbook: webhook execution ACK then analyst attestation',
           is_active: true,
           trigger_event_type: 'PROCESS_CREATED',
           trigger_process_name: 'powershell.exe',
-          actions: [{ action_type: 'webhook', target: 'http://127.0.0.1:8000/api/v1/auth/logout', params: {}, order: 0 }],
+          actions: [{ action_type: 'webhook', target: 'http://127.0.0.1:8000/api/v1/auth/logout', params: {}, order: 0, autonomy: 'auto' }],
         },
       })
       expect(created.status).toBe(200)
@@ -267,7 +270,7 @@ test.describe('Brain 5.0 alert contracts', () => {
     const detailApi = await apiCall(page, `/telemetry/alerts/${alert!.id}`)
     const remediation = detailApi.body.remediations[0]
     expect(remediation.action).toBe('webhook')
-    expect(remediation.status).toBe('verified')
+    expect(remediation.status).toBe('ack_ok')
 
     await openPage(page, 'alerts')
     await page.getByRole('button', { name: 'Unresolved' }).click()
@@ -277,9 +280,39 @@ test.describe('Brain 5.0 alert contracts', () => {
     const detail = page.getByRole('region', { name: `Alert ${alert!.id} details` })
     const remPanel = detail.getByTestId('alert-remediation')
     await expect(remPanel).toContainText('webhook', { timeout: 15000 })
-    await expect(remPanel).toContainText('Verified')
-    await expect(remPanel).toContainText('status=verified')
-    await expect(remPanel).not.toContainText('Not verified —')
+    await expect(remPanel).toContainText('Not verified')
+    await expect(remPanel).toContainText('status=ack_ok')
+    await expect(remPanel).toContainText('Execution ACK received — outcome not yet verified (requires analyst attestation)')
+
+    // Execution ACK alone must not allow resolve (real 409).
+    const ackBlocked = page.waitForResponse(r => (
+      r.url().includes(`/api/v1/telemetry/alerts/${alert!.id}/resolve`) && r.request().method() === 'PATCH'
+    ))
+    await page.getByRole('button', { name: `Resolve alert ${alert!.id}` }).click()
+    const ackBlockedRes = await ackBlocked
+    expect(ackBlockedRes.status()).toBe(409)
+    const ackBlockedBody = await ackBlockedRes.json()
+    expect(ackBlockedBody.detail).toContain(`Cannot resolve alert with unverified remediation: alert=${alert!.id} action=webhook id=${remediation.id} status=ack_ok`)
+    await expect(page.getByText(ackBlockedBody.detail)).toBeVisible({ timeout: 10000 })
+    expect((await apiCall(page, `/telemetry/alerts/${alert!.id}`)).body.is_resolved).toBe(false)
+
+    // The analyst attestation is explicit UI/API, not a device-side check.
+    const controls = detail.getByTestId(`remediation-verify-controls-${remediation.id}`)
+    await expect(controls).toContainText('Analyst attestation — operator-recorded outcome, not a device-side check')
+    await detail.getByLabel(`Verification reason for remediation ${remediation.id}`).fill('Webhook response observed in E2E log; outcome confirmed')
+    await detail.getByLabel(`Verification evidence JSON for remediation ${remediation.id}`).fill('{"ticket":"CHG-E2E"}')
+    const verifyResponse = page.waitForResponse(r => (
+      r.url().includes(`/api/v1/telemetry/remediations/${remediation.id}/verify`) && r.request().method() === 'POST'
+    ))
+    await detail.getByTestId(`remediation-verify-${remediation.id}`).click()
+    const verifyRes = await verifyResponse
+    expect(verifyRes.status()).toBe(200)
+    const verifyBody = await verifyRes.json()
+    expect(verifyBody.status).toBe('verified')
+    await expect(remPanel).toContainText('status=verified', { timeout: 15000 })
+    await expect(remPanel).toContainText('Verified outcome — analyst attestation recorded')
+    await expect(remPanel.getByText('Not verified', { exact: true })).toHaveCount(0)
+    await expect(controls).toHaveCount(0)
 
     const resolveResponse = page.waitForResponse(r => (
       r.url().includes(`/api/v1/telemetry/alerts/${alert!.id}/resolve`) && r.request().method() === 'PATCH'
@@ -305,11 +338,11 @@ test.describe('Brain 5.0 alert contracts', () => {
         method: 'POST',
         body: {
           name,
-          description: 'temporary isolated playbook: queued kill outcome',
+          description: 'temporary isolated playbook: auto-eligible queued quarantine outcome',
           is_active: true,
           trigger_event_type: 'PROCESS_CREATED',
           trigger_process_name: 'powershell.exe',
-          actions: [{ action_type: 'kill_process', target: 'all', params: {}, order: 0 }],
+          actions: [{ action_type: 'quarantine_binary', target: 'all', params: {}, order: 0, autonomy: 'auto' }],
         },
       })
       expect(created.status).toBe(200)
@@ -326,7 +359,7 @@ test.describe('Brain 5.0 alert contracts', () => {
 
     const detailApi = await apiCall(page, `/telemetry/alerts/${alert!.id}`)
     const remediation = detailApi.body.remediations[0]
-    expect(remediation.action).toBe('kill_process')
+    expect(remediation.action).toBe('quarantine_binary')
     expect(remediation.status).toBe('queued')
 
     await openPage(page, 'alerts')
@@ -336,7 +369,7 @@ test.describe('Brain 5.0 alert contracts', () => {
     await row.click()
     const detail = page.getByRole('region', { name: `Alert ${alert!.id} details` })
     const remPanel = detail.getByTestId('alert-remediation')
-    await expect(remPanel).toContainText('kill_process', { timeout: 15000 })
+    await expect(remPanel).toContainText('quarantine_binary', { timeout: 15000 })
     await expect(remPanel).toContainText('Not verified')
     await expect(remPanel).toContainText('status=queued')
     await expect(remPanel.getByText('Verified', { exact: true })).toHaveCount(0)
@@ -349,7 +382,7 @@ test.describe('Brain 5.0 alert contracts', () => {
     expect(blocked.status()).toBe(409)
     const blockedBody = await blocked.json()
     expect(typeof blockedBody.detail).toBe('string')
-    expect(blockedBody.detail).toContain(`Cannot resolve alert with unverified remediation: alert=${alert!.id} action=kill_process id=${remediation.id} status=queued`)
+    expect(blockedBody.detail).toContain(`Cannot resolve alert with unverified remediation: alert=${alert!.id} action=quarantine_binary id=${remediation.id} status=queued`)
     await expect(page.getByText(blockedBody.detail)).toBeVisible({ timeout: 10000 })
 
     const after = await apiCall(page, `/telemetry/alerts/${alert!.id}`)

@@ -67,7 +67,7 @@ test.describe('stale/offline, pagination and live region', () => {
     // message through the same route. No DOM writes, no API mocks.
     await page.routeWebSocket('**/api/v1/ws/overview', (ws) => {
       ws.connectToServer()
-      ws.send(JSON.stringify({ type: 'overview', current_critical_alerts: 2, unresolved_alerts: 2 }))
+      ws.send(JSON.stringify({ type: 'overview', current_critical_alerts: 999, unresolved_alerts: 999 }))
     })
     await page.goto('/#dashboard')
     await waitForAuthRecovery(page)
@@ -75,7 +75,7 @@ test.describe('stale/offline, pagination and live region', () => {
     const region = page.getByTestId('alert-live-region')
     await expect(region).toHaveAttribute('role', 'status')
     await expect(region).toHaveAttribute('aria-live', 'assertive')
-    await expect(region).toContainText('2 critical alerts open.', { timeout: 20000 })
+    await expect(region).toContainText('999 critical alerts open.', { timeout: 20000 })
   })
 
   test('audit pager reaches page 2 on real data and reports no invented total', async ({ page }) => {

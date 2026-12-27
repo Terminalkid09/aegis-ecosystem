@@ -28,6 +28,23 @@ function fmt(value?: string | null) {
   return value ? new Date(value).toLocaleString() : 'never received'
 }
 
+/** Freshness/ingestion state from fields the API serves; no event is not "healthy". */
+function sourceIngestionState(src: SourceRow): { key: string; label: string; tone: string } {
+  if (src.last_error) return { key: 'error', label: 'error recorded', tone: 'text-red-400' }
+  if (!src.last_event_at) {
+    return {
+      key: 'never_received',
+      label: src.events_total > 0 ? 'events counted but no event timestamp' : 'never received — not proof of ingestion',
+      tone: 'text-amber-300',
+    }
+  }
+  const ageMs = Date.now() - new Date(src.last_event_at).getTime()
+  if (Number.isFinite(ageMs) && ageMs > 60 * 60_000) {
+    return { key: 'stale', label: 'stale — no event for more than 1 hour', tone: 'text-amber-300' }
+  }
+  return { key: 'receiving', label: 'recent event received', tone: 'text-emerald-400' }
+}
+
 export default function LogSources() {
   const qc = useQueryClient()
   const [newSource, setNewSource] = useState({ name: '', parser: 'auto', description: '' })
@@ -48,7 +65,7 @@ export default function LogSources() {
     staleTime: 5 * 60_000,
   })
 
-  const { data: stats } = useQuery({
+  const { data: stats, isLoading: statsLoading, isError: statsError } = useQuery({
     queryKey: ['siem-stats'],
     queryFn: () => siemAPI.getStats(24).then(r => r.data),
     refetchInterval: 30000,
@@ -95,9 +112,12 @@ export default function LogSources() {
   })
   const selectedSource = sources.find(source => source.id === selectedId) ?? null
 
-  const totalEvents = stats?.total ?? 0
-  const eps = stats?.events_per_second ?? 0
-  const healthy = sources.filter(s => !s.last_error).length
+  const statsAvailable = !statsLoading && !statsError && stats != null
+  const totalEvents = statsAvailable && typeof stats.total === 'number' ? stats.total : null
+  const eps = statsAvailable && typeof stats.events_per_second === 'number' ? stats.events_per_second : null
+  const withErrors = sources.filter(s => Boolean(s.last_error)).length
+  const neverReceived = sources.filter(s => !s.last_event_at).length
+  const partialSources = sources.filter(s => s.events_invalid > 0).length
 
   return (
     <div className="space-y-6 animate-slide-in">
@@ -125,15 +145,19 @@ export default function LogSources() {
           <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-[hsl(var(--muted-foreground))]">
             <Activity size={14} /> Events 24h
           </div>
-          <div className="text-2xl font-bold text-foreground mt-2">{totalEvents.toLocaleString()}</div>
-          <div className="text-xs text-[hsl(var(--muted-foreground))]">{eps} avg events/s</div>
+          <div className="text-2xl font-bold text-foreground mt-2">{totalEvents === null ? '—' : totalEvents.toLocaleString()}</div>
+          <div className="text-xs text-[hsl(var(--muted-foreground))]">
+            {eps === null ? 'rate not available (not zero)' : `${eps} avg events/s`}
+          </div>
         </div>
         <div className="card p-4">
           <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-[hsl(var(--muted-foreground))]">
             <Database size={14} /> Sources
           </div>
           <div className="text-2xl font-bold text-foreground mt-2">{sources.length}</div>
-          <div className="text-xs text-[hsl(var(--muted-foreground))]">{healthy} with no errors</div>
+          <div className="text-xs text-[hsl(var(--muted-foreground))]">
+            {withErrors} with errors · {neverReceived} never received · {partialSources} partial (unparsed events). No error does not prove ingestion.
+          </div>
         </div>
         <div className="card p-4">
           <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-[hsl(var(--muted-foreground))]">
@@ -202,7 +226,13 @@ export default function LogSources() {
                     <td className={cn('p-4', src.events_invalid > 0 ? 'text-yellow-400' : 'text-[hsl(var(--muted-foreground))]')}>
                       {src.events_invalid.toLocaleString()}
                     </td>
-                    <td className="p-4 text-xs text-[hsl(var(--muted-foreground))] font-mono" title={formatTimestampFull(src.last_event_at)}>{fmt(src.last_event_at)}</td>
+                    <td className="p-4 text-xs text-[hsl(var(--muted-foreground))] font-mono" title={formatTimestampFull(src.last_event_at)}>
+                      {fmt(src.last_event_at)}
+                      {(() => {
+                        const state = sourceIngestionState(src)
+                        return <span data-testid={`source-state-${src.id}`} className={cn('block text-[10px] font-sans', state.tone)}>{state.label}</span>
+                      })()}
+                    </td>
                     <td className="p-4 text-xs text-red-400 max-w-md truncate" title={src.last_error || ''}>
                       {src.last_error || '—'}
                     </td>
@@ -330,12 +360,16 @@ Nothing is stored: this only validates the format of a new source.
           <div>
             <div className="text-xs uppercase tracking-wider text-[hsl(var(--muted-foreground))] mb-2">Correlation</div>
             <div className="text-[hsl(var(--muted-foreground))]">
-              threshold: {coverage?.correlation?.by_type?.threshold ?? 0} · sequence: {coverage?.correlation?.by_type?.sequence ?? 0}
+              threshold: {coverage ? (coverage?.correlation?.by_type?.threshold ?? '—') : '—'} · sequence: {coverage ? (coverage?.correlation?.by_type?.sequence ?? '—') : '—'}
             </div>
           </div>
           <div>
             <div className="text-xs uppercase tracking-wider text-[hsl(var(--muted-foreground))] mb-2">MITRE techniques covered</div>
-            <div className="text-foreground">{(coverage?.sigma?.mitre_techniques?.length || 0) + (coverage?.correlation?.mitre_techniques?.length || 0)} techniques</div>
+            <div className="text-foreground">
+              {coverage
+                ? `${(coverage?.sigma?.mitre_techniques?.length || 0) + (coverage?.correlation?.mitre_techniques?.length || 0)} techniques`
+                : '—'}
+            </div>
           </div>
         </div>
         {((coverage?.sigma?.excluded?.length || 0) + (coverage?.correlation?.excluded?.length || 0)) > 0 && (
@@ -356,7 +390,13 @@ Nothing is stored: this only validates the format of a new source.
             <span>Events: <span className="text-foreground font-mono">{selectedSource.events_total.toLocaleString()}</span></span>
             <span>Unparsed: <span className={selectedSource.events_invalid > 0 ? 'text-yellow-400 font-mono' : 'text-foreground font-mono'}>{selectedSource.events_invalid.toLocaleString()}</span></span>
             <span>Last event: <span className="text-foreground font-mono">{fmt(selectedSource.last_event_at)}</span></span>
-            <span>Health: <span className={selectedSource.last_error ? 'text-red-400' : 'text-emerald-400'}>{selectedSource.last_error ? 'error' : 'healthy'}</span></span>
+            <span>
+              Ingestion state:{' '}
+              {(() => {
+                const state = sourceIngestionState(selectedSource)
+                return <span data-testid="source-detail-state" className={state.tone}>{state.label}</span>
+              })()}
+            </span>
           </div>
           {selectedSource.last_error && <p className="text-xs font-mono text-red-300 break-words">{selectedSource.last_error}</p>}
         </div>

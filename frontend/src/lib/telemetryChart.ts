@@ -6,6 +6,10 @@
  * RAM series; the dashboard renders CPU with `--chart-cpu` and RAM with
  * `--chart-ram`. Kept pure so the mapping is regression-tested in
  * `frontend/e2e/cpu-ram-mapping.spec.ts` with clearly distinct values.
+ *
+ * Missing/null/non-numeric metrics are never carried forward and never turned
+ * into zero: a row without CPU or RAM keeps `null` for that series, so the
+ * chart shows a gap and the accessible table says "not collected".
  */
 
 export interface TelemetrySample {
@@ -25,35 +29,30 @@ export interface TelemetryPoint {
 
 export interface ChartPoint {
   time: number
-  cpu: number
-  ram: number
+  cpu: number | null
+  ram: number | null
   points: number
 }
 
 /**
- * Per-host telemetry inheritance: a row without CPU/RAM keeps the last known
- * value of the same host, so bucket averages are not distorted by zeros.
- * Rows missing either value after inheritance are dropped.
+ * Keep rows with at least one numeric metric, ordered by timestamp. Rows with
+ * neither metric are dropped (they carry no chart data); no value is inherited
+ * from another sample or host.
  */
 export function toTelemetryRows(telemetry: TelemetrySample[]): TelemetryPoint[] {
-  const rows = telemetry
+  return telemetry
     .map(t => ({
       ts: new Date(t.timestamp as string).getTime(),
       host: t.hostname || (t.agent_id != null ? String(t.agent_id) : '') || 'unknown',
-      cpu: typeof t.cpu_usage === 'number' ? t.cpu_usage : null,
-      ram: typeof t.ram_usage === 'number' ? t.ram_usage : null,
+      cpu: typeof t.cpu_usage === 'number' && Number.isFinite(t.cpu_usage) ? t.cpu_usage : null,
+      ram: typeof t.ram_usage === 'number' && Number.isFinite(t.ram_usage) ? t.ram_usage : null,
     }))
-    .filter(r => Number.isFinite(r.ts))
-  const last = new Map<string, { cpu: number | null; ram: number | null }>()
-  for (const r of rows.sort((a, b) => a.ts - b.ts)) {
-    const known = last.get(r.host) || { cpu: null, ram: null }
-    if (typeof r.cpu === 'number') known.cpu = r.cpu
-    if (typeof r.ram === 'number') known.ram = r.ram
-    r.cpu = known.cpu
-    r.ram = known.ram
-    last.set(r.host, known)
-  }
-  return rows.filter(r => Number.isFinite(r.cpu) && Number.isFinite(r.ram))
+    .filter(r => Number.isFinite(r.ts) && (r.cpu !== null || r.ram !== null))
+    .sort((a, b) => a.ts - b.ts)
+}
+
+function round(value: number | null): number | null {
+  return value === null ? null : +value.toFixed(1)
 }
 
 export function buildTelemetryChartData(
@@ -69,26 +68,27 @@ export function buildTelemetryChartData(
   if (host !== 'all') {
     return win.map(r => ({
       time: r.ts,
-      cpu: +(r.cpu ?? 0).toFixed(1),
-      ram: +(r.ram ?? 0).toFixed(1),
+      cpu: round(r.cpu),
+      ram: round(r.ram),
       points: 1,
     }))
   }
 
-  const buckets = new Map<number, { cpu: number[]; ram: number[] }>()
+  const buckets = new Map<number, { cpu: number[]; ram: number[]; rows: number }>()
   win.forEach(r => {
     const key = Math.floor(r.ts / 10000) * 10000
-    const b = buckets.get(key) ?? { cpu: [], ram: [] }
-    b.cpu.push(r.cpu ?? 0)
-    b.ram.push(r.ram ?? 0)
+    const b = buckets.get(key) ?? { cpu: [], ram: [], rows: 0 }
+    if (r.cpu !== null) b.cpu.push(r.cpu)
+    if (r.ram !== null) b.ram.push(r.ram)
+    b.rows += 1
     buckets.set(key, b)
   })
   return [...buckets.entries()]
     .sort((a, b) => a[0] - b[0])
     .map(([key, b]) => ({
       time: key,
-      cpu: +(b.cpu.reduce((s, v) => s + v, 0) / b.cpu.length).toFixed(1),
-      ram: +(b.ram.reduce((s, v) => s + v, 0) / b.ram.length).toFixed(1),
-      points: b.cpu.length,
+      cpu: round(b.cpu.length ? b.cpu.reduce((s, v) => s + v, 0) / b.cpu.length : null),
+      ram: round(b.ram.length ? b.ram.reduce((s, v) => s + v, 0) / b.ram.length : null),
+      points: b.rows,
     }))
 }
