@@ -43,7 +43,7 @@ live nuova.
 | 4 | Correlation/dedup | **Non implementata su alert**. Esistono dedup/suppression interne, ma nessun campo `correlation_id`, `dedup_key`, `duplicate_of`, related ids/groups in `AlertResponse`. | Mantenere "No link in API"; non dedurre dal testo. |
 | 5 | Per-alert sensor health | **Non implementata su alert**. `AlertResponse` non ha `sensor_mode`/`sensor_health`. `Agent` ha `status` derivato da `last_seen` e `capabilities` opache. | Non serializzare `unknown` come healthy; salute per-alert resta pending. |
 | 6 | Verified remediation outcome | **Parziale**. Dettaglio alert e lista remediation con `id, action, target, status, verified, attested, resolution_satisfied, verification_basis, executed_at, details`; `/verify` registra solo `operator_attested` con evidenza obbligatoria; `verified` tecnico non e' ancora prodotto; `resolve` blocca con 409 finche' `resolution_satisfied` e' falso. Manca l'oggetto `remediation: {proposal_id, state, outcome, ...}`. | Usare i campi booleani e `verification_basis`; mostrare `attested` come attestazione umana (non badge verde di verifica tecnica); non dedurre successo da `ack_ok`/`queued`/`completed`/errori/rollback. |
-| 7 | Agent last event + capabilities | **Implementata (additiva, 2026-12-27)**: endpoint reale `GET /api/v1/telemetry/agents` (non `/api/v1/agents`). Espone `last_seen`, `status`, `site`, `revoked`, `capabilities` e ora anche `last_event_at`/`last_event_type` (None se non osservato; type None nel fallback DB). `capabilities.sensor_mode` segue il set C5 `ebpf|fallback|etw|none` e payload >8192 B diventa marker di troncamento. | Consumare `/telemetry/agents` e i nuovi campi; `None` significa sconosciuto, non healthy. |
+| 7 | Agent last event + capabilities | **Implementata (additiva, 2026-12-27)**: endpoint reale `GET /api/v1/telemetry/agents` (non `/api/v1/agents`). Espone `last_seen`, `status`, `site`, `revoked`, `capabilities`, `last_event_at`/`last_event_type` (None se non osservato; type None nel fallback DB) e il campo additivo `detection_profile` con lo stato effettivo autorizzato lato server. `capabilities.sensor_mode` segue il set C5 `ebpf|fallback|etw|none` e payload >8192 B diventa marker di troncamento. | Consumare `/telemetry/agents` e i nuovi campi; `None` significa sconosciuto, non healthy; mostrare `detection_profile` come stato server-autorizzato, non come flag del client. |
 | 8 | SentinelX provider health/provenance | **Implementata (additiva)**. `/sentinelx/rules` include `provider_health` per `virustotal`, `abuseipdb`, `shodan` e `dns` (`configured`, `requires_key`, `status`, `last_checked_at`, `last_success_at`, `last_error`, `timeout_s`) derivato da configurazione e report OSINT cache, senza chiamate esterne ne' segreti; `providers` booleani restano invariati. Verdicts e `data.sources`/`provider_status` restano come prima. | Usare `provider_health` per lo stato UI; `unknown` non significa healthy e `sources` resta una mappa. |
 | 9 | Policy audit/device fields | **Parziale**. Presenti `state`, `approved_by`, `approved_at`, `applied_at`, `last_error`, `pending_target_state`, `rollback_token`; devices via `GET .../rules/{id}/devices`. Mancano `rolled_back_at`, `device_verification`, `audit_id`. | Usare campi reali + devices; audit/lifecycle derivato dai timestamp resta pending. |
 | 10 | Telegram structured test + limiter 429 | **Implementata (additiva)**. `POST /telegram/test` (permesso `manage`, 5/min): 200 `{status, detail, delivered, provider_message_id, error_code, retryable}`, 502 `{detail, delivered, provider_message_id, error_code, retryable}`, con audit `telegram_test` senza token/chat. `/auth/me`: 300/min + header su 200/429 su `feat/brain`. Login: doppio throttle con forme di 429 diverse. | Gestire i campi additivi e il 502 strutturato; consegna reale non verificata senza token/chat autorizzati. |
@@ -234,7 +234,7 @@ Endpoint reale: `GET /api/v1/telemetry/agents` — utente autenticato. Query:
 
 `agent_id, hostname, ip_address, os_type, agent_type, agent_version, isolated,
 is_demo, last_seen, last_event_at, last_event_type, site, status, revoked,
-capabilities`.
+capabilities, detection_profile`.
 
 - `status` e' calcolato da `last_seen` con `agent_status(...)`, con override
   `revoked`.
@@ -247,12 +247,24 @@ capabilities`.
   `sensor_mode` accetta solo `ebpf|fallback|etw|none` (normalizzato
   minuscolo, valori invalidi rimossi; accettato anche top-level heartbeat) e
   oltre 8192 B diventa `{"truncated": true, "note": "oversize>8192B"}`.
+- `detection_profile` e' un oggetto additivo, sempre presente e con default
+  sicuro: `{"profile": "standard", "authorized_by": null, "user_id": null,
+  "reason": "", "updated_at": null}`. Per un agente con profilo `dev`
+  autorizzato lato server, `authorized_by`, `user_id`, `reason` e
+  `updated_at` riportano i metadati della transizione; metadata mancanti o
+  malformati falliscono chiusi su `standard` (i campi opzionali errati vengono
+  sanitizzati in `null`/vuoto, mai esposti come autorizzativi). Il marker
+  `capabilities.detection_profile` inviato dal client non attiva `dev`.
+  La lettura e' disponibile a qualsiasi utente autenticato (stesso `get_current_user`
+  della lista agenti; 401 senza token, nessun nuovo permesso) e non muta
+  `Agent.meta` ne' scrive record di audit.
 - Il filtro `site` ora e' applicato prima di `limit`.
 - `/api/v1/agents` non e' montato: un client che lo chiama non segue il
   contratto Brain.
 
 La richiesta #7 e' **coperta** sul lato Brain (path reale `/telemetry/agents`
-con campi last-event e capabilities normalizzate).
+con campi last-event, capabilities normalizzate e lettura additiva
+`detection_profile`; dettaglio in §7.1).
 
 **Compatibilita', rollout e rollback (proposta, 2026-12-27):** audit su base
 `2a98e9c` con fix `bff7953`. Agenti legacy restano accettati senza campi nuovi;
@@ -580,9 +592,40 @@ sulle parti Brain stabilizzate il 2026-12-27. Non modifica
 stata modificata da Brain. I campi marcati additivi sono retrocompatibili e
 non richiedono migrazioni.
 
-### 7.1 Profilo di detection autorizzato (admin)
+### 7.1 Profilo di detection autorizzato (lettura e amministrazione)
 
-Endpoint (permesso `manage`, ruolo admin):
+Lettura effettiva: `GET /api/v1/telemetry/agents` include in ogni
+`AgentResponse` il campo additivo `detection_profile` (default
+`{"profile": "standard", "authorized_by": null, "user_id": null,
+"reason": "", "updated_at": null}`). E' leggibile da qualsiasi utente
+autenticato con lo stesso `get_current_user` della lista agenti
+(401 senza autenticazione; nessun nuovo permesso), con i filtri e la
+paginazione esistenti invariati. La fonte e' esclusivamente
+`Agent.meta["detection_profile"]`: metadati mancanti o malformati
+falliscono chiusi su `standard`; `user_id` deve essere un intero non
+booleano, `reason` una stringa (max 500), `updated_at` un ISO valido,
+altrimenti il campo opzionale viene sanitizzato in `null`/stringa vuota
+senza errore 500. La GET e' read-only: non modifica `Agent.meta` e non
+scrive audit. Il marker `capabilities.detection_profile` inviato
+dall'agente non e' autorizzazione e viene scartato dal backend.
+
+Esempio agente `dev` autorizzato:
+
+```json
+{
+  "agent_id": "...",
+  "hostname": "ws-dev-01",
+  "detection_profile": {
+    "profile": "dev",
+    "authorized_by": "admin",
+    "user_id": 1,
+    "reason": "workstation di sviluppo approvata",
+    "updated_at": "2026-12-27T10:00:00+00:00"
+  }
+}
+```
+
+Amministrazione (permesso `manage`, ruolo admin):
 
 - `PUT /api/v1/telemetry/agents/{agent_id}/detection-profile`
   body `{"profile": "standard" | "dev", "reason": "..."}` (`reason`
@@ -590,18 +633,25 @@ Endpoint (permesso `manage`, ruolo admin):
 - `DELETE /api/v1/telemetry/agents/{agent_id}/detection-profile?reason=...`
   riporta l'agente a `standard`.
 
-Risposta 200 (entrambe): `agent_id`, `profile`, `authorized_by`, `user_id`,
-`reason`, `updated_at`, `previous_profile`. `GET` dedicato non esiste: UI
-puo' mostrare lo stato restituito dall'ultima transizione o derivarlo
-dall'audit; il marker `capabilities.detection_profile` inviato dall'agente
-non e' autorizzazione e viene scartato dal backend. Errori: 403 per non
-admin (con audit `detection_profile_change_denied`), 400 `agent_id` non
-valido, 404 agente assente, 422 body non valido.
+Risposta 200 delle mutazioni (invariata): `agent_id`, `profile`,
+`authorized_by`, `user_id`, `reason`, `updated_at`, `previous_profile`.
+Non serve un endpoint `GET` dedicato: la UI usa `detection_profile` dalla
+lista agenti; non deve derivare lo stato dall'audit. Errori delle
+mutazioni: 403 per non admin (con audit
+`detection_profile_change_denied`), 400 `agent_id` non valido, 404
+agente assente, 422 body non valido.
 
 Audit: `detection_profile_changed` (campi `from`, `to`, `source="admin_api"`,
-`reason`, utente) per ogni transizione autorizzata. Default e fail-closed:
-`standard`. In UI mostrare il profilo come stato server-autorizzato con
-`authorized_by`, `reason`, `updated_at`, non come flag del client.
+`reason`, utente) per ogni transizione autorizzata. Compatibilita':
+campo additivo C1 con default sicuro, nessuna migrazione e nessuna
+modifica ai contratti condivisi; i client esistenti ignorano il campo,
+i consumer che lo leggono devono accettare `null`/vuoto e non trattare
+`standard` come assenza di agente. Rollback: revert del commit; il campo
+scompare senza dati da ripristinare. Verifica: test unitari
+`test_dev_workload_profile.py` e integrazione
+`test_detection_profile_auth.py` (lettura admin/user, 401 senza auth,
+nessuna mutazione meta/audit, reset a `standard`, fail-closed, marker
+client ignorato, campi legacy preservati).
 
 ### 7.2 Attestazione umana, verifica tecnica e resolve
 

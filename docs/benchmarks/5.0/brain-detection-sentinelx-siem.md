@@ -1309,16 +1309,16 @@ Non esiste un target di capacita' definito nel piano per questo harness: i dati 
 
 ### 18.3 Rollout e rollback
 
-1. **Opt-in**: impostare esplicitamente `capabilities.detection_profile="dev"` sugli agenti workstation di sviluppo autorizzati (heartbeat/telemetry esistenti; nessun campo nuovo obbligatorio). Gli altri agenti restano `standard`.
+1. **Opt-in**: impostare esplicitamente `capabilities.detection_profile="dev"` sugli agenti workstation di sviluppo autorizzati (heartbeat/telemetry esistenti; nessun campo nuovo obbligatorio). Gli altri agenti restano `standard`. **Superato dalla sez. 19.1:** dal commit `6b3d2f6` il marker client non e' autorevole e viene scartato; l'opt-in avviene solo via API admin su `Agent.meta`.
 2. **Osservabilita'**: verificare alert con `evidence.detection_profile=dev` e `profile_adjustment`, e `AuditLog` con `detection_profile_changed`; la telemetria grezza e gli alert non vengono soppressi.
 3. **Rollback**: rimuovere il marker `detection_profile` dalle capabilities dell'agente; il profilo torna `standard` al primo evento e la transizione viene auditata. Il codice puo' essere revertito ai commit `cd4609b`/`bb0bc1f` senza migrazioni; le chiavi Redis contestuali `anomaly:*:ctx:*`, `anomaly:streak:*`, `anomaly:last:*` sono effimere e la versione precedente le ignora (eventuale rimozione operatore con SCAN/DEL delle sole chiavi `anomaly:*` del nuovo prefisso).
-4. **Contratti**: nessuna modifica ad API/event schema/UI o contratti condivisi; se in futuro si vorra' esporre il profilo in UI/API, serve proposta additiva con sign-off dei proprietari dei contratti (non applicata qui).
+4. **Contratti**: nessuna modifica ad API/event schema/UI o contratti condivisi in questa sezione; la lettura additiva del profilo approvata il 2026-12-27 e' descritta nella sez. 21 e nei documenti Brain, senza modificare i contratti condivisi. La UI resta di Frontend.
 
 ### 18.4 Limiti e cose non provate
 
 - Le fixture e il corpus lab sono sintetici (`lab_only=true`, `production_claim=false`): **non** misurano FP rate, precision o recall di produzione; il corpus operativo etichettato autorizzato resta assente (`BLOCKED` per claim commerciali).
 - Gli alert live sulla porta 13000 non sono stati ispezionati in modo autenticato (nessuna credenziale disponibile; nessuna richiesta mutativa); la riduzione di alert su traffico reale non e' misurata.
-- Il profilo dev non e' esposto in UI/API e non e' stato provato su un host di sviluppo reale con agente Windows/Linux; la verifica e' su test e container disposable.
+- Al momento della sez. 18 il profilo dev non era esposto in UI/API; dal 2026-12-27 e' leggibile via `GET /api/v1/telemetry/agents` (campo additivo `detection_profile`, sez. 21), mentre la resa UI resta fuori ownership Brain. Non e' stato provato su un host di sviluppo reale con agente Windows/Linux; la verifica e' su test e container disposable.
 - Il test YARA nativo resta skipped su Python 3.15 (4 skip dichiarati); nessun claim GA Brain/Aegis.
 - Il harness costo misura solo CPU/memoria/latenza in-process con stub Redis; non prova throughput multi-worker, latenza DB/Redis, ne' budget di capacita'.
 
@@ -1356,6 +1356,11 @@ Comportamento verificato:
   `DELETE /api/v1/telemetry/agents/{agent_id}/detection-profile?reason=...`;
   risposta con `agent_id`, `profile`, `authorized_by`, `user_id`, `reason`,
   `updated_at`, `previous_profile`;
+- dal 2026-12-27 `GET /api/v1/telemetry/agents` espone in ogni `AgentResponse`
+  il campo additivo `detection_profile` (`profile`, `authorized_by`,
+  `user_id`, `reason`, `updated_at`), leggibile da utenti autenticati con
+  lo stesso `get_current_user` della lista, read-only e fail-closed; la
+  lettura non scrive audit e non modifica `Agent.meta` (sez. 21);
 - tentativi non autorizzati: 403 e audit `detection_profile_change_denied`
   senza cambiare stato; transizioni autorizzate: audit
   `detection_profile_changed` con `from`, `to`, `source="admin_api"`,
@@ -1371,8 +1376,11 @@ closed-set/fail-closed, downgrade context-sensitive, blocco remediation,
 alert fattuali invariati, transizione auditata, marker client non autorevole)
 e `aegis-brain/tests/integration/test_detection_profile_auth.py`
 (heartbeat/report/batch client non autorizzati, transizione admin e reset,
-403 con audit, transizioni audit). Verificati nella suite completa del
-2026-12-27: **PASS**. Non verificato: host di sviluppo reale con agente
+403 con audit, transizioni audit, lettura `GET /agents` per admin e utente,
+401 senza auth, nessuna mutazione meta/audit, reset a `standard`, metadata
+malformata fail-closed, marker client ignorato, campi legacy preservati).
+Verificati nella suite completa del 2026-12-27: **PASS** (esito aggiornato
+con la lettura del profilo nella sez. 21). Non verificato: host di sviluppo reale con agente
 Windows/Linux; esiste solo l'API admin di scrittura, nessun endpoint GET
 dedicato (handoff UI in `brain-ember-integration-response.md` sez. 7).
 
@@ -1490,6 +1498,7 @@ prova di host reale).
 | Resolve veritiero: solo verifica indipendente sblocca; ACK/timeout/offline non successo | `services/alert_lifecycle.py`, `api/v1/telemetry.py`, `services/playbook_engine.py` | `tests/test_alert_resolve_truth.py`, `tests/test_remediation_truth.py`, `tests/integration/test_alert_disposition.py`, `tests/integration/test_approval_gate_api.py` | **PASS** su API/test; apply/rollback/verifica reale **BLOCKED** |
 | Affidabilita'/telemetria: ingest, dedup/seq, qualita', rate-limit, finalizzazione | `services/telemetry_service.py`, `services/event_dedup.py`, `services/alert_lifecycle.py`, `api/v1/telemetry.py` | suite completa su Postgres/Redis disposable (`brain-full-suite-20261227.txt`): 1342 passed, 4 skipped | **PASS** su suite disposable; soak/5.000 eventi/s e multi-worker **NOT STARTED** |
 | Prestazioni/consumo: costo anomaly in-process e percorso integrato PG/Redis | `services/anomaly_engine.py`, `scripts/bench_detection_cost.py`, `scripts/bench_anomaly_integrated.py` | 12 raw `docs/benchmarks/5.0/raw/brain-anomaly-*-2026-12-27.json`; sez. 19.2 | Misura riproducibile; **nessun PASS di capacita'**; varianza host, nessun soak |
+| Profilo di detection: lettura effettiva via API | `services/detection_profile.py` (`effective_profile_state`), `api/schemas/common.py` (`DetectionProfileState`, `AgentResponse.detection_profile`), `api/v1/telemetry.py` (`GET /agents`) | `tests/test_dev_workload_profile.py`, `tests/test_fleet.py`, `tests/integration/test_detection_profile_auth.py`; full suite disposable `brain-full-suite-2026-12-27-profile-read.txt`: 1354 passed, 4 skipped | **PASS** su API/test; resa UI **NOT STARTED** (fuori ownership); nessun claim GA |
 | Handoff API/UI Frontend/Ember | `docs/benchmarks/5.0/brain-ember-integration-response.md` sez. 7 | contratto su endpoint/campi esistenti e additivi; nessuna UI modificata | **NOT STARTED** lato UI (fuori ownership); backend **PASS** su test |
 
 Verifica globale 2026-12-27: container Linux Brain Python 3.15.3 con
@@ -1500,6 +1509,82 @@ Postgres 16 e Redis 7 disposable (`brain-auth-verify-20261227-*`),
 solo YARA nativo su Python 3.15 (non dichiarato PASS). Ruff sui file
 modificati: exit 0; `git diff --check`: exit 0. Raw suite:
 `docs/benchmarks/5.0/raw/brain-full-suite-20261227.txt`.
+
+## 21. Lettura del profilo di detection effettivo (additiva) — 2026-12-27
+
+Decisione approvata dal proprietario: esporre lo stato server-autorizzato
+senza mutarlo, riusando la lista agenti esistente (nessun endpoint nuovo,
+nessuna nuova semantica di stato, nessuna migrazione, nessuna modifica ai
+contratti condivisi).
+
+Codice:
+- `aegis-brain/app/services/detection_profile.py`:
+  `effective_profile_state(agent)` read-only e fail-closed; la fonte resta
+  solo `Agent.meta["detection_profile"]` tramite `profile_from_agent`;
+  restituisce `profile`, `authorized_by`, `user_id`, `reason`, `updated_at`;
+  `authorized_by` e' limitato a 128 caratteri, `reason` a 500, `user_id`
+  accetta solo interi non booleani, `updated_at` solo ISO valido (altrimenti
+  `None`). Metadati mancanti o malformati danno `standard`; campi opzionali
+  errati vengono sanitizzati senza errore 500. Nessuna mutazione e nessun
+  audit in lettura.
+- `aegis-brain/app/api/schemas/common.py`: `DetectionProfileState` e campo
+  additivo `AgentResponse.detection_profile` con default sicuro
+  (`profile="standard"`, altri campi `None`/vuoti).
+- `aegis-brain/app/api/v1/telemetry.py`: `GET /api/v1/telemetry/agents`
+  valorizza `detection_profile=effective_profile_state(a)` per ogni agente;
+  la risposta di `PUT`/`DELETE` resta invariata (stessa forma con
+  `agent_id` e `previous_profile`).
+
+Contratto pubblico (additivo C1, documentato solo nei documenti Brain):
+
+```json
+{
+  "agent_id": "...",
+  "hostname": "ws-dev-01",
+  "detection_profile": {
+    "profile": "dev",
+    "authorized_by": "admin",
+    "user_id": 1,
+    "reason": "workstation di sviluppo approvata",
+    "updated_at": "2026-12-27T10:00:00+00:00"
+  }
+}
+```
+
+- RBAC: stessa dipendenza `get_current_user` della lista agenti; utenti
+autenticati leggono (admin e non admin verificati), 401 senza token, nessun
+nuovo permesso. Filtri `active_only`, `include_demo`, `site`, `limit` e
+campi legacy restano invariati.
+- Fail-closed: marker `capabilities.detection_profile="dev"` ignorato;
+`Agent.meta` assente/corrotto/non-dizionario o entry non valida danno
+`standard`; un `dev` con `authorized_by` vuoto fallisce chiuso.
+- Compatibilita': i client legacy ignorano il campo; nessuna migrazione e
+nessun dato esistente modificato; rollback = revert del commit (il campo
+scompare, `Agent.meta` e audit restano intatti). La UI resta fuori ownership:
+Frontend puo' consumare il campo dalla lista agenti, senza derivare lo stato
+dall'audit.
+
+Test ed evidenza (stack disposable PostgreSQL 16 + Redis 7,
+`brain-profread-20261227-*`, `REQUIRE_INTEGRATION=1`):
+- mirati: `test_dev_workload_profile.py`, `test_fleet.py`,
+  `test_detection_profile_auth.py`, `test_telemetry.py`,
+  `test_agent_last_event.py` -> **51 passed in 5.74s**, exit 0
+  (`raw/brain-profile-read-targeted-2026-12-27.txt`); casi aggiunti:
+  unit e integrazione per default `standard`, `dev` autorizzato con metadati,
+  lettura admin e utente, 401, nessuna mutazione `Agent.meta`/audit, reset a
+  `standard`, metadata malformata e campi opzionali errati sanificati, marker
+  client ignorato, campi legacy preservati;
+- suite completa: `env -u AEGIS_ENROLL_TOKEN_FILE python -m pytest -q -p no:cacheprovider --no-cov -rs` ->
+  **1354 passed, 4 skipped, 25 warnings in 85.07s**, exit 0
+  (`raw/brain-full-suite-2026-12-27-profile-read.txt`); i 4 skipped restano
+  solo YARA nativo su Python 3.15;
+- locale: `test_dev_workload_profile.py` + `test_fleet.py` -> 26 passed,
+  exit 0; `ruff check` sui file modificati -> exit 0; `py_compile` -> exit 0.
+
+Limiti: la lettura e' verificata solo con test/stack disposable; nessuna UI
+modificata ne' verificata; nessun host reale; gate 60 minuti/soak 7 giorni,
+apply/rollback reale, corpus operativo e provider/Telegram live restano
+BLOCKED/NOT STARTED; nessun claim GA Brain/Aegis.
 
 ### 19.5 Handoff Frontend/Ember e limiti
 
