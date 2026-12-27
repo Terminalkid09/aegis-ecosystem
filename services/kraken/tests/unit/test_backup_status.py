@@ -110,11 +110,11 @@ def test_record_success_local_storage_modes(tmp_path):
         ("in_config", False),
         ("archive_and_in_config", True),
     ):
-        backup_dir, status_file, _ = _record_fixture(
+        backup_dir, status_file, finished = _record_fixture(
             tmp_path / storage_mode, storage_mode=storage_mode,
             s3_mode="skipped_backend_local",
         )
-        result = bs.evaluate_backup_status(status_file)
+        result = bs.evaluate_backup_status(status_file, now=finished + timedelta(seconds=5))
         assert result["state"] == "ok", storage_mode
         assert result["coverage"]["storage_local"]["mode"] == storage_mode
         assert result["coverage"]["s3"]["expected"] is False
@@ -382,8 +382,11 @@ async def test_backup_status_api_auth_and_states(
     assert body["status_file_present"] is False
     assert body["rpo_target_seconds"] == 86400
 
-    backup_dir, status_file, _ = _record_fixture(tmp_path, storage_mode="not_configured",
-                                                s3_mode="skipped_backend_local")
+    backup_dir, status_file, finished = _record_fixture(
+        tmp_path, storage_mode="not_configured", s3_mode="skipped_backend_local",
+    )
+    from scripts import backup_status as api_bs
+    monkeypatch.setattr(api_bs, "_utcnow", lambda: finished + timedelta(seconds=5))
     ok = await client.get("/api/v1/ops/backup-status", headers=viewer_auth_headers)
     assert ok.status_code == 200
     ok_body = ok.json()
