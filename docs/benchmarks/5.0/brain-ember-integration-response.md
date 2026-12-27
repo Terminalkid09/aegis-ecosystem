@@ -42,7 +42,7 @@ live nuova.
 | 3 | Provenance/raw links/rules/recommendation | **Parziale**. Esistono `evidence` (lista) e nel dettaglio `rule_id`, `confidence`, `telemetry`, `threat_reports[]` con `recommended_actions`/`osint_data`. Mancano `raw_event_id`, `raw_event_url`, `evidence_hash`, `sources[]`/`indicators[]` strutturati, `recommendation` oggetto. | Usare i campi esistenti con etichette oneste; il resto resta pending. |
 | 4 | Correlation/dedup | **Non implementata su alert**. Esistono dedup/suppression interne, ma nessun campo `correlation_id`, `dedup_key`, `duplicate_of`, related ids/groups in `AlertResponse`. | Mantenere "No link in API"; non dedurre dal testo. |
 | 5 | Per-alert sensor health | **Non implementata su alert**. `AlertResponse` non ha `sensor_mode`/`sensor_health`. `Agent` ha `status` derivato da `last_seen` e `capabilities` opache. | Non serializzare `unknown` come healthy; salute per-alert resta pending. |
-| 6 | Verified remediation outcome | **Parziale**. Dettaglio alert con `remediations[]` (`id, action, target, status, executed_at, details`); verificato solo se `status` case-insensitive e' `ok|success|verified`; `resolve` blocca con 409 se esiste una remediation non verificata. Manca l'oggetto `remediation: {proposal_id, state, outcome, ...}`. | Usare `remediations[]`/`status`; non dedurre successo da `queued`/`completed`/errori/rollback. |
+| 6 | Verified remediation outcome | **Parziale**. Dettaglio alert e lista remediation con `id, action, target, status, verified, attested, resolution_satisfied, verification_basis, executed_at, details`; `/verify` registra solo `operator_attested` con evidenza obbligatoria; `verified` tecnico non e' ancora prodotto; `resolve` blocca con 409 finche' `resolution_satisfied` e' falso. Manca l'oggetto `remediation: {proposal_id, state, outcome, ...}`. | Usare i campi booleani e `verification_basis`; mostrare `attested` come attestazione umana (non badge verde di verifica tecnica); non dedurre successo da `ack_ok`/`queued`/`completed`/errori/rollback. |
 | 7 | Agent last event + capabilities | **Implementata (additiva, 2026-12-27)**: endpoint reale `GET /api/v1/telemetry/agents` (non `/api/v1/agents`). Espone `last_seen`, `status`, `site`, `revoked`, `capabilities` e ora anche `last_event_at`/`last_event_type` (None se non osservato; type None nel fallback DB). `capabilities.sensor_mode` segue il set C5 `ebpf|fallback|etw|none` e payload >8192 B diventa marker di troncamento. | Consumare `/telemetry/agents` e i nuovi campi; `None` significa sconosciuto, non healthy. |
 | 8 | SentinelX provider health/provenance | **Implementata (additiva)**. `/sentinelx/rules` include `provider_health` per `virustotal`, `abuseipdb`, `shodan` e `dns` (`configured`, `requires_key`, `status`, `last_checked_at`, `last_success_at`, `last_error`, `timeout_s`) derivato da configurazione e report OSINT cache, senza chiamate esterne ne' segreti; `providers` booleani restano invariati. Verdicts e `data.sources`/`provider_status` restano come prima. | Usare `provider_health` per lo stato UI; `unknown` non significa healthy e `sources` resta una mappa. |
 | 9 | Policy audit/device fields | **Parziale**. Presenti `state`, `approved_by`, `approved_at`, `applied_at`, `last_error`, `pending_target_state`, `rollback_token`; devices via `GET .../rules/{id}/devices`. Mancano `rolled_back_at`, `device_verification`, `audit_id`. | Usare campi reali + devices; audit/lifecycle derivato dai timestamp resta pending. |
@@ -188,29 +188,43 @@ riportato da heartbeat/report. Questi dati sono di flotta, non salute del
 sensore per singolo alert. La richiesta #5 e' **non implementata**; la UI deve
 mantenere `unknown` quando il campo non c'e'.
 
-### 3.6 Verified remediation outcome
+### 3.6 Esito remediation: attestazione umana distinta da verifica tecnica
 
 Endpoint reali:
 
 - `GET /api/v1/telemetry/alerts/{id}` include `remediations[]` con
-  `id, action, target, status, executed_at, details`.
-- `GET /api/v1/telemetry/remediations?limit=20` restituisce
-  `{id, alert_id, action, target, status, executed_at, details}`.
+  `id, action, target, status, verified, attested, resolution_satisfied,
+  verification_basis, executed_at, details`.
+- `GET /api/v1/telemetry/remediations?limit=20` restituisce gli stessi campi
+  piu' `alert_id`.
+- `POST /api/v1/telemetry/remediations/{id}/verify` (permesso `triage`:
+  analyst/admin; viewer/responder 403) registra **solo** l'attestazione umana
+  `operator_attested` con evidenza obbligatoria target-bound/fresca. Non
+  produce mai lo stato tecnico `verified`; `verified` resta riservato a una
+  futura verifica indipendente del dispositivo.
 - `PATCH /api/v1/telemetry/alerts/{id}/resolve` con `{"resolved": true|false}`
   (permesso `triage`): `resolved=true` e' rifiutato con `409` se una qualsiasi
-  remediation dell'alert non e' verificata; `resolved=false` riapre l'alert.
-  La risposta e' `ResolveAlertResponse` con campi legacy
-  `triage_muted_seconds=0`, `process_killed=false`.
+  remediation dell'alert non ha `resolution_satisfied=true` (solo
+  `operator_attested` o `verified`); `resolved=false` riapre l'alert. La
+  risposta e' `ResolveAlertResponse` con campi legacy
+  `triage_muted_seconds=0`, `process_killed=false`; l'audit `resolve_alert`
+  contiene `remediation_evidence` con i campi sopra. Il dettaglio del contratto,
+  degli errori e degli esempi JSON e' nella sezione 7.2.
 
-Solo `status` case-insensitive `ok | success | verified` e' considerato
-verificato. `queued`, `completed`, `failed`, `timeout`, `rollback`,
-`unsupported` e gli altri stati non sono un successo verificato. Non esistono
-`proposal_id`, `state`, `outcome` enumerato, `outcome_evidence_ref`, `actor`,
-`updated_at`, `audit_id` dentro un oggetto `remediation`. Il collegamento
-alert→proposal non e' un campo di `AlertResponse`; le proposte SentinelX
-nascono come `PolicyRule` draft e l'eventuale `evidence.proposed_rule_id`
-riguarda il verdetto/alert SentinelX, non un oggetto remediation per-alert.
-La richiesta #6 e' **parzialmente coperta**; la forma proposta resta pending.
+`ack_ok` (ACK agente o webhook 2xx) significa esecuzione registrata, non esito
+verificato. `queued`, `pending_approval`, `rejected`, `unsupported`,
+`completed`, `executed`, `failed`, `timeout`, `rolled_back`, `offline`, `error`,
+`denied` e i legacy `ok`/`success` non sbloccano il resolve. `verified`
+(`verification_basis="independent_technical"`) non e' prodotto da alcun
+endpoint pubblico attuale; `operator_attested`
+(`verification_basis="operator_attestation"`) e' l'attestazione umana che
+sblocca il resolve mostrandola come tale. Non esistono `proposal_id`, `state`,
+`outcome_evidence_ref`, `actor`, `updated_at`, `audit_id` dentro un oggetto
+`remediation`. Il collegamento alert→proposal non e' un campo di
+`AlertResponse`; le proposte SentinelX nascono come `PolicyRule` draft e
+l'eventuale `evidence.proposed_rule_id` riguarda il verdetto/alert SentinelX,
+non un oggetto remediation per-alert. La richiesta #6 resta **parzialmente
+coperta**; la forma proposta resta pending.
 
 ### 3.7 Agenti: last event e capabilities
 
@@ -445,10 +459,14 @@ condivisi) e accordo Brain/QA; non e' implementato ne' approvato. La richiesta
    `rule_id`/`confidence` (solo dettaglio), `threat_reports[]` (solo dettaglio)
    e `telemetry` (solo dettaglio). Non dedurre campi mancanti da `len`, testo o
    timestamp.
-4. Per remediation: considerare verificato solo `status` in
-   `ok|success|verified`; in caso contrario mostrare non verificato/pending;
-   non mostrare successo dopo `failed`, `timeout`, `rollback`, `queued` o
-   `completed`. Il `resolve` puo' rispondere `409` con i blocker.
+4. Per remediation: usare `verified`, `attested`, `resolution_satisfied` e
+   `verification_basis`. Solo `verified=true` e' verifica tecnica
+   indipendente (non ancora prodotta); `attested=true` e'
+   l'attestazione umana con evidenza (`resolver` consentito ma badge distinto,
+   mai verde "verified"); in tutti gli altri stati mostrare non soddisfatto/
+   bloccante. Non mostrare successo dopo `ack_ok`, `queued`, `completed`,
+   `failed`, `timeout`, `rolled_back`, `offline` o `error`. Il `resolve` puo'
+   rispondere `409` con i blocker.
 5. Per SentinelX: leggere `rules.providers` booleani, `verdicts.items[].evidence.verdict.*`,
    `proposals.items`; per OSINT leggere `data.sources` (mappa) e
    `data.provider_status`, e mostrare `missing`/errore come non pulito.
@@ -585,45 +603,145 @@ Audit: `detection_profile_changed` (campi `from`, `to`, `source="admin_api"`,
 `standard`. In UI mostrare il profilo come stato server-autorizzato con
 `authorized_by`, `reason`, `updated_at`, non come flag del client.
 
-### 7.2 Verifica indipendente della remediation e resolve
+### 7.2 Attestazione umana, verifica tecnica e resolve
 
-Endpoint additivo approvato: `POST /api/v1/telemetry/remediations/{id}/verify`
-(permesso `triage`: analyst/admin; viewer/responder -> 403).
+**Semantica da mostrare in UI.** `verified` e' riservato a una verifica
+tecnica indipendente dello stato sul dispositivo e oggi **non e' prodotto da
+alcun endpoint pubblico**: il valore resta possibile solo da stato gia'
+persistito/futuro meccanismo approvato. `POST .../{id}/verify` registra
+invece una **attestazione umana** `operator_attested` con evidenza
+obbligatoria legata a target/remediation e fresca. Entrambi sbloccano il
+resolve (`resolution_satisfied=true`), ma non vanno presentati come la stessa
+cosa: badge verde "verificato tecnicamente" solo con `verified===true`;
+badge distinto "attestato dall'operatore" con `attested===true`; gli altri
+stati sono non soddisfatti e bloccano il resolve.
 
-Body:
-`{"outcome": "verified" | "failed", "reason": "min 3 max 500 caratteri",
-"evidence": {...opzionale...}}`.
-`evidence` e' un oggetto sanificato, massimo 8192 byte (oltre -> 400).
+Endpoint: `POST /api/v1/telemetry/remediations/{id}/verify` — permesso
+`triage` (analyst/admin; viewer/responder -> 403). Nessuna migrazione.
 
-Risposta 200: oggetto remediation (`id`, `alert_id`, `action`, `target`,
-`status`, `verified`, `executed_at`, `details`) piu' `verification`
-(`outcome`, `status`, `previous_status`, `reason`, `actor`, `evidence`,
-`evidence_sha256`, `decided_at`, `changed`, `idempotent`) e `idempotent`.
-Altri esiti: 400 motivo/evidenza non validi, 403 ruolo insufficiente, 404
-remediation assente, 409 stato non verificabile o `failed` su `verified`
-(audit `remediation_outcome_verify_refused`), 422 body non valido.
-Audit: `remediation_outcome_verified`, `remediation_outcome_failed` (attore,
-motivo, evidenza sanificata, hash) e `remediation_outcome_verify_refused`.
-`details` contiene il marker `[outcome=... by=... at=... reason=...
-evidence_sha256=...]`.
+Body (campi reali):
 
-Significato degli stati: `verified` e' l'unico stato che sblocca
-`PATCH /api/v1/telemetry/alerts/{id}/resolve`. `ack_ok` (ACK agente o
-webhook 2xx) significa esecuzione registrata, non esito verificato;
+```json
+{
+  "outcome": "attested",
+  "reason": "Endpoints checks after kill confirmed process absent",
+  "evidence": {
+    "target": "4242",
+    "observed_state": "process_absent",
+    "method": "endpoint EDR query + operator screen check",
+    "observed_at": "2026-12-27T18:30:00+00:00",
+    "agent_id": "00000000-0000-0000-0000-000000000000",
+    "alert_id": 42,
+    "remediation_id": 7
+  }
+}
+```
+
+- `outcome`: `attested | operator_attested | verified | failed` (default
+  `attested`). `verified` e' accettato come alias legacy della richiesta ma
+  viene salvato come `operator_attested`; la risposta non contiene mai
+  `status="verified"` per questo endpoint. Valore fuori insieme -> 422.
+- `reason`: obbligatorio, 3..500 caratteri, redatto/sanitizzato.
+- `evidence`: per l'attestazione di successo e' obbligatorio; per `failed` e'
+  opzionale. Deve essere un oggetto JSON sanificato, massimo 8192 byte UTF-8
+  (oltre -> 400). Campi obbligatori per il successo: `target` (stringa non
+  vuota; match case-insensitive con `RemediationAction.target`), `observed_state`,
+  `method`, `observed_at` (ISO-8601 con timezone). Binding opzionali ma
+  verificati se presenti: `agent_id`, `alert_id`, `remediation_id`.
+- Freschezza: `observed_at` massimo 900 s nel passato, massimo 120 s nel
+  futuro, e non precedente a `executed_at - 120 s` (se `executed_at` esiste).
+
+Risposta 200 (campi reali; esempio non sensibile):
+
+```json
+{
+  "id": 7,
+  "alert_id": 42,
+  "action": "kill_process",
+  "target": "4242",
+  "status": "operator_attested",
+  "verified": false,
+  "attested": true,
+  "resolution_satisfied": true,
+  "verification_basis": "operator_attestation",
+  "executed_at": "2026-12-27T18:20:00+00:00",
+  "details": "...[outcome=operator_attested by=analyst at=... basis=operator_attestation evidence_sha256=...]",
+  "verification": {
+    "remediation_id": 7,
+    "alert_id": 42,
+    "outcome": "operator_attested",
+    "status": "operator_attested",
+    "previous_status": "ack_ok",
+    "verification_basis": "operator_attestation",
+    "agent_status": "online",
+    "reason": "Endpoints checks after kill confirmed process absent",
+    "actor": {"id": 3, "username": "analyst-demo", "role": "analyst"},
+    "evidence": {"target": "4242", "observed_state": "process_absent", "method": "endpoint EDR query + operator screen check", "observed_at": "2026-12-27T18:30:00+00:00"},
+    "evidence_sha256": "0123456789abcdef",
+    "decided_at": "2026-12-27T18:30:05+00:00",
+    "changed": true,
+    "idempotent": false
+  },
+  "idempotent": false
+}
+```
+
+Un replay identico (stesso attore + stessa evidenza, cioe' stesso hash) su una
+remediation gia' `operator_attested` o `failed` risponde 200 con
+`idempotent: true` e `changed: false`, senza creare un nuovo audit; in questo
+caso `verification` contiene solo il sottoinsieme
+`remediation_id, alert_id, outcome, status, verification_basis, agent_status,
+changed, idempotent` (non `reason/actor/evidence/previous_status/decided_at`).
+
+**Precondizioni e transizioni.** `/verify` su successo richiede un ACK
+positivo di esecuzione (`ack_ok` o legacy `ok`/`success`, ottenuto da ACK
+agente o webhook 2xx) e che l'agente target sia `online` alla richiesta; un
+agente `offline`/`stale`/`unknown` -> 409 con audit rifiuto.
 `queued`, `pending_approval`, `rejected`, `unsupported`, `completed`,
-`executed`, `failed`, `timeout`, `offline`, `error`, `denied` e i legacy
-`ok`/`success` non sbloccano. `verified` e' idempotente; `verified` richiede
-un ACK positivo; `failed` e' accettato dopo un ACK di esecuzione. In caso di
-remediation non verificata il resolve risponde 409 con dettaglio
-`Cannot resolve alert with unverified remediation: ...`.
+`executed` non sono attestabili. `failed` e' accettato dopo un ACK di
+esecuzione (`ack_ok` e stati di esito `failed/timeout/offline/error/denied`).
+`operator_attested`, `verified` e `failed` sono terminali: un replay diverso
+(attore o evidenza diversi), un downgrade a `failed`, o un nuovo tentativo su
+`verified` tecnico -> 409 con audit `remediation_outcome_verify_refused`.
+Un ACK tardivo dell'agente non sovrascrive `operator_attested`, `verified`,
+`failed` o `rolled_back`; puo' aggiornare `timeout`/`offline` a `ack_ok` (solo
+esecuzione registrata, il resolve resta bloccato finche' non arriva
+un'attestazione valida).
 
-Campo additivo `verified: bool` (equivalente a `status=="verified"`): presente
-negli oggetti remediation di `GET /api/v1/telemetry/alerts/{alert_id}`
-(sezione `remediations`), `GET /api/v1/telemetry/remediations`, risposta di
-approvazione/verifica e `remediation_evidence` nel resolve. UI: mostrare il
-badge verde solo con `verified === true`/`status === "verified"`;
-ACK, timeout, offline e stati in coda vanno mostrati come "non verificato —
-resolve bloccato", non come successo.
+**Errori.** `400` motivo/evidenza non validi (assente, tipo errato, target non
+corrispondente, binding errato, `observed_at` malformato/stale/futuro, >8192
+byte; include evidenza obbligatoria mancante); `403` ruolo senza `triage`;
+`404` remediation assente; `409` stato non attestabile/terminale, replay con
+attore o evidenza diversi, target non online, `verified` tecnico non
+sovrascrivibile; `422` body Pydantic non valido. Su 400/409 l'audit di rifiuto
+e' committato. Il resolve con blocker risponde `409` con dettaglio
+`Cannot resolve alert with unverified remediation: ...` e audit
+`resolve_alert` con `outcome=refused_unverified_remediation`.
+
+**Audit.** Azioni reali: `remediation_outcome_attested`,
+`remediation_outcome_failed`, `remediation_outcome_verify_refused`, oltre a
+`remediation_ack` (ACK agente) e `resolve_alert`. I dettagli includono attore
+(`id`, `username`, `role`), `remediation_id`, `alert_id`, `agent_id`,
+`action`, `target`, `previous_status`, `status`, `outcome`,
+`verification_basis`, `evidence_target`, `agent_status`, `reason`, evidenza
+sanificata, `evidence_sha256`, `decided_at`; i rifiuti aggiungono `code`.
+`details` della remediation contiene il marker
+`[outcome=... by=... at=... reason=... basis=... evidence_sha256=...]`.
+
+**Campi presenti negli oggetti remediation** (`GET /api/v1/telemetry/alerts/{id}`
+sezione `remediations[]`, `GET /api/v1/telemetry/remediations`, risposta di
+approvazione/verifica; anche in `remediation_evidence` dell'audit
+`resolve_alert`): `id, alert_id` (solo lista/verify; assente nel dettaglio
+alert), `action, target, status, verified, attested, resolution_satisfied,
+verification_basis, executed_at, details`. `verified` e' `status=="verified"`,
+`attested` e' `status=="operator_attested"`, `resolution_satisfied` e'
+vero per entrambi, `verification_basis` e' `independent_technical` /
+`operator_attestation` / `null`. `verified` non e' prodotto dall'endpoint
+`/verify`; non esiste ancora un campo/endpoint per la verifica tecnica
+automatica: se la UI vuole un badge o un flusso tecnico serve una proposta
+additiva approvata prima di implementarla. Nessun campo `proposal_id`,
+`state`, `outcome` enumerato, `outcome_evidence_ref`, `actor`,
+`updated_at`, `audit_id` esiste dentro l'oggetto remediation.
 
 ### 7.3 Spiegazioni alert, confidenza e indicatori OSINT
 
@@ -649,7 +767,9 @@ resolve bloccato", non come successo.
 
 Brain non ha modificato frontend, Network/sensori, Kraken, schema condiviso
 o migrazioni. Non esiste ancora un `GET` dedicato per il profilo di
-detection ne' un elenco UI delle verifiche remediation: se Frontend li
-ritiene indispensabili, va aperta una proposta additiva con consumer,
-rollout e rollback prima di implementarli. Non verificato live: UI/browser,
-host reali di remediation, provider OSINT/Telegram reali.
+detection ne' un elenco UI delle verifiche remediation (l'audit e' leggibile
+da `/api/v1/audit/logs` filtrando `resource_id`); non esiste un campo o
+endpoint per la verifica tecnica indipendente che produca `verified`. Se
+Frontend li ritiene indispensabili, va aperta una proposta additiva con
+consumer, rollout e rollback prima di implementarli. Non verificato live:
+UI/browser, host reali di remediation, provider OSINT/Telegram reali.

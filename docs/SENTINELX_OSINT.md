@@ -155,3 +155,20 @@ VirusTotal/AbuseIPDB/Shodan (nessuna credenziale/quota autorizzata) e la
 qualita' dei dati live. Handoff UI in
 `docs/benchmarks/5.0/brain-ember-integration-response.md` sez. 7.3: un
 provider non disponibile non deve apparire verde in UI.
+
+
+## 8. Verifica aggiuntiva 2026-12-27 (P1/P2/P3)
+
+Nessuna modifica di codice OSINT/provider in questa data. Suite mirata
+FP/OSINT/Telegram/verifica (11 file) su PostgreSQL 16/Redis 7 disposable:
+**275 passed, 21 warnings in 9.45s**; suite Brain completa: **1351 passed,
+4 skipped, 25 warnings in 75.96s** (solo YARA nativo skipped su Python 3.15).
+Aggiunto in `tests/test_telegram_ux.py` il test
+`test_authorized_chat_commands_cannot_mutate_alerts_or_audit`: anche una chat
+Telegram autorizzata non puo' modificare alert/policy/audit; restano coperti
+chat non autorizzata, comandi settings `manage` e RBAC. I test deterministici
+offline confermano che provider mancante/down/timeout/rate-limit/stale/
+malformato non diventano `clean`/`known`. Il gate provider-live e
+Telegram-bot restano **BLOCKED** (nessuna credenziale/quota autorizzata) e
+il corpus operativo etichettato resta **BLOCKED**; nessuna chiamata live e'
+stata simulata come prova di produzione.

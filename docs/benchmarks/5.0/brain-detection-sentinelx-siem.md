@@ -1518,3 +1518,273 @@ FP/precision/recall produzione); OSINT/Telegram reali non verificati;
 remediation/verifica reale su host e multi-worker non provata; YARA skipped
 su 3.15; stack live `127.0.0.1:13000` solo read-only e non usato come prova;
 brain/Aegis non dichiarati GA.
+
+## 20. Aggiornamento 2026-12-27: attestazione P1, carico Brain P2, inventario e handoff P3
+
+Questa sezione aggiorna la matrice della sez. 19; le evidenze della wave
+precedente restano valide come storico. Nessuna modifica a Frontend/UI,
+Network/sensori, Kraken, agent Go, schema condiviso, migrazioni o workflow.
+
+### 20.1 P1 — significato reale di `verified` e semantica di attestazione
+
+**Esito:** `verified` significa **verifica tecnica indipendente dello stato
+sul dispositivo** ed e' riservato a quel meccanismo. `POST
+/api/v1/telemetry/remediations/{remediation_id}/verify` **non produce** tale
+verifica: registra solo l'attestazione umana `operator_attested` con evidenza
+obbligatoria, target-bound e fresca. La scelta e' stata approvata nel box
+interattivo (opzione "Stato attestazione + evidenza obbligatoria", senza
+migrazione); `resolve` accetta sia `verified` sia `operator_attested`
+mostrando la seconda come attestazione umana.
+
+- **Evidenza obbligatoria** per il successo: oggetto JSON sanificato, max 8192
+  B; campi `target` (match case-insensitive con `RemediationAction.target`),
+  `observed_state`, `method`, `observed_at` ISO-8601 con timezone; binding
+  opzionali verificati `agent_id`/`alert_id`/`remediation_id`. `observed_at`
+  max 900 s vecchio, max 120 s futuro, non precedente a
+  `executed_at - 120 s`. Evidenza assente/malformata/oversize/stale/futura o
+  con target/binding discordante -> 400, audit
+  `remediation_outcome_verify_refused`, nessuna modifica di stato.
+- **Permessi e audit:** `/verify` richiede permesso `triage` (analyst/admin);
+  viewer/responder -> 403. Ogni successo registra
+  `remediation_outcome_attested` con attore (`id`, `username`, `role`),
+  remediation/alert/agente/action/target, stato precedente, evidenza
+  sanificata e `evidence_sha256`; `failed` registra
+  `remediation_outcome_failed`; i rifiuti registrano
+  `remediation_outcome_verify_refused`; `details` contiene il marker
+  `[outcome=operator_attested by=... at=... reason=... basis=operator_attestation
+  evidence_sha256=...]`. `resolve_alert` include `remediation_evidence` con
+  `verified`, `attested`, `resolution_satisfied`, `verification_basis`.
+- **Precondizioni e stati:** l'attestazione di successo richiede ACK positivo
+  (`ack_ok` o legacy `ok`/`success`) e agente target `online`; agente
+  offline/stale/unknown -> 409. `failed` e' accettato dopo ACK di esecuzione
+  (`ack_ok` o stati di esito `failed/timeout/offline/error/denied`).
+  `operator_attested`, `verified` e `failed` sono terminali; un ACK tardivo non
+  li sovrascrive (`_ACK_NON_EXECUTABLE_STATUSES` include anche `failed` e
+  `rolled_back`; un ACK tardivo dopo `timeout`/`offline` puo' portare ad
+  `ack_ok` ma non sblocca il resolve). Una remediation `operator_attested` o
+  `failed` non puo' essere declassata o riscritta da un attore/evidenza
+  diversi (409 + audit); replay identico (stesso attore + stesso hash)
+  risponde 200 `idempotent=true` senza nuovo audit. `verified` tecnico non e'
+  sovrascrivibile da `/verify` o da `failed`.
+- **Risposta e campi additivi reali:** gli oggetti remediation espongono
+  `verified`, `attested`, `resolution_satisfied`, `verification_basis`
+  (`independent_technical` / `operator_attestation` / `null`). `verified` e'
+  `status=="verified"`; `attested` e' `status=="operator_attested"`;
+  `resolution_satisfied` e' vero per entrambi. `resolve` con remediation non
+  soddisfatta -> 409 `Cannot resolve alert with unverified remediation: ...`.
+  Non esistono ancora campo/endpoint pubblici per una verifica tecnica
+  indipendente; se necessario va proposto come contratto additivo approvato.
+  Dettaglio completo, esempi e comportamento UI:
+  `docs/benchmarks/5.0/brain-ember-integration-response.md` sez. 3.6 e 7.2.
+- **Test P1 (PostgreSQL reale disposable, non SQLite):** mirati su 5 file
+  di test (`test_alert_resolve_truth.py`,
+  `test_remediation_attestation_concurrency.py`,
+  `test_approval_gate_api.py`, `test_remediation_truth.py`,
+  `test_honeytoken_registry.py`; helper `tests/attestation_helpers.py`):
+  **49 passed, 21 warnings in 9.34s**;
+  coprono viewer/responder 403, evidenza assente/stale/futura/malformata/
+  oversize/target errato, offline, replay idempotente, concorrenza reale PG,
+  ACK tardivo dopo `failed`, blocco resolve su `failed`/`timeout`/`rolled_back`.
+  Suite Brain completa: **1351 passed, 4 skipped, 25 warnings in 75.96s**,
+  exit 0; raw `docs/benchmarks/5.0/raw/brain-full-suite-2026-12-27-p1p2p3.txt`
+  (i 4 skipped sono solo YARA nativo su Python 3.15).
+
+### 20.2 P2 — harness e misura Brain/ingest a 5.000 eventi/s
+
+Harness nuovo: `aegis-brain/scripts/bench_ingest_load.py`; usa
+`scripts/bench_ingest.py` (endpoint reale `/api/v1/telemetry/report/batch`,
+client container interno alla rete disposable) e `scripts/scale_observe.py`.
+Seed di 100 agenti disposable con `device_token_proof`; reset solo DB
+`*_bench_test` (guardia `ALLOW_NON_TEST_DB=1` non usata); agenti/segreti
+test-only rimossi, non committati.
+
+Ambiente misurato: Windows 11 Home 10.0.26300, Intel Core Ultra 9 285H,
+host 32 GB (limite visibile container 12,54 GB), Docker Desktop 29.5.3
+(WSL2 Linux 6.6.87.2), container Linux Brain Python 3.15.3; FastAPI 0.162.7,
+SQLAlchemy 2.1.8, Uvicorn 0.54.0, asyncpg 0.32.0, redis-py 8.1.0,
+pydantic 2.14.3; PostgreSQL 16.13-alpine, Redis 7.4.11-alpine.
+Configurazione: Brain 6 worker, `cpus=6`, `memory=2g`,
+`PROMETHEUS_MULTIPROC_DIR=/tmp/prometheus`, `DB_POOL_SIZE=14`,
+`DB_MAX_OVERFLOW=8`, `DEBUG=false`, `AEGIS_PROFILE=lab`, `MTLS_MODE=off`
+(profilo lab; mTLS obbligatorio di produzione non coperto),
+`ALLOW_OPEN_REGISTRATION=false`; PG 2 CPU/2 GiB, `max_connections=250`,
+`shared_buffers=512MB`; Redis 1 CPU/1 GiB, `maxmemory 900mb`,
+`maxmemory-policy noeviction`, persistenza off. Autenticazione agente attiva
+(token + revocation check); `http h11`; rate guard/dedup reali non allentati.
+
+Comando client (eseguito in container sulla rete `brain-ga-20261227-load-net`;
+base HTTP interna perche' la porta host Docker non era raggiungibile dalla
+workstation; segreti test-only generati al momento):
+
+```text
+python scripts/bench_ingest_load.py \
+  --base http://brain-ga-20261227-load-brain:8000 \
+  --database-url postgresql+asyncpg://postgres:test@brain-ga-20261227-load-pg:5432/aegis_bench_test \
+  --redis-url redis://brain-ga-20261227-load-redis:6379/0 \
+  --hosts 100 --batch-size 20 \
+  --ramp 500:20,1000:20,2000:20,3000:20,4000:20,5000:20 \
+  --sustained-eps 5000 --sustained-seconds 120 --report-interval 5 --timeout 15 \
+  --out /repo/docs/benchmarks/5.0/raw/brain-ingest-load-2026-12-27.json
+```
+
+Il harness scrive sempre il JSON e termina `0` solo se tutte le fasi hanno
+`exit_code=0` e la fase sustained supera le soglie configurate; in caso
+contrario termina `2` (ramo di fallimento verificato con test locale del
+`main`, oltre al run reale sotto con exit 0).
+
+Observer eseguito in parallelo con `--base ''` (l'observer host non aveva base
+HTTP; `health_failures=69` e `availability.brain=0` nel raw derivano da
+`brain: no base URL`, non sono errori applicativi Brain; le metriche applicative
+sono nel JSON harness) e contenitori `--containers
+brain-ga-20261227-load-brain,brain-ga-20261227-load-pg,brain-ga-20261227-load-redis`.
+
+Payload/workload: 100 agenti, batch 20 eventi `SYSTEM_METRICS` sintetici
+(`agent_id`, `event_id` univoco, `timestamp` UTC, `cpu_usage`, `ram_usage`,
+`disk_free`, `disk_total`), 50 eventi/s per agente, circa 250 richieste/s a
+5.000 eventi/s. Misura il percorso fast-metrics batch con auth, rate guard,
+dedup, scritture PostgreSQL e rete; **non** copre il mix process/detection,
+fan-out alert, OSINT/Telegram o payload EDR reali (`alert_rows=0`).
+
+| Fase | Offerti | Accettati | Ratio | p50 | p95 | p99 | Errori/reject/dup/loss |
+|---|---:|---:|---:|---:|---:|---:|---|
+| ramp 500 ev/s × 20 s | 10.000 | 10.000 | 0,9989 | 112 ms | 174 ms | 206 ms | 0 / 0 / 0 / 0 |
+| ramp 1.000 ev/s × 20 s | 20.000 | 20.000 | 0,9989 | 126 ms | 202 ms | 262 ms | 0 / 0 / 0 / 0 |
+| ramp 2.000 ev/s × 20 s | 40.000 | 40.000 | 0,9989 | 102 ms | 172 ms | 218 ms | 0 / 0 / 0 / 0 |
+| ramp 3.000 ev/s × 20 s | 60.000 | 60.000 | 0,9989 | 102 ms | 189 ms | 228 ms | 0 / 0 / 0 / 0 |
+| ramp 4.000 ev/s × 20 s | 80.000 | 80.000 | 0,9988 | 111 ms | 178 ms | 208 ms | 0 / 0 / 0 / 0 |
+| ramp 5.000 ev/s × 20 s | 100.000 | 100.000 | 0,9989 | 103 ms | 180 ms | 222 ms | 0 / 0 / 0 / 0 |
+| **sustained 5.000 ev/s × 120 s** | **600.000** | **600.000** | **0,9998** | **94 ms** | **175 ms** | **237 ms** | **0 / 0 / 0 / 0** |
+
+Sustained: **4.999,24 ev/s**, 30.000 richieste HTTP 200 (250 req/s), 600.000
+eventi misurati + 800 di warm-up, `lost_delta=0`, `queue_depth_max=0`,
+`passed=true`, exit 0; latenza massima 548,7 ms. Crescita cumulativa fine run:
+915.600 righe telemetry, DB +162.603.008 B (da 12.033.047 a 174.636.055 B),
+Redis +152.001.400 B, `dbsize` +915.939 (da 10.300 a 926.239), 0 eviction,
+0 deadlock, 0 lock waiter. Risorse: Brain CPU max 534,94% (limite 6 CPU,
+mean ~148,49% nella finestra observer), RSS max ~890 MB / 2 GiB; PG CPU max
+58,8%, RSS max ~472 MB / 2 GiB; Redis CPU max 36,38%, RSS max ~160 MB /
+1 GiB. Observer: `pg_stat_statements` non installato, quindi nessun profilo
+query-level; `xact_rollback` +~51k e `idle_in_transaction_max=42` osservati
+senza errori applicativi/deadlock, non approfonditi oltre (coerenti con
+chiusura sessioni/letture; nessun 5xx nel harness).
+
+**Giudizio P2:** target 5.000 eventi/s **raggiunto** nel run disposable
+(4.994,38 ev/s in ramp 5k, 4.999,24 ev/s sostenuti 120 s, zero perdite) sul
+workload dichiarato e sull'hardware dichiarato. Non e' il gate ufficiale
+60 minuti 100x5000 (richiede `pg_stat_statements`, host dedicato, PG/Redis
+gestiti e finestra completa) ne' il soak 7 giorni: quei gate restano **NOT
+STARTED/BLOCKED**. Nessuna ottimizzazione Brain necessaria per questo run;
+nessun drop nascosto e nessun controllo disattivato. Raw:
+`docs/benchmarks/5.0/raw/brain-ingest-load-2026-12-27.json`,
+`brain-ingest-load-observe-2026-12-27.jsonl`,
+`brain-ingest-load-observe-2026-12-27.summary.json`.
+
+### 20.3 P3 — inventario read-only e handoff esatto WS-G/WS-R
+
+Inventario (read-only, 2026-12-27): workstation Windows 11 Home 10.0.26300,
+Intel Core Ultra 9 285H, 32 GB, Docker Desktop 29.5.3/WSL2 Linux 6.6.87.2 —
+condivisa, non isolata/autorizzata per test mutativi o remediation; nessuna
+elevazione UAC eseguita. Lo stack live/condiviso (Brain, DB, Redis, Frontend,
+Kraken, ecc.) e' read-only e `http://127.0.0.1:13000/` non e' stato usato per
+richieste mutative (non raggiungibile dalla workstation in questa sessione).
+I container disposable `brain-ga-20261227-load-*` erano infrastruttura di
+benchmark, non device gestiti. Non risultano VM Windows/Linux isolate, host
+SSH o credenziali/target autorizzati nel workspace; nessuna scansione di rete
+e nessuna presunzione di host; nessun agente Go installato su un device
+target. Quindi **apply/rollback/stato device reale sono BLOCKED**; i test
+disposable Brain-owned (P1 concorrenza PG, API, Telegram, suite completa)
+sono stati eseguiti e non vanno presentati come remediation reale verificata.
+
+Handoff per i proprietari WS-G (agente/canali) e WS-R (applier/rimedia):
+
+1. **Contratto Brain esistente da rispettare.** Claim comandi:
+   `GET /api/v1/telemetry/commands` o `/commands/batch` (auth agente); ACK:
+   `POST /api/v1/telemetry/commands/ack` con `{command, status, details,
+   alert_id, delivery_id}`. `delivery_id` correla in Redis la remediation
+   esatta (`aegis:commands:delivery:<id>`, TTL 7 giorni) e deve essere
+   riportato nell'ACK; `alert_id` e' il fallback. Brain considera `ack_ok`
+   (o legacy `ok`/`success`) solo esecuzione registrata: non e' `verified` e
+   non sblocca il resolve. Un ACK `failed`/`timeout`/`offline`/`error`/`denied`
+   produce l'esito corrispondente; gli stati terminali `operator_attested`,
+   `verified`, `failed`, `rolled_back` non vengono sovrascritti da ACK tardivi.
+   Consegna/ACK duplicati devono restare idempotenti; il claim deve propagare
+   `delivery_id` e `deliveryAttempt`.
+2. **WS-G — apply/rollback/ACK.** Eseguire solo comandi allowlist; nessuna
+   modifica di policy/alert da parte dell'agente; heartbeat mantenuto <15 min
+   durante l'attestazione (altrimenti Brain vede `stale`/`offline` e `/verify`
+   rifiuta). Classificare l'ACK in modo veritiero: `ok` solo dopo
+   l'applicazione effettiva; `failed` su errore/rifiuto/rollback non riuscito;
+   `timeout` su mancata esecuzione entro il tempo; `rolled_back` solo dopo
+   rollback confermato; mai `ok` per comando solo accodato. In caso di
+   risposta persa, il replay ACK con lo stesso `delivery_id` non deve duplicare
+   azioni; un ACK tardivo dopo `failed`/`rolled_back` non cambia Brain. Criteri
+   di accettazione: test Go di claim/ack/retry/recovery e prova live su target
+   isolato autorizzato; nessuna dichiarazione di verifica basata su fake
+   applier.
+3. **WS-R — stato device e verifica tecnica.** Per ogni azione
+   (`kill_process`, `block_ip`, `isolate_host`, `quarantine_binary`, ...,
+   `POLICY_APPLY`/`POLICY_ROLLBACK`/`POLICY_STATE`) serve: identita' target,
+   esito reale, handle di rollback, errore/exit details, stato del device
+   osservato dopo l'applicazione e prova di rollback quando richiesto. Lo
+   stato osservato deve essere prodotto da una sonda indipendente sul device
+   (non dall'ACK o da un input umano) e includere almeno `target`,
+   `observed_state`, `method`, `observed_at` UTC, `agent_id`, `alert_id`,
+   `remediation_id`, `delivery_id`, piu' provenance/freschezza. Brain oggi
+   **non ha** un endpoint pubblico che scriva `verified` tecnico: `/verify`
+   registra solo `operator_attested`. Un ingest di verifica tecnica richiede
+   proposta additiva con consumer, compatibilita', rollout e rollback e
+   approvazione nel box prima di essere introdotto; l'handoff qui definisce
+   il contenuto minimo richiesto, non un contratto gia' attivo. Regressioni
+   richieste prima del passaggio live: apply riuscito -> sonda -> ACK ok;
+   apply fallito/rollback fallito -> mai `ok`/`rolled_back` falso; timeout e
+   ACK tardivo; offline/stale; stato discordante; richieste concorrenti;
+   audit con attore/agente/delivery/remediation; resolve bloccato su
+   `failed`/`timeout`/`rolled_back`.
+4. **Esecuzione sicura dei test WS-G/WS-R.** Prima di ogni test mutativo:
+   collision check, consenso separato se alto impatto, UAC solo via box
+   interattivo; target isolato o disposable; rollback pianificato e verificato;
+   cleanup delle risorse. In assenza di tale target questi test restano
+   **BLOCKED**; i test Brain disposable coprono solo il lato API/stato/audit
+   e non provano la remediation reale.
+
+### 20.4 FP, OSINT e Telegram — verifica aggiuntiva
+
+- **False positive:** test esistenti verificati per benigni, burst/loopback,
+  campi mancanti, sensori degradati, duplicati e stati anomali
+  (`test_false_positive_gates.py`, `test_dev_workload_profile.py`,
+  `test_heuristic_engine.py`, fixture `lab_only`); nessuna regressione
+  riproducibile trovata, nessun test sintetico spacciato per corpus operativo.
+  Corpus operativo etichettato/autorizzato, precision/recall e FP rate
+  produzione restano **BLOCKED**.
+- **OSINT:** test deterministici offline esistenti confermano provider
+  mancante/down/timeout/rate-limit/stale/malformato mai `known`/pulito e
+  provenance/freschezza/copertura/flag `degraded` conservati; nessuna
+  credenziale/quota reale, nessuna chiamata live presunta; gate provider-live
+  **BLOCKED**. Dettaglio in `docs/SENTINELX_OSINT.md` sez. 7-8.
+- **Telegram:** aggiunto test
+  `test_authorized_chat_commands_cannot_mutate_alerts_or_audit` in
+  `tests/test_telegram_ux.py`: comandi read-only da chat autorizzata non
+  modificano alert/policy/audit; restano coperti chat non autorizzata,
+  settings `manage` e RBAC. Test mirati FP/OSINT/Telegram/verifica (11 file):
+  **275 passed, 21 warnings in 9.45s**. Bot/token/chat reali **BLOCKED**
+  (nessuna credenziale autorizzata).
+
+### 20.5 Matrice stato corrente (sez. 20)
+
+| Area | Stato | Evidenza / limite |
+|---|---|---|
+| P1 semantica attestazione vs verifica tecnica | **PASS** (API/test; nessuna verifica tecnica ancora prodotta) | sez. 20.1; 1351 passed/4 skipped; 49 mirati; `verified` tecnico non implementato |
+| P1 evidenza obbligatoria, ruoli, audit, replay, concorrenza PG, ACK tardivo | **PASS** (disposable PG reale) | test mirati + raw suite; nessuna migration |
+| P2 harness riproducibile ingest+osservatore | **PASS** | `bench_ingest_load.py`, raw JSON/JSONL; workload `SYSTEM_METRICS` batch |
+| P2 5.000 ev/s sostenuti 120 s | **PASS per la misura** (4.999,24 ev/s, 0 perdite) | sez. 20.2; non gate ufficiale 60 minuti/soak |
+| P2 gate ufficiale 60 minuti 100x5000 + `pg_stat_statements` + host dedicato | **NOT STARTED/BLOCKED** | `scale-100x5000.md`; `pg_stat_statements` assente; host condiviso |
+| P2 soak reale 7 giorni | **NOT STARTED** | non sostituito da 120 s |
+| P3 inventario target read-only | **PASS** (nessun target isolato autorizzato) | sez. 20.3 |
+| P3 test disposable lato Brain | **PASS** | suite completa + test P1/Telegram |
+| P3 apply/rollback/stato device e verifica tecnica reale | **BLOCKED** | handoff WS-G/WS-R; nessun target autorizzato; nessun `verified` tecnico |
+| FP/precision/recall produzione | **BLOCKED** | corpus operativo assente |
+| OSINT/provider e Telegram reali | **BLOCKED** | nessuna credenziale/quota; test offline PASS |
+| YARA nativo | **NOT STARTED/SKIPPED** | 4 skipped su Python 3.15 |
+| Handoff Frontend/UI | **PASS** backend/handoff; UI **NOT STARTED** | `brain-ember-integration-response.md` sez. 7; UI fuori ownership |
+| CI | **NOT STARTED/verifica read-only separata** | failure preesistenti fuori scope (Frontend axios/es-toolkit, Kraken `auth.py` F401, Trivy) |
+| GA Brain/Aegis | **NON DICHIARATA** | gate ufficiali sopra non provati |
