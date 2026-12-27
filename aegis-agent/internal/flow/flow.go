@@ -140,12 +140,46 @@ type Record struct {
 	firstSeenAt time.Time
 }
 
-func (r Record) key() string {
-	return fmt.Sprintf("%s|%s|%d|%s|%d", r.Proto, r.SrcIP, r.SrcPort, r.DstIP, r.DstPort)
+// flowKey is the canonical table key. Using comparable fields instead of a
+// formatted string avoids allocating several strings for every new flow and
+// reverse-leg lookup while keeping the exact tuple semantics.
+type flowKey struct {
+	Proto   string
+	SrcIP   string
+	SrcPort int
+	DstIP   string
+	DstPort int
 }
 
-func (r Record) reverseKey() string {
-	return fmt.Sprintf("%s|%s|%d|%s|%d", r.Proto, r.DstIP, r.DstPort, r.SrcIP, r.SrcPort)
+func (r Record) key() flowKey {
+	return flowKey{Proto: r.Proto, SrcIP: r.SrcIP, SrcPort: r.SrcPort, DstIP: r.DstIP, DstPort: r.DstPort}
+}
+
+func (r Record) reverseKey() flowKey {
+	return flowKey{Proto: r.Proto, SrcIP: r.DstIP, SrcPort: r.DstPort, DstIP: r.SrcIP, DstPort: r.SrcPort}
+}
+
+func flowKeyLess(a, b flowKey) bool {
+	if a.Proto != b.Proto {
+		return a.Proto < b.Proto
+	}
+	if a.SrcIP != b.SrcIP {
+		return a.SrcIP < b.SrcIP
+	}
+	if a.SrcPort != b.SrcPort {
+		return a.SrcPort < b.SrcPort
+	}
+	if a.DstIP != b.DstIP {
+		return a.DstIP < b.DstIP
+	}
+	return a.DstPort < b.DstPort
+}
+
+func flowPairKeyOf(a, b flowKey) flowKey {
+	if flowKeyLess(b, a) {
+		return b
+	}
+	return a
 }
 
 // Valid reports whether the record carries a full 5-tuple and values
@@ -228,6 +262,14 @@ func isDNSTraffic(r Record) bool {
 	return (r.Proto == "tcp" || r.Proto == "udp") && (r.DstPort == 53 || r.SrcPort == 53)
 }
 
+// canCarryDNSQname reports whether a new flow from the client may receive a
+// pending resolver qname. Endpoint flows are outbound; router-profile flows
+// from a LAN client to a non-local destination are transit (both endpoints
+// non-local) and keep the same client-IP correlation hint.
+func canCarryDNSQname(direction string) bool {
+	return direction == DirOutbound || direction == DirTransit
+}
+
 // Stats are the producer counters of R0 §5 (agent-side names; the Brain
 // exposition maps them to the aegis_flow_* series).
 type Stats struct {
@@ -247,6 +289,10 @@ type Stats struct {
 	SourceReason   string
 	SourceFallback string
 	Counters       string
+	// SourceDropped counts kernel-reported source loss (for example
+	// netlink/AF_PACKET ENOBUFS). It is distinct from table drops
+	// (BadRecord) and queue drops (agent flowDropped).
+	SourceDropped int64
 }
 
 type entry struct {
@@ -261,7 +307,7 @@ type entry struct {
 	// Intrusive LRU links: live entries are ordered from least-recently
 	// seen (head) to most-recently seen (tail). Eviction and update stay
 	// O(1) without a map scan or a second allocation per flow.
-	mapKey string
+	mapKey flowKey
 	prev   *entry
 	next   *entry
 }
@@ -271,19 +317,20 @@ type entry struct {
 type Table struct {
 	mu          sync.Mutex
 	cap         int
-	entries     map[string]*entry
+	entries     map[flowKey]*entry
 	lruHead     *entry
 	lruTail     *entry
 	stats       Stats
 	emit        func(Record)
 	sampler     *Sampler
 	dnsPend     map[string][]pendingDNS
+	dnsTotal    int
 	dnsCap      int
 	dnsSampler  *Sampler
 	localIPs    map[string]struct{}
 	transit     bool
-	recentClose map[string]time.Time
-	sampledOut  map[string]time.Time
+	recentClose map[flowKey]time.Time
+	sampledOut  map[flowKey]time.Time
 }
 
 // pendingDNS is one adopted qname waiting for its flow (R4). The
@@ -303,14 +350,14 @@ func NewTable(capacity int, emit func(Record)) *Table {
 	}
 	return &Table{
 		cap:         capacity,
-		entries:     make(map[string]*entry),
+		entries:     make(map[flowKey]*entry),
 		emit:        emit,
 		dnsPend:     make(map[string][]pendingDNS),
 		dnsCap:      4096,
 		dnsSampler:  NewSampler(dnsQnameRateCeiling),
 		localIPs:    make(map[string]struct{}),
-		recentClose: make(map[string]time.Time),
-		sampledOut:  make(map[string]time.Time),
+		recentClose: make(map[flowKey]time.Time),
+		sampledOut:  make(map[flowKey]time.Time),
 		stats:       Stats{SourceHealth: "ok", Counters: "unknown"},
 	}
 }
@@ -337,21 +384,19 @@ func (t *Table) ObserveDNS(clientIP, qname string, now time.Time) {
 		t.stats.DNSSampled++
 		return
 	}
-	total := 0
-	for _, list := range t.dnsPend {
-		total += len(list)
-	}
-	if total >= t.dnsCap {
+	if t.dnsTotal >= t.dnsCap {
 		t.stats.DNSSampled++
 		return
 	}
 	t.dnsPend[clientIP] = append(t.dnsPend[clientIP], pendingDNS{qname: qname, at: now})
+	t.dnsTotal++
 }
 
 func (t *Table) takeDNSLocked(clientIP string, now time.Time, attribute bool) string {
 	list := t.dnsPend[clientIP]
 	for len(list) > 0 && now.Sub(list[0].at) > DNSCorrelationWindow {
 		t.stats.DNSOrphan++
+		t.dnsTotal--
 		list = list[1:]
 	}
 	if len(list) == 0 {
@@ -364,10 +409,12 @@ func (t *Table) takeDNSLocked(clientIP string, now time.Time, attribute bool) st
 	// whole ambiguous set is dropped and counted instead.
 	if len(list) > 1 {
 		t.stats.DNSAmbiguous += int64(len(list))
+		t.dnsTotal -= len(list)
 		delete(t.dnsPend, clientIP)
 		return ""
 	}
 	name := list[0].qname
+	t.dnsTotal--
 	delete(t.dnsPend, clientIP)
 	if attribute {
 		t.stats.DNSCorrelated++
@@ -428,15 +475,11 @@ func (t *Table) removeEntryLocked(ent *entry) {
 	t.lruRemoveLocked(ent)
 }
 
-func flowPairKey(rec Record) string {
-	k1, k2 := rec.key(), rec.reverseKey()
-	if k2 < k1 {
-		return k2
-	}
-	return k1
+func flowPairKey(rec Record) flowKey {
+	return flowPairKeyOf(rec.key(), rec.reverseKey())
 }
 
-func (t *Table) postCloseSuppressedLocked(rec Record, now time.Time) bool {
+func (t *Table) postCloseSuppressedLocked(pairKey flowKey, rec Record, now time.Time) bool {
 	if rec.Sensor == SensorConntrack {
 		// ctnetlink closes are kernel lifecycle events, not per-packet
 		// observations: a later non-close entry for the same tuple after
@@ -447,27 +490,25 @@ func (t *Table) postCloseSuppressedLocked(rec Record, now time.Time) bool {
 	if len(t.recentClose) == 0 {
 		return false
 	}
-	key := flowPairKey(rec)
-	at, ok := t.recentClose[key]
+	at, ok := t.recentClose[pairKey]
 	if !ok {
 		return false
 	}
 	if now.Sub(at) > postCloseSuppressWindow {
-		delete(t.recentClose, key)
+		delete(t.recentClose, pairKey)
 		return false
 	}
 	if rec.SynSeen {
-		delete(t.recentClose, key)
+		delete(t.recentClose, pairKey)
 		return false
 	}
 	return true
 }
 
-func (t *Table) rememberClosedLocked(rec Record, now time.Time) {
+func (t *Table) rememberClosedLocked(key flowKey, rec Record, now time.Time) {
 	if rec.Sensor == SensorConntrack {
 		return
 	}
-	key := flowPairKey(rec)
 	if len(t.recentClose) >= recentCloseCap {
 		t.pruneRecentCloseLocked(now)
 		if len(t.recentClose) >= recentCloseCap {
@@ -488,7 +529,7 @@ func (t *Table) pruneRecentCloseLocked(now time.Time) {
 	}
 }
 
-func (t *Table) rememberSampledOutLocked(pairKey string, now time.Time) {
+func (t *Table) rememberSampledOutLocked(pairKey flowKey, now time.Time) {
 	if len(t.sampledOut) >= sampledOutCap {
 		for k, at := range t.sampledOut {
 			if now.Sub(at) > sampledOutTTL {
@@ -538,32 +579,38 @@ func (t *Table) Observe(rec Record, now time.Time) {
 		rec.Direction = t.classifyDirectionLocked(rec.SrcIP, rec.DstIP)
 	}
 	key := rec.key()
+	revKey := rec.reverseKey()
+	pairKey := flowPairKeyOf(key, revKey)
 	ent, ok := t.entries[key]
 	existing := ok
 	if !ok {
-		if rev, rok := t.entries[rec.reverseKey()]; rok {
+		if rev, rok := t.entries[revKey]; rok {
 			ent, ok = rev, true
-			key = rec.reverseKey()
+			key = revKey
 		}
 	}
 	if !ok {
-		pairKey := flowPairKey(rec)
 		if rec.closeOnly {
 			delete(t.sampledOut, pairKey)
 			return
 		}
-		if t.postCloseSuppressedLocked(rec, now) {
+		if t.postCloseSuppressedLocked(pairKey, rec, now) {
 			return
 		}
 		if t.sampler != nil {
 			// Repeated updates or the reverse leg of a tuple rejected earlier
 			// must not re-enter the sampler: one flow is sampled once, and
-			// its Sampled counter is incremented once.
-			if _, skipped := t.sampledOut[pairKey]; skipped {
-				return
+			// its Sampled counter is incremented once. The TTL is checked on
+			// lookup as well as in Tick so an expired tuple is never blocked
+			// between maintenance ticks.
+			if at, skipped := t.sampledOut[pairKey]; skipped {
+				if now.Sub(at) <= sampledOutTTL {
+					return
+				}
+				delete(t.sampledOut, pairKey)
 			}
 			if !t.sampler.Allow(now) {
-				if rec.DNSQname == "" && rec.Direction == DirOutbound && !isDNSTraffic(rec) {
+				if rec.DNSQname == "" && canCarryDNSQname(rec.Direction) && !isDNSTraffic(rec) {
 					_ = t.takeDNSLocked(rec.SrcIP, now, false)
 				}
 				t.stats.Sampled++
@@ -586,7 +633,7 @@ func (t *Table) Observe(rec Record, now time.Time) {
 		if cp.Sampling == "" && factor > 1 {
 			cp.Sampling = fmt.Sprintf("sampled:1-in-%d", factor)
 		}
-		if cp.DNSQname == "" && cp.Direction == DirOutbound && !isDNSTraffic(cp) {
+		if cp.DNSQname == "" && canCarryDNSQname(cp.Direction) && !isDNSTraffic(cp) {
 			cp.DNSQname = t.takeDNSLocked(cp.SrcIP, now, true)
 		}
 		ent = &entry{rec: cp, firstSeen: now, lastSeen: now, mapKey: key}
@@ -636,7 +683,7 @@ func (t *Table) Observe(rec Record, now time.Time) {
 		recOut.State = StateClosed
 		recOut.seenAt = now
 		t.removeEntryLocked(ent)
-		t.rememberClosedLocked(ent.rec, now)
+		t.rememberClosedLocked(pairKey, ent.rec, now)
 		t.emitLocked(recOut)
 		return
 	}
@@ -649,7 +696,7 @@ func (t *Table) Observe(rec Record, now time.Time) {
 // its entry, and entries missing from two consecutive snapshots are
 // emitted closed (the flow vanished between polls).
 func (t *Table) ObserveSnapshot(records []Record, now time.Time, pollInterval time.Duration) {
-	seen := make(map[string]struct{}, len(records))
+	seen := make(map[flowKey]struct{}, len(records))
 	for _, rec := range records {
 		seen[rec.key()] = struct{}{}
 		seen[rec.reverseKey()] = struct{}{}
@@ -682,6 +729,7 @@ func (t *Table) Tick(now time.Time) {
 		for _, p := range list {
 			if now.Sub(p.at) > DNSCorrelationWindow {
 				t.stats.DNSOrphan++
+				t.dnsTotal--
 			} else {
 				kept = append(kept, p)
 			}
@@ -827,6 +875,14 @@ func (t *Table) Stats() Stats {
 func (t *Table) SetSensor(sensor string) {
 	t.mu.Lock()
 	t.stats.Sensor = sensor
+	t.mu.Unlock()
+}
+
+// noteSourceDrop records kernel-reported source loss (ENOBUFS). It is
+// separate from invalid-record drops and full-queue drops.
+func (t *Table) noteSourceDrop() {
+	t.mu.Lock()
+	t.stats.SourceDropped++
 	t.mu.Unlock()
 }
 

@@ -2,9 +2,9 @@ package flow
 
 import (
 	"encoding/binary"
-	"fmt"
 	"math"
 	"net"
+	"net/netip"
 )
 
 // Netlink conntrack message parsing (NFNL_SUBSYS_CTNETLINK). This is
@@ -109,7 +109,7 @@ func dotted4(b []byte) string {
 	if len(b) < 4 {
 		return ""
 	}
-	return fmt.Sprintf("%d.%d.%d.%d", b[0], b[1], b[2], b[3])
+	return netip.AddrFrom4([4]byte{b[0], b[1], b[2], b[3]}).String()
 }
 
 func beUint16(b []byte) int {
@@ -310,8 +310,14 @@ func ParseConntrackMessage(msg []byte) (Record, bool) {
 		return Record{}, false
 	}
 	rec.SrcIP, rec.DstIP = srcIP, dstIP
-	rec.Proto = NormalizeProto(fmt.Sprint(protoNum))
-	if rec.Proto == "" {
+	switch protoNum {
+	case 6:
+		rec.Proto = "tcp"
+	case 17:
+		rec.Proto = "udp"
+	case 1, 58:
+		rec.Proto = "icmp"
+	default:
 		return Record{}, false
 	}
 	if rec.Proto == "tcp" || rec.Proto == "udp" {

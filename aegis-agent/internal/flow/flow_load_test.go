@@ -140,10 +140,10 @@ func assertLRUInvariants(t *testing.T, tb *Table) int {
 	var prev *entry
 	for ent := tb.lruHead; ent != nil; ent = ent.next {
 		if ent.prev != prev {
-			t.Fatalf("broken prev link at %q", ent.mapKey)
+			t.Fatalf("broken prev link at %+v", ent.mapKey)
 		}
 		if got, ok := tb.entries[ent.mapKey]; !ok || got != ent {
-			t.Fatalf("LRU entry %q not in table map", ent.mapKey)
+			t.Fatalf("LRU entry %+v not in table map", ent.mapKey)
 		}
 		count++
 		if count > len(tb.entries) {
