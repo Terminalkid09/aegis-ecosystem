@@ -552,3 +552,104 @@ Restano aperti e non vengono chiusi da questa risposta:
 Cosa e' stato verificato in questa fase: solo coerenza tra richieste Ember,
 contratto scritto, codice reale e test esistenti; nessuna verifica live nuova e
 nessuna modifica al comportamento runtime.
+
+
+## 7. Handoff Brain 2026-12-27 — profilo autorizzato, verifica remediation e spiegazioni
+
+Questa sezione e' il contratto operativo per la sessione Frontend/Ember
+sulle parti Brain stabilizzate il 2026-12-27. Non modifica
+`docs/API_CONTRACTS_5.0.md` ne' `docs/PLAN_5.0/CONTRACTS.md`; nessuna UI e'
+stata modificata da Brain. I campi marcati additivi sono retrocompatibili e
+non richiedono migrazioni.
+
+### 7.1 Profilo di detection autorizzato (admin)
+
+Endpoint (permesso `manage`, ruolo admin):
+
+- `PUT /api/v1/telemetry/agents/{agent_id}/detection-profile`
+  body `{"profile": "standard" | "dev", "reason": "..."}` (`reason`
+  opzionale, max 500; profilo fuori closed-set -> 422).
+- `DELETE /api/v1/telemetry/agents/{agent_id}/detection-profile?reason=...`
+  riporta l'agente a `standard`.
+
+Risposta 200 (entrambe): `agent_id`, `profile`, `authorized_by`, `user_id`,
+`reason`, `updated_at`, `previous_profile`. `GET` dedicato non esiste: UI
+puo' mostrare lo stato restituito dall'ultima transizione o derivarlo
+dall'audit; il marker `capabilities.detection_profile` inviato dall'agente
+non e' autorizzazione e viene scartato dal backend. Errori: 403 per non
+admin (con audit `detection_profile_change_denied`), 400 `agent_id` non
+valido, 404 agente assente, 422 body non valido.
+
+Audit: `detection_profile_changed` (campi `from`, `to`, `source="admin_api"`,
+`reason`, utente) per ogni transizione autorizzata. Default e fail-closed:
+`standard`. In UI mostrare il profilo come stato server-autorizzato con
+`authorized_by`, `reason`, `updated_at`, non come flag del client.
+
+### 7.2 Verifica indipendente della remediation e resolve
+
+Endpoint additivo approvato: `POST /api/v1/telemetry/remediations/{id}/verify`
+(permesso `triage`: analyst/admin; viewer/responder -> 403).
+
+Body:
+`{"outcome": "verified" | "failed", "reason": "min 3 max 500 caratteri",
+"evidence": {...opzionale...}}`.
+`evidence` e' un oggetto sanificato, massimo 8192 byte (oltre -> 400).
+
+Risposta 200: oggetto remediation (`id`, `alert_id`, `action`, `target`,
+`status`, `verified`, `executed_at`, `details`) piu' `verification`
+(`outcome`, `status`, `previous_status`, `reason`, `actor`, `evidence`,
+`evidence_sha256`, `decided_at`, `changed`, `idempotent`) e `idempotent`.
+Altri esiti: 400 motivo/evidenza non validi, 403 ruolo insufficiente, 404
+remediation assente, 409 stato non verificabile o `failed` su `verified`
+(audit `remediation_outcome_verify_refused`), 422 body non valido.
+Audit: `remediation_outcome_verified`, `remediation_outcome_failed` (attore,
+motivo, evidenza sanificata, hash) e `remediation_outcome_verify_refused`.
+`details` contiene il marker `[outcome=... by=... at=... reason=...
+evidence_sha256=...]`.
+
+Significato degli stati: `verified` e' l'unico stato che sblocca
+`PATCH /api/v1/telemetry/alerts/{id}/resolve`. `ack_ok` (ACK agente o
+webhook 2xx) significa esecuzione registrata, non esito verificato;
+`queued`, `pending_approval`, `rejected`, `unsupported`, `completed`,
+`executed`, `failed`, `timeout`, `offline`, `error`, `denied` e i legacy
+`ok`/`success` non sbloccano. `verified` e' idempotente; `verified` richiede
+un ACK positivo; `failed` e' accettato dopo un ACK di esecuzione. In caso di
+remediation non verificata il resolve risponde 409 con dettaglio
+`Cannot resolve alert with unverified remediation: ...`.
+
+Campo additivo `verified: bool` (equivalente a `status=="verified"`): presente
+negli oggetti remediation di `GET /api/v1/telemetry/alerts/{alert_id}`
+(sezione `remediations`), `GET /api/v1/telemetry/remediations`, risposta di
+approvazione/verifica e `remediation_evidence` nel resolve. UI: mostrare il
+badge verde solo con `verified === true`/`status === "verified"`;
+ACK, timeout, offline e stati in coda vanno mostrati come "non verificato —
+resolve bloccato", non come successo.
+
+### 7.3 Spiegazioni alert, confidenza e indicatori OSINT
+
+- `GET /api/v1/telemetry/alerts/{alert_id}` espone gia' `severity`,
+  `confidence`, `evidence.explanation` (`facts`, `inferences`, `unknowns`,
+  `severity{level,rationale}`, `confidence{level,rationale}`,
+  `contributors`) e `disposition`.
+- `confidence` nel dettaglio ora ha fallback da regola -> evidenza ->
+  `explanation.confidence.level`; per alert non statici puo' quindi essere
+  valorizzata anche senza `rules`. Mostrare severita' e confidenza come
+  campi distinti e separare fatti, inferenze e ignoti; `event.quality`,
+  `event.sampling`, `event.drop_reason` e `event.provenance` sono fatti
+  osservati quando presenti (non inventare valori mancanti).
+- Profilo dev autorizzato: `evidence.detection_profile="dev"` e
+  `profile_adjustment` descrivono l'abbassamento context-sensitive; mostrare
+  `original_severity` e la motivazione, senza nascondere l'alert.
+- SentinelX/OSINT: usare solo i campi di provenance/freshness/coverage/
+  degraded/conflicts documentati in `docs/SENTINELX_OSINT.md`; un provider
+  mancante/down/rate-limited/stale/malformato produce `unknown`/degradato,
+  mai un verdetto verde rassicurante.
+
+### 7.4 Perimetro e cose non promesse
+
+Brain non ha modificato frontend, Network/sensori, Kraken, schema condiviso
+o migrazioni. Non esiste ancora un `GET` dedicato per il profilo di
+detection ne' un elenco UI delle verifiche remediation: se Frontend li
+ritiene indispensabili, va aperta una proposta additiva con consumer,
+rollout e rollback prima di implementarli. Non verificato live: UI/browser,
+host reali di remediation, provider OSINT/Telegram reali.

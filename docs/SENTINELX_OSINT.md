@@ -139,3 +139,19 @@ Non verificato: chiamate reali a VirusTotal, AbuseIPDB e Shodan (nessuna
 credenziale/quota autorizzata); qualità dei dati live, limiti di quota reali
 e comportamento DNS esterno. Il contratto degli endpoint e i nomi delle
 variabili d'ambiente restano invariati (nessuna modifica C1/C4).
+
+
+## 7. Verifica 2026-12-27
+
+Nessuna modifica di comportamento in questa data: il contratto sopra e'
+stato rieseguito con la suite Brain su Postgres 16/Redis 7 disposable.
+`tests/test_sentinelx_osint_provenance.py` e
+`tests/integration/test_osint_no_credentials.py` confermano che provider
+mancanti/down/rate-limited/timeout/stale/malformati e chiavi assenti non
+producono mai un verdetto `known`/pulito e conservano provenance, freschezza,
+copertura e flag `degraded`; la suite completa ha dato 1342 passed, 4 skipped
+(solo YARA nativo su Python 3.15). Restano **BLOCKED** le chiamate reali a
+VirusTotal/AbuseIPDB/Shodan (nessuna credenziale/quota autorizzata) e la
+qualita' dei dati live. Handoff UI in
+`docs/benchmarks/5.0/brain-ember-integration-response.md` sez. 7.3: un
+provider non disponibile non deve apparire verde in UI.

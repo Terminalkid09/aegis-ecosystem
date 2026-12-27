@@ -1321,3 +1321,200 @@ Non esiste un target di capacita' definito nel piano per questo harness: i dati 
 - Il profilo dev non e' esposto in UI/API e non e' stato provato su un host di sviluppo reale con agente Windows/Linux; la verifica e' su test e container disposable.
 - Il test YARA nativo resta skipped su Python 3.15 (4 skip dichiarati); nessun claim GA Brain/Aegis.
 - Il harness costo misura solo CPU/memoria/latenza in-process con stub Redis; non prova throughput multi-worker, latenza DB/Redis, ne' budget di capacita'.
+
+
+## 19. Verifica P1/P2/P3 Brain 5.0 — 2026-12-27
+
+Questa sezione riconcilia il piano 5.0 con il codice e le prove al
+2026-12-27. Base verificata: branch `feat/brain`, upstream
+`origin/feat/brain` a `31a346a`, commit locali `6b3d2f6`, `e6bc46f`,
+`9684cc8`, `8af59c1`.
+
+**Nota di riconciliazione.** La sezione 18 descrive lo stato storico al
+commit `bb0bc1f`, in cui `capabilities.detection_profile="dev"` era un
+opt-in dichiarato dal client. Dal commit `6b3d2f6` quel comportamento e'
+stato rimosso: un agente non puo' auto-autorizzarsi `dev`. La sezione 18
+resta evidenza storica e non e' il contratto corrente.
+
+### 19.1 P1 — profilo di detection autorizzato lato server
+
+Codice: `aegis-brain/app/services/detection_profile.py`,
+`aegis-brain/app/api/v1/telemetry.py`, `aegis-brain/app/services/telemetry_service.py`,
+`aegis-brain/app/services/redis_consumer.py`, `aegis-brain/app/services/agent_activity.py`
+(commit `6b3d2f6`).
+
+Comportamento verificato:
+- default `standard`; la fonte attiva e' solo `Agent.meta["detection_profile"]`
+  con `profile="dev"` e `authorized_by` non vuoto; metadati mancanti,
+  malformati o non autorizzati falliscono chiusi su `standard`;
+- `profile_from_agent(agent, data)` ignora deliberatamente i dati client;
+  il marker `detection_profile` viene rimosso dalle capabilities memorizzate
+  in heartbeat, report singolo, report batch e consumer Redis;
+- solo un utente con permesso `manage` (admin) puo' chiamare
+  `PUT /api/v1/telemetry/agents/{agent_id}/detection-profile` (body
+  `{"profile": "standard"|"dev", "reason": "..."}`) o
+  `DELETE /api/v1/telemetry/agents/{agent_id}/detection-profile?reason=...`;
+  risposta con `agent_id`, `profile`, `authorized_by`, `user_id`, `reason`,
+  `updated_at`, `previous_profile`;
+- tentativi non autorizzati: 403 e audit `detection_profile_change_denied`
+  senza cambiare stato; transizioni autorizzate: audit
+  `detection_profile_changed` con `from`, `to`, `source="admin_api"`,
+  `reason`;
+- il profilo dev abbassa di un livello solo detection context-sensitive
+  (path, lineage, interprete/LOLBin, anomalia risorsa, rate/first-seen UEBA),
+  non sopprime alert, non cambia regole fattuali (payload offuscato, tool di
+  attacco, cancellazione log, canary) e disabilita la remediation automatica;
+  nessuna allowlist globale di nomi processo.
+
+Test: `aegis-brain/tests/test_dev_workload_profile.py` (autorizzazione
+closed-set/fail-closed, downgrade context-sensitive, blocco remediation,
+alert fattuali invariati, transizione auditata, marker client non autorevole)
+e `aegis-brain/tests/integration/test_detection_profile_auth.py`
+(heartbeat/report/batch client non autorizzati, transizione admin e reset,
+403 con audit, transizioni audit). Verificati nella suite completa del
+2026-12-27: **PASS**. Non verificato: host di sviluppo reale con agente
+Windows/Linux; esiste solo l'API admin di scrittura, nessun endpoint GET
+dedicato (handoff UI in `brain-ember-integration-response.md` sez. 7).
+
+### 19.2 P2 — hot path anomaly: profilazione, ottimizzazione e benchmark
+
+Codice: `aegis-brain/app/services/anomaly_engine.py` (commit `e6bc46f`),
+harness `aegis-brain/scripts/bench_detection_cost.py` con `--warmup` e
+`aegis-brain/scripts/bench_anomaly_integrated.py` (nuovo). Raw preservati in
+`docs/benchmarks/5.0/raw/`.
+
+Metodo: stesso runtime Python 3.15.3, stesso harness, warm-up esplicito;
+workload sintetico deterministico (`fixture_note`: in-memory, non e'
+capacita' ne' misura FP di produzione). In-process: 200 eventi di warm-up,
+poi 1000 anomaly, 2000 UEBA, 3000 regole statiche; alert anomaly=10,
+UEBA=0, static=3000 in tutti i run; `tracemalloc` peak 0.251–0.293 MiB.
+Integrato: Postgres 16 + Redis 7 disposable, database `aegis_bench_test`,
+300 eventi misurati + 30 warm-up, db Redis 0, 1 alert row, 300 telemetry
+rows, `maxrss` 104.68–105.22 MiB.
+
+In-process (warm-up 200):
+
+| Run | Commit | Anomaly CPU/event | Anomaly p50 / p95 | Alert anomaly |
+|---|---|---:|---|---:|
+| baseline-556de7c-warmup | `556de7c` | 0.3906 ms | 394.85 / 744.3 us | 10 |
+| before-6b3d2f6-warmup | `6b3d2f6` (pre-ottimizzazione) | 1.2812 ms | 1218.3 / 2438.7 us | 10 |
+| after-anomaly-opt-warmup | `e6bc46f` | 0.8125 ms | 672.15 / 1705.3 us | 10 |
+
+L'ottimizzazione riduce il costo anomaly pre->post di ~0.47 ms CPU/event
+(1.2812 -> 0.8125 ms; p95 2438.7 -> 1705.3 us), ma il costo resta sopra la
+baseline `556de7c` (0.3906 ms, p95 744.3 us) per le statistiche robuste, il
+contesto e la persistenza aggiunte. UEBA post 0.1016 ms/event (p95 163.7 us),
+regole statiche 0.0417 ms/event (p95 69.7 us).
+
+Integrato su Postgres/Redis disposable (300 eventi, 30 warm-up):
+
+| Run | Commit | CPU/event | p50 / p95 | Alert rows |
+|---|---|---:|---|---:|
+| integrated-baseline | baseline | 4.4197 ms | 6706.01 / 9513.8 us | 1 |
+| integrated-before | `6b3d2f6` | 4.1242 ms | 6234.58 / 9244.23 us | 1 |
+| integrated-before-r2 | `6b3d2f6` | 5.0925 ms | 7677.67 / 10178.7 us | 1 |
+| integrated-after | `e6bc46f` | 4.8739 ms | 7757.64 / 11969.67 us | 1 |
+| integrated-after-r2 | `e6bc46f` | 5.1114 ms | 7740.83 / 11033.21 us | 1 |
+| integrated-after-r3 | `e6bc46f` | 5.2138 ms | 7940.14 / 11359.5 us | 1 |
+
+I run integrati hanno varianza dell'host che domina il segnale: non si
+dichiara uno speedup integrato ne' un PASS di capacita'. Il percorso
+Postgres/Redis resta funzionale (persistenza telemetria, alert, stato Redis)
+e i test di detection/contesto/audit restano verdi. Raw:
+`brain-anomaly-cost-{baseline-warmup,before-warmup,after-warmup,before,after}-2026-12-27.json`,
+`brain-anomaly-integrated-{baseline,before,before-r2,after,after-r2,after-r3}-2026-12-27.json`.
+Limiti: nessun target di capacita' definito, nessun soak/multi-worker;
+i numeri in-process non sono capacita' di produzione.
+
+### 19.3 P3 — resolve veritiero e verifica indipendente della remediation
+
+L'alert (e l'incidente) si chiude solo se ogni remediation registrata ha
+stato `verified`. Un ACK dell'agente dimostra l'esecuzione, non l'esito:
+`ack_remediation_status()` normalizza `ok`, `success`, `verified`,
+`completed`, `executed` in `ack_ok`; il webhook di un playbook con risposta
+2xx registra `ack_ok`, mai `verified`. `resolve` con una remediation non
+verificata risponde 409 con `Cannot resolve alert with unverified
+remediation: ...` e audit `refused_unverified_remediation`; `queued`,
+`pending_approval`, `rejected`, `unsupported`, `failed`, `timeout`,
+`offline`, `error`, `denied`, `ack_ok`, `ok`, `success`, `completed`,
+`executed` restano bloccanti. Solo `verified` sblocca.
+
+Endpoint additivo approvato in sessione (nessuna migrazione, nessun cambio
+schema condiviso):
+`POST /api/v1/telemetry/remediations/{remediation_id}/verify`,
+permesso `triage` (analyst/admin; viewer/responder 403). Body:
+`{"outcome": "verified"|"failed", "reason": "min 3 max 500 caratteri",
+"evidence": {...}}` (`evidence` opzionale, oggetto sanificato, massimo 8192
+byte; oltre il limite 400). Risposte: 200 con `_remediation_out` +
+`verification` + `idempotent`; 404 se non trovata; 400 evidenza/motivo non
+validi; 409 se lo stato non e' verificabile, se `failed` arriva su
+`verified`, o se `verified` arriva senza ACK positivo; ogni rifiuto 409 e'
+auditato `remediation_outcome_verify_refused`.
+
+Regole di stato in `app/services/alert_lifecycle.py`:
+- `verified` e' accettato solo da `ack_ok` (o legacy `ok`/`success`);
+- `failed` e' accettato da `ack_ok`, `failed`, `timeout`, `offline`, `error`,
+  `denied`;
+- `verified` e' idempotente (200, `idempotent=true`, nessuna nuova audit);
+- un `failed` su `verified` e' rifiutato 409;
+- `RemediationAction.details` riceve il marker
+  `[outcome=... by=... at=... reason=... evidence_sha256=...]` (troncato a
+  2000 caratteri); audit `remediation_outcome_verified` /
+  `remediation_outcome_failed` con attore, motivazione, evidenza sanificata
+  e hash; l'evidenza e' sanificata con `sanitize_event` e limitata;
+- `verified: bool` additivo e' esposto negli oggetti remediation di
+  `GET /api/v1/telemetry/alerts/{alert_id}`, `GET /api/v1/telemetry/remediations`,
+  risposta di approvazione e di verifica, e nel blocco `remediation_evidence`
+  di resolve; `status` resta la fonte primaria (solo `status=="verified"` e'
+  verificato).
+
+Test: `tests/test_alert_resolve_truth.py`, `tests/test_remediation_truth.py`,
+`tests/test_approval_gate.py`, `tests/integration/test_alert_disposition.py`,
+`tests/integration/test_approval_gate_api.py` (aggiornato: `ok` manuale non
+sblocca, solo `/verify` indipendente sblocca; 4 passed). Verifica mirata P3
+(`test_detection_profile_auth.py`, `test_alert_resolve_truth.py`,
+`test_remediation_truth.py`, `test_alert_explanation.py`): **48 passed**.
+Limiti: apply/rollback e verifica dell'esito su host reale o multi-worker
+restano **BLOCKED** (nessun host isolato autorizzato; nessun mock usato come
+prova di host reale).
+
+### 19.4 Matrice claim -> codice -> test/evidenza -> stato/blocker
+
+| Claim/area | Codice | Test/evidenza | Stato e blocker |
+|---|---|---|---|
+| Profilo dev governato server, fail-closed, audit, marker client ignorato | `services/detection_profile.py`, `api/v1/telemetry.py`, `services/telemetry_service.py`, `services/redis_consumer.py` | `tests/test_dev_workload_profile.py`; `tests/integration/test_detection_profile_auth.py`; full suite 1342 passed | **PASS** su test; host dev reale **BLOCKED** |
+| Detection/FP: regole fattuali vs contesto, anomalia robusta, UEBA, niente allowlist globale | `rules/heuristic_engine.py`, `services/anomaly_engine.py`, `services/ueba.py`, `services/detection_context.py`, fixture lab `tests/fixtures/dev_workload_cases.json` | `tests/test_dev_workload_profile.py`, `tests/test_false_positive_gates.py`, `tests/test_ueba.py`, `tests/test_heuristic_engine.py`; full suite | **PASS** comportamento/fixture lab `lab_only`; FP/precision/recall produzione **BLOCKED** (corpus operativo etichettato/autorizzato assente; nessun claim GA) |
+| Spiegabilita' alert: fatti/inferenze/ignoti, severita' e confidenza separate, qualita'/sampling/drop_reason/fonte | `services/alert_explanation.py`, `api/v1/telemetry.py` (fallback `confidence` nel dettaglio) | `tests/test_alert_explanation.py` (include `event.drop_reason`), `tests/integration/test_alert_explanation_compat.py`; full suite | **PASS** su test; resa UI **NOT STARTED** (fuori ownership) |
+| SentinelX/OSINT: provenance, freschezza, copertura, degradato; provider assente non rassicurante | `services/sentinelx.py`, `services/osint_service.py`, `api/v1/osint.py`, `api/v1/sentinelx.py` | `tests/test_sentinelx_osint_provenance.py`, `tests/test_sentinelx_provider_health.py`, `tests/integration/test_osint_no_credentials.py`; full suite | **PASS** senza credenziali/stub; provider reali **BLOCKED** (nessuna credenziale/quota) |
+| Telegram: solo comandi read-only, chat autorizzata, test strutturato; non canale di approvazione | `services/telegram_notifier.py`, `api/v1/telegram.py` | `tests/test_telegram_test_contract.py`, test Telegram esistenti; full suite | **PASS** su test; bot/token/chat reali **BLOCKED** |
+| Resolve veritiero: solo verifica indipendente sblocca; ACK/timeout/offline non successo | `services/alert_lifecycle.py`, `api/v1/telemetry.py`, `services/playbook_engine.py` | `tests/test_alert_resolve_truth.py`, `tests/test_remediation_truth.py`, `tests/integration/test_alert_disposition.py`, `tests/integration/test_approval_gate_api.py` | **PASS** su API/test; apply/rollback/verifica reale **BLOCKED** |
+| Affidabilita'/telemetria: ingest, dedup/seq, qualita', rate-limit, finalizzazione | `services/telemetry_service.py`, `services/event_dedup.py`, `services/alert_lifecycle.py`, `api/v1/telemetry.py` | suite completa su Postgres/Redis disposable (`brain-full-suite-20261227.txt`): 1342 passed, 4 skipped | **PASS** su suite disposable; soak/5.000 eventi/s e multi-worker **NOT STARTED** |
+| Prestazioni/consumo: costo anomaly in-process e percorso integrato PG/Redis | `services/anomaly_engine.py`, `scripts/bench_detection_cost.py`, `scripts/bench_anomaly_integrated.py` | 12 raw `docs/benchmarks/5.0/raw/brain-anomaly-*-2026-12-27.json`; sez. 19.2 | Misura riproducibile; **nessun PASS di capacita'**; varianza host, nessun soak |
+| Handoff API/UI Frontend/Ember | `docs/benchmarks/5.0/brain-ember-integration-response.md` sez. 7 | contratto su endpoint/campi esistenti e additivi; nessuna UI modificata | **NOT STARTED** lato UI (fuori ownership); backend **PASS** su test |
+
+Verifica globale 2026-12-27: container Linux Brain Python 3.15.3 con
+Postgres 16 e Redis 7 disposable (`brain-auth-verify-20261227-*`),
+`REQUIRE_INTEGRATION=1`, comando
+`env -u AEGIS_ENROLL_TOKEN_FILE python -m pytest -q -p no:cacheprovider --no-cov -rs`:
+**1342 passed, 4 skipped, 25 warnings in 76.86s**, exit 0. I 4 skipped sono
+solo YARA nativo su Python 3.15 (non dichiarato PASS). Ruff sui file
+modificati: exit 0; `git diff --check`: exit 0. Raw suite:
+`docs/benchmarks/5.0/raw/brain-full-suite-20261227.txt`.
+
+### 19.5 Handoff Frontend/Ember e limiti
+
+Il contratto per la sessione Frontend e' in
+`docs/benchmarks/5.0/brain-ember-integration-response.md` sez. 7: endpoint
+`PUT/DELETE .../detection-profile` (admin) con audit e stato autorizzato;
+endpoint `POST .../remediations/{id}/verify` (`triage`) con body/risposte/
+audit; campo additivo `verified` e stati remediation; `confidence` nel
+dettaglio alert con fallback; guida a non mostrare come verdi ACK/timeout/
+offline/stati non verificati e a non usare il marker client come
+autorizzazione. Nessuna UI modificata e nessun contratto condiviso
+(`docs/API_CONTRACTS_5.0.md`, `docs/PLAN_5.0/CONTRACTS.md`) toccato.
+
+Gate aperti: corpus operativo etichettato/autorizzato assente (nessun claim
+FP/precision/recall produzione); OSINT/Telegram reali non verificati;
+remediation/verifica reale su host e multi-worker non provata; YARA skipped
+su 3.15; stack live `127.0.0.1:13000` solo read-only e non usato come prova;
+brain/Aegis non dichiarati GA.
