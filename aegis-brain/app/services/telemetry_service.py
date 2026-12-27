@@ -314,7 +314,10 @@ async def process_system_metrics_batch(
                 if data.get("agent_version"):
                     agent.agent_version = str(data.get("agent_version"))[:50]
                 if isinstance(data.get("capabilities"), (dict, list)):
-                    agent.capabilities = data.get("capabilities")
+                    from app.services.agent_activity import normalize_capabilities
+                    caps = normalize_capabilities(data.get("capabilities"))
+                    if caps is not None:
+                        agent.capabilities = caps
     except Exception:
         logger.exception("Failed to update Agent record during telemetry batch")
 
@@ -376,6 +379,15 @@ async def process_system_metrics_batch(
 
     await _commit_with_cleanup(
         db, suppression_keys, commit_callbacks, rollback_callbacks)
+    latest = None
+    for data in bounded:
+        ts = _sample_timestamp(data.get("timestamp"))
+        etype = data.get("event_type") or data.get("eventType")
+        if ts is not None and etype and (latest is None or ts > latest[0]):
+            latest = (ts, etype)
+    if latest is not None:
+        from app.services.agent_activity import record_agent_last_event
+        await record_agent_last_event(agent_id, latest[1], latest[0])
     if created_alerts:
         await _finalize_created_alerts(db, created_alerts)
     return len(events)
@@ -469,7 +481,10 @@ async def process_telemetry(
                 if data.get("agent_version"):
                     agent.agent_version = str(data.get("agent_version"))[:50]
                 if isinstance(data.get("capabilities"), (dict, list)):
-                    agent.capabilities = data.get("capabilities")
+                    from app.services.agent_activity import normalize_capabilities
+                    caps = normalize_capabilities(data.get("capabilities"))
+                    if caps is not None:
+                        agent.capabilities = caps
                 # Flush esplicito: inserisce la telemetria prima del commit e
                 # mantiene il gruppo di commit PostgreSQL prevedibile. Deferirlo
                 # al commit ha peggiorato il p50 da ~23 ms a ~96 ms sotto carico.
@@ -707,6 +722,11 @@ async def process_telemetry(
             pass
         await _commit_with_cleanup(
             db, suppression_keys, commit_callbacks, rollback_callbacks)
+        from app.services.agent_activity import record_agent_last_event
+        await record_agent_last_event(
+            agent_id, data.get("event_type") or data.get("eventType"),
+            _sample_timestamp(data.get("timestamp")),
+        )
         if created_alerts:
             await _finalize_created_alerts(db, created_alerts)
         return
@@ -1195,6 +1215,11 @@ async def process_telemetry(
 
     await _commit_with_cleanup(
         db, suppression_keys, commit_callbacks, rollback_callbacks)
+    from app.services.agent_activity import record_agent_last_event
+    await record_agent_last_event(
+        agent_id, data.get("event_type") or data.get("eventType"),
+        _sample_timestamp(data.get("timestamp")),
+    )
 
     if created_alerts:
         await _finalize_created_alerts(db, created_alerts)

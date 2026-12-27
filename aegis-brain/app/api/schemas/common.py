@@ -107,6 +107,10 @@ class AgentResponse(BaseSchema):
     isolated: bool = False
     is_demo: bool = False
     last_seen: Optional[datetime] = None
+    # Ultimo evento accettato per l'agente (additivo, Ember handoff #7).
+    # None se non osservato: non viene inventato un timestamp.
+    last_event_at: Optional[datetime] = None
+    last_event_type: Optional[str] = None
     # M7 Fase 8: sito (da meta), stato e capabilities (additivi, default sicuri).
     site: str = "default"
     status: str = "unknown"

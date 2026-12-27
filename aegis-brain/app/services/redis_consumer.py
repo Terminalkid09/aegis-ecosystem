@@ -141,6 +141,13 @@ class RedisConsumer:
 
                 await db.commit()
                 committed = True
+                try:
+                    from app.services.agent_activity import record_agent_last_event
+                    await record_agent_last_event(
+                        str(event.agent_id), event.event_type, event.timestamp
+                    )
+                except Exception:
+                    pass
                 await run_callbacks(commit_callbacks)
                 if created_alerts:
                     from app.services.telemetry_service import _finalize_created_alerts

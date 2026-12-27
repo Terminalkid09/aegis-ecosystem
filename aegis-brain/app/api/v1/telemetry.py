@@ -438,6 +438,7 @@ async def get_agents(
     limit: int = Query(100, ge=1, le=1000)
 ):
     from app.services.fleet import get_site, agent_status
+    from app.services.agent_activity import get_agent_last_events
     stmt = select(Agent)
     if active_only:
         threshold = datetime.now(timezone.utc) - timedelta(minutes=15)
@@ -445,18 +446,32 @@ async def get_agents(
     if not include_demo:
         stmt = stmt.where(Agent.is_demo == False)
 
-    stmt = stmt.order_by(Agent.last_seen.desc()).limit(limit)
+    # The site lives in the Agent.meta JSON and is normalised in Python by
+    # get_site. Applying limit before the site filter dropped older matching
+    # agents (e.g. limit=1&site=lab returned [] when a default-site agent was
+    # newer). Filter first, then take the requested window.
+    stmt = stmt.order_by(Agent.last_seen.desc())
     result = await db.execute(stmt)
+    agents = list(result.scalars().all())
+    if site:
+        wanted_site = site.strip().lower()
+        agents = [a for a in agents if get_site(a) == wanted_site]
+    agents = agents[:limit]
+    last_events = await get_agent_last_events(
+        [a.agent_id for a in agents], db=db
+    )
     revoked = await _revoked_agent_ids(db)
     out = []
-    for a in result.scalars().all():
-        if site and get_site(a) != site.strip().lower():
-            continue
+    for a in agents:
         is_revoked = str(a.agent_id) in revoked
+        last_event_at, last_event_type = last_events.get(
+            str(a.agent_id), (None, None)
+        )
         out.append(AgentResponse(
             agent_id=a.agent_id, hostname=a.hostname, ip_address=a.ip_address,
             os_type=a.os_type, agent_type=a.agent_type, agent_version=a.agent_version,
             isolated=bool(a.isolated), is_demo=bool(a.is_demo), last_seen=a.last_seen,
+            last_event_at=last_event_at, last_event_type=last_event_type,
             site=get_site(a),
             status="revoked" if is_revoked else agent_status(a.last_seen),
             revoked=is_revoked,
@@ -831,8 +846,14 @@ async def agent_heartbeat(data: dict, db: AsyncSession = Depends(get_db), agent:
         if isinstance(data, dict):
             if data.get("agent_version"):
                 agent.agent_version = str(data.get("agent_version"))[:50]
-            if isinstance(data.get("capabilities"), (dict, list)):
-                agent.capabilities = data.get("capabilities")
+            from app.services.agent_activity import normalize_capabilities
+            raw_caps = data.get("capabilities")
+            raw_mode = data.get("sensor_mode")
+            caps = normalize_capabilities(raw_caps, sensor_mode=raw_mode)
+            if caps is None and isinstance(raw_mode, str) and raw_mode.strip():
+                caps = normalize_capabilities({}, sensor_mode=raw_mode)
+            if caps is not None:
+                agent.capabilities = caps
     except Exception:
         pass
     # M1 Discovery v2: auto-sync DiscoveredHost on every heartbeat so the
