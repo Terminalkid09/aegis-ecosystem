@@ -531,3 +531,17 @@ async def test_client_declared_dev_cannot_downgrade_anomaly_alert(monkeypatch):
     assert alert.severity == "HIGH"
     assert "detection_profile" not in alert.evidence
     assert "detection_profile" not in (agent.capabilities or {})
+
+
+def test_anomaly_prepare_and_evaluate_fast_paths_match_default():
+    engine = AnomalyEngine(min_samples=2, max_age_s=3600.0, max_gap_s=900.0)
+    entries = [(100.0, 50.0), (110.0, 51.0), (120.0, 70.0)]
+    default, default_status = engine._prepare_entries(list(entries), 120.0)
+    fast, fast_status = engine._prepare_entries(
+        list(entries), 120.0, assume_sorted=True, assume_clean=True,
+    )
+    assert (fast_status, fast) == (default_status, default)
+    history = [value for _ts, value in default]
+    regular = engine._evaluate(history, "cpu_usage", 99.0)
+    trusted = engine._evaluate(history, "cpu_usage", 99.0, trusted_history=True)
+    assert trusted == regular and trusted[0] is not None

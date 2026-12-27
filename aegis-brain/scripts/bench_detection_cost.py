@@ -217,6 +217,22 @@ async def run(args):
     base_ts = 1_700_000_000.0
 
     # --- Anomaly ---
+    if args.warmup > 0:
+        warm_rc = FakeRedis()
+        warm_engine = AnomalyEngine(min_samples=20, threshold=3.0)
+        warm_engine._redis_client = warm_rc
+        for index in range(args.warmup):
+            value = 50.0 + ((index % 5) - 2) * 0.5
+            try:
+                await warm_engine.analyze(
+                    "warmup-host", {"cpu_usage": value, "ram_usage": 40.0},
+                    timestamp=base_ts + index * 10.0,
+                    context={"host": "warmup-host", "source": "warmup"},
+                )
+            except TypeError:
+                await warm_engine.analyze(
+                    "warmup-host", {"cpu_usage": value, "ram_usage": 40.0},
+                )
     anomaly_rc = FakeRedis()
     anomaly_engine = AnomalyEngine(min_samples=20, threshold=3.0)
     anomaly_engine._redis_client = anomaly_rc
@@ -237,19 +253,29 @@ async def run(args):
     anomaly = await measure_async_factory(anomaly_call, args.anomaly_events)
 
     # --- UEBA ---
-    ueba_rc = FakeRedis()
-    ueba = UEBAEngine(client=ueba_rc, min_samples=10, threshold=3.5, cooldown_s=600)
     ueba_base = datetime(2026, 12, 27, 9, 0, tzinfo=timezone.utc)
-    async def ueba_call(index):
-        ts = ueba_base + timedelta(seconds=index * 2)
-        event = SimpleNamespace(
-            timestamp=ts, event_type="NETWORK_FLOW", hostname="bench-host",
+
+    def make_ueba_event(index, base):
+        return SimpleNamespace(
+            timestamp=base + timedelta(seconds=index * 2), event_type="NETWORK_FLOW", hostname="bench-host",
             agent_id="bench-agent", src_ip="10.0.0.5", dst_ip="203.0.113.10",
             src_port=50000 + index % 100, dst_port=443, dns_qname=None,
             flow_proto="tcp", flow_state="established", flow_bytes=1200,
             flow_packets=8, quality="ok", flow_truncated=False,
             sampling=None, drop_reason=None, process_name=None, event_id=f"e{index}",
         )
+
+    if args.warmup > 0:
+        warm_ueba_rc = FakeRedis()
+        warm_ueba = UEBAEngine(client=warm_ueba_rc, min_samples=10, threshold=3.5, cooldown_s=600)
+        for index in range(args.warmup):
+            await warm_ueba.analyze_event(make_ueba_event(index, ueba_base))
+    ueba_rc = FakeRedis()
+    ueba = UEBAEngine(client=ueba_rc, min_samples=10, threshold=3.5, cooldown_s=600)
+    async def ueba_call(index):
+        ts = ueba_base + timedelta(seconds=index * 2)
+        event = make_ueba_event(index, ueba_base)
+        event.timestamp = ts
         return await ueba.analyze_event(event)
     ueba_stats = await measure_async_factory(ueba_call, args.ueba_events)
 
@@ -261,12 +287,16 @@ async def run(args):
         command_line="node.exe scripts\\build.js",
         signature="authenticode-trusted", publisher="OpenJS Foundation",
     )
+    rules = (
+        rule_encoded_command, rule_lolbin_usage,
+        rule_script_interpreter_abuse, rule_suspicious_execution_path,
+    )
+    for _index in range(args.warmup):
+        for rule in rules:
+            rule(event)
     def static_call(index):
         hits = 0
-        for rule in (
-            rule_encoded_command, rule_lolbin_usage,
-            rule_script_interpreter_abuse, rule_suspicious_execution_path,
-        ):
+        for rule in rules:
             if rule(event).triggered:
                 hits += 1
         return hits
@@ -278,6 +308,7 @@ async def run(args):
     return {
         "label": args.label,
         "fixture_note": "in-memory deterministic synthetic workload; not production capacity/FP measurement",
+        "warmup_events": args.warmup,
         "anomaly": anomaly,
         "ueba": ueba_stats,
         "static_rules": static_rule,
@@ -292,6 +323,7 @@ def main():
     parser.add_argument("--anomaly-events", type=int, default=400)
     parser.add_argument("--ueba-events", type=int, default=400)
     parser.add_argument("--rule-events", type=int, default=2000)
+    parser.add_argument("--warmup", type=int, default=0)
     parser.add_argument("--out")
     args = parser.parse_args()
     result = asyncio.run(run(args))

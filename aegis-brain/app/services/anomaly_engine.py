@@ -89,16 +89,53 @@ def _parse_members(members) -> List[float]:
 
 
 def _parse_entries(raw: Any) -> List[tuple[float | None, float]]:
+    """Parse Redis zset members ``value:nonce`` without helper call overhead."""
     entries: List[tuple[float | None, float]] = []
+    append = entries.append
+    isfinite = math.isfinite
+    float_ = float
     for item in raw or []:
         timestamp = None
-        if isinstance(item, (tuple, list)) and len(item) >= 2:
-            timestamp = _finite_float(item[1])
-            value = _parse_value(item[0])
+        if type(item) is tuple and len(item) >= 2:
+            member = item[0]
+            raw_ts = item[1]
+            if type(raw_ts) is float:
+                if isfinite(raw_ts):
+                    timestamp = raw_ts
+            elif raw_ts is not None and not isinstance(raw_ts, bool):
+                try:
+                    ts = float_(raw_ts)
+                    if isfinite(ts):
+                        timestamp = ts
+                except (TypeError, ValueError):
+                    pass
+            if type(member) is str:
+                pos = member.find(":")
+                if pos >= 0:
+                    member = member[:pos]
+                try:
+                    value = float_(member)
+                except ValueError:
+                    continue
+                if isfinite(value):
+                    append((timestamp, value))
+                continue
         else:
-            value = _parse_value(item)
-        if value is not None:
-            entries.append((timestamp, value))
+            member = item
+        if isinstance(member, (tuple, list)) and member:
+            member = member[0]
+        if isinstance(member, str):
+            pos = member.find(":")
+            if pos >= 0:
+                member = member[:pos]
+        if member is None or isinstance(member, bool):
+            continue
+        try:
+            value = float_(member)
+        except (TypeError, ValueError):
+            continue
+        if isfinite(value):
+            append((timestamp, value))
     return entries
 
 
@@ -166,11 +203,16 @@ class AnomalyEngine:
         return f"{base}:ctx:{suffix}" if suffix else base
 
     async def _load_last_seen(
-        self, agent_id: str, metric_name: str, context: Dict[str, Any] | None = None
+        self, agent_id: str, metric_name: str, context: Dict[str, Any] | None = None,
+        context_suffix: str | None = None,
     ) -> float | None:
         try:
             rc = await self._get_redis()
-            raw = await rc.get(self._last_seen_key(agent_id, metric_name, context))
+            if context_suffix is None:
+                context_suffix = _context_key(context)
+            base = f"anomaly:last:{agent_id}:{metric_name}"
+            key = f"{base}:ctx:{context_suffix}" if context_suffix else base
+            raw = await rc.get(key)
             return _finite_float(raw)
         except Exception:
             return None
@@ -178,22 +220,28 @@ class AnomalyEngine:
     async def _save_last_seen(
         self, agent_id: str, metric_name: str, now_ts: float,
         context: Dict[str, Any] | None = None,
+        context_suffix: str | None = None,
     ) -> None:
         try:
             rc = await self._get_redis()
+            if context_suffix is None:
+                context_suffix = _context_key(context)
+            base = f"anomaly:last:{agent_id}:{metric_name}"
+            key = f"{base}:ctx:{context_suffix}" if context_suffix else base
             ttl = int(max(self.max_age_s, self.max_gap_s, 60.0))
-            await rc.set(
-                self._last_seen_key(agent_id, metric_name, context),
-                str(now_ts), ex=ttl,
-            )
+            await rc.set(key, str(now_ts), ex=ttl)
         except Exception:
             pass
 
     async def _load_entries(
-        self, agent_id: str, metric_name: str, context: Dict[str, Any] | None = None
+        self, agent_id: str, metric_name: str, context: Dict[str, Any] | None = None,
+        context_suffix: str | None = None,
     ) -> List[tuple[float | None, float]]:
         rc = await self._get_redis()
-        key = self._history_key(agent_id, metric_name, context)
+        if context_suffix is None:
+            context_suffix = _context_key(context)
+        base = f"{_HISTORY_PREFIX}{agent_id}:{metric_name}"
+        key = f"{base}:ctx:{context_suffix}" if context_suffix else base
         try:
             try:
                 raw = await rc.zrange(key, 0, -1, withscores=True)
@@ -222,13 +270,17 @@ class AnomalyEngine:
         timestamp: float,
         value: float,
         context: Dict[str, Any] | None = None,
+        context_suffix: str | None = None,
     ):
         numeric = _finite_float(value)
         if numeric is None:
             logger.debug("Skipping non-finite anomaly value for %s/%s", agent_id, metric_name)
             return
         rc = await self._get_redis()
-        key = self._history_key(agent_id, metric_name, context)
+        if context_suffix is None:
+            context_suffix = _context_key(context)
+        base = f"{_HISTORY_PREFIX}{agent_id}:{metric_name}"
+        key = f"{base}:ctx:{context_suffix}" if context_suffix else base
         member = f"{numeric}:{uuid.uuid4().hex}"
         try:
             await rc.zadd(key, {member: timestamp})
@@ -252,43 +304,88 @@ class AnomalyEngine:
         return None
 
     def _prepare_entries(
-        self, entries: List[tuple[float | None, float]], now_ts: float | None
+        self, entries: List[tuple[float | None, float]], now_ts: float | None,
+        *, assume_sorted: bool = False, assume_clean: bool = False,
     ) -> tuple[List[tuple[float | None, float]], str]:
         """Apply freshness, gap, future/out-of-order and window bounds."""
-        clean = [(ts, value) for ts, value in entries if _finite_float(value) is not None]
-        if not clean:
-            return [], "insufficient"
-        if now_ts is None:
-            return clean[-self.window_size:], "ok"
-        timed = [(ts, value) for ts, value in clean if ts is not None]
-        if not timed:
-            # Legacy members without scores: ordering is insertion order only.
-            return clean[-self.window_size:], "ok"
-        timed.sort(key=lambda item: item[0])
+        if assume_sorted and assume_clean and now_ts is not None:
+            clean = entries
+            timed = entries
+            if not timed:
+                return [], "insufficient"
+        else:
+            clean = []
+            append = clean.append
+            isfinite = math.isfinite
+            for entry in entries:
+                ts, value = entry
+                if type(value) is float:
+                    if isfinite(value):
+                        append(entry)
+                elif value is not None and not isinstance(value, bool):
+                    try:
+                        numeric = float(value)
+                    except (TypeError, ValueError):
+                        continue
+                    if isfinite(numeric):
+                        append((ts, numeric))
+            if not clean:
+                return [], "insufficient"
+            if now_ts is None:
+                return clean[-self.window_size:], "ok"
+            if assume_sorted:
+                timed = clean
+            else:
+                timed = clean
+                if any(ts is None for ts, _value in timed):
+                    timed = [(ts, value) for ts, value in clean if ts is not None]
+                if not timed:
+                    # Legacy members without scores: ordering is insertion order only.
+                    return clean[-self.window_size:], "ok"
+                # zrange is score-ordered; only pay for a sort on unsorted input.
+                if len(timed) > 1:
+                    ordered = True
+                    previous = timed[0][0]
+                    for index in range(1, len(timed)):
+                        current = timed[index][0]
+                        if current < previous:
+                            ordered = False
+                            break
+                        previous = current
+                    if not ordered:
+                        timed = sorted(timed, key=lambda item: item[0])
+            if not timed:
+                return clean[-self.window_size:], "ok"
         latest = timed[-1][0]
         if now_ts < latest - _TS_EPS:
             return [], "out_of_order"
         # A silence longer than max_gap_s is missing data: restart baseline.
         if self.max_gap_s > 0 and (now_ts - latest) > self.max_gap_s:
             return [], "stale_gap"
-        # Drop old or future-dated members, then keep only the segment after the
-        # most recent internal gap (older values are not the same regime).
-        fresh: List[tuple[float, float]] = []
-        for ts, value in timed:
-            if ts > now_ts + _TS_EPS:
-                continue
-            if self.max_age_s > 0 and (now_ts - ts) > self.max_age_s:
-                continue
-            fresh.append((ts, value))
-        if not fresh:
+        # Drop old prefix and future suffix in-place by bounds, then keep only
+        # the segment after the most recent internal gap.
+        lo = 0
+        hi = len(timed)
+        if self.max_age_s > 0:
+            cutoff = now_ts - self.max_age_s
+            while lo < hi and timed[lo][0] < cutoff:
+                lo += 1
+        future_limit = now_ts + _TS_EPS
+        while hi > lo and timed[hi - 1][0] > future_limit:
+            hi -= 1
+        if lo >= hi:
             return [], "insufficient"
-        start = 0
+        start = lo
         if self.max_gap_s > 0:
-            for index in range(1, len(fresh)):
-                if fresh[index][0] - fresh[index - 1][0] > self.max_gap_s:
+            for index in range(lo + 1, hi):
+                if timed[index][0] - timed[index - 1][0] > self.max_gap_s:
                     start = index
-        segment = fresh[start:][-self.window_size:]
-        return [(ts, value) for ts, value in segment], "ok"
+        window_start = hi - self.window_size
+        if start < window_start:
+            start = window_start
+        if start == 0 and hi == len(timed):
+            return timed, "ok"
+        return timed[start:hi], "ok"
 
     def _evaluate(
         self,
@@ -298,25 +395,39 @@ class AnomalyEngine:
         *,
         persistence: int = 1,
         absolute_threshold: float | None = None,
+        trusted_history: bool = False,
     ) -> tuple[Dict[str, Any] | None, str]:
         numeric = _finite_float(value)
         if numeric is None:
             return None, "invalid_value"
-        clean_history = [
-            item for item in (_finite_float(raw) for raw in (history_list or []))
-            if item is not None
-        ]
+        if trusted_history:
+            clean_history = history_list or []
+        else:
+            clean_history = []
+            append = clean_history.append
+            isfinite = math.isfinite
+            for raw in history_list or []:
+                if type(raw) is float:
+                    if isfinite(raw):
+                        append(raw)
+                elif raw is not None and not isinstance(raw, bool):
+                    try:
+                        item = float(raw)
+                    except (TypeError, ValueError):
+                        continue
+                    if isfinite(item):
+                        append(item)
         if len(clean_history) < self.min_samples or len(clean_history) < 2:
             return None, "insufficient"
         n = len(clean_history)
-        mean = sum(clean_history) / n
-        variance = sum((item - mean) ** 2 for item in clean_history) / (n - 1)
-        std = math.sqrt(variance)
         med = median(clean_history)
         mad = median([abs(item - med) for item in clean_history])
         scale = 1.4826 * mad
         scale_source = "mad"
         if scale <= 0:
+            mean = sum(clean_history) / n
+            variance = sum((item - mean) ** 2 for item in clean_history) / (n - 1)
+            std = math.sqrt(variance)
             if std <= 0:
                 # Constant baseline has no measurable dispersion: fail closed.
                 return None, "no_dispersion"
@@ -325,6 +436,12 @@ class AnomalyEngine:
         z_score = (numeric - med) / scale
         if z_score <= self.threshold:
             return None, "below_threshold"
+        if scale_source == "mad":
+            # mean/std are reported in the anomaly baseline, not needed before
+            # the threshold decision on ordinary samples.
+            mean = sum(clean_history) / n
+            variance = sum((item - mean) ** 2 for item in clean_history) / (n - 1)
+            std = math.sqrt(variance)
         threshold = self._absolute_threshold(metric_name) if absolute_threshold is None else absolute_threshold
         meets_absolute = bool(threshold is None or numeric >= threshold)
         contributors = ["robust_z_score", f"threshold>{self.threshold}"]
@@ -400,8 +517,12 @@ class AnomalyEngine:
     async def _update_streak(
         self, agent_id: str, metric_name: str, now_ts: float,
         observed: bool, context: Dict[str, Any] | None = None,
+        context_suffix: str | None = None,
     ) -> int:
-        key = self._streak_key(agent_id, metric_name, context)
+        if context_suffix is None:
+            context_suffix = _context_key(context)
+        base = f"{_STREAK_PREFIX}{agent_id}:{metric_name}"
+        key = f"{base}:ctx:{context_suffix}" if context_suffix else base
         try:
             rc = await self._get_redis()
         except Exception:
@@ -445,30 +566,46 @@ class AnomalyEngine:
         now_ts = _finite_float(timestamp)
         if now_ts is None:
             now_ts = time.time()
+        context_suffix = _context_key(context)
         for metric_name, value in metrics.items():
             numeric = _finite_float(value)
             if numeric is None:
                 if value is not None:
                     logger.warning("Skipping invalid anomaly metric %s for agent %s", metric_name, agent_id)
                 continue
-            last_seen = await self._load_last_seen(agent_id, metric_name, context)
+            last_seen = await self._load_last_seen(
+                agent_id, metric_name, context, context_suffix,
+            )
             if last_seen is not None and now_ts < last_seen - _TS_EPS:
                 logger.debug("Ignoring out-of-order anomaly sample %s for agent %s", metric_name, agent_id)
                 continue
-            await self._save_last_seen(agent_id, metric_name, now_ts, context)
-            entries = await self._load_entries(agent_id, metric_name, context)
-            prepared, prep_status = self._prepare_entries(entries, now_ts)
+            await self._save_last_seen(
+                agent_id, metric_name, now_ts, context, context_suffix,
+            )
+            entries = await self._load_entries(
+                agent_id, metric_name, context, context_suffix,
+            )
+            trusted_order = bool(entries) and entries[0][0] is not None and (
+                len(entries) == 1 or entries[0][0] <= entries[-1][0]
+            )
+            prepared, prep_status = self._prepare_entries(
+                entries, now_ts, assume_sorted=trusted_order,
+                assume_clean=trusted_order,
+            )
             if prep_status == "out_of_order":
                 logger.debug("Ignoring out-of-order anomaly sample %s for agent %s", metric_name, agent_id)
                 continue
             history = [item for _ts, item in prepared]
-            anomaly, status = self._evaluate(history, metric_name, numeric)
+            anomaly, status = self._evaluate(
+                history, metric_name, numeric, trusted_history=trusted_order,
+            )
             if anomaly is not None:
                 persistence = await self._update_streak(
-                    agent_id, metric_name, now_ts, True, context,
+                    agent_id, metric_name, now_ts, True, context, context_suffix,
                 )
                 anomaly = self._evaluate(
                     history, metric_name, numeric, persistence=persistence,
+                    trusted_history=trusted_order,
                 )[0]
                 logger.warning(
                     "Anomaly detected for agent %s: %s=%s (z-score=%.2f, persistence=%s)",
@@ -477,15 +614,23 @@ class AnomalyEngine:
                 anomalies.append(anomaly)
                 # Do NOT append/save the outlier: it must not contaminate baseline.
                 continue
-            await self._update_streak(agent_id, metric_name, now_ts, False, context)
+            await self._update_streak(
+                agent_id, metric_name, now_ts, False, context, context_suffix,
+            )
             # Save only valid, in-order, non-outlier observations. Equal
             # payload timestamps are accepted with a tiny monotonic bump so
             # the zset keeps insertion order.
-            latest_ts = max((ts for ts, _v in prepared if ts is not None), default=None)
+            latest_ts = None
+            for ts, _v in reversed(prepared):
+                if ts is not None:
+                    latest_ts = ts
+                    break
             save_ts = now_ts
             if latest_ts is not None and save_ts <= latest_ts:
                 save_ts = latest_ts + 1e-6
-            await self._save_value(agent_id, metric_name, save_ts, numeric, context)
+            await self._save_value(
+                agent_id, metric_name, save_ts, numeric, context, context_suffix,
+            )
             logger.debug("Anomaly baseline %s/%s status=%s", agent_id, metric_name, status)
         return anomalies
 
