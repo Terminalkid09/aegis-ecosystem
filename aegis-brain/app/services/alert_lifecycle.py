@@ -5,12 +5,19 @@ registrata non ha un esito positivo verificato in modo indipendente. Un ACK
 dell'agente, un timeout, un target offline, uno stato ``queued``,
 ``completed`` o ``executed`` non sono un esito verificato: dopo l'ACK serve
 una verifica esplicita registrata con attore, motivazione ed evidenza.
+
+Dal 2026-12-27 l'endpoint ``/verify`` registra una **attestazione umana**
+(``operator_attested``) con evidenza obbligatoria legata al target e fresca.
+Lo stato ``verified`` resta riservato a una futura verifica tecnica
+indipendente del dispositivo; l'attestazione non viene mai presentata come
+verifica tecnica del device.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import re
 from typing import Any, Iterable, Optional
 
 from sqlalchemy import func, select
@@ -18,12 +25,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import log_audit
 from app.core.redaction import redact_text, sanitize_event
-from app.database.models import AuditLog, RemediationAction
+from app.database.models import Agent, AuditLog, RemediationAction
+from app.services.fleet import ONLINE, agent_status
 
-# Solo una verifica indipendente registrata esplicitamente dimostra che la
-# remediation ha avuto l'esito positivo atteso. `ok`/`success` possono essere
-# vecchi ACK o risposte di consegna e non sono sufficienti.
+# Stato tecnico riservato a una futura verifica indipendente del dispositivo.
+# Solo questo stato e l'attestazione umana esplicita sbloccano il resolve;
+# l'attestazione non viene mai chiamata "verifica tecnica".
 VERIFIED_REMEDIATION_STATUSES = frozenset({"verified"})
+ATTESTED_REMEDIATION_STATUSES = frozenset({"operator_attested"})
+RESOLUTION_SATISFIED_STATUSES = VERIFIED_REMEDIATION_STATUSES | ATTESTED_REMEDIATION_STATUSES
+ATTESTATION_VERIFICATION_BASIS = "operator_attestation"
+TECHNICAL_VERIFICATION_BASIS = "independent_technical"
 
 # L'ACK positivo dell'agente dimostra l'esecuzione del comando, non l'esito
 # sul target. Viene normalizzato in `ack_ok` e non consente di chiudere l'alert.
@@ -33,6 +45,13 @@ _VERIFIABLE_EXECUTION_STATUSES = frozenset({
 })
 _VERIFIABLE_SUCCESS_STATUSES = frozenset({"ack_ok", "ok", "success"})
 MAX_VERIFICATION_EVIDENCE_BYTES = 8192
+MAX_ATTESTATION_EVIDENCE_AGE_SECONDS = 900
+MAX_ATTESTATION_CLOCK_SKEW_SECONDS = 120
+REQUIRED_ATTESTATION_EVIDENCE_FIELDS = ("target", "observed_state", "method", "observed_at")
+_OUTCOME_MARKER_RE = re.compile(
+    r"\[outcome=(?P<outcome>\S+) by=(?P<by>\S+) at=(?P<at>\S+).*?"
+    r"(?:evidence_sha256=(?P<hash>[0-9a-f]+))?\]"
+)
 
 
 class RemediationVerificationError(ValueError):
@@ -45,6 +64,23 @@ class RemediationOutcomeStateError(RuntimeError):
 
 def is_verified_remediation_status(status: Any) -> bool:
     return str(status or "").strip().lower() in VERIFIED_REMEDIATION_STATUSES
+
+
+def is_attested_remediation_status(status: Any) -> bool:
+    return str(status or "").strip().lower() in ATTESTED_REMEDIATION_STATUSES
+
+
+def is_resolution_satisfied_status(status: Any) -> bool:
+    return str(status or "").strip().lower() in RESOLUTION_SATISFIED_STATUSES
+
+
+def remediation_verification_basis(status: Any) -> Optional[str]:
+    normalized = str(status or "").strip().lower()
+    if normalized == "verified":
+        return TECHNICAL_VERIFICATION_BASIS
+    if normalized == "operator_attested":
+        return ATTESTATION_VERIFICATION_BASIS
+    return None
 
 
 def ack_remediation_status(status: Any) -> str:
@@ -69,13 +105,85 @@ def _clean_verification_evidence(evidence: Optional[dict[str, Any]]) -> Optional
     return clean
 
 
+def _evidence_hash(evidence: Optional[dict[str, Any]]) -> Optional[str]:
+    if evidence is None:
+        return None
+    return hashlib.sha256(
+        json.dumps(evidence, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+    ).hexdigest()[:16]
+
+
+def _parse_observed_at(value: Any) -> datetime:
+    if not isinstance(value, str) or not value.strip():
+        raise RemediationVerificationError("evidence.observed_at must be an ISO-8601 timestamp")
+    raw = value.strip()
+    if raw.endswith("Z") or raw.endswith("z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError as exc:
+        raise RemediationVerificationError("evidence.observed_at must be an ISO-8601 timestamp") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise RemediationVerificationError("evidence.observed_at must include a timezone offset")
+    return parsed.astimezone(timezone.utc)
+
+
+def _validate_attestation_evidence(
+    clean_evidence: Optional[dict[str, Any]],
+    remediation: RemediationAction,
+    now: datetime,
+) -> None:
+    if not isinstance(clean_evidence, dict):
+        raise RemediationVerificationError("evidence is required for operator attestation")
+    for field in REQUIRED_ATTESTATION_EVIDENCE_FIELDS:
+        value = clean_evidence.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise RemediationVerificationError(
+                f"evidence.{field} is required for operator attestation"
+            )
+    remediation_target = str(remediation.target or "").strip()
+    if not remediation_target:
+        raise RemediationVerificationError("remediation has no target to bind evidence")
+    evidence_target = str(clean_evidence.get("target") or "").strip()
+    if evidence_target.casefold() != remediation_target.casefold():
+        raise RemediationVerificationError(
+            "evidence.target does not match remediation target"
+        )
+    # Binding opzionale ma verificato quando il client lo fornisce.
+    optional_bindings = (
+        ("agent_id", str(remediation.agent_id)),
+        ("alert_id", str(remediation.alert_id)),
+        ("remediation_id", str(remediation.id)),
+    )
+    for field, expected in optional_bindings:
+        provided = clean_evidence.get(field)
+        if provided not in (None, "") and str(provided).strip() != expected:
+            raise RemediationVerificationError(
+                f"evidence.{field} does not match remediation"
+            )
+    observed_at = _parse_observed_at(clean_evidence.get("observed_at"))
+    if observed_at > now + timedelta(seconds=MAX_ATTESTATION_CLOCK_SKEW_SECONDS):
+        raise RemediationVerificationError("evidence.observed_at is in the future")
+    if now - observed_at > timedelta(seconds=MAX_ATTESTATION_EVIDENCE_AGE_SECONDS):
+        raise RemediationVerificationError(
+            f"evidence.observed_at is stale (max {MAX_ATTESTATION_EVIDENCE_AGE_SECONDS} seconds old)"
+        )
+    executed_at = remediation.executed_at
+    if executed_at is not None:
+        if executed_at.tzinfo is None:
+            executed_at = executed_at.replace(tzinfo=timezone.utc)
+        if observed_at < executed_at - timedelta(seconds=MAX_ATTESTATION_CLOCK_SKEW_SECONDS):
+            raise RemediationVerificationError("evidence.observed_at predates remediation execution")
+
+
 def _append_outcome_marker(
     existing: Optional[str], *, outcome: str, actor_username: str, verified_at: str,
-    reason: str, evidence_sha256: Optional[str],
+    reason: str, evidence_sha256: Optional[str], basis: Optional[str] = None,
 ) -> str:
     marker = (
         f"[outcome={outcome} by={actor_username[:80]} at={verified_at}"
         f" reason={reason[:200]}"
+        + (f" basis={basis}" if basis else "")
         + (f" evidence_sha256={evidence_sha256}" if evidence_sha256 else "")
         + "]"
     )
@@ -90,6 +198,13 @@ def _append_outcome_marker(
     return f"{base[:room]} | {marker}"
 
 
+def _last_outcome_marker(details: Optional[str]) -> Optional[re.Match[str]]:
+    if not details:
+        return None
+    matches = list(_OUTCOME_MARKER_RE.finditer(details))
+    return matches[-1] if matches else None
+
+
 async def record_remediation_outcome(
     db: AsyncSession,
     remediation: RemediationAction,
@@ -99,19 +214,30 @@ async def record_remediation_outcome(
     evidence: Optional[dict[str, Any]] = None,
     ip_address: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Registra una verifica indipendente dell'esito di una remediation.
+    """Registra un'attestazione umana (o un fallimento) dell'esito.
 
-    Non modifica l'alert: il resolve resta un'azione separata e usa lo stato
-    `verified`. Un ACK positivo abilita solo la verifica; fallimenti, timeout,
-    offline e comandi non ancora eseguiti non possono diventare `verified`.
+    Non modifica l'alert: il resolve resta un'azione separata. Dopo un ACK
+    positivo ``/verify`` puo' registrare solo ``operator_attested``, mai
+    ``verified``: e' un'attestazione dell'operatore con evidenza obbligatoria
+    legata a target/agent/alert e freshness. ``verified`` resta riservato a una
+    futura verifica tecnica indipendente del dispositivo.
     """
-    normalized = str(outcome or "").strip().lower()
-    if normalized not in ("verified", "failed"):
-        raise RemediationVerificationError("outcome must be verified or failed")
+    raw_outcome = str(outcome or "").strip().lower()
+    # `verified` e' accettato come alias legacy della richiesta, ma non produce
+    # mai lo stato `verified`: la risposta e l'audit dicono operator_attested.
+    if raw_outcome in ("verified", "attested", "operator_attested"):
+        normalized = "operator_attested"
+    elif raw_outcome == "failed":
+        normalized = "failed"
+    else:
+        raise RemediationVerificationError(
+            "outcome must be attested, operator_attested or failed"
+        )
     clean_reason = redact_text(str(reason or "").strip(), max_len=500)
     if len(clean_reason) < 3:
         raise RemediationVerificationError("reason is required (min 3 characters)")
     clean_evidence = _clean_verification_evidence(evidence)
+    evidence_hash = _evidence_hash(clean_evidence)
 
     current = str(remediation.status or "").strip().lower()
     actor = {
@@ -119,99 +245,142 @@ async def record_remediation_outcome(
         "username": getattr(user, "username", None),
         "role": getattr(user, "role", None),
     }
-    verified_at = datetime.now(timezone.utc).isoformat()
+    actor_username = str(getattr(user, "username", None) or "unknown")
+    decided_at = datetime.now(timezone.utc)
+    decided_at_iso = decided_at.isoformat()
+    agent_last_seen = (await db.execute(
+        select(Agent.last_seen).where(Agent.agent_id == remediation.agent_id)
+    )).scalar_one_or_none()
+    target_agent_status = agent_status(agent_last_seen, now=decided_at)
 
-    if current == "verified":
-        if normalized == "verified":
-            return {
-                "remediation_id": remediation.id,
-                "alert_id": remediation.alert_id,
-                "outcome": "verified",
-                "status": remediation.status,
-                "changed": False,
-                "idempotent": True,
-            }
-        detail = "remediation outcome is already verified; use audit for corrections"
+    async def refuse(detail: str, *, status_error: bool = True, code: str = "invalid_attestation") -> None:
         await log_audit(
             db, action="remediation_outcome_verify_refused", resource="alert",
             resource_id=str(remediation.alert_id),
             details={
                 "actor": actor, "remediation_id": remediation.id,
                 "alert_id": remediation.alert_id, "agent_id": str(remediation.agent_id),
+                "action": remediation.action, "target": remediation.target,
                 "previous_status": remediation.status, "outcome": normalized,
-                "reason": detail, "decided_at": verified_at,
+                "verification_basis": (
+                    ATTESTATION_VERIFICATION_BASIS
+                    if normalized == "operator_attested" else None
+                ),
+                "agent_status": target_agent_status,
+                "reason": detail, "code": code, "decided_at": decided_at_iso,
             },
             user_id=getattr(user, "id", None), username=getattr(user, "username", None),
             ip_address=ip_address,
         )
         await db.flush()
-        raise RemediationOutcomeStateError(detail)
+        if status_error:
+            raise RemediationOutcomeStateError(detail)
+        raise RemediationVerificationError(detail)
 
-    if normalized == "verified" and current not in _VERIFIABLE_SUCCESS_STATUSES:
+    async def idempotent(existing_status: str) -> dict[str, Any]:
+        return {
+            "remediation_id": remediation.id,
+            "alert_id": remediation.alert_id,
+            "outcome": existing_status,
+            "status": remediation.status,
+            "verification_basis": remediation_verification_basis(remediation.status),
+            "agent_status": target_agent_status,
+            "changed": False,
+            "idempotent": True,
+        }
+
+    # Stati terminali: niente sovrascritture silenziose. Solo un replay
+    # identico (stesso attore e stessa evidenza) e' idempotente; una richiesta
+    # diversa o concorrente viene rifiutata e auditata.
+    if current in ("operator_attested", "verified", "failed"):
+        if current == "operator_attested" and normalized == "operator_attested":
+            _validate_attestation_evidence(clean_evidence, remediation, decided_at)
+            marker = _last_outcome_marker(remediation.details)
+            same_actor = bool(marker and marker.group("by") == actor_username[:80])
+            same_evidence = bool(marker and marker.group("hash") == evidence_hash)
+            if same_actor and same_evidence:
+                return await idempotent(current)
+            await refuse(
+                "remediation already operator-attested; different actor/evidence must use audit corrections",
+                code="already_attested",
+            )
+        if current == "failed" and normalized == "failed":
+            marker = _last_outcome_marker(remediation.details)
+            same_actor = bool(marker and marker.group("by") == actor_username[:80])
+            same_evidence = bool(marker and marker.group("hash") == evidence_hash)
+            if same_actor and same_evidence:
+                return await idempotent(current)
+            await refuse(
+                "remediation failure already recorded; different actor/evidence must use audit corrections",
+                code="already_failed",
+            )
+        if current == "verified":
+            detail = "remediation is already technically verified; use audit for corrections"
+        else:
+            detail = "remediation outcome is already terminal; use audit for corrections"
+        await refuse(detail, code=f"terminal_{current}")
+
+    if normalized == "operator_attested" and current not in _VERIFIABLE_SUCCESS_STATUSES:
         detail = (
-            f"Cannot verify outcome: remediation status={remediation.status or 'unknown'}; "
+            f"Cannot attest outcome: remediation status={remediation.status or 'unknown'}; "
             "positive execution ACK required"
         )
-        await log_audit(
-            db, action="remediation_outcome_verify_refused", resource="alert",
-            resource_id=str(remediation.alert_id),
-            details={
-                "actor": actor, "remediation_id": remediation.id,
-                "alert_id": remediation.alert_id, "agent_id": str(remediation.agent_id),
-                "previous_status": remediation.status, "outcome": normalized,
-                "reason": detail, "decided_at": verified_at,
-            },
-            user_id=getattr(user, "id", None), username=getattr(user, "username", None),
-            ip_address=ip_address,
-        )
-        await db.flush()
-        raise RemediationOutcomeStateError(detail)
+        await refuse(detail, code="ack_required")
 
     if normalized == "failed" and current not in _VERIFIABLE_EXECUTION_STATUSES:
         detail = (
             f"Cannot record failed outcome: remediation status={remediation.status or 'unknown'}; "
             "execution ACK required"
         )
-        await log_audit(
-            db, action="remediation_outcome_verify_refused", resource="alert",
-            resource_id=str(remediation.alert_id),
-            details={
-                "actor": actor, "remediation_id": remediation.id,
-                "alert_id": remediation.alert_id, "agent_id": str(remediation.agent_id),
-                "previous_status": remediation.status, "outcome": normalized,
-                "reason": detail, "decided_at": verified_at,
-            },
-            user_id=getattr(user, "id", None), username=getattr(user, "username", None),
-            ip_address=ip_address,
-        )
-        await db.flush()
-        raise RemediationOutcomeStateError(detail)
+        await refuse(detail, code="ack_required")
 
-    evidence_hash = None
-    if clean_evidence is not None:
-        evidence_hash = hashlib.sha256(
-            json.dumps(clean_evidence, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
-        ).hexdigest()[:16]
+    if normalized == "operator_attested":
+        try:
+            _validate_attestation_evidence(clean_evidence, remediation, decided_at)
+        except RemediationVerificationError as exc:
+            await refuse(str(exc), status_error=False, code="invalid_evidence")
+        if target_agent_status != ONLINE:
+            await refuse(
+                f"Cannot attest success while target agent is {target_agent_status}; "
+                "target offline/stale is not success",
+                code="target_not_online",
+            )
+
+    # È possibile registrare un fallimento anche da uno stato già failed?
+    # No: gli stati terminali sono gestiti sopra. Da qui current e' eseguibile.
     previous_status = remediation.status
     remediation.status = normalized
     remediation.details = _append_outcome_marker(
         remediation.details, outcome=normalized,
-        actor_username=str(getattr(user, "username", None) or "unknown"),
-        verified_at=verified_at, reason=clean_reason,
+        actor_username=actor_username,
+        verified_at=decided_at_iso, reason=clean_reason,
         evidence_sha256=evidence_hash,
+        basis=(ATTESTATION_VERIFICATION_BASIS if normalized == "operator_attested" else None),
     )
     await db.flush()
+    audit_action = (
+        "remediation_outcome_attested"
+        if normalized == "operator_attested" else "remediation_outcome_failed"
+    )
     await log_audit(
-        db, action=f"remediation_outcome_{normalized}", resource="alert",
+        db, action=audit_action, resource="alert",
         resource_id=str(remediation.alert_id),
         details={
             "actor": actor, "remediation_id": remediation.id,
             "alert_id": remediation.alert_id, "agent_id": str(remediation.agent_id),
             "action": remediation.action, "target": remediation.target,
             "previous_status": previous_status, "status": remediation.status,
-            "outcome": normalized, "reason": clean_reason,
+            "outcome": normalized,
+            "verification_basis": (
+                ATTESTATION_VERIFICATION_BASIS if normalized == "operator_attested" else None
+            ),
+            "evidence_target": (
+                clean_evidence.get("target") if isinstance(clean_evidence, dict) else None
+            ),
+            "agent_status": target_agent_status,
+            "reason": clean_reason,
             "evidence": clean_evidence, "evidence_sha256": evidence_hash,
-            "decided_at": verified_at,
+            "decided_at": decided_at_iso,
         },
         user_id=getattr(user, "id", None), username=getattr(user, "username", None),
         ip_address=ip_address,
@@ -222,11 +391,15 @@ async def record_remediation_outcome(
         "outcome": normalized,
         "status": remediation.status,
         "previous_status": previous_status,
+        "verification_basis": (
+            ATTESTATION_VERIFICATION_BASIS if normalized == "operator_attested" else None
+        ),
+        "agent_status": target_agent_status,
         "reason": clean_reason,
         "actor": actor,
         "evidence": clean_evidence,
         "evidence_sha256": evidence_hash,
-        "decided_at": verified_at,
+        "decided_at": decided_at_iso,
         "changed": True,
         "idempotent": False,
     }
@@ -249,15 +422,19 @@ async def remediation_evidence(
             "id": row.id,
             "alert_id": row.alert_id,
             "action": row.action,
+            "target": row.target,
             "status": row.status,
             "verified": is_verified_remediation_status(row.status),
+            "attested": is_attested_remediation_status(row.status),
+            "resolution_satisfied": is_resolution_satisfied_status(row.status),
+            "verification_basis": remediation_verification_basis(row.status),
         }
         for row in rows
     ]
 
 
 def remediation_blockers(records: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [record for record in records if not record.get("verified")]
+    return [record for record in records if not record.get("resolution_satisfied")]
 
 
 def remediation_blocker_summary(

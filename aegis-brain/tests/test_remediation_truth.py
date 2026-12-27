@@ -11,6 +11,7 @@ import pytest
 
 from app.database.models import Alert, PlaybookExecution, RemediationAction
 from app.services import redis_consumer
+from tests.attestation_helpers import attestation_evidence
 
 
 class FakeRedis:
@@ -380,9 +381,11 @@ async def test_ack_with_delivery_id_updates_only_its_row(
             r = await client.post(
                 f"/api/v1/telemetry/remediations/{rem.id}/verify",
                 headers=admin_auth_headers,
-                json={"outcome": "verified", "reason": "outcome confirmed independently"},
+                json={"outcome": "attested", "reason": "operator confirmed outcome",
+                      "evidence": attestation_evidence(rem)},
             )
             assert r.status_code == 200, r.text
+            assert r.json()["status"] == "operator_attested"
         r = await client.patch(
             f"/api/v1/telemetry/alerts/{alert.id}/resolve",
             json={"resolved": True}, headers=admin_auth_headers,

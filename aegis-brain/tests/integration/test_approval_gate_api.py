@@ -9,6 +9,7 @@ from app.database.models import (
     Alert, AuditLog, PlaybookExecution, RemediationAction, User,
 )
 from app.services import playbook_engine
+from tests.attestation_helpers import attestation_evidence
 
 pytestmark = pytest.mark.asyncio
 
@@ -73,7 +74,7 @@ async def test_playbook_gate_api_approval_idempotency_audit_and_resolve(
 
     r = await client.post("/api/v1/soar/playbooks", headers=admin_auth_headers, json={
         "name": "kill-needs-approval", "trigger_severity": "HIGH",
-        "actions": [{"action_type": "kill_process", "target": "", "order": 0}],
+        "actions": [{"action_type": "kill_process", "target": "4242", "order": 0}],
     })
     assert r.status_code == 200, r.text
     pb_id = r.json()["id"]
@@ -179,19 +180,23 @@ async def test_playbook_gate_api_approval_idempotency_audit_and_resolve(
     )
     assert r.status_code == 409, r.text
 
-    # Solo la verifica indipendente dell'esito sblocca il triage.
+    # Solo l'attestazione umana con evidenza target-bound sblocca il triage;
+    # "verified" resta riservato alla verifica tecnica indipendente.
     r = await client.post(
         f"/api/v1/telemetry/remediations/{rems[0].id}/verify",
         json={
-            "outcome": "verified",
+            "outcome": "attested",
             "reason": "process no longer present on endpoint",
-            "evidence": {"host": "endpoint-1", "process": "evil.exe"},
+            "evidence": attestation_evidence(
+                rems[0], process="evil.exe", host="endpoint-1"
+            ),
         },
         headers=analyst_headers,
     )
     assert r.status_code == 200, r.text
-    assert r.json()["status"] == "verified"
-    assert r.json()["verified"] is True
+    assert r.json()["status"] == "operator_attested"
+    assert r.json()["verified"] is False and r.json()["attested"] is True
+    assert r.json()["verification_basis"] == "operator_attestation"
     r = await client.patch(
         f"/api/v1/telemetry/alerts/{alert.id}/resolve",
         json={"resolved": True}, headers=admin_auth_headers,

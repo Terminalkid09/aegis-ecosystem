@@ -164,6 +164,9 @@ async def get_alert_detail(
             "target": r.target,
             "status": r.status,
             "verified": alert_lifecycle.is_verified_remediation_status(r.status),
+            "attested": alert_lifecycle.is_attested_remediation_status(r.status),
+            "resolution_satisfied": alert_lifecycle.is_resolution_satisfied_status(r.status),
+            "verification_basis": alert_lifecycle.remediation_verification_basis(r.status),
             "executed_at": r.executed_at.isoformat() if r.executed_at else None,
             "details": r.details,
         })
@@ -982,6 +985,7 @@ _ACK_COMMAND_ACTIONS = {
 
 _ACK_NON_EXECUTABLE_STATUSES = frozenset({
     "pending_approval", "rejected", "unsupported", "blocked", "verified",
+    "operator_attested", "failed", "rolled_back",
 })
 
 
@@ -1008,7 +1012,7 @@ def _pick_remediation_for_ack(rows, command):
         return None
     pending = [
         r for r in matching
-        if not alert_lifecycle.is_verified_remediation_status(r.status)
+        if not alert_lifecycle.is_resolution_satisfied_status(r.status)
     ]
     return (pending or matching)[0]
 
@@ -1226,6 +1230,9 @@ def _remediation_out(a) -> Dict[str, Any]:
         "id": a.id, "alert_id": a.alert_id, "action": a.action, "target": a.target,
         "status": a.status,
         "verified": alert_lifecycle.is_verified_remediation_status(a.status),
+        "attested": alert_lifecycle.is_attested_remediation_status(a.status),
+        "resolution_satisfied": alert_lifecycle.is_resolution_satisfied_status(a.status),
+        "verification_basis": alert_lifecycle.remediation_verification_basis(a.status),
         "executed_at": a.executed_at.isoformat() if a.executed_at else None,
         "details": a.details,
     }
@@ -1237,7 +1244,9 @@ class RemediationApprovalRequest(BaseModel):
 
 
 class RemediationVerificationRequest(BaseModel):
-    outcome: Literal["verified", "failed"] = "verified"
+    # `verified` resta accettato come alias legacy, ma il server registra
+    # sempre `operator_attested` (attestazione umana, non verifica tecnica).
+    outcome: Literal["attested", "operator_attested", "verified", "failed"] = "attested"
     reason: str = Field(..., min_length=3, max_length=500)
     evidence: Optional[Dict[str, Any]] = None
 
@@ -1293,11 +1302,13 @@ async def verify_remediation_outcome(
     _user = Depends(require_perm("triage")),
     request: Request = None,
 ):
-    """Registra la verifica indipendente dell'esito di una remediation.
+    """Registra l'attestazione umana dell'esito di una remediation.
 
     L'ACK dell'agente (stato `ack_ok`) dimostra solo l'esecuzione, non il
-    successo: il resolve dell'alert resta bloccato finche' un attore con
-    permesso triage non registra qui l'esito con motivazione ed evidenza.
+    successo. Un attore con permesso triage puo' attestare l'esito con
+    motivazione ed evidenza obbligatoria target-bound/fresca: lo stato diventa
+    `operator_attested` (non `verified`, riservato a una verifica tecnica
+    indipendente del dispositivo). Il resolve resta un'azione separata.
     """
     result = await db.execute(
         select(RemediationAction)
@@ -1314,6 +1325,7 @@ async def verify_remediation_outcome(
             ip_address=request.client.host if request else None,
         )
     except alert_lifecycle.RemediationVerificationError as exc:
+        await db.commit()
         raise HTTPException(status_code=400, detail=str(exc))
     except alert_lifecycle.RemediationOutcomeStateError as exc:
         await db.commit()

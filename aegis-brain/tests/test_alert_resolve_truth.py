@@ -4,6 +4,7 @@ Copre il percorso reale API -> PostgreSQL: resolve consentito solo senza
 remediation pendenti/fallite, ACK agente che aggiorna la remediation
 corretta, audit di attore/decisione/evidenza, RBAC e nessun muting.
 """
+from datetime import datetime, timedelta, timezone
 import uuid
 
 import pytest
@@ -12,6 +13,7 @@ from sqlalchemy import select
 from app.core.security import create_access_token, hash_password
 from app.database.models import Alert, AuditLog, RemediationAction, User
 from app.services import alert_lifecycle, playbook_engine
+from tests.attestation_helpers import attestation_evidence
 
 
 class FakeRedis:
@@ -147,8 +149,8 @@ async def test_resolve_refuses_unverified_remediation(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", ["verified"])
-async def test_resolve_accepts_verified_remediation(
+@pytest.mark.parametrize("status", ["verified", "operator_attested"])
+async def test_resolve_accepts_resolution_satisfied_remediation(
     client, admin_auth_headers, db_session, test_agent, status
 ):
     alert = await _mk_alert(db_session, test_agent)
@@ -162,8 +164,15 @@ async def test_resolve_accepts_verified_remediation(
     assert r.json()["is_resolved"] is True
     entry = await _last_audit(db_session, "resolve_alert", alert.id)
     assert entry.details["outcome"] == "resolved"
-    assert entry.details["remediation_evidence"][0]["id"] == rem.id
-    assert entry.details["remediation_evidence"][0]["verified"] is True
+    record = entry.details["remediation_evidence"][0]
+    assert record["id"] == rem.id
+    assert record["resolution_satisfied"] is True
+    if status == "verified":
+        assert record["verified"] is True and record["attested"] is False
+        assert record["verification_basis"] == "independent_technical"
+    else:
+        assert record["verified"] is False and record["attested"] is True
+        assert record["verification_basis"] == "operator_attestation"
 
 
 @pytest.mark.asyncio
@@ -215,32 +224,43 @@ async def test_agent_ack_requires_independent_verification_then_resolve_succeeds
     )
     assert r.status_code == 409, "ACK senza verifica indipendente non chiude l'alert"
 
+    evidence = attestation_evidence(
+        rem, pid_present=False, source="host-check", token="secret-value",
+    )
     r = await client.post(
         f"/api/v1/telemetry/remediations/{rem.id}/verify",
         headers=admin_auth_headers,
         json={
-            "outcome": "verified", "reason": "process absent in follow-up telemetry",
-            "evidence": {"pid_present": False, "source": "host-check", "token": "secret-value"},
+            "outcome": "attested", "reason": "process absent in follow-up telemetry",
+            "evidence": evidence,
         },
     )
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["status"] == "verified" and body["verified"] is True
-    assert body["verification"]["outcome"] == "verified"
+    assert body["status"] == "operator_attested" and body["verified"] is False
+    assert body["attested"] is True
+    assert body["verification_basis"] == "operator_attestation"
+    assert body["verification"]["outcome"] == "operator_attested"
+    assert body["verification"]["verification_basis"] == "operator_attestation"
     assert body["verification"]["evidence"]["pid_present"] is False
     assert "secret-value" not in str(body)
     await db_session.refresh(rem)
-    assert rem.status == "verified"
-    assert "[outcome=verified" in (rem.details or "")
+    assert rem.status == "operator_attested"
+    assert "[outcome=operator_attested" in (rem.details or "")
+    assert "basis=operator_attestation" in (rem.details or "")
     detail = await client.get(
         f"/api/v1/telemetry/alerts/{alert.id}", headers=admin_auth_headers,
     )
     assert detail.status_code == 200, detail.text
-    assert detail.json()["remediations"][0]["verified"] is True
-    outcome_audit = await _last_audit(db_session, "remediation_outcome_verified", alert.id)
+    assert detail.json()["remediations"][0]["verified"] is False
+    assert detail.json()["remediations"][0]["attested"] is True
+    outcome_audit = await _last_audit(db_session, "remediation_outcome_attested", alert.id)
     assert outcome_audit is not None
     assert outcome_audit.details["remediation_id"] == rem.id
     assert outcome_audit.details["actor"]["username"] == "admin"
+    assert outcome_audit.details["verification_basis"] == "operator_attestation"
+    assert outcome_audit.details["target"] == rem.target
+    assert outcome_audit.details["evidence_target"] == rem.target
     assert outcome_audit.details["evidence"]["source"] == "host-check"
     assert outcome_audit.details["reason"] == "process absent in follow-up telemetry"
 
@@ -320,7 +340,8 @@ async def test_ack_is_scoped_to_matching_alert_and_agent(
     r = await client.post(
         f"/api/v1/telemetry/remediations/{rem_b.id}/verify",
         headers=admin_auth_headers,
-        json={"outcome": "verified", "reason": "check passed on alert B"},
+        json={"outcome": "attested", "reason": "check passed on alert B",
+              "evidence": attestation_evidence(rem_b)},
     )
     assert r.status_code == 200, r.text
     r_b = await client.patch(
@@ -469,11 +490,17 @@ async def test_incident_cannot_close_with_open_alert_or_unverified_remediation(
 @pytest.mark.asyncio
 async def test_remediation_status_classification_and_queue_not_verified(monkeypatch):
     assert alert_lifecycle.is_verified_remediation_status("verified") is True
+    assert alert_lifecycle.is_attested_remediation_status("operator_attested") is True
+    assert alert_lifecycle.is_verified_remediation_status("operator_attested") is False
+    assert alert_lifecycle.is_resolution_satisfied_status("operator_attested") is True
+    assert alert_lifecycle.is_resolution_satisfied_status("verified") is True
     for not_verified in (
         "ack_ok", "ok", "success", "queued", "completed", "executed", "failed",
         "rolled_back", "timeout", "offline", None,
     ):
         assert alert_lifecycle.is_verified_remediation_status(not_verified) is False
+        if not_verified != "operator_attested":
+            assert alert_lifecycle.is_resolution_satisfied_status(not_verified) is False
     for positive_ack in ("ok", "success", "verified", "completed", "executed"):
         assert alert_lifecycle.ack_remediation_status(positive_ack) == "ack_ok"
         assert alert_lifecycle.is_verified_remediation_status(
@@ -504,14 +531,16 @@ async def test_remediation_verify_requires_triage_and_positive_execution_ack(
     alert = await _mk_alert(db_session, test_agent)
     rem = await _mk_remediation(db_session, test_agent, alert, status="queued")
     viewer_headers, _ = await _role_headers(db_session, "viewer")
+    responder_headers, _ = await _role_headers(db_session, "responder")
     analyst_auth_headers, _ = await _role_headers(db_session, "analyst")
 
-    r = await client.post(
-        f"/api/v1/telemetry/remediations/{rem.id}/verify",
-        headers=viewer_headers,
-        json={"outcome": "verified", "reason": "viewer should not verify"},
-    )
-    assert r.status_code == 403
+    for forbidden_headers in (viewer_headers, responder_headers):
+        r = await client.post(
+            f"/api/v1/telemetry/remediations/{rem.id}/verify",
+            headers=forbidden_headers,
+            json={"outcome": "verified", "reason": "role lacks triage permission"},
+        )
+        assert r.status_code == 403, r.text
 
     r = await client.post(
         f"/api/v1/telemetry/remediations/{rem.id}/verify",
@@ -586,23 +615,242 @@ async def test_remediation_verify_idempotent_and_rejects_oversize_evidence(
     await db_session.refresh(rem)
     assert rem.status == "ack_ok"
 
+    evidence = attestation_evidence(rem)
     r = await client.post(
         f"/api/v1/telemetry/remediations/{rem.id}/verify",
         headers=admin_auth_headers,
-        json={"outcome": "verified", "reason": "independent check confirmed"},
+        json={"outcome": "attested", "reason": "operator check confirmed",
+              "evidence": evidence},
     )
     assert r.status_code == 200, r.text
     assert r.json()["idempotent"] is False
+    assert r.json()["status"] == "operator_attested"
+    assert r.json()["verified"] is False and r.json()["attested"] is True
     r = await client.post(
         f"/api/v1/telemetry/remediations/{rem.id}/verify",
         headers=admin_auth_headers,
-        json={"outcome": "verified", "reason": "repeated confirmation"},
+        json={"outcome": "attested", "reason": "repeated confirmation",
+              "evidence": evidence},
     )
     assert r.status_code == 200, r.text
     assert r.json()["idempotent"] is True
     rows = (await db_session.execute(
         select(AuditLog).where(
-            AuditLog.action == "remediation_outcome_verified",
+            AuditLog.action == "remediation_outcome_attested",
+            AuditLog.resource_id == str(alert.id),
+        )
+    )).scalars().all()
+    assert len(rows) == 1
+
+
+@pytest.mark.asyncio
+async def test_attestation_requires_target_bound_fresh_evidence_and_online_agent(
+    client, admin_auth_headers, db_session, test_agent
+):
+    alert = await _mk_alert(db_session, test_agent)
+    rem = await _mk_remediation(db_session, test_agent, alert, status="ack_ok")
+    base = f"/api/v1/telemetry/remediations/{rem.id}/verify"
+
+    r = await client.patch(
+        f"/api/v1/telemetry/alerts/{alert.id}/resolve",
+        json={"resolved": True}, headers=admin_auth_headers,
+    )
+    assert r.status_code == 409
+
+    r = await client.post(base, headers=admin_auth_headers,
+                          json={"outcome": "attested", "reason": "no evidence supplied"})
+    assert r.status_code == 400
+    assert "evidence is required" in r.json()["detail"]
+    refused = await _last_audit(db_session, "remediation_outcome_verify_refused", alert.id)
+    assert refused is not None and refused.details["code"] == "invalid_evidence"
+    await db_session.refresh(rem)
+    assert rem.status == "ack_ok"
+
+    valid = attestation_evidence(rem)
+    bad_variants = [
+        ({k: v for k, v in valid.items() if k != "method"}, "evidence.method is required"),
+        ({**valid, "target": "other-target"}, "does not match remediation target"),
+        ({**valid, "observed_at": (datetime.now(timezone.utc) - timedelta(minutes=16)).isoformat()}, "stale"),
+        ({**valid, "observed_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat()}, "timezone"),
+        ({**valid, "observed_at": (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()}, "future"),
+        ({**valid, "alert_id": alert.id + 999}, "evidence.alert_id does not match"),
+        ({**valid, "observed_at": (rem.executed_at - timedelta(minutes=5)).isoformat()}, "predates"),
+    ]
+    for evidence, expected in bad_variants:
+        r = await client.post(base, headers=admin_auth_headers,
+                              json={"outcome": "attested", "reason": "invalid evidence test", "evidence": evidence})
+        assert r.status_code == 400, (expected, r.text)
+        assert expected in r.json()["detail"]
+        await db_session.refresh(rem)
+        assert rem.status == "ack_ok"
+
+    old_seen = test_agent.last_seen
+    test_agent.last_seen = datetime.now(timezone.utc) - timedelta(days=2)
+    await db_session.commit()
+    r = await client.post(base, headers=admin_auth_headers,
+                          json={"outcome": "attested", "reason": "target offline", "evidence": valid})
+    assert r.status_code == 409, r.text
+    assert "target agent is offline" in r.json()["detail"]
+    offline_audit = await _last_audit(db_session, "remediation_outcome_verify_refused", alert.id)
+    assert offline_audit.details["code"] == "target_not_online"
+    assert offline_audit.details["agent_status"] == "offline"
+    await db_session.refresh(rem)
+    assert rem.status == "ack_ok"
+
+    test_agent.last_seen = old_seen
+    await db_session.commit()
+    r = await client.post(base, headers=admin_auth_headers,
+                          json={"outcome": "attested", "reason": "operator checked endpoint", "evidence": valid})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "operator_attested"
+    assert r.json()["verified"] is False and r.json()["attested"] is True
+
+    r = await client.patch(
+        f"/api/v1/telemetry/alerts/{alert.id}/resolve",
+        json={"resolved": True}, headers=admin_auth_headers,
+    )
+    assert r.status_code == 200, r.text
+    entry = await _last_audit(db_session, "resolve_alert", alert.id)
+    record = entry.details["remediation_evidence"][0]
+    assert record["attested"] is True and record["verified"] is False
+    assert record["verification_basis"] == "operator_attestation"
+
+
+@pytest.mark.asyncio
+async def test_attestation_replay_is_actor_and_evidence_bound_and_ack_cannot_overwrite(
+    client, admin_auth_headers, agent_auth_headers, db_session, test_agent,
+):
+    analyst_auth_headers, _ = await _role_headers(db_session, "analyst")
+    alert = await _mk_alert(db_session, test_agent)
+    rem = await _mk_remediation(db_session, test_agent, alert, status="ack_ok")
+    base = f"/api/v1/telemetry/remediations/{rem.id}/verify"
+    evidence = attestation_evidence(rem)
+
+    r = await client.post(base, headers=admin_auth_headers,
+                          json={"outcome": "attested", "reason": "admin attested outcome", "evidence": evidence})
+    assert r.status_code == 200, r.text
+    await db_session.refresh(rem)
+    marker_before = rem.details
+    assert rem.status == "operator_attested"
+
+    r = await client.post(base, headers=admin_auth_headers,
+                          json={"outcome": "verified", "reason": "legacy alias replay", "evidence": evidence})
+    assert r.status_code == 200, r.text
+    assert r.json()["idempotent"] is True
+    assert r.json()["status"] == "operator_attested"
+
+    r = await client.post(base, headers=admin_auth_headers,
+                          json={"outcome": "attested", "reason": "changed evidence replay",
+                                "evidence": attestation_evidence(rem, observed_state="changed")})
+    assert r.status_code == 409, r.text
+    assert "different actor/evidence" in r.json()["detail"]
+    refused = await _last_audit(db_session, "remediation_outcome_verify_refused", alert.id)
+    assert refused.details["code"] == "already_attested"
+
+    r = await client.post(base, headers=analyst_auth_headers,
+                          json={"outcome": "attested", "reason": "second actor replay", "evidence": evidence})
+    assert r.status_code == 409, r.text
+    assert "different actor/evidence" in r.json()["detail"]
+
+    r = await client.post(base, headers=admin_auth_headers,
+                          json={"outcome": "failed", "reason": "downgrade attempt"})
+    assert r.status_code == 409, r.text
+    await db_session.refresh(rem)
+    assert rem.status == "operator_attested"
+    assert rem.details == marker_before
+
+    r = await client.post(
+        "/api/v1/telemetry/commands/ack", headers=agent_auth_headers,
+        json={"command": "KILL_PROCESS", "status": "timeout", "alert_id": alert.id,
+              "details": "late ack must not overwrite attestation"},
+    )
+    assert r.status_code == 200, r.text
+    await db_session.refresh(rem)
+    assert rem.status == "operator_attested"
+    assert rem.details == marker_before
+
+    rows = (await db_session.execute(
+        select(AuditLog).where(
+            AuditLog.action == "remediation_outcome_attested",
+            AuditLog.resource_id == str(alert.id),
+        )
+    )).scalars().all()
+    assert len(rows) == 1
+
+
+@pytest.mark.asyncio
+async def test_technical_verified_cannot_be_overwritten_by_operator_attestation(
+    client, admin_auth_headers, db_session, test_agent,
+):
+    alert = await _mk_alert(db_session, test_agent)
+    rem = await _mk_remediation(db_session, test_agent, alert, status="verified")
+    r = await client.post(
+        f"/api/v1/telemetry/remediations/{rem.id}/verify",
+        headers=admin_auth_headers,
+        json={"outcome": "attested", "reason": "trying to relabel technical state",
+              "evidence": attestation_evidence(rem)},
+    )
+    assert r.status_code == 409, r.text
+    assert "technically verified" in r.json()["detail"]
+    await db_session.refresh(rem)
+    assert rem.status == "verified"
+
+
+@pytest.mark.asyncio
+async def test_failed_outcome_idempotency_and_resolve_stays_blocked(
+    client, admin_auth_headers, agent_auth_headers, db_session, test_agent,
+):
+    analyst_auth_headers, _ = await _role_headers(db_session, "analyst")
+    alert = await _mk_alert(db_session, test_agent)
+    rem = await _mk_remediation(db_session, test_agent, alert, status="ack_ok")
+    base = f"/api/v1/telemetry/remediations/{rem.id}/verify"
+    failure_evidence = {"reachable": False, "reason": "process still present"}
+    r = await client.post(
+        base, headers=admin_auth_headers,
+        json={"outcome": "failed", "reason": "process still present",
+              "evidence": failure_evidence},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "failed" and r.json()["verified"] is False
+    r = await client.post(
+        base, headers=admin_auth_headers,
+        json={"outcome": "failed", "reason": "same failure replay",
+              "evidence": failure_evidence},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["idempotent"] is True
+    r = await client.post(
+        base, headers=analyst_auth_headers,
+        json={"outcome": "failed", "reason": "different actor failure",
+              "evidence": failure_evidence},
+    )
+    assert r.status_code == 409, r.text
+    r = await client.post(
+        base, headers=admin_auth_headers,
+        json={"outcome": "attested", "reason": "late success attempt",
+              "evidence": attestation_evidence(rem)},
+    )
+    assert r.status_code == 409, r.text
+    await db_session.refresh(rem)
+    assert rem.status == "failed"
+    marker_after_failure = rem.details
+    r = await client.post(
+        "/api/v1/telemetry/commands/ack", headers=agent_auth_headers,
+        json={"command": "KILL_PROCESS", "status": "ok", "alert_id": alert.id,
+              "details": "late positive ack must not erase recorded failure"},
+    )
+    assert r.status_code == 200, r.text
+    await db_session.refresh(rem)
+    assert rem.status == "failed"
+    assert rem.details == marker_after_failure
+    r = await client.patch(
+        f"/api/v1/telemetry/alerts/{alert.id}/resolve",
+        json={"resolved": True}, headers=admin_auth_headers,
+    )
+    assert r.status_code == 409, r.text
+    rows = (await db_session.execute(
+        select(AuditLog).where(
+            AuditLog.action == "remediation_outcome_failed",
             AuditLog.resource_id == str(alert.id),
         )
     )).scalars().all()
