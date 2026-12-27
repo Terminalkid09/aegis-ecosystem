@@ -46,6 +46,13 @@ OBJECT_STORE_ENV = (
 )
 
 
+def test_kraken_app_mounts_design_tokens_for_container_startup():
+    data = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    app = data["services"]["kraken_app"]
+    assert "DESIGN_TOKENS_PATH=/app/design-tokens.json" in app["environment"]
+    assert "../../frontend/src/lib/design-tokens.json:/app/design-tokens.json:ro" in app["volumes"]
+
+
 def test_backup_service_receives_object_store_env_without_literal_secrets():
     data = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
     backup_env = [str(item) for item in data["services"]["kraken_backup"]["environment"]]

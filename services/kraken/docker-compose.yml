@@ -110,6 +110,7 @@ services:
       - FILE_ANALYSIS_MAX_BYTES=${FILE_ANALYSIS_MAX_BYTES:-67108864}
       - FILE_ANALYSIS_TIMEOUT_S=${FILE_ANALYSIS_TIMEOUT_S:-30}
       - FILE_ANALYSIS_STORAGE_DIR=/app/data/samples
+      - DESIGN_TOKENS_PATH=/app/design-tokens.json
       - FILE_ANALYSIS_POLL_INTERVAL_S=${FILE_ANALYSIS_POLL_INTERVAL_S:-1}
       - FILE_ANALYSIS_MAX_CONCURRENT=${FILE_ANALYSIS_MAX_CONCURRENT:-2}
       - OBJECT_STORE_BACKEND=${OBJECT_STORE_BACKEND:-local}
@@ -150,6 +151,7 @@ services:
       - ./data:/app/data
       - ./data/malware:/app/data/malware
       - ./data/logs:/app/data/logs
+      - ../../frontend/src/lib/design-tokens.json:/app/design-tokens.json:ro
     depends_on:
       kraken_db:
         condition: service_healthy
