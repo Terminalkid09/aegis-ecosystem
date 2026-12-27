@@ -505,3 +505,29 @@ def test_network_client_abuse_still_triggers_beacon():
     assert rule_network_beacon(
         _beacon_event("certutil.exe", r"C:\Windows\System32\certutil.exe", remote="8.8.8.8:443")
     ).triggered
+
+
+def test_reproducible_lab_network_client_fixture():
+    """Fixtures riproducibili per le righe lab-v1/S014 e la refactor S012.
+
+    Il corpus e' sintetico (lab-only): questo test blinda la regressione delle
+    regole toccate, non autorizza claim di precision/recall di produzione.
+    """
+    import json
+    from pathlib import Path
+
+    from app.api.schemas.common import EventSchema
+    from app.rules.rule_definitions import rule_lolbin_usage, rule_network_beacon
+
+    fixture = json.loads(
+        (Path(__file__).parent / "fixtures" / "s014_network_client_cases.json")
+        .read_text(encoding="utf-8")
+    )
+    assert fixture["lab_only"] is True
+    assert fixture["production_claim"] is False
+    rules = {"S014": rule_network_beacon, "S012": rule_lolbin_usage}
+    for case in fixture["cases"]:
+        event = EventSchema.model_validate(case["event"])
+        for rule_id, expected in case["expect"].items():
+            result = rules[rule_id](event)
+            assert result.triggered is expected, (case["name"], rule_id)
