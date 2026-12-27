@@ -262,13 +262,29 @@ def test_empty_source_extension_is_unsupported_not_partial(tmp_path):
 def test_static_capability_summary_matches_declared_coverage():
     summary = static_triage.capability_summary()
     assert summary["complete"] == [
-        "text", "source_c", "source_c_header", "source_cpp", "source_cpp_header"
+        "text", "source_c", "source_c_header", "source_cpp", "source_cpp_header",
+        "source_python", "source_javascript", "source_typescript", "source_shell",
+        "source_powershell", "source_html", "pe", "elf", "zip", "tar",
     ]
-    assert set(summary["source_extensions"]) == {
-        ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hh"
-    }
-    assert summary["partial_strings_only"] == ["pe", "elf", "zip", "binary"]
+    assert {".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hh"} <= set(summary["source_extensions"])
+    assert {".py", ".js", ".ts", ".sh", ".ps1", ".html"} <= set(summary["source_extensions"])
+    assert summary["partial_strings_only"] == [
+        "source_batch", "source_config", "source_css", "source_json", "source_sql",
+        "source_xml", "source_yaml", "7z", "binary", "bzip2", "gzip", "ole",
+        "pdf", "rar", "xz",
+    ]
     assert summary["unsupported"] == ["empty"]
+    formats = {row["format"]: row for row in summary["formats"]}
+    assert formats["pe"]["status"] == "supported"
+    assert formats["elf"]["status"] == "supported"
+    assert formats["empty"]["status"] == "unsupported"
+    assert any("pe_import_scan" in row["checks"] for row in summary["formats"])
+    assert summary["risk_methodology"]["id"] == "kraken-static-evidence-v1"
+    assert summary["risk_methodology"]["experimental"] is True
+    assert summary["risk_methodology"]["labeled_corpus"] is False
+    assert summary["formats"][0]["limits"] and summary["formats"][0]["tests"]
+    assert summary["limits"]["max_archive_entries"] == static_triage.ARCHIVE_MAX_ENTRIES
+    assert summary["limits"]["max_archive_depth"] == static_triage.ARCHIVE_MAX_DEPTH
     assert "compilation" in summary["skipped"]
     assert "execution" in summary["skipped"]
     assert summary["limits"]["max_source_bytes"] == static_triage.SOURCE_MAX_BYTES
@@ -326,8 +342,11 @@ def test_triage_never_executes_or_compiles_and_has_no_process_imports(tmp_path):
         for node in ast.walk(tree)
         if isinstance(node, ast.ImportFrom) and node.module
     }
-    assert imported <= {"__future__", "re", "bisect", "typing", "hashlib", "time"}
-    for banned in ("subprocess", "os", "shutil", "ctypes", "tempfile"):
+    assert imported <= {
+        "__future__", "re", "bisect", "typing", "hashlib", "time",
+        "bz2", "io", "json", "lzma", "math", "struct", "tarfile", "zipfile", "zlib",
+    }
+    for banned in ("subprocess", "os", "shutil", "ctypes", "tempfile", "socket"):
         assert banned not in imported
 
 

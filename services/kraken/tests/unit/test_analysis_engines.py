@@ -140,8 +140,11 @@ async def test_analysis_capabilities_and_engine_validation(client, admin_auth_he
     coverage = engines["kraken"]["coverage"]
     assert "source_cpp" in coverage["complete"] and "text" in coverage["complete"]
     assert ".cpp" in coverage["source_extensions"] and ".c" in coverage["source_extensions"]
-    assert set(coverage["partial_strings_only"]) == {"pe", "elf", "zip", "binary"}
+    assert {"7z", "binary", "bzip2", "gzip", "ole", "pdf", "rar", "xz", "source_json", "source_yaml"} <= set(coverage["partial_strings_only"])
     assert coverage["unsupported"] == ["empty"]
+    assert {"pe", "elf", "zip", "tar"} <= set(coverage["complete"])
+    assert coverage["formats"]
+    assert coverage["risk_methodology"]["experimental"] is True
     assert "preprocessor_expansion" in coverage["skipped"]
     assert "not an antivirus verdict" in coverage["verdict_note"]
     assert "C/C++" in engines["kraken"]["description"]
