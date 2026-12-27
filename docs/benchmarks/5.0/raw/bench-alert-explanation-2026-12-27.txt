@@ -1,0 +1,9 @@
+Microbenchmark alert explanation - 2026-12-27
+Host: Windows-11-10.0.26300-SP0 (MSI), Python 3.15.2 (MSC v.1951 64-bit)
+Command (from aegis-brain): python scripts/bench_alert_explanation.py --json-out ../docs/benchmarks/5.0/raw/bench-alert-explanation.json
+Scope: build_evidence + build_static_explanation + json.dumps on one synthetic static-rule alert; no DB/Redis/HTTP/stack.
+Procedure: 20,000 alerts/sample, 7 repetitions/mode, 200 warm-up/mode, alternating order, 300 retained objects.
+Result (median per alert):
+  without explanation: wall 0.00581 ms, CPU 0.00547 ms, payload 586 B, retained 1.40 KiB/alert
+  with explanation:    wall 0.03189 ms, CPU 0.03125 ms, payload 2942 B, retained 7.55 KiB/alert
+Output JSON: docs/benchmarks/5.0/raw/bench-alert-explanation.json

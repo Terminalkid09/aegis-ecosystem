@@ -1,0 +1,56 @@
+{
+  "modes": {
+    "with": {
+      "cpu_ms_per_alert": {
+        "max": 0.03828125,
+        "median": 0.03125,
+        "min": 0.028125
+      },
+      "memory": {
+        "alerts": 300,
+        "peak_kib_total": 2266.8291015625,
+        "retained_kib_per_alert": 7.552301432291666
+      },
+      "payload_bytes_per_alert": {
+        "max": 2942.0,
+        "median": 2942.0,
+        "min": 2942.0
+      },
+      "wall_ms_per_alert": {
+        "max": 0.03845123500213958,
+        "median": 0.031891349999932574,
+        "min": 0.028421404998516663
+      }
+    },
+    "without": {
+      "cpu_ms_per_alert": {
+        "max": 0.00625,
+        "median": 0.00546875,
+        "min": 0.00390625
+      },
+      "memory": {
+        "alerts": 300,
+        "peak_kib_total": 421.888671875,
+        "retained_kib_per_alert": 1.4033170572916667
+      },
+      "payload_bytes_per_alert": {
+        "max": 586.0,
+        "median": 586.0,
+        "min": 586.0
+      },
+      "wall_ms_per_alert": {
+        "max": 0.0065844300028402355,
+        "median": 0.00581339499913156,
+        "min": 0.005059320002328604
+      }
+    }
+  },
+  "procedure": {
+    "alerts_per_sample": 20000,
+    "alternating_order": true,
+    "memory_alerts": 300,
+    "repetitions_per_mode": 7,
+    "scope": "pure build_evidence + build_static_explanation + json.dumps; no DB/Redis/HTTP/stack",
+    "warmup_per_mode": 200
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "mode": "fixed",
+  "base": "http://127.0.0.1:28091",
+  "path": "/api/v1/telemetry/report/batch",
+  "agent_id": "3e581167-fddf-4357-ad9f-67225e27f0d7",
+  "events_requested": 300,
+  "events_accepted": 300,
+  "requests": 60,
+  "concurrency": 10,
+  "batch_size": 5,
+  "duplicate": false,
+  "elapsed_s": 0.967,
+  "events_per_s": 310.33,
+  "requests_per_s": 62.07,
+  "codes": {
+    "200": 60
+  },
+  "p50_ms": 108.8,
+  "p95_ms": 423.0,
+  "p99_ms": 439.0,
+  "max_ms": 449.5,
+  "errors": []
+}

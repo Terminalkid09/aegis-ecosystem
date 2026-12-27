@@ -43,7 +43,7 @@ live nuova.
 | 4 | Correlation/dedup | **Non implementata su alert**. Esistono dedup/suppression interne, ma nessun campo `correlation_id`, `dedup_key`, `duplicate_of`, related ids/groups in `AlertResponse`. | Mantenere "No link in API"; non dedurre dal testo. |
 | 5 | Per-alert sensor health | **Non implementata su alert**. `AlertResponse` non ha `sensor_mode`/`sensor_health`. `Agent` ha `status` derivato da `last_seen` e `capabilities` opache. | Non serializzare `unknown` come healthy; salute per-alert resta pending. |
 | 6 | Verified remediation outcome | **Parziale**. Dettaglio alert con `remediations[]` (`id, action, target, status, executed_at, details`); verificato solo se `status` case-insensitive e' `ok|success|verified`; `resolve` blocca con 409 se esiste una remediation non verificata. Manca l'oggetto `remediation: {proposal_id, state, outcome, ...}`. | Usare `remediations[]`/`status`; non dedurre successo da `queued`/`completed`/errori/rollback. |
-| 7 | Agent last event + capabilities | **Endpoint diverso**: `GET /api/v1/telemetry/agents` (non `/api/v1/agents`). Espone `last_seen`, `status`, `site`, `revoked`, `capabilities`. Mancano `last_event_at`/`last_event_type`. | Usare `/telemetry/agents`; last event resta pending. |
+| 7 | Agent last event + capabilities | **Implementata (additiva, 2026-12-27)**: endpoint reale `GET /api/v1/telemetry/agents` (non `/api/v1/agents`). Espone `last_seen`, `status`, `site`, `revoked`, `capabilities` e ora anche `last_event_at`/`last_event_type` (None se non osservato; type None nel fallback DB). `capabilities.sensor_mode` segue il set C5 `ebpf|fallback|etw|none` e payload >8192 B diventa marker di troncamento. | Consumare `/telemetry/agents` e i nuovi campi; `None` significa sconosciuto, non healthy. |
 | 8 | SentinelX provider health/provenance | **Implementata (additiva)**. `/sentinelx/rules` include `provider_health` per `virustotal`, `abuseipdb`, `shodan` e `dns` (`configured`, `requires_key`, `status`, `last_checked_at`, `last_success_at`, `last_error`, `timeout_s`) derivato da configurazione e report OSINT cache, senza chiamate esterne ne' segreti; `providers` booleani restano invariati. Verdicts e `data.sources`/`provider_status` restano come prima. | Usare `provider_health` per lo stato UI; `unknown` non significa healthy e `sources` resta una mappa. |
 | 9 | Policy audit/device fields | **Parziale**. Presenti `state`, `approved_by`, `approved_at`, `applied_at`, `last_error`, `pending_target_state`, `rollback_token`; devices via `GET .../rules/{id}/devices`. Mancano `rolled_back_at`, `device_verification`, `audit_id`. | Usare campi reali + devices; audit/lifecycle derivato dai timestamp resta pending. |
 | 10 | Telegram structured test + limiter 429 | **Implementata (additiva)**. `POST /telegram/test` (permesso `manage`, 5/min): 200 `{status, detail, delivered, provider_message_id, error_code, retryable}`, 502 `{detail, delivered, provider_message_id, error_code, retryable}`, con audit `telegram_test` senza token/chat. `/auth/me`: 300/min + header su 200/429 su `feat/brain`. Login: doppio throttle con forme di 429 diverse. | Gestire i campi additivi e il 502 strutturato; consegna reale non verificata senza token/chat autorizzati. |
@@ -219,17 +219,26 @@ Endpoint reale: `GET /api/v1/telemetry/agents` — utente autenticato. Query:
 `limit` (1..1000, default 100). Restituisce una lista di `AgentResponse`:
 
 `agent_id, hostname, ip_address, os_type, agent_type, agent_version, isolated,
-is_demo, last_seen, site, status, revoked, capabilities`.
+is_demo, last_seen, last_event_at, last_event_type, site, status, revoked,
+capabilities`.
 
 - `status` e' calcolato da `last_seen` con `agent_status(...)`, con override
   `revoked`.
-- `capabilities` viene aggiornato da heartbeat e report quando e' dict/list.
-- Non esistono `last_event_at` ne' `last_event_type`.
+- `last_event_at`/`last_event_type` sono valorizzati post-commit per evento
+  accettato (report, batch metrico, consumer Redis) con puntatore Redis
+  atomico che non regredisce su eventi vecchi/duplicati. Se Redis e' assente
+  o la chiave manca, `last_event_at` cade su `max(Telemetry.timestamp)` e
+  `last_event_type` resta `None`. Agenti senza eventi: entrambi `None`.
+- `capabilities` viene aggiornato da heartbeat e report quando e' dict/list;
+  `sensor_mode` accetta solo `ebpf|fallback|etw|none` (normalizzato
+  minuscolo, valori invalidi rimossi; accettato anche top-level heartbeat) e
+  oltre 8192 B diventa `{"truncated": true, "note": "oversize>8192B"}`.
+- Il filtro `site` ora e' applicato prima di `limit`.
 - `/api/v1/agents` non e' montato: un client che lo chiama non segue il
   contratto Brain.
 
-La richiesta #7 e' **parzialmente coperta**: path reale `/telemetry/agents`,
-campi last-event mancanti (pending).
+La richiesta #7 e' **coperta** sul lato Brain (path reale `/telemetry/agents`
+con campi last-event e capabilities normalizzate).
 
 ### 3.8 SentinelX e OSINT
 
@@ -417,8 +426,8 @@ condivisi) e accordo Brain/QA; non e' implementato ne' approvato. La richiesta
    mostrare lo storico letto da `/api/v1/audit/logs` filtrando `resource_id`
    lato client. Non usare la forma annidata ne' `POST /alerts/{id}/disposition`.
 2. Usare `GET /api/v1/telemetry/agents` (non `/api/v1/agents`); mostrare
-   `status`, `last_seen`, `capabilities`, `site`, `revoked`; lasciare
-   `last_event_at`/`last_event_type` come `unknown/contract pending`.
+   `status`, `last_seen`, `last_event_at`, `last_event_type`, `capabilities`,
+   `site`, `revoked`; `null` significa sconosciuto/non osservato, non healthy.
 3. Su alert usare `evidence`, `disposition`, `remediations[]` (solo dettaglio),
    `rule_id`/`confidence` (solo dettaglio), `threat_reports[]` (solo dettaglio)
    e `telemetry` (solo dettaglio). Non dedurre campi mancanti da `len`, testo o

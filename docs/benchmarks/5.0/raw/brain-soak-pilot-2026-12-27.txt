@@ -1,0 +1,10 @@
+=== Pilot soak: 2 agenti x 15s (17s reali) ===
+  enroll_fail: 0
+  heartbeat: 16
+  reports: 16
+  accepted: 16
+  duplicates: 0
+  errors: 0
+  server lost delta: 0
+SOAK PASS
+Nota: agenti soak-* restano nel DB di sviluppo (etichettati).

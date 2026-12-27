@@ -1181,3 +1181,43 @@ Ambiente: Windows/Git Bash, worktree `.tmp/brain-wt`, Python 3.15.2, pytest 9.2.
 ### 15.6 Limiti e handoff
 
 Le prove sono deterministiche e offline per provider/Telegram; DB/Redis sono disposable locali. Non sono state eseguite chiamate OSINT reali, consegne Telegram reali, prove browser Frontend, ne' apply/rollback su host. Restano `BLOCKED` corpus operativo etichettato, provider reali, host disposable autorizzato e finestra prestazioni/soak. Brain/Aegis non sono dichiarati GA ne' vicini alla GA; nessun push, merge, tag o deploy e' stato eseguito.
+
+## 16. Lavoro Brain 2026-12-27: S014 lab FP, last-event agente, C5 sensor mode, misure
+
+### 16.1 Perimetro e base
+
+Branch `feat/brain`, worktree `.tmp/brain-wt`, base `4e4271992fd698850cbf919215d8f9ca68098dfe`; modifiche solo Brain (`aegis-brain/app/**`, `aegis-brain/tests/**`) e documentazione/raw Brain. Nessuna modifica a Frontend, Network, Kraken, Packaging, `dev` o `main`; nessuna migrazione o cambio schema DB.
+
+### 16.2 Modifiche
+
+1. **Falso positivo S014 su corpus lab-v1** (`app/rules/rule_definitions.py`): `rule_network_beacon` riusa il controllo path standard dei LOLBin; i client di rete (`curl`, `wget`, ecc.) in path standard non generano piu' alert se non c'e' un argomento abusivo (download su file/piping verso shell), mentre restano coperti LOLBin fuori path standard e client con marker abusivi. Test: `tests/test_false_positive_gates.py` (`test_network_client_in_standard_path_is_not_a_beacon_fp`, `test_network_client_abuse_still_triggers_beacon`), verificati FAIL-before/PASS-after. Raw post-fix del CLI canonico AP-127: `docs/benchmarks/5.0/raw/detection-quality-lab-{training,validation,regression}-2026-12-27.json`, tutti exit 0 con TP=120/FP=0/FN=0/TN=120 su lab-v1 sintetico (`production_claim=false`). Nessuna stima operativa di precision/recall.
+2. **`last_event_at`/`last_event_type` additivi** (`app/services/agent_activity.py`, `app/api/schemas/common.py`, `app/api/v1/telemetry.py`, `app/services/telemetry_service.py`, `app/services/redis_consumer.py`): aggiornamento post-commit in report singolo (entrambi i rami di commit), batch metrico e consumer Redis; Redis usa hash per agente con Lua atomico che avanza solo se il timestamp ISO UTC e' >= corrente (eventi vecchi/duplicati non regrediscono). Se Redis non e' disponibile o la chiave manca, la lettura fallback su `max(Telemetry.timestamp)` per quell'agente con `last_event_type=None`; agente senza eventi -> campi `None`. Nessun lock sulla riga Agent per evento.
+3. **C5 `sensor_mode` e bound capabilities** (`agent_activity.normalize_capabilities`, heartbeat/report/batch): set chiuso `ebpf|fallback|etw|none`, normalizzazione minuscola e rimozione di valori invalidi (mai salvati come healthy); heartbeat accetta anche `sensor_mode` top-level se capabilities non lo porta; capabilities >8192 B diventano `{"truncated": true, "note": "oversize>8192B"}`. I campi 25/50 (`processes_total` ecc.) restano una proposta non approvata e non sono stati implementati.
+4. **Bug filtro `site` su `/telemetry/agents`**: il filtro del sito ora e' applicato prima di `limit` (prima un agente di altro sito piu' recente poteva svuotare la pagina).
+5. **Test**: `tests/test_agent_activity.py` (unit: set C5, invalid, top-level, bound, Lua compare-and-set, best-effort) e `tests/integration/test_agent_last_event.py` (heartbeat C5/oversize, last event via report/batch/evento vecchio, fallback Redis down su DB reale, filtro site+limit).
+
+### 16.3 Evidenze eseguite
+
+Ambiente: Windows 11 (MSI), Python 3.15.2, pytest 9.2.0; Docker disposable `brain-gate-pg-20261227` (`postgres:16-alpine`, porta `127.0.0.1:25436`) e `brain-gate-redis-20261227` (`redis:7-alpine`, porta `127.0.0.1:26383`), rimossi a fine prova; Brain locale disposable su `127.0.0.1:28091` con lo stesso DB/Redis, fermato a fine prova. Stack live `127.0.0.1:13000` non usato.
+
+- Suite mirata 8 file (agent activity, FP gates, hardening, honeytoken registry, event pipeline, integrazione last-event/telemetry/consumer reliability): **121 passed, 20 warnings in 8.63s**, exit 0; raw `docs/benchmarks/5.0/raw/brain-targeted-2026-12-27.txt`.
+- Suite completa Brain: **1302 passed, 8 skipped, 24 warnings in 151.48s (0:02:31)**, exit 0; raw `docs/benchmarks/5.0/raw/brain-full-suite-2026-12-27.txt`. Skipped dichiarati: 4 test YARA (`yara-python` assente in Python 3.15/Windows) e 4 dnsmasq (binario assente in WSL).
+- Microbenchmark puro spiegazione alert: raw `docs/benchmarks/5.0/raw/bench-alert-explanation.json` e note ambiente/comando `bench-alert-explanation-2026-12-27.txt`; 20.000 alert/campione, 7 ripetizioni, ordine alternato. Mediane per alert: senza explanation 0.00581 ms wall / 586 B / 1.40 KiB trattenuti; con explanation 0.03189 ms wall / 2942 B / 7.55 KiB trattenuti. Misura solo `build_evidence + build_static_explanation + json.dumps` su alert sintetico, non throughput dell'intero stack.
+- Short soak HTTP su stack disposable: `scripts/pilot_soak.py --agents 2 --duration 15` -> 16 heartbeat, 16 report, 16 accepted, 0 duplicate, 0 errori, 0 eventi persi (`SOAK PASS`, 17s reali); raw `docs/benchmarks/5.0/raw/brain-soak-pilot-2026-12-27.txt`. E' uno smoke breve su singolo host, non lo soak multi-giorno/multi-host.
+- Breve benchmark HTTP ingest su stack disposable: `scripts/bench_ingest.py --events 300 --concurrency 10 --batch-size 5 --path /api/v1/telemetry/report/batch` -> 300/300 accettati in 0.967 s, 310.33 eventi/s, 60 richieste 200, p50 108.8 ms, p95 423.0 ms, p99 439.0 ms; raw `docs/benchmarks/5.0/raw/brain-bench-ingest-2026-12-27.json`. Misura singolo host Windows/disposable, non il gate 100x5000 ne' multi-worker.
+- `ruff check` sugli 8 file sorgente/test modificati: `All checks passed!`, exit 0; `git diff --check` exit 0.
+
+### 16.4 Esito per gate (aggiornamento)
+
+| Gate | Esito | Motivo |
+|---|---|---|
+| Robustezza/spiegabilita' alert | **PASS** (test) / microbenchmark misurato | Test verdi; costo spiegazione misurato solo in-process su alert sintetico |
+| Falsi positivi lab-v1 | **PASS lab-only** / **BLOCKED** claim operativo | 120/0/0 per split sul corpus sintetico; nessun corpus operativo etichettato/autorizzato |
+| C5 `sensor_mode` set chiuso e bound capabilities | **PASS** (unit + integrazione DB/Redis disposable) | Normalizzazione e troncamento verificati; campi 25/50 restano non approvati |
+| `last_event_at`/`last_event_type` | **PASS** (integrazione DB/Redis disposable) | Post-commit, monotono, fallback DB con type null, site+limit corretto; UI Frontend non verificata |
+| Prestazioni/soak | **MISURATO in perimetro limitato** / **BLOCKED** gate pieno | Microbenchmark puro + short soak/bench singolo host disposable; restano 7 giorni, 100x5000 e multi-worker |
+| Corpus operativo, provider OSINT reali, remediation host, browser | **BLOCKED** | Fuori disponibilita'/ownership; nessuna prova dichiarata |
+
+### 16.5 Limiti e handoff
+
+Nessuna dichiarazione GA; restano aperti corpus operativo etichettato/autorizzato, provider OSINT/Telegram reali, remediation su host autorizzato, visualizzazione Frontend dei nuovi campi (handoff descritto in `docs/benchmarks/5.0/brain-ember-integration-response.md`, nessuna modifica UI) e soak multi-giorno. I raw lab-v1 sono sintetici e non fondano claim di produzione.
