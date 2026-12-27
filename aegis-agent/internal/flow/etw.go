@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,11 +28,12 @@ import (
 // sender->receiver order (remote->local for receive). Mapped records keep
 // the flow contract: inbound means remote source to local destination.
 //
-// This is a pure parser and mapping for the proposed extended helper
-// JSONL stream. It is not started by the agent: the live ETW session
-// needs an Administrator token and a helper extension, so UDP and
-// counters stay absent/unknown on Windows until a live elevated test
-// validates the pipeline.
+// This file parses the NETWORK_DATA JSONL stream emitted by aegis-etw.c and
+// feeds it into the flow table through ETWLineConsumer. The agent wires the
+// guard ETW callback when the endpoint runtime and the flow producer are both
+// active and ETW is enabled; the helper itself still needs an elevated token.
+// UDP and counters stay absent/unknown on Windows until a live elevated agent
+// run validates the full pipeline.
 const (
 	etwTCPv4Send = 10
 	etwTCPv4Recv = 11
@@ -42,9 +44,9 @@ const (
 	etwUDPv6Send = 58
 	etwUDPv6Recv = 59
 
-	// ETWEventNetworkData is the JSONL event type proposed for data
-	// send/receive events emitted by the extended helper. It separates
-	// these tuple events from the process and connect-attempt lines.
+	// ETWEventNetworkData is the JSONL event type for data send/receive
+	// events emitted by aegis-etw.c. It separates these tuple events from
+	// the process and connect-attempt lines.
 	ETWEventNetworkData = "NETWORK_DATA"
 )
 
@@ -169,11 +171,58 @@ type ETWStreamStats struct {
 	Rejected int64
 }
 
+// ETWLineConsumer folds NETWORK_DATA lines delivered one at a time by the
+// guard ETW stream into a flow table. It keeps the same accounting as the
+// streaming consumer (lines, mapped, rejected) so wiring owners can expose
+// or log what the helper emitted without changing the event contract.
+type ETWLineConsumer struct {
+	table    *Table
+	lines    atomic.Int64
+	mapped   atomic.Int64
+	rejected atomic.Int64
+}
+
+func NewETWLineConsumer(table *Table) *ETWLineConsumer {
+	return &ETWLineConsumer{table: table}
+}
+
+// Line parses and observes one raw helper line. It returns true when the
+// line mapped to a valid record; malformed or non-data lines are rejected
+// and counted, never repaired.
+func (c *ETWLineConsumer) Line(line string, now time.Time) bool {
+	if c == nil || c.table == nil {
+		return false
+	}
+	c.lines.Add(1)
+	rec, ok := ParseETWNetworkDataLine(line)
+	if !ok {
+		c.rejected.Add(1)
+		return false
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	c.table.Observe(rec, now)
+	c.mapped.Add(1)
+	return true
+}
+
+func (c *ETWLineConsumer) Stats() ETWStreamStats {
+	if c == nil {
+		return ETWStreamStats{}
+	}
+	return ETWStreamStats{
+		Lines:    c.lines.Load(),
+		Mapped:   c.mapped.Load(),
+		Rejected: c.rejected.Load(),
+	}
+}
+
 // ConsumeETWNetworkDataStream reads NETWORK_DATA JSONL lines from r and
 // folds mapped records into table until EOF or a reader error. It is a
-// flow-owned consumer for the wiring owner to call once an elevated
-// helper emits the proposed stream; it does not start a helper, request
-// elevation, resolve process names or claim a live source. A closed
+// standalone reader for callers that own the stream; the agent path delivers
+// individual lines through ETWLineConsumer.Line. It does not start a helper,
+// request elevation, resolve process names or claim a live source. A closed
 // pipe or killed helper ends the stream with EOF or the pipe error;
 // the caller owns lifecycle, health status and drop accounting.
 func ConsumeETWNetworkDataStream(r io.Reader, table *Table, now func() time.Time) (ETWStreamStats, error) {

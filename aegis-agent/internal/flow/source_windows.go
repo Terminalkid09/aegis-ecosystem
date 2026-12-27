@@ -11,9 +11,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// StartSources has no push source on Windows in this iteration: the
-// ETW feed enriches owner identity (agent wiring) and the TCP owner
-// table poller supplies tuples. started=false selects the poller.
+// StartSources has no push socket on Windows: the TCP owner table poller is
+// the initial/default source. When the agent ETW supervisor is active, the
+// agent switches source status to etw and feeds the table from NETWORK_DATA;
+// if the helper stops, the agent degrades and resumes this TCP poller.
 func StartSources(ctx context.Context, table *Table) (string, bool) {
 	return StartSourcesWithOptions(ctx, table, SourceOptions{})
 }

@@ -1,9 +1,11 @@
-/* Aegis ETW consumer — Microsoft-Windows-Kernel-Process.
+/* Aegis ETW consumer — Microsoft-Windows-Kernel-Process and Kernel-Network.
  *
  * Subscribes to the kernel process provider (ID 1 = Start, ID 2 = Stop) and
- * optionally to Microsoft-Windows-Kernel-Network TCP connect (ID 12), then
- * writes one JSON object per line to stdout. The unified Go agent is the
- * consumer; this file deliberately has no HTTP/client code.
+ * to Microsoft-Windows-Kernel-Network: TCP connect attempt (ID 12) plus the
+ * IPv4/IPv6 TCP/UDP data events (10/11/26/27/42/43/58/59, emitted as
+ * NETWORK_DATA JSONL lines), then writes one JSON object per line to stdout.
+ * The unified Go agent is the consumer; this file deliberately has no
+ * HTTP/client code.
  *
  *   aegis-etw.exe [--session NAME] [--replace]
  *
@@ -25,6 +27,7 @@
  */
 #define _WIN32_WINNT 0x0601
 #include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <evntrace.h>
 #include <evntcons.h>
@@ -48,11 +51,21 @@ static const GUID AEGIS_ETW_SESSION_GUID = {
 };
 
 #define KEYWORD_PROCESS 0x10ULL
-#define KEYWORD_TCPIP   0x10ULL
+/* Kernel-Network: 0x10 IPv4, 0x20 IPv6; 0x30 enables both. */
+#define KEYWORD_TCPIP   0x30ULL
 #define EVT_ID_PROCESS_START 1
 #define EVT_ID_PROCESS_STOP  2
 /* Microsoft-Windows-Kernel-Network: 12 = TcpIp/Connection attempted (IPv4). */
 #define EVT_ID_TCP_CONNECT_ATTEMPT 12
+/* Kernel-Network data send/receive events. */
+#define EVT_ID_TCP_V4_SEND 10
+#define EVT_ID_TCP_V4_RECV 11
+#define EVT_ID_TCP_V6_SEND 26
+#define EVT_ID_TCP_V6_RECV 27
+#define EVT_ID_UDP_V4_SEND 42
+#define EVT_ID_UDP_V4_RECV 43
+#define EVT_ID_UDP_V6_SEND 58
+#define EVT_ID_UDP_V6_RECV 59
 #define MAX_IMAGE_CHARS 1024
 
 static TRACEHANDLE g_session = 0;
@@ -252,9 +265,90 @@ static void write_timestamps(PEVENT_RECORD rec)
            monotonic_ns(), event_wall_ns(rec));
 }
 
+static int is_network_data_id(USHORT id, int *ipv6)
+{
+    switch (id) {
+    case EVT_ID_TCP_V4_SEND:
+    case EVT_ID_TCP_V4_RECV:
+    case EVT_ID_UDP_V4_SEND:
+    case EVT_ID_UDP_V4_RECV:
+        *ipv6 = 0;
+        return 1;
+    case EVT_ID_TCP_V6_SEND:
+    case EVT_ID_TCP_V6_RECV:
+    case EVT_ID_UDP_V6_SEND:
+    case EVT_ID_UDP_V6_RECV:
+        *ipv6 = 1;
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+/* Kernel-Network stores saddr/daddr in network byte order: 4 bytes for IPv4
+ * events and 16 bytes for IPv6 events. Convert to text here so the Go flow
+ * mapper validates one canonical string form per address family. */
+static int tdh_network_addr(PEVENT_RECORD rec, const wchar_t *name, int ipv6,
+                            char *out, size_t out_len)
+{
+    BYTE buf[16];
+    ULONG size = 0;
+    if (tdh_get_raw(rec, name, buf, sizeof(buf), &size) != 0)
+        return -1;
+    if (!ipv6) {
+        if (size < sizeof(ULONG))
+            return -1;
+        ULONG raw = 0;
+        memcpy(&raw, buf, sizeof(ULONG));
+        ULONG ip = ntohl(raw);
+        snprintf(out, out_len, "%lu.%lu.%lu.%lu",
+                 (ip >> 24) & 0xFF, (ip >> 16) & 0xFF, (ip >> 8) & 0xFF, ip & 0xFF);
+        return 0;
+    }
+    if (size != 16)
+        return -1;
+    if (!inet_ntop(AF_INET6, buf, out, (DWORD)out_len))
+        return -1;
+    return 0;
+}
+
+static void on_network_data_event(PEVENT_RECORD rec, USHORT id, int ipv6)
+{
+    ULONG pid = 0, size = 0, seqnum = 0, connid = 0;
+    USHORT sport_raw = 0, dport_raw = 0;
+    char saddr[INET6_ADDRSTRLEN];
+    char daddr[INET6_ADDRSTRLEN];
+
+    if (tdh_u32(rec, L"PID", &pid) != 0 || pid == 0)
+        return;
+    if (tdh_u16(rec, L"sport", &sport_raw) != 0 || tdh_u16(rec, L"dport", &dport_raw) != 0)
+        return;
+    if (tdh_network_addr(rec, L"saddr", ipv6, saddr, sizeof(saddr)) != 0 ||
+        tdh_network_addr(rec, L"daddr", ipv6, daddr, sizeof(daddr)) != 0)
+        return;
+    (void)tdh_u32(rec, L"size", &size);
+    (void)tdh_u32(rec, L"seqnum", &seqnum);
+    (void)tdh_u32(rec, L"connid", &connid);
+
+    fputc('{', stdout);
+    write_timestamps(rec);
+    printf(",\"event_type\":\"NETWORK_DATA\",\"etw_id\":%u,\"pid\":%lu,"
+           "\"saddr\":\"%s\",\"sport\":%u,\"daddr\":\"%s\",\"dport\":%u,"
+           "\"size\":%lu,\"seqnum\":%lu,\"connid\":%lu}\n",
+           (unsigned int)id, pid, saddr, (unsigned int)ntohs(sport_raw),
+           daddr, (unsigned int)ntohs(dport_raw), size, seqnum, connid);
+    fflush(stdout);
+}
+
 static void on_network_event(PEVENT_RECORD rec)
 {
-    if (rec->EventHeader.EventDescriptor.Id != EVT_ID_TCP_CONNECT_ATTEMPT)
+    USHORT id = rec->EventHeader.EventDescriptor.Id;
+    int ipv6 = 0;
+    if (is_network_data_id(id, &ipv6)) {
+        on_network_data_event(rec, id, ipv6);
+        return;
+    }
+    if (id != EVT_ID_TCP_CONNECT_ATTEMPT)
         return;
 
     ULONG pid = 0, daddr = 0;

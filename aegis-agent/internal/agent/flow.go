@@ -33,8 +33,20 @@ func (a *Agent) startFlowProducer(ctx context.Context) {
 	a.flowTable.SetSampler(flow.NewSampler(rate))
 	a.flowTable.SetLocalIPs(flow.DiscoverLocalIPs())
 	a.flowTable.SetTransitEnabled(a.cfg.Profile == config.ProfileRouter)
+	if a.guardETW != nil {
+		a.flowETWConsumer.Store(flow.NewETWLineConsumer(a.flowTable))
+	}
 	go a.runFlowSender(ctx)
 	go a.runFlowLoop(ctx)
+}
+
+// handleETWNetworkData is installed on the ETW source before the helper
+// starts. It drops lines until the flow producer stores its consumer, then
+// passes every NETWORK_DATA line to the flow table.
+func (a *Agent) handleETWNetworkData(line string) {
+	if consumer := a.flowETWConsumer.Load(); consumer != nil {
+		consumer.Line(line, time.Now())
+	}
 }
 
 func (a *Agent) runFlowSender(ctx context.Context) {
