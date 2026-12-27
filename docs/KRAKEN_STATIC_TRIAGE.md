@@ -422,7 +422,7 @@ Stati dell'adapter:
 | Stato | Quando | Effetto sul report |
 |---|---|---|
 | `unavailable` | `DETONATION_ENABLED=false`, provider diverso da `cape`, `CAPE_URL` vuoto | `detonation` con `unavailable` + motivo, report statico completo; `limitations` static-only |
-| `error` | SHA non valido, campione illeggibile/oltre limite/hash mismatch, errore HTTP/JSON/protocollo/trasporto, stato CAPE fallito (`failed_analysis`, `failed_processing`, `failed_reporting`, `banned`, `failed`), SHA del target assente o non coerente, report non normalizzabile | `detonation` con `error`/`adapter_status=error` e motivo; nessun dato dinamico inventato |
+| `error` | SHA non valido, campione illeggibile/oltre limite/hash mismatch, errore HTTP/JSON/protocollo/trasporto, stato CAPE fallito (`failed_analysis`, `failed_processing`, `failed_reporting`, `banned`, `failed`), SHA del target non coerente, report non normalizzabile | `detonation` con `error`/`adapter_status=error` e motivo; nessun dato dinamico inventato |
 | `partial` | annullamento prima o dopo la sottomissione, timeout dopo sottomissione, report senza SHA target (binding non verificato) | `partial=true`, `run_id` e artefatti presenti se disponibili, motivo; il report statico resta utilizzabile |
 | `completed` | task in stato `reported`, report JSON ricevuto, normalizzato e SHA del campione verificato | merge di `process_tree`, `dns_history`, `iocs`, `mitre`, `behavior`, provenance `detonation:cape:<run_id>` |
 
