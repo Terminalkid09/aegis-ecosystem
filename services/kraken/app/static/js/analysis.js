@@ -166,23 +166,32 @@ async function loadCapabilities() {
   } catch (error) {
     capabilitiesFailed = true;
     const reason = 'engine capabilities could not be loaded';
+    setEngineUnavailable('kraken', reason);
     setEngineUnavailable('aegis', reason);
     setEngineUnavailable('detonation', reason);
+    const submit = document.getElementById('analysis-submit');
+    if (submit) submit.disabled = true;
     showUploadMessage(`Engine availability could not be loaded: ${error.message}`, 'error');
   }
 }
 
 function verdictBadge(verdict) {
   const raw = String(verdict || 'unknown').toLowerCase();
-  // No verdict-capable engine produced a verdict: say so instead of the
-  // opaque word "unknown". The backend Kraken static report carries no
-  // verdict field at all, so "not assessed" is the honest label.
-  const value = raw === 'unknown' ? 'not assessed' : raw;
-  const tone = value === 'malicious' ? 'badge-critical'
-    : value === 'suspicious' ? 'badge-medium'
-      : (value === 'clean' || value === 'benign') ? 'badge-ok'
+  // Legacy reports (no verdict field) say "not assessed". Current static
+  // triage reports use technical judgement values that are not antivirus
+  // verdicts: render them with their explicit meaning, never as "clean".
+  const labels = {
+    indicators_observed: 'Indicators observed (technical judgement)',
+    no_indicators_in_declared_checks: 'No indicators in declared checks — not a benign verdict',
+    inconclusive: 'Inconclusive — not a benign verdict',
+    unknown: 'Not assessed',
+  };
+  const value = labels[raw] || raw;
+  const tone = raw === 'malicious' ? 'badge-critical'
+    : (raw === 'suspicious' || raw === 'indicators_observed') ? 'badge-medium'
+      : (raw === 'clean' || raw === 'benign') ? 'badge-ok'
         : 'badge-muted';
-  return `<span class="badge ${tone}">${escapeHtml(value)}</span>`;
+  return `<span class="badge ${tone} badge-verdict">${escapeHtml(value)}</span>`;
 }
 
 // Explanation shown when no verdict-capable engine (Aegis deep static or
@@ -221,12 +230,28 @@ function severityBadge(severity) {
   return `<span class="badge ${tone}">${escapeHtml(value)}</span>`;
 }
 
+const STATIC_TRIAGE_VERDICTS = ['indicators_observed', 'no_indicators_in_declared_checks', 'inconclusive'];
+
 function reportVerdict(report) {
   const aegis = report.aegis || {};
   if (aegis.status === 'completed' && aegis.verdict) return aegis.verdict;
   const det = report.detonation || {};
   if (det.status === 'completed' && det.verdict) return det.verdict;
+  const st = report.static_triage && typeof report.static_triage === 'object' ? report.static_triage : {};
+  const top = String(report.verdict || st.verdict || '').toLowerCase();
+  if (STATIC_TRIAGE_VERDICTS.includes(top)) return top;
   return 'unknown';
+}
+
+function reportRisk(report) {
+  const st = report.static_triage && typeof report.static_triage === 'object' ? report.static_triage : {};
+  const risk = report.risk && typeof report.risk === 'object' ? report.risk : st.risk;
+  return risk && typeof risk === 'object' ? risk : null;
+}
+
+function reportAnalysisStatus(report) {
+  const st = report.static_triage && typeof report.static_triage === 'object' ? report.static_triage : {};
+  return String(report.analysis_status || st.status || '').toLowerCase();
 }
 
 function reportScore(report) {
@@ -234,7 +259,103 @@ function reportScore(report) {
   if (aegis.status === 'completed' && Number.isFinite(Number(aegis.score))) return Number(aegis.score);
   const det = report.detonation || {};
   if (det.status === 'completed' && det.score != null && Number.isFinite(Number(det.score))) return Number(det.score);
+  const risk = reportRisk(report);
+  if (risk && risk.status === 'scored' && risk.score != null && Number.isFinite(Number(risk.score))) return Number(risk.score);
   return null;
+}
+
+function htmlList(items) {
+  const values = Array.isArray(items) ? items : [];
+  if (!values.length) return '';
+  return `<ul style="margin:.25rem 0 0;padding-left:1.1rem;">${values.map((item) => {
+    if (item && typeof item === 'object') {
+      const name = item.name || item.rule || item.id || '';
+      const status = item.status ? `[${item.status}] ` : '';
+      const detail = item.detail || item.category || item.severity || '';
+      return `<li><span class="mono">${escapeHtml(name)}</span> ${escapeHtml(status)}${escapeHtml(detail)}</li>`;
+    }
+    return `<li>${escapeHtml(String(item))}</li>`;
+  }).join('')}</ul>`;
+}
+
+function staticTriageSection(report) {
+  const st = report.static_triage && typeof report.static_triage === 'object' ? report.static_triage : {};
+  const hasStatic = report.analysis_status || st.status || report.risk || st.risk
+    || (report.coverage && typeof report.coverage === 'object');
+  if (!hasStatic) return '';
+
+  const status = reportAnalysisStatus(report) || 'unknown';
+  const statusTone = status === 'complete' ? 'badge-ok'
+    : status === 'partial' ? 'badge-medium'
+      : status === 'error' ? 'badge-critical' : 'badge-muted';
+  const statusReason = report.status_reason || st.status_reason || '';
+  const verdict = reportVerdict(report);
+  const verdictReason = report.verdict_reason || st.verdict_reason || '';
+  const confidence = report.confidence || st.confidence || '—';
+  const confidenceReason = report.confidence_reason || st.confidence_reason || '';
+  const nextStep = report.next_step || st.next_step || '';
+  const risk = reportRisk(report);
+  const coverage = report.coverage && typeof report.coverage === 'object'
+    ? report.coverage
+    : (st.coverage && typeof st.coverage === 'object' ? st.coverage : {});
+  const summary = st.summary && typeof st.summary === 'object' ? st.summary : {};
+  const parser = coverage.parser && typeof coverage.parser === 'object' ? coverage.parser : (st.parser || {});
+  const formats = Array.isArray(coverage.formats) ? coverage.formats : [];
+  const checks = Array.isArray(coverage.checks) ? coverage.checks : [];
+
+  const metaRows = [
+    `<div class="kv-row"><span>Analysis status: <span class="badge ${statusTone}">${escapeHtml(status)}</span></span>${statusReason ? `<span class="muted">${escapeHtml(statusReason)}</span>` : ''}</div>`,
+    `<div class="kv-row"><span>Technical judgement: ${verdictBadge(verdict)}</span>${verdictReason ? `<span class="muted">${escapeHtml(verdictReason)}</span>` : ''}</div>`,
+    `<div class="kv-row"><span>Confidence: <strong>${escapeHtml(confidence)}</strong></span>${confidenceReason ? `<span class="muted">${escapeHtml(confidenceReason)}</span>` : ''}</div>`,
+  ].join('');
+
+  let riskHtml;
+  if (!risk) {
+    riskHtml = '<p class="muted" style="margin:0;">No risk assessment block returned — not assessed (not zero).</p>';
+  } else if (risk.status === 'scored' && risk.score != null) {
+    const contributors = Array.isArray(risk.contributors) ? risk.contributors : [];
+    riskHtml = `
+      <p style="margin:0;"><strong>Experimental risk score: ${escapeHtml(risk.score)}/100</strong>${risk.scale ? ` <span class="muted">(${escapeHtml(risk.scale)})</span>` : ''}</p>
+      <div class="notice warn">Experimental/lab-only score: labeled_corpus=${escapeHtml(String(risk.labeled_corpus ?? false))}, not an antivirus verdict and not a probability of maliciousness.</div>
+      ${risk.reason ? `<p class="muted" style="margin:.3rem 0 0;">${escapeHtml(risk.reason)}</p>` : ''}
+      ${contributors.length ? `<div class="section-label" style="margin:.4rem 0 .2rem;">Contributors</div>${htmlList(contributors.map((c) => ({
+        name: c.rule || 'indicator', status: `${c.severity || ''} ×${c.count ?? 1}`, detail: `weight ${c.weight ?? '—'}${c.note ? ` — ${c.note}` : ''}`,
+      })))}` : ''}
+      ${risk.methodology && typeof risk.methodology === 'object' ? `<p class="muted" style="margin:.3rem 0 0;">Methodology: ${escapeHtml(risk.methodology.id || 'unknown')} v${escapeHtml(risk.methodology.version || '—')}</p>` : ''}`;
+  } else {
+    riskHtml = `<p style="margin:0;"><strong>Risk: ${escapeHtml(risk.status || 'not_assessed')}</strong> — score=null (not zero)</p>${risk.reason ? `<p class="muted" style="margin:.3rem 0 0;">${escapeHtml(risk.reason)}</p>` : ''}`;
+  }
+
+  const coverageBits = [];
+  if (formats.length) coverageBits.push(`<div class="kv-row"><span>Formats: ${renderChips(formats)}</span></div>`);
+  if (parser && Object.keys(parser).length) {
+    const parserText = [parser.kind ? `kind=${parser.kind}` : '', parser.language ? `language=${parser.language}` : '', parser.name ? `name=${parser.name}` : '', parser.version ? `version=${parser.version}` : ''].filter(Boolean).join(' · ');
+    if (parserText) coverageBits.push(`<div class="kv-row"><span>Parser: <span class="mono">${escapeHtml(parserText)}</span></span>${parser.note ? `<span class="muted">${escapeHtml(parser.note)}</span>` : ''}</div>`);
+  }
+  if (checks.length) {
+    const ran = checks.filter((c) => c && c.status === 'ran').length;
+    const limited = checks.filter((c) => c && c.status === 'limit').length;
+    const skipped = checks.filter((c) => c && c.status === 'skipped').length;
+    coverageBits.push(`<div><div class="section-label" style="margin-bottom:.2rem;">Checks (${checks.length}: ${ran} ran · ${limited} limited · ${skipped} skipped)</div>${htmlList(checks)}</div>`);
+  } else {
+    const run = Array.isArray(summary.checks_run) ? summary.checks_run : [];
+    const lim = Array.isArray(summary.checks_limited) ? summary.checks_limited : [];
+    const skip = Array.isArray(summary.checks_skipped) ? summary.checks_skipped : [];
+    if (run.length) coverageBits.push(`<div><div class="section-label">Checks run</div>${renderChips(run)}</div>`);
+    if (lim.length) coverageBits.push(`<div><div class="section-label">Checks limited</div>${renderChips(lim)}</div>`);
+    if (skip.length) coverageBits.push(`<div><div class="section-label">Checks skipped</div>${renderChips(skip)}</div>`);
+  }
+  if (coverage.limits && typeof coverage.limits === 'object') {
+    coverageBits.push(`<details><summary>Scan limits</summary><pre>${escapeHtml(JSON.stringify(coverage.limits, null, 2))}</pre></details>`);
+  }
+  const coverageHtml = coverageBits.length ? coverageBits.join('') : '<p class="muted" style="margin:0;">Coverage not reported by API — unknown.</p>';
+
+  const content = `
+    ${metaRows}
+    <div><div class="section-label" style="margin-bottom:.3rem;">Risk (experimental — not an antivirus verdict)</div>${riskHtml}</div>
+    <div><div class="section-label" style="margin-bottom:.3rem;">Coverage</div>${coverageHtml}</div>
+    <div data-testid="analysis-next-step"><div class="section-label" style="margin-bottom:.3rem;">Next step</div><p style="margin:0;">${escapeHtml(nextStep || 'Next step not provided by API.')}</p></div>`;
+  return reportSection('Static triage (Kraken static)', `<span class="badge ${statusTone}">${escapeHtml(status)}</span>`, content);
 }
 
 function requestedEngineIds(report) {
@@ -431,9 +552,14 @@ function renderDetonationSection(report, requested) {
     return reportSection(label, '<span class="badge badge-critical">Failed</span>',
       `<div class="notice warn">Sandbox analysis failed: ${escapeHtml(det.reason || det.error || 'unknown error')}. Static results are still available.</div>`);
   }
-  if (status === 'disabled') {
-    return reportSection(label, '<span class="badge badge-muted">Disabled</span>',
-      '<p class="muted" style="margin:0;">The sandbox engine is disabled on this deployment. The sample was not executed.</p>');
+  if (status === 'disabled' || status === 'unavailable' || status === 'not_configured') {
+    const reason = det.reason || det.adapter_status || 'not configured';
+    return reportSection(label, `<span class="badge badge-muted">${status === 'unavailable' ? 'Unavailable' : 'Disabled'}</span>`,
+      `<div class="notice warn">Sandbox/detonation is not available on this deployment: ${escapeHtml(reason)}. It is not ready and the sample was not executed. Static results are still available.</div>`);
+  }
+  if (status === 'not_run') {
+    return reportSection(label, '<span class="badge badge-muted">Not run</span>',
+      `<p class="muted" style="margin:0;">Sandbox detonation was not run${det.reason ? `: ${escapeHtml(det.reason)}` : ''}. Static results are still available.</p>`);
   }
   if (status === 'not_requested') {
     return reportSection(label, '<span class="badge badge-muted">Not requested</span>',
@@ -458,16 +584,32 @@ function renderReport(row) {
   const zipEntries = Array.isArray(report.zip_entries) ? report.zip_entries : [];
   const limitations = Array.isArray(report.limitations) ? report.limitations : [];
 
+  const risk = reportRisk(report);
+  const analysisStatus = reportAnalysisStatus(report);
+  const statusTone = analysisStatus === 'complete' ? 'badge-ok'
+    : analysisStatus === 'partial' ? 'badge-medium'
+      : analysisStatus === 'error' ? 'badge-critical' : 'badge-muted';
+  let scoreCardLabel = 'Score';
+  let scoreCardValue = score == null ? '—' : `${escapeHtml(score)} / 100`;
+  if (risk) {
+    scoreCardLabel = 'Risk score (experimental)';
+    if (risk.status === 'scored' && risk.score != null) {
+      scoreCardValue = `${escapeHtml(risk.score)} / 100 <span class="muted">experimental; not an antivirus verdict; labeled_corpus=${escapeHtml(String(risk.labeled_corpus ?? false))}</span>`;
+    } else {
+      scoreCardValue = `<span class="muted">Not assessed (score=null, not zero)</span>`;
+    }
+  }
   const summaryStats = [
     ['Verdict', verdictBadge(verdict)],
-    ['Score', score == null ? '—' : `${escapeHtml(score)} / 100`],
+    ['Analysis status', analysisStatus ? `<span class="badge ${statusTone}">${escapeHtml(analysisStatus)}</span>` : '—'],
+    [scoreCardLabel, scoreCardValue],
     ['Confidence', escapeHtml(report.confidence || '—')],
     ['Engines', escapeHtml(requested.map((id) => engineLabel(id)).join(' + '))],
     ['Provenance', `<span class="mono" style="font-size:.68rem;font-weight:500;">${escapeHtml(report.provenance || '—')}</span>`],
     ['Analysed', `<span style="font-weight:500;">${escapeHtml(fmtDate(report.analyzed_at || row.finished_at))}</span>`],
   ];
   const summaryHtml = `<div class="report-summary">${summaryStats.map(([k, v]) => `
-    <div class="report-stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>`;
+    <div class="report-stat"><div class="k">${escapeHtml(k)}</div><div class="v">${v}</div></div>`).join('')}</div>`;
 
   const iocTotal = ['ips', 'domains', 'urls', 'sha256', 'emails']
     .reduce((sum, key) => sum + (Array.isArray(iocs[key]) ? iocs[key].length : 0), 0);
@@ -492,10 +634,14 @@ function renderReport(row) {
     ${sigma ? `<details><summary>Candidate Sigma rule (requires analyst review)</summary><pre>${escapeHtml(sigma)}</pre></details>` : ''}
     ${limitations.length ? `<div><div class="section-label" style="margin-bottom:.3rem;">Limitations</div><ul style="margin:0;padding-left:1.1rem;color:var(--k-muted-foreground);">${limitations.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul></div>` : ''}`;
 
+  const krakenBadge = analysisStatus
+    ? `<span class="badge ${statusTone}">${escapeHtml(analysisStatus)}</span>`
+    : '<span class="badge badge-ok">Completed</span>';
   const sections = [
     summaryHtml + verdictExplanation(report),
+    staticTriageSection(report),
     iocSection,
-    reportSection(engineLabel('kraken'), '<span class="badge badge-ok">Completed</span>', krakenContent),
+    reportSection(engineLabel('kraken'), krakenBadge, krakenContent),
     renderAegisSection(report, requested),
     renderDetonationSection(report, requested),
     `<details><summary>Raw JSON report</summary><pre>${escapeHtml(JSON.stringify(report, null, 2))}</pre></details>`,
@@ -539,11 +685,23 @@ function renderJobs(rows) {
       resultHtml = `<span class="muted">${escapeHtml(row.error || report.error || 'Analysis failed')}</span>`;
     } else if (status === 'completed') {
       const verdict = reportVerdict(report);
+      const risk = reportRisk(report);
       const score = reportScore(report);
+      const analysisStatus = reportAnalysisStatus(report);
       const staticOnly = !((report.aegis || {}).status === 'completed')
         && !((report.detonation || {}).status === 'completed');
-      const hint = verdict === 'unknown' && staticOnly ? 'static triage only' : '';
-      resultHtml = `<span class="job-verdict">${verdictBadge(verdict)}${score == null ? '' : `<span class="text-xs muted">score ${escapeHtml(score)}/100</span>`}${hint ? `<span class="text-xs muted">${hint}</span>` : ''}</span>`;
+      const hints = [];
+      if (staticOnly) hints.push('static triage only');
+      if (analysisStatus && analysisStatus !== 'complete') hints.push(`analysis ${analysisStatus}`);
+      let scoreText = '';
+      if (risk) {
+        scoreText = risk.status === 'scored' && risk.score != null
+          ? `risk ${escapeHtml(risk.score)}/100 (experimental)`
+          : 'risk not assessed';
+      } else if (score != null) {
+        scoreText = `score ${escapeHtml(score)}/100`;
+      }
+      resultHtml = `<span class="job-verdict">${verdictBadge(verdict)}${scoreText ? `<span class="text-xs muted">${scoreText}</span>` : ''}${hints.length ? `<span class="text-xs muted">${escapeHtml(hints.join(' · '))}</span>` : ''}</span>`;
     } else {
       resultHtml = '<span class="muted">Waiting for worker…</span>';
     }

@@ -72,10 +72,31 @@ export default function Kraken() {
   })
 
   const ssoDisabled = data?.sso_enabled === false
+  const krakenUi = data?.kraken_ui || '/kraken/'
   const stats = data?.stats ?? {}
   const events: KrakenEvent[] = data?.events ?? []
   const alerts: KrakenAlert[] = data?.alerts ?? []
   const incidents: KrakenIncident[] = data?.incidents ?? []
+
+  // The overview is served from Aegis data already ingested into Brain, so it
+  // can be healthy while the Kraken service itself is down. Probe Kraken's
+  // public liveness endpoint through the same-origin proxy so the UI does not
+  // present an enabled-but-unreachable service as ready to open.
+  const {
+    isError: krakenUnreachable,
+    isFetching: checkingKraken,
+    refetch: retryKraken,
+  } = useQuery({
+    queryKey: ['kraken-health'],
+    queryFn: async () => {
+      const res = await fetch(`${krakenUi}api/v1/health`, { credentials: 'omit', cache: 'no-store' })
+      if (!res.ok) throw new Error(`Kraken health returned ${res.status}`)
+      return true
+    },
+    enabled: !ssoDisabled && !isLoading,
+    retry: false,
+    refetchInterval: 30000,
+  })
 
   const { containerRef: eventsRef, getItemProps: eventItemProps } = useRovingList<HTMLTableSectionElement>({
     count: events.length,
@@ -94,6 +115,10 @@ export default function Kraken() {
   // relative to its own mount point, so in the suite it never leaves
   // the /kraken/ prefix.
   async function openKraken(target: string = './') {
+    if (krakenUnreachable) {
+      setMsg('Kraken service is unreachable. The Aegis console remains usable; retry after the Kraken service responds.')
+      return
+    }
     setMsg('')
     // Open synchronously so the popup keeps the user gesture; the assertion
     // itself is fetched after, so it never appears in Aegis history/logs.
@@ -136,15 +161,39 @@ export default function Kraken() {
           <button
             data-testid="open-kraken"
             onClick={() => openKraken('./')}
-            disabled={ssoDisabled || isLoading}
-            aria-describedby={ssoDisabled ? 'kraken-disabled-note' : undefined}
-            title={ssoDisabled ? 'Kraken is not enabled in this installation' : 'Open the Kraken UI with delegated sign-in'}
+            disabled={ssoDisabled || isLoading || checkingKraken || krakenUnreachable}
+            aria-describedby={ssoDisabled ? 'kraken-disabled-note' : krakenUnreachable ? 'kraken-unreachable-note' : undefined}
+            title={ssoDisabled ? 'Kraken is not enabled in this installation' : krakenUnreachable ? 'Kraken service is unreachable' : 'Open the Kraken UI with delegated sign-in'}
             className="btn btn-primary py-1.5 px-3 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <ExternalLink size={14} /> Open Kraken UI
           </button>
         </div>
       </div>
+
+      {krakenUnreachable && !ssoDisabled && (
+        <div
+          id="kraken-unreachable-note"
+          data-testid="kraken-unreachable"
+          role="status"
+          className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200 space-y-1"
+        >
+          <p className="font-semibold">Kraken service is unreachable.</p>
+          <p className="text-xs text-amber-200/80">
+            The Aegis console remains available and this page still shows only deception data
+            already ingested into Aegis. The standalone Kraken UI cannot be opened until the
+            service responds again.
+          </p>
+          <button
+            type="button"
+            onClick={() => retryKraken()}
+            disabled={checkingKraken}
+            className="btn btn-ghost py-1 px-2 text-xs border border-amber-500/30"
+          >
+            Retry Kraken check
+          </button>
+        </div>
+      )}
 
       {ssoDisabled && (
         <div
@@ -192,8 +241,8 @@ export default function Kraken() {
                 type="button"
                 data-testid="kraken-event-open"
                 onClick={() => openKraken('/events')}
-                disabled={ssoDisabled}
-                title={ssoDisabled ? 'Kraken is not enabled in this installation' : 'Open the Kraken events view with delegated sign-in'}
+                disabled={ssoDisabled || krakenUnreachable}
+                title={ssoDisabled ? 'Kraken is not enabled in this installation' : krakenUnreachable ? 'Kraken service is unreachable' : 'Open the Kraken events view with delegated sign-in'}
                 className="btn btn-ghost py-1 px-2 text-xs border border-[hsl(var(--border))] disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <ExternalLink size={13} /> Open in Kraken events
