@@ -484,6 +484,7 @@ func TestLinuxFlowLoadProbe(t *testing.T) {
 		evictedDelta := stAfter.Evicted - stBefore.Evicted
 		badDelta := stAfter.BadRecord - stBefore.BadRecord
 		droppedDelta := stAfter.Dropped - stBefore.Dropped
+		sourceDroppedDelta := stAfter.SourceDropped - stBefore.SourceDropped
 		admittedExpected := gen.Completed - sampledDelta
 		missing := admittedExpected - closedDelta
 		genRate := float64(gen.Completed) / (gen.WallMs / 1000)
@@ -493,7 +494,7 @@ func TestLinuxFlowLoadProbe(t *testing.T) {
 		listenerDrainCPU := endSnap.deltaMS(genEndSnap)
 		listenerCPU := endSnap.deltaMS(phaseStartSnap)
 		listenerWall := endSnap.at.Sub(phaseStartSnap.at)
-		t.Logf("PROBE load phase=%s rate_target=%d requested_ms=%d completed=%d errors=%d gen_wall_ms=%.3f gen_cpu_ms=%.3f gen_cpu_pct=%.2f achieved_flows_s=%.0f event_flows_s=%.0f latency[%s] helper_return_ms=%.3f idle_wait_ms=%.3f drain_wait_ms=%.3f pending_events=%d sampled_out_pending=%d listener_phase_wall_ms=%.3f listener_phase_cpu_ms=%.3f listener_phase_cpu_pct=%.2f listener_drain_cpu_ms=%.3f listener_wall_ms=%.3f listener_cpu_ms=%.3f listener_cpu_pct=%.2f rss_bytes=%d hwm_bytes=%d rss_delta_bytes=%d emitted_delta=%d closed_events=%d expired_events=%d other_events=%d sampled_delta=%d sample_factor=%d evicted_delta=%d table_dropped_delta=%d bad_delta=%d queue_dropped_delta=%d missing_events=%d source_health=%s counters=%s",
+		t.Logf("PROBE load phase=%s rate_target=%d requested_ms=%d completed=%d errors=%d gen_wall_ms=%.3f gen_cpu_ms=%.3f gen_cpu_pct=%.2f achieved_flows_s=%.0f event_flows_s=%.0f latency[%s] helper_return_ms=%.3f idle_wait_ms=%.3f drain_wait_ms=%.3f pending_events=%d sampled_out_pending=%d listener_phase_wall_ms=%.3f listener_phase_cpu_ms=%.3f listener_phase_cpu_pct=%.2f listener_drain_cpu_ms=%.3f listener_wall_ms=%.3f listener_cpu_ms=%.3f listener_cpu_pct=%.2f rss_bytes=%d hwm_bytes=%d rss_delta_bytes=%d emitted_delta=%d closed_events=%d expired_events=%d other_events=%d sampled_delta=%d sample_factor=%d evicted_delta=%d table_dropped_delta=%d bad_delta=%d queue_dropped_delta=%d source_dropped_delta=%d missing_events=%d source_health=%s counters=%s",
 			phase.name, phase.rate, phaseDur.Milliseconds(), gen.Completed, gen.Errors,
 			gen.WallMs, gen.CPUMs, costCPUPercent(gen.CPUMs, time.Duration(gen.WallMs)*time.Millisecond),
 			genRate, evRate, loadLatencyString(gen.Latency),
@@ -502,7 +503,7 @@ func TestLinuxFlowLoadProbe(t *testing.T) {
 			float64(listenerWall)/float64(time.Millisecond), listenerCPU, costCPUPercent(listenerCPU, listenerWall),
 			endSnap.rssBytes, endSnap.hwmBytes, endSnap.rssBytes-phaseStartSnap.rssBytes,
 			emittedDelta, closedDelta, expiredDelta, otherDelta, sampledDelta, stAfter.SampleFactor,
-			evictedDelta, droppedDelta, badDelta, qDelta, missing, stAfter.SourceHealth, stAfter.Counters)
+			evictedDelta, droppedDelta, badDelta, qDelta, sourceDroppedDelta, missing, stAfter.SourceHealth, stAfter.Counters)
 		if stAfter.SourceHealth != "ok" || stAfter.Counters != "conntrack_dump_refresh" || stAfter.Sensor != SensorConntrack {
 			t.Fatalf("%s: degraded source status: %+v", phase.name, stAfter)
 		}
@@ -517,8 +518,8 @@ func TestLinuxFlowLoadProbe(t *testing.T) {
 	if st.Active != 0 || st.SourceHealth != "ok" || st.Counters != "conntrack_dump_refresh" {
 		t.Fatalf("final load status = %+v", st)
 	}
-	t.Logf("PROBE load_final: emitted=%d sampled=%d evicted=%d table_dropped=%d bad=%d queue_dropped=%d sample_factor=%d rss_bytes=%d hwm_bytes=%d",
-		st.Emitted, st.Sampled, st.Evicted, st.Dropped, st.BadRecord, queueDropped.Load(), st.SampleFactor, finalSnap.rssBytes, finalSnap.hwmBytes)
+	t.Logf("PROBE load_final: emitted=%d sampled=%d evicted=%d table_dropped=%d bad=%d queue_dropped=%d source_dropped=%d sample_factor=%d rss_bytes=%d hwm_bytes=%d",
+		st.Emitted, st.Sampled, st.Evicted, st.Dropped, st.BadRecord, queueDropped.Load(), st.SourceDropped, st.SampleFactor, finalSnap.rssBytes, finalSnap.hwmBytes)
 }
 
 func loadLatencyString(l loadLatency) string {

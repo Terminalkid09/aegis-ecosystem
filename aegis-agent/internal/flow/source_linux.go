@@ -139,7 +139,14 @@ func conntrackHandshake(fd int, table *Table, mon *conntrackMonitor) error {
 }
 
 func conntrackAccountingCounters() string {
-	data, err := os.ReadFile("/proc/sys/net/netfilter/nf_conntrack_acct")
+	return conntrackAccountingMode("/proc/sys/net/netfilter/nf_conntrack_acct")
+}
+
+// conntrackAccountingMode maps the accounting sysctl to the source status
+// code. An unreadable probe is "unknown" (not measurable), never zero and
+// never silently treated as accounting enabled.
+func conntrackAccountingMode(path string) string {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return "unknown"
 	}
@@ -308,7 +315,19 @@ func startConntrackListener(ctx context.Context, table *Table, runtimeFallback b
 		for {
 			n, _, err := unix.Recvfrom(fd, buf, 0)
 			if err != nil {
-				if err == unix.ENOBUFS || err == unix.EINTR {
+				if err == unix.ENOBUFS {
+					if ctx.Err() != nil {
+						return
+					}
+					select {
+					case <-stop:
+						return
+					default:
+						table.noteSourceDrop()
+						continue
+					}
+				}
+				if err == unix.EINTR {
 					if ctx.Err() != nil {
 						return
 					}
@@ -372,6 +391,35 @@ func startConntrackListener(ctx context.Context, table *Table, runtimeFallback b
 	return nil
 }
 
+// afPacketIPv4Filter is a classic BPF program that accepts only IPv4
+// TCP/UDP/ICMP frames (with or without one 802.1Q tag). ParseFrame and
+// ParseFrameDNS already reject every other frame, so dropping them in the
+// kernel preserves AF_PACKET semantics while keeping ARP, IPv6 and other
+// non-flow traffic out of the userspace receive loop.
+func afPacketIPv4Filter() []unix.SockFilter {
+	return []unix.SockFilter{
+		{Code: unix.BPF_LD | unix.BPF_H | unix.BPF_ABS, K: 12}, // EtherType
+		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jt: 3, Jf: 0, K: 0x0800},
+		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jt: 0, Jf: 8, K: 0x8100},
+		{Code: unix.BPF_LD | unix.BPF_H | unix.BPF_ABS, K: 16}, // VLAN EtherType
+		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jt: 1, Jf: 6, K: 0x0800},
+		{Code: unix.BPF_LD | unix.BPF_B | unix.BPF_ABS, K: 23}, // IPv4 proto
+		{Code: unix.BPF_JMP | unix.BPF_JA, K: 1},
+		{Code: unix.BPF_LD | unix.BPF_B | unix.BPF_ABS, K: 27},                // VLAN IPv4 proto
+		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jt: 3, Jf: 0, K: 6},  // TCP
+		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jt: 2, Jf: 0, K: 17}, // UDP
+		{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jt: 1, Jf: 0, K: 1},  // ICMP
+		{Code: unix.BPF_RET | unix.BPF_K, K: 0},                               // drop
+		{Code: unix.BPF_RET | unix.BPF_K, K: 0xffffffff},                      // accept
+	}
+}
+
+func attachAFPacketIPv4Filter(fd int) error {
+	filters := afPacketIPv4Filter()
+	prog := &unix.SockFprog{Len: uint16(len(filters)), Filter: &filters[0]}
+	return unix.SetsockoptSockFprog(fd, unix.SOL_SOCKET, unix.SO_ATTACH_FILTER, prog)
+}
+
 // StartAFPacketListener opens a raw packet socket bound to all
 // interfaces (Ifindex 0) so external and loopback traffic are both
 // seen. It needs CAP_NET_RAW; refusal is returned so the caller falls
@@ -396,6 +444,10 @@ func startAFPacketListener(ctx context.Context, table *Table, runtimeFallback bo
 		_ = unix.Close(fd)
 		return fmt.Errorf("af_packet bind: %w", err)
 	}
+	// The filter is an optimization: kernels or sandboxes that refuse
+	// SO_ATTACH_FILTER keep the previous all-frames behavior instead of
+	// losing the packet source.
+	_ = attachAFPacketIPv4Filter(fd)
 	tv := unix.NsecToTimeval(int64(sourceRecvTimeout))
 	if err := unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv); err != nil {
 		_ = unix.Close(fd)
@@ -417,7 +469,14 @@ func startAFPacketListener(ctx context.Context, table *Table, runtimeFallback bo
 		for {
 			n, from, err := unix.Recvfrom(fd, buf, 0)
 			if err != nil {
-				if err == unix.EINTR || err == unix.ENOBUFS {
+				if err == unix.ENOBUFS {
+					if ctx.Err() != nil {
+						return
+					}
+					table.noteSourceDrop()
+					continue
+				}
+				if err == unix.EINTR {
 					if ctx.Err() != nil {
 						return
 					}
