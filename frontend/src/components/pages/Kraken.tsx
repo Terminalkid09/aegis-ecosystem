@@ -202,11 +202,11 @@ export default function Kraken() {
           )}
 
           <div key="stats" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
-            <StatCard label="Events 24h" value={stats.events ?? 0} hint="normalised deception events" icon={Radio} tone="text-cyan-400" />
-            <StatCard label="Source IPs" value={stats.unique_source_ips ?? 0} hint="distinct attackers" icon={Globe2} tone="text-blue-400" />
-            <StatCard label="Deception alerts" value={stats.deception_alerts ?? 0} hint="in the last 24h" icon={ShieldAlert} tone="text-orange-400" />
-            <StatCard label="Open alerts" value={stats.open_deception_alerts ?? 0} hint="unresolved deception alerts" icon={Siren} tone="text-red-400" />
-            <StatCard label="Incidents" value={stats.incidents ?? 0} hint="Kraken-linked incidents" icon={Bug} tone="text-purple-400" />
+            <StatCard label="Events 24h" value={stats.events ?? '—'} hint="normalised deception events" icon={Radio} tone="text-cyan-400" />
+            <StatCard label="Source IPs" value={stats.unique_source_ips ?? '—'} hint="distinct attackers" icon={Globe2} tone="text-blue-400" />
+            <StatCard label="Deception alerts" value={stats.deception_alerts ?? '—'} hint="in the last 24h" icon={ShieldAlert} tone="text-orange-400" />
+            <StatCard label="Open alerts" value={stats.open_deception_alerts ?? '—'} hint="unresolved deception alerts" icon={Siren} tone="text-red-400" />
+            <StatCard label="Incidents" value={stats.incidents ?? '—'} hint="Kraken-linked incidents" icon={Bug} tone="text-purple-400" />
           </div>
 
           <div key="panels" className="grid grid-cols-1 xl:grid-cols-3 gap-6">
@@ -261,7 +261,7 @@ export default function Kraken() {
                     {alerts.map(a => (
                       <div key={a.id} className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-2.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className={cn(severityClass(a.severity || 'INFO'), 'text-[9px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded border')}>{a.severity || 'INFO'}</span>
+                          <span className={cn(severityClass(a.severity || 'unknown'), 'text-[9px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded border')}>{a.severity || 'unknown'}</span>
                           <span className="text-[10px] font-mono text-[hsl(var(--muted-foreground))]">{a.timestamp ? timeAgo(a.timestamp) : '—'}</span>
                         </div>
                         <p className="text-xs text-slate-300 mt-1.5 line-clamp-3">{a.description || a.process_name || 'Deception alert'}</p>

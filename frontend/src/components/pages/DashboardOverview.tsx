@@ -59,6 +59,15 @@ export default function DashboardOverview() {
   const stats = useMemo(() => ({ ...statsData, ...liveStats }), [statsData, liveStats])
 
   const threatLevel = useMemo(() => {
+    const hasCounts = [stats?.current_critical_alerts, stats?.current_high_alerts, stats?.current_medium_alerts, stats?.unresolved_alerts].some((v) => v != null)
+    if (!hasCounts) {
+      return {
+        label: 'Not available',
+        badge: '',
+        text: 'text-[hsl(var(--muted-foreground))]',
+        description: 'Alert counts have not arrived yet, so posture cannot be assessed.',
+      }
+    }
     const critical = stats?.current_critical_alerts ?? 0
     const high = stats?.current_high_alerts ?? 0
     const medium = stats?.current_medium_alerts ?? 0
@@ -160,7 +169,9 @@ export default function DashboardOverview() {
     })
     return health.isDegraded
   }).length
-  const eventsLost = (stats?.events_seq_gaps ?? 0) + (stats?.events_duplicated ?? 0)
+  const eventsLost = stats?.events_seq_gaps == null && stats?.events_duplicated == null
+    ? null
+    : (stats?.events_seq_gaps ?? 0) + (stats?.events_duplicated ?? 0)
   const openIncidents = (incidents as any[]).filter((i: any) => i.status === 'open' || i.status === 'investigating').length
 
   const healthItems = useMemo(() => {
@@ -192,10 +203,10 @@ export default function DashboardOverview() {
   }, [agents, incidents])
 
   const STAT_CARDS = [
-    { label: 'Total alerts', value: stats?.total_alerts ?? 0, hint: 'All recorded detections', icon: AlertTriangle, page: 'alerts' as const },
-    { label: 'Unresolved', value: stats?.unresolved_alerts ?? 0, hint: 'Waiting for triage', icon: Shield, page: 'alerts' as const },
-    { label: 'Active agents', value: stats?.active_agents ?? 0, hint: 'Reporting endpoints', icon: Monitor, page: 'agents' as const },
-    { label: 'Critical threats', value: stats?.current_critical_alerts ?? 0, hint: 'Open critical severity', icon: TrendingUp, page: 'alerts' as const },
+    { label: 'Total alerts', value: stats?.total_alerts ?? '—', hint: 'All recorded detections', icon: AlertTriangle, page: 'alerts' as const },
+    { label: 'Unresolved', value: stats?.unresolved_alerts ?? '—', hint: 'Waiting for triage', icon: Shield, page: 'alerts' as const },
+    { label: 'Active agents', value: stats?.active_agents ?? '—', hint: 'Reporting endpoints', icon: Monitor, page: 'agents' as const },
+    { label: 'Critical threats', value: stats?.current_critical_alerts ?? '—', hint: 'Open critical severity', icon: TrendingUp, page: 'alerts' as const },
   ]
   const { containerRef: statsRef, getItemProps: statItemProps } = useRovingList<HTMLDivElement>({
     count: STAT_CARDS.length,
@@ -248,7 +259,7 @@ export default function DashboardOverview() {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[hsl(var(--border))] pt-3 text-[11px] text-[hsl(var(--muted-foreground))]">
             <span>Incidents open <span className="font-semibold tabular-nums text-foreground">{openIncidents}</span></span>
             <span>Sensors degraded <span className={cn('font-semibold tabular-nums', degradedCount > 0 ? 'text-[hsl(var(--severity-medium))]' : 'text-foreground')}>{degradedCount}</span></span>
-            <span>Events lost <span className="font-semibold tabular-nums text-foreground">{eventsLost}</span></span>
+            <span>Events lost <span className="font-semibold tabular-nums text-foreground">{eventsLost ?? '—'}</span></span>
             {riskByGroup.length > 0 && (
               <span className="inline-flex flex-wrap items-center gap-1.5">
                 Risk by group
@@ -270,9 +281,9 @@ export default function DashboardOverview() {
               <p className="mt-0.5 text-[11px] text-[hsl(var(--muted-foreground))]">Core pipeline readiness and agent liveness.</p>
             </div>
             <span className="text-[11px] text-[hsl(var(--muted-foreground))]">
-              Agents <span className="font-mono text-foreground">{stats?.active_agents ?? 0}</span> online ·{' '}
-              <span className="font-mono text-foreground">{stats?.stale_agents ?? 0}</span> stale ·{' '}
-              <span className="font-mono text-foreground">{stats?.offline_agents ?? 0}</span> offline
+              Agents <span className="font-mono text-foreground">{stats?.active_agents ?? '—'}</span> online ·{' '}
+              <span className="font-mono text-foreground">{stats?.stale_agents ?? '—'}</span> stale ·{' '}
+              <span className="font-mono text-foreground">{stats?.offline_agents ?? '—'}</span> offline
             </span>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-1.5">

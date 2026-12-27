@@ -107,6 +107,11 @@ the tag audit and the release policy.
 
 ### Fixed
 
+- The dashboard no longer claims a `Normal` posture or zero counters before
+  the alert counts arrive: posture is `Not available` and missing counts are
+  shown as `—` until the API delivers them. The Kraken cockpit no longer
+  invents an `INFO` severity for alerts without one (`unknown` is shown) and
+  missing overview stats are `—` instead of zero.
 - Heuristic rules no longer produce the false positives found by the external
   real-data replay: normal `wmic OS GET ...` queries are not a known attack
   tool (`S001` now needs WMI abuse arguments), Windows System32/SysWOW64

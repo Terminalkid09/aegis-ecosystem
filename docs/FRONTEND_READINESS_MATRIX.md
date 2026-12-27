@@ -67,9 +67,9 @@ certified here.
 | Alerts (detail, evidence, timestamps) | PASS | `alertQuality` helpers: evidence quality, event/received separation, dispositions; states verified in earlier UI work (not re-run here — no regression suspected) |
 | Incidents | PASS | loading/error/empty/stale states via `PageState`, retry (earlier work; not re-run) |
 | Timeline | PASS | loading/error/empty/stale + virtualised list, keyboard (earlier work; not re-run) |
-| Dashboard (CPU/RAM mapping, chart honesty) | PASS | earlier E2E + measurement; unchanged by this integration |
+| Dashboard (CPU/RAM mapping, chart honesty, missing-data honesty) | PASS | `e2e/missing-data-honesty.spec.ts`: posture `Not available` and `—` counters while alert counts are missing (isolated stack `fga`, 2026-12-27) |
 | Kraken standalone UI | PASS | `docs/KRAKEN_UI_VERIFICATION_FE.md` §2.2 (21/21 checks, isolated) |
-| Kraken suite + cockpit + SSO drill-through | PASS | same annex §3 (3 passed) |
+| Kraken suite + cockpit + SSO drill-through | PASS | same annex §3 (3 passed); cockpit missing-data honesty covered by `e2e/missing-data-honesty.spec.ts` (unknown severity, `—` stats, isolated stack `fga`) |
 | Screen-reader technology run | BLOCKED | No assistive-technology run available; needs a manual AT pass (e.g. NVDA/JAWS + keyboard-only sweep). Not a frontend-lane breakage |
 | Retention / S3 / packaging / backup | NOT STARTED (frontend) | Owned by the Kraken lane; evidence in `docs/KRAKEN_CLAIM_MATRIX.md`, not re-certified here |
 
