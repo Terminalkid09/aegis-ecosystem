@@ -30,6 +30,7 @@ run_step() {
 run_step "python-compileall" "$PYTHON_BIN" -m compileall -q app honeypot scripts activation
 run_step "js-syntax" bash -c 'for f in app/static/js/*.js scripts/*.cjs; do node --check "$f" || exit 1; done'
 run_step "secret-scan" "$PYTHON_BIN" scripts/secret_scan.py
+run_step "ruff-lint" "$PYTHON_BIN" -m ruff check app tests
 run_step "unit-tests" "$PYTHON_BIN" -m pytest tests/unit -q --no-cov
 run_step "integration-tests" "$PYTHON_BIN" -m pytest tests/integration -q --no-cov
 run_step "compose-config" bash -c '

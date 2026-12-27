@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, or_, select, update
 from app.db.session import get_db
-from app.models.models import AuditLog, User, SetupToken
+from app.models.models import User, SetupToken
 from app.api.v1.endpoints.deps import get_current_user, require_permission
 from app.core.rbac import (
     ROLE_ADMIN,

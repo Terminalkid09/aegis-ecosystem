@@ -25,7 +25,7 @@ from app.core.rbac import (
 )
 from app.core.security import create_access_token, hash_password
 from app.models.models import AuditLog, User
-from app.services.audit import record_audit, redact_detail
+from app.services.audit import redact_detail
 
 
 def _auth(token: str) -> dict:

@@ -38,7 +38,7 @@ from app.services.file_analysis import (
     run_analysis_job,
     store_upload,
 )
-from app.api.v1.endpoints.deps import get_current_admin, get_current_user, require_permission
+from app.api.v1.endpoints.deps import require_permission
 from app.core.rbac import role_of
 from app.services.audit import record_audit
 from app.api.pagination import set_pagination_headers

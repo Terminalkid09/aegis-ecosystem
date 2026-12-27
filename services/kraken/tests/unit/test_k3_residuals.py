@@ -6,7 +6,6 @@ import asyncssh
 import pytest
 from sqlalchemy import delete, select
 
-from app.core import metrics as kraken_metrics
 from app.core.config import settings
 from app.core.redaction import redact_command, redact_commands
 from app.models.models import (
@@ -14,11 +13,9 @@ from app.models.models import (
     AttackEvent,
     CredentialAttempt,
     MalwareSample,
-    SensorTelemetry,
 )
 from app.schemas.schemas import SensorEventIn
 from app.services.attack_service import (
-    get_event_by_session,
     get_session_timeline,
     ingest_sensor_event,
 )
