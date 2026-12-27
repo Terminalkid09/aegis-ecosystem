@@ -285,11 +285,16 @@ async def test_anomaly_explanation_roundtrip_with_real_redis_and_postgres(
         assert detail.status_code == 200, detail.text
         assert detail.json()["evidence"]["explanation"] == explanation
     finally:
-        await real_redis.delete(
-            f"anomaly:{test_agent.agent_id}:cpu_usage",
-            f"anomaly:{test_agent.agent_id}:ram_usage",
+        patterns = (
+            f"anomaly:{test_agent.agent_id}:*",
+            f"anomaly:streak:{test_agent.agent_id}:*",
+            f"anomaly:last:{test_agent.agent_id}:*",
             f"sup:alert:{test_agent.agent_id}:*",
         )
+        for pattern in patterns:
+            keys = [key async for key in real_redis.scan_iter(match=pattern)]
+            if keys:
+                await real_redis.delete(*keys)
 
 
 async def test_legacy_redis_consumer_static_alert_has_persisted_explanation(
@@ -426,3 +431,8 @@ async def test_corrupt_redis_state_does_not_crash_or_overgrade(real_redis):
         assert await rc.type(anomaly_key) == "zset"
     finally:
         await rc.delete(state_key, hist_key, events_key, anomaly_key)
+        patterns = (f"anomaly:{anomaly_agent}:*", f"anomaly:streak:{anomaly_agent}:*", f"anomaly:last:{anomaly_agent}:*")
+        for pattern in patterns:
+            keys = [key async for key in rc.scan_iter(match=pattern)]
+            if keys:
+                await rc.delete(*keys)

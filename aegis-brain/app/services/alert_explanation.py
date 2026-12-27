@@ -581,6 +581,7 @@ def build_anomaly_explanation(
     corroborated: bool,
     process: str = "unknown",
     quality: Optional[str] = None,
+    profile_adjustment: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     """Explain a Z-score resource anomaly and its process attribution."""
     metric = str(anomaly.get("metric") or "metric")
@@ -599,11 +600,18 @@ def build_anomaly_explanation(
     _fact(facts, "anomaly.process", process, "detector")
     _fact(facts, "anomaly.context", "process-attributed" if corroborated else "host-wide", "detector")
     _fact(facts, "anomaly.quality", quality, "event")
-    for key in ("mean", "std", "samples", "window_size", "min_samples"):
+    for key in ("mean", "std", "median", "mad", "scale", "scale_source",
+                "samples", "window_size", "min_samples"):
         if baseline.get(key) is not None:
             _fact(facts, f"baseline.{key}", baseline.get(key), "baseline")
+    for key in ("absolute_threshold", "meets_absolute_threshold", "persistence",
+                "persistence_min", "sampling_status"):
+        if anomaly.get(key) is not None:
+            _fact(facts, f"anomaly.{key}", anomaly.get(key), "detector")
     if not baseline:
         _unknown(unknowns, "baseline", "baseline statistics were not supplied by the detector")
+    if anomaly.get("contributors"):
+        _fact(facts, "anomaly.contributors", anomaly.get("contributors"), "detector")
 
     mean = baseline.get("mean")
     if mean is not None and z_score is not None and threshold is not None:
@@ -621,6 +629,31 @@ def build_anomaly_explanation(
     else:
         statement = f"Metric {metric}={value} was flagged by the anomaly detector."
     _inference(inferences, statement, kind="z_score")
+    if anomaly.get("absolute_threshold") is not None or anomaly.get("persistence") is not None:
+        _inference(
+            inferences,
+            (
+                f"Absolute threshold {anomaly.get('absolute_threshold')} "
+                f"(met={anomaly.get('meets_absolute_threshold')}); persistence "
+                f"{anomaly.get('persistence')} sample(s); single spike is not HIGH/CRITICAL."
+            ),
+            kind="severity_gate",
+        )
+    for item in (anomaly.get("unknowns") or []):
+        if isinstance(item, str):
+            _unknown(unknowns, f"detector.{item}", "not supplied or not computed by the anomaly engine")
+    if profile_adjustment:
+        _fact(facts, "profile.detection_profile", profile_adjustment.get("detection_profile"), "policy")
+        if profile_adjustment.get("profile_applied"):
+            _inference(
+                inferences,
+                (
+                    f"Dev profile adjusted context-sensitive severity from "
+                    f"{profile_adjustment.get('original_severity')} to {normalize_severity(severity)}; "
+                    "the alert and raw telemetry are retained."
+                ),
+                kind="profile_adjustment",
+            )
 
     if corroborated:
         _inference(
@@ -648,6 +681,8 @@ def build_anomaly_explanation(
             f"{normalize_severity(severity)}: statistical spike z={z_score} exceeds threshold "
             f"{threshold} and is corroborated by process '{process}'; engine severity is kept."
         )
+        if profile_adjustment and profile_adjustment.get("profile_applied"):
+            severity_rationale += " Dev profile downgraded this context-sensitive detection one level."
         confidence_rationale = (
             f"Medium: z-score based on {baseline.get('samples', 'reported')} baseline sample(s), "
             f"with process '{process}' as attribution; no root-cause or packet confirmation."

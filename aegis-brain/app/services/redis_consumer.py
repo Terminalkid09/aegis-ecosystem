@@ -12,6 +12,14 @@ from app.rules.heuristic_engine import HeuristicEngine
 from app.rules.correlation_engine import correlation_engine, run_callbacks
 from app.services.anomaly_engine import anomaly_engine
 from app.services.ueba import ueba_engine
+from app.services.detection_profile import (
+    CONTEXT_RULE_IDS,
+    DEV_PROFILE,
+    adjust_severity,
+    is_dev,
+    profile_from_agent,
+    profile_from_capabilities,
+)
 from app.core.metrics import inc, observe_hist, set_gauge
 from app.core.severity import SEV_LOW
 from sqlalchemy import select
@@ -116,23 +124,23 @@ class RedisConsumer:
             created_alerts = []
             async with AsyncSessionLocal() as db:
                 # 1. Update Agent Status
-                await self._update_agent(db, event)
+                agent = await self._update_agent(db, event)
 
                 # 2. Process by Type
                 if event.event_type == "PROCESS_CREATED":
                     created_alerts.extend(await self._process_security_event(
-                        db, event, commit_callbacks=commit_callbacks) or [])
+                        db, event, commit_callbacks=commit_callbacks, agent=agent) or [])
 
                 elif event.event_type == "NETWORK_FLOW":
                     created_alerts.extend(await self._process_network_flow_event(
-                        db, event, rollback_callbacks=rollback_callbacks) or [])
+                        db, event, rollback_callbacks=rollback_callbacks, agent=agent) or [])
 
                 elif event.event_type in ("FILE_MODIFIED", "YARA_MATCH"):
                     created_alerts.extend(await self._process_file_event(
                         db, event, rollback_callbacks=rollback_callbacks) or [])
 
                 elif event.event_type in ["METRICS_REPORT", "AGENT_HEARTBEAT"]:
-                    created_alerts.extend(await self._process_telemetry(db, event) or [])
+                    created_alerts.extend(await self._process_telemetry(db, event, agent=agent) or [])
 
                 # 3. Process Correlation (for all events)
                 created_alerts.extend(await correlation_engine.analyze(
@@ -176,11 +184,12 @@ class RedisConsumer:
             # Generate deterministic UUID for network devices or custom string IDs
             return uuid.uuid5(uuid.NAMESPACE_DNS, agent_id_str)
 
-    async def _process_network_flow_event(self, db, event: EventSchema, rollback_callbacks=None):
+    async def _process_network_flow_event(self, db, event: EventSchema, rollback_callbacks=None, agent=None):
         """Persist NETWORK_FLOW from Redis queue and run UEBA + SentinelX."""
         from app.database.models import FlowRecord
 
         created: List[Alert] = []
+        profile = profile_from_agent(agent, {"capabilities": getattr(event, "capabilities", None)})
         agent_id_uuid = self._get_agent_uuid(event.agent_id)
         ts = event.timestamp
         if ts is not None and ts.tzinfo is None:
@@ -204,7 +213,7 @@ class RedisConsumer:
         except Exception:
             logger.exception("Failed to persist NETWORK_FLOW from Redis")
         try:
-            for item in await ueba_engine.analyze_event(event):
+            for item in await ueba_engine.analyze_event(event, detection_profile=profile):
                 evidence_ueba = {
                     "ueba": True,
                     "kind": item.get("kind"),
@@ -219,6 +228,13 @@ class RedisConsumer:
                     "provenance": "ueba-engine",
                     "source_events": item.get("source_events") or [],
                 }
+                if is_dev(profile):
+                    evidence_ueba["detection_profile"] = DEV_PROFILE
+                    evidence_ueba["profile_adjustment"] = {
+                        "detection_profile": DEV_PROFILE,
+                        "profile_applied": bool(item.get("profile_applied")),
+                        "original_severity": item.get("original_severity"),
+                    }
                 try:
                     from app.services.alert_explanation import build_ueba_explanation
                     evidence_ueba["explanation"] = build_ueba_explanation(
@@ -280,28 +296,76 @@ class RedisConsumer:
             agent.last_seen = datetime.now(timezone.utc)
             if event.hostname: agent.hostname = event.hostname
             if event.ip_address: agent.ip_address = event.ip_address
+            caps_in = getattr(event, "capabilities", None)
+            if isinstance(caps_in, (dict, list)):
+                from app.services.agent_activity import normalize_capabilities
+                normalized = normalize_capabilities(caps_in)
+                if normalized is not None and normalized != agent.capabilities:
+                    before_profile = profile_from_capabilities(agent.capabilities)
+                    agent.capabilities = normalized
+                    after_profile = profile_from_capabilities(normalized)
+                    if before_profile != after_profile:
+                        try:
+                            from app.services.telemetry_service import _audit_profile_transition
+                            await _audit_profile_transition(
+                                db, agent_id_uuid, before_profile, after_profile,
+                            )
+                        except Exception:
+                            pass
             db.add(agent)
+        return agent
 
-    async def _process_security_event(self, db, event: EventSchema, commit_callbacks=None):
+    async def _process_security_event(self, db, event: EventSchema, commit_callbacks=None, agent=None):
         agent_id_uuid = self._get_agent_uuid(event.agent_id)
         created: List[Alert] = []
+        profile = profile_from_agent(agent, {"capabilities": getattr(event, "capabilities", None)})
 
-        analysis = await self._engine.analyze(event, db)
+        try:
+            analysis = await self._engine.analyze(event, db, detection_profile=profile)
+        except TypeError:
+            analysis = await self._engine.analyze(event, db)
         if analysis.is_threat:
             triggered = list(getattr(analysis, "triggered_rules", None) or [])
+            alert_severity, profile_adjustment = adjust_severity(
+                analysis.severity, profile,
+                context_sensitive=bool(triggered) and all(
+                    str(getattr(res, "rule_id", "")) in CONTEXT_RULE_IDS
+                    for res in triggered
+                ),
+            )
+            auto_blocked = bool(is_dev(profile) and (
+                getattr(analysis, "auto_remediation", None)
+                or getattr(analysis, "auto_remediation_blocked_by_profile", False)
+            ))
+            if auto_blocked:
+                logger.warning(
+                    "Auto-remediation blocked by dev profile for %s on agent %s",
+                    event.process_name, event.agent_id,
+                )
+                analysis.auto_remediation = None
             evidence_static = {}
             try:
                 from app.services.alert_explanation import build_heuristic_explanation
                 from app.services.detection_context import build_evidence
                 evidence_static = build_evidence(event, triggered, {})
+                if is_dev(profile):
+                    evidence_static["detection_profile"] = DEV_PROFILE
+                    evidence_static["profile_adjustment"] = profile_adjustment
+                    if auto_blocked:
+                        evidence_static["auto_remediation_blocked_by_profile"] = True
                 evidence_static["explanation"] = build_heuristic_explanation(
-                    event, triggered, analysis.severity, analysis.description,
+                    event, triggered, alert_severity, analysis.description,
                 )
             except Exception:
                 evidence_static = {}
+                if is_dev(profile):
+                    evidence_static["detection_profile"] = DEV_PROFILE
+                    evidence_static["profile_adjustment"] = profile_adjustment
+                    if auto_blocked:
+                        evidence_static["auto_remediation_blocked_by_profile"] = True
             alert = Alert(
                 agent_id=agent_id_uuid,
-                severity=analysis.severity,
+                severity=alert_severity,
                 pid=event.pid,
                 parent_pid=event.parent_pid,
                 parent_process_name=event.parent_process_name,
@@ -333,7 +397,7 @@ class RedisConsumer:
         # Wave 6 UEBA: statistical, explainable alerts only. No automatic block,
         # isolation or remediation. A failure here must never drop the event.
         try:
-            for item in await ueba_engine.analyze_event(event):
+            for item in await ueba_engine.analyze_event(event, detection_profile=profile):
                 evidence_ueba = {
                     "ueba": True,
                     "kind": item.get("kind"),
@@ -349,6 +413,13 @@ class RedisConsumer:
                     "provenance": "ueba-engine",
                     "source_events": item.get("source_events") or [],
                 }
+                if is_dev(profile):
+                    evidence_ueba["detection_profile"] = DEV_PROFILE
+                    evidence_ueba["profile_adjustment"] = {
+                        "detection_profile": DEV_PROFILE,
+                        "profile_applied": bool(item.get("profile_applied")),
+                        "original_severity": item.get("original_severity"),
+                    }
                 try:
                     from app.services.alert_explanation import build_ueba_explanation
                     evidence_ueba["explanation"] = build_ueba_explanation(
@@ -469,9 +540,10 @@ class RedisConsumer:
         except Exception as exc:
             logger.warning(f"[AUTO-REMEDIATION] audit failed: {type(exc).__name__}")
 
-    async def _process_telemetry(self, db, event: EventSchema):
+    async def _process_telemetry(self, db, event: EventSchema, agent=None):
         agent_id_uuid = self._get_agent_uuid(event.agent_id)
         created: List[Alert] = []
+        profile = profile_from_agent(agent, {"capabilities": getattr(event, "capabilities", None)})
 
         # Store Telemetry
         if event.cpu_usage is not None or event.ram_usage is not None:
@@ -492,7 +564,29 @@ class RedisConsumer:
             if event.cpu_usage is not None: metrics["cpu_usage"] = event.cpu_usage
             if event.ram_usage is not None: metrics["ram_usage"] = event.ram_usage
             
-            anomalies = await anomaly_engine.analyze(event.agent_id, metrics)
+            anomaly_context = {"source": "redis_consumer"}
+            if agent is not None:
+                stored = getattr(agent, "capabilities", None)
+                if isinstance(stored, dict):
+                    role = stored.get("role") or stored.get("workstation_role")
+                    if role:
+                        anomaly_context["role"] = str(role)[:64]
+                agent_type = str(getattr(agent, "agent_type", "") or "").strip().lower()
+                if agent_type and agent_type not in ("unified", "agent"):
+                    anomaly_context.setdefault("role", agent_type)
+            event_ts = event.timestamp
+            if isinstance(event_ts, datetime):
+                if event_ts.tzinfo is None:
+                    event_ts = event_ts.replace(tzinfo=timezone.utc)
+                ts_epoch = event_ts.timestamp()
+            else:
+                ts_epoch = None
+            try:
+                anomalies = await anomaly_engine.analyze(
+                    event.agent_id, metrics, timestamp=ts_epoch, context=anomaly_context,
+                )
+            except TypeError:
+                anomalies = await anomaly_engine.analyze(event.agent_id, metrics)
             for anomaly in anomalies:
                 # Percorso Redis: nessuna attribuzione per-processo qui, quindi
                 # il picco resta un'osservazione LOW non corroborata.
@@ -507,11 +601,32 @@ class RedisConsumer:
                     "corroborated": False,
                     "context": "host-wide",
                     "quality": event.quality,
+                    "baseline": anomaly.get("baseline"),
+                    "contributors": anomaly.get("contributors") or [],
+                    "inferences": anomaly.get("inferences") or [],
+                    "unknowns": anomaly.get("unknowns") or [],
+                    "sampling_status": anomaly.get("sampling_status"),
+                    "persistence": anomaly.get("persistence"),
+                    "absolute_threshold": anomaly.get("absolute_threshold"),
+                    "meets_absolute_threshold": anomaly.get("meets_absolute_threshold"),
                 }
+                anomaly_severity, profile_adjustment = adjust_severity(
+                    SEV_LOW, profile, context_sensitive=True,
+                )
+                if is_dev(profile):
+                    evidence_anomaly["detection_profile"] = DEV_PROFILE
+                    evidence_anomaly["profile_adjustment"] = profile_adjustment
                 try:
                     from app.services.alert_explanation import build_anomaly_explanation
                     evidence_anomaly["explanation"] = build_anomaly_explanation(
-                        anomaly, severity=SEV_LOW, confidence="low",
+                        anomaly, severity=anomaly_severity, confidence="low",
+                        corroborated=False, process="System",
+                        quality=event.quality,
+                        profile_adjustment=profile_adjustment if is_dev(profile) else None,
+                    )
+                except TypeError:
+                    evidence_anomaly["explanation"] = build_anomaly_explanation(
+                        anomaly, severity=anomaly_severity, confidence="low",
                         corroborated=False, process="System",
                         quality=event.quality,
                     )
@@ -519,7 +634,7 @@ class RedisConsumer:
                     pass
                 alert = Alert(
                     agent_id=agent_id_uuid,
-                    severity=SEV_LOW,
+                    severity=anomaly_severity,
                     process_name="System",
                     event_type="statistical_anomaly",
                     description=(

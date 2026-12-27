@@ -110,6 +110,8 @@ def normalize_capabilities(
             normalized = sensor_mode.strip().lower()
             if normalized in SENSOR_MODES:
                 caps["sensor_mode"] = normalized
+        from app.services.detection_profile import normalize_capability_profile
+        caps = normalize_capability_profile(caps)
     else:
         caps = list(value)
     try:
