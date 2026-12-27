@@ -10,6 +10,12 @@ Only bounded metadata is sent: source IP/port, username, result and a synthetic
 session id.  Passwords and session contents never leave the RDP container.
 The tailer starts at the current end of each file, handles rotation/truncation,
 and retries a failed POST a small number of times without blocking forever.
+
+Authentication/session events carry bounded provenance lines (context, observed
+service event) using the existing ``commands`` field.  Bare TCP connection
+events keep an empty command list so they are not mistaken for post-auth
+commands by alert rules.  The xrdp container is a real service container, not
+a VM high-interaction profile, and the lines say so explicitly.
 """
 from __future__ import annotations
 
@@ -24,12 +30,18 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 DEFAULT_LOG_PATHS = "/var/log/auth.log,/var/log/xrdp.log,/var/log/xrdp-sesman.log"
 INGEST_URL = os.getenv("KRAKEN_RDP_INGEST_URL", "http://aegis-kraken:8000").rstrip("/")
 INTERNAL_KEY = os.getenv("INTERNAL_API_KEY", "")
 SENSOR_PORT = int(os.getenv("KRAKEN_RDP_SENSOR_PORT", "3389"))
+RDP_PROFILE = (
+    os.getenv("KRAKEN_RDP_PROFILE")
+    or os.getenv("SENSOR_PROFILE")
+    or "unset"
+).strip()[:64] or "unset"
 ENABLED = os.getenv("KRAKEN_RDP_INGEST_ENABLED", "true").strip().lower() not in {
     "0", "false", "no", "off",
 }
@@ -73,6 +85,35 @@ def _valid_ip(value: str) -> bool:
         return True
     except ValueError:
         return False
+
+
+def _q(value: object, limit: int = 160) -> str:
+    text = "" if value is None else str(value)
+    text = "".join(ch if 32 <= ord(ch) < 127 else "?" for ch in text)
+    text = text.replace('"', '\\"')
+    if len(text) > limit:
+        text = text[: max(0, limit - 3)] + "..."
+    return f'"{text}"'
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _raw_context(record: dict, session_id: str, sensor_port: int) -> str:
+    ip = str(record.get("attacker_ip") or "")
+    port = int(record.get("attacker_port") or 1)
+    source = record.get("source") or "unknown"
+    line = (
+        'context[observed] protocol="rdp" '
+        f"profile={_q(RDP_PROFILE, 64)} "
+        'mode="real-xrdp-container" interaction="container-service" '
+        'high_interaction="false" vm_isolation="false" '
+        f"peer={_q(f'{ip}:{port}', 80)} sensor_port={int(sensor_port)} "
+        f"session_id={_q(session_id, 64)} source={_q(source, 64)} "
+        f"captured_at={_q(_utc_now(), 40)}"
+    )
+    return line[:512]
 
 
 def parse_log_line(line: str, source: str = "") -> dict | None:
@@ -173,28 +214,54 @@ def build_event(record: dict, sensor_port: int = SENSOR_PORT) -> dict | None:
     if port < 1 or port > 65535:
         port = 1
     raw_kind = str(record.get("raw_kind") or "")
+    source = str(record.get("source") or "unknown")[:64]
     # Solo le righe di autenticazione sono un comando. Una connessione TCP
     # (healthcheck compreso) non e' un comando post-auth: emetterla come tale
     # produceva un alert "Deception Commands After Authentication" per ogni probe.
+    # Auth/session events keep provenance in commands; bare TCP connections
+    # stay command-less so alert rules are not changed.
     commands: list[str] = []
-    if raw_kind == "authentication":
-        commands = [f"RDP authentication {result}"]
-    elif raw_kind == "session":
-        commands = [f"RDP session {result}"]
-    # La porta sorgente e' effimera: tenerla nel session_id rende ogni probe una
-    # sessione nuova (niente dedupe). Per le connessioni la sessione e' per IP;
-    # per le autenticazioni la tupla completa distingue i tentativi veri.
-    session_port = "" if raw_kind == "connection" else str(port)
-    session_basis = "|".join(
-        [ip, session_port, str(username or ""), result, str(record.get("source") or "")]
-    )
-    digest = hashlib.sha1(session_basis.encode("utf-8")).hexdigest()[:32]
+    if raw_kind in ("authentication", "session"):
+        session_port = str(port)
+        session_basis = "|".join(
+            [ip, session_port, str(username or ""), result, source]
+        )
+        digest = hashlib.sha1(session_basis.encode("utf-8")).hexdigest()[:32]
+        session_id = f"rdp-{digest}"
+        context = _raw_context(record, session_id, sensor_port)
+        peer = f"{ip}:{port}"
+        if raw_kind == "authentication":
+            legacy = f"RDP authentication {result}"
+            event_line = (
+                f"event[observed] {legacy} service={_q(source, 64)} "
+                f"username={_q(username or '', 128)} peer={_q(peer, 80)} "
+                f"result={_q(result, 32)}"
+            )
+        else:
+            legacy = f"RDP session {result}"
+            event_line = (
+                f"event[observed] {legacy} service={_q(source, 64)} "
+                f"username={_q(username or '', 128)} peer={_q(peer, 80)} "
+                f"result={_q(result, 32)}"
+            )
+        commands = [
+            context[:512],
+            event_line[:512],
+            "missing[evidence] reason=\"per_command_timestamp\" detail=\"log line time is not structured into the event schema\"",
+        ]
+    else:
+        session_port = ""
+        session_basis = "|".join(
+            [ip, session_port, str(username or ""), result, source]
+        )
+        digest = hashlib.sha1(session_basis.encode("utf-8")).hexdigest()[:32]
+        session_id = f"rdp-{digest}"
     return {
         "sensor_type": "rdp",
         "attacker_ip": ip,
         "attacker_port": port,
         "sensor_port": sensor_port,
-        "session_id": f"rdp-{digest}",
+        "session_id": session_id,
         "username": str(username)[:128] if username else None,
         # Only authentication/session records with a username carry a proven
         # outcome; a bare TCP connection must not look like a failed login.
@@ -245,6 +312,10 @@ def _handle_line(line: str, source: str) -> None:
         return
     payload = build_event(record)
     if not payload:
+        print(
+            "RDP log shipper: skipped record without attributable source IP",
+            file=sys.stderr,
+        )
         return
     # Auth logs can contain the same failure more than once (PAM and xrdp).
     # Keep the dedupe window bounded so a long-running container cannot grow

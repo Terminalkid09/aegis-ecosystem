@@ -201,16 +201,21 @@ async def test_real_http_listener_reports_listener_up():
     sensor = http_sensor.HTTPSensor(host="127.0.0.1", port=0)
     sensor.port = 0  # port=0 is falsy in __init__; bind an ephemeral port
     task = asyncio.create_task(sensor.start())
+    was_up = False
     try:
         for _ in range(50):
             entry = {e["sensor"]: e for e in telemetry.snapshot()}.get("http")
             if entry and entry["listener_up"]:
+                was_up = True
                 break
             await asyncio.sleep(0.02)
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
-    assert {e["sensor"]: e for e in telemetry.snapshot()}["http"]["listener_up"] is True
+    assert was_up is True
+    stopped = {e["sensor"]: e for e in telemetry.snapshot()}["http"]
+    assert stopped["listener_up"] is False
+    assert stopped["listener_reason"] == "stopped"
 
 
 @pytest.mark.asyncio
@@ -311,7 +316,10 @@ async def test_real_telnet_sensor_flow_records_connection_and_ingest(monkeypatch
     assert payloads and payloads[0]["sensor_type"] == "telnet"
     assert payloads[0]["username"] == "root"
     assert payloads[0]["attacker_ip"] == "127.0.0.1"
-    assert "id" in payloads[0]["commands"]
+    assert any('command="id"' in cmd for cmd in payloads[0]["commands"])
+    assert payloads[0]["commands"][0].startswith("context[observed]")
+    assert any("input[observed]" in cmd for cmd in payloads[0]["commands"])
+    assert any("output[simulated]" in cmd for cmd in payloads[0]["commands"])
 
 
 @pytest.mark.asyncio

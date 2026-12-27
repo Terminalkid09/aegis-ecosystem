@@ -2,8 +2,8 @@
 
 Sensors run inside the honeypot container. The runner periodically sends a
 snapshot of this state to the Kraken API (POST /api/v1/sensors/telemetry) so
-listener state, ingest success/drops and ingest latency are visible to the
-API and the console instead of only living in container logs.
+listener state, ingest success/drops, queue drops and ingest latency are
+visible to the API and the console instead of only living in container logs.
 
 Kept dependency-free (stdlib only) because sensors import it from many
 modules and in FTP/SMB worker threads.
@@ -74,11 +74,32 @@ def listener_failed(sensor: str, reason: str) -> None:
         entry["listener_reason"] = str(reason or "listener stopped")[:_MAX_ERROR]
 
 
+def listener_stopped(sensor: str, reason: str = "stopped") -> None:
+    """Clean stop: the listener is no longer up and says why."""
+    with _lock:
+        entry = _entry(sensor)
+        entry["listener_up"] = False
+        entry["listener_reason"] = str(reason or "stopped")[:_MAX_ERROR]
+
+
 def record_connection(sensor: str) -> None:
     with _lock:
         entry = _entry(sensor)
         entry["connections"] += 1
         entry["last_event_at"] = time.time()
+
+
+def record_drop(sensor: str, error: str = "drop") -> None:
+    """Record an event lost before ingest (queue full, loop closed, ...).
+
+    Queue drops never reached the ingest API, so ``last_ingest_at`` is left
+    unchanged; ``events_dropped`` and ``last_error`` make the loss visible.
+    """
+    with _lock:
+        entry = _entry(sensor)
+        entry["events_dropped"] += 1
+        entry["last_ingest_ok"] = False
+        entry["last_error"] = str(error or "drop")[:_MAX_ERROR]
 
 
 def record_ingest(
