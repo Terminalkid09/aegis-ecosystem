@@ -368,7 +368,12 @@ async def test_anomaly_batch_skips_invalid_values_without_persisting_them():
     assert len(results[2]) == 1
     assert results[2][0]["value"] == 99.0
     added = [m for m in rc.zsets[key] if m not in baseline]
-    assert len(added) == 1 and added[0].startswith("99.0:")
+    # The outlier is not learned back into the normal baseline.
+    assert added == []
+    results = await engine.analyze_batch("agent-1", [{"cpu_usage": 81.0}])
+    assert results == [[]]
+    added = [m for m in rc.zsets[key] if m not in baseline]
+    assert len(added) == 1 and added[0].startswith("81.0:")
 
 
 class _FakeResult:

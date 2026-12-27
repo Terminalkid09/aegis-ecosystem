@@ -201,10 +201,19 @@ class UEBAEngine:
         hist_key = f"ueba:login:hour:{user_part}"
         hour = ts.hour
         counts = await rc.hgetall(hist_key)
-        prior_total = sum(int(v or 0) for v in counts.values())
-        prior_hour = int(counts.get(str(hour), 0) or 0)
-        await rc.hincrby(hist_key, str(hour), 1)
-        if prior_total < self.min_samples or prior_hour > 0:
+        try:
+            prior_total = sum(int(v or 0) for v in counts.values())
+            prior_hour = int(counts.get(str(hour), 0) or 0)
+        except (TypeError, ValueError):
+            # Corrupt histogram: start a fresh one rather than inventing normality.
+            await rc.delete(hist_key)
+            counts, prior_total, prior_hour = {}, 0, 0
+        is_unseen_hour = prior_total >= self.min_samples and prior_hour == 0
+        # Learn only warm-up samples and already-seen hours. An anomalous new
+        # hour is not written back as normal baseline; cooldown bounds repeats.
+        if not is_unseen_hour:
+            await rc.hincrby(hist_key, str(hour), 1)
+        if not is_unseen_hour:
             return None
         if not await self._cooldown_ok(rc, f"ueba:cool:login:{user_part}:{hour}"):
             return None
@@ -274,25 +283,30 @@ class UEBAEngine:
                         await rc.delete(hist_key, events_key)
                     else:
                         gap = minute - prev_minute - 1
+                        flagged = _parse_count(await rc.hget(state_key, "flagged")) == 1
                         if gap > _RATE_MAX_GAP_MINUTES:
                             # Long silence is missing data, not a zero-traffic run:
                             # reset the baseline and require a fresh warm-up.
                             await rc.delete(hist_key, events_key)
+                        elif flagged:
+                            # The closed bucket was an anomaly: do not learn it
+                            # as normal baseline. Keep previous history intact.
+                            pass
                         else:
                             for _ in range(max(0, gap)):
                                 await rc.lpush(hist_key, 0)
                             await rc.lpush(hist_key, old_count)
                             await rc.ltrim(hist_key, 0, _RATE_WINDOW - 1)
                             await rc.expire(hist_key, 3600)
-                    await rc.hset(state_key, mapping={"minute": str(minute), "count": "0"})
+                    await rc.hset(state_key, mapping={"minute": str(minute), "count": "0", "flagged": "0"})
             else:
                 await rc.delete(hist_key, events_key)
-                await rc.hset(state_key, mapping={"minute": str(minute), "count": "0"})
+                await rc.hset(state_key, mapping={"minute": str(minute), "count": "0", "flagged": "0"})
         else:
             # No active bucket: first event, or the state key expired after an
             # idle period. Old buckets are not a valid baseline anymore.
             await rc.delete(hist_key, events_key)
-            await rc.hset(state_key, mapping={"minute": str(minute), "count": "0"})
+            await rc.hset(state_key, mapping={"minute": str(minute), "count": "0", "flagged": "0"})
         try:
             current = _parse_count(await rc.hincrby(state_key, "count", 1))
             if current is None:
@@ -305,7 +319,7 @@ class UEBAEngine:
                 proto, host, type(exc).__name__,
             )
             await rc.delete(state_key, hist_key, events_key)
-            await rc.hset(state_key, mapping={"minute": str(minute), "count": "1"})
+            await rc.hset(state_key, mapping={"minute": str(minute), "count": "1", "flagged": "0"})
             await rc.expire(state_key, 3600)
             current = 1
         source_ref = str(getattr(event, "event_id", None) or f"{host}:{ts.isoformat()}")
@@ -329,6 +343,10 @@ class UEBAEngine:
             source_events = [str(v) for v in raw_events if str(v)] or [source_ref]
         except Exception:
             source_events = [source_ref]
+        try:
+            await rc.hset(state_key, mapping={"flagged": "1"})
+        except Exception:
+            pass
         return {
             "kind": f"{proto}_rate",
             "severity": SEV_HIGH,
@@ -351,7 +369,7 @@ class UEBAEngine:
             "quality": "ok",
         }
 
-    async def analyze_event(self, event: Any) -> list[dict]:
+    async def analyze_event(self, event: Any, detection_profile: str = "standard") -> list[dict]:
         """Evaluate one event and return explainable UEBA alerts (never blocks)."""
         ts = _utc(getattr(event, "timestamp", None))
         if ts is None:
@@ -393,7 +411,29 @@ class UEBAEngine:
                     alerts.append(rate_alert)
         except Exception as exc:
             logger.warning("UEBA evaluation skipped: %s", type(exc).__name__)
-            return alerts
+        try:
+            from app.services.detection_profile import (
+                CONTEXT_UEBA_KINDS,
+                adjust_severity,
+                is_dev,
+            )
+            for item in alerts:
+                kind = item.get("kind")
+                if is_dev(detection_profile):
+                    severity, adjustment = adjust_severity(
+                        item.get("severity"), detection_profile,
+                        context_sensitive=kind in CONTEXT_UEBA_KINDS,
+                    )
+                    item["severity"] = severity
+                    item.update(adjustment)
+                    item["detection_profile"] = detection_profile
+                    if adjustment.get("profile_applied"):
+                        item["description"] = (
+                            f"{item.get('description', '')} "
+                            "[dev profile: context-sensitive signal downgraded]"
+                        ).strip()
+        except Exception:
+            pass
         return alerts
 
 

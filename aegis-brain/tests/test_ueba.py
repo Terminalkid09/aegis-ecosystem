@@ -341,3 +341,83 @@ async def test_malformed_event_does_not_raise():
     assert await engine.analyze_event(SimpleNamespace(timestamp=None)) == []
     assert await engine.analyze_event(SimpleNamespace(timestamp="not-a-date", event_type="PROCESS_CREATED")) == []
     assert await engine.analyze_event(SimpleNamespace(timestamp=datetime.now(timezone.utc), event_type="PROCESS_CREATED", process_name=None)) == []
+
+
+async def test_anomalous_login_hour_is_not_learned_as_normal():
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=2, cold_start_events=0, cooldown_s=60)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    for i in range(2):
+        await engine.analyze_event(SimpleNamespace(
+            timestamp=base + timedelta(minutes=i), event_type="AUTH_LOGON",
+            hostname="pc-01", user="bob", session_id="s1", process_name=None,
+            event_id=f"warm-{i}",
+        ))
+    hist_key = next(k for k in rc.hashes if k.startswith("ueba:login:hour:"))
+    before = dict(rc.hashes[hist_key])
+    alerts = await engine.analyze_event(SimpleNamespace(
+        timestamp=base.replace(hour=3), event_type="AUTH_LOGON",
+        hostname="pc-02", user="bob", session_id="s2", process_name=None,
+        event_id="odd-1",
+    ))
+    assert alerts and alerts[0]["kind"] == "unusual_login_hour"
+    assert str(3) not in rc.hashes[hist_key] or rc.hashes[hist_key][str(3)] == before.get(str(3), 0)
+    # A repeat in cooldown does not alert and still must not be learned.
+    repeat = await engine.analyze_event(SimpleNamespace(
+        timestamp=base.replace(hour=3, minute=1), event_type="AUTH_LOGON",
+        hostname="pc-02", user="bob", session_id="s3", process_name=None,
+        event_id="odd-2",
+    ))
+    assert repeat == []
+    assert rc.hashes[hist_key] == before
+
+
+async def test_flagged_rate_bucket_not_learned_on_close():
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=3, threshold=3.5, cooldown_s=600)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    for m in range(3):
+        await engine.analyze_event(_flow(base + timedelta(minutes=m), dns="example.com"))
+    alerts = []
+    for s in range(8):
+        alerts += await engine.analyze_event(
+            _flow(base + timedelta(minutes=3, seconds=s), dns="example.com")
+        )
+    assert [a["kind"] for a in alerts] == ["dns_rate"]
+    state_key = next(k for k in rc.hashes if k.startswith("ueba:rate:dns:") and k.endswith(":cur"))
+    hist_key = next(k for k in rc.lists if k.startswith("ueba:rate:dns:") and k.endswith(":hist"))
+    assert rc.hashes[state_key]["flagged"] == "1"
+    before_history = list(rc.lists[hist_key])
+    # Rollover to minute 4: closed anomalous bucket is not pushed to baseline.
+    next_alerts = await engine.analyze_event(
+        _flow(base + timedelta(minutes=4), dns="example.com")
+    )
+    assert next_alerts == []
+    assert rc.lists[hist_key] == before_history
+    assert rc.hashes[state_key]["flagged"] == "0"
+
+
+async def test_ueba_dev_profile_downgrades_contextual_signal_but_keeps_alert():
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    standard = UEBAEngine(client=FakeRedis(), min_samples=2, cold_start_events=1, cooldown_s=60)
+    for i in range(2):
+        await standard.analyze_event(_proc(base + timedelta(minutes=i), process="cmd.exe"))
+    std_alerts = await standard.analyze_event(_proc(base + timedelta(minutes=3), process="new.exe"))
+    assert std_alerts and std_alerts[0]["severity"] == "MEDIUM"
+
+    dev = UEBAEngine(client=FakeRedis(), min_samples=2, cold_start_events=1, cooldown_s=60)
+    for i in range(2):
+        await dev.analyze_event(
+            _proc(base + timedelta(minutes=i), process="cmd.exe"), detection_profile="dev",
+        )
+    dev_alerts = await dev.analyze_event(
+        _proc(base + timedelta(minutes=3), process="new.exe"), detection_profile="dev",
+    )
+    assert len(dev_alerts) == 1
+    alert = dev_alerts[0]
+    assert alert["kind"] == "new_process"
+    assert alert["severity"] == "LOW"
+    assert alert["detection_profile"] == "dev"
+    assert alert["profile_applied"] is True
+    assert alert["original_severity"] == "MEDIUM"
+    assert "dev profile" in alert["description"]
