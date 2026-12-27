@@ -240,6 +240,19 @@ capabilities`.
 La richiesta #7 e' **coperta** sul lato Brain (path reale `/telemetry/agents`
 con campi last-event e capabilities normalizzate).
 
+**Compatibilita', rollout e rollback (proposta, 2026-12-27):** audit su base
+`2a98e9c` con fix `bff7953`. Agenti legacy restano accettati senza campi nuovi;
+capabilities legacy preservate senza default `sensor_mode`; nessuna migrazione
+DB; Redis e' opzionale con timeout 2 s e fallback DB
+(`max(Telemetry.timestamp)`, `last_event_type=None`); duplicati/eventi vecchi
+non regrediscono il last-event. Rollout consigliato: Brain prima, agenti
+invariati, verifica `/api/v1/telemetry/agents` con `null` = sconosciuto (non
+healthy, non liveness). Rollback: revert `bff7953`, nessuno schema da
+ripristinare; chiavi Redis `aegis:agent_last_event:*` effimere e ignorate dalla
+versione precedente (pulizia operatore opzionale). Dettaglio in
+`docs/benchmarks/5.0/brain-detection-sentinelx-siem.md` sez. 17. I campi 25/50
+restano una proposta non approvata e non sono implementati.
+
 ### 3.8 SentinelX e OSINT
 
 SentinelX:

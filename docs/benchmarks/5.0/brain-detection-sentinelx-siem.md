@@ -1221,3 +1221,49 @@ Ambiente: Windows 11 (MSI), Python 3.15.2, pytest 9.2.0; Docker disposable `brai
 ### 16.5 Limiti e handoff
 
 Nessuna dichiarazione GA; restano aperti corpus operativo etichettato/autorizzato, provider OSINT/Telegram reali, remediation su host autorizzato, visualizzazione Frontend dei nuovi campi (handoff descritto in `docs/benchmarks/5.0/brain-ember-integration-response.md`, nessuna modifica UI) e soak multi-giorno. I raw lab-v1 sono sintetici e non fondano claim di produzione.
+
+## 17. Audit compatibilita' agenti, rollout e rollback (2026-12-27)
+
+Base verificata: `2a98e9cc1bd966558e43f276f9962b9c6ac121a7`; commit di questo audit: `bff7953` (fix/regressioni last-event e bound) e `b9a1baa` (fixture S014/S012). Nessun commit precedente riscritto o annullato; nessuna modifica a frontend, sensori/agent, Kraken, Packaging, `dev` o `main`.
+
+### 17.1 Esito audit compatibilita'
+
+| Area | Verifica | Esito |
+|---|---|---|
+| Heartbeat/report legacy | Payload minimi senza `capabilities` o campi nuovi accettati; capabilities gia' salvate non cancellate; mappa legacy (incluse chiavi Go) preservata chiave/chiave, senza `sensor_mode` di default; rimosso solo `sensor_mode` invalido | **PASS** (unit + integrazione DB/Redis disposable) |
+| Campi nuovi additivi | `last_event_at`/`last_event_type` nullable e ignorabili da client vecchi; nessun campo obbligatorio nuovo, nessuna migrazione o backfill DB | **PASS** |
+| Redis/DB fallback | Chiave Redis `aegis:agent_last_event:<agent_id>` (hash `at`/`type`), Lua non regressivo; read/write con timeout 2 s; errore Redis non fallisce report/ingest/lista; fallback DB `max(Telemetry.timestamp)` con `last_event_type=None`; agente senza eventi `None`/`None` | **PASS** (integrazione con Redis write failure e DB) |
+| Duplicati/out-of-order | Evento duplicato per `event_id` non aggiorna last-event; timestamp piu' vecchio non regredisce; a parita' di timestamp nel batch vince l'ultimo campione, allineato al Lua `>=` e all'ingest singolo | **PASS** |
+| Limite payload | `capabilities` >8192 B diventa `{"truncated": true, "note": "oversize>8192B"}` su heartbeat, report e batch; report/batch passano prima da `sanitize_event` (stringhe redatte/troncate a 4096) e il test usa piu' campi per superare il limite | **PASS** |
+| C5 `sensor_mode` | Set chiuso `ebpf`, `fallback`, `etw`, `none`, normalizzato minuscolo; accettato anche top-level heartbeat; invalido rimosso senza alterare il resto della mappa | **PASS** |
+
+Non sono emersi cambi silenziosi di requisiti o semantiche pubbliche rispetto a `2a98e9c`. Il fix del batch (`>=`) elimina una divergenza interna rispetto all'ingest singolo; non cambia lo schema pubblico.
+
+### 17.2 Piano rollout (proposta, non eseguito)
+
+1. Rilasciare Brain con `bff7953`; nessuna migrazione DB, nessun backfill, nessun prerequisito Redis (chiave creata al primo evento).
+2. Lasciare gli agenti esistenti invariati: heartbeat/report legacy restano accettati; verificare dopo il deploy `/api/v1/telemetry/agents` con campi nuovi `null` per agenti senza eventi o Redis, e popolati dopo un evento accettato.
+3. Trattare `last_event_at`/`last_event_type` come informativi: `null` = sconosciuto, non "healthy"; lo stato operativo resta `last_seen`/`status`. UI/Ember leggono i campi additivi senza dipendere da 25/50.
+4. Proporre l'aggiornamento contrattuale condiviso (sotto); applicarlo solo dopo sign-off dell'owner del contratto. C5/25/50 non fanno parte di questo rollout: i campi 25/50 restano non approvati e non implementati.
+
+### 17.3 Piano rollback (proposta, non eseguito)
+
+- Revertire `bff7953`: i campi additivi spariscono e tornano le semantiche precedenti; non esiste schema DB da ripristinare e gli agenti vecchi/UI non sono impattati.
+- Le chiavi Redis `aegis:agent_last_event:*` sono effimere: possono restare (la versione precedente non le legge) oppure essere rimosse dall'operatore con `SCAN` sul prefisso e `UNLINK`/`DEL`; nessuna azione automatica eseguita.
+- Revertire `b9a1baa` ha impatto solo su fixture/test S014/S012; nessun effetto runtime.
+
+### 17.4 Proposta contrattuale condivisa (non applicata)
+
+`docs/API_CONTRACTS_5.0.md` e `docs/PLAN_5.0/CONTRACTS.md` non sono modificati (documenti condivisi, owner separati). Proposta additiva per `GET /api/v1/telemetry/agents`: `AgentResponse` include `last_event_at` (ISO-8601 UTC o `null`) e `last_event_type` (stringa o `null`); `null` significa non osservato/sconosciuto. Heartbeat accetta `capabilities.sensor_mode` opzionale nel set C5; payload capabilities oltre 8192 B restituisce il marker di troncamento senza errore. Nessun campo nuovo obbligatorio, nessuna modifica a event schema v2/C2. Da approvare con sign-off WS-A/WS-U/contratto prima di aggiornare i documenti condivisi.
+
+### 17.5 Fixture anti-FP e misure
+
+Fixture riproducibile `aegis-brain/tests/fixtures/s014_network_client_cases.json` (5 casi: client di rete in path standard benigni in validation/training lab-v1, piu' casi sintetici marcati `lab_only=true`, `production_claim=false`). Motivazione S014/S012: nelle righe lab-v1 i client standard `curl`/`wget` senza argomenti abusivi generavano falsi positivi; la fixture fissa i casi e il test verifica `S014`/`S012` senza modificare altre regole. Misura lab-only pre/post sui raw `docs/benchmarks/5.0/raw/detection-quality-lab-{training,validation,regression}-2026-12-27.json`: ogni split TP=120, FP=0, FN=0, TN=120 (pre-fix 6 FP totali sui raw lab-v1). Il corpus e' sintetico/lab-only e **non autorizza** claim di precision/recall di produzione; il corpus operativo etichettato resta assente.
+
+### 17.6 Evidenze test (Docker disposable)
+
+- Python 3.15.3 (`aegis-w3-aegis-brain:latest`) con Postgres 16/Redis 7 disposable (`brain-audit-pg-20261227`, `brain-audit-redis-20261227`): `tests/integration/test_agent_last_event.py` **9 passed**; suite mirata 7 file (`test_agent_activity`, `test_false_positive_gates`, `test_hardening`, `test_honeytoken_registry`, `test_event_pipeline`, `test_agent_last_event`, `test_telemetry`) **118 passed**; suite completa **1315 passed, 4 skipped** (solo YARA su 3.15; raw `raw/brain-full-suite-2026-12-27-audit.txt`).
+- dnsmasq reale nel container Brain (`/usr/sbin/dnsmasq`): `tests/test_policy_dnsmasq.py` **2 passed**; `tests/test_policy_api.py` + `tests/test_policy_validation.py` **17 passed**; nessuno skip dnsmasq.
+- YARA in `python:3.12-slim` disposable con `requirements.txt` e `yara-python 4.5.4`: `tests/test_fim_yara.py` + `tests/test_yara_feed.py` **17 passed**; su Python 3.15 la wheel YARA non esiste e il motore resta fail-soft con skip dichiarato.
+- `ruff check` sui file Python modificati -> exit 0; `git diff --check` -> exit 0.
+- OSINT/Telegram: nessuna modifica in questo audit; copertura offline esistente (timeout/429/redazione/fallback/400 plain-text) gia' verde nella suite completa. Credenziali/quota reali restano assenti; nessuna chiamata esterna o remediation su host.
