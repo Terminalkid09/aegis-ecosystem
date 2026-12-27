@@ -1,0 +1,46 @@
+{
+  "config": {
+    "database_name": "aegis_bench_test",
+    "events": 300,
+    "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+    "python": "3.15.3",
+    "redis_db": "0",
+    "warmup_events": 30
+  },
+  "fixture_note": "disposable PostgreSQL/Redis integrated telemetry path; synthetic deterministic workload, not production capacity/FP measurement",
+  "label": "integrated-baseline-2026-12-27",
+  "measured": {
+    "alert_rows": 1,
+    "cpu_per_event_ms": 4.4197,
+    "cpu_s": 1.3259,
+    "events": 300,
+    "label": "integrated-baseline-2026-12-27",
+    "latency": {
+      "mean_us": 8030.77,
+      "p50_us": 6706.01,
+      "p95_us": 9513.8
+    },
+    "redis_keys": 4,
+    "telemetry_rows": 300,
+    "wall_s": 2.4123
+  },
+  "memory": {
+    "maxrss_mib": 105.12,
+    "rss_after_mib": 105.12
+  },
+  "warmup": {
+    "alert_rows": 0,
+    "cpu_per_event_ms": 4.6775,
+    "cpu_s": 0.1403,
+    "events": 30,
+    "label": "warmup",
+    "latency": {
+      "mean_us": 9845.89,
+      "p50_us": 7113.18,
+      "p95_us": 12290.0
+    },
+    "redis_keys": 3,
+    "telemetry_rows": 30,
+    "wall_s": 0.2957
+  }
+}
