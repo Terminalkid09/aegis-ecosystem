@@ -1267,3 +1267,57 @@ Fixture riproducibile `aegis-brain/tests/fixtures/s014_network_client_cases.json
 - YARA in `python:3.12-slim` disposable con `requirements.txt` e `yara-python 4.5.4`: `tests/test_fim_yara.py` + `tests/test_yara_feed.py` **17 passed**; su Python 3.15 la wheel YARA non esiste e il motore resta fail-soft con skip dichiarato.
 - `ruff check` sui file Python modificati -> exit 0; `git diff --check` -> exit 0.
 - OSINT/Telegram: nessuna modifica in questo audit; copertura offline esistente (timeout/429/redazione/fallback/400 plain-text) gia' verde nella suite completa. Credenziali/quota reali restano assenti; nessuna chiamata esterna o remediation su host.
+
+## 18. Dev detection profile, robust anomaly baseline and UEBA learning fixes (2026-12-27)
+
+Ambito: solo `aegis-brain/app/services/**`, `aegis-brain/app/rules/heuristic_engine.py`, test/fixture Brain e documenti Brain. Nessuna modifica a frontend, agent/sensori, Network, Kraken, API/event schema, migrazioni o `docs/PLAN_5.0/CONTRACTS.md`/`docs/API_CONTRACTS_5.0.md`. Commit codice: `cd4609b` (anomaly/UEBA baseline) e `bb0bc1f` (profilo dev, integrazione, fixture, harness).
+
+### 18.1 Comportamento implementato
+
+- **Profilo dev opt-in e auditabile** (`app/services/detection_profile.py`): solo marker esplicito in `Agent.capabilities` (`{"detection_profile": "dev"}`), validato come closed-set; un valore invalido viene rimosso dalla normalizzazione capabilities, non attiva il profilo e non e' una whitelist di nomi processo. La transizione `standard`/`dev` viene registrata in `AuditLog` con azione `detection_profile_changed` tramite `_audit_profile_transition` (telemetria single/report e redis consumer).
+- Il profilo conserva telemetria grezza, alert e spiegazione; abbassa di un solo livello SOLO detection context-sensitive (regole statiche `AEGIS-S002/S004/S009/S012/S014` quando tutte le regole scattate sono in questo insieme; UEBA `new_process`/`dns_rate`/`tcp_rate`; anomaly host-wide con attribuzione assente; behavioral tag/host anomaly). Le regole fattuali (payload encoded, attack tool, log deletion, canary, ecc.) non cambiano severita'. Ogni alert sotto profilo porta `detection_profile="dev"` e `profile_adjustment` (severita' originale, applicato/no, motivo); non viene mai trasformato in "nessun evento".
+- **Nessuna remediation automatica sotto profilo dev**: `HeuristicEngine.analyze(..., detection_profile=...)` azzera `auto_remediation` (custom rule continua ad allertare e imposta `auto_remediation_blocked_by_profile`); il redis consumer non esegue auto-remediation; `_finalize_created_alerts` salta i playbook per alert marcati `detection_profile=dev` e logga il blocco. Il marker `auto_remediation_blocked_by_profile` e' aggiunto agli alert custom/static.
+- **Anomaly engine robusto** (`anomaly_engine.py`): mediana/MAD con scala `1.4826*MAD`; fallback std solo se MAD=0 e std>0; baseline costante fallisce chiusa (`no_dispersion`); warm-up esplicito (`insufficient` con meno di `min_samples`), niente normalita' inventata. Chiave contestuale opzionale `anomaly:{agent}:{metric}:ctx:{sha256(host|role|source|process)[:16]}` (base key invariata se il contesto e' vuoto; telemetria single/report usa `source=telemetry_report` o `telemetry_batch`, ruolo da capabilities/agent_type non-unified, processo dominante non pseudo-processo); chiavi separate per streak e ultimo timestamp. Aging (`max_age_s=3600`), gap (`max_gap_s=900`) e out-of-order (tolleranza 1 ms per timestamp uguali con bump 1e-6) non riscrivono la baseline; dati non finiti/malformati vengono ignorati. Un outlier rilevato non viene appreso nella history. Persistenza su campioni consecutivi: un singolo picco e' sempre MEDIUM; HIGH richiede z > `1.5*threshold`, persistenza >= 2 e soglia assoluta (cpu 85, ram 90); mai CRITICAL da un singolo picco.
+- **Spiegazione anomaly**: `build_anomaly_explanation` espone facts di baseline robusta (`median`/`mad`/`scale`/`scale_source`), soglia assoluta, persistenza, sampling status, contributors, inferences (gate di severita', eventuale aggiustamento profilo) e unknowns (`independent_confirmation`); gli alert di telemetria includono baseline/contributors/inferences/unknowns.
+- **UEBA** (`ueba.py`): un'ora di login anomala non viene incrementata nell'istogramma (ne' durante il cooldown); un bucket rate chiuso con `flagged=1` non viene appreso nella history; resto del comportamento cold-start/cooldown/MAD invariato.
+- **Fixture sintetiche** (`tests/fixtures/dev_workload_cases.json`): `lab_only=true`, `production_claim=false`; casi processo benigni/sospetti (IDE/node/cmd, updater firmato, encoded PowerShell, wget temp), metrici (picco temporaneo, persistente, calo RAM, cold start) e flow DNS/loopback. Non sono campioni operativi e non autorizzano precision/recall di produzione.
+
+### 18.2 Test e verifiche (commit `bb0bc1f`)
+
+Ambiente: container Linux Brain `aegis-w3-aegis-brain:latest` (Python 3.15.3) con Postgres 16-alpine e Redis 7-alpine disposable (`brain-dev-verify-20261227-pg`, `brain-dev-verify-20261227-redis`, rete `brain-dev-verify-20261227-net`), `REQUIRE_INTEGRATION=1`, `TEST_DATABASE_URL`/`DATABASE_URL` e `REDIS_URL`/`AEGIS_TEST_REDIS_URL` verso i container disposable; stack live `127.0.0.1:13000` non modificato.
+
+| Prova | Exit code | Esito |
+|---|---:|---|
+| Suite completa `env -u AEGIS_ENROLL_TOKEN_FILE python -m pytest tests -q -p no:cacheprovider --no-cov -rs` | 0 | **1331 passed, 4 skipped** (solo 4 test YARA su Python 3.15; raw `raw/brain-dev-profile-full-suite-2026-12-27.txt`, 75.02 s) |
+| Suite mirata container: `test_dev_workload_profile.py`, `test_ueba.py`, `test_false_positive_gates.py`, `test_telemetry.py`, `integration/test_alert_explanation_compat.py`, `test_event_pipeline.py` | 0 | **85 passed** al primo giro; dopo l'aggiunta del test audit il file nuovo da solo e' **13 passed** (locale) e la suite completa sopra include 1331 passed |
+| Integrazione mirata `tests/integration/test_alert_finalization_reliability.py` | 0 | **12 passed** |
+| `python -m ruff check` sui file modificati/nuovi | 0 | All checks passed |
+| `git diff --check` | 0 | nessun errore di whitespace |
+| Harness costo `scripts/bench_detection_cost.py` baseline `556de7c` vs `bb0bc1f`, stesso Python/host, 1000 eventi anomaly, 2000 UEBA, 3000 regole statiche | 0 | raw `raw/brain-dev-profile-cost-baseline-2026-12-27.json` e `raw/brain-dev-profile-cost-current-2026-12-27.json` |
+
+Misure costo in-process (stub Redis in memoria; non includono RTT Redis/Postgres, non sono un test di capacita' di produzione):
+
+| Componente | Baseline `556de7c` | Corrente `bb0bc1f` | Nota |
+|---|---|---|---|
+| Anomaly | 0.3438 ms CPU/event, p50 324.95 us, p95 639.4 us, 10 alert/1000 | 0.7812 ms CPU/event, p50 699.25 us, p95 1432.1 us, 10 alert/1000 | +~0.437 ms CPU/event, overhead statistiche robuste/contesto/persistenza |
+| UEBA | 0.1016 ms CPU/event, p50 81.55 us, p95 200.8 us, 0 alert/2000 | 0.0547 ms CPU/event, p50 55.0 us, p95 72.4 us, 0 alert/2000 | stesso workload fake client; differenza misurata, non generalizzare |
+| Regole statiche | 0.0156 ms CPU/event, p95 24.1 us | 0.0208 ms CPU/event, p95 31.5 us | 4 funzioni su evento IDE benigno |
+| Memoria | tracemalloc peak 0.248 MiB | 0.267 MiB | +~0.019 MiB peak nel processo del harness |
+| Volume | 7000 eventi | 7000 eventi | stesso volume; alert anomaly/UEBA invariati nel fixture |
+
+Non esiste un target di capacita' definito nel piano per questo harness: i dati sono pubblicati come delta misurato, non come PASS di capacita'.
+
+### 18.3 Rollout e rollback
+
+1. **Opt-in**: impostare esplicitamente `capabilities.detection_profile="dev"` sugli agenti workstation di sviluppo autorizzati (heartbeat/telemetry esistenti; nessun campo nuovo obbligatorio). Gli altri agenti restano `standard`.
+2. **Osservabilita'**: verificare alert con `evidence.detection_profile=dev` e `profile_adjustment`, e `AuditLog` con `detection_profile_changed`; la telemetria grezza e gli alert non vengono soppressi.
+3. **Rollback**: rimuovere il marker `detection_profile` dalle capabilities dell'agente; il profilo torna `standard` al primo evento e la transizione viene auditata. Il codice puo' essere revertito ai commit `cd4609b`/`bb0bc1f` senza migrazioni; le chiavi Redis contestuali `anomaly:*:ctx:*`, `anomaly:streak:*`, `anomaly:last:*` sono effimere e la versione precedente le ignora (eventuale rimozione operatore con SCAN/DEL delle sole chiavi `anomaly:*` del nuovo prefisso).
+4. **Contratti**: nessuna modifica ad API/event schema/UI o contratti condivisi; se in futuro si vorra' esporre il profilo in UI/API, serve proposta additiva con sign-off dei proprietari dei contratti (non applicata qui).
+
+### 18.4 Limiti e cose non provate
+
+- Le fixture e il corpus lab sono sintetici (`lab_only=true`, `production_claim=false`): **non** misurano FP rate, precision o recall di produzione; il corpus operativo etichettato autorizzato resta assente (`BLOCKED` per claim commerciali).
+- Gli alert live sulla porta 13000 non sono stati ispezionati in modo autenticato (nessuna credenziale disponibile; nessuna richiesta mutativa); la riduzione di alert su traffico reale non e' misurata.
+- Il profilo dev non e' esposto in UI/API e non e' stato provato su un host di sviluppo reale con agente Windows/Linux; la verifica e' su test e container disposable.
+- Il test YARA nativo resta skipped su Python 3.15 (4 skip dichiarati); nessun claim GA Brain/Aegis.
+- Il harness costo misura solo CPU/memoria/latenza in-process con stub Redis; non prova throughput multi-worker, latenza DB/Redis, ne' budget di capacita'.
