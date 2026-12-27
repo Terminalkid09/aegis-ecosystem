@@ -285,6 +285,11 @@ dedicated network/volume/loopback ports, cleanup verified) or local gates:
 
 - `scripts/k2_real_integration.py` — PostgreSQL 16 + Redis 7 reali:
   migrazioni 0001→0009 e rollback, retention K2, blacklist/refresh/SSO;
+- `scripts/k2_compose_lifecycle.py` — smoke lifecycle Compose standalone
+  disposable (progetto/porta/directory temporanee): build API/broker dal
+  worktree, migrazioni 0009, setup admin monouso, upload C++ con report
+  strutturato, audit/storage, recreate API con persistenza e cleanup pulito;
+  non sostituisce pacchetto `.deb`/`.msi`, upgrade versionato o join suite;
 - `scripts/k2_s3_real_integration.py` — MinIO/S3 reale isolato: upload,
   analisi, delete verificato, retention e failure isolation;
 - `scripts/k3_rdp_live_probe.py` — RDP live reale: xrdp ricostruito dal
@@ -307,7 +312,8 @@ dedicated network/volume/loopback ports, cleanup verified) or local gates:
   standalone isolato: 10 check (dashboard, timeline, report, errori pannello,
   tab da tastiera, skip link, Escape/focus, telemetry, viewer 403);
 - `scripts/ci_check.sh`, `scripts/secret_scan.py`, `scripts/generate_sbom.py`
-  — gate locali, secret scan e SBOM CycloneDX;
+  — gate locali (incluso `ruff check app tests`), secret scan e SBOM CycloneDX
+  con closure transitiva, grafo dipendenze e `unresolved_metadata` esplicito;
 - `scripts/backup.sh` / `scripts/backup_status.py` / `scripts/restore.sh` —
   backup cifrato AES256 con staging e verifica checksum prima della
   pubblicazione, retry configurabili (`BACKUP_RETRY_ATTEMPTS`,
@@ -388,11 +394,14 @@ this permission.
 ## Testing
 
 ```bash
-# Unit tests: 301 passed, 2 skipped (2026-12-25)
+# Unit tests: 386 passed, 2 skipped (2026-12-27)
 pytest tests/unit -q --no-cov
 
-# Integration tests: 55 passed (2026-12-25), separate process
+# Integration tests: 55 passed (2026-12-27), separate process
 pytest tests/integration -q --no-cov
+
+# Lint gate: All checks passed (2026-12-27)
+ruff check app tests
 ```
 
 Unit and integration must run in separate processes: together they share the

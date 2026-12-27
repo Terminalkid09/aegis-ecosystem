@@ -1,8 +1,32 @@
 # Kraken 5.0 — CI, freeze e release gate (K8)
 
-Data: 2026-12-26. Branch `feat/kraken`. Questo documento elenca i gate
-eseguibili in locale e quelli ancora aperti. Kraken **non è dichiarato
-GA-ready**: restano gate obbligatori non dimostrati (vedi §4).
+Data: 2026-12-26 (aggiornamento 2026-12-27). Branch `feat/kraken`. Questo
+documento elenca i gate eseguibili in locale e quelli ancora aperti. Kraken
+**non è dichiarato GA-ready**: restano gate obbligatori non dimostrati (vedi
+§4).
+
+## Aggiornamento 2026-12-27
+
+Commit Kraken-owned di questo passaggio: `7733406` (Ruff e gate locale),
+`89d213d` (test backup indipendenti dall'orologio), `fa68dad` (SBOM
+transitivo), `bb93df2` (mount `design-tokens.json` nel compose dev),
+`9e2107c` (smoke lifecycle Compose). Nessuna modifica a frontend, packaging o
+file CI condivisi.
+
+| Gate 2026-12-27 | Comando | Esito |
+|---|---|---|
+| Ruff | `ruff check app tests` (anche in `ci_check.sh`) | pass, 8 `F401` rimossi, `All checks passed!` |
+| Unit | `pytest tests/unit -q --no-cov` | pass 386 passed, 2 skipped (429,50 s; +8 vs 378: `test_generate_sbom.py` 7, `test_compose_exposure.py` +1; due test backup resi deterministici) |
+| Integration | `pytest tests/integration -q --no-cov` | pass 55 passed (15,40 s) |
+| Compose config | `docker compose --env-file .env.example -f docker-compose.yml config -q` | pass |
+| SBOM | `python scripts/generate_sbom.py build/kraken-sbom.json` | pass, CycloneDX 1.5 83 componenti / 84 dependency entries, edge `reportlab->pillow`, `pillow 13.0.0` visibile, `unresolved_metadata` 7 nel venv parziale, `missing_versions=[]` |
+| Compose lifecycle dev | `python scripts/k2_compose_lifecycle.py` | pass: progetto `kraken-compose-19c1016d`; build 7,243 s, health 3,723 s, `alembic_version=0009`, setup admin monouso, upload C++ `complete`/`no_indicators_in_declared_checks`, audit row, storage 200, recreate API health 2,177 s con login/job/revision 0009, cleanup pulito; non è pacchetto/upgrade versionato/join |
+| Dependency audit | `python -m pip_audit -r requirements.txt --progress-spinner off` | **fail** (1 finding `pillow 13.0.0` CVE-2026-137940, `Fix Versions` vuoto; PyPI 13.0.1/13.1.0 HTTP 404; nessuna soppressione) |
+| Secret scan | `python scripts/secret_scan.py` | pass, 185 file, 0 finding |
+| CI locale completa | `SKIP_PIP_AUDIT=1 ... bash scripts/ci_check.sh` | exit 0 (pip-audit saltato esplicitamente e verificato separatamente FAIL) |
+
+La tabella seguente è lo storico del 2026-12-26; per il 2026-12-27 vale
+la sezione precedente.
 
 ## Gate locali (`services/kraken/scripts/ci_check.sh`)
 
@@ -111,6 +135,16 @@ severità moderate):
   serve un'accettazione formale del rischio firmata dal proprietario, non un
   silenziamento in CI.
 
+Riverifica 2026-12-27: `pip_audit -r requirements.txt --progress-spinner off`
+resta exit 1 con lo stesso finding `pillow 13.0.0`; `pip index versions
+pillow` LATEST 13.0.0; JSON PyPI `13.0.1` e `13.1.0` HTTP 404; OSV
+`last_affected 13.0.0`; GHSA `vulnerable_version_range <= 13.0.0`,
+`first_patched_version None`; `pip check` → nessun requisito rotto. Il nuovo
+SBOM (`fa68dad`) registra `pillow 13.0.0` nella closure transitiva
+(`reportlab -> pillow`) con 83 componenti e 84 dependency entries; la lista
+`unresolved_metadata` è valorizzata nel venv parziale locale e deve essere
+vuota in un ambiente completo. Nessuna soppressione; gate FAIL/aperto.
+
 ## Workflow CI proposto (da coordinare, non applicato)
 
 Il proprietario del file CI condiviso può aggiungere un job Kraken isolato;
@@ -156,15 +190,19 @@ semplice qui sopra.
 
 Questa sezione prepara la fase d'integrazione successiva e separa i test
 unitari/d'integrazione locali (già eseguiti) dalle prove di accettazione su
-target puliti. **Nessun test di questa sezione è stato eseguito**: richiede
-coordinamento con gli owner Packaging, CI e suite. Lo stack live
-`127.0.0.1:13000` e `aegis-w3` non vanno usati. Riferimenti:
+target puliti. **I test su pacchetti di questa sezione non sono stati
+eseguiti**: richiede coordinamento con gli owner Packaging, CI e suite. Il
+2026-12-27 è stato eseguito solo lo smoke lifecycle sul compose dev
+standalone (`k2_compose_lifecycle.py`, §Aggiornamento 2026-12-27), che non
+installa `.deb`/`.msi`, non prova un upgrade di versione né il join. Lo stack
+live `127.0.0.1:13000` e `aegis-w3` non vanno usati. Riferimenti:
 `packaging/server/{kraken,aegis-suite}/`, `scripts/tests/test_server_packaging.py`,
 `docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`, `docs/KRAKEN_FRONTEND_HANDOFF.md`.
 
 | Livello | Cosa copre | Dove gira | Stato |
 |---|---|---|---|
-| Unit/integration locali | logica Kraken, API, migrazioni SQLite, fake S3/Redis, backup status/RPO, failure-mode restore | worktree `services/kraken`, SQLite temporaneo + Redis finto | PASS (363 passed/2 skipped, 55 integration; non sostituisce install/E2E) |
+| Unit/integration locali | logica Kraken, API, migrazioni SQLite, fake S3/Redis, backup status/RPO, failure-mode restore | worktree `services/kraken`, SQLite temporaneo + Redis finto | PASS (386 passed/2 skipped, 55 integration al 2026-12-27; non sostituisce install/E2E) |
+| Smoke lifecycle Compose dev standalone | build API/broker dal worktree, migrazioni 0009, setup admin, upload C++, audit/storage, recreate API, cleanup | Docker locale, progetto `kraken-*` disposable | PASS 2026-12-27 (`9e2107c`, `bb93df2`; non sostituisce pacchetto `.deb`/`.msi`, upgrade versionato o join) |
 | Clean install/upgrade/uninstall Kraken | pacchetto `.deb`/`.msi`, primo avvio, S3, RDP, backup/restore, uninstall | host/VM disposable Linux/Windows con root/admin, systemd e Docker Engine | **BLOCKED** (target pulito assente; SK-14 aperto) |
 | Clean install suite + join Aegis-first → Kraken | Aegis prima, join Kraken, segreti SSO/ingest, upgrade, uninstall ordinato | due host/VM disposable (o host pulito) con pacchetti stesso commit | **BLOCKED** (stack suite pulito assente) |
 | E2E browser suite | SSO browser, navigazione, cockpit Aegis, failure isolation, cleanup | stack suite isolato approvato + Playwright/Edge headless | **BLOCKED** (target/owner assenti; smoke standalone Kraken non basta) |
@@ -308,9 +346,16 @@ Acceptance criteria:
 
 ## Freeze, security review e gate GA
 
+- Fix Kraken-owned 2026-12-27 (`7733406`, `89d213d`, `fa68dad`, `bb93df2`,
+  `9e2107c`): Ruff e gate locale, test backup deterministici, SBOM transitivo
+  con Pillow visibile e `unresolved_metadata`, mount `design-tokens.json` nel
+  compose dev, smoke lifecycle Compose disposable (evidenza §Aggiornamento
+  2026-12-27). Pillow resta FAIL/aperto; clean install/join/E2E/VM restano
+  aperti o bloccati; Kraken non è GA-ready.
 - Revisione di sicurezza: aggiornata in `docs/SECURITY_REVIEW_KRAKEN_5.0.md`
-  §10 con delta 2026-12-25 (K1–K8) e aggiornamento 2026-12-26 (SK-23
-  plugin, SK-24 native lab, SK-25 preflight VM, backup S3). È revisione
+  §10 con delta 2026-12-25 (K1–K8) e aggiornamenti 2026-12-26 (SK-23
+  plugin, SK-24 native lab, SK-25 preflight VM, backup S3) e 2026-12-27
+  (Ruff, SBOM transitivo, Compose standalone, Pillow). È revisione
   interna sul tree di lavoro, non certificazione indipendente: la security
   review indipendente sul tree congelato resta da fare.
 - Nessun merge, tag o deploy eseguito; il push è consentito solo per il branch `feat/kraken` dopo i controlli finali (esito nel report di consegna).

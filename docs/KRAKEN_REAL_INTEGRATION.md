@@ -365,6 +365,44 @@ ubuntu:24.04`, rete per costruire le immagini effimere RDP/client.
   prova; non è stata fatta una revisione visiva del desktop XFCE né una prova
   di isolamento su host KVM/VM dedicato.
 
+## 4c. Smoke lifecycle Compose standalone (2026-12-27)
+
+Comando: `python scripts/k2_compose_lifecycle.py` (da `services/kraken`).
+
+- perimetro: compose dev `services/kraken/docker-compose.yml` con override
+  temporaneo; non prova il pacchetto `.deb`/`.msi`, un upgrade di versione, il
+  join Aegis-first→Kraken né backup/restore/S3/RDP. Il mount read-only di
+  `frontend/src/lib/design-tokens.json` su `/app/design-tokens.json` con
+  `DESIGN_TOKENS_PATH` è stato aggiunto in `bb93df2` perché l'avvio del
+  container API falliva senza il file richiesto a import-time;
+- setup: progetto `kraken-compose-19c1016d`, container `…-app/-db/-redis/-broker`,
+  porta API loopback `127.0.0.1:14071`, rete/volume project-scoped, directory
+  dati app/broker temporanee; credenziali dummy casuali per DB/Redis/SECRET/
+  broker; immagini base locali preesistenti (`python:3.11-slim-bookworm`,
+  `postgres:15-alpine`, `redis:7-alpine`) e build di API/broker dal worktree;
+  stack live `127.0.0.1:13000` non toccato;
+- evidenza (exit 0): build 7,243 s (cache layer base), health 3,723 s,
+  migrazione `alembic_version=0009`, setup admin con token monouso, upload
+  C++ job `analysis-f8b1329db7a4` → `status=completed`,
+  `analysis_status=complete`, `verdict=no_indicators_in_declared_checks`
+  (mai `clean`), `file_type=source_cpp`, engine `kraken-static` `k4.1-lexical`,
+  SHA-256 completo corrispondente, `summary` presente, riga audit
+  `analysis_job.create` e `GET /api/v1/ops/storage` HTTP 200;
+- recreate/upgrade-like: `docker compose up -d --force-recreate --no-deps
+  kraken_app` (solo container API, DB/volumi preservati) → health in 2,177 s,
+  login admin riuscito, job/report con stesso SHA ancora leggibile,
+  `alembic_version=0009` (migrazione all'avvio idempotente);
+- cleanup: `docker compose down -v --remove-orphans --rmi local` più verifica
+  forzata; `leftovers` container/volumi/reti/immagini vuoti, `own_running`
+  vuoto, `clean=true`, directory temporanea rimossa; stack condiviso 23→24
+  per variazioni esterne (`brain-gate-pg-20261227` e
+  `brain-gate-redis-20261227` aggiunti, `xenodochial_kirch` rimosso) non
+  attribuibili a questo script; nessun container condiviso modificato.
+- limiti: smoke su singolo host Windows/Docker Desktop, build con cache,
+  recreate non è un upgrade di versione né un rollback; nessuna prova di
+  pacchetto, join/SSO, browser/screen reader, VM, S3/RDP, restore/backup o
+  carico.
+
 ## 5. Stato Docker e risorse rimosse
 
 - Immagini usate: `postgres:16-alpine`, `redis:7-alpine` e `ubuntu:24.04`
@@ -393,3 +431,7 @@ ubuntu:24.04`, rete per costruire le immagini effimere RDP/client.
   I conteggi dello stack condiviso sono variati tra run (20, 26, 22) per
   attività esterne; gli script registrano prima/dopo e rimuovono solo le
   proprie risorse etichettate.
+- Smoke Compose 2026-12-27 (`kraken-compose-19c1016d`): container, rete,
+  volume Postgres, immagini API/broker buildate e directory temporanee
+  rimossi; `leftovers`/`own_running` vuoti, `clean=true`; nessuna risorsa
+  MinIO/VM coinvolta.

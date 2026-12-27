@@ -1926,3 +1926,55 @@ changed: `2de4200` (`feat(kraken): harden bounded C/C++ static triage`: lexer li
 check: `SKIP_PIP_AUDIT=1 PYTHON_BIN=/c/Users/ilysm/desktop/github/aegis-ecosystem/.venv315/Scripts/python.exe bash services/kraken/scripts/ci_check.sh` -> exit 0 (compileall, JS syntax, secret scan 185 file 0 finding, unit 378 passed/2 skipped in 353,35 s, integration 55 passed in 12,92 s, compose config, SBOM CycloneDX 1.5 33 componenti); `pytest tests/unit/test_static_cpp.py tests/unit/test_file_analysis.py tests/unit/test_analysis_engines.py tests/unit/test_sensor_pipeline_k3.py tests/unit/test_k3_residuals.py tests/unit/test_sensor_telemetry_k3.py -q --no-cov` -> 64 passed; `python -m pip_audit -r requirements.txt --progress-spinner off` -> exit 1, 1 finding `pillow 13.0.0` CVE-2026-137940, `Fix Versions` vuoto (nessuna soppressione); `python -m pip index versions pillow` -> LATEST 13.0.0; PyPI 13.1.0 JSON -> HTTP 404; `python -m pip check` -> exit 0; `bash scripts/ws_check.sh d` -> docs-links ok; `git diff --check` -> exit 0
 evidence: commit `2de4200`, `6e46d49` + commit docs; `docs/KRAKEN_STATIC_TRIAGE.md`, `docs/KRAKEN_SENSOR_TELEMETRY.md`, `docs/KRAKEN_FRONTEND_HANDOFF.md`, `docs/KRAKEN_CLAIM_MATRIX.md`, `docs/SECURITY_REVIEW_KRAKEN_5.0.md`, `services/kraken/README.md`
 notes: solo unit/integration locali su Windows (SQLite temporaneo pytest, file temporanei pytest, nessuno stack live `127.0.0.1:13000` toccato e nessuna risorsa Docker disposable creata); nessuna modifica a frontend Aegis/Kraken, UI React/JS/TPL condivisa, Frontend, Packaging/CI, Compose confezionato o workflow release. Triage statico: calcolatrice C++ `complete`/`no_indicators_in_declared_checks` con summary/limiti/provenance; sorgenti malformati/NUL/UTF-16/timeout/budget e errori motore mai `no_indicators`; nessuna compilazione/esecuzione; LIMITI: analisi solo lessicale, niente preprocessore/semantica/format parser, nessuna prova browser nuova. Sensori: solo test fixture/unit e socket locali; bucket `unknown` e profilo disabilitato ora visibili con drop/errori, reset gauge, redazione estesa e timeline observed/inferred; nessun nuovo test RDP live, browser, SSO, screen reader o VM; RDP live/browser restano evidenza storica non rieseguita. High-interaction/guest isolation/K3b/K4b/CAPE/cyber-range **BLOCKED**; clean install/join/E2E/SSO/failure isolation/cockpit/screen reader/K8s/HA/SK-14/review indipendente/workflow CI restano aperti o bloccati. Pillow **FAIL/aperto**; Kraken non è dichiarato GA-ready.
+
+### [Kraken] Ruff gate, SBOM transitivo e smoke lifecycle Compose (Kraken non GA-ready)
+
+Data: 2026-12-27. Branch: `feat/kraken`; commit base `f35c135`; commit di
+questo passaggio `7733406` (Ruff e gate locale), `89d213d` (test backup
+indipendenti dall'orologio), `fa68dad` (SBOM transitivo), `bb93df2` (mount
+design-tokens nel compose dev), `9e2107c` (smoke lifecycle Compose), più commit
+docs successivo.
+
+test: `ruff check app tests` -> `All checks passed!` (8 F401 rimossi);
+`SKIP_PIP_AUDIT=1 PYTHON_BIN=... bash scripts/ci_check.sh` -> exit 0
+(secret scan 185 file 0 finding, unit 386 passed/2 skipped in 429,50 s,
+integration 55 passed in 15,40 s, compose config, SBOM CycloneDX 1.5/83
+componenti con 84 dependency entries, edge `reportlab->pillow`,
+`unresolved_metadata` 7 nel venv parziale, `missing_versions=[]`);
+`python scripts/k2_compose_lifecycle.py` -> exit 0 (progetto
+`kraken-compose-19c1016d`, build 7,243 s, health 3,723 s, `alembic_version=0009`,
+setup admin monouso, upload C++ `analysis-f8b1329db7a4`
+`complete`/`no_indicators_in_declared_checks`/`source_cpp`/`kraken-static
+k4.1-lexical`, SHA-256 ok, audit row, storage 200, recreate API health 2,177 s
+con login/job/revision 0009 persistiti, `leftovers`/`own_running` vuoti,
+`clean=true`, immagini e directory temporanee rimosse; stack condiviso 23->24
+per variazioni esterne `brain-gate-*`/`xenodochial_kirch`, non attribuibili
+allo script); `pytest tests/unit/test_backup_status.py -q --no-cov` -> 15
+passed; `python -m pip_audit -r requirements.txt --progress-spinner off` ->
+exit 1, 1 finding `pillow 13.0.0` CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9,
+`Fix Versions` vuoto (riverifica 2026-12-27: `pip index` LATEST 13.0.0, PyPI
+`13.0.1` e `13.1.0` HTTP 404, OSV `last_affected 13.0.0`, GHSA
+`first_patched_version None`, `pip check` ok, nessuna soppressione);
+`bash scripts/ws_check.sh d` -> docs-links ok; `git diff --check` -> exit 0.
+evidence: commit `7733406`, `89d213d`, `fa68dad`, `bb93df2`, `9e2107c` +
+commit docs; `docs/KRAKEN_CLAIM_MATRIX.md` §1f/§2-§7,
+`docs/KRAKEN_CI_RELEASE.md` §Aggiornamento 2026-12-27/§Integrazione futura,
+`docs/KRAKEN_REAL_INTEGRATION.md` §4c, `docs/SECURITY_REVIEW_KRAKEN_5.0.md`
+§10 aggiornamento 2026-12-27, `services/kraken/README.md`,
+`services/kraken/scripts/generate_sbom.py`, `tests/unit/test_generate_sbom.py`,
+`services/kraken/scripts/k2_compose_lifecycle.py`
+notes: Ruff: gate reale in `ci_check.sh`; nessuna semantica auth/RBAC/audit
+modificata. SBOM: closure transitiva, marker/extras, grafo, proprietà
+`kraken:sbom:unresolved_metadata`; `pillow` transitiva via reportlab ora
+visibile, ma il finding resta **FAIL/aperto** (13.1.0 non pubblicata) e non è
+accettato né soppresso. Compose dev: montato `design-tokens.json` read-only e
+`DESIGN_TOKENS_PATH` (fix avvio standalone); smoke lifecycle PASS solo su
+compose dev disposable, non su pacchetto `.deb`/`.msi`, non upgrade di
+versione/rollback, non join/SSO/E2E; nessun test VM/high-interaction,
+guest isolation/K3b/K4b/CAPE/cyber-range **BLOCKED**. Backup status: test resi
+deterministici, logica invariata. Clean install/upgrade/uninstall pacchetti e
+join Aegis-first→Kraken, E2E suite/SSO/failure isolation/cockpit, screen
+reader, K8s/HA, SK-14, review indipendente e workflow CI condiviso restano
+**SKIP/BLOCKED**; nessuna modifica a Frontend, Brain, Network, Packaging,
+`dev`/`main` o Compose condiviso; stack live `127.0.0.1:13000` non toccato.
+Kraken non è GA-ready.

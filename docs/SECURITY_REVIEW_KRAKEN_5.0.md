@@ -505,3 +505,65 @@ UI React/JS/TPL, Frontend, Packaging/CI, Compose o workflow release.
   cockpit, screen reader reale, VM/K3b/K4b/CAPE/cyber-range guest, K8s/HA,
   SK-14 packaging, review indipendente e workflow CI condiviso. Kraken non è
   dichiarato GA-ready.
+
+### Aggiornamento 2026-12-27 — Ruff, SBOM transitivo, Compose standalone e Pillow
+
+Ambito: commit `7733406` (Ruff e gate locale), `89d213d` (test backup
+indipendenti dall'orologio), `fa68dad` (SBOM transitivo), `bb93df2` (mount
+design-tokens nel compose dev), `9e2107c` (smoke lifecycle Compose). Nessuna
+modifica a Frontend, Brain, Network, Packaging, `dev`/`main` o workflow CI
+condiviso.
+
+- **Ruff/auth perimeter**: rimossi 8 import inutilizzati (`AuditLog` in
+  `auth.py`, `get_current_admin`/`get_current_user` in `ops.py`, import nei
+  test K3/RBAC/retention); nessun cambio di semantica auth/RBAC/audit.
+  `ruff check app tests` → `All checks passed!`; `ci_check.sh` ora esegue lo
+  stesso gate prima dei test.
+- **SBOM supply chain**: `generate_sbom.py` risolve la closure transitiva da
+  `importlib.metadata` con marker/extras, emette componenti `bom-ref`,
+  dipendenze root e grafo; registra `kraken:sbom:unresolved_metadata`.
+  Evidenza 2026-12-27: 83 componenti, 84 entry di dipendenza, edge
+  `reportlab→pillow`, `pillow 13.0.0` visibile, `missing_versions=[]`;
+  `unresolved_metadata` locale (venv parziale) =
+  `aiofiles, faker, hiredis, httptools, impacket, watchfiles, websockets`.
+  In un ambiente completo la lista deve essere vuota; la visibilità SBOM non
+  chiude il finding Pillow.
+- **Compose dev standalone**: `services/kraken/docker-compose.yml` monta
+  `../../frontend/src/lib/design-tokens.json:/app/design-tokens.json:ro` e
+  imposta `DESIGN_TOKENS_PATH=/app/design-tokens.json` (il file è obbligatorio
+  a import-time; senza mount il container API falliva). Lo smoke
+  `k2_compose_lifecycle.py` (exit 0) su `kraken-compose-19c1016d` ha
+  verificato health, migrazione 0009, setup admin monouso, upload C++
+  `complete`/`no_indicators_in_declared_checks`/`source_cpp`, report
+  strutturato con SHA-256 e summary, audit `analysis_job.create`, storage 200,
+  recreate API con persistenza e `alembic_version=0009`, cleanup pulito e
+  stack condiviso non modificato (23→24 per container esterni
+  `brain-gate-*`). Credenziali di prova casuali non loggate; nessun mount
+  host condiviso (directory dati temporanee). Limiti: non è install pacchetto
+  `.deb`/`.msi`, non è upgrade di versione/rollback, non è join suite/SSO/
+  E2E/guest isolation.
+- **Stabilità test backup**: `test_backup_status.py` usa ora un orologio
+  deterministico (fixture + offset) invece dell'ora corrente; due test
+  fallivano dopo 24 h dal timestamp fisso 2026-12-26. Nessuna modifica alla
+  logica RPO/fail-closed di produzione; 15 test mirati passati.
+- **Pillow/supply chain (riverifica 2026-12-27)**: `python -m pip_audit -r
+  requirements.txt --progress-spinner off` → exit 1, 1 finding `pillow 13.0.0`
+  CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9, `Fix Versions` vuoto; `pip index
+  versions pillow` → LATEST 13.0.0; PyPI `13.0.1` e `13.1.0` JSON → HTTP 404;
+  OSV `last_affected 13.0.0`; GHSA `vulnerable_version_range <= 13.0.0`,
+  `first_patched_version None`; `pip check` → nessun requisito rotto.
+  Finding **FAIL/aperto**, nessuna soppressione; serve `pillow>=13.1.0`
+  pubblicata/installabile o accettazione formale del rischio firmata dal
+  proprietario. `PIL.Image` resta importata transitivamente via reportlab;
+  `PIL.ImageMath` non usata dal codice Kraken.
+- **Evidenza locale 2026-12-27**: `SKIP_PIP_AUDIT=1 PYTHON_BIN=... bash
+  services/kraken/scripts/ci_check.sh` → exit 0: compileall, JS syntax,
+  secret scan 185 file 0 finding, ruff pass, unit 386 passed/2 skipped
+  (429,50 s), integration 55 passed (15,40 s), compose config, SBOM 83
+  componenti (84 dependency entries); `test_backup_status.py` 15 passed;
+  `k2_compose_lifecycle.py` exit 0; `pip_audit` exit 1 come sopra.
+  Restano aperti/bloccati: Pillow, clean install/upgrade/uninstall/join su
+  target puliti, E2E suite/SSO browser/failure isolation/cockpit, screen
+  reader reale, VM/K3b/K4b/CAPE/guest isolation, K8s/HA, SK-14 packaging,
+  review indipendente e workflow CI condiviso. Kraken non è dichiarato
+  GA-ready.
