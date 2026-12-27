@@ -62,12 +62,12 @@ type Agent struct {
 
 	// WS-R flow producer: one table fed by the platform source,
 	// emitting NETWORK_FLOW records through flowCh to a sender loop.
-	flowTable   *flow.Table
-	flowCh      chan flow.Record
-	flowDropped atomic.Int64
-	flowDNSOff  int64
-	captureMu   sync.Mutex
-	captureMgr  *capture.Manager
+	flowTable    *flow.Table
+	flowCh       chan flow.Record
+	flowDropped  atomic.Int64
+	flowDNSState flow.ResolverLogState
+	captureMu    sync.Mutex
+	captureMgr   *capture.Manager
 }
 
 func New(cfg config.Config, store *identity.Store, client *transport.Client, collector telemetry.Collector, logger *slog.Logger) *Agent {

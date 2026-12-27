@@ -110,10 +110,7 @@ func (a *Agent) runFlowLoop(ctx context.Context) {
 				lastLocalIPs = now
 			}
 		case now := <-poll.C:
-			if !pushStarted {
-				a.pollFlowsOnce(now)
-			}
-			a.pollResolverLog(now)
+			a.pollFlows(now, pushStarted)
 		}
 	}
 }

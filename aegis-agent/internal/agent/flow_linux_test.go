@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -103,18 +104,16 @@ func TestLinuxResolverLogWithConntrackPrimaryLive(t *testing.T) {
 	clientIP := probe.LocalAddr().(*net.UDPAddr).IP.String()
 	qname := "primary-dns.example"
 	line := fmt.Sprintf("dnsmasq[1]: query[A] %s from %s\n", qname, clientIP)
-	if err := os.MkdirAll("/var/log", 0o755); err != nil {
-		t.Fatalf("mkdir /var/log: %v", err)
-	}
+	oldPath := resolverLogPath
+	resolverLogPath = filepath.Join(t.TempDir(), "dnsmasq.log")
+	t.Cleanup(func() { resolverLogPath = oldPath })
 	if err := os.WriteFile(resolverLogPath, []byte(line), 0o600); err != nil {
-		t.Skipf("cannot create %s: %v", resolverLogPath, err)
+		t.Fatalf("cannot create %s: %v", resolverLogPath, err)
 	}
-	defer os.Remove(resolverLogPath)
 
 	a := &Agent{
-		flowTable:  table,
-		log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
-		flowDNSOff: 0,
+		flowTable: table,
+		log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 	a.pollResolverLog(time.Now())
 	if _, err := probe.Write([]byte("x")); err != nil {
