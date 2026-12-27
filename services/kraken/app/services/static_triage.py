@@ -3159,6 +3159,14 @@ def _member_scan(
             return {"nested": nested, "member_type": nested_type, "deep_scan": "nested_archive"}
         budget.truncated = True
         budget.add_reason(f"nested archive depth/limit reached at {nested_path}")
+        # Do not scan raw archive bytes as printable strings: ZIP/TAR headers
+        # can concatenate names and fallback content into fake IOC/domain
+        # matches. The nested member stays unanalysed and inconclusive.
+        return {
+            "member_type": nested_type,
+            "deep_scan": "limited",
+            "note": "nested archive depth/limit reached; raw member not string-scanned",
+        }
     if budget_timed_out(budget):
         return {"member_type": detect_file_type(content, member_name), "deep_scan": "limited"}
     scan = _scan_printable_strings(
@@ -3242,17 +3250,18 @@ def _inspect_zip_content(
                 budget.add_finding(_finding(
                     "archive_path_traversal", "archive", "high",
                     "Archive member path is absolute or contains parent-directory traversal",
-                    evidence=raw_name, source="archive_metadata", method="zip_member_path_check",
+                    evidence=_sanitize_member_name(raw_name), source="archive_metadata", method="zip_member_path_check",
                     archive_path=archive_path, member=name,
                     provenance={"kind": "observed", "method": "zip_member_path_check",
-                                "archive_path": archive_path, "member": name, "raw_name": raw_name[:512]},
+                                "archive_path": archive_path, "member": name,
+                                "raw_name": _sanitize_member_name(raw_name)},
                 ))
             if symlink:
                 entry["symlink"] = True
                 budget.add_finding(_finding(
                     "archive_symlink", "archive", "medium",
                     "Archive member is marked as a symbolic link",
-                    evidence=raw_name, source="archive_metadata", method="zip_external_attr",
+                    evidence=_sanitize_member_name(raw_name), source="archive_metadata", method="zip_external_attr",
                     archive_path=archive_path, member=name,
                     provenance={"kind": "observed", "method": "zip_external_attr",
                                 "archive_path": archive_path, "member": name, "mode": oct(mode)},
@@ -3400,31 +3409,33 @@ def _inspect_tar_content(
                     budget.add_finding(_finding(
                         "archive_path_traversal", "archive", "high",
                         "TAR member path or link target is absolute or contains parent traversal",
-                        evidence=f"{raw_name} -> {member.linkname or ''}".strip(),
+                        evidence=f"{_sanitize_member_name(raw_name)} -> {_sanitize_member_name(str(member.linkname or ''))}".strip(),
                         source="archive_metadata", method="tar_member_path_check",
                         archive_path=archive_path, member=name,
                         provenance={"kind": "observed", "method": "tar_member_path_check",
                                     "archive_path": archive_path, "member": name,
-                                    "raw_name": raw_name[:512], "linkname": str(member.linkname or "")[:512]},
+                                    "raw_name": _sanitize_member_name(raw_name),
+                                    "linkname": _sanitize_member_name(str(member.linkname or ""))},
                     ))
                 if is_symlink or is_hardlink:
                     entry["symlink"] = is_symlink
                     budget.add_finding(_finding(
                         "archive_symlink", "archive", "medium",
                         "TAR member is a symbolic or hard link",
-                        evidence=f"{raw_name} -> {member.linkname or ''}".strip(),
+                        evidence=f"{_sanitize_member_name(raw_name)} -> {_sanitize_member_name(str(member.linkname or ''))}".strip(),
                         source="archive_metadata", method="tar_link_metadata",
                         archive_path=archive_path, member=name,
                         provenance={"kind": "observed", "method": "tar_link_metadata",
                                     "archive_path": archive_path, "member": name,
-                                    "kind": entry["type"], "linkname": str(member.linkname or "")[:512]},
+                                    "kind": entry["type"],
+                                    "linkname": _sanitize_member_name(str(member.linkname or ""))},
                     ))
                 if special:
                     entry["special"] = True
                     budget.add_finding(_finding(
                         "archive_special_file", "archive", "medium",
                         "TAR member is a device, FIFO or other special file",
-                        evidence=raw_name, source="archive_metadata", method="tar_member_type",
+                        evidence=_sanitize_member_name(raw_name), source="archive_metadata", method="tar_member_type",
                         archive_path=archive_path, member=name,
                         provenance={"kind": "observed", "method": "tar_member_type",
                                     "archive_path": archive_path, "member": name},
@@ -4024,6 +4035,11 @@ def _triage_c_source(raw: bytes, filename: str, file_type: str) -> Dict[str, Any
         checks=checks, reasons=reasons,
         network_count=sum(len(v) for v in network_literals.values()),
     )
+    capped_findings = findings[:MAX_FINDINGS]
+    rule_names = sorted({
+        str(item.get("rule")) for item in capped_findings
+        if isinstance(item, dict) and item.get("rule")
+    })
     return {
         "tool": {"name": TOOL_NAME, "version": "K4"},
         "engine": _engine(),
@@ -4046,7 +4062,14 @@ def _triage_c_source(raw: bytes, filename: str, file_type: str) -> Dict[str, Any
             "limits": limits,
             "status_is_separate_from_verdict": True,
         },
-        "findings": findings[:MAX_FINDINGS],
+        "limits": limits,
+        "indicators": {
+            "findings_count": len(capped_findings),
+            "rules": rule_names,
+            "network_literals_count": sum(len(v) for v in network_literals.values()),
+            "iocs_counts": {},
+        },
+        "findings": capped_findings,
         "network_literals": network_literals,
         "network_literal_references": network_references[:MAX_NETWORK_REFERENCES],
         "structure": {

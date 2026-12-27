@@ -168,6 +168,14 @@ def _candidate_sigma(sha: str, filename: str, indicators: Dict[str, list[str]]) 
     return "\n".join(lines) + "\n"
 
 
+def _display_filename(filename: Any) -> str:
+    """Bound a user-controlled display filename and replace control characters."""
+    cleaned = "".join(
+        ch if ord(ch) >= 32 and ord(ch) != 127 else "?" for ch in str(filename or "")
+    )
+    return cleaned[:255]
+
+
 def _error_analysis_report(
     filename: str,
     sha256: str,
@@ -186,7 +194,7 @@ def _error_analysis_report(
     report_provenance = "static-only; static triage error; no execution, network or sandbox detonation"
     indicators = {"ips": [], "domains": [], "urls": [], "sha256": [], "emails": []}
     report: Dict[str, Any] = {
-        "filename": (filename or "")[:255],
+        "filename": _display_filename(filename),
         "sha256": sha256 or "",
         "size": int(size or 0),
         "file_type": triage.get("file_type", "binary"),
@@ -256,7 +264,7 @@ def analyze_sample(path: str, filename: str) -> Dict[str, Any]:
             raw, filename, indicators, sha256=sha, size=st.st_size
         )
     except Exception as exc:
-        logger.exception("Static triage failed for %s", filename)
+        logger.exception("Static triage failed for %s", _display_filename(filename))
         return _error_analysis_report(
             filename, sha, st.st_size, f"{type(exc).__name__}: {exc}"
         )
@@ -288,7 +296,7 @@ def analyze_sample(path: str, filename: str) -> Dict[str, Any]:
     report_provenance = "static-only; no execution, network or sandbox detonation"
     archive = triage.get("archive") if isinstance(triage.get("archive"), dict) else None
     report: Dict[str, Any] = {
-        "filename": filename[:255],
+        "filename": _display_filename(filename),
         "sha256": sha,
         "size": st.st_size,
         "file_type": triage["file_type"],
@@ -408,7 +416,7 @@ def _build_aegis_summary(
         "schema": "kraken.analysis_summary.v1",
         "sha256": sha256,
         "run_id": job_id,
-        "filename": (filename or "")[:255],
+        "filename": _display_filename(filename),
         "status": triage.get("status"),
         "verdict": triage.get("verdict"),
         "verdict_reason": str(triage.get("verdict_reason") or "")[:500],

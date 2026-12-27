@@ -6,7 +6,10 @@ no real malware, no external service and no sample execution are involved.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
+import struct
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -58,6 +61,19 @@ def test_fixture_manifest_records_hashes_size_and_provenance():
         assert row["size"] == len(data)
         assert row["sha256"] == hashlib.sha256(data).hexdigest()
         assert "no real malware" in row["provenance"]
+
+
+def test_zip_fixture_metadata_is_host_independent():
+    checked = 0
+    for name, meta in FIXTURES.items():
+        if meta["extension"] != "zip" or name == "malformed_zip":
+            continue
+        with zipfile.ZipFile(io.BytesIO(fixture_bytes(name))) as archive:
+            for info in archive.infolist():
+                assert info.create_system == 3, (name, info.filename)
+                assert info.date_time == (2020, 1, 1, 0, 0, 0), (name, info.filename)
+                checked += 1
+    assert checked >= 8
 
 
 def test_capability_matrix_declares_fields_checks_limits_and_tests_for_every_format():
@@ -141,6 +157,8 @@ def test_content_first_detection_recognizes_generic_data_languages(tmp_path):
         assert triage["parser"]["kind"] == "generic"
         assert triage["risk"]["status"] == "not_assessed"
         assert triage["limits"] == triage["coverage"]["limits"]
+        assert report["limits"] == triage["limits"]
+        assert report["indicators"] == triage["indicators"]
         assert triage["indicators"]["iocs_counts"]
 
 
@@ -496,6 +514,8 @@ def test_nested_archives_are_scanned_bounded_with_archive_path(tmp_path):
     assert limited["status"] == "partial"
     assert limited["verdict"] == "inconclusive"
     assert limited["risk"]["status"] == "not_assessed"
+    assert limited["findings"] == []
+    assert limited["network_literals"] == {"urls": [], "domains": [], "ips": []}
     assert any("depth" in reason.lower() for reason in limited["archive"]["reasons"])
     assert any("depth" in item.lower() for item in limited["verdict_reason"].split(";"))
 
@@ -546,6 +566,7 @@ def test_archive_member_expanded_nested_and_time_limits(tmp_path, monkeypatch):
     assert nested["status"] == "partial"
     assert nested["verdict"] == "inconclusive"
     assert nested["findings"] == []
+    assert nested["network_literals"] == {"urls": [], "domains": [], "ips": []}
     assert nested["risk"]["status"] == "not_assessed"
     assert any("nested" in reason.lower() for reason in nested["archive"]["reasons"])
     monkeypatch.undo()
@@ -651,6 +672,9 @@ def test_risk_status_score_confidence_and_coverage_are_distinct_across_all_fixtu
         assert triage["confidence"] in ("low", "medium", "high"), name
         assert triage["confidence_reason"], name
         assert triage["coverage"]["checks"], name
+        assert triage["limits"] == triage["coverage"]["limits"], name
+        assert report["limits"] == triage["limits"], name
+        assert report["indicators"] == triage["indicators"], name
         assert triage["verdict_reason"], name
         assert triage["next_step"], name
         risk = triage["risk"]
@@ -677,3 +701,174 @@ def test_risk_status_score_confidence_and_coverage_are_distinct_across_all_fixtu
             assert triage["status"] in ("complete", "partial", "unsupported"), name
             assert triage["verdict"] != "indicators_observed", name
             assert triage["risk"]["status"] == "not_assessed", name
+
+
+def test_reports_are_deterministic_and_json_safe_across_formats(tmp_path):
+    def normalized(report):
+        item = json.loads(json.dumps(report, allow_nan=False))
+        item.pop("analyzed_at", None)
+        summary = item.get("aegis_summary")
+        if isinstance(summary, dict):
+            provenance = summary.get("provenance")
+            if isinstance(provenance, dict):
+                provenance.pop("analyzed_at", None)
+        return item
+
+    for name in (
+        "benign_cpp_calculator", "suspicious_pe", "suspicious_elf",
+        "malicious_zip_traversal_symlink", "encrypted_zip", "malformed_pe",
+        "suspicious_pdf", "empty_file",
+    ):
+        first = _analyze(tmp_path, name)
+        second = _analyze(tmp_path, name)
+        assert normalized(first) == normalized(second), name
+        assert first["sha256"] == hashlib.sha256(fixture_bytes(name)).hexdigest(), name
+        assert first["engine"]["name"] == "kraken-static", name
+        assert first["engine"]["version"] == static_triage.ENGINE_VERSION, name
+        assert first["static_triage"]["provenance"]["engine"]["version"] == static_triage.ENGINE_VERSION, name
+
+
+def test_source_masking_raw_strings_and_invalid_encoding_are_bounded():
+    comment_only = static_triage.triage_sample(
+        b'// system("http://comment.example.net/x");\nint main(){return 0;}\n',
+        "comment.cpp",
+    )
+    assert comment_only["status"] == "complete"
+    assert comment_only["verdict"] == "no_indicators_in_declared_checks"
+    assert comment_only["findings"] == []
+    assert comment_only["network_literals"] == {"urls": [], "domains": [], "ips": []}
+
+    raw_cpp = static_triage.triage_sample(
+        b'#include <string>\nint main(){ const char* s = R"(http://raw.example.net/x)"; return 0; }\n',
+        "raw.cpp",
+    )
+    assert raw_cpp["status"] == "complete"
+    assert "http://raw.example.net/x" in raw_cpp["network_literals"]["urls"]
+
+    raw_python = static_triage.triage_sample(
+        b'url = r"http://rawpy.example.net/x"\nprint(url)\n', "raw.py"
+    )
+    assert raw_python["status"] == "complete"
+    assert "http://rawpy.example.net/x" in raw_python["network_literals"]["urls"]
+
+    invalid_cases = [
+        (b'print("caf\xe9")\n', "invalid-utf8.py", "invalid UTF-8"),
+        (b"\xff\xfe" + "int main(){return 0;}\n".encode("utf-16-le"), "utf16.cpp", "UTF-16"),
+        (b"int main(){\x00 return 0; }\n", "nul.cpp", "null bytes"),
+    ]
+    for raw, filename, reason in invalid_cases:
+        triage = static_triage.triage_sample(raw, filename)
+        assert triage["status"] == "partial", filename
+        assert triage["verdict"] == "inconclusive", filename
+        assert triage["risk"]["status"] == "not_assessed", filename
+        assert triage["risk"]["score"] is None, filename
+        assert any(reason in item for item in triage["structure"]["malformed"]), filename
+
+
+def test_nested_archive_limit_never_scans_raw_archive_bytes_for_iocs(tmp_path, monkeypatch):
+    url = "http://nested-sentinel.example.net/x"
+    inner = static_fixtures._zip_bytes([("../inner.txt", (url + "\n").encode())])
+    outer = static_fixtures._zip_bytes([("inner.zip", inner)])
+
+    normal = _analyze_bytes(tmp_path, outer, "outer.zip")["static_triage"]
+    assert normal["verdict"] == "indicators_observed"
+    assert url in normal["network_literals"]["urls"]
+
+    monkeypatch.setattr(static_triage, "ARCHIVE_MAX_NESTED", 0)
+    limited = _analyze_bytes(tmp_path, outer, "outer-limited.zip")["static_triage"]
+    assert limited["status"] == "partial"
+    assert limited["verdict"] == "inconclusive"
+    assert limited["findings"] == []
+    assert limited["network_literals"] == {"urls": [], "domains": [], "ips": []}
+    assert limited["risk"]["status"] == "not_assessed"
+    assert any("nested" in item.lower() for item in limited["archive"]["reasons"])
+    assert {path.name for path in tmp_path.iterdir()} == {"outer.zip", "outer-limited.zip"}
+
+
+def test_user_controlled_names_are_sanitized_without_html_execution(tmp_path):
+    evil_name = "evil\n\x1b[31m<script>alert(1)</script>.zip"
+    member = "../escape\n\x1b[31m<script>alert(1)</script>.txt"
+    archive = static_fixtures._zip_bytes([(member, b"hello")])
+    path = tmp_path / "payload.zip"
+    path.write_bytes(archive)
+
+    report = analyze_sample(str(path), evil_name)
+    assert "\n" not in report["filename"] and "\x1b" not in report["filename"]
+    assert "<script>" in report["filename"]
+    assert "\n" not in report["aegis_summary"]["filename"]
+    assert "\x1b" not in report["aegis_summary"]["filename"]
+    assert "<" not in report["candidate_sigma"]
+    assert "\x1b" not in report["candidate_sigma"]
+    json.dumps(report, allow_nan=False)
+
+    traversal = [
+        item for item in report["static_triage"]["findings"]
+        if item["rule"] == "archive_path_traversal"
+    ]
+    assert traversal
+    for finding in traversal:
+        assert "\n" not in finding["evidence"]
+        assert "\x1b" not in finding["evidence"]
+        assert len(finding["evidence"]) <= static_triage.EVIDENCE_MAX_CHARS
+        raw_name = finding["provenance"]["raw_name"]
+        assert "\n" not in raw_name and "\x1b" not in raw_name
+        assert finding["member"] == "../escape??[31m<script>alert(1)</script>.txt"
+
+    long_name = "a" * 400 + ".zip"
+    long_report = analyze_sample(str(path), long_name)
+    assert len(long_report["filename"]) == 255
+    assert long_report["static_triage"]["file_type"] == "zip"
+
+
+def test_extreme_binary_and_archive_headers_are_bounded(tmp_path):
+    pe = bytearray(1024)
+    pe[0:2] = b"MZ"
+    struct.pack_into("<I", pe, 0x3C, 0x40)
+    pe[0x40:0x44] = b"PE\x00\x00"
+    struct.pack_into("<HHIIIHH", pe, 0x44, 0x14C, 999, 0, 0, 0, 0xE0, 0x2022)
+    struct.pack_into("<H", pe, 0x44 + 16, 0x10B)
+    struct.pack_into("<I", pe, 0x44 + 20 + 0x5C, 0xFFFFFFFF)
+    struct.pack_into("<I", pe, 0x44 + 20 + 0x3C, 0xFFFFFFFF)
+    pe_report = _analyze_bytes(tmp_path, bytes(pe), "hostile.exe")
+    pe_triage = pe_report["static_triage"]
+    assert pe_triage["status"] == "partial"
+    assert pe_triage["verdict"] == "inconclusive"
+    assert pe_triage["risk"]["status"] == "not_assessed"
+    assert pe_triage["error"] is None
+    assert len(pe_triage["structure"]["sections"]) <= static_triage.BINARY_MAX_SECTIONS
+    json.dumps(pe_report, allow_nan=False)
+
+    elf = bytearray(128)
+    elf[0:4] = b"\x7fELF"
+    elf[4], elf[5], elf[6] = 2, 1, 1
+    struct.pack_into(
+        "<HHIQQQIHHHHHH", elf, 16,
+        2, 62, 1, 0, 0xFFFFFFFFFFFFFFFF, 0xFFFFFFFFFFFFFFFF,
+        0, 64, 56, 0xFFFF, 64, 0xFFFF, 0xFFFF,
+    )
+    elf_report = _analyze_bytes(tmp_path, bytes(elf), "hostile.elf")
+    elf_triage = elf_report["static_triage"]
+    assert elf_triage["status"] == "partial"
+    assert elf_triage["verdict"] == "inconclusive"
+    assert elf_triage["risk"]["status"] == "not_assessed"
+    assert elf_triage["error"] is None
+    assert len(elf_triage["structure"]["segments"]) <= static_triage.BINARY_MAX_SEGMENTS
+    assert len(elf_triage["structure"]["sections"]) <= static_triage.BINARY_MAX_SECTIONS
+    json.dumps(elf_report, allow_nan=False)
+
+    many = static_fixtures._zip_bytes([(f"f{i}.txt", b"x" * 10) for i in range(250)])
+    many_triage = _analyze_bytes(tmp_path, many, "many.zip")["static_triage"]
+    assert many_triage["status"] == "partial"
+    assert many_triage["verdict"] == "inconclusive"
+    assert len(many_triage["archive"]["entries"]) <= static_triage.ARCHIVE_MAX_ENTRIES
+    assert any("entry count" in item.lower() for item in many_triage["archive"]["reasons"])
+
+    deep = b"deep.txtdeep"
+    for _ in range(6):
+        deep = static_fixtures._zip_bytes([("level.zip", deep)])
+    deep_triage = _analyze_bytes(tmp_path, deep, "deep.zip")["static_triage"]
+    assert deep_triage["status"] == "partial"
+    assert deep_triage["verdict"] == "inconclusive"
+    assert deep_triage["findings"] == []
+    assert deep_triage["network_literals"] == {"urls": [], "domains": [], "ips": []}
+    assert deep_triage["archive"]["nested_archives"] <= static_triage.ARCHIVE_MAX_NESTED
