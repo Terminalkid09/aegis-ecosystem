@@ -176,3 +176,125 @@ async def test_batch_capabilities_cannot_self_authorize_dev(
         select(AuditLog).where(AuditLog.action == "detection_profile_changed")
     )).scalars().all()
     assert rows == []
+
+
+async def _agent_row(client, headers, agent_id):
+    response = await client.get("/api/v1/telemetry/agents", headers=headers)
+    assert response.status_code == 200, response.text
+    rows = response.json()
+    assert isinstance(rows, list)
+    matches = [row for row in rows if row["agent_id"] == str(agent_id)]
+    assert len(matches) == 1
+    return matches[0]
+
+
+@pytest.mark.asyncio
+async def test_agent_list_exposes_effective_profile_without_mutation(
+    client, admin_auth_headers, user_auth_headers, test_agent,
+    db_session, admin_user,
+):
+    agent_id = str(test_agent.agent_id)
+    # No auth stays rejected; authenticated readers can read the safe state.
+    assert (await client.get("/api/v1/telemetry/agents")).status_code == 401
+    initial = await _agent_row(client, user_auth_headers, agent_id)
+    assert initial["detection_profile"] == {
+        "profile": "standard", "authorized_by": None, "user_id": None,
+        "reason": "", "updated_at": None,
+    }
+    for legacy_field in (
+        "agent_id", "hostname", "site", "status", "capabilities",
+        "last_event_at", "last_event_type", "revoked",
+    ):
+        assert legacy_field in initial
+
+    before_audit = (await db_session.execute(
+        select(AuditLog).where(AuditLog.action == "detection_profile_changed")
+    )).scalars().all()
+    transition = await client.put(
+        f"/api/v1/telemetry/agents/{agent_id}/detection-profile",
+        json={"profile": "dev", "reason": "approved workstation"},
+        headers=admin_auth_headers,
+    )
+    assert transition.status_code == 200
+    await db_session.refresh(test_agent)
+    meta_before_read = dict(test_agent.meta)
+    after_transition = (await db_session.execute(
+        select(AuditLog).where(AuditLog.action == "detection_profile_changed")
+    )).scalars().all()
+    assert len(after_transition) == len(before_audit) + 1
+
+    # Non-admin readers see the server-authorized state; GET writes no audit
+    # record and does not alter Agent.meta.
+    for headers in (admin_auth_headers, user_auth_headers):
+        row = await _agent_row(client, headers, agent_id)
+        state = row["detection_profile"]
+        assert state["profile"] == "dev"
+        assert state["authorized_by"] == admin_user.username
+        assert state["user_id"] == admin_user.id
+        assert state["reason"] == "approved workstation"
+        assert isinstance(state["updated_at"], str) and state["updated_at"]
+        assert "detection_profile" not in (row["capabilities"] or {})
+    await db_session.refresh(test_agent)
+    assert test_agent.meta == meta_before_read
+    after_reads = (await db_session.execute(
+        select(AuditLog).where(AuditLog.action == "detection_profile_changed")
+    )).scalars().all()
+    assert len(after_reads) == len(after_transition)
+
+    reset = await client.delete(
+        f"/api/v1/telemetry/agents/{agent_id}/detection-profile",
+        params={"reason": "returned to standard"},
+        headers=admin_auth_headers,
+    )
+    assert reset.status_code == 200
+    await db_session.refresh(test_agent)
+    row = await _agent_row(client, admin_auth_headers, agent_id)
+    assert row["detection_profile"] == {
+        "profile": "standard", "authorized_by": None, "user_id": None,
+        "reason": "", "updated_at": None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_agent_list_profile_state_fail_closed_on_malformed_meta(
+    client, user_auth_headers, test_agent, db_session,
+):
+    agent_id = str(test_agent.agent_id)
+    standard = {
+        "profile": "standard", "authorized_by": None, "user_id": None,
+        "reason": "", "updated_at": None,
+    }
+    cases = [
+        ({"detection_profile": {"profile": "dev"}}, standard),
+        ({"detection_profile": "dev"}, standard),
+        ({"detection_profile": None}, standard),
+        (["corrupt"], standard),
+    ]
+    for meta, expected in cases:
+        test_agent.meta = meta
+        await db_session.commit()
+        await db_session.refresh(test_agent)
+        row = await _agent_row(client, user_auth_headers, agent_id)
+        assert row["detection_profile"] == expected, meta
+
+    # A valid authorized marker keeps dev even if optional metadata is bad;
+    # unexpected types are sanitized instead of producing a 500.
+    test_agent.meta = {"detection_profile": {
+        "profile": "dev", "authorized_by": "admin", "user_id": True,
+        "reason": 123, "updated_at": "not-a-date",
+    }}
+    await db_session.commit()
+    await db_session.refresh(test_agent)
+    row = await _agent_row(client, user_auth_headers, agent_id)
+    assert row["detection_profile"] == {
+        "profile": "dev", "authorized_by": "admin", "user_id": None,
+        "reason": "", "updated_at": None,
+    }
+
+    # A client capability marker still cannot change the read state.
+    test_agent.meta = None
+    test_agent.capabilities = {"detection_profile": "dev"}
+    await db_session.commit()
+    await db_session.refresh(test_agent)
+    row = await _agent_row(client, user_auth_headers, agent_id)
+    assert row["detection_profile"] == standard

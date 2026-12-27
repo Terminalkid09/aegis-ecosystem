@@ -27,6 +27,7 @@ have no effect unless the workstation carries the authorized server marker.
 """
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 PROFILE_CAPABILITY = "detection_profile"
@@ -123,6 +124,74 @@ def profile_from_agent(agent: Any, data: Any = None) -> str:
 
 def is_dev(profile: Any) -> bool:
     return profile == DEV_PROFILE
+
+
+def effective_profile_state(agent: Any) -> dict[str, Any]:
+    """Read-only, sanitized view of the server-authorized detection profile.
+
+    The active profile comes only from ``Agent.meta`` via ``profile_from_agent``;
+    client capabilities and malformed metadata never activate ``dev``. The
+    returned fields are safe to expose in API responses: unexpected metadata
+    types become ``None``/empty strings instead of leaking or failing schema
+    validation. No mutation and no audit record occur on read.
+    """
+    profile = profile_from_agent(agent)
+    if not is_dev(profile):
+        return {
+            "profile": STANDARD_PROFILE,
+            "authorized_by": None,
+            "user_id": None,
+            "reason": "",
+            "updated_at": None,
+        }
+
+    try:
+        meta = getattr(agent, "meta", None)
+    except Exception:
+        meta = None
+    entry = meta.get(PROFILE_META_KEY) if isinstance(meta, dict) else None
+    if not isinstance(entry, dict):
+        entry = {}
+
+    authorized_by = entry.get("authorized_by")
+    if not isinstance(authorized_by, str) or not authorized_by.strip():
+        # Defensive fail-closed fallback if the profile resolver changed.
+        return {
+            "profile": STANDARD_PROFILE,
+            "authorized_by": None,
+            "user_id": None,
+            "reason": "",
+            "updated_at": None,
+        }
+
+    user_id = entry.get("user_id")
+    if isinstance(user_id, bool) or not isinstance(user_id, int):
+        user_id = None
+
+    reason = entry.get("reason")
+    if not isinstance(reason, str):
+        reason = ""
+    else:
+        reason = reason[:500]
+
+    updated_at = entry.get("updated_at")
+    if not isinstance(updated_at, str) or not updated_at.strip():
+        updated_at = None
+    else:
+        try:
+            datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            updated_at = None
+        else:
+            updated_at = updated_at[:64]
+
+    return {
+        "profile": DEV_PROFILE,
+        "authorized_by": authorized_by[:128],
+        "user_id": user_id,
+        "reason": reason,
+        "updated_at": updated_at,
+    }
 
 
 def severity_index(severity: Any) -> int:

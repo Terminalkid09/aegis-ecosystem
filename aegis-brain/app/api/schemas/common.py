@@ -97,6 +97,15 @@ class ResolveAlertResponse(AlertResponse):
     triage_muted_seconds: int = 0
     process_killed: bool = False
 
+class DetectionProfileState(BaseSchema):
+    """Server-authorized detection profile read-out for fleet views."""
+    profile: str = "standard"
+    authorized_by: Optional[str] = None
+    user_id: Optional[int] = None
+    reason: str = ""
+    updated_at: Optional[str] = None
+
+
 class AgentResponse(BaseSchema):
     agent_id: UUIDStr
     hostname: Optional[str] = None
@@ -117,6 +126,9 @@ class AgentResponse(BaseSchema):
     # Certificato revocato: lo stato diventa "revoked" e non torna piu' online.
     revoked: bool = False
     capabilities: Optional[Any] = None
+    # Profilo di detection autorizzato lato server (additivo, C1).
+    # Default sicuro standard; il marker client non lo modifica.
+    detection_profile: DetectionProfileState = Field(default_factory=DetectionProfileState)
 
 class EventSchema(BaseModel):
     model_config = ConfigDict(

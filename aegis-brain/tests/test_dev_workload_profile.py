@@ -14,6 +14,7 @@ from app.api.schemas.common import EventSchema
 from app.services.anomaly_engine import AnomalyEngine
 from app.services.detection_profile import (
     adjust_severity,
+    effective_profile_state,
     normalize_capability_profile,
     normalize_requested_profile,
     profile_from_agent,
@@ -274,6 +275,45 @@ def test_dev_profile_is_server_authorized_closed_set_and_fail_closed():
     assert normalize_requested_profile("standard") == "standard"
     assert normalize_requested_profile("dev") == "dev"
     assert normalize_requested_profile("node.exe") is None
+
+
+def test_effective_profile_state_is_sanitized_and_fail_closed():
+    standard = {
+        "profile": "standard", "authorized_by": None, "user_id": None,
+        "reason": "", "updated_at": None,
+    }
+    assert effective_profile_state(None) == standard
+    assert effective_profile_state(SimpleNamespace(meta="corrupt")) == standard
+    assert effective_profile_state(SimpleNamespace(
+        capabilities={"detection_profile": "dev"}, meta=None,
+    )) == standard
+    assert effective_profile_state(SimpleNamespace(meta={
+        "detection_profile": {"profile": "dev"},
+    })) == standard
+    assert effective_profile_state(SimpleNamespace(meta={
+        "detection_profile": {"profile": "bogus", "authorized_by": "admin"},
+    })) == standard
+
+    authorized = SimpleNamespace(meta={"detection_profile": {
+        "profile": "dev", "authorized_by": "admin", "user_id": 7,
+        "reason": "approved workstation",
+        "updated_at": "2026-12-27T10:00:00+00:00",
+    }})
+    assert effective_profile_state(authorized) == {
+        "profile": "dev", "authorized_by": "admin", "user_id": 7,
+        "reason": "approved workstation",
+        "updated_at": "2026-12-27T10:00:00+00:00",
+    }
+
+    # Bad optional metadata never activates a different profile or breaks the API.
+    malformed = SimpleNamespace(meta={"detection_profile": {
+        "profile": "dev", "authorized_by": "admin", "user_id": True,
+        "reason": 123, "updated_at": "not-a-date",
+    }})
+    assert effective_profile_state(malformed) == {
+        "profile": "dev", "authorized_by": "admin", "user_id": None,
+        "reason": "", "updated_at": None,
+    }
 
 
 def test_dev_profile_downgrades_only_context_sensitive_and_keeps_alert():

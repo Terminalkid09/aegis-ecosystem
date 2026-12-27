@@ -455,6 +455,7 @@ async def get_agents(
 ):
     from app.services.fleet import get_site, agent_status
     from app.services.agent_activity import get_agent_last_events
+    from app.services.detection_profile import effective_profile_state
     stmt = select(Agent)
     if active_only:
         threshold = datetime.now(timezone.utc) - timedelta(minutes=15)
@@ -492,6 +493,7 @@ async def get_agents(
             status="revoked" if is_revoked else agent_status(a.last_seen),
             revoked=is_revoked,
             capabilities=a.capabilities,
+            detection_profile=effective_profile_state(a),
         ))
     return out
 
@@ -1488,21 +1490,8 @@ class SiteAssign(BaseModel):
 
 
 def _detection_profile_state(agent: Agent) -> Dict[str, Any]:
-    from app.services.detection_profile import (
-        DEV_PROFILE, PROFILE_META_KEY, profile_from_agent,
-    )
-    profile = profile_from_agent(agent)
-    meta = getattr(agent, "meta", None)
-    entry = meta.get(PROFILE_META_KEY) if isinstance(meta, dict) else None
-    entry = entry if isinstance(entry, dict) and profile == DEV_PROFILE else {}
-    return {
-        "agent_id": str(agent.agent_id),
-        "profile": profile,
-        "authorized_by": entry.get("authorized_by"),
-        "user_id": entry.get("user_id"),
-        "reason": entry.get("reason", ""),
-        "updated_at": entry.get("updated_at"),
-    }
+    from app.services.detection_profile import effective_profile_state
+    return {"agent_id": str(agent.agent_id), **effective_profile_state(agent)}
 
 
 async def _deny_detection_profile_change(
