@@ -15,8 +15,9 @@ from app.services.anomaly_engine import AnomalyEngine
 from app.services.detection_profile import (
     adjust_severity,
     normalize_capability_profile,
+    normalize_requested_profile,
     profile_from_agent,
-    profile_from_capabilities,
+    profile_from_metadata,
 )
 from app.services.detection_quality import flow_detection_skip_reason, ueba_flow_skip_reason
 from app.services.execution_trust import should_skip_dev_host_activity
@@ -248,15 +249,31 @@ async def test_anomaly_outlier_not_learned_and_persistence_reaches_high():
     assert stored_before == length
 
 
-def test_dev_profile_is_explicit_closed_set_and_auditable():
-    assert normalize_capability_profile({"detection_profile": "dev"}) == {"detection_profile": "dev"}
-    assert normalize_capability_profile({"detection_profile": "DEV"}) == {"detection_profile": "dev"}
+def test_dev_profile_is_server_authorized_closed_set_and_fail_closed():
+    # Client capabilities can never authorize or retain the marker.
+    assert normalize_capability_profile({"detection_profile": "dev"}) == {}
+    assert normalize_capability_profile({"detection_profile": "DEV", "sensor_mode": "ebpf"}) == {"sensor_mode": "ebpf"}
     assert normalize_capability_profile({"detection_profile": "node.exe"}) == {}
-    assert profile_from_capabilities({"detection_profile": "dev"}) == "dev"
-    assert profile_from_capabilities({"detection_profile": "bogus"}) == "standard"
-    agent = SimpleNamespace(capabilities={"detection_profile": "dev"})
-    assert profile_from_agent(agent) == "dev"
+    client_only = SimpleNamespace(capabilities={"detection_profile": "dev"}, meta=None)
+    assert profile_from_agent(client_only) == "standard"
+    assert profile_from_agent(client_only, {"capabilities": {"detection_profile": "dev"}}) == "standard"
+    # Only authorized server metadata activates dev; missing/malformed metadata fails closed.
+    authorized = SimpleNamespace(
+        capabilities={"detection_profile": "dev"},
+        meta={"detection_profile": {
+            "profile": "dev", "authorized_by": "admin", "user_id": 1,
+        }},
+    )
+    assert profile_from_agent(authorized) == "dev"
+    assert profile_from_agent(authorized, {"capabilities": "stale"}) == "dev"
+    assert profile_from_metadata({"detection_profile": {"profile": "dev"}}) == "standard"
+    assert profile_from_metadata({"detection_profile": "dev"}) == "standard"
+    assert profile_from_metadata({"detection_profile": {"profile": "bogus", "authorized_by": "admin"}}) == "standard"
     assert profile_from_agent(None) == "standard"
+    assert profile_from_agent(SimpleNamespace(meta="corrupt")) == "standard"
+    assert normalize_requested_profile("standard") == "standard"
+    assert normalize_requested_profile("dev") == "dev"
+    assert normalize_requested_profile("node.exe") is None
 
 
 def test_dev_profile_downgrades_only_context_sensitive_and_keeps_alert():
@@ -361,7 +378,10 @@ async def test_telemetry_anomaly_dev_profile_keeps_alert_but_lowers_severity(mon
     monkeypatch.setattr(ts, "_skip_new_alert", lambda *a, **k: _async_false())
     agent = SimpleNamespace(
         agent_type="unified",
-        capabilities={"detection_profile": "dev"},
+        capabilities={"detection_profile": "dev"},  # ignored: not server-authorized
+        meta={"detection_profile": {
+            "profile": "dev", "authorized_by": "admin", "user_id": 1,
+        }},
         last_seen=datetime.now(timezone.utc),
     )
     db = _DB()
@@ -401,5 +421,113 @@ async def test_profile_transition_is_audited(monkeypatch):
     assert len(calls) == 1
     assert calls[0]["action"] == "detection_profile_changed"
     assert calls[0]["details"] == {
-        "from": "standard", "to": "dev", "capability": "detection_profile",
+        "from": "standard", "to": "dev", "source": "telemetry",
     }
+
+    await _audit_profile_transition(
+        object(), "agent-1", "standard", "dev", user_id=7,
+        username="admin", ip_address="127.0.0.1", reason="dev workstation",
+        source="admin_api",
+    )
+    assert len(calls) == 2
+    assert calls[1]["user_id"] == 7
+    assert calls[1]["details"] == {
+        "from": "standard", "to": "dev", "source": "admin_api",
+        "reason": "dev workstation",
+    }
+
+
+@pytest.mark.asyncio
+async def test_fact_based_static_rule_is_not_downgraded_under_dev_profile():
+    from app.rules.heuristic_engine import HeuristicEngine
+
+    event = EventSchema(
+        agent_id="00000000-0000-0000-0000-000000000001",
+        timestamp=datetime.now(timezone.utc),
+        event_type="PROCESS_CREATED",
+        process_name="powershell.exe",
+        process_path=r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+        parent_process_name="explorer.exe",
+        command_line=(
+            "powershell.exe -EncodedCommand "
+            "SQBuAHYAbwBrAGUALQBFAHgAcAByAGUAcwBzAGkAbwBuAA=="
+        ),
+    )
+    engine = HeuristicEngine()
+    standard = await engine.analyze(event, None)
+    dev = await engine.analyze(event, None, detection_profile="dev")
+    assert standard.is_threat is True and dev.is_threat is True
+    assert dev.severity == standard.severity
+    from app.services.detection_profile import CONTEXT_RULE_IDS
+    assert any(r.rule_id not in CONTEXT_RULE_IDS for r in dev.triggered_rules)
+
+
+@pytest.mark.asyncio
+async def test_client_declared_dev_cannot_downgrade_anomaly_alert(monkeypatch):
+    from app.database.models import Alert
+    from app.services import telemetry_service as ts
+
+    async def fake_analyze(agent_id, metrics):
+        return [{
+            "metric": "cpu_usage", "value": 97.0, "z_score": 8.0,
+            "threshold": 3.0, "severity": "HIGH",
+            "baseline": {"median": 50.0, "mad": 1.0, "samples": 20},
+            "persistence": 2, "absolute_threshold": 85.0,
+            "meets_absolute_threshold": True,
+            "contributors": ["robust_z_score", "absolute_threshold", "persistence"],
+            "unknowns": ["independent_confirmation"],
+        }]
+
+    class _Res:
+        def scalars(self):
+            return self
+        def first(self):
+            return None
+        def all(self):
+            return []
+
+    class _DB:
+        def __init__(self):
+            self.added = []
+        async def execute(self, *a, **k):
+            return _Res()
+        def add(self, obj):
+            self.added.append(obj)
+        async def flush(self):
+            pass
+        async def commit(self):
+            pass
+        async def rollback(self):
+            pass
+
+    async def no_suppress(agent_id, key, pending_keys=None):
+        return False
+
+    import app.services.anomaly_engine as ae
+    monkeypatch.setattr(ae.anomaly_engine, "analyze", fake_analyze)
+    monkeypatch.setattr(ts, "_suppressed", no_suppress)
+    monkeypatch.setattr(ts, "_skip_new_alert", lambda *a, **k: _async_false())
+    agent = SimpleNamespace(
+        agent_type="unified",
+        hostname="bench-host",
+        os_type="linux",
+        ip_address=None,
+        capabilities={"detection_profile": "dev"},  # client claim only
+        meta=None,  # no server authorization
+        last_seen=datetime.now(timezone.utc),
+    )
+    db = _DB()
+    await ts.process_telemetry(db, "agent-1", {
+        "event_type": "METRICS_REPORT",
+        "timestamp": datetime.now(timezone.utc),
+        "cpu_usage": 97.0,
+        "processes": [{"name": "build.exe", "pid": 4242, "cpu_percent": 90.0}],
+        "capabilities": {"detection_profile": "dev"},
+    }, agent=agent)
+    alerts = [obj for obj in db.added if isinstance(obj, Alert)]
+    anomaly_alerts = [a for a in alerts if a.event_type == "statistical_anomaly"]
+    assert len(anomaly_alerts) == 1
+    alert = anomaly_alerts[0]
+    assert alert.severity == "HIGH"
+    assert "detection_profile" not in alert.evidence
+    assert "detection_profile" not in (agent.capabilities or {})

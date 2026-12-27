@@ -1,9 +1,18 @@
-"""Explicit, auditable detection profile for opt-in developer workstations.
+"""Server-authorized, auditable detection profile for developer workstations.
 
-The profile is stored in the existing free-form ``Agent.capabilities`` JSON as
-``{"detection_profile": "dev"}``. No API, event schema or UI contract changes:
-an operator/agent opts in explicitly and the marker stays visible in the
-capabilities audit trail and in every alert produced under the profile.
+The active profile is read only from server-controlled ``Agent.meta`` under
+``detection_profile``. An agent heartbeat/report can send any capabilities,
+including a client-declared ``detection_profile=dev``; that declaration is
+never trusted and the marker is stripped from stored capabilities. Only an
+admin-authorized update (``require_perm("manage")``) can write the server
+metadata, and every change is audited.
+
+The metadata entry written by the admin API has the shape::
+
+    {"profile": "dev", "authorized_by": "<username>", "user_id": 1,
+     "reason": "...", "updated_at": "<iso8601>"}
+
+Missing, malformed or unauthorized metadata fails closed to ``standard``.
 
 What the profile does:
 * keeps raw telemetry and audit records untouched;
@@ -14,16 +23,17 @@ What the profile does:
 * disables automatic remediation (the custom rule can still alert).
 
 It is not a process-name allowlist: process names such as node.exe or an IDE
-have no effect unless the workstation carries the explicit capability marker.
+have no effect unless the workstation carries the authorized server marker.
 """
 from __future__ import annotations
 
 from typing import Any
 
 PROFILE_CAPABILITY = "detection_profile"
+PROFILE_META_KEY = "detection_profile"
 STANDARD_PROFILE = "standard"
 DEV_PROFILE = "dev"
-_VALID_PROFILES = frozenset({DEV_PROFILE})
+_VALID_PROFILES = frozenset({STANDARD_PROFILE, DEV_PROFILE})
 
 # Rules whose weight comes from execution context rather than an intrinsic
 # malicious fact. Same set used by execution_trust context rules.
@@ -41,7 +51,21 @@ _SEVERITY_ORDER = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
 
 
 def normalize_profile(value: Any) -> str | None:
-    """Return ``"dev"`` only for an explicit valid marker, else None."""
+    """Return ``"dev"`` only for an explicit valid marker, else None.
+
+    Used for the active dev marker; callers must fail closed to ``standard``
+    when this returns None.
+    """
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip().lower()
+    if normalized == DEV_PROFILE:
+        return DEV_PROFILE
+    return None
+
+
+def normalize_requested_profile(value: Any) -> str | None:
+    """Return a valid server-requested profile (standard or dev), else None."""
     if not isinstance(value, str):
         return None
     normalized = value.strip().lower()
@@ -49,47 +73,52 @@ def normalize_profile(value: Any) -> str | None:
 
 
 def normalize_capability_profile(caps: Any) -> Any:
-    """Drop invalid ``detection_profile`` markers from a capabilities dict.
+    """Strip the untrusted client profile marker from capabilities.
 
-    Mirrors ``sensor_mode`` validation: unknown values are never stored as a
-    healthy/active profile.
+    Client capabilities are telemetry, not authorization. The marker can be
+    sent by an agent or a stale client; it is never stored or used to lower
+    detection policy.
     """
     if not isinstance(caps, dict) or PROFILE_CAPABILITY not in caps:
         return caps
-    normalized = normalize_profile(caps.get(PROFILE_CAPABILITY))
-    if normalized is None:
-        caps = dict(caps)
-        caps.pop(PROFILE_CAPABILITY, None)
-    else:
-        caps = dict(caps)
-        caps[PROFILE_CAPABILITY] = normalized
+    caps = dict(caps)
+    caps.pop(PROFILE_CAPABILITY, None)
     return caps
 
 
-def profile_from_capabilities(caps: Any) -> str:
-    if isinstance(caps, dict):
-        normalized = normalize_profile(caps.get(PROFILE_CAPABILITY))
-        if normalized:
-            return normalized
-    return STANDARD_PROFILE
+def profile_from_metadata(meta: Any) -> str:
+    """Resolve the active profile from server-controlled Agent.meta.
+
+    Fail closed: only a dict entry with a valid profile and a non-empty
+    ``authorized_by`` is accepted; anything else is ``standard``.
+    """
+    if not isinstance(meta, dict):
+        return STANDARD_PROFILE
+    entry = meta.get(PROFILE_META_KEY)
+    if not isinstance(entry, dict):
+        return STANDARD_PROFILE
+    authorized_by = entry.get("authorized_by")
+    if not isinstance(authorized_by, str) or not authorized_by.strip():
+        return STANDARD_PROFILE
+    normalized = normalize_profile(entry.get("profile"))
+    return normalized or STANDARD_PROFILE
 
 
 def profile_from_agent(agent: Any, data: Any = None) -> str:
-    """Resolve profile from incoming telemetry capabilities or stored agent."""
-    if isinstance(data, dict):
-        incoming = profile_from_capabilities(data.get("capabilities"))
-        if incoming == DEV_PROFILE:
-            return DEV_PROFILE
-    if agent is not None:
-        try:
-            caps = getattr(agent, "capabilities", None)
-        except Exception:
-            # Expired/detached ORM object after a failed commit/rollback: the
-            # profile cannot be read, so fail safe to standard (do not crash
-            # telemetry ingest/retry).
-            caps = None
-        return profile_from_capabilities(caps)
-    return STANDARD_PROFILE
+    """Resolve profile only from server-controlled agent metadata.
+
+    ``data`` is accepted for call-site compatibility and deliberately ignored:
+    incoming telemetry/heartbeat capabilities cannot authorize a downgrade.
+    An expired/detached ORM object or malformed metadata fails closed to
+    standard instead of crashing ingest or activating the profile.
+    """
+    if agent is None:
+        return STANDARD_PROFILE
+    try:
+        meta = getattr(agent, "meta", None)
+    except Exception:
+        return STANDARD_PROFILE
+    return profile_from_metadata(meta)
 
 
 def is_dev(profile: Any) -> bool:

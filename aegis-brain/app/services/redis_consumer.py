@@ -18,7 +18,6 @@ from app.services.detection_profile import (
     adjust_severity,
     is_dev,
     profile_from_agent,
-    profile_from_capabilities,
 )
 from app.core.metrics import inc, observe_hist, set_gauge
 from app.core.severity import SEV_LOW
@@ -301,17 +300,7 @@ class RedisConsumer:
                 from app.services.agent_activity import normalize_capabilities
                 normalized = normalize_capabilities(caps_in)
                 if normalized is not None and normalized != agent.capabilities:
-                    before_profile = profile_from_capabilities(agent.capabilities)
                     agent.capabilities = normalized
-                    after_profile = profile_from_capabilities(normalized)
-                    if before_profile != after_profile:
-                        try:
-                            from app.services.telemetry_service import _audit_profile_transition
-                            await _audit_profile_transition(
-                                db, agent_id_uuid, before_profile, after_profile,
-                            )
-                        except Exception:
-                            pass
             db.add(agent)
         return agent
 

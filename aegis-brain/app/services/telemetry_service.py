@@ -20,7 +20,6 @@ from app.services.detection_profile import (
     adjust_severity,
     is_dev,
     profile_from_agent,
-    profile_from_capabilities,
 )
 
 logger = get_logger(__name__)
@@ -37,9 +36,23 @@ def _epoch(value: Any) -> float | None:
         return None
 
 
-async def _audit_profile_transition(db: Any, agent_id: Any, before: str, after: str) -> None:
+async def _audit_profile_transition(
+    db: Any,
+    agent_id: Any,
+    before: str,
+    after: str,
+    *,
+    user_id: int | None = None,
+    username: str = "telemetry",
+    ip_address: str | None = None,
+    reason: str | None = None,
+    source: str = "telemetry",
+) -> None:
     if before == after:
         return
+    details: Dict[str, Any] = {"from": before, "to": after, "source": source}
+    if reason:
+        details["reason"] = str(reason)[:500]
     try:
         from app.core.audit import log_audit
         await log_audit(
@@ -47,8 +60,10 @@ async def _audit_profile_transition(db: Any, agent_id: Any, before: str, after: 
             action="detection_profile_changed",
             resource="agent",
             resource_id=str(agent_id),
-            details={"from": before, "to": after, "capability": "detection_profile"},
-            username="telemetry",
+            details=details,
+            user_id=user_id,
+            username=username,
+            ip_address=ip_address,
         )
     except Exception:
         logger.warning("Detection profile audit failed for agent %s", agent_id)
@@ -410,7 +425,6 @@ async def process_system_metrics_batch(
         anomaly_timestamps.append(_epoch(sample_ts))
 
     # Aggiornamento agente una volta per batch (stessi campi dell'evento).
-    profile_before = profile_from_capabilities(getattr(agent, "capabilities", None)) if agent is not None else "standard"
     try:
         if agent is not None:
             now = datetime.now(timezone.utc)
@@ -428,11 +442,6 @@ async def process_system_metrics_batch(
                     caps = normalize_capabilities(data.get("capabilities"))
                     if caps is not None:
                         agent.capabilities = caps
-        if agent is not None:
-            await _audit_profile_transition(
-                db, agent_id, profile_before,
-                profile_from_capabilities(getattr(agent, "capabilities", None)),
-            )
     except Exception:
         logger.exception("Failed to update Agent record during telemetry batch")
 
@@ -624,12 +633,7 @@ async def process_telemetry(
                     from app.services.agent_activity import normalize_capabilities
                     caps = normalize_capabilities(data.get("capabilities"))
                     if caps is not None:
-                        profile_before = profile_from_capabilities(agent.capabilities)
                         agent.capabilities = caps
-                        await _audit_profile_transition(
-                            db, agent_id, profile_before,
-                            profile_from_capabilities(caps),
-                        )
                 # Flush esplicito: inserisce la telemetria prima del commit e
                 # mantiene il gruppo di commit PostgreSQL prevedibile. Deferirlo
                 # al commit ha peggiorato il p50 da ~23 ms a ~96 ms sotto carico.

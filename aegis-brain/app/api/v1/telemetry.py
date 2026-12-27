@@ -4,13 +4,13 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from datetime import datetime, timezone, timedelta
 from app.database.connection import get_db
 from app.database.models import (
     Alert, Agent, Telemetry, ThreatReport, RemediationAction, RevokedCert,
 )
-from app.core.deps import get_current_user, require_perm
+from app.core.deps import get_current_user, has_perm, require_perm
 from app.core.agent_deps import get_current_agent
 from app.api.schemas.common import AlertResponse, ResolveAlertResponse, AgentResponse, StatsResponse, EventSchema
 from app.services import telemetry_service
@@ -39,6 +39,11 @@ async def _revoked_agent_ids(db: AsyncSession) -> set[str]:
 
 class ResolveRequest(BaseModel):
     resolved: bool = True
+
+
+class DetectionProfileUpdate(BaseModel):
+    profile: Literal["standard", "dev"]
+    reason: str = Field(default="", max_length=500)
 
 
 def _safe_alert_evidence(alert: Alert) -> Optional[Dict[str, Any]]:
@@ -1408,6 +1413,124 @@ async def release_agent(
 
 class SiteAssign(BaseModel):
     site: str = Field(..., max_length=64)
+
+
+def _detection_profile_state(agent: Agent) -> Dict[str, Any]:
+    from app.services.detection_profile import (
+        DEV_PROFILE, PROFILE_META_KEY, profile_from_agent,
+    )
+    profile = profile_from_agent(agent)
+    meta = getattr(agent, "meta", None)
+    entry = meta.get(PROFILE_META_KEY) if isinstance(meta, dict) else None
+    entry = entry if isinstance(entry, dict) and profile == DEV_PROFILE else {}
+    return {
+        "agent_id": str(agent.agent_id),
+        "profile": profile,
+        "authorized_by": entry.get("authorized_by"),
+        "user_id": entry.get("user_id"),
+        "reason": entry.get("reason", ""),
+        "updated_at": entry.get("updated_at"),
+    }
+
+
+async def _deny_detection_profile_change(
+    db: AsyncSession, request: Request, user: Any, agent_id: str, requested: str,
+) -> None:
+    """Audit and reject a non-admin attempt without touching profile state."""
+    await log_audit(
+        db, action="detection_profile_change_denied", resource="agent",
+        resource_id=str(agent_id)[:64],
+        details={"requested": requested, "reason": "insufficient_permissions"},
+        user_id=getattr(user, "id", None), username=getattr(user, "username", "unknown"),
+        ip_address=request.client.host if request and request.client else None,
+    )
+    await db.commit()
+    raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+
+async def _authorized_agent_for_profile(
+    db: AsyncSession, agent_id: str,
+) -> Agent:
+    try:
+        agent_uuid = uuid.UUID(agent_id)
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=400, detail="Invalid agent_id format")
+    agent = await db.get(Agent, agent_uuid)
+    if not agent:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    return agent
+
+
+@router.put("/agents/{agent_id}/detection-profile")
+async def set_detection_profile(
+    agent_id: str, payload: DetectionProfileUpdate, request: Request,
+    db: AsyncSession = Depends(get_db), user: Any = Depends(get_current_user),
+):
+    """Authorize the detection profile server-side (admin only, audited).
+
+    A client-sent ``capabilities.detection_profile`` is never trusted; only
+    this endpoint writes ``Agent.meta['detection_profile']`` and records the
+    transition in AuditLog. No migration or event-schema change is needed.
+    """
+    if not has_perm(getattr(user, "role", None), "manage"):
+        await _deny_detection_profile_change(db, request, user, agent_id, payload.profile)
+    agent = await _authorized_agent_for_profile(db, agent_id)
+    from app.services.detection_profile import (
+        DEV_PROFILE, PROFILE_META_KEY, profile_from_agent,
+    )
+    from app.services.telemetry_service import _audit_profile_transition
+    before = profile_from_agent(agent)
+    meta = dict(agent.meta) if isinstance(agent.meta, dict) else {}
+    now = datetime.now(timezone.utc)
+    if payload.profile == DEV_PROFILE:
+        meta[PROFILE_META_KEY] = {
+            "profile": DEV_PROFILE,
+            "authorized_by": user.username,
+            "user_id": user.id,
+            "reason": (payload.reason or "").strip()[:500],
+            "updated_at": now.isoformat(),
+        }
+    else:
+        meta.pop(PROFILE_META_KEY, None)
+    agent.meta = meta
+    after = profile_from_agent(agent)
+    await _audit_profile_transition(
+        db, agent.agent_id, before, after,
+        user_id=user.id, username=user.username,
+        ip_address=request.client.host if request and request.client else None,
+        reason=(payload.reason or "").strip() or None, source="admin_api",
+    )
+    await db.commit()
+    await db.refresh(agent)
+    return {**_detection_profile_state(agent), "previous_profile": before}
+
+
+@router.delete("/agents/{agent_id}/detection-profile")
+async def reset_detection_profile(
+    agent_id: str, request: Request,
+    reason: str = Query(default="", max_length=500),
+    db: AsyncSession = Depends(get_db), user: Any = Depends(get_current_user),
+):
+    """Reset an agent to the default standard profile (admin only, audited)."""
+    if not has_perm(getattr(user, "role", None), "manage"):
+        await _deny_detection_profile_change(db, request, user, agent_id, "standard")
+    agent = await _authorized_agent_for_profile(db, agent_id)
+    from app.services.detection_profile import PROFILE_META_KEY, profile_from_agent
+    from app.services.telemetry_service import _audit_profile_transition
+    before = profile_from_agent(agent)
+    meta = dict(agent.meta) if isinstance(agent.meta, dict) else {}
+    meta.pop(PROFILE_META_KEY, None)
+    agent.meta = meta
+    after = profile_from_agent(agent)
+    await _audit_profile_transition(
+        db, agent.agent_id, before, after,
+        user_id=user.id, username=user.username,
+        ip_address=request.client.host if request and request.client else None,
+        reason=(reason or "").strip() or None, source="admin_api",
+    )
+    await db.commit()
+    await db.refresh(agent)
+    return {**_detection_profile_state(agent), "previous_profile": before}
 
 
 @router.patch("/agents/{agent_id}/site")
