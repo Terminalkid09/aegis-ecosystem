@@ -171,8 +171,8 @@ async def test_eradicate_all_queued_is_not_a_verified_success(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status_code,expected", [(200, "verified"), (503, "failed")])
-async def test_webhook_2xx_is_verified_error_is_failed(monkeypatch, status_code, expected):
+@pytest.mark.parametrize("status_code,expected", [(200, "ack_ok"), (503, "failed")])
+async def test_webhook_2xx_is_ack_ok_not_verified_error_is_failed(monkeypatch, status_code, expected):
     import httpx
     from app.services import playbook_engine
 
@@ -357,7 +357,7 @@ async def test_ack_with_delivery_id_updates_only_its_row(
         await db_session.refresh(rems[0])
         await db_session.refresh(rems[1])
         assert rems[0].status == "queued"
-        assert rems[1].status == "ok"
+        assert rems[1].status == "ack_ok"
         r = await client.patch(
             f"/api/v1/telemetry/alerts/{alert.id}/resolve",
             json={"resolved": True}, headers=admin_auth_headers,
@@ -370,7 +370,19 @@ async def test_ack_with_delivery_id_updates_only_its_row(
         )
         assert r.status_code == 200, r.text
         await db_session.refresh(rems[0])
-        assert rems[0].status == "ok"
+        assert rems[0].status == "ack_ok"
+        r = await client.patch(
+            f"/api/v1/telemetry/alerts/{alert.id}/resolve",
+            json={"resolved": True}, headers=admin_auth_headers,
+        )
+        assert r.status_code == 409, "ACK su entrambi i comandi non basta senza verifica indipendente"
+        for rem in rems:
+            r = await client.post(
+                f"/api/v1/telemetry/remediations/{rem.id}/verify",
+                headers=admin_auth_headers,
+                json={"outcome": "verified", "reason": "outcome confirmed independently"},
+            )
+            assert r.status_code == 200, r.text
         r = await client.patch(
             f"/api/v1/telemetry/alerts/{alert.id}/resolve",
             json={"resolved": True}, headers=admin_auth_headers,

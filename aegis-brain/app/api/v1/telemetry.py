@@ -163,6 +163,7 @@ async def get_alert_detail(
             "action": r.action,
             "target": r.target,
             "status": r.status,
+            "verified": alert_lifecycle.is_verified_remediation_status(r.status),
             "executed_at": r.executed_at.isoformat() if r.executed_at else None,
             "details": r.details,
         })
@@ -186,6 +187,12 @@ async def get_alert_detail(
     rules = evidence.get("rules") if isinstance(evidence.get("rules"), list) else []
     first_rule = rules[0] if rules and isinstance(rules[0], dict) else {}
     disposition = await alert_lifecycle.latest_disposition(db, alert.id)
+    explanation = evidence.get("explanation") if isinstance(evidence.get("explanation"), dict) else {}
+    explanation_confidence = (
+        explanation.get("confidence", {}).get("level")
+        if isinstance(explanation.get("confidence"), dict) else None
+    )
+    confidence = first_rule.get("confidence") or evidence.get("confidence") or explanation_confidence
     return {
         "id": alert.id,
         "agent_id": str(alert.agent_id),
@@ -205,7 +212,7 @@ async def get_alert_detail(
         "mitre_tactic_name": alert.mitre_tactic_name,
         "mitre_technique_name": alert.mitre_technique_name,
         "rule_id": first_rule.get("id") or evidence.get("rule_id"),
-        "confidence": first_rule.get("confidence"),
+        "confidence": confidence,
         "is_resolved": alert.is_resolved,
         "disposition": disposition,
         "telemetry": telemetry_sample,
@@ -342,7 +349,8 @@ async def resolve_alert(
     alert_id: int, body: ResolveRequest,
     db: AsyncSession = Depends(get_db),
     # Il triage chiude/riapre; le azioni di contenimento non partono piu'
-    # implicitamente da qui (richiedono policy, autorizzazione e verifica ACK).
+    # implicitamente da qui (richiedono policy, autorizzazione e verifica
+    # indipendente dell'esito).
     _user = Depends(require_perm("triage")),
     request: Request = None,
 ):
@@ -973,7 +981,7 @@ _ACK_COMMAND_ACTIONS = {
 
 
 _ACK_NON_EXECUTABLE_STATUSES = frozenset({
-    "pending_approval", "rejected", "unsupported", "blocked",
+    "pending_approval", "rejected", "unsupported", "blocked", "verified",
 })
 
 
@@ -1013,11 +1021,10 @@ async def ack_agent_command(
 ):
     """EDR command acknowledgement (CrowdStrike-style action confirmation).
 
-    Agents POST here after executing a queued command so the SOC sees
-    ok/failed instead of fire-and-forget. If alert_id is supplied the
-    matching RemediationAction of this agent is updated too. The ACK does
-    not resolve the alert: only an analyst can close triage, and only after
-    the remediation is verified.
+    Agents POST here after executing a queued command so the SOC sees the
+    execution result instead of fire-and-forget. A positive ACK is stored as
+    `ack_ok` and does not verify the outcome; an independent verification via
+    `/remediations/{id}/verify` is required before the alert can be resolved.
     """
     agent_uuid = agent.agent_id
     agent_ref = str(agent_uuid)
@@ -1147,7 +1154,8 @@ async def ack_agent_command(
         rec = None
     if rec:
         previous_status = rec.status
-        rec.status = ((payload.status or "unknown").strip().lower()[:20] or "unknown")
+        ack_status = (payload.status or "unknown").strip().lower()[:40] or "unknown"
+        rec.status = alert_lifecycle.ack_remediation_status(payload.status)
         if payload.details:
             rec.details = (payload.details or "")[:2000]
         await db.commit()
@@ -1159,9 +1167,11 @@ async def ack_agent_command(
                 "remediation_id": rec.id,
                 "command": payload.command,
                 "status": rec.status,
+                "ack_status": ack_status,
                 "previous_status": previous_status,
                 "delivery_id": payload.delivery_id,
                 "matched_by": matched_by,
+                "outcome_verified": False,
             },
             username=f"agent:{agent_ref}",
         )
@@ -1212,12 +1222,24 @@ async def ack_agent_command(
     return {"status": "acked", "command": payload.command, "agent_id": str(agent.agent_id)}
 
 def _remediation_out(a) -> Dict[str, Any]:
-    return {"id": a.id, "alert_id": a.alert_id, "action": a.action, "target": a.target, "status": a.status, "executed_at": a.executed_at.isoformat() if a.executed_at else None, "details": a.details}
+    return {
+        "id": a.id, "alert_id": a.alert_id, "action": a.action, "target": a.target,
+        "status": a.status,
+        "verified": alert_lifecycle.is_verified_remediation_status(a.status),
+        "executed_at": a.executed_at.isoformat() if a.executed_at else None,
+        "details": a.details,
+    }
 
 
 class RemediationApprovalRequest(BaseModel):
     decision: str
     reason: Optional[str] = Field(default=None, max_length=500)
+
+
+class RemediationVerificationRequest(BaseModel):
+    outcome: Literal["verified", "failed"] = "verified"
+    reason: str = Field(..., min_length=3, max_length=500)
+    evidence: Optional[Dict[str, Any]] = None
 
 
 @router.get("/remediations")
@@ -1261,6 +1283,44 @@ async def decide_remediation_approval(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     return _remediation_out(remediation)
+
+
+@router.post("/remediations/{remediation_id}/verify")
+async def verify_remediation_outcome(
+    remediation_id: int,
+    payload: RemediationVerificationRequest,
+    db: AsyncSession = Depends(get_db),
+    _user = Depends(require_perm("triage")),
+    request: Request = None,
+):
+    """Registra la verifica indipendente dell'esito di una remediation.
+
+    L'ACK dell'agente (stato `ack_ok`) dimostra solo l'esecuzione, non il
+    successo: il resolve dell'alert resta bloccato finche' un attore con
+    permesso triage non registra qui l'esito con motivazione ed evidenza.
+    """
+    result = await db.execute(
+        select(RemediationAction)
+        .where(RemediationAction.id == remediation_id)
+        .with_for_update()
+    )
+    remediation = result.scalars().first()
+    if remediation is None:
+        raise HTTPException(status_code=404, detail="Remediation not found")
+    try:
+        outcome = await alert_lifecycle.record_remediation_outcome(
+            db, remediation, payload.outcome, payload.reason, _user,
+            evidence=payload.evidence,
+            ip_address=request.client.host if request else None,
+        )
+    except alert_lifecycle.RemediationVerificationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except alert_lifecycle.RemediationOutcomeStateError as exc:
+        await db.commit()
+        raise HTTPException(status_code=409, detail=str(exc))
+    await db.commit()
+    await db.refresh(remediation)
+    return {**_remediation_out(remediation), "verification": outcome, "idempotent": outcome.get("idempotent", False)}
 
 @router.get("/threat-reports")
 async def get_threat_reports(limit: int = 50, db: AsyncSession = Depends(get_db), _user = Depends(get_current_user)):

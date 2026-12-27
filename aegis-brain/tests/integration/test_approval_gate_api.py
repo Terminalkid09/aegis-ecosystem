@@ -170,9 +170,28 @@ async def test_playbook_gate_api_approval_idempotency_audit_and_resolve(
         )
     ) or 0) == audit_count
 
-    # ACK verificato: ora il resolve passa.
+    # Un ACK legacy "ok" da solo non e' verifica indipendente: resolve resta bloccato.
     rems[0].status = "ok"
     await db_session.commit()
+    r = await client.patch(
+        f"/api/v1/telemetry/alerts/{alert.id}/resolve",
+        json={"resolved": True}, headers=admin_auth_headers,
+    )
+    assert r.status_code == 409, r.text
+
+    # Solo la verifica indipendente dell'esito sblocca il triage.
+    r = await client.post(
+        f"/api/v1/telemetry/remediations/{rems[0].id}/verify",
+        json={
+            "outcome": "verified",
+            "reason": "process no longer present on endpoint",
+            "evidence": {"host": "endpoint-1", "process": "evil.exe"},
+        },
+        headers=analyst_headers,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "verified"
+    assert r.json()["verified"] is True
     r = await client.patch(
         f"/api/v1/telemetry/alerts/{alert.id}/resolve",
         json={"resolved": True}, headers=admin_auth_headers,

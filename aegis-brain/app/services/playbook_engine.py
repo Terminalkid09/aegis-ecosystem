@@ -548,11 +548,10 @@ async def _execute_action(
             }
             async with httpx.AsyncClient(timeout=10) as client:
                 resp = await client.post(target, json=payload)
-                # Il webhook e' un'azione di notifica: un HTTP 2xx e' l'esito
-                # positivo osservabile del provider. `completed` non e' uno
-                # stato verificato e bloccava il resolve per sempre; 2xx ->
-                # `verified`, non-2xx/errore -> `failed`.
-                return {"status": "verified" if resp.is_success else "failed", "output": f"HTTP {resp.status_code}"}
+                # Il webhook e' un'azione di notifica: un HTTP 2xx dimostra
+                # che il provider ha accettato la richiesta, non l'esito sul
+                # target. Serve una verifica indipendente per `verified`.
+                return {"status": "ack_ok" if resp.is_success else "failed", "output": f"HTTP {resp.status_code}"}
         except Exception as e:
             return {"status": "failed", "output": str(e)}
 
@@ -897,7 +896,7 @@ async def decide_rule_auto_remediation(
     if decision == "rejected" and remediation.status == "rejected":
         return remediation
     if decision == "approved" and _REMEDIATION_APPROVAL_MARKER in details and remediation.status in (
-        "queued", "failed", "verified", "ok", "success",
+        "queued", "failed", "ack_ok", "verified", "ok", "success",
     ):
         return remediation
     if remediation.status != "pending_approval":

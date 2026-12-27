@@ -161,6 +161,7 @@ def _event_bits(event: Any, ctx: Optional[dict[str, Any]] = None) -> tuple[list[
         ("event.quality", getattr(event, "quality", None)),
         ("event.provenance", getattr(event, "provenance", None)),
         ("event.sampling", getattr(event, "sampling", None)),
+        ("event.drop_reason", getattr(event, "drop_reason", None)),
         ("process.name", getattr(event, "process_name", None)),
         ("process.path", getattr(event, "process_path", None)),
         ("process.pid", getattr(event, "pid", None)),

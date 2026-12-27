@@ -57,7 +57,7 @@ def _unknown_fields(explanation):
 
 
 def test_static_explanation_separates_facts_inferences_unknowns_and_scores():
-    event = _event(publisher=None, file_hash=None)
+    event = _event(publisher=None, file_hash=None, drop_reason="queue_overflow")
     rules = [
         _rule("AEGIS-S003", "HIGH", "high", "Encoded PowerShell command"),
         _rule("AEGIS-S009", "MEDIUM", "low", "Script interpreter usage"),
@@ -73,6 +73,7 @@ def test_static_explanation_separates_facts_inferences_unknowns_and_scores():
     assert explanation["version"] == 1
     assert "process.path" in _fact_names(explanation)
     assert "event.quality" in _fact_names(explanation)
+    assert "event.drop_reason" in _fact_names(explanation)
     assert "enrichment.prevalence" in _fact_names(explanation)
     # Facts are observed values, not detector conclusions.
     assert "AEGIS-S003" not in _fact_names(explanation)
