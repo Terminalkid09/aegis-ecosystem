@@ -1,0 +1,39 @@
+{
+  "ok": true,
+  "evidence": "C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-ecosystem\\.tmp\\kraken-deception-wt\\docs\\benchmarks\\5.0\\kraken-deception-2026-12-27\\compose-probe.json",
+  "events": "C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-ecosystem\\.tmp\\kraken-deception-wt\\docs\\benchmarks\\5.0\\kraken-deception-2026-12-27\\compose-events.jsonl",
+  "cleanup": {
+    "leftovers": {
+      "containers": [],
+      "networks": [],
+      "volumes": [],
+      "project_containers": [],
+      "project_networks": [],
+      "project_volumes": []
+    },
+    "temp_dir_removed": true,
+    "clean": true
+  },
+  "ingest_summary": {
+    "count": 5,
+    "by_sensor": {
+      "ftp": 1,
+      "http": 2,
+      "ssh": 1,
+      "telnet": 1
+    },
+    "commands_secrets_absent": true,
+    "raw_ingest_credential_fields_present": {
+      "ftp": true,
+      "ssh": true,
+      "telnet": true
+    },
+    "documented_artifact_sanitized": true,
+    "provenance": {
+      "http_missing_declared": true,
+      "ftp_artifact_declared": true,
+      "ssh_simulated_output_declared": true,
+      "telnet_simulated_auth_declared": true
+    }
+  }
+}

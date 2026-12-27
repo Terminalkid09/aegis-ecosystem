@@ -1,0 +1,274 @@
+{
+  "started_at": "2026-12-27T11:30:46Z",
+  "project": "kraken-deception-probe-7e1f6b69",
+  "labels": {
+    "kraken.deception.probe": "7e1f6b69"
+  },
+  "commands": [
+    {
+      "cmd": "docker compose -p kraken-deception-probe-7e1f6b69 -f C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-ecosystem\\.tmp\\kraken-deception-probe\\runs\\7e1f6b69\\compose.yaml config --format json",
+      "exit": 0,
+      "stdout_tail": "app\": {\n          \"condition\": \"service_started\",\n          \"required\": true\n        }\n      },\n      \"entrypoint\": null,\n      \"environment\": {\n        \"DATA_DIR\": \"/tmp/kraken-data\",\n        \"INTERNAL_API_KEY\": \"***\",\n        \"LOGS_DIR\": \"/tmp/kraken-data/logs\",\n        \"MALWARE_DIR\": \"/tmp/kraken-data/malware\",\n        \"PYTHONUNBUFFERED\": \"1\",\n        \"SENSOR_HEARTBEAT_INTERVAL_S\": \"1\",\n        \"SENSOR_NODE_ID\": \"7e1f6b69-sensors\",\n        \"SENSOR_PROFILE\": \"office-appliance\",\n        \"SIEM_LOG_FILE\": \"/tmp/kraken-data/logs/siem.jsonl\"\n      },\n      \"image\": \"aegis-kraken:local\",\n      \"labels\": {\n        \"kraken.deception.probe\": \"7e1f6b69\"\n      },\n      \"networks\": {\n        \"probe_net\": null\n      },\n      \"volumes\": [\n        {\n          \"type\": \"bind\",\n          \"source\": \"C:/Users/ilysm/Desktop/GitHub/aegis-ecosystem/.tmp/kraken-deception-wt/services/kraken\",\n          \"target\": \"/app\",\n          \"read_only\": true,\n          \"bind\": {}\n        }\n      ],\n      \"working_dir\": \"/app\"\n    }\n  },\n  \"volumes\": {\n    \"probe_events\": {\n      \"name\": \"kraken-deception-probe-7e1f6b69_probe_events\",\n      \"labels\": {\n        \"kraken.deception.probe\": \"7e1f6b69\"\n      }\n    }\n  }\n}",
+      "stderr_tail": ""
+    },
+    {
+      "cmd": "docker compose -p kraken-deception-probe-7e1f6b69 -f C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-ecosystem\\.tmp\\kraken-deception-probe\\runs\\7e1f6b69\\compose.yaml up -d kraken_app sensors",
+      "exit": 0,
+      "stdout_tail": "",
+      "stderr_tail": " Network kraken-deception-probe-7e1f6b69_probe_net Creating \n Network kraken-deception-probe-7e1f6b69_probe_net Created \n Volume kraken-deception-probe-7e1f6b69_probe_events Creating \n Volume kraken-deception-probe-7e1f6b69_probe_events Created \n Container kraken-deception-probe-7e1f6b69-kraken_app-1 Creating \n Container kraken-deception-probe-7e1f6b69-kraken_app-1 Created \n Container kraken-deception-probe-7e1f6b69-sensors-1 Creating \n Container kraken-deception-probe-7e1f6b69-sensors-1 Created \n Container kraken-deception-probe-7e1f6b69-kraken_app-1 Starting \n Container kraken-deception-probe-7e1f6b69-kraken_app-1 Started \n Container kraken-deception-probe-7e1f6b69-sensors-1 Starting \n Container kraken-deception-probe-7e1f6b69-sensors-1 Started \n"
+    },
+    {
+      "cmd": "docker compose -p kraken-deception-probe-7e1f6b69 -f C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-ecosystem\\.tmp\\kraken-deception-probe\\runs\\7e1f6b69\\compose.yaml exec -T kraken_app cat /events/events.jsonl",
+      "exit": 1,
+      "stdout_tail": "",
+      "stderr_tail": "cat: /events/events.jsonl: No such file or directory\n"
+    },
+    {
+      "cmd": "docker compose -p kraken-deception-probe-7e1f6b69 -f C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-ecosystem\\.tmp\\kraken-deception-probe\\runs\\7e1f6b69\\compose.yaml exec -T kraken_app cat /events/events.jsonl",
+      "exit": 0,
+      "stdout_tail": "y\",\"kind\":\"telemetry\",\"body\":{\"node_id\":\"7e1f6b69-sensors\",\"profile\":\"office-appliance\",\"version\":\"1.0.0\",\"enabled\":[\"ssh\",\"http\",\"ftp\",\"telnet\"],\"sensors\":[{\"sensor\":\"ssh\",\"listener_up\":true,\"listener_reason\":null,\"connections\":0,\"events_ingested\":0,\"events_dropped\":0,\"last_event_at\":null,\"last_ingest_at\":null,\"last_ingest_ok\":null,\"last_error\":null,\"ingest_latency_seconds\":0.0,\"max_ingest_latency_seconds\":0.0},{\"sensor\":\"http\",\"listener_up\":true,\"listener_reason\":null,\"connections\":0,\"events_ingested\":0,\"events_dropped\":0,\"last_event_at\":null,\"last_ingest_at\":null,\"last_ingest_ok\":null,\"last_error\":null,\"ingest_latency_seconds\":0.0,\"max_ingest_latency_seconds\":0.0},{\"sensor\":\"ftp\",\"listener_up\":true,\"listener_reason\":null,\"connections\":0,\"events_ingested\":0,\"events_dropped\":0,\"last_event_at\":null,\"last_ingest_at\":null,\"last_ingest_ok\":null,\"last_error\":null,\"ingest_latency_seconds\":0.0,\"max_ingest_latency_seconds\":0.0},{\"sensor\":\"telnet\",\"listener_up\":true,\"listener_reason\":null,\"connections\":0,\"events_ingested\":0,\"events_dropped\":0,\"last_event_at\":null,\"last_ingest_at\":null,\"last_ingest_ok\":null,\"last_error\":null,\"ingest_latency_seconds\":0.0,\"max_ingest_latency_seconds\":0.0}]}}\n",
+      "stderr_tail": ""
+    },
+    {
+      "cmd": "docker compose -p kraken-deception-probe-7e1f6b69 -f C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-ecosystem\\.tmp\\kraken-deception-probe\\runs\\7e1f6b69\\compose.yaml ps -q sensors",
+      "exit": 0,
+      "stdout_tail": "4520dafcdfc47218f58cb23a2584e84f0f2c40430b20e799806a6c8115332ccc\n",
+      "stderr_tail": ""
+    },
+    {
+      "cmd": "docker compose -p kraken-deception-probe-7e1f6b69 -f C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-ecosystem\\.tmp\\kraken-deception-probe\\runs\\7e1f6b69\\compose.yaml run --rm --no-deps -T client",
+      "exit": 0,
+      "stdout_tail": "CLIENT_RESULT {\"ftp\": {\"listing\": [\"README.txt\", \"backup\", \"finance_q4.csv\"], \"readme_bytes\": 50}, \"http\": {\"bytes\": 784, \"status_line\": \"HTTP/1.1 200 OK\"}, \"http_idle\": \"connected-and-closed\", \"ssh\": \"ok\", \"telnet\": {\"command_output_bytes\": 107}}\n",
+      "stderr_tail": " Container kraken-deception-probe-7e1f6b69-client-run-4b8e881589b6 Creating \n Container kraken-deception-probe-7e1f6b69-client-run-4b8e881589b6 Created \n"
+    },
+    {
+      "cmd": "docker compose -p kraken-deception-probe-7e1f6b69 -f C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-ecosystem\\.tmp\\kraken-deception-probe\\runs\\7e1f6b69\\compose.yaml exec -T kraken_app cat /events/events.jsonl",
+      "exit": 0,
+      "stdout_tail": "ted\":1,\"events_dropped\":0,\"last_event_at\":1798371058.4235115,\"last_ingest_at\":1798371058.456087,\"last_ingest_ok\":true,\"last_error\":null,\"ingest_latency_seconds\":0.009981948009226471,\"max_ingest_latency_seconds\":0.009981948009226471},{\"sensor\":\"http\",\"listener_up\":true,\"listener_reason\":null,\"connections\":2,\"events_ingested\":2,\"events_dropped\":0,\"last_event_at\":1798371058.2954605,\"last_ingest_at\":1798371058.3907483,\"last_ingest_ok\":true,\"last_error\":null,\"ingest_latency_seconds\":0.0115512500051409,\"max_ingest_latency_seconds\":0.02373939100652933},{\"sensor\":\"ftp\",\"listener_up\":true,\"listener_reason\":null,\"connections\":1,\"events_ingested\":1,\"events_dropped\":0,\"last_event_at\":1798371058.3804276,\"last_ingest_at\":1798371058.4123752,\"last_ingest_ok\":true,\"last_error\":null,\"ingest_latency_seconds\":0.013802205998217687,\"max_ingest_latency_seconds\":0.013802205998217687},{\"sensor\":\"telnet\",\"listener_up\":true,\"listener_reason\":null,\"connections\":1,\"events_ingested\":1,\"events_dropped\":0,\"last_event_at\":1798371058.4022677,\"last_ingest_at\":1798371058.4263194,\"last_ingest_ok\":true,\"last_error\":null,\"ingest_latency_seconds\":0.009257160010747612,\"max_ingest_latency_seconds\":0.009257160010747612}]}}\n",
+      "stderr_tail": ""
+    },
+    {
+      "cmd": "docker compose -p kraken-deception-probe-7e1f6b69 -f C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-ecosystem\\.tmp\\kraken-deception-probe\\runs\\7e1f6b69\\compose.yaml run --rm --no-deps -T -e SENSOR_PROFILE=no-such-profile -e SENSOR_NODE_ID=7e1f6b69-unsupported sensors",
+      "exit": 2,
+      "stdout_tail": "",
+      "stderr_tail": " Container kraken-deception-probe-7e1f6b69-sensors-run-9d9e8c4dc2fa Creating \n Container kraken-deception-probe-7e1f6b69-sensors-run-9d9e8c4dc2fa Created \n2026-12-27 11:31:02.175 | INFO     | __main__:main:229 - \ud83e\udd91 Kraken Sensors starting up...\n2026-12-27 11:31:02.177 | ERROR    | __main__:main:234 - Invalid sensor profile: unknown profile: no-such-profile\n\n"
+    },
+    {
+      "cmd": "docker compose -p kraken-deception-probe-7e1f6b69 -f C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-ecosystem\\.tmp\\kraken-deception-probe\\runs\\7e1f6b69\\compose.yaml exec -T kraken_app cat /events/events.jsonl",
+      "exit": 0,
+      "stdout_tail": "ted\":1,\"events_dropped\":0,\"last_event_at\":1798371058.4235115,\"last_ingest_at\":1798371058.456087,\"last_ingest_ok\":true,\"last_error\":null,\"ingest_latency_seconds\":0.009981948009226471,\"max_ingest_latency_seconds\":0.009981948009226471},{\"sensor\":\"http\",\"listener_up\":true,\"listener_reason\":null,\"connections\":2,\"events_ingested\":2,\"events_dropped\":0,\"last_event_at\":1798371058.2954605,\"last_ingest_at\":1798371058.3907483,\"last_ingest_ok\":true,\"last_error\":null,\"ingest_latency_seconds\":0.0115512500051409,\"max_ingest_latency_seconds\":0.02373939100652933},{\"sensor\":\"ftp\",\"listener_up\":true,\"listener_reason\":null,\"connections\":1,\"events_ingested\":1,\"events_dropped\":0,\"last_event_at\":1798371058.3804276,\"last_ingest_at\":1798371058.4123752,\"last_ingest_ok\":true,\"last_error\":null,\"ingest_latency_seconds\":0.013802205998217687,\"max_ingest_latency_seconds\":0.013802205998217687},{\"sensor\":\"telnet\",\"listener_up\":true,\"listener_reason\":null,\"connections\":1,\"events_ingested\":1,\"events_dropped\":0,\"last_event_at\":1798371058.4022677,\"last_ingest_at\":1798371058.4263194,\"last_ingest_ok\":true,\"last_error\":null,\"ingest_latency_seconds\":0.009257160010747612,\"max_ingest_latency_seconds\":0.009257160010747612}]}}\n",
+      "stderr_tail": ""
+    },
+    {
+      "cmd": "docker compose -p kraken-deception-probe-7e1f6b69 -f C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-ecosystem\\.tmp\\kraken-deception-probe\\runs\\7e1f6b69\\compose.yaml run --rm --no-deps -T broken",
+      "exit": 124,
+      "stdout_tail": "",
+      "stderr_tail": " Container kraken-deception-probe-7e1f6b69-broken-run-b87ea99a7107 Creating \n Container kraken-deception-probe-7e1f6b69-broken-run-b87ea99a7107 Created \n2026-12-27 11:31:06.666 | INFO     | __main__:main:229 - \ud83e\udd91 Kraken Sensors starting up...\n2026-12-27 11:31:06.672 | INFO     | __main__:main:239 - Sensor profile 'office-appliance': ssh:2222, http:8080, ftp:2121, telnet:2323\n2026-12-27 11:31:07.063 | ERROR    | __main__:_supervise_listener:73 - Sensor listener ftp stopped: OSError: [Errno 99] Cannot assign requested address\n2026-12-27 11:31:07.085 | ERROR    | __main__:_supervise_listener:73 - Sensor listener http stopped: OSError: could not bind on any address out of [('203.0.113.254', 8080)]\n2026-12-27 11:31:07.096 | ERROR    | __main__:_supervise_listener:73 - Sensor listener telnet stopped: OSError: could not bind on any address out of [('203.0.113.254', 2323)]\n2026-12-27 11:31:07.096 | INFO     | __main__:_serve_health:56 - [Health] Listening on 127.0.0.1:8000\n2026-12-27 11:31:07.106 | ERROR    | __main__:_supervise_listener:73 - Sensor listener ssh stopped: OSError: could not bind on any address out of [('203.0.113.254', 2222)]\n\n"
+    },
+    {
+      "cmd": "docker compose -p kraken-deception-probe-7e1f6b69 -f C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-ecosystem\\.tmp\\kraken-deception-probe\\runs\\7e1f6b69\\compose.yaml exec -T kraken_app cat /events/events.jsonl",
+      "exit": 0,
+      "stdout_tail": "ted\":1,\"events_dropped\":0,\"last_event_at\":1798371058.4235115,\"last_ingest_at\":1798371058.456087,\"last_ingest_ok\":true,\"last_error\":null,\"ingest_latency_seconds\":0.009981948009226471,\"max_ingest_latency_seconds\":0.009981948009226471},{\"sensor\":\"http\",\"listener_up\":true,\"listener_reason\":null,\"connections\":2,\"events_ingested\":2,\"events_dropped\":0,\"last_event_at\":1798371058.2954605,\"last_ingest_at\":1798371058.3907483,\"last_ingest_ok\":true,\"last_error\":null,\"ingest_latency_seconds\":0.0115512500051409,\"max_ingest_latency_seconds\":0.02373939100652933},{\"sensor\":\"ftp\",\"listener_up\":true,\"listener_reason\":null,\"connections\":1,\"events_ingested\":1,\"events_dropped\":0,\"last_event_at\":1798371058.3804276,\"last_ingest_at\":1798371058.4123752,\"last_ingest_ok\":true,\"last_error\":null,\"ingest_latency_seconds\":0.013802205998217687,\"max_ingest_latency_seconds\":0.013802205998217687},{\"sensor\":\"telnet\",\"listener_up\":true,\"listener_reason\":null,\"connections\":1,\"events_ingested\":1,\"events_dropped\":0,\"last_event_at\":1798371058.4022677,\"last_ingest_at\":1798371058.4263194,\"last_ingest_ok\":true,\"last_error\":null,\"ingest_latency_seconds\":0.009257160010747612,\"max_ingest_latency_seconds\":0.009257160010747612}]}}\n",
+      "stderr_tail": ""
+    },
+    {
+      "cmd": "docker compose -p kraken-deception-probe-7e1f6b69 -f C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-ecosystem\\.tmp\\kraken-deception-probe\\runs\\7e1f6b69\\compose.yaml down -v --remove-orphans --timeout 5",
+      "exit": 0,
+      "stdout_tail": "",
+      "stderr_tail": " Container kraken-deception-probe-7e1f6b69-sensors-1 Stopping \n Container kraken-deception-probe-7e1f6b69-sensors-1 Stopped \n Container kraken-deception-probe-7e1f6b69-sensors-1 Removing \n Container kraken-deception-probe-7e1f6b69-sensors-1 Removed \n Container kraken-deception-probe-7e1f6b69-kraken_app-1 Stopping \n Container kraken-deception-probe-7e1f6b69-kraken_app-1 Stopped \n Container kraken-deception-probe-7e1f6b69-kraken_app-1 Removing \n Container kraken-deception-probe-7e1f6b69-kraken_app-1 Removed \n Volume kraken-deception-probe-7e1f6b69_probe_events Removing \n Network kraken-deception-probe-7e1f6b69_probe_net Removing \n Volume kraken-deception-probe-7e1f6b69_probe_events Removed \n Network kraken-deception-probe-7e1f6b69_probe_net Removed \n"
+    }
+  ],
+  "collision_check": {
+    "ok": true,
+    "found": {
+      "containers": [],
+      "label_containers": [],
+      "networks": [],
+      "volumes": []
+    },
+    "temp_dir_exists": false
+  },
+  "cleanup": {
+    "leftovers": {
+      "containers": [],
+      "networks": [],
+      "volumes": [],
+      "project_containers": [],
+      "project_networks": [],
+      "project_volumes": []
+    },
+    "temp_dir_removed": true,
+    "clean": true
+  },
+  "isolation_config": {
+    "no_ports": true,
+    "network_internal": true,
+    "services": [
+      "broken",
+      "client",
+      "kraken_app",
+      "sensors"
+    ]
+  },
+  "sensors_telemetry": {
+    "node_id": "7e1f6b69-sensors",
+    "profile": "office-appliance",
+    "version": "1.0.0",
+    "enabled": [
+      "ssh",
+      "http",
+      "ftp",
+      "telnet"
+    ],
+    "sensors": [
+      {
+        "sensor": "ssh",
+        "listener_up": true,
+        "listener_reason": null,
+        "connections": 0,
+        "events_ingested": 0,
+        "events_dropped": 0,
+        "last_event_at": null,
+        "last_ingest_at": null,
+        "last_ingest_ok": null,
+        "last_error": null,
+        "ingest_latency_seconds": 0.0,
+        "max_ingest_latency_seconds": 0.0
+      },
+      {
+        "sensor": "http",
+        "listener_up": true,
+        "listener_reason": null,
+        "connections": 0,
+        "events_ingested": 0,
+        "events_dropped": 0,
+        "last_event_at": null,
+        "last_ingest_at": null,
+        "last_ingest_ok": null,
+        "last_error": null,
+        "ingest_latency_seconds": 0.0,
+        "max_ingest_latency_seconds": 0.0
+      },
+      {
+        "sensor": "ftp",
+        "listener_up": true,
+        "listener_reason": null,
+        "connections": 0,
+        "events_ingested": 0,
+        "events_dropped": 0,
+        "last_event_at": null,
+        "last_ingest_at": null,
+        "last_ingest_ok": null,
+        "last_error": null,
+        "ingest_latency_seconds": 0.0,
+        "max_ingest_latency_seconds": 0.0
+      },
+      {
+        "sensor": "telnet",
+        "listener_up": true,
+        "listener_reason": null,
+        "connections": 0,
+        "events_ingested": 0,
+        "events_dropped": 0,
+        "last_event_at": null,
+        "last_ingest_at": null,
+        "last_ingest_ok": null,
+        "last_error": null,
+        "ingest_latency_seconds": 0.0,
+        "max_ingest_latency_seconds": 0.0
+      }
+    ]
+  },
+  "container_isolation": {
+    "exposed_ports": [
+      "8000/tcp"
+    ],
+    "published_ports": {},
+    "host_port_bindings": {},
+    "networks": [
+      "kraken-deception-probe-7e1f6b69_probe_net"
+    ],
+    "network_internal": true
+  },
+  "client_result": {
+    "ftp": {
+      "listing": [
+        "README.txt",
+        "backup",
+        "finance_q4.csv"
+      ],
+      "readme_bytes": 50
+    },
+    "http": {
+      "bytes": 784,
+      "status_line": "HTTP/1.1 200 OK"
+    },
+    "http_idle": "connected-and-closed",
+    "ssh": "ok",
+    "telnet": {
+      "command_output_bytes": 107
+    }
+  },
+  "ingest_summary": {
+    "count": 5,
+    "by_sensor": {
+      "ftp": 1,
+      "http": 2,
+      "ssh": 1,
+      "telnet": 1
+    },
+    "commands_secrets_absent": true,
+    "raw_ingest_credential_fields_present": {
+      "ftp": true,
+      "ssh": true,
+      "telnet": true
+    },
+    "documented_artifact_sanitized": true,
+    "provenance": {
+      "http_missing_declared": true,
+      "ftp_artifact_declared": true,
+      "ssh_simulated_output_declared": true,
+      "telnet_simulated_auth_declared": true
+    }
+  },
+  "unsupported_profile": {
+    "exit": 2,
+    "logged_invalid_profile": true,
+    "telemetry": {
+      "profile": "no-such-profile",
+      "enabled": [],
+      "unknown_reason": "unsupported profile: unknown profile: no-such-profile"
+    }
+  },
+  "listener_failure": {
+    "probe_exit": 124,
+    "telemetry": {
+      "enabled": [
+        "ssh",
+        "http",
+        "ftp",
+        "telnet"
+      ],
+      "sensors": {
+        "ftp": {
+          "listener_up": false,
+          "listener_reason": "OSError: [Errno 99] Cannot assign requested address"
+        },
+        "http": {
+          "listener_up": false,
+          "listener_reason": "OSError: could not bind on any address out of [('203.0.113.254', 8080)]"
+        },
+        "ssh": {
+          "listener_up": false,
+          "listener_reason": "OSError: could not bind on any address out of [('203.0.113.254', 2222)]"
+        },
+        "telnet": {
+          "listener_up": false,
+          "listener_reason": "OSError: could not bind on any address out of [('203.0.113.254', 2323)]"
+        }
+      }
+    },
+    "runner_logged_failure": true
+  },
+  "finished_at": "2026-12-27T11:31:29Z"
+}

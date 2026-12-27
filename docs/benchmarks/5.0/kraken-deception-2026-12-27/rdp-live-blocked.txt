@@ -1,0 +1,53 @@
+Deception/Pipeline K3 — RDP end-to-end live probe status (2026-12-27)
+Worktree: .tmp/kraken-deception-wt (branch feat/kraken-deception, base 79ff459)
+OS/runtime: Windows 11, Git Bash, Python 3.15.2; Docker Desktop Linux 29.5.3
+
+Command:
+  cd .tmp/kraken-deception-wt/services/kraken
+  /c/Users/ilysm/desktop/github/aegis-ecosystem/.venv315/Scripts/python.exe scripts/k3_rdp_live_probe.py
+Exit code: 1
+Raw output (tail):
+  Traceback (most recent call last):
+    File ".../services/kraken/scripts/k3_rdp_live_probe.py", line 408, in <module>
+      out = asyncio.run(_main())
+    ...
+    File ".../services/kraken/scripts/k3_rdp_live_probe.py", line 89, in _main
+      raise RuntimeError(f"local image not available: {image}")
+  RuntimeError: local image not available: ubuntu:24.04
+
+Result: BLOCKED — no live RDP E2E rerun performed. The probe stops before
+creating any Docker resource (image precondition check precedes token/temp
+resource creation). No live/shared stack was touched.
+
+Inventory (read-only):
+  docker image inspect aegis-kraken-rdp:local --format '{{.Id}} {{.Config.Env}}'
+    sha256:219d30b77699841cf5cff5a4da70deb729371b4fd9eec9d0eaaa9517295d923d
+    ENV: DEBIAN_FRONTEND=noninteractive (target xrdp image present)
+  docker image inspect ubuntu:24.04 --format '{{.Id}}'
+    Error response from daemon: No such image: ubuntu:24.04 (exit 1)
+  command -v xfreerdp -> not found
+  command -v xfreerdp3 -> not found
+  C:/Windows/System32/mstsc.exe present (interactive GUI client; not a headless,
+    isolated or disposable client for an automated negative/live test)
+  wsl -l -v: Ubuntu Running v2, docker-desktop Running v2, kali-linux Stopped v2
+    (WSL Ubuntu is the user's environment, not a disposable isolated VM; not used)
+  docker info: OSType linux, ServerVersion 29.5.3
+
+Handoff — out-of-ownership script incompatibility (not modified by this lane):
+  File: services/kraken/scripts/k3_rdp_live_probe.py (outside allowed paths)
+  Lines 287, 325: expected_commands = {"RDP authentication failed", "RDP session success"}
+  Lines 329, 335: assertions require row["commands"] == "RDP session success" /
+    "RDP authentication failed" (single legacy line).
+  Current rdp/log_shipper.py emits bounded provenance lines in commands
+    (context[observed], event[observed] <legacy text>, missing[evidence]).
+  Reproduction: after a real xrdp auth/session log line, build_event returns
+    a multi-line commands list; the probe's equality assertion fails even when
+    the legacy text is present in event[observed].
+  Impact: the out-of-path live probe needs to parse provenance lines or match
+    event[observed] prefixes; it also publishes API/RDP ports on 127.0.0.1
+    (lines 165, 214) and would need a verified disposable client base image.
+  Required follow-up: update the probe in its owning path/lane, or obtain a
+    disposable isolated FreeRDP client image (ubuntu:24.04 + freerdp3-x11/xvfb
+    as required by the script), then rerun live E2E. Protocol-level RDP tests
+    (tests/unit/test_rdp_log_shipper.py, 12 passed; test_deception_evidence.py
+    RDP banner tests) are PASS.
