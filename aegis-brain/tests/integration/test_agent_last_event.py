@@ -65,6 +65,140 @@ async def test_heartbeat_enforces_c5_sensor_mode_closed_set(
 
 
 @pytest.mark.asyncio
+async def test_legacy_heartbeat_and_report_preserve_capabilities(
+    client, agent_auth_headers, test_agent, db_session
+):
+    test_agent.capabilities = {"honeytoken": "audit-4663", "legacy_flag": True}
+    await db_session.commit()
+    agent_id = str(test_agent.agent_id)
+    try:
+        # Legacy heartbeat without capabilities must not erase stored state.
+        hb = await client.post(
+            "/api/v1/telemetry/heartbeat",
+            json={"agent_version": "4.9.0"},
+            headers=agent_auth_headers,
+        )
+        assert hb.status_code == 200 and hb.json()["status"] == "ok"
+        await db_session.refresh(test_agent)
+        assert test_agent.capabilities == {
+            "honeytoken": "audit-4663", "legacy_flag": True
+        }
+
+        # Legacy capability map without sensor_mode must not gain a default.
+        hb2 = await client.post(
+            "/api/v1/telemetry/heartbeat",
+            json={
+                "agent_version": "4.9.0",
+                "capabilities": {
+                    "honeytoken": "audit-4663", "legacy_flag": True
+                },
+            },
+            headers=agent_auth_headers,
+        )
+        assert hb2.status_code == 200
+        await db_session.refresh(test_agent)
+        assert test_agent.capabilities == {
+            "honeytoken": "audit-4663", "legacy_flag": True
+        }
+
+        # Minimal legacy report (no new fields) is accepted unchanged.
+        t = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=1)
+        report = await client.post(
+            "/api/v1/telemetry/report",
+            json={
+                "agent_id": agent_id,
+                "event_id": str(uuid.uuid4()),
+                "timestamp": t.isoformat(),
+                "event_type": "PROCESS_CREATED",
+                "pid": 4243,
+                "process_name": "cmd.exe",
+                "process_path": r"C:\Windows\System32\cmd.exe",
+                "hostname": "test-host",
+            },
+            headers=agent_auth_headers,
+        )
+        assert report.status_code == 200 and report.json()["status"] == "ok"
+        await db_session.refresh(test_agent)
+        assert test_agent.capabilities == {
+            "honeytoken": "audit-4663", "legacy_flag": True
+        }
+    finally:
+        await _cleanup_last_event(agent_id)
+
+
+@pytest.mark.asyncio
+async def test_report_and_batch_bound_and_normalize_capabilities(
+    client, agent_auth_headers, test_agent, db_session
+):
+    agent_id = str(test_agent.agent_id)
+    t = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=1)
+    try:
+        report = await client.post(
+            "/api/v1/telemetry/report",
+            json={
+                "agent_id": agent_id,
+                "event_id": str(uuid.uuid4()),
+                "timestamp": t.isoformat(),
+                "event_type": "PROCESS_CREATED",
+                "pid": 4244,
+                "process_name": "cmd.exe",
+                "process_path": r"C:\Windows\System32\cmd.exe",
+                "hostname": "test-host",
+                # sanitize_event bounds each string to 4096 chars; three
+                # fields still exceed the 8192 B capabilities limit.
+                "capabilities": {
+                    "blob1": "x" * 5000,
+                    "blob2": "x" * 5000,
+                    "blob3": "x" * 5000,
+                    "sensor_mode": "ebpf",
+                },
+            },
+            headers=agent_auth_headers,
+        )
+        assert report.status_code == 200
+        await db_session.refresh(test_agent)
+        assert test_agent.capabilities == {
+            "truncated": True, "note": "oversize>8192B"
+        }
+
+        batch = await client.post(
+            "/api/v1/telemetry/report/batch",
+            json=[
+                {
+                    "agent_id": agent_id,
+                    "event_id": str(uuid.uuid4()),
+                    "timestamp": t.isoformat(),
+                    "event_type": "METRICS_REPORT",
+                    "cpu_usage": 1.0,
+                    "ram_usage": 2.0,
+                    "capabilities": {"sensor_mode": "ETW", "legacy": 1},
+                }
+            ],
+            headers=agent_auth_headers,
+        )
+        assert batch.status_code == 200 and batch.json()["accepted"] == 1
+        await db_session.refresh(test_agent)
+        assert test_agent.capabilities == {"sensor_mode": "etw", "legacy": 1}
+    finally:
+        await _cleanup_last_event(agent_id)
+
+
+@pytest.mark.asyncio
+async def test_agents_response_has_null_last_event_fields_for_new_agent(
+    client, admin_auth_headers, db_session
+):
+    agent = Agent(
+        agent_id=uuid.uuid4(), hostname="fresh-no-events", os_type="linux",
+        agent_type="unified", last_seen=datetime.now(timezone.utc), meta=None,
+    )
+    db_session.add(agent)
+    await db_session.commit()
+    row = (await _agents_by_id(client, admin_auth_headers))[str(agent.agent_id)]
+    assert row["last_event_at"] is None
+    assert row["last_event_type"] is None
+
+
+@pytest.mark.asyncio
 async def test_agents_expose_last_event_from_accepted_events(
     client, admin_auth_headers, agent_auth_headers, test_agent
 ):
@@ -130,6 +264,156 @@ async def test_agents_expose_last_event_from_accepted_events(
         assert datetime.fromisoformat(row["last_event_at"]) == t3
     finally:
         await _cleanup_last_event(agent_id)
+
+
+@pytest.mark.asyncio
+async def test_last_event_duplicate_same_timestamp_and_batch_order(
+    client, admin_auth_headers, agent_auth_headers, test_agent
+):
+    agent_id = str(test_agent.agent_id)
+    await _cleanup_last_event(agent_id)
+    t1 = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=5)
+    t0 = t1 - timedelta(minutes=10)
+    t4 = t1 + timedelta(minutes=10)
+    event_id = str(uuid.uuid4())
+    try:
+        first = await client.post(
+            "/api/v1/telemetry/report",
+            json={
+                "agent_id": agent_id,
+                "event_id": event_id,
+                "timestamp": t1.isoformat(),
+                "event_type": "PROCESS_CREATED",
+                "pid": 4250,
+                "process_name": "notepad.exe",
+                "hostname": "test-host",
+            },
+            headers=agent_auth_headers,
+        )
+        assert first.status_code == 200 and first.json()["status"] == "ok"
+        replay = await client.post(
+            "/api/v1/telemetry/report",
+            json={
+                "agent_id": agent_id,
+                "event_id": event_id,
+                "timestamp": t1.isoformat(),
+                "event_type": "PROCESS_CREATED",
+                "pid": 4250,
+                "process_name": "notepad.exe",
+                "hostname": "test-host",
+            },
+            headers=agent_auth_headers,
+        )
+        assert replay.status_code == 200 and replay.json()["status"] == "duplicate"
+        row = (await _agents_by_id(client, admin_auth_headers))[agent_id]
+        assert row["last_event_type"] == "PROCESS_CREATED"
+        assert datetime.fromisoformat(row["last_event_at"]) == t1
+
+        # Equal timestamp with a different accepted event: last accepted wins.
+        same_ts = await client.post(
+            "/api/v1/telemetry/report",
+            json={
+                "agent_id": agent_id,
+                "event_id": str(uuid.uuid4()),
+                "timestamp": t1.isoformat(),
+                "event_type": "METRICS_REPORT",
+                "cpu_usage": 5.0,
+                "ram_usage": 6.0,
+                "hostname": "test-host",
+            },
+            headers=agent_auth_headers,
+        )
+        assert same_ts.status_code == 200 and same_ts.json()["status"] == "ok"
+        row = (await _agents_by_id(client, admin_auth_headers))[agent_id]
+        assert row["last_event_type"] == "METRICS_REPORT"
+        assert datetime.fromisoformat(row["last_event_at"]) == t1
+
+        older = await client.post(
+            "/api/v1/telemetry/report",
+            json={
+                "agent_id": agent_id,
+                "event_id": str(uuid.uuid4()),
+                "timestamp": t0.isoformat(),
+                "event_type": "PROCESS_CREATED",
+                "pid": 4251,
+                "process_name": "notepad.exe",
+                "hostname": "test-host",
+            },
+            headers=agent_auth_headers,
+        )
+        assert older.status_code == 200
+        row = (await _agents_by_id(client, admin_auth_headers))[agent_id]
+        assert row["last_event_type"] == "METRICS_REPORT"
+        assert datetime.fromisoformat(row["last_event_at"]) == t1
+
+        # Fast batch with equal timestamps: the last sample in the batch wins,
+        # matching single-event ingest and the Redis Lua compare-and-set.
+        batch = await client.post(
+            "/api/v1/telemetry/report/batch",
+            json=[
+                {
+                    "agent_id": agent_id,
+                    "event_id": str(uuid.uuid4()),
+                    "timestamp": t4.isoformat(),
+                    "event_type": "SYSTEM_METRICS",
+                    "cpu_usage": 10.0,
+                    "ram_usage": 20.0,
+                },
+                {
+                    "agent_id": agent_id,
+                    "event_id": str(uuid.uuid4()),
+                    "timestamp": t4.isoformat(),
+                    "event_type": "METRICS_REPORT",
+                    "cpu_usage": 11.0,
+                    "ram_usage": 21.0,
+                },
+            ],
+            headers=agent_auth_headers,
+        )
+        assert batch.status_code == 200 and batch.json()["accepted"] == 2
+        row = (await _agents_by_id(client, admin_auth_headers))[agent_id]
+        assert row["last_event_type"] == "METRICS_REPORT"
+        assert datetime.fromisoformat(row["last_event_at"]) == t4
+    finally:
+        await _cleanup_last_event(agent_id)
+
+
+@pytest.mark.asyncio
+async def test_report_survives_last_event_redis_write_failure_and_falls_back(
+    client, admin_auth_headers, agent_auth_headers, test_agent, monkeypatch
+):
+    agent_id = str(test_agent.agent_id)
+    await _cleanup_last_event(agent_id)
+    sample_ts = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=3)
+
+    class _BrokenRedis:
+        async def eval(self, *args):
+            raise ConnectionError("redis write failed")
+
+        def pipeline(self):
+            raise ConnectionError("redis read failed")
+
+        async def delete(self, *args):
+            return 0
+
+    monkeypatch.setattr(aa, "_get_redis_client", lambda: _BrokenRedis())
+    report = await client.post(
+        "/api/v1/telemetry/report",
+        json={
+            "agent_id": agent_id,
+            "event_id": str(uuid.uuid4()),
+            "timestamp": sample_ts.isoformat(),
+            "event_type": "METRICS_REPORT",
+            "cpu_usage": 12.0,
+            "ram_usage": 34.0,
+            "hostname": "test-host",
+        },
+        headers=agent_auth_headers,
+    )
+    assert report.status_code == 200 and report.json()["status"] == "ok"
+    row = (await _agents_by_id(client, admin_auth_headers))[agent_id]
+    assert datetime.fromisoformat(row["last_event_at"]) == sample_ts
+    assert row["last_event_type"] is None
 
 
 @pytest.mark.asyncio

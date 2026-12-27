@@ -43,7 +43,12 @@ _client: Optional[redis.Redis] = None
 def _get_redis_client() -> redis.Redis:
     global _client
     if _client is None:
-        _client = redis.from_url(get_redis_url(), decode_responses=True)
+        # Bounded timeouts: a stalled Redis must not block ingest or /agents
+        # reads indefinitely; on failure callers use the DB fallback.
+        _client = redis.from_url(
+            get_redis_url(), decode_responses=True,
+            socket_connect_timeout=2.0, socket_timeout=2.0,
+        )
     return _client
 
 

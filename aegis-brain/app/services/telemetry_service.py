@@ -383,7 +383,9 @@ async def process_system_metrics_batch(
     for data in bounded:
         ts = _sample_timestamp(data.get("timestamp"))
         etype = data.get("event_type") or data.get("eventType")
-        if ts is not None and etype and (latest is None or ts > latest[0]):
+        # Same timestamp: the last accepted sample wins, matching the Lua
+        # compare-and-set used by single-event ingest.
+        if ts is not None and etype and (latest is None or ts >= latest[0]):
             latest = (ts, etype)
     if latest is not None:
         from app.services.agent_activity import record_agent_last_event

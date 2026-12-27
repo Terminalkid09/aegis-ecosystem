@@ -1,6 +1,7 @@
 """Unit regressions for agent last-event tracking and C5 capability bounds."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 
 import pytest
@@ -47,6 +48,55 @@ def test_capabilities_are_bounded_and_type_checked():
     assert aa.normalize_capabilities(["a", "b"]) == ["a", "b"]
     assert aa.normalize_capabilities("not-a-map") is None
     assert aa.normalize_capabilities(None) is None
+
+
+def test_capabilities_exact_boundary_is_inclusive():
+    base_len = len(json.dumps({"x": ""}).encode("utf-8"))
+    exact = {"x": "a" * (8192 - base_len)}
+    assert len(json.dumps(exact).encode("utf-8")) == 8192
+    assert aa.normalize_capabilities(exact) == exact
+    over = {"x": "a" * (8193 - base_len)}
+    assert aa.normalize_capabilities(over) == {
+        "truncated": True, "note": "oversize>8192B"
+    }
+
+
+def test_legacy_capability_map_is_preserved_without_sensor_mode():
+    legacy = {
+        "honeytoken": "audit-4663",
+        "ebpf": True,
+        "etw": False,
+        "file_integrity": True,
+        "network": True,
+        "os": "windows",
+    }
+    assert aa.normalize_capabilities(legacy) == legacy
+    assert aa.normalize_capabilities(legacy, sensor_mode="") == legacy
+    assert aa.normalize_capabilities(legacy, sensor_mode="bogus") == legacy
+
+
+def test_redis_client_uses_bounded_timeouts(monkeypatch):
+    captured = {}
+
+    class _DummyClient:
+        pass
+
+    def fake_from_url(url, **kwargs):
+        captured["url"] = url
+        captured["kwargs"] = kwargs
+        return _DummyClient()
+
+    monkeypatch.setattr(aa, "_client", None)
+    monkeypatch.setattr(aa, "get_redis_url", lambda: "redis://example:6379/0")
+    monkeypatch.setattr(aa.redis, "from_url", fake_from_url)
+    client = aa._get_redis_client()
+    assert isinstance(client, _DummyClient)
+    assert captured["url"] == "redis://example:6379/0"
+    assert captured["kwargs"] == {
+        "decode_responses": True,
+        "socket_connect_timeout": 2.0,
+        "socket_timeout": 2.0,
+    }
 
 
 @pytest.mark.asyncio
