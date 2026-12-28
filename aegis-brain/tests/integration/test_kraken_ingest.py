@@ -41,6 +41,17 @@ def _kraken_body(event_id: str, *, occurred_at: str | None = None,
     return json.dumps({"events": [event]}, separators=(",", ":")).encode()
 
 
+def _kraken_batch_body(session_id: str) -> bytes:
+    first = json.loads(_kraken_body(f"kraken:test:{session_id}:login").decode())["events"][0]
+    second = json.loads(json.dumps(first))
+    first["raw"]["session_id"] = session_id
+    second["raw"]["session_id"] = session_id
+    second["event_id"] = f"kraken:test:{session_id}:cmd"
+    second["action"] = "command_executed"
+    second["category"] = "process_creation"
+    return json.dumps({"events": [first, second]}, separators=(",", ":")).encode()
+
+
 def _headers(body: bytes, secret: str, key: str = "test-global-key") -> dict:
     signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     return {
@@ -109,6 +120,27 @@ async def test_kraken_event_creates_stored_event_alert_and_incident(
     )).scalars().one()
     assert session.context == "sensor"
     assert session.incident_id == incident.id
+
+
+@pytest.mark.asyncio
+async def test_kraken_batch_events_share_one_deception_session(
+    client, db_session, kraken_settings
+):
+    session_id = f"kraken-session-{uuid.uuid4().hex[:12]}"
+    body = _kraken_batch_body(session_id)
+    response = await client.post(
+        "/api/v1/ingest/kraken",
+        content=body,
+        headers=_headers(body, kraken_settings),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["stored"] == 2
+    sessions = (await db_session.execute(
+        select(DeceptionSession).where(DeceptionSession.session_id == session_id)
+    )).scalars().all()
+    assert len(sessions) == 1
+    assert sessions[0].event_count == 2
+    assert sessions[0].incident_id is not None
 
 
 @pytest.mark.asyncio

@@ -248,6 +248,7 @@ async def _upsert_deception_sessions(
     e conserva il primo `first_seen`.
     """
     touched = 0
+    pending: Dict[str, DeceptionSession] = {}
     for row in events:
         if not isinstance(row, dict):
             continue
@@ -261,11 +262,13 @@ async def _upsert_deception_sessions(
         context = str(raw.get("context") or "sensor").lower()
         if context not in ("sensor", "lab"):
             context = "sensor"
-        existing = (await db.execute(
-            select(DeceptionSession).where(DeceptionSession.session_id == session_id)
-        )).scalars().first()
+        existing = pending.get(session_id)
         if existing is None:
-            db.add(DeceptionSession(
+            existing = (await db.execute(
+                select(DeceptionSession).where(DeceptionSession.session_id == session_id)
+            )).scalars().first()
+        if existing is None:
+            session = DeceptionSession(
                 session_id=session_id,
                 sensor=str(raw.get("sensor") or row.get("source") or "kraken")[:32],
                 context=context,
@@ -279,7 +282,9 @@ async def _upsert_deception_sessions(
                 topology_id=str(raw.get("topology_id"))[:64] if raw.get("topology_id") else None,
                 incident_id=incident_id,
                 status="shadow" if context == "lab" else "active",
-            ))
+            )
+            db.add(session)
+            pending[session_id] = session
         else:
             existing.last_seen = max(existing.last_seen, occurred)
             existing.event_count = int(existing.event_count or 0) + 1
@@ -292,6 +297,7 @@ async def _upsert_deception_sessions(
                 existing.incident_id = incident_id
             if context == "lab":
                 existing.status = "shadow"
+            pending[session_id] = existing
         touched += 1
     await db.flush()
     return touched
