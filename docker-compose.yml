@@ -179,6 +179,7 @@ services:
       # With more than one worker, rate-limit counters must be shared.
       RATE_LIMIT_STORAGE_URI: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set}@aegis-redis:6379/1
       RATE_LIMIT_TRUST_FORWARDED_FOR: ${RATE_LIMIT_TRUST_FORWARDED_FOR:-true}
+      ENROLL_RATE_LIMIT: ${ENROLL_RATE_LIMIT:-10/minute}
       # Kraken vertical: disabled unless the operator opts in. The ingest path
       # still requires its own API key + HMAC secret; SSO uses a dedicated key.
       KRAKEN_INGEST_ENABLED: ${KRAKEN_INGEST_ENABLED:-false}
@@ -519,6 +520,7 @@ services:
       REDIS_PASSWORD: ${KRAKEN_REDIS_PASSWORD:?KRAKEN_REDIS_PASSWORD must be set for the kraken profile}
       KRAKEN_SSO_ENABLED: ${KRAKEN_SSO_ENABLED:-true}
       KRAKEN_SSO_SECRET: ${KRAKEN_SSO_SECRET:?KRAKEN_SSO_SECRET must be set for the kraken profile}
+      KRAKEN_SSO_TRUST_ADMIN_CLAIM: ${KRAKEN_SSO_TRUST_ADMIN_CLAIM:-false}
       SANDBOX_BROKER_URL: http://aegis-kraken-broker:8100
       SANDBOX_BROKER_TOKEN: ${SANDBOX_BROKER_TOKEN:?SANDBOX_BROKER_TOKEN must be set for the kraken profile}
       KRAKEN_ACTIVATION_URL: http://aegis-kraken-control:8200
