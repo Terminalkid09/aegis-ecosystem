@@ -159,3 +159,10 @@ to this target requires a new user decision.
 - **NOT STARTED / BLOCKED**: soak 7 giorni. Tentativo `2026-12-20-7d-rc` fallito dopo 88 campioni / 26.287 s con 6 errori HTTP e nessun report finale; nuovo tentativo `2026-12-28-7d-rc2` preparato (RC `f9e1d36`, soglie e piano in `docs/benchmarks/5.0/soak-7d.md`) ma non avviato: `/dev/kvm` assente in WSL2 e VM `aegis-gate` ferma con sorgenti/immagini del 2026-12-20.
 - **BLOCKED / NOT TESTED**: CI remota su `dev`; verifica fast-forward ok (`00f3c64` 421 avanti a `origin/dev` `b04d798`), ma `git push origin dev` rifiutato GH006 (serve PR + 7 status check), remoto invariato; serve decisione su branch topic/PR.
 - **Aperti/non provati**: R6 CPU, G8/G10/G11/G12, host Windows elevato, OpenWrt, K8s/HA, CAPE, screen reader reale, OIDC reale, Telegram reale, firma/packaging/clean install, E2E Playwright dopo l'ultima modifica Brain (run clean2 76 passed/14 skipped prima del tweak OTA in `deploy.py`). Evidenza dettagliata in `docs/PLAN_5.0/STATUS.md` voce 2026-12-28. GA NON raggiunta.
+
+### Aggiornamento PR #52 — 2026-12-28
+
+- PR #52 (`ci/5.0-dev-integration-20261228` -> `dev`) aperta con diff reale di 422 commit / 1075 file; 6/7 required check PASS su `7e13405`.
+- `Kraken Build & Test` resta **FAIL** per `pip-audit` (`pillow 13.0.0 CVE-2026-137940`, nessuna fix PyPI/OSV); merge **BLOCKED**, nessun bypass, `dev` mergeato non esiste ancora.
+- Fix CI in `7e13405`: helper ETW preservato nell'artefatto kernel-helpers; `Packaging Windows (test-signed MSI)` e clean-host install MSI/deb/RPM/server ora PASS.
+- Live 13000: container/backend sani ma porta non raggiungibile dall'host Windows (nessun listener netstat, curl timeout); nessuna modifica live.
