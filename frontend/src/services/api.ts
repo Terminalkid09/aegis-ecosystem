@@ -180,9 +180,47 @@ export const pkiAPI = {
 }
 
 // ─── Alerts ──────────────────────────────────────────────────────────────────
+export interface AlertDispositionPayload {
+  disposition: 'true_positive' | 'false_positive' | 'inconclusive'
+  reason: string
+  evidence?: Record<string, unknown>
+  expected_revision?: number
+}
+
+export interface AlertDispositionRecord {
+  alert_id: number
+  disposition: string | null
+  previous_disposition?: string | null
+  revision: number
+  reason?: string | null
+  evidence?: Record<string, unknown> | null
+  actor?: { id?: number; username?: string; role?: string } | null
+  decided_at?: string | null
+  correction?: boolean
+  changed?: boolean
+  idempotent?: boolean
+}
+
+export interface AlertRemediationRecord {
+  id: number
+  alert_id?: number
+  action: string
+  target?: string | null
+  status: string
+  executed_at?: string | null
+  details?: string | null
+}
+
 export const alertsAPI = {
   getAlerts: (params = {}) => apiClient.get('/telemetry/alerts', { params }),
-  getAlert: (id: number) => apiClient.get(`/telemetry/alerts/${id}`),
+  getAlert: (id: number) => apiClient.get<any>(`/telemetry/alerts/${id}`),
+  getDisposition: (id: number) => apiClient.get<AlertDispositionRecord>(`/telemetry/alerts/${id}/disposition`),
+  setDisposition: (id: number, payload: AlertDispositionPayload) =>
+    apiClient.patch<AlertDispositionRecord>(`/telemetry/alerts/${id}/disposition`, payload),
+  getRemediations: (params: { limit?: number } = {}) =>
+    apiClient.get<AlertRemediationRecord[]>('/telemetry/remediations', { params }),
+  decideRemediation: (remediationId: number, payload: ApprovalDecisionPayload) =>
+    apiClient.post<AlertRemediationRecord>(`/telemetry/remediations/${remediationId}/approval`, payload),
   resolveAlert: (id: number, resolved = true) => apiClient.patch(`/telemetry/alerts/${id}/resolve`, { resolved }),
   resolveAll: () => apiClient.post('/telemetry/alerts/resolve-all'),
   deleteAll: () => apiClient.delete('/telemetry/alerts'),
@@ -313,12 +351,101 @@ export const aiAPI = {
 }
 
 // ─── Playbooks / SOAR ────────────────────────────────────────────────────────
+export interface ApprovalDecisionPayload {
+  decision: 'approved' | 'rejected'
+  reason?: string
+}
+
+export interface PlaybookApprovalActor {
+  id?: number | null
+  username?: string | null
+  role?: string | null
+}
+
+export interface PlaybookApprovalInfo {
+  decision?: 'pending' | 'approved' | 'rejected' | string
+  required_approver?: string | null
+  requested_by?: PlaybookApprovalActor | null
+  requested_at?: string | null
+  actor?: PlaybookApprovalActor | null
+  decided_at?: string | null
+  reason?: string | null
+}
+
+export interface PlaybookExecutionAction {
+  id?: number
+  action_type?: string
+  target?: string
+  params?: Record<string, unknown>
+  order?: number
+  autonomy?: string
+  risk?: string
+  reversible?: boolean
+  approver?: string
+  auto_eligible?: boolean
+  preconditions?: string
+  decision?: string
+  reason?: string
+  status?: string
+  output?: string
+  command?: string
+  delivery_id?: string
+}
+
+export interface PlaybookExecutionResult {
+  decision?: string
+  approval?: PlaybookApprovalInfo
+  reason?: string | string[]
+  actions?: PlaybookExecutionAction[]
+  actor?: PlaybookApprovalActor
+  error?: string | null
+  dry_run?: boolean
+}
+
+export interface PlaybookExecutionRecord {
+  id: number
+  playbook_id?: number
+  alert_id?: number | null
+  triggered_by?: number | null
+  status?: string
+  approval?: PlaybookApprovalInfo | null
+  result?: PlaybookExecutionResult | null
+  started_at?: string | null
+  completed_at?: string | null
+}
+
+export interface PlaybookActionGateMeta {
+  id?: number
+  action_type: string
+  target?: string
+  params?: Record<string, unknown> | null
+  order?: number
+  autonomy?: 'recommended' | 'auto' | string
+  risk?: string
+  reversible?: boolean
+  approver?: string
+  auto_eligible?: boolean
+}
+
+export interface PlaybookRecord {
+  id: number
+  name: string
+  description?: string | null
+  is_active?: boolean
+  trigger_event_type?: string | null
+  trigger_severity?: string | null
+  trigger_process_name?: string | null
+  actions?: PlaybookActionGateMeta[]
+}
+
 export const playbookAPI = {
-  getPlaybooks: () => apiClient.get('/soar/playbooks'),
+  getPlaybooks: () => apiClient.get<PlaybookRecord[]>('/soar/playbooks'),
   createPlaybook: (data: object) => apiClient.post('/soar/playbooks', data),
   updatePlaybook: (id: number, data: object) => apiClient.put(`/soar/playbooks/${id}`, data),
   deletePlaybook: (id: number) => apiClient.delete(`/soar/playbooks/${id}`),
-  getExecutions: (params = {}) => apiClient.get('/soar/playbook-executions', { params }),
+  getExecutions: (params = {}) => apiClient.get<PlaybookExecutionRecord[]>('/soar/playbook-executions', { params }),
+  decideExecution: (executionId: number, payload: ApprovalDecisionPayload) =>
+    apiClient.post<PlaybookExecutionRecord>(`/soar/playbook-executions/${executionId}/approval`, payload),
 }
 
 // ─── Incidents (SOC) ─────────────────────────────────────────────────────────

@@ -68,6 +68,19 @@ const (
 	PeriodicPacketsDelta = 100000
 )
 
+// DNSCorrelationWindow is how long a resolved name may precede its flow.
+const DNSCorrelationWindow = 120 * time.Second
+
+// postCloseSuppressWindow drops trailing ACKs after a FIN-closed flow
+// so they do not open a phantom entry; a fresh SYN is never suppressed.
+const postCloseSuppressWindow = 5 * time.Second
+
+// recentCloseCap bounds the post-close suppression map.
+const recentCloseCap = 4096
+
+// dnsQnameRateCeiling is the sustained qnames/s cap per host (R0 §4).
+const dnsQnameRateCeiling = 50
+
 // Record is one observed flow. Counters are cumulative as observed by
 // the source. SeenAt is set by the producer, never by a source.
 type Record struct {
@@ -86,14 +99,26 @@ type Record struct {
 	Sensor       string
 	Exporter     string
 	Truncated    bool
+	// Sampling is filled by the table when a new flow was admitted while
+	// the new-flow sampler was active: "sampled:1-in-N".
+	Sampling string
 
-	// CloseSeen is set by push sources when the closing flags of a
-	// TCP flow were observed (FIN or RST). Poll sources leave it
-	// false and close by disappearance instead.
+	// CloseSeen is set by push sources when a close was observed that
+	// closes the flow immediately (TCP RST, conntrack destroy). TCP FIN
+	// sets FinSeen instead: the flow closes when both directions saw FIN.
 	CloseSeen bool
+	// FinSeen marks a TCP FIN in this observation's direction.
+	FinSeen bool
+	// SynSeen marks a TCP SYN and exempts a tuple from post-close
+	// suppression so a quick reconnect is not lost.
+	SynSeen bool
 	// Incremental is true for push sources (AF_PACKET) whose counters
 	// are per-packet deltas rather than cumulative totals.
 	Incremental bool
+	// closeOnly marks a destroy notification that must update an
+	// existing entry but never create one (a TIME_WAIT close already
+	// emitted the flow; the later conntrack destroy is a duplicate).
+	closeOnly bool
 
 	seenAt      time.Time
 	firstSeenAt time.Time
@@ -138,6 +163,10 @@ func idleTimeout(proto string) time.Duration {
 	}
 }
 
+func isDNSTraffic(r Record) bool {
+	return (r.Proto == "tcp" || r.Proto == "udp") && (r.DstPort == 53 || r.SrcPort == 53)
+}
+
 // Stats are the producer counters of R0 §5 (agent-side names; the Brain
 // exposition maps them to the aegis_flow_* series).
 type Stats struct {
@@ -160,19 +189,25 @@ type entry struct {
 	lastEmit    time.Time
 	emitBytes   int64
 	emitPackets int64
+	finForward  bool
+	finReverse  bool
 }
 
 // Table is a bounded flow table. Expiry and eviction emit records
 // (expired, truncated) instead of dropping them silently.
 type Table struct {
-	mu      sync.Mutex
-	cap     int
-	entries map[string]*entry
-	stats   Stats
-	emit    func(Record)
-	sampler *Sampler
-	dnsPend map[string][]pendingDNS
-	dnsCap  int
+	mu          sync.Mutex
+	cap         int
+	entries     map[string]*entry
+	stats       Stats
+	emit        func(Record)
+	sampler     *Sampler
+	dnsPend     map[string][]pendingDNS
+	dnsCap      int
+	dnsSampler  *Sampler
+	localIPs    map[string]struct{}
+	transit     bool
+	recentClose map[string]time.Time
 }
 
 // pendingDNS is one adopted qname waiting for its flow (R4). The
@@ -190,8 +225,16 @@ func NewTable(capacity int, emit func(Record)) *Table {
 	if emit == nil {
 		emit = func(Record) {}
 	}
-	return &Table{cap: capacity, entries: make(map[string]*entry), emit: emit,
-		dnsPend: make(map[string][]pendingDNS), dnsCap: 4096}
+	return &Table{
+		cap:         capacity,
+		entries:     make(map[string]*entry),
+		emit:        emit,
+		dnsPend:     make(map[string][]pendingDNS),
+		dnsCap:      4096,
+		dnsSampler:  NewSampler(dnsQnameRateCeiling),
+		localIPs:    make(map[string]struct{}),
+		recentClose: make(map[string]time.Time),
+	}
 }
 
 // SetSampler installs the new-flow sampling gate. Nil disables it.
@@ -202,15 +245,20 @@ func (t *Table) SetSampler(s *Sampler) {
 }
 
 // ObserveDNS adopts one resolved qname for a client address. It is
-// matched to the next new outbound flow from that client inside the
-// correlation window; unmatched names expire in Tick and count as
-// orphans, never as queued work.
+// matched to the next new outbound non-DNS flow from that client inside
+// the correlation window; unmatched names expire in Tick and count as
+// orphans, never as queued work. Above the 50 qnames/s ceiling and at
+// the pending cap, names are sampled and counted instead of queued.
 func (t *Table) ObserveDNS(clientIP, qname string, now time.Time) {
 	if clientIP == "" || qname == "" {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.dnsSampler != nil && !t.dnsSampler.Allow(now) {
+		t.stats.DNSSampled++
+		return
+	}
 	total := 0
 	for _, list := range t.dnsPend {
 		total += len(list)
@@ -242,12 +290,61 @@ func (t *Table) takeDNSLocked(clientIP string, now time.Time) string {
 	return name
 }
 
-// DNSCorrelationWindow is how long a resolved name may precede its flow.
-const DNSCorrelationWindow = 120 * time.Second
-
 func (t *Table) emitLocked(rec Record) {
 	t.stats.Emitted++
 	t.emit(rec)
+}
+
+func (t *Table) postCloseSuppressedLocked(rec Record, now time.Time) bool {
+	if len(t.recentClose) == 0 {
+		return false
+	}
+	k1, k2 := rec.key(), rec.reverseKey()
+	c1, ok1 := t.recentClose[k1]
+	c2, ok2 := t.recentClose[k2]
+	var at time.Time
+	found := false
+	if ok1 {
+		at, found = c1, true
+	}
+	if ok2 && (!found || c2.After(at)) {
+		at, found = c2, true
+	}
+	if !found {
+		return false
+	}
+	if now.Sub(at) > postCloseSuppressWindow {
+		delete(t.recentClose, k1)
+		delete(t.recentClose, k2)
+		return false
+	}
+	if rec.SynSeen {
+		delete(t.recentClose, k1)
+		delete(t.recentClose, k2)
+		return false
+	}
+	return true
+}
+
+func (t *Table) rememberClosedLocked(key string, now time.Time) {
+	if len(t.recentClose) >= recentCloseCap {
+		t.pruneRecentCloseLocked(now)
+		if len(t.recentClose) >= recentCloseCap {
+			for k := range t.recentClose {
+				delete(t.recentClose, k)
+				break
+			}
+		}
+	}
+	t.recentClose[key] = now
+}
+
+func (t *Table) pruneRecentCloseLocked(now time.Time) {
+	for k, at := range t.recentClose {
+		if now.Sub(at) > postCloseSuppressWindow {
+			delete(t.recentClose, k)
+		}
+	}
 }
 
 // Observe folds one source record into the table. Push sources report
@@ -271,6 +368,9 @@ func (t *Table) Observe(rec Record, now time.Time) {
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if rec.Direction == DirUnknown {
+		rec.Direction = t.classifyDirectionLocked(rec.SrcIP, rec.DstIP)
+	}
 	key := rec.key()
 	ent, ok := t.entries[key]
 	if !ok {
@@ -280,9 +380,19 @@ func (t *Table) Observe(rec Record, now time.Time) {
 		}
 	}
 	if !ok {
+		if rec.closeOnly {
+			return
+		}
+		if t.postCloseSuppressedLocked(rec, now) {
+			return
+		}
 		if t.sampler != nil && !t.sampler.Allow(now) {
 			t.stats.Sampled++
 			return
+		}
+		factor := 1
+		if t.sampler != nil {
+			factor = t.sampler.Factor()
 		}
 		if len(t.entries) >= t.cap {
 			t.evictOldestLocked(now)
@@ -292,11 +402,17 @@ func (t *Table) Observe(rec Record, now time.Time) {
 		if cp.State == "" {
 			cp.State = StateNew
 		}
-		if cp.DNSQname == "" {
+		if cp.Sampling == "" && factor > 1 {
+			cp.Sampling = fmt.Sprintf("sampled:1-in-%d", factor)
+		}
+		if cp.DNSQname == "" && cp.Direction == DirOutbound && !isDNSTraffic(cp) {
 			cp.DNSQname = t.takeDNSLocked(cp.SrcIP, now)
 		}
-		t.entries[key] = &entry{rec: cp, firstSeen: now, lastSeen: now}
-		ent = t.entries[key]
+		ent = &entry{rec: cp, firstSeen: now, lastSeen: now}
+		if rec.FinSeen {
+			ent.finForward = true
+		}
+		t.entries[key] = ent
 	} else {
 		// Merge counters: cumulative sources replace, push sources add.
 		if rec.Incremental {
@@ -325,16 +441,25 @@ func (t *Table) Observe(rec Record, now time.Time) {
 		if ent.rec.Direction == DirUnknown && rec.Direction != DirUnknown {
 			ent.rec.Direction = rec.Direction
 		}
+		if rec.FinSeen {
+			if rec.key() == key {
+				ent.finForward = true
+			} else {
+				ent.finReverse = true
+			}
+		}
 		ent.lastSeen = now
 	}
 	if ent.rec.State == StateNew && (rec.State == StateEstablished || ent.rec.Packets > 1) {
 		ent.rec.State = StateEstablished
 	}
-	if rec.CloseSeen {
+	if rec.CloseSeen || (ent.finForward && ent.finReverse) {
 		recOut := ent.rec
 		recOut.State = StateClosed
 		recOut.seenAt = now
 		delete(t.entries, key)
+		t.rememberClosedLocked(ent.rec.key(), now)
+		t.rememberClosedLocked(ent.rec.reverseKey(), now)
 		t.emitLocked(recOut)
 	}
 }
@@ -386,6 +511,7 @@ func (t *Table) Tick(now time.Time) {
 			t.dnsPend[ip] = kept
 		}
 	}
+	t.pruneRecentCloseLocked(now)
 	for key, ent := range t.entries {
 		if now.Sub(ent.lastSeen) >= idleTimeout(ent.rec.Proto) {
 			out := ent.rec
@@ -405,14 +531,9 @@ func (t *Table) Tick(now time.Time) {
 			ent.lastEmit = now
 			ent.emitBytes = ent.rec.Bytes
 			ent.emitPackets = ent.rec.Packets
-			t.emitLocked(ent.rec)
-		} else if due && ent.lastEmit.IsZero() {
-			ent.lastEmit = now
-			ent.emitBytes = ent.rec.Bytes
-			ent.emitPackets = ent.rec.Packets
-			if ent.rec.State != StateNew {
-				t.emitLocked(ent.rec)
-			}
+			out := ent.rec
+			out.seenAt = now
+			t.emitLocked(out)
 		}
 	}
 }
@@ -438,21 +559,29 @@ func (t *Table) evictOldestLocked(now time.Time) {
 }
 
 // EnrichByDst attaches owner identity learned out-of-band (Windows
-// ETW) to live entries whose destination matches. It returns how many
-// entries were enriched.
+// ETW) to live entries whose remote endpoint matches either the flow
+// destination (outbound) or source (inbound). It returns how many
+// entries changed.
 func (t *Table) EnrichByDst(dstIP string, dstPort int, ownerPID int, ownerProcess string) int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	n := 0
 	for _, ent := range t.entries {
-		if ent.rec.DstIP == dstIP && ent.rec.DstPort == dstPort {
-			if ownerPID > 0 && ent.rec.OwnerPID == 0 {
-				ent.rec.OwnerPID = ownerPID
-				n++
-			}
-			if ownerProcess != "" && ent.rec.OwnerProcess == "" {
-				ent.rec.OwnerProcess = ownerProcess
-			}
+		if !((ent.rec.DstIP == dstIP && ent.rec.DstPort == dstPort) ||
+			(ent.rec.SrcIP == dstIP && ent.rec.SrcPort == dstPort)) {
+			continue
+		}
+		changed := false
+		if ownerPID > 0 && ent.rec.OwnerPID == 0 {
+			ent.rec.OwnerPID = ownerPID
+			changed = true
+		}
+		if ownerProcess != "" && ent.rec.OwnerProcess == "" {
+			ent.rec.OwnerProcess = ownerProcess
+			changed = true
+		}
+		if changed {
+			n++
 		}
 	}
 	return n
@@ -463,6 +592,10 @@ func (t *Table) Stats() Stats {
 	defer t.mu.Unlock()
 	s := t.stats
 	s.Active = len(t.entries)
+	s.SampleFactor = 1
+	if t.sampler != nil {
+		s.SampleFactor = t.sampler.Factor()
+	}
 	return s
 }
 
@@ -482,14 +615,19 @@ func FlowID(rec Record, firstSeen time.Time) string {
 
 // ToEvent converts a record into the frozen NETWORK_FLOW envelope.
 // Owner identity stays absent when unknown; an owner pid is carried
-// only when a source actually observed it.
+// only when a source actually observed it. Timestamp is when the
+// record was closed, expired or emitted; FlowID keeps the start time.
 func (r Record) ToEvent(agentID, hostname, osName, agentVersion string, firstSeen time.Time) event.Event {
 	if !r.firstSeenAt.IsZero() {
 		firstSeen = r.firstSeenAt
 	}
+	ts := r.seenAt
+	if ts.IsZero() {
+		ts = firstSeen
+	}
 	ev := event.Event{
 		AgentID:       agentID,
-		Timestamp:     firstSeen,
+		Timestamp:     ts,
 		EventType:     "NETWORK_FLOW",
 		Hostname:      hostname,
 		OS:            osName,
@@ -510,6 +648,7 @@ func (r Record) ToEvent(agentID, hostname, osName, agentVersion string, firstSee
 		FlowSensor:    r.Sensor,
 		FlowExporter:  r.Exporter,
 		FlowTruncated: r.Truncated,
+		Sampling:      r.Sampling,
 	}
 	if ev.Direction == "" {
 		ev.Direction = DirUnknown
@@ -593,14 +732,16 @@ const (
 	RateServer   = 2000
 )
 
-// NormalizeProto folds a source spelling into the closed set.
+// NormalizeProto folds a source spelling into the closed set. ICMPv6
+// shares the contract's "icmp" bucket because the frozen enum has no
+// separate icmpv6 value.
 func NormalizeProto(p string) string {
 	switch strings.ToLower(strings.TrimSpace(p)) {
 	case "tcp", "6":
 		return "tcp"
 	case "udp", "17":
 		return "udp"
-	case "icmp", "1":
+	case "icmp", "1", "icmpv6", "58":
 		return "icmp"
 	default:
 		return ""

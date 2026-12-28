@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Monitor, Shield, Search, RefreshCw, Ban, CheckCircle2, AlertTriangle, Server, Network } from 'lucide-react'
+import { Monitor, Search, RefreshCw, Ban, CheckCircle2, AlertTriangle, Server, Network } from 'lucide-react'
 import { statsAPI, pkiAPI } from '@/services/api'
 import { useAppStore } from '@/store/appStore'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { cn, timeAgo, asArray } from '@/lib/utils'
 import { fleetGroup, GROUP_LABEL, GROUP_ORDER, type FleetGroup } from '@/lib/fleetGroup'
+import { formatTimestampFull, sensorHealth, staleDetail } from '@/lib/alertQuality'
+import { EmptyState, ErrorState, LoadingState, StaleBanner } from '@/components/common/PageState'
 
 type Agent = {
   agent_id: string
@@ -18,6 +20,7 @@ type Agent = {
   revoked?: boolean
   quality?: string
   provenance?: string
+  last_event?: string
   capabilities?: { sensor_mode?: string; device_cert_sha256?: string }
 }
 
@@ -41,14 +44,14 @@ function errorDetail(error: unknown): string {
   return typeof detail === 'string' && detail ? detail : ''
 }
 
-function coverageBadge(agent: Agent): { label: string; cls: string } {
-  const mode = agent.capabilities?.sensor_mode || agent.provenance || 'none'
-  const cls = mode === 'none'
-    ? 'severity-badge-medium'
-    : mode === 'fallback'
-      ? 'severity-badge-low'
-      : 'badge-ok'
-  return { label: mode, cls }
+function coverageBadge(agent: Agent): { label: string; cls: string; note: string } {
+  const health = sensorHealth({
+    sensor_mode: agent.capabilities?.sensor_mode,
+    provenance: agent.provenance,
+    status: agent.status,
+    quality: agent.quality,
+  })
+  return { label: health.label, cls: health.badgeClass, note: health.note }
 }
 
 export default function AgentsList() {
@@ -61,7 +64,7 @@ export default function AgentsList() {
   const searchRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
 
-  const { data: agents = [], isLoading, isError, refetch, isFetching } = useQuery({
+  const { data: agents = [], isLoading, isError, refetch, isFetching, dataUpdatedAt } = useQuery({
     queryKey: ['agents'],
     queryFn: () => statsAPI.getAgents({}).then(r => asArray<Agent>(r.data)),
     refetchInterval: 15000,
@@ -121,7 +124,12 @@ export default function AgentsList() {
     return counts
   }, [agents])
 
-  const degraded = agents.filter(a => a.status === 'stale' || a.status === 'offline' || a.quality?.startsWith('degraded')).length
+  const degraded = agents.filter(a =>
+    a.status === 'stale' ||
+    a.status === 'offline' ||
+    a.quality?.startsWith('degraded') ||
+    coverageBadge(a).label !== 'collecting (ebpf)' && coverageBadge(a).label !== 'collecting (etw)',
+  ).length
   const revokedCount = agents.filter(a => a.status === 'revoked' || a.revoked).length
 
   function focusFirstAction() {
@@ -154,12 +162,11 @@ export default function AgentsList() {
           {msg}
         </div>
       )}
-      {isError && (
-        <div role="alert" className="rounded-lg border border-[hsl(var(--severity-critical)/0.4)] bg-[hsl(var(--severity-critical)/0.08)] px-4 py-2 text-sm flex items-center justify-between gap-3">
-          <span>Fleet could not be loaded. Showing the last known data if available.</span>
-          <button type="button" className="btn btn-ghost" onClick={() => refetch()}>Retry</button>
-        </div>
-      )}
+      {isError && agents.length > 0 ? (
+        <StaleBanner detail={staleDetail(dataUpdatedAt)} onRetry={() => refetch()} />
+      ) : isError ? (
+        <ErrorState message="Fleet could not be loaded. Showing the last known data if available." onRetry={() => refetch()} />
+      ) : null}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3" aria-label="Fleet health summary">
         <div className="card p-4"><p className="eyebrow">Active</p><p className="text-2xl font-bold text-foreground">{stats?.active_agents ?? 0}</p></div>
@@ -205,12 +212,13 @@ export default function AgentsList() {
 
       <div className="card overflow-hidden">
         {isLoading ? (
-          <div role="status" aria-live="polite" className="p-8 text-center text-muted-foreground">Loading fleet…</div>
-        ) : filtered.length === 0 ? (
-          <div className="p-10 text-center text-muted-foreground">
-            <Shield size={28} className="mx-auto mb-2 opacity-30" aria-hidden="true" />
-            No agents match.
+          <LoadingState label="Loading fleet…" />
+        ) : isError && filtered.length === 0 ? (
+          <div className="p-6">
+            <ErrorState message="Fleet could not be loaded. This is not an empty fleet." onRetry={() => refetch()} />
           </div>
+        ) : filtered.length === 0 ? (
+          <EmptyState title="No agents match." hint="Clear the search or choose another group." />
         ) : (
           <ul ref={listRef} aria-label="Fleet nodes" className="divide-y divide-border">
             {filtered.map((a) => {
@@ -226,13 +234,22 @@ export default function AgentsList() {
                       {a.os_type || 'unknown'} · {a.agent_version || '—'} · {GROUP_LABEL[fleetGroup(a)]}
                     </p>
                   </div>
-                  <div className="text-xs text-muted-foreground min-w-[140px]">
-                    <span className={cn('badge mr-1', coverage.cls)}>coverage: {coverage.label}</span>
-                    {a.quality && <span className="text-[10px]">{a.quality}</span>}
+                  <div className="text-xs text-muted-foreground min-w-[170px]">
+                    <span className={cn('badge mr-1', coverage.cls)} title={coverage.note} data-testid={`agent-sensor-${a.agent_id}`}>
+                      sensor: {coverage.label}
+                    </span>
+                    {a.quality && <span className="block text-[10px]">{a.quality}</span>}
                   </div>
-                  <div className="text-xs text-muted-foreground min-w-[120px]">
-                    <p>last: {timeAgo(a.last_seen || '')}</p>
-                    <p className="font-mono text-[10px]">{a.agent_id.slice(0, 8)}… · {a.isolated ? 'isolated' : 'ok'}</p>
+                  <div className="text-xs text-muted-foreground min-w-[160px]">
+                    <p title={formatTimestampFull(a.last_seen)}>
+                      last seen: {a.last_seen ? timeAgo(a.last_seen) : 'never reported'}
+                    </p>
+                    <p title={a.last_event ? formatTimestampFull(a.last_event) : 'Last event timestamp is not reported by the agent API (contract pending)'}>
+                      last event: {a.last_event ? timeAgo(a.last_event) : 'not reported by API'}
+                    </p>
+                    <p className="font-mono text-[10px]">
+                      {a.agent_id.slice(0, 8)}… · sensor_mode: {a.capabilities?.sensor_mode || 'unknown'}
+                    </p>
                   </div>
                   <div className="flex flex-wrap gap-1 shrink-0">
                     {a.isolated ? (

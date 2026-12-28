@@ -92,4 +92,24 @@ test.describe('kraken vertical', () => {
     expect(external, `external requests attempted: ${external.join('; ')}`).toEqual([]);
     expect(consoleErrors.filter(e => /Content Security Policy|Refused to load/i.test(e))).toEqual([]);
   });
+
+  test('event drill-through returns to the Kraken events page', async ({ page, context }) => {
+    await page.goto('/');
+    await expect(page.locator('#nav-dashboard')).toBeVisible({ timeout: 20000 });
+    await openPage(page, 'kraken');
+    await expect(page.getByRole('heading', { name: 'Kraken Deception' })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByTestId('open-kraken')).toBeEnabled();
+
+    // Select the first ingested event and open it in Kraken with context.
+    await page.getByTestId('kraken-events-table').locator('tbody tr').first().click();
+    await expect(page.getByTestId('kraken-event-open')).toBeVisible({ timeout: 10000 });
+    const [kraken] = await Promise.all([
+      context.waitForEvent('page', { timeout: 20000 }),
+      page.getByTestId('kraken-event-open').click(),
+    ]);
+    await kraken.waitForLoadState('domcontentloaded');
+    await expect(kraken).toHaveURL(/\/kraken\/events$/, { timeout: 20000 });
+    await expect(kraken.getByRole('heading', { name: 'Attack Events' })).toBeVisible({ timeout: 20000 });
+    await kraken.close();
+  });
 });

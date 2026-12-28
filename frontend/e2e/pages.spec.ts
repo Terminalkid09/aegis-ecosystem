@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { openPage } from './nav';
+import { openPage, waitForAuthRecovery } from './nav';
 
 // Ogni pagina deve RENDERIZZARE, non solo rispondere: il bug di YARA & FIM era
 // un crash in render (`undefined.filter`) che finiva nell'error boundary, e da
@@ -54,7 +54,9 @@ async function login(page: Page) {
   // La sessione arriva dallo storageState del setup: se e' valida la sidebar
   // compare e il form non esiste. Si attende quale delle due si presenta,
   // invece di riautenticarsi sempre (un login per test esauriva il rate limit).
-  await expect(sidebar.or(emailField).first()).toBeVisible({ timeout: 20000 });
+  // Un 429 reale sul probe /auth/me viene mostrato dall'app e ritentato da
+  // solo: qui si aspetta la guarigione, senza nascondere il limite.
+  await waitForAuthRecovery(page);
   if (await sidebar.isVisible().catch(() => false)) return;
   await emailField.fill(EMAIL);
   await page.getByTestId('login-password').fill(PASSWORD);

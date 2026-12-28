@@ -202,12 +202,15 @@ export default function RulesManager() {
                     {/* Auto-Remediation */}
                     <div className="border border-[hsl(var(--border))] rounded-lg p-4 bg-[hsl(var(--secondary))]">
                       <h4 className="text-[10px] font-bold text-purple-400 uppercase tracking-widest mb-3">Auto-Remediation</h4>
-                      <select value={newRule.auto_remediation} onChange={e => setNewRule({...newRule, auto_remediation: e.target.value})} className="input bg-[hsl(var(--background))]">
+                      <select aria-label="Auto-remediation action" value={newRule.auto_remediation} onChange={e => setNewRule({...newRule, auto_remediation: e.target.value})} className="input bg-[hsl(var(--background))]">
                         <option value="">-- None (alert only) --</option>
                         <option value="kill_process">⚡ Kill Process</option>
                         <option value="block_ip">🔒 Block IP</option>
                         <option value="isolate_agent">🛡️ Isolate Agent</option>
                       </select>
+                      <p data-testid="auto-remediation-gate-note" className="mt-2 text-[11px] text-[hsl(var(--muted-foreground))]">
+                        Auto-remediation is an opt-in request, not a bypass: high-risk or non-reversible actions (for example kill_process) become <span className="font-mono text-amber-300">pending_approval</span> with no command sent. An analyst or admin must approve before the command is queued; the alert stays open until a verified agent ACK.
+                      </p>
                     </div>
                     
                     {/* Whitelist */}

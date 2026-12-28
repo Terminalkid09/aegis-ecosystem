@@ -3,6 +3,7 @@ package flow
 import (
 	"encoding/binary"
 	"fmt"
+	"net"
 )
 
 // Netlink conntrack message parsing (NFNL_SUBSYS_CTNETLINK). This is
@@ -11,37 +12,66 @@ import (
 // source_linux.go and falls back to AF_PACKET, then /proc, when the
 // kernel or the process privileges refuse it.
 
-// Message types inside a ctnetlink batch (enum ctnetlink_msg_types,
-// IPCTNL_MSG_MIN=0 first). The subsystem is folded into the high byte
-// of the netlink type by nfnetlink.
+// Message types inside a ctnetlink batch (enum cntl_msg_types,
+// IPCTNL_MSG_CT_NEW=0 first). The subsystem is folded into the high
+// byte of the netlink type by nfnetlink.
 const (
 	ctSubsystem  = 1 // NFNL_SUBSYS_CTNETLINK
-	ctMsgNew     = 1
-	ctMsgUpdate  = 2
-	ctMsgDestroy = 3
+	ctMsgNew     = 0 // IPCTNL_MSG_CT_NEW (notifications: new/update)
+	ctMsgGet     = 1 // IPCTNL_MSG_CT_GET (dump replies and dump requests)
+	ctMsgDelete  = 2 // IPCTNL_MSG_CT_DELETE (destroy notifications)
 	nlMsgError   = 2
 	nlMsgDone    = 3
+	nlaTypeMask  = 0x3fff // strips NLA_F_NESTED and NLA_F_NET_BYTEORDER
+	nfgenAFInet  = 2
+	nfgenAFInet6 = 10
 )
 
-// Attribute types (enum cta_type / cta_tuple / cta_proto / cta_counters).
+// Attribute types (enum ctattr_type / ctattr_tuple / ctattr_ip /
+// ctattr_proto / ctattr_counters). CTA_COUNTERS_ORIG and REPLY are 9
+// and 10; 6/7 are CTA_NAT_SRC/CTA_TIMEOUT and are never counters.
 const (
-	ctaTupleIP         = 1
-	ctaTupleProto      = 2
+	ctaTupleOrig       = 1
+	ctaTupleReply      = 2
 	ctaStatus          = 3
 	ctaProtoInfo       = 4
-	ctaCountersOrig    = 6
-	ctaCountersReply   = 7
+	ctaCountersOrig    = 9
+	ctaCountersReply   = 10
+	ctaTupleIP         = 1
+	ctaTupleProto      = 2
 	ctaTupleIPSrc      = 1
 	ctaTupleIPDst      = 2
+	ctaTupleIPv6Src    = 3
+	ctaTupleIPv6Dst    = 4
 	ctaTupleProtoNum   = 1
 	ctaTupleProtoSport = 2
 	ctaTupleProtoDport = 3
 	ctaCountersPackets = 1
 	ctaCountersBytes   = 2
+	ctaProtoInfoTCP    = 1
+	ctaProtoInfoState  = 1
 )
 
-// IPS_CONFIRMED in CTA_STATUS marks a confirmed-established entry.
-const ipsConfirmed = 0x00000002
+// Status bits from enum ip_conntrack_status (uapi
+// nf_conntrack_common.h): SEEN_REPLY is bit 1, CONFIRMED bit 3.
+const (
+	ipsSeenReply = 0x00000002
+	ipsConfirmed = 0x00000008
+)
+
+// TCP states from enum tcp_conntrack (uapi nf_conntrack_tcp.h).
+const (
+	tcpConntrackNone        = 0
+	tcpConntrackSynSent     = 1
+	tcpConntrackSynRecv     = 2
+	tcpConntrackEstablished = 3
+	tcpConntrackFinWait     = 4
+	tcpConntrackCloseWait   = 5
+	tcpConntrackLastAck     = 6
+	tcpConntrackTimeWait    = 7
+	tcpConntrackClose       = 8
+	tcpConntrackSynSent2    = 9
+)
 
 type attr struct {
 	typ  uint16
@@ -49,13 +79,17 @@ type attr struct {
 }
 
 // walkAttrs walks one netlink attribute level, invoking fn per entry.
+// NLA_F_NESTED / NLA_F_NET_BYTEORDER flag bits are stripped from the
+// type before fn sees it: the kernel sets NLA_F_NESTED on every nested
+// CTA_TUPLE_ORIG/CTA_COUNTERS_* attribute.
 func walkAttrs(b []byte, fn func(attr)) {
 	for len(b) >= 4 {
 		length := int(binary.LittleEndian.Uint16(b[0:2]))
 		if length < 4 || length > len(b) {
 			return
 		}
-		fn(attr{typ: binary.LittleEndian.Uint16(b[2:4]), data: b[4:length]})
+		typ := binary.LittleEndian.Uint16(b[2:4]) & nlaTypeMask
+		fn(attr{typ: typ, data: b[4:length]})
 		padded := (length + 3) &^ 3
 		if padded >= len(b) {
 			return
@@ -85,18 +119,32 @@ func beUint64(b []byte) int64 {
 	return int64(binary.BigEndian.Uint64(b[0:8]))
 }
 
+// parseConntrackCounters reads the nested CTA_COUNTERS_* attribute.
+// Both CTA_COUNTERS_PACKETS and CTA_COUNTERS_BYTES are network order
+// u64 values in the kernel's ctnetlink encoding.
+func parseConntrackCounters(data []byte) (packets, bytes int64) {
+	walkAttrs(data, func(a attr) {
+		switch a.typ {
+		case ctaCountersPackets:
+			packets = beUint64(a.data)
+		case ctaCountersBytes:
+			bytes = beUint64(a.data)
+		}
+	})
+	return packets, bytes
+}
+
 // ParseConntrackMessage parses one netlink message (with its nlmsghdr)
 // from a ctnetlink stream. ok=false for messages that are not flow
-// entries (errors, done markers, partial writes). Counters in
-// ctnetlink are carried in host byte order inside the attribute;
-// addresses and ports are network order.
+// entries (errors, done markers, partial writes). Addresses, ports and
+// counters are network order; CTA_STATUS is network order too.
 func ParseConntrackMessage(msg []byte) (Record, bool) {
 	if len(msg) < 16+4 {
 		return Record{}, false
 	}
 	length := int(binary.LittleEndian.Uint32(msg[0:4]))
 	msgType := binary.LittleEndian.Uint16(msg[4:6])
-	if length < 4 || length > len(msg) {
+	if length < 16+4 || length > len(msg) {
 		return Record{}, false
 	}
 	msg = msg[:length]
@@ -109,55 +157,124 @@ func ParseConntrackMessage(msg []byte) (Record, bool) {
 		return Record{}, false
 	}
 	// nfgenmsg: family u8, version u8, res_id u16.
+	family := msg[16]
+	if family != nfgenAFInet && family != nfgenAFInet6 {
+		return Record{}, false
+	}
 	body := msg[16+4:]
 	rec := Record{Sensor: SensorConntrack, Direction: DirUnknown, State: StateNew}
-	var protoNum int
+	var protoNum, tcpState int
+	var srcIP, dstIP string
+	var sport, dport int
+	var status uint32
+	var origPackets, origBytes, replyPackets, replyBytes int64
 	walkAttrs(body, func(a attr) {
 		switch a.typ {
-		case ctaTupleIP:
+		case ctaTupleOrig:
 			walkAttrs(a.data, func(inner attr) {
 				switch inner.typ {
-				case ctaTupleIPSrc:
-					rec.SrcIP = dotted4(inner.data)
-				case ctaTupleIPDst:
-					rec.DstIP = dotted4(inner.data)
-				}
-			})
-		case ctaTupleProto:
-			walkAttrs(a.data, func(inner attr) {
-				switch inner.typ {
-				case ctaTupleProtoNum:
-					if len(inner.data) >= 1 {
-						protoNum = int(inner.data[0])
-					}
-				case ctaTupleProtoSport:
-					rec.SrcPort = beUint16(inner.data)
-				case ctaTupleProtoDport:
-					rec.DstPort = beUint16(inner.data)
+				case ctaTupleIP:
+					walkAttrs(inner.data, func(ip attr) {
+						switch ip.typ {
+						case ctaTupleIPSrc:
+							if family == nfgenAFInet {
+								srcIP = dotted4(ip.data)
+							}
+						case ctaTupleIPDst:
+							if family == nfgenAFInet {
+								dstIP = dotted4(ip.data)
+							}
+						case ctaTupleIPv6Src:
+							if family == nfgenAFInet6 && len(ip.data) >= 16 {
+								srcIP = net.IP(ip.data[:16]).String()
+							}
+						case ctaTupleIPv6Dst:
+							if family == nfgenAFInet6 && len(ip.data) >= 16 {
+								dstIP = net.IP(ip.data[:16]).String()
+							}
+						}
+					})
+				case ctaTupleProto:
+					walkAttrs(inner.data, func(pr attr) {
+						switch pr.typ {
+						case ctaTupleProtoNum:
+							if len(pr.data) >= 1 {
+								protoNum = int(pr.data[0])
+							}
+						case ctaTupleProtoSport:
+							sport = beUint16(pr.data)
+						case ctaTupleProtoDport:
+							dport = beUint16(pr.data)
+						}
+					})
 				}
 			})
 		case ctaStatus:
-			if len(a.data) >= 4 && binary.LittleEndian.Uint32(a.data[0:4])&ipsConfirmed != 0 {
-				rec.State = StateEstablished
+			if len(a.data) >= 4 {
+				status = binary.BigEndian.Uint32(a.data[0:4])
 			}
-		case ctaCountersOrig:
-			walkAttrs(a.data, func(inner attr) {
-				switch inner.typ {
-				case ctaCountersPackets:
-					rec.Packets = beUint64(inner.data)
-				case ctaCountersBytes:
-					rec.Bytes = beUint64(inner.data)
+		case ctaProtoInfo:
+			walkAttrs(a.data, func(pi attr) {
+				if pi.typ != ctaProtoInfoTCP {
+					return
 				}
+				walkAttrs(pi.data, func(t attr) {
+					if t.typ == ctaProtoInfoState && len(t.data) >= 1 {
+						tcpState = int(t.data[0])
+					}
+				})
 			})
+		case ctaCountersOrig:
+			p, b := parseConntrackCounters(a.data)
+			origPackets += p
+			origBytes += b
+		case ctaCountersReply:
+			p, b := parseConntrackCounters(a.data)
+			replyPackets += p
+			replyBytes += b
 		}
 	})
+	rec.SrcIP, rec.DstIP = srcIP, dstIP
 	rec.Proto = NormalizeProto(fmt.Sprint(protoNum))
-	if rec.Proto == "" && protoNum != 0 {
+	if rec.Proto == "" {
 		return Record{}, false
 	}
-	if kind == ctMsgDestroy {
+	if rec.Proto == "tcp" || rec.Proto == "udp" {
+		rec.SrcPort, rec.DstPort = sport, dport
+	}
+	// State: TCP protoinfo is authoritative (it distinguishes
+	// ESTABLISHED from SYN_SENT/SYN_RECV and reports FIN/RST states).
+	// Without it, traffic seen in both directions means established.
+	if rec.Proto == "tcp" {
+		switch tcpState {
+		case tcpConntrackEstablished, tcpConntrackFinWait, tcpConntrackCloseWait, tcpConntrackLastAck:
+			rec.State = StateEstablished
+		case tcpConntrackTimeWait, tcpConntrackClose:
+			rec.State = StateClosed
+			rec.CloseSeen = true
+			// A closed row only ever closes an entry we already track;
+			// TIME_WAIT/CLOSE entries in a startup or refresh dump must
+			// not become new zero-counter flows.
+			rec.closeOnly = true
+		case tcpConntrackSynSent, tcpConntrackSynRecv, tcpConntrackSynSent2:
+			rec.State = StateNew
+		default:
+			if status&ipsSeenReply != 0 {
+				rec.State = StateEstablished
+			}
+		}
+	} else if status&ipsSeenReply != 0 {
+		rec.State = StateEstablished
+	}
+	// flow_bytes/flow_packets are the whole flow as the source observed
+	// it: both conntrack legs count, matching the AF_PACKET source which
+	// sums every captured frame in either direction.
+	rec.Packets = origPackets + replyPackets
+	rec.Bytes = origBytes + replyBytes
+	if kind == ctMsgDelete {
 		rec.State = StateClosed
 		rec.CloseSeen = true
+		rec.closeOnly = true // lifecycle event, never create a new flow
 	}
 	if !rec.Valid() {
 		return Record{}, false

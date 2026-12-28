@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import {
   Activity, AlertTriangle, Bell, Check, ExternalLink, KeyRound, Keyboard, Lock,
-  MonitorSmartphone, RefreshCw, RotateCcw, Send, Shield, Sparkles,
+  MonitorSmartphone, RefreshCw, RotateCcw, Shield, Sparkles,
 } from 'lucide-react'
 import { useAppStore } from '@/store/appStore'
 import { useRovingList } from '@/hooks/useRovingList'
@@ -13,6 +13,7 @@ import {
 } from '@/lib/shortcuts'
 import { getPreferredTheme, setTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
+import { hasAnyPerm } from '@/lib/permissions'
 
 interface ProviderSetting {
   key: string
@@ -356,13 +357,19 @@ function AISection() {
 }
 
 function TelegramSection() {
+  const user = useAppStore(s => s.user)
+  const canManageTelegram = hasAnyPerm(user?.role, 'manage')
   const [cfg, setCfg] = useState<any>(null)
   const [draft, setDraft] = useState<any>(null)
   const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const [chats, setChats] = useState<any[]>([])
 
   const load = async () => {
+    setLoading(true)
+    setLoadError(null)
     try {
       const res = await apiClient.get('/telegram/settings')
       setCfg(res.data)
@@ -372,12 +379,26 @@ function TelegramSection() {
         min_severity: res.data.min_severity,
         heartbeat_minutes: res.data.heartbeat_minutes,
       })
-    } catch { setCfg(null) }
+    } catch (e: unknown) {
+      const status = (e as { response?: { status?: number } })?.response?.status
+      setCfg(null)
+      setLoadError(
+        status === 401 || status === 403
+          ? 'Permission denied: your role cannot read Telegram settings.'
+          : 'Telegram configuration could not be loaded. The backend may be unreachable.',
+      )
+    } finally {
+      setLoading(false)
+    }
   }
 
   useEffect(() => { load() }, [])
 
   const save = async () => {
+    if (!canManageTelegram) {
+      setMsg({ tone: 'error', text: 'Permission denied: admin role is required.' })
+      return
+    }
     setBusy(true); setMsg(null)
     try {
       await apiClient.put('/telegram/settings', draft)
@@ -389,6 +410,10 @@ function TelegramSection() {
   }
 
   const sendTest = async () => {
+    if (!canManageTelegram) {
+      setMsg({ tone: 'error', text: 'Permission denied: admin role is required to send a test message.' })
+      return
+    }
     setBusy(true); setMsg(null)
     try {
       await apiClient.post('/telegram/test')
@@ -399,6 +424,10 @@ function TelegramSection() {
   }
 
   const detectChats = async () => {
+    if (!canManageTelegram) {
+      setMsg({ tone: 'error', text: 'Permission denied: admin role is required to detect chats.' })
+      return
+    }
     setBusy(true); setMsg(null)
     try {
       const res = await apiClient.post('/telegram/detect')
@@ -409,11 +438,19 @@ function TelegramSection() {
     } finally { setBusy(false) }
   }
 
+  if (loading && !cfg) {
+    return (
+      <div role="status" aria-live="polite" className="text-sm text-[hsl(var(--muted-foreground))]">Loading Telegram settings…</div>
+    )
+  }
+
   if (!cfg) {
     return (
       <div className="space-y-3">
-        <p className="text-sm text-[hsl(var(--muted-foreground))]">Telegram configuration unavailable: backend unreachable.</p>
-        <button onClick={load} className="btn btn-ghost btn-sm">
+        <div role="alert" data-testid="telegram-load-error" className="rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-sm text-red-300">
+          {loadError || 'Telegram configuration unavailable: backend unreachable.'}
+        </div>
+        <button onClick={load} data-testid="telegram-retry" className="btn btn-ghost btn-sm">
           <RefreshCw size={13} aria-hidden="true" /> Retry
         </button>
       </div>
@@ -427,6 +464,11 @@ function TelegramSection() {
         Put the bot token in <span className="text-[hsl(var(--primary))]">Integrations &amp; Keys</span> (from @BotFather, format{' '}
         <span className="font-mono">123456789:ABC…</span>), then send your bot a message and press Detect.
       </p>
+      {!canManageTelegram && (
+        <div role="alert" data-testid="telegram-permission-denied" className="rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-sm text-amber-200">
+          Permission denied: Telegram configuration and test sends require the admin role. The backend enforces the same rule.
+        </div>
+      )}
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       {draft && (
         <div className="space-y-4">
@@ -476,11 +518,11 @@ function TelegramSection() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button onClick={save} disabled={busy} className="btn btn-primary btn-sm">Save</button>
-            <button onClick={sendTest} disabled={busy} className="btn btn-ghost btn-sm">Send test message</button>
-            <button onClick={detectChats} disabled={busy} className="btn btn-ghost btn-sm">Detect chat ID</button>
-            <span className="ml-auto text-[11px] text-[hsl(var(--muted-foreground))]">
-              Bot token: {cfg.bot_token_configured ? 'configured' : 'not configured'}
+            <button onClick={save} disabled={busy || !canManageTelegram} className="btn btn-primary btn-sm">Save</button>
+            <button onClick={sendTest} disabled={busy || !canManageTelegram} className="btn btn-ghost btn-sm">Send test message</button>
+            <button onClick={detectChats} disabled={busy || !canManageTelegram} className="btn btn-ghost btn-sm">Detect chat ID</button>
+            <span className="ml-auto text-[11px] text-[hsl(var(--muted-foreground))]" data-testid="telegram-token-status">
+              Bot token: {cfg.bot_token_configured ? 'configured (value not shown)' : 'not configured — set it in Integrations & Keys'}
             </span>
           </div>
           <p className="text-[11px] leading-relaxed text-[hsl(var(--muted-foreground))]">

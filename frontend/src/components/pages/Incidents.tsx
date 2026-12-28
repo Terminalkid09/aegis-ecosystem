@@ -4,6 +4,8 @@ import { Siren, UserCheck, RefreshCcw, Plus, ChevronDown, ChevronRight, CheckCir
 import { incidentsAPI } from '@/services/api'
 import { cn } from '@/lib/utils'
 import { PermissionGate } from '@/components/common/PermissionGate'
+import { ErrorState, LoadingState } from '@/components/common/PageState'
+import { formatTimestampFull } from '@/lib/alertQuality'
 
 const STATUS_COLOR: Record<string, string> = {
   open: 'severity-badge-critical',
@@ -18,9 +20,8 @@ type IncidentStatusChange = { id: number; status: string; previous: string; clea
 type IncidentUser = { id: number; username: string; role?: string }
 
 function formatDateTime(value?: string | null) {
-  if (!value) return 'N/A'
-  const date = new Date(value)
-  return isNaN(date.getTime()) ? value : date.toLocaleString()
+  if (!value) return 'Not collected'
+  return formatTimestampFull(value)
 }
 
 function incidentSource(inc: any): string {
@@ -152,10 +153,7 @@ export default function Incidents() {
       </p>
 
       {isError && (
-        <div role="alert" className="rounded-lg border border-[hsl(var(--severity-critical)/0.4)] bg-[hsl(var(--severity-critical)/0.08)] px-4 py-3 text-sm flex items-center justify-between gap-3">
-          <span>Incidents could not be loaded.</span>
-          <button type="button" className="btn btn-ghost py-1 px-2" onClick={() => refetch()}>Retry</button>
-        </div>
+        <ErrorState message="Incidents could not be loaded. Existing rows, if any, are from the last successful fetch." onRetry={() => refetch()} />
       )}
 
       {msg && (
@@ -194,7 +192,9 @@ export default function Incidents() {
 
       <div className="space-y-3">
         {isLoading ? (
-          <div role="status" aria-live="polite" className="py-10 text-center text-muted-foreground italic">Loading incidents...</div>
+          <LoadingState label="Loading incidents…" />
+        ) : isError && items.length === 0 ? (
+          <ErrorState message="Incidents could not be loaded. This is an error, not an empty incident queue." onRetry={() => refetch()} />
         ) : items.length === 0 ? (
           <div className="py-12 text-center border-2 border-dashed border-border bg-secondary/30 rounded-xl text-muted-foreground">
             <ShieldAlert size={32} className="mx-auto mb-3 opacity-40 text-[hsl(var(--primary))]" aria-hidden="true" />
@@ -314,7 +314,7 @@ export default function Incidents() {
                     {(inc.timeline || []).map((t: any) => (
                       <div key={t.id} className="rounded-lg border border-border bg-secondary px-4 py-2.5 text-xs space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-muted-foreground shrink-0">{formatDateTime(t.timestamp)}</span>
+                          <span className="font-mono text-muted-foreground shrink-0" title={formatDateTime(t.timestamp)}>{t.timestamp ? new Date(t.timestamp).toLocaleString() : 'Not collected'}</span>
                           <span className="font-mono text-[hsl(var(--primary))] font-semibold shrink-0">{t.process_name}</span>
                           {t.event_type && <span className="badge badge-info shrink-0">{t.event_type}</span>}
                           <span className="text-muted-foreground shrink-0">Alert #{t.id}{t.is_resolved ? ' · resolved' : ''}</span>

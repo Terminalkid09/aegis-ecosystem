@@ -11,6 +11,9 @@ import { useAppStore } from '@/store/appStore'
 import { cn, formatDisk, timeAgo, asArray } from '@/lib/utils'
 import { fleetGroup, GROUP_LABEL } from '@/lib/fleetGroup'
 import { useRovingList } from '@/hooks/useRovingList'
+import { formatTimestampFull, sensorHealth } from '@/lib/alertQuality'
+import { buildTelemetryChartData, toTelemetryRows } from '@/lib/telemetryChart'
+import { ErrorState } from '@/components/common/PageState'
 
 const HEALTH_NAMES = ['database', 'redis', 'pipeline', 'pki', 'mtls'] as const
 
@@ -23,13 +26,13 @@ export default function DashboardOverview() {
     refetchInterval: 30000,
   })
 
-  const { data: telemetry = [] } = useQuery({
+  const { data: telemetry = [], isError: telemetryError, refetch: refetchTelemetry } = useQuery({
     queryKey: ['telemetry-recent'],
     queryFn: () => statsAPI.getRecentTelemetry({ limit: 600, slim: true }).then(r => asArray(r.data)),
     refetchInterval: 5000,
   })
 
-  const { data: activity = [] } = useQuery({
+  const { data: activity = [], isError: activityError } = useQuery({
     queryKey: ['activity'],
     queryFn: () => statsAPI.getActivity({ limit: 15 }).then(r => asArray(r.data)),
     refetchInterval: 15000,
@@ -100,28 +103,9 @@ export default function DashboardOverview() {
     }
   }, [stats])
 
-  // Per-host telemetry inheritance: a row without CPU/RAM keeps the last known
-  // value of the same host, so bucket averages are not distorted by zeros.
-  const telemetryRows = useMemo(() => {
-    const rows = (telemetry as any[])
-      .map(t => ({
-        ts: new Date(t.timestamp).getTime(),
-        host: t.hostname || t.agent_id || 'unknown',
-        cpu: t.cpu_usage as number | null,
-        ram: t.ram_usage as number | null,
-      }))
-      .filter(r => Number.isFinite(r.ts))
-    const last = new Map<string, { cpu: number | null; ram: number | null }>()
-    for (const r of rows.sort((a, b) => a.ts - b.ts)) {
-      const known = last.get(r.host) || { cpu: null, ram: null }
-      if (typeof r.cpu === 'number') known.cpu = r.cpu
-      if (typeof r.ram === 'number') known.ram = r.ram
-      r.cpu = known.cpu
-      r.ram = known.ram
-      last.set(r.host, known)
-    }
-    return rows.filter(r => Number.isFinite(r.cpu) && Number.isFinite(r.ram))
-  }, [telemetry])
+  // CPU series reads `cpu_usage` and RAM series reads `ram_usage`;
+  // toTelemetryRows keeps the last known value per host (see lib/telemetryChart).
+  const telemetryRows = useMemo(() => toTelemetryRows(telemetry as any[]), [telemetry])
 
   const hosts = useMemo(() => {
     const counts = new Map<string, number>()
@@ -132,38 +116,10 @@ export default function DashboardOverview() {
   const [chartHost, setChartHost] = useState<string>('all')
   const [chartWindow, setChartWindow] = useState<number>(15 * 60_000)
 
-  const chartData = useMemo(() => {
-    const rows = telemetryRows.filter(r => chartHost === 'all' || r.host === chartHost)
-    const win = chartWindow > 0
-      ? rows.filter(r => r.ts >= (rows[rows.length - 1]?.ts ?? 0) - chartWindow)
-      : rows
-
-    if (chartHost !== 'all') {
-      return win.map(r => ({
-        time: r.ts,
-        cpu: +(r.cpu ?? 0).toFixed(1),
-        ram: +(r.ram ?? 0).toFixed(1),
-        points: 1,
-      }))
-    }
-
-    const buckets = new Map<number, { cpu: number[]; ram: number[] }>()
-    win.forEach(r => {
-      const key = Math.floor(r.ts / 10000) * 10000
-      const b = buckets.get(key) ?? { cpu: [], ram: [] }
-      b.cpu.push(r.cpu ?? 0)
-      b.ram.push(r.ram ?? 0)
-      buckets.set(key, b)
-    })
-    return [...buckets.entries()]
-      .sort((a, b) => a[0] - b[0])
-      .map(([key, b]) => ({
-        time: key,
-        cpu: +(b.cpu.reduce((s, v) => s + v, 0) / b.cpu.length).toFixed(1),
-        ram: +(b.ram.reduce((s, v) => s + v, 0) / b.ram.length).toFixed(1),
-        points: b.cpu.length,
-      }))
-  }, [telemetryRows, chartHost, chartWindow])
+  const chartData = useMemo(
+    () => buildTelemetryChartData(telemetryRows, chartHost, chartWindow),
+    [telemetryRows, chartHost, chartWindow],
+  )
 
   const visibleSpan = chartData.length < 2
     ? 0
@@ -187,9 +143,23 @@ export default function DashboardOverview() {
     () => (incidentsData as { items?: unknown[] } | undefined)?.items ?? (Array.isArray(incidentsData) ? incidentsData : []),
     [incidentsData],
   )
-  const degradedCount = (agents as any[]).filter((a: any) =>
-    a.status === 'stale' || a.status === 'offline' || (a.quality && String(a.quality).startsWith('degraded')),
-  ).length
+  const degradedCount = (
+    agents as Array<{
+      status?: string
+      quality?: string
+      capabilities?: { sensor_mode?: string | null }
+      provenance?: string | null
+    }>
+  ).filter((a) => {
+    if (a.status === 'stale' || a.status === 'offline' || (a.quality && String(a.quality).startsWith('degraded'))) return true
+    const health = sensorHealth({
+      sensor_mode: a.capabilities?.sensor_mode,
+      provenance: a.provenance,
+      status: a.status,
+      quality: a.quality,
+    })
+    return health.isDegraded
+  }).length
   const eventsLost = (stats?.events_seq_gaps ?? 0) + (stats?.events_duplicated ?? 0)
   const openIncidents = (incidents as any[]).filter((i: any) => i.status === 'open' || i.status === 'investigating').length
 
@@ -427,6 +397,11 @@ export default function DashboardOverview() {
             </span>
           )}
         </div>
+        {telemetryError && (
+          <div className="px-4 pb-2">
+            <ErrorState message="Telemetry could not be loaded. The chart is not empty because the fleet is quiet." onRetry={() => refetchTelemetry()} />
+          </div>
+        )}
         <div className="h-[280px] px-1.5 pb-3 pt-2">
           {chartData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
@@ -503,12 +478,49 @@ export default function DashboardOverview() {
                 />
               </AreaChart>
             </ResponsiveContainer>
+          ) : telemetryError ? (
+            <div className="flex h-full items-center justify-center text-xs text-[hsl(var(--severity-critical))]">
+              Telemetry unavailable — this is an error, not an empty fleet.
+            </div>
           ) : (
             <div className="flex h-full items-center justify-center text-xs text-[hsl(var(--muted-foreground))]">
               No telemetry data yet — agents will populate this chart.
             </div>
           )}
         </div>
+        {chartData.length > 0 && (
+          <details className="border-t border-[hsl(var(--border))] px-4 py-2 text-xs">
+            <summary className="cursor-pointer text-[hsl(var(--muted-foreground))]">
+              Accessible data table ({chartData.length} samples, local time)
+            </summary>
+            <div className="mt-2 max-h-56 overflow-auto">
+              <table className="w-full text-left text-[11px]">
+                <caption className="sr-only">Host telemetry chart data: time, CPU percent, RAM percent</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" className="py-1 pr-3">Time (local)</th>
+                    <th scope="col" className="py-1 pr-3">CPU %</th>
+                    <th scope="col" className="py-1">RAM %</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {chartData.slice(-50).map((row) => (
+                    <tr key={row.time} className="border-t border-[hsl(var(--border))]">
+                      <td className="py-1 pr-3 font-mono">{new Date(row.time).toLocaleString()}</td>
+                      <td className="py-1 pr-3 font-mono">{typeof row.cpu === 'number' ? `${row.cpu.toFixed(1)}%` : 'not collected'}</td>
+                      <td className="py-1 font-mono">{typeof row.ram === 'number' ? `${row.ram.toFixed(1)}%` : 'not collected'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {chartData.length > 50 && (
+                <p className="mt-1 text-[10px] text-[hsl(var(--muted-foreground))]">
+                  Showing the last 50 of {chartData.length} samples in the table.
+                </p>
+              )}
+            </div>
+          </details>
+        )}
       </section>
 
       {/* Live telemetry + activity */}
@@ -551,8 +563,13 @@ export default function DashboardOverview() {
                 </div>
               ))}
             </div>
-            {telemetry.length === 0 && (
+            {telemetry.length === 0 && !telemetryError && (
               <p className="py-8 text-center text-xs text-[hsl(var(--muted-foreground))]">No telemetry received yet.</p>
+            )}
+            {telemetry.length === 0 && telemetryError && (
+              <p role="alert" className="py-8 text-center text-xs text-[hsl(var(--severity-critical))]">
+                Telemetry unavailable. This is an error, not an empty feed.
+              </p>
             )}
           </div>
         </section>
@@ -574,13 +591,18 @@ export default function DashboardOverview() {
                 <div className="min-w-0 flex-1">
                   <p className="text-xs text-foreground">{item.summary}</p>
                   <p className="mt-0.5 text-[10px] text-[hsl(var(--muted-foreground))]">
-                    {item.hostname || item.agent_id} · {timeAgo(item.timestamp)}
+                    {item.hostname || item.agent_id} · <span title={formatTimestampFull(item.timestamp)}>{timeAgo(item.timestamp)}</span>
                   </p>
                 </div>
               </div>
             ))}
-            {activity.length === 0 && (
+            {activity.length === 0 && !activityError && (
               <p className="py-8 text-center text-xs text-[hsl(var(--muted-foreground))]">No agent activity yet.</p>
+            )}
+            {activity.length === 0 && activityError && (
+              <p role="alert" className="py-8 text-center text-xs text-[hsl(var(--severity-critical))]">
+                Activity could not be loaded. This is an error, not an empty stream.
+              </p>
             )}
           </div>
         </section>

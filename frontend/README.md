@@ -80,6 +80,18 @@ E2E_NO_SERVER=1 E2E_BASE_URL=http://localhost:3000 \
 E2E_EMAIL=... E2E_PASSWORD=... npx playwright test
 ```
 
+The SOC clarity/state suite is `alert-case-remediation.spec.ts`, `ui-states.spec.ts`,
+`visual-data.spec.ts`, `fleet-health.spec.ts`, `telegram-settings.spec.ts`,
+`a11y-smoke.spec.ts` and `suite-navigation.spec.ts`; run it only against an
+isolated stack with real Brain data and credentials, never the shared stack.
+For a real outage/recovery drill, `scripts/e2e-outage-check.mjs` stops and
+restarts only the explicitly named isolated Brain container.
+Page deep links use `#dashboard`, `#alerts`, `#agents`, `#timeline` and so on;
+Back/Forward and reload preserve the current Aegis page. Missing API fields
+(analyst disposition, correlation/dedup links, verified remediation outcome,
+per-alert sensor mode) are shown as `unknown`/`contract pending`; the UI never
+invents those values.
+
 The opt-in Kraken vertical is `E2E_KRAKEN=1 npx playwright test e2e/kraken.spec.ts`
 (use `E2E_BASE_URL=https://aegis.local` and the TLS/hosts options documented in
 the spec). To recapture the operator screenshots in `docs/assets/demo/` against

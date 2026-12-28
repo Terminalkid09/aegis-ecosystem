@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { openPage } from './nav';
+import { openPage, waitForAuthRecovery } from './nav';
 
 // U3/U6 keyboard acceptance:
 // - deep keyboard paths for the three product screens (fleet, timeline, triage)
@@ -37,9 +37,9 @@ const KEPT_SCREENS: { id: string; label: string }[] = [
 
 async function login(page: Page) {
   await page.goto('/');
+  await waitForAuthRecovery(page);
   const sidebar = page.locator('#nav-dashboard');
   const emailField = page.getByTestId('login-email');
-  await expect(sidebar.or(emailField).first()).toBeVisible({ timeout: 20000 });
   if (await sidebar.isVisible().catch(() => false)) return;
   await emailField.fill(EMAIL);
   await page.getByTestId('login-password').fill(PASSWORD);
@@ -99,7 +99,7 @@ test.describe('keyboard paths', () => {
     await login(page);
     await keyboardNavigate(page, 'agents');
     await expect(page.getByRole('heading', { name: /Fleet/ })).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText('coverage: ebpf')).toBeVisible();
+    await expect(page.getByText('sensor: collecting (ebpf)')).toBeVisible();
 
     await page.keyboard.press('/');
     await expect(page.getByLabel('Search fleet')).toBeFocused();

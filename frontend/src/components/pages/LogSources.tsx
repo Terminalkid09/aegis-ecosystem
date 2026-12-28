@@ -8,6 +8,8 @@ import { siemAPI } from '@/services/api'
 import { cn } from '@/lib/utils'
 import { severityClass } from '@/lib/design-tokens'
 import { useRovingList } from '@/hooks/useRovingList'
+import { formatTimestampFull } from '@/lib/alertQuality'
+import { ErrorState, LoadingState } from '@/components/common/PageState'
 
 interface SourceRow {
   id: number
@@ -23,7 +25,7 @@ interface SourceRow {
 }
 
 function fmt(value?: string | null) {
-  return value ? new Date(value).toLocaleString() : '—'
+  return value ? new Date(value).toLocaleString() : 'never received'
 }
 
 export default function LogSources() {
@@ -34,7 +36,7 @@ export default function LogSources() {
   const [formError, setFormError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
 
-  const { data: sources = [], isLoading, isError } = useQuery<SourceRow[]>({
+  const { data: sources = [], isLoading, isError, refetch } = useQuery<SourceRow[]>({
     queryKey: ['siem-sources'],
     queryFn: () => siemAPI.getSources().then(r => r.data?.items || []),
     refetchInterval: 20000,
@@ -158,11 +160,11 @@ export default function LogSources() {
       {/* Sources table */}
       <div className="card overflow-hidden">
         {isLoading ? (
-          <div className="py-16 flex items-center justify-center gap-3 text-[hsl(var(--muted-foreground))]">
-            <Loader2 size={24} className="animate-spin text-emerald-400" /> Loading sources…
-          </div>
+          <LoadingState label="Loading sources…" />
         ) : isError ? (
-          <div className="p-8 text-center text-sm text-red-300">Log sources are unavailable.</div>
+          <div className="p-6">
+            <ErrorState message="Log sources are unavailable. This is an error, not an empty source list." onRetry={() => refetch()} />
+          </div>
         ) : sources.length === 0 ? (
           <div className="py-16 text-center text-[hsl(var(--muted-foreground))] italic border border-dashed border-[hsl(var(--border))] rounded-lg m-4">
             <Database size={32} className="mx-auto mb-3 opacity-20 text-emerald-400" />
@@ -200,7 +202,7 @@ export default function LogSources() {
                     <td className={cn('p-4', src.events_invalid > 0 ? 'text-yellow-400' : 'text-[hsl(var(--muted-foreground))]')}>
                       {src.events_invalid.toLocaleString()}
                     </td>
-                    <td className="p-4 text-xs text-[hsl(var(--muted-foreground))] font-mono">{fmt(src.last_event_at)}</td>
+                    <td className="p-4 text-xs text-[hsl(var(--muted-foreground))] font-mono" title={formatTimestampFull(src.last_event_at)}>{fmt(src.last_event_at)}</td>
                     <td className="p-4 text-xs text-red-400 max-w-md truncate" title={src.last_error || ''}>
                       {src.last_error || '—'}
                     </td>

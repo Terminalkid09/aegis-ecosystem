@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle, CheckCircle2, FileText, Loader2, Play, RefreshCw,
@@ -8,6 +8,11 @@ import { detectionsAPI, flowsAPI, type FlowRecord, type PolicyDevice, type Polic
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { useRovingList } from '@/hooks/useRovingList'
 import { DEVICE_BADGE, STATE_BADGE, errorDetail, matchSummary, targetLabel } from '@/lib/policy'
+import {
+  EMPTY_FLOW_FILTERS, EMPTY_RULE_FILTERS, flowFiltersActive, flowValue, formatFlowBytes,
+  isLoopbackIp, isZeroTraffic, matchesFlowFilters, matchesRuleFilters, ruleFiltersActive,
+  uniqueOptions,
+} from '@/lib/policyDisplay'
 import { cn, timeAgo } from '@/lib/utils'
 
 export interface RuleActionsAPI {
@@ -40,7 +45,18 @@ export function RuleListSection({
 }: RuleListSectionProps) {
   const qc = useQueryClient()
   const [dryRun, setDryRun] = useState<{ ruleId: string; text: string } | null>(null)
+  const [filters, setFilters] = useState(EMPTY_RULE_FILTERS)
   const selected = rules.find(rule => rule.id === selectedId) ?? null
+
+  // Guided filters: selectable state/provider options from the loaded rules
+  // plus a free-text search, without changing the API contract.
+  const stateOptions = useMemo(() => uniqueOptions(rules.map(rule => rule.state)), [rules])
+  const providerOptions = useMemo(() => uniqueOptions(rules.map(rule => rule.provider)), [rules])
+  const visibleRules = useMemo(
+    () => rules.filter(rule => matchesRuleFilters(rule, filters)),
+    [rules, filters],
+  )
+  const filtersOn = ruleFiltersActive(filters)
 
   const devicesQuery = useQuery({
     queryKey: ['policy-devices', queryKey, selectedId],
@@ -75,9 +91,9 @@ export function RuleListSection({
   })
 
   const { containerRef, getItemProps } = useRovingList<HTMLTableSectionElement>({
-    count: rules.length,
+    count: visibleRules.length,
     onActivate: index => {
-      const rule = rules[index]
+      const rule = visibleRules[index]
       if (rule) onSelect(selectedId === rule.id ? null : rule.id)
     },
     onEscape: () => onSelect(null),
@@ -103,7 +119,11 @@ export function RuleListSection({
             <span>Provider: {targetLabel(selected)}</span>
             <span>Scope: {selected.scope} · TTL {selected.ttl_s}s · expires {selected.expires_at ? new Date(selected.expires_at).toLocaleString() : 'not applied'}</span>
             <span>Match: {matchSummary(selected) || 'selector only'}</span>
+            <span>Approved by: {selected.approved_by || 'not recorded'}</span>
+            <span>Applied at: {selected.applied_at ? new Date(selected.applied_at).toLocaleString() : 'not applied'}</span>
+            <span>Updated: {selected.updated_at ? new Date(selected.updated_at).toLocaleString() : 'not recorded'}</span>
           </div>
+          <p className="text-[11px] text-muted-foreground">Audit: actor, approval, apply and rollback events are recorded by Brain and visible in Audit log.</p>
           {selected.last_error && <p role="alert" className="text-xs severity-text-critical">Last error: {selected.last_error}</p>}
           {selected.incident_id && (
             <p className="text-[11px] text-muted-foreground">
@@ -186,6 +206,41 @@ export function RuleListSection({
             </button>
           </div>
         </div>
+        <div className="flex flex-wrap items-center gap-2 border-b border-[hsl(var(--border))] px-3 py-2" data-testid="policy-rule-filters">
+          <select
+            className="input text-xs w-36"
+            aria-label="Filter by rule state"
+            value={filters.state}
+            onChange={e => setFilters(prev => ({ ...prev, state: e.target.value }))}
+          >
+            <option value="">State: all</option>
+            {stateOptions.map(state => <option key={state} value={state}>{state}</option>)}
+          </select>
+          <select
+            className="input text-xs w-40"
+            aria-label="Filter by provider"
+            value={filters.provider}
+            onChange={e => setFilters(prev => ({ ...prev, provider: e.target.value }))}
+          >
+            <option value="">Provider: all</option>
+            {providerOptions.map(provider => <option key={provider} value={provider}>{provider}</option>)}
+          </select>
+          <input
+            className="input text-xs w-52"
+            aria-label="Search rules by value, reason or id"
+            placeholder="value, reason or id"
+            value={filters.search}
+            onChange={e => setFilters(prev => ({ ...prev, search: e.target.value }))}
+          />
+          {filtersOn && (
+            <button type="button" className="btn btn-ghost text-xs" onClick={() => setFilters(EMPTY_RULE_FILTERS)}>
+              <X size={12} aria-hidden="true" /> Clear filters
+            </button>
+          )}
+          <span className="text-[11px] text-muted-foreground" role="status" aria-live="polite">
+            {visibleRules.length} of {rules.length} rules{filtersOn ? ' match the filters' : ''}
+          </span>
+        </div>
         {isLoading ? (
           <div role="status" aria-live="polite" className="p-8 text-center text-muted-foreground">Loading rules…</div>
         ) : isError ? (
@@ -194,6 +249,13 @@ export function RuleListSection({
           </div>
         ) : rules.length === 0 ? (
           <div className="p-10 text-center text-muted-foreground">{emptyText}</div>
+        ) : visibleRules.length === 0 ? (
+          <div className="p-10 text-center text-muted-foreground">
+            No rules match the current filters.{' '}
+            <button type="button" className="underline" onClick={() => setFilters(EMPTY_RULE_FILTERS)}>
+              Clear filters to see all {rules.length} rules.
+            </button>
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm" data-testid="policy-rules-table">
@@ -208,7 +270,7 @@ export function RuleListSection({
                 </tr>
               </thead>
               <tbody ref={containerRef} className="divide-y divide-[hsl(var(--border))]">
-                {rules.map((rule, index) => (
+                {visibleRules.map((rule, index) => (
                   <tr
                     key={rule.id}
                     {...getItemProps(index)}
@@ -249,6 +311,12 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
   const [src, setSrc] = useState('')
   const [dst, setDst] = useState('')
   const [domainFilter, setDomainFilter] = useState('')
+  // Guided filters (selectable known values + a process search) applied to
+  // the records the API returned; the exact-IP server filters above stay as
+  // the advanced mode. Missing values stay "unknown" and are not filtered
+  // as if they were real values.
+  const [guided, setGuided] = useState(EMPTY_FLOW_FILTERS)
+  const guidedOn = flowFiltersActive(guided)
 
   const flowsQuery = useQuery({
     queryKey: ['observed-flows', mode, hours, src, dst],
@@ -260,14 +328,20 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
     }).then(r => (Array.isArray(r.data?.flows) ? r.data.flows : []) as FlowRecord[]),
     refetchInterval: 30000,
   })
-  const flows = flowsQuery.data ?? []
-  const visible = mode === 'dns'
-    ? flows.filter(flow => {
+  const flows = useMemo(() => flowsQuery.data ?? [], [flowsQuery.data])
+  const protoOptions = useMemo(() => uniqueOptions(flows.map(flow => flow.flow_proto)), [flows])
+  const directionOptions = useMemo(() => uniqueOptions(flows.map(flow => flow.direction)), [flows])
+  const sensorOptions = useMemo(() => uniqueOptions(flows.map(flow => flow.flow_sensor)), [flows])
+  const visible = flows.filter(flow => {
+    if (!matchesFlowFilters(flow, guided)) return false
+    if (mode === 'dns') {
       if (!flow.dns_qname) return false
       const q = domainFilter.trim().toLowerCase()
-      return !q || flow.dns_qname.toLowerCase().includes(q)
-    })
-    : flows
+      if (q && !flow.dns_qname.toLowerCase().includes(q)) return false
+    }
+    return true
+  })
+  const anyFlowFilterOn = guidedOn || !!src.trim() || !!dst.trim() || (mode === 'dns' && !!domainFilter.trim())
 
   function endpointLabel(flow: FlowRecord): string {
     if (flow.agent_hostname) return flow.agent_hostname
@@ -306,17 +380,105 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
           </button>
         </div>
       </div>
+      <div className="flex flex-wrap items-center gap-2 border-b border-[hsl(var(--border))] px-3 py-2" data-testid="policy-flow-filters">
+        <select
+          className="input text-xs w-32"
+          aria-label="Filter by protocol"
+          value={guided.proto}
+          onChange={e => setGuided(prev => ({ ...prev, proto: e.target.value }))}
+        >
+          <option value="">Proto: all</option>
+          {protoOptions.map(proto => <option key={proto} value={proto}>{proto}</option>)}
+        </select>
+        <select
+          className="input text-xs w-36"
+          aria-label="Filter by direction"
+          value={guided.direction}
+          onChange={e => setGuided(prev => ({ ...prev, direction: e.target.value }))}
+        >
+          <option value="">Direction: all</option>
+          {directionOptions.map(direction => <option key={direction} value={direction}>{direction}</option>)}
+        </select>
+        <select
+          className="input text-xs w-36"
+          aria-label="Filter by sensor"
+          value={guided.sensor}
+          onChange={e => setGuided(prev => ({ ...prev, sensor: e.target.value }))}
+        >
+          <option value="">Sensor: all</option>
+          {sensorOptions.map(sensor => <option key={sensor} value={sensor}>{sensor}</option>)}
+        </select>
+        <input
+          className="input text-xs w-40"
+          aria-label="Filter by owning process"
+          placeholder="process contains"
+          value={guided.processText}
+          onChange={e => setGuided(prev => ({ ...prev, processText: e.target.value }))}
+        />
+        <label className="text-xs text-muted-foreground flex items-center gap-1.5">
+          <input
+            type="checkbox"
+            aria-label="Show loopback flows only"
+            checked={guided.loopbackOnly}
+            onChange={e => setGuided(prev => ({ ...prev, loopbackOnly: e.target.checked }))}
+          />
+          Loopback only
+        </label>
+        <label className="text-xs text-muted-foreground flex items-center gap-1.5">
+          <input
+            type="checkbox"
+            aria-label="Show zero-traffic flows only"
+            checked={guided.zeroOnly}
+            onChange={e => setGuided(prev => ({ ...prev, zeroOnly: e.target.checked }))}
+          />
+          Zero traffic only
+        </label>
+        {mode === 'firewall' && (
+          <label className="text-xs text-muted-foreground flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              aria-label="Show flows with a DNS name only"
+              checked={guided.hasDns}
+              onChange={e => setGuided(prev => ({ ...prev, hasDns: e.target.checked }))}
+            />
+            With DNS name
+          </label>
+        )}
+        {anyFlowFilterOn && (
+          <button
+            type="button"
+            className="btn btn-ghost text-xs"
+            onClick={() => { setGuided(EMPTY_FLOW_FILTERS); setSrc(''); setDst(''); setDomainFilter('') }}
+          >
+            <X size={12} aria-hidden="true" /> Clear filters
+          </button>
+        )}
+        <span className="text-[11px] text-muted-foreground" role="status" aria-live="polite">
+          {visible.length} of {flows.length} records{anyFlowFilterOn ? ' match the filters' : ''}
+        </span>
+      </div>
       {flowsQuery.isLoading ? (
         <div role="status" aria-live="polite" className="p-8 text-center text-muted-foreground">Loading flows…</div>
       ) : flowsQuery.isError ? (
         <div role="alert" className="p-8 text-center text-sm severity-text-critical flex items-center justify-center gap-2">
           <AlertTriangle size={16} aria-hidden="true" /> Flows are unavailable. <button type="button" className="btn btn-ghost" onClick={() => flowsQuery.refetch()}>Retry</button>
         </div>
-      ) : visible.length === 0 ? (
+      ) : flows.length === 0 ? (
         <div className="p-8 text-center text-muted-foreground text-sm">
           {mode === 'dns'
             ? 'No DNS names in this window. DNS names appear when the agent sees a resolver query or a NetFlow exporter provides them.'
             : 'No flows in this window. Start the endpoint/router profile with flows enabled; DNS names appear when the agent sees a resolver query or a NetFlow exporter provides them.'}
+        </div>
+      ) : visible.length === 0 ? (
+        <div className="p-8 text-center text-muted-foreground text-sm">
+          No flows match the current filters.{' '}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => { setGuided(EMPTY_FLOW_FILTERS); setSrc(''); setDst(''); setDomainFilter('') }}
+          >
+            Clear filters to see all {flows.length} records.
+          </button>
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -333,21 +495,30 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
               </tr>
             </thead>
             <tbody className="divide-y divide-[hsl(var(--border))]">
-              {visible.map(flow => (
+              {visible.map(flow => {
+                const loopback = isLoopbackIp(flow.src_ip) || isLoopbackIp(flow.dst_ip)
+                const zero = isZeroTraffic(flow)
+                return (
                 <tr key={`${flow.agent_id}-${flow.flow_id ?? flow.id}-${flow.timestamp}`}>
-                  <td className="p-3 text-muted-foreground">{flow.timestamp ? new Date(flow.timestamp).toLocaleString() : '—'}</td>
+                  <td className="p-3 text-muted-foreground" title={flow.timestamp ?? undefined}>
+                    {flow.timestamp ? new Date(flow.timestamp).toLocaleString() : 'unknown time'}
+                  </td>
                   <td className="p-3">
                     <span className="block text-foreground">{endpointLabel(flow)}</span>
-                    <span className="block text-muted-foreground">{flow.flow_sensor || 'unknown'} · {flow.direction || 'unknown'}</span>
+                    <span className="block text-muted-foreground">{flowValue(flow.flow_sensor)} · {flowValue(flow.direction)}</span>
                   </td>
                   <td className="p-3 font-mono">
-                    {flow.src_ip}:{flow.src_port ?? '*'} → {flow.dst_ip}:{flow.dst_port ?? '*'}
-                    {flow.flow_truncated ? <span className="ml-1 badge severity-badge-low">truncated</span> : null}
+                    {flowValue(flow.src_ip)}:{typeof flow.src_port === 'number' ? flow.src_port : 'unknown'} → {flowValue(flow.dst_ip)}:{typeof flow.dst_port === 'number' ? flow.dst_port : 'unknown'}
+                    <span className="block mt-1 space-x-1">
+                      {loopback && <span className="badge severity-badge-low">loopback</span>}
+                      {zero && <span className="badge severity-badge-low">zero traffic</span>}
+                      {flow.flow_truncated ? <span className="badge severity-badge-low">truncated</span> : null}
+                    </span>
                   </td>
-                  <td className="p-3">{flow.flow_proto || '—'} · {flow.flow_state || '—'}</td>
-                  <td className="p-3">{flow.flow_bytes ?? 0} / {flow.flow_packets ?? 0}</td>
+                  <td className="p-3">{flowValue(flow.flow_proto)} · {flowValue(flow.flow_state)}</td>
+                  <td className="p-3">{formatFlowBytes(flow.flow_bytes)}{typeof flow.flow_packets === 'number' ? ` / ${flow.flow_packets} pkts` : ''}</td>
                   <td className="p-3">
-                    <span className="block">{flow.owner_process || 'unknown process'}</span>
+                    <span className="block">{flowValue(flow.owner_process)}</span>
                     {flow.dns_qname && <span className="block text-[hsl(var(--primary))] font-mono">{flow.dns_qname}</span>}
                   </td>
                   <td className="p-3">
@@ -371,13 +542,14 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
                     </div>
                   </td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         </div>
       )}
       <div className="border-t border-[hsl(var(--border))] px-3 py-2 text-[11px] text-muted-foreground">
-        {visible.length} records shown (limit 100). Flows are metadata only: no payload, no TLS content.
+        {visible.length} records shown (limit 100). Flows are metadata only: no payload, no TLS content. A flow record is an observation, not a verdict: it does not mean the traffic is malicious.
       </div>
     </div>
   )

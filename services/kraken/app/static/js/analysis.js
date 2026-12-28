@@ -173,12 +173,44 @@ async function loadCapabilities() {
 }
 
 function verdictBadge(verdict) {
-  const value = String(verdict || 'unknown').toLowerCase();
+  const raw = String(verdict || 'unknown').toLowerCase();
+  // No verdict-capable engine produced a verdict: say so instead of the
+  // opaque word "unknown". The backend Kraken static report carries no
+  // verdict field at all, so "not assessed" is the honest label.
+  const value = raw === 'unknown' ? 'not assessed' : raw;
   const tone = value === 'malicious' ? 'badge-critical'
     : value === 'suspicious' ? 'badge-medium'
       : (value === 'clean' || value === 'benign') ? 'badge-ok'
         : 'badge-muted';
   return `<span class="badge ${tone}">${escapeHtml(value)}</span>`;
+}
+
+// Explanation shown when no verdict-capable engine (Aegis deep static or
+// the dynamic sandbox) completed. It uses only fields the backend already
+// returns (provenance, limitations) plus live engine availability, so the
+// reason and the next step are visible without inventing a verdict.
+function verdictExplanation(report) {
+  if (reportVerdict(report) !== 'unknown') return '';
+  const provenance = String(report.provenance || '');
+  const limitations = Array.isArray(report.limitations) ? report.limitations : [];
+  const staticOnly = provenance.includes('static-only') || !report.aegis || !report.detonation;
+  const reason = staticOnly
+    ? 'Kraken static triage does not return a malicious/benign verdict: it reports extracted indicators, coverage and limits.'
+    : 'No verdict-capable engine completed for this job.';
+  let nextStep;
+  const aegisCap = engineCaps.get('aegis');
+  const detCap = engineCaps.get('detonation');
+  if (capabilitiesLoaded && aegisCap && aegisCap.available) {
+    nextStep = 'Next step: re-run the sample with Aegis deep static for a verdict.';
+  } else if (capabilitiesLoaded && detCap && detCap.available) {
+    nextStep = 'Next step: re-run the sample with the dynamic sandbox for a behavioural verdict.';
+  } else if (capabilitiesLoaded) {
+    nextStep = 'No verdict-capable engine is available in this deployment; treat this report as indicator triage only.';
+  } else {
+    nextStep = 'Engine availability is still loading; re-run with Aegis deep static or the sandbox for a verdict.';
+  }
+  const evidence = limitations.length ? ` Limits: ${limitations.join(' ')}` : '';
+  return `<div class="notice warn" style="margin-top:.6rem;"><strong>Not assessed.</strong> ${escapeHtml(reason)}${escapeHtml(evidence)} ${escapeHtml(nextStep)}</div>`;
 }
 
 function severityBadge(severity) {
@@ -461,7 +493,7 @@ function renderReport(row) {
     ${limitations.length ? `<div><div class="section-label" style="margin-bottom:.3rem;">Limitations</div><ul style="margin:0;padding-left:1.1rem;color:var(--k-muted-foreground);">${limitations.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul></div>` : ''}`;
 
   const sections = [
-    summaryHtml,
+    summaryHtml + verdictExplanation(report),
     iocSection,
     reportSection(engineLabel('kraken'), '<span class="badge badge-ok">Completed</span>', krakenContent),
     renderAegisSection(report, requested),
@@ -508,7 +540,10 @@ function renderJobs(rows) {
     } else if (status === 'completed') {
       const verdict = reportVerdict(report);
       const score = reportScore(report);
-      resultHtml = `<span class="job-verdict">${verdictBadge(verdict)}${score == null ? '' : `<span class="text-xs muted">score ${escapeHtml(score)}/100</span>`}</span>`;
+      const staticOnly = !((report.aegis || {}).status === 'completed')
+        && !((report.detonation || {}).status === 'completed');
+      const hint = verdict === 'unknown' && staticOnly ? 'static triage only' : '';
+      resultHtml = `<span class="job-verdict">${verdictBadge(verdict)}${score == null ? '' : `<span class="text-xs muted">score ${escapeHtml(score)}/100</span>`}${hint ? `<span class="text-xs muted">${hint}</span>` : ''}</span>`;
     } else {
       resultHtml = '<span class="muted">Waiting for worker…</span>';
     }

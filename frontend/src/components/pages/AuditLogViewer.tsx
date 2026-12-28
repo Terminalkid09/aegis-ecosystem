@@ -4,6 +4,8 @@ import { ClipboardList, RefreshCcw, Loader2, AlertTriangle } from 'lucide-react'
 import { auditAPI } from '@/services/api'
 import { cn } from '@/lib/utils'
 import { useRovingList } from '@/hooks/useRovingList'
+import { Pager, StaleBanner } from '@/components/common/PageState'
+import { staleDetail } from '@/lib/alertQuality'
 
 type AuditRow = {
   id: number
@@ -19,10 +21,12 @@ type AuditRow = {
 export default function AuditLogViewer() {
   const qc = useQueryClient()
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [page, setPage] = useState(0)
 
-  const { data: logs = [], isLoading, isError } = useQuery<AuditRow[]>({
-    queryKey: ['audit-logs'],
-    queryFn: () => auditAPI.getLogs({ limit: 200 }).then(r => (Array.isArray(r.data) ? r.data as AuditRow[] : [])),
+  const AUDIT_PAGE_SIZE = 100
+  const { data: logs = [], isLoading, isError, dataUpdatedAt, refetch } = useQuery<AuditRow[]>({
+    queryKey: ['audit-logs', page],
+    queryFn: () => auditAPI.getLogs({ limit: AUDIT_PAGE_SIZE, skip: page * AUDIT_PAGE_SIZE }).then(r => (Array.isArray(r.data) ? r.data as AuditRow[] : [])),
   })
 
   const { containerRef, getItemProps } = useRovingList<HTMLTableSectionElement>({
@@ -57,6 +61,10 @@ export default function AuditLogViewer() {
         </button>
       </div>
 
+      {isError && logs.length > 0 && (
+        <StaleBanner detail={staleDetail(dataUpdatedAt)} onRetry={() => refetch()} />
+      )}
+
       {selected && (
         <div key="detail" data-testid="audit-detail" className="card p-4 border-cyan-500/30 bg-cyan-500/5 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -70,6 +78,26 @@ export default function AuditLogViewer() {
           <div className="text-xs text-[hsl(var(--muted-foreground))]">
             Resource: <span className="font-mono text-foreground">{selected.resource || '—'}{selected.resource_id ? ` #${selected.resource_id}` : ''}</span>
           </div>
+          {selected.action === 'alert_disposition' && (
+            <p data-testid="audit-disposition-note" className="text-xs text-muted-foreground">
+              Triage classification only — not remediation and not alert resolution. This entry records the analyst classification; it does not resolve the alert, suppress detections or change rules/policies.
+            </p>
+          )}
+          {selected.action === 'playbook_approval' && (
+            <p data-testid="audit-playbook-approval-note" className="text-xs text-muted-foreground">
+              Approval gate decision for a playbook execution: requested or decided (approved/rejected). Approval is not execution and not a verified remediation outcome; no action runs before approval.
+            </p>
+          )}
+          {selected.action === 'playbook_action_result' && (
+            <p data-testid="audit-playbook-result-note" className="text-xs text-muted-foreground">
+              Playbook action execution result. Action statuses such as queued remain unverified until an agent ACK; execution completed is not proof that remediation succeeded.
+            </p>
+          )}
+          {selected.action === 'auto_remediation_approval' && (
+            <p data-testid="audit-approval-remediation-note" className="text-xs text-muted-foreground">
+              Analyst/admin decision on a remediation approval request. Only approval queues the command; queued is still unverified and the alert stays open until a verified agent ACK.
+            </p>
+          )}
           <pre className="bg-[hsl(var(--secondary))] p-3 rounded font-mono text-[11px] max-h-72 overflow-auto text-[hsl(var(--muted-foreground))]">
             {selected.details ? JSON.stringify(selected.details, null, 2) : 'No details'}
           </pre>
@@ -143,6 +171,11 @@ export default function AuditLogViewer() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {!isLoading && !isError && logs.length > 0 && (
+          <div className="border-t border-[hsl(var(--border))]">
+            <Pager page={page} pageSize={AUDIT_PAGE_SIZE} itemCount={logs.length} onPage={setPage} testId="audit-pager" />
           </div>
         )}
       </div>

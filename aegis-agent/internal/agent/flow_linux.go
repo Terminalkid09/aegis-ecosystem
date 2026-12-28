@@ -12,16 +12,16 @@ import (
 
 const resolverLogPath = "/var/log/dnsmasq.log"
 
-// pollFlowsOnce folds one /proc snapshot into the table and adopts
-// any new resolver-log qnames (R4 router source). Both degrade
-// loudly in the log once per failure, never silently.
+// pollFlowsOnce folds one /proc snapshot into the table. The resolver
+// log is polled separately so router DNS correlation still runs while
+// the push source (conntrack or AF_PACKET) is active.
 func (a *Agent) pollFlowsOnce(now time.Time) {
 	if _, err := flow.PollProcOnce(os.ReadFile, a.flowTable, now, 5*time.Second); err != nil {
 		a.log.Debug("poll flussi /proc non disponibile", "error", err)
 	}
-	a.pollResolverLog(now)
 }
 
+// pollResolverLog adopts new dnsmasq query lines (R4 router source).
 func (a *Agent) pollResolverLog(now time.Time) {
 	f, err := os.Open(resolverLogPath)
 	if err != nil {

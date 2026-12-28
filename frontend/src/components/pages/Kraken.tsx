@@ -87,14 +87,20 @@ export default function Kraken() {
   })
   const selectedEvent = events.find(event => event.id === selectedEventId) ?? null
 
-  async function openKraken() {
+  // target is one of the Kraken console pages from the sso.js allowlist
+  // ('./' for the dashboard, or '/events', '/analysis', …); it is carried
+  // in the URL fragment so the assertion is never sent to a server. The
+  // Kraken side validates it against its allowlist and resolves it
+  // relative to its own mount point, so in the suite it never leaves
+  // the /kraken/ prefix.
+  async function openKraken(target: string = './') {
     setMsg('')
     // Open synchronously so the popup keeps the user gesture; the assertion
     // itself is fetched after, so it never appears in Aegis history/logs.
     const popup = window.open('about:blank', '_blank')
     try {
       const { data: sso } = await deceptionAPI.ssoToken()
-      const url = `${sso.sso_url || '/kraken/sso'}#token=${encodeURIComponent(sso.token)}`
+      const url = `${sso.sso_url || '/kraken/sso'}#token=${encodeURIComponent(sso.token)}&return=${encodeURIComponent(target)}`
       if (popup) {
         popup.opener = null
         popup.location.replace(url)
@@ -115,7 +121,7 @@ export default function Kraken() {
             <Bug className="text-rose-400" /> Kraken Deception
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
-            Read-only correlation of deception events ingested from the separate Kraken service.
+            Aegis console · read-only correlation of deception events ingested from the separate Kraken service.
             <span className="ml-2 text-[11px]">↑/↓ select an event · Enter reads it · Esc closes</span>
           </p>
         </div>
@@ -129,7 +135,7 @@ export default function Kraken() {
           </button>
           <button
             data-testid="open-kraken"
-            onClick={openKraken}
+            onClick={() => openKraken('./')}
             disabled={ssoDisabled || isLoading}
             aria-describedby={ssoDisabled ? 'kraken-disabled-note' : undefined}
             title={ssoDisabled ? 'Kraken is not enabled in this installation' : 'Open the Kraken UI with delegated sign-in'}
@@ -165,9 +171,10 @@ export default function Kraken() {
       {isLoading ? (
         <div className="py-16 text-center text-[hsl(var(--muted-foreground))] italic">Loading Kraken correlation…</div>
       ) : isError ? (
-        <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-6 text-red-300">
+        <div role="alert" data-testid="kraken-unavailable" className="rounded-xl border border-red-500/20 bg-red-500/10 p-6 text-red-300">
           <p className="font-semibold">Kraken overview is unavailable.</p>
-          <p className="text-sm mt-1">The Aegis API did not return the read-only deception view.</p>
+          <p className="text-sm mt-1">The Aegis API did not return the read-only deception view. This page is degraded; the rest of the Aegis console remains available.</p>
+          <button type="button" onClick={() => refetch()} className="btn btn-ghost mt-3 py-1 px-2 text-xs">Retry</button>
         </div>
       ) : (
         <>
@@ -181,6 +188,16 @@ export default function Kraken() {
               <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
                 Process: {selectedEvent.process_name || '—'} · Category: {selectedEvent.category || '—'} · Event id: {selectedEvent.event_id || '—'}
               </p>
+              <button
+                type="button"
+                data-testid="kraken-event-open"
+                onClick={() => openKraken('/events')}
+                disabled={ssoDisabled}
+                title={ssoDisabled ? 'Kraken is not enabled in this installation' : 'Open the Kraken events view with delegated sign-in'}
+                className="btn btn-ghost py-1 px-2 text-xs border border-[hsl(var(--border))] disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <ExternalLink size={13} /> Open in Kraken events
+              </button>
             </div>
           )}
 
