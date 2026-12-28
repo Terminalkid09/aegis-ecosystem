@@ -33,6 +33,7 @@ import (
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/networkscan"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/telemetry"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/transport"
+	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/update"
 )
 
 const commandPollInterval = 5 * time.Second
@@ -74,6 +75,11 @@ type Agent struct {
 	flowDNSState    flow.ResolverLogState
 	captureMu       sync.Mutex
 	captureMgr      *capture.Manager
+
+	updateBoot    update.BootResult
+	updateHealthy bool
+	restartCh     chan struct{}
+	restartOnce   sync.Once
 }
 
 func New(cfg config.Config, store *identity.Store, client *transport.Client, collector telemetry.Collector, logger *slog.Logger) *Agent {
@@ -84,6 +90,7 @@ func New(cfg config.Config, store *identity.Store, client *transport.Client, col
 		cfg: cfg, store: store, client: client, collector: collector, log: logger,
 		secretStore: identity.NewSecretStore(cfg.SecretFile),
 		guardBudget: budget.New(budget.DefaultEventsPerMinute, budget.DefaultBytesPerMinute),
+		restartCh:   make(chan struct{}),
 	}
 }
 
@@ -359,6 +366,8 @@ func (a *Agent) Run(ctx context.Context) error {
 	a.bootstrapSensors(ctx)
 	if err := a.RunOnce(ctx); err != nil {
 		a.log.Warn("invio iniziale fallito", "error", err)
+	} else {
+		a.confirmUpdateHealth(ctx)
 	}
 
 	heartbeat := time.NewTicker(a.cfg.HeartbeatInterval)
@@ -375,6 +384,8 @@ func (a *Agent) Run(ctx context.Context) error {
 		case <-heartbeat.C:
 			if err := a.sendHeartbeat(ctx); err != nil {
 				a.log.Warn("heartbeat fallito", "error", err)
+			} else {
+				a.confirmUpdateHealth(ctx)
 			}
 		case <-telemetryTicker.C:
 			if err := a.sendTelemetry(ctx); err != nil {
@@ -382,8 +393,14 @@ func (a *Agent) Run(ctx context.Context) error {
 			}
 		case <-commands.C:
 			if err := a.PollCommands(ctx); err != nil {
+				if errors.Is(err, update.ErrRestartRequired) {
+					a.log.Info("restart required after update")
+					return nil
+				}
 				a.log.Warn("poll comandi fallito", "error", err)
 			}
+		case <-a.restartSignal():
+			return nil
 		}
 	}
 }
@@ -603,6 +620,9 @@ func (a *Agent) PollCommands(ctx context.Context) error {
 	for _, command := range commands {
 		if err := a.execute(ctx, command); err != nil {
 			a.log.Warn("comando fallito", "command", command.Command, "error", err)
+			if errors.Is(err, update.ErrRestartRequired) {
+				return err
+			}
 		}
 	}
 	return nil
@@ -638,10 +658,15 @@ func (a *Agent) execute(ctx context.Context, command transport.Command) error {
 		return a.ack(ctx, command.Command, "ok", "scan started", command.DeliveryID)
 	case "UPDATE_AGENT":
 		if err := a.handleUpdate(ctx, command); err != nil {
+			if errors.Is(err, update.ErrRestartRequired) {
+				_ = a.ack(ctx, command.Command, "restarting", "update applied; restarting into new version", command.DeliveryID)
+				a.requestRestart()
+				return err
+			}
 			_ = a.ack(ctx, command.Command, "failed", err.Error(), command.DeliveryID)
 			return err
 		}
-		return a.ack(ctx, command.Command, "ok", "update staged; restart required", command.DeliveryID)
+		return a.ack(ctx, command.Command, "ok", "update applied", command.DeliveryID)
 	case "REPOINT_BRAIN":
 		if err := a.handleRepoint(command); err != nil {
 			_ = a.ack(ctx, command.Command, "failed", err.Error(), command.DeliveryID)
@@ -696,12 +721,6 @@ func (a *Agent) runNetworkScan(ctx context.Context, command transport.Command) {
 	}
 	a.log.Info("network scan completato", "cidr", cidr, "hosts", len(hosts.Hosts),
 		"hosts_total", hosts.HostsTotal, "truncated", payload["truncated"])
-}
-
-func (a *Agent) handleUpdate(ctx context.Context, command transport.Command) error {
-	// Fail closed: staging without a boot-time apply would leave a package
-	// pending forever and falsely acknowledge a remote update as applied.
-	return fmt.Errorf("remote update is disabled: package apply on restart is not implemented")
 }
 
 func (a *Agent) ack(ctx context.Context, command, status, details string, deliveryID ...string) error {
@@ -999,6 +1018,7 @@ func (a *Agent) capabilities() map[string]any {
 		caps["honeytoken"] = "none"
 	}
 	caps["update"] = a.cfg.ManifestPubKey != ""
+	a.updateCapabilities(caps)
 	return caps
 }
 
@@ -1337,10 +1357,15 @@ func (a *Agent) executeGuard(ctx context.Context, command transport.Command) err
 		return a.ackWithAlert(ctx, command.Command, "ok", "scan started", command.AlertID, command.DeliveryID)
 	case "UPDATE_AGENT":
 		if err := a.handleUpdate(ctx, command); err != nil {
+			if errors.Is(err, update.ErrRestartRequired) {
+				_ = a.ackWithAlert(ctx, command.Command, "restarting", "update applied; restarting into new version", command.AlertID, command.DeliveryID)
+				a.requestRestart()
+				return err
+			}
 			_ = a.ackWithAlert(ctx, command.Command, "failed", err.Error(), command.AlertID, command.DeliveryID)
 			return err
 		}
-		return a.ackWithAlert(ctx, command.Command, "ok", "update staged; restart required", command.AlertID, command.DeliveryID)
+		return a.ackWithAlert(ctx, command.Command, "ok", "update applied", command.AlertID, command.DeliveryID)
 	case "REPOINT_BRAIN":
 		if err := a.handleRepoint(command); err != nil {
 			_ = a.ackWithAlert(ctx, command.Command, "failed", err.Error(), command.AlertID, command.DeliveryID)
@@ -1356,9 +1381,9 @@ func (a *Agent) executeGuard(ctx context.Context, command transport.Command) err
 	result, err := a.guardActions.Execute(ctx, command)
 	if errors.Is(err, actions.ErrAgentHandled) {
 		return a.executeGuard(ctx, transport.Command{
-			Command: "UPDATE_AGENT", AlertID: command.AlertID, URL: command.URL,
-			SHA256: command.SHA256, Manifest: command.Manifest, ManifestSig: command.ManifestSig,
-			Version: command.Version,
+			Command: "UPDATE_AGENT", AlertID: command.AlertID, DeliveryID: command.DeliveryID,
+			URL: command.URL, SHA256: command.SHA256, Manifest: command.Manifest,
+			ManifestSig: command.ManifestSig, Version: command.Version,
 		})
 	}
 	if err != nil {

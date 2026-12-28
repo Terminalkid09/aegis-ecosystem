@@ -23,6 +23,7 @@ import (
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/repoint"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/telemetry"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/transport"
+	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/update"
 )
 
 var buildVersion = config.DefaultVersion
@@ -36,6 +37,7 @@ var (
 	flagCheck         bool
 	flagVersion       bool
 	flagCleanupDecoys bool
+	flagApplyUpdate   bool
 )
 
 func main() {
@@ -47,7 +49,15 @@ func main() {
 	flag.BoolVar(&flagCheck, "check", false, "check configuration and identity without network")
 	flag.BoolVar(&flagVersion, "version", false, "print the version")
 	flag.BoolVar(&flagCleanupDecoys, "cleanup-decoys", false, "remove installed honeytoken decoy files and exit (uninstall hook)")
+	flag.BoolVar(&flagApplyUpdate, "apply-update", false, "internal: apply a staged update after the previous process exits")
 	flag.Parse()
+
+	if flagApplyUpdate {
+		if err := runUpdateHelper(); err != nil {
+			fatal("update helper", err)
+		}
+		return
+	}
 
 	if flagCleanupDecoys {
 		if err := runCleanupDecoys(); err != nil {
@@ -195,7 +205,28 @@ func runAgent(ctx context.Context, serviceMode bool) (err error) {
 	}
 	defer lock.Release()
 
+	exePath, err := os.Executable()
+	if err == nil {
+		exePath, err = filepath.EvalSymlinks(exePath)
+	}
+	if err != nil {
+		return fmt.Errorf("percorso agente: %w", err)
+	}
+	secret, secretErr := update.SecretFromDeviceKey(cfg.IdentityDir)
+	if secretErr != nil {
+		secret = ""
+	}
+	bootResult, bootErr := update.BootRecover(cfg.AgentHome, secret, exePath)
+	if bootErr != nil {
+		return fmt.Errorf("recupero update: %w", bootErr)
+	}
+	if bootResult.Warning != "" {
+		logger.Warn(bootResult.Warning)
+	}
+	_ = os.Remove(filepath.Join(cfg.AgentHome, "update-helper.exe"))
+
 	a := agent.New(cfg, identity.NewStore(cfg.TokenFile), client, telemetry.NewCollector(), logger)
+	a.SetUpdateBootResult(bootResult)
 	if !serviceMode {
 		var stop context.CancelFunc
 		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
