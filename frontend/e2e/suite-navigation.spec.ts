@@ -3,6 +3,7 @@ import { openPage, waitForAuthRecovery } from './nav'
 
 test.describe('UI-E7 Aegis standalone shell, Kraken boundary and deep links', () => {
   test('Aegis works without Kraken and shows the standalone Kraken state', async ({ page }) => {
+    test.skip(process.env.E2E_KRAKEN === '1', 'E2E_KRAKEN=1: stack Kraken attivo, stato standalone non applicabile')
     await page.goto('/')
     await waitForAuthRecovery(page)
     await expect(page.getByTestId('service-identity-aegis')).toBeVisible({ timeout: 15000 })

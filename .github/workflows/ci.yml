@@ -733,6 +733,10 @@ jobs:
       KRAKEN_INTERNAL_API_KEY: ci-kraken-internal-key-32-characters
       KRAKEN_SSO_ENABLED: "true"
       KRAKEN_SSO_SECRET: ci-kraken-sso-secret-32-characters
+      # Stack effimero di test: segue il claim admin del Brain.
+      KRAKEN_SSO_TRUST_ADMIN_CLAIM: "true"
+      # Evita 429 tra spec Playwright che condividono l'IP del runner.
+      ENROLL_RATE_LIMIT: 120/minute
       KRAKEN_INGEST_ENABLED: "true"
       KRAKEN_INGEST_KEY: ci-aegis-api-key-32-characters-minimum
       KRAKEN_INGEST_SECRET: ci-kraken-ingest-secret-32-characters
@@ -741,6 +745,19 @@ jobs:
       E2E_EMAIL: e2e@aegis.local
       E2E_PASSWORD: Aegis-E2E-CI-4.2!
       E2E_BASE_URL: https://aegis.local
+      E2E_API_BASE: http://127.0.0.1:8000
+      E2E_ENROLL_KEY: ci-agent-enroll-key-32-characters
+      E2E_VIEWER_EMAIL: e2e-viewer@aegis.local
+      E2E_VIEWER_PASSWORD: Aegis-Viewer-E2E-4.2!
+      E2E_PG_CONTAINER: aegis-postgres
+      E2E_PG_PASSWORD: ci-postgres-password
+      E2E_PG_USER: postgres
+      E2E_PG_DB: aegis
+      E2E_GATE_REDIS_CONTAINER: aegis-redis
+      E2E_GATE_REDIS_PASSWORD: 7f1c9a4e2d8b6f0a3c5e7d9b1a4f6c8e
+      E2E_KRAKEN_INGEST_KEY: ci-aegis-api-key-32-characters-minimum
+      E2E_KRAKEN_INGEST_SECRET: ci-kraken-ingest-secret-32-characters
+      E2E_KRAKEN_INTERNAL_API_KEY: ci-kraken-internal-key-32-characters
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -805,6 +822,12 @@ jobs:
           set -euo pipefail
           docker compose exec -T aegis-brain \
             python -m app.admin bootstrap "$E2E_EMAIL" "$E2E_PASSWORD"
+
+      - name: Bootstrap E2E viewer
+        run: |
+          set -euo pipefail
+          docker compose exec -T aegis-brain \
+            python -m app.admin create-user e2e-viewer "$E2E_VIEWER_EMAIL" "$E2E_VIEWER_PASSWORD" --role viewer
 
       - name: Seed deterministic Kraken event
         run: |

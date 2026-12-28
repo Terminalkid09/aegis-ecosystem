@@ -92,8 +92,9 @@ test.describe('Brain server-authorized detection profile UI', () => {
   })
 
   test('client marker ignored, viewer read-only/RBAC, admin UI PUT/reset persistence, dev alert adjustment and malformed DB seeds', async ({ page, browser }) => {
-    if (!ENROLL_KEY) throw new Error('E2E_ENROLL_KEY is not set')
-    if (!VIEWER_EMAIL || !VIEWER_PASSWORD) throw new Error('E2E_VIEWER_EMAIL/E2E_VIEWER_PASSWORD are not set')
+    test.skip(!ENROLL_KEY, 'E2E_ENROLL_KEY is not set')
+    test.skip(!VIEWER_EMAIL || !VIEWER_PASSWORD, 'E2E_VIEWER_EMAIL/E2E_VIEWER_PASSWORD are not set')
+    test.skip(!PG_CONTAINER || !PG_PASSWORD, 'E2E_PG_CONTAINER/E2E_PG_PASSWORD are not set')
     test.setTimeout(180000)
     await page.goto('/')
     await waitForAuthRecovery(page)
