@@ -47,6 +47,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build Linux eBPF helpers
+        run: |
+          set -euo pipefail
+          # Same build path as the release job: the CO-RE object needs the
+          # kernel BTF for vmlinux.h, so it compiles in a disposable container.
+          # This runs before the ETW helper because build-in-docker.sh calls
+          # `make clean`, which removes aegis-etw.exe from the same directory.
+          docker run --rm --privileged \
+            -v "$PWD/aegis-ebpf:/src" \
+            debian:bookworm-slim \
+            bash /src/build-in-docker.sh
+          test -s aegis-ebpf/aegis_exec.bpf.o
+          test -s aegis-ebpf/aegis-collector
       - name: Build Windows ETW helper
         run: |
           set -euo pipefail
@@ -60,17 +73,12 @@ jobs:
             echo "::error::ETW helper is missing the requireAdministrator manifest"
             exit 1
           fi
-      - name: Build Linux eBPF helpers
+      - name: Verify all kernel helper artifacts
         run: |
           set -euo pipefail
-          # Same build path as the release job: the CO-RE object needs the
-          # kernel BTF for vmlinux.h, so it compiles in a disposable container.
-          docker run --rm --privileged \
-            -v "$PWD/aegis-ebpf:/src" \
-            debian:bookworm-slim \
-            bash /src/build-in-docker.sh
-          test -s aegis-ebpf/aegis_exec.bpf.o
+          test -s aegis-ebpf/aegis-etw.exe
           test -s aegis-ebpf/aegis-collector
+          test -s aegis-ebpf/aegis_exec.bpf.o
       - name: Upload kernel helpers
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
