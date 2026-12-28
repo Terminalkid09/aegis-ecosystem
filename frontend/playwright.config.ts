@@ -17,6 +17,7 @@ export default defineConfig({
   use: {
     baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:5173',
     trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
     // The compose smoke test reaches Caddy at https://aegis.local without
     // changing the host's hosts file; both knobs are opt-in.
     ignoreHTTPSErrors: process.env.E2E_IGNORE_HTTPS === '1',
