@@ -6,6 +6,7 @@
 <div class="page-head">
     <div>
         <p class="page-desc">Upload a sample, choose the scan engines, and inspect the structured report. Static analysis never executes the sample. Kraken static is always included; Aegis deep static and the isolated sandbox are optional and depend on this deployment.</p>
+        <p id="analysis-managed-vm" class="field-hint" role="status"></p>
     </div>
 </div>
 
@@ -31,7 +32,7 @@
                         <span>Kraken static</span>
                         <span class="badge badge-ok">Required</span>
                     </label>
-                    <p class="engine-desc">Always-on local static analysis: strings, IOC extraction, ZIP manifest and a candidate Sigma rule.</p>
+                    <p class="engine-desc">Always-on bounded local static triage: C/C++ source structure and API checks, strings/IOC extraction, ZIP manifest and a candidate Sigma rule. Samples are never executed or compiled.</p>
                     <p id="engine-kraken-state" class="engine-state">Checking availability…</p>
                 </div>
 
@@ -72,6 +73,7 @@
             <button id="analysis-refresh" type="button" class="btn-secondary btn-sm">Refresh</button>
         </div>
         <div id="analysis-error" class="notice error hidden" style="margin:.75rem 1rem 0;" role="alert"></div>
+        <div id="analysis-retention" class="notice hidden" style="margin:.75rem 1rem 0;" role="status"></div>
         <div class="table-wrap">
             <table class="k-table">
                 <thead>
@@ -80,18 +82,19 @@
                         <th>Status</th>
                         <th>Engines</th>
                         <th>Result</th>
+                        <th>Expires</th>
                         <th class="right">Actions</th>
                     </tr>
                 </thead>
                 <tbody id="analysis-body">
-                    <tr><td colspan="5" class="empty-row">Loading analysis jobs…</td></tr>
+                    <tr><td colspan="6" class="empty-row">Loading analysis jobs…</td></tr>
                 </tbody>
             </table>
         </div>
     </section>
 </div>
 
-<dialog id="analysis-report-dialog" class="k-dialog">
+<dialog id="analysis-report-dialog" class="k-dialog" aria-labelledby="analysis-report-title" aria-describedby="analysis-report-subtitle">
     <div class="report-head">
         <div>
             <h3 id="analysis-report-title">Report</h3>

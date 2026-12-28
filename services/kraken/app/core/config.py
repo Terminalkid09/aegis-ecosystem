@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     KRAKEN_SSO_SECRET: str = ""
     KRAKEN_SSO_ISSUER: str = "aegis-brain"
     KRAKEN_SSO_AUDIENCE: str = "kraken"
+    # K1: by default the Brain `admin` claim never promotes a Kraken account.
+    # An admin promotes a user explicitly from Kraken and the change is audited.
+    # Set true only in a suite deployment that must follow the Brain claim.
+    KRAKEN_SSO_TRUST_ADMIN_CLAIM: bool = False
 
     # Docker sandbox
     SANDBOX_IMAGE: str = "kraken_sandbox"
@@ -58,6 +62,16 @@ class Settings(BaseSettings):
     RETENTION_ENABLED: bool = True
     RETENTION_INTERVAL_S: int = 3600
     EVENT_RETENTION_DAYS: int = 90
+    # K2: file-analysis jobs and objects (local/S3), partial uploads and reports.
+    FILE_ANALYSIS_RETENTION_DAYS: int = 90
+    FILE_ANALYSIS_MAX_TOTAL_BYTES: int = 5 * 1024 * 1024 * 1024
+    FILE_ANALYSIS_UPLOAD_STALE_HOURS: int = 24
+    REPORT_RETENTION_DAYS: int = 90
+    # Backup observability (K6): status file written by scripts/backup.sh.
+    # The API container needs read access to the file (for example a read-only
+    # mount of the backup volume); a missing file is reported as never_run.
+    BACKUP_STATUS_FILE: str = "/backups/kraken_backup_status.json"
+    BACKUP_RPO_SECONDS: int = 86400
 
     # Paths — configurabili
     DATA_DIR: str = "/app/data"
@@ -106,6 +120,9 @@ class Settings(BaseSettings):
     # and protocol settings; SENSOR_PROTOCOLS is legacy and no longer read by
     # the sensor runner.
     SENSOR_PROFILE: str = "web-api"
+    # K3: runner telemetry heartbeat interval and staleness threshold.
+    SENSOR_HEARTBEAT_INTERVAL_S: int = 30
+    SENSOR_TELEMETRY_STALE_S: int = 90
     SENSOR_BIND_HOST: str = "0.0.0.0"
     SENSOR_PROTOCOLS: str = "ssh,http"
     # FTP passive data channel. The range must also be published by the
@@ -126,6 +143,7 @@ class Settings(BaseSettings):
     FILE_ANALYSIS_TIMEOUT_S: int = 30
     FILE_ANALYSIS_STORAGE_DIR: str = ""
     FILE_ANALYSIS_POLL_INTERVAL_S: float = 1.0
+    FILE_ANALYSIS_MAX_CONCURRENT: int = 2
     OBJECT_STORE_BACKEND: str = "local"
     OBJECT_STORE_S3_BUCKET: str = ""
     OBJECT_STORE_S3_PREFIX: str = "kraken-samples"

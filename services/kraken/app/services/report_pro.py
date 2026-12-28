@@ -2,7 +2,7 @@ from __future__ import annotations
 import html as _html
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
@@ -22,6 +22,19 @@ def _esc(value: Any) -> str:
 def _safe_color(value: Any, default: str) -> str:
     text = str(value or "")
     return text if _COLOR_RE.fullmatch(text) else default
+
+
+def report_expires_at(created_at: Any) -> Optional[str]:
+    """Expiry timestamp for a report created at ``created_at`` (K2)."""
+    if not isinstance(created_at, str) or not created_at:
+        return None
+    try:
+        parsed = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return (parsed + timedelta(days=settings.REPORT_RETENTION_DAYS)).isoformat()
 
 
 class ReportTemplate:
@@ -79,9 +92,19 @@ class ReportProService:
             return []
         try:
             data = json.loads(REPORT_INDEX_FILE.read_text(encoding="utf-8"))
-            return sorted(data, key=lambda r: r.get("created_at", ""), reverse=True)
-        except (json.JSONDecodeError, FileNotFoundError):
+        except (json.JSONDecodeError, FileNotFoundError, OSError):
             return []
+        if not isinstance(data, list):
+            return []
+        reports = []
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            entry = dict(item)
+            if not entry.get("expires_at"):
+                entry["expires_at"] = report_expires_at(entry.get("created_at"))
+            reports.append(entry)
+        return sorted(reports, key=lambda r: r.get("created_at", ""), reverse=True)
 
     def get_report(self, report_id: str) -> Optional[dict]:
         for report in self.list_reports():
@@ -128,6 +151,7 @@ class ReportProService:
             "title": title,
             "template": template_name,
             "created_at": now.isoformat(),
+            "expires_at": (now + timedelta(days=settings.REPORT_RETENTION_DAYS)).isoformat(),
             "period_start": (now.replace(hour=0, minute=0, second=0, microsecond=0) -
                            __import__("datetime").timedelta(days=days_back or 30)).isoformat() if days_back else None,
             "period_end": now.isoformat(),
@@ -159,6 +183,7 @@ class ReportProService:
             "title": title,
             "template": template_name,
             "created_at": now.isoformat(),
+            "expires_at": (now + timedelta(days=settings.REPORT_RETENTION_DAYS)).isoformat(),
             "event_count": len(events),
             "total_attacks": stats.get("total_attacks", 0),
             "unique_ips": stats.get("unique_ips", 0),

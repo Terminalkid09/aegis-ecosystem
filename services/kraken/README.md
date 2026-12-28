@@ -64,16 +64,20 @@ sensor process is needed.
 | FTP | `pyftpdlib` | Real login, PASV, LIST/RETR/STOR/DELE/MKD, decoy filesystem, upload SHA-256. |
 | Telnet | asyncio + sandbox | Ubuntu-style login and interactive shell; same fallback shell as SSH. |
 | SMB | `impacket` | SMB2 share, authentication, list/read/write and NetNTLMv2 capture. Relay/signing attacks are not implemented by design. `KRAKEN_SMB_ENGINE=raw` keeps the old negotiation-only probe. |
-| RDP | `xrdp` + XFCE | Real RDP session with `administrator`, `admin` and `kraken` decoy accounts. `rdp/log_shipper.py` (started by `rdp/entrypoint.sh`) parses auth/xrdp logs and posts bounded events to Kraken's internal ingest endpoint; the shipper is unit-tested, end-to-end collection from a live RDP client is not yet in the evidence set. |
+| RDP | `xrdp` + XFCE | Real RDP session with `administrator`, `admin` and `kraken` decoy accounts. `rdp/log_shipper.py` (started by `rdp/entrypoint.sh`) parses real `xrdp-sesman` `AUTHFAIL` and access-granted session logs and posts bounded metadata (never passwords) to Kraken's internal ingest endpoint. Verified live on 2026-12-25 with a rebuilt xrdp image and a real FreeRDP3 client: failed and successful logins were stored and readable through the API, with the credential outcome in `CredentialAttempt.success` (`False`/`True`); the audit rerun also confirmed `credential_success=true` in storage. XFCE desktop remains a disposable, isolated-network decoy. |
 
 The SMB and RDP statements are deliberately narrower than “full enterprise
 protocol implementation”: there is no SMB relay and no RDP credential relay.
-The xrdp log shipper exists in `rdp/log_shipper.py` and is started by
-`rdp/entrypoint.sh`; end-to-end xrdp telemetry from a live RDP client is still a
-live-lab gap tracked in `docs/ROADMAP_LIVE_VALIDATION.md`.
+Live xrdp telemetry is covered by `scripts/k3_rdp_live_probe.py`; desktop
+visual review and high-interaction VM isolation remain open (see
+`docs/KRAKEN_CLAIM_MATRIX.md`).
 
-The native lab (`docs/KRAKEN_LAB.md`) is off by default and admin-started. On
-admin stop, captured sessions are stored as LAB-tagged attack events and, when
+The native lab (`docs/KRAKEN_LAB.md`) is off by default and admin-started. It
+is an in-process loopback-only simulation: at most 64 concurrent connections
+(16 per listener), 500 events and a 900 s TTL watchdog that auto-stops the run;
+`/lab/templates` declares that there is no OS-level process/CPU/RAM/storage
+isolation. On admin stop (or reconciliation of an expired run), captured
+sessions are stored as LAB-tagged attack events and, when
 `AEGIS_INGEST_ENABLED=true`, queued in the outbox with `context=lab` so Aegis
 keeps them as shadow deception sessions. The built-in `redteam-assault`
 template uses action-level assertion checkpoints across DMZ and internal hosts.
@@ -189,17 +193,176 @@ position are declared in response headers: `X-Total-Count` (matching rows),
 | `GET /api/v1/ops/lab-runs` | `offset`, `limit` | 200 / 200 |
 | `GET /api/v1/ops/samples` | `limit`, `offset`, `sha256`, `sensor_type` | 100 / 500 |
 
-## Scheduled retention (K4)
+Endpoint operativo read-only: `GET /api/v1/ops/backup-status` (permesso
+`ops:read`, 401 senza auth) restituisce `state` (`ok|stale|never_run|failed|invalid`),
+`alert`/`alert_reasons`, età dall'ultimo successo (`age_seconds`), target RPO,
+`rpo_exceeded`, `coverage`, `last_success`, `last_attempt` e
+`consecutive_failures`. Stato/età/alert derivano da `backup_status.py` e dallo
+status JSON `0600` scritto da `backup.sh`; un file mancante o non valido produce
+`never_run`/`invalid` con `alert=true`, mai `ok`. L'endpoint è un segnale di
+allarme: non invia notifiche (nessun trasporto email/pager configurato).
+
+## Scheduled retention (K2)
 
 The FastAPI lifespan starts a retention worker that runs at startup and every
-`RETENTION_INTERVAL_S` (default 3600). It deletes `attack_events` older than
-`EVENT_RETENTION_DAYS` (default 90) with their commands/credentials/sample
-rows, and old or over-quota sample files under `MALWARE_DIR` using
-`MALWARE_RETENTION_DAYS` and `MALWARE_MAX_TOTAL_BYTES`. Rows referenced by a
-lab run's `evidence` JSON (`event_id`/`event_ids` or
-`session_id`/`session_ids`) and lab runs themselves are never deleted: a
-scenario assertion keeps its evidence. Each deleted event id and file path is
-logged.
+`RETENTION_INTERVAL_S` (default 3600). Each cycle runs independent areas and
+one failing area does not stop the others:
+
+- `attack_events` older than `EVENT_RETENTION_DAYS` (default 90) with their
+  commands/credentials/sample rows. Rows referenced by a lab run's `evidence`
+  JSON (`event_id`/`event_ids` or `session_id`/`session_ids`) and lab runs
+  themselves are never deleted: a scenario assertion keeps its evidence;
+- sample files under `MALWARE_DIR` using `MALWARE_RETENTION_DAYS` (30) and
+  `MALWARE_MAX_TOTAL_BYTES` (5 GiB);
+- file-analysis jobs and objects (local `FILE_ANALYSIS_STORAGE_DIR` or S3):
+  age `FILE_ANALYSIS_RETENTION_DAYS` (90), quota
+  `FILE_ANALYSIS_MAX_TOTAL_BYTES` (5 GiB). Deletion is verified; a storage
+  error keeps the job and is retried on the next cycle. Recent queued/running
+  jobs are skipped by the quota pass; stale running jobs are archived by age.
+  Orphan objects with API analysis key shape (`analysis-<12hex>/<64hex>`) and
+  older than `FILE_ANALYSIS_UPLOAD_STALE_HOURS` are deleted with verification
+  (local and S3) before the quota pass, with audit and metric;
+- stale `upload-*` partial files in the local storage root after
+  `FILE_ANALYSIS_UPLOAD_STALE_HOURS` (24); on S3 the temporary upload file is
+  deleted right after a successful transfer (`store_upload`) and on error or
+  cancellation (`finally`), and a bucket lifecycle rule covers interrupted
+  multipart uploads;
+- report files and `index.json` entries after `REPORT_RETENTION_DAYS` (90),
+  plus orphan report files by mtime. A corrupt index is reported and nothing is
+  deleted.
+
+Every deletion and error is recorded in `audit_logs` (`retention.*`) and in
+Prometheus metrics (`kraken_samples_storage_bytes`, `kraken_samples_quota_bytes`,
+`kraken_retention_deleted_total`, `kraken_retention_errors_total`,
+`kraken_retention_last_run_timestamp_seconds`). `GET /api/v1/ops/storage`
+(`ops:read`) exposes policy, usage, quota, next expiry, last cycle and errors;
+job and report lists include `expires_at`, and delete responses include
+`verified`. See `docs/KRAKEN_RETENTION.md` for the full policy, limits (SSD/CoW,
+S3 versioning/lifecycle) and tests.
+
+Analysis upload limits: `POST /api/v1/ops/analysis-jobs` accepts files up to
+64 MiB (body limit aligned between API middleware and the dev nginx upload
+location), is rate-limited at 60 requests/minute per client IP, and runs at
+most `FILE_ANALYSIS_MAX_CONCURRENT` (default 2) concurrent analyses per
+process. The multipart form is parsed only after authentication and the rate
+limiter (`0454115`), nginx streams uploads with `proxy_request_buffering off`,
+and the worker uses a bounded `ThreadPoolExecutor` so timed-out analyses
+cannot exceed the limit (`a148853`). Conditional updates keep an admin delete
+authoritative during analysis; Redis token-blacklist errors fail closed
+(`ca1965a`); local storage paths reject out-of-root and cross-drive refs
+(`00cc4e8`). The storage quota remains enforced by the hourly retention cycle.
+
+## Sensor telemetry (K3)
+
+The honeypot runner reports listener state/reason, connection counts, ingest
+success/drops (including malformed-ingest 422 drops), peak ingest POST latency
+and last error per sensor to `POST /api/v1/sensors/telemetry` (internal API
+key) every `SENSOR_HEARTBEAT_INTERVAL_S` (default 30). Telemetry is stored in
+`sensor_telemetry` (migration `0009`) and exposed read-only to `ops:read` at
+`GET /api/v1/ops/sensors/telemetry`, with nodes marked `online` or `stale`
+(`SENSOR_TELEMETRY_STALE_S`, default 90) and sensors missing from the profile
+listed as `disabled`. A disabled/empty profile keeps the node visible with
+six disabled rows; the bounded `unknown` telemetry bucket is persisted and
+visible instead of rejecting the whole snapshot; removed sensors reset their
+Prometheus gauges. Timeline items carry observed/inferred/not_observed
+provenance, and command redaction covers Cookie/URL credentials and session
+tokens; password and NTLM material never reach Telegram or the outbox.
+Prometheus gauges: `kraken_sensor_listener_up`,
+`kraken_sensor_events_ingested`, `kraken_sensor_events_dropped`,
+`kraken_sensor_ingest_latency_seconds`,
+`kraken_sensor_last_event_timestamp_seconds`,
+`kraken_sensor_telemetry_last_report_timestamp_seconds`. Static triage for
+C/C++ uses a bounded linear lexer, explicit time/byte/line limits, offset
+provenance, full-sample SHA-256 and structured `error` reports. See
+`docs/KRAKEN_SENSOR_TELEMETRY.md` and `docs/KRAKEN_STATIC_TRIAGE.md` for
+measured fields, tests and open K3/K4 items (high-interaction/guest isolation
+remain BLOCKED; redaction remains best-effort).
+
+## 5.0 operational scripts and evidence
+
+Scripts that use isolated Docker resources (unique `kraken-*` token,
+dedicated network/volume/loopback ports, cleanup verified) or local gates:
+
+- `scripts/k2_real_integration.py` — PostgreSQL 16 + Redis 7 reali:
+  migrazioni 0001→0009 e rollback, retention K2, blacklist/refresh/SSO;
+- `scripts/k2_compose_lifecycle.py` — smoke lifecycle Compose standalone
+  disposable (progetto/porta/directory temporanee): build API/broker dal
+  worktree, migrazioni 0009, setup admin monouso, upload C++ con report
+  strutturato, audit/storage, recreate API con persistenza e cleanup pulito;
+  non sostituisce pacchetto `.deb`/`.msi`, upgrade versionato o join suite;
+- `scripts/k2_s3_real_integration.py` — MinIO/S3 reale isolato: upload,
+  analisi, delete verificato, retention e failure isolation;
+- `scripts/k3_rdp_live_probe.py` — RDP live reale: xrdp ricostruito dal
+  Dockerfile, client FreeRDP3 effimero, API/DB isolati, password assenti;
+- `scripts/k6_backup_restore_drill.py` — drill cross-host con due stack
+  isolati: backup su stack A, distruzione completa di A, trasferimento di
+  archivi e sidecar `.sha256` portabili (basename), restore su stack B fresco
+  con rete/volumi/porte/credenziali diverse, verifica di
+  conteggi/oggetti/config/health/oggetto S3, assenza di passphrase/password
+  nei log, `backup_status.py check --verify-content` (`state=ok`/`alert=false`),
+  failure-mode su stack B (checksum errato, DB non disponibile, SQL parziale
+  con rollback `--single-transaction`, S3 non disponibile→0 oggetti→retry),
+  RPO target ≤24 h (cron in `Dockerfile.backup`, età/alert osservabili; RPO
+  produttivo non misurato) e RTO misurato; il compose di sviluppo passa
+  `OBJECT_STORE_BACKEND` e le 7 `OBJECT_STORE_S3_*` anche a `kraken_backup`;
+- `scripts/benchmark_kraken.py` — benchmark Kraken-on con sensori SSH/HTTP
+  reali, job di analisi C++ e workload tier T0/T1 (5.000 eventi/s è target
+  Aegis, non Kraken);
+- `scripts/k5_browser_smoke.py` — browser smoke Edge headless su Kraken
+  standalone isolato: 10 check (dashboard, timeline, report, errori pannello,
+  tab da tastiera, skip link, Escape/focus, telemetry, viewer 403);
+- `scripts/ci_check.sh`, `scripts/secret_scan.py`, `scripts/generate_sbom.py`
+  — gate locali (incluso `ruff check app tests`), secret scan e SBOM CycloneDX
+  con closure transitiva, grafo dipendenze e `unresolved_metadata` esplicito;
+- `scripts/backup.sh` / `scripts/backup_status.py` / `scripts/restore.sh` —
+  backup cifrato AES256 con staging e verifica checksum prima della
+  pubblicazione, retry configurabili (`BACKUP_RETRY_ATTEMPTS`,
+  `BACKUP_RETRY_DELAY_SECONDS`), stato atomico `0600`
+  (`kraken-backup-status-v1`) con `last_attempt`, `last_success`, copertura
+  DB/config/storage/S3, `consecutive_failures` e target RPO; l'helper
+  `backup_status.py check` espone exit code 0/1/2/3/4 e `GET
+  /api/v1/ops/backup-status` (`ops:read`) restituisce `state`/`alert`/età
+  dall'ultimo successo. `restore.sh` esegue prima il pre-stage/decrittografia
+  di tutti gli archivi e `object_store_backup.py validate` (manifest/checksum
+  S3 senza client), poi ripristina il DB in una transazione singola
+  (`psql --single-transaction`), copia i file e importa S3 dopo la
+  validazione; DB, file e S3 non sono atomici tra loro. Supporto
+  `BACKUP_DB_CONTAINER`/`RESTORE_DB_CONTAINER`, backup/restore di
+  configurazione e storage esterno (`--files`) e, con
+  `OBJECT_STORE_BACKEND=s3`, esportazione/import verificata degli oggetti
+  sotto `OBJECT_STORE_S3_PREFIX` tramite `scripts/object_store_backup.py`
+  (manifest con checksum, bucket/prefisso verificati; `Dockerfile.backup`
+  include `python3`, `py3-boto3`, gli helper e il cron giornaliero 02:00). I
+  sidecar `.sha256` registrano solo il basename dell'archivio per il
+  trasferimento tra host; `restore.sh` verifica dalla directory dell'archivio
+  con fallback legacy. Backup prefissato e non incrementale, senza
+  versioning/object lock; il compose confezionato attende il pass-through S3
+  al servizio backup e il mount leggibile dello status file verso l'API
+  dall'owner Packaging/CI; l'RPO produttivo nel tempo non è misurato e il
+  segnale di allarme non include un trasporto email/pager.
+
+Documenti: `docs/KRAKEN_REAL_INTEGRATION.md`, `docs/KRAKEN_BENCHMARK.md`,
+`docs/KRAKEN_BACKUP_RESTORE.md`, `docs/KRAKEN_RUNBOOK.md`,
+`docs/KRAKEN_VM_RUNTIME.md`, `docs/KRAKEN_CI_RELEASE.md`,
+`docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`, `docs/KRAKEN_STATIC_TRIAGE.md`,
+`docs/KRAKEN_SENSOR_TELEMETRY.md`, `docs/KRAKEN_FRONTEND_HANDOFF.md`.
+Kraken non è GA-ready: restano aperti i gate elencati in
+`docs/KRAKEN_CLAIM_MATRIX.md` (suite/clean install/join, VM/K3b/K4b/CAPE,
+E2E suite/SSO/screen reader, K8s/HA, audit Pillow 13.0.0, packaging condiviso,
+riconciliazione Frontend e review indipendente). S3/MinIO, backup/restore con
+MinIO (stato/RPO osservabili via CLI/API e failure-mode restore verificati su
+stack isolati il 2026-12-26; RPO produttivo non misurato e notifiche alert non
+configurate) e RDP live sono verificati (RDP rieseguito dopo il fix
+`credential_success`); il
+native lab dichiara `guest_isolation=false` e non è un sostituto VM; i profili
+VM restano `not available` (`runtime_implemented=false`, gate BLOCKED) anche
+con host KVM-ready simulato (`f99df51`). La
+riconciliazione di `feat/frontend` è in
+`docs/KRAKEN_FRONTEND_HANDOFF.md` (nessun file Frontend copiato). Il diff integratore su
+`feat/packaging-ci` (`0333aa0`/`28a92a9`) è stato rivisto: mapping S3 e
+allowlist RDP coincidono con il codice, ma la verifica E2E sul pacchetto
+ricostruito resta da completare (handoff in
+`docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`).
 
 ## Sandbox
 
@@ -231,18 +394,21 @@ this permission.
 ## Testing
 
 ```bash
-# Unit tests: 108 passed in the 4.3 audit
+# Unit tests: 386 passed, 2 skipped (2026-12-27)
 pytest tests/unit -q --no-cov
 
-# Integration tests: 46 passed in the 4.3 audit, separate process
+# Integration tests: 55 passed (2026-12-27), separate process
 pytest tests/integration -q --no-cov
 
-# Total: 154 passed
+# Lint gate: All checks passed (2026-12-27)
+ruff check app tests
 ```
 
 Unit and integration must run in separate processes: together they share the
 session-scoped SQLite fixture and produce false failures. CI runs them
-separately. The local audit used an isolated Python 3.13 venv; CI uses 3.11.
+separately. The production image uses Python 3.11; `test_metrics_runtime_compat.py`
+protects annotation resolution so missing typing imports cannot be masked by
+the newer local interpreter.
 
 The live audit also verified 13 attack events, 13 deception alerts, 4
 incidents, signed outbox delivery **1/1**, SSO exchange **200**, replay **401**
@@ -262,6 +428,34 @@ address collapses to the bridge gateway (for example `172.x.0.1`) or the proxy
 address. Do not trust GeoIP or source attribution from those deployments;
 run the sensor on a Linux host or preserve the real source address with Linux
 DNAT before using attribution in a real lab.
+
+## Roles, permissions and SSO governance (K1)
+
+Kraken is single-tenant. Roles are `viewer`, `analyst` and `admin`; the API
+enforces the matrix in `app/core/rbac.py` (full table in
+`docs/KRAKEN_RBAC.md`). `is_admin` stays as a compatibility flag and is kept
+in sync with `role`.
+
+- `viewer` reads operational status and inventory only.
+- `analyst` reads deployment data (events, reports, jobs, samples, lab
+  evidence, exports) and can validate a lab topology without side effects.
+- `admin` performs every mutation, manages users and reads the audit trail.
+
+Admin endpoints: `GET/PATCH /api/v1/auth/users[/{username}]` and
+`GET /api/v1/ops/audit`. A role or active-state change increments
+`token_version`, so existing tokens stop working immediately. The last active
+admin cannot be demoted or disabled (409). A failed parent of 403/404/422
+writes no audit row.
+
+SSO: the assertion is single-use (`jti`), and `iss`, `aud`, signature and
+expiry are verified. A new `aegis:<username>` account starts as `viewer`; the
+Brain `admin` claim does not promote it. A Kraken admin promotes the user
+explicitly and the change is audited. `KRAKEN_SSO_TRUST_ADMIN_CLAIM=true`
+opts into the legacy claim-driven role sync (audited); default is `false`.
+
+Audit: sensitive mutations and auth events write one `audit_logs` row in the
+same transaction. Sensitive keys in the detail are redacted; the raw sensor
+key, container command text and plugin config values are never stored.
 
 ## Security notes
 

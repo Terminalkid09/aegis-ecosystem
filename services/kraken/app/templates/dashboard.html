@@ -4,6 +4,10 @@
 
 {% block content %}
 <div id="auth-guard" class="hidden"></div>
+<div id="dashboard-error" class="notice error hidden" role="alert" style="margin-bottom:1rem;">
+    <span id="dashboard-error-text"></span>
+    <button id="dashboard-retry" type="button" class="btn-secondary btn-sm">Retry</button>
+</div>
 
 <!-- Headline metrics -->
 <section class="stats-grid" aria-label="Attack metrics">
@@ -53,8 +57,9 @@
         <div class="chart-wrap">
             <canvas id="timelineChart" aria-label="Attacks over time chart"></canvas>
         </div>
-        <details style="padding:0 1rem 1rem;"><summary class="text-xs muted">View data as table</summary>
-            <div class="table-wrap"><table class="k-table"><thead><tr><th>Day</th><th class="right">Attacks</th></tr></thead><tbody id="timeline-table-body"></tbody></table></div>
+        <details class="chart-data text-xs">
+            <summary>Text data for the attacks over time chart</summary>
+            <div id="timeline-chart-table"></div>
         </details>
     </section>
 </div>
@@ -69,8 +74,9 @@
         <div class="chart-wrap chart-sm">
             <canvas id="countriesChart" aria-label="Top countries bar chart"></canvas>
         </div>
-        <details style="padding:0 1rem 1rem;"><summary class="text-xs muted">View data as table</summary>
-            <div class="table-wrap"><table class="k-table"><thead><tr><th>Country</th><th class="right">Attacks</th></tr></thead><tbody id="countries-table-body"></tbody></table></div>
+        <details class="chart-data text-xs">
+            <summary>Text data for the top countries chart</summary>
+            <div id="countries-chart-table"></div>
         </details>
     </section>
     <section class="card flush">
@@ -81,8 +87,9 @@
         <div class="chart-wrap chart-sm">
             <canvas id="sensorsChart" aria-label="Sensor distribution chart"></canvas>
         </div>
-        <details style="padding:0 1rem 1rem;"><summary class="text-xs muted">View data as table</summary>
-            <div class="table-wrap"><table class="k-table"><thead><tr><th>Sensor</th><th class="right">Attacks</th></tr></thead><tbody id="sensors-table-body"></tbody></table></div>
+        <details class="chart-data text-xs">
+            <summary>Text data for the sensor distribution chart</summary>
+            <div id="sensors-chart-table"></div>
         </details>
     </section>
 </div>

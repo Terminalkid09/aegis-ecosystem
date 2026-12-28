@@ -11,6 +11,7 @@ from app.services.geoip import geoip_service
 from app.services.aegis_ingest import enqueue_attack_event
 from app.services.telegram import telegram_service
 from app.core.security import hash_credential
+from app.core.redaction import redact_command, redact_commands
 from loguru import logger
 
 
@@ -46,15 +47,20 @@ async def ingest_sensor_event(db: AsyncSession, payload: SensorEventIn) -> Attac
             event_id=event.id,
             username=payload.username,
             password=hash_credential(payload.password) if payload.password else None,
+            success=bool(payload.credential_success),
             ntlm_hash=payload.ntlm_hash if hasattr(payload, "ntlm_hash") else None,
         ))
 
-    for cmd in payload.commands or []:
+    # K3: literal secrets in captured commands are masked before storage,
+    # outbox, event bus, Telegram and SIEM. Order and command structure stay.
+    commands = redact_commands(payload.commands or [])
+    for cmd in commands:
         db.add(AttackCommand(event_id=event.id, command=cmd))
+    sanitized_payload = payload.model_copy(update={"commands": commands})
 
     # Stessa transazione dell'evento: se il commit fallisce non esiste né
     # l'attacco locale né una consegna orfana. Il worker la spedisce dopo.
-    enqueue_attack_event(db, event, payload)
+    enqueue_attack_event(db, event, sanitized_payload)
 
     try:
         await db.commit()
@@ -83,18 +89,19 @@ async def ingest_sensor_event(db: AsyncSession, payload: SensorEventIn) -> Attac
         "is_known_threat": event.is_known_threat,
         "threat_tags": event.threat_tags,
         "username": payload.username,
-        "commands": payload.commands or [],
+        "commands": commands,
     }
     await event_bus.emit_async("attack.ingested", attack_event=event_dict)
 
     # L'invio ad Aegis è demandato alla outbox: un Brain spento non perde
     # l'evento e non blocca la risposta al sensore.
     try:
-        # La password in chiaro non deve mai uscire dal percorso di ingest.
-        # Telegram riceve solo i campi che servono all'alert: il dump completo
-        # includeva anche `password`, anche se il formatter non la stampava.
+        # La password in chiaro e il materiale NTLM non devono mai uscire dal
+        # percorso di ingest. Telegram riceve solo i campi che servono
+        # all'alert: il dump completo includeva anche `password` e `ntlm_hash`,
+        # anche se il formatter non li stampava.
         await telegram_service.send_alert({
-            **payload.model_dump(exclude={"password"}),
+            **sanitized_payload.model_dump(exclude={"password", "ntlm_hash"}),
             "country": geo.get("country"),
             "city": geo.get("city"),
         })
@@ -106,7 +113,7 @@ async def ingest_sensor_event(db: AsyncSession, payload: SensorEventIn) -> Attac
         "session_id": payload.session_id,
         "attacker_ip": payload.attacker_ip,
         "sensor_type": payload.sensor_type,
-        "commands": payload.commands,
+        "commands": commands,
         "country": geo.get("country"),
         "city": geo.get("city")
     })
@@ -161,10 +168,126 @@ async def get_event_by_session(db: AsyncSession, session_id: str) -> Optional[At
             selectinload(AttackEvent.malware_samples),
         )
         .where(AttackEvent.session_id == session_id)
+        # Fresh relationships even when the same AsyncSession loaded the event
+        # earlier (timeline after new artifacts in tests or long transactions).
+        .execution_options(populate_existing=True)
     )
     result = await db.execute(q)
     event = result.scalar_one_or_none()
     return event
+
+
+async def get_session_timeline(db: AsyncSession, session_id: str) -> Optional[dict]:
+    """Ordered, redacted view of one captured session (K3 timeline).
+
+    Commands are ordered by row id; the ``timestamp`` column is the insert
+    time, not a per-action sensor capture time, and the payload says so.
+    Stored passwords are keyed hashes: the timeline reports only presence.
+    """
+    event = await get_event_by_session(db, session_id)
+    if event is None:
+        return None
+
+    def _ts(value) -> Optional[str]:
+        if value is None:
+            return None
+        moment = value if getattr(value, "tzinfo", None) else value.replace(tzinfo=timezone.utc)
+        return moment.isoformat()
+
+    context = "lab" if event.threat_tags == "lab" else "sensor"
+    rows: list[tuple[tuple, dict]] = []
+    for cred in sorted(event.credentials or [], key=lambda item: (item.id or 0)):
+        rows.append((
+            (_ts(cred.timestamp) or "", 1, cred.id or 0),
+            {
+                "kind": "credential",
+                "timestamp": _ts(cred.timestamp),
+                "data": {
+                    "username": cred.username,
+                    "password_present": bool(cred.password),
+                    "password_hash_present": bool(cred.password),
+                    "ntlm_hash_present": bool(cred.ntlm_hash),
+                },
+            },
+        ))
+    for cmd in sorted(event.commands or [], key=lambda item: (item.id or 0)):
+        raw_command = cmd.command or ""
+        safe_command = redact_command(raw_command)[:512]
+        rows.append((
+            (_ts(cmd.timestamp) or "", 2, cmd.id or 0),
+            {
+                "kind": "command",
+                "timestamp": _ts(cmd.timestamp),
+                "data": {
+                    "command": safe_command,
+                    "redacted": safe_command != raw_command,
+                },
+            },
+        ))
+    for sample in sorted(event.malware_samples or [], key=lambda item: (item.id or 0)):
+        rows.append((
+            (_ts(sample.timestamp) or "", 3, sample.id or 0),
+            {
+                "kind": "artifact",
+                "timestamp": _ts(sample.timestamp),
+                "data": {
+                    "filename": sample.filename,
+                    "sha256": sample.sha256,
+                    "size": sample.size,
+                },
+            },
+        ))
+    rows.sort(key=lambda pair: pair[0])
+    items = [{
+        "sequence": 0,
+        "kind": "session",
+        "timestamp": _ts(event.timestamp_start),
+        "data": {
+            "session_id": event.session_id,
+            "attacker_ip": event.attacker_ip,
+            "attacker_port": event.attacker_port,
+            "sensor_type": event.sensor_type,
+            "sensor_port": event.sensor_port,
+            "context": context,
+            "threat_tags": event.threat_tags,
+            "ended_at": _ts(event.timestamp_end),
+        },
+    }]
+    for sequence, (_sort, item) in enumerate(rows, start=1):
+        items.append({"sequence": sequence, **item})
+    return {
+        "session_id": event.session_id,
+        "started_at": _ts(event.timestamp_start),
+        "ended_at": _ts(event.timestamp_end),
+        "ordering": "sequence ascending: session, then timestamp, then kind (credential, command, artifact), then row id",
+        "provenance": {
+            "source": context,
+            "sensor_type": event.sensor_type,
+            "context": context,
+            "capture_model": (
+                "per-action timestamps are row insert times; sensors do not yet send "
+                "a per-command capture timestamp"
+            ),
+            "redaction": "literal secret values in commands are masked with ***; stored passwords are keyed hashes and NTLM material is stored only as presence in this view",
+            "observed": [
+                "session_id, attacker IP/port and sensor from the sensor payload",
+                "command text and credential presence captured by sensors",
+                "artifact metadata from the stored record",
+                "row insertion order and insertion timestamps recorded by Kraken",
+            ],
+            "inferred": [
+                "context (sensor or lab) from threat_tags",
+                "redacted flag from comparing the stored command with redaction output",
+                "per-action timestamps are row insert times, not sensor capture times",
+            ],
+            "not_observed": [
+                "per-command sensor capture timestamps",
+                "sensor-side packet order independent of ingest arrival order",
+                "high-interaction guest telemetry",
+            ],
+        },
+        "items": items,
+    }
 
 
 async def get_dashboard_stats(db: AsyncSession) -> dict:

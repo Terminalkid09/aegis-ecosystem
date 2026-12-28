@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from typing import Optional
+
 from prometheus_client import Counter, Histogram, Gauge, CollectorRegistry, generate_latest, CONTENT_TYPE_LATEST
 from fastapi import Response
 import time
@@ -116,6 +120,72 @@ sensor_connections_total = Counter(
     ["sensor"],
     registry=registry
 )
+
+# K2: storage usage, quota, deletion audit counters and last retention cycle.
+# Label values are closed sets (area: malware|file_analysis|reports|partial_uploads).
+samples_storage_bytes = Gauge(
+    "kraken_samples_storage_bytes",
+    "Bytes currently used by stored samples per area",
+    ["area"],
+    registry=registry,
+)
+
+samples_quota_bytes = Gauge(
+    "kraken_samples_quota_bytes",
+    "Configured sample quota in bytes per area",
+    ["area"],
+    registry=registry,
+)
+
+retention_deleted_total = Counter(
+    "kraken_retention_deleted_total",
+    "Objects or rows deleted by retention",
+    ["area", "reason"],
+    registry=registry,
+)
+
+retention_errors_total = Counter(
+    "kraken_retention_errors_total",
+    "Retention failures by area and reason",
+    ["area", "reason"],
+    registry=registry,
+)
+
+retention_last_run_timestamp_seconds = Gauge(
+    "kraken_retention_last_run_timestamp_seconds",
+    "Unix timestamp of the last completed retention cycle",
+    registry=registry,
+)
+
+RETENTION_AREAS = frozenset({"malware", "file_analysis", "reports", "partial_uploads", "events", "cycle"})
+
+
+def set_samples_storage(area: str, used_bytes: int | None, quota_bytes: int | None = None):
+    label = area if area in RETENTION_AREAS else "cycle"
+    if used_bytes is not None:
+        samples_storage_bytes.labels(area=label).set(max(0, int(used_bytes)))
+    if quota_bytes is not None:
+        samples_quota_bytes.labels(area=label).set(max(0, int(quota_bytes)))
+
+
+def record_retention_deleted(area: str, reason: str, count: int = 1):
+    label = area if area in RETENTION_AREAS else "cycle"
+    safe_reason = reason if reason in {"age", "retention", "quota", "orphan"} else "other"
+    if count > 0:
+        retention_deleted_total.labels(area=label, reason=safe_reason).inc(int(count))
+
+
+def record_retention_error(area: str, reason: str):
+    label = area if area in RETENTION_AREAS else "cycle"
+    safe_reason = reason if reason in {
+        "storage_error", "storage_delete_unverified", "usage_unavailable",
+        "index_unreadable", "exception", "other",
+    } else "other"
+    retention_errors_total.labels(area=label, reason=safe_reason).inc()
+
+
+def set_retention_last_run(timestamp: float):
+    retention_last_run_timestamp_seconds.set(float(timestamp))
 
 def record_http_request(method: str, endpoint: str, status: int, duration: float):
     http_requests_total.labels(method=method, endpoint=endpoint, status=status).inc()
@@ -236,3 +306,67 @@ class MetricsMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_wrapper)
+
+# K3: sensor runner telemetry (labels from the closed sensor set only).
+SENSOR_TELEMETRY_LABELS = frozenset({"ssh", "http", "ftp", "telnet", "smb", "rdp", "unknown"})
+
+sensor_listener_up = Gauge(
+    "kraken_sensor_listener_up",
+    "1 if the sensor listener is reported up, else 0",
+    ["sensor"],
+    registry=registry,
+)
+sensor_events_ingested = Gauge(
+    "kraken_sensor_events_ingested",
+    "Events ingested as reported by the sensor runner",
+    ["sensor"],
+    registry=registry,
+)
+sensor_events_dropped = Gauge(
+    "kraken_sensor_events_dropped",
+    "Events dropped by ingest as reported by the sensor runner",
+    ["sensor"],
+    registry=registry,
+)
+sensor_ingest_latency_seconds = Gauge(
+    "kraken_sensor_ingest_latency_seconds",
+    "Peak ingest POST latency observed by the sensor runner",
+    ["sensor"],
+    registry=registry,
+)
+sensor_last_event_timestamp_seconds = Gauge(
+    "kraken_sensor_last_event_timestamp_seconds",
+    "Unix timestamp of the last connection reported per sensor",
+    ["sensor"],
+    registry=registry,
+)
+sensor_telemetry_last_report_timestamp_seconds = Gauge(
+    "kraken_sensor_telemetry_last_report_timestamp_seconds",
+    "Unix timestamp of the last accepted sensor telemetry report",
+    registry=registry,
+)
+
+
+def set_sensor_telemetry(
+    sensor: str,
+    *,
+    listener_up: bool,
+    ingested: int,
+    dropped: int,
+    last_event_at: Optional[float] = None,
+    max_ingest_latency_seconds: float = 0.0,
+) -> None:
+    if sensor not in SENSOR_TELEMETRY_LABELS:
+        return
+    sensor_listener_up.labels(sensor=sensor).set(1 if listener_up else 0)
+    sensor_events_ingested.labels(sensor=sensor).set(max(0, int(ingested)))
+    sensor_events_dropped.labels(sensor=sensor).set(max(0, int(dropped)))
+    sensor_ingest_latency_seconds.labels(sensor=sensor).set(
+        max(0.0, float(max_ingest_latency_seconds))
+    )
+    if last_event_at is not None:
+        sensor_last_event_timestamp_seconds.labels(sensor=sensor).set(float(last_event_at))
+
+
+def set_sensor_telemetry_report(timestamp: float) -> None:
+    sensor_telemetry_last_report_timestamp_seconds.set(float(timestamp))

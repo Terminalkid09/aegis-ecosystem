@@ -90,6 +90,12 @@ class _KrakenFTPHandler(FTPHandler):
         self.kraken_commands: list[str] = []
         self.kraken_username: str | None = None
         self.kraken_password: str | None = None
+        try:
+            from honeypot import telemetry
+
+            telemetry.record_connection("ftp")
+        except Exception:  # pragma: no cover - telemetry must never break FTP
+            pass
 
     def ftp_USER(self, line):
         self.kraken_username = line[:128]
@@ -182,6 +188,9 @@ class FTPSensor:
             daemon=True,
         )
         self._thread.start()
+        from honeypot import telemetry
+
+        telemetry.listener_started("ftp")
         logger.info(f"[FTP Sensor] Listening on {self.host}:{self.bound_port} (pyftpdlib)")
         consumer = asyncio.create_task(self._consume())
         try:

@@ -1,15 +1,31 @@
 import hashlib
 import secrets
 import time
-from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Body, Depends, HTTPException, status, Request, Response
+from datetime import datetime, timezone
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update, func
+from sqlalchemy import func, or_, select, update
 from app.db.session import get_db
 from app.models.models import User, SetupToken
-from app.api.v1.endpoints.deps import get_current_user
-from app.schemas.schemas import LoginRequest, TokenResponse, RefreshRequest, SsoRequest, UserCreate, UserOut
+from app.api.v1.endpoints.deps import get_current_user, require_permission
+from app.core.rbac import (
+    ROLE_ADMIN,
+    ROLE_ANALYST,
+    ROLE_VIEWER,
+    normalize_role,
+    role_of,
+)
+from app.services.audit import record_audit
+from app.schemas.schemas import (
+    LoginRequest,
+    TokenResponse,
+    RefreshRequest,
+    SsoRequest,
+    UserCreate,
+    UserOut,
+    UserUpdate,
+)
 from app.core.security import (
     verify_password, hash_password,
     create_access_token, create_refresh_token,
@@ -25,6 +41,18 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 def _cookie_path() -> str:
     """Scope session cookies to the mounted prefix (or / when standalone)."""
     return settings.base_path() or "/"
+
+
+def _user_out(user: User) -> dict:
+    effective = role_of(user)
+    return {
+        "id": user.id,
+        "username": user.username,
+        "is_active": bool(user.is_active),
+        "is_admin": effective == ROLE_ADMIN,
+        "role": effective,
+        "created_at": user.created_at,
+    }
 
 
 class SetupRequest(BaseModel):
@@ -71,7 +99,13 @@ async def login(request: Request, response: Response, payload: LoginRequest, db:
     user = result.scalar_one_or_none()
     if not user or not user.is_active or not verify_password(payload.password, user.hashed_password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials.")
-    return _issue_session(response, user)
+    record = _issue_session(response, user)
+    await record_audit(
+        db, actor=user.username, actor_role=role_of(user), action="auth.login",
+        target_type="user", target_id=user.username,
+    )
+    await db.commit()
+    return record
 
 
 @router.get("/setup/status")
@@ -119,6 +153,7 @@ async def setup_first_admin(
         hashed_password=hash_password(payload.password),
         is_active=True,
         is_admin=True,
+        role=ROLE_ADMIN,
         token_version=0,
     )
     db.add(user)
@@ -127,6 +162,10 @@ async def setup_first_admin(
     await db.execute(
         update(SetupToken).where(SetupToken.used_at.is_(None), SetupToken.id != row.id)
         .values(used_at=now)
+    )
+    await record_audit(
+        db, actor=user.username, actor_role=ROLE_ADMIN, action="auth.setup_admin",
+        target_type="user", target_id=user.username, detail={"role": ROLE_ADMIN},
     )
     await db.commit()
     await db.refresh(user)
@@ -145,6 +184,10 @@ async def change_password(
         raise HTTPException(status_code=400, detail="New password must be different")
     user.hashed_password = hash_password(payload.new_password)
     user.token_version = int(getattr(user, "token_version", 0) or 0) + 1
+    await record_audit(
+        db, actor=user.username, actor_role=role_of(user), action="auth.change_password",
+        target_type="user", target_id=user.username,
+    )
     await db.commit()
     await db.refresh(user)
     return _issue_session(response, user)
@@ -206,6 +249,16 @@ async def logout(request: Request, response: Response):
     return None
 
 
+def _sso_desired_role(claimed_role: str) -> str:
+    """Role requested by the Brain claim when claim trust is explicitly enabled."""
+    claimed = (claimed_role or "").strip().lower()
+    if claimed == ROLE_ADMIN:
+        return ROLE_ADMIN
+    if claimed == ROLE_VIEWER:
+        return ROLE_VIEWER
+    return ROLE_ANALYST
+
+
 @router.post("/sso", response_model=TokenResponse)
 @limiter.limit("20/minute")
 async def sso_exchange(
@@ -219,6 +272,11 @@ async def sso_exchange(
     The assertion is valid for one minute and can be used once. The local user
     is namespaced (`aegis:<brain-username>`) so it can never shadow a native
     Kraken account; no password is ever set for it.
+
+    K1 governance: a new SSO account starts as ``viewer``. The Brain ``admin``
+    claim does not promote it; only an explicit, audited role change by a
+    Kraken admin does. ``KRAKEN_SSO_TRUST_ADMIN_CLAIM=true`` opts into the
+    legacy claim-driven sync for a suite deployment and is audited on change.
     """
     claims = decode_sso_assertion(payload.token)
     if not claims or not claims.get("jti") or not claims.get("username"):
@@ -236,22 +294,63 @@ async def sso_exchange(
     username = f"aegis:{str(claims['username'])[:56]}"
     result = await db.execute(select(User).where(User.username == username))
     user = result.scalar_one_or_none()
-    role = str(claims.get("role") or "user").lower()
+    claimed_role = str(claims.get("role") or "user").lower()
+    trust_claim = bool(getattr(settings, "KRAKEN_SSO_TRUST_ADMIN_CLAIM", False))
     if user is None:
+        assigned = _sso_desired_role(claimed_role) if trust_claim else ROLE_VIEWER
         user = User(
             username=username,
             # Unguessable random secret: this account only authenticates via SSO.
             hashed_password=hash_password(secrets.token_urlsafe(48)),
-            is_admin=role == "admin",
+            is_active=True,
+            role=assigned,
+            is_admin=assigned == ROLE_ADMIN,
         )
         db.add(user)
+        await db.flush()
+        await record_audit(
+            db, actor=username, actor_role=assigned, action="auth.sso.provision",
+            target_type="user", target_id=username,
+            detail={
+                "claimed_role": claimed_role[:16],
+                "assigned_role": assigned,
+                "trust_admin_claim": trust_claim,
+            },
+        )
         await db.commit()
         await db.refresh(user)
     elif not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account disabled.")
-    elif user.is_admin != (role == "admin"):
-        user.is_admin = role == "admin"
+    else:
+        current = role_of(user)
+        changed = False
+        if trust_claim:
+            desired = _sso_desired_role(claimed_role)
+            if desired != current:
+                user.role = desired
+                user.is_admin = desired == ROLE_ADMIN
+                user.token_version = int(getattr(user, "token_version", 0) or 0) + 1
+                changed = True
+                await record_audit(
+                    db, actor=username, actor_role=desired, action="user.role.sso_sync",
+                    target_type="user", target_id=username,
+                    detail={
+                        "from_role": current,
+                        "to_role": desired,
+                        "claimed_role": claimed_role[:16],
+                    },
+                )
+        await record_audit(
+            db, actor=username, actor_role=role_of(user), action="auth.sso",
+            target_type="user", target_id=username,
+            detail={
+                "claimed_role": claimed_role[:16],
+                "trust_admin_claim": trust_claim,
+                "role_changed": changed,
+            },
+        )
         await db.commit()
+        await db.refresh(user)
 
     return _issue_session(response, user)
 
@@ -271,8 +370,72 @@ async def register(request: Request, payload: UserCreate, db: AsyncSession = Dep
         username=payload.username,
         hashed_password=hash_password(payload.password),
         is_admin=False,
+        role=ROLE_VIEWER,
     )
     db.add(user)
+    await db.flush()
+    await record_audit(
+        db, actor=payload.username, actor_role=ROLE_VIEWER, action="user.register",
+        target_type="user", target_id=payload.username, detail={"role": ROLE_VIEWER},
+    )
     await db.commit()
     await db.refresh(user)
-    return user
+    return _user_out(user)
+
+
+@router.get("/users", response_model=list[UserOut])
+async def list_users(
+    db: AsyncSession = Depends(get_db),
+    _admin: User = Depends(require_permission("users:manage")),
+):
+    rows = (await db.execute(select(User).order_by(User.username))).scalars().all()
+    return [_user_out(user) for user in rows]
+
+
+@router.patch("/users/{username}", response_model=UserOut)
+async def update_user(
+    username: str,
+    payload: UserUpdate,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_permission("users:manage")),
+):
+    if payload.role is None and payload.is_active is None:
+        raise HTTPException(status_code=422, detail="No user fields to update.")
+    target = (await db.execute(select(User).where(User.username == username))).scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status_code=404, detail="User not found.")
+    old_role = role_of(target)
+    old_active = bool(target.is_active)
+    new_role = normalize_role(payload.role) if payload.role is not None else old_role
+    if new_role is None:
+        raise HTTPException(status_code=422, detail="Unknown role.")
+    new_active = bool(payload.is_active) if payload.is_active is not None else old_active
+
+    if old_role == ROLE_ADMIN and old_active and (new_role != ROLE_ADMIN or not new_active):
+        active_admins = await db.scalar(
+            select(func.count(User.id)).where(
+                User.is_active == True,
+                or_(User.is_admin == True, User.role == ROLE_ADMIN),
+            )
+        )
+        if int(active_admins or 0) <= 1:
+            raise HTTPException(status_code=409, detail="Cannot remove the last active admin.")
+
+    target.role = new_role
+    target.is_admin = new_role == ROLE_ADMIN
+    target.is_active = new_active
+    # Revoke every issued access/refresh token of the target account.
+    target.token_version = int(getattr(target, "token_version", 0) or 0) + 1
+    await record_audit(
+        db, actor=admin.username, actor_role=role_of(admin), action="user.update",
+        target_type="user", target_id=target.username,
+        detail={
+            "old_role": old_role,
+            "new_role": new_role,
+            "old_active": old_active,
+            "new_active": new_active,
+        },
+    )
+    await db.commit()
+    await db.refresh(target)
+    return _user_out(target)

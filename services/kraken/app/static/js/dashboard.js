@@ -64,18 +64,24 @@ function destroyCharts() {
   if (sensorsChart) { sensorsChart.destroy(); sensorsChart = null; }
 }
 
-// Every chart has an equivalent data table in a <details> block, so the
-// numbers are readable with a screen reader or the charts disabled.
-function fillChartTable(bodyId, headerL, headerR, rows, labelFn, countFn) {
-  const body = document.getElementById(bodyId);
-  if (!body) return;
-  body.innerHTML = rows.length
-    ? rows.map((row) => `<tr><td>${escapeHtml(labelFn(row))}</td><td class="right">${escapeHtml(fmt.format(countFn(row)))}</td></tr>`).join('')
-    : `<tr><td colspan="2" class="empty-row">No data.</td></tr>`;
+function renderChartTable(id, caption, columns, rows) {
+  const host = document.getElementById(id);
+  if (!host) return;
+  if (!rows.length) {
+    host.innerHTML = `<p class="muted" style="margin:.4rem 0 .2rem;">${escapeHtml(caption)}: no data in this window.</p>`;
+    return;
+  }
+  const head = columns.map((c) => `<th scope="col">${escapeHtml(c.label)}</th>`).join('');
+  const body = rows.map((row) => `<tr>${columns.map((c) => `<td>${escapeHtml(String(c.value(row)))}</td>`).join('')}</tr>`).join('');
+  host.innerHTML = `<table class="k-table"><caption class="sr-only">${escapeHtml(caption)}</caption><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
 function renderTimeline(points, theme) {
-  fillChartTable('timeline-table-body', 'Day', 'Attacks', points, (x) => x.day, (x) => x.count);
+  renderChartTable(
+    'timeline-chart-table', 'Attacks over time',
+    [{ label: 'Day', value: (x) => x.day }, { label: 'Attacks', value: (x) => fmt.format(x.count || 0) }],
+    points,
+  );
   const line = theme.colors[0];
   const singlePoint = points.length === 1;
   timelineChart = new Chart(document.getElementById('timelineChart'), {
@@ -149,7 +155,11 @@ function renderTimeline(points, theme) {
 }
 
 function renderCountries(rows, theme) {
-  fillChartTable('countries-table-body', 'Country', 'Attacks', rows, (c) => c.country || 'Unknown', (c) => c.count);
+  renderChartTable(
+    'countries-chart-table', 'Top countries by attack count',
+    [{ label: 'Country', value: (c) => c.country || 'Unknown' }, { label: 'Attacks', value: (c) => fmt.format(c.count || 0) }],
+    rows,
+  );
   countriesChart = new Chart(document.getElementById('countriesChart'), {
     type: 'bar',
     data: {
@@ -205,7 +215,11 @@ function renderCountries(rows, theme) {
 }
 
 function renderSensors(rows, theme) {
-  fillChartTable('sensors-table-body', 'Sensor', 'Attacks', rows, (s) => String(s.sensor || '').toUpperCase(), (s) => s.count);
+  renderChartTable(
+    'sensors-chart-table', 'Sensor distribution',
+    [{ label: 'Sensor', value: (s) => String(s.sensor || '').toUpperCase() }, { label: 'Events', value: (s) => fmt.format(s.count || 0) }],
+    rows,
+  );
   sensorsChart = new Chart(document.getElementById('sensorsChart'), {
     type: 'doughnut',
     data: {
@@ -255,12 +269,22 @@ function renderSensors(rows, theme) {
   });
 }
 
+function setDashboardError(message) {
+  const box = document.getElementById('dashboard-error');
+  const text = document.getElementById('dashboard-error-text');
+  if (!box || !text) return;
+  if (!message) { box.classList.add('hidden'); text.textContent = ''; return; }
+  text.textContent = message;
+  box.classList.remove('hidden');
+}
+
 async function loadStats() {
   try {
     const res = await apiFetch('api/v1/events/stats');
     if (res.status === 401) { window.location.href = 'login'; return; }
     if (!res.ok) throw new Error(`stats failed (${res.status})`);
     const d = await res.json();
+    setDashboardError('');
     const theme = chartTheme();
 
     document.getElementById('stat-total').textContent = fmt.format(d.total_attacks || 0);
@@ -287,6 +311,7 @@ async function loadStats() {
     renderSensors(d.top_sensors || [], theme);
   } catch (e) {
     console.error('Stats load error:', e);
+    setDashboardError(`Could not load dashboard statistics: ${e.message}`);
   }
 }
 
@@ -310,6 +335,8 @@ window.addEventListener('kraken:theme', () => {
   }, 60);
 });
 
+const dashboardRetry = document.getElementById('dashboard-retry');
+if (dashboardRetry) dashboardRetry.addEventListener('click', loadStats);
 loadStats();
 loadSandboxes();
 setInterval(loadSandboxes, 15000);

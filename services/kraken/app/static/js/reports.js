@@ -41,6 +41,7 @@ function renderReports(reports) {
             </div>
             <div class="report-card-meta">
                 <span>${escapeHtml(r.created_at ? r.created_at.slice(0, 19).replace('T', ' ') : '')}</span>
+                <span>Expires ${escapeHtml(r.expires_at ? r.expires_at.slice(0, 10) : '—')}</span>
                 <span>${r.event_count || 0} events</span>
                 <span>${(r.total_attacks || 0).toLocaleString()} total attacks</span>
                 <span>${(r.unique_ips || 0).toLocaleString()} unique IPs</span>
@@ -63,7 +64,12 @@ async function deleteReport(id) {
       method: 'DELETE',
     });
     if (res.ok) {
-      loadReports();
+      const body = await res.json().catch(() => ({}));
+      await loadReports();
+      showReportMessage(
+        body.verified === true ? 'Report deleted — removal verified.' : 'Report deleted.',
+        body.verified === true ? 'ok' : 'error',
+      );
     } else {
       const err = await res.json().catch(() => ({}));
       showReportMessage(err.detail || 'Failed to delete report');
@@ -139,4 +145,28 @@ document.getElementById('report-list').addEventListener('click', (e) => {
   if (btn) deleteReport(btn.dataset.deleteReport);
 });
 
+async function loadRetentionSummary() {
+  const el = document.getElementById('retention-summary');
+  if (!el) return;
+  try {
+    const res = await apiFetch('api/v1/ops/storage');
+    if (!res.ok) { el.classList.add('hidden'); return; }
+    const s = await res.json();
+    const p = s.policy || {};
+    const fa = s.file_analysis || {};
+    const cycle = s.last_cycle || {};
+    const gb = (n) => (n == null ? '?' : `${(n / (1024 ** 3)).toFixed(2)} GiB`);
+    const errs = (cycle.errors || []).length
+      + ((cycle.analysis || {}).errors || []).length
+      + ((cycle.reports || {}).errors || []).length
+      + ((cycle.partial_uploads || {}).errors || []).length;
+    el.className = errs ? 'notice error' : 'notice';
+    el.textContent = `Retention: reports after ${p.report_retention_days} days, events after ${p.event_retention_days} days, samples after ${p.file_analysis_retention_days} days. File-analysis storage ${gb(fa.used_bytes)} of ${gb(fa.quota_bytes)}${fa.error ? ' (usage unavailable)' : ''}. Last cycle: ${cycle.run_at || 'not run yet'}${errs ? ` (${errs} retention error(s))` : ''}.`;
+    el.classList.remove('hidden');
+  } catch {
+    el.classList.add('hidden');
+  }
+}
+
 loadReports();
+loadRetentionSummary();

@@ -37,7 +37,17 @@ function fmtDate(value) {
   return value ? new Date(value).toLocaleString() : '—';
 }
 
-function selectTab(name) {
+const PANEL_TARGETS = {
+  campaigns: { tbody: 'campaigns-body', cols: 4, loader: () => loadCampaigns() },
+  sensors: { tbody: 'sensors-body', cols: 6, loader: () => loadSensors() },
+  topologies: { tbody: 'topologies-body', cols: 4, loader: () => loadTopologies() },
+  lab: { tbody: 'lab-body', cols: 5, loader: () => loadLabRuns() },
+  samples: { tbody: 'samples-body', cols: 5, loader: () => loadSamples() },
+};
+
+function selectTab(name, { focus = false } = {}) {
+  const target = document.querySelector(`.ops-tab[data-tab="${name}"]`);
+  if (!target) return;
   document.querySelectorAll('.ops-tab').forEach((button) => {
     const active = button.dataset.tab === name;
     button.classList.toggle('active', active);
@@ -45,8 +55,11 @@ function selectTab(name) {
     button.tabIndex = active ? 0 : -1;
   });
   document.querySelectorAll('[data-panel]').forEach((panel) => {
-    panel.classList.toggle('hidden', panel.dataset.panel !== name);
+    const active = panel.dataset.panel === name;
+    panel.classList.toggle('hidden', !active);
+    panel.hidden = !active;
   });
+  if (focus) target.focus();
 }
 
 async function loadCampaigns() {
@@ -125,63 +138,129 @@ async function loadSamples() {
     </tr>`).join('') : '<tr><td colspan="5" class="empty-row">No samples match the filter.</td></tr>';
 }
 
-const PANEL_LOADERS = {
-  campaigns: loadCampaigns,
-  sensors: loadSensors,
-  topologies: loadTopologies,
-  lab: loadLabRuns,
-  samples: loadSamples,
-};
+function telemetryBadge(status) {
+  const value = String(status || 'unknown');
+  const tone = (value === 'listening' || value === 'online') ? 'badge-ok'
+    : value === 'down' ? 'badge-critical'
+      : value === 'stale' ? 'badge-medium'
+        : 'badge-muted';
+  return `<span class="badge ${tone}">${escapeHtml(value)}</span>`;
+}
 
-// Each panel loads independently: a failing endpoint shows an error with
-// a Retry button inside that panel only, and never blocks the others.
-async function runPanel(name) {
-  const box = document.getElementById(`ops-error-${name}`);
-  if (box) { box.textContent = ''; box.classList.add('hidden'); }
+async function loadSensorTelemetry() {
+  const body = document.getElementById('sensor-telemetry-body');
+  const status = document.getElementById('sensor-telemetry-status');
+  if (!body) return;
   try {
-    await PANEL_LOADERS[name]();
+    const data = await opsApi('/sensors/telemetry');
+    const nodes = Array.isArray(data.nodes) ? data.nodes : [];
+    if (status) status.textContent = `${nodes.length} node${nodes.length === 1 ? '' : 's'}`;
+    if (!nodes.length) {
+      body.innerHTML = '<p class="muted" style="margin:0;">No runner telemetry reported yet. Start a sensor profile with a reachable API endpoint.</p>';
+      return;
+    }
+    body.innerHTML = nodes.map((node) => {
+      const sensors = Array.isArray(node.sensors) ? node.sensors : [];
+      const rows = sensors.map((s) => `
+        <tr>
+          <td class="mono">${escapeHtml(s.sensor)}</td>
+          <td>${telemetryBadge(s.status)}</td>
+          <td class="muted">${escapeHtml(s.reason || (s.last_error ? `last error: ${s.last_error}` : '—'))}</td>
+          <td class="right mono">${escapeHtml(s.connections ?? 0)}</td>
+          <td class="right mono">${escapeHtml(s.events_ingested ?? 0)}</td>
+          <td class="right mono">${escapeHtml(s.events_dropped ?? 0)}</td>
+          <td class="right mono">${escapeHtml(Number(s.max_ingest_latency_seconds || 0).toFixed(2))}s</td>
+          <td class="text-xs muted">${fmtDate(s.last_event_at)}</td>
+        </tr>`).join('');
+      return `
+        <div style="margin-bottom:1rem;">
+          <div class="kv-row">
+            <span class="mono">${escapeHtml(node.node_id)}</span>
+            <span>Profile: <strong>${escapeHtml(node.profile || '—')}</strong></span>
+            <span>Version: ${escapeHtml(node.version || '—')}</span>
+            <span>Node: ${telemetryBadge(node.status)}</span>
+            <span class="muted">Reported ${fmtDate(node.reported_at)} (${escapeHtml(node.age_seconds ?? '—')}s ago)</span>
+          </div>
+          <div class="table-wrap"><table class="k-table">
+            <thead><tr><th>Sensor</th><th>Listener</th><th>Reason / last error</th><th class="right">Connections</th><th class="right">Ingested</th><th class="right">Dropped</th><th class="right">Peak ingest</th><th>Last event</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table></div>
+        </div>`;
+    }).join('');
   } catch (error) {
-    if (!box) { showError(error.message); return; }
-    box.textContent = '';
-    const span = document.createElement('span');
-    span.textContent = error.message;
-    const retry = document.createElement('button');
-    retry.type = 'button';
-    retry.className = 'btn-secondary btn-sm';
-    retry.textContent = 'Retry';
-    retry.addEventListener('click', () => runPanel(name));
-    box.append(span, retry);
-    box.classList.remove('hidden');
+    if (error.message === 'unauthorized') return;
+    if (status) status.textContent = 'error';
+    body.innerHTML = `<div class="notice error" role="alert">Sensor telemetry could not be loaded: ${escapeHtml(error.message)} <button type="button" class="btn-secondary btn-sm" id="sensor-telemetry-retry">Retry</button></div>`;
+    const retry = document.getElementById('sensor-telemetry-retry');
+    if (retry) retry.addEventListener('click', loadSensorTelemetry);
+  }
+}
+
+function setPanelError(name, message) {
+  const box = document.getElementById(`ops-panel-${name}-error`);
+  if (!box) return;
+  box.textContent = '';
+  if (!message) {
+    box.classList.add('hidden');
+    return;
+  }
+  const text = document.createElement('span');
+  text.textContent = message;
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'btn-secondary btn-sm';
+  retry.dataset.retryPanel = name;
+  retry.textContent = 'Retry';
+  box.append(text, ' ', retry);
+  box.classList.remove('hidden');
+}
+
+async function runPanel(name) {
+  const target = PANEL_TARGETS[name];
+  if (!target) return;
+  setPanelError(name, '');
+  try {
+    await target.loader();
+  } catch (error) {
+    if (error.message === 'unauthorized') return;
+    setPanelError(name, `${name} could not be loaded: ${error.message}`);
+    const tbody = document.getElementById(target.tbody);
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="${target.cols}" class="empty-row">Could not load ${escapeHtml(name)}. Use Retry above.</td></tr>`;
+    }
   }
 }
 
 async function loadAll() {
-  // Panel errors are isolated per panel; concurrent loaders never throw.
-  await Promise.all(Object.keys(PANEL_LOADERS).map(runPanel));
+  showError('');
+  await Promise.all([
+    ...Object.keys(PANEL_TARGETS).map((name) => runPanel(name)),
+    loadSensorTelemetry(),
+  ]);
 }
 
 document.getElementById('ops-tabs').addEventListener('click', (event) => {
   const button = event.target.closest('[data-tab]');
-  if (button) {
-    selectTab(button.dataset.tab);
-    runPanel(button.dataset.tab);
+  if (button) selectTab(button.dataset.tab);
+});
+document.getElementById('ops-tabs').addEventListener('keydown', (event) => {
+  const button = event.target.closest('[data-tab]');
+  if (!button) return;
+  const buttons = Array.from(document.querySelectorAll('#ops-tabs [data-tab]'));
+  const index = buttons.indexOf(button);
+  let next = null;
+  if (event.key === 'ArrowRight') next = buttons[(index + 1) % buttons.length];
+  else if (event.key === 'ArrowLeft') next = buttons[(index - 1 + buttons.length) % buttons.length];
+  else if (event.key === 'Home') next = buttons[0];
+  else if (event.key === 'End') next = buttons[buttons.length - 1];
+  if (next) {
+    event.preventDefault();
+    selectTab(next.dataset.tab, { focus: true });
   }
 });
-
-document.getElementById('ops-tabs').addEventListener('keydown', (event) => {
-  const buttons = Array.from(document.querySelectorAll('.ops-tab'));
-  const current = buttons.indexOf(document.activeElement);
-  if (current === -1) return;
-  let next = null;
-  if (event.key === 'ArrowRight') next = (current + 1) % buttons.length;
-  else if (event.key === 'ArrowLeft') next = (current - 1 + buttons.length) % buttons.length;
-  else if (event.key === 'Home') next = 0;
-  else if (event.key === 'End') next = buttons.length - 1;
-  if (next == null) return;
-  event.preventDefault();
-  buttons[next].focus();
-  selectTab(buttons[next].dataset.tab);
-  runPanel(buttons[next].dataset.tab);
+document.addEventListener('click', (event) => {
+  const retry = event.target.closest('[data-retry-panel]');
+  if (retry) runPanel(retry.dataset.retryPanel);
 });
 document.getElementById('ops-refresh').addEventListener('click', loadAll);
 document.getElementById('sample-filter').addEventListener('click', loadSamples);

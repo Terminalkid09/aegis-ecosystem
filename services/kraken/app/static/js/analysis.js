@@ -53,7 +53,8 @@ function fmtBytes(value) {
   const n = Number(value || 0);
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 function fmtDate(value) {
@@ -97,6 +98,19 @@ function applyCapabilities(data) {
   engineDefaults = Array.isArray(data.default) && data.default.length ? data.default : ['kraken'];
   const label = document.getElementById('engine-detonation-label');
   if (label) label.textContent = engineLabel('detonation');
+
+  const managedVmEl = document.getElementById('analysis-managed-vm');
+  if (managedVmEl) {
+    const managed = data.managed_vm_profiles;
+    const profile = managed && managed.profiles ? managed.profiles.dynamic_analysis : null;
+    if (managed && managed.runtime_implemented === false && profile && profile.status !== 'available') {
+      managedVmEl.textContent = `Managed VM profiles are unavailable on this host: ${profile.reason || 'VM runtime not implemented'}. Static analysis remains available; the native lab is an in-process simulation, not a VM sandbox.`;
+    } else if (managed && profile && profile.status === 'available') {
+      managedVmEl.textContent = '';
+    } else {
+      managedVmEl.textContent = 'Managed VM profile status is unknown; no VM or native-lab fallback is used.';
+    }
+  }
 
   const limit = document.getElementById('analysis-limit');
   if (limit && data.limits && data.limits.max_file_bytes) {
@@ -179,7 +193,7 @@ function verdictBadge(verdict) {
   // verdict field at all, so "not assessed" is the honest label.
   const value = raw === 'unknown' ? 'not assessed' : raw;
   const tone = value === 'malicious' ? 'badge-critical'
-    : value === 'suspicious' ? 'badge-medium'
+    : (value === 'suspicious' || value === 'indicators_observed') ? 'badge-medium'
       : (value === 'clean' || value === 'benign') ? 'badge-ok'
         : 'badge-muted';
   return `<span class="badge ${tone}">${escapeHtml(value)}</span>`;
@@ -213,6 +227,15 @@ function verdictExplanation(report) {
   return `<div class="notice warn" style="margin-top:.6rem;"><strong>Not assessed.</strong> ${escapeHtml(reason)}${escapeHtml(evidence)} ${escapeHtml(nextStep)}</div>`;
 }
 
+function triageStatusBadge(status) {
+  const value = String(status || 'unknown').toLowerCase();
+  const tone = value === 'complete' ? 'badge-ok'
+    : value === 'partial' ? 'badge-medium'
+      : value === 'error' ? 'badge-critical'
+        : 'badge-muted';
+  return `<span class="badge ${tone}">${escapeHtml(value)}</span>`;
+}
+
 function severityBadge(severity) {
   const value = String(severity || 'info').toLowerCase();
   const tone = ['critical', 'high', 'medium', 'low', 'info'].includes(value)
@@ -226,6 +249,10 @@ function reportVerdict(report) {
   if (aegis.status === 'completed' && aegis.verdict) return aegis.verdict;
   const det = report.detonation || {};
   if (det.status === 'completed' && det.verdict) return det.verdict;
+  // K4: the static technical judgment is explicit, never labelled "clean".
+  if (report.verdict) return report.verdict;
+  const triage = report.static_triage || {};
+  if (triage.verdict) return triage.verdict;
   return 'unknown';
 }
 
@@ -443,6 +470,41 @@ function renderDetonationSection(report, requested) {
     `<p class="muted" style="margin:0;">Sandbox result status: ${escapeHtml(status)}.</p>`);
 }
 
+function renderStaticTriage(report) {
+  const triage = report.static_triage;
+  if (!triage || typeof triage !== 'object') return '';
+  const findings = Array.isArray(triage.findings) ? triage.findings : [];
+  const findingsHtml = findings.length
+    ? `<div class="table-wrap"><table class="k-table"><thead><tr><th>Rule</th><th>Severity</th><th class="right">Line</th><th>Evidence</th></tr></thead><tbody>${findings.slice(0, 100).map((f) => `
+        <tr><td class="mono">${escapeHtml(f.rule || '—')}</td><td>${severityBadge(f.severity)}</td><td class="right mono">${escapeHtml(f.line ?? '—')}</td><td class="mono" style="font-size:.68rem;">${escapeHtml(f.evidence || '')}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="muted" style="margin:0;">No indicator in the declared static checks.</p>';
+  const checks = Array.isArray((triage.coverage || {}).checks) ? triage.coverage.checks : [];
+  const checksHtml = checks.length
+    ? `<div class="mini-list">${checks.map((c) => `<div class="mini-row"><span class="mono">${escapeHtml(c.name || '')}</span><span class="muted">${escapeHtml(c.status || '')}</span><span class="muted">${escapeHtml(c.detail || '')}</span></div>`).join('')}</div>`
+    : '<p class="muted" style="margin:0;">No coverage detail stored for this job.</p>';
+  const structure = triage.structure || {};
+  const functions = Array.isArray(structure.functions) ? structure.functions.map((f) => f.name || f) : [];
+  const classes = Array.isArray(structure.classes) ? structure.classes.map((c) => c.name || c) : [];
+  const includes = Array.isArray(structure.includes) ? structure.includes : [];
+  const net = triage.network_literals || {};
+  const netValues = [...(net.urls || []), ...(net.domains || []), ...(net.ips || [])];
+  const unknowns = Array.isArray(triage.unknowns) ? triage.unknowns : [];
+  return `
+    <div class="kv-row">
+      <span>File type: <strong>${escapeHtml(triage.file_type || report.file_type || '—')}</strong></span>
+      <span>Analysis status: ${triageStatusBadge(triage.status)}</span>
+      <span>Judgment: ${verdictBadge(triage.verdict)}</span>
+      <span>Confidence: <strong>${escapeHtml(triage.confidence || '—')}</strong>${triage.confidence_reason ? ` <span class="muted">(${escapeHtml(triage.confidence_reason)})</span>` : ''}</span>
+    </div>
+    ${triage.verdict_reason ? `<p style="margin:0;">${escapeHtml(triage.verdict_reason)}</p>` : ''}
+    ${triage.next_step ? `<p class="muted" style="margin:0;">Next step: ${escapeHtml(triage.next_step)}</p>` : ''}
+    <div><div class="section-label" style="margin-bottom:.3rem;">Static findings (${findings.length})</div>${findingsHtml}</div>
+    ${(includes.length || functions.length || classes.length) ? `<div><div class="section-label" style="margin-bottom:.3rem;">Source structure</div><div class="kv-row"><span>Includes: ${escapeHtml(includes.join(', ') || '—')}</span><span>Functions: ${escapeHtml(functions.join(', ') || '—')}</span><span>Classes: ${escapeHtml(classes.join(', ') || '—')}</span><span>Lines: ${escapeHtml(structure.line_count ?? '—')}</span></div></div>` : ''}
+    ${netValues.length ? `<div><div class="section-label" style="margin-bottom:.3rem;">Network literals (${netValues.length})</div>${renderChips(netValues, 40)}</div>` : ''}
+    <div><div class="section-label" style="margin-bottom:.3rem;">Coverage and checks</div>${checksHtml}</div>
+    ${unknowns.length ? `<div><div class="section-label" style="margin-bottom:.3rem;">Unknowns</div><ul style="margin:0;padding-left:1.1rem;color:var(--k-muted-foreground);">${unknowns.map((u) => `<li>${escapeHtml(u)}</li>`).join('')}</ul></div>` : ''}`;
+}
+
 function renderReport(row) {
   const report = row.report || {};
   const title = document.getElementById('analysis-report-title');
@@ -458,8 +520,11 @@ function renderReport(row) {
   const zipEntries = Array.isArray(report.zip_entries) ? report.zip_entries : [];
   const limitations = Array.isArray(report.limitations) ? report.limitations : [];
 
+  const staticStatus = report.analysis_status || (report.static_triage || {}).status || 'complete';
   const summaryStats = [
     ['Verdict', verdictBadge(verdict)],
+    ['Analysis status', triageStatusBadge(staticStatus)],
+    ['File type', escapeHtml(report.file_type || (report.static_triage || {}).file_type || '—')],
     ['Score', score == null ? '—' : `${escapeHtml(score)} / 100`],
     ['Confidence', escapeHtml(report.confidence || '—')],
     ['Engines', escapeHtml(requested.map((id) => engineLabel(id)).join(' + '))],
@@ -488,6 +553,7 @@ function renderReport(row) {
 
   const sigma = typeof report.candidate_sigma === 'string' ? report.candidate_sigma : '';
   const krakenContent = `
+    ${renderStaticTriage(report)}
     <div><div class="section-label" style="margin-bottom:.3rem;">Archive manifest (${zipEntries.length})</div>${zipHtml}</div>
     ${sigma ? `<details><summary>Candidate Sigma rule (requires analyst review)</summary><pre>${escapeHtml(sigma)}</pre></details>` : ''}
     ${limitations.length ? `<div><div class="section-label" style="margin-bottom:.3rem;">Limitations</div><ul style="margin:0;padding-left:1.1rem;color:var(--k-muted-foreground);">${limitations.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul></div>` : ''}`;
@@ -495,7 +561,7 @@ function renderReport(row) {
   const sections = [
     summaryHtml + verdictExplanation(report),
     iocSection,
-    reportSection(engineLabel('kraken'), '<span class="badge badge-ok">Completed</span>', krakenContent),
+    reportSection(engineLabel('kraken'), triageStatusBadge(staticStatus), krakenContent),
     renderAegisSection(report, requested),
     renderDetonationSection(report, requested),
     `<details><summary>Raw JSON report</summary><pre>${escapeHtml(JSON.stringify(report, null, 2))}</pre></details>`,
@@ -518,7 +584,7 @@ function renderJobs(rows) {
   const count = document.getElementById('analysis-count');
   if (count) count.textContent = String(rows.length);
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="5" class="empty-row">No analysis jobs yet. Upload a sample to start one.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-row">No analysis jobs yet. Upload a sample to start one.</td></tr>';
     return;
   }
   tbody.innerHTML = rows.map((row) => {
@@ -562,6 +628,7 @@ function renderJobs(rows) {
         <td><span class="badge ${statusTone}">${escapeHtml(status)}</span></td>
         <td><div class="chip-list">${enginesHtml}</div></td>
         <td>${resultHtml}<div class="text-xs muted" style="margin-top:.15rem;">${escapeHtml(fmtDate(row.created_at))}</div></td>
+        <td class="text-xs muted">${row.expires_at ? escapeHtml(fmtDate(row.expires_at)) : (status === 'deleted' ? '—' : '—')}</td>
         <td class="right whitespace-nowrap">${actions}</td>
       </tr>`;
   }).join('');
@@ -572,7 +639,7 @@ async function loadJobs(showLoading = false) {
   jobsLoading = true;
   const tbody = document.getElementById('analysis-body');
   if (showLoading && tbody && !analysisReports.size) {
-    tbody.innerHTML = '<tr><td colspan="5" class="empty-row">Loading analysis jobs…</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-row">Loading analysis jobs…</td></tr>';
   }
   try {
     showJobsError('');
@@ -648,13 +715,41 @@ document.getElementById('analysis-body').addEventListener('click', async (event)
   if (!confirm('Delete this sample and its stored object? The absence is verified after deletion.')) return;
   deleteBtn.disabled = true;
   try {
-    await analysisApi(`/analysis-jobs/${encodeURIComponent(deleteBtn.dataset.job)}`, { method: 'DELETE' });
+    const jobId = deleteBtn.dataset.job;
+    const result = await analysisApi(`/analysis-jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' });
     await loadJobs();
+    if (result && result.verified === true) {
+      showJobsError('');
+      showUploadMessage(`Deleted ${jobId} — sample removal verified`, 'ok');
+    } else {
+      showJobsError(`Deletion of ${jobId} was not verified; retention will retry it.`);
+    }
   } catch (error) {
     showJobsError(`Delete failed: ${error.message}`);
     deleteBtn.disabled = false;
   }
 });
 
+async function loadRetentionBanner() {
+  const el = document.getElementById('analysis-retention');
+  if (!el) return;
+  try {
+    const s = await analysisApi('/storage');
+    const p = s.policy || {};
+    const fa = s.file_analysis || {};
+    const cycle = s.last_cycle || {};
+    const errs = (cycle.errors || []).length
+      + ((cycle.analysis || {}).errors || []).length
+      + ((cycle.reports || {}).errors || []).length
+      + ((cycle.partial_uploads || {}).errors || []).length;
+    el.className = errs ? 'notice error' : 'notice';
+    el.textContent = `Retention: samples and jobs after ${p.file_analysis_retention_days} days; storage ${fmtBytes(fa.used_bytes)} / ${fmtBytes(fa.quota_bytes)}${fa.error ? ' (usage unavailable)' : ''}${errs ? `; ${errs} retention error(s)` : ''}.`;
+    el.classList.remove('hidden');
+  } catch {
+    el.classList.add('hidden');
+  }
+}
+
+loadRetentionBanner();
 loadCapabilities();
 loadJobs(true);

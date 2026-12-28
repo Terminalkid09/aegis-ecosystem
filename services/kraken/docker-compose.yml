@@ -110,7 +110,9 @@ services:
       - FILE_ANALYSIS_MAX_BYTES=${FILE_ANALYSIS_MAX_BYTES:-67108864}
       - FILE_ANALYSIS_TIMEOUT_S=${FILE_ANALYSIS_TIMEOUT_S:-30}
       - FILE_ANALYSIS_STORAGE_DIR=/app/data/samples
+      - DESIGN_TOKENS_PATH=/app/design-tokens.json
       - FILE_ANALYSIS_POLL_INTERVAL_S=${FILE_ANALYSIS_POLL_INTERVAL_S:-1}
+      - FILE_ANALYSIS_MAX_CONCURRENT=${FILE_ANALYSIS_MAX_CONCURRENT:-2}
       - OBJECT_STORE_BACKEND=${OBJECT_STORE_BACKEND:-local}
       - OBJECT_STORE_S3_BUCKET=${OBJECT_STORE_S3_BUCKET:-}
       - OBJECT_STORE_S3_PREFIX=${OBJECT_STORE_S3_PREFIX:-kraken-samples}
@@ -125,6 +127,10 @@ services:
       - DETONATION_TIMEOUT_S=${DETONATION_TIMEOUT_S:-120}
       - MALWARE_RETENTION_DAYS=${MALWARE_RETENTION_DAYS:-30}
       - MALWARE_MAX_TOTAL_BYTES=${MALWARE_MAX_TOTAL_BYTES:-5368709120}
+      - FILE_ANALYSIS_RETENTION_DAYS=${FILE_ANALYSIS_RETENTION_DAYS:-90}
+      - FILE_ANALYSIS_MAX_TOTAL_BYTES=${FILE_ANALYSIS_MAX_TOTAL_BYTES:-5368709120}
+      - FILE_ANALYSIS_UPLOAD_STALE_HOURS=${FILE_ANALYSIS_UPLOAD_STALE_HOURS:-24}
+      - REPORT_RETENTION_DAYS=${REPORT_RETENTION_DAYS:-90}
       - DEBUG=false
       - GEOIP_DB_PATH=/app/data/GeoLite2-City.mmdb
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
@@ -145,6 +151,7 @@ services:
       - ./data:/app/data
       - ./data/malware:/app/data/malware
       - ./data/logs:/app/data/logs
+      - ../../frontend/src/lib/design-tokens.json:/app/design-tokens.json:ro
     depends_on:
       kraken_db:
         condition: service_healthy
@@ -322,6 +329,14 @@ services:
       - POSTGRES_DB=krakendb
       - DB_NAME=krakendb
       - REDIS_HOST=kraken_redis
+      - OBJECT_STORE_BACKEND=${OBJECT_STORE_BACKEND:-local}
+      - OBJECT_STORE_S3_BUCKET=${OBJECT_STORE_S3_BUCKET:-}
+      - OBJECT_STORE_S3_PREFIX=${OBJECT_STORE_S3_PREFIX:-kraken-samples}
+      - OBJECT_STORE_S3_ENDPOINT=${OBJECT_STORE_S3_ENDPOINT:-}
+      - OBJECT_STORE_S3_ACCESS_KEY=${OBJECT_STORE_S3_ACCESS_KEY:-}
+      - OBJECT_STORE_S3_SECRET_KEY=${OBJECT_STORE_S3_SECRET_KEY:-}
+      - OBJECT_STORE_S3_REGION=${OBJECT_STORE_S3_REGION:-}
+      - OBJECT_STORE_S3_USE_SSL=${OBJECT_STORE_S3_USE_SSL:-true}
     volumes:
       - ./data:/app/data:ro
       - ./secrets/backup_passphrase:/run/secrets/backup_passphrase:ro

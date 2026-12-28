@@ -12,19 +12,22 @@ import asyncio
 import hashlib
 import os
 import re
+import threading
 import uuid
+import weakref
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from fastapi import UploadFile
 from loguru import logger
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
 from app.models.models import AnalysisJob
-from app.services import object_store
+from app.services import object_store, static_triage
 from app.services.detonation import DetonationError, detonate_sample
 from app.services.aegis_ingest import enqueue_detonation_event
 from app.services.aegis_scan import AegisScanError, scan_with_aegis
@@ -163,26 +166,120 @@ def _candidate_sigma(sha: str, filename: str, indicators: Dict[str, list[str]]) 
     return "\n".join(lines) + "\n"
 
 
+def _error_analysis_report(
+    filename: str,
+    sha256: str,
+    size: int,
+    message: str,
+    *,
+    requested: Optional[list[str]] = None,
+) -> Dict[str, Any]:
+    """Structured report for an analysis failure; never a no-indicator result."""
+    text = str(message or "analysis failed")[:500]
+    triage = static_triage.make_error_report(
+        text, filename=filename, file_type="binary", sha256=sha256 or "", size=int(size or 0)
+    )
+    triage["tool"] = {"name": static_triage.TOOL_NAME, "version": settings.APP_VERSION}
+    report: Dict[str, Any] = {
+        "filename": (filename or "")[:255],
+        "sha256": sha256 or "",
+        "size": int(size or 0),
+        "file_type": triage.get("file_type", "binary"),
+        "analysis_status": "error",
+        "verdict": "inconclusive",
+        "verdict_reason": triage["verdict_reason"],
+        "confidence": "low",
+        "confidence_reason": triage["confidence_reason"],
+        "static_triage": triage,
+        "coverage": triage["coverage"],
+        "zip_entries": [],
+        "iocs": {"ips": [], "domains": [], "urls": [], "sha256": [], "emails": []},
+        "process_tree": [],
+        "dns_history": [],
+        "candidate_sigma": "",
+        "provenance": "static-only; static triage error; no execution, network or sandbox detonation",
+        "limitations": [f"static triage error: {text}", _STATIC_LIMITATION],
+        "analyzed_at": datetime.now(timezone.utc).isoformat(),
+        "error": text,
+        "engine": triage["engine"],
+        "detonation": {"status": "not_run"},
+    }
+    if requested is not None:
+        report["requested_engines"] = requested
+    return report
+
+
 def analyze_sample(path: str, filename: str) -> Dict[str, Any]:
     """Pure, bounded static analysis. Never executes the sample."""
     st = os.stat(path)
+    max_prefix = settings.FILE_ANALYSIS_MAX_BYTES + 1
+    digest = hashlib.sha256()
+    chunks: list[bytes] = []
+    kept = 0
+    # Hash the complete stored sample while retaining only the bounded prefix
+    # needed by the bounded static triage.  Hashing only the prefix would give
+    # a wrong SHA-256 for samples larger than FILE_ANALYSIS_MAX_BYTES.
     with open(path, "rb") as handle:
-        raw = handle.read(settings.FILE_ANALYSIS_MAX_BYTES + 1)
-    indicators = _indicators(raw)
-    sha = hashlib.sha256(raw).hexdigest()
+        while True:
+            chunk = handle.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+            if kept < max_prefix:
+                part = chunk[: max_prefix - kept]
+                chunks.append(part)
+                kept += len(part)
+    raw = b"".join(chunks)
+    sha = digest.hexdigest()
+    try:
+        indicators = _indicators(raw)
+        triage = static_triage.triage_sample(
+            raw, filename, indicators, sha256=sha, size=st.st_size
+        )
+    except Exception as exc:
+        logger.exception("Static triage failed for %s", filename)
+        return _error_analysis_report(
+            filename, sha, st.st_size, f"{type(exc).__name__}: {exc}"
+        )
+    triage["tool"] = {"name": static_triage.TOOL_NAME, "version": settings.APP_VERSION}
+    triage["engine"] = triage.get("engine") or {
+        "name": static_triage.TOOL_NAME,
+        "version": static_triage.ENGINE_VERSION,
+    }
+    if str(triage.get("file_type", "")).startswith("source_"):
+        # C/C++ identifiers such as ``calc.add`` are not domains: for source
+        # files keep only domains extracted from string literals by the triage.
+        allowed_domains = set((triage.get("network_literals") or {}).get("domains") or [])
+        indicators["domains"] = sorted(
+            domain for domain in indicators.get("domains", []) if domain in allowed_domains
+        )
+    limitations = [_STATIC_LIMITATION]
+    if triage["status"] != "complete":
+        limitations.insert(0, f"static triage {triage['status']}: {triage['verdict_reason']}")
+    limitations.extend(triage.get("unknowns") or [])
     return {
         "filename": filename[:255],
         "sha256": sha,
         "size": st.st_size,
+        "file_type": triage["file_type"],
+        # K4: analysis state and technical judgment stay separate fields.
+        "analysis_status": triage["status"],
+        "verdict": triage["verdict"],
+        "verdict_reason": triage["verdict_reason"],
+        "confidence": triage["confidence"],
+        "confidence_reason": triage["confidence_reason"],
+        "static_triage": triage,
+        "engine": triage.get("engine"),
+        "coverage": triage["coverage"],
         "zip_entries": _zip_manifest(path),
         "iocs": indicators,
         "process_tree": [],
         "dns_history": [],
         "candidate_sigma": _candidate_sigma(sha, filename, indicators),
-        "confidence": "low",
         "provenance": "static-only; no execution, network or sandbox detonation",
-        "limitations": [_STATIC_LIMITATION],
+        "limitations": limitations,
         "analyzed_at": datetime.now(timezone.utc).isoformat(),
+        "error": triage.get("error"),
     }
 
 
@@ -224,7 +321,53 @@ async def _get_lock_client():
         return None
 
 
+_ANALYSIS_SEMAPHORES: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[int, asyncio.Semaphore]]" = weakref.WeakKeyDictionary()
+
+
+def _analysis_semaphore() -> asyncio.Semaphore:
+    """One bounded execution semaphore per event loop (per process)."""
+    loop = asyncio.get_running_loop()
+    limit = max(1, int(settings.FILE_ANALYSIS_MAX_CONCURRENT))
+    cached = _ANALYSIS_SEMAPHORES.get(loop)
+    if cached is None or cached[0] != limit:
+        cached = (limit, asyncio.Semaphore(limit))
+        _ANALYSIS_SEMAPHORES[loop] = cached
+    return cached[1]
+
+
+_ANALYSIS_EXECUTORS: dict[int, ThreadPoolExecutor] = {}
+_ANALYSIS_EXECUTORS_LOCK = threading.Lock()
+
+
+def _analysis_executor() -> ThreadPoolExecutor:
+    """Worker pool bounded by the same limit as the async semaphore.
+
+    A timed-out ``wait_for`` cannot stop a running analysis thread. Bounding
+    the pool itself keeps abandoned threads from exceeding the configured
+    concurrency (and memory) when jobs time out.
+    """
+    limit = max(1, int(settings.FILE_ANALYSIS_MAX_CONCURRENT))
+    with _ANALYSIS_EXECUTORS_LOCK:
+        executor = _ANALYSIS_EXECUTORS.get(limit)
+        if executor is None:
+            executor = ThreadPoolExecutor(
+                max_workers=limit, thread_name_prefix="kraken-analysis"
+            )
+            _ANALYSIS_EXECUTORS[limit] = executor
+        return executor
+
+
 async def run_analysis_job(
+    job_id: str,
+    session_factory=AsyncSessionLocal,
+    lock_client=None,
+) -> bool:
+    """Run one job under the concurrency bound and a Redis lease."""
+    async with _analysis_semaphore():
+        return await _run_analysis_job_locked(job_id, session_factory, lock_client)
+
+
+async def _run_analysis_job_locked(
     job_id: str,
     session_factory=AsyncSessionLocal,
     lock_client=None,
@@ -256,9 +399,15 @@ async def run_analysis_job(
             if job is None or job.status == "deleted" or job.status == "completed":
                 return True
             if not settings.FILE_ANALYSIS_ENABLED:
-                job.status = "failed"
-                job.error = "file analysis is disabled by FILE_ANALYSIS_ENABLED"
-                job.finished_at = datetime.now(timezone.utc)
+                await db.execute(
+                    update(AnalysisJob)
+                    .where(AnalysisJob.job_id == job_id, AnalysisJob.status != "deleted")
+                    .values(
+                        status="failed",
+                        error="file analysis is disabled by FILE_ANALYSIS_ENABLED",
+                        finished_at=datetime.now(timezone.utc),
+                    )
+                )
                 await db.commit()
                 return True
             meta = job.report if isinstance(job.report, dict) else {}
@@ -267,23 +416,51 @@ async def run_analysis_job(
                 requested = normalize_engines(None if legacy_engines else meta.get("requested_engines"))
             except ValueError:
                 requested = default_engines()
-            job.status = "running"
+            claimed = await db.execute(
+                update(AnalysisJob)
+                .where(
+                    AnalysisJob.job_id == job_id,
+                    AnalysisJob.status.notin_(("deleted", "completed")),
+                )
+                .values(status="running")
+            )
             await db.commit()
-            if not job.storage_path:
-                job.status = "failed"
-                job.error = "stored sample is missing"
-                job.finished_at = datetime.now(timezone.utc)
-                await db.commit()
+            if not claimed.rowcount:
                 return True
             try:
+                await db.refresh(job)
+                await db.commit()  # end the read transaction before analysis
+            except Exception:
+                await db.rollback()
+                return True
+            if not job.storage_path:
+                await db.execute(
+                    update(AnalysisJob)
+                    .where(AnalysisJob.job_id == job_id, AnalysisJob.status != "deleted")
+                    .values(
+                        status="failed",
+                        error="stored sample is missing",
+                        finished_at=datetime.now(timezone.utc),
+                    )
+                )
+                await db.commit()
+                return True
+            final_status = "failed"
+            final_error: Optional[str] = "analysis failed"
+            final_report = job.report
+            try:
+                loop = asyncio.get_running_loop()
                 async with object_store.materialize(job.storage_path) as local_path:
                     report = await asyncio.wait_for(
-                        asyncio.to_thread(analyze_sample, local_path, job.filename),
+                        loop.run_in_executor(
+                            _analysis_executor(), analyze_sample, local_path, job.filename
+                        ),
                         timeout=settings.FILE_ANALYSIS_TIMEOUT_S,
                     )
                     report["requested_engines"] = requested
+                    static_error = report.get("analysis_status") == "error"
                     aegis_ok = False
-                    if ENGINE_AEGIS in requested:
+                    if ENGINE_AEGIS in requested and not static_error:
                         try:
                             aegis_report = await scan_with_aegis(
                                 local_path, job.filename, report["sha256"]
@@ -303,7 +480,7 @@ async def run_analysis_job(
                                 "status": "failed",
                                 "reason": f"Aegis deep static failed: {type(exc).__name__}",
                             }
-                    if ENGINE_DETONATION in requested:
+                    if ENGINE_DETONATION in requested and not static_error:
                         if settings.DETONATION_ENABLED:
                             try:
                                 detonation = await detonate_sample(
@@ -322,25 +499,55 @@ async def run_analysis_job(
                                 report["limitations"] = [f"static-only: detonation failed: {exc}"]
                         else:
                             report["detonation"] = {"status": "disabled"}
+                    elif static_error:
+                        report["detonation"] = {"status": "not_run"}
                     elif legacy_engines and not settings.DETONATION_ENABLED:
                         report["detonation"] = {"status": "disabled"}
                     else:
                         report["detonation"] = {"status": "not_requested"}
                     if aegis_ok and (report.get("detonation") or {}).get("status") != "completed":
                         report["provenance"] = "static+aegis-static"
-                job.report = report
-                job.status = "completed"
-                job.error = None
-                job.finished_at = datetime.now(timezone.utc)
-                enqueue_detonation_event(db, job, report)
+                if report.get("analysis_status") == "error":
+                    final_status = "failed"
+                    final_error = str(
+                        report.get("error")
+                        or (report.get("static_triage") or {}).get("error")
+                        or "static triage error"
+                    )[:500]
+                else:
+                    final_status = "completed"
+                    final_error = None
+                final_report = report
             except asyncio.TimeoutError:
-                job.status = "failed"
-                job.error = "analysis timeout"
+                final_status = "failed"
+                final_error = "analysis timeout"
+                final_report = _error_analysis_report(
+                    job.filename, job.sha256, job.size, final_error, requested=requested
+                )
             except Exception as exc:
                 logger.exception("File analysis failed for %s", job_id)
-                job.status = "failed"
-                job.error = str(exc)[:500]
-            job.finished_at = datetime.now(timezone.utc)
+                final_status = "failed"
+                final_error = str(exc)[:500]
+                final_report = _error_analysis_report(
+                    job.filename, job.sha256, job.size, final_error, requested=requested
+                )
+            finished_at = datetime.now(timezone.utc)
+            updated = await db.execute(
+                update(AnalysisJob)
+                .where(AnalysisJob.job_id == job_id, AnalysisJob.status != "deleted")
+                .values(
+                    status=final_status,
+                    error=final_error,
+                    report=final_report,
+                    finished_at=finished_at,
+                )
+            )
+            if updated.rowcount and final_status == "completed" and final_report is not None:
+                job.status = "completed"
+                job.error = None
+                job.report = final_report
+                job.finished_at = finished_at
+                enqueue_detonation_event(db, job, final_report)
             await db.commit()
         return True
     finally:

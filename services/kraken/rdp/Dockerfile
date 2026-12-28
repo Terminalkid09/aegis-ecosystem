@@ -3,7 +3,8 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    dbus-x11 netcat-openbsd python3 rsyslog sudo xfce4 xfce4-terminal xrdp \
+    dbus dbus-x11 netcat-openbsd python3 rsyslog sudo xfce4 xfce4-terminal \
+    xorgxrdp xrdp \
     && rm -rf /var/lib/apt/lists/*
 
 # Deliberate weak decoy accounts. They exist only inside this disposable

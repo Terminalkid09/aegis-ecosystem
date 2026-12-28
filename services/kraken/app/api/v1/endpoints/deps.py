@@ -5,6 +5,7 @@ from sqlalchemy import select
 from app.db.session import get_db
 from app.models.models import User
 from app.core.security import decode_access_payload
+from app.core.rbac import ROLE_ADMIN, has_permission, role_of
 from app.db.redis import is_token_blacklisted
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
@@ -40,7 +41,6 @@ async def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token.",
-            headers={"WWW-Authenticate": "Bearer"},
         )
     if await is_token_blacklisted(jti):
         raise HTTPException(
@@ -57,7 +57,20 @@ async def get_current_user(
     return user
 
 
+def require_permission(permission: str):
+    """Dependency factory: 403 when the authenticated user lacks ``permission``."""
+    async def _dependency(user: User = Depends(get_current_user)) -> User:
+        if not has_permission(user, permission):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permissions.",
+            )
+        return user
+
+    return _dependency
+
+
 async def get_current_admin(user: User = Depends(get_current_user)) -> User:
-    if not user.is_admin:
+    if role_of(user) != ROLE_ADMIN:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin privileges required.")
     return user

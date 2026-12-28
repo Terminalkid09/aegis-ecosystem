@@ -13,18 +13,21 @@ import hmac
 import json
 import secrets
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from app.core.config import settings
+from app.core.limiter import limiter
 from app.db.session import get_db
 from app.models.models import (
-    AnalysisJob, AttackEvent, Campaign, LabRun, MalwareSample, SensorNode, Topology,
+    AnalysisJob, AttackEvent, AuditLog, Campaign, LabRun, MalwareSample, SensorNode,
+    SensorTelemetry, Topology,
 )
 from app.services.file_analysis import (
     ENGINE_AEGIS,
@@ -35,7 +38,9 @@ from app.services.file_analysis import (
     run_analysis_job,
     store_upload,
 )
-from app.api.v1.endpoints.deps import get_current_admin, get_current_user
+from app.api.v1.endpoints.deps import require_permission
+from app.core.rbac import role_of
+from app.services.audit import record_audit
 from app.api.pagination import set_pagination_headers
 
 router = APIRouter(prefix="/ops", tags=["Operations"])
@@ -131,7 +136,7 @@ async def _authenticate_node(node: SensorNode, raw_key: str) -> None:
 
 
 @router.get("/summary")
-async def summary(db: AsyncSession = Depends(get_db), _user=Depends(get_current_user)):
+async def summary(db: AsyncSession = Depends(get_db), _user=Depends(require_permission("ops:read"))):
     async def count(model):
         return int((await db.execute(select(func.count()).select_from(model))).scalar() or 0)
 
@@ -149,32 +154,83 @@ async def summary(db: AsyncSession = Depends(get_db), _user=Depends(get_current_
 
 
 def _job_out(job: AnalysisJob) -> Dict[str, Any]:
+    created_at = job.created_at
+    expires_at = None
+    if created_at is not None:
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        expires_at = (created_at + timedelta(days=settings.FILE_ANALYSIS_RETENTION_DAYS)).isoformat()
     return {
         "job_id": job.job_id, "sha256": job.sha256, "filename": job.filename,
         "size": job.size, "status": job.status, "report": job.report or {},
         "error": job.error,
-        "created_at": job.created_at.isoformat() if job.created_at else None,
+        "created_at": created_at.isoformat() if created_at else None,
+        "expires_at": expires_at,
         "finished_at": job.finished_at.isoformat() if job.finished_at else None,
     }
 
 
+@router.get("/runtime/vm-preflight")
+async def runtime_vm_preflight(_user=Depends(require_permission("ops:read"))):
+    """Read-only host readiness for VM-backed profiles (K3b)."""
+    from app.services.vm_preflight import run_vm_preflight
+
+    return run_vm_preflight()
+
+
+@router.get("/backup-status")
+async def backup_status(_user=Depends(require_permission("ops:read"))):
+    """Read-only backup freshness, RPO age and failure/checksum validation."""
+    from scripts.backup_status import evaluate_backup_status
+
+    return evaluate_backup_status(
+        settings.BACKUP_STATUS_FILE,
+        rpo_target_seconds=settings.BACKUP_RPO_SECONDS,
+    )
+
+
 @router.get("/analysis-capabilities")
-async def analysis_capabilities(_user=Depends(get_current_user)):
+async def analysis_capabilities(_user=Depends(require_permission("ops:read"))):
     """Scan engines available on this deployment (drives the analysis UI)."""
+    from app.services import static_triage
+    from app.services.vm_preflight import run_vm_preflight
+
     det_configured = settings.detonation_configured()
     aegis_configured = settings.aegis_total_configured()
+    vm = run_vm_preflight()
+    managed_profiles = {
+        "runtime_implemented": vm["runtime_implemented"],
+        "host_ready": vm["available"],
+        "reasons": list(vm.get("reasons") or []),
+        "profiles": vm["profiles"],
+        "provisioning": vm["provisioning"],
+        "egress_policy": vm["egress_policy"],
+        "fallback": "none: static analysis stays available; the native lab is an in-process simulation, not a VM sandbox",
+    }
+    dynamic_profile = vm["profiles"]["dynamic_analysis"]
+    dynamic_reason = None if det_configured else (
+        "Configure CAPEv2 (CAPE_URL) or a detonation worker (DETONATION_URL). "
+        f"Managed VM profiles are not available on this host: {dynamic_profile['reason']}. "
+        "No fallback to the native lab or static mode is used."
+    )
     default = [ENGINE_KRAKEN]
     if det_configured:
         default.append(ENGINE_DETONATION)
     return {
+        "managed_vm_profiles": managed_profiles,
         "engines": [
             {
                 "id": ENGINE_KRAKEN,
                 "label": "Kraken static",
-                "description": "Always-on local static analysis: strings, IOC, ZIP manifest, candidate Sigma.",
+                "description": (
+                    "Always-on local static triage: bounded C/C++ source structure "
+                    "and API checks, strings/IOC extraction, ZIP manifest, candidate "
+                    "Sigma. Samples are never executed or compiled."
+                ),
                 "available": bool(settings.FILE_ANALYSIS_ENABLED),
                 "required": True,
                 "reason": None if settings.FILE_ANALYSIS_ENABLED else "File analysis is disabled",
+                "coverage": static_triage.capability_summary(),
             },
             {
                 "id": ENGINE_AEGIS,
@@ -187,10 +243,13 @@ async def analysis_capabilities(_user=Depends(get_current_user)):
             {
                 "id": ENGINE_DETONATION,
                 "label": settings.detonation_label(),
-                "description": "Runs the sample in the configured isolated sandbox and imports process tree, DNS history, behaviour and ATT&CK techniques.",
+                "description": "Submits the sample to the explicitly configured external sandbox worker or CAPEv2 and imports process tree, DNS history, behaviour and ATT&CK techniques. This is not the managed VM profile and never falls back to the native lab.",
                 "available": det_configured,
                 "required": False,
-                "reason": None if det_configured else "Configure CAPEv2 (CAPE_URL) or a detonation worker (DETONATION_URL)",
+                "reason": dynamic_reason,
+                "managed_vm_profile": "dynamic_analysis",
+                "managed_vm_status": dynamic_profile["status"],
+                "managed_vm_reason": dynamic_profile["reason"],
             },
         ],
         "default": default,
@@ -200,42 +259,103 @@ async def analysis_capabilities(_user=Depends(get_current_user)):
     }
 
 
-@router.post("/analysis-jobs", status_code=202)
+@router.post(
+    "/analysis-jobs",
+    status_code=202,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["file"],
+                        "properties": {
+                            "file": {"type": "string", "format": "binary"},
+                            "engines": {"type": "string"},
+                        },
+                    }
+                }
+            },
+        }
+    },
+)
+@limiter.limit(settings.RATE_LIMIT_DEFAULT)
 async def create_analysis_job(
-    file: UploadFile = File(...), engines: Optional[str] = Form(None),
+    request: Request,
     db: AsyncSession = Depends(get_db),
-    _admin=Depends(get_current_admin),
+    admin=Depends(require_permission("samples:upload")),
 ):
+    # Auth and the rate limiter run before the multipart body is read.
+    # Declaring File/Form fields makes FastAPI parse the body before
+    # dependencies, so unauthenticated or over-limit requests would spool up
+    # to 64 MiB. Parse the form here instead, after both checks have passed.
     if not settings.FILE_ANALYSIS_ENABLED:
         raise HTTPException(status_code=503, detail="File analysis is disabled")
-    requested: Optional[list[str]] = None
-    if engines is not None:
-        try:
-            requested = normalize_engines(engines)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc))
-        if ENGINE_AEGIS in requested and not settings.aegis_total_configured():
-            raise HTTPException(status_code=400, detail="Aegis deep static engine is not configured")
-        if ENGINE_DETONATION in requested and not settings.detonation_configured():
-            raise HTTPException(
-                status_code=400,
-                detail=f"{settings.detonation_label()} is not configured",
-            )
-    job_id = f"analysis-{uuid.uuid4().hex[:12]}"
     try:
-        path, sha, size = await store_upload(file, job_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=413, detail=str(exc))
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"Object storage unavailable: {exc}")
+        form = await request.form(max_files=1, max_fields=4)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid multipart upload")
+    try:
+        file = form.get("file")
+        engines = form.get("engines")
+        if not isinstance(file, StarletteUploadFile):
+            raise HTTPException(status_code=422, detail="file is required")
+        if engines is not None and not isinstance(engines, str):
+            raise HTTPException(status_code=422, detail="engines must be a comma-separated list")
+        requested: Optional[list[str]] = None
+        if engines is not None:
+            try:
+                requested = normalize_engines(engines)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc))
+            if ENGINE_AEGIS in requested and not settings.aegis_total_configured():
+                raise HTTPException(status_code=400, detail="Aegis deep static engine is not configured")
+            if ENGINE_DETONATION in requested and not settings.detonation_configured():
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{settings.detonation_label()} is not configured",
+                )
+        job_id = f"analysis-{uuid.uuid4().hex[:12]}"
+        try:
+            path, sha, size = await store_upload(file, job_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=413, detail=str(exc))
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"Object storage unavailable: {exc}")
+        upload_filename = (file.filename or "upload.bin")[:255]
+    finally:
+        await form.close()
     initial_report = {"requested_engines": requested} if requested is not None else {}
     job = AnalysisJob(
         job_id=job_id, sha256=sha,
-        filename=(file.filename or "upload.bin")[:255], size=size,
+        filename=upload_filename, size=size,
         storage_path=path, status="queued", report=initial_report,
     )
     db.add(job)
-    await db.commit()
+    try:
+        await record_audit(
+            db, actor=admin.username, actor_role=role_of(admin), action="analysis_job.create",
+            target_type="analysis_job", target_id=job_id,
+            detail={
+                "sha256": sha,
+                "filename": upload_filename[:120],
+                "size": size,
+                "engines": requested or [],
+            },
+        )
+        await db.commit()
+    except Exception:
+        # Without the DB row the stored object is unreachable and retention
+        # cannot find it; remove it before propagating the failure.
+        try:
+            await db.rollback()
+        except Exception:
+            pass
+        await delete_stored_sample(path)
+        raise
     await db.refresh(job)
     # Fast path for latency; the durable DB row plus worker lease is what
     # recovers the job if this process exits before the task starts or ends.
@@ -249,7 +369,7 @@ async def list_analysis_jobs(
     offset: int = Query(0, ge=0),
     limit: int = Query(200, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
-    _user=Depends(get_current_user),
+    _user=Depends(require_permission("data:read")),
 ):
     """List analysis jobs; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
     total = int((await db.execute(select(func.count(AnalysisJob.id)))).scalar() or 0)
@@ -263,7 +383,7 @@ async def list_analysis_jobs(
 
 @router.get("/analysis-jobs/{job_id}")
 async def get_analysis_job(job_id: str, db: AsyncSession = Depends(get_db),
-                           _user=Depends(get_current_user)):
+                           _user=Depends(require_permission("data:read"))):
     job = (await db.execute(
         select(AnalysisJob).where(AnalysisJob.job_id == job_id)
     )).scalars().first()
@@ -274,7 +394,7 @@ async def get_analysis_job(job_id: str, db: AsyncSession = Depends(get_db),
 
 @router.delete("/analysis-jobs/{job_id}")
 async def delete_analysis_job(job_id: str, db: AsyncSession = Depends(get_db),
-                              _admin=Depends(get_current_admin)):
+                              admin=Depends(require_permission("samples:delete"))):
     job = (await db.execute(
         select(AnalysisJob).where(AnalysisJob.job_id == job_id)
     )).scalars().first()
@@ -287,6 +407,10 @@ async def delete_analysis_job(job_id: str, db: AsyncSession = Depends(get_db),
     job.status = "deleted"
     job.report = {"deleted": True}
     job.finished_at = _utcnow()
+    await record_audit(
+        db, actor=admin.username, actor_role=role_of(admin), action="analysis_job.delete",
+        target_type="analysis_job", target_id=job.job_id, detail={"sha256": job.sha256},
+    )
     await db.commit()
     return {"status": "deleted", "job_id": job.job_id, "verified": True}
 
@@ -297,7 +421,7 @@ async def list_campaigns(
     offset: int = Query(0, ge=0),
     limit: int = Query(200, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
-    _user=Depends(get_current_user),
+    _user=Depends(require_permission("ops:read")),
 ):
     """List campaigns; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
     total = int((await db.execute(select(func.count(Campaign.id)))).scalar() or 0)
@@ -314,10 +438,15 @@ async def list_campaigns(
 
 @router.post("/campaigns", status_code=201)
 async def create_campaign(payload: CampaignCreate, db: AsyncSession = Depends(get_db),
-                          _admin=Depends(get_current_admin)):
+                          admin=Depends(require_permission("ops:manage"))):
     campaign = Campaign(**payload.model_dump())
     db.add(campaign)
     try:
+        await db.flush()
+        await record_audit(
+            db, actor=admin.username, actor_role=role_of(admin), action="campaign.create",
+            target_type="campaign", target_id=str(campaign.id), detail={"name": payload.name[:128]},
+        )
         await db.commit()
     except Exception:
         await db.rollback()
@@ -332,7 +461,7 @@ async def list_sensors(
     offset: int = Query(0, ge=0),
     limit: int = Query(500, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
-    _user=Depends(get_current_user),
+    _user=Depends(require_permission("ops:read")),
 ):
     """List sensor nodes; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
     total = int((await db.execute(select(func.count(SensorNode.id)))).scalar() or 0)
@@ -346,7 +475,7 @@ async def list_sensors(
 
 @router.post("/sensors", status_code=201)
 async def create_sensor(payload: SensorCreate, db: AsyncSession = Depends(get_db),
-                        _admin=Depends(get_current_admin)):
+                        admin=Depends(require_permission("ops:manage"))):
     raw_key = f"ks_{secrets.token_urlsafe(32)}"
     node = SensorNode(
         node_id=f"node-{uuid.uuid4().hex[:12]}",
@@ -358,10 +487,92 @@ async def create_sensor(payload: SensorCreate, db: AsyncSession = Depends(get_db
         config_version=1,
     )
     db.add(node)
+    await db.flush()
+    # The key is never written to the audit trail: only the node metadata is.
+    await record_audit(
+        db, actor=admin.username, actor_role=role_of(admin), action="sensor.create",
+        target_type="sensor", target_id=node.node_id,
+        detail={"name": payload.name[:128], "site": payload.site},
+    )
     await db.commit()
     await db.refresh(node)
     # Returned exactly once. The database only contains the hash.
     return {**_node_out(node), "sensor_key": raw_key}
+
+
+@router.get("/sensors/telemetry")
+async def sensor_fleet_telemetry(
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(require_permission("ops:read")),
+):
+    """Latest runner telemetry per sensor node (K3).
+
+    Shows listener state and reason, connections, ingest success/drops, peak
+    ingest latency and last error.  A node that stopped reporting is marked
+    ``stale``; a known sensor missing from the profile (or the report) is
+    listed as ``disabled`` so an off sensor is never silent.
+    """
+    now = datetime.now(timezone.utc)
+    stale_after = int(settings.SENSOR_TELEMETRY_STALE_S)
+    rows = (await db.execute(
+        select(SensorTelemetry).order_by(SensorTelemetry.node_id, SensorTelemetry.sensor)
+    )).scalars().all()
+    nodes: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        node = nodes.get(row.node_id)
+        if node is None:
+            reported = row.reported_at
+            if reported is not None and reported.tzinfo is None:
+                reported = reported.replace(tzinfo=timezone.utc)
+            age = max(0.0, (now - reported).total_seconds()) if reported else None
+            node = {
+                "node_id": row.node_id,
+                "profile": row.profile,
+                "version": row.version,
+                "reported_at": reported.isoformat() if reported else None,
+                "age_seconds": round(age, 1) if age is not None else None,
+                "status": "online" if (age is not None and age <= stale_after) else "stale",
+                "enabled": [],
+                "sensors": [],
+            }
+            nodes[row.node_id] = node
+        if row.enabled:
+            node["enabled"].append(row.sensor)
+        node["sensors"].append({
+            "sensor": row.sensor,
+            "listener_up": bool(row.listener_up),
+            "status": (
+                "disabled" if not row.enabled
+                else ("listening" if row.listener_up else "down")
+            ),
+            "reason": row.listener_reason or (None if row.enabled else "not in profile"),
+            "connections": row.connections,
+            "events_ingested": row.events_ingested,
+            "events_dropped": row.events_dropped,
+            "last_event_at": row.last_event_at.isoformat() if row.last_event_at else None,
+            "last_ingest_at": row.last_ingest_at.isoformat() if row.last_ingest_at else None,
+            "last_error": row.last_error,
+            "ingest_latency_seconds": row.ingest_latency_seconds,
+            "max_ingest_latency_seconds": row.max_ingest_latency_seconds,
+        })
+    for node in nodes.values():
+        reported_sensors = {item["sensor"] for item in node["sensors"]}
+        node["enabled"].sort()
+        for name in ("ssh", "http", "ftp", "telnet", "smb", "rdp"):
+            if name in reported_sensors:
+                continue
+            node["sensors"].append({
+                "sensor": name, "listener_up": False, "status": "disabled",
+                "reason": "not in profile", "connections": 0, "events_ingested": 0,
+                "events_dropped": 0, "last_event_at": None, "last_ingest_at": None,
+                "last_error": None, "ingest_latency_seconds": 0.0,
+                "max_ingest_latency_seconds": 0.0,
+            })
+        node["sensors"].sort(key=lambda item: item["sensor"])
+    return {
+        "stale_after_s": stale_after,
+        "nodes": [nodes[key] for key in sorted(nodes)],
+    }
 
 
 @router.get("/sensors/{node_id}/config")
@@ -391,10 +602,14 @@ async def sensor_heartbeat(node_id: str, payload: HeartbeatIn,
 
 @router.post("/sensors/{node_id}/revoke")
 async def revoke_sensor(node_id: str, db: AsyncSession = Depends(get_db),
-                        _admin=Depends(get_current_admin)):
+                        admin=Depends(require_permission("ops:manage"))):
     node = await _node_or_404(db, node_id)
     node.revoked_at = _utcnow()
     node.status = "revoked"
+    await record_audit(
+        db, actor=admin.username, actor_role=role_of(admin), action="sensor.revoke",
+        target_type="sensor", target_id=node.node_id,
+    )
     await db.commit()
     return {"status": "revoked", "node_id": node.node_id}
 
@@ -405,7 +620,7 @@ async def list_topologies(
     offset: int = Query(0, ge=0),
     limit: int = Query(200, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
-    _user=Depends(get_current_user),
+    _user=Depends(require_permission("ops:read")),
 ):
     """List topologies; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
     total = int((await db.execute(select(func.count(Topology.id)))).scalar() or 0)
@@ -422,10 +637,15 @@ async def list_topologies(
 
 @router.post("/topologies", status_code=201)
 async def create_topology(payload: TopologyCreate, db: AsyncSession = Depends(get_db),
-                          _admin=Depends(get_current_admin)):
+                          admin=Depends(require_permission("ops:manage"))):
     topology = Topology(**payload.model_dump(), active=True)
     db.add(topology)
     try:
+        await db.flush()
+        await record_audit(
+            db, actor=admin.username, actor_role=role_of(admin), action="topology.create",
+            target_type="topology", target_id=str(topology.id), detail={"name": payload.name[:128]},
+        )
         await db.commit()
     except Exception:
         await db.rollback()
@@ -440,7 +660,7 @@ async def list_lab_runs(
     offset: int = Query(0, ge=0),
     limit: int = Query(200, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
-    _user=Depends(get_current_user),
+    _user=Depends(require_permission("data:read")),
 ):
     """List lab runs; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
     total = int((await db.execute(select(func.count(LabRun.id)))).scalar() or 0)
@@ -458,7 +678,7 @@ async def list_lab_runs(
 
 @router.post("/lab-runs", status_code=201)
 async def create_lab_run(payload: LabRunCreate, db: AsyncSession = Depends(get_db),
-                         _admin=Depends(get_current_admin)):
+                         admin=Depends(require_permission("lab:control"))):
     if payload.topology_id is not None:
         topology = (await db.execute(select(Topology).where(Topology.id == payload.topology_id))).scalars().first()
         if topology is None:
@@ -472,6 +692,11 @@ async def create_lab_run(payload: LabRunCreate, db: AsyncSession = Depends(get_d
         evidence={},
     )
     db.add(run)
+    await record_audit(
+        db, actor=admin.username, actor_role=role_of(admin), action="lab_run.create",
+        target_type="lab_run", target_id=run.run_id,
+        detail={"scenario_id": payload.scenario_id[:64], "topology_id": payload.topology_id},
+    )
     await db.commit()
     await db.refresh(run)
     return {"run_id": run.run_id, "mode": run.mode, "status": run.status}
@@ -479,7 +704,7 @@ async def create_lab_run(payload: LabRunCreate, db: AsyncSession = Depends(get_d
 
 @router.post("/lab-runs/{run_id}/finish")
 async def finish_lab_run(run_id: str, payload: LabRunFinish, db: AsyncSession = Depends(get_db),
-                         _user=Depends(get_current_user)):
+                         admin=Depends(require_permission("lab:control"))):
     run = (await db.execute(select(LabRun).where(LabRun.run_id == run_id))).scalars().first()
     if run is None:
         raise HTTPException(status_code=404, detail="Lab run not found")
@@ -488,6 +713,10 @@ async def finish_lab_run(run_id: str, payload: LabRunFinish, db: AsyncSession = 
     run.status = payload.status
     run.evidence = payload.evidence
     run.finished_at = _utcnow()
+    await record_audit(
+        db, actor=admin.username, actor_role=role_of(admin), action="lab_run.finish",
+        target_type="lab_run", target_id=run.run_id, detail={"status": payload.status},
+    )
     await db.commit()
     return {"run_id": run.run_id, "status": run.status}
 
@@ -500,7 +729,7 @@ async def list_samples(
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db),
-    _user=Depends(get_current_user),
+    _user=Depends(require_permission("data:read")),
 ):
     """List malware samples; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
     query = select(MalwareSample, AttackEvent.sensor_type).join(
@@ -525,3 +754,57 @@ async def list_samples(
         "sha256": sample.sha256, "size": sample.size, "sensor_type": sensor,
         "timestamp": sample.timestamp.isoformat() if sample.timestamp else None,
     } for sample, sensor in rows]
+
+
+@router.get("/audit")
+async def list_audit(
+    response: Response,
+    action: Optional[str] = Query(None, max_length=64),
+    actor: Optional[str] = Query(None, max_length=64),
+    outcome: Optional[str] = Query(None, max_length=16),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(require_permission("audit:read")),
+):
+    """Read the audit trail (admin only); pagination in X-Total-Count headers."""
+    conditions = []
+    if action:
+        conditions.append(AuditLog.action == action)
+    if actor:
+        conditions.append(AuditLog.actor == actor)
+    if outcome:
+        conditions.append(AuditLog.outcome == outcome)
+    count_query = select(func.count(AuditLog.id))
+    query = select(AuditLog)
+    for condition in conditions:
+        count_query = count_query.where(condition)
+        query = query.where(condition)
+    total = int((await db.execute(count_query)).scalar() or 0)
+    rows = (await db.execute(
+        query.order_by(AuditLog.occurred_at.desc(), AuditLog.id.desc())
+        .offset(offset).limit(limit)
+    )).scalars().all()
+    set_pagination_headers(response, total=total, offset=offset, limit=limit)
+    return [{
+        "id": row.id,
+        "occurred_at": row.occurred_at.isoformat() if row.occurred_at else None,
+        "actor": row.actor,
+        "actor_role": row.actor_role,
+        "action": row.action,
+        "target_type": row.target_type,
+        "target_id": row.target_id,
+        "outcome": row.outcome,
+        "detail": row.detail or {},
+    } for row in rows]
+
+
+@router.get("/storage")
+async def storage_overview(
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(require_permission("ops:read")),
+):
+    """Read-only storage usage, quota, next expiries and last retention cycle."""
+    from app.services.retention import storage_status
+
+    return await storage_status(db)

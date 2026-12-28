@@ -93,6 +93,43 @@ def test_authentication_ports_are_distinct_sessions():
     assert shipper.build_event(first)["session_id"] != shipper.build_event(second)["session_id"]
 
 
+def test_parse_real_xrdp_sesman_authfail_with_ip():
+    record = shipper.parse_log_line(
+        "[20261225-12:41:35] [INFO ] AUTHFAIL: user=administrator "
+        "ip=::ffff:172.23.0.3 time=1798202495"
+    )
+    assert record is not None
+    assert record["result"] == "failed"
+    assert record["raw_kind"] == "authentication"
+    assert record["attacker_ip"] == "::ffff:172.23.0.3"
+    assert record["username"] == "administrator"
+    event = shipper.build_event(record, sensor_port=3389)
+    assert event is not None
+    assert event["commands"] == ["RDP authentication failed"]
+    assert event["session_id"].startswith("rdp-")
+    assert event["credential_success"] is False
+    assert "password" not in event
+
+
+def test_parse_real_xrdp_sesman_access_granted_with_ip_and_port():
+    record = shipper.parse_log_line(
+        "[20261225-12:41:48] [INFO ] ++ created session (access granted): "
+        "username administrator, ip ::ffff:172.23.0.3:52506 - socket: 12"
+    )
+    assert record is not None
+    assert record["result"] == "success"
+    assert record["raw_kind"] == "session"
+    assert record["attacker_ip"] == "::ffff:172.23.0.3"
+    assert record["attacker_port"] == 52506
+    assert record["username"] == "administrator"
+    event = shipper.build_event(record, sensor_port=3389)
+    assert event is not None
+    assert event["commands"] == ["RDP session success"]
+    assert event["attacker_port"] == 52506
+    assert event["session_id"].startswith("rdp-")
+    assert event["credential_success"] is True
+
+
 def test_session_event_keeps_its_command():
     event = shipper.build_event(
         {

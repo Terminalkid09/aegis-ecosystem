@@ -16,6 +16,7 @@ from typing import Optional
 from loguru import logger
 
 from app.core.config import settings
+from honeypot import telemetry
 from honeypot.sensors.ssh_sensor import _post_ingest
 
 _SERVER = "Apache/2.4.57 (Ubuntu)"
@@ -91,6 +92,7 @@ class HTTPSensor:
         peer = writer.get_extra_info("peername") or ("unknown", 0)
         attacker_ip, attacker_port = peer[0], peer[1]
         session_id = str(uuid.uuid4())
+        telemetry.record_connection("http")
         logger.info(f"[HTTP] {attacker_ip}:{attacker_port} — session {session_id}")
 
         raw = ""
@@ -224,6 +226,7 @@ class HTTPSensor:
 
     async def start(self):
         server = await asyncio.start_server(self.handle, self.host, self.port)
+        telemetry.listener_started("http")
         logger.info(f"[HTTP Sensor] Listening on {self.host}:{self.port}")
         async with server:
             await server.serve_forever()

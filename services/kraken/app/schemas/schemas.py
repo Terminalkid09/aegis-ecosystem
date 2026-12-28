@@ -40,9 +40,17 @@ class UserOut(BaseModel):
     username: str
     is_active: bool
     is_admin: bool
+    role: str = "viewer"
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class UserUpdate(BaseModel):
+    role: Optional[str] = Field(None, pattern=r"^(viewer|analyst|admin)$")
+    is_active: Optional[bool] = None
+
+    model_config = {"extra": "forbid"}
 
 
 # ── Nested ────────────────────────────────────────────────────────────────────
@@ -129,6 +137,9 @@ class SensorEventIn(BaseModel):
     session_id: str = Field(..., min_length=8, max_length=64)
     username: Optional[str] = Field(None, max_length=128)
     password: Optional[str] = Field(None, max_length=256)
+    # Outcome reported by sensors that can prove it (RDP access granted vs
+    # AUTHFAIL); None keeps the legacy CredentialAttempt default False.
+    credential_success: Optional[bool] = None
     # NetNTLMv2 response captured by the SMB sensor. It is a challenge
     # response, not a reusable plaintext credential.
     ntlm_hash: Optional[str] = Field(None, max_length=1024)
@@ -165,3 +176,51 @@ class SensorEventIn(BaseModel):
         if v is None:
             return []
         return [cmd[:512] for cmd in v[:200]]
+
+
+# ── Sensor telemetry (K3) ────────────────────────────────────────────────────
+
+_SENSOR_TELEMETRY_NAMES = ("ssh", "http", "ftp", "telnet", "smb", "rdp")
+_SENSOR_TELEMETRY_BUCKETS = (*_SENSOR_TELEMETRY_NAMES, "unknown")
+
+
+class SensorTelemetryItem(BaseModel):
+    # ``unknown`` is the bounded bucket for malformed sensor labels reported
+    # by the runner; keeping it accepted prevents one bad label from rejecting
+    # the whole telemetry snapshot (and hiding the drop).
+    sensor: str = Field(..., pattern=r"^(ssh|http|ftp|telnet|smb|rdp|unknown)$")
+    listener_up: bool = False
+    listener_reason: Optional[str] = Field(None, max_length=200)
+    connections: int = Field(0, ge=0, le=1_000_000_000)
+    events_ingested: int = Field(0, ge=0, le=1_000_000_000)
+    events_dropped: int = Field(0, ge=0, le=1_000_000_000)
+    last_event_at: Optional[float] = None
+    last_ingest_at: Optional[float] = None
+    last_error: Optional[str] = Field(None, max_length=200)
+    ingest_latency_seconds: float = Field(0.0, ge=0, le=3600)
+    max_ingest_latency_seconds: float = Field(0.0, ge=0, le=3600)
+
+
+class SensorTelemetryIn(BaseModel):
+    node_id: Optional[str] = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_.-]*$")
+    profile: str = Field("", max_length=64)
+    version: str = Field("", max_length=32)
+    enabled: List[str] = Field(default_factory=list, max_length=32)
+    sensors: List[SensorTelemetryItem] = Field(default_factory=list, max_length=32)
+
+    @field_validator("enabled")
+    @classmethod
+    def normalize_enabled(cls, v: List[str]) -> List[str]:
+        return [str(name).lower() for name in v if str(name).lower() in _SENSOR_TELEMETRY_NAMES]
+
+    @field_validator("sensors")
+    @classmethod
+    def unique_sensors(cls, v: List[SensorTelemetryItem]) -> List[SensorTelemetryItem]:
+        seen = set()
+        result = []
+        for item in v:
+            if item.sensor in seen:
+                continue
+            seen.add(item.sensor)
+            result.append(item)
+        return result
