@@ -39,7 +39,7 @@ async function seedKrakenIngest() {
     }],
   });
   const signature = createHmac('sha256', secret).update(body).digest('hex');
-  const ctx = await apiRequest.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  const ctx = await apiRequest.newContext({ baseURL, ignoreHTTPSErrors: true, storageState: { cookies: [], origins: [] } });
   try {
     const res = await ctx.post('/api/v1/ingest/kraken', {
       headers: { 'X-Api-Key': key, 'X-Kraken-Signature': `sha256=${signature}`, 'Content-Type': 'application/json' },
@@ -50,7 +50,7 @@ async function seedKrakenIngest() {
     await ctx.dispose();
   }
   // Real Kraken sensor ingest so the standalone events page has a synthetic row.
-  const sensorCtx = await apiRequest.newContext({ storageState: { cookies: [], origins: [] } });
+  const sensorCtx = await apiRequest.newContext({ ignoreHTTPSErrors: true, storageState: { cookies: [], origins: [] } });
   try {
     const sensorRes = await sensorCtx.post(`${baseURL}/kraken/api/v1/events/ingest`, {
       headers: { 'X-Internal-API-Key': internalKey, 'Content-Type': 'application/json' },

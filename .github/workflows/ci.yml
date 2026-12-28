@@ -777,6 +777,10 @@ jobs:
         # correct on some Docker Desktop hosts but not on GitHub's Linux VM.
         run: echo "DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)" >> "$GITHUB_ENV"
 
+      - name: Map aegis.local to loopback
+        # APIRequestContext does not use Chromium's --host-resolver-rules.
+        run: echo "127.0.0.1 aegis.local" | sudo tee -a /etc/hosts
+
       - name: Start ephemeral Compose stack
         run: |
           set -euo pipefail

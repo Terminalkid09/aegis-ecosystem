@@ -2342,7 +2342,7 @@ live 13000 (solo read-only): container `aegis-w3-frontend` Up 2 giorni, immagine
 
 date: 2026-12-28
 branch: ci/5.0-dev-integration-20261228 -> dev
-remote verified: `origin/ci/5.0-dev-integration-20261228` = `648a4ddcebeff64ea02979eeaf5618b06f0a27cb`; `origin/dev` = `b04d798a383fe68c3e49563d1fe30a658d3a607f`; `origin/main` = `0c92ce5b59d0398785968699f8054dbb40ce7158`
+remote verified: PR #52 `ci/5.0-dev-integration-20261228` con `648a4dd` (fix Pillow), `6d64fa1` (docs) e successivo fix harness Compose E2E; `origin/dev` = `b04d798a383fe68c3e49563d1fe30a658d3a607f`; `origin/main` = `0c92ce5b59d0398785968699f8054dbb40ce7158`
 check: `cd services/kraken && pytest tests/unit/test_report_pdf.py tests/unit/test_report_pro_escaping.py tests/unit/test_generate_sbom.py tests/integration/test_export.py -q --no-cov` -> exit 0 (18 passed)
       `ruff check app tests` -> exit 0
       `python -m pip_audit -r requirements.txt --progress-spinner off` -> exit 0 (`No known vulnerabilities found`)
