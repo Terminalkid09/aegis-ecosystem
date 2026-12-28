@@ -3,11 +3,17 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+from app.schemas.schemas import SensorEventIn
+
 MODULE_PATH = Path(__file__).resolve().parents[2] / "rdp" / "log_shipper.py"
 spec = importlib.util.spec_from_file_location("rdp_log_shipper", MODULE_PATH)
 assert spec and spec.loader
 shipper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(shipper)
+
+
+def _line(commands, prefix):
+    return next((item for item in commands if item.startswith(prefix)), None)
 
 
 def test_parse_pam_failed_login():
@@ -54,7 +60,21 @@ def test_build_event_never_contains_password_and_is_bounded():
     assert event["attacker_port"] == 2222
     assert event["session_id"].startswith("rdp-")
     assert "password" not in event
-    assert event["commands"] == ["RDP authentication failed"]
+    commands = event["commands"]
+    assert all(len(item) <= 512 for item in commands)
+    context = _line(commands, "context[observed]")
+    assert context is not None
+    assert 'protocol="rdp"' in context
+    assert 'mode="real-xrdp-container"' in context
+    assert 'interaction="container-service"' in context
+    assert 'high_interaction="false"' in context
+    assert 'vm_isolation="false"' in context
+    assert f'peer="203.0.113.50:2222"' in context
+    assert "RDP authentication failed" in _line(commands, "event[observed]")
+    assert _line(commands, "missing[evidence]") is not None
+    # The payload still validates against the frozen event schema.
+    validated = SensorEventIn(**event)
+    assert validated.commands == commands
 
 
 def test_invalid_ip_is_rejected():
@@ -105,7 +125,9 @@ def test_parse_real_xrdp_sesman_authfail_with_ip():
     assert record["username"] == "administrator"
     event = shipper.build_event(record, sensor_port=3389)
     assert event is not None
-    assert event["commands"] == ["RDP authentication failed"]
+    commands = event["commands"]
+    assert "RDP authentication failed" in _line(commands, "event[observed]")
+    assert 'username="administrator"' in _line(commands, "event[observed]")
     assert event["session_id"].startswith("rdp-")
     assert event["credential_success"] is False
     assert "password" not in event
@@ -124,7 +146,7 @@ def test_parse_real_xrdp_sesman_access_granted_with_ip_and_port():
     assert record["username"] == "administrator"
     event = shipper.build_event(record, sensor_port=3389)
     assert event is not None
-    assert event["commands"] == ["RDP session success"]
+    assert "RDP session success" in _line(event["commands"], "event[observed]")
     assert event["attacker_port"] == 52506
     assert event["session_id"].startswith("rdp-")
     assert event["credential_success"] is True
@@ -142,4 +164,32 @@ def test_session_event_keeps_its_command():
         }
     )
 
-    assert event["commands"] == ["RDP session success"]
+    assert any("RDP session success" in item for item in event["commands"])
+    assert _line(event["commands"], "context[observed]") is not None
+
+
+def test_unattributable_session_line_is_skipped_and_reported(monkeypatch, capsys):
+    posted = []
+    monkeypatch.setattr(shipper, "_post_event", lambda payload: posted.append(payload) or True)
+    shipper._handle_line(
+        "session started successfully for user administrator",
+        "xrdp-sesman.log",
+    )
+    assert posted == []
+    err = capsys.readouterr().err
+    assert "skipped record without attributable source IP" in err
+
+
+def test_context_uses_configured_profile_and_never_claims_high_interaction(monkeypatch):
+    monkeypatch.setattr(shipper, "RDP_PROFILE", "smb-ad")
+    record = shipper.parse_log_line(
+        "Failed password for kraken from 203.0.113.50 port 2222 ssh2"
+    )
+    event = shipper.build_event(record, sensor_port=3389)
+    context = _line(event["commands"], "context[observed]")
+    assert 'profile="smb-ad"' in context
+    assert 'vm_isolation="false"' in context
+    assert 'high_interaction="false"' in context
+    for item in event["commands"]:
+        assert "Password123!" not in item
+        assert "WrongPass" not in item

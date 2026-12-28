@@ -10,7 +10,11 @@ from app.core import metrics as kraken_metrics
 from app.core.config import settings
 from app.models.models import SensorTelemetry
 from honeypot import telemetry
-from honeypot.runner import _supervise_listener, _telemetry_payload
+from honeypot.runner import (
+    _supervise_listener,
+    _telemetry_payload,
+    _unsupported_profile_payload,
+)
 from honeypot.sensors import ftp_sensor, http_sensor, rdp_sensor, ssh_sensor
 
 SENSORS = ("ssh", "http", "ftp", "telnet", "smb", "rdp")
@@ -115,6 +119,19 @@ def test_listener_state_transitions_are_reported():
     entry = {e["sensor"]: e for e in telemetry.snapshot()}["ssh"]
     assert entry["connections"] == 2
     assert entry["last_event_at"] is not None
+    telemetry.listener_started("ssh")
+    telemetry.listener_stopped("ssh")
+    entry = {e["sensor"]: e for e in telemetry.snapshot()}["ssh"]
+    assert entry["listener_up"] is False
+    assert entry["listener_reason"] == "stopped"
+    # A queue drop is visible without faking an ingest timestamp.
+    assert entry["last_ingest_at"] is None
+    telemetry.record_drop("ssh", "queue_full")
+    entry = {e["sensor"]: e for e in telemetry.snapshot()}["ssh"]
+    assert entry["events_dropped"] == 1
+    assert entry["last_error"] == "queue_full"
+    assert entry["last_ingest_at"] is None
+    assert entry["last_ingest_ok"] is False
 
 
 @pytest.mark.asyncio
@@ -184,7 +201,17 @@ async def test_real_rdp_sensor_records_connection(monkeypatch):
         await asyncio.sleep(0.05)
     assert data.startswith(b"\x03\x00")
     assert payloads and payloads[0]["sensor_type"] == "rdp"
-    assert payloads[0]["commands"] == ["RDP negotiation (banner only; no authentication relay)"]
+    commands = payloads[0]["commands"]
+    assert commands[0].startswith("context[observed]")
+    assert 'protocol="rdp"' in commands[0]
+    assert any(line.startswith("input[observed]") for line in commands)
+    assert any(
+        line.startswith("response[simulated]")
+        and "RDP negotiation (banner only; no authentication relay)" in line
+        and 'banner_only=true' in line
+        and 'auth_relay=false' in line
+        for line in commands
+    )
     entry = {e["sensor"]: e for e in telemetry.snapshot()}["rdp"]
     assert entry["connections"] == 1
     assert entry["events_ingested"] == 1
@@ -219,16 +246,25 @@ async def test_real_ftp_sensor_counts_connection_from_worker_thread(monkeypatch)
         await asyncio.gather(task, return_exceptions=True)
     entry = {e["sensor"]: e for e in telemetry.snapshot()}["ftp"]
     assert entry["connections"] >= 1
+    assert entry["listener_up"] is False
+    assert entry["listener_reason"] == "stopped"
 
 
 @pytest.mark.asyncio
 async def test_supervise_listener_reports_up_and_failure(monkeypatch):
+    seen_profiles = []
+
     class _GoodSensor:
+        profile_name = None
+
         async def start(self):
+            seen_profiles.append(self.profile_name)
             telemetry.listener_started("http")
             await asyncio.sleep(0.01)
 
     class _BadSensor:
+        profile_name = None
+
         async def start(self):
             raise OSError("address already in use")
 
@@ -243,12 +279,28 @@ async def test_supervise_listener_reports_up_and_failure(monkeypatch):
     assert snap["http"]["listener_up"] is True
     assert snap["rdp"]["listener_up"] is False
     assert snap["rdp"]["listener_reason"].startswith("OSError:")
+    assert seen_profiles == ["web-api"]
 
     payload = _telemetry_payload("web-api", ["http", "rdp"])
     assert payload["profile"] == "web-api"
     assert payload["version"] == settings.APP_VERSION
     assert payload["enabled"] == ["http", "rdp"]
     assert {item["sensor"] for item in payload["sensors"]} == {"http", "rdp"}
+
+
+def test_unsupported_profile_payload_is_schema_valid_and_visible():
+    from app.schemas.schemas import SensorTelemetryIn
+
+    payload = _unsupported_profile_payload(
+        "no-such-profile", "unknown profile: no-such-profile"
+    )
+    validated = SensorTelemetryIn(**payload)
+    assert validated.profile == "no-such-profile"
+    assert validated.enabled == []
+    assert len(validated.sensors) == 1
+    assert validated.sensors[0].sensor == "unknown"
+    assert validated.sensors[0].listener_up is False
+    assert validated.sensors[0].listener_reason.startswith("unsupported profile:")
 
 
 @pytest.mark.asyncio
@@ -387,6 +439,83 @@ async def test_telemetry_upsert_visibility_metrics_and_staleness(
         assert node["age_seconds"] >= settings.SENSOR_TELEMETRY_STALE_S
     finally:
         settings.INTERNAL_API_KEY = original
+
+
+@pytest.mark.asyncio
+async def test_enabled_missing_sensor_disabled_listener_and_empty_profile_reset(
+    client, viewer_auth_headers, monkeypatch
+):
+    key = "k3-internal-key-" + "m" * 32
+    monkeypatch.setattr(settings, "INTERNAL_API_KEY", key)
+    headers = {"X-Internal-API-Key": key}
+    report = {
+        "node_id": "k3-missing-node",
+        "profile": "web-api",
+        "version": "1.0.0",
+        "enabled": ["http", "ssh"],
+        "sensors": [
+            {"sensor": "http", "listener_up": True, "connections": 2, "events_ingested": 2},
+            {
+                "sensor": "smb", "listener_up": True, "connections": 9,
+                "events_dropped": 3, "last_error": "queue_full",
+            },
+            {
+                "sensor": "unknown", "listener_up": True, "events_dropped": 1,
+                "listener_reason": "unsupported profile: test",
+            },
+        ],
+    }
+    res = await client.post("/api/v1/sensors/telemetry", json=report, headers=headers)
+    assert res.status_code == 200
+    node = next(
+        n for n in (
+            await client.get("/api/v1/ops/sensors/telemetry", headers=viewer_auth_headers)
+        ).json()["nodes"]
+        if n["node_id"] == "k3-missing-node"
+    )
+    by_name = {item["sensor"]: item for item in node["sensors"]}
+    # Enabled but absent from the report: down with an explicit reason.
+    assert by_name["ssh"]["status"] == "down"
+    assert by_name["ssh"]["listener_up"] is False
+    assert by_name["ssh"]["reason"] == "enabled in profile but not reported by runner"
+    assert _metric("kraken_sensor_listener_up", {"sensor": "ssh"}) == 0.0
+    # Reported listener_up for a non-enabled sensor must not look up/listening.
+    assert by_name["smb"]["status"] == "disabled"
+    assert by_name["smb"]["listener_up"] is False
+    assert by_name["smb"]["reason"] == "not in profile"
+    assert by_name["smb"]["events_dropped"] == 3
+    assert by_name["smb"]["last_error"] == "queue_full"
+    assert _metric("kraken_sensor_listener_up", {"sensor": "smb"}) == 0.0
+    assert by_name["unknown"]["status"] == "disabled"
+    assert by_name["unknown"]["listener_up"] is False
+    assert by_name["unknown"]["reason"] == "unsupported profile: test"
+    assert by_name["http"]["status"] == "listening"
+    assert node["enabled"] == ["http", "ssh"]
+
+    # Empty/disabled report resets activity counters and removes stale extras.
+    empty = {
+        "node_id": "k3-missing-node",
+        "profile": "empty",
+        "version": "1.0.0",
+        "enabled": [],
+        "sensors": [],
+    }
+    assert (await client.post("/api/v1/sensors/telemetry", json=empty, headers=headers)).status_code == 200
+    node = next(
+        n for n in (
+            await client.get("/api/v1/ops/sensors/telemetry", headers=viewer_auth_headers)
+        ).json()["nodes"]
+        if n["node_id"] == "k3-missing-node"
+    )
+    assert node["profile"] == "empty"
+    assert node["enabled"] == []
+    assert {item["sensor"] for item in node["sensors"]} == set(SENSORS)
+    assert {item["status"] for item in node["sensors"]} == {"disabled"}
+    assert {item["reason"] for item in node["sensors"]} == {"not in profile"}
+    assert {item["connections"] for item in node["sensors"]} == {0}
+    assert {item["events_dropped"] for item in node["sensors"]} == {0}
+    assert {item["last_error"] for item in node["sensors"]} == {None}
+    assert _metric("kraken_sensor_listener_up", {"sensor": "http"}) == 0.0
 
 
 def test_migration_0009_upgrade_and_downgrade_are_reversible(monkeypatch):

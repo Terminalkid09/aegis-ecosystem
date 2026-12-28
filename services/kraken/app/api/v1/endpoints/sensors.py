@@ -3,6 +3,10 @@
 Only the honeypot runner calls this route with ``X-Internal-API-Key``.  The
 internal key is never logged or echoed.  Each report replaces the snapshot of
 one node and updates the Prometheus gauges with closed-set sensor labels.
+
+An enabled sensor that is missing from the report is kept down with an explicit
+reason instead of being deleted and later labelled "not in profile".  Rows for
+a disabled/empty profile have no current activity data and reset their counters.
 """
 from __future__ import annotations
 
@@ -24,6 +28,7 @@ router = APIRouter(prefix="/sensors", tags=["Sensors"])
 
 _MAX_COUNTER = 1_000_000_000
 _MAX_EPOCH = 4_102_444_800  # 2100-01-01, rejects absurd client timestamps
+_MISSING_REASON = "enabled in profile but not reported by runner"
 
 
 def _epoch(value: Optional[float]) -> Optional[datetime]:
@@ -45,6 +50,18 @@ def _valid_internal_key(request: Request) -> bool:
     return hmac.compare_digest(
         api_key.encode("utf-8"), settings.INTERNAL_API_KEY.encode("utf-8")
     )
+
+
+def _reset_activity(row: SensorTelemetry) -> None:
+    row.listener_up = False
+    row.connections = 0
+    row.events_ingested = 0
+    row.events_dropped = 0
+    row.last_event_at = None
+    row.last_ingest_at = None
+    row.last_error = None
+    row.ingest_latency_seconds = 0.0
+    row.max_ingest_latency_seconds = 0.0
 
 
 @router.post("/telemetry")
@@ -73,11 +90,16 @@ async def report_sensor_telemetry(
         if row is None:
             row = SensorTelemetry(node_id=node_id, sensor=item.sensor)
             db.add(row)
+        active = item.sensor in enabled
+        listener_up = bool(item.listener_up) and active
+        reason = item.listener_reason
+        if not active and not reason:
+            reason = "not in profile"
         row.profile = payload.profile[:64]
         row.version = payload.version[:32]
-        row.enabled = item.sensor in enabled
-        row.listener_up = bool(item.listener_up)
-        row.listener_reason = item.listener_reason
+        row.enabled = active
+        row.listener_up = listener_up
+        row.listener_reason = reason[:200] if reason else None
         row.connections = min(int(item.connections), _MAX_COUNTER)
         row.events_ingested = min(int(item.events_ingested), _MAX_COUNTER)
         row.events_dropped = min(int(item.events_dropped), _MAX_COUNTER)
@@ -89,7 +111,7 @@ async def report_sensor_telemetry(
         row.reported_at = now
         metrics.set_sensor_telemetry(
             item.sensor,
-            listener_up=item.listener_up,
+            listener_up=listener_up,
             ingested=item.events_ingested,
             dropped=item.events_dropped,
             last_event_at=item.last_event_at,
@@ -97,30 +119,36 @@ async def report_sensor_telemetry(
         )
 
     if not seen:
-        # A disabled/empty profile is still a node report.  Keep one disabled
-        # row per known sensor so the node stays visible in fleet telemetry
-        # instead of disappearing (and looking like a missing report).
+        # A disabled/empty profile is still a node report.  Keep one row per
+        # known sensor so the node stays visible in fleet telemetry; any sensor
+        # still listed as enabled is down with an explicit missing-report reason.
         for name in _SENSOR_TELEMETRY_NAMES:
             row = by_sensor.get(name)
             if row is None:
                 row = SensorTelemetry(node_id=node_id, sensor=name)
                 db.add(row)
+            active = name in enabled
             row.profile = payload.profile[:64]
             row.version = payload.version[:32]
-            row.enabled = False
-            row.listener_up = False
-            row.listener_reason = "not in profile"
+            row.enabled = active
+            _reset_activity(row)
+            row.listener_reason = (
+                _MISSING_REASON if active else "not in profile"
+            )
             row.reported_at = now
             metrics.set_sensor_telemetry(
                 name,
                 listener_up=False,
-                ingested=int(row.events_ingested or 0),
-                dropped=int(row.events_dropped or 0),
+                ingested=0,
+                dropped=0,
                 last_event_at=None,
                 max_ingest_latency_seconds=0.0,
             )
-    else:
-        removed = [row for sensor, row in by_sensor.items() if sensor not in seen]
+        removed = [
+            row
+            for sensor, row in by_sensor.items()
+            if sensor not in _SENSOR_TELEMETRY_NAMES
+        ]
         for row in removed:
             metrics.set_sensor_telemetry(
                 row.sensor,
@@ -132,7 +160,50 @@ async def report_sensor_telemetry(
             )
         removed_ids = [row.id for row in removed]
         if removed_ids:
-            await db.execute(delete(SensorTelemetry).where(SensorTelemetry.id.in_(removed_ids)))
+            await db.execute(
+                delete(SensorTelemetry).where(SensorTelemetry.id.in_(removed_ids))
+            )
+    else:
+        missing_enabled = [
+            name for name in sorted(enabled) if name not in seen
+        ]
+        for name in missing_enabled:
+            row = by_sensor.get(name)
+            if row is None:
+                row = SensorTelemetry(node_id=node_id, sensor=name)
+                db.add(row)
+            row.profile = payload.profile[:64]
+            row.version = payload.version[:32]
+            row.enabled = True
+            _reset_activity(row)
+            row.listener_reason = _MISSING_REASON
+            row.reported_at = now
+            metrics.set_sensor_telemetry(
+                name,
+                listener_up=False,
+                ingested=0,
+                dropped=0,
+                last_event_at=None,
+                max_ingest_latency_seconds=0.0,
+            )
+        handled = seen | set(missing_enabled)
+        removed = [
+            row for sensor, row in by_sensor.items() if sensor not in handled
+        ]
+        for row in removed:
+            metrics.set_sensor_telemetry(
+                row.sensor,
+                listener_up=False,
+                ingested=0,
+                dropped=0,
+                last_event_at=None,
+                max_ingest_latency_seconds=0.0,
+            )
+        removed_ids = [row.id for row in removed]
+        if removed_ids:
+            await db.execute(
+                delete(SensorTelemetry).where(SensorTelemetry.id.in_(removed_ids))
+            )
     await db.commit()
     metrics.set_sensor_telemetry_report(now.timestamp())
     return {"status": "ok", "node_id": node_id, "sensors": len(seen)}

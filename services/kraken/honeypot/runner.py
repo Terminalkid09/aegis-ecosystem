@@ -63,6 +63,7 @@ async def _supervise_listener(name: str, profile, host: str) -> None:
     telemetry.register_sensor(name)
     try:
         sensor = build_sensor(profile, name, host=host)
+        sensor.profile_name = profile.name
         await sensor.start()
     except asyncio.CancelledError:
         raise
@@ -80,6 +81,53 @@ def _telemetry_payload(profile_name: str, enabled: list[str]) -> dict:
         "enabled": enabled,
         "sensors": telemetry.snapshot(),
     }
+
+
+def _unsupported_profile_payload(profile_name: str, reason: str) -> dict:
+    """Payload that makes an unsupported profile visible in fleet telemetry.
+
+    The closed telemetry schema has no profile-error field; the existing
+    ``unknown`` bucket with ``listener_reason`` reports it without a contract
+    change, while the six known sensors stay explicitly ``not in profile``.
+    """
+    return {
+        "node_id": os.getenv("SENSOR_NODE_ID", "") or None,
+        "profile": str(profile_name or "")[:64],
+        "version": settings.APP_VERSION,
+        "enabled": [],
+        "sensors": [
+            {
+                "sensor": "unknown",
+                "listener_up": False,
+                "listener_reason": f"unsupported profile: {reason}"[:200],
+                "events_dropped": 0,
+            }
+        ],
+    }
+
+
+async def _report_profile_failure(profile_name: str, reason: str) -> bool:
+    """Best-effort telemetry report before exiting on an invalid profile."""
+    url = f"{_API_BASE}/sensors/telemetry"
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(1.0, connect=0.5)
+        ) as client:
+            resp = await client.post(
+                url,
+                json=_unsupported_profile_payload(profile_name, reason),
+                headers=_api_headers(),
+            )
+            if 200 <= resp.status_code < 300:
+                return True
+            logger.warning(
+                f"[Telemetry] unsupported profile report rejected: HTTP {resp.status_code}"
+            )
+    except Exception as exc:
+        logger.warning(
+            f"[Telemetry] unsupported profile report failed: {type(exc).__name__}"
+        )
+    return False
 
 
 async def _enrolled_heartbeat(
@@ -184,6 +232,7 @@ async def main():
         profile = load_profile(profile_name)
     except ProfileError as exc:
         logger.error(f"Invalid sensor profile: {exc}")
+        await _report_profile_failure(profile_name, str(exc))
         raise SystemExit(2)
     apply_profile_settings(profile)
     bind_host = os.getenv("SENSOR_BIND_HOST", settings.SENSOR_BIND_HOST)

@@ -241,10 +241,19 @@ def test_undeclared_service_is_refused_by_sensor_factory():
 def test_runner_rejects_unknown_profile_env(monkeypatch):
     from honeypot import runner
 
+    reported = []
+
+    async def fake_report(profile_name, reason):
+        reported.append((profile_name, reason))
+        return True
+
+    monkeypatch.setattr(runner, "_report_profile_failure", fake_report)
     monkeypatch.setenv("SENSOR_PROFILE", "no-such-profile")
     with pytest.raises(SystemExit) as exc:
         asyncio.run(runner.main())
     assert exc.value.code == 2
+    assert reported and reported[0][0] == "no-such-profile"
+    assert "unknown profile" in reported[0][1]
 
 
 @pytest.mark.asyncio
