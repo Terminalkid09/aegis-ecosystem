@@ -1,10 +1,18 @@
-import { Suspense, lazy, useEffect, useRef, useState, Component, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, Component, type ReactNode } from 'react'
 import { useSessionRenewal } from '@/hooks/useSessionRenewal'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useAppStore } from '@/store/appStore'
+import { useAppStore, type Page } from '@/store/appStore'
 import { useLiveStats } from '@/hooks/useLiveStats'
 import { useAlertNotifications } from '@/hooks/useAlertNotifications'
 import { Sidebar } from '@/components/layout/Sidebar'
+import { Topbar } from '@/components/layout/Topbar'
+import { ContextBar } from '@/components/layout/ContextBar'
+import { CommandPalette } from '@/components/layout/CommandPalette'
+import { ShortcutsHelpDialog } from '@/components/layout/ShortcutsHelpDialog'
+import { navItemForPage } from '@/lib/navigation'
+import { SHORTCUT_ACTIONS, normalizeBinding, type ShortcutAction } from '@/lib/shortcuts'
+import { toggleTheme } from '@/lib/theme'
+import type { AreaId } from '@/lib/areas'
 import { authAPI } from '@/services/api'
 
 // Lazy-load every screen, including the first-paint ones.  Keeping Dashboard
@@ -17,7 +25,6 @@ const AgentsList     = lazy(() => import('@/components/pages/AgentsList'))
 const DiscoveryCenter= lazy(() => import('@/components/pages/DiscoveryCenter'))
 const DeployManager  = lazy(() => import('@/components/pages/DeployManager'))
 const SentinelX      = lazy(() => import('@/components/pages/SentinelX'))
-const AegisTotal     = lazy(() => import('@/components/pages/AegisTotal'))
 const AIChat         = lazy(() => import('@/components/pages/AIChat'))
 const PlaybookManager= lazy(() => import('@/components/pages/PlaybookManager'))
 const RulesManager   = lazy(() => import('@/components/pages/RulesManager'))
@@ -27,12 +34,18 @@ const SyslogViewer   = lazy(() => import('@/components/pages/SyslogViewer'))
 const LogSources     = lazy(() => import('@/components/pages/LogSources'))
 const Search         = lazy(() => import('@/components/pages/Search'))
 const Timeline       = lazy(() => import('@/components/pages/Timeline'))
+const TimeMachine    = lazy(() => import('@/components/pages/TimeMachine'))
 const AttackCoverage = lazy(() => import('@/components/pages/AttackCoverage'))
 const Suppressions   = lazy(() => import('@/components/pages/Suppressions'))
 const Kraken         = lazy(() => import('@/components/pages/Kraken'))
+const Honeytokens    = lazy(() => import('@/components/pages/Honeytokens'))
+const CaptureSessions = lazy(() => import('@/components/pages/CaptureSessions'))
+const OcsfExport     = lazy(() => import('@/components/pages/OcsfExport'))
 const YaraManager    = lazy(() => import('@/components/pages/YaraManager'))
 const SettingsPage   = lazy(() => import('@/components/pages/SettingsPage'))
 const UsersPage      = lazy(() => import('@/components/pages/UsersPage'))
+const FirewallPolicy = lazy(() => import('@/components/pages/FirewallPolicy'))
+const DnsPolicy      = lazy(() => import('@/components/pages/DnsPolicy'))
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -45,9 +58,9 @@ const queryClient = new QueryClient({
 
 function PageLoader() {
   return (
-    <div role="status" aria-live="polite" className="flex items-center justify-center h-64 text-muted-foreground">
-      <div className="flex items-center gap-2">
-        <svg className="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+    <div role="status" aria-live="polite" className="flex h-64 items-center justify-center text-muted-foreground">
+      <div className="flex items-center gap-2 text-sm">
+        <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
           <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
           <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.4 0 0 5.4 0 12h4z" />
         </svg>
@@ -70,9 +83,9 @@ class PageErrorBoundary extends Component<{ children: ReactNode }, { error: Erro
   render() {
     if (this.state.error) {
       return (
-        <div role="alert" className="flex items-center justify-center h-64">
-          <div className="text-center space-y-3">
-            <p className="severity-text-critical text-sm">This view hit an error.</p>
+        <div role="alert" className="flex h-64 items-center justify-center">
+          <div className="space-y-3 text-center">
+            <p className="text-sm text-[hsl(var(--severity-critical))]">This view hit an error.</p>
             <button
               className="btn btn-primary px-4 py-2 text-sm"
               onClick={() => this.setState({ error: null })}
@@ -88,7 +101,130 @@ class PageErrorBoundary extends Component<{ children: ReactNode }, { error: Erro
 }
 
 function AppShell() {
-  const { user, currentPage, login, liveStats } = useAppStore()
+  const { authChecked, user, currentPage, login, liveStats, shortcuts, setCurrentArea, setCurrentPage, toggleSidebar } = useAppStore()
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
+  const mainRef = useRef<HTMLElement>(null)
+  const pendingPrefix = useRef<{ prefix: string; until: number } | null>(null)
+
+  useEffect(() => {
+    const item = navItemForPage(currentPage)
+    document.title = user
+      ? `${item?.label ?? 'Dashboard'} · Aegis`
+      : 'Aegis — Security Console'
+  }, [currentPage, user])
+
+  // Reset scroll on page change; section switches inside Settings stay in place.
+  useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0 })
+  }, [currentPage])
+
+  const runShortcut = useCallback((action: ShortcutAction) => {
+    if (action.kind === 'area') {
+      const area = action.target as AreaId | undefined
+      if (area) setCurrentArea(area)
+      return
+    }
+    if (action.kind === 'page') {
+      const page = action.target as Page | undefined
+      if (page) setCurrentPage(page)
+      return
+    }
+    switch (action.target) {
+      case 'palette':
+        setPaletteOpen(open => !open)
+        break
+      case 'help':
+        setHelpOpen(open => !open)
+        break
+      case 'theme':
+        toggleTheme()
+        break
+      case 'sidebar':
+        toggleSidebar()
+        break
+    }
+  }, [setCurrentArea, setCurrentPage, toggleSidebar])
+
+  // Configurable keyboard shortcuts: single chords and two-key sequences.
+  useEffect(() => {
+    const single = new Map<string, ShortcutAction>()
+    const sequences = new Map<string, ShortcutAction>()
+    const prefixes = new Set<string>()
+    for (const action of SHORTCUT_ACTIONS) {
+      const binding = normalizeBinding(shortcuts[action.id] ?? action.defaultBinding)
+      if (!binding) continue
+      const tokens = binding.split(' ')
+      if (tokens.length === 1) single.set(tokens[0], action)
+      else if (tokens.length === 2) {
+        sequences.set(`${tokens[0]} ${tokens[1]}`, action)
+        prefixes.add(tokens[0])
+      }
+    }
+
+    function chordFromEvent(event: KeyboardEvent): string {
+      const mods: string[] = []
+      if (event.ctrlKey || event.metaKey) mods.push('mod')
+      if (event.altKey) mods.push('alt')
+      const alphanumeric = /^[a-z0-9]$/i.test(event.key)
+      if (event.shiftKey && alphanumeric) mods.push('shift')
+      const key = event.key.toLowerCase()
+      return mods.length ? [...mods, key].join('+') : key
+    }
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing) return
+      const target = event.target as HTMLElement | null
+      const tag = target?.tagName?.toLowerCase()
+      const editable = tag === 'input' || tag === 'textarea' || tag === 'select' || Boolean(target?.isContentEditable)
+      const hasMod = event.ctrlKey || event.metaKey || event.altKey
+      if (editable && !hasMod) return
+
+      const chord = chordFromEvent(event)
+      const pending = pendingPrefix.current
+      if (pending && Date.now() <= pending.until && !hasMod && !event.shiftKey) {
+        pendingPrefix.current = null
+        const action = sequences.get(`${pending.prefix} ${chord}`)
+        if (action) {
+          event.preventDefault()
+          runShortcut(action)
+          return
+        }
+      } else if (pending) {
+        pendingPrefix.current = null
+      }
+
+      if (!hasMod && !event.shiftKey && prefixes.has(chord)) {
+        if (editable) return
+        event.preventDefault()
+        pendingPrefix.current = { prefix: chord, until: Date.now() + 1400 }
+        return
+      }
+
+      const action = single.get(chord)
+      if (action) {
+        // Bare punctuation shortcuts (? and /) stay inactive while typing.
+        if (editable && !action.defaultBinding.includes('+') && !(shortcuts[action.id] ?? action.defaultBinding).includes('+')) return
+        // Quick search focuses the current page search field when it exists
+        // (for example the Fleet search); otherwise it opens the page finder.
+        if (action.id === 'search') {
+          const pageSearch = document.querySelector<HTMLInputElement>('[data-page-search]')
+          if (pageSearch && !pageSearch.disabled) {
+            event.preventDefault()
+            pageSearch.focus()
+            return
+          }
+        }
+        event.preventDefault()
+        runShortcut(action)
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [shortcuts, runShortcut])
+
   // Rinnovo silenzioso della sessione (mai piu' kick a meta' lavoro) e cache
   // svuotata al cambio utente (mai piu' dashboard freezata dopo il re-login).
   useSessionRenewal()
@@ -109,29 +245,30 @@ function AppShell() {
   }, [liveStats?.current_critical_alerts])
 
   // Hydrate the session on app start. The session lives in an HttpOnly cookie,
-  // so the only source of truth is /auth/me. This must run even when the local
-  // sessionHint is false: an OIDC callback creates the cookie on the Brain
-  // origin and the SPA has never stored a local hint. A first-time visitor gets
-  // one harmless 401; keeping the probe unconditional is what makes SSO and
-  // sessions restored after localStorage was cleared actually visible.
+  // so the only source of truth is /auth/me.
   const probed = useRef(false)
   useEffect(() => {
     if (probed.current) return
     probed.current = true
     authAPI.me()
       .then(r => login('cookie-session', r.data))
-      .catch((err) => {
-        const status = (err as { response?: { status?: number } })?.response?.status
-        if (status === 401) {
-          const store = useAppStore.getState()
-          if (store.user) store.logout()
-        }
+      .catch(() => {
+        // Never keep (or show) a stale persisted identity when the cookie
+        // session cannot be re-verified. logout() also marks authChecked.
+        useAppStore.getState().logout()
       })
   }, [login])
 
-  // Start live WS stats
   useLiveStats()
   useAlertNotifications()
+
+  if (!authChecked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <PageLoader />
+      </div>
+    )
+  }
 
   if (!user) {
     return (
@@ -148,7 +285,6 @@ function AppShell() {
     discovery:  <DiscoveryCenter />,
     deploy:     <DeployManager />,
     sentinel:   <SentinelX />,
-    total:      <AegisTotal />,
     ai:         <AIChat />,
     playbooks:  <PlaybookManager />,
     rules:      <RulesManager />,
@@ -158,9 +294,15 @@ function AppShell() {
     logsources: <LogSources />,
     search:     <Search />,
     timeline:   <Timeline />,
+    timemachine: <TimeMachine />,
     coverage:   <AttackCoverage />,
     suppressions: <Suppressions />,
+    honeytoken: <Honeytokens />,
+    firewall:   <FirewallPolicy />,
+    dns:        <DnsPolicy />,
+    capture:    <CaptureSessions />,
     kraken:     <Kraken />,
+    ocsf:       <OcsfExport />,
     yara:       <YaraManager />,
     settings:   <SettingsPage />,
     users:      (user.role || '').toLowerCase() === 'admin' ? <UsersPage /> : <DashboardOverview />,
@@ -169,19 +311,29 @@ function AppShell() {
   return (
     <div className="flex h-screen overflow-hidden">
       <a href="#main-content" className="skip-link">Skip to main content</a>
-      <Sidebar />
-      <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto">
-        <div className="sr-only" role="status" aria-live="assertive" aria-atomic="true">
-          {announcement}
-        </div>
-        <div className="max-w-7xl mx-auto px-6 py-6">
-          <Suspense fallback={<PageLoader />}>
-            <PageErrorBoundary key={currentPage}>
-              {PAGE_MAP[currentPage] ?? <DashboardOverview />}
-            </PageErrorBoundary>
-          </Suspense>
-        </div>
-      </main>
+      <Sidebar mobileOpen={mobileNavOpen} onMobileClose={() => setMobileNavOpen(false)} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Topbar
+          onOpenNav={() => setMobileNavOpen(true)}
+          onOpenPalette={() => setPaletteOpen(true)}
+          onOpenHelp={() => setHelpOpen(true)}
+        />
+        <ContextBar />
+        <main id="main-content" ref={mainRef} tabIndex={-1} className="min-w-0 flex-1 overflow-y-auto">
+          <div className="sr-only" role="status" aria-live="assertive" aria-atomic="true">
+            {announcement}
+          </div>
+          <div className="mx-auto w-full max-w-[1600px] px-4 py-4 md:px-6 md:py-5">
+            <Suspense fallback={<PageLoader />}>
+              <PageErrorBoundary key={currentPage}>
+                {PAGE_MAP[currentPage] ?? <DashboardOverview />}
+              </PageErrorBoundary>
+            </Suspense>
+          </div>
+        </main>
+      </div>
+      <CommandPalette key={paletteOpen ? 'open' : 'closed'} open={paletteOpen} onOpenChange={setPaletteOpen} />
+      <ShortcutsHelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
     </div>
   )
 }

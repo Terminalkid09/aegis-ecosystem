@@ -101,9 +101,9 @@ fi
 # The dashboard is commonly installed on a workstation where port 3000 is
 # already used. Prefer the requested port, then take the first free port in the
 # documented 3000-3099 range. The selected value is written to the env file, so
-# ak url and the Compose file always agree.
-if command -v ak_find_free_ui_port >/dev/null 2>&1; then
-    selected_ui_port="$(ak_find_free_ui_port "$ui_port" || true)"
+# aegisctl url and the Compose file always agree.
+if command -v aegisctl_find_free_ui_port >/dev/null 2>&1; then
+    selected_ui_port="$(aegisctl_find_free_ui_port "$ui_port" || true)"
     if [ -z "$selected_ui_port" ]; then
         printf 'no free dashboard port in 3000-3099; set AEGIS_UI_PORT to a free port\n' >&2
         exit 2
@@ -157,6 +157,8 @@ ALLOWED_ORIGINS=$origins
 PUBLIC_BASE_URL=$public_url
 AEGIS_UI_PORT=$ui_port
 VITE_API_URL=/api/v1
+HONEYTOKEN_ORG_DOMAIN=
+HONEYTOKEN_DEFAULT_MODE=defense
 BACKUP_PASSPHRASE=$backup_passphrase
 SHODAN_API_KEY=
 ABUSEIPDB_API_KEY=

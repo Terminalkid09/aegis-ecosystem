@@ -1,0 +1,22 @@
+title: DNS NXDOMAIN Burst From Same Source
+id: corr-dns-nxdomain-burst
+type: threshold
+description: |
+  Venti risposte NXDOMAIN allo stesso client in due minuti sono il pattern di
+  un algoritmo di generazione di domini (DGA) o di un tunnel che sonda nomi
+  inesistenti.
+severity: MEDIUM
+window_seconds: 120
+threshold: 20
+group_by:
+  - src_ip
+match:
+  event_type: dns_query
+  rcode_name: NXDOMAIN
+source_types:
+  - zeek
+mitre:
+  - T1568.002
+  - T1071.004
+tags:
+  - attack.command_and_control

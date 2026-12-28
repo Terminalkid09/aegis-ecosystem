@@ -5,7 +5,7 @@ import httpx
 from loguru import logger
 
 from app.core.config import settings
-from app.services.sample_archive import safe_extract as _safe_extract
+from app.services.sample_archive import safe_extract as _safe_extract  # noqa: F401
 
 
 class DockerManager:

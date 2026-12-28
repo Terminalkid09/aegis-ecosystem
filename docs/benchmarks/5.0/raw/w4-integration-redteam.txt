@@ -1,0 +1,12 @@
+[PASS] SA-01 syslog UDP per-source rate limit: sent=20 before=15 stored_delta=5 (expected 5, limit=5)
+[PASS] SK-02 report HTML escapes stored attacker fields: report=3623d26c-c471-45a7-9555-6d0f16e87fa9 event=41 http=200 raw_payloads=0 escaped_markers=3
+[PASS] SK-02 report HTML self-contained (no CDN, no inline script/handler): external=0 inline_script=0 handlers=[]
+[PASS] SK-02 report HTML denies unauthenticated access: HTTP 401
+[PASS] SK-02 report HTML in Chromium: no dialog/script execution: dialogs=0 imgs=0 scripts=1 inlineHandlers=0
+[PASS] Brain Kraken ingest without credentials: HTTP 401
+[PASS] Brain Kraken ingest rejects invalid key: HTTP 403
+[PASS] Brain Kraken ingest rejects bad HMAC (dedicated key accepted for auth): HTTP 401
+[PASS] Dedicated Kraken key cannot write another source: HTTP 403
+[PASS] Dedicated Kraken key + valid HMAC passes auth and reaches validation: HTTP 422
+
+SUMMARY total=10 passed=10 failed=0

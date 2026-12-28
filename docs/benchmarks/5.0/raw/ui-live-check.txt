@@ -1,0 +1,38 @@
+PASS: login form shown after setup (no setup wizard)
+screenshot: 10-login.png
+PASS: login through UI works
+screenshot: 02-dashboard.png
+screenshot: 03-honeytokens.png
+PASS: Honeytokens page rendered (empty state or form)
+PASS: Honeytokens shows defense and lab profile options
+PASS: Honeytokens generated defense decoys through UI (5 files)
+screenshot: 03b-honeytokens-generated.png
+screenshot: 04-capture-sessions.png
+PASS: Packet Capture page rendered (empty state or request form)
+PASS: Packet Capture request submitted through UI and listed
+screenshot: 04b-capture-requested.png
+screenshot: 05-ocsf-export.png
+PASS: OCSF Export page and schema block rendered
+PASS: Kraken Aegis-only callout is visible
+screenshot: 06-kraken-standalone.png
+PASS: Firewall & DNS page rendered
+screenshot: 07-firewall-dns.png
+PASS: Settings Account and Trusted Devices sections rendered
+screenshot: 08-settings-account.png
+PASS: three password inputs in Account section
+PASS: password changed through UI; other sessions/trusted devices revoked
+screenshot: 09-settings-password-changed.png
+PASS: logout returns to login form
+PASS: login with new password succeeds
+cookies after remember login: aegis_remember(path=/api/v1/auth,days=30.0), aegis_token(path=/api/,days=0.0)
+PASS: remember cookie present with ~30-day expiry
+devices API: {"status":200,"body":[{"id":6,"device_label":"Chrome · Windows","user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36","created_at":"2026-12-20T09:59:12.369560+00:00","last_used_at":"2026-12-20T09:59:12.418636+00:00","expires_at":"2027-01-19T09:59:12.418636+00:00","revoked":false}]}
+PASS: trusted device listed
+screenshot: 11-login-remembered.png
+PASS: session cookie deleted (simulated expiry)
+PASS: remember cookie kept
+after reload with only remember cookie: Skip to main content | AEGIS |  | MONITOR |  | Dashboard | Alerts | Endpoints | Incidents |  | INVESTIGATE |  | Discovery | SentinelX | Aegis Total | AI Chat | Honeytokens |  | SIEM |  | Log Search | Timeline | ATT&CK Coverage | Suppressions | OCSF Export | Kraken | Log Sources | YARA & FIM |  | M
+PASS: remember-me restores session without password
+screenshot: 12-remember-restored.png
+console_errors=["Failed to load resource: the server responded with a status of 401 (Unauthorized)","Failed to load resource: the server responded with a status of 401 (Unauthorized)","Failed to load resource: the server responded with a status of 401 (Unauthorized)","Failed to load resource: the server responded with a status of 401 (Unauthorized)"]
+page_errors=[]

@@ -71,6 +71,7 @@ export default function Kraken() {
     refetchInterval: 30000,
   })
 
+  const ssoDisabled = data?.sso_enabled === false
   const stats = data?.stats ?? {}
   const events: KrakenEvent[] = data?.events ?? []
   const alerts: KrakenAlert[] = data?.alerts ?? []
@@ -110,7 +111,7 @@ export default function Kraken() {
     <div className="space-y-6 animate-slide-in">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
+          <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
             <Bug className="text-rose-400" /> Kraken Deception
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
@@ -129,14 +130,31 @@ export default function Kraken() {
           <button
             data-testid="open-kraken"
             onClick={openKraken}
-            disabled={data?.sso_enabled === false}
-            title={data?.sso_enabled === false ? 'Kraken SSO is not configured' : 'Open the Kraken UI with delegated sign-in'}
+            disabled={ssoDisabled || isLoading}
+            aria-describedby={ssoDisabled ? 'kraken-disabled-note' : undefined}
+            title={ssoDisabled ? 'Kraken is not enabled in this installation' : 'Open the Kraken UI with delegated sign-in'}
             className="btn btn-primary py-1.5 px-3 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <ExternalLink size={14} /> Open Kraken UI
           </button>
         </div>
       </div>
+
+      {ssoDisabled && (
+        <div
+          id="kraken-disabled-note"
+          data-testid="kraken-not-enabled"
+          role="status"
+          className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200 space-y-1"
+        >
+          <p className="font-semibold">Kraken is not enabled in this Aegis-only installation.</p>
+          <p className="text-xs text-amber-200/80">
+            This page only shows deception data already ingested into Aegis. Start the optional
+            Kraken service (for example <code className="font-mono">docker compose --profile kraken up</code>)
+            and configure delegated sign-in before opening the standalone Kraken UI.
+          </p>
+        </div>
+      )}
 
       {msg && (
         <div role="status" className="rounded-lg border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
@@ -159,7 +177,7 @@ export default function Kraken() {
                 <span className="text-xs font-bold uppercase tracking-widest text-rose-300">Selected deception event</span>
                 <span className="text-[11px] font-mono text-[hsl(var(--muted-foreground))]">{selectedEvent.time ? timeAgo(selectedEvent.time) : '—'} · {selectedEvent.src_ip || '—'}</span>
               </div>
-              <p className="text-sm font-mono text-white break-words whitespace-pre-wrap">{selectedEvent.message || '—'}</p>
+              <p className="text-sm font-mono text-foreground break-words whitespace-pre-wrap">{selectedEvent.message || '—'}</p>
               <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
                 Process: {selectedEvent.process_name || '—'} · Category: {selectedEvent.category || '—'} · Event id: {selectedEvent.event_id || '—'}
               </p>
@@ -177,7 +195,7 @@ export default function Kraken() {
           <div key="panels" className="grid grid-cols-1 xl:grid-cols-3 gap-6">
             <div className="xl:col-span-2 card overflow-hidden">
               <div className="px-4 py-3 border-b border-[hsl(var(--border))] flex items-center justify-between">
-                <h2 className="text-sm font-bold text-white flex items-center gap-2"><Radio size={15} className="text-cyan-400" /> Recent deception events</h2>
+                <h2 className="text-sm font-bold text-foreground flex items-center gap-2"><Radio size={15} className="text-cyan-400" /> Recent deception events</h2>
                 <span className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">source: kraken</span>
               </div>
               {events.length === 0 ? (
@@ -218,7 +236,7 @@ export default function Kraken() {
 
             <div className="space-y-6">
               <div className="card">
-                <h2 className="text-sm font-bold text-white flex items-center gap-2 mb-3"><ShieldAlert size={15} className="text-orange-400" /> Linked alerts</h2>
+                <h2 className="text-sm font-bold text-foreground flex items-center gap-2 mb-3"><ShieldAlert size={15} className="text-orange-400" /> Linked alerts</h2>
                 {alerts.length === 0 ? (
                   <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No deception alerts in the last 24 hours.</p>
                 ) : (
@@ -237,7 +255,7 @@ export default function Kraken() {
               </div>
 
               <div className="card">
-                <h2 className="text-sm font-bold text-white flex items-center gap-2 mb-3"><Siren size={15} className="text-red-400" /> Kraken incidents</h2>
+                <h2 className="text-sm font-bold text-foreground flex items-center gap-2 mb-3"><Siren size={15} className="text-red-400" /> Kraken incidents</h2>
                 {incidents.length === 0 ? (
                   <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No Kraken incidents.</p>
                 ) : (

@@ -10,8 +10,8 @@ Depends: ca-certificates, docker.io | docker-ce | docker-ee
 Recommends: docker-compose-v2 | docker-compose-plugin
 Conflicts: aegis-server
 Replaces: aegis-server
-Description: Aegis platform (Brain, Link, dashboard, PostgreSQL, Redis, Caddy)
- Installs the complete Aegis server and dashboard stack, including Brain, Link,
+Description: Aegis platform (Brain, dashboard, PostgreSQL, Redis, Caddy)
+ Installs the complete Aegis server and dashboard stack, including Brain,
  the frontend, PostgreSQL, Redis, Caddy and backup, plus a systemd unit that
  builds the images from the packaged source and brings the stack up at boot.
  The endpoint agent is a separate package because it is installed on Windows

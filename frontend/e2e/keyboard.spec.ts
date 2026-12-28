@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openPage } from './nav';
 
 // U3/U6 keyboard acceptance:
 // - deep keyboard paths for the three product screens (fleet, timeline, triage)
@@ -16,7 +17,6 @@ const KEPT_SCREENS: { id: string; label: string }[] = [
   { id: 'discovery', label: 'Discovery' },
   { id: 'deploy', label: 'Deploy' },
   { id: 'sentinel', label: 'SentinelX' },
-  { id: 'total', label: 'Aegis Total' },
   { id: 'ai', label: 'AI' },
   { id: 'playbooks', label: 'Playbooks' },
   { id: 'rules', label: 'Rules' },
@@ -27,6 +27,8 @@ const KEPT_SCREENS: { id: string; label: string }[] = [
   { id: 'timeline', label: 'Timeline' },
   { id: 'coverage', label: 'ATT&CK Coverage' },
   { id: 'suppressions', label: 'Suppressions' },
+  { id: 'firewall', label: 'Firewall' },
+  { id: 'dns', label: 'DNS' },
   { id: 'kraken', label: 'Kraken' },
   { id: 'yara', label: 'YARA & FIM' },
   { id: 'settings', label: 'Settings' },
@@ -46,13 +48,7 @@ async function login(page: Page) {
 }
 
 async function keyboardNavigate(page: Page, id: string) {
-  const nav = page.locator(`#nav-${id}`);
-  await expect(nav).toBeVisible({ timeout: 20000 });
-  await nav.focus();
-  await page.keyboard.press('Enter');
-  // Dev StrictMode mounts each lazy route twice; wait for both fixture fetches
-  // to settle so a late list replacement cannot steal keyboard focus.
-  await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
+  await openPage(page, id, { keyboard: true, waitNetworkIdle: true });
 }
 
 test.describe('keyboard paths', () => {
@@ -154,7 +150,10 @@ test.describe('keyboard paths', () => {
     const viewport = page.getByTestId('timeline-viewport');
     await expect(viewport).toBeVisible();
     await viewport.focus();
+    await expect(viewport).toBeFocused();
     await page.keyboard.press('ArrowDown');
+    await expect(viewport).toHaveAttribute('aria-activedescendant', 'timeline-item-1');
+    await expect(viewport).toBeFocused();
     await page.keyboard.press('Enter');
     const detail = page.getByTestId('timeline-detail');
     await expect(detail).toContainText('Credential dumping attempt');
@@ -176,11 +175,41 @@ test.describe('keyboard paths', () => {
               id: 101,
               severity: 'CRITICAL',
               process_name: 'powershell.exe',
-              description: 'Encoded command detected',
+              description: "Script interpreter 'powershell.exe' detected. | Reason: Script interpreter 'powershell.exe' detected. | Confidence=low | TrustedSigned=False | Prevalence={'process': 'powershell.exe', 'seen_count': 1, 'hash': None} | Lineage=aegis-agent.exe->powershell.exe",
               timestamp: new Date().toISOString(),
               is_resolved: false,
               agent_id: 'agent-web-01',
               mitre_technique_id: 'T1059.001',
+              evidence: {
+                process: {
+                  name: 'powershell.exe',
+                  path: null,
+                  pid: 8996,
+                  parent: 'aegis-agent.exe',
+                  parent_pid: 5388,
+                  user: null,
+                  role: 'standard',
+                  cmdline: null,
+                },
+                identity: { signature: 'unknown', publisher: null, trusted: false, hash: null },
+                network: { connections: null, proto: null, direction: null },
+                provenance: {
+                  provenance: 'polling',
+                  quality: 'degraded:pid-reuse-unknown+parent-chain-incomplete',
+                  sampling: null,
+                },
+                rules: [
+                  {
+                    id: 'AEGIS-S009',
+                    version: '1.0',
+                    severity: 'MEDIUM',
+                    confidence: 'low',
+                    description: "Script interpreter 'powershell.exe' detected.",
+                    mitre: 'T1059',
+                  },
+                ],
+                prevalence: { process: 'powershell.exe', seen_count: 1, hash: null },
+              },
             },
             {
               id: 102,
@@ -211,7 +240,14 @@ test.describe('keyboard paths', () => {
     await expect(firstRow).toBeVisible();
     await firstRow.focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('region', { name: 'Alert 101 details' })).toBeVisible();
+    const alertDetail = page.getByRole('region', { name: 'Alert 101 details' });
+    await expect(alertDetail).toBeVisible();
+    await expect(alertDetail).toContainText('AEGIS-S009');
+    await expect(alertDetail).toContainText('provenance=polling');
+    await expect(alertDetail).toContainText('Not collected for this event');
+    await expect(alertDetail).not.toContainText('[object Object]');
+    await expect(alertDetail).not.toContainText('Reason:');
+    await expect(alertDetail).not.toContainText('Prevalence={');
     await page.keyboard.press('ArrowDown');
     await expect(page.getByRole('button', { name: 'cmd.exe alert 102' })).toBeFocused();
     await page.keyboard.press('ArrowUp');
@@ -229,6 +265,10 @@ test.describe('keyboard paths', () => {
   test('incidents: expand, assign and change status by keyboard, undo status', async ({ page }) => {
     const patches: Record<string, unknown>[] = [];
     await page.route('**/api/v1/soc/incidents**', async route => {
+      if (route.request().method() === 'GET' && route.request().url().endsWith('/soc/incidents/assignees')) {
+        await route.fulfill({ json: { users: [{ id: 1, username: 'analyst', role: 'analyst' }] } });
+        return;
+      }
       if (route.request().method() === 'GET') {
         await route.fulfill({
           json: {
@@ -265,6 +305,8 @@ test.describe('keyboard paths', () => {
     const expand = page.getByRole('button', { name: /Intrusion WEB-03/ });
     await expand.focus();
     await page.keyboard.press('Enter');
+    await expect(page.getByText('Incident context')).toBeVisible();
+    await expect(page.getByText('Source / Agent')).toBeVisible();
     await expect(page.getByLabel('Assignee for incident 7')).toBeVisible();
 
     const assignee = page.getByLabel('Assignee for incident 7');
@@ -671,6 +713,90 @@ test.describe('keyboard paths', () => {
     await expect(page.getByTestId('suppression-detail')).toHaveCount(0);
   });
 
+  test('firewall policy: rows open approval and device detail with Enter and close with Escape', async ({ page }) => {
+    const now = new Date().toISOString();
+    const rules = [
+      { id: 'pol-2', created_by: 'admin', created_at: now, action: 'block', selector: 'ip', value: '203.0.113.10', ttl_s: 300, scope: 'egress', reason: 'Block C2 destination', state: 'applied', provider: 'aegis_agent', target_type: 'agent', target: 'web-01', target_label: 'web-01', match: { dst_cidr: '203.0.113.10/32', proto: 'tcp', dst_ports: [443] }, expires_at: now },
+    ];
+    await page.route('**/api/v1/firewall/**', async route => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith('/firewall/rules') && route.request().method() === 'GET') {
+        await route.fulfill({ json: rules });
+        return;
+      }
+      if (url.pathname.endsWith('/firewall/targets')) {
+        await route.fulfill({ json: { agents: [{ agent_id: 'web-01', hostname: 'web-01', os_type: 'linux', group: 'servers', is_demo: false }], groups: ['servers'] } });
+        return;
+      }
+      if (url.pathname.endsWith('/devices')) {
+        await route.fulfill({ json: [{ device_id: 'web-01', device_label: 'web-01', status: 'applied', applied_ruleset_hash: 'abcdef1234567890', detail: 'ack ok', confirmed_at: now }] });
+        return;
+      }
+      await route.continue();
+    });
+    await page.route('**/api/v1/flows**', async route => {
+      await route.fulfill({
+        json: {
+          count: 1,
+          flows: [
+            { id: 1, agent_id: 'web-01', agent_hostname: 'web-01', flow_id: 'f-1', timestamp: now, src_ip: '10.0.0.5', src_port: 51244, dst_ip: '203.0.113.10', dst_port: 443, flow_proto: 'tcp', direction: 'outbound', flow_state: 'closed', flow_bytes: 4096, flow_packets: 12, owner_process: 'curl', dns_qname: 'ads.example', flow_sensor: 'conntrack', flow_truncated: false },
+          ],
+        },
+      });
+    });
+    await login(page);
+    await keyboardNavigate(page, 'firewall');
+    await expect(page.getByRole('heading', { name: /Firewall Policy/ })).toBeVisible({ timeout: 15000 });
+    const rows = page.getByTestId('policy-rules-table').locator('tbody tr');
+    await expect(rows).toHaveCount(1);
+    await rows.first().focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('policy-rule-detail')).toContainText('Block C2 destination');
+    await expect(page.getByTestId('policy-device-list')).toContainText('applied');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('policy-rule-detail')).toHaveCount(0);
+    await expect(page.getByTestId('policy-flows-table')).toContainText('ads.example');
+    await expect(page.getByTestId('policy-flows-table')).toContainText('web-01');
+  });
+
+  test('dns policy: rows open detail with Enter and Escape, flow prefills a DNS rule', async ({ page }) => {
+    const now = new Date().toISOString();
+    const rules = [
+      { id: 'pol-dns-1', created_by: 'admin', created_at: now, action: 'block', selector: 'domain_suffix', value: 'ads.example', ttl_s: 3600, scope: 'both', reason: 'Block ads domain', state: 'proposed', provider: 'dns_sinkhole', match: {} },
+    ];
+    const flows = [
+      { id: 1, agent_id: 'web-01', agent_hostname: 'web-01', flow_id: 'f-1', timestamp: now, src_ip: '10.0.0.5', src_port: 51244, dst_ip: '203.0.113.10', dst_port: 443, flow_proto: 'tcp', direction: 'outbound', flow_state: 'closed', flow_bytes: 4096, flow_packets: 12, owner_process: 'curl', dns_qname: 'ads.example', flow_sensor: 'conntrack', flow_truncated: false },
+    ];
+    await page.route('**/api/v1/dns/**', async route => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith('/dns/rules') && route.request().method() === 'GET') {
+        await route.fulfill({ json: rules });
+        return;
+      }
+      if (url.pathname.endsWith('/devices')) {
+        await route.fulfill({ json: [{ device_id: 'dnsmasq', status: 'pending', detail: 'proposed' }] });
+        return;
+      }
+      await route.continue();
+    });
+    await page.route('**/api/v1/flows**', async route => {
+      await route.fulfill({ json: { count: 1, flows } });
+    });
+    await login(page);
+    await keyboardNavigate(page, 'dns');
+    await expect(page.getByRole('heading', { name: /DNS Policy/ })).toBeVisible({ timeout: 15000 });
+    const rows = page.getByTestId('policy-rules-table').locator('tbody tr');
+    await expect(rows).toHaveCount(1);
+    await rows.first().focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('policy-rule-detail')).toContainText('Block ads domain');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('policy-rule-detail')).toHaveCount(0);
+    await expect(page.getByTestId('dns-flows-table')).toContainText('ads.example');
+    await page.getByTestId('dns-flows-table').getByRole('button', { name: 'Block' }).first().click();
+    await expect(page.getByLabel('Domain')).toHaveValue('ads.example');
+  });
+
   test('audit log: rows open the full record with Enter and close with Escape', async ({ page }) => {
     await page.route('**/api/v1/audit/logs**', async route => {
       await route.fulfill({
@@ -777,49 +903,6 @@ test.describe('keyboard paths', () => {
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('ai-messages')).toContainText('Check host web-01');
     expect(messageFetches.length).toBe(1);
-  });
-
-  test('aegis total: reports open with Enter and close with Escape', async ({ page }) => {
-    const sha2 = 'b'.repeat(64);
-    await page.route('**/api/v1/total/**', async route => {
-      const url = new URL(route.request().url());
-      if (url.pathname.endsWith('/total/reports')) {
-        await route.fulfill({
-          json: {
-            items: [
-              { sha256: 'a'.repeat(64), filename: 'sample1.bin', verdict: 'clean', score: 0 },
-              { sha256: sha2, filename: 'sample2.bin', verdict: 'malicious', score: 85 },
-            ],
-          },
-        });
-        return;
-      }
-      if (url.pathname.endsWith(`/total/reports/${sha2}`)) {
-        await route.fulfill({ json: { sha256: sha2, filename: 'sample2.bin', verdict: 'malicious', score: 85, files: [], engines: {} } });
-        return;
-      }
-      if (url.pathname.endsWith('/total/disclaimer')) {
-        await route.fulfill({ json: { disclaimer: 'Defensive analysis only.' } });
-        return;
-      }
-      if (url.pathname.endsWith('/total/formats')) {
-        await route.fulfill({ json: {} });
-        return;
-      }
-      await route.continue();
-    });
-    await login(page);
-    await keyboardNavigate(page, 'total');
-    await expect(page.getByRole('heading', { name: /Aegis Total/ })).toBeVisible({ timeout: 15000 });
-    const buttons = page.getByTestId('total-reports').locator('[data-roving-item]');
-    await expect(buttons).toHaveCount(2);
-    await buttons.first().focus();
-    await page.keyboard.press('ArrowDown');
-    await expect(buttons.nth(1)).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('main h3', { hasText: 'sample2.bin' })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('main h3', { hasText: 'sample2.bin' })).toHaveCount(0);
   });
 
   test('keyboard reaches every kept screen without the error boundary', async ({ page }) => {

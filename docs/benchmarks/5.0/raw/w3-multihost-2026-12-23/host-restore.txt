@@ -1,0 +1,27 @@
+=== WSL host and restore verification ===
+date_utc=2026-12-23T10:30:41Z
+wsl_version: Versione WSL: 2.6.3.0
+wsl_version: Versione kernel: 6.6.87.2-1
+wsl_version: Versione WSLg: 1.0.71
+wsl_version: Versione MSRDC: 1.2.6353
+wsl_version: Versione Direct3D: 1.611.1-81528511
+wsl_version: Versione DXCore: 10.0.26100.1-240331-1435.ge-release
+wsl_version: Versione di Windows: 10.0.26300.10253
+backup_dir: .tmp/w3-multihost-backup (gitignored, removed after verification)
+wslconfig_backup_sha256=44637005ea795bd9c09f8ecac4ded8f174829422270d0d870db8102b0e5d89b0
+wslconfig_live_sha256=44637005ea795bd9c09f8ecac4ded8f174829422270d0d870db8102b0e5d89b0
+ubuntu_hosts_before_sha256=54d7e168a22ee7eebf1f07d0eeb12222cb643056e5928973074f9cd4ecd40e2b
+ubuntu_hosts_after_sha256=54d7e168a22ee7eebf1f07d0eeb12222cb643056e5928973074f9cd4ecd40e2b
+ubuntu_resolv_conf_before_sha256=7bbf69d3d120f65559634e973b1e566bd6678b4df7306769c10ad0267801cb60
+ubuntu_resolv_conf_after_sha256=7bbf69d3d120f65559634e973b1e566bd6678b4df7306769c10ad0267801cb60
+ubuntu_wsl_conf_before_sha256=04d422820aac4ee6712d840ebbb861b2e51de0b1e422e6a38d27b78e96b89796
+ubuntu_wsl_conf_after_sha256=04d422820aac4ee6712d840ebbb861b2e51de0b1e422e6a38d27b78e96b89796
+kali_hosts_before_sha256=54d7e168a22ee7eebf1f07d0eeb12222cb643056e5928973074f9cd4ecd40e2b
+post_drill_netns=<empty>
+post_drill_temp_links=<empty>
+post_drill_run_dirs=<empty>
+post_drill_eth3=eth3             UP             192.168.1.155/24 fdc0:727b:8a7d:48a3:f5ab:b806:1bf4:56ca/128 fdc0:727b:8a7d:48a3:81ed:cb96:fdad:d49c/64 fe80::cff9:1cda:260e:824/64 
+temporary_venv_removed=true
+brain_source_copy_removed=true
+backup_dir_removed=true
+restore_check_json={  "schema": "aegis-wsl-multihost-restore-v1",  "timestamp_utc": "2026-12-23T10:29:35Z",  "addresses_restored": true,  "routes_restored": true,  "etc_files_restored": true,  "wslconfig_restored": true,  "namespaces_removed": true,  "temp_links_removed": true}

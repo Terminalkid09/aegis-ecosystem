@@ -1,0 +1,30 @@
+{
+  "corpus": "ueba-lab-corpus.jsonl",
+  "corpus_sha256": "135ee806a7fb5d7743fe750f355c43f0360a302659dd11f00184ebc7c8787dd5",
+  "corpus_kind": "lab",
+  "rows": 5,
+  "label_distribution": {
+    "benign": 4,
+    "malicious": 1
+  },
+  "unlabeled_rows": 0,
+  "alerts_events": 1,
+  "tp": 1,
+  "fp": 0,
+  "fn": 0,
+  "per_host_day": {
+    "lab-pc-01|2026-12-18": {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    }
+  },
+  "misses": [],
+  "config": {
+    "min_samples": 3,
+    "threshold": 3.5,
+    "cold_start_events": 3,
+    "state": "in-memory replay"
+  },
+  "claim": "lab-only; no production detection-rate claim"
+}

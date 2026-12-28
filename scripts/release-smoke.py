@@ -178,6 +178,9 @@ def main() -> int:
                 "frontend.zip", "sbom.cyclonedx.json",
                 "aegis-source.tar.gz", "RELEASE_SIGNING.md")
     version = str(manifest.get("version") or "")
+    if version:
+        chart_name = f"aegis-chart-{version.lstrip('v')}.tgz"
+        required += (chart_name,)
     if args.require_agent:
         if not version:
             print("[X] RELEASE_MANIFEST.json has no version")

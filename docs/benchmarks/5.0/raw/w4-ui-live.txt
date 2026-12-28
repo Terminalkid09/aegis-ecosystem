@@ -1,0 +1,15 @@
+[PASS] panel_visible_styled: activation panel visible
+[PASS] status_loaded: status=Lab active — sensors, RDP and sandbox broker are running.
+[PASS] cost_visible: cost=Sensors + RDP: up to 1536 MB RAM / 1.5 CPU. Lab adds the sandbox broker (512 MB / 0.5 CPU) and each sandbox up to 128 MB / 0.25 CPU (max 20 sandboxes). Stopping frees the containers but keeps databases running.
+[PASS] api_off_ok: status=200
+[PASS] ui_off_ready: toggle=Start sensors
+[PASS] lab_dialog_shows_cost: cost=Sensors + RDP: up to 1536 MB RAM / 1.5 CPU. Lab adds the sandbox broker (512 MB / 0.5 CPU) and each sandbox up to 128 MB / 0.25 CPU (max 20 sandboxes). Stopping frees the containers but keeps databases running.
+[PASS] lab_dialog_cancel_closes: dialog closed
+[PASS] ui_start_sensors: status=Sensors active — RDP and sensors are running; lab is off.
+[PASS] lab_button_visible_in_sensors: Start lab visible
+[PASS] ui_start_lab_confirmed: status=Lab active — sensors, RDP and sandbox broker are running.
+[PASS] lab_button_hidden_in_lab: Start lab hidden
+[PASS] no_external_requests: external=none
+[PASS] no_page_errors: errors=none
+[PASS] no_csp_errors: csp=none
+TOTAL 14 checks, 0 failed

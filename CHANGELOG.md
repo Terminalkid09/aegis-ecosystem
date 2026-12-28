@@ -16,6 +16,27 @@ the tag audit and the release policy.
 
 ### Added
 
+- Three console pages are now available: **Honeytokens** (decoy set
+  generation per endpoint/profile, distribute, inventory, retire, access
+  incidents and analyst/admin containment), **Packet Capture** (bounded
+  capture requests, stop, session list/detail, agent-upload tracking; new
+  authenticated `GET /api/v1/policy/capture/sessions` endpoint) and **OCSF
+  Export** (schema mapping, filters, JSON preview, NDJSON download of OCSF
+  1.4.0 Detection Findings). The Kraken page now shows a clear Aegis-only
+  callout and disables the standalone UI button when delegated SSO is off.
+- Kraken's file analysis has a native **CAPEv2** detonation provider
+  (`DETONATION_PROVIDER=cape`, `CAPE_URL`, `CAPE_API_TOKEN`, `CAPE_MACHINE`,
+  `CAPE_POLL_INTERVAL_S`) alongside the existing generic `DETONATION_URL`
+  adapter. CAPEv2 is free/open-source and self-hosted (requires a KVM host
+  and Windows VM); no free public sandbox is suitable for confidential
+  samples. See `docs/KRAKEN_DETONATION.md`. The adapter is tested against a
+  local mock HTTP server, not a live CAPEv2 instance.
+- The console now has a dedicated **Firewall & DNS** page for network policy:
+  propose block/allow/sinkhole rules with TTL, reason, selector, scope,
+  provider, target and match fields (source/destination CIDR, protocol, source
+  and destination ports); admins can approve, dry-run, apply and roll back a
+  rule, see per-device delivery status, inspect flows and DNS names reported
+  by agents, and prefill a rule from a flow or domain.
 - `KERNEL_MODULE_CHANGE` is a new host-level event: the Linux agent reads
   `/proc/modules` every 30 seconds, keeps the first read as the baseline, and
   emits one event per module added or removed. It carries `module_name`,
@@ -47,9 +68,31 @@ the tag audit and the release policy.
   drills, and `scripts/redis_ha_drill.py` measures both properties the Wave 0
   evidence was missing: the same `event_id` written by two workers is stored
   once, and losing the replica loses no accepted event.
+- `docs/FIRMA_GRATIS.txt` is a practical Italian guide to signing without paid
+  certificates: GPG for Linux packages, a self-signed PFX for Windows MSI,
+  cosign keyless provenance, the four CI secret names and a portfolio
+  checklist. It states clearly that self-signed is not publicly trusted
+  Authenticode.
+- `scripts/build_real_detection_corpus.py` builds a reproducible external
+  process-creation corpus from Nextron evtx-baseline goodware and OTRF Atomic
+  Red Team scenario ZIPs with pinned hashes. `scripts/detection_quality_corpus.py`
+  reports F1, MCC, FNR, specificity, severity, per-rule precision, scenario
+  detection and host-day FP/FN, with `--no-results` for a committable summary.
+  The measured replay is in `docs/benchmarks/5.0/detection-quality-real.md` and
+  `raw/detection-quality-real-v1.json`; it is external public data, not an
+  operator production corpus, and the AP-127 gate fails recall honestly.
+- `docs/benchmarks/5.0/kubernetes-vs-compose.md` records the Kubernetes
+  decision: keep Docker Compose as the default and do not ship a K8s bundle
+  until the measured 100x5000 gate or a customer cluster requirement justifies
+  it. No K8s manifest exists and no cluster run was possible.
 
 ### Changed
 
+- The Brain runs one worker by default and the anomaly detector uses
+  pure-Python statistics instead of numpy. On the lab host the idle stack
+  dropped from 536.59 to 373.58 MiB and from 3.624% to 2.682% of one CPU core.
+  High-throughput deployments can raise `BRAIN_WORKERS` and measure against
+  the 100x5000 load gate.
 - A failed eBPF start is no longer a healthy sensor with zero events: the agent
   logs one warning, increments `sensor_start_failures`, records `last_error` in
   the sensor payload and reports `sensor_mode=fallback`. On Windows the mode is
@@ -64,6 +107,17 @@ the tag audit and the release policy.
 
 ### Fixed
 
+- Heuristic rules no longer produce the false positives found by the external
+  real-data replay: normal `wmic OS GET ...` queries are not a known attack
+  tool (`S001` now needs WMI abuse arguments), Windows System32/SysWOW64
+  interpreters need suspicious context for `S009`, Explorer opening
+  `rundll32.exe shell32.dll,OpenAs_RunDLL` is not `S002`, and quoted full-path
+  discovery commands (`"C:\windows\system32\net.exe" user`, `whoami /user`,
+  `net1 user`) are matched by `S018`. The rule suite has 169 passing tests.
+- The soak evidence runner now detects a missing trailing sample (for example
+  after a laptop suspend) and rejects a run whose elapsed time does not match
+  the requested duration. The ingest benchmark now fails when achieved
+  throughput is below target (default 98%) instead of passing on partial load.
 - Windows network scans classified every refused TCP port as `unknown`. Go's
   `syscall.ECONNREFUSED` is the pseudo-errno `536870934`, while the Winsock
   stack reports `10061`; the classifier now matches both numeric values (and

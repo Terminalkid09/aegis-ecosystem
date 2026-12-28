@@ -15,7 +15,6 @@ Tutto è funzione pura e deterministica: nessun DB, nessuna rete, nessun tempo
 se non quello dell'evento. Testabile con un dizionario.
 """
 from app.core.severity import SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL
-import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 

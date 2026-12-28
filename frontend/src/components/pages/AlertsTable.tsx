@@ -6,6 +6,180 @@ import { PermissionGate } from '@/components/common/PermissionGate'
 import { cn, severityBadge, timeAgo } from '@/lib/utils'
 import { useAppStore } from '@/store/appStore'
 
+type EvidenceRow = [string, string]
+
+function isObject(value: unknown): value is Record<string, any> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function scalarText(value: unknown): string {
+  if (value === null || value === undefined || value === '') return ''
+  if (typeof value === 'string' || typeof value === 'number') return String(value)
+  if (typeof value === 'boolean') return value ? 'yes' : 'no'
+  if (Array.isArray(value)) return value.map(scalarText).filter(Boolean).join(', ')
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return 'unavailable'
+  }
+}
+
+function alertDisplayDescription(alert: any): string {
+  const raw = String(alert?.description || '')
+  // Alert storici (pre-fix) contengono `| Reason: <descrizione> | ... Prevalence={dict}`.
+  // La UI mostra la descrizione pulita dalla regola; i dettagli sono in Evidence.
+  if (!raw.includes(' | Reason:')) return raw
+  const rules = Array.isArray(alert?.evidence?.rules)
+    ? alert.evidence.rules.filter(isObject)
+    : []
+  const fromRules = rules.map((r: any) => scalarText(r.description)).filter(Boolean)
+  if (fromRules.length) return fromRules.join(' | ')
+  return raw.split(' | Reason:', 1)[0]
+}
+
+function alertRuleInfo(alert: any): { ruleId: string; confidence: string } {
+  const rules = Array.isArray(alert?.evidence?.rules)
+    ? alert.evidence.rules.filter(isObject)
+    : []
+  const first = rules[0] || {}
+  const fromDescription = String(alert?.description || '').match(/Confidence=([a-z]+)/i)
+  return {
+    ruleId: String(first.id || alert?.rule_id || alert?.mitre_technique_id || 'N/A'),
+    confidence: String(first.confidence || alert?.confidence || (fromDescription ? fromDescription[1] : 'medium')),
+  }
+}
+
+function buildEvidenceRows(alert: any): EvidenceRow[] {
+  const ev = isObject(alert?.evidence) ? alert.evidence : null
+  if (!ev) return []
+  const rows: EvidenceRow[] = []
+  const seen = new Set<string>()
+  const add = (label: string, value: unknown) => {
+    if (seen.has(label)) return
+    const text = scalarText(value)
+    if (!text) return
+    seen.add(label)
+    rows.push([label, text])
+  }
+
+  const proc = isObject(ev.process) ? ev.process : null
+  const identity = isObject(ev.identity) ? ev.identity : null
+  const network = isObject(ev.network) ? ev.network : null
+  const provenance = isObject(ev.provenance) ? ev.provenance : null
+  const prevalence = isObject(ev.prevalence) ? ev.prevalence : null
+
+  // Processo: dall'evidenza strutturata (o forma legacy con process stringa).
+  const processName = proc?.name ?? (typeof ev.process === 'string' ? ev.process : null) ?? alert.process_name
+  const processPath = proc?.path ?? ev.process_path ?? alert.process_path
+  const pid = proc?.pid ?? ev.pid
+  const parent = proc?.parent ?? ev.parent_process_name
+  const parentPid = proc?.parent_pid ?? ev.parent_pid
+  const user = proc?.user ?? ev.user
+  const role = proc?.role
+  const cmd = proc?.cmdline ?? ev.command_line ?? ev.cmdline
+  const hasProcessEvidence = Boolean(
+    proc || typeof ev.process === 'string' || ev.command_line || ev.user || ev.pid != null
+  )
+  if (hasProcessEvidence) {
+    if (processName) add('Process', processName)
+    if (pid != null) add('Process PID', pid)
+    if (parent) add('Parent process', `${parent}${parentPid != null ? ` (PID ${parentPid})` : ''}`)
+    if (processPath) add('Process path', processPath)
+    add('User', user ? `${user}${role ? ` (${role})` : ''}` : 'Not collected')
+    add('Command line', cmd || 'Not collected')
+  }
+
+  if (identity || ev.signature || ev.publisher || ev.file_hash) {
+    const sig = identity?.signature ?? ev.signature
+    const pub = identity?.publisher ?? ev.publisher
+    const trusted = identity?.trusted
+    if (sig) {
+      add('Signature', `${sig}${pub ? ` · ${pub}` : ''}${trusted === true ? ' · trusted' : trusted === false ? ' · not trusted' : ''}`)
+    } else if (pub || trusted !== undefined) {
+      add('Signature', `${pub || 'publisher unknown'}${trusted === true ? ' · trusted' : trusted === false ? ' · not trusted' : ''}`)
+    }
+    const hash = identity?.hash ?? ev.file_hash
+    if (hash) add('File hash', hash)
+  }
+
+  if (provenance) {
+    const parts = [
+      provenance.provenance ? `provenance=${provenance.provenance}` : '',
+      provenance.quality ? `quality=${provenance.quality}` : '',
+      provenance.sampling != null ? `sampling=${provenance.sampling}` : '',
+    ].filter(Boolean)
+    if (parts.length) add('Collection', parts.join(' · '))
+  }
+
+  const rules = Array.isArray(ev.rules) ? ev.rules.filter(isObject) : []
+  if (rules.length) {
+    add('Rules', rules.map((r: any) => {
+      const bits = [String(r.id || 'custom')]
+      if (r.version) bits.push(`v${r.version}`)
+      if (r.severity) bits.push(String(r.severity))
+      if (r.confidence) bits.push(`confidence=${r.confidence}`)
+      if (r.mitre) bits.push(String(r.mitre))
+      return bits.join(' ')
+    }).join(' | '))
+    const descriptions = rules.map((r: any) => scalarText(r.description)).filter(Boolean)
+    if (descriptions.length) add('Rule reason', descriptions.join(' | '))
+  }
+
+  if (prevalence) {
+    const bits: string[] = []
+    if (prevalence.process) bits.push(`process=${prevalence.process}`)
+    if (prevalence.seen_count != null) bits.push(`seen=${prevalence.seen_count}`)
+    if (prevalence.hash) bits.push(`hash=${prevalence.hash}`)
+    if (bits.length) add('Prevalence', bits.join(' · '))
+  }
+
+  // Rete: src/dst possono arrivare da eventi connessione o dal blocco network.
+  const connections = Array.isArray(network?.connections) ? network.connections : []
+  const connText = connections.map((c: any) => {
+    if (!isObject(c)) return scalarText(c)
+    const host = c.dst_ip || c.dest_ip || c.remote || c.ip || ''
+    const port = c.dst_port ?? c.port
+    const proto = c.proto || c.protocol || ''
+    const state = c.state || c.status || ''
+    return `${host}${port !== undefined && port !== null ? `:${port}` : ''}${proto ? ` ${proto}` : ''}${state ? ` (${state})` : ''}`.trim()
+  }).filter(Boolean)
+  const srcIp = network?.src_ip ?? network?.source_ip ?? ev.src_ip ?? alert.src_ip
+  const dstIp = network?.dst_ip ?? network?.dest_ip ?? network?.destination_ip ?? ev.dst_ip ?? ev.dest_ip ?? alert.dst_ip
+  const srcPort = network?.src_port ?? ev.src_port ?? alert.src_port
+  const dstPort = network?.dst_port ?? ev.dst_port ?? alert.dst_port
+  const proto = network?.proto ?? network?.protocol ?? ev.proto
+  const direction = network?.direction ?? ev.direction
+  const endpoint = ev.ip ?? ev.endpoint ?? ev.remote
+  if (srcIp || srcPort != null) add('Source IP / port', `${srcIp || 'unknown'}${srcPort != null ? `:${srcPort}` : ''}`)
+  if (dstIp || dstPort != null || endpoint) add('Destination IP / port', `${dstIp || endpoint || 'unknown'}${dstPort != null ? `:${dstPort}` : ''}`)
+  if (connText.length) add('Network connections', connText.join(' ; '))
+  if (proto) add('Network protocol', proto)
+  if (direction) add('Network direction', direction)
+  if (ev.connection_count != null) add('Connections in window', ev.connection_count)
+  const owners = Array.isArray(ev.processes) ? ev.processes.filter(isObject) : []
+  if (owners.length) add('Owning processes', owners.map((o: any) => `${o.name}${o.connections != null ? ` (${o.connections})` : ''}`).join(', '))
+  const hasNetwork = Boolean(
+    srcIp || dstIp || srcPort != null || dstPort != null || endpoint || connections.length ||
+    proto || direction || ev.connection_count != null || owners.length
+  )
+  if (!hasNetwork) add('Network', 'Not collected for this event (process telemetry only)')
+
+  // Campi legacy di altri rilevatori (anomalie, sensori).
+  if (ev.pid != null && !seen.has('Process PID') && !seen.has('PID')) {
+    if (!hasProcessEvidence) add('PID', ev.pid)
+  }
+  if (ev.memory_percent != null || ev.cpu_percent != null) {
+    add('Resource usage', [
+      ev.memory_percent != null ? `memory ${ev.memory_percent}%` : '',
+      ev.cpu_percent != null ? `CPU ${ev.cpu_percent}%` : '',
+    ].filter(Boolean).join(' · '))
+  }
+  if (ev.user && !seen.has('User')) add('User', ev.user)
+  if (ev.detail) add('Detail', ev.detail)
+
+  return rows
+}
+
 export default function AlertsTable() {
   const qc = useQueryClient()
   const setLiveStats = useAppStore(state => state.setLiveStats)
@@ -142,7 +316,7 @@ export default function AlertsTable() {
       {/* Header */}
       <div className="flex items-end justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <AlertTriangle size={20} className="text-red-400" /> Alerts
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">{filtered.length} matching alerts</p>
@@ -181,7 +355,7 @@ export default function AlertsTable() {
       {isError && (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-xs text-red-300">
           <span>Alerts could not be loaded. Your existing view is still available.</span>
-          <button onClick={() => refetch()} className="text-white underline underline-offset-2">Retry</button>
+          <button onClick={() => refetch()} className="text-foreground underline underline-offset-2">Retry</button>
         </div>
       )}
       {(resolveMut.isError || resolveAllMut.isError) && (
@@ -338,7 +512,7 @@ export default function AlertsTable() {
                         {alert.process_name || 'Unknown process'}
                       </span>
                       <span className="block text-xs text-muted-foreground truncate">
-                        {alert.description}
+                        {alertDisplayDescription(alert)}
                       </span>
                     </span>
 
@@ -395,8 +569,8 @@ export default function AlertsTable() {
                         ['Parent Process', alert.parent_process_name || 'N/A'],
                         ['Process Path', alert.process_path || 'N/A'],
                         ['Event Type', alert.event_type || 'N/A'],
-                        ['Rule', (alert as any).rule_id || (alert as any).rule_name || alert.mitre_technique_id || 'N/A'],
-                        ['Confidence', ((): string => { const m = String(alert.description||'').match(/Confidence=([a-z]+)/i); return m ? m[1] : ((alert as any).confidence || 'medium') })()],
+                        ['Rule', alertRuleInfo(alert).ruleId],
+                        ['Confidence', alertRuleInfo(alert).confidence],
                         ['Severity', alert.severity],
                         ['MITRE Tactic', `${alert.mitre_tactic_id ?? ''} ${alert.mitre_tactic_name ?? ''}`.trim() || 'N/A'],
                         ['MITRE Technique', `${alert.mitre_technique_id ?? ''} ${alert.mitre_technique_name ?? ''}`.trim() || 'N/A'],
@@ -405,28 +579,15 @@ export default function AlertsTable() {
                       ].map(([k, v]) => (
                         <div key={String(k)}>
                           <p className="text-[hsl(var(--muted-foreground))] uppercase tracking-wider mb-0.5">{k}</p>
-                          <p className="text-white font-mono break-all">{String(v)}</p>
+                          <p className="text-foreground font-mono break-all">{String(v)}</p>
                         </div>
                       ))}
                     </div>
-                    {/* Evidence strutturata: i fatti dell'alert (endpoint remoto,
-                        conteggio connessioni, processi, CLI, utente) — non piu'
-                        righe N/A per campi che quel tipo di alert non ha mai avuto. */}
+                    {/* Evidenza strutturata: process, identity, network, rules,
+                        provenance e prevalence sono resi come testo leggibile.
+                        Mai String(oggetto) => [object Object]. */}
                     {(() => {
-                      const ev = (alert as any).evidence as Record<string, any> | null | undefined
-                      if (!ev || typeof ev !== 'object') return null
-                      const ip = ev.ip || ev.endpoint || null
-                      const owners = Array.isArray(ev.processes) ? ev.processes : []
-                      const rows: Array<[string, string]> = []
-                      if (ip) rows.push(['Remote endpoint', `${ip}${ev.connection_count ? ` · ${ev.connection_count} connections in window` : ''}`])
-                      if (owners.length) rows.push(['Owning processes', owners.map((o: any) => `${o.name} (${o.connections})`).join(', ')])
-                      if (ev.command_line) rows.push(['Command line', String(ev.command_line)])
-                      if (ev.process) rows.push(['Process', String(ev.process)])
-                      if (ev.pid != null) rows.push(['PID', String(ev.pid)])
-                      if (ev.memory_percent != null) rows.push(['Memory', `${ev.memory_percent}%`])
-                      if (ev.cpu_percent != null) rows.push(['CPU', `${ev.cpu_percent}%`])
-                      if (ev.user) rows.push(['User', String(ev.user)])
-                      if (ev.detail) rows.push(['Detail', String(ev.detail)])
+                      const rows = buildEvidenceRows(alert)
                       if (!rows.length) return null
                       return (
                         <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]">
@@ -435,7 +596,7 @@ export default function AlertsTable() {
                             {rows.map(([k, v]) => (
                               <div key={k} className="bg-[hsl(var(--background))] rounded p-2">
                                 <p className="text-[hsl(var(--muted-foreground))] text-[10px] uppercase tracking-wider mb-0.5">{k}</p>
-                                <p className="text-white font-mono text-xs break-all">{v}</p>
+                                <p className="text-foreground font-mono text-xs break-all">{v}</p>
                               </div>
                             ))}
                           </div>
@@ -444,7 +605,7 @@ export default function AlertsTable() {
                     })()}
                     <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]">
                       <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Description</p>
-                      <p className="text-white text-xs">{alert.description}</p>
+                      <p className="text-foreground text-xs">{alertDisplayDescription(alert)}</p>
                     </div>
                   </div>
                 )}

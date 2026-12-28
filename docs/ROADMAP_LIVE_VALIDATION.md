@@ -197,7 +197,7 @@ session.
 `dockerd` is a native process and systemd owns it as `docker.service`; on Windows
 the engine can only run inside a VM, and Docker Desktop owns that WSL2 VM as a
 per-user desktop application. The Windows packages are already native (MSI,
-`ak.ps1`, wizard, env generation, ACL, registry, `PATH`); only the engine's
+`aegisctl.ps1`, wizard, env generation, ACL, registry, `PATH`); only the engine's
 lifecycle is not.
 
 **Options to evaluate:**

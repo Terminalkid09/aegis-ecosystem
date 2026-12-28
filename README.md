@@ -48,7 +48,7 @@ The design goal is **honest operation**: deterministic detections, explicit degr
 | **SIEM** | Syslog, Windows Event Log, Zeek, Suricata, nginx/Squid, pfSense/iptables; normalised events and source-health visibility. |
 | **Detection** | Static rules, custom AND/OR rules, Sigma with fail-loud exclusions, threshold/sequence correlation and MITRE ATT&CK mapping. |
 | **SOAR** | Playbook triggers, 12 action types, bounded command queue with ack, visibility timeout and DLQ. |
-| **Analysis** | PE/ELF/Mach-O/Office/PDF/archive/APK analysis with YARA, entropy, imports and IOC extraction. |
+| **Analysis** | Kraken File Analysis with three selectable engines: Kraken static (always on), Aegis deep static (Brain parsers, YARA and disassembly, static only) and CAPEv2/HTTP sandbox detonation when configured. |
 | **Deception** | Optional Kraken profile: deception sensors, campaigns, Lab, read-only Aegis view and delegated SSO. The base profile keeps sensors internal; the honeypot overlay is an explicit lab-only exposure. |
 
 YARA is optional and fail-soft: the engine is present only when the platform has
@@ -56,8 +56,9 @@ a `yara-python` wheel, and the API reports the missing engine instead of silentl
 skipping it. Its value depends on the SOC's rules, not on the dependency alone.
 Signed feeds are opt-in and fail-closed: rules are imported only from a bundled
 Ed25519-signed manifest with a configured public key, and feed-managed rules
-cannot overwrite local rules. Aegis Total exposes match provenance, severity and
-a confidence signal instead of a flat boolean. See [YARA feeds](docs/YARA_FEEDS.md).
+cannot overwrite local rules. The Aegis deep-static engine (Brain `/api/v1/total`,
+used by Kraken) exposes match provenance, severity and a confidence signal
+instead of a flat boolean. See [YARA feeds](docs/YARA_FEEDS.md).
 
 ## Quick Start
 
@@ -67,9 +68,9 @@ The agent MSI and agent deb install only the endpoint. A customer server install
 uses `aegis`, `kraken`, or `aegis-suite` on Linux/Windows: the Windows matrix is
 `aegis-server`, `kraken-server` and `aegis-suite`, all self-contained and using
 Docker Desktop; see [Packaging](docs/PACKAGING.md). The server packages expose
-`ak` for `start`, `stop`, `status`, `logs`, `doctor`, `configure` and `update`;
-the Windows MSIs put `ak` on the machine `PATH`. Try `ak --help` after install.
-The full reference is [the `ak` CLI](docs/AK_CLI.md). The `setup.py` path below
+`aegisctl` for `start`, `stop`, `status`, `logs`, `doctor`, `configure` and `update`;
+the Windows MSIs put `aegisctl` on the machine `PATH`. Try `aegisctl --help` after install.
+The full reference is [the `aegisctl` CLI](docs/AEGISCTL_CLI.md). The `setup.py` path below
 remains the developer/source-tree workflow.
 
 ```bash
@@ -106,8 +107,24 @@ python scripts/demo.py --tag v5.0.0             # measure and write the tour
 |---|---|---|
 | **Lab** | `docker compose up -d --build` | Internal TLS, localhost ports, local login. |
 | **Pilot** | `docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.mtls.yml up -d --build` | mTLS, real secrets and `BACKUP_PASSPHRASE`. |
-| **Observability** | `docker compose -f docker-compose.yml -f docker-compose.observability.yml --profile observability up -d --build` | Lab-only Prometheus and Grafana; not a production monitoring stack. |
+| **Observability** | `docker compose -f docker-compose.yml -f docker-compose.observability.yml --profile observability up -d --build` | Lab-only Prometheus and Grafana; the packaged `aegis-suite` installs the shared `monitoring` component (Prometheus/Grafana/Alertmanager) configurable with `aegisctl configure monitoring`; see [docs/MONITORING.md](docs/MONITORING.md). |
 | **Kraken** | `docker compose --profile kraken up -d --build` | Deception stack with sensors internal by default. For an isolated honeypot lab, add `-f docker-compose.kraken-honeypot.yml` and set `KRAKEN_HONEYPOT_BIND_IP=0.0.0.0`; the signed Brain ingest path remains opt-in with `KRAKEN_INGEST_ENABLED=true`. |
+
+### Live walkthrough (GIF)
+
+![Aegis 5.0 live walkthrough](docs/assets/demo/aegis-5.0-demo.gif)
+
+Live capture on the running `aegis-w3` stack (19.3 s, 720x450 GIF): login,
+dashboard, SentinelX, ATT&CK Coverage, Firewall, DNS, Kraken wrapper, Kraken
+native multi-host lab `redteam-range` start/stop, back to dashboard. Real login,
+real backend, no synthetic numbers. GitHub does not play WebM inline; the WebM
+source is `docs/assets/demo/aegis-5.0-demo.webm`.
+
+| Light theme | Mobile 390x844 | Kraken native lab |
+|---|---|---|
+| <img src="docs/assets/demo/20-light-dashboard.png" alt="Light theme dashboard" width="360"> | <img src="docs/assets/demo/21-mobile-dashboard.png" alt="Mobile dashboard" width="170"> | <img src="docs/assets/demo/19-kraken-native-lab.png" alt="Kraken native multi-host lab active" width="360"> |
+
+More screenshots and recapture commands: [docs/assets/demo/README.md](docs/assets/demo/README.md).
 
 ### Public domain and TLS
 
@@ -121,9 +138,11 @@ certificate is hardcoded in the repository.
 The default dashboard is `http://localhost:3000`; set `AEGIS_UI_PORT` to change it, and the server package falls back to the first free port in `3000-3099` if it is occupied. The Brain API is `http://localhost:8000`. Never expose the lab stack directly to the Internet.
 
 Caddy is the production TLS/reverse-proxy edge when it runs with a real FQDN,
-ACME and the mTLS overlay; it is not a complete HA or monitoring solution. Run
-at least two replicas behind an external load balancer for availability, and
-monitor certificate renewal and upstream health separately.
+ACME and the mTLS overlay; it is not a complete HA or monitoring solution. The
+`aegis-suite` package adds one shared single-node monitoring stack (see
+[docs/MONITORING.md](docs/MONITORING.md)); it is not an HA observability
+platform. Run at least two replicas behind an external load balancer for
+availability, and monitor certificate renewal and upstream health separately.
 
 ## Platform Support
 
@@ -162,12 +181,13 @@ is [`docs/benchmarks/5.0/index.md`](docs/benchmarks/5.0/index.md).
 | Agent idle CPU | before/after measured on the lab Windows host | [`benchmarks/5.0/agent-idle-cpu.md`](docs/benchmarks/5.0/agent-idle-cpu.md) |
 | UI audit, tokens, bundle and first paint | raw-hex gate 0; contrast 38 pairs WCAG AA; largest gzip chunk 114.33 kB; FCP 344 ms -> 76 ms (local lab) | [`benchmarks/5.0/ui-audit.md`](docs/benchmarks/5.0/ui-audit.md) |
 | Persistence contracts (static) | `scripts/persistence_check.py` PASS; live reboot remains a gate | `scripts/persistence_check.py` |
-| Network policy | provider evidence; mocked providers labelled mocked, live device apply open | `docs/benchmarks/5.0/network-policy.md` (WS-N PR #37) |
+| Network policy | rule lifecycle API and Firewall & DNS console page; provider evidence (live Linux/Windows device apply, pfSense/AWS mocked) | [`benchmarks/5.0/network-policy.md`](docs/benchmarks/5.0/network-policy.md) |
 | Kraken lab | single-host scenario/profile evidence; multi-host design only | `docs/benchmarks/5.0/kraken-lab.md` (WS-K PR #39) |
 
 Not verified locally: hosted CI/tag workflow, bare-metal Linux, Windows Server
-live, macOS live, multi-host PostgreSQL/Redis failover, and live device policy
-apply. These are release gates or operator inputs, not claims. See
+live, macOS live, multi-host PostgreSQL/Redis failover, live pfSense/AWS policy
+endpoints, and a packet-level Windows policy drop from a second physical host.
+These are release gates or operator inputs, not claims. See
 [Production validation](docs/PRODUCTION_VALIDATION.md) and
 [Release policy](docs/RELEASE_POLICY.md).
 
@@ -177,6 +197,10 @@ apply. These are release gates or operator inputs, not claims. See
 |---|---|
 | [Docs map](docs/DOCS_MAP.md) | Every document, audience, question, verification date and D2 single-source decisions. |
 | [Architecture](docs/ARCHITECTURE.md) | Current component map, trust boundaries and diagram captions (promoted from the dated review). |
+| [Brain README](aegis-brain/README.md) | Brain responsibilities, trust boundaries, layout, API groups and test entrypoint. |
+| [Console README](frontend/README.md) | React console pages, API/session model, development, E2E and Kraken UI access. |
+| [Kraken README](services/kraken/README.md) | Kraken layout, sensors, exposure model, sandbox, access and screenshots. |
+| [AI Chat](docs/AI.md) | Local/cloud providers, read-only context, citations, RBAC and cloud opt-in. |
 | [5.0 plan](docs/PLAN_5.0.md) | 5.0 scope, waves, gates and the not-allowed claims list. |
 | [Event schema v2](docs/EVENT_SCHEMA_V2.md) | Frozen event contract and additive fields. |
 | [HA](docs/HA.md) | Shared vs per-process state, proven topology and failure drill boundary. |
@@ -188,7 +212,7 @@ apply. These are release gates or operator inputs, not claims. See
 | [Operations](docs/OPERATIONS.md) | Install, upgrade, backup/restore and PKI. |
 | [Packaging](docs/PACKAGING.md) | Endpoint vs server packages, contents and customer install. |
 | [Release policy](docs/RELEASE_POLICY.md) | Supported lines, artifact retention, update and downgrade rules. |
-| [`ak` CLI](docs/AK_CLI.md) | Server commands, privileges, updates, port/URL configuration and exit codes. |
+| [`aegisctl` CLI](docs/AEGISCTL_CLI.md) | Server commands, privileges, updates, port/URL configuration and exit codes. |
 | [Pilot runbook](docs/PILOT_RUNBOOK.md) | Pilot deployment and acceptance. |
 | [Release gate](docs/RELEASE_GATE_4.3.md) | What is green, what remains, and allowed claims. |
 | [Production validation](docs/PRODUCTION_VALIDATION.md) | Internal test harnesses (soak, DR, HA, AP-126/127), with external inputs and limits. |
@@ -218,7 +242,7 @@ E2E_EMAIL=... E2E_PASSWORD=... npx playwright test
 cd aegis-agent && go test -count=1 ./...
 ```
 
-The repository is a monorepo: `aegis-brain` (FastAPI), `aegis-agent` (Go), `aegis-ebpf` (eBPF/ETW), `frontend` (React), `services/kraken` (deception) and the legacy `aegis-link` (Spring Boot) that 5.0 removes via WS-L. CI runs lint, secret scan, tests, Trivy, SBOM and the Compose E2E gate; the release is cut only after the hosted tag workflow is green.
+The repository is a monorepo: `aegis-brain` (FastAPI), `aegis-agent` (Go), `aegis-ebpf` (eBPF/ETW), `frontend` (React), `services/kraken` (deception) and the deployment/packaging charts (`charts/aegis/`, `packaging/`). 5.0 removed the legacy `aegis-guard`, `aegis-link` and `NodeTrace` components. CI runs lint, secret scan, tests, Trivy, SBOM and the Compose E2E gate; the release is cut only after the hosted tag workflow is green.
 
 ## License
 

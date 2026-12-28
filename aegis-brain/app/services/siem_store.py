@@ -15,7 +15,7 @@ from __future__ import annotations
 from app.core.severity import SEV_INFO
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 import redis.asyncio as redis_lib
 import sqlalchemy as sa

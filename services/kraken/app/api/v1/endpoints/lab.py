@@ -1,0 +1,211 @@
+"""Wave 7 lab API: topology templates, validation and native lab control."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from loguru import logger
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.v1.endpoints.deps import get_current_admin, get_current_user
+from app.db.session import get_db
+from app.models.models import LabRun
+from app.services.lab_bridge import persist_lab_events
+from app.services.lab_runtime import LabError, lab_runtime
+from app.services.lab_topology import (
+    LAB_ACTIONS,
+    TopologyError,
+    list_templates,
+    load_template,
+    topology_to_dict,
+    validate_topology_data,
+)
+
+router = APIRouter(prefix="/lab", tags=["Lab"])
+
+
+class LabStartRequest(BaseModel):
+    template: Optional[str] = Field(None, max_length=64)
+    topology: Optional[dict[str, Any]] = None
+    save_topology: bool = False
+
+
+@router.get("/templates")
+async def lab_templates(_user=Depends(get_current_user)):
+    return {
+        "templates": list_templates(),
+        "limits": {
+            "max_networks": 4,
+            "max_hosts": 8,
+            "max_listeners": 16,
+            "max_events": 500,
+            "protocols": ["ssh", "http", "telnet", "ftp"],
+            "assertion_actions": list(LAB_ACTIONS),
+        },
+        "isolation": {
+            "bind": "127.77.0.x loopback aliases only",
+            "routing": False,
+            "outbound": False,
+            "lab_default": "off",
+        },
+    }
+
+
+@router.get("/templates/{name}")
+async def lab_template_detail(name: str, _user=Depends(get_current_user)):
+    try:
+        topology = load_template(name)
+    except TopologyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    return topology_to_dict(topology)
+
+
+@router.post("/validate")
+async def lab_validate(payload: dict[str, Any], _user=Depends(get_current_user)):
+    try:
+        topology = validate_topology_data(payload, where="topology")
+    except TopologyError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return {
+        "valid": True,
+        "topology": topology_to_dict(topology),
+        "listener_count": topology.listener_count,
+    }
+
+
+@router.get("/status")
+async def lab_status(_user=Depends(get_current_user)):
+    return lab_runtime.status()
+
+
+@router.post("/start")
+async def lab_start(
+    payload: LabStartRequest,
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(get_current_admin),
+):
+    if payload.save_topology:
+        raise HTTPException(
+            status_code=422,
+            detail="'save_topology' is not supported",
+        )
+    if bool(payload.template) == bool(payload.topology):
+        raise HTTPException(
+            status_code=422,
+            detail="Provide exactly one of 'template' or 'topology'.",
+        )
+    template_name: str | None = None
+    try:
+        if payload.template:
+            template_name = payload.template
+            topology = load_template(payload.template)
+        else:
+            topology = validate_topology_data(payload.topology, where="topology")
+    except TopologyError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    try:
+        status = await lab_runtime.start(topology, template=template_name)
+    except LabError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+    run = LabRun(
+        run_id=status["run_id"],
+        topology_id=None,
+        scenario_id=topology.name[:64],
+        mode="native",
+        status="running",
+        evidence={
+            "template": template_name,
+            "topology_version": 2,
+            "hosts": len(topology.hosts),
+            "listeners": topology.listener_count,
+        },
+    )
+    db.add(run)
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        await lab_runtime.stop(status="aborted")
+        raise HTTPException(status_code=503, detail="Lab run could not be recorded; lab stopped.")
+    return status
+
+
+@router.post("/stop")
+async def lab_stop(
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(get_current_admin),
+):
+    was_running = lab_runtime.running
+    run_id = lab_runtime.run_id
+    result = await lab_runtime.stop(status="completed")
+    ingest = {"sessions": 0, "persisted": 0, "skipped": 0}
+    if was_running and run_id:
+        topology_name = lab_runtime.topology.name if lab_runtime.topology else None
+        try:
+            ingest = await persist_lab_events(
+                db,
+                lab_runtime.events(),
+                run_id=run_id,
+                topology_name=topology_name,
+            )
+        except Exception:
+            await db.rollback()
+            logger.exception("Lab event persistence failed for run {}", run_id)
+            ingest = {"sessions": 0, "persisted": 0, "skipped": 0, "error": 1}
+        result["ingested_sessions"] = ingest["persisted"]
+    if run_id:
+        run = (await db.execute(
+            select(LabRun).where(LabRun.run_id == run_id)
+        )).scalars().first()
+        if run is not None:
+            run.status = "completed" if was_running else run.status
+            run.finished_at = datetime.now(timezone.utc)
+            run.evidence = {
+                **(run.evidence or {}),
+                "summary": result.get("last_run") or {},
+                "assertions": result.get("assertions") or [],
+                "events": len(lab_runtime.events()),
+                "ingest": ingest,
+            }
+            await db.commit()
+    return result
+
+
+@router.get("/events")
+async def lab_events(
+    limit: int = Query(200, ge=1, le=500),
+    _user=Depends(get_current_user),
+):
+    events = lab_runtime.events()
+    if len(events) > limit:
+        events = events[-limit:]
+    return {"run_id": lab_runtime.run_id, "events": events, "count": len(events)}
+
+
+@router.get("/evidence")
+async def lab_evidence(_user=Depends(get_current_user)):
+    return lab_runtime.evidence()
+
+
+@router.get("/history")
+async def lab_history(
+    limit: int = Query(50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(get_current_user),
+):
+    rows = (await db.execute(
+        select(LabRun).where(LabRun.mode == "native").order_by(LabRun.started_at.desc()).limit(limit)
+    )).scalars().all()
+    return [{
+        "run_id": row.run_id,
+        "topology": row.scenario_id,
+        "status": row.status,
+        "evidence": row.evidence or {},
+        "started_at": row.started_at.isoformat() if row.started_at else None,
+        "finished_at": row.finished_at.isoformat() if row.finished_at else None,
+    } for row in rows]

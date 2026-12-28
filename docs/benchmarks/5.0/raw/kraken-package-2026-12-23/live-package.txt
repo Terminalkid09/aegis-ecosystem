@@ -1,0 +1,114 @@
+Kraken standalone package live run — 2026-12-23 (working tree, branch 5.0/integration-w3-w4)
+
+Package under test: dist/kraken_5.0.0_amd64.deb
+SHA-256: d01d8ccefe5dc17d8ee69111a28718a83bbbf52e9c34891c45fb056ae13e5ee6
+Signature: Good signature from "Aegis Pilot Self-Signed <pilot@aegis.local>"
+Package metadata: Package: kraken / Version: 5.0.0 / Depends: ca-certificates, docker.io | docker-ce | docker-ee
+Payload checks: lab_bridge.py, lab_runtime.py, lab_topology.py, lab_topologies/redteam-assault.yaml,
+design-tokens.json, login.html, lab.js, events.js, LICENSE-AGPL, LICENSE-KRAKEN, NOTICE,
+kraken-env.sh, kraken-up.sh, kraken.service present.
+
+== Compose build (extracted package, disposable project kraken-dist-test, port 18011) ==
+BUILD_EXIT=0
+ Image kraken-dist-test-aegis-kraken-broker Built
+ Image aegis-kraken-rdp:local Built
+ Image kraken_sandbox:latest Built
+ Image aegis-kraken:local Built
+ Image aegis-kraken-control:local Built
+
+== Create / up (core+control only) ==
+CREATE_EXIT=0
+UP_EXIT=0
+ Network kraken-dist-test_default Created
+ Network kraken-dist-test_kraken_internal Created
+ Volume kraken-dist-test_kraken_pgdata Created
+ Volume kraken-dist-test_kraken_data Created
+ Container aegis-kraken-db Created / Started / Healthy
+ Container aegis-kraken-redis Created / Started / Healthy
+ Container aegis-kraken-control Created / Started / Healthy
+ Container aegis-kraken-init Created / Started / Exited (0)
+ Container aegis-kraken Created / Started / Healthy
+ Warning observed: aegis_shared exists but was not created for project "kraken-dist-test";
+ create/up still succeeded and attached the shared network.
+
+== Containers after start ==
+aegis-kraken               Up 8 seconds (healthy)       127.0.0.1:18011->8000/tcp
+aegis-kraken-broker        Created
+aegis-kraken-control       Up 39 seconds (healthy)      8200/tcp
+aegis-kraken-db            Up 39 seconds (healthy)      5432/tcp
+aegis-kraken-init          Exited (0) 38 seconds ago
+aegis-kraken-rdp           Created
+aegis-kraken-redis         Up 39 seconds (healthy)      6379/tcp
+aegis-kraken-sandbox-image Created
+aegis-kraken-sensors       Created
+
+== Health / login ==
+HTTP/1.1 200 OK
+{"status":"ok","app":"Kraken","version":"1.0.0"}
+GET /login -> HTTP=200
+Hint rendered: docker exec aegis-kraken python scripts/create_admin.py --setup-token
+
+== First-run administrator ==
+GET /api/v1/auth/setup/status -> {"setup_required":true,"token_available":false}
+docker exec aegis-kraken python scripts/create_admin.py --setup-token -> TOKEN_EXIT=0
+GET /api/v1/auth/setup/status -> {"setup_required":true,"token_available":true}
+POST /api/v1/auth/setup -> SETUP_HTTP 200 has_access True
+GET /api/v1/auth/setup/status -> {"setup_required":false,"token_available":false}
+
+== Templates / native lab ==
+GET /api/v1/lab/templates -> ['enterprise-dmz', 'redteam-assault', 'redteam-range']
+isolation -> {'bind': '127.77.0.x loopback aliases only', 'routing': False, 'outbound': False, 'lab_default': 'off'}
+POST /api/v1/lab/start {"template":"redteam-assault"} -> running=True, run_id=lab-native-6399e4edb4, template=redteam-assault
+Real TCP probes from inside aegis-kraken:
+ 127.77.0.1:8080 OK b'HTTP/1.1 200 OK\r\nServer: nginx/1.24.0 (Ubuntu)\r\n...'
+ 127.77.0.1:2022 OK b'SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.10\r\n'
+ 127.77.0.2:2222 OK b'SSH-2.0-OpenSSH_for_Windows_8.6\r\n'
+ 127.77.0.4:2323 OK b'Debian GNU/Linux 11\r\nlegacy-01 login: Password: ...'
+ 127.77.0.3:2021 OK b'220 vsFTPd 3.0.5\r\n331 Password required\r\n230 Login successful\r\n'
+GET /api/v1/lab/status -> connections_total=5, events_captured=10, 11 listeners listening
+Assertions:
+ portal-01/http actions=[http_request] observed=1 passed=True
+ portal-01/ssh actions=[ssh_client_banner] observed=1 passed=True
+ jump-01/ssh actions=[ssh_client_banner] observed=1 passed=True
+ legacy-01/telnet actions=[login_attempt] observed=1 passed=True
+ db-01/ftp actions=[login_attempt] observed=1 passed=True
+POST /api/v1/lab/stop -> running=False, status=completed, ingested_sessions=5
+last_run -> run_id=lab-native-6399e4edb4, topology=redteam-assault, hosts=4, listeners=11, connections=5, events=10, assertions_passed=True
+GET /api/v1/lab/history -> 1 lab-native-6399e4edb4 completed
+GET /api/v1/events/?limit=20 -> 5 rows, threat_tags='lab' on all 5
+SQL attack_events -> 5 rows with sensor_type http/ssh/ssh/telnet/ftp and threat_tags='lab'
+SQL outbox -> 0 rows (AEGIS_INGEST_ENABLED=false in the standalone env; lab outbox context covered by unit API test when ingest is enabled)
+
+== Activation controller (optional containers) ==
+GET /api/v1/activation -> mode=off, available=true, sensors/rdp/broker state=stopped
+POST /api/v1/activation {"mode":"lab"} -> mode=lab, sensors= running, rdp=running, broker=running
+broker health after wait: starting -> starting -> healthy
+docker ps:
+ aegis-kraken-broker     Up 9 seconds (healthy)
+ aegis-kraken-control    Up About a minute (healthy)
+ aegis-kraken-db         Up About a minute (healthy)
+ aegis-kraken-rdp        Up 9 seconds (healthy)
+ aegis-kraken-redis      Up About a minute (healthy)
+ aegis-kraken-sensors    Up 9 seconds (healthy)
+POST /api/v1/activation {"mode":"off"} -> mode=off, sensors/rdp/broker state=stopped
+docker ps -a:
+ aegis-kraken-broker     Exited (0)
+ aegis-kraken-control    Up (healthy)
+ aegis-kraken-db         Up (healthy)
+ aegis-kraken-init       Exited (0)
+ aegis-kraken-rdp        Exited (0)
+ aegis-kraken-redis      Up (healthy)
+ aegis-kraken-sandbox-image Created
+ aegis-kraken-sensors    Exited (137) 1 second ago (stop timeout)
+
+== Cleanup ==
+docker compose down -v --remove-orphans -> removed project containers, volumes and networks
+No standalone aegis-kraken containers remain.
+No kraken-dist-test volumes or networks remain.
+aegis-w3-kraken and aegis-w3-kraken-control remained Up (healthy), untouched.
+
+== Other checks ==
+linux_package_lifecycle.sh (fresh python:3.11-slim-bookworm): LIFECYCLE SUMMARY: 98 checks, 0 failed
+Kraken tests/unit (aegis-kraken:local): 186 passed, 6 warnings in 32.15s
+test_windows_cli.ps1: 45 PASS, windows cli smoke PASS
+test_windows_msi_admin.ps1: 34 PASS, windows msi admin smoke PASS

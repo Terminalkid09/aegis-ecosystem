@@ -40,6 +40,9 @@ DUMMY_ENV = {
     "AEGIS_KRAKEN_RDP_MEM_LIMIT": "896m",
     "AEGIS_KRAKEN_RDP_CPUS": "0.80",
     "AEGIS_KRAKEN_RDP_PIDS": "240",
+    "AEGIS_KRAKEN_CONTROL_MEM_LIMIT": "96m",
+    "AEGIS_KRAKEN_CONTROL_CPUS": "0.12",
+    "AEGIS_KRAKEN_CONTROL_PIDS": "48",
 }
 
 
@@ -78,6 +81,7 @@ def main() -> int:
         "aegis-brain": (786_432_000, 0.75, 321),
         "aegis-kraken-sensors": (402_653_184, 0.40, 180),
         "aegis-kraken-rdp": (939_524_096, 0.80, 240),
+        "aegis-kraken-control": (100_663_296, 0.12, 48),
     }
     failures = []
     for name, (mem, cpus, pids) in expected.items():

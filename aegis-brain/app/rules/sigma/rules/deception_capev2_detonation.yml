@@ -1,0 +1,27 @@
+title: Deception Sample Detonation Result
+id: kraken-sigma-capev2-detonation
+status: experimental
+description: |
+  A captured sample completed dynamic analysis in the sandbox detonator
+  (CAPEv2/HTTP) and the result was propagated to Aegis. Malicious verdicts
+  raise a critical alert and attach the report metadata without the sample.
+references:
+  - https://attack.mitre.org/techniques/T1105/
+author: Aegis Sigma bundle
+date: 2026/12/19
+logsource:
+  product: kraken
+detection:
+  selection:
+    category: malware_analysis
+  condition: selection
+fields:
+  - hostname
+  - file_hash
+  - message
+falsepositives:
+  - Operatore che analizza un campione benigno noto
+level: high
+tags:
+  - attack.command_and_control
+  - attack.t1105

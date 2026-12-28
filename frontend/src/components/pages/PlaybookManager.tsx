@@ -76,7 +76,7 @@ export default function PlaybookManager() {
     <div className="space-y-6 animate-slide-in">
       <div className="flex justify-between items-end shrink-0">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
+          <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
             <BookOpen className="text-purple-400" /> SOAR Playbooks
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">Automated incident response and remediation.</p>
@@ -84,7 +84,7 @@ export default function PlaybookManager() {
         <PermissionGate perms={['rules']}>
           <button 
             onClick={() => setShowForm(!showForm)} 
-            className={cn("btn btn-primary px-4 py-2", showForm ? "bg-[hsl(var(--secondary))] hover:bg-[hsl(var(--secondary)/0.8)] border-[hsl(var(--border))]" : "bg-purple-600 hover:bg-purple-500 border-purple-500 shadow-purple-500/20 text-white")}
+            className={cn("btn btn-primary px-4 py-2", showForm ? "bg-[hsl(var(--secondary))] hover:bg-[hsl(var(--secondary)/0.8)] border-[hsl(var(--border))]" : "bg-purple-600 hover:bg-purple-500 border-purple-500 shadow-purple-500/20 text-foreground")}
           >
             {showForm ? 'Cancel' : <><Plus size={16} /> New Playbook</>}
           </button>
@@ -170,8 +170,8 @@ export default function PlaybookManager() {
           <p className="text-[10px] text-[hsl(var(--muted-foreground))] mb-4">↑/↓ select an execution · Enter reads its outcome · Esc closes</p>
           {selectedExecution && (
             <div key="detail" data-testid="playbook-execution-detail" className="mb-3 rounded-lg border border-purple-500/30 bg-purple-500/5 p-3 text-xs space-y-1">
-              <div className="font-mono text-white">Execution #{selectedExecution.id} · Playbook #{selectedExecution.playbook_id ?? '—'}</div>
-              <div className="text-[hsl(var(--muted-foreground))]">Status: <span className="font-bold uppercase text-white">{selectedExecution.status || 'unknown'}</span>{selectedExecution.alert_id ? ` · Alert #${selectedExecution.alert_id}` : ''}</div>
+              <div className="font-mono text-foreground">Execution #{selectedExecution.id} · Playbook #{selectedExecution.playbook_id ?? '—'}</div>
+              <div className="text-[hsl(var(--muted-foreground))]">Status: <span className="font-bold uppercase text-foreground">{selectedExecution.status || 'unknown'}</span>{selectedExecution.alert_id ? ` · Alert #${selectedExecution.alert_id}` : ''}</div>
             </div>
           )}
           
@@ -191,7 +191,7 @@ export default function PlaybookManager() {
                   className={cn('flex flex-col gap-2 bg-[hsl(var(--secondary))] border border-[hsl(var(--border))] rounded-lg p-3 cursor-pointer', selectedExecutionId === e.id && 'border-purple-500/40 bg-[hsl(var(--primary)/0.06)]')}
                 >
                   <div className="flex justify-between items-start">
-                    <div className="font-mono text-xs text-white">Playbook #{e.playbook_id}</div>
+                    <div className="font-mono text-xs text-foreground">Playbook #{e.playbook_id}</div>
                     <div className="flex items-center gap-1.5">
                       {e.status === 'completed' ? <CheckCircle2 size={12} className="text-emerald-400" /> : e.status === 'failed' ? <XCircle size={12} className="text-red-400" /> : <AlertCircle size={12} className="text-yellow-400" />}
                       <span className={cn('uppercase text-[9px] font-bold tracking-widest', 
@@ -200,7 +200,7 @@ export default function PlaybookManager() {
                       )}>{e.status}</span>
                     </div>
                   </div>
-                  {e.alert_id && <div className="text-[10px] text-[hsl(var(--muted-foreground))]">Triggered by Alert <span className="font-mono text-white">#{e.alert_id}</span></div>}
+                  {e.alert_id && <div className="text-[10px] text-[hsl(var(--muted-foreground))]">Triggered by Alert <span className="font-mono text-foreground">#{e.alert_id}</span></div>}
                 </div>
               ))}
             </div>
@@ -222,7 +222,7 @@ export default function PlaybookManager() {
                   <div className="flex justify-between items-start mb-3">
                     <div>
                       <div className="flex items-center gap-3 mb-1">
-                        <span className="font-bold text-white text-base">{p.name}</span>
+                        <span className="font-bold text-foreground text-base">{p.name}</span>
                         <span className={cn('px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-widest', p.is_active ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-slate-500/10 text-slate-400 border border-slate-500/20')}>{p.is_active ? 'Active' : 'Inactive'}</span>
                       </div>
                       {p.description && <p className="text-sm text-[hsl(var(--muted-foreground))]">{p.description}</p>}
@@ -233,9 +233,9 @@ export default function PlaybookManager() {
                   </div>
                   
                   <div className="flex flex-wrap gap-2 mt-4">
-                    {p.trigger_severity && <span className="text-[10px] bg-[hsl(var(--background))] border border-[hsl(var(--border))] px-2 py-1 rounded-md text-[hsl(var(--muted-foreground))]">Severity: <span className="font-bold text-white">{p.trigger_severity}</span></span>}
-                    {p.trigger_event_type && <span className="text-[10px] bg-[hsl(var(--background))] border border-[hsl(var(--border))] px-2 py-1 rounded-md text-[hsl(var(--muted-foreground))]">Event: <span className="font-bold text-white">{p.trigger_event_type}</span></span>}
-                    {p.trigger_process_name && <span className="text-[10px] bg-[hsl(var(--background))] border border-[hsl(var(--border))] px-2 py-1 rounded-md text-[hsl(var(--muted-foreground))]">Process: <span className="font-bold text-white">{p.trigger_process_name}</span></span>}
+                    {p.trigger_severity && <span className="text-[10px] bg-[hsl(var(--background))] border border-[hsl(var(--border))] px-2 py-1 rounded-md text-[hsl(var(--muted-foreground))]">Severity: <span className="font-bold text-foreground">{p.trigger_severity}</span></span>}
+                    {p.trigger_event_type && <span className="text-[10px] bg-[hsl(var(--background))] border border-[hsl(var(--border))] px-2 py-1 rounded-md text-[hsl(var(--muted-foreground))]">Event: <span className="font-bold text-foreground">{p.trigger_event_type}</span></span>}
+                    {p.trigger_process_name && <span className="text-[10px] bg-[hsl(var(--background))] border border-[hsl(var(--border))] px-2 py-1 rounded-md text-[hsl(var(--muted-foreground))]">Process: <span className="font-bold text-foreground">{p.trigger_process_name}</span></span>}
                   </div>
                   
                   {p.actions && p.actions.length > 0 && (

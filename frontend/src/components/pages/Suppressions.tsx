@@ -62,12 +62,12 @@ export default function Suppressions() {
   return (
     <div className="space-y-6 animate-slide-in">
       <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2 text-white"><ShieldOff className="text-orange-400" /> Governed Suppressions</h1>
+        <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground"><ShieldOff className="text-orange-400" /> Governed Suppressions</h1>
         <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">A suppression needs a reason and expires within 90 days. The rule stays enabled and every hidden alert is counted.</p>
       </div>
 
       <div className="card p-5 space-y-3">
-        <h2 className="font-semibold text-white">New suppression</h2>
+        <h2 className="font-semibold text-foreground">New suppression</h2>
         <div className="grid md:grid-cols-4 gap-3">
           <input className="input" aria-label="Rule ID" placeholder="Rule ID" value={ruleId} onChange={(e) => setRuleId(e.target.value)} />
           <input className="input" aria-label="Hostname scope" placeholder="Hostname (optional scope)" value={hostname} onChange={(e) => setHostname(e.target.value)} />
@@ -86,7 +86,7 @@ export default function Suppressions() {
             <span className="text-xs font-bold uppercase tracking-widest text-orange-300">Suppression #{selected.id} · {selected.rule_id}</span>
             <span className={cn('text-xs font-bold', selected.state === 'active' ? 'text-emerald-400' : 'text-yellow-400')}>{selected.state}</span>
           </div>
-          <p className="text-sm text-white">{selected.reason}</p>
+          <p className="text-sm text-foreground">{selected.reason}</p>
           <div className="grid md:grid-cols-3 gap-2 text-xs text-[hsl(var(--muted-foreground))]">
             <span>Scope: {Object.entries(selected.scope).map(([k, v]) => `${k}=${String(v)}`).join(', ') || 'global'}</span>
             <span>Expires: {new Date(selected.expires_at).toLocaleString()}</span>

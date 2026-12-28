@@ -1,4 +1,3 @@
-import os
 import uuid
 import pytest
 from datetime import datetime, timezone
@@ -6,7 +5,7 @@ from httpx import AsyncClient, ASGITransport
 from app.main import app
 from app.database.connection import get_db
 from app.database.models import Agent, Alert
-from app.core.security import hash_password, verify_password
+from app.core.security import hash_password
 from sqlalchemy import select
 from app.services.anomaly_engine import anomaly_engine
 

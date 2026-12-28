@@ -49,7 +49,7 @@ CONTEXT_RULE_IDS = frozenset({
 ABUSE_MARKERS = (
     "-enc", "-encodedcommand", "-e ", "frombase64", "iex", "invoke-expression",
     "downloadstring", "downloadfile", "downloaddata", "webclient",
-    "-windowstyle hidden", "-w hidden", "-nop", "-noprofile -w",
+    "-windowstyle hidden", "-w hidden", "-noprofile -w",
     "| bash", "| sh", "|bash", "|sh", "/dev/tcp", "mkfifo", "socat",
     "certutil", "bitsadmin", "mshta", "regsvr32", "rundll32",
     "urlcache", "http://", "https://", "ftp://",
@@ -155,6 +155,28 @@ def should_skip_dev_host_activity(rule_id: str, event: Any) -> bool:
     if not is_dev_host_parent(event):
         return False
     if not (is_verified_signature(event) or is_standard_system_binary(event)):
+        return False
+    return not has_abuse_marker(event)
+
+
+# L'agente stesso lancia PowerShell su Windows per Authenticode
+# (`platform.Authenticode` -> Get-AuthenticodeSignature). Il monitor vede
+# quel figlio mentre l'helper e' ancora vivo, prima che path/cmdline siano
+# leggibili, e AEGIS-S009 lo segnalava come interprete sospetto. Il filtro
+# riguarda solo il figlio diretto dell'agente e solo senza marcatori di abuso.
+AGENT_HOST_PARENTS = frozenset({"aegis-agent.exe", "aegis-agent"})
+AGENT_HELPER_CHILDREN = frozenset({"powershell.exe", "powershell", "pwsh.exe", "pwsh"})
+
+
+def is_agent_internal_helper(event: Any) -> bool:
+    return _parent(event) in AGENT_HOST_PARENTS and _child_name(event) in AGENT_HELPER_CHILDREN
+
+
+def should_skip_agent_helper(rule_id: str, event: Any) -> bool:
+    """True => PowerShell figlio dell'agente per la firma, non un attacco."""
+    if rule_id != "AEGIS-S009":
+        return False
+    if not is_agent_internal_helper(event):
         return False
     return not has_abuse_marker(event)
 

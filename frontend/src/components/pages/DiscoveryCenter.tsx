@@ -162,7 +162,7 @@ export default function DiscoveryCenter() {
     <div className="space-y-6 animate-slide-in">
       <div className="flex items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2"><Network className="text-cyan-400" /> Aegis Discovery</h1>
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2"><Network className="text-cyan-400" /> Aegis Discovery</h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">Network discovery, agent enrollment, and reputation.</p>
         </div>
         <div className="flex items-center gap-2">
@@ -178,7 +178,7 @@ export default function DiscoveryCenter() {
       {msg && <div role="status" className="rounded-lg border border-cyan-500/20 bg-cyan-500/10 px-4 py-3 text-sm text-cyan-400 animate-fade-in">{msg}</div>}
 
       <div data-testid="discovery-summary" className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="card p-3"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Discovered hosts</p><p className="text-xl font-bold text-white mt-1">{hostList.length}</p></div>
+        <div className="card p-3"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Discovered hosts</p><p className="text-xl font-bold text-foreground mt-1">{hostList.length}</p></div>
         <div className="card p-3"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Reachable</p><p className="text-xl font-bold text-emerald-400 mt-1">{hostList.filter(h => h.status === 'reachable').length}</p></div>
         <div className="card p-3"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Active agents</p><p className="text-xl font-bold text-cyan-400 mt-1">{agents.length}</p></div>
         <div className="card p-3"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Selected for deploy</p><p className="text-xl font-bold text-purple-400 mt-1">{selectedHosts.size}</p></div>
@@ -189,7 +189,7 @@ export default function DiscoveryCenter() {
         <div className="card p-5 space-y-4">
           <h3 className="text-xs font-bold uppercase tracking-widest text-[hsl(var(--muted-foreground))] flex items-center gap-2"><Search size={14}/> Discovery Scan</h3>
           <input value={cidr} onChange={e => setCidr(e.target.value)} className="input font-mono" placeholder="192.168.1.0/24" />
-          <button onClick={() => scanMut.mutate()} disabled={scanMut.isPending} className="btn btn-primary w-full bg-cyan-600 hover:bg-cyan-500 border-cyan-500 shadow-cyan-500/20 text-white">
+          <button onClick={() => scanMut.mutate()} disabled={scanMut.isPending} className="btn btn-primary w-full bg-cyan-600 hover:bg-cyan-500 border-cyan-500 shadow-cyan-500/20 text-foreground">
             <Search size={16}/> {scanMut.isPending ? 'Scanning...' : 'Scan Network (Docker)'}
           </button>
           
@@ -235,7 +235,7 @@ export default function DiscoveryCenter() {
             <h3 className="text-xs font-bold uppercase tracking-widest text-[hsl(var(--muted-foreground))] flex items-center gap-2">
               <ShieldCheck size={14}/> IP Reputation
             </h3>
-            <button onClick={() => setShowRepHelp(!showRepHelp)} className="text-[hsl(var(--muted-foreground))] hover:text-white"><Info size={14}/></button>
+            <button onClick={() => setShowRepHelp(!showRepHelp)} className="text-[hsl(var(--muted-foreground))] hover:text-foreground"><Info size={14}/></button>
           </div>
           
           {showRepHelp && (
@@ -252,12 +252,12 @@ export default function DiscoveryCenter() {
             <option value="malicious">malicious — active threat</option>
             <option value="unknown">unknown — no info</option>
           </select>
-          <button onClick={() => saveReputationMut.mutate()} disabled={!selectedIp || saveReputationMut.isPending} className="btn btn-primary w-full bg-emerald-600 hover:bg-emerald-500 border-emerald-500 shadow-emerald-500/20 text-white">Save Reputation</button>
+          <button onClick={() => saveReputationMut.mutate()} disabled={!selectedIp || saveReputationMut.isPending} className="btn btn-primary w-full bg-emerald-600 hover:bg-emerald-500 border-emerald-500 shadow-emerald-500/20 text-foreground">Save Reputation</button>
           
           <div className="space-y-2 max-h-48 overflow-y-auto pt-2">
             {reputation.map((item: any) => (
               <button key={item.ip_address} onClick={() => { setSelectedIp(item.ip_address); setRepLabel(item.label) }} className="w-full flex justify-between items-center rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] px-3 py-2 text-xs hover:border-[hsl(var(--primary)/0.5)] transition-colors">
-                <span className="font-mono text-white">{item.ip_address}</span>
+                <span className="font-mono text-foreground">{item.ip_address}</span>
                 <span className={cn('font-bold uppercase tracking-wider text-[10px]', item.label === 'malicious' ? 'text-red-400' : item.label === 'suspicious' ? 'text-yellow-400' : 'text-emerald-400')}>{item.label}</span>
               </button>
             ))}
@@ -271,9 +271,9 @@ export default function DiscoveryCenter() {
 
           {plan ? (
             <div className="space-y-3 text-sm animate-fade-in">
-              <div className="flex justify-between"><span className="text-[hsl(var(--muted-foreground))]">Target</span><span className="font-mono text-white">{plan.ip_address}</span></div>
-              <div className="flex justify-between"><span className="text-[hsl(var(--muted-foreground))]">Agent</span><span className="text-white">{plan.agent_type}</span></div>
-              <div className="flex justify-between"><span className="text-[hsl(var(--muted-foreground))]">Method</span><span className="text-white">{plan.method}</span></div>
+              <div className="flex justify-between"><span className="text-[hsl(var(--muted-foreground))]">Target</span><span className="font-mono text-foreground">{plan.ip_address}</span></div>
+              <div className="flex justify-between"><span className="text-[hsl(var(--muted-foreground))]">Agent</span><span className="text-foreground">{plan.agent_type}</span></div>
+              <div className="flex justify-between"><span className="text-[hsl(var(--muted-foreground))]">Method</span><span className="text-foreground">{plan.method}</span></div>
               
               <div className="pt-2 border-t border-[hsl(var(--border))]">
                 <div className="text-[10px] uppercase font-bold text-[hsl(var(--muted-foreground))] mb-1">Command to run on target:</div>
@@ -293,7 +293,7 @@ export default function DiscoveryCenter() {
       {/* Hosts Table */}
       <div className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-[hsl(var(--border))] bg-[hsl(var(--secondary))]">
-          <span className="text-xs font-bold text-white">{selectedHosts.size} selected</span>
+          <span className="text-xs font-bold text-foreground">{selectedHosts.size} selected</span>
           <span className="text-[11px] text-[hsl(var(--muted-foreground))]">↑/↓ select a host · Enter builds the deployment plan · Esc closes</span>
           <button
             disabled={selectedHosts.size === 0}
@@ -302,7 +302,7 @@ export default function DiscoveryCenter() {
           >
             <Upload size={12} /> Mass Deploy
           </button>
-          {selectedHosts.size > 0 && <button onClick={() => setSelectedHosts(new Set())} className="text-xs text-[hsl(var(--muted-foreground))] hover:text-white transition-colors">Clear selection</button>}
+          {selectedHosts.size > 0 && <button onClick={() => setSelectedHosts(new Set())} className="text-xs text-[hsl(var(--muted-foreground))] hover:text-foreground transition-colors">Clear selection</button>}
         </div>
         
         <div className="overflow-x-auto">
@@ -345,12 +345,12 @@ export default function DiscoveryCenter() {
                       </td>
                       <td className="p-3 text-xs">
                         <div className="font-mono text-[hsl(var(--muted-foreground))]">{host.mac_address || '—'}</div>
-                        <div className="text-[10px] text-white/60 truncate max-w-[150px]">{host.vendor || '—'}</div>
+                        <div className="text-[10px] text-foreground/60 truncate max-w-[150px]">{host.vendor || '—'}</div>
                       </td>
                       <td className="p-3">
                         <span className={cn('px-2 py-0.5 rounded text-[9px] uppercase font-bold border', host.status === 'reachable' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-slate-500/10 text-slate-400 border-slate-500/20')}>{host.status}</span>
                       </td>
-                      <td className="p-3 text-xs text-white">
+                      <td className="p-3 text-xs text-foreground">
                         {host.os_guess || 'unknown'}
                         {host.os_confidence ? (
                           <span className={cn('ml-1 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase border',
@@ -366,7 +366,7 @@ export default function DiscoveryCenter() {
                       </td>
                       <td className="p-3 text-right">
                         <div className="flex items-center justify-end gap-2">
-                          <button onClick={() => planMut.mutate(host)} className="btn btn-ghost py-1 px-2 text-xs border border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:text-white" title="Show command"><Terminal size={12}/> Cmd</button>
+                          <button onClick={() => planMut.mutate(host)} className="btn btn-ghost py-1 px-2 text-xs border border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:text-foreground" title="Show command"><Terminal size={12}/> Cmd</button>
                           <button onClick={() => { setDeployModal(host); setPlan(null) }} className="btn btn-primary py-1 px-2 text-xs bg-cyan-600/20 text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/30" title="Deploy agent"><Upload size={12}/> Deploy</button>
                         </div>
                       </td>
@@ -384,7 +384,7 @@ export default function DiscoveryCenter() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in" onClick={() => setDeployModal(null)}>
           <div className="w-full max-w-lg bg-[hsl(var(--background))] border border-[hsl(var(--border))] rounded-xl shadow-2xl overflow-hidden" onClick={e => e.stopPropagation()}>
             <div className="px-5 py-4 border-b border-[hsl(var(--border))] flex items-center justify-between bg-[hsl(var(--card))]">
-              <h2 className="text-lg font-bold text-white flex items-center gap-2"><Upload className="text-cyan-400" size={18} /> Deploy to {deployModal.ip_address}</h2>
+              <h2 className="text-lg font-bold text-foreground flex items-center gap-2"><Upload className="text-cyan-400" size={18} /> Deploy to {deployModal.ip_address}</h2>
               <button onClick={() => setDeployModal(null)} className="p-1 rounded hover:bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))]"><X size={18}/></button>
             </div>
             

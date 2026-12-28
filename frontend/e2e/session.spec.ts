@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openPage } from './nav';
 
 // La sessione sopravvive a un reload. Il bug riportato era esattamente questo:
 // "ricarico la pagina e mi richiede l'accesso". Tre cause concorrenti, tutte
@@ -50,7 +51,7 @@ test.describe('session', () => {
     // l'interfaccia e' indistinguibile da "serve riaccedere".
     // Non usare un host demo: il DB CI e' fresco e puo' non contenere MSI.
     // La testata e l'intestazione della tabella sono rese anche con zero agenti.
-    await page.locator('#nav-agents').click();
+    await openPage(page, 'agents');
     await expect(page.getByRole('heading', { name: /Fleet/ })).toBeVisible({ timeout: 20000 });
     await expect(page.locator('main')).toContainText('Hostname', { timeout: 20000 });
     expect(failures, `richieste fallite dopo il reload: ${failures.join('; ')}`).toEqual([]);
@@ -76,5 +77,46 @@ test.describe('session', () => {
     await page.reload();
     await expect(page.getByTestId('login-email')).toBeVisible({ timeout: 15000 });
     await expect(page.locator('#nav-dashboard')).toHaveCount(0);
+  });
+});
+
+test.describe('stale persisted identity', () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test('persisted user state is not rendered before /auth/me verifies the session', async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as any).__sawShell = false;
+      const check = () => {
+        if (document.querySelector('#nav-dashboard')) (window as any).__sawShell = true;
+      };
+      const start = () => {
+        check();
+        new MutationObserver(check).observe(document.documentElement, {
+          childList: true,
+          subtree: true,
+        });
+      };
+      if (document.documentElement) start();
+      else document.addEventListener('DOMContentLoaded', start);
+    });
+    await page.goto('/');
+    await page.evaluate(() => {
+      localStorage.setItem('aegis-store', JSON.stringify({
+        state: {
+          user: { id: 1, username: 'stale', email: 'stale@aegis.local', role: 'admin' },
+          sessionHint: true,
+          settings: { autoRefresh: false, notifications: false, soundAlerts: false },
+          shortcuts: {},
+          sidebarCollapsed: false,
+        },
+        version: 0,
+      }));
+    });
+    await page.reload();
+    await expect(page.getByTestId('login-email')).toBeVisible({ timeout: 20000 });
+    expect(await page.evaluate(() => (window as any).__sawShell)).toBe(false);
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('aegis-store') || '{}'));
+    expect(stored?.state?.user).toBeUndefined();
+    expect(stored?.state?.sessionHint).toBeUndefined();
   });
 });

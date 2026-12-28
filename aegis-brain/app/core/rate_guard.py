@@ -11,7 +11,6 @@ Ceiling via APP_EVENTS_PER_MIN (default 10000 eventi/min). Oltre il budget:
 import time
 import threading
 from collections import defaultdict
-from datetime import datetime, timezone, timedelta
 from app.core.config import settings
 from app.core.logging import get_logger
 
@@ -31,6 +30,11 @@ return current
 # chiave, quindi la finestra non puo' restare senza scadenza.
 _RATE_ALLOW_LUA = """
 local current = tonumber(redis.call("GET", KEYS[1]) or "0")
+local ttl = redis.call("TTL", KEYS[1])
+if ttl == -1 then
+    redis.call("DEL", KEYS[1])
+    current = 0
+end
 local count = tonumber(ARGV[2])
 local ceiling = tonumber(ARGV[3])
 if current + count > ceiling then
@@ -135,11 +139,8 @@ class RateGuard:
         if self._client is not None:
             try:
                 key = f"rg:ingest:{agent_id}"
-                if await self._client.exists(key) and int(await self._client.ttl(key)) < 0:
-                    logger.warning(
-                        "RateGuard: finestra senza TTL per %s, azzerata invece di "
-                        "bloccare l'ingestione", agent_id)
-                    await self._client.delete(key)
+                # EXISTS+TTL+EVAL erano 3 round-trip Redis per OGNI report. Il
+                # controllo TTL e' dentro la stessa Lua atomica: un solo EVAL.
                 allowed = await self._client.eval(
                     _RATE_ALLOW_LUA, 1, key, 60, count, self.events_per_min)
                 return int(allowed) > 0

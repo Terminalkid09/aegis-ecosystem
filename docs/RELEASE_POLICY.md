@@ -1,6 +1,6 @@
 # Release policy
 
-Status: 2026-11-22. This policy applies to the Aegis Ecosystem server and
+Status: 2026-12-21. This policy applies to the Aegis Ecosystem server and
 endpoint packages. It is deliberately conservative: a version that is not
 maintained must not look maintained just because its artifact is still online.
 
@@ -8,17 +8,17 @@ maintained must not look maintained just because its artifact is still online.
 
 | Line | Status | What is maintained |
 |---|---|---|
-| `4.3.x` | **Current stable** | Security fixes, critical correctness fixes, packaging fixes and documentation corrections. |
-| `4.2.x` | **Previous minor** | Security and critical correctness fixes only. No new features or non-essential packaging changes. |
-| `4.1.x` and older | **End of life (EOL)** | Nothing. The published tags and artifacts remain immutable, but no fixes or compatibility guarantees are provided. |
+| `5.0.x` | **Current stable** | Security fixes, critical correctness fixes, packaging fixes and documentation corrections. |
+| `4.3.x` | **Previous minor** | Security and critical correctness fixes only. No new features or non-essential packaging changes. |
+| `4.2.x` and older | **End of life (EOL)** | Nothing. The published tags and artifacts remain immutable, but no fixes or compatibility guarantees are provided. |
 
 When a new minor line is released, the current line becomes the previous minor
-and the previous minor becomes EOL. For example, after `4.4.0` is published,
-`4.4.x` is current, `4.3.x` receives maintenance fixes, and `4.2.x` is EOL. The
+and the previous minor becomes EOL. For example, after `5.1.0` is published,
+`5.1.x` is current, `5.0.x` receives maintenance fixes, and `4.3.x` is EOL. The
 team may publish a security-only patch outside this cadence; that does not
 extend support for an older line.
 
-`4.3.0` is a controlled-pilot release, not production GA. The support table
+`5.0.0` is a controlled-pilot release, not production GA. The support table
 describes maintenance intent, not a warranty or a certified production claim.
 
 ## Artifact retention
@@ -37,17 +37,17 @@ describes maintenance intent, not a warranty or a certified production claim.
 
 - The `v*` tag run is the only publication path. `ci.yml` builds the bundle and
   creates the release; `packaging.yml` adds the installable packages and their
-  `.sha256` sidecars, so `ak update` and `--latest` resolve to real assets.
+  `.sha256` sidecars, so `aegisctl update` and `--latest` resolve to real assets.
 - The upload job refuses to overwrite an existing asset. That is what keeps a
   `v<version>` URL stable for every installed client.
 - A tag build runs the production-signing jobs. Test-signed MSIs use an ephemeral
   certificate and are **not** attached: the job warns and skips them. Until the
   server MSI is produced with the operator's certificate, Windows releases carry
-  no MSI and `ak update` fails closed instead of installing a test signature.
+  no MSI and `aegisctl update` fails closed instead of installing a test signature.
 
-## `ak update` rules
+## `aegisctl update` rules
 
-`ak update` is an explicit operator action. It is not an unattended updater and
+`aegisctl update` is an explicit operator action. It is not an unattended updater and
 does not enable itself.
 
 - `--latest` selects the latest **published, non-prerelease** GitHub release.
@@ -69,11 +69,11 @@ does not enable itself.
 - A server upgrade must be applied with the matching database backup available.
 - Rolling back the package without restoring a compatible database is
   unsupported where the release contains a schema migration.
-- Endpoint agent rollback remains outside the 4.3.0 contract. The server
+- Endpoint agent rollback remains outside the 5.0.0 contract. The server
   rollback boundary is the server package plus a database restore.
 - A failed checksum or a failed installer leaves the previous package in place
   where the platform installer supports transactional rollback. The operator
-  must verify `ak version`, `ak status` and the health endpoints after any
+  must verify `aegisctl version`, `aegisctl status` and the health endpoints after any
   update.
 
 ## Pre-releases

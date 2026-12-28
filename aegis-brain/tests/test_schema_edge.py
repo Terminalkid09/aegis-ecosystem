@@ -1,7 +1,6 @@
 import pytest
 from pydantic import ValidationError
 from app.api.schemas.common import EventSchema, TRUNCATION_TAG
-from app.core.redaction import redact_text
 
 
 def test_incomplete_event_missing_required_rejected():

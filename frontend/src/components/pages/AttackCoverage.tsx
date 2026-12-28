@@ -49,11 +49,11 @@ export default function AttackCoverage() {
     <div className="space-y-6 animate-slide-in">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
+          <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
             <ShieldCheck className="text-emerald-400" /> ATT&amp;CK Coverage
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
-            The matrix is generated from the same Sigma, correlation and built-in engines that create alerts.
+            The matrix is generated from the same Sigma, correlation, SentinelX and built-in engines that create alerts.
             Missing techniques stay visible.
             <span className="ml-2 text-[11px]">↑/↓ select a technique · Enter opens its rules · Esc closes</span>
           </p>
@@ -73,14 +73,14 @@ export default function AttackCoverage() {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="card p-4"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Techniques covered</p><p className="text-3xl font-bold text-emerald-400 mt-1">{covered}</p></div>
         <div className="card p-4"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Visible gaps</p><p className="text-3xl font-bold text-yellow-400 mt-1">{items.length - covered}</p></div>
-        <div className="card p-4"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Rules represented</p><p className="text-3xl font-bold text-white mt-1">{data?.rules_total ?? 0}</p></div>
+        <div className="card p-4"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Rules represented</p><p className="text-3xl font-bold text-foreground mt-1">{data?.rules_total ?? 0}</p></div>
         <div className="card p-4"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Sigma executable</p><p className="text-3xl font-bold text-cyan-400 mt-1">{data?.engines?.sigma?.rules_executable ?? 0}</p></div>
       </div>
 
       {selected && (
         <div key="detail" data-testid="coverage-detail" className="card p-4 border-emerald-500/30 bg-emerald-500/5 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-sm font-bold text-white"><span className="font-mono text-cyan-400 mr-2">{selected.technique_id}</span>{selected.technique}</span>
+            <span className="text-sm font-bold text-foreground"><span className="font-mono text-cyan-400 mr-2">{selected.technique_id}</span>{selected.technique}</span>
             <span className={cn('rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase', selected.covered ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400' : 'border-yellow-500/30 bg-yellow-500/10 text-yellow-400')}>
               {selected.covered ? 'covered' : 'gap'}
             </span>
@@ -120,7 +120,7 @@ export default function AttackCoverage() {
                     aria-selected={selectedId === item.technique_id}
                     className={cn('cursor-pointer hover:bg-[hsl(var(--secondary)/0.4)]', selectedId === item.technique_id && 'bg-[hsl(var(--primary)/0.08)]')}
                   >
-                    <td className="p-3"><span className="font-mono text-xs text-cyan-400">{item.technique_id}</span><span className="block text-white">{item.technique}</span></td>
+                    <td className="p-3"><span className="font-mono text-xs text-cyan-400">{item.technique_id}</span><span className="block text-foreground">{item.technique}</span></td>
                     <td className="p-3 text-xs text-[hsl(var(--muted-foreground))]">{item.tactic}</td>
                     <td className="p-3 text-xs text-[hsl(var(--muted-foreground))]">{(item.platforms || []).join(', ')}</td>
                     <td className="p-3 text-xs">{item.rules.length > 0 ? item.rules.map((rule) => <div key={`${rule.engine}-${rule.id}`} className="truncate" title={rule.title}>{rule.id} · {rule.title}</div>) : '—'}</td>

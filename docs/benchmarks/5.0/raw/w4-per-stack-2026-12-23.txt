@@ -1,0 +1,33 @@
+W4 per-stack breakdown derived from the same-run before/after pair
+generated_utc: 2026-12-23T10:35:18Z
+source_before: docs/benchmarks/5.0/raw/w5-efficiency-before.txt
+source_after: docs/benchmarks/5.0/raw/w5-efficiency-after.txt
+method: sum of displayed per-container rows from the committed 60 s cgroup + docker stats pair; both stacks were running together, so these are per-stack subsets of that pair, not isolated-stack reruns. CPU host-relative values are the displayed per-container host % summed; raw pair prints one-core/host from per-container cgroup deltas.
+
+[aegis_only] containers=6 (brain, caddy, dnsmasq, frontend, postgres, redis)
+  before_mem0_MiB=363.93 before_mem1_MiB=366.93 before_mem_max_MiB=366.93
+  after_mem0_MiB=197.55 after_mem1_MiB=201.41 after_mem_max_MiB=201.41
+  mem_delta_MiB=-165.52 mem_delta_pct=-45.1
+  before_cpu_one_core_pct=1.985 before_host_pct=0.247
+  after_cpu_one_core_pct=1.119 after_host_pct=0.140
+  cpu_delta_one_core_pct=-0.866 cpu_delta_pct=-43.6
+
+[kraken_only_off] containers=4 (kraken, kraken-control, kraken-db, kraken-redis)
+  before_mem0_MiB=169.66 before_mem1_MiB=169.65 before_mem_max_MiB=169.66
+  after_mem0_MiB=172.11 after_mem1_MiB=172.17 after_mem_max_MiB=172.17
+  mem_delta_MiB=2.51 mem_delta_pct=1.5
+  before_cpu_one_core_pct=1.640 before_host_pct=0.205
+  after_cpu_one_core_pct=1.563 after_host_pct=0.195
+  cpu_delta_one_core_pct=-0.077 cpu_delta_pct=-4.7
+
+[pair_all_10] containers=10 (brain, caddy, dnsmasq, frontend, kraken, kraken-control, kraken-db, kraken-redis, postgres, redis)
+  before_mem0_MiB=533.59 before_mem1_MiB=536.58 before_mem_max_MiB=536.58
+  after_mem0_MiB=369.66 after_mem1_MiB=373.58 after_mem_max_MiB=373.58
+  mem_delta_MiB=-163.00 mem_delta_pct=-30.4
+  before_cpu_one_core_pct=3.625 before_host_pct=0.452
+  after_cpu_one_core_pct=2.682 after_host_pct=0.335
+  cpu_delta_one_core_pct=-0.943 cpu_delta_pct=-26.0
+
+context_pre_wave4:
+  Aegis pre-Wave-4 baseline (contaminated, older images, without Kraken): ~646 MiB resident, 25-27% CPU sample in docs/benchmarks/5.0/consumption.md; not same-run, not used for percentage claim.
+  Kraken-only off sample 2026-12-18 before W4 tuning: 317.66 MiB sum (docs/benchmarks/5.0/consumption.md / raw/w4-consumption-live.txt); after W4 tuning Kraken subset above is 172.17 MiB (-45.8%), not same-run CPU comparison.

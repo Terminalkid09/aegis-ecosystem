@@ -1,0 +1,22 @@
+[PASS] (A) liveness alive-only: alive, uptime_s=1212.2
+[PASS] (A) readiness full checks: ready: database=healthy, redis=healthy, ollama=unhealthy, pipeline=healthy, pki=healthy, mtls=healthy
+[PASS] (A) metrics exposition: 105 righe exposition (1 scrape)
+[PASS] (B) login: e2e ruolo=admin
+[PASS] (B) profilo utente: e2e / admin
+[PASS] (B) catalogo parser: 13 parser: firewall, iptables, json, kraken, nginx, pfirewall, pfsense, squid, suricata, syslog, web, windows_event, zeek
+[PASS] (B) copertura detection: sigma 20/20, correlazione 6/6
+[PASS] (B) parser windows_event su payload reale: windows_event: forme accettate Id->1, EventID->1
+[PASS] (B) ingestione end-to-end: sorgente=smoke-e2e parser=syslog stored=1
+[PASS] (B) idempotenza event_id: reinviato lo stesso event_id: stored=0 duplicates=1
+[PASS] (B) payload non riconosciuto -> 422: 422 con diagnosi (non un 200 silenzioso)
+[PASS] (B) evento ricercabile con src_ip: 2 risultati, trovato smoke-e2e src_ip=203.0.113.77
+[PASS] (B) alert Sigma con MITRE: alert #12 T1110.001 Credential Access
+[PASS] (B) stats ingestione: eventi=12 sigma=20 correlazione=6
+[PASS] (B) sorgenti registrate: 5 sorgenti registrate, inclusa smoke-e2e
+[PASS] (B) campi filtrabili: 24 campi filtrabili
+[PASS] (B) agenti endpoint: 2 agenti registrati
+[PASS] (B) impostazioni AI dalla dashboard: 5 opzioni, provider effettivo=disabled (origine default), 400/401 verificati
+[PASS] (B) RBAC coerente col ruolo: ruolo admin: accesso consentito come da matrice
+[PASS] (B) RBAC nega l'anonimo: 401 su ricerca e stats senza token
+[PASS] (B) Percorso bootstrap del primo admin: app.admin: bootstrap + set-role (privilegio da shell, audit registrato)
+ALL PASS

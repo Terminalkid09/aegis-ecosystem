@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Monitor, Shield, Search, RefreshCw, Ban, CheckCircle2, AlertTriangle, Server } from 'lucide-react'
+import { Monitor, Shield, Search, RefreshCw, Ban, CheckCircle2, AlertTriangle, Server, Network } from 'lucide-react'
 import { statsAPI, pkiAPI } from '@/services/api'
+import { useAppStore } from '@/store/appStore'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { cn, timeAgo, asArray } from '@/lib/utils'
 import { fleetGroup, GROUP_LABEL, GROUP_ORDER, type FleetGroup } from '@/lib/fleetGroup'
@@ -52,6 +53,8 @@ function coverageBadge(agent: Agent): { label: string; cls: string } {
 
 export default function AgentsList() {
   const qc = useQueryClient()
+  const setCurrentPage = useAppStore(s => s.setCurrentPage)
+  const setCaptureAgentId = useAppStore(s => s.setCaptureAgentId)
   const [search, setSearch] = useState('')
   const [groupFilter, setGroupFilter] = useState('')
   const [msg, setMsg] = useState('')
@@ -172,6 +175,7 @@ export default function AgentsList() {
             ref={searchRef}
             className="input pl-9"
             aria-label="Search fleet"
+            data-page-search="fleet"
             placeholder="Search hostname, OS, version, group… (press /)"
             value={search}
             onChange={e => setSearch(e.target.value)}
@@ -256,6 +260,17 @@ export default function AgentsList() {
                         </button>
                       </PermissionGate>
                     )}
+                    <PermissionGate perms={['triage']}>
+                      <button
+                        type="button"
+                        onClick={() => { setCaptureAgentId(a.agent_id); setCurrentPage('capture') }}
+                        className="btn btn-ghost text-xs py-1 px-2"
+                        aria-label={`Packet capture on ${host}`}
+                        title="Request a bounded packet capture on this endpoint"
+                      >
+                        <Network size={12} aria-hidden="true" /> Capture
+                      </button>
+                    </PermissionGate>
                     <PermissionGate perms={['triage', 'deploy']}>
                       <button
                         type="button"

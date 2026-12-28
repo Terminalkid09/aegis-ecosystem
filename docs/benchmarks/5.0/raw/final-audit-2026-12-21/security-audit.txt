@@ -1,0 +1,101 @@
+== git status --short ==
+ M .github/workflows/packaging.yml
+ M .gitignore
+ M README.md
+ M SECURITY.md
+ M charts/aegis/templates/NOTES.txt
+ M charts/aegis/templates/deployment-brain.yaml
+ M charts/aegis/templates/deployment-frontend.yaml
+ M charts/aegis/values.yaml
+ M docker-compose.yml
+ M docs/AEGISCTL_CLI.md
+ M docs/DOCS_MAP.md
+ M docs/KRAKEN_DETONATION.md
+ M docs/OPERATIONS.md
+ M docs/PACKAGING.md
+ M docs/PILOT_RUNBOOK.md
+ M docs/RELEASES.md
+ M docs/THREAT_MODEL.md
+ M packaging/server/README.md
+ M packaging/server/aegis-suite/control
+ M packaging/server/aegis-suite/postinst
+ M packaging/server/aegisctl.sh
+ M packaging/server/kraken/docker-compose.yml
+ M packaging/server/kraken/kraken-env.sh
+ M packaging/windows/server/aegisctl.ps1
+ M packaging/windows/server/configure-server.ps1
+ M scripts/build-server-deb.sh
+ M scripts/build-server-msi.ps1
+ M scripts/release-bundle-selftest.py
+ M scripts/release-bundle.py
+ M scripts/release-smoke.py
+ M scripts/tests/linux_package_lifecycle.sh
+ M scripts/tests/test_server_packaging.py
+?? charts/aegis/templates/hpa.yaml
+?? charts/aegis/templates/pdb.yaml
+?? charts/aegis/values-ha.yaml
+?? docs/KUBERNETES_HA.md
+?? docs/MONITORING.md
+?? packaging/cape/
+?? packaging/server/aegis-suite/postrm
+?? packaging/server/aegis-suite/prerm
+?? packaging/server/monitoring/
+?? scripts/build-cape-bundle.sh
+?? scripts/demo/
+?? scripts/tests/test_cape_bundle.py
+
+== gitignore checks ==
+.claude/skills/helm-chart-scaffolding/SKILL.md               .gitignore:202:.claude/	.claude/skills/helm-chart-scaffolding/SKILL.md
+skills-lock.json                                             .gitignore:203:skills-lock.json	skills-lock.json
+.freebuff/project-id                                         .gitignore:204:.freebuff/	.freebuff/project-id
+.github/modernize/java-upgrade/.gitignore                    .gitignore:205:.github/modernize/	.github/modernize/java-upgrade/.gitignore
+.env                                                         .gitignore:2:.env	.env
+LAB_CREDENTIALS.txt                                          .gitignore:196:LAB_CREDENTIALS.txt	LAB_CREDENTIALS.txt
+secret.json                                                  .gitignore:12:secret.json	secret.json
+token.json                                                   .gitignore:13:token.json	token.json
+device.crt                                                   .gitignore:39:device.crt	device.crt
+device.key                                                   .gitignore:18:*.key	device.key
+custom_hosts.txt                                             TRACKED
+aegis.bat                                                    TRACKED
+
+== tracked .env/secret/cert-like files ==
+
+== tracked secret-pattern scan (excluding docs/benchmarks) ==
+aegis-brain/tests/test_honeytoken_registry.py:76:    assert "-----BEGIN RSA PRIVATE KEY-----" in by_kind["ssh_key"].content
+
+== custom_hosts.txt and aegis.bat classification ==
+aegis.bat
+custom_hosts.txt
+   1 custom_hosts.txt
+ 183 aegis.bat
+ 184 total
+
+== git diff --check ==
+warning: in the working copy of 'charts/aegis/templates/NOTES.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'charts/aegis/templates/deployment-brain.yaml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'charts/aegis/templates/deployment-frontend.yaml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'charts/aegis/values.yaml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'docs/KRAKEN_DETONATION.md', LF will be replaced by CRLF the next time Git touches it
+diff-check-exit=0
+
+== compose limits ==
+compose limits check PASS (env overrides + RDP overlay port)
+
+== persistence static ==
+{
+  "passed": true,
+  "failures": []
+}
+
+== shell syntax checks ==
+sh -n OK: packaging/server/aegisctl.sh
+sh -n OK: scripts/build-server-deb.sh
+sh -n OK: scripts/build-cape-bundle.sh
+sh -n OK: scripts/tests/linux_package_lifecycle.sh
+sh -n OK: scripts/tests/aegisctl_smoke.sh
+sh -n OK: packaging/server/monitoring/monitoring-env.sh
+sh -n OK: packaging/server/monitoring/monitoring-up.sh
+sh -n OK: packaging/server/monitoring/monitoring-down.sh
+sh -n OK: packaging/cape/install.sh
+sh -n OK: packaging/cape/attach-kraken.sh
+sh -n OK: packaging/cape/preflight.sh

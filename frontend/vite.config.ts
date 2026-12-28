@@ -13,9 +13,15 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      // Keep the browser Host header so the backend CSRF origin check sees
+      // the same origin as the page in local development.
       '/api': {
         target: process.env.VITE_DEV_API_TARGET || 'http://127.0.0.1:8000',
-        changeOrigin: true,
+        changeOrigin: false,
+      },
+      '/health': {
+        target: process.env.VITE_DEV_API_TARGET || 'http://127.0.0.1:8000',
+        changeOrigin: false,
       },
     },
   },

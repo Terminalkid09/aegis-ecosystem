@@ -5,8 +5,11 @@ services:
     container_name: kraken_nginx
     restart: unless-stopped
     ports:
-      - "80:80"
-      - "443:443"
+      # Loopback by default: the dev UI/TLS proxy must not listen on every
+      # host interface. Set KRAKEN_UI_PUBLISH_IP explicitly only behind a
+      # trusted reverse proxy/firewall.
+      - "${KRAKEN_UI_PUBLISH_IP:-127.0.0.1}:${KRAKEN_UI_HTTP_PORT:-80}:80"
+      - "${KRAKEN_UI_PUBLISH_IP:-127.0.0.1}:${KRAKEN_UI_HTTPS_PORT:-443}:443"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./nginx/ssl:/etc/nginx/ssl
@@ -50,6 +53,15 @@ services:
       dockerfile: Dockerfile.broker
     container_name: kraken_sandbox_broker
     restart: unless-stopped
+    mem_limit: ${KRAKEN_BROKER_MEM_LIMIT:-512m}
+    cpus: "${KRAKEN_BROKER_CPUS:-0.50}"
+    pids_limit: ${KRAKEN_BROKER_PIDS:-200}
+    group_add:
+      - "${DOCKER_GID:-0}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       - SANDBOX_BROKER_TOKEN=${SANDBOX_BROKER_TOKEN:?SANDBOX_BROKER_TOKEN must be set}
       - SANDBOX_IMAGE=kraken_sandbox
@@ -85,6 +97,7 @@ services:
       - SECRET_KEY=${SECRET_KEY:?SECRET_KEY must be set}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY must be set}
       - PUBLIC_BASE_PATH=${PUBLIC_BASE_PATH:-}
+      - SETUP_CONTAINER_NAME=${KRAKEN_SETUP_CONTAINER:-kraken_app}
       - KRAKEN_SSO_ENABLED=${KRAKEN_SSO_ENABLED:-false}
       - KRAKEN_SSO_SECRET=${KRAKEN_SSO_SECRET:-}
       - KRAKEN_SSO_ISSUER=${KRAKEN_SSO_ISSUER:-aegis-brain}
@@ -156,12 +169,15 @@ services:
     restart: unless-stopped
     command: python honeypot/runner.py
     ports:
-      - "2222:2222"
-      - "8080:8080"
-      - "2121:2121"
-      - "2323:2323"
-      - "445:445"
-      - "3389:3389"
+      # Loopback by default: a dev/lab stack must not expose decoys on every
+      # host interface. Set KRAKEN_SENSOR_PUBLISH_IP=0.0.0.0 explicitly only
+      # for an isolated lab network.
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:2222:2222"
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:8080:8080"
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:2121:2121"
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:2323:2323"
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:445:445"
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:3389:3389"
     environment:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY must be set}
       - SSH_SENSOR_PORT=2222
@@ -210,12 +226,13 @@ services:
       redis-server
       --maxmemory 128mb
       --maxmemory-policy allkeys-lru
+      --hz 2
       --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
     environment:
       - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set}", "ping"]
-      interval: 5s
+      interval: 30s
       timeout: 3s
       retries: 10
     networks:

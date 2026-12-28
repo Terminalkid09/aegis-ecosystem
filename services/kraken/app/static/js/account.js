@@ -1,0 +1,38 @@
+requireAuth();
+
+async function changePassword() {
+  const current = document.getElementById('current-password');
+  const next = document.getElementById('new-password');
+  const confirm = document.getElementById('confirm-password');
+  const btn = document.getElementById('change-password-btn');
+  const msg = document.getElementById('account-msg');
+
+  const show = (text, ok) => {
+    msg.textContent = text;
+    msg.className = `notice ${ok ? 'ok' : 'error'}`;
+  };
+  msg.className = 'notice hidden';
+
+  if (!current.value || !next.value) { show('Fill in all fields.', false); return; }
+  if (next.value.length < 12) { show('New password must be at least 12 characters.', false); return; }
+  if (next.value !== confirm.value) { show('New passwords do not match.', false); return; }
+
+  btn.disabled = true;
+  try {
+    const res = await apiFetch('api/v1/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password: current.value, new_password: next.value }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { show(data.detail || 'Password change failed.', false); return; }
+    if (data.access_token) localStorage.setItem('kraken_token', data.access_token);
+    current.value = ''; next.value = ''; confirm.value = '';
+    show('Password changed. Other sessions were revoked.', true);
+  } catch {
+    show('Connection error. Is the server running?', false);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.getElementById('change-password-btn').addEventListener('click', changePassword);

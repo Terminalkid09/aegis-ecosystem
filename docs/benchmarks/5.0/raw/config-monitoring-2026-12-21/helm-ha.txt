@@ -1,0 +1,22 @@
+$ .tmp/bin/windows-amd64/helm.exe version --short
+v3.16.4+g7877b45
+--- helm lint charts/aegis ---
+==> Linting charts/aegis
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+lint_exit=0
+--- helm template aegis charts/aegis -f charts/aegis/values-ha.yaml ---
+template_exit=0
+deployments: 2
+pdb: 2
+ingress: 1
+hpa: 0
+minAvailable2: 2
+replicas3: 2
+--- helm package charts/aegis ---
+Successfully packaged chart and saved it to: C:\Users\ilysm\AppData\Local\Temp\aegis-helm-pkg-e\aegis-5.0.0.tgz
+package_exit=0
+total 8
+-rw-r--r-- 1 ilysm 197609 5736 Dec 21 15:47 aegis-5.0.0.tgz
+35c227a9241d596c7be403d61c13a7316fe40eea45c02eb4676fe662c384d3f5 */tmp/aegis-helm-pkg-e/aegis-5.0.0.tgz

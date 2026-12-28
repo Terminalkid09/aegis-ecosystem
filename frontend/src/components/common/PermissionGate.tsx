@@ -14,10 +14,10 @@ interface PermissionGateProps {
 /**
  * Gate dichiarativo per azioni protette da ruolo lato backend.
  *
- * In modalità 'disable' il figlio resta visibile ma i click non arrivano
- * al bottone: doppio span con pointer-events-none sul contenuto e tooltip
- * sul wrapper, così l'utente capisce PERCHÉ è disabilitato invece di
- * scoprirlo da un 403.
+ * In modalità 'disable' il figlio resta visibile ma non è interagibile né
+ * raggiungibile da tastiera: il contenuto è dentro un albero `inert`, con
+ * `pointer-events-none` e `aria-disabled` sul wrapper; il tooltip spiega
+ * PERCHÉ è disabilitato invece di farlo scoprire da un 403.
  */
 export function PermissionGate({ perms, children, mode = 'disable', reason }: PermissionGateProps) {
   const user = useAppStore((s) => s.user)
@@ -28,8 +28,14 @@ export function PermissionGate({ perms, children, mode = 'disable', reason }: Pe
 
   const hint = reason ?? `Richiede ruolo ${minRoleLabel(...perms)} o superiore`
   return (
-    <span title={hint} className="inline-block cursor-not-allowed" onClick={(e) => e.stopPropagation()}>
-      <span className="pointer-events-none opacity-50 inline-block">{children}</span>
+    <span
+      title={hint}
+      aria-disabled="true"
+      data-permission-disabled="true"
+      className="inline-block cursor-not-allowed"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <span inert className="pointer-events-none opacity-50 inline-block">{children}</span>
     </span>
   )
 }

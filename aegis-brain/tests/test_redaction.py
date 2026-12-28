@@ -1,4 +1,3 @@
-import pytest
 from app.core.redaction import redact_text, redact_value, sanitize_event
 
 

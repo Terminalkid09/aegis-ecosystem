@@ -73,17 +73,24 @@ def parse_mem_bytes(value: str) -> int | None:
     return int(float(number) * factor)
 
 
-def continuity_gaps(timestamps: list[float], interval: float) -> list[float]:
+def continuity_gaps(
+    timestamps: list[float], interval: float, end_time: float | None = None
+) -> list[float]:
     """Return wall gaps longer than two sample intervals.
 
     A suspended laptop or a sleeping host produces a syntactically valid JSONL
     file with a missing night. That is not a continuous seven-day soak; the
-    caller must fail the run instead of averaging over the hole.
+    caller must fail the run instead of averaging over the hole. ``end_time``
+    also closes the interval after the last sample, so a suspend that happens
+    just before the run ends cannot hide in an empty tail.
     """
+    points = list(timestamps)
+    if end_time is not None and (not points or end_time > points[-1]):
+        points.append(end_time)
     threshold = max(interval * 2.0, interval + 30.0)
     return [
         round(current - previous, 1)
-        for previous, current in zip(timestamps, timestamps[1:])
+        for previous, current in zip(points, points[1:])
         if current - previous > threshold
     ]
 
@@ -192,6 +199,19 @@ def evaluate(report: dict[str, Any], max_rss_growth_mb: float | None) -> list[st
             "soak was not continuous; wall-clock gap(s): "
             + ", ".join(f"{gap:.1f}s" for gap in gaps)
         )
+    requested = report.get("requested_duration_s")
+    elapsed = report.get("elapsed_s")
+    if isinstance(requested, (int, float)) and isinstance(elapsed, (int, float)):
+        interval = report.get("sample_interval_s") or 300.0
+        if elapsed < requested - max(5.0, interval / 2.0):
+            failures.append(
+                f"soak ended early: {elapsed:.1f}s of {requested:.0f}s"
+            )
+        elif elapsed > requested + max(60.0, interval * 2.0):
+            failures.append(
+                f"soak ran {elapsed:.1f}s for a requested {requested:.0f}s; "
+                "host suspend is suspected"
+            )
     if max_rss_growth_mb is not None:
         for name, growth in report.get("rss_growth_mb", {}).items():
             if growth is not None and growth > max_rss_growth_mb:
@@ -329,8 +349,11 @@ def main(argv: list[str] | None = None) -> int:
             thread.join(timeout=max(1.0, stop_at - time.monotonic()) + 5)
         _release_awake()
     elapsed = time.monotonic() - started
-    wall_elapsed = time.time() - started_wall
-    gaps = continuity_gaps(sample_wall_times, args.sample_interval)
+    finished_wall = time.time()
+    wall_elapsed = finished_wall - started_wall
+    gaps = continuity_gaps(
+        sample_wall_times, args.sample_interval, end_time=finished_wall
+    )
     lost_after = sample_lost(args.base)
     lost_delta = (
         lost_after - lost_before
@@ -349,6 +372,7 @@ def main(argv: list[str] | None = None) -> int:
         "started_at": datetime.fromtimestamp(started_wall, timezone.utc).isoformat(),
         "finished_at": datetime.now(timezone.utc).isoformat(),
         "requested_duration_s": duration,
+        "sample_interval_s": args.sample_interval,
         "elapsed_s": round(wall_elapsed, 1),
         "monotonic_elapsed_s": round(elapsed, 1),
         "sleep_guard": sleep_guard,

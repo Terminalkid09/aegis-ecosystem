@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openPage } from './nav';
 
 // Ogni pagina deve RENDERIZZARE, non solo rispondere: il bug di YARA & FIM era
 // un crash in render (`undefined.filter`) che finiva nell'error boundary, e da
@@ -21,7 +22,6 @@ const PAGES: { id: string; label: string }[] = [
   { id: 'discovery', label: 'Discovery' },
   { id: 'deploy', label: 'Deploy' },
   { id: 'sentinel', label: 'SentinelX' },
-  { id: 'total', label: 'Aegis Total' },
   { id: 'ai', label: 'AI' },
   { id: 'playbooks', label: 'Playbooks' },
   { id: 'rules', label: 'Rules' },
@@ -31,8 +31,14 @@ const PAGES: { id: string; label: string }[] = [
   { id: 'logsources', label: 'Log Sources' },
   { id: 'search', label: 'Search' },
   { id: 'timeline', label: 'Timeline' },
+  { id: 'timemachine', label: 'Time Machine' },
   { id: 'coverage', label: 'ATT&CK Coverage' },
   { id: 'suppressions', label: 'Suppressions' },
+  { id: 'honeytoken', label: 'Honeytokens' },
+  { id: 'ocsf', label: 'OCSF Export' },
+  { id: 'firewall', label: 'Firewall' },
+  { id: 'dns', label: 'DNS' },
+  { id: 'capture', label: 'Packet Capture' },
   { id: 'kraken', label: 'Kraken' },
   { id: 'yara', label: 'YARA & FIM' },
   { id: 'settings', label: 'Settings' },
@@ -71,7 +77,7 @@ test.describe('page rendering', () => {
     await login(page);
     const broken: string[] = [];
     for (const { id, label } of PAGES) {
-      await page.locator(`#nav-${id}`).click();
+      await openPage(page, id);
       // Il boundary è keyed su currentPage: cambiare pagina lo azzera, quindi
       // ogni iterazione parte pulita.
       //
@@ -99,7 +105,7 @@ test.describe('page rendering', () => {
 
   test('YARA & FIM loads rules and the endpoint watchlist', async ({ page }) => {
     await login(page);
-    await page.locator('#nav-yara').click();
+    await openPage(page, 'yara');
 
     await expect(page.getByRole('heading', { name: /File Integrity Monitoring/ })).toBeVisible({ timeout: 15000 });
     // Il contatore delle regole viene dal backend: se è renderizzato, la query
@@ -115,11 +121,13 @@ test.describe('page rendering', () => {
 
   test('Settings shows the AI provider section with English labels', async ({ page }) => {
     await login(page);
-    await page.locator('#nav-settings').click();
+    await openPage(page, 'settings');
+    await expect(page.getByRole('heading', { name: /Platform Settings/ })).toBeVisible({ timeout: 15000 });
+    // Le sezioni si aprono in place nel pannello a destra (nessuno scroll).
+    await page.getByTestId('settings-nav').getByRole('tab', { name: 'AI Provider' }).click();
     await expect(page.getByRole('heading', { name: 'AI Provider' })).toBeVisible({ timeout: 15000 });
 
-    // Il select del provider è quello dentro la card con l'heading "AI Provider"
-    // (l'altra card con un select è API Configuration).
+    // Il select del provider è quello dentro la card con l'heading "AI Provider".
     const aiCard = page.locator('div.card', { has: page.getByRole('heading', { name: 'AI Provider' }) }).first();
     // Il select compare quando /ai/settings risponde: senza questo wait si
     // legge la card in stato di caricamento e le opzioni sono vuote.

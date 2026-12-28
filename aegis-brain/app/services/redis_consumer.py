@@ -3,7 +3,6 @@ import asyncio
 import uuid
 import redis.asyncio as redis
 from datetime import datetime, timezone
-from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.redis_utils import get_redis_url
 from app.database.connection import AsyncSessionLocal
@@ -12,6 +11,7 @@ from app.api.schemas.common import EventSchema
 from app.rules.heuristic_engine import HeuristicEngine
 from app.rules.correlation_engine import correlation_engine
 from app.services.anomaly_engine import anomaly_engine
+from app.services.ueba import ueba_engine
 from app.core.metrics import inc, observe_hist, set_gauge
 from sqlalchemy import select
 
@@ -67,9 +67,18 @@ class RedisConsumer:
         return moved
 
     async def _to_dlq(self, raw_json: str) -> None:
+        """Move a failed event processing→DLQ in one Redis transaction.
+
+        A crash or connection loss before EXEC leaves the item in processing so
+        boot recovery requeues it. After EXEC it is only in the DLQ and can no
+        longer be replayed as an orphan.
+        """
         try:
-            await self._client.lpush(DLQ_LIST, raw_json)
-            await self._client.ltrim(DLQ_LIST, 0, DLQ_MAX - 1)
+            async with self._client.pipeline(transaction=True) as pipe:
+                pipe.lrem(PROCESSING_LIST, 1, raw_json)
+                pipe.lpush(DLQ_LIST, raw_json)
+                pipe.ltrim(DLQ_LIST, 0, DLQ_MAX - 1)
+                await pipe.execute()
             inc("aegis_events_dlq_total", 1)
         except Exception as e:
             logger.error(f"DLQ push failed: {e}")
@@ -91,6 +100,9 @@ class RedisConsumer:
                 # 2. Process by Type
                 if event.event_type == "PROCESS_CREATED":
                     await self._process_security_event(db, event)
+
+                elif event.event_type == "NETWORK_FLOW":
+                    await self._process_network_flow_event(db, event)
 
                 elif event.event_type in ("FILE_MODIFIED", "YARA_MATCH"):
                     await self._process_file_event(db, event)
@@ -117,6 +129,67 @@ class RedisConsumer:
         except ValueError:
             # Generate deterministic UUID for network devices or custom string IDs
             return uuid.uuid5(uuid.NAMESPACE_DNS, agent_id_str)
+
+    async def _process_network_flow_event(self, db, event: EventSchema):
+        """Persist NETWORK_FLOW from Redis queue and run UEBA + SentinelX."""
+        from app.database.models import FlowRecord
+
+        agent_id_uuid = self._get_agent_uuid(event.agent_id)
+        ts = event.timestamp
+        if ts is not None and ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        try:
+            db.add(FlowRecord(
+                agent_id=str(agent_id_uuid),
+                exporter=event.flow_exporter,
+                flow_id=event.flow_id,
+                timestamp=ts or datetime.now(timezone.utc),
+                src_ip=event.src_ip, src_port=event.src_port,
+                dst_ip=event.dst_ip, dst_port=event.dst_port,
+                flow_proto=event.flow_proto, direction=event.direction,
+                flow_state=event.flow_state,
+                flow_bytes=event.flow_bytes, flow_packets=event.flow_packets,
+                owner_process=event.owner_process, dns_qname=event.dns_qname,
+                flow_sensor=event.flow_sensor,
+                flow_truncated=bool(event.flow_truncated),
+            ))
+            await db.flush()
+        except Exception:
+            logger.exception("Failed to persist NETWORK_FLOW from Redis")
+        try:
+            for item in await ueba_engine.analyze_event(event):
+                db.add(Alert(
+                    agent_id=agent_id_uuid,
+                    severity=item.get("severity") or "MEDIUM",
+                    process_name=(item.get("process_name") or event.owner_process or "network-flow")[:255],
+                    event_type=f"ueba_{item.get('kind', 'signal')}"[:100],
+                    description=str(item.get("description") or "UEBA signal")[:2000],
+                    evidence={
+                        "ueba": True,
+                        "kind": item.get("kind"),
+                        "observed": item.get("observed"),
+                        "baseline": item.get("baseline"),
+                        "score": item.get("score"),
+                        "window": item.get("window"),
+                        "host": item.get("host"),
+                        "quality": item.get("quality"),
+                        "source_events": item.get("source_events") or [],
+                    },
+                ))
+        except Exception as exc:
+            logger.warning(f"UEBA skipped for flow {event.event_id}: {type(exc).__name__}")
+        try:
+            from app.services.sentinelx import observe_flow
+
+            await observe_flow(db, agent_id_uuid, event.model_dump())
+        except Exception:
+            logger.exception("SentinelX flow evaluation failed for %s", event.agent_id)
+        try:
+            from app.services.flow_detections import evaluate_flow
+
+            await evaluate_flow(db, agent_id_uuid, event.model_dump())
+        except Exception:
+            logger.exception("Flow Sigma/correlation evaluation failed for %s", event.agent_id)
 
     async def _process_file_event(self, db, event: EventSchema):
         """FILE_MODIFIED (FIM) e YARA_MATCH: delega al servizio condiviso.
@@ -167,6 +240,37 @@ class RedisConsumer:
             
             if analysis.auto_remediation:
                 await self._execute_auto_remediation(db, alert, analysis, event)
+
+        # Wave 6 UEBA: statistical, explainable alerts only. No automatic block,
+        # isolation or remediation. A failure here must never drop the event.
+        try:
+            for item in await ueba_engine.analyze_event(event):
+                db.add(Alert(
+                    agent_id=agent_id_uuid,
+                    severity=item.get("severity") or "MEDIUM",
+                    pid=event.pid,
+                    parent_pid=event.parent_pid,
+                    parent_process_name=event.parent_process_name,
+                    process_name=item.get("process_name") or event.process_name or "unknown",
+                    process_path=event.process_path,
+                    event_type=f"ueba_{item.get('kind', 'signal')}"[:100],
+                    description=str(item.get("description") or "UEBA signal")[:2000],
+                    evidence={
+                        "ueba": True,
+                        "kind": item.get("kind"),
+                        "observed": item.get("observed"),
+                        "baseline": item.get("baseline"),
+                        "score": item.get("score"),
+                        "window": item.get("window"),
+                        "host": item.get("host"),
+                        "user": item.get("user"),
+                        "quality": item.get("quality"),
+                        "source_events": item.get("source_events") or [],
+                    },
+                ))
+            await db.flush()
+        except Exception as exc:
+            logger.warning(f"UEBA skipped for event {event.event_id}: {type(exc).__name__}")
 
     async def _execute_auto_remediation(self, db, alert, analysis, event):
         from app.database.models import RemediationAction

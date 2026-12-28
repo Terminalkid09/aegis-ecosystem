@@ -33,7 +33,6 @@ import (
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/networkscan"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/telemetry"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/transport"
-	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/update"
 )
 
 const commandPollInterval = 5 * time.Second
@@ -81,9 +80,33 @@ func New(cfg config.Config, store *identity.Store, client *transport.Client, col
 	}
 }
 
-// EnsureIdentity loads token.json or enrolls the host for the first time.
-// The record type is always the unified one: one binary, one identity.
+// EnsureIdentity applies a staged signed repoint (if any) and then loads
+// token.json or enrolls the host for the first time. The record type is
+// always the unified one: one binary, one identity.
 func (a *Agent) EnsureIdentity(ctx context.Context) error {
+	pending, err := a.preparePendingRepoint()
+	if err != nil {
+		return err
+	}
+	if pending == nil {
+		return a.ensureIdentity(ctx)
+	}
+	if err := a.ensureIdentity(ctx); err != nil {
+		if rbErr := pending.Rollback(a); rbErr != nil {
+			return fmt.Errorf("repoint failed (%v); restore failed: %w", err, rbErr)
+		}
+		return fmt.Errorf("repoint: enrollment on new Brain failed; old identity restored: %w", err)
+	}
+	if err := pending.Commit(a); err != nil {
+		if rbErr := pending.Rollback(a); rbErr != nil {
+			return fmt.Errorf("repoint commit failed (%v); restore failed: %w", err, rbErr)
+		}
+		return fmt.Errorf("repoint commit failed; old identity restored: %w", err)
+	}
+	return nil
+}
+
+func (a *Agent) ensureIdentity(ctx context.Context) error {
 	// Il profilo sensor/router usava la vecchia /api/v1/register, rimossa
 	// nella 5.0 (Wave 1/L3): su un host nuovo l'enrollment rispondeva 404 e
 	// l'agente non partiva. Tutti i profili passano ora dalla stessa
@@ -575,6 +598,12 @@ func (a *Agent) execute(ctx context.Context, command transport.Command) error {
 			return err
 		}
 		return a.ack(ctx, command.Command, "ok", "update staged; restart required", command.DeliveryID)
+	case "REPOINT_BRAIN":
+		if err := a.handleRepoint(command); err != nil {
+			_ = a.ack(ctx, command.Command, "failed", err.Error(), command.DeliveryID)
+			return err
+		}
+		return a.ack(ctx, command.Command, "ok", "repoint staged; restart required", command.DeliveryID)
 	case "DECOY_INSTALL", "DECOY_REMOVE", "DECOY_INVENTORY":
 		detail, err := a.handleDecoyCommand(command)
 		if err != nil {
@@ -626,40 +655,9 @@ func (a *Agent) runNetworkScan(ctx context.Context, command transport.Command) {
 }
 
 func (a *Agent) handleUpdate(ctx context.Context, command transport.Command) error {
-	if strings.TrimSpace(a.cfg.ManifestPubKey) == "" {
-		return fmt.Errorf("manifest public key is not configured")
-	}
-	if command.URL == "" || command.Manifest == "" || command.ManifestSig == "" || command.SHA256 == "" {
-		return fmt.Errorf("comando update incompleto")
-	}
-	if !update.AllowURL(a.cfg.ServerURL, command.URL) {
-		return fmt.Errorf("URL artefatto fuori allowlist")
-	}
-	manifest := []byte(command.Manifest)
-	if err := update.VerifyManifest(manifest, command.ManifestSig, a.cfg.ManifestPubKey); err != nil {
-		return err
-	}
-	name := update.ArtifactName(command.URL)
-	if !update.ManifestCovers(manifest, name, command.SHA256) {
-		return fmt.Errorf("manifest does not cover %s", name)
-	}
-	path, err := update.TempDownloadPath(a.cfg.AgentHome)
-	if err != nil {
-		return err
-	}
-	if err := update.Download(ctx, a.client.HTTP, command.URL, path, a.client.Token, a.client.AgentID, a.client.ClientCert); err != nil {
-		_ = os.Remove(path)
-		return err
-	}
-	staged, err := update.Stage(path, command.SHA256, a.cfg.AgentHome, a.cfg.Version, command.Version)
-	if err != nil {
-		return err
-	}
-	if err := update.SealState(a.cfg.AgentHome, a.client.Token); err != nil {
-		return err
-	}
-	a.log.Info("update staged", "path", staged, "version", command.Version)
-	return nil
+	// Fail closed: staging without a boot-time apply would leave a package
+	// pending forever and falsely acknowledge a remote update as applied.
+	return fmt.Errorf("remote update is disabled: package apply on restart is not implemented")
 }
 
 func (a *Agent) ack(ctx context.Context, command, status, details string, deliveryID ...string) error {
@@ -1155,6 +1153,12 @@ func (a *Agent) executeGuard(ctx context.Context, command transport.Command) err
 			return err
 		}
 		return a.ackWithAlert(ctx, command.Command, "ok", "update staged; restart required", command.AlertID, command.DeliveryID)
+	case "REPOINT_BRAIN":
+		if err := a.handleRepoint(command); err != nil {
+			_ = a.ackWithAlert(ctx, command.Command, "failed", err.Error(), command.AlertID, command.DeliveryID)
+			return err
+		}
+		return a.ackWithAlert(ctx, command.Command, "ok", "repoint staged; restart required", command.AlertID, command.DeliveryID)
 	}
 	if a.guardActions == nil {
 		err := fmt.Errorf("Guard runtime not initialized")

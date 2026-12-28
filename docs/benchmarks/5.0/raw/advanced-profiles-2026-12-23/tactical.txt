@@ -1,0 +1,16 @@
+=== Tactical drill: agent spool during Brain outage and replay after restart ===
+date_utc=2026-12-23T11:02:20Z
+agent_binary_sha256=eba3247e9fd02dc3d6802dbd047533b9948fc6bc1353be62f81ca510ce7fb5c7
+agent_binary_bytes=12951889
+agent=tactical-edge-01 type=unified
+--- stop aegis-brain; wait 3s for quiescence ---
+outage_start=2026-12-23T11:02:27Z telemetry_count=59 spool_bytes=4411 agent_running=true brain_running=false
+outage_end=2026-12-23T11:02:41Z telemetry_count=59 spool_bytes=4411 telemetry_unchanged=true spool_grew=false
+--- restart aegis-brain; wait healthy + 10s ---
+brain_health=healthy
+after_replay telemetry_count=79 spool_bytes=0 replayed_samples_timestamped_inside_outage=7
+--- agent warnings during outage (proof it stayed alive and retried) ---
+time=2026-12-23T11:02:30.719Z level=WARN msg="poll comandi fallito" error="trasporto: Get \"http://aegis-brain:8000/api/v1/telemetry/commands?device_id=<redacted>&n=50\": dial tcp: lookup aegis-brain on 127.0.0.11:53: server misbehaving"
+time=2026-12-23T11:02:35.723Z level=WARN msg="poll comandi fallito" error="trasporto: Get \"http://aegis-brain:8000/api/v1/telemetry/commands?device_id=<redacted>&n=50\": dial tcp: lookup aegis-brain on 127.0.0.11:53: server misbehaving"
+time=2026-12-23T11:02:40.720Z level=WARN msg="poll comandi fallito" error="trasporto: Get \"http://aegis-brain:8000/api/v1/telemetry/commands?device_id=<redacted>&n=50\": dial tcp: lookup aegis-brain on 127.0.0.11:53: server misbehaving"
+time=2026-12-23T11:02:45.718Z level=WARN msg="poll comandi fallito" error="trasporto: Get \"http://aegis-brain:8000/api/v1/telemetry/commands?device_id=<redacted>&n=50\": dial tcp 172.23.0.4:8000: connect: connection refused"

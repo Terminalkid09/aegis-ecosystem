@@ -1,0 +1,97 @@
+PASS install 4.3.0 packages
+PASS old version aegis=4.3.0
+PASS old version kraken=4.3.0
+PASS old version aegis-agent=4.3.0
+PASS old install created /etc/aegis/server.env
+PASS old /etc/aegis/server.env mode 600
+PASS old /etc/aegis/server.env owned by root
+PASS old install created /etc/aegis/kraken.env
+PASS old /etc/aegis/kraken.env mode 600
+PASS old /etc/aegis/kraken.env owned by root
+PASS ak alternative resolves to aegis copy
+PASS aegis.service installed
+PASS kraken.service installed
+PASS aegis-agent.service installed
+PASS aegis .env symlink
+PASS kraken .env symlink
+PASS old kraken compose has no activation controller
+PASS old aegis postinst enables unit
+PASS old kraken postinst enables unit
+PASS old agent postinst enables unit
+PASS upgrade to 5.0.0 packages
+PASS new version aegis=5.0.0
+PASS new version kraken=5.0.0
+PASS new version aegis-agent=5.0.0
+PASS upgrade preserved Aegis API key
+PASS upgrade preserved Kraken DB password
+PASS upgrade preserved server sentinel
+PASS upgrade preserved kraken sentinel
+PASS separate packages wired KRAKEN_INGEST_URL on upgrade
+PASS separate packages wired SSO on server
+PASS separate packages wired SSO on kraken
+PASS standalone aegis join helper installed
+PASS standalone kraken join helper installed
+PASS upgrade removed server images.ok marker
+PASS upgrade removed kraken images.ok marker
+PASS new kraken activation controller payload present
+PASS new kraken compose has activation controller
+PASS new kraken compose has MALLOC_ARENA_MAX
+PASS new kraken compose has KRAKEN_WORKERS
+PASS new server compose has MALLOC_ARENA_MAX
+PASS new server compose has redis hz tuning
+PASS aegisctl-aegis carries new version
+PASS aegisctl-aegis has no template placeholder
+PASS agent binary reports 5.0.0
+PASS upgrade preserved agent state
+PASS agent state mode preserved
+PASS aegisctl alternative resolves to aegis copy
+PASS legacy ak alternative removed on upgrade
+PASS new aegis postinst enables unit
+PASS new kraken postinst enables unit
+PASS new agent postinst enables unit
+PASS new aegis postinst requests start
+PASS new kraken postinst requests start
+PASS install aegis-suite 5.0.0
+PASS suite version 5.0.0
+PASS suite install preserved server sentinel
+PASS suite install preserved kraken sentinel
+PASS suite server.env mode 600
+PASS suite kraken.env mode 600
+PASS suite wired KRAKEN_INGEST_URL
+PASS suite wired SSO on server
+PASS suite wired SSO on kraken
+PASS suite monitoring compose installed
+PASS suite monitoring Aegis dashboard installed
+PASS suite monitoring Kraken dashboard installed
+PASS suite monitoring unit installed
+PASS suite monitoring env created
+PASS suite monitoring env mode 600
+PASS suite monitoring env has Grafana password
+PASS suite postinst enables monitoring unit
+PASS suite shared SSO secret matches
+PASS suite shared ingest secret matches
+PASS suite wired ingest key from server API key
+PASS suite-wire is idempotent (server)
+PASS suite-wire is idempotent (kraken)
+PASS remove aegis-suite
+PASS suite no longer installed
+PASS remove aegis and kraken
+PASS aegis removed (config files kept)
+PASS kraken removed (config files kept)
+PASS server.env kept byte-identical after remove
+PASS kraken.env kept byte-identical after remove
+PASS server.env exists after uninstall
+PASS kraken.env exists after uninstall
+PASS aegisctl-aegis payload removed
+PASS kraken payload removed
+PASS aegisctl alternative removed with both packages
+PASS remove aegis-agent
+PASS agent binary removed
+PASS agent unit removed
+PASS agent state kept on remove
+PASS purge aegis-agent
+PASS agent state removed on purge
+PASS server.env survives agent purge
+PASS kraken.env survives agent purge
+
+LIFECYCLE SUMMARY: 95 checks, 0 failed

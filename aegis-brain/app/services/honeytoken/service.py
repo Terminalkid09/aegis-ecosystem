@@ -2,7 +2,9 @@
 
 Design invariants:
 - a canary_id belongs to exactly one host and is never re-issued after retire;
-- decoy content is fake, plain text and uses reserved ``.invalid`` domains;
+- decoy content is fake but realistic in ``defense`` mode (operator org
+  domain, real file syntax, no visible canary marker); ``lab`` mode keeps the
+  obvious markers and reserved ``.invalid`` domains for training/demos;
 - scanner reads never create Alert/incident/proposal, only an annotation;
 - an access hit creates one Alert and one C11 containment proposal (the exact
   rule and its literal effect); auto-apply is opt-in and rate limited;
@@ -11,11 +13,15 @@ Design invariants:
 """
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import ipaddress
 import json
 import logging
 import secrets
+import string
+from urllib.parse import urlparse
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -38,20 +44,27 @@ from app.services.policy.validation import validate_rule
 
 logger = logging.getLogger(__name__)
 
+PROFILE_MODES = ("defense", "lab")
+DEFAULT_ORG_DOMAIN = "corp.local"
+DEFENSE_LOGIN_NAMES = (
+    "m.rossi", "l.bianchi", "a.verdi", "g.ferrari", "s.conti",
+    "d.marino", "f.ricci", "e.gallo", "c.romano", "p.colombo",
+)
+
 PROFILES: Dict[str, List[Dict[str, str]]] = {
     "windows": [
         {"kind": "password_file", "path": "%USERPROFILE%\\Desktop\\passwords.txt"},
         {"kind": "password_file", "path": "%USERPROFILE%\\Documents\\credenziali_vpn.txt"},
-        {"kind": "ssh_key", "path": "%USERPROFILE%\\Documents\\id_rsa.bak"},
+        {"kind": "ssh_key", "path": "%USERPROFILE%\\.ssh\\id_rsa.bak"},
         {"kind": "aws_creds", "path": "%USERPROFILE%\\.aws\\credentials"},
-        {"kind": "browser_export", "path": "%USERPROFILE%\\Downloads\\GAuth-backup-codes.txt"},
+        {"kind": "browser_export", "path": "%USERPROFILE%\\Downloads\\Chrome Passwords.csv"},
     ],
     "linux": [
         {"kind": "password_file", "path": "~/Desktop/passwords.txt"},
         {"kind": "password_file", "path": "~/Documents/credenziali_vpn.txt"},
         {"kind": "ssh_key", "path": "~/.ssh/id_rsa.bak"},
         {"kind": "aws_creds", "path": "~/.aws/credentials"},
-        {"kind": "browser_export", "path": "~/Downloads/GAuth-backup-codes.txt"},
+        {"kind": "browser_export", "path": "~/Downloads/chrome-passwords.csv"},
     ],
 }
 
@@ -96,43 +109,134 @@ def _canary_marker(canary_id: str) -> str:
     return f"# canary_id: {canary_id}"
 
 
-def _decoy_content(kind: str, canary_id: str, token: str, decoy_username: str) -> str:
-    header = _canary_marker(canary_id)
-    password = f"Decoy-{secrets.token_urlsafe(12)}"
-    host = f"vpn-{token[:6]}.corp.invalid"
+def _valid_domain(value: str) -> bool:
+    value = (value or "").strip().lower().strip(".")
+    if not value or len(value) > 253 or "." not in value:
+        return False
+    allowed = string.ascii_lowercase + string.digits + "-"
+    for label in value.split("."):
+        if not label or len(label) > 63 or label.startswith("-") or label.endswith("-"):
+            return False
+        if any(ch not in allowed for ch in label):
+            return False
+    return True
+
+
+def _org_domain() -> str:
+    """Operator-configured domain for realistic decoys, never a reserved one."""
+    configured = getattr(settings, "HONEYTOKEN_ORG_DOMAIN", "") or ""
+    if _valid_domain(configured):
+        return configured.strip().lower().strip(".")
+    try:
+        host = (urlparse(getattr(settings, "PUBLIC_BASE_URL", "") or "").hostname or "").strip().lower()
+    except ValueError:
+        host = ""
+    if _valid_domain(host) and host not in ("aegis.local", "localhost", "localhost.localdomain"):
+        return host
+    return DEFAULT_ORG_DOMAIN
+
+
+def _password_value() -> str:
+    alphabet = string.ascii_letters + string.digits
+    body = "".join(secrets.choice(alphabet) for _ in range(12))
+    return f"{body}!{secrets.randbelow(90) + 10}"
+
+
+def _aws_access_key() -> str:
+    return "AKIA" + "".join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(16))
+
+
+def _aws_secret_key() -> str:
+    alphabet = string.ascii_letters + string.digits + "+/"
+    return "".join(secrets.choice(alphabet) for _ in range(40))
+
+
+def _ssh_private_key() -> str:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    return key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.TraditionalOpenSSL,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("ascii")
+
+
+def _decoy_content(
+    kind: str,
+    canary_id: str,
+    token: str,
+    decoy_username: str,
+    mode: str = "defense",
+    org_domain: Optional[str] = None,
+) -> str:
+    if mode == "lab":
+        header = _canary_marker(canary_id)
+        password = f"Decoy-{secrets.token_urlsafe(12)}"
+        host = f"vpn-{token[:6]}.corp.invalid"
+        if kind == "password_file":
+            return (
+                f"{header}\n"
+                "# Aegis decoy credentials - fake data, not valid anywhere\n"
+                f"mail.corp.invalid | {decoy_username} | {password}\n"
+                f"{host} | {decoy_username} | {password}\n"
+            )
+        if kind == "ssh_key":
+            return (
+                f"{header}\n"
+                "-----BEGIN AEGIS DECOY KEY-----\n"
+                f"DECOY-NOT-A-KEY {token} {password}\n"
+                "-----END AEGIS DECOY KEY-----\n"
+                f"# user: {decoy_username}\n"
+                f"# host: bastion-{token[:6]}.corp.invalid\n"
+            )
+        if kind == "aws_creds":
+            return (
+                f"{header}\n"
+                "[default]\n"
+                f"aws_access_key_id = AKIADECOY{token[:12].upper()}\n"
+                f"aws_secret_access_key = Decoy{token[12:26]}\n"
+                "region = eu-west-1\n"
+                "# endpoint: https://sts.corp.invalid\n"
+                f"# user: {decoy_username}\n"
+            )
+        if kind == "browser_export":
+            return (
+                f"{header}\n"
+                "# Aegis browser export decoy - fake data\n"
+                f"https://mail.corp.invalid | {decoy_username} | {password}\n"
+                f"https://{host} | {decoy_username} | {password}\n"
+            )
+        raise HoneytokenError(f"unsupported decoy kind: {kind}")
+
+    domain = org_domain if _valid_domain(org_domain or "") else _org_domain()
+    password = _password_value()
     if kind == "password_file":
         return (
-            f"{header}\n"
-            "# Aegis decoy credentials - fake data, not valid anywhere\n"
-            f"mail.corp.invalid | {decoy_username} | {password}\n"
-            f"{host} | {decoy_username} | {password}\n"
+            f"# Saved logins - {domain} (updated 2026-11-28)\n"
+            f"https://mail.{domain}/ | {decoy_username} | {password}\n"
+            f"https://vpn.{domain}/ | {decoy_username} | {_password_value()}\n"
+            f"https://intranet.{domain}/ | {decoy_username} | {_password_value()}\n"
         )
     if kind == "ssh_key":
-        return (
-            f"{header}\n"
-            "-----BEGIN AEGIS DECOY KEY-----\n"
-            f"DECOY-NOT-A-KEY {token} {password}\n"
-            "-----END AEGIS DECOY KEY-----\n"
-            f"# user: {decoy_username}\n"
-            f"# host: bastion-{token[:6]}.corp.invalid\n"
-        )
+        return _ssh_private_key()
     if kind == "aws_creds":
         return (
-            f"{header}\n"
             "[default]\n"
-            f"aws_access_key_id = AKIADECOY{token[:12].upper()}\n"
-            f"aws_secret_access_key = Decoy{token[12:26]}\n"
+            f"aws_access_key_id = {_aws_access_key()}\n"
+            f"aws_secret_access_key = {_aws_secret_key()}\n"
             "region = eu-west-1\n"
-            "# endpoint: https://sts.corp.invalid\n"
-            f"# user: {decoy_username}\n"
         )
     if kind == "browser_export":
-        return (
-            f"{header}\n"
-            "# Aegis browser export decoy - fake data\n"
-            f"https://mail.corp.invalid | {decoy_username} | {password}\n"
-            f"https://{host} | {decoy_username} | {password}\n"
-        )
+        buf = io.StringIO()
+        writer = csv.writer(buf, lineterminator="\n")
+        writer.writerow(["name", "url", "username", "password", "note"])
+        writer.writerow(["Webmail", f"https://mail.{domain}/", decoy_username, password, ""])
+        writer.writerow([
+            "Intranet", f"https://intranet.{domain}/login", decoy_username,
+            _password_value(), "",
+        ])
+        return buf.getvalue()
     raise HoneytokenError(f"unsupported decoy kind: {kind}")
 
 
@@ -142,6 +246,7 @@ def _file_out(row: HoneytokenFile) -> Dict[str, Any]:
         "agent_id": row.agent_id,
         "path": row.path,
         "kind": row.kind,
+        "mode": getattr(row, "mode", "defense"),
         "sha256": row.sha256,
         "decoy_username": row.decoy_username,
         "state": row.state,
@@ -212,12 +317,20 @@ async def _get_agent(db: AsyncSession, agent_id: str) -> Agent:
 
 
 async def generate_set(
-    db: AsyncSession, agent_id: str, profile: str = "linux", actor: str = "system"
+    db: AsyncSession,
+    agent_id: str,
+    profile: str = "linux",
+    actor: str = "system",
+    mode: Optional[str] = None,
 ) -> List[HoneytokenFile]:
     """Create the fixed decoy set for one host; idempotent and never re-issues."""
     profile_norm = (profile or "").strip().lower()
     if profile_norm not in PROFILES:
         raise HoneytokenError("profile must be windows or linux")
+    mode_norm = (mode or getattr(settings, "HONEYTOKEN_DEFAULT_MODE", "defense") or "defense").strip().lower()
+    if mode_norm not in PROFILE_MODES:
+        raise HoneytokenError("mode must be defense or lab")
+    domain = _org_domain()
     agent = await _get_agent(db, agent_id)
     aid = str(agent.agent_id)
     res = await db.execute(select(HoneytokenFile).where(HoneytokenFile.agent_id == aid))
@@ -229,13 +342,19 @@ async def generate_set(
         canary_id = f"canary_{secrets.token_hex(8)}"
         while await db.get(HoneytokenFile, canary_id) is not None:
             canary_id = f"canary_{secrets.token_hex(8)}"
-        decoy_user = f"aegis-decoy-{secrets.token_hex(4)}"
-        content = _decoy_content(spec["kind"], canary_id, token, decoy_user)
+        if mode_norm == "defense":
+            decoy_user = secrets.choice(DEFENSE_LOGIN_NAMES)
+        else:
+            decoy_user = f"aegis-decoy-{secrets.token_hex(4)}"
+        content = _decoy_content(
+            spec["kind"], canary_id, token, decoy_user, mode=mode_norm, org_domain=domain
+        )
         row = HoneytokenFile(
             canary_id=canary_id,
             agent_id=aid,
             path=spec["path"],
             kind=spec["kind"],
+            mode=mode_norm,
             sha256=hashlib.sha256(content.encode("utf-8")).hexdigest(),
             content=content,
             decoy_username=decoy_user,

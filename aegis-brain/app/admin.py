@@ -28,15 +28,20 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
+import secrets
 import sys
+from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.core.audit import log_audit
-from app.core.deps import KNOWN_ROLES
+from app.core.config import settings
+from app.core.deps import KNOWN_ROLES, count_active_admins
 from app.core.security import hash_password, verify_password
 from app.database.connection import AsyncSessionLocal, engine
 from app.database.models import User
+from app.models.setup_token import SetupToken
 
 # Unica fonte di verita': la matrice ruoli→permessi in core.deps. Se un ruolo
 # viene aggiunto li', questo CLI lo accetta senza modifiche.
@@ -172,6 +177,33 @@ async def _bootstrap(email: str, password: str) -> int:
         return 0
 
 
+async def _setup_token(ttl_minutes: int) -> int:
+    """Print a one-time token for creating the first admin in the UI."""
+    if ttl_minutes < 5 or ttl_minutes > 240:
+        print("ttl non valido (5-240 minuti)", file=sys.stderr)
+        return 2
+    async with AsyncSessionLocal() as db:
+        if await count_active_admins(db) > 0:
+            print("esiste gia' un admin attivo: il setup UI non e' disponibile", file=sys.stderr)
+            return 1
+        now = datetime.now(timezone.utc)
+        token = secrets.token_urlsafe(32)
+        digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        await db.execute(
+            update(SetupToken).where(SetupToken.used_at.is_(None)).values(used_at=now)
+        )
+        db.add(SetupToken(
+            token_hash=digest,
+            expires_at=now + timedelta(minutes=ttl_minutes),
+        ))
+        await db.commit()
+        base = (settings.PUBLIC_BASE_URL or "http://localhost:5173").rstrip("/")
+        print(f"Open the dashboard: {base}/")
+        print(f"One-time setup token: {token}")
+        print(f"Valid for {ttl_minutes} minutes; it can be used once.")
+        return 0
+
+
 async def _run(args) -> int:
     try:
         if args.command == "list":
@@ -183,6 +215,8 @@ async def _run(args) -> int:
                 args.username, args.email, args.password, args.role)
         if args.command == "bootstrap":
             return await _bootstrap(args.email, args.password)
+        if args.command == "setup-token":
+            return await _setup_token(args.ttl_minutes)
     finally:
         await engine.dispose()
     print("comando non riconosciuto", file=sys.stderr)
@@ -215,6 +249,11 @@ def main(argv=None) -> int:
         help="percorso zero-config: registra (se serve) e promuove ad admin")
     p_boot.add_argument("email")
     p_boot.add_argument("password")
+
+    p_setup = sub.add_parser(
+        "setup-token", help="genera un token monouso per creare il primo admin dalla UI")
+    p_setup.add_argument("--ttl-minutes", type=int, default=30,
+                         help="validita' del token in minuti (default 30)")
 
     args = parser.parse_args(argv)
     return asyncio.run(_run(args))

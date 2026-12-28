@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Response, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,7 +26,15 @@ from app.db.session import get_db
 from app.models.models import (
     AnalysisJob, AttackEvent, Campaign, LabRun, MalwareSample, SensorNode, Topology,
 )
-from app.services.file_analysis import delete_stored_sample, run_analysis_job, store_upload
+from app.services.file_analysis import (
+    ENGINE_AEGIS,
+    ENGINE_DETONATION,
+    ENGINE_KRAKEN,
+    delete_stored_sample,
+    normalize_engines,
+    run_analysis_job,
+    store_upload,
+)
 from app.api.v1.endpoints.deps import get_current_admin, get_current_user
 from app.api.pagination import set_pagination_headers
 
@@ -150,13 +158,69 @@ def _job_out(job: AnalysisJob) -> Dict[str, Any]:
     }
 
 
+@router.get("/analysis-capabilities")
+async def analysis_capabilities(_user=Depends(get_current_user)):
+    """Scan engines available on this deployment (drives the analysis UI)."""
+    det_configured = settings.detonation_configured()
+    aegis_configured = settings.aegis_total_configured()
+    default = [ENGINE_KRAKEN]
+    if det_configured:
+        default.append(ENGINE_DETONATION)
+    return {
+        "engines": [
+            {
+                "id": ENGINE_KRAKEN,
+                "label": "Kraken static",
+                "description": "Always-on local static analysis: strings, IOC, ZIP manifest, candidate Sigma.",
+                "available": bool(settings.FILE_ANALYSIS_ENABLED),
+                "required": True,
+                "reason": None if settings.FILE_ANALYSIS_ENABLED else "File analysis is disabled",
+            },
+            {
+                "id": ENGINE_AEGIS,
+                "label": "Aegis deep static",
+                "description": "Adds YARA, disassembly, PE/ELF/Mach-O/Office/PDF/archive parsers and deep IOC extraction. Static only, no execution.",
+                "available": aegis_configured,
+                "required": False,
+                "reason": None if aegis_configured else "Set AEGIS_TOTAL_URL and AEGIS_TOTAL_KEY on Kraken",
+            },
+            {
+                "id": ENGINE_DETONATION,
+                "label": settings.detonation_label(),
+                "description": "Runs the sample in the configured isolated sandbox and imports process tree, DNS history, behaviour and ATT&CK techniques.",
+                "available": det_configured,
+                "required": False,
+                "reason": None if det_configured else "Configure CAPEv2 (CAPE_URL) or a detonation worker (DETONATION_URL)",
+            },
+        ],
+        "default": default,
+        "limits": {
+            "max_file_bytes": settings.FILE_ANALYSIS_MAX_BYTES,
+        },
+    }
+
+
 @router.post("/analysis-jobs", status_code=202)
 async def create_analysis_job(
-    file: UploadFile = File(...), db: AsyncSession = Depends(get_db),
+    file: UploadFile = File(...), engines: Optional[str] = Form(None),
+    db: AsyncSession = Depends(get_db),
     _admin=Depends(get_current_admin),
 ):
     if not settings.FILE_ANALYSIS_ENABLED:
         raise HTTPException(status_code=503, detail="File analysis is disabled")
+    requested: Optional[list[str]] = None
+    if engines is not None:
+        try:
+            requested = normalize_engines(engines)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        if ENGINE_AEGIS in requested and not settings.aegis_total_configured():
+            raise HTTPException(status_code=400, detail="Aegis deep static engine is not configured")
+        if ENGINE_DETONATION in requested and not settings.detonation_configured():
+            raise HTTPException(
+                status_code=400,
+                detail=f"{settings.detonation_label()} is not configured",
+            )
     job_id = f"analysis-{uuid.uuid4().hex[:12]}"
     try:
         path, sha, size = await store_upload(file, job_id)
@@ -164,10 +228,11 @@ async def create_analysis_job(
         raise HTTPException(status_code=413, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Object storage unavailable: {exc}")
+    initial_report = {"requested_engines": requested} if requested is not None else {}
     job = AnalysisJob(
         job_id=job_id, sha256=sha,
         filename=(file.filename or "upload.bin")[:255], size=size,
-        storage_path=path, status="queued", report={},
+        storage_path=path, status="queued", report=initial_report,
     )
     db.add(job)
     await db.commit()

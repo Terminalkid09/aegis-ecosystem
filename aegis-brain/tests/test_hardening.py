@@ -126,8 +126,15 @@ async def test_rate_guard_redis_first_then_local():
             self.counts = {}
 
         async def eval(self, *a, **k):
+            # Stessa semantica della Lua _RATE_ALLOW_LUA: chiave, TTL,
+            # count (ARGV[2]) e tetto (ARGV[3]); rifiuto = 0.
             key = a[2]
-            self.counts[key] = self.counts.get(key, 0) + 1
+            count = int(a[4])
+            ceiling = int(a[5])
+            cur = self.counts.get(key, 0)
+            if cur + count > ceiling:
+                return 0
+            self.counts[key] = cur + count
             return self.counts[key]
 
         async def incr(self, key):
@@ -167,3 +174,70 @@ def test_origin_loopback_equivalence(monkeypatch):
     assert ok("http://localhost:8000") is False
     assert ok("https://localhost:3000") is False
     assert ok("") is False
+
+
+def test_same_origin_proxy_requests(monkeypatch):
+    # The local console is exposed on a host:port not present in ALLOWED_ORIGINS.
+    # Same-origin requests behind the trusted proxy must pass, cross-origin must not.
+    from starlette.requests import Request
+    import app.main as main_mod
+
+    def req(headers: dict[str, str]):
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/",
+            "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()],
+        }
+        return Request(scope)
+
+    same = main_mod._same_origin
+    assert same(req({"host": "localhost:13000", "x-forwarded-proto": "http"}),
+                "http://localhost:13000") is True
+    assert same(req({"host": "localhost:13000", "x-forwarded-proto": "http"}),
+                "http://127.0.0.1:13000") is True
+    assert same(req({"host": "localhost:13000", "x-forwarded-proto": "http"}),
+                "http://evil.example") is False
+    assert same(req({"host": "localhost:13000", "x-forwarded-proto": "http"}),
+                "http://localhost:13001") is False
+    assert same(req({"host": "localhost:13000", "x-forwarded-proto": "http"}),
+                "https://localhost:13000") is False
+    assert same(req({"host": "aegis.local:18443", "x-forwarded-proto": "https"}),
+                "https://aegis.local:18443") is True
+    assert same(req({"host": "aegis.local", "x-forwarded-proto": "https"}),
+                "https://aegis.local:443") is True
+    assert same(req({"host": "localhost:13000"}), "") is False
+
+    # Delegated SSO must reflect the same proxied origin even when it is not
+    # listed in ALLOWED_ORIGINS, while cross-origin origins stay rejected.
+    from app.api.v1 import deception
+    monkeypatch.setattr(deception.settings, "ALLOWED_ORIGINS",
+                        "https://aegis.local,http://localhost:3000")
+    local_req = req({"host": "localhost:13000", "x-forwarded-proto": "http",
+                     "origin": "http://localhost:13000"})
+    assert deception._allowed_origin(local_req) == "http://localhost:13000"
+    evil_req = req({"host": "localhost:13000", "x-forwarded-proto": "http",
+                    "origin": "http://evil.example"})
+    assert deception._allowed_origin(evil_req) is None
+    caddy_req = req({"host": "aegis.local:18443", "x-forwarded-proto": "https",
+                     "origin": "https://aegis.local:18443"})
+    assert deception._allowed_origin(caddy_req) == "https://aegis.local:18443"
+
+
+def test_cors_loopback_equivalence():
+    # The CORS middleware does not use the tolerant CSRF matcher directly, so
+    # the configured loopback origin must be expanded for the browser's
+    # localhost/127.0.0.1 pair. Non-loopback origins must stay unchanged.
+    import app.main as main_mod
+
+    origins = main_mod._cors_origins([
+        "https://aegis.local",
+        "http://localhost:13000",
+    ])
+    assert "https://aegis.local" in origins
+    assert "http://localhost:13000" in origins
+    assert "http://127.0.0.1:13000" in origins
+    assert "http://[::1]:13000" in origins
+    assert "http://evil.example" not in origins
+    assert "https://localhost:13000" not in origins

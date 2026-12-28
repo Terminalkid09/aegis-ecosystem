@@ -1,0 +1,47 @@
+== helm lint/template ==
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+helm template exit=0
+== helm test ==
+TEST SUITE:     aegis-test-aegis-test-brain
+Last Completed: Sun Dec 20 10:33:43 2026
+Phase:          Succeeded
+== pods/services ==
+NAME                                             READY   STATUS    RESTARTS      AGE
+pod/aegis-test-aegis-brain-674fc8c964-nltnc      1/1     Running   2 (41s ago)   46s
+pod/aegis-test-aegis-frontend-65cc98947c-jft4k   1/1     Running   0             46s
+pod/aegis-test-aegis-postgres-85995c44f6-9647m   1/1     Running   0             46s
+pod/aegis-test-aegis-redis-58d8844d85-fztbm      1/1     Running   0             46s
+
+NAME                     TYPE        CLUSTER-IP     EXTERNAL-IP   PORT(S)    AGE
+service/aegis-brain      ClusterIP   10.96.94.51    <none>        8000/TCP   46s
+service/aegis-frontend   ClusterIP   10.96.58.21    <none>        3000/TCP   46s
+service/aegis-postgres   ClusterIP   10.96.96.135   <none>        5432/TCP   46s
+service/aegis-redis      ClusterIP   10.96.207.8    <none>        6379/TCP   46s
+== brain health ==
+{"status":"alive","service":"aegis-brain","version":"4.3.0","uptime_s":28.9}
+== frontend service root ==
+  HTTP/1.1 200 OK
+== frontend proxy to brain ==
+{"status":"alive","service":"aegis-brain","version":"4.3.0","uptime_s":29.8}
+== setup status before ==
+{"setup_required":true,"token_available":false}
+== setup token CLI ==
+Open the dashboard: http://localhost:3000/
+One-time setup token: [redacted; consumed during test]
+Valid for 30 minutes; it can be used once.
+== setup status with token ==
+{"setup_required":true,"token_available":true}
+== setup first admin ==
+{"access_token":"[redacted]","token_type":"bearer","user":{"id":1,"username":"helmadmin","email":"helmadmin@example.test","role":"admin"}}
+== setup status after ==
+{"setup_required":false,"token_available":false}
+== change password with allowed Origin ==
+{"status":"password_changed","access_token":"[redacted]","token_type":"bearer"}
+== login with new password ==
+new_login_http=200
+== login with old password ==
+old_login_http=401
+== setup rejected after admin exists ==
+setup_http=409

@@ -23,7 +23,6 @@ from app.core.severity import SEV_MEDIUM
 import hashlib
 import os
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 import redis.asyncio as redis_lib

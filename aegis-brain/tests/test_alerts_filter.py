@@ -15,7 +15,6 @@ import pytest
 
 @pytest.mark.asyncio
 async def test_filter_with_both_param_names(client, admin_auth_headers, test_agent, db_session):
-    from app.services.telemetry_service import _suppressed
     from app.database.models import Alert
     from datetime import datetime, timezone
 

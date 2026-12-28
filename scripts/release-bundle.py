@@ -126,6 +126,27 @@ def _git(*args: str) -> str:
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
 
+def _package_chart(out: Path, version: str) -> str:
+    """Package charts/aegis as a distributable Helm chart archive.
+
+    A Helm chart is a gzip tar with Chart.yaml and templates; packaging it here
+    keeps the release bundle independent of a Helm binary on the build host.
+    """
+    chart_dir = ROOT / "charts" / "aegis"
+    chart_yaml = chart_dir / "Chart.yaml"
+    if not chart_yaml.is_file():
+        raise SystemExit("[X] Helm chart missing: charts/aegis/Chart.yaml")
+    tag = version.lstrip("v")
+    name = f"aegis-chart-{tag}.tgz"
+    with tarfile.open(out / name, "w:gz") as archive:
+        for path in sorted(chart_dir.rglob("*")):
+            if not path.is_file() or path.name == ".helmignore":
+                continue
+            _tar_member(archive, path, f"aegis/{path.relative_to(chart_dir).as_posix()}",
+                        path.stat().st_mode & 0o777)
+    return name
+
+
 def _agent_assets(agent_dir: Path, out: Path, version: str,
                   required: bool) -> list[str]:
     """Ship only the unified Go agent and its kernel helpers.
@@ -268,6 +289,8 @@ def main() -> int:
             raise SystemExit(f"[X] Go agent directory missing: {agent_dir}")
         agent_files = _agent_assets(agent_dir, out, args.version, args.require_agent)
 
+    chart_file = _package_chart(out, args.version)
+
     sbom = ROOT / "sbom.cyclonedx.json"
     if not sbom.is_file():
         sbom = ROOT / "sbom.spdx.json"
@@ -323,9 +346,11 @@ def main() -> int:
         "git_commit": _git("rev-parse", "HEAD"),
         "git_branch": _git("rev-parse", "--abbrev-ref", "HEAD"),
         "components": ["aegis-brain", "frontend",
-                       "aegis-agent", "aegis-ebpf", "services/kraken"],
+                       "aegis-agent", "aegis-ebpf", "services/kraken",
+                       "charts/aegis"],
         "files": files,
         "agent_files": agent_files,
+        "chart": chart_file,
         "image_sboms": image_sboms,
         "signature": "cosign keyless signature over SHA256SUMS.txt is produced by the tag workflow (RELEASE_SIGNING.md)",
     }

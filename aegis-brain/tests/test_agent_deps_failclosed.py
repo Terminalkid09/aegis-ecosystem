@@ -28,8 +28,7 @@ class _DB:
 
     async def execute(self, stmt):
         self.calls += 1
-        if self.calls == 1:
-            return _Result(self.agent)
+        # La query unica agente+revoca non risponde: deve essere 503, mai allow.
         raise RuntimeError("database unavailable while reading revoked_certs")
 
 

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { openPage } from './nav'
 
 // Admin-only management must be tested through the real UI and the real API,
 // not just by rendering the page. The storageState comes from global.setup.ts.
@@ -41,7 +42,7 @@ test.describe('users and roles', () => {
 
   test('admin creates, disables, resets and re-enables an account', async ({ page }) => {
     await page.goto('/')
-    await page.locator('#nav-users').click()
+    await openPage(page, 'users')
     await expect(page.getByRole('heading', { name: 'Users & Roles' })).toBeVisible({ timeout: 15000 })
 
     const stamp = Date.now().toString(36)
@@ -107,7 +108,25 @@ test.describe('users and roles', () => {
       await viewer.getByTestId('login-password').fill(password)
       await viewer.locator('form').getByRole('button', { name: 'Sign In' }).click()
       await expect(viewer.locator('#nav-dashboard')).toBeVisible({ timeout: 20000 })
+      await viewer.locator('#area-system').click()
+      await expect(viewer.locator('#nav-settings')).toBeVisible({ timeout: 15000 })
       await expect(viewer.locator('#nav-users')).toHaveCount(0)
+
+      // Gated actions stay visible (with an explanation) but must not be
+      // reachable with pointer or keyboard: inert removes them from focus.
+      await viewer.locator('#nav-settings').click()
+      await viewer.locator('#settings-tab-ai').click()
+      const gate = viewer.locator('[data-permission-disabled="true"]').first()
+      await expect(gate).toBeVisible({ timeout: 20000 })
+      await expect(gate).toHaveAttribute('aria-disabled', 'true')
+      await expect(gate.locator('[inert]')).toHaveCount(1)
+      const gatedButton = gate.locator('[inert] button').first()
+      await expect(gatedButton).toHaveCount(1)
+      const focused = await gatedButton.evaluate((el) => {
+        (el as HTMLElement).focus()
+        return document.activeElement === el
+      })
+      expect(focused, 'inert gated control must not receive focus').toBe(false)
 
       const forbidden = await api(viewer, 'GET', '/users')
       expect(forbidden.status, 'non-admin API must be forbidden').toBe(403)

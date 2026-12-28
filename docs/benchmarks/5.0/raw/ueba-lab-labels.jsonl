@@ -1,0 +1,2 @@
+{"host":"lab-pc-01","start":"2026-12-18T09:00:00Z","end":"2026-12-18T09:03:30Z","label":"benign"}
+{"host":"lab-pc-01","start":"2026-12-18T10:00:00Z","end":"2026-12-18T10:00:30Z","label":"malicious"}

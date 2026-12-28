@@ -1,0 +1,37 @@
+title: Firewall Denied Connection To Non-Standard C2 Port
+id: 6d4a9b27-1e8c-4f53-9a70-2c6b8d1e4f95
+status: experimental
+description: |
+  Un firewall che nega una connessione verso una porta tipica di botnet,
+  reverse shell o C2 è un tentativo di comunicazione malevola bloccato.
+  La ripetizione verso la stessa destinazione è coperta dalla correlazione.
+references:
+  - https://attack.mitre.org/techniques/T1571/
+  - https://attack.mitre.org/techniques/T1071/
+author: Aegis Sigma bundle
+date: 2026/12/22
+logsource:
+  product: firewall
+detection:
+  selection_event:
+    event_type: 'network_denied'
+  selection_ports:
+    dst_port:
+      - 4444
+      - 4445
+      - 1337
+      - 31337
+      - 6667
+      - 6697
+      - 9001
+  condition: selection_event and selection_ports
+fields:
+  - src_ip
+  - dst_ip
+  - dst_port
+falsepositives:
+  - Test di sicurezza interni su porte non standard
+level: high
+tags:
+  - attack.command_and_control
+  - attack.t1571

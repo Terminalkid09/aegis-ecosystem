@@ -1,0 +1,82 @@
+[
+  {
+    "stage_eps": 200,
+    "rc": 0,
+    "elapsed_s": 60.007,
+    "events_per_s": 199.98,
+    "achieved_ratio": 0.9999,
+    "p50_ms": 348.0,
+    "p95_ms": 456.0,
+    "p99_ms": 690.0,
+    "max_ms": 780.8,
+    "errors": 0,
+    "codes": {
+      "200": 1200
+    },
+    "lost_delta": null,
+    "dropped_delta": null,
+    "queue_depth_max": null,
+    "failures": [],
+    "wall_s": 61.0
+  },
+  {
+    "stage_eps": 500,
+    "rc": 0,
+    "elapsed_s": 60.309,
+    "events_per_s": 433.1,
+    "achieved_ratio": 0.8662,
+    "p50_ms": 439.0,
+    "p95_ms": 598.0,
+    "p99_ms": 705.0,
+    "max_ms": 869.0,
+    "errors": 0,
+    "codes": {
+      "200": 2612
+    },
+    "lost_delta": null,
+    "dropped_delta": null,
+    "queue_depth_max": null,
+    "failures": [],
+    "wall_s": 61.4
+  },
+  {
+    "stage_eps": 1000,
+    "rc": 0,
+    "elapsed_s": 60.162,
+    "events_per_s": 394.93,
+    "achieved_ratio": 0.3949,
+    "p50_ms": 435.0,
+    "p95_ms": 617.0,
+    "p99_ms": 3071.0,
+    "max_ms": 3353.1,
+    "errors": 0,
+    "codes": {
+      "200": 2376
+    },
+    "lost_delta": null,
+    "dropped_delta": null,
+    "queue_depth_max": null,
+    "failures": [],
+    "wall_s": 61.0
+  },
+  {
+    "stage_eps": 2000,
+    "rc": 0,
+    "elapsed_s": 60.495,
+    "events_per_s": 413.59,
+    "achieved_ratio": 0.2068,
+    "p50_ms": 480.0,
+    "p95_ms": 620.0,
+    "p99_ms": 708.0,
+    "max_ms": 809.7,
+    "errors": 0,
+    "codes": {
+      "200": 2502
+    },
+    "lost_delta": null,
+    "dropped_delta": null,
+    "queue_depth_max": null,
+    "failures": [],
+    "wall_s": 61.4
+  }
+]

@@ -18,6 +18,7 @@ func clearAgentEnv(t *testing.T) {
 		"AEGIS_DEVICE_NAME", "AEGIS_SERVER_URL", "AEGIS_REGISTER_URL",
 		"AEGIS_UPDATE_URL", "AEGIS_HEARTBEAT_URL", "AEGIS_VERSION",
 		"AEGIS_EBPF", "AEGIS_AUDITD",
+		"AEGIS_ETW_PATH", "AEGIS_ETW_ENABLED", "AEGIS_ETW_ALLOW_UNSIGNED", "AEGIS_ETW_SHA256",
 	} {
 		t.Setenv(key, "")
 	}
@@ -60,7 +61,7 @@ func TestLoadLegacyConfigAndDeriveURLs(t *testing.T) {
 	if cfg.ServerURL != "https://aegis.local" {
 		t.Fatalf("server_url = %q", cfg.ServerURL)
 	}
-	if cfg.CommandsURL != "https://aegis.local/api/v1/commands" {
+	if cfg.CommandsURL != "https://aegis.local/api/v1/telemetry/commands" {
 		t.Fatalf("commands = %q", cfg.CommandsURL)
 	}
 	if cfg.AckURL != "https://aegis.local/api/v1/telemetry/commands/ack" {
@@ -77,6 +78,22 @@ func TestLoadLegacyConfigAndDeriveURLs(t *testing.T) {
 	}
 	if err := cfg.ValidateNetwork(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDefaultETWPathMatchesAgentBinaryDirectory(t *testing.T) {
+	clearAgentEnv(t)
+	cfg, err := Load(Options{AgentHome: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(filepath.Dir(exe), "aegis-etw.exe")
+	if cfg.ETWPath != want {
+		t.Fatalf("ETWPath = %q, want %q", cfg.ETWPath, want)
 	}
 }
 
@@ -99,7 +116,7 @@ func TestEnvironmentOverridesHeartbeatAndDerivesOrigin(t *testing.T) {
 	if cfg.RegisterURL != "https://other.example/api/v1/register" {
 		t.Fatalf("register = %q", cfg.RegisterURL)
 	}
-	if cfg.CommandsURL != "https://other.example/api/v1/commands" {
+	if cfg.CommandsURL != "https://other.example/api/v1/telemetry/commands" {
 		t.Fatalf("commands = %q", cfg.CommandsURL)
 	}
 }

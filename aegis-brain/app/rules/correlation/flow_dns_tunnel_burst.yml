@@ -1,0 +1,21 @@
+title: DNS Tunneling Burst In Live Flow
+id: corr-flow-dns-tunnel-burst
+type: threshold
+description: |
+  Cinque query DNS con label lunga dallo stesso host in un minuto indicano un
+  tunnel dati attivo, non una singola risoluzione sospetta.
+severity: HIGH
+window_seconds: 60
+threshold: 5
+group_by:
+  - src_ip
+match:
+  event_type: network_flow
+  query|re: '[a-z0-9]{40,}\.'
+source_types:
+  - flow
+mitre:
+  - T1071.004
+tags:
+  - attack.exfiltration
+  - attack.command_and_control

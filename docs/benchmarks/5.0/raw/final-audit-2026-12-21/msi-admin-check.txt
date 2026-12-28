@@ -1,0 +1,22 @@
+aegisctl 5.0.0
+server package: aegis 5.0.0 (Windows)
+Aegis server environment written: C:\Users\ilysm\desktop\github\aegis-ecosystem\.tmp\msi-final-1386527995\aegis-admin\data\server.env
+Public URL: https://aegis.local
+Local URL:  http://localhost:3997
+Secrets generated. Run 'aegisctl start' to build and start the stack.
+MSI admin check PASS: aegis
+aegisctl 5.0.0
+server package: kraken 5.0.0 (Windows)
+Kraken environment written: C:\Users\ilysm\desktop\github\aegis-ecosystem\.tmp\msi-final-1386527995\kraken-admin\data\kraken.env
+Local URL: http://127.0.0.1:8001/
+Secrets generated. Run 'aegisctl start' to build and start the stack.
+MSI admin check PASS: kraken
+aegisctl 5.0.0
+server package: suite 5.0.0 (Windows)
+Monitoring environment written: C:\Users\ilysm\desktop\github\aegis-ecosystem\.tmp\msi-final-1386527995\suite-admin\data\monitoring.env
+Aegis server environment written: C:\Users\ilysm\desktop\github\aegis-ecosystem\.tmp\msi-final-1386527995\suite-admin\data\server.env
+Public URL: https://aegis.local
+Local URL:  http://localhost:3997
+Secrets generated. Run 'aegisctl start' to build and start the stack.
+MSI admin monitoring check PASS: suite (monitoring.env present + Administrators/SYSTEM ACL + payload)
+MSI admin check PASS: suite

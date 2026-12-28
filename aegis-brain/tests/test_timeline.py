@@ -69,3 +69,37 @@ async def test_timeline_source_filter_excludes_other_tables(db_session):
 
     assert result["selected_sources"] == ["siem"]
     assert [item["source"] for item in result["items"]] == ["siem"]
+
+
+@pytest.mark.asyncio
+async def test_timeline_until_upper_bound_excludes_later_records(db_session):
+    now = datetime.now(timezone.utc)
+    at = now - timedelta(minutes=5)
+    agent_id = uuid4()
+    db_session.add(Agent(
+        agent_id=agent_id, hostname="until-host", os_type="linux", agent_type="unified",
+        last_seen=now,
+    ))
+    db_session.add_all([
+        SiemEvent(
+            time=at - timedelta(minutes=1), source="fw", source_type="firewall",
+            event_id="before-until", severity="low", message="before until",
+        ),
+        SiemEvent(
+            time=at + timedelta(minutes=1), source="fw", source_type="firewall",
+            event_id="after-until", severity="high", message="after until",
+        ),
+        Alert(
+            agent_id=agent_id, timestamp=at + timedelta(minutes=2), severity="critical",
+            process_name="later.exe", event_type="MALWARE", description="alert after until",
+        ),
+    ])
+    await db_session.commit()
+
+    result = await query_timeline(
+        db_session, hours=1, limit=50, sources="siem", since=at - timedelta(minutes=5),
+        until=at,
+    )
+    assert [item["title"] for item in result["items"]] == ["before until"]
+    assert result["window_start"] == (at - timedelta(minutes=5)).isoformat()
+    assert result["window_end"] == at.isoformat()

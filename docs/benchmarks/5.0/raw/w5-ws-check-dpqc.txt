@@ -1,0 +1,20 @@
+
+== d ==
+docs-links       ok
+
+== p ==
+docs-links       ok
+release-signing-tests ok
+compose          ok
+bash -n scripts/build-deb.sh ok
+bash -n scripts/build-server-deb.sh ok
+bash -n install.sh ok
+
+== q ==
+evidence         SKIP (no local check: runs on a host via scripts/soak_7d.py)
+benchmarks-dir   ok
+
+== c ==
+lint             ok
+
+== summary: 9 ok, 0 failed, 1 skipped ==

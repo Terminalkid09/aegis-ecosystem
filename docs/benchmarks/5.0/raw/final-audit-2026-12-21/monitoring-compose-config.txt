@@ -1,0 +1,2 @@
+command: docker compose --env-file .tmp/monitoring-config-test.env -f packaging/server/monitoring/docker-compose.yml config -q
+exit=0

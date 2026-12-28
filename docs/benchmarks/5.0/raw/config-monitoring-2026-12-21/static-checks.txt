@@ -1,0 +1,17 @@
+$ sh -n ...
+OK packaging/server/aegisctl.sh
+OK packaging/server/monitoring/monitoring-env.sh
+OK packaging/server/kraken/kraken-env.sh
+OK packaging/server/aegis/ui-port.sh
+OK scripts/tests/aegisctl_smoke.sh
+OK scripts/tests/linux_package_lifecycle.sh
+OK packaging/cape/install.sh
+OK packaging/cape/attach-kraken.sh
+$ python scripts/check_compose_limits.py
+compose limits check PASS (env overrides + RDP overlay port)
+exit=0
+$ powershell parser checks
+PS-PARSE OK packaging/windows/server/aegisctl.ps1
+PS-PARSE OK packaging/windows/server/configure-server.ps1
+PS-PARSE OK scripts/tests/test_windows_cli.ps1
+PS-PARSE OK scripts/tests/test_windows_msi_admin.ps1

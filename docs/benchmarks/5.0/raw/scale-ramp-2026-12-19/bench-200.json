@@ -1,0 +1,86 @@
+{
+  "mode": "sustained",
+  "base": "http://127.0.0.1:18000",
+  "path": "/api/v1/telemetry/report/batch",
+  "hosts": 20,
+  "target_events_per_s": 200.0,
+  "duration_minutes": 1.0,
+  "planned_events": 12000,
+  "events_requested": 12000,
+  "events_accepted": 12000,
+  "requests": 1200,
+  "batch_size": 10,
+  "duplicate": false,
+  "elapsed_s": 60.007,
+  "events_per_s": 199.98,
+  "requests_per_s": 20.0,
+  "achieved_ratio": 0.9999,
+  "rejected": 0,
+  "duplicates": 0,
+  "codes": {
+    "200": 1200
+  },
+  "error_count": 0,
+  "p50_ms": 348.0,
+  "p95_ms": 456.0,
+  "p99_ms": 690.0,
+  "mean_ms": 349.4,
+  "max_ms": 780.8,
+  "latency_method": "histogram 1 ms buckets, 120000 bins, overflow in last bin",
+  "metrics_start": {
+    "aegis_events_received_total": 123407.0,
+    "aegis_events_accepted_total": 262.0,
+    "aegis_events_duplicate_total": 52.0,
+    "aegis_ingestion_latency_seconds_count": 123093.0,
+    "aegis_ingestion_latency_seconds_sum": 493.5037242827093
+  },
+  "metrics_end": {
+    "aegis_events_received_total": 135487.0,
+    "aegis_events_accepted_total": 12342.0,
+    "aegis_events_duplicate_total": 52.0,
+    "aegis_ingestion_latency_seconds_count": 123093.0,
+    "aegis_ingestion_latency_seconds_sum": 493.5037242827093
+  },
+  "lost_delta": null,
+  "received_delta": 12080.0,
+  "accepted_delta": 12080.0,
+  "dropped_delta": null,
+  "queue_depth_min": null,
+  "queue_depth_max": null,
+  "queue_depth_last": null,
+  "intervals": [
+    {
+      "elapsed_s": 20.0,
+      "requests": 400,
+      "accepted": 4000,
+      "rejected": 0,
+      "duplicates": 0,
+      "errors": 0,
+      "metrics": {
+        "aegis_events_received_total": 127657.0,
+        "aegis_events_accepted_total": 4342.0,
+        "aegis_events_duplicate_total": 52.0,
+        "aegis_ingestion_latency_seconds_count": 123093.0,
+        "aegis_ingestion_latency_seconds_sum": 493.5037242827093
+      }
+    },
+    {
+      "elapsed_s": 40.1,
+      "requests": 800,
+      "accepted": 8000,
+      "rejected": 0,
+      "duplicates": 0,
+      "errors": 0,
+      "metrics": {
+        "aegis_events_received_total": 131687.0,
+        "aegis_events_accepted_total": 8342.0,
+        "aegis_events_duplicate_total": 52.0,
+        "aegis_ingestion_latency_seconds_count": 123093.0,
+        "aegis_ingestion_latency_seconds_sum": 493.5037242827093
+      }
+    }
+  ],
+  "errors": [],
+  "failures": [],
+  "passed": true
+}

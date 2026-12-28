@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from app.services.plugin_manager import plugin_manager, HOOK_POINTS
 from app.core.event_bus import event_bus
 from app.api.v1.endpoints.deps import get_current_admin

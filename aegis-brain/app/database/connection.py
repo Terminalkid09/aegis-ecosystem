@@ -14,11 +14,11 @@ if _is_sqlite:
     _engine_kwargs["connect_args"] = {"check_same_thread": False}
 else:
     _engine_kwargs.update(
-        pool_size=30,
-        max_overflow=50,
+        pool_size=settings.DB_POOL_SIZE,
+        max_overflow=settings.DB_MAX_OVERFLOW,
         pool_pre_ping=True,
-        pool_timeout=60,
-        pool_recycle=300,
+        pool_timeout=settings.DB_POOL_TIMEOUT,
+        pool_recycle=settings.DB_POOL_RECYCLE,
     )
 
 engine = create_async_engine(settings.DATABASE_URL, **_engine_kwargs)

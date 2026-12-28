@@ -43,7 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import log_audit
 from app.core.config import settings
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, get_current_user_or_kraken_service
 from app.core.logging import get_logger
 from app.database.connection import get_db
 from app.database.models import AEGIS_TOTAL_DISCLAIMER, TotalReport
@@ -1423,7 +1423,7 @@ async def list_reports(db: AsyncSession = Depends(get_db), user=Depends(get_curr
 
 
 @router.get("/reports/{sha256}")
-async def get_report(sha256: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+async def get_report(sha256: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user_or_kraken_service)):
     result = await db.execute(select(TotalReport).where(TotalReport.sha256 == sha256))
     r = result.scalars().first()
     if not r:
@@ -1480,8 +1480,10 @@ async def upload_analyze(
     file: UploadFile = File(...),
     accept_disclaimer: bool = Form(False),
     db: AsyncSession = Depends(get_db),
-    user=Depends(get_current_user),
+    user=Depends(get_current_user_or_kraken_service),
 ):
+    uploader_id = getattr(user, "id", None)
+    uploader_name = getattr(user, "username", None) or "kraken-service"
     if not accept_disclaimer:
         raise HTTPException(status_code=400, detail="Disclaimer must be accepted (accept_disclaimer=true)")
 
@@ -1734,7 +1736,7 @@ async def upload_analyze(
     rec = TotalReport(
         sha256=sha256, filename=filename, kind=kind, score=total_score, verdict=verdict,
         engines=engines, files=files_out[:500], sbom=sbom,
-        ai_summary=None, disclaimer_accepted_by=user.id, created_by=user.id,
+        ai_summary=None, disclaimer_accepted_by=uploader_id, created_by=uploader_id,
     )
     db.add(rec)
     await db.commit()
@@ -1744,8 +1746,8 @@ async def upload_analyze(
         db, action="total_upload", resource="total_report", resource_id=sha256,
         details={"filename": filename, "kind": kind, "detected_format": fmt,
                  "score": total_score, "verdict": verdict, "n_files": len(files_out),
-                 "truncated": truncated},
-        user_id=user.id, username=user.username,
+                 "truncated": truncated, "actor": uploader_name},
+        user_id=uploader_id, username=uploader_name,
         ip_address=request.client.host if request else None,
     )
     await db.commit()

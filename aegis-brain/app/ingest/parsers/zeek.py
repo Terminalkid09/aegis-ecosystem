@@ -12,7 +12,6 @@ from __future__ import annotations
 from app.core.severity import SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL
 
 import json
-import re
 from typing import Any, Dict, List, Optional
 
 from app.ingest.base import (

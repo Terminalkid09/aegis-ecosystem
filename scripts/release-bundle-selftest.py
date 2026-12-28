@@ -27,6 +27,7 @@ REQUIRED = (
     "sbom.cyclonedx.json",
     "aegis-source.tar.gz",
     "RELEASE_SIGNING.md",
+    "aegis-chart-9.9.9.tgz",
 )
 ARCHIVE = "aegis-images.tar.gz"
 

@@ -1,61 +1,142 @@
 {% extends "base.html" %}
-{% block title %}Dashboard — Kraken{% endblock %}
-{% block header %}Dashboard{% endblock %}
 {% set active_page = 'dashboard' %}
+{% block header %}Dashboard{% endblock %}
 
 {% block content %}
 <div id="auth-guard" class="hidden"></div>
 
-<!-- Stat cards -->
-<div class="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
-    <div class="card flex flex-col gap-1">
-        <span class="text-xs text-slate-400 uppercase tracking-wide font-medium">Total Attacks</span>
-        <span class="text-3xl font-bold text-indigo-500" id="stat-total">—</span>
-        <span class="text-xs text-slate-400">all time</span>
+<!-- Headline metrics -->
+<section class="stats-grid" aria-label="Attack metrics">
+    <div class="stat-card">
+        <div class="stat-label">Total Attacks</div>
+        <div class="stat-value" id="stat-total">—</div>
+        <div class="stat-hint">all time</div>
     </div>
-    <div class="card flex flex-col gap-1">
-        <span class="text-xs text-slate-400 uppercase tracking-wide font-medium">Today</span>
-        <span class="text-3xl font-bold text-emerald-500" id="stat-today">—</span>
-        <span class="text-xs text-slate-400">attacks in last 24h</span>
+    <div class="stat-card">
+        <div class="stat-label">Today</div>
+        <div class="stat-value" id="stat-today">—</div>
+        <div class="stat-hint">attacks in last 24h</div>
     </div>
-    <div class="card flex flex-col gap-1">
-        <span class="text-xs text-slate-400 uppercase tracking-wide font-medium">Unique IPs</span>
-        <span class="text-3xl font-bold text-amber-500" id="stat-ips">—</span>
-        <span class="text-xs text-slate-400">distinct attackers</span>
+    <div class="stat-card">
+        <div class="stat-label">Unique IPs</div>
+        <div class="stat-value" id="stat-ips">—</div>
+        <div class="stat-hint">distinct attackers</div>
     </div>
-    <div class="card flex flex-col gap-1">
-        <span class="text-xs text-slate-400 uppercase tracking-wide font-medium">Active Sandboxes</span>
-        <span class="text-3xl font-bold text-rose-500" id="stat-sandboxes">—</span>
-        <span class="text-xs text-slate-400">running containers</span>
+    <div class="stat-card">
+        <div class="stat-label">Active Sandboxes</div>
+        <div class="stat-value" id="stat-sandboxes">—</div>
+        <div class="stat-hint">running containers</div>
     </div>
+</section>
+
+<!-- Map + timeline -->
+<div class="dash-row">
+    <section class="card flush">
+        <div class="panel-head">
+            <h2>Attack Origins</h2>
+            <span class="badge badge-muted">Offline map</span>
+        </div>
+        <div class="map-wrap">
+            <div id="map" class="map-box"></div>
+            <div id="map-empty" class="map-empty" hidden>
+                <p class="map-empty-title">No geolocated attackers</p>
+                <p class="map-empty-hint">Offline map without external tiles. Markers appear here when the event dataset includes GeoIP coordinates.</p>
+            </div>
+        </div>
+        <p class="text-xs muted" style="margin:0;padding:0 1rem .8rem;">Offline mode: no external map tiles are requested.</p>
+    </section>
+    <section class="card flush">
+        <div class="panel-head">
+            <h2>Attacks Over Time</h2>
+            <span class="badge badge-muted">Last 30 days</span>
+        </div>
+        <div class="chart-wrap">
+            <canvas id="timelineChart" aria-label="Attacks over time chart"></canvas>
+        </div>
+    </section>
 </div>
 
-<!-- Map + Timeline -->
-<div class="grid grid-cols-1 xl:grid-cols-5 gap-4 mb-4">
-    <div class="card xl:col-span-3">
-        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Attack Origins</h2>
-        <div id="map" style="height:300px; border-radius:var(--k-radius-md); overflow:hidden; background: radial-gradient(circle at 30% 30%, var(--k-card), var(--k-background) 60%);"></div>
-        <p class="text-[10px] text-slate-500 mt-2">Offline mode: no external map tiles are requested.</p>
-    </div>
-    <div class="card xl:col-span-2">
-        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Attacks Over Time (30d)</h2>
-        <canvas id="timelineChart"></canvas>
-    </div>
+<!-- Countries + sensors -->
+<div class="dash-row wide-left">
+    <section class="card flush">
+        <div class="panel-head">
+            <h2>Top Countries</h2>
+            <span class="badge badge-muted">By attack count</span>
+        </div>
+        <div class="chart-wrap chart-sm">
+            <canvas id="countriesChart" aria-label="Top countries bar chart"></canvas>
+        </div>
+    </section>
+    <section class="card flush">
+        <div class="panel-head">
+            <h2>Sensor Distribution</h2>
+            <span class="badge badge-muted">Event share</span>
+        </div>
+        <div class="chart-wrap chart-sm">
+            <canvas id="sensorsChart" aria-label="Sensor distribution chart"></canvas>
+        </div>
+    </section>
 </div>
 
-<!-- Countries + Sensors -->
-<div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
-    <div class="card">
-        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-4">Top Countries</h2>
-        <canvas id="countriesChart" height="200"></canvas>
+<!-- Optional component activation (off by default in packaged installs) -->
+<section id="activation-panel" class="card ops-panel">
+    <div class="ops-panel-head">
+        <div>
+            <div class="eyebrow">Components</div>
+            <h2 style="margin:.15rem 0 0;font-size:.95rem;font-weight:600;">Kraken Activation</h2>
+            <p id="activation-status" class="ops-meta" style="margin-top:.3rem;">Loading activation state...</p>
+            <p id="activation-cost" class="ops-meta"></p>
+            <p id="activation-message" class="ops-message" role="status"></p>
+        </div>
+        <div class="ops-actions">
+            <button id="activation-toggle" type="button" class="btn-primary" disabled>Start sensors</button>
+            <button id="activation-lab" type="button" class="btn-secondary" disabled>Start lab</button>
+        </div>
     </div>
-    <div class="card">
-        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-4">Sensor Distribution</h2>
-        <canvas id="sensorsChart" height="200"></canvas>
+    <dialog id="activation-lab-dialog" class="dialog-box">
+        <h3>Start Kraken lab?</h3>
+        <p id="activation-lab-cost" class="ops-meta"></p>
+        <p class="ops-meta" style="margin-top:.5rem;">The lab starts the sandbox broker and lets you launch sandbox containers. Review the declared resource cost before continuing.</p>
+        <div class="dialog-actions">
+            <button id="activation-lab-cancel" type="button" class="btn-secondary">Cancel</button>
+            <button id="activation-lab-confirm" type="button" class="btn-primary">Start lab</button>
+        </div>
+    </dialog>
+</section>
+
+<!-- Native multi-host lab (Wave 7): off by default, admin start/stop -->
+<section id="native-lab-panel" class="card ops-panel" data-testid="native-lab-panel">
+    <div class="ops-panel-head">
+        <div>
+            <div class="eyebrow">Deception</div>
+            <h2 style="margin:.15rem 0 0;font-size:.95rem;font-weight:600;">Native Multi-Host Lab</h2>
+            <p id="lab-status" class="ops-meta" style="margin-top:.3rem;">Loading lab state...</p>
+            <p id="lab-usage" class="ops-meta"></p>
+            <p id="lab-warning" class="ops-warning"></p>
+            <p id="lab-message" class="ops-message" role="status"></p>
+        </div>
+        <div class="ops-actions">
+            <label class="sr-only" for="lab-template">Lab topology template</label>
+            <select id="lab-template" class="input" style="width:auto;min-width:12rem;" disabled>
+                <option value="">Loading templates...</option>
+            </select>
+            <button id="lab-start" type="button" class="btn-primary" disabled>Start lab</button>
+            <button id="lab-stop" type="button" class="btn-secondary" disabled>Stop lab</button>
+        </div>
     </div>
-</div>
+    <div class="ops-panel-body">
+        <div id="lab-assertions" class="text-xs"></div>
+        <div id="lab-listeners" class="mt-3"></div>
+        <div class="mt-4">
+            <h3 class="section-label" style="margin-bottom:.45rem;">Captured attacker actions</h3>
+            <div id="lab-events" style="max-height:14rem;overflow-y:auto;"><p class="text-xs muted">No attacker actions captured yet.</p></div>
+        </div>
+    </div>
+</section>
 {% endblock %}
 
 {% block scripts %}
 <script src="static/js/dashboard.js"></script>
+<script src="static/js/activation.js"></script>
+<script src="static/js/lab.js"></script>
 {% endblock %}

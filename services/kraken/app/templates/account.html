@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% set active_page = 'account' %}
+{% block header %}Account &amp; Password{% endblock %}
+
+{% block content %}
+<div class="max-w-lg">
+    <div class="card pad">
+        <p class="page-desc" style="margin-top:0;">Change your own password. Other sessions are revoked immediately.</p>
+        <div id="account-msg" class="notice hidden" role="status"></div>
+        <div class="space-y-3" style="margin-top:.85rem;">
+            <div class="form-field">
+                <label class="field-label" for="current-password">Current password</label>
+                <input id="current-password" type="password" autocomplete="current-password" class="input" />
+            </div>
+            <div class="form-field">
+                <label class="field-label" for="new-password">New password (min 12 characters)</label>
+                <input id="new-password" type="password" autocomplete="new-password" class="input" />
+            </div>
+            <div class="form-field">
+                <label class="field-label" for="confirm-password">Confirm new password</label>
+                <input id="confirm-password" type="password" autocomplete="new-password" class="input" />
+            </div>
+            <button id="change-password-btn" type="button" class="btn-primary">Change password</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="static/js/account.js"></script>
+{% endblock %}

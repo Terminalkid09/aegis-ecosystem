@@ -23,16 +23,16 @@ Rules:
 | WS-K | 7 | 0 | — | 2026-12-17 |
 | WS-R | 9 | 0 | — | 2026-12-13 |
 | WS-L | 7 | 0 | — | 2026-12-12 |
-| WS-U | 6 | 0 | — | 2026-12-17 |
+| WS-U | 6 | 0 | — | 2026-12-19 |
 | WS-DT | 6 | 0 | 0 | 2026-12-17 |
-| WS-SA | 0 | — | — | — |
-| WS-SK | 0 | — | — | — |
-| WS-N | 7 | 0 | 2 | 2026-12-16 |
+| WS-SA | 7 | 0 | 0 | 2026-12-18 |
+| WS-SK | 7 | 0 | 0 | 2026-12-18 |
+| WS-N | 7 | 0 | 2 | 2026-12-19 |
 | WS-H | 6 | 0 | — | 2026-12-16 |
-| WS-P | 0 | 7 | — | — |
+| WS-P | 5 | 1 | 2 | 2026-12-19 |
 | WS-D | 7 | 0 | — | 2026-12-17 |
-| WS-C | 0 | 5 | — | — |
-| WS-Q | 2 | 5 | — | 2026-12-17 |
+| WS-C | 5 | 0 | 0 | 2026-12-18 |
+| WS-Q | 5 | 2 | 1 | 2026-12-19 |
 | WS-GK | 0 | — | — | — |
 
 Counts are the numbered tasks in each brief; `—` means the stream has no numbered
@@ -576,13 +576,53 @@ check: `python scripts/generate_lab_corpus.py` -> exit 0, dataset_sha256 2588720
 evidence: docs/benchmarks/5.0/detection-baseline.md §DQ6; docs/benchmarks/5.0/corpus/lab-v1/manifest.json; docs/benchmarks/5.0/raw/detection-quality-lab-*.json
 notes: Lab-generated corpus only (provenance.kind=lab-generated, production_claim=false; templates from corpus-v2 fixtures with new hosts/timestamps/network enrichment), not operator/pilot/production telemetry. Splits are disjoint by host prefix and day windows, labels are exactly benign/malicious, malformed rows mix 4 categories (>=20/split). Measured 6 FP/split are benign lab curl network rows caught by AEGIS-S014; reported honestly, not a production rate. Production claim still requires operator corpus with real source provenance; requirement stays in baseline.
 
+### [WS-DT] External real-data replay (Nextron + OTRF): measured; rule fixes applied
+date: 2026-12-19
+branch: 5.0/integration-w3-w4
+changed: `scripts/build_real_detection_corpus.py` (new), `scripts/detection_quality_corpus.py` (F1/MCC/FNR/specificity, severity, per-rule, scenario/host-day, `--no-results`), `docs/benchmarks/5.0/raw/detection-quality-real-sources.json`, `docs/benchmarks/5.0/raw/detection-quality-real-v1.json`, `docs/benchmarks/5.0/detection-quality-real.md`, `aegis-brain/app/rules/rule_definitions.py` (S001 wmic dual-use, S002 OpenAs rundll32, S009 Windows System32 context, S018 quoted paths/whoami /user/net1), `aegis-brain/tests/test_detection_hardening.py` (9 new regression tests), `docs/benchmarks/5.0/detection-baseline.md` cross-link
+check: `PYTHONPATH=aegis-brain .venv315/Scripts/python.exe scripts/detection_quality_corpus.py .tmp/real-corpus/real-v1.jsonl --no-results --json-out docs/benchmarks/5.0/raw/detection-quality-real-v1.json` -> exit 0; replay on 2,099 rows (596 benign Nextron Win7, 1,503 malicious OTRF, 105 scenarios): TP 106, FN 1,397, FP 27, TN 569, recall 0.0705, FPR 0.0453, precision 0.7970, F1 0.1296, MCC 0.0467, scenarios 71/105; `--enforce` -> exit 1 (AP-127 gate FAILED on recall; FPR passes); `cd aegis-brain && env -u AEGIS_ENROLL_TOKEN_FILE ../.venv315/Scripts/python.exe -m pytest tests/test_detection_hardening.py tests/test_detection_rules.py -q --no-cov` -> 169 passed; lab corpus `--enforce` training/validation/regression -> exit 0 all three
+evidence: docs/benchmarks/5.0/detection-quality-real.md; docs/benchmarks/5.0/raw/detection-quality-real-v1.json; docs/benchmarks/5.0/raw/detection-quality-real-sources.json
+notes: Public external data, not operator corpus; conservative scenario labels count background Windows activity in attack recordings as malicious; EventID 1 only, no signature/publisher; single benign host-day. Before fixes 144 TP / 45 FP / 73 scenarios; fixes reduced FPR 7.55%->4.53% but recall 9.58%->7.05% (removed generic S009 System32 alerts), so gate fails recall honestly. Remaining 27 FP all S004 signed-looking installers in Downloads (signature enrichment missing). 34 scenarios undetected and named in doc; python-evtx only local .venv315, not runtime dependency.
+
 ## WS-SA — Security, Aegis
 
-<!-- blocks here -->
+### [WS-SA] full appraisal, findings table and report — done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `docs/SECURITY_REVIEW_5.0.md`, `aegis-brain/app/services/syslog_server.py`, `aegis-brain/app/core/config.py`, `aegis-brain/tests/test_syslog_server.py`, `docker-compose.yml`, `.env.example`, `docs/youtrack_tickets.csv`
+check: `cd aegis-brain && env -u AEGIS_ENROLL_TOKEN_FILE ../.venv315/Scripts/python.exe -m pytest tests -q` -> `728 passed, 277 skipped`; `.venv315/Scripts/python.exe -m ruff check aegis-brain/app aegis-brain/tests` -> All checks passed; live loopback UDP check -> sent=10 queued=3 rate_limited=7 dropped=7 PASS; `.venv315/Scripts/python.exe scripts/youtrack_import.py` -> exit 0 (dry-run parsed CSV)
+evidence: docs/SECURITY_REVIEW_5.0.md; docs/benchmarks/5.0/syslog.md; docs/youtrack_tickets.csv (SA-01, SA-02)
+notes: SA-01 Medium fixed (per-source syslog token bucket, default 600/min, bounded 4096 buckets and rate_limited counter). SA-02 Low accepted with owner/date/reason (predictable nft temp path inside the private Brain container). X-Forwarded-For hypothesis rejected: shipped Caddy topology does not trust incoming XFF. No open Critical or High finding in the reviewed surface.
+
+### [WS-SA] W3 live integration — dedicated Kraken ingest key accepted and syslog flood re-proven on ephemeral stack: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `aegis-brain/app/core/config.py`, `aegis-brain/app/services/api_keys.py`, `aegis-brain/app/api/v1/ingest.py`, `docker-compose.yml`, `.env.example`, `aegis-brain/tests/integration/test_kraken_ingest.py`, `aegis-brain/tests/test_config_hardening.py`, `scripts/tests/test_server_packaging.py`
+check: `REQUIRE_INTEGRATION=1 env -u AEGIS_ENROLL_TOKEN_FILE .venv315/Scripts/python.exe scripts/run_integration_tests.py tests -q` -> `1003 passed, 7 skipped`; `bash scripts/ws_check.sh d p q c` -> `9 ok, 0 failed, 1 skipped`; `.venv315/Scripts/python.exe -m pytest scripts/tests/test_server_packaging.py -q` -> `9 passed`; live `aegis-w3` stack: Kraken outbox seeded event `sent` via dedicated key; `SYSLOG_RATE_LIMIT_PER_MIN=5 .venv315/Scripts/python.exe .tmp/redteam_w3.py` -> `10 passed, 0 failed` (sa-01: 20 UDP sent, stored_delta=5)
+evidence: docs/benchmarks/5.0/raw/w3-live-redteam-2026-12-18.txt; docs/benchmarks/5.0/syslog.md; docs/benchmarks/5.0/report-2026-12-18.md
+notes: `.env.example`/setup generated a distinct `KRAKEN_INGEST_KEY` that Brain did not accept (only `AEGIS_API_KEY` or DB keys), so seeded Kraken events failed outbox delivery with HTTP 403. Brain now accepts the dedicated key restricted to `source=kraken` and scope `kraken:write`; compose passes the same secret to Brain. Live auth negatives re-confirmed: missing key 401, invalid key 403, bad HMAC 401, wrong source 403.
 
 ## WS-SK — Security, Kraken
 
-<!-- blocks here -->
+### [WS-SK] full appraisal, findings table and report — done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `docs/SECURITY_REVIEW_KRAKEN_5.0.md`, `services/kraken/app/services/report_pro.py`, `services/kraken/docker-compose.yml`, `services/kraken/.env.example`, `services/kraken/tests/unit/test_report_pro_escaping.py`, `services/kraken/tests/unit/test_compose_exposure.py`, `docs/youtrack_tickets.csv`
+check: mounted Kraken unit container (`docker run --rm -v "$PWD:/repo" ... -w /repo/services/kraken aegis-kraken:local python -m pytest tests/unit -q --no-cov`) -> `156 passed`; `cd services/kraken && ../../.venv315/Scripts/python.exe -m ruff check app tests` -> All checks passed; scripts test suite incl. signatures -> `24 passed`
+evidence: docs/SECURITY_REVIEW_KRAKEN_5.0.md; docs/youtrack_tickets.csv (SK-01, SK-02)
+notes: SK-02 High fixed: stored XSS in report HTML (all dynamic fields html-escaped, branding colours restricted to hex; regression test with script/img/svg/iframe payloads). SK-01 Medium fixed: standalone dev compose publishes decoy ports on loopback by default via `KRAKEN_SENSOR_PUBLISH_IP` (regression test checks all six mappings). Public-exposure verdict: not safe by default; explicit isolated lab profile only. No open Critical finding.
+
+### [WS-SK] W3 live red-team — report HTML self-contained and XSS proof: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `services/kraken/app/services/report_pro.py`, `services/kraken/app/static/report.css` (new), `services/kraken/app/static/js/report.js` (new), `services/kraken/tests/unit/test_report_pro_escaping.py`
+check: mounted Kraken unit container (`docker run --rm -v "$PWD:/repo" ... -w /repo/services/kraken aegis-kraken:local python -m pytest tests/unit -q --no-cov`) -> `157 passed`; live Chromium report check (`NODE_PATH=frontend/node_modules node .tmp/check_live_report.cjs`) -> `status=200 bodyBg=rgb(249, 250, 251) cardRadius=12px grid=grid printButton=true external=0 failed=0 pageErrors=0`; Caddy/direct report.css and report.js -> HTTP 200
+evidence: docs/benchmarks/5.0/raw/w3-live-redteam-2026-12-18.txt; docs/benchmarks/5.0/raw/w3-live-report-browser-2026-12-18.txt; docs/benchmarks/5.0/report-2026-12-18.md
+notes: SK-02 live regression injected `<script>`/`<img onerror>` in report title, event country and city: raw payloads absent, escaped markers present, Chromium `dialogs=0 inlineHandlers=0`, unauthenticated report GET 401. Live red-team found SK-03 Low: report HTML loaded Tailwind from `cdn.tailwindcss.com` and used inline `<script>`/`onclick`, blocked by Caddy CSP and requiring an external CDN; replaced by same-origin `report.css`/`js/report.js`, no external URLs or inline scripts/handlers. Live red-team total: 10 passed, 0 failed.
 
 ## WS-N — Network visibility
 
@@ -812,7 +852,80 @@ notes: This closes the WS-NF storage seam declared open in the collector block: 
 
 ## WS-P — Packaging
 
-<!-- blocks here -->
+### [WS-P] P1 — one commit, both packages: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `.github/workflows/packaging.yml` (PILOT_SIGNING.txt records `Commit: $GITHUB_SHA`), `.github/workflows/ci.yml` (release body records `Commit: ${{ github.sha }}`)
+check: `bash scripts/ws_check.sh p` -> 6 ok, 0 failed (docs-links, release-signing-tests, compose, three bash -n); `python -m pytest scripts/tests/test_release_signing.py scripts/tests/test_verify_release_signatures.py -q` -> 11 passed
+evidence: none (workflow diff; tag execution still required in Wave 9)
+notes: Both platform builds run on the tag commit; the same SHA is written into PILOT_SIGNING.txt and the release body. Tag run itself is not executed here.
+
+### [WS-P] P2 — signing preflight and signature verifier: partial (positive path blocked on operator keys)
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `scripts/verify_release_signatures.py`, `scripts/tests/test_verify_release_signatures.py`, `scripts/ws_check.sh` (p runs verifier tests)
+check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_verify_release_signatures.py scripts/tests/test_release_signing.py -q` -> `11 passed`; `python scripts/signing_preflight.py --profile all` -> exit 1 naming the 4 missing operator variables (no values printed)
+evidence: docs/RELEASE_CHECKLIST_5.0.md §0, §4
+notes: Verifier checks SHA256SUMS integrity (negative test with corrupted file), cosign bundle identity, package sidecars/modes, MSI timestamp and GPG for production deb/rpm, plus explicit `--allow-pilot`. Positive production path remains blocked by the 4 P4 secrets; production jobs already run preflight before build.
+
+### [WS-P] P3 — workflow hygiene: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: none (audited `.github/workflows/*.yml`)
+check: `grep -RInE "uses: [^#]+@(v[0-9]|main|master)" .github/workflows` -> no matches; `grep -RIn continue-on-error .github/workflows` -> only ci.yml:60 (non-blocking full frontend audit; runtime audit is blocking)
+evidence: none: audited source
+notes: e2e remains in the release job's needs; no gate uses continue-on-error; Trivy download retry is bounded to the network pull and does not hide scan failures.
+
+### [WS-P] P4 — asset surface: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `docs/RELEASES.md` (5.0.0 asset-surface table with owner/consumer per asset group, reference count 70 on v4.3.0)
+check: `python scripts/release-bundle-selftest.py` -> `[OK] release bundle contract...`; `gh release view v4.3.0 --json assets` -> 70 assets
+evidence: docs/RELEASES.md; docs/RELEASE_CHECKLIST_5.0.md
+does-not-prove: 5.0.0 count is recorded by release-smoke on the final tag; selftest was run on its fixture directory, not on a newly tagged 5.0.0 release.
+notes: Asset groups cover manifest/checksums/signature, source/deploy, unified agent, SBOMs, offline OCI images, release tour, deb/MSI/RPM/ipk packages, sidecars and pilot-only files.
+
+### [WS-P] P5 — clean-host lifecycle and ipk matrix: partial (armv7 added; upgrade/device execution not executed)
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `scripts/build-opkg.sh` (armv7 via GOARCH=arm GOARM=7, OpenWrt arch arm_cortex-a7_neon-vfpv4), `.github/workflows/packaging.yml` (builds amd64+arm64+armv7 ipk and verifies each checksum/control)
+check: `bash -n scripts/build-opkg.sh` -> exit 0; Go cross-build for GOARCH=arm produced binary in `.tmp/packaging/aegis-agent-linux-arm`; local Windows `install -m 0750` on temp failed (Windows chmod limitation, not script syntax)
+evidence: docs/RELEASE_CHECKLIST_5.0.md §2
+does-not-prove: no OpenWrt device or Linux packaging runner was available locally; armv7/arm64 ipk execution is `not executed` (missing device). 4.3.0→5.0.0 upgrade on both platforms and Kraken scenario install smoke need the tag/published assets and are listed in the checklist.
+notes: Existing CI clean-host jobs install/uninstall MSI, deb, RPM and Windows server editions and assert service/binary removal. Kraken scenario/profile smoke and policy dry-run smoke remain to be wired on a Linux runner with published assets.
+
+### [WS-P] P6 — release checklist: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `docs/RELEASE_CHECKLIST_5.0.md` (ordered pre-tag, packaging matrix, tag, post-publication checks with command boxes and explicit blocked inputs)
+check: `bash scripts/ws_check.sh d` -> docs-links ok
+evidence: docs/RELEASE_CHECKLIST_5.0.md
+notes: Checklist is written before the tag; boxes stay unticked until their command output is attached during the tag run.
+
+### [WS-P] P7 — one-command install/uninstall lifecycle: partial (existing clean-host CI verified statically; full fresh-runner lifecycle not executed here)
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: none (audited `packaging/server/`, `aegis-agent/packaging/`, `.github/workflows/packaging.yml`)
+check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_server_packaging.py -q` -> passed inside `24 passed` scripts subset; `bash scripts/ws_check.sh p` -> exit 0
+evidence: docs/RELEASE_CHECKLIST_5.0.md §2
+does-not-prove: full install → `-check` → enrol → stop → upgrade → uninstall on fresh Windows/Linux runners and re-install identity preservation were not run on this host (needs elevated/clean runners); Windows uninstall firewall-group cleanup is not asserted by the current MSI job, so it remains named open in the checklist.
+notes: Existing jobs assert binary/service removal for MSI, deb, RPM and server editions; `ak --check`/`-check` behaviour is unit-tested in the agent and `ak smoke`. Do not claim full P7 acceptance until the fresh-runner lifecycle job is recorded.
+
+### [WS-P] P8 — prebuilt OCI images for offline install: done (contract verified; offline load not executed)
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: none beyond P4 table (CI release job already saves aegis-images.tar.gz and splits at 1.9 GiB, appends archive to manifest/checksums and runs smoke with `--require-image-sboms`)
+check: `python scripts/release-bundle-selftest.py` -> exit 0; workflow inspection of ci.yml release job confirms `docker save ... | gzip`, split and `release-bundle.py --append-archive aegis-images.tar.gz*`
+evidence: docs/RELEASES.md; docs/RELEASE_CHECKLIST_5.0.md §2
+does-not-prove: offline `docker load` on a physically disconnected host was not executed (missing offline host); CI bundle contract is verified by selftest.
 
 ## WS-D — Docs
 
@@ -883,9 +996,85 @@ notes: Draft only; `CHANGELOG.md` was not modified. Gatekeeper approves final wo
 
 ## WS-C — Cleanup
 
-<!-- blocks here -->
+### [WS-C] CL1 — wider lint baseline: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `pyproject.toml` (new ruff config: target py311; select E9,F63,F7,F82,F401,F811,F841; excluded vendored Kraken static and migrations; comment explains why not broader rules), `scripts/ws_check.sh` (uses repo config, no inline selector), `.github/workflows/ci.yml` (Kraken lint uses repo config), 60+ Brain/Kraken files (safe unused-import/redefinition cleanup; three re-exports kept with explicit `# noqa: F401`), `aegis-brain/app/services/retention.py` and `services/kraken/app/services/report_pro.py` (unused local assignments removed)
+check: `.venv315/Scripts/python.exe -m ruff check aegis-brain/app aegis-brain/tests` -> All checks passed; `(cd services/kraken && ../../.venv315/Scripts/python.exe -m ruff check app tests)` -> All checks passed; Brain suite -> `728 passed, 277 skipped`; Kraken unit -> `156 passed`
+evidence: none: proof is the lint gate and suites
+notes: ruff auto-fix exposed three re-export dependencies (models.SEVERITY_RANK, ingest.base severity aliases, docker_manager._safe_extract) caught by tests; restored with explicit noqa. No test assertion was changed by this cleanup. Frontend AEGIS-OPS-004 warnings were already 0/0 before and after.
+
+### [WS-C] CL2 — dead code and duplicate helpers: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `aegis-brain/app/services/telegram_notifier.py` (removed duplicate severity table 0..4; derives ordering from `app.core.severity.SEVERITIES`/`rank`, C2 single source)
+check: `cd aegis-brain && env -u AEGIS_ENROLL_TOKEN_FILE ../.venv315/Scripts/python.exe -m pytest tests/test_telegram_notifier.py tests/test_telegram_ux.py -q` -> passed (7 passed with policy test subset; 31 skips for Redis/env fixtures); ruff repo config -> clean
+evidence: none: source diff and tests
+notes: `sigma.matcher.level_to_severity` and `siem_pipeline._severity_rank` are thin delegates kept for public/test API compatibility, not second mappings. Unused-dependency removal was not done because no dependency is proven unused across Brain + Kraken + packaging.
+
+### [WS-C] CL3 — repository hygiene inventory: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `docs/PLAN_5.0/W3-cleanup-inventory.md`
+check: inventory checked against filesystem; no files deleted
+evidence: docs/PLAN_5.0/W3-cleanup-inventory.md
+notes: named stray `Caddyfile;C`/`Caddyfile.mtls;C` are absent; actual empty `aegis-brain/app;C` directory and ignored dist/release/.tmp/env backups recorded with recommendation. No deletion in this pass.
+
+### [WS-C] CL4 — frontend cleanup: done (no change needed)
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: none
+check: `cd frontend && npm run lint` -> 0 warnings, 0 errors
+notes: oxlint baseline is clean; no unused component or `any` cleanup was required outside the feature streams. No styling changed by cleanup.
+
+### [WS-C] CL5 — comments and naming: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: comments added in new files are English; existing Italian comments left untouched
+check: review of touched diffs
+notes: no local variable/private function rename was needed beyond ruff cleanup.
 
 ## WS-Q — Evidence
+
+### [WS-Q] Q0 — evidence tree and index refreshed (2026-12-18): done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `docs/benchmarks/5.0/index.md`, `docs/benchmarks/5.0/syslog.md`, `spool.md`, `soak-7d.md`, `consumption.md`, `scale-100x5000.md`, `report-2026-12-18.md`
+check: `bash scripts/ws_check.sh q` -> benchmarks-dir ok, evidence SKIP (host-only soak); `bash scripts/ws_check.sh d` -> docs-links ok
+evidence: docs/benchmarks/5.0/index.md; docs/benchmarks/5.0/raw/ap127-lab-gate.json
+notes: Missing files now exist: syslog has live loopback UDP raw output; spool and soak-7d and scale-100x5000 are explicit `not executed` with missing inputs named; consumption records contaminated baseline and Wave 4 status honestly.
+
+### [WS-Q] Q1/Q3 — AP-127 provenance gate script: done (production corpus still blocked)
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `scripts/ap127_evidence.py` (wraps detection_quality_corpus; requires expected SHA-256 + label source/rule for production claim, refuses otherwise; `--lab-only` explicitly marks `production_claim: false`), `scripts/tests/test_ap127_evidence.py` (4 tests incl. checksum mismatch and missing provenance)
+check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_ap127_evidence.py -q` -> 4 passed; `PYTHONPATH=aegis-brain .venv315/Scripts/python.exe scripts/ap127_evidence.py --corpus docs/benchmarks/5.0/corpus/lab-v1/validation --lab-only --enforce --json-out docs/benchmarks/5.0/raw/ap127-lab-gate.json` -> exit 0
+evidence: docs/benchmarks/5.0/raw/ap127-lab-gate.json; docs/benchmarks/5.0/detection-baseline.md
+does-not-prove: lab-only result remains not a production detection rate; operator real corpus with checksum/labels is the missing input.
+
+### [WS-Q] Q4 — failover and restore drill: blocked on second host
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: none
+check: not run: requires 2+ hosts / managed PostgreSQL+Redis
+notes: remains blocked on operator hosts; do not claim HA beyond a drilled topology. Documented in docs/benchmarks/5.0/scale-100x5000.md and docs/RELEASE_CHECKLIST_5.0.md.
+
+### [WS-Q] Q5 — weekly report 2026-12-18: done
+date: 2026-12-18
+branch: 5.0/w3-closure
+pr: #50
+changed: `docs/benchmarks/5.0/report-2026-12-18.md`
+check: `bash scripts/ws_check.sh q` -> benchmarks-dir ok
+evidence: docs/benchmarks/5.0/report-2026-12-18.md
+notes: Records Wave 3 closure state, audit findings, packaging edits, and all inputs still blocked (keys, hosts, real corpus, soak wall clock).
 
 ### [WS-Q] Q0 — evidence tree and index refreshed: done
 date: 2026-12-17
@@ -1068,3 +1257,533 @@ check: `pytest tests/test_event_pipeline.py tests/test_api.py -q` in the rebuilt
 evidence: the live numbers above come from `aegis-postgres`; the served bundle was checked with `grep '% CPU' /usr/share/nginx/html/assets/index-DBWHzA6J.js` -> `typeof e.cpu_usage=="number"?...:"-"`
 notes: The chart the operator saw (12 % CPU, 34 % RAM) was the old bundle averaging NULL rows as 0: on the newest 600 rows the same average measured cpu 12.3 / ram 35.0, and the rows with metrics alone measured 24.7 / 70.1. The bundle is built inside the `aegis-frontend` image, so rebuilding the host `frontend/dist` changed nothing served; the image was rebuilt.
 notes2: The rows were also starving the chart: every event became a telemetry row, so 600 rows covered 8 s and the 30-minute window was a frozen slice. The installed MSI agent still has the old outbox (283,200 of 284,209 received events were replays, ~670 ev/s): the Brain now drops them as duplicates, and the agent fix in this block reaches a host only with a new MSI.
+
+
+## Wave 4 — efficiency (E0–E5)
+
+### [Wave 4] E1 — Kraken off-by-default activation model: done
+date: 2026-12-18
+branch: 5.0/w4-efficiency
+pr: #50 (open; Wave 3 base)
+changed: `services/kraken/activation/main.py` (new), `services/kraken/Dockerfile.control` (new), `services/kraken/app/services/activation.py` (new), `services/kraken/app/api/v1/endpoints/activation.py` (new), `services/kraken/app/static/js/activation.js` (new), `services/kraken/tests/unit/test_activation.py` (new), `services/kraken/app/templates/dashboard.html`, `services/kraken/app/templates/base.html`, `services/kraken/app/core/config.py`, `services/kraken/app/api/v1/router.py`, `docker-compose.yml`, `packaging/server/kraken/docker-compose.yml`, `packaging/server/kraken/kraken-up.sh`, `packaging/windows/server/ak.ps1`, `scripts/check_compose_limits.py`, `scripts/tests/test_server_packaging.py`, `.github/workflows/ci.yml`, `frontend/e2e/kraken.spec.ts`, `.env.example`
+check: `python .tmp/w4_activation_live.py` -> 11 checks, 0 failed
+      `node .tmp/check_activation_browser.cjs` -> 14 checks, 0 failed
+      `.venv315/Scripts/python.exe -m pytest scripts/tests/test_server_packaging.py -q` -> 10 passed
+      `PYTHONUTF8=1 .venv315/Scripts/python.exe scripts/check_compose_limits.py` -> PASS
+evidence: `docs/benchmarks/5.0/consumption.md`, `raw/w4-consumption-live.txt`, `raw/w4-ui-live.txt`, `raw/w4-playwright-kraken.txt`
+notes: Packaged Kraken creates all containers but starts only `aegis-kraken` + `aegis-kraken-control`; sensors/RDP/broker stay stopped until admin activation. Controller is internal-only, non-root/caps dropped, fixed allowlist of three container names, shared internal key. Live run found a real defect: 5 s client timeout was shorter than sequential stop, causing 503 + overlapping-request race; fixed by parallel transitions, activation lock and 25 s timeout, then live rerun passed. Accepted Info residual SK-04 documented in the security review.
+
+### [Wave 4] E0/E5 — consumption measurement and verification: partial (quiet-host/battery/agent-RSS inputs open)
+date: 2026-12-18
+branch: 5.0/w4-efficiency
+pr: #50 (open)
+changed: `docs/benchmarks/5.0/consumption.md`, `raw/w4-consumption-live.txt`, `raw/w4-ui-live.txt`, `raw/w4-brain-tests.txt`, `raw/w4-kraken-unit.txt`, `raw/w4-agent-go-test.txt`, `raw/w4-agent-process-sample.txt`, `raw/w4-frontend-build.txt`, `raw/w4-ws-check-dpqc.txt`, `raw/w4-ws-check-up.txt`, `docs/PLAN_5.0/W3-W9-action-plan.md`, `docs/benchmarks/5.0/index.md`, `docs/benchmarks/5.0/report-2026-12-18.md`, `docs/OPERATIONS.md`, `docs/PACKAGING.md`, `docs/THREAT_MODEL.md`, `docs/SECURITY_REVIEW_KRAKEN_5.0.md`
+check: `REQUIRE_INTEGRATION=1 env -u AEGIS_ENROLL_TOKEN_FILE .venv315/Scripts/python.exe scripts/run_integration_tests.py tests -q` -> 1003 passed, 7 skipped
+      Kraken unit container -> 165 passed
+      `bash scripts/ws_check.sh d p q c` -> 9 ok, 0 failed, 1 skipped
+      `bash scripts/ws_check.sh u p` -> 8 ok, 0 failed
+      `cd aegis-agent && go test -count=1 ./...` -> exit 0
+      `cd frontend && npm run lint && npx tsc -b && npm run build` -> exit 0 (largest gzip chunk 114.56 kB, entry 82.64 kB, 0 chunks > 250 kB gzip)
+      `cd frontend && ... npx playwright test e2e/kraken.spec.ts` -> 2 passed
+evidence: `docs/benchmarks/5.0/consumption.md` and the committed `raw/w4-*.txt` files
+notes: Kraken `docker stats` single samples on dev host (not quiet): off 317.66 MiB, sensors 397.99 MiB, lab 443.57 MiB (sum of displayed samples; optional components 124.69 MiB; control 41.46–41.51 MiB); no service over cap. Open and named: quiet-host Aegis+Kraken-off ≤800 MB/≤3% CPU pair, 1-hour battery, Linux agent CPU, agent ≤60 MB RSS idle (active host sample 192.9 MiB WorkingSet / 230.0 MiB private), clean-host packaged install/upgrade. E2 reviewed Brain workers/Redis/PostgreSQL without tuning; E3 no agent code change; E4 no frontend code change so no new first-paint claim.
+
+
+### [Wave 4] integration — Wave 3 + Wave 4 combined branch: done
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch; PR #50 remains on `5.0/w3-closure`)
+changed: `docs/PLAN_5.0/STATUS.md`, `docs/benchmarks/5.0/raw/w4-integration-playwright.txt`, `raw/w4-integration-api-smoke.txt`, `raw/w4-integration-redteam.txt`, `raw/w4-integration-ws-check.txt`
+check: `cd frontend && ... npx playwright test` -> 38 passed, 1 skipped
+      `python scripts/api_smoke.py --base http://127.0.0.1:18000 --email ... --password ...` -> ALL PASS
+      `python .tmp/redteam_w3.py` -> SUMMARY total=10 passed=10 failed=0
+      `bash scripts/ws_check.sh d p q c` -> 9 ok, 0 failed, 1 skipped
+evidence: `docs/benchmarks/5.0/raw/w4-integration-*.txt`
+notes: Integration branch created from `5.0/w4-efficiency` (`c2c9778`), which includes Wave 3 (`841171d`) and Wave 4 (`b385cfe`, `c2c9778`). Live ephemeral `aegis-w3` stack with the activation controller: full Playwright suite includes the Wave 4 activation panel/cost assertions and Wave 3 Kraken SSO, report and keyboard paths; API smoke 21/21 ALL PASS; red-team re-proves SA-01 rate limit, SK-02 escaping/self-contained report, and Kraken ingest dedicated-key auth after Wave 4 wiring; no integration defect found. Not pushed (local branch).
+
+### [Wave 4] limits closure — stack consumption, agent command URL, Linux package lifecycle: done (battery/Windows MSI/ETW residual)
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch; PR #50 remains on `5.0/w3-closure`)
+changed: `docker-compose.yml`, `packaging/server/kraken/docker-compose.yml`, `services/kraken/docker-compose.yml`, `services/kraken/Dockerfile`, `infra/dnsmasq/entrypoint.sh`, `.env.example`, `aegis-agent/internal/config/config.go`, `aegis-agent/internal/config/config_test.go`, `aegis-agent/internal/config/derive_test.go`, `aegis-agent/internal/agent/agent_test.go`, `scripts/tests/linux_package_lifecycle.sh` (new), `docs/benchmarks/5.0/consumption.md`, `docs/benchmarks/5.0/raw/w4-limits-stack-before.txt`, `raw/w4-limits-stack-after.txt`, `raw/w4-limits-agent-sensor.txt`, `raw/w4-limits-agent-unified.txt`, `raw/w4-limits-agent-linux.txt`, `raw/w4-limits-package-lifecycle.txt`, `docs/PACKAGING.md`, `docs/benchmarks/5.0/index.md`, `docs/benchmarks/5.0/report-2026-12-18.md`, `docs/PLAN_5.0/W3-W9-action-plan.md`
+check: `python .tmp/limits/measure_stack.py` (same host, 10 containers Kraken off, 60 s cgroup + docker stats) -> mem max 757.53 -> 516.85 MiB (794.32 -> 541.96 MB); CPU one-core 6.524% -> 2.695%, host-relative 0.815% -> 0.337% (NCPU=8)
+      fresh 5.0.0 agent live runs -> Windows sensor 0.469% one-core/0.029% host, WS 21.15 MiB, private 54.50 MiB; Windows unified/full polling 4.479% one-core/0.280% host, WS 22.68 MiB, private 55.57 MiB; Linux unified 0.197% one-core, VmRSS 14.75 MiB; all 0 `404`/`poll comandi fallito`
+      `cd aegis-agent && go test -count=1 ./...` -> exit 0
+      `.venv315/Scripts/python.exe -m pytest scripts/tests/test_server_packaging.py -q` -> 10 passed
+      `PYTHONUTF8=1 .venv315/Scripts/python.exe scripts/check_compose_limits.py` -> PASS
+      `docker run --rm -i ... debian:bookworm-slim bash /dev/stdin < scripts/tests/linux_package_lifecycle.sh` -> 81 checks, 0 failed
+evidence: `docs/benchmarks/5.0/consumption.md`, `docs/benchmarks/5.0/raw/w4-limits-*.txt`
+notes: Applied measured tuning: healthcheck intervals (DB 15 s, Redis 30 s, Brain/Caddy/Kraken/control 30 s), lighter control socket HTTP probe, Redis `--hz 2` (measured hz10/hz5/hz2/hz1), `MALLOC_ARENA_MAX=2`, Kraken `KRAKEN_WORKERS=1` single process, dnsmasq watcher 1 s+3 processes -> 2 s+one `ls -lai`; `BRAIN_WORKERS=2` unchanged. Fixed sensor/router `CommandsURL` `/commands` -> `/telemetry/commands` (live 404 every 5 s). Built 5.0.0 packages unsigned in a Debian container for the lifecycle test (not release artifacts). Remaining honest blocks: dedicated quiet host, 1 h battery drain (AC-only alike), Windows unified polling >1% one-core (ETW not active in standalone run), Windows MSI elevated clean host, real packaged first boot Docker build/start, production signing keys.
+
+### [Wave 4] soak 6 h confirmation — running (preflight passed, enroll retry fixed)
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch)
+changed: `scripts/pilot_soak.py` (`a28f852`), `docs/benchmarks/5.0/raw/soak-6h-preflight20.json`, `docs/benchmarks/5.0/soak-7d.md`, `docs/benchmarks/5.0/index.md`, `docs/benchmarks/5.0/report-2026-12-18.md`, `docs/PLAN_5.0/W3-W9-action-plan.md`
+check: `python scripts/pilot_soak.py --agents 20 --duration 95 --sample-interval 20 --base http://127.0.0.1:18000 --out-dir .tmp/limits/soak-preflight20 --require-docker --tag preflight20` -> preflight passed (enroll_fail 0, reports 613, accepted 613, heartbeat 613, errors 0, lost_delta 0, health_failures 0, max_gap_s 0.0, sleep_guard true; raw JSON committed)
+      live 6 h run started 2026-12-18 16:55:19 UTC (tag `2026-12-18-6h2`, PID 991); at 17:05:38 UTC elapsed 612.8 s: healthy true, errors 0, accepted/heartbeat/reports 4809, lost 0, sleep_guard true; 20/20 hosts `soak-2026-12-18-6h2-*` enrolled after 429 retries
+evidence: `docs/benchmarks/5.0/soak-7d.md`, `raw/soak-6h-preflight20.json`; live `raw/soak-6h/` untracked until complete; final evaluation pending (~22:59 UTC)
+notes: First 6 h attempt lost 12/20 enrollments (Brain limit 10/min, 429) and was stopped; tooling fixed to retry with 62 s exponential backoff until deadline and count heartbeat/report network exceptions as errors. Brain's enrollment limit unchanged. Confirmation run only; must complete and pass `scripts/soak_7d.py` evaluation before commit; does not replace the formal 7-day RC soak.
+
+### [Wave 5] S0 — sustained 100x5000 load generator: partial (harness done, 60-minute run blocked)
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch)
+changed: `scripts/bench_ingest.py`, `scripts/tests/test_bench_ingest_scale.py` (new), `docs/benchmarks/5.0/scale-100x5000.md`, `docs/benchmarks/5.0/index.md`, `docs/benchmarks/5.0/report-2026-12-18.md`, `docs/PLAN_5.0/W3-W9-action-plan.md`
+check: `python scripts/bench_ingest.py --hosts 100 --events-per-second 5000 --duration-minutes 60 --batch-size 10 --dry-run` -> exit 0 (100 hosts, 18,000,000 planned events, 50 ev/s/host, 500 req/s total, 0.2 s per-host interval)
+      `python -m pytest scripts/tests/test_bench_ingest_scale.py -q` -> 7 passed (local stub HTTP server; no load sent to the aegis-w3 soak stack)
+evidence: `docs/benchmarks/5.0/scale-100x5000.md` (result still **not executed**)
+notes: Added sustained multi-host mode with per-host pacing, batch endpoint/path validation, 1 ms histogram p50/p95/p99, periodic `/metrics` queue/lost sampling, explicit p95<=2000 ms and lost-delta<=0 failure gate, `--dry-run`, pre-enrolled `--agents-file` or retry-aware enrollment. Fixed harness docs/behavior gap: documented flags were absent and fixed mode sent batch bodies to `/report` unless path was set. No S1/S2 code change before a measured bottleneck; 60-minute run remains blocked on dedicated host, `pg_stat_statements`, managed PG/Redis, disk/agent-spool sampling.
+
+### [Wave 4] soak 6 h confirmation — running update (command name correction)
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch)
+changed: `docs/benchmarks/5.0/soak-7d.md` (preflight and 6 h commands now name `scripts/soak_7d.py` with `--duration 95s`/`6h`), latest sample recorded
+check: OS process list confirms the running command is `scripts/soak_7d.py --agents 20 --duration 6h --sample-interval 300 ... --tag 2026-12-18-6h2`; latest verified sample 18:11:59 UTC elapsed 4593.9 s: `healthy=true`, `lost=0`, `sleep_guard=true`, accepted/heartbeat/reports **43510**, errors 0, enroll_fail 0, duplicates 0; Brain RSS 329,986,867 B, Postgres 60,513,320 B
+evidence: `docs/benchmarks/5.0/soak-7d.md`; live `raw/soak-6h/soak-2026-12-18-6h2.jsonl` still untracked until complete
+notes: Corrects the previous block's command name (`pilot_soak.py` -> `soak_7d.py`; `soak_7d.py` imports `agent_worker` from `pilot_soak.py`). The run is still in progress; final evaluation and raw-file commit remain pending (~22:59 UTC).
+
+### [WS-Q] Q4 — encrypted restore drill: partial (restore drill passed; multi-host failover blocked on second host)
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch)
+changed: `docs/benchmarks/5.0/raw/q4-restore-drill-2026-12-18.txt`, `docs/benchmarks/5.0/raw/q4-dr-drill-2026-12-18.json`, `docs/HA.md`, `docs/OPERATIONS.md`, `docs/benchmarks/5.0/report-2026-12-18.md`
+check: `scripts/dr_drill.sh` inside a disposable `postgres:16-alpine` container (256 MiB / 0.5 CPU, repo `scripts/` mounted read-only, ephemeral passphrase, disposable DB pair) -> exit 0; `PASS: backup/restore round-trip restored the probe row`; `PASS: encrypted backup/restore drill (DB restored; PKI restored)`; evidence JSON `database_encrypted_restore: passed`, `pki_encrypted_restore: passed`, `disposable_targets: true`, `passed: true`
+evidence: `docs/benchmarks/5.0/raw/q4-restore-drill-2026-12-18.txt`, `docs/benchmarks/5.0/raw/q4-dr-drill-2026-12-18.json`
+does-not-prove: multi-host failover, managed PostgreSQL/Redis, RTO/RPO targets; the disposable container was removed after the drill and no live DB/PKI volume was touched. Q4 failover remains blocked on 2+ operator hosts and managed services.
+notes: Closes the restore half of Q4 on disposable targets; the failover half stays blocked rather than claimed. The PKI drill uses the fixture CA/artifact path of `dr_drill.sh`, not the live PKI volume.
+
+### [WS-P] P5/P7 — Linux package lifecycle local closure: partial (Linux lifecycle passed; Windows MSI and real boot blocked)
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: #50 remains the Wave 3 base
+changed: `scripts/tests/linux_package_lifecycle.sh` (`e3dc3e1`), `docs/benchmarks/5.0/raw/w4-limits-package-lifecycle.txt` (`9ff2b9b`); status recorded here
+check: `docker run --rm -i ... debian:bookworm-slim bash /dev/stdin < scripts/tests/linux_package_lifecycle.sh` -> `LIFECYCLE SUMMARY: 81 checks, 0 failed` (exit 0): 4.3.0 install, 5.0.0 upgrade, suite wiring, uninstall keeps operator env files byte-identical, agent remove keeps state and purge removes it
+evidence: `docs/benchmarks/5.0/raw/w4-limits-package-lifecycle.txt`
+does-not-prove: production-signed packages, real systemd/Docker first boot, Windows MSI install/upgrade/uninstall on an elevated clean host, upgrade from published 4.3.0 assets on CI, Kraken scenario/policy smoke on a Linux runner, OpenWrt device execution. Those remain blocked on the elevated Windows host, published assets/tag, and devices.
+notes: The test packages are unsigned and use stubbed systemctl/docker in a clean Debian container; it proves package scripts and file/config preservation, not service startup on a real host.
+
+### [Wave 5] S0 — read-only scale observer and pg_stat_statements preflight: partial (harness and observer done; 60-minute run blocked)
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch)
+changed: `scripts/scale_observe.py` (new), `scripts/tests/test_scale_observe.py` (new), `scripts/bench_ingest.py` (`/metrics` scrape now sends `--host-header`), `scripts/tests/test_bench_ingest_scale.py`, `docs/benchmarks/5.0/scale-100x5000.md`, `docs/benchmarks/5.0/index.md`, `docs/benchmarks/5.0/report-2026-12-18.md`, `docs/PLAN_5.0/W3-W9-action-plan.md`
+check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_scale_observe.py scripts/tests/test_bench_ingest_scale.py scripts/tests/test_soak_7d.py -q` -> `18 passed`
+      `.venv315/Scripts/python.exe scripts/scale_observe.py --dry-run --base https://aegis.local:18443 --host-header aegis.local --out docs/benchmarks/5.0/raw/scale-100x5000/observe.jsonl` -> exit 0 (read-only plan, no HTTP/Docker/DB call)
+      `.venv315/Scripts/python.exe -m py_compile scripts/scale_observe.py scripts/bench_ingest.py` -> exit 0
+evidence: `docs/benchmarks/5.0/scale-100x5000.md` (60-minute run still **not executed**); no load sent to the `aegis-w3` soak stack
+notes: Observer samples container CPU/RAM/IO, PostgreSQL connections/size/counters and top `pg_stat_statements`, Redis memory/clients/evictions, optional disk paths/spool, Brain health/metrics; `--require-pg-stat-statements` fails closed (exit 3) before sampling when absent. Fixed `bench_ingest.py` `/metrics` scrape ignoring `--host-header` (needed for the Caddy `aegis.local` run). Wave 5 S1/S2/S4 decisions remain not triggered (record in `scale-100x5000.md`); S3 restore half passed locally (`q4-dr-drill-2026-12-18.json`), multi-host failover blocked on 2+ hosts; 60-minute run/S5 blocked on dedicated host, managed PG/Redis, `pg_stat_statements` and wall-clock window.
+
+### [Wave 5] S0 — observer rerun overwrite: done
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch)
+changed: `scripts/scale_observe.py` (opens the JSONL output in write mode so a rerun replaces stale rows instead of appending), `scripts/tests/test_scale_observe.py` (pre-writes a stale row and asserts the output contains only the new samples)
+check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_scale_observe.py scripts/tests/test_bench_ingest_scale.py scripts/tests/test_soak_7d.py -q` -> `18 passed`; `python -m py_compile scripts/scale_observe.py` -> exit 0
+evidence: `docs/benchmarks/5.0/raw/w5-scale-observe-tests.txt`
+notes: A rerun with the same `--out` path now corresponds exactly to its summary JSON instead of mixing samples from two runs.
+
+### [WS-Q] Q4 — disposable restore drill runner: done
+date: 2026-12-18
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch)
+changed: `scripts/tests/restore_drill_disposable.sh` (new), `docs/benchmarks/5.0/raw/q4-restore-drill-2026-12-18.txt` and `raw/q4-dr-drill-2026-12-18.json` refreshed by the runner, `docs/HA.md`, `docs/OPERATIONS.md`, `docs/benchmarks/5.0/report-2026-12-18.md`
+check: `bash -n scripts/tests/restore_drill_disposable.sh` -> exit 0; `bash scripts/tests/restore_drill_disposable.sh --tag 2026-12-18` -> exit 0; `PASS: backup/restore round-trip restored the probe row`; `PASS: encrypted backup/restore drill (DB restored; PKI restored)`; evidence JSON `database_encrypted_restore: passed`, `pki_encrypted_restore: passed`, `disposable_targets: true`, `passed: true`
+evidence: `docs/benchmarks/5.0/raw/q4-restore-drill-2026-12-18.txt`, `docs/benchmarks/5.0/raw/q4-dr-drill-2026-12-18.json`
+notes: One tracked command reproduces the disposable restore drill. It still does not prove multi-host failover or RTO/RPO; those stay blocked on 2+ hosts and managed PostgreSQL/Redis.
+
+### [Wave 4] E2/E5 — idle tuning pair: Brain 1 worker and pure-Python anomaly: done (dev-host pair; throughput on final config not measured)
+date: 2026-12-19
+branch: 5.0/integration-w3-w4
+pr: none (local integration branch; PR #50 remains the Wave 3 base)
+changed: `aegis-brain/app/services/anomaly_engine.py`, `docker-compose.yml` (`BRAIN_WORKERS:-1`), `.env.example` (`BRAIN_WORKERS=1`), `docs/benchmarks/5.0/consumption.md`, `raw/w5-efficiency-before.txt`, `raw/w5-efficiency-after.txt`
+check: same 10-container 60 s cgroup pair on `aegis-w3`: memory max 536.59 -> 373.58 MiB; CPU 3.624% -> 2.682% one-core / 0.453% -> 0.335% host; Brain 279.60 -> 121.40 MiB; container `pytest tests/test_telemetry.py::test_anomaly_detection_creates_alert -q` -> 1 passed; recreated Brain command `--workers 1`, health 200
+evidence: `docs/benchmarks/5.0/consumption.md` (2026-12-19 section), `raw/w5-efficiency-before.txt`, `raw/w5-efficiency-after.txt`
+notes: Removed numpy from the anomaly detector (pure Python statistics) and set the compose default to one Brain worker; supersedes the earlier `BRAIN_WORKERS=2` setting. The exploratory ramp ran before this pair (`scale-100x5000.md`): this proves lower idle consumption, not ingest throughput; the production worker/CPU budget for 100x5000 must be measured on the final configuration.
+
+### [Wave 5] S0 — exploratory 20-host ramp and achieved-ratio gate: done exploratory (official 60-minute gate still not executed)
+date: 2026-12-19
+branch: 5.0/integration-w3-w4
+pr: none
+changed: `scripts/bench_ingest.py` (`--min-achieved-ratio`, default 0.98), `scripts/tests/test_bench_ingest_scale.py`, `docs/benchmarks/5.0/scale-100x5000.md`, raw `docs/benchmarks/5.0/raw/scale-ramp-2026-12-19/`
+check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_bench_ingest_scale.py scripts/tests/test_soak_7d.py -q` -> 13 passed (9 bench + 4 soak); ramp driver `.tmp/run_scale_ramp.py` with 20 hosts and 1 min stages -> achieved 199.98 / 433.10 / 394.93 / 413.59 ev/s at targets 200 / 500 / 1000 / 2000; 0 HTTP errors
+evidence: `docs/benchmarks/5.0/scale-100x5000.md`, `raw/scale-ramp-2026-12-19/{bench-200,bench-500,bench-1000,bench-2000,ramp-summary,observe.summary}.json`, `observe.jsonl`
+notes: 37 observer samples, 0 health/source errors: Brain CPU max 101.82% (Compose 1.0 cap), Postgres max 23.87% one-core (size +14.86 MB, xact_commit 86,119 / rollback 86,058, deadlocks 0), Redis max 13.32% one-core (used max 35,480,032 B, evictions 0), `pg_stat_statements` not_installed. Saturation ~400 ev/s; bottleneck is Brain CPU, not DB/Redis. Ramp ran before the efficiency tuning and before the ratio gate; its stage JSONs carry `rc=0` but are not a pass. `aegis_events_lost_total` and `aegis_queue_depth` are absent from `/metrics` (checked 2026-12-19, 0 series) -> expose 0 or fail closed before the official gate. S1/S2/S4 not triggered; official 60 min 100x5000 still needs dedicated host, managed PG/Redis, `pg_stat_statements`, final-config throughput.
+
+### [WS-Q] Q1 — 6 h soak 2026-12-18-6h2 failed, runner gap/elapsed fix, rerun 2026-12-19-6h3 running
+date: 2026-12-19
+branch: 5.0/integration-w3-w4
+pr: none
+changed: `scripts/soak_7d.py`, `scripts/tests/test_soak_7d.py`, `docs/benchmarks/5.0/soak-7d.md`, `raw/soak-6h/soak-2026-12-18-6h2.json`, `raw/soak-6h/soak-2026-12-18-6h2.jsonl`
+check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_bench_ingest_scale.py scripts/tests/test_soak_7d.py -q` -> 13 passed; failed report read: `passed=false`, `elapsed_s=56386.7` vs `requested_duration_s=21600`, `samples=42`, `errors=20`, `failures=["HTTP errors: 20"]`, `lost_delta=0`, `health_failures=0`; rerun samples at 09:35:02 / 09:40:08 / 09:45:14 UTC healthy true, lost 0
+evidence: `docs/benchmarks/5.0/soak-7d.md`, failed raw files; live `raw/soak-6h/soak-2026-12-19-6h3.jsonl` untracked until complete
+notes: Host suspended ~12 h after last sample 20:24:46 UTC (18/12); old runner did not include the trailing gap (`max_gap_s=0`, `continuity_gaps_s=[]`) or reject elapsed overrun. Fix closes the gap to end time, checks elapsed vs requested duration and reports `sample_interval_s`; tests cover trailing gap/overrun/early exit. Rerun started 09:35:02 UTC (tag `2026-12-19-6h3`, expected ~15:35 UTC, no automatic notification); AC lid-close action temporarily 0, original 2, restore with elevated `.tmp/restore_lid.ps1` after the run (`AegisRestoreLid` task not registered). Final evaluation/raw commit pending; formal 7-day soak unchanged.
+
+### [WS-Q] Q1 — 6 h soak 2026-12-19-6h3 passed (confirmation only)
+date: 2026-12-19
+branch: 5.0/integration-w3-w4
+pr: none
+changed: `docs/benchmarks/5.0/raw/soak-6h/soak-2026-12-19-6h3.jsonl`, `docs/benchmarks/5.0/raw/soak-6h/soak-2026-12-19-6h3.json`, `docs/benchmarks/5.0/soak-7d.md`, `docs/benchmarks/5.0/consumption.md`, `docs/benchmarks/5.0/index.md`, `docs/benchmarks/5.0/kubernetes-vs-compose.md`, `docs/PLAN_5.0/W3-W9-action-plan.md`
+check: `scripts/soak_7d.py` final report -> `passed=true`, `failures=[]`; 20 agents, 71 samples, `started_at=2026-12-19T09:34:54.118354+00:00`, `finished_at=2026-12-19T15:34:56.169830+00:00`, `elapsed_s=21602.0`, `monotonic_elapsed_s=21602.0`, `max_gap_s=0.0`, `sleep_guard=true`, `require_continuous=true`; `accepted=heartbeat=reports=210116`, `duplicates=0`, `enroll_fail=0`, `errors=0`, `lost_before=0`, `lost_after=0`, `lost_delta=0`, `health_failures=0`; all 71 samples `healthy=true`, `lost=0`; `rss_growth_mb` max 29.95 MB (Redis), Brain +25.0 MB (max RSS 157,915,545 B), limit 128.0 MB; stack RSS first sample 413.9 MB, per-container max sum 496.5 MB, max sample sum 486.1 MB; health after run `GET /api/v1/health` 200; elevated `.tmp/restore_lid.ps1` -> `ACSettingIndex=2`
+evidence: `docs/benchmarks/5.0/soak-7d.md`, `raw/soak-6h/soak-2026-12-19-6h3.json`, `raw/soak-6h/soak-2026-12-19-6h3.jsonl`
+notes: 6 h confirmation on the dev laptop with the tuned stack; proves no sampling gap, 0 errors/lost events, bounded RSS growth under soak load. It is not the formal 7-day RC gate and not a dedicated-host result; the 7-day soak remains not executed. Kraken optional components stayed off in the 10-container stack; stack RSS includes the 20-agent soak load, not idle.
+
+### [WS-N] N9 — Firewall & DNS policy console page: done (keyboard test with fixtures, live read-only API check)
+date: 2026-12-19
+branch: 5.0/integration-w3-w4
+pr: none
+changed: `frontend/src/components/pages/NetworkPolicy.tsx` (new), `frontend/src/services/api.ts` (`policyAPI`, `flowsAPI`, types), `frontend/src/store/appStore.ts`, `frontend/src/App.tsx`, `frontend/src/components/layout/Sidebar.tsx`, `frontend/e2e/pages.spec.ts`, `frontend/e2e/keyboard.spec.ts`, `docs/benchmarks/5.0/network-policy.md` §2.8, `docs/benchmarks/5.0/ui-audit.md`
+check: `cd frontend && npm run lint` -> 0 warnings, 0 errors (50 files); `npx tsc -b` -> exit 0; `npm run build` -> exit 0 (`NetworkPolicy` 26.94 kB raw / 6.73 kB gzip); Playwright `keyboard.spec.ts -g "network policy"` -> 2 passed (setup + path); live read-only Chromium check: `GET /api/v1/policy/rules` 200 `[]`, `GET /api/v1/flows?hours=24&limit=100` 200 count 100, 0 console/page errors
+evidence: `docs/benchmarks/5.0/network-policy.md` §2.8, `docs/benchmarks/5.0/ui-audit.md` (Wave 5 section)
+notes: Dedicated page with action/selector/value/scope/provider/target, src/dst CIDR, proto, src/dst ports, TTL, reason, incident/ticket, shared-IP override, dry-run, device status, approve/apply/rollback (admin), flows/DNS table and Dst/Src/DNS prefill. No live browser propose/apply/rollback was run against the soak stack (would mutate it); backend/device lifecycle remains covered by Brain tests and §2.6 live Linux/Windows checks. DNS qname is displayed when supplied by the flow producer and was empty in fetched live rows.
+
+### [WS-P] P5/P7 — elevated Windows ETW burst and MSI 5.0.0 upgrade: partial done (elevated host; clean-host uninstall/firewall group/first boot and production signing open)
+date: 2026-12-19
+branch: 5.0/integration-w3-w4
+pr: none
+changed: evidence `docs/benchmarks/5.0/raw/etw-burst-2026-12-19.txt`, `raw/etw-burst-2026-12-19.jsonl`, `raw/w5-windows-msi-upgrade-2026-12-19.txt`, `docs/benchmarks/5.0/s2-windows-etw-burst.md`, `docs/benchmarks/5.0/consumption.md`
+check: elevated UAC run on host MSI: ETW helper sha256 `981797a75c7f0610ad7a4a309bc36fb457ccd12b0af8414e98943a949a694ca4`, 50 `cmd.exe` created + 50 exited, 50 distinct PIDs, 301 events, 6503 ms; `msiexec /i dist/aegis-agent-5.0.0-x64.msi` (sha256 `7ad95bc2baff2fa96cb44eef56748e07d9a02270e16c2bef842f1336f68791be`) over 4.3.0 -> `msiexec_exit=0`, installed exe `-version` output 5.0.0, service Running after start, products `Aegis Agent 5.0.0` / `Aegis Suite 4.3.0`, identity files preserved under `C:\ProgramData\Aegis`
+evidence: raw files above; `docs/benchmarks/5.0/s2-windows-etw-burst.md` 2026-12-19 rerun
+does-not-prove: production-signed MSI (this build is test-signed), clean-host upgrade/uninstall/firewall group/real packaged first boot, fresh-runner upgrade from published 4.3.0 assets, active-ETW CPU overhead, Linux laptop battery.
+notes: The MSI upgrade preserved `secrets, agent.pid, device.crt, device.key, enroll.token, server.env` and other identity files; service was stopped after install and started successfully. ETW rerun confirms the 50/50 burst but does not measure sustained load or CPU overhead.
+
+### [WS-U/WS-H/WS-N] S1 — Honeytokens, Packet Capture, OCSF Export screens and Kraken Aegis-only state: done (mocked-API browser review; live stack not rebuilt)
+date: 2026-12-19
+branch: 5.0/integration-w3-w4
+pr: none
+changed: `frontend/src/components/pages/Honeytokens.tsx` (new), `CaptureSessions.tsx` (new), `OcsfExport.tsx` (new), `Kraken.tsx`, `frontend/src/App.tsx`, `frontend/src/components/layout/Sidebar.tsx`, `frontend/src/store/appStore.ts`, `frontend/src/services/api.ts`, `frontend/e2e/pages.spec.ts`, `aegis-brain/app/api/v1/policy.py` (GET `/capture/sessions`), `aegis-brain/tests/test_policy_api.py`, `docs/benchmarks/5.0/ui-audit.md`, `docs/PLAN_5.0/W3-W9-action-plan.md`, `CHANGELOG.md`
+check: `cd frontend && npm run lint && npm run build` -> 0 warnings, 0 errors (53 files), `tsc -b` + `vite build` exit 0 (`Honeytokens` 17.70 kB raw / 4.44 kB gzip, `CaptureSessions` 13.09 / 3.77, `OcsfExport` 12.43 / 3.60); temporary Playwright mocked-API spec against Vite dev `127.0.0.1:5179` -> 1 passed (4.9s), 4 screenshots inspected, 0 page errors; `.venv315/Scripts/python.exe -m py_compile aegis-brain/app/api/v1/policy.py aegis-brain/tests/test_policy_api.py` -> exit 0; `pytest tests/test_policy_api.py -q --no-cov` -> 3 skipped (`Database not available`)
+evidence: `docs/benchmarks/5.0/ui-audit.md` (2026-12-19 addendum), local screenshots `.tmp/ui-review-20261219/` (untracked)
+notes: Reads open to authenticated users; honeytoken generate/distribute/inventory/retire/contain and capture create/stop use `PermissionGate` `triage` (analyst/admin, matching the API). Capture upload stays agent-only. Live `aegis-w3` Brain/frontend were not rebuilt, so the pages and the new capture-list route are not live-verified; mocked UI review only, no live mutations. `e2e/pages.spec.ts` was updated with the three page ids but not run against the live stack.
+
+### [WS-K] K1 — free sandbox research and native CAPEv2 detonation provider: done (mock-HTTP tested; no live CAPEv2)
+date: 2026-12-19
+branch: 5.0/integration-w3-w4
+pr: none
+changed: `services/kraken/app/services/detonation.py`, `app/core/config.py`, `app/services/file_analysis.py`, `services/kraken/.env.example`, `services/kraken/tests/unit/test_detonation_cape.py` (new), `docs/KRAKEN_DETONATION.md` (new)
+check: `cd services/kraken && ../../.venv315/Scripts/python.exe -m pytest tests/unit/test_detonation_cape.py tests/unit/test_file_analysis.py -q --no-cov` -> 10 passed
+evidence: `docs/KRAKEN_DETONATION.md`
+notes: No free external provider fits confidential samples: Hybrid Analysis free keys are restricted/public-community, ANY.RUN REST API is paid, Threat.Zone is not a free open service. Chosen path is self-hosted CAPEv2 (free software, needs KVM host + Windows VM). Default `DETONATION_PROVIDER=http` keeps the existing `DETONATION_URL` adapter; `cape` submits, polls status, downloads `/apiv2/tasks/get/report/<id>/json/`, checks SHA-256 and bounds fields. CAPE publishes `malscore` 0–10, so verdict is derived (>=7 malicious, >=3 suspicious, >0 unknown, 0 benign). Not verified against a real CAPEv2 instance.
+
+### [WS-U/Auth] Live UI verification on rebuilt current-branch stack: done (desktop only, dummy endpoint)
+date: 2026-12-20
+branch: 5.0/integration-w3-w4
+pr: 51
+changed: `docs/assets/demo/*.png` (14 screenshots), `docs/assets/demo/README.md`, `docs/benchmarks/5.0/raw/ui-live-check.txt`, `docs/benchmarks/5.0/ui-audit.md`, `docs/benchmarks/5.0/k8s-helm.md`
+check: headless Chromium 1440x1000 against a separate fresh stack (`aegis-ui-*`, current images): setup token -> admin creation -> Honeytokens defense decoys generated (5 files) -> Packet Capture request created and listed -> OCSF Export schema/preview -> Kraken Aegis-only callout -> Firewall & DNS -> Settings password change via UI -> logout/login with new password + remember-me -> trusted device listed -> after deleting only `aegis_token` and reloading, 30-day remember cookie restored the session silently; 0 page errors
+notes: Expected console 401s only on unauthenticated `/auth/me` and `/auth/remember` probes. Desktop only; dummy enrolled endpoint, no real pcap upload/decoy execution/containment. Stack left running locally at `http://127.0.0.1:38101` for operator review (not a repo secret; credentials given out-of-band). Full demo GIF/video and mobile/light-theme captures remain Wave 8/9.
+
+### [Join + Auth + Kraken events + UEBA + K8s] 5.0 integration closure: done locally (production gates still blocked)
+date: 2026-12-20
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `packaging/server/{aegis/postinst,kraken/postinst,ak.sh,README.md}`, `scripts/build-server-deb.sh`, `scripts/join_kraken.py`, `scripts/tests/{test_join_kraken.py,test_server_packaging.py,ak_smoke.sh,linux_package_lifecycle.sh}`, `aegis-brain/app/models/setup_token.py`, `alembic/versions/0031_setup_tokens.py`, `app/api/v1/auth.py`, `app/admin.py`, `scripts/setup.py`, frontend LoginModal/SettingsPage, Kraken setup/password endpoints + account page, `services/kraken/app/services/{aegis_ingest.py,file_analysis.py}`, Kraken per-action outbox events + detonation propagation, `aegis-brain/app/services/{ueba.py,redis_consumer.py}`, `scripts/{export_ueba_corpus.py,eval_ueba_corpus.py}`, `charts/aegis/**`, docs `k8s-helm.md`, `ueba.md`, raw evidence
+check: `pytest scripts/tests/test_server_packaging.py scripts/tests/test_join_kraken.py` -> 13 passed; `sh scripts/tests/ak_smoke.sh` in Debian container -> `ak smoke PASS`; Kraken auth/CAPEv2/aegis-ingest tests -> 32 + 22 passed; `pytest tests/test_ueba.py` (Brain dir) -> 8 passed; `pytest scripts/tests/test_ueba_corpus.py` -> 2 passed; frontend `lint` + `tsc -b` + `build` -> 0 errors; Helm chart on kind v0.33.0 (k8s v1.37.0) with Helm v3.16.4 -> lint 0 failed, install/upgrade deployed, 4 pods Ready, `helm test` Succeeded, setup-token/login/change-password flow verified, `GET /policy/capture/sessions` 200
+notes: Compose remains default; K8s chart optional and tested only on single-node kind (no ingress/TLS/PVC/multi-replica/HA). Setup-token first-run flow replaces default admin passwords (Aegis + Kraken) and `ak setup-token` prints the token on packaged installs. Kraken now emits one event per action (login/command/sample) and propagates completed CAPEv2/HTTP detonation results to Aegis; test is mock-HTTP only, no live CAPEv2 host. UEBA engine/export/evaluator + lab-only evidence are in `ueba.md`; LANL CC0 is not downloaded (~11 GB) and no production detection-rate claim is made. Metrics now expose zero `aegis_queue_depth` and `aegis_events_lost_total` on a fresh worker. 60-min 100x5000 gate, multi-host failover, 7-day soak, real CAPEv2, clean Windows/Linux package installs, production signing and live UI visual review remain open/blocked.
+
+### [WS-A/WS-Q] Ingest throughput fast path + Redis/DB scaling fixes: done locally (3-minute 5,000 ev/s confirmation; 60-minute gate still open)
+date: 2026-12-20
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `aegis-brain/app/api/v1/telemetry.py`, `aegis-brain/app/services/telemetry_service.py`, `aegis-brain/app/services/anomaly_engine.py`, `aegis-brain/app/services/event_dedup.py`, `aegis-brain/app/core/agent_deps.py`, `aegis-brain/app/core/rate_guard.py`, `aegis-brain/app/core/age_validation.py`, `aegis-brain/app/api/schemas/common.py`, `aegis-brain/app/core/config.py`, `aegis-brain/app/database/connection.py`, `aegis-brain/tests/{test_ingest_batch_resilience.py,test_hardening.py,test_agent_auth_cache.py,test_agent_deps_failclosed.py}`, `docker-compose.yml`, `docs/benchmarks/5.0/scale-100x5000.md`, `docs/benchmarks/5.0/raw/bench-5000-2026-12-20/*`
+check: `pytest aegis-brain/tests/test_ingest_batch_resilience.py aegis-brain/tests/test_event_pipeline.py aegis-brain/tests/test_telemetry.py aegis-brain/tests/test_agent_auth_cache.py aegis-brain/tests/test_agent_deps_failclosed.py aegis-brain/tests/test_hardening.py aegis-brain/tests/test_observability.py -q` -> passed (39 + 27 + 30 + 46 + 39 targeted runs, 0 failures); `bench_ingest.py --hosts 100 --events-per-second 5000 --batch-size 10` against separate `aegis-ui-*` stack with 8 Brain workers, pool 14/8, PostgreSQL 300 connections -> 30 s: 4,988.76 ev/s (99.78%, p95 171 ms, 0 errors), 3 min: 4,931.04 ev/s (98.62%, p95 211 ms, 0 errors/rejected/duplicates); raw in `docs/benchmarks/5.0/raw/bench-5000-2026-12-20/`
+evidence: `docs/benchmarks/5.0/scale-100x5000.md` (2026-12-20 section), raw JSON/stats above
+notes: Single-commit fast path for pure metric batches (bulk INSERT + one commit, anomaly batch pipelines), batch dedup Redis pipeline, one-query agent+revocation check, single-Lua rate guard, cached schema limits, env-configurable DB pool, Compose max_connections=300 and Redis `--save ""` (default RDB snapshot caused a failed 96.41% 2-minute run; kept raw). Redis memory measured ~161 B/key → ~2.9 GiB for 18M dedup keys in 60 min; gate must override Compose limits (Redis 4g, Postgres 6g, Brain 2g). Formal 60-minute gate, pg_stat_statements, observer Redis source, dedicated host and 7-day soak remain open.
+
+### [WS-U] LANL cyber1 full download + auth UEBA baseline: downloaded/verified; auth baseline done (diagnostic, not production)
+date: 2026-12-20
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `scripts/map_lanl_to_ueba.py` (new), `aegis-brain/app/services/ueba.py` (`AUTH_EVENTS` login-hour path), `aegis-brain/tests/test_ueba.py`, `scripts/tests/test_map_lanl.py` (new), `docs/benchmarks/5.0/ueba.md`, `docs/benchmarks/5.0/raw/lanl-cyber1-2026-12-20/*`
+check: all five LANL archives downloaded outside git and `sha256sum -c SHA256SUMS.txt` -> all OK (`redteam` 4.8 KiB, `dns` 177 MiB, `flows` 1.1 GiB, `proc` 2.2 GiB, `auth` 7.2 GiB); full `auth.txt.gz` scanned -> 1,051,430,459 lines, 702 exact redteam rows (701 Success + 1 Fail) + 21,028 deterministic benign sample rows (1:50,000); mapper -> 9,679 rows (8,978 benign, 701 malicious), 1,585 hosts, 5,719 users, SHA-256 `0189970fea6812c6baf1ed0c2628689985416deae056b51ae6ee313957b913c6`; `eval_ueba_corpus.py --corpus-kind public-dataset --min-samples 3 --threshold 3.5 --cold-start-events 0` -> TP 108, FP 821, FN 593, precision 11.63%, recall 15.41%, F1 13.25%; `pytest aegis-brain/tests/test_ueba.py scripts/tests/test_map_lanl.py -q` -> 13 passed
+evidence: `docs/benchmarks/5.0/raw/lanl-cyber1-2026-12-20/` (`README.md`, checksums, `verify.log`, `auth-scan.log`, `auth-selected.tsv`, `redteam_map.awk`, corpus, manifest, eval report)
+notes: Full dataset is present and verified, but the runnable public-dataset corpus is auth-only because redteam labels are exact auth tuples; `proc`/`flows`/`dns` window labels remain to be built. Benign rows are a sample and pseudo-negatives; each user has far fewer than the default `min_samples=20` history, so `min_samples=3` was used for a diagnostic baseline. 14 unique redteam tuples (47 rows) have no matching auth row. No production detection-rate claim.
+
+### [WS-P] Free-only signing profile for 5.0: implemented/documented (new server-MSI build and fleet trust open)
+date: 2026-12-20
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `scripts/build-server-msi.ps1` (`-SelfSigned`, 3-year self-signed cert, RFC 3161 timestamp, `.cer`, sidecar `mode=self-signed`), `.github/workflows/packaging.yml` (server pilot job uses `-SelfSigned`, uploads `*pilot-signing.cer`), `docs/RELEASE_SIGNING.md`, `docs/RELEASE_CHECKLIST_5.0.md`, `scripts/tests/test_server_packaging.py`
+check: `pytest scripts/tests/test_server_packaging.py scripts/tests/test_release_signing.py scripts/tests/test_verify_release_signatures.py scripts/tests/test_map_lanl.py -q` -> 24 passed; PowerShell parser on `scripts/build-server-msi.ps1` -> `PS_SYNTAX_OK`; workflow YAML parse -> 16 jobs; clean Windows VM: `dist/aegis-agent-5.0.0-x64.msi` SHA-256 matches sidecar, cert imported with `certutil` into Root + TrustedPublisher, `Get-AuthenticodeSignature` -> `Valid`, install exit 0, `aegis-agent.exe -version` -> 5.0.0, uninstall exit 0, exe and service removed (`CLEAN_WINDOWS_MSI_TEST_OK`); existing 4.3.0 server `.deb` GPG-verified with pilot key and install/uninstall on clean Ubuntu VM (`ak version` -> 4.3.0)
+evidence: `docs/benchmarks/5.0/raw/vm-hosts-2026-12-20/` (VM proof and package logs), `docs/RELEASE_SIGNING.md` (5.0 free-only profile)
+notes: No paid Authenticode certificate is required or bought; chain is cosign keyless + self-signed GPG + self-signed/test-signed MSI with internal GPO/Intune trust. I did not build a new 5.0 server MSI from the `-SelfSigned` branch, did not run GPO/Intune distribution, and did not build 5.0 `.deb` packages. The Windows clean-VM MSI was the existing test-signed 5.0 agent build; its certificate expires 2026-12-21 and has no timestamp, so it is not a production signature.
+
+### [WS-P/WS-Q] Clean Linux + Windows VMs on QEMU/KVM (WSL): created, booted and package-tested (CAPEv2/live gates open)
+date: 2026-12-20
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: evidence only in `docs/benchmarks/5.0/raw/vm-hosts-2026-12-20/` (VMs/images in `/root/vm` of WSL Ubuntu, outside git)
+check: WSL Ubuntu 24.04 root with `/dev/kvm`; QEMU 8.2.2 installed; Ubuntu 24.04.5 cloud image (607,831,552 B, SHA-256 `8b30889c...f8757`) booted with `-enable-kvm -cpu host -m 2048 -smp 2` -> `systemd-detect-virt=kvm`, cloud-init finished; Windows Server 2022 Evaluation ISO (5,044,094,976 B, SHA-256 `3e4fa6d8...25325`) installed unattended via `Autounattend.xml` ISO, desktop screenshot proves first logon, SSH hostname `aegis-clean-win`, OS caption/version collected; Ubuntu server packages GPG-verified and installed/removed; Windows 5.0.0 agent MSI installed/removed with signature trusted via Root + TrustedPublisher
+evidence: `docs/benchmarks/5.0/raw/vm-hosts-2026-12-20/{README.md,ubuntu-clean-vm.txt,ubuntu-deb-install-uninstall.log,windows-clean-vm.txt,windows-msi-install-uninstall.log,windows-server-2022-desktop.png}`
+notes: Hosts are QEMU/KVM VMs inside WSL, not separate physical machines; Linux package test used existing 4.3.0 artifacts (no 5.0 `.deb`), and CAPEv2 was not installed or verified on the Windows guest. 60-minute 100x5000 gate, dedicated-host 7-day soak, multi-host failover, real CAPEv2 live detonation and public Windows/Linux 5.0 package upgrades remain open.
+
+### [WS-U/WS-Q] Full LANL multi-source UEBA corpus and DNS protocol mapping: done locally (diagnostic, not production)
+date: 2026-12-20
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `scripts/build_lanl_corpus.py` (new), `scripts/tests/test_build_lanl_corpus.py` (new), `scripts/map_lanl_to_ueba.py`, `scripts/eval_ueba_corpus.py`, `aegis-brain/app/services/ueba.py`, `aegis-brain/tests/test_ueba.py`, `scripts/tests/test_map_lanl.py`, `docs/benchmarks/5.0/ueba.md`, `docs/benchmarks/5.0/raw/lanl-cyber1-2026-12-20/README.md`, `docs/benchmarks/5.0/raw/lanl-cyber1-2026-12-20/full/` (new)
+check: `env -u AEGIS_ENROLL_TOKEN_FILE .venv315/Scripts/python.exe -m pytest aegis-brain/tests/test_ueba.py -q` -> 10 passed; `env -u AEGIS_ENROLL_TOKEN_FILE .venv315/Scripts/python.exe -m pytest scripts/tests/test_map_lanl.py scripts/tests/test_build_lanl_corpus.py scripts/tests/test_scale_observe.py scripts/tests/test_ueba_corpus.py -q` -> 14 passed; full corpus 20,889 rows (19,165 benign / 1,724 malicious), SHA-256 `6c3bbdc42191427eee3a1ebec9f7475ee215fe05bbb8f6182bf90f2a4d0f1b3d`; diagnostic replay TP 119 / FP 5,445 / FN 1,605, precision 2.14%, recall 6.90%, F1 3.27%
+evidence: `docs/benchmarks/5.0/raw/lanl-cyber1-2026-12-20/full/lanl-cyber1-ueba.jsonl`, `lanl-cyber1-ueba.manifest.json`, `lanl-cyber1-eval.json`, `full/README.md`; `docs/benchmarks/5.0/ueba.md`
+notes: All four LANL sources are now represented: auth 9,679 rows (official exact redteam tuple labels), proc 7,588, flows 2,792, dns 830. Proc/flows/dns labels are derived from redteam source host/pair and time windows (60 s proc/flows, 300 s dns), not official row-level ground truth. Benign rows remain a deterministic 1:50,000 sample, so minute-rate baselines are not representative. DNS rows map `resolved_host` to `dst_ip` and `flow_proto="dns"`; UEBA groups them in the DNS rate bucket. Result is a diagnostic public-dataset replay, not a production detection rate; operator corpus still required for a customer claim.
+
+### [Wave 5] S0 — observer Redis authentication fix: done
+date: 2026-12-20
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `scripts/scale_observe.py`
+check: `env -u AEGIS_ENROLL_TOKEN_FILE .venv315/Scripts/python.exe -m pytest scripts/tests/test_scale_observe.py -q` -> part of the 14-passed script test run above; live observer on the dedicated gate VM records Redis `ok=true` with memory, clients, stats and dbsize instead of `redis INFO returned no numeric fields`
+evidence: gate raw observer output (`docs/benchmarks/5.0/raw/scale-100x5000-2026-12-20/`, pending run completion)
+notes: Every authenticated `redis-cli` INFO/DBSIZE call now passes `--no-auth-warning -a "$REDIS_PASSWORD"`; the unauthenticated branch is retained for local Redis without a password.
+
+### [WS-Q/WS-S] Formal 60-minute 100x5000 ingest gate on dedicated VM: done locally (single VM; HA still open)
+date: 2026-12-20
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `docs/benchmarks/5.0/raw/scale-100x5000-2026-12-20/{README.md,bench-60m.json,bench-60m.stderr.log,observe.jsonl,observe.summary.json,observe.log}`, `docs/benchmarks/5.0/scale-100x5000.md`, `docs/benchmarks/5.0/index.md`
+check: `AGENT_ENROLL_KEY=... python scripts/bench_ingest.py --hosts 100 --events-per-second 5000 --duration-minutes 60 --batch-size 20 --path /api/v1/telemetry/report/batch --base https://127.0.0.1.nip.io:18543 --host-header 127.0.0.1.nip.io --insecure --agents-file .tmp/bench-agents.json --report-interval 60 --min-achieved-ratio 0.98` in QEMU/KVM VM (8 vCPU, 7168 MB, WSL2, full Compose Caddy TLS, Brain 8 workers, PG `pg_stat_statements`, Redis AOF-only) -> exit 0; `bench-60m.json`: 17,693,200 accepted / 18,000,000, 4,914.5 ev/s, 98.29%, p95 342 ms, 0 rejected/duplicates/errors, `passed=true`; `observe.summary.json`: 245 samples, 0 health failures, `source_errors=[]`, Redis `ok=true`
+evidence: `docs/benchmarks/5.0/raw/scale-100x5000-2026-12-20/README.md`, `bench-60m.json`, `observe.summary.json`
+notes: Single VM inside WSL on the laptop, not bare-metal/managed PG/Redis and no multi-host HA; `pg_stat_statements` available but observer top-statements list is null; PostgreSQL commit/rollback counts are about equal per batch (no deadlocks, no lost events); CAPEv2 services stopped partway on the same WSL host to free memory. 7-day soak, real CAPEv2 live detonation and multi-host failover remain open.
+
+### [Kraken + CAPE] Live CAPEv2 Windows 11 detonation and Kraken native adapter: done locally (single lab VM)
+date: 2026-12-20
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: evidence only in `docs/benchmarks/5.0/raw/cape-live-2026-12-20/`; `docs/KRAKEN_DETONATION.md`
+check: CAPEv2 services active, API `http://127.0.0.1:8100`; guest Windows 11 Enterprise Evaluation 25H2 build 26100 on libvirt `cuckoo1` (4 vCPU, 4 GiB, 60 GiB, `192.168.122.105`), Python 3.14 + CAPE Agent 0.27, scheduled task `RuntimeBroker` Ready, snapshot `cape_clean` running (OVMF ROM loader; pflash internal snapshots unsupported by libvirt); task #1 `eicar.com` reported (46 s, SHA match; 0 processes because 16-bit .com on x64); task #2 `live-test.bat` with `package=batch` reported (272 s, 4 processes `cmd.exe`/`cmd.exe`/`whoami.exe`/`PING.EXE`, 7 signatures, malscore 5.4); Kraken `detonate_sample()` live -> `provenance=detonation:cape:3`, `status=completed`, `verdict=suspicious`, `score=54`, 4 processes, 7 behavior items, SHA match
+evidence: `docs/benchmarks/5.0/raw/cape-live-2026-12-20/{README.md,cape-eicar-report.json,cape-bat-report.json,kraken-adapter-result.json,cape-task-log.txt,windows11-desktop.png}`
+notes: Single local lab guest, evaluation image with UAC/Defender real-time disabled; benign test samples only, no live malware-family claim; API bound to WSL `127.0.0.1:8100` (Windows host reached it via localhost forwarding for the Kraken adapter test); OVMF switched to ROM because libvirt internal snapshots reject pflash firmware.
+
+### [WS-Q] Seven-day soak on dedicated VM: started, in progress
+date: 2026-12-21 (started 12:24:34 UTC)
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `docs/benchmarks/5.0/soak-7d.md`, `docs/benchmarks/5.0/raw/soak-7d-2026-12-20/{README.md,soak-samples-start.jsonl}`
+check: `AGENT_ENROLL_KEY=... python3 soak_7d.py --agents 20 --duration 7d --sample-interval 300 --base http://127.0.0.1:8000 --out-dir /opt/aegis/soak-7d --containers aegis-brain,aegis-postgres,aegis-redis,aegis-caddy,aegis-frontend,aegis-dnsmasq --require-docker --tag 2026-12-20-7d-rc` inside dedicated QEMU/KVM VM (8 vCPU, 7168 MB); process PID 67364 running; first sample `healthy=true`, `lost=0`, accepted/heartbeat/reports 20, errors 0, enroll_fail 0
+evidence: `docs/benchmarks/5.0/raw/soak-7d-2026-12-20/soak-samples-start.jsonl`; full samples/report inside VM `/opt/aegis/soak-7d/`
+notes: In progress; finish `2026-12-28T12:24:34Z` (7 days real wall clock), no pass claim yet. Host must stay on and not suspend; final JSON must show `passed=true`, continuity, 0 errors/lost and RSS growth limits. Full output is not copied to git at start; copy JSONL/JSON at completion.
+
+### [WS-P/WS-K/WS-U/WS-Q] 5.0 integration closure: shared monitoring, Helm HA, CAPE bundle, packages and audit
+date: 2026-12-21
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `packaging/server/monitoring/**` (shared Prometheus/Grafana/Alertmanager for suite, Windows MSI payload too), `packaging/server/aegisctl.sh`, `packaging/windows/server/{aegisctl.ps1,configure-server.ps1}`, `scripts/build-server-{deb,msi}.sh/ps1`, `scripts/tests/linux_package_lifecycle.sh`, `scripts/tests/test_server_packaging.py`; `charts/aegis/{values.yaml,values-ha.yaml,templates/{pdb,hpa,NOTES,deployment-brain,deployment-frontend}.yaml}`, `scripts/demo/helm-ha-kind.sh`, `docs/KUBERNETES_HA.md`, `scripts/release-{bundle,smoke,bundle-selftest}.py`; `packaging/cape/**`, `scripts/build-cape-bundle.sh`, `scripts/tests/test_cape_bundle.py`, `services/kraken/.env.example`, `docker-compose.yml`, `packaging/server/kraken/{docker-compose.yml,kraken-env.sh}`, `.github/workflows/packaging.yml`, `docs/KRAKEN_DETONATION.md`; docs/hygiene (`SECURITY.md`, `.gitignore`, `README.md`, `docs/AEGISCTL_CLI.md`, `docs/MONITORING.md`, `docs/PACKAGING.md`, `docs/RELEASES.md`, `docs/DOCS_MAP.md`, `docs/OPERATIONS.md`, `docs/PILOT_RUNBOOK.md`, `docs/THREAT_MODEL.md`, `packaging/server/README.md`); evidence `docs/benchmarks/5.0/raw/final-audit-2026-12-21/`
+check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_server_packaging.py scripts/tests/test_cape_bundle.py scripts/tests/test_release_signing.py -q` -> 18 passed; `pytest scripts/tests/test_cape_bundle.py -q` -> 3 passed; WSL `sh scripts/tests/aegisctl_smoke.sh` -> `aegisctl smoke PASS`; `python scripts/release-bundle-selftest.py` -> `[OK]`; Helm v3.16.4 Linux `lint` -> 0 failed, `template -f charts/aegis/values-ha.yaml` -> 2 Deployments, 2 PDB `minAvailable: 2`, 1 Ingress, 2x `replicas: 3`, `package` -> `aegis-5.0.0.tgz`; `VERSION=5.0.0 SIGNING_MODE=self-signed OUT_DIR=dist ./scripts/build-server-deb.sh` -> 3 debs + suite bundle; `build-server-msi.ps1 -SelfSigned` -> 3 MSIs; fresh `debian:bookworm-slim` container `linux_package_lifecycle.sh` -> 95 checks, 0 failed; MSI `/a` extraction + CLI/configure checks -> aegis/kraken/suite PASS (suite includes monitoring payload and `monitoring.env` Administrators/SYSTEM ACL); `docker compose config -q` on monitoring compose -> exit 0; `bash scripts/ws_check.sh d` -> `docs-links ok`; `check_compose_limits.py` PASS; `persistence_check.py` static passed; SHA-256 sidecars verified for all debs, suite bundle, CAPE bundle and MSIs.
+evidence: `docs/benchmarks/5.0/raw/final-audit-2026-12-21/` (`README.md`, pytest/smoke/deb-build/msi-build/msi-admin-check/linux-lifecycle/helm-ha/cape-bundle/artifact-verify/docs-links/security-audit/monitoring-compose-config logs); built artifacts in local gitignored `dist/` (hashes in evidence README)
+notes: 3-node kind failover demo NOT executed (soak VM holds most WSL RAM; needs a ~4 GB-free workstation); 5.0 `.deb`/MSI packages were NOT installed in a clean VM on this pass (clean Debian container lifecycle + MSI admin extraction only; earlier clean VM evidence for 4.3.0 and the 5.0 agent MSI is under `raw/vm-hosts-2026-12-20/`); shared monitoring stack was not live-started (compose syntax only; Windows suite monitoring not live-booted); CAPEv2 live detonation was not retested (previous live evidence 2026-12-20); seven-day soak still in progress until `2026-12-28T12:24:34Z`. No push/tag; PR #51 remains open.
+
+### [WS-P/WS-K/WS-D] Configurable CLI/monitoring/Kraken/CAPEv2 docs and verification pass
+date: 2026-12-21
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `packaging/server/aegisctl.sh` (configure monitoring/kraken, credentials, URL monitoring bind/root, robust env writes), `packaging/server/monitoring/{docker-compose.yml,monitoring-env.sh}` (bind address/Grafana root URL), `packaging/server/kraken/kraken-env.sh`, `packaging/server/aegis/ui-port.sh`, `packaging/windows/server/{aegisctl.ps1,configure-server.ps1}` (parity, setup-token, env preservation), `scripts/tests/{aegisctl_smoke.sh,linux_package_lifecycle.sh,test_windows_cli.ps1,test_windows_msi_admin.ps1,test_server_packaging.py}`, `scripts/generate_diagrams.py` + `docs/diagrams/05-deployment-monitoring.{drawio,svg,png}` + regenerated 01-04, docs (`README.md`, `docs/{AEGISCTL_CLI,MONITORING,ARCHITECTURE,KRAKEN_DETONATION,KUBERNETES_HA,PACKAGING,DOCS_MAP,OPERATIONS}.md`, `docs/diagrams/README.md`, `packaging/server/README.md`); evidence `docs/benchmarks/5.0/raw/config-monitoring-2026-12-21/`
+check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_server_packaging.py scripts/tests/test_cape_bundle.py scripts/tests/test_join_kraken.py scripts/tests/test_release_signing.py scripts/tests/test_verify_release_signatures.py -q` -> 29 passed; WSL `sh scripts/tests/aegisctl_smoke.sh` -> `aegisctl smoke PASS`; `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/tests/test_windows_cli.ps1` -> 45 PASS, `windows cli smoke PASS`; `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/tests/test_windows_msi_admin.ps1` -> 34 PASS, aegis/kraken/suite PASS (non-elevated configure checks use a copy with elevation/ACL guards disabled); `VERSION=5.0.0 SIGNING_MODE=self-signed OUT_DIR=dist ./scripts/build-server-deb.sh` -> 3 debs + suite bundle; `build-server-msi.ps1 -SelfSigned` (3 editions) -> 3 MSIs; fresh `debian:bookworm-slim` `linux_package_lifecycle.sh` -> 98 checks, 0 failed; `docker compose -f packaging/server/monitoring/docker-compose.yml config -q` -> exit 0, bind `10.8.0.5` -> `host_ip: 10.8.0.5` for 3001/9090/9093, default -> `127.0.0.1`; Helm v3.16.4 `lint` -> 0 failed, `template aegis charts/aegis -f charts/aegis/values-ha.yaml` -> 2 Deployments, 2 PDB, 1 Ingress, 0 HPA, 2x `minAvailable: 2`, 2x `replicas: 3`, `package` -> `aegis-5.0.0.tgz` 5736 bytes SHA-256 `35c227a9241d596c7be403d61c13a7316fe40eea45c02eb4676fe662c384d3f5`; `bash scripts/ws_check.sh d` -> `docs-links ok`; `python scripts/check_compose_limits.py` PASS; `sh -n` 8/8 OK; PowerShell parser 4/4 OK; WSL `sha256sum -c` 7/7 rebuilt artifact sidecars OK.
+evidence: `docs/benchmarks/5.0/raw/config-monitoring-2026-12-21/` (`README.md`, `pytest.txt`, `aegisctl-smoke.txt`, `windows-cli-smoke.txt`, `msi-admin-check.txt`, `linux-lifecycle.txt`, `monitoring-compose-config.txt`, `monitoring-compose-default.txt`, `helm-ha.txt`, `static-checks.txt`, `docs-links.txt`, `artifact-verify.txt`); rebuilt artifacts in local gitignored `dist/` (hashes in evidence README)
+notes: No live monitoring start (Compose config and generated env only), no live CAPEv2 retest (previous live evidence 2026-12-20), no clean-VM .deb/MSI install (container lifecycle + MSI admin extraction only), no 3-node kind demo; soak VM left untouched, running until `2026-12-28T12:24:34Z`. No push/merge/tag; waves 5/7/8/9 not started because they need dedicated host/soak attention.
+
+### [WS-D/WS-K/WS-AI/WS-P] Integration phases 1-4: Kraken UI/CORS, component docs, AI Chat context, signed agent re-point
+date: 2026-12-21
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `aegis-brain/app/main.py` (loopback-equivalent CORS origins), `aegis-brain/app/services/ai_context.py` (new), `aegis-brain/app/services/ai_service.py`, `aegis-brain/app/api/v1/ai.py`, `aegis-brain/app/database/models.py`, `aegis-brain/alembic/versions/0032_ai_message_citations.py`, `aegis-brain/app/core/config.py`, `frontend/src/components/pages/{AIChat,SettingsPage}.tsx`, `frontend/src/services/api.ts`, `docker-compose.yml`, `.env.example`, `aegis-brain/tests/{test_ai_context.py,test_ai.py,test_hardening.py}`, `aegis-brain/tests/integration/{test_ai.py,test_ai_context.py}`, component/bundle READMEs (`aegis-brain`, `frontend`, `services/kraken`, `packaging/server/{aegis,kraken,aegis-suite}`), packaging builders/tests, `scripts/generate_diagrams.py` + diagram 06, `docs/diagrams/README.md`, `docs/assets/demo/1[3-8]-kraken-*.png`, `frontend/scripts/capture-kraken-screenshots.mjs`, `aegis-agent/internal/repoint/repoint.go` + `internal/agent/repoint.go` + `internal/config/config.go` + `internal/transport/client.go` + `cmd/aegis-agent/main.go`, `aegis-brain/app/api/v1/repoint.py` (new), `aegis-brain/app/api/v1/{router,telemetry}.py`, `aegis-brain/alembic/versions/0033_agent_repoint_requests.py`, `aegis-brain/tests/integration/test_repoint.py`, docs (`AI.md`, `AGENT_REPOINT.md`, `DOCS_MAP.md`, `OPERATIONS.md`, `PACKAGING.md`, `AEGISCTL_CLI.md`, `ARCHITECTURE.md`, `deploy/mdm/README.md`)
+check: `cd aegis-brain && env -u AEGIS_ENROLL_TOKEN_FILE ../.venv315/Scripts/python.exe -m pytest tests/test_hardening.py -q -k "origin_loopback or cors_loopback" --no-cov` -> 2 passed; packaging `scripts/tests/test_server_packaging.py` -> 13 passed; AI unit+integration (`tests/test_ai_context.py`, `tests/integration/test_ai_context.py`, `tests/integration/test_ai.py`) with disposable PostgreSQL 16 + Redis 7 -> 20 passed; `tests/integration/test_repoint.py` with disposable PostgreSQL 16 + Redis 7 -> 3 passed; `cd aegis-agent && go test ./...` -> all packages ok; `go build ./cmd/aegis-agent` -> OK; `ruff check` changed Python files -> All checks passed; `cd frontend && npm run build && npm run lint` -> build OK, 0 warnings/errors; `bash scripts/ws_check.sh d` -> docs-links ok
+commit: `a25b33d`, `f256c04`, `e813bfd`, `7242d8e`
+evidence: `docs/AI.md`, `docs/AGENT_REPOINT.md`, `aegis-brain/README.md`, `frontend/README.md`, `services/kraken/README.md`, `docs/assets/demo/README.md`, `docs/diagrams/06-firewall-dns-policy.*`; no new benchmark raw file
+notes: AI Chat now reads a bounded read-only Aegis/Kraken-ingested snapshot with RBAC scope, saved citations and explicit per-request cloud context opt-in; cloud prompt+context are anonymized, local Ollama gets raw context. Agent re-point is two-person admin approved, Ed25519 signed with the manifest key, staged then applied on restart with host-bound re-enrollment and rollback; no token is in the signed payload. Not verified live: rebuilt Kraken UI on w3 (stack untouched), AI Chat/UI visual rendering, live multi-host/MDM re-point, migration 0032/0033 on the live w3 DB (alembic heads only). Soak `aegis-gate` remains running until `2026-12-28T12:24:34Z`; phase 5 HA/K8s/hard tests remain blocked on soak completion and host/RAM. No push/merge/tag.
+
+### [Kraken SSO + AI/re-point bugfixes + K8s review + full verification] 2026-12-22: done locally (live w3 unchanged; visual/cloud/fleet checks still open)
+date: 2026-12-22
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `frontend/nginx.conf` (same-origin `/kraken/` proxy and `/kraken` redirect), `aegis-brain/app/api/v1/deception.py` (allowed-origin `sso_url` with `PUBLIC_BASE_URL` fallback), `aegis-brain/tests/integration/test_deception_api.py`; `aegis-brain/app/api/v1/ai.py` (no thread/message write before provider success, ownership check first), `aegis-brain/tests/integration/test_ai.py`, `aegis-brain/tests/test_ai.py`, `frontend/src/components/pages/AIChat.tsx` (partial-redaction wording), `docs/AI.md`, `docs/PRIVACY.md`; `aegis-brain/app/api/v1/repoint.py` + `telemetry.py` (row locks, `/api/v1` path validation), `aegis-brain/tests/integration/test_repoint.py`, `aegis-brain/tests/test_repoint_locking.py`, `aegis-agent/internal/repoint/{repoint.go,repoint_test.go}`, `docs/AGENT_REPOINT.md`; `charts/aegis/templates/deployment-brain.yaml` (`/health/ready`, optional shared PVCs), `charts/aegis/{values.yaml,values-ha.yaml}`, `docs/KUBERNETES_HA.md`, `docs/HA.md`; `aegis-brain/tests/test_kraken_sigma.py`; `scripts/generate_diagrams.py`, all `docs/diagrams/01..08.*`, `docs/diagrams/README.md`, `docs/ARCHITECTURE.md`; `frontend/README.md`, `services/kraken/README.md`, `docs/AEGISCTL_CLI.md`
+check: Brain full suite (post-fix, isolated disposable PostgreSQL 16 + Redis 7, REQUIRE_INTEGRATION=1) -> **1048 passed, 7 skipped**, 0 failed; focused AI -> 25 passed; re-point + lock -> 6 passed; Kraken unit -> 167 passed, 2 skipped; Kraken integration -> 46 passed; `cd aegis-agent && go test ./... && go build ./cmd/aegis-agent` -> all ok; `ruff check` changed Python files -> All checks passed; `cd frontend && npm run build && npm run lint` -> build OK, 0 warnings/errors; Helm 3.16.2 disposable container -> `helm lint charts/aegis` passed, `helm template` with `values-ha.yaml` rendered `/health/ready` and 3 PVC claim mounts with claims set; disposable nginx with `frontend/nginx.conf` on `aegis-w3_default` -> `/kraken` 308, `/kraken/sso` 405 (Kraken POST-only route reached, prefix stripped), `/kraken/` 401 JSON from Kraken; `bash scripts/ws_check.sh p` -> 6 ok; `bash scripts/ws_check.sh d` -> docs-links ok
+commit: `2bd0ca1`, `182a70f`, `a3a8aba`, `ea44dae`, `8414d7a`, `37a1cac`
+evidence: `docs/AI.md`, `docs/PRIVACY.md`, `docs/AGENT_REPOINT.md`, `docs/KUBERNETES_HA.md`, `docs/HA.md`, `docs/ARCHITECTURE.md`, `docs/diagrams/07-ai-chat-context.{drawio,svg,png}`, `docs/diagrams/08-agent-repoint.{drawio,svg,png}`, `docs/AEGISCTL_CLI.md`; no live stack was rebuilt or restarted
+notes: Kraken local SSO fix is implemented and route-tested, but the live w3 containers still run the old images, so the browser bug persists there until `aegis-w3-frontend` and `aegis-w3-brain` are rebuilt/recreated with authorization. Cloud AI was tested with mocks only (partial redaction now stated honestly: hostnames/users/paths/domains are not removed); no real cloud provider call. Re-point was tested with mocks/disposable DB, not on a live multi-host fleet or MDM. K8s: all Brain replicas share one logical PostgreSQL/Redis (no per-pod DB); the shared DB can bottleneck via connections and write load, so PgBouncer/pool budget/read replica/migrations are documented; production multi-replica also needs shared RWX PVCs for PKI/artifacts/dnsmasq (chart now supports `existingClaim`), and the kind failover demo was not run. DB/PgBouncer throughput benchmark was not measured. Soak `aegis-gate` untouched; phase 5 HA/K8s/hard tests remain blocked until `2026-12-28T12:24:34Z` and sufficient RAM. No push/merge/tag.
+
+### [SOC alerts/incidents + rules + replay + live w3] 2026-12-22 audit fixes: done live on w3 (wave gaps and production gates still open)
+date: 2026-12-22
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `aegis-agent/internal/guard/monitor/{monitor.go,monitor_test.go}`, `aegis-brain/app/services/execution_trust.py`, `aegis-brain/app/rules/rule_definitions.py`, `aegis-brain/app/services/telemetry_service.py`, `aegis-brain/app/api/v1/{telemetry.py,incidents.py,rules.py}`, `aegis-brain/.dockerignore`, `frontend/src/components/pages/{AlertsTable.tsx,Incidents.tsx}`, `frontend/src/services/api.ts`, `frontend/e2e/keyboard.spec.ts`, `aegis-brain/tests/{test_execution_trust.py,test_alert_policy.py,test_detection_hardening.py,test_corpus_import.py,integration/test_soc_flow.py}`
+check: `pytest tests/test_execution_trust.py tests/test_alert_policy.py tests/test_detection_rules.py tests/test_sigma_engine.py tests/test_kraken_sigma.py tests/test_rule_catalog.py tests/test_detection_quality.py tests/test_detection_hardening.py tests/test_replay.py tests/test_corpus_import.py tests/test_dataset_splits.py -q` -> 250 passed, 2 skipped (DB-only); integration with disposable PostgreSQL 16 + Redis 7 (`REQUIRE_INTEGRATION=1`) `tests/integration/test_soc_flow.py tests/integration/test_telemetry.py tests/test_detection_quality.py` -> 21 passed; `cd aegis-agent && go test ./...` -> all packages ok; `ruff check` changed Brain files -> All checks passed; `cd frontend && npm run lint && npm run build` -> 0 warnings/errors, build OK; Playwright keyboard fixtures (alerts/incidents) -> 2 passed; live w3 Playwright `pages.spec.ts` "every page renders" -> 1 passed (26 pages), `kraken.spec.ts` -> 1 passed. Rebuild with authorization: rollback tags `aegis-w3-aegis-brain:rollback-20261222-pre-alertfix` and `aegis-w3-aegis-frontend:rollback-20261222-pre-alertfix`; Brain `/health/ready` 200 (`database`, `redis`, `pipeline`, `pki`, `mtls` healthy; `ollama` unhealthy as before); frontend bundle changed; no DB migration added.
+evidence: live w3 API via frontend proxy `http://localhost:13000`: `/rules/static` 22 rules, `/rules/coverage` 18 techniques, `/detections/coverage` `rules_total=53`, `techniques_covered=33`; `/rules/test` benign `powershell.exe -NoProfile -Command Get-Date` on System32 -> `[]` (was S009 due `-nop` substring matching `-NoProfile`); encoded PowerShell -> `AEGIS-S007` HIGH + `AEGIS-S009` MEDIUM/low; mimikatz -> `AEGIS-S001` CRITICAL; `/rules/replay` training (12/12), validation (16/16), regression (7/7) all precision=recall=f1=1.0, fp=0, fn=0; `/rules/replay/import` with only suspicious file -> 200 `source=external-import` (was 500 looking for missing `tests/corpus/malformed.jsonl`); `/telemetry/alerts/83` detail now exposes `rule_id=AEGIS-S009`, `confidence=low`, `mitre_technique_id=T1059`; live UI expanded alert 83 no `[object Object]`, shows `provenance=polling`, `quality=degraded:pid-reuse-unknown+parent-chain-incomplete`, `Network: Not collected for this event`, clean description; incident 73 UI shows source `kraken (deception sensor)`, context/dates/timeline/assignee; `/soc/incidents/assignees` returns only active admin/analyst (`e2e — admin`); PATCH incident 73 `assignee_id=1` -> `e2e`, then `assignee_id=null` -> null (live test restored incident to unassigned; audit log entries created); `flows?hours=24` count 0, `/policy/rules` `[]`, 99 agents all offline, `active_agents=0`.
+commit: `d5411d0`, `f408053`, `ecdbec7`, `0ebbd57`, `353dd90`
+notes: Agent fix filters direct children of the agent process (Windows Authenticode PowerShell helper) and Brain suppresses old helper events for `AEGIS-S009` unless abuse markers are present. Firewall & DNS is in the sidebar under MANAGE (after Rules, before Packet Capture); the screen exists with propose/approve/dry-run/apply/TTL/rollback and flows/DNS table, but w3 has 0 rules and 0 flow records, so it looks empty. W3 is not the formal 7-day soak: formal soak `aegis-gate` is in progress until `2026-12-28T12:24:34Z` (20 simulated agents, 6 core containers, Kraken excluded); w3 has 99 offline `soak-2026-12-19-6h3-*` agents. Wave 7 multi-host Kraken lab remains design-only, Wave 8 full UI/UX rewrite not started, UEBA is diagnostic-only, production signing/MDM tenant/clean-host gates and phase 5 HA/failover/kind remain blocked/open. During the first parallel build the Docker daemon restarted and auto-restarted w3 containers; builds were then completed sequentially and Brain/frontend recreated. No push/merge/tag; soak untouched.
+
+### [WS-N/WS-U/WS-R] Split Firewall/DNS pages, DNS block, endpoint labels, capture upload/download and role matrix: implemented and verified locally (live w3 not rebuilt; SentinelX rules next)
+date: 2026-12-22
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `aegis-brain/app/api/v1/{policy,router,flows}.py`, `aegis-brain/app/services/policy/{constants,providers,validation}.py`, `aegis-brain/tests/test_policy_{api,dnsmasq,providers,validation}.py`, `aegis-agent/internal/{agent/capture.go,agent/capture_upload_test.go,capture/capture.go,capture/capture_test.go,transport/client.go,transport/upload_test.go}`, `frontend/src/{services/api.ts,store/appStore.ts,App.tsx,lib/policy.ts}` (new `lib/policy.ts`), `frontend/src/components/layout/Sidebar.tsx`, `frontend/src/components/pages/{FirewallPolicy.tsx,DnsPolicy.tsx,policyShared.tsx,CaptureSessions.tsx,AgentsList.tsx,UsersPage.tsx}` (new pages/shared; `NetworkPolicy.tsx` deleted), `frontend/e2e/{keyboard,pages}.spec.ts`, `frontend/README.md`, `docs/OPERATIONS.md`, `docs/benchmarks/5.0/network-policy.md`
+check: Brain tests with disposable Postgres 16 + Redis 7 (`REQUIRE_INTEGRATION=1`, `TEST_DATABASE_URL` on disposable port) -> `pytest tests/test_policy_validation.py tests/test_policy_providers.py tests/test_policy_api.py tests/test_policy_dnsmasq.py -q` -> **21 passed, 4 skipped** (real-dnsmasq tests skipped on Windows host; new real-dnsmasq block test added for Linux); real dnsmasq 2.91 in WSL Ubuntu: `dnsmasq --test` block snippet -> rc 0, raw UDP `blocked.test` and `sub.blocked.test` -> rcode 3 (NXDOMAIN), 0 answers, `sink.test` -> rcode 0, 1 answer; `cd aegis-agent && go test ./...` -> all packages ok (new multipart upload/retry/401, endpoint derivation, pending/mark-uploaded tests included); `ruff check` changed Brain files -> All checks passed; `cd frontend && npm run lint && npm run build` -> 0 warnings/errors, build OK (`FirewallPolicy` 14.41 kB, `DnsPolicy` 7.53 kB, `policyShared` 17.79 kB); `npx playwright test --list e2e/keyboard.spec.ts e2e/pages.spec.ts` -> 29 tests listed (new firewall/dns keyboard tests present). Browser E2E was not rerun: live w3 runs the previous image and was not rebuilt without approval.
+evidence: `docs/OPERATIONS.md` §1b (role permission table), §13.2 (canonical split APIs, DNS sinkhole/block, target endpoint, two console pages), §13.5 (capture agent upload, download/audit, UI preselect); `docs/benchmarks/5.0/network-policy.md` §2.9; local test output above
+commit: `b60e30b`, `bb801ce`, `5e49bce`, `4155f91`
+notes: Firewall page (route `firewall`) and DNS page (route `dns`) replace the single policy page; DNS supports action `block` (dnsmasq `local=/domain/` -> NXDOMAIN) in addition to `sinkhole` (0.0.0.0/::). Canonical APIs `/api/v1/firewall/rules*`, `/api/v1/dns/rules*`, `/api/v1/capture/sessions*` keep legacy `/policy/*` aliases; `/flows` returns `agent_hostname`; rule/device targets resolve agent UUIDs to hostnames; `/firewall/targets` feeds endpoint/group pickers. Packet Capture remains a bounded per-session pcap capability requested from the console/fleet/flows, while continuous per-process 5-tuple/DNS metadata comes from the agent's NETWORK_FLOW producer, not from the capture component. Capture agent multipart upload + Brain download (triage, audit `capture.download`) and UI preselect/download are implemented, but live capture on an enrolled Linux agent was not run. Roles matrix is in docs and Users & Roles (audit permission is declared but no route enforces it yet; legacy read-only enforcement is still hardening). No push/merge/tag; soak untouched; live w3 not rebuilt. SentinelX automatic enrichment/rules/block proposal remains the next implementation block.
+
+### [WS-N/WS-DT/WS-U] SentinelX automatic engine and Firewall/DNS detection coverage: done and verified live
+ date: 2026-12-22
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `aegis-brain/app/services/{sentinelx.py,alert_enrichment.py,flow_detections.py,osint_service.py,telemetry_service.py,redis_consumer.py,policy/service.py}`, `aegis-brain/app/api/v1/{sentinelx.py,detections.py,router.py}`, `aegis-brain/app/rules/{mitre.py,sigma/engine.py,sigma/fields.py}`, `aegis-brain/app/rules/sigma/rules/{aegis_flow_dns_abused_tld.yml,aegis_flow_dns_tunnel_label.yml,aegis_flow_nonstandard_c2_port.yml,firewall_denied_c2_ports.yml,zeek_dns_txt_query_tunnel.yml}`, `aegis-brain/app/rules/correlation/{flow_dns_tunnel_burst.yml,flow_port_sweep.yml,firewall_deny_repeated_destination.yml,dns_nxdomain_burst.yml}`, `aegis-brain/tests/{test_sentinelx.py,test_network_coverage.py}`, `frontend/src/{services/api.ts,components/pages/SentinelX.tsx,components/pages/AttackCoverage.tsx,components/pages/FirewallPolicy.tsx,components/pages/DnsPolicy.tsx,components/pages/policyShared.tsx}`, `frontend/e2e/{live-sentinelx.spec.ts,live-network-coverage.spec.ts}`
+check: Brain focused integration with disposable Postgres 16 + Redis 7 (`REQUIRE_INTEGRATION=1`): `pytest tests/test_sentinelx.py -q` -> 7 passed; `pytest tests/test_sentinelx.py tests/test_policy_api.py tests/test_hardening.py -q` -> 46 passed, 1 skipped; `pytest tests/test_network_coverage.py -q` -> 5 passed; `cd frontend && npm run build` -> exit 0. Live w3 rebuilt with rollback tags `aegis-w3-aegis-brain:rollback-20261222-pre-sentinelx` / `-pre-network-coverage` and frontend matching tags; `/health/ready` 200. Live API: network-coverage anonymous 401 / authenticated 200 with 8 firewall rules, 9 DNS rules, 10/10 capabilities available; sentinelx/rules 401 anonymous / 200 authenticated with 4 rules. Live telemetry with enrolled agent `live-sentinelx-agent` (`c91dd947-f221-4a70-a952-17d089e61ace`): real `NETWORK_FLOW` POST -> alerts 97–101 in Postgres with `evidence->>'source'='flow-detection'` (T1571 Non-Standard Port, T1071.004 DNS long label, `corr-flow-port-sweep`, `corr-flow-dns-tunnel-burst` 5 events/60 s); earlier real `PROCESS_CREATED`/`NETWORK_FLOW` -> SentinelX verdicts + 4 draft proposals, none approved/applied. Playwright live (no route mocks): `E2E_LIVE_SENTINELX=1 ... live-sentinelx.spec.ts` -> 2 passed; `E2E_LIVE_NETWORK_COVERAGE=1 ... live-network-coverage.spec.ts` -> 2 passed; `pages.spec.ts` -> 4 passed.
+evidence: `docs/benchmarks/5.0/network-policy.md` §2.10; live Postgres alert rows 97–101; live API/Playwright outputs above
+commit: `82be20d`, `c5fed14`
+notes: SentinelX rules live in `app_settings` (`sentinelx.rules`) with no migration; proposals are draft `proposed` policy rules requiring admin approval, with 900 s cooldown and dedupe. Coverage now spans SIEM firewall/DNS logs and live agent `NETWORK_FLOW` through the same Sigma + correlation engines, with names, capabilities and SentinelX entries exposed in `/detections/network-coverage` and `/detections/coverage`. Live flow probes were metadata events sent with the enrolled agent token (`flow_sensor=live-coverage-probe`); real firewall applies/cloud connectors and production corpus remain open. No push/merge/tag; formal soak untouched.
+
+### [WS-K/WS-U] Wave 7 native multi-host Kraken lab (schema v2, runtime, API, UI): implemented and verified live (W7 v1 slice)
+date: 2026-12-22
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `services/kraken/app/services/{lab_topology.py,lab_runtime.py}`, `services/kraken/app/api/v1/endpoints/lab.py`, `services/kraken/app/api/v1/router.py`, `services/kraken/app/main.py`, `services/kraken/app/templates/dashboard.html`, `services/kraken/app/static/js/lab.js`, `services/kraken/lab_topologies/{enterprise-dmz.yaml,redteam-range.yaml}`, `services/kraken/tests/unit/test_lab_wave7.py`, `services/kraken/scripts/measure_native_lab.py`, `frontend/e2e/live-kraken-lab.spec.ts`, `docs/adr/0001-kraken-lab-backend.md`, `docs/KRAKEN_LAB.md`, `docs/benchmarks/5.0/kraken-lab.md`
+check: `cd services/kraken && ../../.venv315/Scripts/python.exe -m pytest tests/unit/test_lab_wave7.py -q --no-cov` -> **9 passed**; regression `test_profiles_and_scenarios.py test_ops_fleet.py test_pagination.py test_runner_health.py` -> **23 passed**; `ruff check` changed Kraken files -> All checks passed. K0 native spike: `scripts/measure_native_lab.py` on template `enterprise-dmz` (3 hosts, 5 listeners) -> start 2.0 ms, stop 0.8 ms, RSS +139,264 B, bind hosts 127.77.0.1/2/3. Live w3 rebuilt `aegis-kraken:local` with rollback tag `aegis-kraken:rollback-20261222-pre-lab`; container healthy, anonymous lab status 401 via Caddy. Live API+TCP via Brain SSO: start `redteam-range` -> 4 listeners; inside container TCP probes returned SSH banners on 127.77.0.1:2017 (`OpenSSH_for_Windows_8.6`) and 127.77.0.2:2017 (`OpenSSH_8.9p1 Ubuntu-3ubuntu0.10`) and HTTP 200 `Server: Microsoft-IIS/10.0` on 127.77.0.1:8081; events API captured 4 events including `http_request GET / HTTP/1.1 host=target-a`; evidence export 4 listeners/4 events; stop -> completed, assertions passed; native `lab_runs` history rows persisted. Live Playwright `E2E_LIVE_KRAKEN_LAB=1 ... live-kraken-lab.spec.ts` -> **2 passed** (admin starts/stops from Kraken dashboard; loopback warning, both hosts, same port 2017 on 127.77.0.1 and .2, Lab off + no active listeners after stop). UEBA live probe: 51 accepted `PROCESS_CREATED` reports on enrolled agent -> Postgres alerts 102 `ueba_new_process` and 103 `ueba_unusual_login_hour` score 5.67.
+evidence: `docs/benchmarks/5.0/kraken-lab.md`; `docs/adr/0001-kraken-lab-backend.md`; `docs/KRAKEN_LAB.md`; `docs/benchmarks/5.0/ueba.md` live section; live Postgres alerts 102–103
+commit: pending after this block
+notes: Native v1 supports ssh/http/telnet/ftp with custom ports, banners, credentials policy, loopback alias isolation, 4 networks/8 hosts/16 listeners/500 captured events caps, assertions and evidence export; SMB/RDP stay on container sensor profiles. Native runtime events are exported via `/api/v1/lab/evidence` and `lab_runs`, not yet forwarded to Aegis outbox/AttackEvent. W7 remains partial on full protocol fidelity/Docker-network backend; W8 full UI rewrite and W9 packaging/7-day soak remain open/blocked as previously named. No push/merge/tag; soak untouched.
+
+### [WS-U] Wave 8 slice: WCAG token contrast, mobile shell, health state, live demo video and media
+date: 2026-12-22
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `frontend/src/{App.tsx,index.css}`, `frontend/src/components/layout/Sidebar.tsx`, `frontend/src/components/pages/DashboardOverview.tsx`, `frontend/scripts/check-contrast.mjs`, `frontend/scripts/capture-demo-walkthrough.mjs`, `docs/assets/demo/{aegis-5.0-demo.webm,20-light-dashboard.png,20b-light-sentinelx.png,21-mobile-dashboard.png,21b-mobile-nav.png,21c-mobile-sentinelx.png,README.md}`, `docs/benchmarks/5.0/{ui-audit.md,raw/ui-contrast.txt,raw/ui-w8-demo.txt}`
+check: `cd frontend && node scripts/check-contrast.mjs` -> **34/34 pairs PASS** (dark and light; first run exposed dark destructive at 3.45:1, fixed to 5.84:1 by changing `--destructive` to `0 74% 42%`). `npm run lint` -> 0 warnings/0 errors (62 files); `npx tsc -b` -> exit 0; `npm run build` -> exit 0, entry 83.57 kB gzip, largest `DashboardOverview` 114.61 kB gzip, no chunk above 250 kB. Live w3: tagged rollback `aegis-w3-aegis-frontend:rollback-20261222-pre-w8`, rebuilt `aegis-frontend`, recreated only `aegis-w3-frontend`, `/` 200. Live capture `node scripts/capture-demo-walkthrough.mjs` (real login/SSO, no mocks) -> WebM `aegis-5.0-demo.webm` (login -> dashboard -> SentinelX -> ATT&CK Coverage -> Firewall -> DNS -> Kraken -> native lab redteam-range start/stop -> dashboard), light screenshots, mobile 390x844 (`scrollWidth=390`, `innerWidth=390`, drawer closed `sidebarRight=0`, SentinelX heading reached), `page_errors=0`. Live Playwright keyboard `E2E_BASE_URL=http://localhost:13000 E2E_NO_SERVER=1 E2E_IGNORE_HTTPS=1 ... keyboard.spec.ts` -> **26 passed (2.1m)**; `live-kraken-lab.spec.ts` re-run -> **2 passed (5.0s)**.
+evidence: `docs/benchmarks/5.0/ui-audit.md` Wave 8 slice section; `docs/benchmarks/5.0/raw/ui-contrast.txt`; `docs/benchmarks/5.0/raw/ui-w8-demo.txt`; `docs/assets/demo/README.md`; inspected screenshots `20-light-dashboard.png`, `20b-light-sentinelx.png`, `21-mobile-dashboard.png`, `21b-mobile-nav.png`, `21c-mobile-sentinelx.png`; video `docs/assets/demo/aegis-5.0-demo.webm`
+commit: pending after this block
+notes: Mobile shell now uses an off-canvas sidebar below `md` with an accessible top-bar toggle; desktop sidebar behaviour is unchanged. Dashboard health strip distinguishes `checking` (slow `/health/ready`, about 6–7 s on w3 because Brain checks Ollama) from `unreachable` (failed request). Live walkthrough uses real w3 lab data and includes verification alerts/proposals; no synthetic numbers. A short GIF is still missing (no GIF encoder installed); full X0/X1 rewrite and composed-page contrast audit remain partial/open. No push/merge/tag; soak untouched.
+
+### [WS-Q] Full test suite: Brain, Kraken, Go and Playwright live
+date: 2026-12-22
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `frontend/e2e/keyboard.spec.ts`, `docs/benchmarks/5.0/raw/full-suite-{brain,kraken,go,playwright}-2026-12-22.txt`
+check: Brain full suite with disposable PostgreSQL 16 + Redis 7 (`REQUIRE_INTEGRATION=1`, `DATABASE_URL` and `TEST_DATABASE_URL` on the same disposable test DB) -> **1073 passed, 8 skipped** (30 warnings, 111.90 s), exit 0; a first run without `DATABASE_URL` failed 6 DB-backed tests with `ConnectionRefusedError` because the app engine pointed at the default local DB (environment mistake, not a product failure). Kraken in `aegis-kraken:local` -> unit **178 passed**, integration **46 passed** (224 total). Go `cd aegis-agent && go test -count=1 ./...` -> 25 packages ok, exit 0. Playwright full suite (11 specs, live w3 `http://localhost:13000`, `E2E_API_BASE=http://127.0.0.1:18000`, `E2E_KRAKEN=1`, `E2E_LIVE_POLICY=1`, `E2E_LIVE_SENTINELX=1`, `E2E_LIVE_NETWORK_COVERAGE=1`, `E2E_LIVE_KRAKEN_LAB=1`, real login/SSO) -> **46 passed, 2 skipped** (1.7 m), exit 0; skipped are OIDC Keycloak SSO (`E2E_SSO` unset) and live packet capture (`E2E_LIVE_CAPTURE_ENDPOINT` unset). The first Playwright run had one flaky failure in `keyboard.spec.ts` timeline (ArrowDown+Enter arrived before focus/selection settled); the test now waits for viewport focus and `aria-activedescendant=timeline-item-1` before Enter, then the full suite passed. `keyboard.spec.ts` uses mocked API fixtures for deterministic keyboard paths (real auth session); `live-*.spec.ts`, `kraken.spec.ts`, `pages.spec.ts`, `smoke.spec.ts`, `session.spec.ts` and `users.spec.ts` run against the live stack without route mocks.
+evidence: `docs/benchmarks/5.0/raw/full-suite-brain-2026-12-22.txt`, `docs/benchmarks/5.0/raw/full-suite-kraken-2026-12-22.txt`, `docs/benchmarks/5.0/raw/full-suite-go-2026-12-22.txt`, `docs/benchmarks/5.0/raw/full-suite-playwright-2026-12-22.txt`
+commit: pending after this block
+notes: Disposable test containers `aegis-it-pg-1222b` and `aegis-it-redis-1222b` removed after the run; w3 live stack left running; soak `aegis-gate` untouched; no push/merge/tag. Gaps named: live packet capture with an agent upload and Keycloak OIDC SSO were not executed in this pass; Kraken tests use the local test harness (SQLite/FakeRedis in container) as before, and real malware detonation with CAPEv2 was not rerun.
+
+### [WS-K/WS-U/WS-D] Parallel Freebuff guide; Kraken session refresh and brand icons; README alignment
+date: 2026-12-23
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `docs/FREEBUFF_PARALLEL.md` (new), `docs/DOCS_MAP.md`, `docs/PLAN_5.0.md`, `docs/PLAN_5.0/W3-W9-action-plan.md`; `services/kraken/app/api/v1/endpoints/auth.py`, `services/kraken/app/main.py`, `services/kraken/app/static/js/{base,login,dashboard,events,operations,plugins,reports,lab,activation,account}.js`, `services/kraken/app/static/favicon.svg` (new), `services/kraken/app/templates/{base,login,sso}.html`, `services/kraken/tests/integration/{test_auth_flow.py,test_ui_mount.py}`, `services/kraken/README.md`; `frontend/public/favicon.svg`, `frontend/index.html`, `frontend/src/App.tsx`, `frontend/src/components/layout/Sidebar.tsx`, `frontend/src/lib/navigation.ts` (new)
+check: Kraken `tests/unit` in `aegis-kraken:local` -> **178 passed**; Kraken `tests/integration` -> **50 passed** (first run exposed test-fixture cookie persistence; test now clears the client cookie jar before the expired-access case, rerun green); `node --check services/kraken/app/static/js/*.js` -> 0; `cd frontend && npm run lint && npx tsc -b && npm run build` -> lint 0 warnings/0 errors, build exit 0; `bash scripts/ws_check.sh d` -> docs-links ok
+notes: `POST /api/v1/auth/refresh` now accepts the HttpOnly `kraken_refresh` cookie when the JSON body is absent (body path unchanged); HTML routes open their shell with a valid refresh cookie after the 15-minute access token expires; Kraken JS uses `apiFetch`/`refreshSession` to rotate once and retry, and the login page no longer redirects on a stale localStorage token. Aegis and Kraken have new SVG brand icons; Aegis sets the tab title per page (`Kraken · Aegis` on the Kraken screen); Kraken templates include the icon. `services/kraken/README.md` no longer denies the existing xrdp log shipper. Documentation only: advanced profiles scope, no new product-in-product expansion, K8s 3-node requirement after soak, coverage instruction and parallel-session guide recorded in `docs/FREEBUFF_PARALLEL.md` and `docs/PLAN_5.0/W3-W9-action-plan.md` §13. Not verified live: browser session expiry flow, icon rendering and tab titles were not viewed on a rebuilt w3/Kraken stack; `aegis-w3` was not rebuilt and soak `aegis-gate` was untouched. No push/merge/tag.
+
+### [WS-K] Kraken security and realism pass: done (tests + compose config verified; live w3 unchanged)
+date: 2026-12-23
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `services/kraken/docker-compose.yml` (nginx UI/TLS loopback bind via `KRAKEN_UI_PUBLISH_IP`/ports; broker `DOCKER_GID` group, `cap_drop ALL`, `no-new-privileges`, 512m/0.50/200 limits), `services/kraken/.env.example`, `services/kraken/honeypot/sensors/smb_sensor.py` (random 8-byte challenge per instance/raw connection, realistic `FILESERVER01`/`SMB_SERVER_NAME` NTLM target), `services/kraken/app/services/lab_runtime.py` (removed `X-Lab-Host`, realistic default FTP banner `vsFTPd 3.0.5`), `services/kraken/tests/unit/{test_compose_exposure.py,test_smb_rdp_sensors.py,test_lab_wave7.py}`, `services/kraken/README.md`, `docs/KRAKEN_DETONATION.md` (separate KVM host isolation checklist), `docs/SECURITY_REVIEW_KRAKEN_5.0.md` (§5 and §9 delta SK-05..SK-09)
+check: Kraken `tests/unit` in `aegis-kraken:local` -> **183 passed**; Kraken `tests/integration` -> **50 passed**; `docker compose config` with required env -> `host_ip: 127.0.0.1` for nginx 80/443 and all six sensor ports, broker shows cap_drop/group_add/mem_limit/pids_limit/no-new-privileges, exit 0; `bash scripts/ws_check.sh d` -> docs-links ok
+evidence: docs/SECURITY_REVIEW_KRAKEN_5.0.md §9; unit/integration output above; compose config output above
+notes: SK-05 UI/TLS exposure, SK-06 SMB static challenge/fingerprint, SK-07 lab runtime defaults, SK-08 dev broker hardening, SK-09 CAPEv2 host isolation docs fixed. No live w3 container rebuilt or restarted; browser/live port bind not re-checked on w3. Soak `aegis-gate` untouched; no push/merge/tag.
+
+### [WS-K/WS-U] Kraken red-team lab refinement: action checkpoints, assault template, LAB events and Aegis outbox
+date: 2026-12-23
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `services/kraken/app/services/lab_topology.py` (optional assertion `actions` with closed allowlist), `services/kraken/app/services/lab_runtime.py` (per-connection session_id/peer_port, action-filtered assertions), `services/kraken/app/services/lab_bridge.py` (new: persist captured sessions as AttackEvent + outbox `context=lab`), `services/kraken/app/services/attack_service.py` (`threat_tags=lab` for lab context), `services/kraken/app/api/v1/endpoints/lab.py` (stop ingest counters, assertion_actions in limits), `services/kraken/app/schemas/schemas.py` (summary `threat_tags`), `services/kraken/app/static/js/{lab,events}.js` (action labels, LAB badge, ingest message), `services/kraken/lab_topologies/redteam-assault.yaml` (new 4-host/11-listener template), `services/kraken/tests/unit/test_lab_wave7.py` (13 tests), `services/kraken/README.md`, `docs/KRAKEN_LAB.md`, `docs/adr/0001-kraken-lab-backend.md`, `docs/benchmarks/5.0/kraken-lab.md`
+check: Kraken `tests/unit` in `aegis-kraken:local` -> **186 passed**; Kraken `tests/integration` -> **50 passed**; focused `tests/unit/test_lab_wave7.py` -> **13 passed**; `node --check services/kraken/app/static/js/{lab,events}.js` -> exit 0; `bash scripts/ws_check.sh d` -> docs-links ok
+evidence: docs/benchmarks/5.0/kraken-lab.md (Red-team refinement section); API+SQLite test asserts LAB `threat_tags`, `AttackEvent` rows and `Outbox` payload `raw.context=lab`/`run_id`/`scenario_id`; runtime test asserts bare TCP connect does not pass an `http_request` assertion
+notes: No DB migration; no API breaking change. Live w3 not rebuilt/rechecked for lab UI/outbox; no real Aegis delivery from native lab yet (outbox row verified in test only). Abrupt shutdown loses in-memory run evidence and ingest. Soak `aegis-gate` untouched; no push/merge/tag.
+
+### [WS-K/WS-P] Kraken standalone distribution and live package verification
+date: 2026-12-23
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `scripts/build-server-deb.sh` (ship `design-tokens.json` in Kraken package), `scripts/build-server-msi.ps1` (same for Windows Kraken payload), `packaging/server/kraken/docker-compose.yml` (design-tokens mount/env, `SETUP_CONTAINER_NAME`), `packaging/server/kraken/kraken-env.sh` (setup container hint env), `packaging/server/kraken/README.md`, `packaging/server/README.md`, `packaging/windows/server/configure-server.ps1` (Kraken setup hint env), `services/kraken/app/{main.py,core/config.py,templates/login.html}` (deployment-aware first-run hint), `services/kraken/docker-compose.yml`, `docker-compose.yml`, `scripts/tests/test_server_packaging.py` (contract test), `docs/PACKAGING.md`, `docs/benchmarks/5.0/{kraken-package.md,index.md}`, raw `docs/benchmarks/5.0/raw/kraken-package-2026-12-23/`
+check: packaging/join/CAPE pytest -> **20 passed**; Kraken `tests/unit` in `aegis-kraken:local` -> **186 passed**; `scripts/tests/linux_package_lifecycle.sh` in fresh `python:3.11-slim-bookworm` with 4.3.0 old + rebuilt 5.0.0 -> **98 checks, 0 failed**; WSL self-signed rebuild -> 3 debs + `aegis-suite-5.0.0.tar.gz`; Windows `build-server-msi.ps1 -SelfSigned` rebuild -> 3 MSIs; `test_windows_cli.ps1` -> **45 PASS**; `test_windows_msi_admin.ps1` -> **34 PASS**; extracted `kraken_5.0.0_amd64.deb` payload -> compose build exit 0, `create`/`up -d aegis-kraken aegis-kraken-control` exit 0, app/control/db/redis healthy on `127.0.0.1:18011`, sensors/RDP/broker created stopped; `/api/v1/health` 200; `/login` hint `docker exec aegis-kraken ...`; setup token -> `/api/v1/auth/setup` 200 -> first admin; live `redteam-assault` start 11 listeners, 5 real probes, 5/5 action assertions passed, stop `ingested_sessions=5`, 5 lab `AttackEvent` rows (`threat_tags=lab`); activation `off -> lab -> off` with sensors/RDP/broker running/healthy then stopped; disposable containers/volumes/networks removed, w3/soak untouched; `git diff --check` / `bash scripts/ws_check.sh d` pending check
+evidence: `docs/benchmarks/5.0/kraken-package.md`; `docs/benchmarks/5.0/raw/kraken-package-2026-12-23/` (`README.md`, `live-package.txt`, `linux-lifecycle.txt`, `kraken-unit.txt`, `windows-cli-smoke.txt`, `msi-admin-check.txt`); rebuilt SHA-256 values recorded in `kraken-package.md`
+notes: Fixed two clean-install defects in standalone Kraken (missing `design-tokens.json` import-time startup dependency; first-run hint named dev container `kraken_app`). No DB migration or API break. Limits: Linux lifecycle uses stub systemd/docker; live packaged stack ran from extracted payload on Docker Desktop with disposable project/port, not via `systemctl start kraken.service` on a clean Linux VM; Windows MSIs rebuilt and administratively extracted, clean elevated host install/start open; prebuilt OCI images still Wave 9. Docker Compose warns when `aegis_shared` exists from another project but create/up succeeds. Working tree commit pending; no push/merge/tag.
+
+### [WS-Q] WSL two-namespace multi-host failover drill: real PG/Redis switchover and exact network restore
+date: 2026-12-23
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `scripts/tests/wsl_multihost_failover_drill.sh` (new isolated WSL drill wrapper), `scripts/multi_host_failure_drill.sh` (ready check requires JSON `status=ready`), `docs/HA.md`, `docs/PRODUCTION_VALIDATION.md`, `docs/benchmarks/5.0/{wsl-multihost.md,index.md}`, raw `docs/benchmarks/5.0/raw/w3-multihost-2026-12-23/`
+check: WSL Ubuntu two network namespaces (real PG 19 primary/standby, Redis 7 master/replica + 3 Sentinels, 2 native Brain replicas behind VIPs): `bash scripts/tests/wsl_multihost_failover_drill.sh` -> exit 0 (`W3_WSL_MULTIHOST_DRILL_PASS`). Product `scripts/multi_host_failure_drill.sh --yes`: `passed=true`, PG `primary replica` -> `unknown primary`, Redis master `172.28.10.11:6379` -> `172.28.10.12:6379`, both Brain JSON `status=ready`, `aegis_events_lost_total` 0 -> 0, probe loss 0, post-failover writes on both VIPs, script-level RTO 3 s (`failover_start=10:29:11Z` -> `brain_ready_at=10:29:14Z`). Ready-check regression: HTTP 200 `{"status":"not_ready"}` stub rejected with "Brain URLs are not all ready before the drill"; HTTP 200 ready stub passed readiness and reached trigger wait. Restore check all six booleans true (addresses, routes, `/etc` files, `.wslconfig` hash, namespaces removed, temp links removed); no `/tmp` run dirs or temp venv/source copies left; pre-drill host backups matched. `bash -n` both scripts OK; `git diff --check` exit 0; `bash scripts/ws_check.sh d` -> docs-links ok (1 ok, 0 failed, 0 skipped)
+evidence: `docs/benchmarks/5.0/wsl-multihost.md`; `docs/benchmarks/5.0/raw/w3-multihost-2026-12-23/` (`README.md`, `multihost-failover.json`, `drill.out`, `failover-trigger.log`, `readiness-before.txt`, `post-failover.txt`, `topology.txt`, `restore-check.json`, `restore-check.txt`, `host-restore.txt`, Brain/PG/Redis/Sentinel logs)
+notes: Two network namespaces share one WSL2 kernel (Ubuntu, WSL 2.6.3.0, kernel 6.6.87.2-1); this is not an independent physical second host, managed PostgreSQL/Redis, node power failure, network partition test or production TLS/mTLS. No `.wslconfig` change was needed; exact restore verified by snapshot/hash comparison. P6 managed-service/independent-host input remains open. Soak `aegis-gate` and live w3 untouched; no push/merge/tag. Working tree commit pending.
+
+### [Wave 4] Per-stack consumption breakdown: Aegis-only, Kraken-only and pair closed
+date: 2026-12-23
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `docs/benchmarks/5.0/consumption.md`, `docs/benchmarks/5.0/index.md`, raw `docs/benchmarks/5.0/raw/w4-per-stack-2026-12-23.txt`
+check: derived per-stack sums from the committed same-run 60 s cgroup + `docker stats` pair (`raw/w5-efficiency-before.txt`, `raw/w5-efficiency-after.txt`): Aegis-only 6 containers **366.93 -> 201.41 MiB (-45.1%)**, CPU **1.985 -> 1.119% one-core (-43.6%)**; Kraken-only off 4 containers **169.66 -> 172.17 MiB (+1.5%, sample variation)**, CPU **1.640 -> 1.563% one-core (-4.7%)**; pair 10 containers **536.59 -> 373.58 MiB (-30.4%)**, CPU **3.624 -> 2.682% one-core (-26.0%)**. Current Kraken-only off vs pre-W4 sample 317.66 MiB = -45.8% memory. `PYTHONUTF8=1 .venv315/Scripts/python.exe scripts/check_compose_limits.py` -> PASS; `git diff --check` exit 0; `bash scripts/ws_check.sh d` -> docs-links ok (1 ok, 0 failed, 0 skipped)
+evidence: `docs/benchmarks/5.0/consumption.md` (2026-12-23 section), `docs/benchmarks/5.0/raw/w4-per-stack-2026-12-23.txt`
+notes: Per-stack subsets of the same-run pair, not isolated-stack reruns; both stacks were running together. Aegis-only and pair remain below <=800 MB / <=3% one-core; Kraken was already tuned in the earlier W4 limit closure. No new code/tuning was required in this pass. Battery drain remains open and is outside this closure scope. Soak `aegis-gate` and live w3 untouched; no push/merge/tag. Working tree commit pending.
+
+### [Profiles] Time Machine replay and time-scoped AI context: done locally
+date: 2026-12-23
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: commit `599a778` — `aegis-brain/app/services/{time_machine.py,ai_context.py,timeline.py}`, `app/api/v1/{time_machine.py,ai.py,router.py}`, backend tests (`test_time_machine.py`, `test_timeline.py`, `test_ai_context.py`, `integration/test_ai_context.py`), frontend `TimeMachine.tsx`, `AIChat.tsx`, `store/appStore.ts`, `lib/navigation.ts`, `App.tsx`, `services/api.ts`, `e2e/{time-machine.spec.ts,pages.spec.ts}`; this block adds `docs/benchmarks/5.0/{advanced-profiles.md,index.md}`, `docs/OPERATIONS.md`, `docs/DOCS_MAP.md`, raw `docs/benchmarks/5.0/raw/advanced-profiles-2026-12-23/`
+check: focused backend pytest with disposable PostgreSQL+Redis (`TEST_DATABASE_URL=postgresql+asyncpg://postgres:testpass@127.0.0.1:35432/aegis_test`, `REDIS_URL=redis://127.0.0.1:36379/0`) -> **19 passed**; ruff changed files -> pass; frontend `npm run lint` -> 0 warnings/errors; `npm run build` -> pass; live `GET /api/v1/time-machine?minutes=1440&limit=5` on w3 -> HTTP 200, totals alerts=21, incidents=1, telemetry=353, flows=721, total=1096; live Playwright `npx playwright test e2e/time-machine.spec.ts e2e/pages.spec.ts` against `https://aegis.local:18443` -> **5 passed**; `bash scripts/ws_check.sh d` -> docs-links ok (1 ok, 0 failed, 0 skipped)
+evidence: `docs/benchmarks/5.0/advanced-profiles.md` §1; raw `docs/benchmarks/5.0/raw/advanced-profiles-2026-12-23/time-machine-w3.png`
+notes: Replay is read-only closed window `[at-minutes, at]`; current columns (`is_resolved`, `status`) are labelled current values, not a historical snapshot. AI context accepts `context_at`/`context_minutes` (1..1440) and is audited. No DB migration. Limits: lab host, not a production-scale or external-LLM answer check. Soak `aegis-gate` and live w3 untouched; no push/merge/tag.
+
+### [Profiles] Air-gapped Compose bundle and tactical store-and-forward drill: done locally
+date: 2026-12-23
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `deploy/airgap/offline-images.sh` (new; save/verify/load with `.sha256` + `.images.txt`, core services default, `--with-kraken` includes `aegis-kraken-sensors`), `docs/AIRGAPPED_TACTICAL.md` (new), `docs/benchmarks/5.0/advanced-profiles.md`, `docs/PACKAGING.md`, `docs/OPERATIONS.md` §14, raw `docs/benchmarks/5.0/raw/advanced-profiles-2026-12-23/{README.md,airgap.txt,tactical.txt,aegis-airgap-images.tar.gz.sha256,aegis-airgap-images.tar.gz.images.txt,airgap-time-machine.png}`
+check: `bash -n deploy/airgap/offline-images.sh` -> exit 0; `offline-images.sh save` -> 4 images, archive 393,230,022 bytes gzipped, sha256 `047576285e826b126638007ed2d94e15833ea0bab5d1d8a61122c6049c6ac03d`; `verify` -> exit 0; tampered copy -> rejected (SHA-256 mismatch); aliases removed then `load` -> 4 declared references verified; `docker compose -p airgap-drill ... up -d --no-build --pull never` on `Internal=true` network -> 4 containers up, brain/postgres/redis healthy; brain egress test -> `Network is unreachable` (1.1.1.1:443), DNS/HTTP blocked (example.com); local-only gateway UI -> frontend 200, `/health/ready` 200; Playwright login + Time Machine -> host `127.0.0.1:28080` only, failed=[]; tactical static Linux/amd64 agent (12,951,889 B, sha256 `eba3247e9fd02dc3d6802dbd047533b9948fc6bc1353be62f81ca510ce7fb5c7`) enrolled `tactical-edge-01`; Brain stopped 11:02:27Z..11:02:41Z -> telemetry_count 59 both samples, agent running, spool_bytes=4411; Brain restarted healthy -> telemetry_count=79, spool_bytes=0, replayed_samples_timestamped_inside_outage=7; `bash scripts/ws_check.sh d` -> docs-links ok (1 ok, 0 failed, 0 skipped)
+evidence: `docs/AIRGAPPED_TACTICAL.md`; `docs/benchmarks/5.0/advanced-profiles.md` §3; raw `docs/benchmarks/5.0/raw/advanced-profiles-2026-12-23/` (`airgap.txt`, `tactical.txt`, archive `.sha256`/`.images.txt`, screenshots)
+notes: Lab Windows/Docker Desktop, not physical disconnected field hardware. Air-gap archive used 4-image subset (Brain/frontend aliases + PG16/Redis7); helper default covers caddy/dnsmasq when sealing root Compose. Server packages still do not embed prebuilt OCI images. Tactical drill restarted Brain (agent stayed alive); spool file stayed 4,411 B after first failed flush, additional samples were buffered in memory and delivered on reconnect; agent crash/restart while disconnected and spool cap were not tested. Soak `aegis-gate` and live w3 untouched; no push/merge/tag.
+
+### [Profiles] Scale/HA evidence consolidation: done locally (K8s 3-node still blocked)
+date: 2026-12-23
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `docs/benchmarks/5.0/advanced-profiles.md` (§2), `docs/benchmarks/5.0/index.md`, this block
+check: consolidated references only, no rerun: `docs/benchmarks/5.0/scale-100x5000.md` formal 60-minute 100×5000 gate PASS (4,914.5 ev/s, 98.29%, p95 342 ms, 0 errors/lost, raw `raw/scale-100x5000-2026-12-20/`); `docs/benchmarks/5.0/wsl-multihost.md` two-namespace WSL drill PASS (PG/Redis Sentinel failover, both Brains ready, lost 0 -> 0, RTO 3 s script-level, restore all true, raw `raw/w3-multihost-2026-12-23/`); `bash scripts/ws_check.sh d` -> docs-links ok (1 ok, 0 failed, 0 skipped)
+evidence: `docs/benchmarks/5.0/advanced-profiles.md` §2; `docs/benchmarks/5.0/scale-100x5000.md`; `docs/benchmarks/5.0/wsl-multihost.md`
+notes: 60-minute gate is single QEMU/KVM VM inside WSL2 with local containers; WSL failover is two network namespaces on one WSL2 kernel, not independent physical hosts, managed PG/Redis, power loss or network partition. K8s 3-node/failover test remains blocked until the formal seven-day soak ends `2026-12-28T12:24:34Z` and sufficient RAM is available. No push/merge/tag.
+
+### [Wave 8] Console UI refresh: dark-first design system v2 on all pages
+date: 2026-12-23
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `frontend/src/index.css`, `frontend/src/lib/design-tokens.json`, `frontend/src/lib/theme.ts` (new), `frontend/src/components/layout/Sidebar.tsx`, `frontend/src/components/layout/Topbar.tsx` (new), `frontend/src/components/layout/CommandPalette.tsx` (new), `frontend/src/{App,main}.tsx`, `frontend/src/lib/navigation.ts`, `frontend/src/components/pages/*.tsx` (LoginModal + DashboardOverview refresh, semantic `text-foreground` replacement across pages), `frontend/vite.config.ts`, `services/kraken/app/main.py`, `services/kraken/tests/unit/test_design_tokens.py`
+check: `cd frontend && npm run lint && npm run build` -> exit 0 (0 warnings, 0 errors; Vite built 2615 modules, 0 errors); `aegis-kraken:local` container: `python -m pytest -o addopts="" -p no:cacheprovider tests/unit/test_design_tokens.py -q` -> 5 passed; Playwright against isolated `aegis-ui` stack (fresh current Brain rebuilt from working tree) via Vite dev proxy: `npx playwright test e2e/pages.spec.ts e2e/smoke.spec.ts` -> 10 passed (20.6 s); `npx playwright test e2e/keyboard.spec.ts` -> 26 passed (55.6 s); screenshot review dark/light/settings/command palette/mobile -> mobile horizontal overflow 0 px, one `SYSTEM` heading, 28 nav items; `bash scripts/ws_check.sh d` -> docs-links ok
+evidence: `frontend/src/index.css`; `frontend/src/lib/design-tokens.json`; `services/kraken/tests/unit/test_design_tokens.py`; temporary Playwright logs/screenshots reviewed from the isolated run (not committed)
+notes: Existing selectors/testids preserved (`#nav-*`, login testids, `Sign In`, `Logout`, page headings). Kraken accepts token schema versions 1 and 2. Vite dev proxy now forwards `/health` and keeps the browser Host header so local CSRF origin checks pass; production Caddy path unchanged. Mobile/light screenshots were reviewed visually. K8s 3-node remains blocked until `2026-12-28T12:24:34Z`. Soak `aegis-gate` and live w3 untouched; no push/merge/tag.
+
+### [Packaging] Server offline OCI variants (Linux deb, Windows MSI) and free production-signing path
+date: 2026-12-23
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `deploy/airgap/offline-images.sh`, `scripts/build-server-deb.sh`, `scripts/build-server-msi.ps1`, `packaging/server/offline-runtime.sh` (new), `packaging/server/aegis/{server-up.sh (new),build-server.sh,aegis.service}`, `packaging/server/kraken/{build-kraken.sh,kraken-up.sh,docker-compose.yml}`, `packaging/server/monitoring/monitoring-up.sh`, `packaging/windows/server/aegisctl.ps1`, `docker-compose.yml`, `scripts/tests/test_server_packaging.py`, `.github/workflows/packaging.yml`, `packaging/server/README.md`, `packaging/server/{aegis,kraken,aegis-suite}/README.md`, `docs/{PACKAGING,AIRGAPPED_TACTICAL,AEGISCTL_CLI,RELEASE_SIGNING}.md`
+check: `python3 -m pytest scripts/tests/test_server_packaging.py -q` -> 16 passed; Linux CLI: container `python:3.12-slim` with `/run/systemd/system` stub, `sh scripts/tests/aegisctl_smoke.sh` -> `aegisctl smoke PASS`; Windows CLI: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/tests/test_windows_cli.ps1` -> `windows cli smoke PASS`; Linux offline build in container with `dpkg-dev` + `gnupg` and fixture archive -> exit 0: standard `aegis`, `kraken`, `aegis-suite` debs + bundle and offline `aegis-offline`, `kraken-offline`, `aegis-suite-offline` debs + `aegis-suite-5.0.0-offline.tar.gz`; verified control `Package`/`Provides`/`Conflicts`/`Replaces`, suite offline `Depends`, embedded `/opt/aegis/{server,kraken}/offline/images.tar.gz{,.sha256,.images.txt}`, runtime helpers, standard payload without archive, offline bundle `install.sh`/offline debs/`AIRGAPPED_TACTICAL.md`, GPG `.asc` + SHA-256 for all 6 debs and bundle; runtime helper test -> first load runs `docker load -i` and manifest inspect, digest marker prevents reload, tampered archive/missing manifest/missing image fail closed without marker; Windows offline MSI built with WiX `.tmp/wix5/wix.exe`: `aegis-suite-5.0.0-offline-x64.msi` 1.4 MB self-signed, administrative extraction verified `offline\images.tar.gz*`, docs, `aegisctl` hooks and `signing.json` `offline=true`; `bash -n`, PowerShell parse, YAML parse, `git diff --check` and `bash scripts/ws_check.sh d` exit 0
+evidence: `docs/PACKAGING.md`; `docs/AIRGAPPED_TACTICAL.md`; `docs/AEGISCTL_CLI.md`; `docs/RELEASE_SIGNING.md`; `scripts/tests/test_server_packaging.py`; temporary fixture build artifacts/logs in `.tmp` (reviewed, not committed)
+notes: CLI parity confirmed on Linux and Windows (same `aegisctl` commands; Linux ships `/usr/local/bin/aegisctl`, Windows ships `aegisctl.cmd`/`.ps1`). Free production-trusted signing: Linux uses free GPG + existing cosign keyless; Windows publicly trusted Authenticode needs SignPath Foundation approval (external application/identity verification, not automatable in repo) or a paid certificate — self-signed pilot remains the local default. Offline builds verified with a small fixture archive, not a real multi-GB OCI archive, and not installed on a clean physical host; offline MSI was built only for suite. No API/DB changes; K8s 3-node remains blocked until `2026-12-28T12:24:34Z`. Soak `aegis-gate` and live w3 untouched; no push/merge/tag.
+
+### [Packaging] Production-signed server debs wired into the release pipeline
+date: 2026-12-23
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: `.github/workflows/packaging.yml` (new `production_linux_server` job; `release_assets` downloads only production MSIs/debs, checks every `.deb` sidecar is `production`, attaches `aegis-release-signing-key.asc`), `scripts/build-server-deb.sh` (exports `aegis-release-signing-key.asc` in `SIGNING_MODE=production`), `scripts/tests/test_server_packaging.py` (new workflow contract test), `docs/RELEASE_SIGNING.md`, `docs/PACKAGING.md`, `docs/RELEASE_CHECKLIST_5.0.md`, `docs/FIRMA_GRATIS.txt`
+check: `.venv315/Scripts/python.exe -m pytest scripts/tests/test_server_packaging.py scripts/tests/test_release_signing.py scripts/tests/test_verify_release_signatures.py -q` -> **28 passed**; YAML parse -> 18 jobs, `production_linux_server` present; `bash -n scripts/build-server-deb.sh` -> exit 0; production build in fresh `debian:bookworm-slim` with a temporary production GPG key -> exit 0: `aegis`, `kraken`, `aegis-suite` `.deb` signed `mode=production`, `gpg --verify` OK, SHA-256 sidecars OK, `aegis-release-signing-key.asc` exported, suite bundle OK; `bash scripts/ws_check.sh d` -> docs-links ok; `git diff --check` exit 0; live `aegis-w3` frontend (`index-DBDvam0G.js`) and Kraken rebuilt from current tree: frontend 200, Aegis login 200, Kraken login 200, `/api/v1/health` 200, Brain ready 200, frontend/Kraken/control healthy
+evidence: workflow diff; `scripts/build-server-deb.sh`; `docs/RELEASE_SIGNING.md`; `docs/PACKAGING.md`; temporary build log/artifacts in `.tmp` (reviewed, removed)
+notes: Production tag `release_assets` no longer downloads `aegis-server-packages` (self-signed pilot) or pilot server MSIs; it fails closed if any `.deb` sidecar is not `production` and attaches the production public key. Operator GPG key/cert remains external. Offline variants still have no tag release job (operator build with real OCI archive). Local `aegis-w3` updated from current tree for visual testing; only a local test admin row was added to the local w3 database (no schema/API change, credentials not stored in the repo); rollback image tags kept; soak `aegis-gate` untouched; no push/merge/tag.
+
+
+### [UI] Graphite & ice console, Kraken file analysis and live w3 rollout
+date: 2026-12-23
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: commits `4c1ae3c` (`feat(analysis): add selectable Kraken and Aegis scan engines`: Brain service auth for `/api/v1/total`, Kraken `aegis_scan.py`, `file_analysis.py`, `ops.py`, `config.py`, engine tests, compose/env examples), `e8ccb09` (`feat(ui): rebuild the Aegis console around five areas`: v3 Graphite & ice tokens and CSS, Dashboard/Triage/Investigate/Fleet & policies/System shell, ContextBar, configurable shortcuts, in-place Settings workspace, Dashboard overview, Aegis Total page removed), `016351d` (`feat(kraken): redesign the console and add file analysis`: v3 token bridge, new console CSS/templates/JS, `/analysis` page and engine selection), `7be3bfe` (`docs(ui): document the five-area console and Kraken file analysis`), `6afe261` (`fix(ui): keep fleet quick search and tidy topbar`), `ce6f801` (`fix(kraken): hide desktop menu and improve offline charts`); this block updates `docs/PLAN_5.0/STATUS.md`
+check: Kraken Docker pytest `tests/integration/test_ui_mount.py tests/unit/test_analysis_engines.py tests/unit/test_design_tokens.py` -> **18 passed**; Jinja parse all templates -> ok; `node --check` on Kraken JS (final `dashboard.js`) -> ok; Brain `tests/test_total_service_auth.py` -> **3 passed**; frontend `npm run build` -> pass, `npm run lint` -> 0 errors (5 warnings in existing `SettingsPage.tsx` effects/import); live w3 Playwright `pages.spec.ts`, `time-machine.spec.ts`, `kraken.spec.ts` -> **6 passed**; `keyboard.spec.ts` full run -> 29 passed, 1 failed (`fleet: / search` stolen by global `/` shortcut), fixed in `6afe261`, focused rerun `keyboard.spec.ts -g "fleet: / search"` -> **2 passed** (setup + test). Live UI verification on w3: 5 sidebar areas; Aegis Total absent; Settings section switch scrollTop `0 -> 0` with rail+panel side by side and AI provider select loaded; 35 shortcut rows; Kraken fixed browser title `Kraken` on dashboard/events/analysis/operations/plugins/reports/account; desktop Kraken menu hidden; offline map empty state visible; engine capabilities Kraken static `available required`, Aegis deep static `available optional`, detonation disabled with reason (CAPEv2 not configured on w3); real 80 B benign txt smoke via Kraken UI with engines `kraken,aegis` -> job `completed`, verdict `clean`, score `0/100`, provenance `static+aegis-static`, report showed Indicators of compromise, Kraken static completed, Aegis deep static completed (YARA/disasm/parsers) and Candidate Sigma rule; delete verified in UI (`Sample deleted (verified)`). Visual review of dark/light screenshots at 1440x900: Aegis dashboard/settings/shortcuts and Kraken dashboard/events/analysis/report. w3 rollout: `.tmp/compose.w3-live.yml` regenerated and `config -q` OK; rollback tags `aegis-w3-aegis-brain:rollback-20261223-pre-ui`, `aegis-w3-aegis-frontend:rollback-20261223-pre-ui`, `aegis-kraken:rollback-20261223-pre-ui`; only `aegis-brain`, `aegis-frontend`, `aegis-kraken` recreated with `--no-deps --no-build`; live frontend serves `assets/index-Dr5ZqLD9.js` + `assets/index-C_089v73.css`; Brain `/health/ready` 200 (database/redis/pipeline/pki/mtls healthy, ollama unhealthy as before), Kraken healthy, `AEGIS_TOTAL_URL` configured; no new DB migration/API change. `git diff --check` exit 0
+evidence: commits `4c1ae3c`, `e8ccb09`, `016351d`, `7be3bfe`, `6afe261`, `ce6f801`; `README.md`, `frontend/README.md`, `docs/ARCHITECTURE.md`, `docs/KRAKEN_DETONATION.md`; temporary Playwright logs/screenshots in `.tmp/ui-shots` reviewed (not committed)
+notes: Kraken dynamic engine is unavailable on w3 because CAPEv2/CAPE_URL is not configured; no real sandbox detonation was run and no malware sample was executed. Aegis deep static smoke used a benign temporary text file; local w3 Kraken DB keeps deleted job audit rows with `Sample deleted (verified)` and the sample blob was removed. Root stack on `localhost:3000` / Caddy 80-443 still serves older images and was not part of this approved w3 rollout. Full keyboard suite was not rerun after the focused `/` fix. Soak `aegis-gate` untouched; no push/merge/tag.
+
+
+### [Profiles/UI] Naming cleanup in history and final UI verification closure
+date: 2026-12-23
+branch: 5.0/integration-w3-w4
+pr: pending operator review
+changed: local unpushed history rewritten to remove external product/company names from commit messages, document paths and document contents (origin history untouched; backup bundle removed): `docs/benchmarks/5.0/advanced-profiles.md` (renamed from the previous evidence file), `docs/benchmarks/5.0/raw/advanced-profiles-2026-12-23/` (renamed raw folder), links/headings in `docs/AIRGAPPED_TACTICAL.md`, `docs/OPERATIONS.md`, `docs/DOCS_MAP.md`, `docs/PLAN_5.0/STATUS.md`, `docs/PLAN_5.0/W3-W9-action-plan.md`, `docs/benchmarks/5.0/index.md`; rewritten commits `599a778` (`feat(timemachine): add time machine replay and time-scoped AI context`) and `5d55664` (`feat(deploy): add offline image helper and close profile evidence`); mobile fixes `326ab17` (`fix(ui): contain settings layout on narrow screens`) and `4439ca5` (`fix(kraken): keep map overlay below the mobile sidebar`); this block updates `docs/PLAN_5.0/STATUS.md`
+check: history audit (`git log --all --format` for subjects/bodies) and `git grep` on tracked text files -> 0 external product/company name matches; tracked paths -> 0 matches; local ignored operator guide cleaned; Docker rollback tags retagged `aegis-w3-aegis-brain:rollback-20261223-pre-profiles` and `aegis-w3-aegis-frontend:rollback-20261223-pre-profiles`; live w3 Brain ready 200, frontend 200, Kraken healthy 200, assets `assets/index-DAaGg9Hw.js` + `assets/index-BiV4kbSm.css`; live Playwright `keyboard.spec.ts pages.spec.ts time-machine.spec.ts kraken.spec.ts` -> **30 passed** (58.3s); Kraken Docker pytest analysis engines + CAPE client/detonation tests + design tokens + UI mount -> **22 passed**; mobile 390x844 check on live w3 -> no horizontal overflow (Aegis dashboard/settings, Kraken dashboard/analysis), Aegis drawer box `x≈-0.9..240`, Kraken drawer box `x≈-0.8..216`, shortcut settings panel right edge `374 <= 391`, body overflow `0`, shortcut row max right `341.6`, screenshots reviewed; local w3 Kraken smoke job audit rows removed (remaining 0); root stack `aegis-brain` and `aegis-frontend` rebuilt/recreated with rollback tags `aegis-aegis-brain:rollback-20261223-pre-ui` and `aegis-aegis-frontend:rollback-20261223-pre-ui`; root Brain ready 200, frontend 200, Caddy HTTPS 200, root Playwright login/dashboard shows 5 areas and no Aegis Total; `bash scripts/ws_check.sh d` -> docs-links ok; `git diff --check` exit 0
+evidence: commits `599a778`, `5d55664`, `342c5c3`, `326ab17`, `4439ca5`; `docs/benchmarks/5.0/advanced-profiles.md`; temporary mobile/root screenshots in `.tmp/ui-shots-mobile` and `.tmp/ui-shots-root` (not committed)
+notes: external CAPEv2 appliance is not present on the lab host; the dynamic path is covered by API-client and engine unit tests with a local stub server, not a real sandbox run. K8s 3-node remains blocked until the seven-day soak ends `2026-12-28T12:24:34Z`. Local ignored private logs and chat archives were not modified. Soak `aegis-gate` untouched; no push/merge/tag.

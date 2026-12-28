@@ -1,0 +1,216 @@
+"""UEBA baseline engine tests: cold start, timezone, malformed, Redis reset, bound."""
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from app.services.ueba import (
+    UEBAEngine, derive_login_session, median, robust_score,
+)
+
+
+
+class FakeRedis:
+    """Minimal async Redis surface used by the engine."""
+
+    def __init__(self):
+        self.data = {}
+        self.ttl = {}
+        self.hashes = {}
+        self.lists = {}
+        self.sets = {}
+
+    async def set(self, key, value, nx=False, ex=None):
+        if nx and key in self.data:
+            return False
+        self.data[key] = value
+        if ex:
+            self.ttl[key] = ex
+        return True
+
+    async def incr(self, key):
+        self.data[key] = int(self.data.get(key, 0)) + 1
+        return self.data[key]
+
+    async def sismember(self, key, member):
+        return member in self.sets.get(key, set())
+
+    async def sadd(self, key, member):
+        self.sets.setdefault(key, set()).add(member)
+
+    async def scard(self, key):
+        return len(self.sets.get(key, set()))
+
+    async def hgetall(self, key):
+        return dict(self.hashes.get(key, {}))
+
+    async def hget(self, key, field):
+        return self.hashes.get(key, {}).get(field)
+
+    async def hset(self, key, mapping=None):
+        self.hashes.setdefault(key, {}).update(mapping or {})
+
+    async def hincrby(self, key, field, amount=1):
+        h = self.hashes.setdefault(key, {})
+        h[field] = int(h.get(field, 0)) + amount
+        return h[field]
+
+    async def lpush(self, key, value):
+        self.lists.setdefault(key, []).insert(0, value)
+
+    async def ltrim(self, key, start, end):
+        self.lists[key] = self.lists.get(key, [])[start:end + 1]
+
+    async def lrange(self, key, start, end):
+        values = self.lists.get(key, [])
+        return list(reversed(values)) if start == 0 and end == -1 else values[start:end + 1]
+
+    async def expire(self, key, seconds):
+        self.ttl[key] = seconds
+
+
+def _proc(ts, host="pc-01", user="alice", session="s1", process="powershell.exe", eid=None):
+    return SimpleNamespace(
+        timestamp=ts, event_type="PROCESS_CREATED", hostname=host, agent_id="a1",
+        user=user, session_id=session, process_name=process, event_id=eid,
+    )
+
+
+def _flow(ts, host="pc-01", dst="1.1.1.1", dns=None, proto=None):
+    return SimpleNamespace(
+        timestamp=ts, event_type="NETWORK_FLOW", hostname=host, agent_id="a1",
+        dst_ip=dst, dns_qname=dns, flow_proto=proto, event_id=None,
+    )
+
+
+def test_robust_statistics_median_and_mad():
+    assert median([1, 3, 5]) == 3
+    assert median([1, 3, 5, 7]) == 4
+    score, med, mad = robust_score(12, [1, 2, 3, 4, 5])
+    assert med == 3 and mad == 1
+    assert score > 5
+    assert robust_score(5, [5, 5, 5])[0] == 0
+    assert robust_score(9, [5, 5, 5])[0] == 10
+
+
+def test_login_session_quality_and_missing_fields():
+    ok = derive_login_session(_proc(datetime.now(timezone.utc)))
+    assert ok["quality"] == "ok" and ok["session_id"] == "s1"
+    degraded = derive_login_session(_proc(datetime.now(timezone.utc), user="", session=""))
+    assert degraded["quality"] == "degraded" and degraded["user"] is None
+
+
+async def test_cold_start_does_not_alert_new_process():
+    engine = UEBAEngine(client=FakeRedis(), cold_start_events=5, cooldown_s=60)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    alerts = []
+    for i in range(4):
+        alerts += await engine.analyze_event(_proc(base + timedelta(seconds=i), process="cmd.exe"))
+    # fifth host event is still inside cold start -> learned, not alerted
+    alerts += await engine.analyze_event(_proc(base + timedelta(seconds=5), process="evil.exe"))
+    assert alerts == []
+    # after cold start, a never-seen process alerts
+    later = await engine.analyze_event(_proc(base + timedelta(seconds=6), process="evil2.exe"))
+    assert len(later) == 1 and later[0]["kind"] == "new_process"
+
+
+async def test_new_process_alerts_after_cold_start_and_cooldown_bounds_volume():
+    engine = UEBAEngine(client=FakeRedis(), cold_start_events=2, cooldown_s=60)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    for i in range(3):
+        await engine.analyze_event(_proc(base + timedelta(seconds=i), process="cmd.exe"))
+    first = await engine.analyze_event(_proc(base + timedelta(seconds=4), process="evil.exe"))
+    assert len(first) == 1 and first[0]["kind"] == "new_process"
+    assert first[0]["severity"] == "MEDIUM"
+    second = await engine.analyze_event(_proc(base + timedelta(seconds=5), process="evil2.exe"))
+    third = await engine.analyze_event(_proc(base + timedelta(seconds=6), process="evil3.exe"))
+    # cooldown is per host: a burst of new processes produces one alert
+    assert second == [] and third == []
+
+
+async def test_login_histogram_uses_utc_and_needs_min_samples():
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=3, cold_start_events=999, cooldown_s=60)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    for i in range(3):
+        await engine.analyze_event(_proc(base + timedelta(minutes=i), user="bob"))
+    # 03:00 UTC (05:00 in a +02 timezone) is a new hour for bob -> alert
+    shifted = datetime(2026, 12, 19, 5, 0, tzinfo=timezone(timedelta(hours=2)))
+    alerts = await engine.analyze_event(_proc(shifted, user="bob"))
+    assert len(alerts) == 1 and alerts[0]["kind"] == "unusual_login_hour"
+    assert alerts[0]["observed"]["hour_utc"] == 3
+    assert alerts[0]["baseline"]["samples"] == 3
+
+
+async def test_auth_logon_uses_login_hour_without_new_process():
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=2, cold_start_events=0, cooldown_s=60)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    for i in range(2):
+        await engine.analyze_event(SimpleNamespace(
+            timestamp=base + timedelta(minutes=i), event_type="AUTH_LOGON",
+            hostname="pc-01", user="bob", session_id="s1", process_name=None,
+            event_id=f"a{i}",
+        ))
+    alerts = await engine.analyze_event(SimpleNamespace(
+        timestamp=base.replace(hour=3), event_type="AUTH_LOGON",
+        hostname="pc-02", user="bob", session_id="s2", process_name=None,
+        event_id="a3",
+    ))
+    assert len(alerts) == 1
+    assert alerts[0]["kind"] == "unusual_login_hour"
+    assert alerts[0]["baseline"]["samples"] == 2
+
+
+async def test_redis_restart_resets_to_cold_start():
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=2, cold_start_events=1, cooldown_s=60)
+    for i in range(2):
+        await engine.analyze_event(_proc(base + timedelta(minutes=i), process="cmd.exe"))
+    assert await engine.analyze_event(_proc(base + timedelta(minutes=3), process="x.exe"))
+    # simulated Redis restart: empty client means cold start again, no alert
+    engine2 = UEBAEngine(client=FakeRedis(), min_samples=2, cold_start_events=10)
+    assert await engine2.analyze_event(_proc(base + timedelta(minutes=4), process="y.exe")) == []
+
+
+async def test_dns_and_tcp_rate_baseline_and_cooldown():
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=3, threshold=3.5, cooldown_s=600)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    # three slow minutes: 1 event each
+    for m in range(3):
+        await engine.analyze_event(_flow(base + timedelta(minutes=m), dns="example.com"))
+    # burst in minute 3: first two events no alert, high rate alerts once
+    alerts = []
+    for s in range(8):
+        alerts += await engine.analyze_event(_flow(base + timedelta(minutes=3, seconds=s), dns="example.com"))
+    kinds = [a["kind"] for a in alerts]
+    assert kinds.count("dns_rate") == 1
+    assert alerts[0]["observed"] == 2
+    # another burst in the same cooldown does not create another alert
+    more = []
+    for s in range(8):
+        more += await engine.analyze_event(_flow(base + timedelta(minutes=3, seconds=30 + s), dns="example.com"))
+    assert [a for a in more if a["kind"] == "dns_rate"] == []
+
+
+async def test_dns_flow_proto_without_qname_uses_dns_rate_bucket():
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=3, threshold=3.5, cooldown_s=600)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    for m in range(3):
+        await engine.analyze_event(_flow(base + timedelta(minutes=m), proto="dns"))
+    alerts = []
+    for s in range(8):
+        alerts += await engine.analyze_event(
+            _flow(base + timedelta(minutes=3, seconds=s), proto="dns")
+        )
+    assert [a["kind"] for a in alerts] == ["dns_rate"]
+
+
+async def test_malformed_event_does_not_raise():
+    engine = UEBAEngine(client=FakeRedis())
+    assert await engine.analyze_event(SimpleNamespace(timestamp=None)) == []
+    assert await engine.analyze_event(SimpleNamespace(timestamp="not-a-date", event_type="PROCESS_CREATED")) == []
+    assert await engine.analyze_event(SimpleNamespace(timestamp=datetime.now(timezone.utc), event_type="PROCESS_CREATED", process_name=None)) == []

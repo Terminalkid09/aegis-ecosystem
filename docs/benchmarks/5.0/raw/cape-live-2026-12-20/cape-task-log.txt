@@ -1,0 +1,24 @@
+Dec 20 15:54:43 MSI cape[20922]: 2026-12-20 15:54:43,896 [lib.cuckoo.core.machinery_manager] INFO: Task #1: found useable machine cuckoo1 (arch=x64, platform=windows)
+Dec 20 15:54:43 MSI cape[20922]: 2026-12-20 15:54:43,896 [lib.cuckoo.core.scheduler] INFO: Task #1: Processing task
+Dec 20 15:54:43 MSI cape[20922]: 2026-12-20 15:54:43,921 [lib.cuckoo.core.analysis_manager] INFO: Task #1: Starting analysis of FILE '/tmp/cuckoo-tmp/upload_23px11p8/eicar.com'
+Dec 20 15:54:51 MSI cape[20922]: 2026-12-20 15:54:51,707 [lib.cuckoo.core.analysis_manager] INFO: Task #1: Enabled route 'none'.
+Dec 20 15:54:51 MSI cape[20922]: 2026-12-20 15:54:51,828 [lib.cuckoo.core.guest] INFO: Task #1: Starting analysis on guest (id=cuckoo1, ip=192.168.122.105)
+Dec 20 15:54:52 MSI cape[20922]: 2026-12-20 15:54:52,268 [lib.cuckoo.core.guest] INFO: Task #1: Guest is running CAPE Agent 0.27 (id=cuckoo1, ip=192.168.122.105)
+Dec 20 15:55:02 MSI cape[20922]: 2026-12-20 15:55:02,122 [lib.cuckoo.core.guest] INFO: Task #1: Uploading script files to guest (id=cuckoo1, ip=192.168.122.105)
+Dec 20 15:55:29 MSI cape[20922]: 2026-12-20 15:55:29,300 [lib.cuckoo.core.guest] INFO: Task #1: Analysis completed successfully (id=cuckoo1, ip=192.168.122.105)
+Dec 20 15:55:29 MSI cape[20922]: 2026-12-20 15:55:29,889 [lib.cuckoo.core.analysis_manager] INFO: Task #1: Completed analysis successfully.
+Dec 20 15:55:29 MSI cape[20922]: 2026-12-20 15:55:29,889 [lib.cuckoo.core.analysis_manager] INFO: Task #1: analysis procedure completed
+Dec 20 15:57:02 MSI cape[20922]: 2026-12-20 15:57:02,596 [lib.cuckoo.core.machinery_manager] INFO: Task #2: found useable machine cuckoo1 (arch=x64, platform=windows)
+Dec 20 15:57:02 MSI cape[20922]: 2026-12-20 15:57:02,596 [lib.cuckoo.core.scheduler] INFO: Task #2: Processing task
+Dec 20 15:57:02 MSI cape[20922]: 2026-12-20 15:57:02,607 [lib.cuckoo.core.analysis_manager] INFO: Task #2: Starting analysis of FILE '/tmp/cuckoo-tmp/upload_heqir8m8/live-test.bat'
+Dec 20 15:57:09 MSI cape[20922]: 2026-12-20 15:57:09,998 [lib.cuckoo.core.analysis_manager] INFO: Task #2: Enabled route 'none'.
+Dec 20 15:57:10 MSI cape[20922]: 2026-12-20 15:57:10,109 [lib.cuckoo.core.guest] INFO: Task #2: Starting analysis on guest (id=cuckoo1, ip=192.168.122.105)
+Dec 20 15:57:11 MSI cape[20922]: 2026-12-20 15:57:11,642 [lib.cuckoo.core.guest] INFO: Task #2: Guest is running CAPE Agent 0.27 (id=cuckoo1, ip=192.168.122.105)
+Dec 20 15:57:20 MSI cape[20922]: 2026-12-20 15:57:20,195 [lib.cuckoo.core.guest] INFO: Task #2: Uploading script files to guest (id=cuckoo1, ip=192.168.122.105)
+Dec 20 15:58:07 MSI cape[20922]: 2026-12-20 15:58:07,602 [lib.cuckoo.core.resultserver] INFO: Task #2: Process 4928 (parent 4972): cmd.exe, path C:\Windows\System32\cmd.exe
+Dec 20 15:58:08 MSI cape[20922]: 2026-12-20 15:58:08,787 [lib.cuckoo.core.resultserver] INFO: Task #2: Process 772 (parent 4928): cmd.exe, path C:\Windows\System32\cmd.exe
+Dec 20 15:58:09 MSI cape[20922]: 2026-12-20 15:58:09,349 [lib.cuckoo.core.resultserver] INFO: Task #2: Process 6484 (parent 772): whoami.exe, path C:\Windows\System32\whoami.exe
+Dec 20 15:58:09 MSI cape[20922]: 2026-12-20 15:58:09,736 [lib.cuckoo.core.resultserver] INFO: Task #2: Process 7680 (parent 772): PING.EXE, path C:\Windows\System32\PING.EXE
+Dec 20 16:01:33 MSI cape[20922]: 2026-12-20 16:01:33,272 [lib.cuckoo.core.guest] INFO: Task #2: Analysis completed successfully (id=cuckoo1, ip=192.168.122.105)
+Dec 20 16:01:34 MSI cape[20922]: 2026-12-20 16:01:34,125 [lib.cuckoo.core.analysis_manager] INFO: Task #2: Completed analysis successfully.
+Dec 20 16:01:34 MSI cape[20922]: 2026-12-20 16:01:34,126 [lib.cuckoo.core.analysis_manager] INFO: Task #2: analysis procedure completed

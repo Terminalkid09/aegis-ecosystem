@@ -140,6 +140,37 @@ func TestSweepExpiresAndDeletes(t *testing.T) {
 	_ = filepath.Base
 }
 
+func TestPendingUploadAndMarkUploaded(t *testing.T) {
+	m := testManager(t, 1<<31, 1<<31)
+	s, err := m.Start("up1", "lo", "op@lab", "upload test", Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.PendingUpload()) != 0 {
+		t.Fatal("running session must not be pending upload")
+	}
+	if _, err := m.StopActive("up1"); err != nil {
+		t.Fatal(err)
+	}
+	pending := m.PendingUpload()
+	if len(pending) != 1 || pending[0].ID != "up1" {
+		t.Fatalf("pending = %+v", pending)
+	}
+	path := s.Path()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("capture file missing before upload: %v", err)
+	}
+	m.MarkUploaded("up1")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("capture file exists after confirmed upload: %v", err)
+	}
+	if len(m.PendingUpload()) != 0 {
+		t.Fatal("uploaded session still pending")
+	}
+	// A second confirmation is a harmless no-op.
+	m.MarkUploaded("up1")
+}
+
 func TestPcapHeaderWritten(t *testing.T) {
 	m := testManager(t, 1<<31, 1<<31)
 	s, err := m.Start("hdr", "lo", "op@lab", "reason", Config{})

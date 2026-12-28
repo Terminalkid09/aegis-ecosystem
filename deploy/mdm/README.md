@@ -66,6 +66,35 @@ only the operator's Intune/GPO tenant can prove assignment and policy
 propagation. It does verify the local signature, service, binary version and
 token ACL.
 
+## Moving the fleet to a different Brain
+
+Agents pin the Brain URL from the identity they enrolled with. Changing
+`BRAIN_URL`/`AEGIS_BRAIN_URL` in Intune/GPO alone does **not** move an enrolled
+agent; it fails closed with “server cambiato … re-enroll richiesto”. Prefer one
+stable enterprise DNS/LB name in front of Brain so HA and backend changes need
+no endpoint move. When the URL/tenant really changes:
+
+1. On the **new** Brain, create a short-lived, host-bound enrollment token
+   (`target_hostname` = existing hostname) and deliver it through the same
+   protected Intune script/secret step to the existing
+   `AEGIS_ENROLL_TOKEN_FILE` path. Never put the token in the MSI, the app
+   description, a script argument or source control.
+2. On the **old** Brain, one admin creates a re-point request and a **different**
+   admin approves it with an explicit target URL. The Brain signs
+   `REPOINT_BRAIN` with its Ed25519 manifest key; the agent verifies it with its
+   pinned `AEGIS_MANIFEST_PUBKEY`, stages the change and acks. See
+   [docs/AGENT_REPOINT.md](../../docs/AGENT_REPOINT.md).
+3. Restart the service inside the 60-minute signed-command window. If
+   enrollment on the new Brain fails (expired/missing token, TLS/network), the
+   agent restores the old identity and keeps the pending file for retry; the
+   old Brain remains active until a re-point succeeds.
+4. Validate enrollment/telemetry on the new Brain, then retire/revoke the old
+   agent record on the old Brain. Keep both audit trails.
+
+The signed payload contains no enrollment token and no credential. If the old
+Brain is unreachable, use the MDM break-glass re-enroll path in the same
+document; it is an explicit change-control event, not the normal move.
+
 ## What must be captured for release evidence
 
 | Evidence | Where |

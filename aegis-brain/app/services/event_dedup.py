@@ -223,3 +223,47 @@ async def is_duplicate(agent_id, event_id, ttl: int | None = None) -> bool:
             await _drop_redis_client(loop, client)
     # 2. Fallback memoria (test o Redis down)
     return DEDUP.check(agent_id, event_id)
+
+
+async def is_duplicate_many(agent_id, event_ids, ttl: int | None = None) -> list[bool]:
+    """Dedup di un batch con UNA pipeline Redis (un round-trip, non N).
+
+    Stessa semantica di `is_duplicate`: SET NX con TTL; True = duplicato.
+    `event_ids` falsi (agenti v1 senza event_id) non sono mai duplicati.
+    """
+    ids = list(event_ids or [])
+    if not ids:
+        return []
+    result = [False] * len(ids)
+    indexed = [(i, eid) for i, eid in enumerate(ids) if eid]
+    if not indexed:
+        return result
+
+    from app.core.config import settings
+
+    loop = asyncio.get_running_loop()
+    client = None
+    try:
+        _ttl = int(ttl) if ttl is not None else int(getattr(settings, "DEDUP_TTL_SECONDS", 86400))
+        client = _redis_for_loop()
+        pipe = client.pipeline(transaction=False)
+        for _, eid in indexed:
+            pipe.set(f"dedup:{agent_id}:{eid}", "1", ex=_ttl, nx=True)
+        oks = await pipe.execute()
+        for (idx, eid), ok in zip(indexed, oks):
+            if ok is True:
+                # Aggiorna la LRU in memoria come is_duplicate.
+                DEDUP.check(agent_id, eid)
+            else:
+                DEDUP.duplicates += 1
+                result[idx] = True
+        return result
+    except Exception:
+        if client is not None:
+            await _drop_redis_client(loop, client)
+
+    # Fallback memoria (test o Redis down), stessa semantica del singolo.
+    for idx, eid in indexed:
+        if DEDUP.check(agent_id, eid):
+            result[idx] = True
+    return result

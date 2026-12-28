@@ -19,9 +19,8 @@ import os
 import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any
-from sqlalchemy import delete, select, func
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.database.connection import get_db
 from app.core.config import settings
 from app.core.logging import get_logger
 
@@ -80,7 +79,6 @@ async def run_retention_purge(db: AsyncSession, confirmed: bool = False, backup_
     l'audit trail si cancellano solo con run manuale esplicito.
     """
     preview = await preview_retention(db)
-    total = sum(preview["counts"].values())
     if not confirmed:
         return {"dry_run": True, "preview": preview, "purged": 0}
     if not backup_verified:

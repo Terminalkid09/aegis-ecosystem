@@ -374,6 +374,14 @@ These numbers are measured on the lab-generated corpus, not on
 operator/pilot/production traffic. A production claim still requires the
 operator corpus below with valid manifest hashes and provenance.
 
+External public replay (2026-12-19): `detection-quality-real.md` measures
+596 real goodware rows (Nextron evtx-baseline) and 1,503 OTRF attack-scenario
+process-creation rows. It is public external data, not an operator corpus,
+uses conservative scenario-level labels and only EventID 1 fields. It does
+not change the production-claim requirement; it is the first real-data
+signal (FPR 4.53%, precision 0.797, row recall 7.05%, scenario detection
+71/105, gate fails recall) and raw is `raw/detection-quality-real-v1.json`.
+
 ### Acceptance for using the real corpus in a claim
 
 - Manifest hashes match; split provenance and disjointness are verified.

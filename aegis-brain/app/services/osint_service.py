@@ -147,22 +147,27 @@ async def _virustotal_domain_lookup(client: httpx.AsyncClient, domain: str,
 
 
 async def fetch_domain_info(domain: str, db: Optional[AsyncSession] = None) -> Dict[str, Any]:
+    """Fetch domain reputation even when DNS resolution fails.
+
+    A malicious or sinkholed domain often does not resolve: the VirusTotal
+    lookup must still run and be usable by SentinelX enrichment.
+    """
     import socket
+    dns: Dict[str, Any]
     try:
-        ip = await asyncio.to_thread(socket.gethostbyname, domain)
+        ip = await asyncio.wait_for(
+            asyncio.to_thread(socket.gethostbyname, domain), timeout=2.0
+        )
+        dns = {"resolved_ip": ip}
     except Exception as e:
-        return {
-            "target": domain,
-            "error": str(e),
-            "sources": {"error": "Failed to resolve domain"}
-        }
+        dns = {"error": "resolve_failed", "detail": str(e)}
     async with httpx.AsyncClient() as client:
         vt = await _virustotal_domain_lookup(client, domain, db)
     return {
         "target": domain,
         "fetched_at": datetime.now(timezone.utc).isoformat(),
         "sources": {
-            "dns": {"resolved_ip": ip},
+            "dns": dns,
             "virustotal": vt,
         },
     }

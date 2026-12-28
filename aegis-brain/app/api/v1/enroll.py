@@ -8,7 +8,6 @@ import os
 import redis.asyncio as redis
 import secrets
 import uuid
-from datetime import datetime, timezone
 from pydantic import BaseModel, Field
 
 from app.database.connection import get_db

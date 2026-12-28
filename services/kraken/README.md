@@ -5,6 +5,38 @@ controlled labs and pilots, not for exposing a default stack directly to the
 Internet. It has its own database, Redis, users, session cookie scope and SSO
 assertion; the Brain receives only signed events and a read-only view.
 
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `app/` | FastAPI application, API endpoints, Jinja templates and local static assets |
+| `honeypot/` | Sensor runner, protocol listeners and the fallback shell |
+| `broker/` | Internal sandbox broker; the only component with Docker socket access |
+| `rdp/` | xrdp + XFCE decoy endpoint image and scripts |
+| `activation/` | Optional activation controller for sensors/broker/lab |
+| `profiles/`, `scenarios/` | Closed YAML sensor profiles and scenario assertions |
+| `alembic/`, `scripts/` | Schema migrations, admin/replay/seed helpers and backup scripts |
+| `tests/` | Unit and integration suites (run separately) |
+| `monitoring/`, `nginx/` | Optional observability and reverse-proxy assets |
+
+## Documentation and screenshots
+
+- [Architecture and trust boundaries](../../docs/ARCHITECTURE.md)
+- [Diagram 01 — Aegis + Kraken flow](../../docs/diagrams/01-aegis-kraken.svg),
+  [diagram 02 — standalone analysis](../../docs/diagrams/02-kraken-standalone.svg),
+  [diagram 03 — signed outbox](../../docs/diagrams/03-kraken-to-aegis.svg),
+  [diagram 05 — deployment/monitoring](../../docs/diagrams/05-deployment-monitoring.svg)
+- [Demo screenshot index](../../docs/assets/demo/README.md) and the
+  [CAPEv2 detonation guide](../../docs/KRAKEN_DETONATION.md)
+- [Aegis server bundle README](../../packaging/server/kraken/README.md)
+
+Captured from the live `aegis-w3` stack on 2026-12-21 (lab fixture data,
+older login template than this working tree):
+
+![Kraken dashboard](../../docs/assets/demo/14-kraken-dashboard.png)
+
+![Kraken attack events](../../docs/assets/demo/15-kraken-events.png)
+
 ## What runs
 
 | Component | Role |
@@ -32,12 +64,19 @@ sensor process is needed.
 | FTP | `pyftpdlib` | Real login, PASV, LIST/RETR/STOR/DELE/MKD, decoy filesystem, upload SHA-256. |
 | Telnet | asyncio + sandbox | Ubuntu-style login and interactive shell; same fallback shell as SSH. |
 | SMB | `impacket` | SMB2 share, authentication, list/read/write and NetNTLMv2 capture. Relay/signing attacks are not implemented by design. `KRAKEN_SMB_ENGINE=raw` keeps the old negotiation-only probe. |
-| RDP | `xrdp` + XFCE | Real RDP session with `administrator`, `admin` and `kraken` decoy accounts. xrdp auth logs are container logs, not yet Aegis-ingested. |
+| RDP | `xrdp` + XFCE | Real RDP session with `administrator`, `admin` and `kraken` decoy accounts. `rdp/log_shipper.py` (started by `rdp/entrypoint.sh`) parses auth/xrdp logs and posts bounded events to Kraken's internal ingest endpoint; the shipper is unit-tested, end-to-end collection from a live RDP client is not yet in the evidence set. |
 
 The SMB and RDP statements are deliberately narrower than “full enterprise
-protocol implementation”: there is no SMB relay, no RDP credential relay and no
-xrdp log shipper in this branch. The lab/telemetry gaps are tracked in
-`docs/ROADMAP_LIVE_VALIDATION.md`.
+protocol implementation”: there is no SMB relay and no RDP credential relay.
+The xrdp log shipper exists in `rdp/log_shipper.py` and is started by
+`rdp/entrypoint.sh`; end-to-end xrdp telemetry from a live RDP client is still a
+live-lab gap tracked in `docs/ROADMAP_LIVE_VALIDATION.md`.
+
+The native lab (`docs/KRAKEN_LAB.md`) is off by default and admin-started. On
+admin stop, captured sessions are stored as LAB-tagged attack events and, when
+`AEGIS_INGEST_ENABLED=true`, queued in the outbox with `context=lab` so Aegis
+keeps them as shadow deception sessions. The built-in `redteam-assault`
+template uses action-level assertion checkpoints across DMZ and internal hosts.
 
 ## Exposure model
 
@@ -58,6 +97,10 @@ docker compose --profile kraken \
 
 - The overlay binds to `127.0.0.1` unless `KRAKEN_HONEYPOT_BIND_IP=0.0.0.0` is
   set explicitly.
+- The standalone dev compose also publishes the UI/TLS reverse proxy on
+  loopback only (`KRAKEN_UI_PUBLISH_IP=127.0.0.1`, host ports
+  `KRAKEN_UI_HTTP_PORT`/`KRAKEN_UI_HTTPS_PORT`). For remote access put a trusted
+  reverse proxy or firewall in front and set the bind IP explicitly.
 - Use a dedicated host/VLAN with no sensitive data and egress filtering.
 - If a standard port is already in use, publish it on a different host port
   with `KRAKEN_*_PORT` rather than exposing an obvious high port.
@@ -70,6 +113,34 @@ docker compose --profile kraken \
   selected profile listen. Set `KRAKEN_SENSOR_PROFILE=office-appliance` when
   publishing FTP/Telnet or `KRAKEN_SENSOR_PROFILE=smb-ad` when publishing
   SMB/RDP. Legacy `SENSOR_PROTOCOLS` is ignored and no longer passed by compose.
+
+## Accessing the UI from Aegis and standalone
+
+The Aegis console is the read-only correlation view; Kraken keeps its own
+login and operational UI. Use the origin listed in `ALLOWED_ORIGINS` (the
+development stack uses `http://localhost:13000`; `127.0.0.1` is accepted for
+loopback CSRF/CORS after the Brain update, but both sides must use the same
+scheme and port).
+
+The **Open Kraken UI** button exchanges a one-minute, single-use SSO assertion
+at `<origin>/kraken/sso`. Brain returns the SSO URL on the calling browser
+origin when that origin is allowed by `ALLOWED_ORIGINS` (with the same
+loopback `localhost`/`127.0.0.1` equivalence used for CORS/CSRF), otherwise it
+falls back to `PUBLIC_BASE_URL`. The frontend nginx proxies `/kraken/` to
+`http://aegis-kraken:8000` on the shared Docker network, so a console opened at
+`http://localhost:13000` uses `http://localhost:13000/kraken/sso` and no
+longer hits Caddy's internal CA. Rebuild/recreate the frontend and Brain
+containers after updating for that behavior.
+
+When the console is opened directly on the Caddy origin (or an older Brain
+build returns the absolute `PUBLIC_BASE_URL`), the SSO URL is the Caddy
+internal-CA origin (for example `https://aegis.local:18443/kraken/sso`): add the
+hostname mapping from `custom_hosts.txt` and import the Caddy local root CA on
+the workstation, or use a certificate the workstation already trusts. A
+browser warning is expected until the internal CA is trusted. The direct
+Kraken port (`http://127.0.0.1:18001/` in the development stack) has its own
+login; an empty or "unauthorized" page there means no Kraken session, not a
+broken Aegis SSO exchange.
 
 ## Sensor profiles and scenarios (K1/K2)
 

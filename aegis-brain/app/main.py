@@ -1,13 +1,13 @@
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from contextlib import asynccontextmanager
 import asyncio
 import os
 import uuid
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from app.core.config import settings
+from app.core.origin import same_origin as _same_origin
 from app.core.logging import get_logger, set_request_id, get_request_id
 from app.core.rate_limit import limiter
 from app.database.connection import init_db, engine
@@ -48,7 +48,6 @@ async def _policy_expiry_loop():
             logger.error(f"Policy expiry loop error: {e}")
         await asyncio.sleep(15)
 
-@asynccontextmanager
 def enforce_enterprise_strict() -> None:
     """Guard production P2.7: deployment enterprise senza mTLS = rifiuto
     esplicito all'avvio, mai degrado silenzioso a off. Puro e testabile."""
@@ -432,6 +431,37 @@ if "*" in allowed_origins and not settings.DEBUG:
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
+def _cors_origins(origins: list[str]) -> list[str]:
+    """Expand loopback origins for CORS the same way CSRF already checks.
+
+    A browser treats localhost and 127.0.0.1 as different origins even when
+    they serve the same local console on the same scheme and port. The CSRF
+    check already accepts that pair; CORSMiddleware otherwise omits the
+    Access-Control-Allow-Origin header and the console can look empty or
+    unauthorized in a browser.
+    """
+    from urllib.parse import urlparse
+
+    expanded: list[str] = []
+    for origin in origins:
+        if origin not in expanded:
+            expanded.append(origin)
+        try:
+            parsed = urlparse(origin)
+            if parsed.hostname not in _LOOPBACK_HOSTS or not parsed.scheme:
+                continue
+            for host in sorted(_LOOPBACK_HOSTS):
+                netloc = f"[{host}]" if ":" in host else host
+                if parsed.port:
+                    netloc = f"{netloc}:{parsed.port}"
+                variant = f"{parsed.scheme}://{netloc}"
+                if variant not in expanded:
+                    expanded.append(variant)
+        except Exception:
+            continue
+    return expanded
+
+
 def _origin_allowed(origin: str) -> bool:
     """Confronto origin tolerant ma sicuro (audit: localhost vs 127.0.0.1
     sono lo stesso host ma stringhe diverse -> 403 spuri in locale).
@@ -460,6 +490,7 @@ def _origin_allowed(origin: str) -> bool:
     return False
 
 
+
 @app.middleware("http")
 async def reject_legacy_client_cert_middleware(request: Request, call_next):
     # AEGIS-SEC-009 / 4.2.9: the full certificate in a header is portable and
@@ -483,14 +514,14 @@ async def csrf_origin_middleware(request: Request, call_next):
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and (
             request.cookies.get("aegis_token") or request.cookies.get("aegis_remember")):
         origin = request.headers.get("origin", "").rstrip("/")
-        if not _origin_allowed(origin):
+        if not (_origin_allowed(origin) or _same_origin(request, origin)):
             return JSONResponse(status_code=403, content={"detail": "Invalid request origin"})
     return await call_next(request)
 
 # In production, ensure ALLOWED_ORIGINS is set to specific domains, not "*"
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=allowed_origins,
+    allow_origins=_cors_origins(allowed_origins),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Requested-With"],

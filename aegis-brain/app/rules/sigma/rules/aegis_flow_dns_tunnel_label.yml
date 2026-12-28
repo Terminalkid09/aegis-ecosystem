@@ -1,0 +1,30 @@
+title: Flow DNS Query With Suspiciously Long Label
+id: 2f8b4d61-9c3e-4a75-b2d8-6e1f0a7c3d92
+status: experimental
+description: |
+  I tunnel DNS codificano i dati nelle label del nome: una label da 40+
+  caratteri alfanumerici in un NETWORK_FLOW è il segnale a basso costo che
+  precede l'alert di correlazione sulla frequenza.
+references:
+  - https://attack.mitre.org/techniques/T1071/004/
+author: Aegis Sigma bundle
+date: 2026/12/22
+logsource:
+  product: aegis
+  service: flow
+detection:
+  selection_event:
+    event_type: 'network_flow'
+  selection_long:
+    query|re: '[a-z0-9]{40,}\.'
+  condition: selection_event and selection_long
+fields:
+  - src_ip
+  - dst_ip
+  - query
+falsepositives:
+  - Alcuni CDN e telemetrie di prodotto usano label lunghe su domini noti
+level: medium
+tags:
+  - attack.exfiltration
+  - attack.t1071.004

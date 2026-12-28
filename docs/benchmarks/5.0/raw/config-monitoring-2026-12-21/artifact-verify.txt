@@ -1,0 +1,8 @@
+aegis_5.0.0_amd64.deb: OK
+aegis-suite_5.0.0_all.deb: OK
+kraken_5.0.0_amd64.deb: OK
+aegis-suite-5.0.0.tar.gz: OK
+aegis-server-5.0.0-x64.msi: OK
+kraken-server-5.0.0-x64.msi: OK
+aegis-suite-5.0.0-x64.msi: OK
+exit=0

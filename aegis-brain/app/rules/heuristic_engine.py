@@ -1,11 +1,11 @@
 from app.core.severity import SEV_LOW
-from typing import Optional, Any, Dict, List
+from typing import Optional, Any, Dict
 import re
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update
 from app.database.models import CustomRule
-from app.rules.rule_definitions import ALL_RULES, STATIC_RULES, RuleResult, stamp_result
+from app.rules.rule_definitions import ALL_RULES, RuleResult, stamp_result
 from app.core.logging import get_logger
 
 logger = get_logger(__name__)

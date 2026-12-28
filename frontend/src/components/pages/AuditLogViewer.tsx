@@ -39,7 +39,7 @@ export default function AuditLogViewer() {
     <div className="space-y-6 animate-slide-in">
       <div className="flex justify-between items-end shrink-0">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
+          <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
             <ClipboardList className="text-cyan-400" /> Audit Log
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
@@ -68,7 +68,7 @@ export default function AuditLogViewer() {
             </span>
           </div>
           <div className="text-xs text-[hsl(var(--muted-foreground))]">
-            Resource: <span className="font-mono text-white">{selected.resource || '—'}{selected.resource_id ? ` #${selected.resource_id}` : ''}</span>
+            Resource: <span className="font-mono text-foreground">{selected.resource || '—'}{selected.resource_id ? ` #${selected.resource_id}` : ''}</span>
           </div>
           <pre className="bg-[hsl(var(--secondary))] p-3 rounded font-mono text-[11px] max-h-72 overflow-auto text-[hsl(var(--muted-foreground))]">
             {selected.details ? JSON.stringify(selected.details, null, 2) : 'No details'}
@@ -119,7 +119,7 @@ export default function AuditLogViewer() {
                     <td className="p-4 text-xs text-[hsl(var(--muted-foreground))] font-mono">
                       {log.created_at ? new Date(log.created_at).toLocaleString() : '—'}
                     </td>
-                    <td className="p-4 text-white font-medium">{log.username || 'system'}</td>
+                    <td className="p-4 text-foreground font-medium">{log.username || 'system'}</td>
                     <td className="p-4">
                       <span className={cn(
                         'px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-widest border',

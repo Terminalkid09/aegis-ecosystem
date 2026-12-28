@@ -9,7 +9,7 @@ from __future__ import annotations
 from app.core.severity import SEV_INFO, SEV_LOW, SEV_MEDIUM, SEV_HIGH
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from app.ingest.base import (

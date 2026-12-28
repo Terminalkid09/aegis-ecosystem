@@ -10,6 +10,27 @@ from app.core.redaction import CONTROL_TAG, strip_control_chars
 # Marcatore di troncatura: finisce in `quality` (es. 'truncated:command_line').
 TRUNCATION_TAG = "truncated"
 
+# Limiti di lunghezza per classe schema, calcolati una sola volta. Il validatore
+# gira su OGNI evento: ricostruire la mappa dei ~90 campi a ogni chiamata era
+# costo puro nel percorso di ingestion ad alto volume.
+_SCHEMA_STRING_LIMITS_CACHE: dict[type, dict[str, tuple[str, int]]] = {}
+
+
+def _schema_string_limits(cls) -> dict[str, tuple[str, int]]:
+    limits = _SCHEMA_STRING_LIMITS_CACHE.get(cls)
+    if limits is None:
+        limits = {}
+        for name, info in cls.model_fields.items():
+            max_len = next((meta.max_length for meta in info.metadata
+                            if isinstance(meta, MaxLen)), None)
+            if not max_len:
+                continue
+            limits[name] = (name, max_len)
+            if info.alias:
+                limits[info.alias] = (name, max_len)
+        _SCHEMA_STRING_LIMITS_CACHE[cls] = limits
+    return limits
+
 # Helper to ensure UUIDs are treated as strings in responses
 UUIDStr = Annotated[UUID, BeforeValidator(lambda v: str(v) if isinstance(v, UUID) else v)]
 
@@ -240,16 +261,8 @@ class EventSchema(BaseModel):
             return data
 
         # Limite per ciascun campo, indicizzato sia col nome sia con l'alias
-        # accettato dall'agente (camelCase).
-        limits: dict[str, tuple[str, int]] = {}
-        for name, info in cls.model_fields.items():
-            max_len = next((meta.max_length for meta in info.metadata
-                            if isinstance(meta, MaxLen)), None)
-            if not max_len:
-                continue
-            limits[name] = (name, max_len)
-            if info.alias:
-                limits[info.alias] = (name, max_len)
+        # accettato dall'agente (camelCase), calcolato una volta per classe.
+        limits = _schema_string_limits(cls)
 
         clean = dict(data)
         truncated: list[str] = []

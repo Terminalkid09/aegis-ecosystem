@@ -28,6 +28,13 @@ class Settings(BaseSettings):
     # Database & Redis
     DATABASE_URL: str = "postgresql+asyncpg://postgres@localhost:5432/aegis"
     DB_BOOTSTRAP_CREATE_ALL: bool = False
+    # Pool per processo/worker. Con più worker uvicorn il default 30+50 va
+    # ridotto per non superare max_connections di PostgreSQL (es. 8 worker ×
+    # (10+10) = 160 con max_connections=300).
+    DB_POOL_SIZE: int = 30
+    DB_MAX_OVERFLOW: int = 50
+    DB_POOL_TIMEOUT: float = 60.0
+    DB_POOL_RECYCLE: int = 300
     
     @field_validator("DATABASE_URL", mode="before")
     @classmethod
@@ -83,6 +90,8 @@ class Settings(BaseSettings):
     # chiave cloud configurata significava esfiltrazione senza opt-in:
     # impostabile anche dalla dashboard (app_settings.ai.automatic_enrich).
     AI_AUTOMATIC_ENRICH: bool = False
+    # Maximum characters of read-only Aegis/Kraken context placed in a chat prompt.
+    AI_CONTEXT_MAX_CHARS: int = 12000
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-2.0-flash"
     OPENAI_API_KEY: str = ""
@@ -279,6 +288,13 @@ class Settings(BaseSettings):
     HONEYTOKEN_CONTAIN_BUDGET_PER_HOUR: int = 3
     HONEYTOKEN_LOGON_WINDOW_S: int = 300
     HONEYTOKEN_SCANNER_PROCESSES: str = "msmpeng.exe,searchindexer.exe,backup-agent,veeamagent.exe"
+    # Organization domain used in realistic "defense" decoy content. When
+    # empty, a safe internal default is derived from PUBLIC_BASE_URL or
+    # corp.local; set the customer's real domain for production deployments.
+    HONEYTOKEN_ORG_DOMAIN: str = ""
+    # "defense" produces realistic files without visible canary markers;
+    # "lab" keeps obvious markers and .invalid domains for training/demos.
+    HONEYTOKEN_DEFAULT_MODE: str = "defense"
 
     # ── SIEM v4: ingestione multi-sorgente ──────────────────────────────────
     # `SIEM_ENABLED` spegne l'intero percorso di ingestione esterna (parser,
@@ -296,6 +312,10 @@ class Settings(BaseSettings):
     # both a dedicated API key and the HMAC secret, so a missing secret can
     # never turn into an unauthenticated write path.
     KRAKEN_INGEST_ENABLED: bool = False
+    # Dedicated key sent by Kraken as X-Api-Key (source=kraken,
+    # scope=kraken:write). The global AEGIS_API_KEY remains accepted for
+    # backward compatibility.
+    KRAKEN_INGEST_KEY: Optional[str] = None
     KRAKEN_INGEST_SECRET: Optional[str] = None
     KRAKEN_INGEST_MAX_BYTES: int = 1_048_576
     KRAKEN_INGEST_MAX_EVENTS: int = 500
@@ -315,6 +335,9 @@ class Settings(BaseSettings):
     SYSLOG_BIND: str = "127.0.0.1"
     SYSLOG_PORT: int = 5514
     SYSLOG_TCP_ENABLED: bool = True
+    # Per-source syslog budget (messages/minute). 0 disables the per-source cap;
+    # the global MAX_QUEUE bound still applies.
+    SYSLOG_RATE_LIMIT_PER_MIN: int = 600
 
     @field_validator(
         "RETENTION_TELEMETRY_DAYS",
@@ -348,7 +371,7 @@ class Settings(BaseSettings):
             except Exception as exc:
                 raise ValueError("MASTER_KEY_B64 must decode to exactly 32 bytes") from exc
             insecure_markers = ("change-me", "replace-with", "password", "for_v4.0.0")
-            for name in ("JWT_SECRET", "AGENT_ENROLL_KEY", "AEGIS_API_KEY", "REDIS_PASSWORD"):
+            for name in ("JWT_SECRET", "AGENT_ENROLL_KEY", "AEGIS_API_KEY", "REDIS_PASSWORD", "KRAKEN_INGEST_KEY"):
                 value = getattr(self, name, None)
                 if value and any(marker in value.lower() for marker in insecure_markers):
                     raise ValueError(f"{name} contains an insecure placeholder")
@@ -364,6 +387,11 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "KRAKEN_INGEST_SECRET must be at least 32 characters when "
                     "KRAKEN_INGEST_ENABLED is true"
+                )
+            ingest_key = (self.KRAKEN_INGEST_KEY or "").strip()
+            if ingest_key and len(ingest_key) < 32:
+                raise ValueError(
+                    "KRAKEN_INGEST_KEY must be at least 32 characters when set"
                 )
         if self.KRAKEN_SSO_ENABLED:
             sso_secret = (self.KRAKEN_SSO_SECRET or "").strip()

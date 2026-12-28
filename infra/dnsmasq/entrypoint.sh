@@ -17,13 +17,15 @@ start_dnsmasq() {
 }
 
 stamp() {
-  ls -la "$DIR" 2>/dev/null | md5sum | cut -d' ' -f1
+  # Single ls with inodes: Brain replaces snippets atomically (tmp + rename),
+  # so an inode change catches every update without spawning md5sum/cut.
+  ls -lai "$DIR" 2>/dev/null
 }
 
 LAST=$(stamp)
 start_dnsmasq
 while :; do
-  sleep 1
+  sleep 2
   if ! kill -0 "$PID" 2>/dev/null; then
     start_dnsmasq
     continue

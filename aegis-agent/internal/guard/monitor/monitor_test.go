@@ -41,6 +41,21 @@ func TestMakeEventCarriesProvenanceAndExplicitUnknowns(t *testing.T) {
 	}
 }
 
+func TestFilterSelfChildrenSkipsAgentHelperProcesses(t *testing.T) {
+	created := []processInfo{
+		{PID: 101, PPID: 10, Name: "powershell.exe"},
+		{PID: 102, PPID: 99, Name: "cmd.exe"},
+		{PID: 103, PPID: 10, Name: "powershell.exe"},
+	}
+	got := filterSelfChildren(created, 10)
+	if len(got) != 1 || got[0].PID != 102 {
+		t.Fatalf("filtered = %+v, want only PID 102", got)
+	}
+	if all := filterSelfChildren(created, 0); len(all) != 3 {
+		t.Fatalf("selfPID 0 must not filter: %+v", all)
+	}
+}
+
 func TestMakeEventReportsDegradations(t *testing.T) {
 	m := New("a", "h", "Linux", "v", 0, nil, nil)
 	ev := m.makeEvent(processInfo{

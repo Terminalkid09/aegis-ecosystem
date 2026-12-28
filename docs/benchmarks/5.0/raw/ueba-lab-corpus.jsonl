@@ -1,0 +1,5 @@
+{"ts":"2026-12-18T09:00:00Z","host":"lab-pc-01","user":"alice","session_id":"s1","kind":"PROCESS_CREATED","process_name":"cmd.exe","process_path":"C:\\Windows\\System32\\cmd.exe","command_line":"cmd /c dir","label":"benign"}
+{"ts":"2026-12-18T09:01:00Z","host":"lab-pc-01","user":"alice","session_id":"s1","kind":"PROCESS_CREATED","process_name":"cmd.exe","process_path":"C:\\Windows\\System32\\cmd.exe","command_line":"cmd /c whoami","label":"benign"}
+{"ts":"2026-12-18T09:02:00Z","host":"lab-pc-01","user":"alice","session_id":"s1","kind":"PROCESS_CREATED","process_name":"cmd.exe","process_path":"C:\\Windows\\System32\\cmd.exe","command_line":"cmd /c ipconfig","label":"benign"}
+{"ts":"2026-12-18T09:03:00Z","host":"lab-pc-01","user":"alice","session_id":"s1","kind":"PROCESS_CREATED","process_name":"cmd.exe","process_path":"C:\\Windows\\System32\\cmd.exe","command_line":"cmd /c ver","label":"benign"}
+{"ts":"2026-12-18T10:00:00Z","host":"lab-pc-01","user":"alice","session_id":"s2","kind":"PROCESS_CREATED","process_name":"evil-sim.exe","process_path":"C:\\Users\\alice\\evil-sim.exe","command_line":"evil-sim.exe --lab","label":"malicious"}

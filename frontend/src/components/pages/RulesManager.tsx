@@ -110,7 +110,7 @@ export default function RulesManager() {
     <div className="space-y-6 animate-slide-in">
       <div className="flex justify-between items-end shrink-0">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
+          <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
             <ShieldAlert className="text-red-400" /> Detection Rules Engine
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">MITRE ATT&CK-powered threat detection with custom rules</p>
@@ -133,7 +133,7 @@ export default function RulesManager() {
             onClick={() => setTab(t.id)} 
             className={cn(
               "px-4 py-2 rounded-t-lg font-bold text-sm flex items-center gap-2 transition-all whitespace-nowrap",
-              tab === t.id ? "bg-[hsl(var(--card))] text-cyan-400 border-t border-l border-r border-[hsl(var(--border))] translate-y-[1px]" : "text-[hsl(var(--muted-foreground))] hover:text-white"
+              tab === t.id ? "bg-[hsl(var(--card))] text-cyan-400 border-t border-l border-r border-[hsl(var(--border))] translate-y-[1px]" : "text-[hsl(var(--muted-foreground))] hover:text-foreground"
             )}
           >
             <t.icon size={16}/> {t.label}
@@ -241,13 +241,13 @@ export default function RulesManager() {
           {selectedRule && (
             <div data-testid="rule-detail" className="card p-4 border-cyan-500/30 bg-cyan-500/5 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm font-bold text-white">{selectedRule.name}</span>
+                <span className="text-sm font-bold text-foreground">{selectedRule.name}</span>
                 <span className={cn(severityClass(selectedRule.severity), 'px-2 py-0.5 rounded text-[10px] font-bold uppercase border')}>{selectedRule.severity || 'MEDIUM'}</span>
               </div>
               <p className="text-xs text-[hsl(var(--muted-foreground))]">{selectedRule.description || 'No description.'}</p>
               <div className="grid md:grid-cols-3 gap-2 text-xs text-[hsl(var(--muted-foreground))]">
-                <span>Target: <span className="font-mono text-white">{selectedRule.target_field || '—'}</span></span>
-                <span>Pattern: <span className="font-mono text-white break-all">{selectedRule.pattern || '—'}</span></span>
+                <span>Target: <span className="font-mono text-foreground">{selectedRule.target_field || '—'}</span></span>
+                <span>Pattern: <span className="font-mono text-foreground break-all">{selectedRule.pattern || '—'}</span></span>
                 <span>Status: <span className={selectedRule.is_active ? 'text-emerald-400' : 'text-yellow-400'}>{selectedRule.is_active ? 'active' : 'paused'}</span></span>
               </div>
               <div className="text-xs text-[hsl(var(--muted-foreground))]">
@@ -272,7 +272,7 @@ export default function RulesManager() {
           ) : ruleList.length === 0 ? (
             <div className="text-center py-16 border-2 border-dashed border-[hsl(var(--border))] bg-[hsl(var(--secondary)/0.3)] rounded-xl text-[hsl(var(--muted-foreground))]">
               <ShieldAlert size={48} className="mx-auto mb-4 opacity-20 text-cyan-400" />
-              <p className="text-lg font-bold text-white">No custom rules configured</p>
+              <p className="text-lg font-bold text-foreground">No custom rules configured</p>
               <p className="text-sm mt-1">Click 'New Rule' to define custom threats tailored to your environment.</p>
             </div>
           ) : (
@@ -377,7 +377,7 @@ export default function RulesManager() {
                   <tr><td colSpan={4} className="p-8 text-center text-[hsl(var(--muted-foreground))] italic">Loading static rules...</td></tr>
                 ) : staticRules.map((rule: any, i: number) => (
                   <tr key={i} className="hover:bg-[hsl(var(--secondary)/50)] transition-colors">
-                    <td className="p-4 font-bold text-white">{rule.name}</td>
+                    <td className="p-4 font-bold text-foreground">{rule.name}</td>
                     <td className="p-4">
                       <div className="flex flex-col gap-1">
                         <span className="text-[10px] text-[hsl(var(--muted-foreground))] uppercase font-bold">{rule.mitre_tactic}</span>
@@ -403,7 +403,7 @@ export default function RulesManager() {
       {tab === 'test' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-fade-in">
           <div className="card p-5 h-fit">
-            <h3 className="font-bold mb-4 flex items-center gap-2 text-white"><Beaker size={18} className="text-purple-400" /> Test Event (JSON)</h3>
+            <h3 className="font-bold mb-4 flex items-center gap-2 text-foreground"><Beaker size={18} className="text-purple-400" /> Test Event (JSON)</h3>
             <textarea 
               value={testEvent} 
               onChange={e => setTestEvent(e.target.value)} 
@@ -424,7 +424,7 @@ export default function RulesManager() {
           </div>
           
           <div className="card p-5 h-fit">
-            <h3 className="font-bold mb-4 flex items-center gap-2 text-white"><ShieldAlert size={18} className="text-red-400" /> Detection Results</h3>
+            <h3 className="font-bold mb-4 flex items-center gap-2 text-foreground"><ShieldAlert size={18} className="text-red-400" /> Detection Results</h3>
             {testResults === null ? (
               <div className="h-[300px] flex items-center justify-center text-center text-[hsl(var(--muted-foreground))] text-sm border-2 border-dashed border-[hsl(var(--border))] rounded-lg bg-[hsl(var(--secondary)/0.3)]">
                 Click "Run Against All Rules" to test.
@@ -440,7 +440,7 @@ export default function RulesManager() {
                 {testResults.map((r: any, i: number) => (
                   <div key={i} className={cn('p-4 rounded-xl border', r.severity === 'CRITICAL' ? 'bg-red-500/10 border-red-500/20' : r.severity === 'HIGH' ? 'bg-orange-500/10 border-orange-500/20' : 'bg-yellow-500/10 border-yellow-500/20')}>
                     <div className="flex items-center justify-between mb-2">
-                      <span className="font-bold text-sm text-white">{r.rule_name}</span>
+                      <span className="font-bold text-sm text-foreground">{r.rule_name}</span>
                       <span className={cn(severityClass(r.severity), 'px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-widest border')}>{r.severity}</span>
                     </div>
                     <p className="text-xs text-[hsl(var(--muted-foreground))]">{r.description}</p>

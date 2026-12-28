@@ -209,3 +209,132 @@ override is honoured).
   when an inline detail opens.
 - `npx oxlint` -> 0 warnings, 0 errors (49 files); `npx tsc -b` -> exit 0;
   `npm run build` -> exit 0.
+
+### Wave 5 — Firewall & DNS policy screen (2026-12-19)
+
+- Added the missing dedicated **Firewall & DNS** console screen (`NetworkPolicy.tsx`, route `policy`, sidebar MANAGE) for network policy rules and observed flows/DNS: rule proposal with action/selector/value/scope/provider/target/match CIDR/proto/ports/TTL/reason/incident/ticket/shared-IP override; keyboard rule table with detail, dry-run output, device status and approve/apply/rollback (admin); flows/DNS table from `GET /api/v1/flows` with filters and Dst/Src/DNS prefill. See `network-policy.md` §2.8 for the full field and permission list.
+- Keyboard path follows the U6 pattern (`useRovingList`, Enter/Esc, focus kept on the row); `e2e/pages.spec.ts` and `e2e/keyboard.spec.ts` include the new screen. Focused Playwright run -> **2 passed** (setup + network policy path); full keyboard suite not re-run.
+- Checks: `npm run lint` 0 warnings / 0 errors (50 files), `npx tsc -b` exit 0, `npm run build` exit 0; `NetworkPolicy` lazy chunk 26.94 kB raw / 6.73 kB gzip; no chunk above 250 kB gzip (largest `DashboardOverview` 114.56 kB gzip, entry 82.73 kB gzip).
+- Live read-only check against the `aegis-w3` Brain in headless Chromium: real login, policy rules 200 `[]`, flows 200 count 100, 0 console/page errors, screenshot inspected. Live browser rule creation/apply was not exercised on the soak stack; the API/device lifecycle is covered by Brain tests and §2.6 evidence.
+
+### 2026-12-20 — Live verification of the new pages and first-run auth
+
+- Rebuilt current-branch images were run as a separate stack (`aegis-ui-*`, not
+  `aegis-w3`) with fresh PostgreSQL/Redis. Headless Chromium 1440x1000 test:
+  first-run setup token form -> admin creation -> dashboard; Honeytokens
+  (defense profile generated 5 decoys for an enrolled test endpoint); Packet
+  Capture (request submitted and shown in the session list); OCSF Export
+  schema/preview controls; Kraken Aegis-only callout; Firewall & DNS; Settings
+  Account & Password (password changed through the UI); logout -> login with
+  new password and remember-me -> trusted device listed; after deleting only
+  the `aegis_token` cookie and reloading, the 30-day `aegis_remember` cookie
+  restored the session silently. 0 page errors; the only console errors were
+  expected 401 responses on the unauthenticated `/auth/me` and `/auth/remember`
+  probes before login.
+- Evidence: `docs/benchmarks/5.0/raw/ui-live-check.txt` and 14 screenshots in
+  `docs/assets/demo/` (index in `docs/assets/demo/README.md`).
+- Limit: desktop view only; the enrolled endpoint was a dummy record, so no
+  agent-side pcap upload, decoy file execution/deletion or live containment
+  was exercised. Mobile/light-theme screenshots and the full demo GIF/video
+  (Wave 8 X3 / Wave 9 D3) are still open.
+
+### 2026-12-19 — Honeytokens, Packet Capture, OCSF Export and Kraken Aegis-only
+
+- Added three screens with lazy routes, sidebar entries, API wrappers and
+  `e2e/pages.spec.ts` entries:
+  - **Honeytokens** (`honeytoken`, INVESTIGATE): endpoint selector, profile
+    (`windows`/`linux`) generation, distribute, request inventory, decoy
+    registry with roving rows and selected-decoy detail (path, kind, state,
+    mechanism, SHA-256, decoy user), retire action, and access incidents with
+    proposal effect/reason and “Contain host”. Reads use
+    `honeytokenAPI.listFiles/listIncidents`; mutations are wrapped in
+    `PermissionGate` (`triage`, i.e. analyst/admin, matching the API).
+  - **Packet Capture** (`capture`, MANAGE): request form (endpoint, iface,
+    reason ≥ 8 chars, duration 1–300 s, max bytes, max packets), validation,
+    stop action, auto-refreshing session list (10 s) with roving rows and
+    detail (reason, actor, limits, pcap SHA-256/bytes, detail). The API had no
+    list endpoint, so `GET /api/v1/policy/capture/sessions` was added
+    (`agent_id`, `state`, `limit` 1–500, authenticated read; newest first) and
+    covered by an assertion in `test_policy_api.py` (the test file skips in
+    this local env: `Database not available`). Upload stays agent-only; the
+    page states that the enrolled agent uploads the pcap.
+  - **OCSF Export** (`ocsf`, SIEM): schema mapping/version/product/endpoints
+    from `/ocsf/schema`; filters severity, unresolved-only, limit 1–1000;
+    JSON preview with roving rows and selected-event JSON; NDJSON download via
+    `/ocsf/alerts?download=true` (blob + anchor, filename
+    `aegis-alerts.ocsf.ndjson`). Preview shows at most 250 rows and tells the
+    operator to download when more are requested.
+- **Kraken** in Aegis-only mode (`sso_enabled === false`): the page now shows
+  an explicit callout that Kraken is not enabled, explains the optional
+  profile/SSO, and disables `Open Kraken UI` with `aria-describedby`; the
+  earlier disabled button had only a tooltip.
+- Checks: `cd frontend && npm run lint && npm run build` -> **0 warnings, 0
+  errors (53 files)**, `tsc -b` + `vite build` exit 0; `Honeytokens` 17.70 kB
+  raw / 4.44 kB gzip, `CaptureSessions` 13.09 / 3.77, `OcsfExport` 12.43 /
+  3.60; largest chunk `DashboardOverview` 114.56 kB gzip; no raw hex in the
+  three new pages.
+- Browser review: temporary Playwright spec against local Vite dev server on
+  `127.0.0.1:5179` with mocked `/api/v1/**` fixtures (no live Brain, no live
+  mutations) -> **1 passed (4.9s)**; exercised Kraken callout + disabled
+  button, decoy list/detail/generate/distribute/contain, capture
+  create/list/detail, OCSF schema/preview/detail/NDJSON download; 0 page
+  errors; 4 full-page screenshots inspected. The live `aegis-w3` stack was
+  not rebuilt, so the new capture-list route and the pages against the real
+  Brain/Postgres are **not** live-verified.
+
+### Wave 8 slice — contrast, mobile shell, light theme and live demo capture (2026-12-22)
+
+- **Contrast (WCAG AA, 4.5:1 text).** Added `frontend/scripts/check-contrast.mjs`
+  (parses `src/index.css` tokens, computes HSL relative luminance) and ran it:
+  **34/34 pairs PASS** (17 pairs in dark, 17 in light), raw output in
+  `docs/benchmarks/5.0/raw/ui-contrast.txt`. The check first found dark
+  `--destructive` at **3.45:1** (`0 84% 60%`); changed to `0 74% 42%`, now
+  **5.84:1**. All severity tokens on card are 5.73–11.40:1 dark and 6.41–8.84:1
+  light; light muted foreground 5.78–6.64:1; primary/accent foreground 5.01:1.
+- **Mobile shell fix (390x844).** The fixed `w-56` sidebar squeezed main content
+  at 390 px. `Sidebar.tsx` is now an off-canvas drawer below `md` (fixed,
+  translated off-screen, backdrop, Close navigation button); `App.tsx` has a
+  mobile top bar with an accessible `Open navigation` button (`aria-controls`, `aria-expanded`);
+  desktop keeps the same collapsible sidebar. Main content is `min-w-0` and
+  uses `px-4 py-4 md:px-6 md:py-6`.
+- **Pipeline health state.** `DashboardOverview.tsx` no longer labels a slow
+  pending `/health/ready` probe as unreachable: pending shows `checking`
+  (muted) and `checking health endpoint…`; only a failed request shows
+  `unreachable`. On the live w3 stack the probe takes about 6–7 s (Brain
+  health checks Ollama before replying), then shows `database:healthy`,
+  `redis:healthy`, `pipeline:healthy`, `pki:healthy`, `mtls:healthy`.
+- **Live rebuild.** Tagged rollback image
+  `aegis-w3-aegis-frontend:rollback-20261222-pre-w8`, rebuilt
+  `aegis-frontend` and recreated only `aegis-w3-frontend`. Live assets are
+  `index-Ctusuxwa`-equivalent build; `GET /` 200.
+- **Capture script.** Added `frontend/scripts/capture-demo-walkthrough.mjs`
+  (Playwright, real `aegis-w3` login/SSO, no mocks). The first capture
+  (2026-12-22) recorded only the Aegis page because Kraken opens in a popup;
+  the script was corrected to follow the SSO popup in the same recorded page
+  and re-run live: WebM `docs/assets/demo/aegis-5.0-demo.webm` (2,222,005 B,
+  1440x900, 19.32 s; login -> dashboard -> SentinelX -> ATT&CK Coverage ->
+  Firewall -> DNS -> Kraken wrapper -> Kraken dashboard -> native lab
+  `redteam-range` start/stop -> dashboard), light-theme screenshots
+  `20-light-dashboard.png`, `20b-light-sentinelx.png`, mobile screenshots
+  `21-mobile-dashboard.png`, `21b-mobile-nav.png`, `21c-mobile-sentinelx.png`,
+  and `19-kraken-native-lab.png` (lab active). Script output:
+  `light_theme=ok`, `mobile={"scrollWidth":390,"innerWidth":390,"sidebarRight":0,"sentinelHeading":true}`,
+  `page_errors=0`. Screenshots inspected: light theme readable, mobile
+  dashboard two-column cards and drawer navigation work, Kraken lab panel shows
+  2 hosts and 4 loopback listeners with lab stopped before capture exit.
+- **GIF.** `docs/assets/demo/aegis-5.0-demo.gif` generated from the WebM
+  (720x450, 5 fps, 64 colours, 6,573,375 B) with Playwright Chromium frame
+  capture and Pillow; raw output in
+  `docs/benchmarks/5.0/raw/ui-gif-demo.txt`. Embedded in `README.md`,
+  `docs/DEMO.md` and `docs/assets/demo/README.md`.
+- **Checks.** `npm run lint` 0 warnings / 0 errors (62 files); `npx tsc -b`
+  exit 0; `npm run build` exit 0 (entry `index-Ctusuxwa.js` 263.98 kB raw /
+  **83.57 kB gzip**; largest `DashboardOverview-Dk2Vh5F0.js` 399.09 kB raw /
+  **114.61 kB gzip**; no chunk above 250 kB gzip).
+  `E2E_BASE_URL=http://localhost:13000 E2E_NO_SERVER=1 E2E_IGNORE_HTTPS=1
+  npx playwright test e2e/keyboard.spec.ts --project=chromium` -> **26 passed
+  (2.1m)**. `E2E_LIVE_KRAKEN_LAB=1 ... live-kraken-lab.spec.ts` re-run after the
+  final rebuild -> **2 passed (5.0s)**.
+- **Open in Wave 8:** GIF produced on 2026-12-22 (see above). Full X0/X1
+  rebuild remains partial on mobile layout beyond Dashboard/SentinelX smoke;
+  contrast check covers semantic token pairs, not every composed page color.
