@@ -1,0 +1,44 @@
+{
+  "anomaly": {
+    "alerts": 10,
+    "cpu_per_event_ms": 0.3438,
+    "cpu_s": 0.3438,
+    "iterations": 1000,
+    "latency": {
+      "mean_us": 346.9,
+      "p50_us": 324.95,
+      "p95_us": 639.4
+    },
+    "wall_s": 0.3486
+  },
+  "events_total": 7000,
+  "fixture_note": "in-memory deterministic synthetic workload; not production capacity/FP measurement",
+  "label": "baseline-556de7c",
+  "memory": {
+    "tracemalloc_peak_mib": 0.248
+  },
+  "static_rules": {
+    "alerts": 3000,
+    "cpu_per_event_ms": 0.0156,
+    "cpu_s": 0.0469,
+    "iterations": 3000,
+    "latency": {
+      "mean_us": 18.68,
+      "p50_us": 16.6,
+      "p95_us": 24.1
+    },
+    "wall_s": 0.0594
+  },
+  "ueba": {
+    "alerts": 0,
+    "cpu_per_event_ms": 0.1016,
+    "cpu_s": 0.2031,
+    "iterations": 2000,
+    "latency": {
+      "mean_us": 97.0,
+      "p50_us": 81.55,
+      "p95_us": 200.8
+    },
+    "wall_s": 0.1977
+  }
+}

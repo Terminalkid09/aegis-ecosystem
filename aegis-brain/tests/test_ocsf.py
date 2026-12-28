@@ -75,6 +75,21 @@ def test_time_is_epoch_ms_and_iso():
     assert o["time_dt"].startswith("2026-09-15T12:00:00")
 
 
+def test_alert_carries_additive_explanation_and_source_event_ids():
+    explanation = {"version": 1, "facts": [{"name": "x", "value": 1}]}
+    alert = _alert(evidence={
+        "explanation": explanation,
+        "source_event_ids": ["evt-1", "evt-2"],
+    })
+    out = ocsf.alert_to_ocsf(alert, _agent())
+    aegis = out["unmapped"]["aegis"]
+    assert aegis["explanation"] == explanation
+    assert aegis["source_event_ids"] == ["evt-1", "evt-2"]
+    # Legacy alerts without evidence stay identical.
+    plain = ocsf.alert_to_ocsf(_alert(), None)["unmapped"]["aegis"]
+    assert "explanation" not in plain and "source_event_ids" not in plain
+
+
 def test_dict_input_supported_and_missing_agent_ok():
     raw = {"id": 1, "severity": "LOW", "description": "x", "process_name": "a"}
     o = ocsf.alert_to_ocsf(raw, None)

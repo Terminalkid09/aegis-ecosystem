@@ -18,6 +18,7 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 |---|---|---|---|
 | `docs/AI.md` | operator, developer, auditor | Which AI providers exist, what read-only Aegis/Kraken context is sent, how RBAC and cloud opt-in work, and where are citations stored? | 2026-12-21 |
 | `docs/AGENT_REPOINT.md` | operator, auditor, developer | How do Go endpoints learn/pin the Brain URL, and how do I move them to a different Brain with a signed, two-person, audited re-point and host-bound re-enrollment? | 2026-12-21 |
+| `docs/API_CONTRACTS_5.0.md` | developer, operator, auditor | What are the Brain 5.0 API contracts for session 429, disposition/resolve/remediation, SIEM/ingest and SentinelX/OSINT? | 2026-12-25 |
 | `docs/AIRGAPPED_TACTICAL.md` | operator, auditor | How do I run the air-gapped Compose bundle and the tactical store-and-forward agent profile, and what did the drills prove/not prove? | 2026-12-23 |
 | `docs/AEGISCTL_CLI.md` | operator, release engineer | How do I use `aegisctl` (start/stop/status/logs/doctor/configure/credentials/setup-token/update), configure Aegis/Kraken/CAPEv2/monitoring, migrate from `ak`, and read exit codes? | 2026-12-21 |
 | `docs/MONITORING.md` | operator | How does the shared suite Prometheus/Grafana/Alertmanager stack work, how do I change its bind/URL/ports/password, and how do VPN/company monitoring/Kubernetes integrate? | 2026-12-21 |
@@ -48,6 +49,7 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | `docs/RELEASE_SIGNING.md` | release engineer, operator | How are packages/checksums signed and verified? | 2026-11-23 |
 | `docs/ROADMAP_LIVE_VALIDATION.md` | auditor, developer | What was the 4.3 live-validation decision record (5.0 points to PLAN_5.0)? | 2026-12-16 (WS-D) |
 | `docs/SECRETS.md` | operator | How do file/Docker/Kubernetes/Vault secrets work and fail closed? | 2026-11-20 |
+| `docs/SENTINELX_OSINT.md` | operator, developer, auditor | Which OSINT sources/inputs are used, and how do provenance, freshness/TTL, errors, confidence and privacy work? | 2026-12-25 |
 | `docs/THREAT_MODEL.md` | auditor, developer | What are the assets, trust boundaries and mitigations? | 2026-11-21 |
 | `docs/YARA_FEEDS.md` | operator | How do signed YARA feeds, key rotation and fail-closed import work? | 2026-11-20 |
 | `docs/youtrack_tickets.csv` | developer, auditor | Which YouTrack tickets were tracked for the 4.x work? | 2026-11-20 |
@@ -111,6 +113,9 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | `docs/benchmarks/5.0/network-policy.md` | auditor, operator | What is the network-policy design/provider evidence? | Open PR #37 (not on this branch) |
 | `docs/benchmarks/5.0/kraken-lab.md` | auditor, operator | What is the Kraken lab evidence and multi-host design? | Open PR #39 (not on this branch) |
 | `docs/benchmarks/5.0/advanced-profiles.md` | auditor, operator | What did the advanced profiles closure prove for Time Machine/context, air-gapped/tactical profiles and consolidated scale/HA references? | 2026-12-23 |
+| `docs/benchmarks/5.0/brain-resolve-truth.md` | auditor, developer | How do Brain alerts and incidents require verified remediation before resolve/closure, and what did the live E2E prove? | 2026-12-25 |
+| `docs/benchmarks/5.0/brain-detection-sentinelx-siem.md` | auditor, developer | What did the Brain detection-quality, SentinelX/OSINT, SIEM reliability and alert disposition phase prove and not prove? | 2026-12-25 |
+| `docs/benchmarks/5.0/brain-phase3-remediation-contracts-siem.md` | auditor, developer | What did the phase-3 rate-limit, remediation, SIEM load/retention and contract work prove, and which GA gates remain open? | 2026-12-25 |
 
 ## 5. Archive (dated history, not current reference)
 

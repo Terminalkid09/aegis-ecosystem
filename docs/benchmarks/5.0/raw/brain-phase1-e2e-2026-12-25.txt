@@ -1,0 +1,32 @@
+PASS: health ready 200 ({"status":"ready","checks":{"database":{"status":"healthy"},"redis":{"status":"h)
+PASS: login admin 200
+PASS: enroll agent 200
+PASS: telemetry report mimikatz.exe 200 ({"status":"ok"})
+PASS: GET alerts 200 ([{"id":1,"agent_id":"8089306b-6b4e-46bf-b751-3322830b3a68","agent_hostname":"e2e-brain-35abd8","time)
+PASS: alert creato per mimikatz.exe
+PASS: incident create 200/201 ({"id":1,"title":"e2e clean closure","severity":"CRITICAL","status":"open","assignee_id":null,"assignee":null,"agent_id":)
+PASS: incident con alert aperto rifiutato 409 ({"detail":"Cannot mark incident as resolved: 1 unresolved alert(s)"})
+PASS: resolve alert1 200 ({"id":1,"agent_id":"8089306b-6b4e-46bf-b751-3322830b3a68","agent_hostname":null,"timestamp":"2026-12-25T09:32:35.620135Z","severity":"CRITICAL","pid":6101,"pare)
+PASS: alert1 is_resolved true
+PASS: resolve non dichiara process_killed
+PASS: resolve non dichiara muting
+PASS: incident chiuso dopo resolve 200 ({"id":1,"title":"e2e clean closure","severity":"CRITICAL","status":"resolved","assignee_id":null,"assignee":null,"agent_id":"8089306b-6b4e-4)
+PASS: incident resolved_at valorizzato
+PASS: telemetry report procdump.exe 200 ({"status":"ok"})
+PASS: GET alerts 200 ([{"id":2,"agent_id":"8089306b-6b4e-46bf-b751-3322830b3a68","agent_hostname":"e2e-brain-35abd8","time)
+PASS: alert creato per procdump.exe
+PASS: incident2 create 200/201 ({"id":2,"title":"e2e remediation closure","severity":"CRITICAL","status":"open","assignee_id":null,"assignee":null,"agen)
+PASS: remediation queued inserita per scenario 2
+PASS: resolve con remediation queued rifiutato 409 ({"detail":"Cannot resolve alert with unverified remediation: alert=2 action=kill_process id=1 status=queued"})
+PASS: incident con remediation non verificata rifiutato 409 ({"detail":"Cannot mark incident as closed: 1 unresolved alert(s); unverified remediation: alert=2 action=kill_process id=1 status=queued"})
+PASS: ack agente 200 ({"status":"acked","command":"KILL_PROCESS","agent_id":"8089306b-6b4e-46bf-b751-3322830b3a68"})
+PASS: ACK agente non risolve l'alert
+PASS: resolve alert2 dopo ACK verificato 200 ({"id":2,"agent_id":"8089306b-6b4e-46bf-b751-3322830b3a68","agent_hostname":null,"timestamp":"2026-12-25T09:32:35.933447Z","severity":"CRITICAL","pid":6202,"pare)
+PASS: incident2 chiuso dopo verifica 200 ({"id":2,"title":"e2e remediation closure","severity":"CRITICAL","status":"closed","assignee_id":null,"assignee":null,"agent_id":"8089306b-6b)
+PASS: audit resolve con attore ed esiti (['resolved', 'refused_unverified_remediation', 'resolved'])
+PASS: audit remediation_ack registrato
+PASS: audit rifiuti chiusura incidente registrati (alert aperto + remediation)
+PASS: audit resolve include evidenza remediation verificata
+PASS: nessuna chiave sup:triage in Redis reale ([])
+PASS: resolve idempotente 200
+{"e2e": "phase1_resolve_truth", "alert_ids": [1, 2], "incident_ids": [1, 2], "remediation_id": 1, "resolve_outcomes": ["resolved", "refused_unverified_remediation", "resolved"], "audit_refused_incident": 2, "redis_triage_keys": [], "result": "PASS"}

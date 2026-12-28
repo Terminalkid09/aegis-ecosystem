@@ -45,10 +45,13 @@ def test_jwt_carries_token_version():
 async def test_blacklist_fails_closed_when_redis_write_fails(monkeypatch):
     from app.core import security
 
-    async def fail_setex(*args, **kwargs):
+    async def fail_write(*args, **kwargs):
         raise OSError("redis unavailable")
 
-    monkeypatch.setattr(security.redis_client, "setex", fail_setex)
+    # Il client usa SET EX (non deprecato) con fallback a SETEX: simulare il
+    # guasto Redis su entrambi i metodi, non solo su quello legacy.
+    monkeypatch.setattr(security.redis_client, "set", fail_write)
+    monkeypatch.setattr(security.redis_client, "setex", fail_write)
     assert await blacklist_token("jti-test", int(time.time()) + 60) is False
 
 

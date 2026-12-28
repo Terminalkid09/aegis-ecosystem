@@ -1,5 +1,6 @@
 """M1 Fase 2: schema v2 accettato e backward-compat + dedup/seq (tutto senza DB)."""
 import json
+import uuid
 from datetime import datetime, timezone
 
 import pytest
@@ -152,7 +153,7 @@ async def test_process_telemetry_nested_processes_no_500(monkeypatch):
         return [{"metric": "cpu_usage", "value": 15.8, "z_score": 3.2,
                  "threshold": 3.0, "severity": "MEDIUM"}]
 
-    async def no_suppress(agent_id, key):
+    async def no_suppress(agent_id, key, pending_keys=None):
         return False
 
     import app.services.anomaly_engine as ae
@@ -185,7 +186,7 @@ async def test_structured_anomaly_alert_has_evidence(monkeypatch):
     async def fake_analyze(agent_id, metrics):
         return []
 
-    async def no_suppress(agent_id, key):
+    async def no_suppress(agent_id, key, pending_keys=None):
         return False
 
     import app.services.anomaly_engine as ae
@@ -226,7 +227,7 @@ async def test_string_anomaly_ip_never_becomes_process_name(monkeypatch):
     async def fake_analyze(agent_id, metrics):
         return []
 
-    async def no_suppress(agent_id, key):
+    async def no_suppress(agent_id, key, pending_keys=None):
         return False
 
     import app.services.anomaly_engine as ae
@@ -255,7 +256,7 @@ async def test_string_anomaly_process_name_kept_for_processes(monkeypatch):
     async def fake_analyze(agent_id, metrics):
         return []
 
-    async def no_suppress(agent_id, key):
+    async def no_suppress(agent_id, key, pending_keys=None):
         return False
 
     import app.services.anomaly_engine as ae
@@ -284,7 +285,7 @@ async def test_guard_btag_alert_carries_evidence(monkeypatch):
     async def fake_analyze(agent_id, metrics):
         return []
 
-    async def no_suppress(agent_id, key):
+    async def no_suppress(agent_id, key, pending_keys=None):
         return False
 
     import app.services.anomaly_engine as ae
@@ -446,13 +447,20 @@ async def test_consumer_acks_only_on_success(monkeypatch):
     from app.rules.heuristic_engine import HeuristicEngine
     consumer._engine = HeuristicEngine()
     monkeypatch.setattr(rc, "AsyncSessionLocal", FakeSession)
+    from app.services import event_dedup
 
-    ok = await consumer._process_raw(_benign_raw())
-    assert ok is True
-    fake.lists["aegis:events:processing"].append("x")
-    await fake.lrem("aegis:events:processing", 1, "x")
-    assert await fake.llen("aegis:events:processing") == 0
-    assert await fake.llen("aegis:events:dlq") == 0
+    payload = json.loads(_benign_raw())
+    event_id = f"unit-{uuid.uuid4().hex}"
+    payload["eventId"] = event_id
+    try:
+        ok = await consumer._process_raw(json.dumps(payload))
+        assert ok is True
+        fake.lists["aegis:events:processing"].append("x")
+        await fake.lrem("aegis:events:processing", 1, "x")
+        assert await fake.llen("aegis:events:processing") == 0
+        assert await fake.llen("aegis:events:dlq") == 0
+    finally:
+        await event_dedup.release(payload["agent_id"], event_id)
 
 
 @pytest.mark.asyncio
@@ -589,7 +597,7 @@ async def test_kernel_module_change_creates_a_host_level_alert(monkeypatch):
     async def fake_analyze(agent_id, metrics):
         return []
 
-    async def no_suppress(agent_id, key):
+    async def no_suppress(agent_id, key, pending_keys=None):
         return False
 
     monkeypatch.setattr(ae.anomaly_engine, "analyze", fake_analyze)

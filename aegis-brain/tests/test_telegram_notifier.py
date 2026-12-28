@@ -109,6 +109,91 @@ async def test_high_alert_notified_and_cooldown(client, db_session, test_agent):
 
 
 @pytest.mark.asyncio
+async def test_failed_alert_send_does_not_consume_cooldown_and_is_retried(
+    client, db_session, test_agent, caplog
+):
+    """A failed delivery must not suppress the next alert of the same class."""
+    await _enable(db_session)
+    sent = []
+    results = iter([f"telegram answered 500: bot{FAKE_TOKEN} unavailable", None])
+
+    async def fake_send(token, chat_id, text):
+        sent.append(text)
+        return next(results)
+
+    with _patch_token(), \
+         patch.object(telegram_notifier, "_send", new=AsyncMock(side_effect=fake_send)), \
+         caplog.at_level(logging.WARNING, logger="aegis.telegram"):
+        await telegram_notifier.notify_alert(db_session, _alert(agent=test_agent))
+        assert telegram_notifier._last_sent == {}
+        assert FAKE_TOKEN not in caplog.text
+        assert "notification failed" in caplog.text
+        assert "notified" not in caplog.text
+
+        await telegram_notifier.notify_alert(db_session, _alert(agent=test_agent))
+        assert len(telegram_notifier._last_sent) == 1
+
+        # Positive control: after a confirmed success the cooldown applies.
+        await telegram_notifier.notify_alert(db_session, _alert(agent=test_agent))
+    assert len(sent) == 2
+
+
+@pytest.mark.asyncio
+async def test_alert_send_exception_does_not_consume_cooldown(
+    client, db_session, test_agent, caplog
+):
+    await _enable(db_session)
+    calls = []
+
+    async def fake_send(token, chat_id, text):
+        calls.append(text)
+        if len(calls) == 1:
+            raise TimeoutError(f"telegram timeout bot{FAKE_TOKEN}")
+        return None
+
+    with _patch_token(), \
+         patch.object(telegram_notifier, "_send", new=AsyncMock(side_effect=fake_send)), \
+         caplog.at_level(logging.ERROR, logger="aegis.telegram"):
+        await telegram_notifier.notify_alert(db_session, _alert(agent=test_agent))
+        assert telegram_notifier._last_sent == {}
+        await telegram_notifier.notify_alert(db_session, _alert(agent=test_agent))
+    assert len(calls) == 2
+    assert len(telegram_notifier._last_sent) == 1
+    assert FAKE_TOKEN not in caplog.text
+    assert "notification failed" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_failed_resolved_send_is_retried_and_success_is_deduplicated(
+    client, db_session, test_agent
+):
+    telegram_notifier._RESOLVED_SENT.clear()
+    try:
+        await _enable(db_session)
+        alert = _alert(sev="HIGH", agent=test_agent)
+        alert.id = 5151
+        sent = []
+        results = iter(["telegram answered 429: rate limited", None])
+
+        async def fake_send(token, chat_id, text):
+            sent.append(text)
+            return next(results)
+
+        with _patch_token(), \
+             patch.object(telegram_notifier, "_send", new=AsyncMock(side_effect=fake_send)):
+            await telegram_notifier.notify_alert_resolved(db_session, alert)
+            assert telegram_notifier._RESOLVED_SENT == {}
+            await telegram_notifier.notify_alert_resolved(db_session, alert)
+            assert len(telegram_notifier._RESOLVED_SENT) == 1
+            # Positive control: after delivery the same transition is deduped.
+            await telegram_notifier.notify_alert_resolved(db_session, alert)
+        assert len(sent) == 2
+        assert all("RESOLVED" in text for text in sent)
+    finally:
+        telegram_notifier._RESOLVED_SENT.clear()
+
+
+@pytest.mark.asyncio
 async def test_first_alert_after_boot_is_not_cooldown_blocked(client, db_session, test_agent):
     """Regressione CI: uptime macchina < cooldown non deve silenziare il primo alert.
 
@@ -302,6 +387,28 @@ async def test_detect_without_token_is_502_with_clear_detail(client, admin_auth_
     r = await client.post("/api/v1/telegram/detect", headers=admin_auth_headers)
     assert r.status_code == 502
     assert "bot token missing" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_detect_redacts_token_in_errors(client, admin_auth_headers):
+    with _patch_token(), patch.object(
+        telegram_notifier, "_get_updates",
+        new=AsyncMock(side_effect=RuntimeError(
+            f"boom https://api.telegram.org/bot{FAKE_TOKEN}/getUpdates"
+        )),
+    ):
+        r = await client.post("/api/v1/telegram/detect", headers=admin_auth_headers)
+    assert r.status_code == 502
+    assert FAKE_TOKEN not in r.text
+    assert "***" in r.text
+
+    resp = _tg_resp(f"Too Many Requests for bot{FAKE_TOKEN}", 429)
+    with _patch_token(), \
+         patch.object(telegram_notifier, "_get_updates", new=AsyncMock(return_value=resp)):
+        r = await client.post("/api/v1/telegram/detect", headers=admin_auth_headers)
+    assert r.status_code == 502
+    assert FAKE_TOKEN not in r.text
+    assert "***" in r.text
 
 
 @pytest.mark.asyncio

@@ -225,6 +225,14 @@ def alert_to_ocsf(alert: Any, agent: Any = None) -> Dict[str, Any]:
             "resolved": resolved,
         }
     }
+    evidence = g("evidence")
+    if isinstance(evidence, dict):
+        explanation = evidence.get("explanation")
+        if isinstance(explanation, dict):
+            ocsf["unmapped"]["aegis"]["explanation"] = explanation
+        source_event_ids = evidence.get("source_event_ids")
+        if isinstance(source_event_ids, list) and source_event_ids:
+            ocsf["unmapped"]["aegis"]["source_event_ids"] = source_event_ids
     if agent is not None:
         ocsf["unmapped"]["aegis"]["hostname"] = getattr(agent, "hostname", None)
     return ocsf
@@ -305,7 +313,9 @@ def schema_description() -> Dict[str, Any]:
              "target_category": "Findings",
              "fields": ["severity→severity_id", "description→finding_info.title",
                         "mitre_*→attacks[]", "process_*→actor.process",
-                        "agent→device", "is_resolved→status_id"]},
+                        "agent→device", "is_resolved→status_id",
+                        "evidence.explanation→unmapped.aegis.explanation",
+                        "evidence.source_event_ids→unmapped.aegis.source_event_ids"]},
             {"source": "process telemetry", "target_class_uid": 1007,
              "target_class_name": "Process Activity",
              "target_category": "System Activity",

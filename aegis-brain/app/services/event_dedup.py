@@ -38,6 +38,15 @@ class EventDedup:
                 self._seen.popitem(last=False)
             return False
 
+    def discard(self, agent_id, event_id) -> None:
+        """Forget an accepted key after a failed processing attempt."""
+        if not event_id:
+            return
+        key = (str(agent_id), str(event_id))
+        with self._lock:
+            if self._seen.pop(key, None) is not None:
+                self.accepted = max(0, self.accepted - 1)
+
     def snapshot(self) -> dict:
         with self._lock:
             return {
@@ -223,6 +232,25 @@ async def is_duplicate(agent_id, event_id, ttl: int | None = None) -> bool:
             await _drop_redis_client(loop, client)
     # 2. Fallback memoria (test o Redis down)
     return DEDUP.check(agent_id, event_id)
+
+
+async def release(agent_id, event_id) -> None:
+    """Release a dedup claim after processing failed (DB rollback/error).
+
+    A retry of the same event must not be dropped as a duplicate when the
+    first attempt did not commit its alert or telemetry.
+    """
+    if not event_id:
+        return
+    DEDUP.discard(agent_id, event_id)
+    loop = asyncio.get_running_loop()
+    client = None
+    try:
+        client = _redis_for_loop()
+        await client.delete(f"dedup:{agent_id}:{event_id}")
+    except Exception:
+        if client is not None:
+            await _drop_redis_client(loop, client)
 
 
 async def is_duplicate_many(agent_id, event_ids, ttl: int | None = None) -> list[bool]:

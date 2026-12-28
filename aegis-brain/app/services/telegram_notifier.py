@@ -205,6 +205,7 @@ async def notify_alert(db: AsyncSession, alert: Any) -> None:
 
     Mai sollevare: un problema Telegram non deve mai far fallire l'ingest.
     """
+    token: Optional[str] = None
     try:
         await _ensure_cache(db)
         if not _is_enabled():
@@ -231,7 +232,6 @@ async def notify_alert(db: AsyncSession, alert: Any) -> None:
         last = _last_sent.get(cooldown_key)
         if last is not None and now - last < _COOLDOWN_SECONDS:
             return
-        _last_sent[cooldown_key] = now
 
         # Hostname: campo cosmetico del messaggio. La lookup e' incapsulata
         # perche' un fallimento qui NON deve mai sopprimere la notifica (gia'
@@ -240,10 +240,19 @@ async def notify_alert(db: AsyncSession, alert: Any) -> None:
         agent_id = str(getattr(alert, "agent_id", "") or "")
         hostname = await _hostname_for(db, agent_id)
         text = _format_message(_alert_dict(alert), hostname)
-        await _send(token, chat_id, text)
+        error = await _send(token, chat_id, text)
+        if error:
+            # A failed delivery must not consume the cooldown: the next alert
+            # of the same class must be retried instead of silently suppressed.
+            logger.warning(
+                "telegram: notification failed for %s alert on %s: %s",
+                sev, hostname or agent_id[:8], _redact_token(error, token),
+            )
+            return
+        _last_sent[cooldown_key] = time.monotonic()
         logger.info("telegram: notified %s alert on %s", sev, hostname or agent_id[:8])
-    except Exception:  # noqa: BLE001 — fail-soft per contratto
-        logger.exception("telegram: notification failed (alert ingest unaffected)")
+    except Exception as exc:  # noqa: BLE001 — fail-soft per contratto
+        _log_redacted_error("telegram: notification failed (alert ingest unaffected)", exc, token)
 
 
 # `sup:tg-resolved:<id>` evita il doppio messaggio quando l'operatore risolve
@@ -264,6 +273,7 @@ async def notify_alert_resolved(db: AsyncSession, alert: Any,
 
     Mai sollevare: la triage dell'operatore non deve dipendere da Telegram.
     """
+    token: Optional[str] = None
     try:
         await _ensure_cache(db)
         if not _is_enabled():
@@ -279,17 +289,28 @@ async def notify_alert_resolved(db: AsyncSession, alert: Any,
         now = time.monotonic()
         if key in _RESOLVED_SENT and now - _RESOLVED_SENT[key] < _RESOLVED_TTL_SECONDS:
             return
-        _RESOLVED_SENT[key] = now
-        if len(_RESOLVED_SENT) > 500:
-            _RESOLVED_SENT.clear()
-            _RESOLVED_SENT[key] = now
         agent_id = str(getattr(alert, "agent_id", "") or "")
         hostname = await _hostname_for(db, agent_id)
-        await _send(token, chat_id, _format_resolved(_alert_dict(alert), hostname, reopened))
+        error = await _send(
+            token, chat_id, _format_resolved(_alert_dict(alert), hostname, reopened)
+        )
+        if error:
+            # Dedupe only a delivered transition; a failed send is retryable.
+            logger.warning(
+                "telegram: %s notification failed for alert %s on %s: %s",
+                "reopen" if reopened else "resolve", getattr(alert, "id", "?"),
+                hostname or agent_id[:8], _redact_token(error, token),
+            )
+            return
+        sent_at = time.monotonic()
+        _RESOLVED_SENT[key] = sent_at
+        if len(_RESOLVED_SENT) > 500:
+            _RESOLVED_SENT.clear()
+            _RESOLVED_SENT[key] = sent_at
         logger.info("telegram: notified %s %s on %s", sev,
                     "reopen" if reopened else "resolve", hostname or agent_id[:8])
-    except Exception:  # noqa: BLE001 — fail-soft per contratto
-        logger.exception("telegram: resolve notification failed (triage unaffected)")
+    except Exception as exc:  # noqa: BLE001 — fail-soft per contratto
+        _log_redacted_error("telegram: resolve notification failed (triage unaffected)", exc, token)
 
 
 def _severity_allows(sev: str) -> bool:
@@ -335,8 +356,84 @@ async def _hostname_for(db: AsyncSession, agent_id: str) -> Optional[str]:
     return None
 
 
+def _redact_token(value: Any, token: Optional[str]) -> str:
+    text = str(value or "")
+    if token:
+        text = text.replace(token, "***")
+    return text
+
+
+def _log_redacted_error(message: str, exc: Exception, token: Optional[str]) -> None:
+    """Log an exception message without ever exposing the bot token."""
+    logger.error(
+        "%s: %s: %s", message, type(exc).__name__,
+        _redact_token(str(exc), token)[:300],
+    )
+
+
+def _failure_from_status(status_code: int) -> tuple[str, bool]:
+    if status_code == 400:
+        return "invalid_request", False
+    if status_code == 401:
+        return "unauthorized", False
+    if status_code == 403:
+        return "forbidden", False
+    if status_code == 404:
+        return "not_found", False
+    if status_code == 429:
+        return "rate_limited", True
+    if 500 <= status_code <= 599:
+        return "provider_unavailable", True
+    if 400 <= status_code <= 499:
+        return "client_error", False
+    return "send_failed", False
+
+
+def _failure_from_exception(exc: Exception) -> tuple[str, bool]:
+    if isinstance(exc, (httpx.TimeoutException, TimeoutError, asyncio.TimeoutError)):
+        return "timeout", True
+    if isinstance(exc, (httpx.HTTPError, OSError)):
+        return "network_error", True
+    return "send_failed", False
+
+
+def _provider_message_id(resp: Any) -> Optional[str]:
+    try:
+        data = resp.json()
+    except Exception:
+        return None
+    if isinstance(data, dict):
+        result = data.get("result")
+        if isinstance(result, dict) and result.get("message_id") is not None:
+            return str(result.get("message_id"))
+    return None
+
+
+def _record_success(outcome: Optional[Dict[str, Any]], resp: Any) -> None:
+    if outcome is not None:
+        outcome.update({
+            "delivered": True,
+            "provider_message_id": _provider_message_id(resp),
+            "error_code": None,
+            "retryable": False,
+        })
+
+
+def _record_failure(
+    outcome: Optional[Dict[str, Any]], code: str, retryable: bool
+) -> None:
+    if outcome is not None:
+        outcome.update({
+            "delivered": False,
+            "provider_message_id": None,
+            "error_code": code,
+            "retryable": retryable,
+        })
+
+
 async def _send(token: str, chat_id: str, text: str,
-                parse_mode: str = "HTML") -> Optional[str]:
+                parse_mode: str = "HTML", *,
+                outcome: Optional[Dict[str, Any]] = None) -> Optional[str]:
     """Chiamata HTTP reale a Bot API (isolata per i test).
 
     Unico punto di I/O verso Telegram: le notifiche, i comandi e il pulsante
@@ -361,7 +458,8 @@ async def _send(token: str, chat_id: str, text: str,
                                  json=payload)
         if resp.status_code != 200:
             logger.error("telegram: sendMessage failed %s: %s",
-                         resp.status_code, resp.text[:200])
+                         resp.status_code,
+                         _redact_token(resp.text[:200], token))
             if parse_mode and resp.status_code == 400:
                 logger.warning("telegram: retry senza formattazione (testo semplice)")
                 retry = await client.post(
@@ -369,8 +467,17 @@ async def _send(token: str, chat_id: str, text: str,
                     json={"chat_id": chat_id, "text": text,
                           "disable_web_page_preview": True})
                 if retry.status_code == 200:
+                    _record_success(outcome, retry)
                     return None
-            return f"telegram answered {resp.status_code}: {resp.text[:200]}"
+                code, retryable = _failure_from_status(retry.status_code)
+                _record_failure(outcome, code, retryable)
+                return (f"telegram answered {retry.status_code}: "
+                        f"{_redact_token(retry.text[:200], token)}")
+            code, retryable = _failure_from_status(resp.status_code)
+            _record_failure(outcome, code, retryable)
+            return (f"telegram answered {resp.status_code}: "
+                    f"{_redact_token(resp.text[:200], token)}")
+    _record_success(outcome, resp)
     return None
 
 
@@ -390,21 +497,57 @@ async def send_test_message(db: AsyncSession) -> Dict[str, Any]:
     # l'operatore non sapeva QUALE dei due rimediare (e provava a risalvare
     # il token che invece era corretto).
     if not token:
-        return {"ok": False, "error": "bot token missing — save it in Integrations & API Keys (full format: 123456789:ABC...)"}
+        return {
+            "ok": False,
+            "error": "bot token missing — save it in Integrations & API Keys (full format: 123456789:ABC...)",
+            "delivered": False,
+            "provider_message_id": None,
+            "error_code": "token_missing",
+            "retryable": False,
+        }
     if not chat_id:
-        return {"ok": False, "error": "chat_id missing — use 'Detect chat ID' below after sending your bot a message"}
+        return {
+            "ok": False,
+            "error": "chat_id missing — use 'Detect chat ID' below after sending your bot a message",
+            "delivered": False,
+            "provider_message_id": None,
+            "error_code": "chat_id_missing",
+            "retryable": False,
+        }
     text = ("\u2705 <b>Aegis</b> \u2014 test message\n"
             + "\u2500" * 18 + "\n"
             + "Notifications are working: this is the same format you will "
               "get for alerts, plus <b>/status</b> and <b>/alerts</b> as "
               "remote commands.")
+    outcome: Dict[str, Any] = {}
     try:
-        error = await _send(token, chat_id, text)
+        error = await _send(token, chat_id, text, outcome=outcome)
     except Exception as exc:  # noqa: BLE001 — l'errore va MOSTRATO, non inghiottito
-        return {"ok": False, "error": str(exc)[:200]}
+        code, retryable = _failure_from_exception(exc)
+        return {
+            "ok": False,
+            "error": _redact_token(str(exc), token)[:200],
+            "delivered": False,
+            "provider_message_id": None,
+            "error_code": code,
+            "retryable": retryable,
+        }
     if error:
-        return {"ok": False, "error": error}
-    return {"ok": True}
+        return {
+            "ok": False,
+            "error": _redact_token(error, token),
+            "delivered": bool(outcome.get("delivered", False)),
+            "provider_message_id": outcome.get("provider_message_id"),
+            "error_code": outcome.get("error_code") or "send_failed",
+            "retryable": bool(outcome.get("retryable", False)),
+        }
+    return {
+        "ok": True,
+        "delivered": True,
+        "provider_message_id": outcome.get("provider_message_id"),
+        "error_code": None,
+        "retryable": False,
+    }
 
 
 async def _get_updates(token: str, offset: int = 0,
@@ -441,10 +584,11 @@ async def detect_chats(db: AsyncSession) -> Dict[str, Any]:
     try:
         resp = await _get_updates(token)
     except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": str(exc)[:200]}
+        return {"ok": False, "error": _redact_token(str(exc), token)[:200]}
     if resp.status_code != 200:
         return {"ok": False,
-                "error": f"telegram answered {resp.status_code}: {resp.text[:200]}"}
+                "error": f"telegram answered {resp.status_code}: "
+                         f"{_redact_token(resp.text[:200], token)}"}
 
     chats: Dict[int, Dict[str, Any]] = dict(_known_chats)
     try:
@@ -619,6 +763,7 @@ async def _command_loop() -> None:
     offset = 0
     while True:
         db = None
+        token: Optional[str] = None
         try:
             await asyncio.sleep(_commands_interval())
             db = _session_factory()
@@ -644,8 +789,8 @@ async def _command_loop() -> None:
                     await _send(token, str((msg.get("chat") or {}).get("id")), reply)
         except asyncio.CancelledError:
             return
-        except Exception:  # noqa: BLE001
-            logger.exception("telegram: command loop error")
+        except Exception as exc:  # noqa: BLE001
+            _log_redacted_error("telegram: command loop error", exc, token)
         finally:
             if db is not None:
                 try:
@@ -692,6 +837,7 @@ async def _heartbeat_loop() -> None:
     last_run = time.monotonic()
     while True:
         db = None
+        token: Optional[str] = None
         try:
             await asyncio.sleep(HEARTBEAT_TICK_SECONDS)
             db = _session_factory()
@@ -707,8 +853,8 @@ async def _heartbeat_loop() -> None:
                 await _send(token, chat_id, "\U0001F41D Aegis heartbeat: platform is up and watching.")
         except asyncio.CancelledError:
             return
-        except Exception:  # noqa: BLE001
-            logger.exception("telegram: heartbeat loop error")
+        except Exception as exc:  # noqa: BLE001
+            _log_redacted_error("telegram: heartbeat loop error", exc, token)
         finally:
             if db is not None:
                 try:

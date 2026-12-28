@@ -6,8 +6,11 @@ Sequenza (e perché in quest'ordine):
 2. **dedup + store + commit** — i dati grezzi si salvano *prima* della
    detection: un bug nel motore non deve far perdere telemetria;
 3. **detection** (Sigma + correlazione) e creazione alert in una seconda
-   transazione, best-effort: un errore qui viene loggato e non annulla lo store;
-4. **playbook SOAR** sugli alert nuovi, riusando il motore esistente.
+   transazione, best-effort: un errore qui viene loggato e non annulla lo store,
+   ma rilascia i claim Redis per consentire un replay che ricrei l'alert senza
+   duplicare gli eventi gia' salvati;
+4. **playbook SOAR** e **pubblicazione sul bus** (dopo il commit) sugli alert
+   nuovi, riusando il motore esistente.
 
 Gli alert generati da sorgenti esterne entrano nello stesso flusso degli
 agenti: ogni sorgente ha un agente "logsource" sintetico, così UI, triage,
@@ -93,9 +96,34 @@ def _alert_from_sigma(event: UnifiedEvent, match: Any, agent_id: uuid.UUID) -> A
     event_type = ("DECEPTION" if event.source_type == "kraken"
                   else str(event.extra.get("event_type") or event.source_type))
     from app.core.severity import level_to_severity
+    severity = level_to_severity(match.level)
+    evidence = {
+        "detector": "sigma",
+        "rule_id": match.rule_id,
+        "rule_title": match.title,
+        "rule_level": match.level,
+        "confidence": "rule_match",
+        "source": event.source,
+        "source_type": event.source_type,
+        "event_id": event.event_id,
+        "event_time": event.time.isoformat() if event.time else None,
+        "hostname": event.hostname,
+        "src_ip": event.src_ip,
+        "dst_ip": event.dst_ip,
+        "user": event.user,
+        "process_name": event.process_name,
+        "message_excerpt": (event.message or "")[:500],
+    }
+    try:
+        from app.services.alert_explanation import build_siem_explanation
+        evidence["explanation"] = build_siem_explanation(
+            evidence, severity=severity, confidence="medium",
+        )
+    except Exception:
+        pass
     return Alert(
         agent_id=agent_id,
-        severity=level_to_severity(match.level),
+        severity=severity,
         pid=event.pid,
         parent_pid=event.parent_pid,
         parent_process_name=event.parent_process_name,
@@ -108,6 +136,7 @@ def _alert_from_sigma(event: UnifiedEvent, match: Any, agent_id: uuid.UUID) -> A
         mitre_tactic_name=tactic[1] if tactic else None,
         mitre_technique_id=technique,
         mitre_technique_name=technique_name(technique),
+        evidence=evidence,
     )
 
 
@@ -116,6 +145,36 @@ def _alert_from_correlation(match: CorrelationMatch, agent_id: uuid.UUID) -> Ale
     technique = match.mitre[0] if match.mitre else None
     tactic = tactic_from_tags(match.tags)
     detail = f" ({match.group_label})" if match.group_label else ""
+    source_event_ids = list(match.source_event_ids or [])
+    if event and event.event_id and event.event_id not in source_event_ids:
+        source_event_ids.append(event.event_id)
+    evidence = {
+        "detector": "correlation",
+        "rule_id": match.rule_id,
+        "rule_title": match.title,
+        "rule_level": match.severity,
+        "confidence": "correlation_match",
+        "group_label": match.group_label,
+        "observed": match.observed,
+        "window_seconds": match.window_seconds,
+        "source_event_ids": source_event_ids[:50],
+        "source_event_ids_count": len(source_event_ids[:50]),
+        "source": event.source if event else None,
+        "source_type": event.source_type if event else None,
+        "event_id": event.event_id if event else None,
+        "event_time": event.time.isoformat() if event and event.time else None,
+        "hostname": event.hostname if event else None,
+        "src_ip": event.src_ip if event else None,
+        "dst_ip": event.dst_ip if event else None,
+        "user": event.user if event else None,
+    }
+    try:
+        from app.services.alert_explanation import build_siem_explanation
+        evidence["explanation"] = build_siem_explanation(
+            evidence, severity=match.severity, confidence="medium",
+        )
+    except Exception:
+        pass
     return Alert(
         agent_id=agent_id,
         severity=match.severity,
@@ -129,6 +188,7 @@ def _alert_from_correlation(match: CorrelationMatch, agent_id: uuid.UUID) -> Ale
         mitre_tactic_name=tactic[1] if tactic else None,
         mitre_technique_id=technique,
         mitre_technique_name=technique_name(technique),
+        evidence=evidence,
     )
 
 
@@ -255,8 +315,16 @@ async def process_events(db: AsyncSession, source_name: str, source_type: str,
 
     fresh: List[UnifiedEvent] = []
     duplicates = 0
+    seen_ids: set = set()
     for event in events:
-        if await siem_store.claim_event(event.event_id):
+        eid = event.event_id
+        # In-batch dedup works even when Redis is down (fail-open claim).
+        if eid and eid in seen_ids:
+            duplicates += 1
+            continue
+        if await siem_store.claim_event(eid):
+            if eid:
+                seen_ids.add(eid)
             fresh.append(event)
         else:
             duplicates += 1
@@ -268,6 +336,10 @@ async def process_events(db: AsyncSession, source_name: str, source_type: str,
             await db.commit()
         except Exception as exc:
             await db.rollback()
+            # The claim happened before the store; release it so the producer's
+            # replay is not swallowed as a duplicate after a DB failure.
+            for event in fresh:
+                await siem_store.release_event(event.event_id)
             logger.error(f"Store eventi fallito per {source_name}: {exc}")
             return {"accepted": len(events), "duplicates": duplicates,
                     "stored": 0, "alerts": 0, "error": "store failed"}
@@ -279,6 +351,8 @@ async def process_events(db: AsyncSession, source_name: str, source_type: str,
             await db.commit()
         except Exception as exc:
             await db.rollback()
+            for event in fresh:
+                await siem_store.release_event(event.event_id)
             logger.error(f"Detection fallita per {source_name}: {exc}")
             detection = {"sigma": 0, "correlation": 0, "alerts": 0, "error": "detection failed"}
 
@@ -301,6 +375,22 @@ async def process_events(db: AsyncSession, source_name: str, source_type: str,
         except Exception:
             logger.exception("telegram notification failed (SIEM pipeline)")
 
+    # Bus UI/WebSocket: dopo il commit degli alert, fail-soft come nel
+    # percorso agenti. Il payload additivo e' lo stesso di publish_alert.
+    if detection.get("alert_ids"):
+        try:
+            from app.services.alert_bus import publish_alert
+            result = await db.execute(
+                select(Alert).where(Alert.id.in_(list(detection["alert_ids"])[:200])))
+            for alert in result.scalars().all():
+                publish_alert(alert)
+        except Exception:
+            try:
+                await db.rollback()
+            except Exception:
+                pass
+            logger.exception("alert bus publish failed (SIEM pipeline)")
+
     return {
         "accepted": len(events),
         "duplicates": duplicates,
@@ -320,18 +410,24 @@ async def ingest_payload(db: AsyncSession, source_name: str, payload: Any,
 
     meta = dict(meta or {})
     meta.setdefault("source", source_name)
-    meta.setdefault("received_at", datetime.now(timezone.utc).isoformat())
+    if meta.get("received_at") is None:
+        meta["received_at"] = datetime.now(timezone.utc).isoformat()
 
     result = default_registry.parse(parser or source_name, payload, meta)
     events = result.events
+    truncated = 0
     if len(events) > settings.SIEM_MAX_EVENTS_PER_REQUEST:
+        truncated = len(events) - settings.SIEM_MAX_EVENTS_PER_REQUEST
         events = events[: settings.SIEM_MAX_EVENTS_PER_REQUEST]
+        logger.warning("Ingestione %s troncata: %s eventi oltre il limite %s",
+                       source_name, truncated, settings.SIEM_MAX_EVENTS_PER_REQUEST)
 
     outcome: Dict[str, Any] = {
         "source": source_name,
         "parser": result.parser,
         "detected_by": result.detected_by,
         "unparsed": result.unparsed,
+        "truncated": truncated,
         "errors": result.errors[:5],
     }
 

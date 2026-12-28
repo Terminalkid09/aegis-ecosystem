@@ -32,3 +32,15 @@ async def test_purge_never_touches_audit_by_default(db_session):
     kept = await db_session.execute(
         select(func.count(AuditLog.id)).where(AuditLog.action == "test_probe"))
     assert kept.scalar() == 1
+
+
+@pytest.mark.asyncio
+async def test_unverified_backup_with_missing_dir_is_fail_closed(db_session, monkeypatch, tmp_path):
+    missing = tmp_path / "no-backups-here"
+    monkeypatch.setenv("BACKUP_DIR", str(missing))
+    rep = await run_retention_purge(
+        db_session, confirmed=True, backup_verified=False, include_audit=False,
+    )
+    assert rep.get("dry_run") is True
+    assert "error" in rep
+    assert str(missing) in rep["error"]

@@ -9,7 +9,6 @@ suspicious verdicts into alerts and draft policy proposals.
 import asyncio
 import ipaddress
 import re
-from datetime import datetime, timezone
 from typing import Dict, List
 
 from sqlalchemy import or_, select
@@ -17,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
 from app.database.connection import AsyncSessionLocal
-from app.database.models import Alert, IPReputation, OSINTReport, ThreatReport
+from app.database.models import Alert, ThreatReport
 from app.services import sentinelx
 from app.services.ai_service import generate_threat_report
 
@@ -119,10 +118,27 @@ async def enrich_alert(alert_id: int):
         db.add(report)
         await db.commit()
 
+        rollback_callbacks = []
         try:
-            created = await sentinelx.handle_alert_verdicts(db, alert, verdicts)
+            created = await sentinelx.handle_alert_verdicts(
+                db, alert, verdicts, rollback_callbacks=rollback_callbacks,
+            )
             if created:
-                await db.commit()
+                try:
+                    await db.commit()
+                except Exception:
+                    from app.rules.correlation_engine import run_callbacks
+                    await run_callbacks(rollback_callbacks)
+                    raise
+                # Alerts and cooldowns are now committed: a later failure in
+                # the report bookkeeping must not release the claims.
+                rollback_callbacks.clear()
+                try:
+                    from app.services.alert_bus import publish_alert
+                    for item in created:
+                        publish_alert(item)
+                except Exception:
+                    logger.exception("SentinelX alert bus publish failed for alert %s", alert_id)
                 actions = list(report.recommended_actions or [])
                 for item in created:
                     ev = item.evidence if isinstance(item.evidence, dict) else {}
@@ -135,6 +151,8 @@ async def enrich_alert(alert_id: int):
                     report.recommended_actions = actions
                     await db.commit()
         except Exception:
+            from app.rules.correlation_engine import run_callbacks
+            await run_callbacks(rollback_callbacks)
             await db.rollback()
             logger.exception("SentinelX verdict handling failed for alert %s", alert_id)
 

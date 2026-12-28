@@ -11,7 +11,7 @@ from app.core.security import (
     create_access_token, decode_access_token, blacklist_token,
 )
 from app.api.schemas.common import TokenResponse
-from app.core.rate_limit import limiter
+from app.core.rate_limit import limiter, AUTH_ME_RATE_LIMIT
 from app.core.deps import get_current_user
 from app.core.config import settings
 from app.core import oidc
@@ -397,9 +397,14 @@ async def refresh_session(request: Request, response: Response, user: User = Dep
 
 
 @router.get("/me")
-@limiter.limit("30/minute")
+@limiter.limit(AUTH_ME_RATE_LIMIT)
 async def get_me(request: Request, user: User = Depends(get_current_user)):
-    """Return current user info. Used by frontend to check auth state on reload."""
+    """Return current user info. Used by frontend to check auth state on reload.
+
+    429 qui significa solo ``troppe sonde ravvicinate``: la sessione resta
+    valida e il client deve attendere ``Retry-After`` secondi. Solo un 401
+    indica sessione assente o scaduta.
+    """
     return {
         "id": user.id,
         "username": user.username,

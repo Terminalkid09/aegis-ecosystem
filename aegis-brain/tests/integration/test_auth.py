@@ -2,6 +2,15 @@ from httpx import AsyncClient
 
 
 class TestAuth:
+    async def test_auth_me_rate_limit_contract_headers(self, client: AsyncClient, admin_auth_headers):
+        """La sonda /auth/me espone il contratto header con limite 300/min."""
+        response = await client.get("/api/v1/auth/me", headers=admin_auth_headers)
+        assert response.status_code == 200
+        assert response.headers["X-RateLimit-Limit"] == "300"
+        assert int(response.headers["X-RateLimit-Remaining"]) >= 0
+        assert int(response.headers["X-RateLimit-Reset"]) > 0
+        assert "Retry-After" not in response.headers
+
     async def test_register_success(self, client: AsyncClient):
         response = await client.post("/api/v1/auth/register", json={
             "username": "newuser",

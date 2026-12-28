@@ -4,12 +4,11 @@ from fastapi.responses import JSONResponse
 import asyncio
 import os
 import uuid
-from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from app.core.config import settings
 from app.core.origin import same_origin as _same_origin
 from app.core.logging import get_logger, set_request_id, get_request_id
-from app.core.rate_limit import limiter
+from app.core.rate_limit import limiter, add_rate_limit_headers, rate_limit_exceeded_handler
 from app.database.connection import init_db, engine
 from app.api.v1.router import api_router
 from app.core.health import readiness_check, startup_check, liveness_check
@@ -239,7 +238,7 @@ app = FastAPI(
 )
 
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 
 # Global 500 exception handler — prevents stack trace leaks
 @app.exception_handler(Exception)
@@ -271,6 +270,10 @@ async def request_id_middleware(request: Request, call_next):
         status=response.status_code,
     ))
     response.headers["X-Request-ID"] = request_id
+    # Header di rate limit coerenti su ogni risposta limitata (200 e 429):
+    # la UI usa `Retry-After` e `X-RateLimit-*` per distinguere il throttle
+    # da una sessione non valida (401).
+    response = add_rate_limit_headers(request, response)
     return response
 
 # Body-size guard (Fase 2): payload troppo grandi sono rifiutati prima del

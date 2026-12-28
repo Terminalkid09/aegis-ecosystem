@@ -21,7 +21,8 @@ from typing import Any
 
 import redis.asyncio as redis
 
-from app.core.severity import SEV_HIGH, SEV_MEDIUM
+from app.core.severity import SEV_HIGH, SEV_LOW, SEV_MEDIUM
+from app.services.detection_quality import event_quality_issue, ueba_flow_skip_reason
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,8 @@ PROCESS_EVENT = "PROCESS_CREATED"
 AUTH_EVENTS = {"AUTH_LOGON", "AUTH_SUCCESS", "LOGIN_SUCCESS"}
 FLOW_EVENTS = {"NETWORK_FLOW", "NETWORK_CONNECTION"}
 _RATE_WINDOW = 180  # completed one-minute buckets kept per host/protocol
+_RATE_MIN_SCALE = 1.0  # count/minute resolution floor for a zero-MAD baseline
+_RATE_MAX_GAP_MINUTES = 60  # longer idle gaps reset the rate baseline
 
 
 def _key(value: str) -> str:
@@ -58,20 +61,55 @@ def median(values: list[float]) -> float:
     return (float(ordered[mid - 1]) + float(ordered[mid])) / 2.0
 
 
-def robust_score(value: float, history: list[float]) -> tuple[float, float, float]:
+def robust_score(
+    value: float,
+    history: list[float],
+    min_scale: float = 0.0,
+) -> tuple[float, float, float]:
     """Median/MAD robust z-score. Returns (score, median, mad).
 
-    When MAD is zero, a value equal to the median scores 0; any other value is
-    strongly anomalous (score 10) rather than dividing by zero.
+    When MAD is zero and no ``min_scale`` is supplied, a value equal to the
+    median scores 0 and any other value scores 10 rather than dividing by zero.
+    Discrete per-minute counts pass ``min_scale=1.0`` so a zero-MAD baseline
+    (for example every observed minute had 1 event) keeps a one-event/minute
+    resolution instead of treating a 1->2 step as a score-10 anomaly.
     """
     if not history:
         return 0.0, 0.0, 0.0
     med = median(history)
     mad = median([abs(item - med) for item in history])
     scale = 1.4826 * mad
+    try:
+        floor = max(0.0, float(min_scale))
+        if not math.isfinite(floor):
+            floor = 0.0
+    except (TypeError, ValueError):
+        floor = 0.0
+    if floor > 0:
+        scale = max(scale, floor)
     if scale <= 0:
         return (0.0 if value == med else 10.0), med, mad
     return (value - med) / scale, med, mad
+
+
+def _parse_count_history(raw_history: list[Any]) -> list[float]:
+    history: list[float] = []
+    for raw in raw_history or []:
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(value) and value >= 0:
+            history.append(value)
+    return history
+
+
+def _parse_count(raw: Any) -> int | None:
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if value >= 0 else None
 
 
 def derive_login_session(event: Any) -> dict[str, Any]:
@@ -126,6 +164,9 @@ class UEBAEngine:
         proc = str(getattr(event, "process_name", None) or "").strip().lower()[:255]
         if not proc:
             return None
+        sensor_issue = event_quality_issue(event)
+        if sensor_issue:
+            return None
         host_part = _key(host.lower())
         seen_key = f"ueba:proc:seen:{host_part}"
         count_key = f"ueba:proc:events:{host_part}"
@@ -153,23 +194,36 @@ class UEBAEngine:
         }
 
     async def _login_hour_alert(self, rc: Any, event: Any, host: str, ts: datetime, user: str) -> dict | None:
+        if event_quality_issue(event):
+            return None
+        identity_quality = derive_login_session(event).get("quality")
         user_part = _key(user.lower())
         hist_key = f"ueba:login:hour:{user_part}"
         hour = ts.hour
         counts = await rc.hgetall(hist_key)
-        prior_total = sum(int(v or 0) for v in counts.values())
-        prior_hour = int(counts.get(str(hour), 0) or 0)
-        await rc.hincrby(hist_key, str(hour), 1)
-        if prior_total < self.min_samples or prior_hour > 0:
+        try:
+            prior_total = sum(int(v or 0) for v in counts.values())
+            prior_hour = int(counts.get(str(hour), 0) or 0)
+        except (TypeError, ValueError):
+            # Corrupt histogram: start a fresh one rather than inventing normality.
+            await rc.delete(hist_key)
+            counts, prior_total, prior_hour = {}, 0, 0
+        is_unseen_hour = prior_total >= self.min_samples and prior_hour == 0
+        # Learn only warm-up samples and already-seen hours. An anomalous new
+        # hour is not written back as normal baseline; cooldown bounds repeats.
+        if not is_unseen_hour:
+            await rc.hincrby(hist_key, str(hour), 1)
+        if not is_unseen_hour:
             return None
         if not await self._cooldown_ok(rc, f"ueba:cool:login:{user_part}:{hour}"):
             return None
         score = min(10.0, math.log2(prior_total + 1.0))
+        degraded_note = "" if identity_quality == "ok" else " (degraded identity: missing session_id)"
         return {
             "kind": "unusual_login_hour",
-            "severity": SEV_MEDIUM,
+            "severity": SEV_MEDIUM if identity_quality == "ok" else SEV_LOW,
             "description": (f"UEBA: login for '{user}' at {hour:02d}:00 UTC, an hour not seen "
-                            f"in {prior_total} previous sessions"),
+                            f"in {prior_total} previous sessions{degraded_note}"),
             "observed": {"hour_utc": hour},
             "score": round(score, 2),
             "baseline": {"hour_counts": {str(k): int(v) for k, v in sorted(counts.items())},
@@ -178,49 +232,144 @@ class UEBAEngine:
             "source_events": [str(getattr(event, "event_id", None) or f"{host}:{ts.isoformat()}")],
             "host": host,
             "user": user,
-            "quality": derive_login_session(event).get("quality"),
+            "quality": identity_quality,
         }
 
     async def _rate_alert(self, rc: Any, event: Any, host: str, ts: datetime, proto: str) -> dict | None:
+        skip_reason = ueba_flow_skip_reason(event)
+        if skip_reason:
+            return None
         host_part = _key(host.lower())
         minute = int(ts.timestamp() // 60)
         state_key = f"ueba:rate:{proto}:{host_part}:cur"
         hist_key = f"ueba:rate:{proto}:{host_part}:hist"
-        prev_minute = await rc.hget(state_key, "minute")
-        if prev_minute is not None and str(prev_minute) != str(minute):
-            old_count = int(await rc.hget(state_key, "count") or 0)
-            await rc.lpush(hist_key, old_count)
-            await rc.ltrim(hist_key, 0, _RATE_WINDOW - 1)
-            await rc.hset(state_key, mapping={"minute": str(minute), "count": "0"})
-        elif prev_minute is None:
-            await rc.hset(state_key, mapping={"minute": str(minute), "count": "0"})
-        await rc.hincrby(state_key, "count", 1)
-        await rc.expire(state_key, 3600)
-        current = int(await rc.hget(state_key, "count") or 0)
+        events_key = f"ueba:rate:{proto}:{host_part}:events"
+        try:
+            prev_raw = await rc.hget(state_key, "minute")
+        except Exception as exc:
+            # A wrong Redis type on our own rate key is corrupted state, not a
+            # reason to lose this host forever: reset the bucket and continue.
+            logger.warning(
+                "UEBA rate state invalid for %s/%s (%s); resetting",
+                proto, host, type(exc).__name__,
+            )
+            try:
+                await rc.delete(state_key, hist_key, events_key)
+            except Exception:
+                pass
+            prev_raw = None
+        if prev_raw is not None:
+            try:
+                prev_minute = int(prev_raw)
+            except (TypeError, ValueError):
+                prev_minute = None
+            if prev_minute is not None:
+                if minute < prev_minute:
+                    # Delayed/out-of-order event for a minute already closed:
+                    # do not rewind state, mutate the baseline or raise a new
+                    # alert from stale telemetry.
+                    logger.debug(
+                        "UEBA rate ignored out-of-order %s event on %s",
+                        proto, host,
+                    )
+                    return None
+                if minute > prev_minute:
+                    old_count = _parse_count(await rc.hget(state_key, "count"))
+                    if old_count is None:
+                        logger.warning(
+                            "UEBA rate count corrupt for %s/%s; resetting baseline",
+                            proto, host,
+                        )
+                        await rc.delete(hist_key, events_key)
+                    else:
+                        gap = minute - prev_minute - 1
+                        flagged = _parse_count(await rc.hget(state_key, "flagged")) == 1
+                        if gap > _RATE_MAX_GAP_MINUTES:
+                            # Long silence is missing data, not a zero-traffic run:
+                            # reset the baseline and require a fresh warm-up.
+                            await rc.delete(hist_key, events_key)
+                        elif flagged:
+                            # The closed bucket was an anomaly: do not learn it
+                            # as normal baseline. Keep previous history intact.
+                            pass
+                        else:
+                            for _ in range(max(0, gap)):
+                                await rc.lpush(hist_key, 0)
+                            await rc.lpush(hist_key, old_count)
+                            await rc.ltrim(hist_key, 0, _RATE_WINDOW - 1)
+                            await rc.expire(hist_key, 3600)
+                    await rc.hset(state_key, mapping={"minute": str(minute), "count": "0", "flagged": "0"})
+            else:
+                await rc.delete(hist_key, events_key)
+                await rc.hset(state_key, mapping={"minute": str(minute), "count": "0", "flagged": "0"})
+        else:
+            # No active bucket: first event, or the state key expired after an
+            # idle period. Old buckets are not a valid baseline anymore.
+            await rc.delete(hist_key, events_key)
+            await rc.hset(state_key, mapping={"minute": str(minute), "count": "0", "flagged": "0"})
+        try:
+            current = _parse_count(await rc.hincrby(state_key, "count", 1))
+            if current is None:
+                raise ValueError("non-numeric rate count")
+        except Exception as exc:
+            # Corrupt count field (or a concurrent wrong-type key): reset the
+            # owned bucket and count this event from a fresh baseline.
+            logger.warning(
+                "UEBA rate count state invalid for %s/%s (%s); resetting",
+                proto, host, type(exc).__name__,
+            )
+            await rc.delete(state_key, hist_key, events_key)
+            await rc.hset(state_key, mapping={"minute": str(minute), "count": "1", "flagged": "0"})
+            await rc.expire(state_key, 3600)
+            current = 1
+        source_ref = str(getattr(event, "event_id", None) or f"{host}:{ts.isoformat()}")
+        try:
+            await rc.lpush(events_key, source_ref)
+            await rc.ltrim(events_key, 0, 19)
+            await rc.expire(events_key, 3600)
+        except Exception:
+            pass
         raw_history = await rc.lrange(hist_key, 0, -1)
-        history = [float(v) for v in raw_history if str(v).replace(".", "", 1).isdigit()]
+        history = _parse_count_history(raw_history)
         if len(history) < self.min_samples:
             return None
-        score, med, mad = robust_score(float(current), history)
+        score, med, mad = robust_score(float(current), history, min_scale=_RATE_MIN_SCALE)
         if score <= self.threshold:
             return None
         if not await self._cooldown_ok(rc, f"ueba:cool:rate:{proto}:{host_part}"):
             return None
+        try:
+            raw_events = await rc.lrange(events_key, 0, 19)
+            source_events = [str(v) for v in raw_events if str(v)] or [source_ref]
+        except Exception:
+            source_events = [source_ref]
+        try:
+            await rc.hset(state_key, mapping={"flagged": "1"})
+        except Exception:
+            pass
         return {
             "kind": f"{proto}_rate",
             "severity": SEV_HIGH,
             "description": (f"UEBA: {proto.upper()} rate {current}/min on {host} is anomalous "
-                            f"(baseline median {med:.1f}, score {score:.1f})"),
+                            f"(baseline median {med:.1f}, MAD {mad:.1f}, score {score:.1f}, "
+                            f"threshold {self.threshold:.1f})"),
             "observed": current,
             "score": round(score, 2),
-            "baseline": {"median": med, "mad": mad, "samples": len(history)},
+            "threshold": self.threshold,
+            "baseline": {
+                "median": med,
+                "mad": mad,
+                "samples": len(history),
+                "scale_floor": _RATE_MIN_SCALE,
+            },
             "window": "1m",
-            "source_events": [str(getattr(event, "event_id", None) or f"{host}:{ts.isoformat()}")],
+            "source_events": source_events,
             "host": host,
             "protocol": proto,
+            "quality": "ok",
         }
 
-    async def analyze_event(self, event: Any) -> list[dict]:
+    async def analyze_event(self, event: Any, detection_profile: str = "standard") -> list[dict]:
         """Evaluate one event and return explainable UEBA alerts (never blocks)."""
         ts = _utc(getattr(event, "timestamp", None))
         if ts is None:
@@ -262,7 +411,29 @@ class UEBAEngine:
                     alerts.append(rate_alert)
         except Exception as exc:
             logger.warning("UEBA evaluation skipped: %s", type(exc).__name__)
-            return alerts
+        try:
+            from app.services.detection_profile import (
+                CONTEXT_UEBA_KINDS,
+                adjust_severity,
+                is_dev,
+            )
+            for item in alerts:
+                kind = item.get("kind")
+                if is_dev(detection_profile):
+                    severity, adjustment = adjust_severity(
+                        item.get("severity"), detection_profile,
+                        context_sensitive=kind in CONTEXT_UEBA_KINDS,
+                    )
+                    item["severity"] = severity
+                    item.update(adjustment)
+                    item["detection_profile"] = detection_profile
+                    if adjustment.get("profile_applied"):
+                        item["description"] = (
+                            f"{item.get('description', '')} "
+                            "[dev profile: context-sensitive signal downgraded]"
+                        ).strip()
+        except Exception:
+            pass
         return alerts
 
 

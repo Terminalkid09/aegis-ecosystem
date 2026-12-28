@@ -14,8 +14,121 @@ from app.rules.rule_definitions import ALL_RULES, stamp_result, is_canary_rule
 import redis.asyncio as redis
 from app.core.config import settings
 from app.services.anomaly_engine import anomaly_engine
+from app.services.detection_profile import (
+    CONTEXT_RULE_IDS,
+    DEV_PROFILE,
+    adjust_severity,
+    is_dev,
+    profile_from_agent,
+)
 
 logger = get_logger(__name__)
+
+
+def _epoch(value: Any) -> float | None:
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    try:
+        return value.timestamp()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+async def _audit_profile_transition(
+    db: Any,
+    agent_id: Any,
+    before: str,
+    after: str,
+    *,
+    user_id: int | None = None,
+    username: str = "telemetry",
+    ip_address: str | None = None,
+    reason: str | None = None,
+    source: str = "telemetry",
+) -> None:
+    if before == after:
+        return
+    details: Dict[str, Any] = {"from": before, "to": after, "source": source}
+    if reason:
+        details["reason"] = str(reason)[:500]
+    try:
+        from app.core.audit import log_audit
+        await log_audit(
+            db,
+            action="detection_profile_changed",
+            resource="agent",
+            resource_id=str(agent_id),
+            details=details,
+            user_id=user_id,
+            username=username,
+            ip_address=ip_address,
+        )
+    except Exception:
+        logger.warning("Detection profile audit failed for agent %s", agent_id)
+
+
+def _anomaly_context(agent: Any, data: Dict[str, Any], source: str) -> Dict[str, Any]:
+    caps = data.get("capabilities") if isinstance(data.get("capabilities"), dict) else None
+    try:
+        stored_caps = getattr(agent, "capabilities", None) if agent is not None else None
+    except Exception:
+        stored_caps = None
+    caps_map = caps if caps is not None else (stored_caps if isinstance(stored_caps, dict) else {})
+    context: Dict[str, Any] = {"source": source}
+    role = caps_map.get("role") or caps_map.get("workstation_role")
+    if not role and agent is not None:
+        try:
+            agent_type = str(getattr(agent, "agent_type", "") or "").strip().lower()
+        except Exception:
+            agent_type = ""
+        if agent_type and agent_type not in ("unified", "agent"):
+            role = agent_type
+    if role:
+        context["role"] = str(role)[:64]
+    processes = data.get("processes")
+    if isinstance(processes, list) and processes:
+        try:
+            best_name, best_score = None, 0.0
+            for entry in processes[:100]:
+                if not isinstance(entry, dict):
+                    continue
+                name = str(entry.get("name") or "").strip()
+                if not name or int(entry.get("pid") or 0) == 0:
+                    continue
+                if name.lower() in {"system idle process", "idle", "memcompression", "registry", "secure system"}:
+                    continue
+                score = 0.0
+                for key in ("cpu_percent", "cpu_usage", "cpu", "memory_percent", "ram_usage", "mem", "memory"):
+                    val = entry.get(key)
+                    if val is not None and not isinstance(val, bool):
+                        try:
+                            score = max(score, float(val))
+                        except (TypeError, ValueError):
+                            pass
+                if score > best_score:
+                    best_name, best_score = name, score
+            if best_name:
+                context["process"] = best_name
+        except Exception:
+            pass
+    return context
+
+
+async def _call_anomaly_analyze(agent_id: str, metrics: Dict[str, Any], *, timestamp: float | None, context: Dict[str, Any]):
+    try:
+        return await anomaly_engine.analyze(agent_id, metrics, timestamp=timestamp, context=context)
+    except TypeError:
+        # Unit tests replace the singleton with a two-argument fake.
+        return await anomaly_engine.analyze(agent_id, metrics)
+
+
+async def _call_anomaly_batch(agent_id: str, metrics_list: List[Dict[str, Any]], *, timestamps: List[float | None], context: Dict[str, Any]):
+    try:
+        return await anomaly_engine.analyze_batch(agent_id, metrics_list, timestamps=timestamps, context=context)
+    except TypeError:
+        return await anomaly_engine.analyze_batch(agent_id, metrics_list)
 
 _LAB_ALLOW_CACHE: tuple[str, frozenset[str]] | None = None
 
@@ -60,9 +173,9 @@ def _last_seen_needs_refresh(value: Any, now: datetime) -> bool:
 # Senza, ogni batch di telemetria ricrea gli stessi alert (FP storm che
 # seppellisce il SOC). Fail-open se Redis è giù.
 ALERT_SUPPRESS_TTL = 3600
-# Dopo resolve: l'analista ha accettato il rumore — non ricreare lo stesso alert
-# per giorni (cooldown ingest resta 1h per storm non triati).
-TRIAGE_MUTE_TTL = 86400 * 7
+# Il resolve di un alert non crea muting: la stessa detection torna visibile
+# secondo il normale cooldown anti-storm di 1h. Nessuna suppression generica
+# derivata dalla chiusura di un singolo alert.
 
 
 def _format_prevalence(prevalence: Any) -> str:
@@ -103,48 +216,52 @@ def _dedupe_key(severity: Any, key: str) -> str:
     return f"{normalize_severity(severity)}:{key}"
 
 
-async def _suppressed(agent_id: Any, key: str) -> bool:
+async def _suppressed(
+    agent_id: Any, key: str, pending_keys: List[str] | None = None
+) -> bool:
     cache_key = f"sup:alert:{agent_id}:{key}"
     try:
         if await redis_client.exists(cache_key):
             return True
-        await redis_client.setex(cache_key, ALERT_SUPPRESS_TTL, "1")
+        from app.core.redis_utils import set_with_expiry
+        await set_with_expiry(redis_client, cache_key, "1", ALERT_SUPPRESS_TTL)
+        if pending_keys is not None:
+            pending_keys.append(cache_key)
         return False
     except Exception:
         return False
 
 
-async def _muted_by_triage(agent_id: Any, fingerprint: str) -> bool:
-    cache_key = f"sup:triage:{agent_id}:{fingerprint}"
+async def _commit_with_cleanup(
+    db: AsyncSession,
+    suppression_keys: List[str] | None = None,
+    commit_callbacks: List[Any] | None = None,
+    rollback_callbacks: List[Any] | None = None,
+) -> None:
+    """Commit alert state, then apply deferred Redis state changes.
+
+    Cooldown keys and correlation state must not advance before the DB
+    transaction commits: if the commit fails, the producer retry has to be
+    able to create the alert again. On failure the pending suppression keys
+    are removed and rollback callbacks restore the previous Redis state.
+    """
+    from app.rules.correlation_engine import run_callbacks
     try:
-        return bool(await redis_client.exists(cache_key))
+        await db.commit()
     except Exception:
-        return False
-
-
-async def record_triage_mute(agent_id: Any, alert: Alert) -> int:
-    """Registra muting post-resolve. Ritorna TTL in secondi (0 se Redis down)."""
-    from app.services.alert_policy import triage_mute_fingerprint
-
-    fp = triage_mute_fingerprint(alert)
-    cache_key = f"sup:triage:{agent_id}:{fp}"
-    try:
-        await redis_client.setex(cache_key, TRIAGE_MUTE_TTL, "1")
-        return TRIAGE_MUTE_TTL
-    except Exception:
-        return 0
+        for key in suppression_keys or []:
+            try:
+                await redis_client.delete(key)
+            except Exception:
+                pass
+        await run_callbacks(rollback_callbacks)
+        raise
+    await run_callbacks(commit_callbacks)
 
 
 async def _skip_new_alert(agent_id: Any, alert: Alert) -> bool:
-    if _lab_ignored(getattr(alert, "process_name", None)):
-        return True
-    from app.services.alert_policy import triage_mute_fingerprint
-
-    fp = triage_mute_fingerprint(alert)
-    if await _muted_by_triage(agent_id, fp):
-        logger.info("Alert skipped (triage mute): %s on %s", alert.process_name, fp[:80])
-        return True
-    return False
+    """True solo per il profilo lab esplicito; il triage non silenzia nulla."""
+    return _lab_ignored(getattr(alert, "process_name", None))
 
 
 async def _finalize_created_alerts(db: AsyncSession, created_alerts: List[Alert]) -> None:
@@ -158,6 +275,15 @@ async def _finalize_created_alerts(db: AsyncSession, created_alerts: List[Alert]
         from app.services.playbook_engine import check_and_execute_playbooks
         await db.flush()  # PK disponibili per l'idempotency key
         for alert in created_alerts:
+            evidence = getattr(alert, "evidence", None)
+            if isinstance(evidence, dict) and evidence.get("detection_profile") == DEV_PROFILE:
+                # Dev profile keeps the alert and telemetry, but never authorizes
+                # automatic remediation/playbooks from it.
+                logger.warning(
+                    "Playbook/remediation skipped by dev profile for alert %s (%s)",
+                    getattr(alert, "id", None), getattr(alert, "event_type", None),
+                )
+                continue
             await check_and_execute_playbooks(db, alert)
     except Exception:
         logger.exception("SOAR playbook execution failed")
@@ -169,17 +295,9 @@ async def _finalize_created_alerts(db: AsyncSession, created_alerts: List[Alert]
     except Exception:
         logger.exception("telegram notification failed")
     try:
-        from app.services.alert_bus import publish
+        from app.services.alert_bus import publish_alert
         for alert in created_alerts:
-            publish({
-                "id": alert.id,
-                "severity": alert.severity,
-                "event_type": alert.event_type,
-                "process_name": alert.process_name,
-                "description": alert.description,
-                "agent_id": str(alert.agent_id),
-                "timestamp": alert.timestamp.isoformat() if alert.timestamp else None,
-            })
+            publish_alert(alert)
     except Exception:
         logger.exception("alert bus publish failed")
 
@@ -272,6 +390,7 @@ async def process_system_metrics_batch(
     rows: List[Dict[str, Any]] = []
     anomaly_inputs: List[Dict[str, float]] = []
     bounded: List[Dict[str, Any]] = []
+    anomaly_timestamps: List[float | None] = []
     for raw in events:
         data = _bound_telemetry_data(raw)
         bounded.append(data)
@@ -303,6 +422,7 @@ async def process_system_metrics_batch(
         if data.get("ram_usage") is not None:
             metrics["ram_usage"] = data.get("ram_usage")
         anomaly_inputs.append(metrics)
+        anomaly_timestamps.append(_epoch(sample_ts))
 
     # Aggiornamento agente una volta per batch (stessi campi dell'evento).
     try:
@@ -318,7 +438,10 @@ async def process_system_metrics_batch(
                 if data.get("agent_version"):
                     agent.agent_version = str(data.get("agent_version"))[:50]
                 if isinstance(data.get("capabilities"), (dict, list)):
-                    agent.capabilities = data.get("capabilities")
+                    from app.services.agent_activity import normalize_capabilities
+                    caps = normalize_capabilities(data.get("capabilities"))
+                    if caps is not None:
+                        agent.capabilities = caps
     except Exception:
         logger.exception("Failed to update Agent record during telemetry batch")
 
@@ -326,15 +449,62 @@ async def process_system_metrics_batch(
         # INSERT multi-riga: un solo round-trip verso PostgreSQL.
         await db.execute(insert(Telemetry), rows)
 
-    anomaly_lists = await anomaly_engine.analyze_batch(str(agent_id), anomaly_inputs)
+    batch_profile = profile_from_agent(agent, bounded[0] if bounded else None)
+    batch_context = _anomaly_context(agent, bounded[0] if bounded else {}, "telemetry_batch")
+    anomaly_lists = await _call_anomaly_batch(
+        str(agent_id), anomaly_inputs,
+        timestamps=anomaly_timestamps, context=batch_context,
+    )
     created_alerts: List[Alert] = []
+    suppression_keys: List[str] = []
+    commit_callbacks: List[Any] = []
+    rollback_callbacks: List[Any] = []
     for anomalies in anomaly_lists:
         for anomaly in anomalies:
             top_proc = "unknown"
             context = "host-wide resource spike (no per-process data): "
+            # Un picco risorse senza processo attribuito non e' una detection
+            # confermata: resta visibile come osservazione LOW confidence, non HIGH.
+            alert_severity, profile_adjustment = adjust_severity(SEV_LOW, batch_profile, True)
+            evidence = {
+                "source": "anomaly-engine",
+                "metric": anomaly.get("metric"),
+                "value": anomaly.get("value"),
+                "z_score": anomaly.get("z_score"),
+                "threshold": anomaly.get("threshold"),
+                "process": top_proc,
+                "confidence": "low",
+                "corroborated": False,
+                "context": "host-wide",
+                "baseline": anomaly.get("baseline"),
+                "contributors": anomaly.get("contributors") or [],
+                "inferences": anomaly.get("inferences") or [],
+                "unknowns": anomaly.get("unknowns") or [],
+                "sampling_status": anomaly.get("sampling_status"),
+                "persistence": anomaly.get("persistence"),
+                "absolute_threshold": anomaly.get("absolute_threshold"),
+                "meets_absolute_threshold": anomaly.get("meets_absolute_threshold"),
+            }
+            if is_dev(batch_profile):
+                evidence["detection_profile"] = DEV_PROFILE
+                evidence["profile_adjustment"] = profile_adjustment
+            try:
+                from app.services.alert_explanation import build_anomaly_explanation
+                evidence["explanation"] = build_anomaly_explanation(
+                    anomaly, severity=alert_severity, confidence="low",
+                    corroborated=False, process=top_proc,
+                    profile_adjustment=profile_adjustment if is_dev(batch_profile) else None,
+                )
+            except TypeError:
+                evidence["explanation"] = build_anomaly_explanation(
+                    anomaly, severity=alert_severity, confidence="low",
+                    corroborated=False, process=top_proc,
+                )
+            except Exception:
+                pass
             alert = Alert(
                 agent_id=agent_id,
-                severity=anomaly["severity"],
+                severity=alert_severity,
                 process_name=top_proc,
                 event_type="statistical_anomaly",
                 description=(
@@ -342,25 +512,31 @@ async def process_system_metrics_batch(
                     f"(z-score={anomaly['z_score']:.1f}, threshold={anomaly.get('threshold', 3.0):.1f}) "
                     f"{context}"
                     f"current={anomaly['value']:.1f}% — "
-                    f"significantly above normal baseline. "
+                    f"host-wide statistical observation without per-process corroboration. "
                 ),
-                evidence={
-                    "source": "anomaly-engine",
-                    "metric": anomaly.get("metric"),
-                    "value": anomaly.get("value"),
-                    "z_score": anomaly.get("z_score"),
-                    "threshold": anomaly.get("threshold"),
-                    "process": top_proc,
-                },
+                evidence=evidence,
             )
             if await _suppressed(agent_id, _dedupe_key(
-                    alert.severity, f"anomaly:{anomaly['metric']}:{top_proc}")):
+                    alert.severity, f"anomaly:{anomaly['metric']}:{top_proc}"),
+                    suppression_keys):
                 logger.debug(f"Anomaly alert suppressed (cooldown): {anomaly['metric']} on {top_proc}")
             elif not await _skip_new_alert(agent_id, alert):
                 db.add(alert)
                 created_alerts.append(alert)
 
-    await db.commit()
+    await _commit_with_cleanup(
+        db, suppression_keys, commit_callbacks, rollback_callbacks)
+    latest = None
+    for data in bounded:
+        ts = _sample_timestamp(data.get("timestamp"))
+        etype = data.get("event_type") or data.get("eventType")
+        # Same timestamp: the last accepted sample wins, matching the Lua
+        # compare-and-set used by single-event ingest.
+        if ts is not None and etype and (latest is None or ts >= latest[0]):
+            latest = (ts, etype)
+    if latest is not None:
+        from app.services.agent_activity import record_agent_last_event
+        await record_agent_last_event(agent_id, latest[1], latest[0])
     if created_alerts:
         await _finalize_created_alerts(db, created_alerts)
     return len(events)
@@ -398,6 +574,9 @@ async def process_telemetry(
     # un alert non risolto ri-attivava il playbook ogni 60s (cooldown scaduto),
     # rieseguendo contenimento (kill/isolate) su un incidente già gestito.
     created_alerts: List[Alert] = []
+    suppression_keys: List[str] = []
+    commit_callbacks: List[Any] = []
+    rollback_callbacks: List[Any] = []
 
     # 1. Store raw telemetry (bounded: vedi _bound_telemetry_data)
     data = _bound_telemetry_data(data)
@@ -451,7 +630,10 @@ async def process_telemetry(
                 if data.get("agent_version"):
                     agent.agent_version = str(data.get("agent_version"))[:50]
                 if isinstance(data.get("capabilities"), (dict, list)):
-                    agent.capabilities = data.get("capabilities")
+                    from app.services.agent_activity import normalize_capabilities
+                    caps = normalize_capabilities(data.get("capabilities"))
+                    if caps is not None:
+                        agent.capabilities = caps
                 # Flush esplicito: inserisce la telemetria prima del commit e
                 # mantiene il gruppo di commit PostgreSQL prevedibile. Deferirlo
                 # al commit ha peggiorato il p50 da ~23 ms a ~96 ms sotto carico.
@@ -485,11 +667,18 @@ async def process_telemetry(
         metrics["cpu_usage"] = data.get("cpu_usage")
     if data.get("ram_usage") is not None:
         metrics["ram_usage"] = data.get("ram_usage")
-    anomalies = await anomaly_engine.analyze(str(agent_id), metrics)
+    profile = profile_from_agent(agent, data)
+    anomaly_context = _anomaly_context(agent, data, "telemetry_report")
+    anomalies = await _call_anomaly_analyze(
+        str(agent_id), metrics,
+        timestamp=_epoch(_sample_timestamp(data.get("timestamp"))),
+        context=anomaly_context,
+    )
 
     for anomaly in anomalies:
         top_proc = "unknown"
         context = "host-wide resource spike (no per-process data): "
+        corroborated = False
         processes = data.get("processes", [])
         if isinstance(processes, list) and processes:
             try:
@@ -530,38 +719,86 @@ async def process_telemetry(
                 if sorted_procs:
                     top_proc = _proc_str(sorted_procs[0])
                     context = f"on process '{top_proc}': "
+                    corroborated = True
                 elif normalized:
                     top_proc = _proc_str(normalized[0])
                     context = f"heaviest sampled process '{top_proc}', host-wide spike: "
             except Exception:
                 pass
+        # Senza un processo con carico misurato il picco e' solo statistico:
+        # declassato a LOW e dichiarato non corroborato (niente HIGH fittizio).
+        alert_severity = anomaly["severity"] if corroborated else SEV_LOW
+        confidence = "medium" if corroborated else "low"
+        conclusion = (
+            "significantly above normal baseline."
+            if corroborated
+            else "host-wide statistical observation without per-process corroboration."
+        )
+        alert_severity, profile_adjustment = adjust_severity(
+            alert_severity, profile, context_sensitive=True,
+        )
+        if is_dev(profile):
+            conclusion += " Dev profile active: context-sensitive severity reduced, detection retained."
+        # Evidence: cosa ha fatto scattare la statistica (metrica, valore,
+        # z-score, soglia). Serve al pannello di dettaglio E al fingerprint
+        # del muting post-resolve: senza la metrica, risolvere un'anomalia
+        # di CPU silenzierebbe per 7 giorni anche quelle di rete.
+        evidence = {
+            "source": "anomaly-engine",
+            "metric": anomaly.get("metric"),
+            "value": anomaly.get("value"),
+            "z_score": anomaly.get("z_score"),
+            "threshold": anomaly.get("threshold"),
+            "process": top_proc,
+            "confidence": confidence,
+            "corroborated": corroborated,
+            "context": "process-attributed" if corroborated else "host-wide",
+            "quality": data.get("quality"),
+            "baseline": anomaly.get("baseline"),
+            "contributors": anomaly.get("contributors") or [],
+            "inferences": anomaly.get("inferences") or [],
+            "unknowns": anomaly.get("unknowns") or [],
+            "sampling_status": anomaly.get("sampling_status"),
+            "persistence": anomaly.get("persistence"),
+            "absolute_threshold": anomaly.get("absolute_threshold"),
+            "meets_absolute_threshold": anomaly.get("meets_absolute_threshold"),
+            "baseline_context": anomaly_context,
+        }
+        if is_dev(profile):
+            evidence["detection_profile"] = DEV_PROFILE
+            evidence["profile_adjustment"] = profile_adjustment
+        try:
+            from app.services.alert_explanation import build_anomaly_explanation
+            evidence["explanation"] = build_anomaly_explanation(
+                anomaly, severity=alert_severity, confidence=confidence,
+                corroborated=corroborated, process=top_proc,
+                quality=data.get("quality"),
+                profile_adjustment=profile_adjustment if is_dev(profile) else None,
+            )
+        except TypeError:
+            evidence["explanation"] = build_anomaly_explanation(
+                anomaly, severity=alert_severity, confidence=confidence,
+                corroborated=corroborated, process=top_proc,
+                quality=data.get("quality"),
+            )
+        except Exception:
+            pass
         alert = Alert(
             agent_id=agent_id,
-            severity=anomaly["severity"],
+            severity=alert_severity,
             process_name=top_proc,
             event_type="statistical_anomaly",
             description=(
                 f"Suspicious {anomaly['metric'].replace('_', ' ').title()} spike "
                 f"(z-score={anomaly['z_score']:.1f}, threshold={anomaly.get('threshold', 3.0):.1f}) "
                 f"{context}"
-                f"current={anomaly['value']:.1f}% — "
-                f"significantly above normal baseline. "
+                f"current={anomaly['value']:.1f}% — {conclusion} "
             ),
-            # Evidence: cosa ha fatto scattare la statistica (metrica, valore,
-            # z-score, soglia). Serve al pannello di dettaglio E al fingerprint
-            # del muting post-resolve: senza la metrica, risolvere un'anomalia
-            # di CPU silenzierebbe per 7 giorni anche quelle di rete.
-            evidence={
-                "source": "anomaly-engine",
-                "metric": anomaly.get("metric"),
-                "value": anomaly.get("value"),
-                "z_score": anomaly.get("z_score"),
-                "threshold": anomaly.get("threshold"),
-                "process": top_proc,
-            },
+            evidence=evidence,
         )
         if await _suppressed(agent_id, _dedupe_key(
-                alert.severity, f"anomaly:{anomaly['metric']}:{top_proc}")):
+                alert.severity, f"anomaly:{anomaly['metric']}:{top_proc}"),
+                suppression_keys):
             logger.debug(f"Anomaly alert suppressed (cooldown): {anomaly['metric']} on {top_proc}")
         elif not await _skip_new_alert(agent_id, alert):
             db.add(alert)
@@ -604,12 +841,28 @@ async def process_telemetry(
                         rule.trigger_count = (rule.trigger_count or 0) + 1
                         rule.last_triggered = datetime.now(timezone.utc)
                         if await _suppressed(agent_id, _dedupe_key(
-                                rule.severity, f"custom:{rule.id}:{proc_name}")):
+                                rule.severity, f"custom:{rule.id}:{proc_name}"),
+                                suppression_keys):
                             logger.debug(f"Custom rule '{rule.name}' suppressed (cooldown) on '{proc_name}'")
                             break
+                        evidence_custom = {
+                            "source": "custom_rule",
+                            "rule_id": rule.id,
+                            "rule_name": rule.name,
+                        }
+                        if is_dev(profile):
+                            severity, custom_adjustment = adjust_severity(
+                                rule.severity.upper(), profile, context_sensitive=False,
+                            )
+                            evidence_custom["detection_profile"] = DEV_PROFILE
+                            evidence_custom["profile_adjustment"] = custom_adjustment
+                            evidence_custom["auto_remediation_blocked_by_profile"] = True
+                            alert_severity = severity
+                        else:
+                            alert_severity = rule.severity.upper()
                         alert = Alert(
                             agent_id=agent_id,
-                            severity=rule.severity.upper(),
+                            severity=alert_severity,
                             process_name=proc_name or "Unknown",
                             event_type="custom_rule",
                             description=f"Rule '{rule.name}' matched: {field}='{value}' matched pattern /{pattern}/",
@@ -617,7 +870,7 @@ async def process_telemetry(
                             mitre_technique_id=rule.mitre_technique_id or rule.mitre_technique,
                             mitre_tactic_name=rule.mitre_tactic,
                             mitre_technique_name=rule.mitre_technique,
-                            evidence={"source": "custom_rule", "rule_id": rule.id, "rule_name": rule.name},
+                            evidence=evidence_custom,
                         )
                         if not await _skip_new_alert(agent_id, alert):
                             db.add(alert)
@@ -636,19 +889,40 @@ async def process_telemetry(
             if data.get("remote") and not conns:
                 conns = [{"remote": data["remote"], "state": "ESTABLISHED"}]
             if conns:
-                ping = EventSchema(
-                    agent_id=str(agent_id), timestamp=datetime.now(timezone.utc),
-                    event_type="CONNECTION_ESTABLISHED",
-                    process_name=data.get("process_name") or data.get("comm") or "unknown",
-                    network_connections=conns,
-                )
+                ping_fields = {
+                    "agent_id": str(agent_id),
+                    "timestamp": datetime.now(timezone.utc),
+                    "event_type": "CONNECTION_ESTABLISHED",
+                    "event_id": data.get("event_id") or data.get("eventId"),
+                    "hostname": data.get("hostname"),
+                    "pid": data.get("pid"),
+                    "process_name": data.get("process_name") or data.get("comm") or "unknown",
+                    "user": data.get("user"),
+                    "provenance": data.get("provenance"),
+                    "quality": data.get("quality"),
+                    "network_connections": conns,
+                }
                 try:
-                    await _ce.analyze(ping, db)
+                    ping = EventSchema(**{
+                        key: value for key, value in ping_fields.items()
+                        if value is not None
+                    })
+                    created_alerts.extend(await _ce.analyze(
+                        ping, db, commit_callbacks=commit_callbacks,
+                        rollback_callbacks=rollback_callbacks) or [])
                 except Exception:
                     pass
         except Exception:
             pass
-        await db.commit()
+        await _commit_with_cleanup(
+            db, suppression_keys, commit_callbacks, rollback_callbacks)
+        from app.services.agent_activity import record_agent_last_event
+        await record_agent_last_event(
+            agent_id, data.get("event_type") or data.get("eventType"),
+            _sample_timestamp(data.get("timestamp")),
+        )
+        if created_alerts:
+            await _finalize_created_alerts(db, created_alerts)
         return
     if event_type == "PROCESS_CREATED":
         try:
@@ -719,34 +993,38 @@ async def process_telemetry(
                     ctx = await fetch_context(db, event)
                 except Exception:
                     ctx = {}
-                score_map = {SEV_CRITICAL: 100, SEV_HIGH: 50, SEV_MEDIUM: 25, SEV_LOW: 10}
+                from app.services.alert_explanation import score_static_rules
                 # Le regole a bassa confidenza (rumore noto: interpreti di script,
                 # LOLBin, beacon) contano come LOW nel punteggio cumulativo:
                 # N regole deboli non devono fabbricare un HIGH.
-                total_score = sum(
-                    (10 if getattr(res, "confidence", None) == "low" else score_map.get(res.severity, 10))
+                total_score, overall_severity, best_res = score_static_rules(triggered_rules)
+                static_profile = profile_from_agent(agent, data)
+                context_sensitive = bool(triggered_rules) and all(
+                    str(getattr(res, "rule_id", "")) in CONTEXT_RULE_IDS
                     for res in triggered_rules
                 )
-
-                if total_score >= 100:
-                    overall_severity = SEV_CRITICAL
-                elif total_score >= 50:
-                    overall_severity = SEV_HIGH
-                elif total_score >= 25:
-                    overall_severity = SEV_MEDIUM
-                else:
-                    overall_severity = SEV_LOW
+                overall_severity, static_adjustment = adjust_severity(
+                    overall_severity, static_profile, context_sensitive=context_sensitive,
+                )
                 # Suppressione per severity massima: un LOW non deve mai
                 # nascondere un CRITICAL successivo (buco di detection).
                 if await _suppressed(agent_id, _dedupe_key(
-                        overall_severity, f"static:{event.process_name}")):
+                        overall_severity, f"static:{event.process_name}"),
+                        suppression_keys):
                     logger.debug("Multi-static rule suppressed (cooldown)")
                 else:
                     descriptions = " | ".join(res.description for res in triggered_rules)
-                    best_res = max(triggered_rules, key=lambda x: score_map.get(x.severity, 10))
                     try:
+                        from app.services.alert_explanation import build_static_explanation
                         from app.services.detection_context import build_evidence
                         evidence = build_evidence(event, triggered_rules, ctx)
+                        if is_dev(static_profile):
+                            evidence["detection_profile"] = DEV_PROFILE
+                            evidence["profile_adjustment"] = static_adjustment
+                        evidence["explanation"] = build_static_explanation(
+                            event, triggered_rules, ctx, overall_severity,
+                            total_score, best_res,
+                        )
                         reason = _compose_static_alert_reason(best_res, evidence, event, ctx)
                     except Exception:
                         evidence = {}
@@ -780,6 +1058,31 @@ async def process_telemetry(
                         logger.warning(f"THREAT DETECTED on {agent_id}: {alert.description} | evidence={evidence}")
         except Exception as e:
             logger.error("Failed to process static rules for event: %s", str(e))
+
+    # 4.a Endpoint correlation engine also runs on the HTTP telemetry path
+    # for process lineage and syslog brute force, not only on the Redis
+    # consumer. Fail-open: a correlation error must not drop the report.
+    if event_type in ("PROCESS_CREATED", "SYSLOG_NETWORK"):
+        try:
+            from app.rules.correlation_engine import correlation_engine as _ce
+            corr_payload = dict(data)
+            corr_payload["agent_id"] = corr_payload.get("agent_id") or str(agent_id)
+            corr_payload["timestamp"] = (
+                corr_payload.get("timestamp") or datetime.now(timezone.utc)
+            )
+            corr_payload["event_type"] = event_type
+            created_alerts.extend(
+                await _ce.analyze(
+                    EventSchema(**corr_payload), db,
+                    commit_callbacks=commit_callbacks,
+                    rollback_callbacks=rollback_callbacks,
+                ) or []
+            )
+        except Exception:
+            logger.warning(
+                "Correlation engine failed for %s on agent %s", event_type, agent_id,
+                exc_info=True,
+            )
 
     # 4.b Kernel module changes (S3). A /proc/modules diff is host-level: there
     # is no loader PID and no process collector to attribute it to. It still
@@ -820,7 +1123,8 @@ async def process_telemetry(
                     },
                 )
                 key = f"kernel-module:{event.module_action}:{event.module_name}"
-                if await _suppressed(agent_id, _dedupe_key(alert.severity, key)):
+                if await _suppressed(agent_id, _dedupe_key(alert.severity, key),
+                                     suppression_keys):
                     logger.debug("Kernel module alert suppressed (cooldown): %s", key)
                 elif not await _skip_new_alert(agent_id, alert):
                     db.add(alert)
@@ -867,32 +1171,63 @@ async def process_telemetry(
                 event_type=raw_event_type,
                 hostname=data.get("hostname"),
                 user=data.get("user") or data.get("username"),
+                session_id=data.get("session_id"),
                 process_name=data.get("process_name") or data.get("owner_process"),
+                src_ip=data.get("src_ip"),
+                src_port=data.get("src_port"),
                 dst_ip=data.get("dst_ip"),
+                dst_port=data.get("dst_port"),
                 dns_qname=data.get("dns_qname"),
                 flow_proto=data.get("flow_proto"),
+                flow_state=data.get("flow_state"),
+                flow_bytes=data.get("flow_bytes"),
+                flow_packets=data.get("flow_packets"),
+                flow_truncated=data.get("flow_truncated"),
+                quality=data.get("quality"),
+                sampling=data.get("sampling"),
+                drop_reason=data.get("drop_reason"),
                 event_id=data.get("event_id") or data.get("eventId"),
             )
-            for item in await ueba_engine.analyze_event(event_ev):
-                db.add(Alert(
+            for item in await ueba_engine.analyze_event(event_ev, detection_profile=profile):
+                evidence_ueba = {
+                    "ueba": True,
+                    "kind": item.get("kind"),
+                    "observed": item.get("observed"),
+                    "baseline": item.get("baseline"),
+                    "score": item.get("score"),
+                    "threshold": item.get("threshold"),
+                    "window": item.get("window"),
+                    "host": item.get("host"),
+                    "user": item.get("user"),
+                    "quality": item.get("quality") or event_ev.quality,
+                    "confidence": "low" if (item.get("quality") or event_ev.quality) not in (None, "ok") else "medium",
+                    "provenance": "ueba-engine",
+                    "source_events": item.get("source_events") or [],
+                }
+                if is_dev(profile):
+                    evidence_ueba["detection_profile"] = DEV_PROFILE
+                    evidence_ueba["profile_adjustment"] = {
+                        "detection_profile": DEV_PROFILE,
+                        "profile_applied": bool(item.get("profile_applied")),
+                        "original_severity": item.get("original_severity"),
+                    }
+                try:
+                    from app.services.alert_explanation import build_ueba_explanation
+                    evidence_ueba["explanation"] = build_ueba_explanation(
+                        item, event_quality=event_ev.quality,
+                    )
+                except Exception:
+                    pass
+                ueba_alert = Alert(
                     agent_id=agent_id,
                     severity=item.get("severity") or SEV_MEDIUM,
                     process_name=(item.get("process_name") or event_ev.process_name or "system")[:255],
                     event_type=f"ueba_{item.get('kind', 'signal')}"[:100],
                     description=str(item.get("description") or "UEBA signal")[:2000],
-                    evidence={
-                        "ueba": True,
-                        "kind": item.get("kind"),
-                        "observed": item.get("observed"),
-                        "baseline": item.get("baseline"),
-                        "score": item.get("score"),
-                        "window": item.get("window"),
-                        "host": item.get("host"),
-                        "user": item.get("user"),
-                        "quality": item.get("quality"),
-                        "source_events": item.get("source_events") or [],
-                    },
-                ))
+                    evidence=evidence_ueba,
+                )
+                db.add(ueba_alert)
+                created_alerts.append(ueba_alert)
         except Exception:
             logger.warning("UEBA skipped for %s event on %s", raw_event_type, agent_id)
 
@@ -900,13 +1235,17 @@ async def process_telemetry(
         try:
             from app.services.sentinelx import observe_flow
 
-            await observe_flow(db, agent_id, data)
+            created_alerts.extend(await observe_flow(
+                db, agent_id, data, rollback_callbacks=rollback_callbacks,
+            ) or [])
         except Exception:
             logger.exception("SentinelX flow evaluation failed for %s", agent_id)
         try:
             from app.services.flow_detections import evaluate_flow
 
-            created_alerts.extend(await evaluate_flow(db, agent_id, data))
+            created_alerts.extend(await evaluate_flow(
+                db, agent_id, data, rollback_callbacks=rollback_callbacks,
+            ))
         except Exception:
             logger.exception("Flow Sigma/correlation evaluation failed for %s", agent_id)
 
@@ -962,10 +1301,24 @@ async def process_telemetry(
             continue
         mapping = BEHAVIORAL_TAG_MITRE.get(tag)
         severity, tactic, technique_id, technique_name = mapping if mapping else (SEV_MEDIUM, "Unknown", None, tag)
+        severity, tag_adjustment = adjust_severity(severity, profile, context_sensitive=True)
         sup_key = _dedupe_key(severity, f"btag:{tag}:{data.get('process_name', 'unknown')}")
-        if await _suppressed(agent_id, sup_key):
+        if await _suppressed(agent_id, sup_key, suppression_keys):
             continue
         cmd_line = data.get("command_line") or data.get("commandLine") or ""
+        tag_evidence = {
+            "source": "endpoint-sensor",
+            "tag": tag,
+            "command_line": cmd_line,
+            "pid": data.get("pid"),
+            "parent_pid": data.get("parent_pid"),
+            "parent_process_name": data.get("parent_process_name"),
+            "process_path": data.get("process_path"),
+            "user": data.get("user") or data.get("username"),
+        }
+        if is_dev(profile):
+            tag_evidence["detection_profile"] = DEV_PROFILE
+            tag_evidence["profile_adjustment"] = tag_adjustment
         alert = Alert(
                 agent_id=agent_id,
                 severity=severity,
@@ -981,16 +1334,7 @@ async def process_telemetry(
                 mitre_technique_name=technique_name,
                 # Evidence strutturata: il triage legge i fatti (CLI completa,
                 # lineage, path) senza doverli parsare dalla description.
-                evidence={
-                    "source": "endpoint-sensor",
-                    "tag": tag,
-                    "command_line": cmd_line,
-                    "pid": data.get("pid"),
-                    "parent_pid": data.get("parent_pid"),
-                    "parent_process_name": data.get("parent_process_name"),
-                    "process_path": data.get("process_path"),
-                    "user": data.get("user") or data.get("username"),
-                },
+                evidence=tag_evidence,
             )
         if not await _skip_new_alert(agent_id, alert):
             db.add(alert)
@@ -1032,8 +1376,14 @@ async def process_telemetry(
             continue
         mapping = BEHAVIORAL_TAG_MITRE.get(tag_key)
         severity, tactic, technique_id, technique_name = mapping if mapping else (SEV_MEDIUM, "Unknown", None, tag_key)
+        severity, host_anomaly_adjustment = adjust_severity(
+            severity, profile, context_sensitive=True,
+        )
+        if is_dev(profile):
+            ev["detection_profile"] = DEV_PROFILE
+            ev["profile_adjustment"] = host_anomaly_adjustment
         sup_key = _dedupe_key(severity, f"anomaly_nt:{str(anomaly)[:80]}")
-        if not await _suppressed(agent_id, sup_key):
+        if not await _suppressed(agent_id, sup_key, suppression_keys):
             alert = Alert(
                 agent_id=agent_id,
                 severity=severity,
@@ -1061,7 +1411,11 @@ async def process_telemetry(
         from app.services.file_event_service import handle_file_event
 
         try:
-            await handle_file_event(db, EventSchema(**data))
+            created_alerts.extend(
+                await handle_file_event(
+                    db, EventSchema(**data), rollback_callbacks=rollback_callbacks,
+                ) or []
+            )
         except Exception:
             logger.exception("Gestione evento file (FIM/YARA) fallita")
 
@@ -1082,7 +1436,13 @@ async def process_telemetry(
         except Exception:
             logger.exception("Gestione evento honeytoken fallita")
 
-    await db.commit()
+    await _commit_with_cleanup(
+        db, suppression_keys, commit_callbacks, rollback_callbacks)
+    from app.services.agent_activity import record_agent_last_event
+    await record_agent_last_event(
+        agent_id, data.get("event_type") or data.get("eventType"),
+        _sample_timestamp(data.get("timestamp")),
+    )
 
     if created_alerts:
         await _finalize_created_alerts(db, created_alerts)
@@ -1103,7 +1463,7 @@ async def process_telemetry(
     # Redis (async). Niente sync qui: realtime prima di tutto.
 
 
-async def send_command_to_agent(agent_id: Any, command: Dict[str, Any]):
+async def send_command_to_agent(agent_id: Any, command: Dict[str, Any], *, delivery_id: str | None = None):
     """Accoda un comando FIFO e fallisce esplicitamente a coda piena.
 
     Restituire `queued=False` era insufficiente: diversi call-site
@@ -1117,10 +1477,15 @@ async def send_command_to_agent(agent_id: Any, command: Dict[str, Any]):
     """
     from app.services.command_queue import CommandQueueFull, enqueue_command
 
-    result = await enqueue_command(redis_client, str(agent_id), command)
+    if delivery_id:
+        result = await enqueue_command(redis_client, str(agent_id), command, delivery_id=delivery_id)
+    else:
+        result = await enqueue_command(redis_client, str(agent_id), command)
     if not result.get("queued"):
         logger.warning("Command queue full for %s: %s", agent_id, command.get("command"))
         raise CommandQueueFull(
             agent_id, command, result.get("depth", 0), result.get("limit", 0)
         )
+    if delivery_id:
+        result = {**result, "delivery_id": delivery_id}
     return result

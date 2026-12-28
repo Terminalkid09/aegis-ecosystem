@@ -138,6 +138,20 @@ async def claim_event(event_id: str) -> bool:
         return True
 
 
+async def release_event(event_id: str) -> None:
+    """Rilascia un claim non accompagnato da uno store riuscito.
+
+    Senza questo, un errore DB dopo `claim_event` renderebbe il replay
+    dell'evento un duplicato e la telemetria andrebbe persa per l'intero TTL.
+    """
+    if not event_id:
+        return
+    try:
+        await rc.delete(f"siem:evt:{event_id}")
+    except Exception:
+        pass
+
+
 # ─── inserimento ─────────────────────────────────────────────────────────────
 
 def _strip_structure(value: Any, changed: List[bool]) -> Any:
@@ -214,11 +228,32 @@ def event_to_row(event: UnifiedEvent) -> Dict[str, Any]:
 
 
 async def store_events(db: AsyncSession, events: Sequence[UnifiedEvent]) -> int:
-    """Inserisce eventi in blocco. Ritorna il numero di righe scritte."""
+    """Inserisce eventi in blocco. Ritorna il numero di righe scritte.
+
+    Gli event_id gia' presenti non vengono reinseriti: dopo un fallimento
+    della detection il claim Redis viene rilasciato per consentire il replay,
+    e il replay deve poter ricreare l'alert senza duplicare la riga grezza.
+    """
     if not events:
         return 0
     await ensure_monthly_partitions(db)
-    rows = [event_to_row(e) for e in events]
+    event_ids = list({e.event_id for e in events if e.event_id})
+    existing: set[str] = set()
+    if event_ids:
+        result = await db.execute(
+            sa.select(SiemEvent.event_id).where(SiemEvent.event_id.in_(event_ids)))
+        existing = set(result.scalars().all())
+    seen = set(existing)
+    new_events: List[UnifiedEvent] = []
+    for event in events:
+        if event.event_id:
+            if event.event_id in seen:
+                continue
+            seen.add(event.event_id)
+        new_events.append(event)
+    if not new_events:
+        return 0
+    rows = [event_to_row(e) for e in new_events]
     await db.execute(sa.insert(SiemEvent), rows)
     return len(rows)
 
@@ -414,10 +449,11 @@ async def purge_expired(db: AsyncSession, retention_days: int = 0) -> Dict[str, 
     days = retention_days or settings.SIEM_RETENTION_DAYS
     dropped = await drop_old_partitions(db, days)
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-    deleted = 0
-    if not dropped:
-        # Tabella piatta (o partizioni non ancora oltre soglia): DELETE bounded.
-        result = await db.execute(
-            sa.delete(SiemEvent).where(SiemEvent.time < cutoff))
-        deleted = result.rowcount or 0
+    # DELETE sempre, anche dopo un DROP: una partizione mista puo' contenere
+    # righe oltre la soglia e deve essere ripulita nello stesso passaggio.
+    # Su tabella piatta resta il percorso bounded; il partition pruning limita
+    # le partizioni rimaste da scandire.
+    result = await db.execute(
+        sa.delete(SiemEvent).where(SiemEvent.time < cutoff))
+    deleted = result.rowcount or 0
     return {"retention_days": days, "partitions_dropped": dropped, "rows_deleted": deleted}

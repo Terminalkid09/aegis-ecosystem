@@ -768,19 +768,24 @@ def rule_dll_hijack_path(event: EventSchema) -> RuleResult:
     return RuleResult(triggered=False)
 
 
+def _lolbin_in_standard_path(path: str | None) -> bool:
+    """Standard system directory for a LOLBin (Windows anywhere, Unix root)."""
+    path_lower = _norm_path(path)
+    return (
+        "/system32/" in path_lower or "/syswow64/" in path_lower
+        or path_lower.startswith(("/usr/bin/", "/bin/", "/sbin/", "/usr/sbin/"))
+    )
+
+
 def rule_lolbin_usage(event: EventSchema) -> RuleResult:
     if not event.process_name:
         return RuleResult(triggered=False)
     name = event.process_name.lower().strip()
     if name not in LOLBINS or not event.process_path:
         return RuleResult(triggered=False)
-    path_lower = _norm_path(event.process_path)
     # Standard: dir di sistema Windows ovunque nel path; dir Unix solo a radice
     # ("mingw64/bin" o "/home/x/bin" NON sono standard: devono alertare).
-    is_standard = (
-        "/system32/" in path_lower or "/syswow64/" in path_lower
-        or path_lower.startswith(("/usr/bin/", "/bin/", "/sbin/", "/usr/sbin/"))
-    )
+    is_standard = _lolbin_in_standard_path(event.process_path)
     # LOLBin in non-standard path
     if not is_standard:
         return RuleResult(
@@ -850,7 +855,19 @@ def rule_network_beacon(event: EventSchema) -> RuleResult:
         or stem in {_stem(t) for t in EVASION_TOOLS}
         or _family_match(stem)
     )
-    if not high_risk:
+    if name in _NETWORK_CLIENT_LOLBINS:
+        # The lab-v1 benign rows (curl in /usr/bin without abusive arguments)
+        # showed this rule firing on every routine HTTPS client. A network
+        # client is high risk only outside a standard system path or with an
+        # abusive command line (file output, pipe to shell, encoded payload).
+        cmd = (event.command_line or "").lower()
+        abusive = any(m in cmd for m in _NETWORK_CLIENT_ABUSE_MARKERS)
+        if not event.process_path or (
+            _lolbin_in_standard_path(event.process_path) and not abusive
+        ):
+            return RuleResult(triggered=False)
+        high_risk = True
+    elif not high_risk:
         if not event.process_path:
             return RuleResult(triggered=False)
         pl = _norm_path(event.process_path)

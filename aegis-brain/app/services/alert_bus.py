@@ -14,6 +14,8 @@ Vincoli dichiarati:
   l'evento per quel client (la dashboard comunque rifresha i dati via REST).
 """
 import asyncio
+import json
+from datetime import datetime
 from typing import Any, Dict, Set
 
 _subscribers: Set[asyncio.Queue] = set()
@@ -39,3 +41,41 @@ def publish(payload: Dict[str, Any]) -> None:
             q.put_nowait(event)
         except asyncio.QueueFull:
             pass
+
+
+def publish_alert(alert: Any) -> None:
+    """Publish one persisted Alert with the additive evidence/MITRE fields.
+
+    Consumers that only read the legacy keys keep working; consumers that
+    render explanations or MITRE metadata can use the same payload as the
+    REST alert list without an extra fetch. Never raises.
+    """
+    try:
+        evidence = getattr(alert, "evidence", None)
+        if not isinstance(evidence, dict):
+            evidence = None
+        else:
+            try:
+                json.dumps(evidence)
+            except (TypeError, ValueError):
+                evidence = None
+        timestamp = getattr(alert, "timestamp", None)
+        payload = {
+            "id": getattr(alert, "id", None),
+            "severity": getattr(alert, "severity", None),
+            "event_type": getattr(alert, "event_type", None),
+            "process_name": getattr(alert, "process_name", None),
+            "process_path": getattr(alert, "process_path", None),
+            "description": getattr(alert, "description", None),
+            "agent_id": str(alert.agent_id) if getattr(alert, "agent_id", None) is not None else None,
+            "timestamp": timestamp.isoformat() if isinstance(timestamp, datetime) else timestamp,
+            "is_resolved": bool(getattr(alert, "is_resolved", False)),
+            "mitre_tactic_id": getattr(alert, "mitre_tactic_id", None),
+            "mitre_tactic_name": getattr(alert, "mitre_tactic_name", None),
+            "mitre_technique_id": getattr(alert, "mitre_technique_id", None),
+            "mitre_technique_name": getattr(alert, "mitre_technique_name", None),
+            "evidence": evidence,
+        }
+        publish(payload)
+    except Exception:
+        pass
