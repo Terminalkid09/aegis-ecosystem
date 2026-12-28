@@ -246,7 +246,17 @@ function reportVerdict(report) {
 function reportRisk(report) {
   const st = report.static_triage && typeof report.static_triage === 'object' ? report.static_triage : {};
   const risk = report.risk && typeof report.risk === 'object' ? report.risk : st.risk;
-  return risk && typeof risk === 'object' ? risk : null;
+  if (risk && typeof risk === 'object') return risk;
+  if (report.risk_status) {
+    return {
+      status: report.risk_status,
+      score: report.risk_score,
+      experimental: true,
+      labeled_corpus: false,
+      not_antivirus_verdict: true,
+    };
+  }
+  return null;
 }
 
 function reportAnalysisStatus(report) {
@@ -299,9 +309,19 @@ function staticTriageSection(report) {
     ? report.coverage
     : (st.coverage && typeof st.coverage === 'object' ? st.coverage : {});
   const summary = st.summary && typeof st.summary === 'object' ? st.summary : {};
-  const parser = coverage.parser && typeof coverage.parser === 'object' ? coverage.parser : (st.parser || {});
+  const parser = (report.parser && typeof report.parser === 'object' ? report.parser : null)
+    || (coverage.parser && typeof coverage.parser === 'object' ? coverage.parser : null)
+    || (st.parser && typeof st.parser === 'object' ? st.parser : {});
+  const parserKind = parser.kind || '';
   const formats = Array.isArray(coverage.formats) ? coverage.formats : [];
   const checks = Array.isArray(coverage.checks) ? coverage.checks : [];
+  const indicators = (report.indicators && typeof report.indicators === 'object' ? report.indicators : null)
+    || (st.indicators && typeof st.indicators === 'object' ? st.indicators : null)
+    || {};
+  const findings = Array.isArray(st.findings) ? st.findings : [];
+  const networkLiterals = (st.network_literals && typeof st.network_literals === 'object' ? st.network_literals : null)
+    || (report.network_literals && typeof report.network_literals === 'object' ? report.network_literals : null)
+    || {};
 
   const metaRows = [
     `<div class="kv-row"><span>Analysis status: <span class="badge ${statusTone}">${escapeHtml(status)}</span></span>${statusReason ? `<span class="muted">${escapeHtml(statusReason)}</span>` : ''}</div>`,
@@ -311,19 +331,21 @@ function staticTriageSection(report) {
 
   let riskHtml;
   if (!risk) {
-    riskHtml = '<p class="muted" style="margin:0;">No risk assessment block returned — not assessed (not zero).</p>';
+    riskHtml = '<p class="muted" style="margin:0;">No risk assessment block returned — not assessed (not zero, not safe).</p>';
   } else if (risk.status === 'scored' && risk.score != null) {
     const contributors = Array.isArray(risk.contributors) ? risk.contributors : [];
     riskHtml = `
       <p style="margin:0;"><strong>Experimental risk score: ${escapeHtml(risk.score)}/100</strong>${risk.scale ? ` <span class="muted">(${escapeHtml(risk.scale)})</span>` : ''}</p>
-      <div class="notice warn">Experimental/lab-only score: labeled_corpus=${escapeHtml(String(risk.labeled_corpus ?? false))}, not an antivirus verdict and not a probability of maliciousness.</div>
+      <div class="notice warn">Experimental/lab-only risk score: experimental=${escapeHtml(String(risk.experimental ?? false))}; labeled_corpus=${escapeHtml(String(risk.labeled_corpus ?? false))}; not_antivirus_verdict=${escapeHtml(String(risk.not_antivirus_verdict ?? true))}. This is not an antivirus verdict and not a probability of maliciousness.</div>
       ${risk.reason ? `<p class="muted" style="margin:.3rem 0 0;">${escapeHtml(risk.reason)}</p>` : ''}
       ${contributors.length ? `<div class="section-label" style="margin:.4rem 0 .2rem;">Contributors</div>${htmlList(contributors.map((c) => ({
-        name: c.rule || 'indicator', status: `${c.severity || ''} ×${c.count ?? 1}`, detail: `weight ${c.weight ?? '—'}${c.note ? ` — ${c.note}` : ''}`,
+        name: c && (c.rule || c.id) ? (c.rule || c.id) : 'indicator', status: `count=${c && c.count != null ? c.count : '—'}`, detail: `weight=${c && c.weight != null ? c.weight : '—'}${c && c.note ? ` — ${c.note}` : ''}`,
       })))}` : ''}
       ${risk.methodology && typeof risk.methodology === 'object' ? `<p class="muted" style="margin:.3rem 0 0;">Methodology: ${escapeHtml(risk.methodology.id || 'unknown')} v${escapeHtml(risk.methodology.version || '—')}</p>` : ''}`;
   } else {
-    riskHtml = `<p style="margin:0;"><strong>Risk: ${escapeHtml(risk.status || 'not_assessed')}</strong> — score=null (not zero)</p>${risk.reason ? `<p class="muted" style="margin:.3rem 0 0;">${escapeHtml(risk.reason)}</p>` : ''}`;
+    riskHtml = `<p style="margin:0;"><strong>Risk: ${escapeHtml(risk.status || 'not_assessed')}</strong> — score=null (not assessed, not zero, not safe)</p>
+      <p class="muted" style="margin:.2rem 0 0;">experimental=${escapeHtml(String(risk.experimental ?? false))}; labeled_corpus=${escapeHtml(String(risk.labeled_corpus ?? false))}; not_antivirus_verdict=${escapeHtml(String(risk.not_antivirus_verdict ?? true))}</p>
+      ${risk.reason ? `<p class="muted" style="margin:.3rem 0 0;">${escapeHtml(risk.reason)}</p>` : ''}`;
   }
 
   const coverageBits = [];
@@ -345,15 +367,63 @@ function staticTriageSection(report) {
     if (lim.length) coverageBits.push(`<div><div class="section-label">Checks limited</div>${renderChips(lim)}</div>`);
     if (skip.length) coverageBits.push(`<div><div class="section-label">Checks skipped</div>${renderChips(skip)}</div>`);
   }
-  if (coverage.limits && typeof coverage.limits === 'object') {
-    coverageBits.push(`<details><summary>Scan limits</summary><pre>${escapeHtml(JSON.stringify(coverage.limits, null, 2))}</pre></details>`);
+  const limits = (coverage.limits && typeof coverage.limits === 'object' ? coverage.limits : null)
+    || (report.limits && typeof report.limits === 'object' ? report.limits : null)
+    || (st.limits && typeof st.limits === 'object' ? st.limits : null);
+  if (limits) {
+    coverageBits.push(`<details data-testid="analysis-limits"><summary>Scan limits</summary><pre>${escapeHtml(JSON.stringify(limits, null, 2))}</pre></details>`);
+  } else {
+    coverageBits.push('<p class="muted" style="margin:.2rem 0 0;">Scan limits not reported by API — unknown.</p>');
   }
   const coverageHtml = coverageBits.length ? coverageBits.join('') : '<p class="muted" style="margin:0;">Coverage not reported by API — unknown.</p>';
 
+  const indicatorRules = Array.isArray(indicators.rules) ? indicators.rules : [];
+  const iocsCounts = indicators.iocs_counts && typeof indicators.iocs_counts === 'object' ? indicators.iocs_counts : {};
+  const iocCountBits = Object.entries(iocsCounts)
+    .filter(([, value]) => value != null)
+    .map(([key, value]) => `${key}=${String(value)}`);
+  const indicatorsHtml = `
+    <p style="margin:0;">findings_count=${escapeHtml(String(indicators.findings_count ?? 'not reported'))} · network_literals_count=${escapeHtml(String(indicators.network_literals_count ?? 'not reported'))}</p>
+    ${indicatorRules.length ? `<div class="kv-row"><span>Rules: ${renderChips(indicatorRules)}</span></div>` : '<p class="muted" style="margin:.2rem 0 0;">No indicator rules reported.</p>'}
+    ${iocCountBits.length ? `<p class="muted" style="margin:.2rem 0 0;">IOC counts: <span class="mono">${escapeHtml(iocCountBits.join(' · '))}</span></p>` : ''}`;
+
+  const findingsHtml = findings.length
+    ? `<div class="finding-list">${findings.map((f) => {
+      if (!f || typeof f !== 'object') return `<div class="finding"><div class="finding-detail">${escapeHtml(String(f))}</div></div>`;
+      const loc = [];
+      if (f.line != null) loc.push(`line ${String(f.line)}${f.column != null ? `:${String(f.column)}` : ''}`);
+      if (f.offset != null) loc.push(`offset ${String(f.offset)}${f.end_offset != null ? `–${String(f.end_offset)}` : ''}`);
+      const provKind = f.provenance && typeof f.provenance === 'object' ? f.provenance.kind : '';
+      return `<div class="finding" data-testid="analysis-finding">
+        <div class="finding-title">
+          ${severityBadge(f.severity)}
+          <span class="mono">${escapeHtml(String(f.rule || f.id || 'finding'))}</span>
+          ${f.category ? `<span class="badge badge-info">${escapeHtml(String(f.category))}</span>` : ''}
+        </div>
+        ${loc.length ? `<div class="mini-row mono muted">${escapeHtml(loc.join(' · '))}</div>` : ''}
+        ${f.evidence ? `<div class="finding-detail mono">${escapeHtml(String(f.evidence))}</div>` : ''}
+        <div class="text-xs muted">source=${escapeHtml(String(f.source || '—'))}${provKind ? ` · provenance.kind=${escapeHtml(String(provKind))}` : ''}</div>
+      </div>`;
+    }).join('')}</div>`
+    : '<p class="muted" style="margin:0;">No findings reported in static_triage.findings.</p>';
+
+  const literalGroups = ['urls', 'domains', 'ips'].map((key) => {
+    const values = Array.isArray(networkLiterals[key]) ? networkLiterals[key].map(String) : [];
+    if (!values.length) return '';
+    return `<div><div class="section-label" style="margin-bottom:.2rem;">Network literals — ${escapeHtml(key)} (${values.length})</div>${renderChips(values)}</div>`;
+  }).filter(Boolean);
+  const networkLiteralsHtml = literalGroups.length
+    ? literalGroups.join('')
+    : '<p class="muted" style="margin:0;">No network literals reported.</p>';
+
   const content = `
     ${metaRows}
+    ${parserKind ? `<div class="kv-row"><span>Parser kind: <span class="mono">${escapeHtml(String(parserKind))}</span>${parser.kind === 'generic' ? ' — generic parser, status partial; language-specific checks skipped' : ''}</span></div>` : ''}
     <div><div class="section-label" style="margin-bottom:.3rem;">Risk (experimental — not an antivirus verdict)</div>${riskHtml}</div>
     <div><div class="section-label" style="margin-bottom:.3rem;">Coverage</div>${coverageHtml}</div>
+    <div><div class="section-label" style="margin-bottom:.3rem;">Indicators summary</div>${indicatorsHtml}</div>
+    <div><div class="section-label" style="margin-bottom:.3rem;">Static findings (${findings.length})</div>${findingsHtml}</div>
+    <div><div class="section-label" style="margin-bottom:.3rem;">Network literals</div>${networkLiteralsHtml}</div>
     <div data-testid="analysis-next-step"><div class="section-label" style="margin-bottom:.3rem;">Next step</div><p style="margin:0;">${escapeHtml(nextStep || 'Next step not provided by API.')}</p></div>`;
   return reportSection('Static triage (Kraken static)', `<span class="badge ${statusTone}">${escapeHtml(status)}</span>`, content);
 }
@@ -365,11 +435,21 @@ function requestedEngineIds(report) {
   return ['kraken'];
 }
 
+function chipValue(value) {
+  if (value && typeof value === 'object') {
+    const main = value.format || value.name || value.kind || value.label || value.id || value.rule || '';
+    const status = value.status || '';
+    if (main || status) return [main, status].filter(Boolean).join(' — ');
+    return JSON.stringify(value);
+  }
+  return String(value);
+}
+
 function renderChips(values, max = 60) {
   if (!Array.isArray(values) || !values.length) return '';
   const shown = values.slice(0, max);
   const extra = values.length - shown.length;
-  return `<div class="chip-list">${shown.map((v) => `<span class="chip">${escapeHtml(v)}</span>`).join('')}`
+  return `<div class="chip-list">${shown.map((v) => `<span class="chip">${escapeHtml(chipValue(v))}</span>`).join('')}`
     + `${extra > 0 ? `<span class="text-xs muted">+${extra} more</span>` : ''}</div>`;
 }
 
@@ -490,6 +570,50 @@ function objSummary(value) {
   return String(value);
 }
 
+function detonationAuxHtml(det) {
+  const bits = [];
+  const rows = [];
+  if (det.adapter_status != null) rows.push(`adapter_status=${escapeHtml(String(det.adapter_status))}`);
+  if (det.status != null) rows.push(`status=${escapeHtml(String(det.status))}`);
+  if (typeof det.partial === 'boolean') rows.push(`partial=${escapeHtml(String(det.partial))}`);
+  if (det.run_id != null) rows.push(`run_id=<span class="mono">${escapeHtml(String(det.run_id))}</span>`);
+  if (det.timeout_s != null) rows.push(`timeout_s=${escapeHtml(String(det.timeout_s))}`);
+  if (det.reason) rows.push(`reason=${escapeHtml(String(det.reason))}`);
+  if (det.error) rows.push(`error=${escapeHtml(String(det.error))}`);
+  if (rows.length) {
+    bits.push(`<div class="kv-row"><span class="mono">${rows.join(' · ')}</span></div>`);
+  }
+  if (det.lifecycle && Array.isArray(det.lifecycle) && det.lifecycle.length) {
+    const events = det.lifecycle.slice(0, 30).map((ev) => {
+      if (!ev || typeof ev !== 'object') return escapeHtml(String(ev));
+      const safe = ['http_status', 'state', 'poll', 'run_id', 'bytes']
+        .filter((k) => ev[k] != null)
+        .map((k) => `${k}=${String(ev[k])}`)
+        .join(', ');
+      return `<li><span class="mono">${escapeHtml(String(ev.stage || 'event'))}</span> ${escapeHtml(String(ev.status || ''))}${ev.at ? ` · ${escapeHtml(String(ev.at))}` : ''}${safe ? ` <span class="muted">${escapeHtml(safe)}</span>` : ''}</li>`;
+    }).join('');
+    bits.push(`<div><div class="section-label" style="margin-bottom:.2rem;">Lifecycle (${det.lifecycle.length})</div><ul style="margin:0;padding-left:1.1rem;">${events}</ul></div>`);
+  }
+  if (det.artifacts && typeof det.artifacts === 'object') {
+    const entries = Object.entries(det.artifacts);
+    if (entries.length) {
+      const artifactHtml = entries.map(([key, value]) => {
+        if (!value || typeof value !== 'object') return `<div class="mini-row"><span class="mono">${escapeHtml(key)}</span>: ${escapeHtml(String(value))}</div>`;
+        const detailKeys = ['run_id', 'source', 'provenance', 'sha256', 'sample_sha256', 'size', 'bounded', 'executed_in_web_process'];
+        const detail = detailKeys.filter((k) => value[k] != null).map((k) => `${k}=${String(value[k])}`).join(' · ');
+        return `<div class="mini-row"><span class="mono">${escapeHtml(key)}</span>${detail ? ` <span class="muted">${escapeHtml(detail)}</span>` : ''}</div>`;
+      }).join('');
+      bits.push(`<div><div class="section-label" style="margin-bottom:.2rem;">Artifacts (${entries.length})</div><div class="mini-list">${artifactHtml}</div></div>`);
+    }
+  }
+  if (det.report_summary && typeof det.report_summary === 'object') {
+    const summaryKeys = ['processes', 'dns_queries', 'behaviors', 'mitre_techniques', 'report_sha256'];
+    const summary = summaryKeys.filter((k) => det.report_summary[k] != null).map((k) => `${k}=${typeof det.report_summary[k] === 'object' ? JSON.stringify(det.report_summary[k]) : String(det.report_summary[k])}`).join(' · ');
+    if (summary) bits.push(`<p class="muted" style="margin:.2rem 0 0;">Report summary: <span class="mono">${escapeHtml(summary)}</span></p>`);
+  }
+  return bits.join('');
+}
+
 function renderDetonationSection(report, requested) {
   const det = report.detonation;
   const label = engineLabel('detonation');
@@ -498,6 +622,7 @@ function renderDetonationSection(report, requested) {
       '<p class="muted" style="margin:0;">No sandbox result was stored for this job.</p>');
   }
   const status = String(det.status || 'unknown');
+  const aux = detonationAuxHtml(det);
   if (status === 'completed') {
     const tree = Array.isArray(report.process_tree) ? report.process_tree : [];
     const dns = Array.isArray(report.dns_history) ? report.dns_history : [];
@@ -543,30 +668,127 @@ function renderDetonationSection(report, requested) {
 
     return reportSection(label, '<span class="badge badge-ok">Completed</span>', `
       <div class="kv-row">${meta.join('')}</div>
+      ${aux}
       <div><div class="section-label" style="margin-bottom:.3rem;">Process tree (${tree.length})</div>${treeHtml}</div>
       <div><div class="section-label" style="margin-bottom:.3rem;">DNS history (${dns.length})</div>${dnsHtml}</div>
       <div><div class="section-label" style="margin-bottom:.3rem;">Behaviour (${behavior.length})</div>${behaviorHtml}</div>
       <div><div class="section-label" style="margin-bottom:.3rem;">ATT&amp;CK techniques (${mitre.length})</div>${mitreHtml}</div>`);
   }
+  if (status === 'partial') {
+    return reportSection(label, '<span class="badge badge-medium">Partial — not completed</span>', `
+      <div class="notice warn">Sandbox detonation did not complete (partial=true): ${escapeHtml(det.reason || det.error || 'reason not reported')}. Dynamic results are incomplete and must not be treated as a completed detonation. Static results are still available.</div>
+      ${aux}`);
+  }
+  if (status === 'error') {
+    return reportSection(label, '<span class="badge badge-critical">Error — not detonated</span>', `
+      <div class="notice warn">Sandbox detonation returned an error: ${escapeHtml(det.reason || det.error || 'unknown error')}. No dynamic result is available; static results are still available.</div>
+      ${aux}`);
+  }
   if (status === 'failed') {
-    return reportSection(label, '<span class="badge badge-critical">Failed</span>',
-      `<div class="notice warn">Sandbox analysis failed: ${escapeHtml(det.reason || det.error || 'unknown error')}. Static results are still available.</div>`);
+    return reportSection(label, '<span class="badge badge-critical">Failed</span>', `
+      <div class="notice warn">Sandbox analysis failed: ${escapeHtml(det.reason || det.error || 'unknown error')}. Static results are still available.</div>
+      ${aux}`);
   }
   if (status === 'disabled' || status === 'unavailable' || status === 'not_configured') {
     const reason = det.reason || det.adapter_status || 'not configured';
     return reportSection(label, `<span class="badge badge-muted">${status === 'unavailable' ? 'Unavailable' : 'Disabled'}</span>`,
-      `<div class="notice warn">Sandbox/detonation is not available on this deployment: ${escapeHtml(reason)}. It is not ready and the sample was not executed. Static results are still available.</div>`);
+      `<div class="notice warn">Sandbox/detonation is not available on this deployment: ${escapeHtml(reason)}. It is not ready and the sample was not executed. Static results are still available.</div>${aux}`);
   }
   if (status === 'not_run') {
     return reportSection(label, '<span class="badge badge-muted">Not run</span>',
-      `<p class="muted" style="margin:0;">Sandbox detonation was not run${det.reason ? `: ${escapeHtml(det.reason)}` : ''}. Static results are still available.</p>`);
+      `<p class="muted" style="margin:0;">Sandbox detonation was not run${det.reason ? `: ${escapeHtml(det.reason)}` : ''}. Static results are still available.</p>${aux}`);
   }
   if (status === 'not_requested') {
     return reportSection(label, '<span class="badge badge-muted">Not requested</span>',
-      '<p class="muted" style="margin:0;">This scan used static engines only. The sample was not executed.</p>');
+      `<p class="muted" style="margin:0;">This scan used static engines only. The sample was not executed.</p>${aux}`);
   }
   return reportSection(label, `<span class="badge badge-muted">${escapeHtml(status)}</span>`,
-    `<p class="muted" style="margin:0;">Sandbox result status: ${escapeHtml(status)}.</p>`);
+    `<p class="muted" style="margin:0;">Sandbox result status: ${escapeHtml(status)}.</p>${aux}`);
+}
+
+function renderArchiveSection(report) {
+  const st = report.static_triage && typeof report.static_triage === 'object' ? report.static_triage : {};
+  const archive = report.archive && typeof report.archive === 'object'
+    ? report.archive
+    : (st.archive && typeof st.archive === 'object' ? st.archive : null);
+  if (!archive) return '';
+  const status = String(archive.status || 'unknown').toLowerCase();
+  const tone = status === 'complete' ? 'badge-ok' : status === 'partial' ? 'badge-medium' : status === 'error' ? 'badge-critical' : 'badge-muted';
+  const reasons = Array.isArray(archive.reasons) ? archive.reasons : [];
+  const rows = [
+    ['format', archive.format != null ? String(archive.format) : 'not reported'],
+    ['status', archive.status != null ? String(archive.status) : 'not reported'],
+    ['entries_seen', archive.entries_seen != null ? String(archive.entries_seen) : 'not reported'],
+    ['extracted_to_disk', archive.extracted_to_disk != null ? String(archive.extracted_to_disk) : 'not reported'],
+    ['bomb_suspected', archive.bomb_suspected != null ? String(archive.bomb_suspected) : 'not reported'],
+    ['nested_archives', archive.nested_archives != null ? String(archive.nested_archives) : 'not reported'],
+  ];
+  if (archive.encrypted_entries != null) rows.push(['encrypted_entries', String(archive.encrypted_entries)]);
+  if (archive.malformed != null) rows.push(['malformed', String(archive.malformed)]);
+  const content = `
+    <div class="kv-row">${rows.map(([k, v]) => `<span><span class="muted">${escapeHtml(k)}=</span><span class="mono">${escapeHtml(v)}</span></span>`).join('')}</div>
+    ${archive.extracted_to_disk === false ? '<p class="muted" style="margin:.2rem 0 0;">Archive entries are inspected in memory only; nothing is extracted to disk by Kraken.</p>' : ''}
+    ${archive.bomb_suspected === true ? '<div class="notice warn">Compression-ratio bomb suspected; decompression was bounded and the report may be partial.</div>' : ''}
+    <div class="section-label" style="margin:.4rem 0 .2rem;">Reasons (${reasons.length})</div>
+    ${reasons.length ? `<ul style="margin:0;padding-left:1.1rem;">${reasons.map((r) => `<li>${escapeHtml(String(r))}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0;">No archive reason reported.</p>'}`;
+  return reportSection('Archive (bounded, in memory)', `<span class="badge ${tone}">${escapeHtml(status)}</span>`, content);
+}
+
+function sandboxAwarenessHtml(sa) {
+  if (!sa || typeof sa !== 'object') {
+    return '<p class="muted" style="margin:0;">sandbox_awareness not reported — not assessed, not safe.</p>';
+  }
+  const rawStatus = String(sa.status || 'unknown').toLowerCase();
+  let label;
+  if (rawStatus === 'not_assessed') label = 'not assessed — inconclusive (never safe)';
+  else if (rawStatus === 'inconclusive') label = 'inconclusive — not safe';
+  else if (rawStatus === 'possible_evasion') label = 'possible evasion (requires validated guest telemetry)';
+  else label = `${rawStatus} — not treated as safe`;
+  const fields = Array.isArray(sa.observable_evidence_fields) ? sa.observable_evidence_fields.map(String) : [];
+  const guest = sa.guest_telemetry && typeof sa.guest_telemetry === 'object' ? sa.guest_telemetry : {};
+  return `
+    <p style="margin:0;"><strong>Sandbox awareness:</strong> <span data-testid="analysis-sandbox-awareness">${escapeHtml(label)}</span></p>
+    ${sa.reason ? `<p class="muted" style="margin:.2rem 0 0;">${escapeHtml(String(sa.reason))}</p>` : ''}
+    <p class="muted" style="margin:.2rem 0 0;">no_activity_is_not_safe=${escapeHtml(String(sa.no_activity_is_not_safe ?? true))} · detection_guaranteed=${escapeHtml(String(sa.detection_guaranteed ?? false))} · guest_telemetry.connected=${escapeHtml(String(guest.connected ?? false))}${guest.source ? ` · source=${escapeHtml(String(guest.source))}` : ''}</p>
+    ${fields.length ? `<div class="kv-row"><span>Observable evidence fields: ${renderChips(fields)}</span></div>` : ''}`;
+}
+
+function renderAegisSummarySection(report) {
+  const summary = report.aegis_summary && typeof report.aegis_summary === 'object' ? report.aegis_summary : null;
+  if (!summary) return '';
+  const schema = String(summary.schema || 'not reported');
+  const risk = summary.risk && typeof summary.risk === 'object' ? summary.risk : null;
+  const indicators = summary.indicators && typeof summary.indicators === 'object' ? summary.indicators : null;
+  const coverage = summary.coverage && typeof summary.coverage === 'object' ? summary.coverage : null;
+  const provenance = summary.provenance && typeof summary.provenance === 'object' ? summary.provenance : null;
+  const provenanceBits = provenance
+    ? ['engine', 'version', 'method', 'report_provenance', 'analyzed_at'].filter((k) => provenance[k] != null).map((k) => `${k}=${String(provenance[k])}`).join(' · ')
+    : '';
+  const coverageBits = coverage
+    ? [
+      Array.isArray(coverage.formats) && coverage.formats.length ? `formats=${coverage.formats.map(chipValue).join(',')}` : '',
+      Array.isArray(coverage.checks_run) ? `checks_run=${coverage.checks_run.length}` : '',
+      Array.isArray(coverage.checks_limited) ? `checks_limited=${coverage.checks_limited.length}` : '',
+      Array.isArray(coverage.checks_skipped) ? `checks_skipped=${coverage.checks_skipped.length}` : '',
+      coverage.parser && typeof coverage.parser === 'object' ? `parser=${[coverage.parser.kind, coverage.parser.name, coverage.parser.version].filter(Boolean).join('/')}` : '',
+    ].filter(Boolean).join(' · ')
+    : '';
+  const indicatorBits = indicators
+    ? `findings_count=${indicators.findings_count ?? 'not reported'} · network_literals_count=${indicators.network_literals_count ?? 'not reported'}`
+    : '';
+  const rules = indicators && Array.isArray(indicators.rules) ? indicators.rules.map(String) : [];
+  const content = `
+    <div class="kv-row"><span>Schema: <span class="mono">${escapeHtml(schema)}</span></span>${summary.run_id != null ? `<span>run_id: <span class="mono">${escapeHtml(String(summary.run_id))}</span></span>` : ''}${summary.status ? `<span>status: <span class="mono">${escapeHtml(String(summary.status))}</span></span>` : ''}</div>
+    <p class="muted" style="margin:.2rem 0 0;">Local Kraken report summary (proposal schema kraken.analysis_summary.v1; not a live outbox/interop claim). sample_bytes_included=${escapeHtml(String(summary.sample_bytes_included ?? false))} · secrets_included=${escapeHtml(String(summary.secrets_included ?? false))} · not_antivirus_verdict=${escapeHtml(String(summary.not_antivirus_verdict ?? true))}</p>
+    <div class="kv-row"><span>Verdict: ${verdictBadge(summary.verdict)}</span>${summary.verdict_reason ? `<span class="muted">${escapeHtml(String(summary.verdict_reason))}</span>` : ''}</div>
+    <div class="kv-row"><span>Confidence: <strong>${escapeHtml(String(summary.confidence || 'not reported'))}</strong></span>${summary.confidence_reason ? `<span class="muted">${escapeHtml(String(summary.confidence_reason))}</span>` : ''}</div>
+    ${risk ? `<p style="margin:.2rem 0 0;">Risk: <strong>${escapeHtml(String(risk.status || 'not_assessed'))}</strong> · score=${escapeHtml(String(risk.score == null ? 'null' : risk.score))} · experimental=${escapeHtml(String(risk.experimental ?? false))} · labeled_corpus=${escapeHtml(String(risk.labeled_corpus ?? false))}${risk.methodology_id ? ` · methodology=${escapeHtml(String(risk.methodology_id))} v${escapeHtml(String(risk.methodology_version || '—'))}` : ''}${risk.reason ? ` — ${escapeHtml(String(risk.reason))}` : ''}</p>` : ''}
+    ${coverageBits ? `<p class="muted" style="margin:.2rem 0 0;">Coverage: <span class="mono">${escapeHtml(coverageBits)}</span></p>` : ''}
+    ${indicatorBits ? `<p class="muted" style="margin:.2rem 0 0;">Indicators: <span class="mono">${escapeHtml(indicatorBits)}</span></p>` : ''}
+    ${rules.length ? `<div class="kv-row"><span>Rules: ${renderChips(rules)}</span></div>` : ''}
+    ${provenanceBits ? `<p class="muted" style="margin:.2rem 0 0;">Provenance: <span class="mono">${escapeHtml(provenanceBits)}</span></p>` : ''}
+    <div style="margin-top:.3rem;"><div class="section-label" style="margin-bottom:.2rem;">Sandbox awareness (never safe)</div>${sandboxAwarenessHtml(summary.sandbox_awareness)}</div>`;
+  return reportSection('Aegis summary (kraken.analysis_summary.v1)', '<span class="badge badge-muted">Additive local summary</span>', content);
 }
 
 function renderReport(row) {
@@ -582,7 +804,9 @@ function renderReport(row) {
   const score = reportScore(report);
   const iocs = report.iocs || {};
   const zipEntries = Array.isArray(report.zip_entries) ? report.zip_entries : [];
-  const limitations = Array.isArray(report.limitations) ? report.limitations : [];
+  const stForLimits = report.static_triage && typeof report.static_triage === 'object' ? report.static_triage : {};
+  const limitations = Array.isArray(report.limitations) ? report.limitations
+    : (Array.isArray(stForLimits.limitations) ? stForLimits.limitations : []);
 
   const risk = reportRisk(report);
   const analysisStatus = reportAnalysisStatus(report);
@@ -640,10 +864,12 @@ function renderReport(row) {
   const sections = [
     summaryHtml + verdictExplanation(report),
     staticTriageSection(report),
+    renderArchiveSection(report),
     iocSection,
     reportSection(engineLabel('kraken'), krakenBadge, krakenContent),
     renderAegisSection(report, requested),
     renderDetonationSection(report, requested),
+    renderAegisSummarySection(report),
     `<details><summary>Raw JSON report</summary><pre>${escapeHtml(JSON.stringify(report, null, 2))}</pre></details>`,
   ];
   body.innerHTML = sections.join('');
