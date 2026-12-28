@@ -108,8 +108,29 @@ test.describe('UI-E1 alert triage and evidence quality', () => {
     } else {
       await expect(detail).toContainText('Not provided — no threat report recommendation in API (contract pending)')
     }
-    await expect(detail).toContainText('Remediation outcome (analyst-attested)')
+    await expect(detail).toContainText('Remediation outcome (verified vs operator-attested)')
     await expect(detail).toContainText('Not verified — no remediation actions recorded')
+    const realExplanation = alertDetail?.evidence?.explanation
+    if (realExplanation && typeof realExplanation === 'object') {
+      const explanationBlock = detail.getByTestId('alert-explanation')
+      await expect(explanationBlock).toBeVisible()
+      await expect(explanationBlock).toContainText(`Facts (${Array.isArray(realExplanation.facts) ? realExplanation.facts.length : 0})`)
+      await expect(explanationBlock).toContainText(`Inferences (${Array.isArray(realExplanation.inferences) ? realExplanation.inferences.length : 0})`)
+      await expect(explanationBlock).toContainText(`Unknowns (${Array.isArray(realExplanation.unknowns) ? realExplanation.unknowns.length : 0})`)
+      if (Array.isArray(realExplanation.facts) && realExplanation.facts.length > 0) {
+        const fact = realExplanation.facts[0]
+        if (fact?.name) await expect(explanationBlock.getByTestId('alert-explanation-facts')).toContainText(String(fact.name))
+        if (fact?.source) await expect(explanationBlock.getByTestId('alert-explanation-facts')).toContainText(`source=${String(fact.source)}`)
+      }
+      if (realExplanation.severity?.rationale) {
+        await expect(detail.getByTestId('alert-severity-rationale')).toContainText(String(realExplanation.severity.rationale))
+      }
+      if (realExplanation.confidence?.rationale) {
+        await expect(detail.getByTestId('alert-confidence-rationale')).toContainText(String(realExplanation.confidence.rationale))
+      }
+    } else {
+      await expect(detail.getByTestId('alert-explanation-missing')).toContainText('evidence.explanation not returned by the API')
+    }
     await expect(detail).toContainText('Correlation / dedup')
     await expect(detail).toContainText('No correlation/dedup link in API')
     await expect(detail).toContainText('Timestamp (local + ISO)')
