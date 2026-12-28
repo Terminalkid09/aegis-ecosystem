@@ -102,6 +102,19 @@ export const devicesAPI = {
 }
 
 // ─── Telemetry / Stats ───────────────────────────────────────────────────────
+export interface DetectionProfileState {
+  profile: 'standard' | 'dev'
+  authorized_by?: string | null
+  user_id?: number | null
+  reason?: string
+  updated_at?: string | null
+}
+
+export interface DetectionProfileMutationResult extends DetectionProfileState {
+  agent_id: string
+  previous_profile?: string | null
+}
+
 export const statsAPI = {
   getStats: () => apiClient.get('/telemetry/stats'),
   getRecentTelemetry: (params = {}) => apiClient.get('/telemetry/recent', { params }),
@@ -109,6 +122,10 @@ export const statsAPI = {
   getAgents: (params = {}) => apiClient.get('/telemetry/agents', { params }),
   isolateAgent: (agentId: string, reason: string) => apiClient.post(`/telemetry/agents/${agentId}/isolate`, { reason }),
   releaseAgent: (agentId: string) => apiClient.post(`/telemetry/agents/${agentId}/release`),
+  setAgentDetectionProfile: (agentId: string, payload: { profile: 'standard' | 'dev'; reason?: string }) =>
+    apiClient.put<DetectionProfileMutationResult>(`/telemetry/agents/${encodeURIComponent(agentId)}/detection-profile`, payload),
+  resetAgentDetectionProfile: (agentId: string, reason = '') =>
+    apiClient.delete<DetectionProfileMutationResult>(`/telemetry/agents/${encodeURIComponent(agentId)}/detection-profile`, { params: reason ? { reason } : {} }),
 }
 
 export const agentsAPI = statsAPI
@@ -207,8 +224,37 @@ export interface AlertRemediationRecord {
   action: string
   target?: string | null
   status: string
+  verified?: boolean
+  attested?: boolean
+  resolution_satisfied?: boolean
+  verification_basis?: 'independent_technical' | 'operator_attestation' | string | null
   executed_at?: string | null
   details?: string | null
+}
+
+export interface RemediationVerificationPayload {
+  outcome: 'attested' | 'failed'
+  reason: string
+  evidence?: Record<string, unknown>
+}
+
+export interface RemediationVerificationResult extends AlertRemediationRecord {
+  verification?: {
+    remediation_id?: number
+    alert_id?: number
+    outcome?: string
+    status?: string
+    previous_status?: string
+    verification_basis?: string | null
+    agent_status?: string | null
+    reason?: string
+    changed?: boolean
+    idempotent?: boolean
+    evidence_sha256?: string | null
+    actor?: { id?: number; username?: string; role?: string }
+    decided_at?: string | null
+  }
+  idempotent?: boolean
 }
 
 export const alertsAPI = {
@@ -221,6 +267,8 @@ export const alertsAPI = {
     apiClient.get<AlertRemediationRecord[]>('/telemetry/remediations', { params }),
   decideRemediation: (remediationId: number, payload: ApprovalDecisionPayload) =>
     apiClient.post<AlertRemediationRecord>(`/telemetry/remediations/${remediationId}/approval`, payload),
+  verifyRemediation: (remediationId: number, payload: RemediationVerificationPayload) =>
+    apiClient.post<RemediationVerificationResult>(`/telemetry/remediations/${remediationId}/verify`, payload),
   resolveAlert: (id: number, resolved = true) => apiClient.patch(`/telemetry/alerts/${id}/resolve`, { resolved }),
   resolveAll: () => apiClient.post('/telemetry/alerts/resolve-all'),
   deleteAll: () => apiClient.delete('/telemetry/alerts'),

@@ -7,6 +7,8 @@ import { PermissionGate } from '@/components/common/PermissionGate'
 import { cn, timeAgo, asArray } from '@/lib/utils'
 import { fleetGroup, GROUP_LABEL, GROUP_ORDER, type FleetGroup } from '@/lib/fleetGroup'
 import { formatTimestampFull, sensorHealth, staleDetail } from '@/lib/alertQuality'
+import { detectionProfileInfo } from '@/lib/detectionProfile'
+import { apiErrorMessage } from '@/lib/apiError'
 import { EmptyState, ErrorState, LoadingState, StaleBanner } from '@/components/common/PageState'
 
 type Agent = {
@@ -16,12 +18,15 @@ type Agent = {
   agent_version?: string
   status?: string
   last_seen?: string
+  last_event_at?: string | null
+  last_event_type?: string | null
   isolated?: boolean
   revoked?: boolean
   quality?: string
   provenance?: string
   last_event?: string
-  capabilities?: { sensor_mode?: string; device_cert_sha256?: string }
+  detection_profile?: unknown
+  capabilities?: { sensor_mode?: string; device_cert_sha256?: string; detection_profile?: unknown; [key: string]: unknown }
 }
 
 type FleetStats = {
@@ -36,6 +41,8 @@ const STATUS_BADGE: Record<string, string> = {
   stale: 'severity-badge-medium',
   offline: 'severity-badge-critical',
   revoked: 'severity-badge-info',
+  degraded: 'severity-badge-medium',
+  unavailable: 'severity-badge-medium',
   unknown: 'severity-badge-low',
 }
 
@@ -61,6 +68,10 @@ export default function AgentsList() {
   const [search, setSearch] = useState('')
   const [groupFilter, setGroupFilter] = useState('')
   const [msg, setMsg] = useState('')
+  const [profileMsg, setProfileMsg] = useState('')
+  const [profileErr, setProfileErr] = useState('')
+  const [profileReasons, setProfileReasons] = useState<Record<string, string>>({})
+  const [profileDrafts, setProfileDrafts] = useState<Record<string, 'standard' | 'dev'>>({})
   const searchRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
 
@@ -70,11 +81,14 @@ export default function AgentsList() {
     refetchInterval: 15000,
   })
 
-  const { data: stats } = useQuery({
+  const { data: stats, isLoading: statsLoading, isError: statsError } = useQuery({
     queryKey: ['stats'],
     queryFn: () => statsAPI.getStats().then(r => r.data as FleetStats),
     refetchInterval: 15000,
   })
+  const statsAvailable = !statsLoading && !statsError && stats != null
+  const statValue = (value: number | undefined): number | string =>
+    statsAvailable && typeof value === 'number' ? value : '—'
 
   const isolateMut = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => statsAPI.isolateAgent(id, reason),
@@ -92,6 +106,49 @@ export default function AgentsList() {
     mutationFn: (id: string) => pkiAPI.revokeAgent(id, 'fleet-revoke'),
     onSuccess: () => { setMsg('Certificate revoked.'); qc.invalidateQueries({ queryKey: ['agents'] }) },
     onError: (e: unknown) => setMsg(errorDetail(e) || 'Revoke failed.'),
+  })
+
+  const profileMut = useMutation({
+    mutationFn: ({ id, profile, reason }: { id: string; profile: 'standard' | 'dev'; reason: string }) =>
+      statsAPI.setAgentDetectionProfile(id, { profile, ...(reason.trim() ? { reason: reason.trim() } : {}) }),
+    onSuccess: (res) => {
+      const saved = res.data
+      setProfileErr('')
+      setProfileMsg(
+        `Detection profile for ${saved.agent_id} saved on server: profile=${saved.profile} `
+        + `(previous=${saved.previous_profile ?? 'unknown'})`
+        + `${saved.authorized_by ? `, authorized_by=${saved.authorized_by}` : ''}`
+        + `${saved.reason ? `, reason=${saved.reason}` : ''}.`,
+      )
+      setProfileReasons(prev => { const next = { ...prev }; delete next[saved.agent_id]; return next })
+      setProfileDrafts(prev => ({ ...prev, [saved.agent_id]: saved.profile }))
+      qc.invalidateQueries({ queryKey: ['agents'] })
+      qc.invalidateQueries({ queryKey: ['alerts'] })
+    },
+    onError: (e: unknown) => {
+      setProfileMsg('')
+      setProfileErr(apiErrorMessage(e))
+    },
+  })
+
+  const profileResetMut = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => statsAPI.resetAgentDetectionProfile(id, reason.trim()),
+    onSuccess: (res, vars) => {
+      const saved = res.data
+      setProfileErr('')
+      setProfileMsg(
+        `Detection profile for ${saved.agent_id} reset to standard on server: profile=${saved.profile} `
+        + `(previous=${saved.previous_profile ?? 'unknown'}).`,
+      )
+      setProfileReasons(prev => { const next = { ...prev }; delete next[vars.id]; return next })
+      setProfileDrafts(prev => ({ ...prev, [saved.agent_id]: saved.profile }))
+      qc.invalidateQueries({ queryKey: ['agents'] })
+      qc.invalidateQueries({ queryKey: ['alerts'] })
+    },
+    onError: (e: unknown) => {
+      setProfileMsg('')
+      setProfileErr(apiErrorMessage(e))
+    },
   })
 
   // U6: "/" focuses the fleet search without stealing typing in other inputs.
@@ -113,7 +170,8 @@ export default function AgentsList() {
     return agents.filter(a => {
       if (groupFilter && fleetGroup(a) !== groupFilter) return false
       if (!q) return true
-      return [a.hostname, a.agent_id, a.os_type, a.agent_version, GROUP_LABEL[fleetGroup(a)], coverageBadge(a).label]
+      const dp = detectionProfileInfo(a)
+      return [a.hostname, a.agent_id, a.os_type, a.agent_version, GROUP_LABEL[fleetGroup(a)], coverageBadge(a).label, `detection: ${dp.label}`, dp.detail]
         .some(v => String(v || '').toLowerCase().includes(q))
     })
   }, [agents, search, groupFilter])
@@ -149,7 +207,7 @@ export default function AgentsList() {
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted-foreground" role="status" aria-live="polite">
-            {filtered.length} agents · {degraded} degraded · {revokedCount} revoked
+            {filtered.length} agents · {degraded} degraded/unknown sensor · {revokedCount} revoked
           </span>
           <button onClick={() => refetch()} className="btn btn-ghost" disabled={isFetching}>
             <RefreshCw size={14} className={isFetching ? 'animate-spin' : undefined} aria-hidden="true" /> Refresh
@@ -162,18 +220,33 @@ export default function AgentsList() {
           {msg}
         </div>
       )}
+      {profileMsg && (
+        <div role="status" aria-live="polite" data-testid="detection-profile-notice" className="rounded-lg border border-[hsl(var(--primary)/0.3)] bg-[hsl(var(--primary)/0.08)] px-4 py-2 text-sm">
+          {profileMsg}
+        </div>
+      )}
+      {profileErr && (
+        <div role="alert" data-testid="detection-profile-error" className="rounded-lg border border-red-500/35 bg-red-500/10 px-4 py-2 text-sm text-red-200">
+          {profileErr}
+        </div>
+      )}
       {isError && agents.length > 0 ? (
         <StaleBanner detail={staleDetail(dataUpdatedAt)} onRetry={() => refetch()} />
       ) : isError ? (
         <ErrorState message="Fleet could not be loaded. Showing the last known data if available." onRetry={() => refetch()} />
       ) : null}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3" aria-label="Fleet health summary">
-        <div className="card p-4"><p className="eyebrow">Active</p><p className="text-2xl font-bold text-foreground">{stats?.active_agents ?? 0}</p></div>
-        <div className="card p-4"><p className="eyebrow">Stale</p><p className="severity-text-medium text-2xl font-bold">{stats?.stale_agents ?? 0}</p></div>
-        <div className="card p-4"><p className="eyebrow">Offline</p><p className="severity-text-critical text-2xl font-bold">{stats?.offline_agents ?? 0}</p></div>
-        <div className="card p-4"><p className="eyebrow">Isolated</p><p className="severity-text-high text-2xl font-bold">{stats?.isolated_agents ?? 0}</p></div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3" aria-label="Fleet health summary" data-testid="fleet-health-summary">
+        <div className="card p-4"><p className="eyebrow">Active</p><p className="text-2xl font-bold text-foreground">{statValue(stats?.active_agents)}</p></div>
+        <div className="card p-4"><p className="eyebrow">Stale</p><p className="severity-text-medium text-2xl font-bold">{statValue(stats?.stale_agents)}</p></div>
+        <div className="card p-4"><p className="eyebrow">Offline</p><p className="severity-text-critical text-2xl font-bold">{statValue(stats?.offline_agents)}</p></div>
+        <div className="card p-4"><p className="eyebrow">Isolated</p><p className="severity-text-high text-2xl font-bold">{statValue(stats?.isolated_agents)}</p></div>
       </div>
+      {(statsLoading || statsError || !statsAvailable) && (
+        <p data-testid="fleet-stats-unavailable" className="text-[11px] text-muted-foreground">
+          Fleet summary counts are not available from the stats API — shown as — (not zero).
+        </p>
+      )}
 
       <div className="card p-3 flex flex-wrap gap-2 items-center">
         <div className="relative flex-1 min-w-48">
@@ -225,9 +298,13 @@ export default function AgentsList() {
               const status = a.status || 'unknown'
               const coverage = coverageBadge(a)
               const host = a.hostname || a.agent_id.slice(0, 8)
+              const lastEventAt = a.last_event_at ?? a.last_event ?? null
+              const profile = detectionProfileInfo(a)
+              const draftProfile = profileDrafts[a.agent_id] ?? (profile.profile === 'dev' ? 'dev' : 'standard')
+              const profileBusy = profileMut.isPending || profileResetMut.isPending
               return (
                 <li key={a.agent_id} className="data-table-row flex flex-wrap items-center gap-3 px-4 hover:bg-secondary/60 transition-colors">
-                  <span className={cn('badge shrink-0', STATUS_BADGE[status] || STATUS_BADGE.unknown)}>{status}</span>
+                  <span data-testid={`agent-status-${a.agent_id}`} className={cn('badge shrink-0', STATUS_BADGE[status] || STATUS_BADGE.unknown)} title={status === 'unknown' ? 'Agent status not reported by API' : `Agent presence: ${status}`}>{status}</span>
                   <div className="flex-1 min-w-[180px]">
                     <p className="text-sm font-semibold text-foreground truncate">{host}</p>
                     <p className="text-xs text-muted-foreground">
@@ -240,12 +317,79 @@ export default function AgentsList() {
                     </span>
                     {a.quality && <span className="block text-[10px]">{a.quality}</span>}
                   </div>
+                  <div className="text-xs min-w-[190px] flex-1" data-testid={`agent-detection-profile-${a.agent_id}`}>
+                    <span className={cn('badge', profile.badgeClass)} title="Detection profile read from GET /telemetry/agents (server-authorized, never derived from agent capabilities)">
+                      detection: {profile.label}
+                    </span>
+                    <p className="mt-0.5 text-[10px] text-muted-foreground break-words">{profile.detail}</p>
+                    {profile.profile === 'dev' && (
+                      <p className="text-[10px] text-amber-300">Dev profile authorized on server — alerts may carry profile_adjustment and original_severity.</p>
+                    )}
+                    <PermissionGate perms={['manage']} mode="hide">
+                      <details className="mt-1" data-testid={`detection-profile-controls-${a.agent_id}`}>
+                        <summary className="cursor-pointer text-[10px] uppercase tracking-wider text-cyan-300">Detection profile (admin)</summary>
+                        <div className="mt-1 space-y-1.5 rounded border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-2">
+                          <label className="block text-[10px] uppercase tracking-wider text-muted-foreground">
+                            Profile for {host}
+                            <select
+                              aria-label={`Detection profile for ${host}`}
+                              value={draftProfile}
+                              onChange={e => setProfileDrafts(prev => ({ ...prev, [a.agent_id]: e.target.value as 'standard' | 'dev' }))}
+                              className="input mt-0.5 block w-full py-1 text-xs"
+                            >
+                              <option value="standard">standard — server default</option>
+                              <option value="dev">dev — authorized dev profile</option>
+                            </select>
+                          </label>
+                          <label className="block text-[10px] uppercase tracking-wider text-muted-foreground">
+                            Reason (optional, max 500)
+                            <input
+                              aria-label={`Detection profile reason for ${host}`}
+                              value={profileReasons[a.agent_id] || ''}
+                              onChange={e => setProfileReasons(prev => ({ ...prev, [a.agent_id]: e.target.value }))}
+                              maxLength={500}
+                              placeholder="Why this profile change is authorized"
+                              className="input mt-0.5 block w-full py-1 text-xs"
+                            />
+                          </label>
+                          <div className="flex flex-wrap gap-1">
+                            <button
+                              type="button"
+                              data-testid={`detection-profile-save-${a.agent_id}`}
+                              aria-label={`Save detection profile for ${host}`}
+                              disabled={profileBusy}
+                              onClick={() => profileMut.mutate({ id: a.agent_id, profile: draftProfile, reason: profileReasons[a.agent_id] || '' })}
+                              className="btn btn-primary py-1 px-2 text-xs"
+                            >
+                              {profileMut.isPending ? 'Saving…' : 'Save profile'}
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={`detection-profile-reset-${a.agent_id}`}
+                              aria-label={`Reset detection profile to standard for ${host}`}
+                              disabled={profileBusy}
+                              title="DELETE the dev authorization; server returns the agent to standard"
+                              onClick={() => profileResetMut.mutate({ id: a.agent_id, reason: profileReasons[a.agent_id] || '' })}
+                              className="btn btn-ghost py-1 px-2 text-xs border border-[hsl(var(--border))]"
+                            >
+                              {profileResetMut.isPending ? 'Resetting…' : 'Reset to standard'}
+                            </button>
+                          </div>
+                          <p className="text-[10px] text-muted-foreground">
+                            Uses the existing admin endpoints (manage permission). Audit: detection_profile_changed. Viewer role can read the badge but has no controls.
+                          </p>
+                        </div>
+                      </details>
+                    </PermissionGate>
+                  </div>
                   <div className="text-xs text-muted-foreground min-w-[160px]">
                     <p title={formatTimestampFull(a.last_seen)}>
                       last seen: {a.last_seen ? timeAgo(a.last_seen) : 'never reported'}
                     </p>
-                    <p title={a.last_event ? formatTimestampFull(a.last_event) : 'Last event timestamp is not reported by the agent API (contract pending)'}>
-                      last event: {a.last_event ? timeAgo(a.last_event) : 'not reported by API'}
+                    <p data-testid={`agent-last-event-${a.agent_id}`} title={lastEventAt ? formatTimestampFull(lastEventAt) : 'No accepted event recorded for this agent'}
+                      >
+                      last event: {lastEventAt ? timeAgo(lastEventAt) : 'not reported by API'}
+                      {lastEventAt && a.last_event_type ? ` (${a.last_event_type})` : ''}
                     </p>
                     <p className="font-mono text-[10px]">
                       {a.agent_id.slice(0, 8)}… · sensor_mode: {a.capabilities?.sensor_mode || 'unknown'}

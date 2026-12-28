@@ -16,11 +16,29 @@ test.describe('UI-E2 SOC states: loading, empty, error, stale and permission bou
     await page.goto('/')
     await openPage(page, 'search')
     await expect(page.getByRole('heading', { name: /Log Search/ })).toBeVisible({ timeout: 15000 })
-    await expect(page.getByTestId('state-empty')).toContainText('No events match the filters.')
+    // Use a term that cannot exist in the synthetic dataset (or any dataset) so
+    // the empty state is exercised on a real backend without assuming an empty DB.
+    const noMatch = `e2e-no-match-${Date.now()}-impossible-token`
+    await page.getByTestId('search-input').fill(noMatch)
+    await expect(page.getByTestId('state-empty')).toContainText('No events match the filters.', { timeout: 15000 })
     await expect(page.getByTestId('state-error')).toHaveCount(0)
 
     await openPage(page, 'incidents')
     await expect(page.getByRole('heading', { name: 'Incidents' })).toBeVisible({ timeout: 15000 })
+    // Pick a real status filter with zero rows so the empty-incident state is
+    // verified even when earlier real-backend tests created incidents.
+    const emptyStatus = await page.evaluate(async () => {
+      for (const status of ['resolved', 'closed', 'contained', 'investigating', 'open']) {
+        const res = await fetch(`/api/v1/soc/incidents?status=${status}`, { credentials: 'include' })
+        if (!res.ok) continue
+        const data = await res.json()
+        if (Array.isArray(data.items) && data.items.length === 0) return status
+      }
+      return null
+    })
+    if (emptyStatus) {
+      await page.getByLabel('Filter incidents by status').selectOption(emptyStatus)
+    }
     await expect(page.getByText('No incidents found')).toBeVisible({ timeout: 15000 })
     await expect(page.getByRole('alert')).toHaveCount(0)
   })

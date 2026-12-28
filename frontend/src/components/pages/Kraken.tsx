@@ -72,10 +72,31 @@ export default function Kraken() {
   })
 
   const ssoDisabled = data?.sso_enabled === false
+  const krakenUi = data?.kraken_ui || '/kraken/'
   const stats = data?.stats ?? {}
   const events: KrakenEvent[] = data?.events ?? []
   const alerts: KrakenAlert[] = data?.alerts ?? []
   const incidents: KrakenIncident[] = data?.incidents ?? []
+
+  // The overview is served from Aegis data already ingested into Brain, so it
+  // can be healthy while the Kraken service itself is down. Probe Kraken's
+  // public liveness endpoint through the same-origin proxy so the UI does not
+  // present an enabled-but-unreachable service as ready to open.
+  const {
+    isError: krakenUnreachable,
+    isFetching: checkingKraken,
+    refetch: retryKraken,
+  } = useQuery({
+    queryKey: ['kraken-health'],
+    queryFn: async () => {
+      const res = await fetch(`${krakenUi}api/v1/health`, { credentials: 'omit', cache: 'no-store' })
+      if (!res.ok) throw new Error(`Kraken health returned ${res.status}`)
+      return true
+    },
+    enabled: !ssoDisabled && !isLoading,
+    retry: false,
+    refetchInterval: 30000,
+  })
 
   const { containerRef: eventsRef, getItemProps: eventItemProps } = useRovingList<HTMLTableSectionElement>({
     count: events.length,
@@ -94,6 +115,10 @@ export default function Kraken() {
   // relative to its own mount point, so in the suite it never leaves
   // the /kraken/ prefix.
   async function openKraken(target: string = './') {
+    if (krakenUnreachable) {
+      setMsg('Kraken service is unreachable. The Aegis console remains usable; retry after the Kraken service responds.')
+      return
+    }
     setMsg('')
     // Open synchronously so the popup keeps the user gesture; the assertion
     // itself is fetched after, so it never appears in Aegis history/logs.
@@ -136,15 +161,39 @@ export default function Kraken() {
           <button
             data-testid="open-kraken"
             onClick={() => openKraken('./')}
-            disabled={ssoDisabled || isLoading}
-            aria-describedby={ssoDisabled ? 'kraken-disabled-note' : undefined}
-            title={ssoDisabled ? 'Kraken is not enabled in this installation' : 'Open the Kraken UI with delegated sign-in'}
+            disabled={ssoDisabled || isLoading || checkingKraken || krakenUnreachable}
+            aria-describedby={ssoDisabled ? 'kraken-disabled-note' : krakenUnreachable ? 'kraken-unreachable-note' : undefined}
+            title={ssoDisabled ? 'Kraken is not enabled in this installation' : krakenUnreachable ? 'Kraken service is unreachable' : 'Open the Kraken UI with delegated sign-in'}
             className="btn btn-primary py-1.5 px-3 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <ExternalLink size={14} /> Open Kraken UI
           </button>
         </div>
       </div>
+
+      {krakenUnreachable && !ssoDisabled && (
+        <div
+          id="kraken-unreachable-note"
+          data-testid="kraken-unreachable"
+          role="status"
+          className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200 space-y-1"
+        >
+          <p className="font-semibold">Kraken service is unreachable.</p>
+          <p className="text-xs text-amber-200/80">
+            The Aegis console remains available and this page still shows only deception data
+            already ingested into Aegis. The standalone Kraken UI cannot be opened until the
+            service responds again.
+          </p>
+          <button
+            type="button"
+            onClick={() => retryKraken()}
+            disabled={checkingKraken}
+            className="btn btn-ghost py-1 px-2 text-xs border border-amber-500/30"
+          >
+            Retry Kraken check
+          </button>
+        </div>
+      )}
 
       {ssoDisabled && (
         <div
@@ -192,8 +241,8 @@ export default function Kraken() {
                 type="button"
                 data-testid="kraken-event-open"
                 onClick={() => openKraken('/events')}
-                disabled={ssoDisabled}
-                title={ssoDisabled ? 'Kraken is not enabled in this installation' : 'Open the Kraken events view with delegated sign-in'}
+                disabled={ssoDisabled || krakenUnreachable}
+                title={ssoDisabled ? 'Kraken is not enabled in this installation' : krakenUnreachable ? 'Kraken service is unreachable' : 'Open the Kraken events view with delegated sign-in'}
                 className="btn btn-ghost py-1 px-2 text-xs border border-[hsl(var(--border))] disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <ExternalLink size={13} /> Open in Kraken events
@@ -202,11 +251,11 @@ export default function Kraken() {
           )}
 
           <div key="stats" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
-            <StatCard label="Events 24h" value={stats.events ?? 0} hint="normalised deception events" icon={Radio} tone="text-cyan-400" />
-            <StatCard label="Source IPs" value={stats.unique_source_ips ?? 0} hint="distinct attackers" icon={Globe2} tone="text-blue-400" />
-            <StatCard label="Deception alerts" value={stats.deception_alerts ?? 0} hint="in the last 24h" icon={ShieldAlert} tone="text-orange-400" />
-            <StatCard label="Open alerts" value={stats.open_deception_alerts ?? 0} hint="unresolved deception alerts" icon={Siren} tone="text-red-400" />
-            <StatCard label="Incidents" value={stats.incidents ?? 0} hint="Kraken-linked incidents" icon={Bug} tone="text-purple-400" />
+            <StatCard label="Events 24h" value={stats.events ?? '—'} hint="normalised deception events" icon={Radio} tone="text-cyan-400" />
+            <StatCard label="Source IPs" value={stats.unique_source_ips ?? '—'} hint="distinct attackers" icon={Globe2} tone="text-blue-400" />
+            <StatCard label="Deception alerts" value={stats.deception_alerts ?? '—'} hint="in the last 24h" icon={ShieldAlert} tone="text-orange-400" />
+            <StatCard label="Open alerts" value={stats.open_deception_alerts ?? '—'} hint="unresolved deception alerts" icon={Siren} tone="text-red-400" />
+            <StatCard label="Incidents" value={stats.incidents ?? '—'} hint="Kraken-linked incidents" icon={Bug} tone="text-purple-400" />
           </div>
 
           <div key="panels" className="grid grid-cols-1 xl:grid-cols-3 gap-6">
@@ -261,7 +310,7 @@ export default function Kraken() {
                     {alerts.map(a => (
                       <div key={a.id} className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-2.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className={cn(severityClass(a.severity || 'INFO'), 'text-[9px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded border')}>{a.severity || 'INFO'}</span>
+                          <span className={cn(severityClass(a.severity || 'unknown'), 'text-[9px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded border')}>{a.severity || 'unknown'}</span>
                           <span className="text-[10px] font-mono text-[hsl(var(--muted-foreground))]">{a.timestamp ? timeAgo(a.timestamp) : '—'}</span>
                         </div>
                         <p className="text-xs text-slate-300 mt-1.5 line-clamp-3">{a.description || a.process_name || 'Deception alert'}</p>

@@ -9,7 +9,8 @@ import { cn } from '@/lib/utils'
 import { severityClass } from '@/lib/design-tokens'
 import { useRovingList } from '@/hooks/useRovingList'
 import { formatTimestampFull } from '@/lib/alertQuality'
-import { ErrorState, EmptyState } from '@/components/common/PageState'
+import { ErrorState, EmptyState, StaleBanner } from '@/components/common/PageState'
+import { staleDetail } from '@/lib/alertQuality'
 
 const FILTER_FIELDS = ['source', 'source_type', 'severity', 'hostname', 'src_ip', 'dst_ip', 'user', 'process_name'] as const
 
@@ -48,7 +49,7 @@ export default function Search() {
     [filters]
   )
 
-  const { data, isFetching, isError, refetch } = useQuery({
+  const { data, isFetching, isError, refetch, dataUpdatedAt } = useQuery({
     queryKey: ['siem-search', text, hours, activeFilters, order, page],
     queryFn: () => siemAPI.search({
       text: text.trim() || undefined,
@@ -73,8 +74,9 @@ export default function Search() {
   })
 
   const items: EventRow[] = data?.items || []
-  const total: number = data?.total || 0
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const totalRaw = data?.total
+  const total: number | null = typeof totalRaw === 'number' && Number.isFinite(totalRaw) ? totalRaw : null
+  const pages = total === null ? 1 : Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   const { containerRef: resultsRef, getItemProps: resultItemProps } = useRovingList<HTMLTableSectionElement>({
     count: items.length,
@@ -183,7 +185,7 @@ export default function Search() {
         </div>
 
         <div className="flex items-center gap-4 text-xs text-[hsl(var(--muted-foreground))]">
-          <span><span className="text-foreground font-semibold">{total.toLocaleString()}</span> events found</span>
+          <span><span className="text-foreground font-semibold">{total === null ? '—' : total.toLocaleString()}</span> events found{total === null ? ' (API total not returned — not zero)' : ''}</span>
           {stats && <>
             <span className="flex items-center gap-1"><Database size={12} /> {Object.keys(stats.by_source_type || {}).length} source types</span>
             <span className="flex items-center gap-1"><Activity size={12} /> {stats.events_per_second} eps ({hours}h)</span>
@@ -191,6 +193,10 @@ export default function Search() {
           <span className="ml-auto text-[11px]">↑/↓ select an event · Enter expands JSON · Esc closes</span>
         </div>
       </div>
+
+      {isError && items.length > 0 && (
+        <StaleBanner detail={staleDetail(dataUpdatedAt)} onRetry={() => refetch()} />
+      )}
 
       {/* Risultati */}
       <div className="card overflow-hidden">
@@ -237,8 +243,8 @@ export default function Search() {
                           {ev.time ? new Date(ev.time).toLocaleString() : 'Not collected'}
                         </td>
                         <td className="p-3">
-                          <span className={cn(severityClass(ev.severity || 'INFO'), 'px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-widest border')}>
-                            {ev.severity || 'INFO'}
+                          <span className={cn(severityClass(ev.severity || 'unknown'), 'px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-widest border')}>
+                            {ev.severity || 'unknown'}
                           </span>
                         </td>
                         <td className="p-3 text-foreground text-xs font-mono whitespace-nowrap">{ev.source || '—'}</td>
@@ -271,7 +277,9 @@ export default function Search() {
             {/* Paginazione */}
             <div className="flex items-center justify-between p-4 border-t border-[hsl(var(--border))] text-sm">
               <span className="text-[hsl(var(--muted-foreground))]">
-                {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} of {total.toLocaleString()}
+                {total === null
+                  ? `Page ${page + 1} · ${items.length} events on this page (API total not returned)`
+                  : `${page * PAGE_SIZE + 1}–${Math.min((page + 1) * PAGE_SIZE, total)} of ${total.toLocaleString()}`}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -284,7 +292,7 @@ export default function Search() {
                 <span className="text-xs text-[hsl(var(--muted-foreground))]">{page + 1} / {pages}</span>
                 <button
                   className="btn btn-ghost py-1.5 px-3 text-xs border border-[hsl(var(--border))] disabled:opacity-40"
-                  disabled={page + 1 >= pages}
+                  disabled={total === null || page + 1 >= pages}
                   onClick={() => setPage(p => p + 1)}
                 >
                   Successiva

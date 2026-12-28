@@ -85,15 +85,18 @@ export function sensorHealth(input: {
  * The alert API only serves one timestamp today; event vs. received
  * time is a Brain contract request (see docs/benchmarks/5.0/ui-audit.md).
  */
+export function localUtcOffsetLabel(date: Date = new Date()): string {
+  const offsetMinutes = -date.getTimezoneOffset()
+  const sign = offsetMinutes >= 0 ? '+' : '-'
+  const abs = Math.abs(offsetMinutes)
+  return `UTC${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`
+}
+
 export function formatTimestampFull(value: unknown): string {
   if (!value) return 'Timestamp not collected'
   const date = new Date(String(value))
   if (Number.isNaN(date.getTime())) return String(value)
-  const offsetMinutes = -date.getTimezoneOffset()
-  const sign = offsetMinutes >= 0 ? '+' : '-'
-  const abs = Math.abs(offsetMinutes)
-  const offset = `UTC${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`
-  return `${date.toLocaleString()} (${offset}) · ISO ${date.toISOString()}`
+  return `${date.toLocaleString()} (${localUtcOffsetLabel(date)}) · ISO ${date.toISOString()}`
 }
 
 type LooseRecord = Record<string, unknown>
@@ -116,80 +119,181 @@ export type DispositionRecord = {
 
 export type RemediationRecord = {
   id?: number
+  alert_id?: number
   action?: string
   target?: string | null
   status?: string
+  verified?: boolean
+  attested?: boolean
+  resolution_satisfied?: boolean
+  verification_basis?: string | null
   executed_at?: string | null
   details?: string | null
 }
 
-const VERIFIED_REMEDIATION_STATUSES = new Set(['ok', 'success', 'verified'])
-
-export function isRemediationVerified(status: unknown): boolean {
-  return VERIFIED_REMEDIATION_STATUSES.has(String(status ?? '').trim().toLowerCase())
+export type RemediationVerificationFields = {
+  status: string
+  verified: boolean
+  attested: boolean
+  resolutionSatisfied: boolean
+  verificationBasis: string | null
 }
 
-export type ApprovalStatusTone = 'pending' | 'rejected' | 'queued' | 'completed' | 'failed' | 'verified' | 'neutral'
+/**
+ * Brain 5.0 (feat/brain 3505501) separates two outcomes:
+ * - `verified` (verified=true, basis=independent_technical): independent
+ *   technical verification of the device state (not produced by /verify);
+ * - `operator_attested` (attested=true, basis=operator_attestation): human
+ *   attestation recorded by POST /telemetry/remediations/{id}/verify with
+ *   target-bound, fresh evidence. It is NOT device verification.
+ * Both satisfy `resolution_satisfied` and unlock resolve; ACK/timeouts/errors
+ * never do. Explicit API booleans win; malformed/contradictory payloads fail
+ * closed to not satisfied.
+ */
+export function remediationVerificationFields(input: unknown): RemediationVerificationFields {
+  const row = typeof input === 'object' && input !== null ? (input as LooseRecord) : null
+  const status = String((row ? row.status : input) ?? '').trim().toLowerCase() || 'unknown'
+  const rawBasis = row && typeof row.verification_basis === 'string'
+    ? row.verification_basis.trim().toLowerCase()
+    : ''
+  const basis = rawBasis || (status === 'verified' ? 'independent_technical' : status === 'operator_attested' ? 'operator_attestation' : '')
+  const verifiedFlag = row && typeof row.verified === 'boolean' ? row.verified : null
+  const attestedFlag = row && typeof row.attested === 'boolean' ? row.attested : null
+  const satisfiedFlag = row && typeof row.resolution_satisfied === 'boolean' ? row.resolution_satisfied : null
+
+  const statusTechnical = status === 'verified' && basis !== 'operator_attestation'
+  const statusAttested = status === 'operator_attested' && basis !== 'independent_technical'
+  const verified = status !== 'operator_attested'
+    && (verifiedFlag !== null ? verifiedFlag === true : statusTechnical)
+    && (basis === '' || basis === 'independent_technical')
+  const attested = !verified && status !== 'verified'
+    && ((attestedFlag !== null ? attestedFlag === true : statusAttested) || statusAttested)
+    && (basis === '' || basis === 'operator_attestation')
+  const baseSatisfied = verified || attested
+  const resolutionSatisfied = baseSatisfied && (satisfiedFlag === null ? true : satisfiedFlag === true)
+  return {
+    status,
+    verified,
+    attested,
+    resolutionSatisfied,
+    verificationBasis: verified ? (basis || 'independent_technical') : attested ? (basis || 'operator_attestation') : (basis || null),
+  }
+}
+
+export function isRemediationVerified(input: unknown): boolean {
+  return remediationVerificationFields(input).verified
+}
+
+export function isRemediationAttested(input: unknown): boolean {
+  return remediationVerificationFields(input).attested
+}
+
+export function isResolutionSatisfied(input: unknown): boolean {
+  return remediationVerificationFields(input).resolutionSatisfied
+}
+
+/** Statuses after a positive/negative execution attempt that allow an operator attestation. */
+const REMEDIATION_VERIFIABLE_SUCCESS_STATUSES = new Set(['ack_ok', 'ok', 'success'])
+const REMEDIATION_VERIFIABLE_FAILURE_STATUSES = new Set([
+  'ack_ok', 'ok', 'success', 'timeout', 'offline', 'error', 'denied',
+])
+
+export function canVerifyRemediation(status: unknown, outcome: 'attested' | 'failed'): boolean {
+  const key = String(status ?? '').trim().toLowerCase()
+  return outcome === 'attested'
+    ? REMEDIATION_VERIFIABLE_SUCCESS_STATUSES.has(key)
+    : REMEDIATION_VERIFIABLE_FAILURE_STATUSES.has(key)
+}
+
+export type ApprovalStatusTone = 'pending' | 'rejected' | 'queued' | 'completed' | 'failed' | 'verified' | 'attested' | 'neutral'
 
 export type ApprovalStatusInfo = {
   key: string
   label: string
   tone: ApprovalStatusTone
   verified: boolean
+  attested: boolean
+  resolutionSatisfied: boolean
 }
 
 /** Human labels for the gate states; queued/pending/completed are not success. */
-export function remediationStatusInfo(status: unknown): ApprovalStatusInfo {
-  const key = String(status ?? '').trim().toLowerCase() || 'unknown'
-  if (isRemediationVerified(key)) {
-    return { key, label: 'Verified outcome', tone: 'verified', verified: true }
+export function remediationStatusInfo(input: unknown): ApprovalStatusInfo {
+  const fields = remediationVerificationFields(input)
+  const key = fields.status
+  if (fields.verified) {
+    return {
+      key,
+      label: 'Technically verified on device — independent verification',
+      tone: 'verified',
+      verified: true,
+      attested: false,
+      resolutionSatisfied: fields.resolutionSatisfied,
+    }
+  }
+  if (fields.attested) {
+    return {
+      key,
+      label: 'Operator-attested — human attestation, not device verification',
+      tone: 'attested',
+      verified: false,
+      attested: true,
+      resolutionSatisfied: fields.resolutionSatisfied,
+    }
+  }
+  const base = { key, verified: false, attested: false, resolutionSatisfied: false }
+  if (key === 'ack_ok' || key === 'ok' || key === 'success') {
+    return { ...base, label: 'Execution ACK received — outcome not yet verified (requires operator attestation)', tone: 'completed' }
   }
   if (key === 'pending_approval') {
-    return { key, label: 'Pending approval — decision required (not verified)', tone: 'pending', verified: false }
+    return { ...base, label: 'Pending approval — decision required (not verified)', tone: 'pending' }
   }
   if (key === 'rejected') {
-    return { key, label: 'Rejected — no command executed (not verified)', tone: 'rejected', verified: false }
+    return { ...base, label: 'Rejected — no command executed (not verified)', tone: 'rejected' }
   }
   if (key === 'queued') {
-    return { key, label: 'Queued — awaiting verified agent ACK (not verified)', tone: 'queued', verified: false }
+    return { ...base, label: 'Queued — awaiting agent execution ACK (not verified)', tone: 'queued' }
   }
   if (key === 'completed') {
-    return { key, label: 'Completed — execution only (not a verified outcome)', tone: 'completed', verified: false }
+    return { ...base, label: 'Completed — execution only (not a verified outcome)', tone: 'completed' }
   }
   if (key === 'failed') {
-    return { key, label: 'Failed — not verified', tone: 'failed', verified: false }
+    return { ...base, label: 'Failed — not verified', tone: 'failed' }
   }
-  return { key, label: key, tone: 'neutral', verified: false }
+  return { ...base, label: key, tone: 'neutral' }
 }
 
 /** Execution status labels; `completed` never means a verified remediation. */
 export function executionStatusInfo(status: unknown): ApprovalStatusInfo {
   const key = String(status ?? '').trim().toLowerCase() || 'unknown'
+  const base = { key, verified: false, attested: false, resolutionSatisfied: false }
   if (key === 'pending_approval') {
-    return { key, label: 'Pending approval — no action executed', tone: 'pending', verified: false }
+    return { ...base, label: 'Pending approval — no action executed', tone: 'pending' }
   }
   if (key === 'rejected') {
-    return { key, label: 'Rejected — no action executed', tone: 'rejected', verified: false }
+    return { ...base, label: 'Rejected — no action executed', tone: 'rejected' }
   }
   if (key === 'running') {
-    return { key, label: 'Running', tone: 'pending', verified: false }
+    return { ...base, label: 'Running', tone: 'pending' }
   }
   if (key === 'completed') {
-    return { key, label: 'Completed (execution only — outcome not verified)', tone: 'completed', verified: false }
+    return { ...base, label: 'Completed (execution only — outcome not verified)', tone: 'completed' }
   }
   if (key === 'failed') {
-    return { key, label: 'Failed — not verified', tone: 'failed', verified: false }
+    return { ...base, label: 'Failed — not verified', tone: 'failed' }
   }
   if (key === 'dry_run') {
-    return { key, label: 'Dry run — no execution', tone: 'neutral', verified: false }
+    return { ...base, label: 'Dry run — no execution', tone: 'neutral' }
   }
-  if (isRemediationVerified(key)) {
-    return { key, label: 'Verified outcome', tone: 'verified', verified: true }
+  if (key === 'operator_attested') {
+    return { ...base, label: 'Operator-attested (not device verification)', tone: 'attested', attested: true, resolutionSatisfied: true }
+  }
+  if (key === 'verified') {
+    return { ...base, label: 'Technically verified outcome', tone: 'verified', verified: true, resolutionSatisfied: true }
   }
   if (key === 'queued') {
-    return { key, label: 'Queued — awaiting verified outcome', tone: 'queued', verified: false }
+    return { ...base, label: 'Queued — awaiting verified outcome', tone: 'queued' }
   }
-  return { key, label: key, tone: 'neutral', verified: false }
+  return { ...base, label: key, tone: 'neutral' }
 }
 
 /**
@@ -273,12 +377,22 @@ export function remediationOutcome(alert: unknown): string {
   if (Array.isArray(a.remediations)) {
     const rows = a.remediations.filter((r): r is RemediationRecord => typeof r === 'object' && r !== null)
     if (rows.length === 0) return 'Not verified — no remediation actions recorded'
-    const verified = rows.filter(r => isRemediationVerified(r.status)).length
-    const detail = rows
-      .map(r => `${r.action || 'action'} ${String(r.status || 'unknown').toLowerCase()}`)
-      .join(', ')
-    if (verified === rows.length) return `Verified — ${verified}/${rows.length} action(s): ${detail}`
-    return `Not verified — ${verified}/${rows.length} action(s) verified: ${detail}`
+    const classified = rows.map((r) => ({ r, f: remediationVerificationFields(r) }))
+    const satisfied = classified.filter(({ f }) => f.resolutionSatisfied)
+    const technical = classified.filter(({ f }) => f.verified)
+    const attested = classified.filter(({ f }) => f.attested)
+    const blockers = classified.filter(({ f }) => !f.resolutionSatisfied)
+    const detail = classified.map(({ r, f }) => (
+      `${r.action || 'action'} ${f.status} [verified=${String(f.verified)}, attested=${String(f.attested)}, `
+      + `resolution_satisfied=${String(f.resolutionSatisfied)}${f.verificationBasis ? `, basis=${f.verificationBasis}` : ''}]`
+    )).join(', ')
+    if (satisfied.length === rows.length) {
+      if (technical.length === rows.length) {
+        return `Technically verified (independent) — ${technical.length}/${rows.length} action(s): ${detail}`
+      }
+      return `Resolution satisfied — ${technical.length} technically verified, ${attested.length} operator-attested (not device verification): ${detail}`
+    }
+    return `Not satisfied — ${blockers.length}/${rows.length} action(s) lack resolution (verified=false, attested=false, resolution_satisfied=false): ${detail}`
   }
   if (a.process_killed === true) return 'Kill queued (not a verified outcome)'
   return 'Not verified — no remediation outcome in API'

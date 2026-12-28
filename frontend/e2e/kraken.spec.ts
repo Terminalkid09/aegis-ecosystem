@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, request as apiRequest } from '@playwright/test';
+import { createHmac } from 'node:crypto';
 import { openPage } from './nav';
 
 // Opt-in compose smoke test:
@@ -11,9 +12,70 @@ import { openPage } from './nav';
 const enabled = process.env.E2E_KRAKEN === '1';
 const baseHost = new URL(process.env.E2E_BASE_URL ?? 'http://localhost:5173').host;
 
+async function seedKrakenIngest() {
+  const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:5173';
+  const key = process.env.E2E_KRAKEN_INGEST_KEY ?? '';
+  const secret = process.env.E2E_KRAKEN_INGEST_SECRET ?? '';
+  const internalKey = process.env.E2E_KRAKEN_INTERNAL_API_KEY ?? '';
+  if (!key || !secret) throw new Error('E2E_KRAKEN_INGEST_KEY/E2E_KRAKEN_INGEST_SECRET non impostati: impossibile seminare un evento Kraken reale');
+  if (!internalKey) throw new Error('E2E_KRAKEN_INTERNAL_API_KEY non impostato: impossibile seminare un evento sensore Kraken reale');
+  const stamp = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+  const eventId = `kraken:e2e:${stamp}:ssh`;
+  const body = JSON.stringify({
+    events: [{
+      event_id: eventId,
+      occurred_at: new Date().toISOString(),
+      host: { hostname: 'kraken-e2e-node', os: 'linux' },
+      source: 'kraken',
+      category: 'intrusion_attempt',
+      action: 'login_attempt',
+      outcome: 'failure',
+      severity: 'high',
+      user: { name: 'root' },
+      network: { src_ip: '45.9.20.7', src_port: 51244, dst_ip: '203.0.113.10', dst_port: 22, protocol: 'ssh' },
+      process: { command_line: 'uname -a' },
+      raw: { sensor: 'ssh', session_id: eventId, threat_level: 'high', iocs: ['45.9.20.7'], context: 'sensor' },
+      tags: ['deception', 'kraken'],
+    }],
+  });
+  const signature = createHmac('sha256', secret).update(body).digest('hex');
+  const ctx = await apiRequest.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  try {
+    const res = await ctx.post('/api/v1/ingest/kraken', {
+      headers: { 'X-Api-Key': key, 'X-Kraken-Signature': `sha256=${signature}`, 'Content-Type': 'application/json' },
+      data: body,
+    });
+    if (res.status() !== 200) throw new Error(`Kraken ingest failed: ${res.status()} ${await res.text()}`);
+  } finally {
+    await ctx.dispose();
+  }
+  // Real Kraken sensor ingest so the standalone events page has a synthetic row.
+  const sensorCtx = await apiRequest.newContext({ storageState: { cookies: [], origins: [] } });
+  try {
+    const sensorRes = await sensorCtx.post(`${baseURL}/kraken/api/v1/events/ingest`, {
+      headers: { 'X-Internal-API-Key': internalKey, 'Content-Type': 'application/json' },
+      data: {
+        sensor_type: 'ssh',
+        attacker_ip: '203.0.113.45',
+        attacker_port: 51000,
+        sensor_port: 22,
+        session_id: `e2e-kraken-session-${stamp}`,
+        username: 'e2e-probe',
+        commands: ['uname -a'],
+      },
+    });
+    if (sensorRes.status() !== 201) throw new Error(`Kraken sensor ingest failed: ${sensorRes.status()} ${await sensorRes.text()}`);
+  } finally {
+    await sensorCtx.dispose();
+  }
+}
+
 test.describe('kraken vertical', () => {
   test.skip(!enabled, 'E2E_KRAKEN non impostato');
   test.use({ ignoreHTTPSErrors: true });
+  test.beforeAll(async () => {
+    await seedKrakenIngest();
+  });
 
   test('Aegis reads Kraken and opens its UI without external assets', async ({ page, context }) => {
     const external: string[] = [];

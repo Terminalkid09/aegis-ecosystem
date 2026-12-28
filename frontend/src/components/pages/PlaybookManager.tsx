@@ -10,8 +10,8 @@ import {
   canDecideApproval,
   executionStatusInfo,
   formatTimestampFull,
-  isRemediationVerified,
   remediationStatusInfo,
+  remediationVerificationFields,
 } from '@/lib/alertQuality'
 import { apiErrorMessage } from '@/lib/apiError'
 
@@ -56,6 +56,7 @@ function reasonText(value: unknown): string {
 
 function statusToneClass(tone: string): string {
   if (tone === 'verified') return 'text-emerald-400'
+  if (tone === 'attested') return 'text-violet-300'
   if (tone === 'rejected' || tone === 'failed') return 'text-red-400'
   if (tone === 'completed') return 'text-sky-300'
   if (tone === 'pending' || tone === 'queued') return 'text-amber-300'
@@ -125,7 +126,7 @@ export default function PlaybookManager() {
       } else {
         setApprovalNotice(
           `Execution #${saved.id} decision recorded: status=${saved.status} (${info.label}). `
-          + 'Execution completed is not a verified remediation outcome; the alert stays unresolved until a verified agent ACK.',
+          + 'Execution completed is not a verified remediation outcome; the alert stays unresolved until an operator attestation (or technical verification) satisfies resolution after an execution ACK.',
         )
       }
       qc.invalidateQueries({ queryKey: ['playbook-executions'] })
@@ -365,7 +366,7 @@ export default function PlaybookManager() {
                         data-testid="playbook-approve-button"
                         aria-label={`Approve execution #${selectedExecution.id}`}
                         disabled={!canDecide || approvalMut.isPending}
-                        title={canDecide ? 'Approve and execute the action sequence (outcome still needs verified ACK)' : roleReason}
+                        title={canDecide ? 'Approve and execute the action sequence (outcome still needs operator attestation or technical verification after ACK)' : roleReason}
                         onClick={() => approvalMut.mutate({ executionId: selectedExecution.id, decision: 'approved' })}
                         className="btn btn-primary py-1 px-2 text-xs"
                       >
@@ -426,7 +427,9 @@ export default function PlaybookManager() {
                           {executed && actionInfo && (
                             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                               <span className={cn('font-semibold', statusToneClass(actionInfo.tone))}>{actionInfo.label}</span>
-                              <span className={cn('badge', actionInfo.verified ? 'badge-ok' : 'severity-badge-medium')}>{actionInfo.verified ? 'Verified' : 'Not verified'}</span>
+                              <span className={cn('badge', actionInfo.verified ? 'badge-ok' : actionInfo.attested ? 'badge-info' : 'severity-badge-medium')}>
+                                {actionInfo.verified ? 'Technically verified' : actionInfo.attested ? 'Operator-attested' : 'Not verified'}
+                              </span>
                               <span className="font-mono text-muted-foreground">status={a.status}</span>
                               {a.output && <span className="text-muted-foreground">output={a.output}</span>}
                               {a.command && <span className="font-mono text-muted-foreground">command={a.command}</span>}
@@ -449,9 +452,9 @@ export default function PlaybookManager() {
               </section>
 
               <section data-testid="playbook-execution-outcome" className="rounded border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-2 space-y-1">
-                <div className="text-[10px] font-bold uppercase tracking-widest text-cyan-300">Verified outcome (separate from execution status)</div>
+                <div className="text-[10px] font-bold uppercase tracking-widest text-cyan-300">Remediation resolution (technical verification vs operator attestation — separate from execution status)</div>
                 <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
-                  Only an agent ACK with status ok/success/verified verifies remediation. This page never resolves the alert.
+                  An agent execution ACK is not a resolution. Brain accepts resolve only when resolution_satisfied=true on every remediation: technical verification (verified=true, basis=independent_technical) or operator attestation (attested=true, basis=operator_attestation). Operator attestation is recorded from the alert with target-bound evidence; it is not a device-side check. This page never resolves the alert.
                 </p>
                 {selectedAlertRemediations === null ? (
                   <p className="text-[hsl(var(--muted-foreground))]">
@@ -462,14 +465,19 @@ export default function PlaybookManager() {
                 ) : (
                   <ul className="space-y-1">
                     {selectedAlertRemediations.map((r: any, idx: number) => {
-                      const verified = isRemediationVerified(r.status)
-                      const info = remediationStatusInfo(r.status)
+                      const fields = remediationVerificationFields(r)
+                      const info = remediationStatusInfo(r)
                       return (
                         <li key={r.id ?? idx} className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono text-foreground">{r.action || 'action'} → {r.target || 'no target'}</span>
-                          <span className={cn('badge', verified ? 'badge-ok' : 'severity-badge-medium')}>{verified ? 'Verified' : 'Not verified'}</span>
+                          <span className={cn('badge', fields.verified ? 'badge-ok' : fields.attested ? 'badge-info' : 'severity-badge-medium')}>
+                            {fields.verified ? 'Technically verified' : fields.attested ? 'Operator-attested' : 'Not verified'}
+                          </span>
                           <span className="font-mono text-muted-foreground">status={r.status || 'unknown'}</span>
                           <span className={cn('text-[11px] font-semibold', statusToneClass(info.tone))}>{info.label}</span>
+                          <span className="w-full font-mono text-[11px] text-muted-foreground">
+                            verified={String(fields.verified)} · attested={String(fields.attested)} · resolution_satisfied={String(fields.resolutionSatisfied)} · verification_basis={fields.verificationBasis || 'none'}
+                          </span>
                           {r.details && <span className="w-full text-[11px] text-muted-foreground">{r.details}</span>}
                         </li>
                       )

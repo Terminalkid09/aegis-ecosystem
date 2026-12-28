@@ -209,7 +209,7 @@ export default function RulesManager() {
                         <option value="isolate_agent">🛡️ Isolate Agent</option>
                       </select>
                       <p data-testid="auto-remediation-gate-note" className="mt-2 text-[11px] text-[hsl(var(--muted-foreground))]">
-                        Auto-remediation is an opt-in request, not a bypass: high-risk or non-reversible actions (for example kill_process) become <span className="font-mono text-amber-300">pending_approval</span> with no command sent. An analyst or admin must approve before the command is queued; the alert stays open until a verified agent ACK.
+                        Auto-remediation is an opt-in request, not a bypass: high-risk or non-reversible actions (for example kill_process) become <span className="font-mono text-amber-300">pending_approval</span> with no command sent. An analyst or admin must approve before the command is queued; the alert stays open until an analyst records an outcome attestation after an execution ACK (an ACK alone does not verify the outcome).
                       </p>
                     </div>
                     

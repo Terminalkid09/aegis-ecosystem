@@ -95,7 +95,7 @@ export default function AuditLogViewer() {
           )}
           {selected.action === 'auto_remediation_approval' && (
             <p data-testid="audit-approval-remediation-note" className="text-xs text-muted-foreground">
-              Analyst/admin decision on a remediation approval request. Only approval queues the command; queued is still unverified and the alert stays open until a verified agent ACK.
+              Analyst/admin decision on a remediation approval request. Only approval queues the command; queued is still unverified. Even an agent execution ACK is not a verified outcome: the alert stays open until an analyst records an outcome attestation (status=verified).
             </p>
           )}
           <pre className="bg-[hsl(var(--secondary))] p-3 rounded font-mono text-[11px] max-h-72 overflow-auto text-[hsl(var(--muted-foreground))]">
