@@ -5,6 +5,38 @@ documento elenca i gate eseguibili in locale e quelli ancora aperti. Kraken
 **non è dichiarato GA-ready**: restano gate obbligatori non dimostrati (vedi
 §4).
 
+## Aggiornamento 2026-12-28 — risoluzione Pillow (ReportLab rimosso)
+
+Commit `648a4dd` (`fix(kraken): generate PDF reports without ReportLab and Pillow`):
+ReportLab era usato solo per generare PDF testuali/tabelle in
+`app/services/report.py` e `app/services/report_pro.py`; richiedeva
+`pillow>=9.0.0`, unica fonte del finding `pillow 13.0.0` (CVE-2026-137940 /
+GHSA-rr9w-vmjp-9cg9) senza fix pubblicata. I due moduli usano ora
+`app/services/pdf_writer.py`, writer PDF 1.4 puro standard library
+(paragrafi, tabelle, paginazione, header/footer, escaping literal string,
+colori con fallback); `reportlab==4.2.0` e `app/core/pil_guard.py` sono
+rimossi, `requirements.txt` non richiede più Pillow e
+`tests/unit/test_pil_guard.py` è sostituito da `tests/unit/test_report_pdf.py`
+(5 test: validità xref, testo/eventi, paginazione/footer, valori lunghi e
+colori invalidi, subprocess senza import `PIL`/`reportlab`).
+`tests/unit/test_generate_sbom.py` verifica che la closure reale non contenga
+`reportlab`/`pillow`.
+
+Evidenza locale (Python 3.15.2, `.venv315`, worktree isolato `.tmp/pdf-wt`):
+`pytest tests/unit/test_report_pdf.py tests/unit/test_report_pro_escaping.py
+tests/unit/test_generate_sbom.py tests/integration/test_export.py -q --no-cov`
+→ 18 passed; `ruff check app tests` → `All checks passed!`;
+`pip-audit -r requirements.txt --progress-spinner off` → exit 0,
+`No known vulnerabilities found`; `python scripts/generate_sbom.py` → 81
+componenti / 82 dependency entries, `reportlab`/`pillow` assenti,
+`missing_versions=[]`. PDF renderizzati e letti con `pypdf`/`pypdfium2`
+(`export.pdf` 1 pagina; report_pro 2 pagine con footer `Page 1`/`Page 2` e
+tabelle). CI PR #52 sul commit `648a4dd`: `Kraken Build & Test` PASS (4m24s
+e 4m16s nelle due run, include lint, unit, integration, `pip-audit` e build
+immagini). Nessuna soppressione, allowlist o accettazione del rischio.
+Restano storici i testi datati 2026-12-26/27 che descrivevano il finding
+aperto e la mitigazione `63fffec`.
+
 ## Aggiornamento 2026-12-27
 
 Commit Kraken-owned di questo passaggio: `7733406` (Ruff e gate locale),
@@ -82,7 +114,11 @@ container Python 3.11.18 e con il test unitario
 assegnazioni letterali di segreti (>= 20 caratteri) in codice tracciato
 Kraken, con allowlist per marker dummy/test; stampa solo file:riga:regola.
 
-## Finding aperto dipendenze
+## Finding dipendenze (storico — risolto 2026-12-28)
+
+> Risolto in `648a4dd`: ReportLab e Pillow rimossi, `pip_audit -r
+> requirements.txt` exit 0 e SBOM senza `pillow`. Il testo seguente resta
+> come evidenza storica del finding aperto e della mitigazione `63fffec`.
 
 `pip_audit -r requirements.txt --progress-spinner off` (pip-audit 2.10.1, run
 2026-12-26, exit 1; stesso finding; riverifica finale 2026-12-26: invariato;

@@ -237,7 +237,7 @@ congelato resta gate GA.
 
 | ID | Severità | Oggetto | Dettaglio | Stato |
 |---|---|---|---|---|
-| **SK-10** | Moderate (GHSA advisory) | `pillow` 13.0.0 transitivo | `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` (OSV/GitHub: pubblicata 2026-12-22T00:26:04Z, CWE-190, CVSS v4 `AV:L/AC:H/AT:P/PR:N/UI:P/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N`): range affetto `0 < 13.1.0`; advisory verificata 2026-12-26: `last_affected 13.0.0`, `Patched versions None`, `Fix Versions` vuoto; `pip index versions pillow` LATEST 13.0.0, JSON PyPI 13.1.0 HTTP 404; upstream PR `python-pillow/Pillow#10641` commit `f1d7ae17` mergiato 2026-11-27. Transitiva via `reportlab==4.2.0` (`Requires-Dist: pillow >=9.0.0`); il codice Kraken non importa `PIL`/`ImageMath` direttamente e non decodifica TIFF, ma `reportlab/lib/utils.py` importa `from PIL import Image` e l'import di `reportlab.platypus` carica `PIL`/`PIL.Image` (verificato sul wheel 4.2.0 e nel venv locale con reportlab 5.1.0; `PIL.ImageMath` non caricato). ReportLab genera solo PDF testuali; impatto SIGFPE in `ImageMath` su TIFF mode I craftato. | **Aperto, rischio residuo**: nessuna fix installabile; nessuna soppressione, `pip_audit` exit 1. Mitigazione temporanea non fuorviante: nessun input immagine/TIFF è esposto ai report Kraken e `ImageMath` non è usato, ma la dipendenza vulnerabile è richiesta e importata transitivamente; il gate resta FAIL. Chiusura esatta: pubblicazione di `pillow>=13.1.0` con wheel compatibile Python 3.11, pin in `requirements.txt` compatibile con `reportlab==4.2.0`, rebuild ambiente/container, SBOM, `pip_audit` exit 0 e test verdi; in alternativa accettazione formale del rischio firmata dal proprietario; mitigazione 2026-12-28 (`63fffec`): `app/core/pil_guard.py` neutralizza `PIL.ImageMath` prima di reportlab; test subprocess bloccato `INT32_MIN / -1` + PDF generato passato in venv e container `aegis-kraken:local`; finding e gate restano FAIL finché non c'è la fix 13.1.0 o accettazione firmata |
+| **SK-10** | Moderate (GHSA advisory) | `pillow` 13.0.0 transitivo | `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` (OSV/GitHub: pubblicata 2026-12-22T00:26:04Z, CWE-190, CVSS v4 `AV:L/AC:H/AT:P/PR:N/UI:P/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N`): range affetto `0 < 13.1.0`; advisory verificata 2026-12-26: `last_affected 13.0.0`, `Patched versions None`, `Fix Versions` vuoto; `pip index versions pillow` LATEST 13.0.0, JSON PyPI 13.1.0 HTTP 404; upstream PR `python-pillow/Pillow#10641` commit `f1d7ae17` mergiato 2026-11-27. Transitiva via `reportlab==4.2.0` (`Requires-Dist: pillow >=9.0.0`); il codice Kraken non importa `PIL`/`ImageMath` direttamente e non decodifica TIFF, ma `reportlab/lib/utils.py` importa `from PIL import Image` e l'import di `reportlab.platypus` carica `PIL`/`PIL.Image` (verificato sul wheel 4.2.0 e nel venv locale con reportlab 5.1.0; `PIL.ImageMath` non caricato). ReportLab genera solo PDF testuali; impatto SIGFPE in `ImageMath` su TIFF mode I craftato. | **Chiuso (2026-12-28)** — risolto in `648a4dd` rimuovendo ReportLab/Pillow e `pil_guard.py`: i PDF usano il writer stdlib `app/services/pdf_writer.py` (nessun import `PIL`/`reportlab`), `pip-audit -r requirements.txt` exit 0, SBOM 81 componenti senza `pillow`, test unit/integration e CI `Kraken Build & Test` PASS; nessuna soppressione o accettazione del rischio. Testo seguente storico della fase aperta: **aperto, rischio residuo**: nessuna fix installabile; nessuna soppressione, `pip_audit` exit 1. Mitigazione temporanea non fuorviante: nessun input immagine/TIFF è esposto ai report Kraken e `ImageMath` non è usato, ma la dipendenza vulnerabile è richiesta e importata transitivamente; il gate resta FAIL. Chiusura esatta: pubblicazione di `pillow>=13.1.0` con wheel compatibile Python 3.11, pin in `requirements.txt` compatibile con `reportlab==4.2.0`, rebuild ambiente/container, SBOM, `pip_audit` exit 0 e test verdi; in alternativa accettazione formale del rischio firmata dal proprietario; mitigazione 2026-12-28 (`63fffec`): `app/core/pil_guard.py` neutralizza `PIL.ImageMath` prima di reportlab; test subprocess bloccato `INT32_MIN / -1` + PDF generato passato in venv e container `aegis-kraken:local`; finding e gate restano FAIL finché non c'è la fix 13.1.0 o accettazione firmata |
 | **SK-11** | Info (accettato) | Redazione comandi | Redazione lessicale best-effort: possono sfuggire segreti con encoding/opzioni non previste. | Mitigato, limite documentato |
 | **SK-12** | Info (chiuso) | Timeline/UI contract | Item timeline erano piatti mentre la UI leggeva `data`: dettagli vuoti nel dialog. | Corretto (`7127f28`), test unit + browser reale |
 | **SK-13** | Low (chiuso) | IOC sorgenti C/C++ | `calc.add` classificato come dominio IOC. | Corretto (`698e6dc`), test dedicato + browser |
@@ -567,3 +567,21 @@ condiviso.
   reader reale, VM/K3b/K4b/CAPE/guest isolation, K8s/HA, SK-14 packaging,
   review indipendente e workflow CI condiviso. Kraken non è dichiarato
   GA-ready.
+
+### Aggiornamento 2026-12-28 — chiusura SK-10 (Pillow rimossa)
+
+- Commit `648a4dd`: `reportlab==4.2.0` rimosso da `services/kraken/requirements.txt`
+  e `app/core/pil_guard.py` eliminato; `app/services/report.py`,
+  `app/services/report_pro.py` e il nuovo `app/services/pdf_writer.py`
+  generano PDF 1.4 testuali/tabelle in puro standard library senza importare
+  `PIL` o `reportlab` (verifica in subprocess in `tests/unit/test_report_pdf.py`).
+- Evidenza locale 2026-12-28: 18 test mirati passati (PDF report, escaping,
+  SBOM closure, export integration), `ruff check app tests` pulito,
+  `pip-audit -r requirements.txt` exit 0 (`No known vulnerabilities found`),
+  SBOM CycloneDX 1.5 con 81 componenti / 82 dependency entries senza
+  `reportlab`/`pillow`, `missing_versions=[]`; PDF verificati con
+  `pypdf`/`pypdfium2` (2 pagine, footer, tabelle). CI PR #52 su `648a4dd`:
+  `Kraken Build & Test` PASS inclusi lint, unit, integration, `pip-audit` e
+  build immagini. Restano aperti/bloccati solo i gate esterni già elencati
+  (clean install/join, E2E suite/SSO, VM/K3b/K4b/CAPE, K8s/HA, SK-14,
+  review indipendente); Kraken non è dichiarato GA-ready.

@@ -154,7 +154,7 @@ to this target requires a new user decision.
 
 ## 6. Stato gate al 2026-12-28 (non una dichiarazione di GA)
 
-- **FAIL**: `pip_audit` Kraken per `pillow 13.0.0` / `CVE-2026-137940`; mitigazione `63fffec` (`ImageMath` disabilitato prima di ReportLab, test subprocess + PDF in venv e container), ma la dipendenza resta installata/importata e `13.1.0` non è pubblicata. Pillow resta aperto.
+- **RISOLTO (2026-12-28)**: `pip_audit` Kraken per `pillow 13.0.0` / `CVE-2026-137940` chiuso rimuovendo `reportlab==4.2.0` in `648a4dd`; i PDF testuali/tabelle usano il writer stdlib `app/services/pdf_writer.py` (nessun import `PIL`/`reportlab`, verificato in subprocess), `pil_guard.py` è rimosso, `pip-audit -r requirements.txt` exit 0 (`No known vulnerabilities found`), SBOM 81 componenti senza `pillow`; nessuna soppressione, allowlist o accettazione del rischio.
 - **Codice 5.0 / residuo NOT TESTED**: update remoto agente `f9e1d36` (verifica Ed25519/URL/SHA/versione/allowlist, journal sigillato, apply atomico, boot health, rollback, anti-downgrade/replay, helper Windows) coperto da `go test ./...` e test Linux in container disposable; sostituzione reale del servizio Windows elevato + reboot e test su host Linux systemd reale restano **NOT TESTED**. F-03 chiuso a livello di codice, aperto come gate live.
 - **NOT STARTED / BLOCKED**: soak 7 giorni. Tentativo `2026-12-20-7d-rc` fallito dopo 88 campioni / 26.287 s con 6 errori HTTP e nessun report finale; nuovo tentativo `2026-12-28-7d-rc2` preparato (RC `f9e1d36`, soglie e piano in `docs/benchmarks/5.0/soak-7d.md`) ma non avviato: `/dev/kvm` assente in WSL2 e VM `aegis-gate` ferma con sorgenti/immagini del 2026-12-20.
 - **BLOCKED / NOT TESTED**: CI remota su `dev`; verifica fast-forward ok (`00f3c64` 421 avanti a `origin/dev` `b04d798`), ma `git push origin dev` rifiutato GH006 (serve PR + 7 status check), remoto invariato; serve decisione su branch topic/PR.
@@ -162,7 +162,7 @@ to this target requires a new user decision.
 
 ### Aggiornamento PR #52 — 2026-12-28
 
-- PR #52 (`ci/5.0-dev-integration-20261228` -> `dev`) aperta con diff reale di 422 commit / 1075 file; 6/7 required check PASS su `7e13405`.
-- `Kraken Build & Test` resta **FAIL** per `pip-audit` (`pillow 13.0.0 CVE-2026-137940`, nessuna fix PyPI/OSV); merge **BLOCKED**, nessun bypass, `dev` mergeato non esiste ancora.
-- Fix CI in `7e13405`: helper ETW preservato nell'artefatto kernel-helpers; `Packaging Windows (test-signed MSI)` e clean-host install MSI/deb/RPM/server ora PASS.
-- Live 13000: container/backend sani ma porta non raggiungibile dall'host Windows (nessun listener netstat, curl timeout); nessuna modifica live.
+- PR #52 (`ci/5.0-dev-integration-20261228` -> `dev`) aggiornata a `648a4dd`: ReportLab/Pillow rimossi e PDF nativi stdlib; `Kraken Build & Test` PASS su `648a4dd` (lint, unit, integration, `pip-audit`, build immagini) nelle due run CI.
+- Fix CI in `7e13405` (già nel branch): helper ETW preservato nell'artefatto kernel-helpers; `Packaging Windows (test-signed MSI)` e clean-host install MSI/deb/RPM/server PASS.
+- Il merge in `dev` resta subordinato a tutti i required check verdi sullo SHA finale; nessun bypass/force-push, `main` intatto.
+- Live 13000: dopo il passaggio WSL a NAT la porta risponde dall'host; GET root/login/asset/health e browser headless (Playwright + Edge) OK, versione live `4.3.0` (non candidata 5.0), `/api/v1/auth/me` 401 atteso, POST automatico `/api/v1/auth/remember` bloccato lato browser per il vincolo read-only; nessuna modifica a container/dati/volumi.

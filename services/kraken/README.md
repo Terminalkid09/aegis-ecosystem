@@ -348,8 +348,10 @@ Documenti: `docs/KRAKEN_REAL_INTEGRATION.md`, `docs/KRAKEN_BENCHMARK.md`,
 `docs/KRAKEN_SENSOR_TELEMETRY.md`, `docs/KRAKEN_FRONTEND_HANDOFF.md`.
 Kraken non è GA-ready: restano aperti i gate elencati in
 `docs/KRAKEN_CLAIM_MATRIX.md` (suite/clean install/join, VM/K3b/K4b/CAPE,
-E2E suite/SSO/screen reader, K8s/HA, audit Pillow 13.0.0, packaging condiviso,
-riconciliazione Frontend e review indipendente). S3/MinIO, backup/restore con
+E2E suite/SSO/screen reader, K8s/HA, packaging condiviso, riconciliazione
+Frontend e review indipendente). I report PDF sono generati in puro standard
+library da `app/services/pdf_writer.py`; ReportLab e Pillow non sono più
+dipendenze (audit `pip-audit -r requirements.txt` pulito). S3/MinIO, backup/restore con
 MinIO (stato/RPO osservabili via CLI/API e failure-mode restore verificati su
 stack isolati il 2026-12-26; RPO produttivo non misurato e notifiche alert non
 configurate) e RDP live sono verificati (RDP rieseguito dopo il fix
