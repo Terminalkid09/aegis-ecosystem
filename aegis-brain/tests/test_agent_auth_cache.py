@@ -12,25 +12,26 @@ from app.core.security import device_token_proof
 
 
 class _Result:
-    def __init__(self, item=None):
-        self._item = item
+    def __init__(self, row=None):
+        self._row = row
 
     def scalars(self):
         return self
 
     def first(self):
-        return self._item
+        return self._row
 
 
 class _DB:
-    def __init__(self, agent):
+    def __init__(self, agent, revoked=False):
         self.agent = agent
+        self.revoked = revoked
         self.calls = 0
 
     async def execute(self, stmt):
         self.calls += 1
-        # First query: the agent. Second query: revocation lookup.
-        return _Result(self.agent if self.calls % 2 == 1 else None)
+        # Una sola query: (Agent, revoked) restituiti insieme.
+        return _Result((self.agent, self.revoked) if self.agent is not None else None)
 
 
 def _agent(agent_id, stored_hash="stored-hash-v1", meta=None):

@@ -7,13 +7,16 @@ is still useful for detection even when the client never sends a plaintext
 password.
 
 ``SMB_SENSOR_ENGINE=raw`` keeps the old negotiation-only listener as a
-fallback for minimal deployments and for the protocol parser tests.
+fallback for minimal deployments and for the protocol parser tests.  If a
+profile asks for ``engine: impacket`` and the library is missing, the listener
+fails visibly instead of silently downgrading to the raw engine.
 """
 from __future__ import annotations
 
 import asyncio
 import hashlib
 import os
+import secrets
 import struct
 import threading
 import uuid
@@ -24,6 +27,7 @@ from loguru import logger
 
 from app.core.config import settings
 from app.core.metrics import record_sensor_connection
+from honeypot import evidence, telemetry
 from honeypot.sensors.ssh_sensor import _post_ingest
 
 try:  # pragma: no cover - exercised by the integration test when installed
@@ -33,6 +37,7 @@ except ImportError:  # pragma: no cover
     outputToJohnFormat = None
 
 NTLMSSP = b"NTLMSSP\x00"
+QUEUE_MAXSIZE = 1000
 
 
 def _find_message(data: bytes, message_type: int) -> int:
@@ -105,27 +110,30 @@ def _negotiate_response(message_id: int = 0) -> bytes:
     return _smb2_header(0, message_id) + body
 
 
-def _ntlm_type2(challenge: bytes) -> bytes:
-    target = b"KRAKEN"
-    target_name = target.decode("utf-16-le").encode("utf-16-le")
+def _ntlm_type2(challenge: bytes, target_name: str = "FILESERVER01") -> bytes:
+    if len(challenge) != 8:
+        raise ValueError("NTLM challenge must be exactly 8 bytes")
+    encoded_target = target_name.encode("utf-16-le")
     target_info = b"\x00\x00\x00\x00"
     flags = 0x00008201
     header_len = 56
     payload_offset = header_len
-    target_info_offset = payload_offset + len(target_name)
+    target_info_offset = payload_offset + len(encoded_target)
     head = (
         NTLMSSP + struct.pack("<I", 2)
-        + struct.pack("<HHI", len(target_name), len(target_name), payload_offset)
+        + struct.pack("<HHI", len(encoded_target), len(encoded_target), payload_offset)
         + struct.pack("<I", flags)
         + challenge
         + b"\x00" * 8
         + struct.pack("<HHI", len(target_info), len(target_info), target_info_offset)
     )
-    return head + target_name + target_info
+    return head + encoded_target + target_info
 
 
-def _session_setup_challenge(challenge: bytes, message_id: int = 1) -> bytes:
-    ntlm = _ntlm_type2(challenge)
+def _session_setup_challenge(
+    challenge: bytes, message_id: int = 1, target_name: str = "FILESERVER01"
+) -> bytes:
+    ntlm = _ntlm_type2(challenge, target_name)
     oid = bytes.fromhex("060a2b06010401823702020a")
     response = b"\xa3" + bytes([len(ntlm) + 2]) + b"\x04" + bytes([len(ntlm)]) + ntlm
     supported = b"\xa2" + bytes([len(oid) + 2]) + oid
@@ -153,15 +161,30 @@ def _share_root() -> Path:
 
 
 class SMBSensor:
-    def __init__(self, host: str = "0.0.0.0", port: int | None = None):
+    def __init__(
+        self,
+        host: str = "0.0.0.0",
+        port: int | None = None,
+        profile_name: str | None = None,
+        queue_size: int = QUEUE_MAXSIZE,
+    ):
         self.host = host
         self.port = settings.SMB_SENSOR_PORT if port is None else port
-        self.challenge = b"KRAKEN!!"
+        self.profile_name = profile_name
+        self.queue_size = max(1, int(queue_size))
+        self.challenge = secrets.token_bytes(8)
         self.decoy_path = ""
+        self.read_timeout = 10.0
+        self.bound_port: int | None = None
         self._server = None
         self._thread: threading.Thread | None = None
         self._queue: asyncio.Queue | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._engine_failed = threading.Event()
+        self._engine_error: str | None = None
+        self._down: asyncio.Event | None = None
+        self._stopping = False
+        self._clients: set[asyncio.StreamWriter] = set()
         self.ready = asyncio.Event()
 
     def _ensure_decoy(self) -> bytes:
@@ -188,11 +211,24 @@ class SMBSensor:
 
     def _enqueue(self, payload: dict) -> None:
         loop, queue = self._loop, self._queue
-        if loop is not None and queue is not None and not loop.is_closed():
-            loop.call_soon_threadsafe(queue.put_nowait, payload)
+        if loop is None or queue is None or loop.is_closed():
+            telemetry.record_drop("smb", "event_loop_unavailable")
+            return
+
+        def _put():
+            try:
+                queue.put_nowait(payload)
+            except asyncio.QueueFull:
+                telemetry.record_drop("smb", "queue_full")
+
+        try:
+            loop.call_soon_threadsafe(_put)
+        except RuntimeError:
+            telemetry.record_drop("smb", "event_loop_closed")
 
     def _auth_callback(self, smbServer, connData, domain_name, user_name, host_name):
         record_sensor_connection("smb")
+        telemetry.record_connection("smb")
         ip = connData.get("ClientIP") or "unknown"
         try:
             port = int(connData.get("ClientPort") or 0)
@@ -214,20 +250,48 @@ class SMBSensor:
         except Exception as exc:
             logger.debug(f"[SMB] NetNTLMv2 material unavailable: {exc}")
 
+        sensor_port = self.bound_port or self.port
+        lines = [
+            evidence.input_observed(
+                protocol="smb",
+                engine="impacket",
+                event="SMB2 authentication",
+                username=user_name or "",
+                domain=domain_name or "",
+                host=host_name or "unknown",
+            ),
+            evidence.auth_observed(
+                protocol="smb",
+                method="ntlmv2",
+                username=user_name or "",
+                domain=domain_name or "",
+                ntlm_material=bool(ntlm_hash),
+            ),
+        ]
+        session_id = str(uuid.uuid4())
+        context = evidence.context_line(
+            protocol="smb",
+            profile=self.profile_name,
+            mode="emulated-service",
+            interaction="emulated",
+            peer_ip=ip,
+            peer_port=port,
+            sensor_port=sensor_port,
+            session_id=session_id,
+            engine="impacket",
+            share=settings.SMB_SHARE_NAME,
+            server_name=settings.SMB_SERVER_NAME,
+        )
         self._enqueue({
             "sensor_type": "smb",
             "attacker_ip": ip,
             "attacker_port": port,
-            "sensor_port": self.port,
-            "session_id": str(uuid.uuid4()),
+            "sensor_port": sensor_port,
+            "session_id": session_id,
             "username": (user_name or "")[:128] or None,
             "domain": (domain_name or "")[:128] or None,
             "ntlm_hash": ntlm_hash[:1024] if ntlm_hash else None,
-            "commands": [
-                "SMB2 authentication",
-                f"host={host_name or 'unknown'}",
-                f"share={settings.SMB_SHARE_NAME}",
-            ],
+            "commands": evidence.bound_lines(lines, context=context),
         })
 
     async def _start_impacket(self):
@@ -251,10 +315,21 @@ class SMBSensor:
         )
         self._server.setSMB2Support(True)
         self._server.setAuthCallback(self._auth_callback)
+        self._engine_failed = threading.Event()
+        self._engine_error = None
+        self._stopping = False
+        self._down = asyncio.Event()
+        self._loop = asyncio.get_running_loop()
         self._thread = threading.Thread(
             target=self._serve_impacket, name="kraken-smb", daemon=True
         )
         self._thread.start()
+        await asyncio.sleep(0.05)
+        if self._engine_error or not self._thread.is_alive():
+            reason = self._engine_error or "impacket engine not running"
+            self.stop()
+            raise RuntimeError(reason)
+        telemetry.listener_started("smb")
         logger.info(
             f"[SMB Sensor] Listening on {self.host}:{self.port} "
             f"(SMB2, share={settings.SMB_SHARE_NAME})"
@@ -262,20 +337,42 @@ class SMBSensor:
         self.ready.set()
         consumer = asyncio.create_task(self._consume())
         try:
-            await asyncio.Event().wait()
+            await self._down.wait()
+            if self._engine_error:
+                raise RuntimeError(self._engine_error)
         finally:
             consumer.cancel()
             await asyncio.gather(consumer, return_exceptions=True)
             self.stop()
+            if not self._engine_error:
+                telemetry.listener_stopped("smb")
 
     def _serve_impacket(self):
+        failure = None
         try:
             self._server.start()
+            if not self._stopping:
+                failure = "impacket_engine: stopped unexpectedly"
         except Exception as exc:
-            logger.error(f"[SMB Sensor] engine stopped: {exc}")
+            if not self._stopping:
+                failure = f"impacket_engine: {type(exc).__name__}: {exc}"[:200]
+        finally:
+            if failure:
+                self._engine_error = failure[:200]
+                telemetry.listener_failed("smb", self._engine_error)
+                logger.error(f"[SMB Sensor] engine stopped: {failure}")
+            self._engine_failed.set()
             self.ready.set()
+            loop = self._loop
+            down = self._down
+            if loop is not None and down is not None and not loop.is_closed():
+                try:
+                    loop.call_soon_threadsafe(down.set)
+                except RuntimeError:
+                    pass
 
     def stop(self):
+        self._stopping = True
         if self._server is not None:
             try:
                 self._server.stop()
@@ -283,68 +380,246 @@ class SMBSensor:
                 pass
             self._server = None
         if self._thread is not None:
-            self._thread.join(timeout=3)
+            if self._thread.is_alive():
+                self._thread.join(timeout=3)
+                if self._thread.is_alive():
+                    logger.warning("[SMB Sensor] engine thread did not stop within 3s")
             self._thread = None
 
     async def _handle_raw(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        self._clients.add(writer)
         peer = writer.get_extra_info("peername") or ("unknown", 0)
         ip, port = peer[0], peer[1]
+        local = writer.get_extra_info("sockname")
+        sensor_port = (
+            local[1] if isinstance(local, tuple) and len(local) >= 2 else self.port
+        )
         session_id = str(uuid.uuid4())
         record_sensor_connection("smb")
+        telemetry.record_connection("smb")
         logger.info(f"[SMB] {ip}:{port} — session {session_id}")
 
         decoy = self._ensure_decoy()
+        decoy_sha256 = hashlib.sha256(decoy).hexdigest()
         username = None
         ntlm_hash = None
-        commands = [f"SMB negotiation; decoy=finance_q4.csv sha256={hashlib.sha256(decoy).hexdigest()}"]
+        log = evidence.EvidenceLog()
+        log.add(
+            evidence.input_observed(
+                protocol="smb",
+                engine="raw",
+                event="SMB negotiation",
+                decoy="finance_q4.csv",
+                sha256=decoy_sha256,
+            )
+        )
 
         try:
-            first = await asyncio.wait_for(reader.read(65536), timeout=10.0)
+            try:
+                first = await asyncio.wait_for(
+                    reader.read(65536), timeout=self.read_timeout
+                )
+            except asyncio.TimeoutError:
+                first = b""
+                log.add(
+                    evidence.input_missing(
+                        "smb_negotiate_timeout", protocol="smb", engine="raw"
+                    )
+                )
+            except (ConnectionResetError, BrokenPipeError):
+                first = b""
+                log.add(
+                    evidence.input_missing(
+                        "smb_negotiate_connection_closed",
+                        protocol="smb",
+                        engine="raw",
+                    )
+                )
+            if not first and not any("smb_negotiate_" in line for line in log.lines):
+                log.add(
+                    evidence.input_missing(
+                        "smb_negotiate_eof", protocol="smb", engine="raw"
+                    )
+                )
             if first:
                 message_id = 0
                 if len(first) >= 32:
                     message_id = struct.unpack_from("<Q", first, 4 + 24)[0]
-                writer.write(_negotiate_response(message_id))
+                log.add(
+                    evidence.input_observed(
+                        protocol="smb",
+                        engine="raw",
+                        stage="negotiate",
+                        bytes=len(first),
+                        message_id=message_id,
+                    )
+                )
+                response = _negotiate_response(message_id)
+                writer.write(response)
                 await writer.drain()
-                data = await asyncio.wait_for(reader.read(65536), timeout=10.0)
+                log.add(
+                    evidence.response_simulated(
+                        protocol="smb",
+                        engine="raw",
+                        stage="negotiate",
+                        dialect="0x0202",
+                        message_id=message_id,
+                        bytes=len(response),
+                    )
+                )
+                try:
+                    data = await asyncio.wait_for(
+                        reader.read(65536), timeout=self.read_timeout
+                    )
+                except asyncio.TimeoutError:
+                    data = b""
+                    log.add(
+                        evidence.input_missing(
+                            "smb_session_setup_timeout",
+                            protocol="smb",
+                            engine="raw",
+                        )
+                    )
+                except (ConnectionResetError, BrokenPipeError):
+                    data = b""
+                    log.add(
+                        evidence.input_missing(
+                            "smb_session_setup_connection_closed",
+                            protocol="smb",
+                            engine="raw",
+                        )
+                    )
+                if not data and not any(
+                    "smb_session_setup_" in line for line in log.lines
+                ):
+                    log.add(
+                        evidence.input_missing(
+                            "smb_session_setup_eof",
+                            protocol="smb",
+                            engine="raw",
+                        )
+                    )
                 if data:
-                    parsed = parse_ntlm_type3(data, self.challenge)
+                    # Fresh per-connection challenge: no static server fingerprint
+                    # and no reusable challenge across sessions.
+                    challenge = secrets.token_bytes(8)
+                    parsed = parse_ntlm_type3(data, challenge)
                     if parsed:
                         username = parsed["username"]
                         ntlm_hash = parsed["ntlm_hash"]
-                    writer.write(_session_setup_challenge(self.challenge, message_id + 1))
+                        log.add(
+                            evidence.input_observed(
+                                protocol="smb",
+                                engine="raw",
+                                stage="session_setup",
+                                bytes=len(data),
+                                ntlm_type3=True,
+                                username=username,
+                                domain=parsed.get("domain"),
+                            )
+                        )
+                        log.add(
+                            evidence.auth_observed(
+                                protocol="smb",
+                                method="ntlmv2",
+                                username=username,
+                                domain=parsed.get("domain"),
+                                ntlm_material=True,
+                            )
+                        )
+                    else:
+                        log.add(
+                            evidence.input_observed(
+                                protocol="smb",
+                                engine="raw",
+                                stage="session_setup",
+                                bytes=len(data),
+                                ntlm_type3=False,
+                            )
+                        )
+                    response = _session_setup_challenge(
+                        challenge, message_id + 1, settings.SMB_SERVER_NAME
+                    )
+                    writer.write(response)
                     await writer.drain()
-        except (asyncio.TimeoutError, ConnectionResetError, BrokenPipeError):
-            pass
+                    log.add(
+                        evidence.response_simulated(
+                            protocol="smb",
+                            engine="raw",
+                            stage="session_setup",
+                            ntlm_challenge=True,
+                            message_id=message_id + 1,
+                            bytes=len(response),
+                        )
+                    )
         finally:
             try:
                 writer.close()
                 await writer.wait_closed()
             except Exception:
                 pass
+            self._clients.discard(writer)
+            context = evidence.context_line(
+                protocol="smb",
+                profile=self.profile_name,
+                mode="emulated-raw-negotiation",
+                interaction="emulated",
+                peer_ip=ip,
+                peer_port=port,
+                sensor_port=sensor_port,
+                session_id=session_id,
+                engine="raw",
+                decoy="finance_q4.csv",
+                decoy_sha256=decoy_sha256,
+            )
             await _post_ingest({
                 "sensor_type": "smb",
                 "attacker_ip": ip,
                 "attacker_port": port,
-                "sensor_port": self.port,
+                "sensor_port": sensor_port,
                 "session_id": session_id,
                 "username": username,
                 "ntlm_hash": ntlm_hash,
-                "commands": commands,
+                "commands": log.build(context),
             })
 
     async def _start_raw(self):
         logger.warning("[SMB Sensor] raw negotiation engine enabled; share interaction disabled")
         server = await asyncio.start_server(self._handle_raw, self.host, self.port)
-        logger.info(f"[SMB Sensor] Listening on {self.host}:{self.port} (raw)")
+        self.bound_port = server.sockets[0].getsockname()[1]
+        if not self.port:
+            self.port = self.bound_port
+        telemetry.listener_started("smb")
+        logger.info(f"[SMB Sensor] Listening on {self.host}:{self.bound_port} (raw)")
         self.ready.set()
-        async with server:
+        try:
             await server.serve_forever()
+        finally:
+            telemetry.listener_stopped("smb")
+            for client in list(self._clients):
+                try:
+                    client.close()
+                except Exception:
+                    pass
+            self._clients.clear()
+            server.close()
+            try:
+                await asyncio.wait_for(server.wait_closed(), timeout=2.0)
+            except Exception:
+                pass
 
     async def start(self):
-        self._queue = asyncio.Queue(maxsize=1000)
+        self._queue = asyncio.Queue(maxsize=self.queue_size)
         self._loop = asyncio.get_running_loop()
-        if settings.SMB_SENSOR_ENGINE.lower() != "impacket" or SimpleSMBServer is None:
+        engine = settings.SMB_SENSOR_ENGINE.lower()
+        if engine != "impacket":
             await self._start_raw()
             return
+        if SimpleSMBServer is None:
+            reason = (
+                "impacket_unavailable: SMB share engine not installed; "
+                "profile requests engine=impacket"
+            )
+            telemetry.listener_failed("smb", reason)
+            raise RuntimeError(reason)
         await self._start_impacket()

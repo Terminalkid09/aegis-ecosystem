@@ -52,8 +52,10 @@ validation.
 * unsigned mode is accepted only with `AEGIS_ETW_SHA256` matching the helper;
   an empty pin or a replaced binary fails closed (`unsigned-without-pin` /
   `hash-mismatch`);
-* session `AegisKernelProcess`; an existing name fails with an actionable
-  message instead of reusing an invalid handle (`--replace` is explicit);
+* session `AegisKernelProcess`; the Go agent always starts the helper with
+  `--replace`, so an orphan session left by a killed agent is stopped and
+  recreated. Without `--replace` the helper fails with an actionable message
+  instead of reusing an invalid handle;
 * JSONL output to the Go agent consumer, without JNI.
 
 Validation on 2026-11-20: **95 events** (45 created, 47 exited, 3 connections),
@@ -88,12 +90,14 @@ and arm64 and the Darwin test compile/vet pass. The CI matrix includes
 ## 4. Install / upgrade / rollback
 
 Windows (elevated PowerShell): `install.ps1` one-liner + enrollment token →
-`C:\Aegis\aegis-agent.exe` with `aegis-etw.exe` → service; upgrade via signed
-`UPDATE_AGENT` with staging. Linux (root): `install.sh` one-liner →
-`/opt/aegis/aegis-agent` with collector and eBPF object →
-`systemctl enable --now aegis-agent`; same OTA mechanism. Both use a short,
-single-use token, persist no password, and do not compile on the target
-(artifacts come from CI/`ARTIFACT_DIR`).
+`C:\Aegis\aegis-agent.exe` with `aegis-etw.exe` in the same directory →
+service. The runtime ETW default is also the directory of the agent executable,
+which matches the MSI layout (`Program Files\Aegis`). Linux (root): `install.sh`
+one-liner → `/opt/aegis/aegis-agent` with collector and eBPF object →
+`systemctl enable --now aegis-agent`. Remote `UPDATE_AGENT` is currently
+refused fail-closed until boot-time apply/rollback is implemented; upgrade
+locally with the OS package. Both use a short, single-use token, persist no
+password, and do not compile on the target (artifacts come from CI/`ARTIFACT_DIR`).
 
 Agent rollback is outside 4.3.0; the supported rollback boundary is the server
 plus a database restore.
@@ -121,7 +125,7 @@ autoMemoryReclaim=gradual
   512m, Brain 1g, Link 1g, frontend 256m, Caddy 256m); Kraken adds about 4 GiB
   and the optional `ollama` profile 2 GiB. A 12 GiB ceiling fits the suite with
   room for an image build;
-- `ak doctor` prints host RAM, the engine limit and live usage per container, so
+- `aegisctl doctor` prints host RAM, the engine limit and live usage per container, so
   the operator can separate the VM ceiling from real demand.
 
 Docker Desktop is required because Linux containers need the Linux kernel; it is

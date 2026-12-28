@@ -125,3 +125,87 @@ func TestCollectorCommandExcludesSelf(t *testing.T) {
 		t.Fatalf("args = %v", args)
 	}
 }
+
+func TestParseLineRejectsConnectionWithoutRemote(t *testing.T) {
+	if _, err := ParseLine(`{"event_type":"CONNECTION_ESTABLISHED","pid":9}`); err == nil {
+		t.Fatal("connection without remote accepted")
+	}
+	if _, err := ParseLine(`{"event_type":"CONNECTION_ESTABLISHED","pid":9,"remote":"1.2.3.4:443"}`); err != nil {
+		t.Fatalf("valid connection rejected: %v", err)
+	}
+}
+
+func TestEventToReportUsesWallClockAndPreservesNanoseconds(t *testing.T) {
+	line := `{"schema_version":2,"event_type":"PROCESS_EXITED","pid":12,"ppid":1,` +
+		`"comm":"curl","ts_ns":99,"ts_wall_ns":1700000000123456789,"boot_id":"boot-a"}`
+	ev, err := ParseLine(line)
+	if err != nil {
+		t.Fatalf("ParseLine: %v", err)
+	}
+	report := EventToReport(ev, "dev-1", "host", "", "5.0.0", "ebpf")
+	if got, ok := report["ts_wall_ns"].(int64); !ok || got != 1700000000123456789 {
+		t.Fatalf("ts_wall_ns = %T %v", report["ts_wall_ns"], report["ts_wall_ns"])
+	}
+	if got, ok := report["ts_monotonic_ns"].(int64); !ok || got != 99 {
+		t.Fatalf("ts_monotonic_ns = %T %v", report["ts_monotonic_ns"], report["ts_monotonic_ns"])
+	}
+	want := time.Unix(0, 1700000000123456789).UTC().Format(time.RFC3339Nano)
+	if report["timestamp"] != want {
+		t.Fatalf("timestamp = %v, want %s", report["timestamp"], want)
+	}
+}
+
+func TestEventToReportMarksMissingCommAsDegraded(t *testing.T) {
+	ev, err := ParseLine(`{"event_type":"CONNECTION_ESTABLISHED","pid":9,"remote":"1.2.3.4:443"}`)
+	if err != nil {
+		t.Fatalf("ParseLine: %v", err)
+	}
+	report := EventToReport(ev, "dev-1", "host", "", "5.0.0", "ebpf")
+	if report["process_name"] != "unknown" {
+		t.Fatalf("process_name = %v, want unknown", report["process_name"])
+	}
+	if report["quality"] != "degraded:missing-comm" {
+		t.Fatalf("quality = %v, want degraded:missing-comm", report["quality"])
+	}
+}
+
+func TestEventToReportUsesCanonicalV2FieldNames(t *testing.T) {
+	line := `{"schema_version":2,"event_type":"PROCESS_EXITED","pid":12,"ppid":1,` +
+		`"comm":"curl","session":"3","integrity":"medium",` +
+		`"namespace":"net:[4026531840]","quality":"full"}`
+	ev, err := ParseLine(line)
+	if err != nil {
+		t.Fatalf("ParseLine: %v", err)
+	}
+	report := EventToReport(ev, "dev-1", "host", "", "5.0.0", "ebpf")
+	if report["session_id"] != "3" || report["integrity_level"] != "medium" || report["net_namespace"] != "net:[4026531840]" {
+		t.Fatalf("canonical fields = session_id:%v integrity_level:%v net_namespace:%v",
+			report["session_id"], report["integrity_level"], report["net_namespace"])
+	}
+	for _, raw := range []string{"session", "integrity", "namespace"} {
+		if _, exists := report[raw]; exists {
+			t.Fatalf("raw key %q leaked into report: %#v", raw, report)
+		}
+	}
+	canonicalLine := `{"schema_version":2,"event_type":"PROCESS_EXITED","pid":12,"ppid":1,` +
+		`"comm":"curl","session_id":"7","integrity_level":"high","net_namespace":"net:[1]"}`
+	ev2, err := ParseLine(canonicalLine)
+	if err != nil {
+		t.Fatalf("ParseLine canonical: %v", err)
+	}
+	report2 := EventToReport(ev2, "dev-1", "host", "", "5.0.0", "ebpf")
+	if report2["session_id"] != "7" || report2["integrity_level"] != "high" || report2["net_namespace"] != "net:[1]" {
+		t.Fatalf("canonical input not preserved: %#v", report2)
+	}
+}
+
+func TestBatcherCountsOverflowDrops(t *testing.T) {
+	b := NewBatcher(10, time.Hour, 2)
+	now := time.Now()
+	b.Add(map[string]any{"n": 1}, now)
+	b.Add(map[string]any{"n": 2}, now)
+	b.Add(map[string]any{"n": 3}, now)
+	if b.Len() != 2 || b.Dropped != 1 || b.Received != 3 {
+		t.Fatalf("buffer=%d dropped=%d received=%d, want 2/1/3", b.Len(), b.Dropped, b.Received)
+	}
+}

@@ -10,6 +10,8 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.database.models import Alert, DeceptionSession, Incident, IncidentAlert, SiemEvent
 
+DEDICATED_KRAKEN_KEY = "dedicated-kraken-key-0123456789abcdef0123456789abcdef"
+
 
 def _kraken_body(event_id: str, *, occurred_at: str | None = None,
                  password: str = "plain-secret", context: str = "sensor") -> bytes:
@@ -39,6 +41,17 @@ def _kraken_body(event_id: str, *, occurred_at: str | None = None,
     return json.dumps({"events": [event]}, separators=(",", ":")).encode()
 
 
+def _kraken_batch_body(session_id: str) -> bytes:
+    first = json.loads(_kraken_body(f"kraken:test:{session_id}:login").decode())["events"][0]
+    second = json.loads(json.dumps(first))
+    first["raw"]["session_id"] = session_id
+    second["raw"]["session_id"] = session_id
+    second["event_id"] = f"kraken:test:{session_id}:cmd"
+    second["action"] = "command_executed"
+    second["category"] = "process_creation"
+    return json.dumps({"events": [first, second]}, separators=(",", ":")).encode()
+
+
 def _headers(body: bytes, secret: str, key: str = "test-global-key") -> dict:
     signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     return {
@@ -53,6 +66,7 @@ def kraken_settings(monkeypatch):
     secret = "k" * 40
     monkeypatch.setattr(settings, "AEGIS_API_KEY", "test-global-key")
     monkeypatch.setattr(settings, "KRAKEN_INGEST_ENABLED", True)
+    monkeypatch.setattr(settings, "KRAKEN_INGEST_KEY", DEDICATED_KRAKEN_KEY)
     monkeypatch.setattr(settings, "KRAKEN_INGEST_SECRET", secret)
     return secret
 
@@ -109,6 +123,27 @@ async def test_kraken_event_creates_stored_event_alert_and_incident(
 
 
 @pytest.mark.asyncio
+async def test_kraken_batch_events_share_one_deception_session(
+    client, db_session, kraken_settings
+):
+    session_id = f"kraken-session-{uuid.uuid4().hex[:12]}"
+    body = _kraken_batch_body(session_id)
+    response = await client.post(
+        "/api/v1/ingest/kraken",
+        content=body,
+        headers=_headers(body, kraken_settings),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["stored"] == 2
+    sessions = (await db_session.execute(
+        select(DeceptionSession).where(DeceptionSession.session_id == session_id)
+    )).scalars().all()
+    assert len(sessions) == 1
+    assert sessions[0].event_count == 2
+    assert sessions[0].incident_id is not None
+
+
+@pytest.mark.asyncio
 async def test_lab_context_is_preserved_and_marked_shadow(
     client, db_session, kraken_settings
 ):
@@ -146,6 +181,38 @@ async def test_kraken_retry_is_idempotent(client, db_session, kraken_settings):
         select(SiemEvent).where(SiemEvent.event_id == event_id)
     )).scalars().all()
     assert len(count) == 1
+
+
+@pytest.mark.asyncio
+async def test_kraken_accepts_dedicated_ingest_key(client, kraken_settings):
+    event_id = f"kraken:test:{uuid.uuid4().hex}:ssh"
+    body = _kraken_body(event_id)
+    response = await client.post(
+        "/api/v1/ingest/kraken",
+        content=body,
+        headers=_headers(body, kraken_settings, key=DEDICATED_KRAKEN_KEY),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["stored"] == 1
+
+
+@pytest.mark.asyncio
+async def test_kraken_rejects_unknown_ingest_key(client, kraken_settings):
+    body = _kraken_body(f"kraken:test:{uuid.uuid4().hex}:ssh")
+    headers = _headers(body, kraken_settings, key="not-the-configured-key")
+    response = await client.post("/api/v1/ingest/kraken", content=body, headers=headers)
+    assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_kraken_dedicated_key_is_scoped_to_kraken_source(client, kraken_settings):
+    response = await client.post(
+        "/api/v1/ingest/syslog",
+        json={"message": "unauthorised source"},
+        headers={"X-Api-Key": DEDICATED_KRAKEN_KEY},
+    )
+    assert response.status_code == 403
+    assert "not allowed to write source" in response.text
 
 
 @pytest.mark.asyncio

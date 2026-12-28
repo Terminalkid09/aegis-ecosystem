@@ -9,12 +9,16 @@ RUN apk add --no-cache \
     gnupg \
     coreutils \
     dcron \
-    curl
+    curl \
+    python3 \
+    py3-boto3
 
 COPY scripts/backup.sh /usr/local/bin/backup.sh
 COPY scripts/restore.sh /usr/local/bin/restore.sh
+COPY scripts/object_store_backup.py /usr/local/bin/object_store_backup.py
+COPY scripts/backup_status.py /usr/local/bin/backup_status.py
 
-RUN chmod +x /usr/local/bin/backup.sh /usr/local/bin/restore.sh
+RUN chmod +x /usr/local/bin/backup.sh /usr/local/bin/restore.sh /usr/local/bin/object_store_backup.py /usr/local/bin/backup_status.py
 
 # Create backup directories
 RUN mkdir -p /backups /var/log && \

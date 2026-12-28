@@ -2,8 +2,12 @@ package flow
 
 import (
 	"encoding/binary"
-	"fmt"
+	"net/netip"
 )
+
+func ipv4String(b []byte) string {
+	return netip.AddrFrom4([4]byte{b[0], b[1], b[2], b[3]}).String()
+}
 
 // TCP flag bits (offset 13 of a TCP header).
 const (
@@ -46,8 +50,8 @@ func ParseFrame(frame []byte) (Record, uint8, bool) {
 		totalLen = len(ip)
 	}
 	protoNum := ip[9]
-	srcIP := fmt.Sprintf("%d.%d.%d.%d", ip[12], ip[13], ip[14], ip[15])
-	dstIP := fmt.Sprintf("%d.%d.%d.%d", ip[16], ip[17], ip[18], ip[19])
+	srcIP := ipv4String(ip[12:16])
+	dstIP := ipv4String(ip[16:20])
 	body := ip[ihl:totalLen]
 
 	rec := Record{
@@ -65,12 +69,18 @@ func ParseFrame(frame []byte) (Record, uint8, bool) {
 		rec.SrcPort = int(binary.BigEndian.Uint16(body[0:2]))
 		rec.DstPort = int(binary.BigEndian.Uint16(body[2:4]))
 		flags = body[13]
+		rec.SynSeen = flags&FlagSYN != 0
 		if flags&FlagSYN != 0 && flags&FlagACK == 0 {
 			rec.State = StateNew
 		} else {
 			rec.State = StateEstablished
 		}
-		if flags&(FlagFIN|FlagRST) != 0 {
+		// A FIN is half-closed: the table closes only after both
+		// directions saw FIN (or any RST / a source close event).
+		if flags&FlagFIN != 0 {
+			rec.FinSeen = true
+		}
+		if flags&FlagRST != 0 {
 			rec.CloseSeen = true
 		}
 	case 17: // UDP
@@ -132,6 +142,6 @@ func ParseFrameDNS(frame []byte) (string, string, bool) {
 	if !ok {
 		return "", "", false
 	}
-	client := fmt.Sprintf("%d.%d.%d.%d", ip[12], ip[13], ip[14], ip[15])
+	client := ipv4String(ip[12:16])
 	return client, qname, true
 }

@@ -40,6 +40,18 @@ def test_dev_host_signed_shell_without_path_is_also_covered():
     assert should_skip_dev_host_activity("AEGIS-S009", ev) is True
 
 
+def test_dev_host_noprofile_shell_is_not_abuse():
+    from app.services.execution_trust import has_abuse_marker, should_skip_dev_host_activity
+
+    ev = _event(
+        process_name="powershell.exe",
+        process_path=r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+        command_line="powershell.exe -NoProfile -Command npm test",
+    )
+    assert has_abuse_marker(ev) is False
+    assert should_skip_dev_host_activity("AEGIS-S009", ev) is True
+
+
 def test_dev_host_encoded_payload_still_alerts():
     """Stesso padre, ma payload encoded: S007 non e' mai declassabile."""
     from app.services.execution_trust import (
@@ -74,6 +86,44 @@ def test_unknown_parent_keeps_the_detection():
 
     ev = _event(parent_process_name="totally-unknown.exe")
     assert should_skip_dev_host_activity("AEGIS-S009", ev) is False
+
+
+def test_agent_authenticode_powershell_helper_is_not_an_alert():
+    from app.services.execution_trust import should_skip_agent_helper
+
+    ev = _event(
+        parent_process_name="aegis-agent.exe",
+        process_name="powershell.exe",
+        process_path=None,
+        command_line=None,
+        user=None,
+        signature="unknown",
+    )
+    assert should_skip_agent_helper("AEGIS-S009", ev) is True
+    assert should_skip_agent_helper("AEGIS-S007", ev) is False
+
+
+def test_agent_helper_with_encoded_payload_still_alerts():
+    from app.services.execution_trust import should_skip_agent_helper
+
+    ev = _event(
+        parent_process_name="aegis-agent.exe",
+        process_name="powershell.exe",
+        command_line="powershell.exe -nop -enc SQBFAFgA",
+    )
+    assert should_skip_agent_helper("AEGIS-S009", ev) is False
+
+
+def test_agent_helper_requires_agent_parent():
+    from app.services.execution_trust import should_skip_agent_helper
+
+    ev = _event(
+        parent_process_name="explorer.exe",
+        process_name="powershell.exe",
+        process_path=None,
+        command_line=None,
+    )
+    assert should_skip_agent_helper("AEGIS-S009", ev) is False
 
 
 def test_behavioral_tag_from_dev_host_is_noise_but_encoded_is_not():

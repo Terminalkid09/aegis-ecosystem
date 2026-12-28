@@ -8,8 +8,9 @@ from app.db.session import get_db
 from app.schemas.schemas import AttackEventOut, AttackEventSummary, SensorEventIn, DashboardStats
 from app.services.attack_service import (
     ingest_sensor_event, get_events, get_event_by_session, get_dashboard_stats,
+    get_session_timeline,
 )
-from app.api.v1.endpoints.deps import get_current_user
+from app.api.v1.endpoints.deps import require_permission
 from app.core.security import verify_internal_api_key
 from app.core.limiter import limiter
 from app.core.config import settings
@@ -37,7 +38,7 @@ async def ingest(
 @router.get("/stats", response_model=DashboardStats)
 async def stats(
     db: AsyncSession = Depends(get_db),
-    _user=Depends(get_current_user),
+    _user=Depends(require_permission("ops:read")),
 ):
     return await get_dashboard_stats(db)
 
@@ -50,7 +51,7 @@ async def list_events(
     sensor_type: Optional[str] = Query(None, max_length=32),
     attacker_ip: Optional[str] = Query(None, max_length=45),
     db: AsyncSession = Depends(get_db),
-    _user=Depends(get_current_user),
+    _user=Depends(require_permission("data:read")),
 ):
     """List attack events with declared pagination headers.
 
@@ -75,9 +76,22 @@ async def list_events(
 async def get_event(
     session_id: str,
     db: AsyncSession = Depends(get_db),
-    _user=Depends(get_current_user),
+    _user=Depends(require_permission("data:read")),
 ):
     event = await get_event_by_session(db, session_id)
     if not event:
         raise HTTPException(status_code=404, detail="Session not found.")
     return event
+
+
+@router.get("/{session_id}/timeline")
+async def get_event_timeline(
+    session_id: str,
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(require_permission("data:read")),
+):
+    """Ordered, redacted session timeline with provenance (K3)."""
+    timeline = await get_session_timeline(db, session_id)
+    if not timeline:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    return timeline

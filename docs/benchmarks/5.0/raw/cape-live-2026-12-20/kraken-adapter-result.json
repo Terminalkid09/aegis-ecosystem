@@ -1,0 +1,88 @@
+{
+  "status": "completed",
+  "sha256": "8f3d5d9bf216dc4bb21edcc14d8b975da5078824cc52e7a5a85982a15340a428",
+  "process_tree": [
+    {
+      "pid": 1796,
+      "ppid": 4972,
+      "name": "cmd.exe",
+      "path": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "pid": 5004,
+      "ppid": 1796,
+      "name": "cmd.exe",
+      "path": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "pid": 3208,
+      "ppid": 5004,
+      "name": "whoami.exe",
+      "path": "C:\\Windows\\System32\\whoami.exe"
+    },
+    {
+      "pid": 8712,
+      "ppid": 5004,
+      "name": "PING.EXE",
+      "path": "C:\\Windows\\System32\\PING.EXE"
+    }
+  ],
+  "dns_history": [],
+  "iocs": {
+    "ips": [],
+    "domains": [],
+    "urls": [],
+    "sha256": [
+      "8f3d5d9bf216dc4bb21edcc14d8b975da5078824cc52e7a5a85982a15340a428"
+    ],
+    "emails": []
+  },
+  "mitre": [],
+  "behavior": [
+    {
+      "action": "queries_locale_api",
+      "description": "Queries the computer locale (possible geofencing)",
+      "severity": "1",
+      "confidence": 100
+    },
+    {
+      "action": "antidebug_setunhandledexceptionfilter",
+      "description": "SetUnhandledExceptionFilter detected (possible anti-debug)",
+      "severity": "1",
+      "confidence": 40
+    },
+    {
+      "action": "language_check_registry",
+      "description": "Checks system language via registry key (possible geofencing)",
+      "severity": "1",
+      "confidence": 100
+    },
+    {
+      "action": "privilege_elevation_check",
+      "description": "Queries process token information to check for Administrator privileges or UAC elevation status",
+      "severity": "2",
+      "confidence": 80
+    },
+    {
+      "action": "suspicious_ping_use",
+      "description": "A ping command was executed with the -n argument possibly to delay analysis",
+      "severity": "2",
+      "confidence": 100
+    },
+    {
+      "action": "uses_windows_utilities",
+      "description": "Uses Windows utilities for basic functionality",
+      "severity": "2",
+      "confidence": 80
+    },
+    {
+      "action": "hardware_id_profiling",
+      "description": "Queries the Volume Serial Number or Physical Hardware ID, possibly for anti-sandbox, victim profiling or environmental keying",
+      "severity": "3",
+      "confidence": 80
+    }
+  ],
+  "verdict": "suspicious",
+  "score": 54,
+  "provenance": "detonation:cape:3"
+}

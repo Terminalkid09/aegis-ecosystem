@@ -119,3 +119,17 @@ logman stop AegisKernelProcess -ets
 Get-Content .\logs\s2-etw3.jsonl | ConvertFrom-Json |
   Where-Object comm -eq 'cmd.exe' | Group-Object event_type
 ```
+
+## 2026-12-19 rerun — ETW burst under UAC (same helper SHA-256)
+
+A rerun on 2026-12-19 with the helper `dist/aegis-etw.exe` (same SHA-256 `981797a75c7f0610ad7a4a309bc36fb457ccd12b0af8414e98943a949a694ca4`) under an operator-accepted UAC elevation captured a 50-process `cmd.exe /c exit` burst:
+
+| Measure | Value |
+|---|---|
+| Burst wall time | 6,503 ms |
+| Events total | 301 |
+| `cmd.exe` created / exited | 50 / 50 |
+| Distinct PIDs created / exited | 50 / 50 |
+| PIDs with both created and exited | 50 |
+
+Raw: `docs/benchmarks/5.0/raw/etw-burst-2026-12-19.txt` and `etw-burst-2026-12-19.jsonl`. This confirms the elevated ETW helper still captures a full 50/50 short-lived process burst on the current host. It does not measure active-ETW CPU overhead, sustained load, session rotation/buffer pressure over hours, polling fallback parity, or macOS; the active-ETW Windows CPU residual stays open.

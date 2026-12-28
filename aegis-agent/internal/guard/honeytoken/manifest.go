@@ -15,6 +15,7 @@ type manifestFile struct {
 	CanaryID string `json:"canary_id"`
 	Path     string `json:"path"`
 	Kind     string `json:"kind,omitempty"`
+	SHA256   string `json:"sha256,omitempty"`
 }
 
 type decoyManifest struct {
@@ -35,7 +36,7 @@ func (m *Manager) persistManifest() {
 	m.mu.Lock()
 	entries := make([]manifestFile, 0, len(m.files))
 	for _, f := range m.files {
-		entries = append(entries, manifestFile{CanaryID: f.CanaryID, Path: f.Path, Kind: f.Kind})
+		entries = append(entries, manifestFile{CanaryID: f.CanaryID, Path: f.Path, Kind: f.Kind, SHA256: f.SHA256})
 	}
 	m.mu.Unlock()
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
@@ -115,7 +116,8 @@ func CleanupInstalled(stateDir string) ([]CleanupResult, error) {
 			remaining = append(remaining, entry)
 			continue
 		}
-		if !hasMarker(string(data), entry.CanaryID) {
+		if !hasMarker(string(data), entry.CanaryID) &&
+			(entry.SHA256 == "" || !strings.EqualFold(entry.SHA256, hashText(string(data)))) {
 			res.State = "kept"
 			res.Error = "refusing to remove a non-decoy file"
 			results = append(results, res)

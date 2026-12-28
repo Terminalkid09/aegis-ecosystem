@@ -4,6 +4,12 @@
 // helper exits or its session is closed and the endpoint would silently fall
 // back to polling forever. The capability and sensor state expose the restart
 // count and the last reason instead of pretending ETW is still active.
+//
+// Restarts and start failures are separate counters on purpose: a host where
+// the helper never starts (filtered token, missing or untrusted binary) must
+// not look like a helper that is crash-looping. Restarts counts recovery after
+// a stream that had actually started ended; StartFailures counts attempts that
+// never produced a stream.
 package etw
 
 import (
@@ -34,6 +40,8 @@ type Supervisor struct {
 	cancel     context.CancelFunc
 	stream     *Stream
 	attempts   int
+	restarts   int
+	failures   int
 	lastReason string
 }
 
@@ -93,16 +101,26 @@ func (s *Supervisor) Running() bool {
 	return s.stream != nil && s.stream.Running()
 }
 
+// Restarts counts recovery cycles after a collector stream that had actually
+// started ended unexpectedly. Failed start attempts are not restarts.
 func (s *Supervisor) Restarts() int {
 	if s == nil {
 		return 0
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.attempts <= 1 {
+	return s.restarts
+}
+
+// StartFailures counts start attempts that did not produce a running stream.
+// A non-zero value with zero Restarts means ETW never ran on this host.
+func (s *Supervisor) StartFailures() int {
+	if s == nil {
 		return 0
 	}
-	return s.attempts - 1
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.failures
 }
 
 func (s *Supervisor) LastReason() string {
@@ -140,7 +158,10 @@ func (s *Supervisor) run(ctx context.Context) {
 					reason = why
 				}
 			}
-			s.setReason(reason)
+			s.mu.Lock()
+			s.failures++
+			s.lastReason = reason
+			s.mu.Unlock()
 			s.log.Warn("ETW watchdog: collector not started", "reason", reason, "retry_in", backoff)
 			if !sleepContext(ctx, backoff) {
 				return
@@ -161,11 +182,17 @@ func (s *Supervisor) run(ctx context.Context) {
 			return
 		case <-stream.Done():
 		}
+		// An explicit Stop() cancels the context and stops the stream; that is
+		// not a collector failure and must not be counted as a restart.
+		if ctx.Err() != nil {
+			return
+		}
 
 		s.mu.Lock()
 		if s.stream == stream {
 			s.stream = nil
 		}
+		s.restarts++
 		s.lastReason = "stream-ended"
 		s.mu.Unlock()
 		s.log.Warn("ETW watchdog: collector stream ended; restarting", "backoff", backoff)

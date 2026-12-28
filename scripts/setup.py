@@ -461,12 +461,14 @@ def admin_exists() -> bool:
 
 
 def bootstrap_admin(env: dict[str, str], email: str | None, password: str | None) -> tuple[str, str]:
-    """Create/promote the first admin without persisting its password.
+    """Prepare first admin access without persisting a password in .env.
 
-    The password is generated once, printed once and never written to .env.
-    On a re-run an existing admin is left untouched: silently resetting it to a
-    new generated value would lock the operator out of the account they had.
-    For automation, supply AEGIS_ADMIN_PASSWORD or AEGIS_ADMIN_PASSWORD_FILE.
+    Normal flow: no admin + no configured password -> create a one-time setup
+    token; the operator creates the admin from the dashboard. The token is
+    printed once and stored hashed in the database.
+    Automation: supply AEGIS_ADMIN_PASSWORD or AEGIS_ADMIN_PASSWORD_FILE (or
+    --password) to create the admin directly, as before.
+    On a re-run an existing admin is left untouched.
     """
     email = email or env.get("AEGIS_ADMIN_EMAIL") or "admin@aegis.local"
     configured = (password or _configured_admin_password(env)).strip()
@@ -482,7 +484,17 @@ def bootstrap_admin(env: dict[str, str], email: str | None, password: str | None
         write_env_pair("AEGIS_ADMIN_EMAIL", email)
         return email, ""
 
-    password = configured or secrets.token_urlsafe(18)
+    if not configured:
+        r = run(["docker", "exec", "aegis-brain", "python", "-m", "app.admin",
+                 "setup-token"], timeout=120)
+        if r.returncode != 0:
+            log(f"setup token fallito:\n{(r.stdout or '')[-500:]}", "!")
+            return "", ""
+        print((r.stdout or "").strip())
+        write_env_pair("AEGIS_ADMIN_EMAIL", email)
+        return email, ""
+
+    password = configured
     r = run(["docker", "exec", "aegis-brain", "python", "-m", "app.admin",
              "bootstrap", email, password], timeout=120)
     if r.returncode != 0:
@@ -551,7 +563,7 @@ def main() -> int:
     up.add_argument("--password")
 
     ap.add_argument("--email", help="email admin (default: admin@aegis.local o quella nel .env)")
-    ap.add_argument("--password", help="password admin (default: generata e mostrata una sola volta)")
+    ap.add_argument("--password", help="password admin per automazione (default: token monouso da usare nella UI)")
     args = ap.parse_args()
 
     if args.command == "update":
@@ -599,7 +611,9 @@ def main() -> int:
     if password:
         print(f"  Password:    {password}   (mostrata una sola volta, NON salvata in .env)")
     else:
-        print("  Password:    invariata (admin già esistente); usa AEGIS_ADMIN_PASSWORD_FILE per l'automazione)")
+        print("  Primo accesso: apri la Dashboard; se non esiste ancora un admin usa il")
+        print("               token one-time stampato sopra. Se l'admin esiste già, la")
+        print("               password resta invariata (AEGIS_ADMIN_PASSWORD_FILE per l'automazione).")
     print(f"  API:         http://127.0.0.1:8000/api/v1")
     print(f"  Aggiornare?  python scripts/setup.py update")
     return 0

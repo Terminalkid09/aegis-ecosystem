@@ -11,7 +11,6 @@ Ceiling via APP_EVENTS_PER_MIN (default 10000 eventi/min). Oltre il budget:
 import time
 import threading
 from collections import defaultdict
-from datetime import datetime, timezone, timedelta
 from app.core.config import settings
 from app.core.logging import get_logger
 
@@ -31,6 +30,11 @@ return current
 # chiave, quindi la finestra non puo' restare senza scadenza.
 _RATE_ALLOW_LUA = """
 local current = tonumber(redis.call("GET", KEYS[1]) or "0")
+local ttl = redis.call("TTL", KEYS[1])
+if ttl == -1 then
+    redis.call("DEL", KEYS[1])
+    current = 0
+end
 local count = tonumber(ARGV[2])
 local ceiling = tonumber(ARGV[3])
 if current + count > ceiling then
@@ -64,6 +68,36 @@ _REDIS_DOWN_UNTIL = 0.0
 _REDIS_DOWN_COOLDOWN_S = 60.0
 
 
+def _usable_sync_loop():
+    """Loop utilizzabile per una chiamata Redis sincrona, altrimenti None.
+
+    Un loop chiuso o gia' in esecuzione farebbe fallire run_until_complete
+    dopo la creazione della coroutine, lasciandola senza await (RuntimeWarning).
+    In quel caso il chiamante ricade sul rate limit locale.
+    """
+    import asyncio as _asyncio
+    try:
+        _asyncio.get_running_loop()
+        return None
+    except RuntimeError:
+        pass
+    try:
+        loop = _asyncio.get_event_loop()
+    except Exception:
+        return None
+    if loop is None or loop.is_closed() or loop.is_running():
+        return None
+    return loop
+
+
+def _run_sync_coro(loop, coro):
+    try:
+        return loop.run_until_complete(coro)
+    except Exception:
+        coro.close()
+        raise
+
+
 class RateGuard:
     def __init__(self, events_per_min: int | None = None, use_redis: bool = True):
         self.events_per_min = events_per_min or getattr(settings, "APP_EVENTS_PER_MIN", 10000)
@@ -78,7 +112,6 @@ class RateGuard:
         """True/False da Redis, None se Redis non disponibile (fallback locale)."""
         global _REDIS_DOWN_UNTIL
         try:
-            import asyncio as _asyncio
             import time as _time
             if _time.monotonic() < _REDIS_DOWN_UNTIL:
                 return None
@@ -86,20 +119,15 @@ class RateGuard:
                 self._client = _redis_client()
             if self._client is None:
                 return None
-            coro = self._client.eval(_RATE_LUA, 1, key, 60)
-            try:
-                loop = _asyncio.get_running_loop()
-            except RuntimeError:
-                loop = None
-            if loop is not None:
-                # Chiamato da contesto async: non possiamo bloccare; il chiamante
-                # async dovrebbe usare allow_async. Fallback locale per ora.
+            loop = _usable_sync_loop()
+            if loop is None:
+                # Contesto async o loop chiuso: fallback locale senza creare
+                # coroutine che resterebbero senza await.
                 return None
-            current = _asyncio.get_event_loop().run_until_complete(coro)
+            current = _run_sync_coro(loop, self._client.eval(_RATE_LUA, 1, key, 60))
             # count>1: incrementi extra oltre il primo della Lua
             for _ in range(max(0, count - 1)):
-                current = _asyncio.get_event_loop().run_until_complete(
-                    self._client.incr(key))
+                current = _run_sync_coro(loop, self._client.incr(key))
             return int(current) <= self.events_per_min
         except Exception as e:
             _REDIS_DOWN_UNTIL = _time.monotonic() + _REDIS_DOWN_COOLDOWN_S
@@ -108,7 +136,9 @@ class RateGuard:
                 self._redis_warned = True
             try:
                 if self._client is not None:
-                    _asyncio.get_event_loop().run_until_complete(self._client.close())
+                    loop = _usable_sync_loop()
+                    if loop is not None:
+                        _run_sync_coro(loop, self._client.close())
             except Exception:
                 pass
             self._client = None
@@ -135,11 +165,8 @@ class RateGuard:
         if self._client is not None:
             try:
                 key = f"rg:ingest:{agent_id}"
-                if await self._client.exists(key) and int(await self._client.ttl(key)) < 0:
-                    logger.warning(
-                        "RateGuard: finestra senza TTL per %s, azzerata invece di "
-                        "bloccare l'ingestione", agent_id)
-                    await self._client.delete(key)
+                # EXISTS+TTL+EVAL erano 3 round-trip Redis per OGNI report. Il
+                # controllo TTL e' dentro la stessa Lua atomica: un solo EVAL.
                 allowed = await self._client.eval(
                     _RATE_ALLOW_LUA, 1, key, 60, count, self.events_per_min)
                 return int(allowed) > 0
@@ -191,15 +218,13 @@ class RateGuard:
         # il dict locale: con Redis su riportava sempre il budget pieno).
         if self.use_redis:
             try:
-                import asyncio as _asyncio
-                try:
-                    _asyncio.get_running_loop()
-                except RuntimeError:
+                loop = _usable_sync_loop()
+                if loop is not None:
                     if self._client is None:
                         self._client = _redis_client()
                     if self._client is not None:
-                        val = _asyncio.get_event_loop().run_until_complete(
-                            self._client.get(f"rg:ingest:{agent_id}"))
+                        val = _run_sync_coro(
+                            loop, self._client.get(f"rg:ingest:{agent_id}"))
                         return max(0, self.events_per_min - int(val or 0))
             except Exception:
                 pass

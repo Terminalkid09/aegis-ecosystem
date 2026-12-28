@@ -188,7 +188,8 @@ async def blacklist_token(jti: str, expires_at_ts: int) -> bool:
     if ttl <= 0:
         return True
     try:
-        await redis_client.setex(f"bl:{jti}", ttl, "1")
+        from app.core.redis_utils import set_with_expiry
+        await set_with_expiry(redis_client, f"bl:{jti}", "1", ttl)
         return True
     except Exception as exc:
         # Non esporre dettagli Redis al client, ma lasciare traccia operativa.

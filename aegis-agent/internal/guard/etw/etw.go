@@ -35,11 +35,24 @@ type Source struct {
 	AgentID       string
 	OSName        string
 	AgentVersion  string
+	// NetworkData receives raw NETWORK_DATA JSONL lines emitted by the
+	// helper. They are not event.Event values and never enter the Guard
+	// outbox: the flow producer consumes them through its own table.
+	NetworkData func(line string)
+
+	// sessionName is an optional lab/test override. Production keeps the
+	// default AegisKernelProcess session; tests can isolate their helper from
+	// a real agent on the same host.
+	sessionName string
 }
 
 func New(agentID, osName, agentVersion string, enabled bool, path string, allowUnsigned bool, pinnedSHA256 ...string) *Source {
 	if strings.TrimSpace(path) == "" {
-		path = filepath.Join("bin", "aegis-etw.exe")
+		if exe, err := os.Executable(); err == nil {
+			path = filepath.Join(filepath.Dir(exe), "aegis-etw.exe")
+		} else {
+			path = filepath.Join("bin", "aegis-etw.exe")
+		}
 	}
 	pinned := ""
 	if len(pinnedSHA256) > 0 {
@@ -159,7 +172,7 @@ func (s *Source) Start(ctx context.Context, emit func(event.Event)) (*Stream, bo
 		return nil, false
 	}
 	runCtx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(runCtx, s.Path)
+	cmd := exec.CommandContext(runCtx, s.Path, s.helperArgs()...)
 	cmd.Stderr = os.Stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -173,20 +186,58 @@ func (s *Source) Start(ctx context.Context, emit func(event.Event)) (*Stream, bo
 	stream := &Stream{cmd: cmd, cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer stream.Stop()
-		scanner := bufio.NewScanner(stdout)
-		scanner.Buffer(make([]byte, 64*1024), maxLineBytes)
-		for scanner.Scan() {
-			if ev, ok := ParseLine(s.AgentID, s.OSName, s.AgentVersion, scanner.Text()); ok {
-				if ev.Provenance == "" {
-					ev.Provenance = "etw"
-				}
-				if emit != nil {
-					emit(ev)
-				}
-			}
-		}
+		s.consumeStream(stdout, emit, s.NetworkData)
 	}()
 	return stream, true
+}
+
+// consumeStream reads helper JSONL lines. NETWORK_DATA lines are routed to
+// the flow callback and are never converted into event.Event; malformed
+// lines that still carry the NETWORK_DATA marker are forwarded too so the
+// flow consumer counts them as rejected instead of losing them silently.
+// Process and connect-attempt lines keep the existing ParseLine/emit path.
+func (s *Source) consumeStream(r io.Reader, emit func(event.Event), onNetworkData func(string)) {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 64*1024), maxLineBytes)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.Contains(line, "NETWORK_DATA") {
+			var probe struct {
+				EventType string `json:"event_type"`
+			}
+			err := json.Unmarshal([]byte(line), &probe)
+			if probe.EventType == "NETWORK_DATA" || (err != nil && strings.Contains(line, "NETWORK_DATA")) {
+				if onNetworkData != nil {
+					onNetworkData(line)
+				}
+				continue
+			}
+		}
+		if ev, ok := ParseLine(s.AgentID, s.OSName, s.AgentVersion, line); ok {
+			if ev.Provenance == "" {
+				ev.Provenance = "etw"
+			}
+			if emit != nil {
+				emit(ev)
+			}
+		}
+	}
+}
+
+// etwArgs makes the helper replace a stale session left by a killed agent.
+// The helper already supports --replace; without it the supervisor could only
+// retry against the same orphan session forever and never recover live ETW.
+func etwArgs() []string {
+	return []string{"--replace"}
+}
+
+// helperArgs keeps the production arguments (--replace on the default
+// session) unless a lab/test override selected an isolated session name.
+func (s *Source) helperArgs() []string {
+	if s != nil && strings.TrimSpace(s.sessionName) != "" {
+		return []string{"--session", s.sessionName, "--replace"}
+	}
+	return etwArgs()
 }
 
 func ParseLine(agentID, osName, agentVersion, line string) (event.Event, bool) {
@@ -195,7 +246,9 @@ func ParseLine(agentID, osName, agentVersion, line string) (event.Event, bool) {
 		return event.Event{}, false
 	}
 	var raw map[string]any
-	if err := json.Unmarshal([]byte(line), &raw); err != nil {
+	dec := json.NewDecoder(strings.NewReader(line))
+	dec.UseNumber()
+	if err := dec.Decode(&raw); err != nil {
 		return event.Event{}, false
 	}
 	eventType := stringValue(raw["event_type"])
@@ -207,6 +260,10 @@ func ParseLine(agentID, osName, agentVersion, line string) (event.Event, bool) {
 		return event.Event{}, false
 	}
 	ppid, _ := intValue(raw["ppid"])
+	remote := stringValue(raw["remote"])
+	if eventType == "CONNECTION_ESTABLISHED" && !strings.Contains(remote, ":") {
+		return event.Event{}, false
+	}
 	ev := event.Event{
 		AgentID:       agentID,
 		Timestamp:     time.Now().UTC(),
@@ -238,8 +295,12 @@ func ParseLine(agentID, osName, agentVersion, line string) (event.Event, bool) {
 	if ts, ok := int64Value(raw["ts_ns"]); ok && ts >= 0 {
 		ev.TsMonotonicNS = &ts
 	}
-	if ts, ok := int64Value(raw["ts_wall_ns"]); ok && ts >= 0 {
+	if ts, ok := int64Value(raw["ts_wall_ns"]); ok && ts > 0 {
 		ev.TsWallNS = &ts
+		// The helper sends the ETW event time when it is available. Using it
+		// here keeps the event timeline honest even when delivery is delayed;
+		// time.Now() remains the fallback for producers that omit it.
+		ev.Timestamp = time.Unix(0, ts).UTC()
 	}
 	if ts, ok := int64Value(raw["proc_start_ns"]); ok {
 		ev.ProcStartNS = &ts
@@ -260,10 +321,7 @@ func ParseLine(agentID, osName, agentVersion, line string) (event.Event, bool) {
 		ev.Signature = "unknown"
 	}
 	if eventType == "CONNECTION_ESTABLISHED" {
-		remote := stringValue(raw["remote"])
-		if remote != "" {
-			ev.NetworkFlows = []map[string]any{{"remote": remote, "state": "ESTABLISHED"}}
-		}
+		ev.NetworkFlows = []map[string]any{{"remote": remote, "state": "ESTABLISHED"}}
 	}
 	if ev.EventID == "" {
 		if id, err := event.NewID(); err == nil {

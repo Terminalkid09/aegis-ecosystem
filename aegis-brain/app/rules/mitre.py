@@ -40,6 +40,7 @@ TACTICS: Dict[str, Tuple[str, str]] = {
 
 # Nomi canonici per le tecniche usate dalle regole in bundle.
 TECHNIQUES: Dict[str, str] = {
+    "T1021": "Remote Services",
     "T1027": "Obfuscated Files or Information",
     "T1046": "Network Service Discovery",
     "T1053.005": "Scheduled Task",
@@ -56,6 +57,8 @@ TECHNIQUES: Dict[str, str] = {
     "T1110.001": "Password Guessing",
     "T1204.002": "Malicious File",
     "T1543.003": "Windows Service",
+    "T1568.002": "Domain Generation Algorithms",
+    "T1571": "Non-Standard Port",
 }
 
 

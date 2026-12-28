@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, RefreshCcw, Loader2, AlertTriangle } from 'lucide-react'
+import { Activity, RefreshCcw, Loader2 } from 'lucide-react'
 import { syslogAPI } from '@/services/api'
 import { cn } from '@/lib/utils'
 import { useRovingList } from '@/hooks/useRovingList'
 import { severityClass, normalizeSeverity } from '@/lib/design-tokens'
+import { formatTimestampFull } from '@/lib/alertQuality'
+import { ErrorState, Pager, StaleBanner } from '@/components/common/PageState'
+import { staleDetail } from '@/lib/alertQuality'
 
 const SEVERITY_LABELS: Record<number, string> = { 0: 'Emerg', 1: 'Alert', 2: 'Crit', 3: 'Error', 4: 'Warn', 5: 'Notice', 6: 'Info', 7: 'Debug' }
 
@@ -18,7 +21,8 @@ type SyslogEvent = {
 }
 
 function syslogSeverity(severity?: number | null): string {
-  const value = severity ?? 7
+  if (severity === null || severity === undefined) return normalizeSeverity('unknown')
+  const value = severity
   if (value <= 1) return normalizeSeverity('critical')
   if (value <= 3) return normalizeSeverity('high')
   if (value === 4) return normalizeSeverity('medium')
@@ -26,13 +30,20 @@ function syslogSeverity(severity?: number | null): string {
   return normalizeSeverity('info')
 }
 
+function syslogSeverityLabel(severity?: number | null): string {
+  if (severity === null || severity === undefined) return 'unknown'
+  return SEVERITY_LABELS[severity] ?? String(severity)
+}
+
 export default function SyslogViewer() {
   const qc = useQueryClient()
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [page, setPage] = useState(0)
 
-  const { data: events = [], isLoading, isError } = useQuery<SyslogEvent[]>({
-    queryKey: ['syslog-events'],
-    queryFn: () => syslogAPI.getEvents({ limit: 200 }).then(r => (Array.isArray(r.data) ? r.data as SyslogEvent[] : [])),
+  const SYSLOG_PAGE_SIZE = 100
+  const { data: events = [], isLoading, isError, refetch, dataUpdatedAt } = useQuery<SyslogEvent[]>({
+    queryKey: ['syslog-events', page],
+    queryFn: () => syslogAPI.getEvents({ limit: SYSLOG_PAGE_SIZE, skip: page * SYSLOG_PAGE_SIZE }).then(r => (Array.isArray(r.data) ? r.data as SyslogEvent[] : [])),
     refetchInterval: 15000,
   })
 
@@ -45,12 +56,17 @@ export default function SyslogViewer() {
     onEscape: () => setSelectedId(null),
   })
   const selected = events.find(event => event.id === selectedId) ?? null
+  const latestEvent = events.reduce<string | null>((latest, event) => {
+    if (!event.timestamp) return latest
+    if (!latest) return event.timestamp
+    return new Date(event.timestamp).getTime() > new Date(latest).getTime() ? event.timestamp : latest
+  }, null)
 
   return (
     <div className="space-y-6 animate-slide-in">
       <div className="flex justify-between items-end shrink-0">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
+          <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
             <Activity className="text-purple-400" /> Syslog Events
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
@@ -68,18 +84,29 @@ export default function SyslogViewer() {
         </button>
       </div>
 
+      {isError && events.length > 0 && (
+        <StaleBanner detail={staleDetail(dataUpdatedAt)} onRetry={() => refetch()} />
+      )}
+      {!isLoading && !isError && (
+        <p data-testid="syslog-freshness" className="text-[11px] text-[hsl(var(--muted-foreground))]">
+          {latestEvent
+            ? `Latest event on this page: ${formatTimestampFull(latestEvent)}. The API returns paged rows without a total; this is not a completeness claim.`
+            : 'No event timestamp available on this page.'}
+        </p>
+      )}
+
       {selected && (
         <div key="detail" data-testid="syslog-detail" className="card p-4 border-purple-500/30 bg-purple-500/5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-widest text-purple-300">Selected syslog event</span>
             <span className={cn(severityClass(syslogSeverity(selected.severity)), 'px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-widest border')}>
-              {SEVERITY_LABELS[selected.severity ?? 7] ?? selected.severity ?? 'Info'}
+              {syslogSeverityLabel(selected.severity)}
             </span>
           </div>
           <div className="text-xs font-mono text-[hsl(var(--muted-foreground))]">
-            {selected.timestamp ? new Date(selected.timestamp).toLocaleString() : '—'} · {selected.hostname || '—'} · {selected.app_name || '—'}
+            {formatTimestampFull(selected.timestamp)} · {selected.hostname || 'Not collected'} · {selected.app_name || 'Not collected'}
           </div>
-          <p className="text-sm font-mono text-white break-words whitespace-pre-wrap">{selected.message || '—'}</p>
+          <p className="text-sm font-mono text-foreground break-words whitespace-pre-wrap">{selected.message || '—'}</p>
         </div>
       )}
 
@@ -90,8 +117,8 @@ export default function SyslogViewer() {
             Loading syslog events...
           </div>
         ) : isError ? (
-          <div className="p-8 text-center text-sm text-red-300 flex items-center justify-center gap-2">
-            <AlertTriangle size={16} /> Syslog events are unavailable.
+          <div className="p-6">
+            <ErrorState message="Syslog events are unavailable. This is an error, not an empty syslog." onRetry={() => refetch()} />
           </div>
         ) : events.length === 0 ? (
           <div className="py-16 text-center text-[hsl(var(--muted-foreground))] italic border border-dashed border-[hsl(var(--border))] rounded-lg m-4 bg-[hsl(var(--secondary)/0.5)]">
@@ -122,15 +149,15 @@ export default function SyslogViewer() {
                       selectedId === event.id && 'bg-[hsl(var(--primary)/0.08)]'
                     )}
                   >
-                    <td className="p-4 text-xs text-[hsl(var(--muted-foreground))] font-mono">
-                      {event.timestamp ? new Date(event.timestamp).toLocaleString() : '—'}
+                    <td className="p-4 text-xs text-[hsl(var(--muted-foreground))] font-mono" title={formatTimestampFull(event.timestamp)}>
+                      {event.timestamp ? new Date(event.timestamp).toLocaleString() : 'Not collected'}
                     </td>
                     <td className="p-4">
                       <span className={cn(severityClass(syslogSeverity(event.severity)), 'px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-widest border')}>
-                        {SEVERITY_LABELS[event.severity ?? 7] ?? event.severity ?? 'Info'}
+                        {syslogSeverityLabel(event.severity)}
                       </span>
                     </td>
-                    <td className="p-4 text-white font-medium">{event.hostname || '—'}</td>
+                    <td className="p-4 text-foreground font-medium">{event.hostname || '—'}</td>
                     <td className="p-4 text-[hsl(var(--muted-foreground))]">{event.app_name || '—'}</td>
                     <td className="p-4 text-[hsl(var(--muted-foreground))] text-xs font-mono max-w-xl truncate" title={event.message || ''}>
                       {event.message || '—'}
@@ -139,6 +166,11 @@ export default function SyslogViewer() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {!isLoading && !isError && events.length > 0 && (
+          <div className="border-t border-[hsl(var(--border))]">
+            <Pager page={page} pageSize={SYSLOG_PAGE_SIZE} itemCount={events.length} onPage={setPage} testId="syslog-pager" />
           </div>
         )}
       </div>

@@ -1,0 +1,39 @@
+{
+  "ts": "2026-12-25T12:52:48.442241+00:00",
+  "login_status": 200,
+  "requests": 305,
+  "statuses": {
+    "200": 300,
+    "429": 5
+  },
+  "first_200": {
+    "at_request": 1,
+    "retry_after": null,
+    "x_ratelimit_limit": "300",
+    "x_ratelimit_remaining": "299",
+    "x_ratelimit_reset": "1798203229"
+  },
+  "first_429": {
+    "at_request": 301,
+    "retry_after": "58",
+    "x_ratelimit_limit": "300",
+    "x_ratelimit_remaining": "0",
+    "x_ratelimit_reset": "1798203229",
+    "body": {
+      "error": "Rate limit exceeded: 300 per 1 minute",
+      "detail": "Rate limit exceeded: 300 per 1 minute"
+    }
+  },
+  "other_endpoint_after_429": {
+    "status": 200,
+    "body": {
+      "open_registration": false
+    }
+  },
+  "invalid_token_after_429": {
+    "status": 401,
+    "body": {
+      "detail": "Invalid token"
+    }
+  }
+}

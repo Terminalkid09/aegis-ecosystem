@@ -276,6 +276,16 @@ def test_enterprise_strict_guard(monkeypatch):
         assert "MTLS_MODE" in str(e)
 
 
+@pytest.mark.asyncio
+async def test_lifespan_enforces_enterprise_strict_before_startup(monkeypatch):
+    from app.main import app
+    monkeypatch.setattr(config.settings, "ENTERPRISE_STRICT", True)
+    monkeypatch.setattr(config.settings, "MTLS_MODE", "off")
+    with pytest.raises(RuntimeError, match="MTLS_MODE"):
+        async with app.router.lifespan_context(app):
+            pass
+
+
 def test_legacy_full_cert_header_is_recognised_and_can_be_rejected():
     assert mtls.legacy_header_present({"x-client-cert": "anything"}) is True
     assert mtls.legacy_header_present({"x-client-cert-hash": "0" * 64}) is False

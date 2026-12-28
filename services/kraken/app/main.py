@@ -14,7 +14,7 @@ from loguru import logger
 
 from app.core.config import settings
 from app.core.limiter import limiter
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, decode_refresh_payload
 from app.core.metrics import MetricsMiddleware, metrics_endpoint
 from app.api.v1.router import api_router, tags_metadata
 from app.db.session import init_db
@@ -31,12 +31,18 @@ async def verify_web_session(request: Request):
         auth = request.headers.get("Authorization", "")
         if auth.startswith("Bearer "):
             token = auth[7:]
-    if not token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
-    payload = decode_access_token(token)
-    if payload is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
-    request.state.user = payload
+    username = decode_access_token(token) if token else None
+    if username is None:
+        # The access token is short-lived (15 min). A valid refresh cookie may
+        # still open the HTML shell; the page then rotates the session through
+        # POST /api/v1/auth/refresh before loading data. API routes still
+        # require a valid access token.
+        refresh = request.cookies.get("kraken_refresh")
+        refresh_payload = decode_refresh_payload(refresh) if refresh else None
+        if refresh_payload is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
+        username = refresh_payload.get("sub")
+    request.state.user = username
 
 
 @asynccontextmanager
@@ -79,6 +85,8 @@ async def lifespan(app: FastAPI):
         except asyncio.CancelledError:
             pass
     await plugin_manager.shutdown()
+    from app.services.lab_runtime import lab_runtime
+    await lab_runtime.shutdown()
     await event_bus.emit_async("system.shutdown")
     await close_redis()
     logger.info("Kraken shut down cleanly.")
@@ -160,17 +168,39 @@ async def security_headers(request: Request, call_next):
     return response
 
 # ── Body size limit — reject payloads > MAX_BODY_SIZE ─────────────────────────
+def _body_limit(request: Request) -> int:
+    path = request.url.path.rstrip("/")
+    base = settings.base_path()
+    upload_paths = {"/api/v1/ops/analysis-jobs"}
+    if base:
+        upload_paths.add(f"{base}/api/v1/ops/analysis-jobs")
+    if (
+        request.method == "POST"
+        and settings.FILE_ANALYSIS_ENABLED
+        and path in upload_paths
+    ):
+        # The upload route streams the file and enforces FILE_ANALYSIS_MAX_BYTES.
+        # Allow the multipart envelope within the generic body allowance.
+        return settings.MAX_BODY_SIZE + settings.FILE_ANALYSIS_MAX_BYTES
+    return settings.MAX_BODY_SIZE
+
+
 @app.middleware("http")
 async def limit_body_size(request: Request, call_next):
-    max_body = settings.MAX_BODY_SIZE
+    max_body = _body_limit(request)
     content_length = request.headers.get("content-length")
     transfer_encoding = request.headers.get("transfer-encoding", "")
     if "chunked" in transfer_encoding.lower():
         from fastapi.responses import JSONResponse
         return JSONResponse({"detail": "Transfer-Encoding not supported."}, status_code=413)
-    if content_length and int(content_length) > max_body:
+    if content_length:
         from fastapi.responses import JSONResponse
-        return JSONResponse({"detail": "Request body too large."}, status_code=413)
+        try:
+            declared_length = int(content_length)
+        except ValueError:
+            return JSONResponse({"detail": "Invalid Content-Length."}, status_code=400)
+        if declared_length > max_body:
+            return JSONResponse({"detail": "Request body too large."}, status_code=413)
     return await call_next(request)
 
 # ── Static & templates ────────────────────────────────────────────────────────
@@ -207,7 +237,7 @@ def _load_design_tokens() -> dict:
     for candidate in candidates:
         if candidate.is_file():
             data = json.loads(candidate.read_text(encoding="utf-8"))
-            if data.get("version") != 1:
+            if data.get("version") not in (1, 2, 3):
                 raise RuntimeError(f"unsupported design tokens version in {candidate}")
             return data
     raise RuntimeError("design-tokens.json not found; set DESIGN_TOKENS_PATH")
@@ -254,6 +284,7 @@ def _page(name: str, request: Request):
     return templates.TemplateResponse(
         request, name, {
             "public_base_path": settings.base_path(),
+            "setup_container": settings.SETUP_CONTAINER_NAME,
             "design_tokens_css": DESIGN_TOKENS_CSS,
         })
 
@@ -283,6 +314,10 @@ async def sso_page(request: Request):
 async def events_page(request: Request, _=Depends(verify_web_session)):
     return _page("events.html", request)
 
+@app.get("/analysis", include_in_schema=False)
+async def analysis_page(request: Request, _=Depends(verify_web_session)):
+    return _page("analysis.html", request)
+
 @app.get("/plugins", include_in_schema=False)
 async def plugins_page(request: Request, _=Depends(verify_web_session)):
     return _page("plugins.html", request)
@@ -294,5 +329,9 @@ async def reports_page(request: Request, _=Depends(verify_web_session)):
 @app.get("/operations", include_in_schema=False)
 async def operations_page(request: Request, _=Depends(verify_web_session)):
     return _page("operations.html", request)
+
+@app.get("/account", include_in_schema=False)
+async def account_page(request: Request, _=Depends(verify_web_session)):
+    return _page("account.html", request)
 
 # Health endpoints are served via /api/v1/health (router)

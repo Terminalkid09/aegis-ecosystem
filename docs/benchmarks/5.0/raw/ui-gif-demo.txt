@@ -1,0 +1,24 @@
+UI demo GIF and Kraken lab capture — 2026-12-22, live w3 stack
+
+capture (credentials sourced from .tmp/w3_e2e.env, not printed):
+  cd frontend
+  E2E_BASE_URL=http://localhost:13000 node scripts/capture-demo-walkthrough.mjs
+  video=C:\Users\ilysm\desktop\github\aegis-ecosystem\docs\assets\demo\aegis-5.0-demo.webm
+  light_theme=ok
+  mobile={"scrollWidth":390,"innerWidth":390,"sidebarRight":0,"sentinelHeading":true}
+  page_errors=0
+  rc=0
+  screenshot 19-kraken-native-lab.png (97 KB): redteam-range active, 2 hosts,
+  4 loopback listeners
+
+video metadata (Playwright ffmpeg -i docs/assets/demo/aegis-5.0-demo.webm):
+  Duration: 00:00:19.32, 1440x900, 25 fps, 2,222,005 bytes (2.2 MB)
+
+gif:
+  built from the WebM with Playwright Chromium frame capture (10 fps) plus
+  Pillow; 720x450, 5 fps, 64 colours, 95 GIF frames, 6,573,375 bytes (6.3 MB)
+  embedded in README.md, docs/DEMO.md, docs/assets/demo/README.md
+
+note: Playwright's bundled ffmpeg has no VP8 decoder and no GIF muxer, so no
+single ffmpeg conversion was possible; Chromium and Pillow were already
+installed and no new dependency was added.

@@ -6,17 +6,20 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="${VERSION:-4.3.0}"
 OUT_DIR="${OUT_DIR:-$ROOT/dist}"
-# Target architecture (G7/B1 matrix): GOARCH=amd64 (x86_64) and
-# GOARCH=arm64 (aarch64) are the supported router builds; mipsle
-# builds only when GOARCH=mipsle is set explicitly for a device that
+# Target architecture (G7/B1 matrix): GOARCH=amd64 (x86_64), GOARCH=arm64
+# (aarch64) and GOARCH=arm GOARM=7 (armv7) are the supported router builds;
+# mipsle builds only when GOARCH=mipsle is set explicitly for a device that
 # exists to test on.
 GOARCH_TARGET="${GOARCH:-amd64}"
+GOARM_TARGET="${GOARM:-7}"
 case "$GOARCH_TARGET" in
     amd64) ARCH_NAME="${ARCH_NAME:-x86_64}" ;;
     arm64) ARCH_NAME="${ARCH_NAME:-aarch64}" ;;
+    arm) ARCH_NAME="${ARCH_NAME:-arm_cortex-a7_neon-vfpv4}" ;;
     mipsle) ARCH_NAME="${ARCH_NAME:-mipsel}" ;;
-    *) echo "unsupported GOARCH $GOARCH_TARGET (amd64|arm64|mipsle)" >&2; exit 2 ;;
+    *) echo "unsupported GOARCH $GOARCH_TARGET (amd64|arm64|arm|mipsle)" >&2; exit 2 ;;
 esac
+export GOARM="$GOARM_TARGET"
 AGENT_BIN="${AGENT_BIN:-$ROOT/.tmp/packaging/aegis-agent-linux-$GOARCH_TARGET}"
 
 if ! command -v ar >/dev/null 2>&1; then

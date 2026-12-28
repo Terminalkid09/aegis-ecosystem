@@ -1,6 +1,6 @@
 # Aegis — Kernel sensors and driver feasibility
 
-Version 1.2 — 2026-12-13.
+Version 1.4 — 2026-12-25.
 
 This document defines:
 
@@ -111,6 +111,73 @@ A failed eBPF start is never silent: the agent logs one warning, increments
 `sensor_start_failures`, records `last_error` in the sensor payload, and reports
 `sensor_mode=fallback`.
 
+On Windows the watchdog also separates "started and then died" from "never
+started". `etw_restarts` counts only recovery after a stream that had actually
+started ended, so a host where the helper can never start (filtered token,
+missing or untrusted binary) does not look like an ETW crash loop; an explicit
+stop is not a restart either. `etw_last_reason` keeps the concrete reason
+(`start-failed`, `binary-missing`, `untrusted-binary`, ...). `StartFailures()`
+is wired into the heartbeat sensor payload and endpoint capabilities as
+`etw_start_failures`. FIM watcher errors are wired the same way as
+`fim_watcher_errors` with live `fim` availability; raw `LastError()` text is not
+sent because it can contain local paths. `sensor_start_failures` keeps its
+eBPF-only meaning.
+
+A live gate on 2026-12-25 (`TestETWLiveHelperBurstAndSupervisor`, operator-approved
+UAC, isolated lab session) verified with the branch-built helper: 50/50
+`cmd.exe` created and 50/50 exited with distinct PIDs and `ts_wall_ns`, stale
+lab session replacement via `--replace`, one supervisor restart after the helper
+was killed with `start_failures=0`, and 3/3 recovery on the restarted stream.
+The active `AegisAgent` service and agents were not touched. Details and
+residuals are in `docs/benchmarks/5.0/sensor-inventory.md` §12.3. The later
+counter-wiring change was verified by
+`TestGuardHeartbeatCarriesETWAndFIMCounters` and did not repeat the live gate
+or touch the active service.
+
+### Fallback and event visibility (I1, 2026-12-25)
+
+- **auditd fallback.** The auditd tailer consumes only newline-terminated
+  records: a partial trailing line is left unread for the next poll instead of
+  advancing the offset past it. Rotation is detected by file identity
+  (`os.SameFile`) as well as size shrink, so a replacement log is read from the
+  start even when it is not smaller than the old offset. A successful exec
+  record without `exe` is emitted with `quality=degraded:missing-exe` and its
+  `comm` recovered from `EXECVE` when possible. A single record larger than the
+  1 MiB poll window is skipped so it cannot stall the tailer.
+- **Event wall time.** ETW and eBPF reports use `ts_wall_ns` as the event
+  `timestamp` when the producer supplies it; ingest time is only the fallback.
+  Nanosecond fields are carried as 64-bit values to avoid truncation on 32-bit
+  builds.
+- **Polling quality.** The process monitor no longer emits `quality=full` when
+  `fillDetails` could not read the path, user or command line; those cases carry
+  `degraded:path-unavailable`, `user-unavailable` and/or
+  `command-line-unavailable`. This covers short-lived processes that exit before
+  details are read and access-denied cases.
+- **FIM watcher errors.** The FIM monitor counts fsnotify watcher errors,
+  keeps the last error in memory (`Errors()`, `LastError()`), and becomes
+  unavailable (`Available()==false`, `Apply` refuses) if the watcher loop stops
+  because its channels close. The agent now exports live `fim` availability and
+  `fim_watcher_errors` in the sensor snapshot, heartbeat sensor object and
+  endpoint capabilities; raw `LastError()` text stays local because it can
+  contain paths.
+- **Parent-chain path.** The process monitor keeps the executable path in its
+  metadata cache, so a cached parent still contributes `process_path` to a
+  child's `parent_chain`.
+- **Canonical report names.** eBPF/auditd reports map raw collector keys
+  `session`, `integrity`, `namespace` to `session_id`, `integrity_level`,
+  `net_namespace`; canonical input is accepted too.
+- **S6 budget and delivery path.** Every sensor event source shares one budget
+  limiter and one spool-backed outbox: monitor/FIM/ETW, eBPF, auditd,
+  `KERNEL_MODULE_CHANGE` and `NETWORK_FLOW` (all profiles).
+  `bootstrapSensorStreams` creates the budget and outbox before any collector
+  goroutine starts; the eBPF stream no longer keeps a second local batcher or
+  direct POST. Under budget events go whole; over budget they are kept 1-in-4
+  with `sampling=sampled:1-in-4` or refused, and every decision logs a warning
+  with the real count. The heartbeat `sensor` object reports `budget_events`,
+  `budget_bytes`, `budget_dropped`, `budget_max_events`, `budget_max_bytes` and
+  `outbox_failed`; `docs/OPERATIONS.md` still needs the WS-D budget section
+  (C9).
+
 ### Kernel module list diff (S3)
 
 On Linux the agent reads `/proc/modules` every **30 seconds** and emits one
@@ -138,7 +205,9 @@ vanishes can be hiding.
 Limits, stated rather than hidden: polling sees the list, not the syscall, so a
 module loaded and unloaded inside one 30-second window is invisible; the load
 path and loader identity are unavailable on this source. Tracing module loads in
-eBPF is a separate, privileged change and is not part of WS-S.
+eBPF is a separate, privileged change and is not part of WS-S. Delivery goes
+through the shared S6 budget and outbox/spool path (`emitSensorEvent`), not a
+direct POST.
 
 ## 3. Why Windows ETW is not universal
 
@@ -192,8 +261,11 @@ be applied by the operator without writing a kernel driver:
   agent now supervises the ETW helper and restarts it with bounded exponential
   backoff when the stream ends. The capability/sensor payload exposes
   `etw_watchdog`, `etw_restarts` and `etw_last_reason`, so a session loss is
-  visible instead of silently falling back to polling. A local administrator
-  can still stop the watchdog or the agent.
+  visible instead of silently falling back to polling. `etw_restarts` counts
+  recovery cycles after a stream that had started ended; failed start attempts
+  are counted separately by the ETW package (`StartFailures()`) and reported as
+  `etw_start_failures` in the heartbeat/capabilities, not as restarts. A local
+  administrator can still stop the watchdog or the agent.
 - **Keep the helper signed and least-privileged.** ETW runs elevated; the binary
   is checked with Authenticode unless explicitly allowed otherwise. OTA is
   Ed25519-signed.

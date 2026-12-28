@@ -1,0 +1,27 @@
+=== Air-gapped Compose drill (2026-12-23) ===
+date_utc=2026-12-23T11:04:48Z
+--- archive verify ---
+[i] checksum ok: aegis-airgap-images.tar.gz
+archive_bytes=393230022
+archive_sha256=047576285e826b126638007ed2d94e15833ea0bab5d1d8a61122c6049c6ac03d
+archive_images=4
+--- tamper check (observed earlier in the same drill: one trailing byte added to a copy) ---
+tamper_rejected_ok (exit non-zero: SHA-256 mismatch)
+--- aliases removed then restored by load (observed earlier in the same drill) ---
+alias_removed_ok; load verified 4 declared image references
+--- stack state (started offline with --no-build --pull never) ---
+service=aegis-brain image=airgap-drill-aegis-brain:offline state=running health=healthy
+service=aegis-frontend image=airgap-drill-aegis-frontend:offline state=running health=
+service=aegis-postgres image=postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685 state=running health=healthy
+service=aegis-redis image=redis:7-alpine@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf state=running health=healthy
+network_internal=true
+--- no egress from Brain on internal network ---
+EGRESS_BLOCKED ('1.1.1.1', 443) OSError [Errno 101] Network is unreachable
+EGRESS_BLOCKED ('example.com', 80) gaierror [Errno -3] Temporary failure in name resolution
+HTTP_BLOCKED URLError <urlopen error [Errno -3] Temporary failure in name resolution>
+--- host UI checks through local-only gateway (app containers stay on internal network) ---
+frontend_http=200
+brain_ready_http=200
+--- Playwright login + Time Machine render, observed request hosts ---
+{"hosts":["127.0.0.1:28080"],"failed":[],"text":"Time Machine Replay a closed window ending at a chosen moment. Records after that moment are excluded. Ask AI about this window Refresh Point in time Window before point Previous 5 minutes Previous 15 minutes Previous 30 minutes Previous hour Previous 6 hours "}
+airgap_screenshot_sha256=283a84bc5ef0b67dd0091ac74e4cb802d9679f7156423e0fa2f30184d5275e0f

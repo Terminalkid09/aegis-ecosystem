@@ -66,10 +66,81 @@ func TestSupervisorRestartsAfterStreamEnds(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	s.Stop()
-	if s.Restarts() < 1 {
-		t.Fatalf("restarts = %d", s.Restarts())
+	if s.Restarts() != 1 {
+		t.Fatalf("restarts = %d, want 1 (the started stream ended once)", s.Restarts())
+	}
+	if s.StartFailures() < 1 {
+		t.Fatalf("start failures = %d, want >= 1 (second start returned false)", s.StartFailures())
 	}
 	if s.Running() {
 		t.Fatal("supervisor still reports running after Stop")
+	}
+}
+
+// A helper that never starts (filtered token, missing or untrusted binary) is
+// a start failure loop, not a crash-looping collector. Restarts must stay zero
+// and the failure counter must advance so the fleet can tell the two apart.
+func TestSupervisorStartFailuresAreNotRestarts(t *testing.T) {
+	s := &Supervisor{
+		log:        slog.Default(),
+		backoffMin: 2 * time.Millisecond,
+		backoffMax: 4 * time.Millisecond,
+		startFn: func(ctx context.Context, emit func(event.Event)) (*Stream, bool) {
+			return nil, false
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s.Start(ctx)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for s.StartFailures() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("supervisor did not record failed start attempts")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := s.Restarts(); got != 0 {
+		t.Fatalf("restarts = %d, want 0 when ETW never started", got)
+	}
+	if s.Running() {
+		t.Fatal("supervisor reports running without a stream")
+	}
+	if got := s.LastReason(); got != "start-failed" {
+		t.Fatalf("last reason = %q, want start-failed", got)
+	}
+	s.Stop()
+}
+
+// Stop is an explicit operator action, not a stream loss; it must not be
+// counted as a restart or overwrite the reason with stream-ended.
+func TestSupervisorStopDoesNotCountAsRestart(t *testing.T) {
+	started := make(chan struct{})
+	var once sync.Once
+	s := &Supervisor{
+		log:        slog.Default(),
+		backoffMin: 2 * time.Millisecond,
+		backoffMax: 4 * time.Millisecond,
+		startFn: func(ctx context.Context, emit func(event.Event)) (*Stream, bool) {
+			once.Do(func() { close(started) })
+			return &Stream{done: make(chan struct{})}, true
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s.Start(ctx)
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("supervisor stream did not start")
+	}
+	time.Sleep(20 * time.Millisecond)
+	s.Stop()
+	time.Sleep(30 * time.Millisecond)
+	if got := s.Restarts(); got != 0 {
+		t.Fatalf("restarts after explicit Stop = %d, want 0", got)
+	}
+	if got := s.LastReason(); got == "stream-ended" {
+		t.Fatalf("explicit Stop recorded as stream-ended: %q", got)
 	}
 }

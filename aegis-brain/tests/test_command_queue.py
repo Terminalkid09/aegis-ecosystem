@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import time
 
 import pytest
 import redis.asyncio as redis
@@ -13,8 +14,13 @@ from app.services import command_queue, telemetry_service
 from app.services.command_queue import (
     CommandQueueFull,
     ack_command,
+    command_queue_name,
+    dead_letter_queue_name,
     enqueue_command,
     pop_commands,
+    pop_commands_detail,
+    processing_queue_name,
+    reap_expired_commands_detail,
 )
 
 
@@ -247,6 +253,111 @@ async def test_poison_command_goes_to_dlq_instead_of_looping(real_redis):
     assert await pop_commands(real_redis, agent, 1, visibility=1, max_deliveries=1) == []
     assert await real_redis.llen(f"aegis:commands:{agent}:dlq") == 1
     assert await real_redis.llen(f"aegis:commands:{agent}") == 0
+
+
+@pytest.mark.asyncio
+async def test_corrupt_queue_payload_is_quarantined_without_blocking_valid_commands(real_redis):
+    agent = "agent-corrupt-pop"
+    await real_redis.rpush(command_queue_name(agent), "{not-json")
+    await real_redis.rpush(command_queue_name(agent), json.dumps(["not", "an", "envelope"]))
+    await real_redis.rpush(command_queue_name(agent), json.dumps({"command": {}}))
+    await enqueue_command(real_redis, agent, {"command": "VERIFY"}, max_length=10)
+
+    detail = await pop_commands_detail(real_redis, agent, 10, max_deliveries=3)
+
+    assert [c["command"] for c in detail["commands"]] == ["VERIFY"]
+    assert detail["corrupt"] == 3
+    assert detail["dead_lettered"] == 3
+    assert await real_redis.llen(command_queue_name(agent)) == 0
+    assert await real_redis.llen(processing_queue_name(agent)) == 1
+    dlq = await real_redis.lrange(dead_letter_queue_name(agent), 0, -1)
+    assert len(dlq) == 3 and "{not-json" in dlq
+
+
+@pytest.mark.asyncio
+async def test_legacy_payload_is_delivered_and_ackable_by_command_name(real_redis):
+    agent = "agent-legacy"
+    await real_redis.rpush(
+        command_queue_name(agent),
+        json.dumps({"command": "KILL_PROCESS", "pid": 4242}),
+    )
+
+    commands = await pop_commands(real_redis, agent, 10, max_deliveries=3)
+
+    assert len(commands) == 1
+    assert commands[0]["command"] == "KILL_PROCESS"
+    assert commands[0]["pid"] == 4242
+    assert "delivery_id" not in commands[0]
+    assert await ack_command(real_redis, agent, command_name="KILL_PROCESS") is True
+    assert await real_redis.llen(processing_queue_name(agent)) == 0
+
+
+@pytest.mark.asyncio
+async def test_corrupt_processing_entry_does_not_break_ack_or_reap(real_redis):
+    agent = "agent-corrupt-processing"
+    await real_redis.rpush(processing_queue_name(agent), "{broken")
+    await real_redis.rpush(processing_queue_name(agent), json.dumps(["array"]))
+
+    assert await ack_command(real_redis, agent, delivery_id="missing") is False
+    assert await real_redis.llen(dead_letter_queue_name(agent)) == 2
+    assert await real_redis.llen(processing_queue_name(agent)) == 0
+
+    await real_redis.rpush(processing_queue_name(agent), "{broken-again")
+    reaped = await reap_expired_commands_detail(real_redis, agent, visibility=1)
+    assert reaped["corrupt"] == 1
+    assert reaped["dead_lettered"] == 1
+    assert await real_redis.llen(dead_letter_queue_name(agent)) == 3
+
+
+@pytest.mark.asyncio
+async def test_max_delivery_dead_letter_reports_delivery_id_for_reconciliation(real_redis):
+    agent = "agent-dlq-id"
+    await enqueue_command(
+        real_redis, agent, {"command": "ISOLATE_HOST"},
+        max_length=10, delivery_id="delivery-dlq-1",
+    )
+    assert len(await pop_commands(real_redis, agent, 1, visibility=1, max_deliveries=1)) == 1
+
+    await asyncio.sleep(2.1)
+    detail = await pop_commands_detail(real_redis, agent, 1, visibility=1, max_deliveries=1)
+
+    assert detail["commands"] == []
+    assert detail["dead_max_deliveries"] == 1
+    assert detail["delivery_ids"] == ["delivery-dlq-1"]
+    assert await real_redis.llen(dead_letter_queue_name(agent)) == 1
+    assert await real_redis.llen(command_queue_name(agent)) == 0
+
+
+@pytest.mark.asyncio
+async def test_ack_preserves_valid_entry_when_processing_contains_corrupt_row(real_redis):
+    agent = "agent-ack-mixed"
+    await enqueue_command(
+        real_redis, agent, {"command": "VERIFY"},
+        max_length=10, delivery_id="delivery-valid",
+    )
+    await real_redis.rpush(processing_queue_name(agent), "{corrupt")
+    await real_redis.rpush(processing_queue_name(agent), json.dumps({
+        "id": "delivery-valid", "command": {"command": "VERIFY"},
+        "attempts": 1, "claimed_at": int(time.time()),
+    }))
+
+    assert await ack_command(real_redis, agent, delivery_id="delivery-valid") is True
+    assert await real_redis.llen(processing_queue_name(agent)) == 0
+    assert await real_redis.llen(dead_letter_queue_name(agent)) == 1
+
+
+@pytest.mark.asyncio
+async def test_redis_errors_are_explicit_and_do_not_claim_success():
+    class ErrorRedis:
+        async def eval(self, *args, **kwargs):
+            raise ConnectionError("redis unavailable")
+
+    client = ErrorRedis()
+    detail = await reap_expired_commands_detail(client, "agent-err")
+    assert detail["moved"] == 0 and detail["dead_lettered"] == 0
+    assert await ack_command(client, "agent-err", delivery_id="x") is False
+    with pytest.raises(ConnectionError):
+        await pop_commands_detail(client, "agent-err", 1)
 
 
 @pytest.mark.asyncio

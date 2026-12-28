@@ -1,0 +1,38 @@
+C:\Users\ilysm\desktop\github\aegis-ecosystem\.venv315\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts =============================
+platform win32 -- Python 3.15.2, pytest-9.2.0, pluggy-1.7.0
+rootdir: C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\.tmp\kraken-deception-wt\services\kraken
+configfile: pytest.ini
+plugins: anyio-4.16.0, locust-2.47.0, platformdirs-4.14.5, asyncio-1.5.0, cov-7.1.0, mock-3.17.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 55 items
+
+tests\integration\test_api.py ...........                                [ 20%]
+tests\integration\test_auth_flow.py ................                     [ 49%]
+tests\integration\test_containers.py ..                                  [ 52%]
+tests\integration\test_events.py .......                                 [ 65%]
+tests\integration\test_export.py ....                                    [ 72%]
+tests\integration\test_health.py ....                                    [ 80%]
+tests\integration\test_sso.py ......                                     [ 90%]
+tests\integration\test_ui_mount.py .....                                 [100%]
+
+============================== warnings summary ===============================
+app\core\config.py:10
+  C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\.tmp\kraken-deception-wt\services\kraken\app\core\config.py:10: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class Settings(BaseSettings):
+
+..\..\..\..\.venv315\Lib\site-packages\slowapi\extension.py:720: 12 warnings
+  C:\Users\ilysm\desktop\github\aegis-ecosystem\.venv315\Lib\site-packages\slowapi\extension.py:720: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead
+    if asyncio.iscoroutinefunction(func):
+
+tests/integration/test_auth_flow.py::TestAuthFlow::test_logout_revokes_refresh_cookie
+tests/integration/test_auth_flow.py::TestAuthFlow::test_refresh_accepts_http_only_cookie_without_body
+tests/integration/test_auth_flow.py::TestAuthFlow::test_refresh_accepts_http_only_cookie_without_body
+  C:\Users\ilysm\desktop\github\aegis-ecosystem\.venv315\Lib\site-packages\httpx\_client.py:1859: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return await self.request(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+====================== 55 passed, 16 warnings in 16.96s =======================

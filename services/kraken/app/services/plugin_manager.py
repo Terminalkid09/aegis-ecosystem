@@ -3,7 +3,7 @@ import importlib
 import importlib.util
 import inspect
 import json
-import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from loguru import logger
@@ -13,7 +13,15 @@ from app.core.event_bus import event_bus
 PLUGINS_DIR = Path(settings.DATA_DIR) / "plugins"
 PLUGIN_MANIFEST_FILE = PLUGINS_DIR / "manifest.json"
 
+# Plugin ids become directory names under PLUGINS_DIR; keep them to a closed
+# identifier alphabet so a manifest or API call can never traverse paths.
+PLUGIN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
 BUILTIN_PLUGINS_DIR = Path(__file__).resolve().parent.parent / "plugins"
+
+
+def valid_plugin_id(pid: Any) -> bool:
+    return isinstance(pid, str) and PLUGIN_ID_RE.fullmatch(pid) is not None
 
 HOOK_POINTS = [
     "attack.ingested",
@@ -105,8 +113,15 @@ class PluginManager:
     def _load_user_plugins(self) -> None:
         manifest_data = self._read_manifest()
         for pid, data in manifest_data.items():
+            if not valid_plugin_id(pid):
+                logger.warning("  Ignored user plugin with invalid id: {}", str(pid)[:64])
+                continue
+            if not isinstance(data, dict):
+                logger.warning("  Ignored user plugin with invalid manifest: {}", pid)
+                continue
             if pid not in self._plugins:
-                data["is_builtin"] = data.get("is_builtin", False)
+                data = dict(data)
+                data["is_builtin"] = False
                 self._plugins[pid] = PluginInfo(pid, data)
                 logger.info(f"  Loaded user plugin: {pid}")
 
@@ -117,14 +132,20 @@ class PluginManager:
 
     async def _activate_plugin(self, plugin: PluginInfo) -> None:
         try:
+            if not valid_plugin_id(plugin.id):
+                raise ValueError("invalid plugin id")
             module_path = f"app.plugins.{plugin.id}"
             if plugin.is_builtin:
                 mod = importlib.import_module(module_path)
             else:
                 if not plugin.module:
+                    root = PLUGINS_DIR.resolve()
+                    plugin_file = (PLUGINS_DIR / plugin.id / "__init__.py").resolve()
+                    if plugin_file.parent != root / plugin.id or not plugin_file.is_relative_to(root):
+                        raise ValueError("plugin path escapes the plugins directory")
                     spec = importlib.util.spec_from_file_location(
                         plugin.id,
-                        str(PLUGINS_DIR / plugin.id / "__init__.py"),
+                        str(plugin_file),
                     )
                     if spec and spec.loader:
                         mod = importlib.util.module_from_spec(spec)
@@ -182,8 +203,13 @@ class PluginManager:
         return plugin
 
     async def install_plugin(self, pid: str, manifest: dict) -> Optional[PluginInfo]:
+        if not valid_plugin_id(pid):
+            raise ValueError("invalid plugin id")
+        if not isinstance(manifest, dict):
+            raise ValueError("plugin manifest must be an object")
         if pid in self._plugins:
             return None
+        manifest = dict(manifest)
         manifest["is_builtin"] = False
         manifest["enabled"] = manifest.get("enabled", True)
         self._plugins[pid] = PluginInfo(pid, manifest)
@@ -210,9 +236,10 @@ class PluginManager:
 
     def _read_manifest(self) -> dict:
         try:
-            return json.loads(PLUGIN_MANIFEST_FILE.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, FileNotFoundError):
+            data = json.loads(PLUGIN_MANIFEST_FILE.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, FileNotFoundError, OSError):
             return {}
+        return data if isinstance(data, dict) else {}
 
     def _write_manifest(self, data: dict) -> None:
         PLUGIN_MANIFEST_FILE.write_text(

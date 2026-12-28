@@ -48,6 +48,8 @@ type Agent struct {
 	sensorMu      sync.RWMutex
 	sensorSummary map[string]any
 	streamsReady  bool
+	auditMu       sync.Mutex
+	auditStarted  bool
 
 	guardOutbox     *outbox.Outbox
 	guardActions    *actions.Executor
@@ -56,19 +58,28 @@ type Agent struct {
 	guardMonitor    *monitor.Monitor
 	guardETW        *etw.Supervisor
 	guardCaps       map[string]any
-	// guardBudget is the S6 per-host volume ceiling. It is created with the
-	// endpoint runtime and never nil-checked on the hot path, so a host that
-	// cannot build it fails loudly at startup instead of flooding silently.
+	// guardBudget is the S6 per-host volume ceiling. It is created in New before
+	// any collector starts and shared by every event source (guard, eBPF,
+	// auditd, module diff and NETWORK_FLOW).
 	guardBudget *budget.Limiter
 
 	// WS-R flow producer: one table fed by the platform source,
 	// emitting NETWORK_FLOW records through flowCh to a sender loop.
-	flowTable   *flow.Table
-	flowCh      chan flow.Record
-	flowDropped atomic.Int64
-	flowDNSOff  int64
-	captureMu   sync.Mutex
-	captureMgr  *capture.Manager
+	// flowMu protects the startup assignment of flowTable/flowCh against
+	// guard collector goroutines that already call emitGuardEvent.
+	flowMu          sync.RWMutex
+	flowTable       *flow.Table
+	flowCh          chan flow.Record
+	flowDropped     atomic.Int64
+	flowETWConsumer atomic.Pointer[flow.ETWLineConsumer]
+	flowDNSState    flow.ResolverLogState
+	captureMu       sync.Mutex
+	captureMgr      *capture.Manager
+
+	updateBoot    update.BootResult
+	updateHealthy bool
+	restartCh     chan struct{}
+	restartOnce   sync.Once
 }
 
 func New(cfg config.Config, store *identity.Store, client *transport.Client, collector telemetry.Collector, logger *slog.Logger) *Agent {
@@ -78,12 +89,49 @@ func New(cfg config.Config, store *identity.Store, client *transport.Client, col
 	return &Agent{
 		cfg: cfg, store: store, client: client, collector: collector, log: logger,
 		secretStore: identity.NewSecretStore(cfg.SecretFile),
+		guardBudget: budget.New(budget.DefaultEventsPerMinute, budget.DefaultBytesPerMinute),
+		restartCh:   make(chan struct{}),
 	}
 }
 
-// EnsureIdentity loads token.json or enrolls the host for the first time.
-// The record type is always the unified one: one binary, one identity.
+// EnsureIdentity applies a staged signed repoint (if any) and then loads
+// token.json or enrolls the host for the first time. The record type is
+// always the unified one: one binary, one identity.
 func (a *Agent) EnsureIdentity(ctx context.Context) error {
+	pending, err := a.preparePendingRepoint()
+	if err != nil {
+		return err
+	}
+	if pending == nil {
+		return a.ensureIdentity(ctx)
+	}
+	if err := a.ensureIdentity(ctx); err != nil {
+		if rbErr := pending.Rollback(a); rbErr != nil {
+			return fmt.Errorf("repoint failed (%v); restore failed: %w", err, rbErr)
+		}
+		return fmt.Errorf("repoint: enrollment on new Brain failed; old identity restored: %w", err)
+	}
+	if err := a.rotateSpoolKey(pending.oldSecret, a.client.Token); err != nil {
+		if rbErr := pending.Rollback(a); rbErr != nil {
+			return fmt.Errorf("repoint: spool key rotation failed (%v); restore failed: %w", err, rbErr)
+		}
+		return fmt.Errorf("repoint: spool key rotation failed; old identity restored: %w", err)
+	}
+	if err := pending.Commit(a); err != nil {
+		// The spool now uses the new key; restore the old key before rolling
+		// back the identity so the restored host can still decrypt its queue.
+		if keyErr := a.rotateSpoolKey(a.client.Token, pending.oldSecret); keyErr != nil {
+			return fmt.Errorf("repoint commit failed (%v); spool key rollback failed: %w", err, keyErr)
+		}
+		if rbErr := pending.Rollback(a); rbErr != nil {
+			return fmt.Errorf("repoint commit failed (%v); restore failed: %w", err, rbErr)
+		}
+		return fmt.Errorf("repoint commit failed; old identity restored: %w", err)
+	}
+	return nil
+}
+
+func (a *Agent) ensureIdentity(ctx context.Context) error {
 	// Il profilo sensor/router usava la vecchia /api/v1/register, rimossa
 	// nella 5.0 (Wave 1/L3): su un host nuovo l'enrollment rispondeva 404 e
 	// l'agente non partiva. Tutti i profili passano ora dalla stessa
@@ -318,6 +366,8 @@ func (a *Agent) Run(ctx context.Context) error {
 	a.bootstrapSensors(ctx)
 	if err := a.RunOnce(ctx); err != nil {
 		a.log.Warn("invio iniziale fallito", "error", err)
+	} else {
+		a.confirmUpdateHealth(ctx)
 	}
 
 	heartbeat := time.NewTicker(a.cfg.HeartbeatInterval)
@@ -334,6 +384,8 @@ func (a *Agent) Run(ctx context.Context) error {
 		case <-heartbeat.C:
 			if err := a.sendHeartbeat(ctx); err != nil {
 				a.log.Warn("heartbeat fallito", "error", err)
+			} else {
+				a.confirmUpdateHealth(ctx)
 			}
 		case <-telemetryTicker.C:
 			if err := a.sendTelemetry(ctx); err != nil {
@@ -341,8 +393,14 @@ func (a *Agent) Run(ctx context.Context) error {
 			}
 		case <-commands.C:
 			if err := a.PollCommands(ctx); err != nil {
+				if errors.Is(err, update.ErrRestartRequired) {
+					a.log.Info("restart required after update")
+					return nil
+				}
 				a.log.Warn("poll comandi fallito", "error", err)
 			}
+		case <-a.restartSignal():
+			return nil
 		}
 	}
 }
@@ -365,13 +423,24 @@ func (a *Agent) bootstrapSensors(ctx context.Context) {
 
 func (a *Agent) sensorSnapshot() map[string]any {
 	a.sensorMu.RLock()
-	defer a.sensorMu.RUnlock()
-	if a.sensorSummary == nil {
+	summary := a.sensorSummary
+	if summary == nil && a.guardETW == nil && a.guardFIM == nil {
+		a.sensorMu.RUnlock()
 		return nil
 	}
-	out := make(map[string]any, len(a.sensorSummary))
-	for key, value := range a.sensorSummary {
+	out := make(map[string]any, len(summary)+4)
+	for key, value := range summary {
 		out[key] = value
+	}
+	a.sensorMu.RUnlock()
+	if a.guardETW != nil {
+		out["etw_start_failures"] = a.guardETW.StartFailures()
+	}
+	if a.guardFIM != nil {
+		// Counts only: LastError can contain local paths and stays out of the
+		// heartbeat wire payload.
+		out["fim"] = a.guardFIM.Available()
+		out["fim_watcher_errors"] = a.guardFIM.Errors()
 	}
 	return out
 }
@@ -380,6 +449,23 @@ func (a *Agent) setSensorSummary(summary map[string]any) {
 	a.sensorMu.Lock()
 	a.sensorSummary = summary
 	a.sensorMu.Unlock()
+}
+
+// setSensorField updates one summary key without replacing fields written
+// concurrently by another sensor goroutine (for example a collector failure).
+func (a *Agent) setSensorField(key string, value any) {
+	a.sensorMu.Lock()
+	if a.sensorSummary == nil {
+		a.sensorSummary = map[string]any{}
+	}
+	a.sensorSummary[key] = value
+	a.sensorMu.Unlock()
+}
+
+func (a *Agent) flowTableRef() *flow.Table {
+	a.flowMu.RLock()
+	defer a.flowMu.RUnlock()
+	return a.flowTable
 }
 
 // declareSensorFailure is the S3 failure path: one warning, one counter
@@ -407,6 +493,13 @@ func (a *Agent) declareSensorFailure(sensor string, err error) {
 }
 
 func (a *Agent) bootstrapSensorStreams(ctx context.Context) {
+	// S6 + G6: the budget and the spool-backed outbox exist before any sensor
+	// goroutine starts, including the sensor-only profile. A collector cannot
+	// emit a single event outside the limiter or the shared delivery path.
+	a.ensureGuardBudget()
+	if a.guardOutbox == nil {
+		a.initGuardOutbox(ctx)
+	}
 	probe := kernel.Probe()
 	auditPath := strings.TrimSpace(a.cfg.AuditLog)
 	if auditPath == "" {
@@ -437,7 +530,7 @@ func (a *Agent) bootstrapSensorStreams(ctx context.Context) {
 		go a.streamEBPF(ctx)
 	}
 	if auditActive {
-		go a.tailAuditd(ctx, auditPath)
+		a.startAuditd(ctx, auditPath, false)
 	}
 	// S3: /proc/modules is cheap, and a module load is a kernel trust-boundary
 	// change. Polling it is the honest way to see a change on a host where the
@@ -448,12 +541,6 @@ func (a *Agent) bootstrapSensorStreams(ctx context.Context) {
 	// WS-R: the single NETWORK_FLOW producer. Started last so the
 	// sensor summary it annotates (flow_sensor) already exists.
 	a.startFlowProducer(ctx)
-	// G6: a sensor-only host has no endpoint runtime, but its
-	// telemetry still needs the spool-backed path so a Brain outage
-	// spools instead of losing snapshots.
-	if a.guardOutbox == nil {
-		a.initGuardOutbox(ctx)
-	}
 }
 
 const kernelModulePollInterval = 30 * time.Second
@@ -490,11 +577,11 @@ func (a *Agent) pollKernelModules(ctx context.Context) {
 		if len(changes) == 0 {
 			continue
 		}
-		a.emitKernelModuleChanges(ctx, changes, len(current))
+		a.emitKernelModuleChanges(changes, len(current))
 	}
 }
 
-func (a *Agent) emitKernelModuleChanges(ctx context.Context, changes []kernel.ModuleChange, count int) {
+func (a *Agent) emitKernelModuleChanges(changes []kernel.ModuleChange, count int) {
 	now := time.Now().UTC()
 	for _, change := range changes {
 		ev := event.Event{
@@ -514,10 +601,7 @@ func (a *Agent) emitKernelModuleChanges(ctx context.Context, changes []kernel.Mo
 		if id, err := event.NewID(); err == nil {
 			ev.EventID = id
 		}
-		if err := a.client.PostJSON(ctx, a.cfg.ReportURL, ev, nil); err != nil {
-			a.log.Warn("invio KERNEL_MODULE_CHANGE fallito",
-				"module", change.Name, "action", change.Action, "error", err)
-		}
+		a.emitSensorEvent(ev)
 	}
 }
 
@@ -536,6 +620,9 @@ func (a *Agent) PollCommands(ctx context.Context) error {
 	for _, command := range commands {
 		if err := a.execute(ctx, command); err != nil {
 			a.log.Warn("comando fallito", "command", command.Command, "error", err)
+			if errors.Is(err, update.ErrRestartRequired) {
+				return err
+			}
 		}
 	}
 	return nil
@@ -571,10 +658,21 @@ func (a *Agent) execute(ctx context.Context, command transport.Command) error {
 		return a.ack(ctx, command.Command, "ok", "scan started", command.DeliveryID)
 	case "UPDATE_AGENT":
 		if err := a.handleUpdate(ctx, command); err != nil {
+			if errors.Is(err, update.ErrRestartRequired) {
+				_ = a.ack(ctx, command.Command, "restarting", "update applied; restarting into new version", command.DeliveryID)
+				a.requestRestart()
+				return err
+			}
 			_ = a.ack(ctx, command.Command, "failed", err.Error(), command.DeliveryID)
 			return err
 		}
-		return a.ack(ctx, command.Command, "ok", "update staged; restart required", command.DeliveryID)
+		return a.ack(ctx, command.Command, "ok", "update applied", command.DeliveryID)
+	case "REPOINT_BRAIN":
+		if err := a.handleRepoint(command); err != nil {
+			_ = a.ack(ctx, command.Command, "failed", err.Error(), command.DeliveryID)
+			return err
+		}
+		return a.ack(ctx, command.Command, "ok", "repoint staged; restart required", command.DeliveryID)
 	case "DECOY_INSTALL", "DECOY_REMOVE", "DECOY_INVENTORY":
 		detail, err := a.handleDecoyCommand(command)
 		if err != nil {
@@ -625,43 +723,6 @@ func (a *Agent) runNetworkScan(ctx context.Context, command transport.Command) {
 		"hosts_total", hosts.HostsTotal, "truncated", payload["truncated"])
 }
 
-func (a *Agent) handleUpdate(ctx context.Context, command transport.Command) error {
-	if strings.TrimSpace(a.cfg.ManifestPubKey) == "" {
-		return fmt.Errorf("manifest public key is not configured")
-	}
-	if command.URL == "" || command.Manifest == "" || command.ManifestSig == "" || command.SHA256 == "" {
-		return fmt.Errorf("comando update incompleto")
-	}
-	if !update.AllowURL(a.cfg.ServerURL, command.URL) {
-		return fmt.Errorf("URL artefatto fuori allowlist")
-	}
-	manifest := []byte(command.Manifest)
-	if err := update.VerifyManifest(manifest, command.ManifestSig, a.cfg.ManifestPubKey); err != nil {
-		return err
-	}
-	name := update.ArtifactName(command.URL)
-	if !update.ManifestCovers(manifest, name, command.SHA256) {
-		return fmt.Errorf("manifest does not cover %s", name)
-	}
-	path, err := update.TempDownloadPath(a.cfg.AgentHome)
-	if err != nil {
-		return err
-	}
-	if err := update.Download(ctx, a.client.HTTP, command.URL, path, a.client.Token, a.client.AgentID, a.client.ClientCert); err != nil {
-		_ = os.Remove(path)
-		return err
-	}
-	staged, err := update.Stage(path, command.SHA256, a.cfg.AgentHome, a.cfg.Version, command.Version)
-	if err != nil {
-		return err
-	}
-	if err := update.SealState(a.cfg.AgentHome, a.client.Token); err != nil {
-		return err
-	}
-	a.log.Info("update staged", "path", staged, "version", command.Version)
-	return nil
-}
-
 func (a *Agent) ack(ctx context.Context, command, status, details string, deliveryID ...string) error {
 	return a.ackWithAlert(ctx, command, status, details, nil, deliveryID...)
 }
@@ -689,11 +750,9 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 		"agent_version": a.cfg.Version,
 		"capabilities":  a.capabilities(),
 	}
-	sensor := map[string]any{
-		"mode": kernel.SensorFallback,
-	}
-	for key, value := range a.sensorSnapshot() {
-		sensor[key] = value
+	sensor := a.sensorState()
+	if _, ok := sensor["mode"]; !ok {
+		sensor["mode"] = kernel.SensorFallback
 	}
 	// L'heartbeat NON raccoglie un secondo campione host: il tick di
 	// telemetria ne fa gia' uno completo, e la doppia raccolta (heartbeat +
@@ -778,7 +837,7 @@ func mapInt64(value any) int64 {
 
 func (a *Agent) sensorState() map[string]any {
 	snapshot := a.sensorSnapshot()
-	out := make(map[string]any, len(snapshot)+4)
+	out := make(map[string]any, len(snapshot)+20)
 	for key, value := range snapshot {
 		out[key] = value
 	}
@@ -786,6 +845,7 @@ func (a *Agent) sensorState() map[string]any {
 		out["etw"] = a.guardETW.Running()
 		out["etw_watchdog"] = true
 		out["etw_restarts"] = a.guardETW.Restarts()
+		out["etw_start_failures"] = a.guardETW.StartFailures()
 		if reason := a.guardETW.LastReason(); reason != "" {
 			out["etw_last_reason"] = reason
 		}
@@ -796,14 +856,41 @@ func (a *Agent) sensorState() map[string]any {
 				mapString(out["mode"]), a.guardETW.Running())
 		}
 	}
-	if a.flowTable != nil {
-		stats := a.flowTable.Stats()
+	if a.guardFIM != nil {
+		out["fim"] = a.guardFIM.Available()
+		out["fim_watcher_errors"] = a.guardFIM.Errors()
+	}
+	budgetStats := a.ensureGuardBudget().Snapshot()
+	out["budget_events"] = budgetStats.Events
+	out["budget_bytes"] = budgetStats.Bytes
+	out["budget_dropped"] = budgetStats.Dropped
+	out["budget_max_events"] = budgetStats.Max
+	out["budget_max_bytes"] = budgetStats.MaxBytes
+	if table := a.flowTableRef(); table != nil {
+		stats := table.Stats()
 		out["flow_sensor"] = stats.Sensor
 		out["flow_active"] = stats.Active
 		out["flow_emitted"] = stats.Emitted
 		out["flow_evicted"] = stats.Evicted
 		out["flow_sampled"] = stats.Sampled
+		out["flow_sample_factor"] = stats.SampleFactor
+		out["flow_bad_record"] = stats.BadRecord
+		out["flow_dns_orphan"] = stats.DNSOrphan
+		out["flow_dns_sampled"] = stats.DNSSampled
+		out["flow_dns_correlated"] = stats.DNSCorrelated
+		out["flow_dns_ambiguous"] = stats.DNSAmbiguous
+		out["flow_source_health"] = stats.SourceHealth
+		out["flow_source_reason"] = stats.SourceReason
+		out["flow_source_fallback"] = stats.SourceFallback
+		out["flow_counters"] = stats.Counters
+		out["flow_source_dropped"] = stats.SourceDropped
 		out["flow_dropped"] = a.flowDropped.Load()
+	}
+	if consumer := a.flowETWConsumer.Load(); consumer != nil {
+		stats := consumer.Stats()
+		out["flow_etw_lines"] = stats.Lines
+		out["flow_etw_mapped"] = stats.Mapped
+		out["flow_etw_rejected"] = stats.Rejected
 	}
 	if a.guardOutbox != nil {
 		stats := a.guardOutbox.Stats()
@@ -813,6 +900,7 @@ func (a *Agent) sensorState() map[string]any {
 		out["outbox_replayed"] = stats.Replayed
 		out["outbox_dropped"] = stats.Dropped
 		out["outbox_corrupted"] = stats.Corrupted
+		out["outbox_failed"] = stats.Failed
 	}
 	return out
 }
@@ -888,10 +976,15 @@ func (a *Agent) capabilities() map[string]any {
 			caps["etw_kernel_telemetry"] = false
 		}
 		caps["device_identity_mtls"] = true
+		if a.guardFIM != nil {
+			caps["fim"] = a.guardFIM.Available()
+			caps["fim_watcher_errors"] = a.guardFIM.Errors()
+		}
 		if a.guardETW != nil {
 			caps["etw_kernel_telemetry"] = a.guardETW.Running()
 			caps["etw_watchdog"] = true
 			caps["etw_restarts"] = a.guardETW.Restarts()
+			caps["etw_start_failures"] = a.guardETW.StartFailures()
 			if reason := a.guardETW.LastReason(); reason != "" {
 				caps["etw_last_reason"] = reason
 			}
@@ -925,11 +1018,11 @@ func (a *Agent) capabilities() map[string]any {
 		caps["honeytoken"] = "none"
 	}
 	caps["update"] = a.cfg.ManifestPubKey != ""
+	a.updateCapabilities(caps)
 	return caps
 }
 
-func (a *Agent) tailAuditd(ctx context.Context, path string) {
-	tailer := kernel.NewAuditdTailer(path)
+func (a *Agent) runAuditd(ctx context.Context, tailer *kernel.AuditdTailer) {
 	cache := kernel.NewSeenCache(5*time.Second, 10000)
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -938,16 +1031,76 @@ func (a *Agent) tailAuditd(ctx context.Context, path string) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			for _, event := range tailer.Poll() {
-				if cache.Check(event, time.Now()) {
-					continue
-				}
-				report := kernel.EventToReport(event, a.client.AgentID, a.cfg.DeviceName, "", a.cfg.Version, "auditd")
-				if err := a.client.PostJSON(ctx, a.cfg.ReportURL, report, nil); err != nil {
-					a.log.Warn("report auditd fallito", "error", err)
-				}
-			}
+			a.handleAuditdEvents(tailer.Poll(), cache, time.Now())
 		}
+	}
+}
+
+// auditFallbackPath returns the configured audit log only when auditd is
+// enabled. The fallback must not activate auditd behind the operator's back.
+func (a *Agent) auditFallbackPath() string {
+	if !a.cfg.AuditdEnabled {
+		return ""
+	}
+	path := strings.TrimSpace(a.cfg.AuditLog)
+	if path == "" {
+		path = kernel.AuditdAvailable()
+	}
+	return path
+}
+
+// startAuditd starts the auditd tailer at most once per run and marks the
+// summary accordingly. fromEnd is true for a runtime fallback so the existing
+// audit log is not replayed as new events.
+func (a *Agent) startAuditd(ctx context.Context, path string, fromEnd bool) bool {
+	path = strings.TrimSpace(path)
+	if path == "" || ctx.Err() != nil {
+		return false
+	}
+	a.auditMu.Lock()
+	if a.auditStarted {
+		a.auditMu.Unlock()
+		return false
+	}
+	a.auditStarted = true
+	a.auditMu.Unlock()
+	tailer := kernel.NewAuditdTailer(path)
+	if fromEnd {
+		// Resolve the offset before returning so events written right after the
+		// fallback decision are not skipped by a delayed goroutine start.
+		if err := tailer.SeekEnd(); err != nil {
+			a.log.Warn("auditd fallback senza offset iniziale", "error", err)
+		}
+	}
+	a.setSensorField("auditd", true)
+	go a.runAuditd(ctx, tailer)
+	return true
+}
+
+// handleEBPFFailure declares the honest fallback and, when auditd is enabled
+// and available, starts the auditd tailer in the same run instead of leaving
+// the host without a kernel source until restart.
+func (a *Agent) handleEBPFFailure(ctx context.Context, err error) {
+	a.declareSensorFailure("ebpf", err)
+	if ctx.Err() != nil {
+		return
+	}
+	path := a.auditFallbackPath()
+	if path == "" {
+		return
+	}
+	if a.startAuditd(ctx, path, true) {
+		a.log.Warn("eBPF collector unavailable; auditd fallback started", "path", path)
+	}
+}
+
+func (a *Agent) handleAuditdEvents(events []map[string]any, cache *kernel.SeenCache, now time.Time) {
+	for _, event := range events {
+		if cache.Check(event, now) {
+			continue
+		}
+		report := kernel.EventToReport(event, a.client.AgentID, a.cfg.DeviceName, "", a.cfg.Version, "auditd")
+		a.emitSensorReport(report)
 	}
 }
 
@@ -982,7 +1135,7 @@ func (a *Agent) initGuardOutbox(ctx context.Context) {
 func (a *Agent) bootstrapGuard(ctx context.Context) {
 	// S6: the volume ceiling exists before any sensor starts, so no collector
 	// can emit a single event outside it.
-	a.guardBudget = budget.New(budget.DefaultEventsPerMinute, budget.DefaultBytesPerMinute)
+	a.ensureGuardBudget()
 
 	a.initGuardOutbox(ctx)
 
@@ -1011,6 +1164,10 @@ func (a *Agent) bootstrapGuard(ctx context.Context) {
 	etwSource := etw.New(a.client.AgentID, config.OSName(), a.cfg.Version,
 		a.cfg.ETWEnabled, a.cfg.ETWPath, a.cfg.ETWAllowUnsigned, a.cfg.ETWSHA256)
 	if a.cfg.ETWEnabled {
+		// NETWORK_DATA lines feed the flow table only after the flow producer
+		// has created its table; the callback resolves the consumer lazily so
+		// the ETW stream does not have to start after the producer.
+		etwSource.NetworkData = a.handleETWNetworkData
 		// The supervisor restarts the helper if its ETW session or process
 		// disappears. It does not make the user-mode agent unkillable; it
 		// closes the silent "ETW died once, polling forever" gap.
@@ -1051,7 +1208,7 @@ func (a *Agent) emitGuardEvent(ev event.Event) {
 	// WS-R R3: an ETW connection event names the owner of a remote
 	// endpoint but no local tuple. Enrich the matching live flow
 	// entry instead of inventing a tuple the helper never sent.
-	if a.flowTable != nil && ev.EventType == "CONNECTION_ESTABLISHED" && len(ev.NetworkFlows) > 0 {
+	if table := a.flowTableRef(); table != nil && ev.EventType == "CONNECTION_ESTABLISHED" && len(ev.NetworkFlows) > 0 {
 		if remote, ok := ev.NetworkFlows[0]["remote"].(string); ok && remote != "" {
 			if host, portStr, splitOK := strings.Cut(remote, ":"); splitOK {
 				var port int
@@ -1062,36 +1219,85 @@ func (a *Agent) emitGuardEvent(ev event.Event) {
 					port = port*10 + int(ch-'0')
 				}
 				if port > 0 {
-					a.flowTable.EnrichByDst(host, port, ev.PID, ev.ProcessName)
+					table.EnrichByDst(host, port, ev.PID, ev.ProcessName)
 				}
 			}
 		}
 	}
-	// S6: a per-host volume ceiling. Under budget the event goes out whole;
-	// over budget it is either kept as a declared sample or refused with a
-	// reason that reaches the log. Nothing is ever dropped silently, and the
-	// `sampling` field is the only place a consumer learns an event was
-	// reduced.
-	if a.guardBudget != nil {
-		size := len(ev.CommandLine) + len(ev.ProcessPath) + len(ev.ProcessName) + 128
-		decision := a.guardBudget.Admit(size)
-		if !decision.Allow {
-			a.log.Warn("event over the volume budget, dropped",
-				"event", ev.EventType,
-				"reason", decision.Reason,
-				"dropped_this_window", a.guardBudget.Dropped())
-			return
-		}
-		if decision.Sampled != "" {
-			ev.Sampling = decision.Sampled
-			a.log.Warn("event over the volume budget, sampling",
-				"event", ev.EventType,
-				"sampling", decision.Sampled,
-				"dropped_this_window", a.guardBudget.Dropped())
-		}
+	a.emitSensorEvent(ev)
+}
+
+func (a *Agent) ensureGuardBudget() *budget.Limiter {
+	if a.guardBudget == nil {
+		a.guardBudget = budget.New(budget.DefaultEventsPerMinute, budget.DefaultBytesPerMinute)
+	}
+	return a.guardBudget
+}
+
+// admitSensorEvent is the single S6 decision point for every event source.
+// Under budget the event goes out whole; over budget it is either kept as a
+// declared sample or refused with a reason that reaches the log. Nothing is
+// ever dropped silently, and the `sampling` field is the only place a consumer
+// learns an event was reduced.
+func (a *Agent) admitSensorEvent(eventType string, size int) (bool, string) {
+	limiter := a.ensureGuardBudget()
+	decision := limiter.Admit(size)
+	if !decision.Allow {
+		a.log.Warn("event over the volume budget, dropped",
+			"event", eventType,
+			"reason", decision.Reason,
+			"dropped_this_window", limiter.Dropped())
+		return false, ""
+	}
+	if decision.Sampled != "" {
+		a.log.Warn("event over the volume budget, sampling",
+			"event", eventType,
+			"sampling", decision.Sampled,
+			"dropped_this_window", limiter.Dropped())
+		return true, decision.Sampled
+	}
+	return true, ""
+}
+
+func sensorEventSize(ev event.Event) int {
+	return len(ev.CommandLine) + len(ev.ProcessPath) + len(ev.ProcessName) + 128
+}
+
+func (a *Agent) emitSensorEvent(ev event.Event) {
+	allowed, sampling := a.admitSensorEvent(ev.EventType, sensorEventSize(ev))
+	if !allowed {
+		return
+	}
+	if sampling != "" {
+		ev.Sampling = sampling
 	}
 	if err := a.enqueueGuard(ev); err != nil {
-		a.log.Warn("Guard event not queued", "event", ev.EventType, "error", err)
+		a.log.Warn("sensor event not queued", "event", ev.EventType, "error", err)
+	}
+}
+
+func (a *Agent) emitSensorReport(report map[string]any) {
+	if report == nil {
+		return
+	}
+	eventType := mapString(report["event_type"])
+	if eventType == "" {
+		eventType = "sensor"
+	}
+	raw, err := json.Marshal(report)
+	if err != nil {
+		a.log.Warn("sensor report not queued", "event", eventType, "error", err)
+		return
+	}
+	allowed, sampling := a.admitSensorEvent(eventType, len(raw))
+	if !allowed {
+		return
+	}
+	if sampling != "" {
+		report["sampling"] = sampling
+	}
+	if err := a.enqueueGuard(report); err != nil {
+		a.log.Warn("sensor report not queued", "event", eventType, "error", err)
 	}
 }
 
@@ -1151,10 +1357,21 @@ func (a *Agent) executeGuard(ctx context.Context, command transport.Command) err
 		return a.ackWithAlert(ctx, command.Command, "ok", "scan started", command.AlertID, command.DeliveryID)
 	case "UPDATE_AGENT":
 		if err := a.handleUpdate(ctx, command); err != nil {
+			if errors.Is(err, update.ErrRestartRequired) {
+				_ = a.ackWithAlert(ctx, command.Command, "restarting", "update applied; restarting into new version", command.AlertID, command.DeliveryID)
+				a.requestRestart()
+				return err
+			}
 			_ = a.ackWithAlert(ctx, command.Command, "failed", err.Error(), command.AlertID, command.DeliveryID)
 			return err
 		}
-		return a.ackWithAlert(ctx, command.Command, "ok", "update staged; restart required", command.AlertID, command.DeliveryID)
+		return a.ackWithAlert(ctx, command.Command, "ok", "update applied", command.AlertID, command.DeliveryID)
+	case "REPOINT_BRAIN":
+		if err := a.handleRepoint(command); err != nil {
+			_ = a.ackWithAlert(ctx, command.Command, "failed", err.Error(), command.AlertID, command.DeliveryID)
+			return err
+		}
+		return a.ackWithAlert(ctx, command.Command, "ok", "repoint staged; restart required", command.AlertID, command.DeliveryID)
 	}
 	if a.guardActions == nil {
 		err := fmt.Errorf("Guard runtime not initialized")
@@ -1164,9 +1381,9 @@ func (a *Agent) executeGuard(ctx context.Context, command transport.Command) err
 	result, err := a.guardActions.Execute(ctx, command)
 	if errors.Is(err, actions.ErrAgentHandled) {
 		return a.executeGuard(ctx, transport.Command{
-			Command: "UPDATE_AGENT", AlertID: command.AlertID, URL: command.URL,
-			SHA256: command.SHA256, Manifest: command.Manifest, ManifestSig: command.ManifestSig,
-			Version: command.Version,
+			Command: "UPDATE_AGENT", AlertID: command.AlertID, DeliveryID: command.DeliveryID,
+			URL: command.URL, SHA256: command.SHA256, Manifest: command.Manifest,
+			ManifestSig: command.ManifestSig, Version: command.Version,
 		})
 	}
 	if err != nil {
@@ -1197,17 +1414,26 @@ func (s *guardSender) SendOne(ctx context.Context, payload []byte) error {
 	return s.client.PostJSON(ctx, s.reportURL, json.RawMessage(payload), nil)
 }
 
+func (a *Agent) handleEBPFLine(line string, cache *kernel.SeenCache, now time.Time) {
+	event, err := kernel.ParseLine(line)
+	if err != nil || cache.Check(event, now) {
+		return
+	}
+	report := kernel.EventToReport(event, a.client.AgentID, a.cfg.DeviceName, "", a.cfg.Version, "ebpf")
+	a.emitSensorReport(report)
+}
+
 func (a *Agent) streamEBPF(ctx context.Context) {
 	args := kernel.ExcludeSelfCommand(a.cfg.EBPFCollector, a.cfg.EBPFObj)
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Stderr = os.Stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		a.declareSensorFailure("ebpf", err)
+		a.handleEBPFFailure(ctx, err)
 		return
 	}
 	if err := cmd.Start(); err != nil {
-		a.declareSensorFailure("ebpf", err)
+		a.handleEBPFFailure(ctx, err)
 		return
 	}
 	lines := make(chan string, 256)
@@ -1216,68 +1442,43 @@ func (a *Agent) streamEBPF(ctx context.Context) {
 		scanner := bufio.NewScanner(stdout)
 		scanner.Buffer(make([]byte, 64*1024), 1<<20)
 		for scanner.Scan() {
-			lines <- scanner.Text()
+			select {
+			case lines <- scanner.Text():
+			case <-ctx.Done():
+				return
+			}
 		}
 		if err := scanner.Err(); err != nil {
 			a.log.Warn("lettura collector eBPF", "error", err)
 		}
 	}()
 
-	batcher := kernel.NewBatcher(25, 2*time.Second, 2000)
 	cache := kernel.NewSeenCache(5*time.Second, 10000)
-	flushTicker := time.NewTicker(time.Second)
-	defer flushTicker.Stop()
-	flush := func() {
-		batch := batcher.Drain()
-		if len(batch) == 0 {
-			return
-		}
-		if len(batch) == 1 {
-			if err := a.client.PostJSON(ctx, a.cfg.ReportURL, batch[0], nil); err != nil {
-				a.log.Warn("report eBPF fallito", "error", err)
-			}
-			return
-		}
-		if err := a.client.PostJSON(ctx, a.cfg.ReportBatchURL, batch, nil); err != nil {
-			a.log.Warn("report batch eBPF fallito, fallback singoli", "error", err)
-			for _, item := range batch {
-				if singleErr := a.client.PostJSON(ctx, a.cfg.ReportURL, item, nil); singleErr != nil {
-					a.log.Warn("report singolo eBPF fallito", "error", singleErr)
-				}
-			}
-		}
-	}
 	for {
 		select {
 		case <-ctx.Done():
-			flush()
 			_ = cmd.Process.Kill()
 			_ = cmd.Wait()
 			return
-		case <-flushTicker.C:
-			if batcher.Due(time.Now()) {
-				flush()
-			}
 		case line, ok := <-lines:
 			if !ok {
-				flush()
+				// If the scanner stopped on an error while the collector is still
+				// alive (for example an oversized line), its stdout pipe is no
+				// longer drained: kill it before Wait or the sensor goroutine blocks
+				// forever and never declares the failure.
+				if ctx.Err() == nil {
+					_ = cmd.Process.Kill()
+				}
 				waitErr := cmd.Wait()
 				if ctx.Err() == nil {
 					if waitErr == nil {
 						waitErr = fmt.Errorf("collector terminato senza errore")
 					}
-					a.declareSensorFailure("ebpf", waitErr)
+					a.handleEBPFFailure(ctx, waitErr)
 				}
 				return
 			}
-			event, err := kernel.ParseLine(line)
-			if err != nil || cache.Check(event, time.Now()) {
-				continue
-			}
-			report := kernel.EventToReport(event, a.client.AgentID, a.cfg.DeviceName, "", a.cfg.Version, "ebpf")
-			if batcher.Add(report, time.Now()) {
-				flush()
-			}
+			a.handleEBPFLine(line, cache, time.Now())
 		}
 	}
 }

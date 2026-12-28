@@ -1,0 +1,129 @@
+{"timestamp": "2026-12-25T12:45:18.989+00:00", "level": "INFO", "logger": "app.services.retention", "correlation_id": "", "request_id": "", "message": "Retention purge skipped: another worker holds the lease", "service": "aegis-brain"}
+{
+  "ts": "2026-12-25T12:45:18.723638+00:00",
+  "retention": {
+    "siem_retention_days": 30,
+    "syslog_retention_days": 30
+  },
+  "before": {
+    "siem_old_part": 1,
+    "siem_old_flat": 1,
+    "siem_recent": 1,
+    "syslog_old": 1,
+    "syslog_recent": 1
+  },
+  "preview_counts": {
+    "siem_events": 2,
+    "syslog": 1
+  },
+  "dry_run": {
+    "dry_run": true,
+    "preview": {
+      "cutoffs": {
+        "telemetry": "2026-12-11T12:45:18.900588+00:00",
+        "alerts": "2026-09-26T12:45:18.900588+00:00",
+        "audit": "2025-12-25T12:45:18.900588+00:00",
+        "syslog": "2026-11-25T12:45:18.900588+00:00",
+        "flows": "2026-11-25T12:45:18.900588+00:00",
+        "siem_events": "2026-11-25T12:45:18.909452+00:00"
+      },
+      "counts": {
+        "telemetry": 0,
+        "alerts": 0,
+        "audit": 0,
+        "syslog": 1,
+        "flows": 0,
+        "siem_events": 2
+      }
+    },
+    "purged": 0
+  },
+  "lease_skip_outcome": "skipped",
+  "purge": {
+    "dry_run": false,
+    "purged": {
+      "telemetry": 0,
+      "alerts": 0,
+      "syslog": 1,
+      "flows": 0,
+      "siem_events_partitions": 1,
+      "siem_events": 1
+    },
+    "preview": {
+      "cutoffs": {
+        "telemetry": "2026-12-11T12:45:18.991046+00:00",
+        "alerts": "2026-09-26T12:45:18.991046+00:00",
+        "audit": "2025-12-25T12:45:18.991046+00:00",
+        "syslog": "2026-11-25T12:45:18.991046+00:00",
+        "flows": "2026-11-25T12:45:18.991046+00:00",
+        "siem_events": "2026-11-25T12:45:19.000524+00:00"
+      },
+      "counts": {
+        "telemetry": 0,
+        "alerts": 0,
+        "audit": 0,
+        "syslog": 1,
+        "flows": 0,
+        "siem_events": 2
+      }
+    }
+  },
+  "after": {
+    "siem_old_part": 0,
+    "siem_old_flat": 0,
+    "siem_recent": 1,
+    "syslog_old": 0,
+    "syslog_recent": 1
+  },
+  "partition_exists_after": false,
+  "audit": {
+    "action": "retention_purge",
+    "username": "system",
+    "details_keys": [
+      "cutoffs",
+      "purged"
+    ],
+    "purged": {
+      "telemetry": 0,
+      "alerts": 0,
+      "syslog": 1,
+      "flows": 0,
+      "siem_events_partitions": 1,
+      "siem_events": 1
+    }
+  },
+  "second_purge": {
+    "dry_run": false,
+    "purged": {
+      "telemetry": 0,
+      "alerts": 0,
+      "syslog": 0,
+      "flows": 0
+    },
+    "preview": {
+      "cutoffs": {
+        "telemetry": "2026-12-11T12:45:19.065020+00:00",
+        "alerts": "2026-09-26T12:45:19.065020+00:00",
+        "audit": "2025-12-25T12:45:19.065020+00:00",
+        "syslog": "2026-11-25T12:45:19.065020+00:00",
+        "flows": "2026-11-25T12:45:19.065020+00:00",
+        "siem_events": "2026-11-25T12:45:19.072160+00:00"
+      },
+      "counts": {
+        "telemetry": 0,
+        "alerts": 0,
+        "audit": 0,
+        "syslog": 0,
+        "flows": 0,
+        "siem_events": 0
+      }
+    }
+  },
+  "after_second": {
+    "siem_old_part": 0,
+    "siem_old_flat": 0,
+    "siem_recent": 1,
+    "syslog_old": 0,
+    "syslog_recent": 1
+  }
+}

@@ -1,0 +1,1 @@
+aegisctl smoke PASS

@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "aegis.fullname" . }}-test-brain
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  containers:
+    - name: test-brain
+      image: "{{ .Values.brain.image.repository }}:{{ .Values.brain.image.tag }}"
+      imagePullPolicy: {{ .Values.brain.image.pullPolicy }}
+      command: ["wget", "-qO-", "http://{{ .Values.brain.serviceName }}:{{ .Values.brain.servicePort }}/health/live"]

@@ -1,13 +1,16 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from typing import List, Optional
-from datetime import datetime
 from app.database.connection import get_db
 from app.database.models import Playbook, PlaybookAction, PlaybookExecution, Alert
 from app.core.deps import get_current_user
-from app.services.playbook_engine import describe_action
-from pydantic import BaseModel
+from app.services.playbook_engine import (
+    describe_action, evaluate_action_autonomy, normalize_autonomy,
+    decide_playbook_execution, PlaybookApprovalPermissionError,
+    PlaybookApprovalStateError,
+)
+from pydantic import BaseModel, Field
 
 router = APIRouter(tags=["Playbooks"])
 
@@ -21,7 +24,13 @@ class PlaybookActionCreate(BaseModel):
     action_type: str
     target: str
     params: Optional[dict] = None
+    autonomy: str = "recommended"
     order: int = 0
+
+
+class ApprovalDecisionRequest(BaseModel):
+    decision: str
+    reason: Optional[str] = Field(default=None, max_length=500)
 
 class PlaybookCreate(BaseModel):
     name: str
@@ -50,7 +59,15 @@ async def list_playbooks(db: AsyncSession = Depends(get_db), _user = Depends(get
         actions_result = await db.execute(
             select(PlaybookAction).where(PlaybookAction.playbook_id == p.id).order_by(PlaybookAction.order)
         )
-        actions = [{"id": a.id, "action_type": a.action_type, "target": a.target, "params": a.params, "order": a.order} for a in actions_result.scalars().all()]
+        actions = []
+        for a in actions_result.scalars().all():
+            gate = evaluate_action_autonomy(a.action_type, getattr(a, "autonomy", "recommended"))
+            actions.append({
+                "id": a.id, "action_type": a.action_type, "target": a.target,
+                "params": a.params, "order": a.order, "autonomy": gate["autonomy"],
+                "risk": gate["risk"], "reversible": gate["reversible"],
+                "approver": gate["approver"], "auto_eligible": gate["auto_eligible"],
+            })
         playbooks.append({
             "id": p.id,
             "name": p.name,
@@ -78,6 +95,22 @@ async def create_playbook(data: PlaybookCreate, db: AsyncSession = Depends(get_d
             status_code=400,
             detail="Playbook 'script' actions were removed in 4.1; use a named action",
         )
+    validated_actions = []
+    for a in data.actions:
+        try:
+            autonomy = normalize_autonomy(a.autonomy)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        gate = evaluate_action_autonomy(a.action_type, autonomy)
+        if autonomy == "auto" and gate["decision"] != "allow_auto":
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Autonomy 'auto' is not allowed for action '{a.action_type}': "
+                    f"approval required ({gate['reason']})"
+                ),
+            )
+        validated_actions.append((a, autonomy))
     
     playbook = Playbook(
         name=data.name,
@@ -91,12 +124,13 @@ async def create_playbook(data: PlaybookCreate, db: AsyncSession = Depends(get_d
     db.add(playbook)
     await db.flush()
 
-    for i, a in enumerate(data.actions):
+    for i, (a, autonomy) in enumerate(validated_actions):
         action = PlaybookAction(
             playbook_id=playbook.id,
             action_type=a.action_type,
             target=a.target,
             params=a.params,
+            autonomy=autonomy,
             order=a.order or i,
         )
         db.add(action)
@@ -140,23 +174,57 @@ async def delete_playbook(playbook_id: int, db: AsyncSession = Depends(get_db), 
     await db.commit()
     return {"detail": "Playbook deleted"}
 
+def _execution_out(e) -> dict:
+    result = e.result if isinstance(e.result, dict) else {}
+    return {
+        "id": e.id,
+        "playbook_id": e.playbook_id,
+        "alert_id": e.alert_id,
+        "triggered_by": e.triggered_by,
+        "status": e.status,
+        "approval": result.get("approval") if isinstance(result.get("approval"), dict) else None,
+        "result": e.result,
+        "started_at": e.started_at.isoformat() if e.started_at else None,
+        "completed_at": e.completed_at.isoformat() if e.completed_at else None,
+    }
+
+
 @router.get("/playbook-executions")
 async def list_executions(limit: int = 50, db: AsyncSession = Depends(get_db), _user = Depends(get_current_user)):
     result = await db.execute(
         select(PlaybookExecution).order_by(PlaybookExecution.started_at.desc()).limit(limit)
     )
-    execs = []
-    for e in result.scalars().all():
-        execs.append({
-            "id": e.id,
-            "playbook_id": e.playbook_id,
-            "alert_id": e.alert_id,
-            "status": e.status,
-            "result": e.result,
-            "started_at": e.started_at.isoformat() if e.started_at else None,
-            "completed_at": e.completed_at.isoformat() if e.completed_at else None,
-        })
-    return execs
+    return [_execution_out(e) for e in result.scalars().all()]
+
+
+@router.post("/playbook-executions/{execution_id}/approval")
+async def decide_execution(
+    execution_id: int,
+    payload: ApprovalDecisionRequest,
+    db: AsyncSession = Depends(get_db),
+    _user = Depends(get_current_user),
+):
+    """Approva o rifiuta un'esecuzione playbook in attesa (analyst/admin).
+
+    Additivo: l'approvazione esplicita e' registrata nell'audit e l'esecuzione
+    parte solo dopo la decisione; una seconda decisione identica e' idempotente.
+    """
+    _require_playbook_operator(_user)
+    try:
+        execution = await decide_playbook_execution(
+            db, execution_id, payload.decision,
+            actor_id=_user.id, actor_username=_user.username,
+            actor_role=_user.role or "user", reason=payload.reason,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except PlaybookApprovalPermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except PlaybookApprovalStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return _execution_out(execution)
 
 
 class DryRunRequest(BaseModel):

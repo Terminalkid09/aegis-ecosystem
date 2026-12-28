@@ -1,7 +1,6 @@
 import random
 import time
 import uuid
-import hashlib
 from locust import HttpUser, task, between
 
 class AegisBrainUser(HttpUser):

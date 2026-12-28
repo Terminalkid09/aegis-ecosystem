@@ -141,7 +141,7 @@ export default function DeployManager() {
     <div className="space-y-6 animate-slide-in">
       <div className="flex justify-between items-end">
         <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2"><Rocket className="text-cyan-400" /> Deployment Manager</h1>
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2"><Rocket className="text-cyan-400" /> Deployment Manager</h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">Manual token-based rollout — one unified agent, no SSH/WinRM credentials</p>
         </div>
       </div>
@@ -181,16 +181,16 @@ export default function DeployManager() {
           {lastToken && (
             <div className="space-y-3 text-xs bg-[hsl(var(--secondary))] p-3 rounded-lg border border-[hsl(var(--border))] animate-fade-in">
               <div className="font-mono text-emerald-400 break-all bg-[hsl(var(--background))] p-2 rounded border border-[hsl(var(--border))]">{lastToken.token}</div>
-              <div className="text-[hsl(var(--muted-foreground))]">Mode: <span className="text-white font-semibold">{lastToken.agent_mode}</span> · single agent, single use</div>
+              <div className="text-[hsl(var(--muted-foreground))]">Mode: <span className="text-foreground font-semibold">{lastToken.agent_mode}</span> · single agent, single use</div>
               <div>
                 <p className="text-[hsl(var(--muted-foreground))] uppercase font-semibold mb-1 text-[10px]">Windows PowerShell</p>
                 <code className="block rounded bg-[hsl(var(--background))] p-2 font-mono text-cyan-400 break-all border border-[hsl(var(--border))]">{lastToken.oneline_windows}</code>
-                <button onClick={() => copyText(lastToken.oneline_windows, () => setCopied('win'))} className="mt-2 text-cyan-400 hover:text-white flex items-center gap-1 transition-colors"><ClipboardCopy size={12} /> {copied === 'win' ? 'Copied!' : 'Copy Command'}</button>
+                <button onClick={() => copyText(lastToken.oneline_windows, () => setCopied('win'))} className="mt-2 text-cyan-400 hover:text-foreground flex items-center gap-1 transition-colors"><ClipboardCopy size={12} /> {copied === 'win' ? 'Copied!' : 'Copy Command'}</button>
               </div>
               <div>
                 <p className="text-[hsl(var(--muted-foreground))] uppercase font-semibold mb-1 text-[10px]">Linux Bash</p>
                 <code className="block rounded bg-[hsl(var(--background))] p-2 font-mono text-cyan-400 break-all border border-[hsl(var(--border))]">{lastToken.oneline_linux}</code>
-                <button onClick={() => copyText(lastToken.oneline_linux, () => setCopied('lin'))} className="mt-2 text-cyan-400 hover:text-white flex items-center gap-1 transition-colors"><ClipboardCopy size={12} /> {copied === 'lin' ? 'Copied!' : 'Copy Command'}</button>
+                <button onClick={() => copyText(lastToken.oneline_linux, () => setCopied('lin'))} className="mt-2 text-cyan-400 hover:text-foreground flex items-center gap-1 transition-colors"><ClipboardCopy size={12} /> {copied === 'lin' ? 'Copied!' : 'Copy Command'}</button>
               </div>
             </div>
           )}
@@ -199,13 +199,13 @@ export default function DeployManager() {
             {tokens.map((t: any) => (
               <div key={t.id} className="flex flex-col gap-1 rounded bg-[hsl(var(--secondary))] border border-[hsl(var(--border))] px-3 py-2 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-white">#{t.id} {t.label || '(no label)'}</span>
+                  <span className="font-semibold text-foreground">#{t.id} {t.label || '(no label)'}</span>
                   {!t.revoked && !t.used_at && (
                     <PermissionGate perms={['deploy']}>
                       {confirmRevokeId === t.id ? (
                         <span className="flex items-center gap-2">
                           <button onClick={() => { revokeTokenMut.mutate(t.id); setConfirmRevokeId(null) }} className="text-red-400 hover:text-red-300 font-semibold transition-colors">Confirm revoke</button>
-                          <button onClick={() => setConfirmRevokeId(null)} className="text-[hsl(var(--muted-foreground))] hover:text-white transition-colors">Cancel</button>
+                          <button onClick={() => setConfirmRevokeId(null)} className="text-[hsl(var(--muted-foreground))] hover:text-foreground transition-colors">Cancel</button>
                         </span>
                       ) : (
                         <button onClick={() => setConfirmRevokeId(t.id)} className="text-red-400 hover:text-red-300 flex items-center gap-1 transition-colors"><Ban size={12} /> Revoke</button>
@@ -245,17 +245,17 @@ export default function DeployManager() {
           />
           
           <div className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-3 text-[11px] leading-relaxed text-[hsl(var(--muted-foreground))]">
-            <p className="text-white font-semibold mb-1">No remote shell is used.</p>
+            <p className="text-foreground font-semibold mb-1">No remote shell is used.</p>
             <p>1. Generate a 15-minute token above. 2. Copy its one-liner to the target. 3. The target downloads the signed artifact from Aegis, enrolls and heartbeats back. 4. Track it here.</p>
           </div>
           
           <PermissionGate perms={['deploy']}>
-            <button onClick={handleCreateJob} disabled={createJobMut.isPending} className="btn btn-primary w-full bg-purple-600 hover:bg-purple-500 border-purple-500 text-white shadow-purple-500/20">
+            <button onClick={handleCreateJob} disabled={createJobMut.isPending} className="btn btn-primary w-full bg-purple-600 hover:bg-purple-500 border-purple-500 text-foreground shadow-purple-500/20">
               {createJobMut.isPending ? 'Recording...' : 'Record Rollout'}
             </button>
           </PermissionGate>
           
-          <button onClick={() => setCurrentPage('discovery')} className="w-full text-xs text-[hsl(var(--muted-foreground))] hover:text-white transition-colors flex items-center justify-center gap-1">
+          <button onClick={() => setCurrentPage('discovery')} className="w-full text-xs text-[hsl(var(--muted-foreground))] hover:text-foreground transition-colors flex items-center justify-center gap-1">
             <Server size={12} /> Select hosts from Discovery instead
           </button>
         </div>
@@ -273,7 +273,7 @@ export default function DeployManager() {
             ) : (
               artifacts.map((a: any) => (
                 <div key={a.name} className="flex justify-between items-center rounded bg-[hsl(var(--secondary))] border border-[hsl(var(--border))] px-3 py-2 text-xs font-mono">
-                  <span className="text-white truncate" title={a.name}>{a.name}</span>
+                  <span className="text-foreground truncate" title={a.name}>{a.name}</span>
                   <span className="text-[hsl(var(--muted-foreground))] shrink-0 pl-2">{(a.size / 1024 / 1024).toFixed(1)} MB</span>
                 </div>
               ))
@@ -312,13 +312,13 @@ export default function DeployManager() {
       {/* Jobs Table */}
       <div className="card overflow-hidden">
         <div className="px-5 py-4 border-b border-[hsl(var(--border))] flex items-center justify-between">
-          <h3 className="text-sm font-bold text-white flex items-center gap-2"><Clock size={16} className="text-cyan-400"/> Rollout Jobs</h3>
+          <h3 className="text-sm font-bold text-foreground flex items-center gap-2"><Clock size={16} className="text-cyan-400"/> Rollout Jobs</h3>
           <span className="text-[10px] uppercase font-bold text-[hsl(var(--muted-foreground))] bg-[hsl(var(--secondary))] px-2 py-1 rounded">Polling: 5s</span>
         </div>
         <p className="px-5 pt-3 text-[11px] text-[hsl(var(--muted-foreground))]">↑/↓ select a job · Enter reads its targets · Esc closes</p>
         {selectedJob && (
           <div key="detail" data-testid="deploy-job-detail" className="mx-5 mt-3 rounded-lg border border-cyan-500/30 bg-cyan-500/5 p-3 text-xs space-y-1">
-            <div className="font-mono font-bold text-white">Job #{selectedJob.id} · {selectedJob.status || 'unknown'} · {selectedJob.agent_type || 'unified'} {selectedJob.agent_version || ''}</div>
+            <div className="font-mono font-bold text-foreground">Job #{selectedJob.id} · {selectedJob.status || 'unknown'} · {selectedJob.agent_type || 'unified'} {selectedJob.agent_version || ''}</div>
             <div className="text-[hsl(var(--muted-foreground))]">
               Targets: {Object.entries(selectedJob.results || {}).map(([ip, result]) => `${ip} (${result?.status || 'pending'})`).join(', ') || 'none yet'}
             </div>
@@ -344,7 +344,7 @@ export default function DeployManager() {
                 className={cn('hover:bg-[hsl(var(--secondary))/50] transition-colors align-top cursor-pointer', selectedJobId === j.id && 'bg-[hsl(var(--primary)/0.08)]')}
               >
                 <td className="p-4">
-                  <div className="font-mono font-medium text-white">#{j.id}</div>
+                  <div className="font-mono font-medium text-foreground">#{j.id}</div>
                   <div className="text-[10px] text-[hsl(var(--muted-foreground))] mt-1">{j.created_at?.slice(0, 19).replace('T', ' ')}</div>
                 </td>
                 <td className="p-4 text-xs">

@@ -1,0 +1,21 @@
+READY after 1 attempts
+Warning: Permanently added '[127.0.0.1]:2222' (ED25519) to the list of known hosts.
+aegis-clean-ubuntu
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME="Ubuntu"
+VERSION_ID="24.04"
+6.8.0-155-generic
+-rw-r--r-- 1 root root 19 Dec 20 11:15 /etc/aegis-clean-host
+clean-ubuntu-ready
+kvm
+2
+               total        used        free      shared  buff/cache   available
+Mem:            1967         344         797           1         987        1623
+-----END SSH HOST KEY KEYS-----
+[   12.912310] cloud-init[1002]: Cloud-init v. 26.2-0ubuntu1~24.04.3 finished at Sun, 20 Dec 2026 11:15:05 +0000. Datasource DataSourceNoCloud [seed=/dev/vdb].  Up 12.90 seconds
+[[0;32m  OK  [0m] Finished [0;1;39mcloud-final.service[0m - Cloud-init: Final Stage.
+[[0;32m  OK  [0m] Reached target [0;1;39mcloud-init.target[0m - Cloud-init target.
+
+Ubuntu 24.04.5 LTS aegis-clean-ubuntu ttyS0
+
+aegis-clean-ubuntu login:                                                    

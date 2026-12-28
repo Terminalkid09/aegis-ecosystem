@@ -2,9 +2,10 @@
 
 ## Supported versions
 
-**4.1.x** is the first supported release line. `dev` is the development
-branch; `main` tracks the latest release. Older tags are historical and are
-not supported for production use.
+**5.0.x** is the current release line; **4.3.x** is the previous minor line
+with security fixes only. `dev` is the development branch; `main` tracks the
+latest release. Older tags are historical and are not supported for production
+use.
 
 ## Reporting a vulnerability
 
@@ -37,8 +38,14 @@ Please include:
 
 ## Scope
 
-In scope: `aegis-brain`, `aegis-guard`, `aegis-link`, `NodeTrace`,
-`aegis-ebpf`, `frontend`, the deployment manifests, and `services/kraken`.
+In scope (5.0.x): `aegis-brain`, `aegis-agent`, `aegis-ebpf`, `frontend`,
+`services/kraken`, the deployment manifests (`docker-compose*.yml`,
+`deploy/`, `charts/aegis/`), and the server/endpoint packaging, installer and
+shared monitoring code (`packaging/`, `scripts/`, `infra/`).
+
+The legacy `aegis-guard`, `aegis-link` and `NodeTrace` components were removed
+in 5.0; reports against them are out of scope for 5.0 (the 4.3.x maintenance
+line is in scope only where the component still exists in that release).
 
 Out of scope: vulnerabilities in third-party dependencies (report them
 upstream), social engineering, physical attacks, denial of service, spam,

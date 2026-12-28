@@ -43,7 +43,10 @@ def _load_rows(path: Path) -> list[dict[str, Any]]:
         event = row.get("event")
         if label not in {"malicious", "benign"} or not isinstance(event, dict):
             raise SystemExit(f"line {lineno}: label must be malicious|benign and event an object")
-        rows.append({"label": label, "event": event})
+        row_out = {"label": label, "event": event}
+        if isinstance(row.get("scenario"), str):
+            row_out["scenario"] = row["scenario"]
+        rows.append(row_out)
     if not rows:
         raise SystemExit("corpus is empty")
     return rows
@@ -94,12 +97,24 @@ def _group_key(event: Any) -> str:
     return f"{hostname}/{day}"
 
 
+def _ratio(num: int, den: int) -> float:
+    return num / den if den else 0.0
+
+
 async def _measure(rows: list[dict[str, Any]]) -> dict[str, Any]:
     from app.api.schemas.common import EventSchema
     from app.rules.heuristic_engine import HeuristicEngine
 
     engine = HeuristicEngine()
     groups: dict[str, dict[str, int]] = defaultdict(lambda: {"tp": 0, "fn": 0, "fp": 0, "tn": 0})
+    benign_host_days: set[str] = set()
+    rule_stats: dict[str, dict[str, int]] = defaultdict(
+        lambda: {"malicious_fired": 0, "benign_fired": 0}
+    )
+    severity_stats: dict[str, dict[str, int]] = defaultdict(
+        lambda: {"tp": 0, "fp": 0}
+    )
+    scenario_stats: dict[str, dict[str, Any]] = {}
     results = []
     for row in rows:
         event = EventSchema(**row["event"])
@@ -107,29 +122,90 @@ async def _measure(rows: list[dict[str, Any]]) -> dict[str, Any]:
         detected = bool(result.is_threat)
         malicious = row["label"] == "malicious"
         outcome = "tp" if malicious and detected else "fn" if malicious else "fp" if detected else "tn"
-        groups[_group_key(event)][outcome] += 1
+        host_day = _group_key(event)
+        groups[host_day][outcome] += 1
+        if not malicious:
+            benign_host_days.add(host_day)
+        if detected:
+            severity_stats[result.severity][outcome] += 1
+        rule_ids = []
+        for triggered in getattr(result, "triggered_rules", []):
+            rule_id = getattr(triggered, "rule_id", "unknown") or "unknown"
+            rule_ids.append(rule_id)
+            key = "malicious_fired" if malicious else "benign_fired"
+            rule_stats[rule_id][key] += 1
+        scenario = row.get("scenario")
+        if scenario and malicious:
+            stats = scenario_stats.setdefault(
+                scenario, {"rows": 0, "detected_rows": 0, "rules": set()}
+            )
+            stats["rows"] += 1
+            if detected:
+                stats["detected_rows"] += 1
+            stats["rules"].update(rule_ids)
         results.append({
             "label": row["label"],
             "detected": detected,
             "outcome": outcome,
-            "host_day": _group_key(event),
+            "host_day": host_day,
             "severity": result.severity if detected else "NONE",
+            "rules": sorted(set(rule_ids)),
         })
     totals = {key: sum(group[key] for group in groups.values()) for key in ("tp", "fn", "fp", "tn")}
     positives = totals["tp"] + totals["fp"]
     negatives = totals["fp"] + totals["tn"]
-    recall = totals["tp"] / (totals["tp"] + totals["fn"]) if totals["tp"] + totals["fn"] else 0.0
-    fpr = totals["fp"] / negatives if negatives else 0.0
-    precision = totals["tp"] / positives if positives else 0.0
+    recall = _ratio(totals["tp"], totals["tp"] + totals["fn"])
+    fpr = _ratio(totals["fp"], negatives)
+    precision = _ratio(totals["tp"], positives)
+    specificity = _ratio(totals["tn"], totals["tn"] + totals["fp"])
+    f1 = _ratio(2 * precision * recall, precision + recall)
+    denom = ((totals["tp"] + totals["fp"]) * (totals["tp"] + totals["fn"]) *
+             (totals["tn"] + totals["fp"]) * (totals["tn"] + totals["fn"]))
+    mcc = ((totals["tp"] * totals["tn"] - totals["fp"] * totals["fn"]) / denom ** 0.5) if denom else 0.0
+    per_rule = {}
+    for rule_id, counts in sorted(rule_stats.items()):
+        tp_rule = counts["malicious_fired"]
+        fp_rule = counts["benign_fired"]
+        rule_positives = tp_rule + fp_rule
+        per_rule[rule_id] = {
+            "malicious_fired": tp_rule,
+            "benign_fired": fp_rule,
+            "precision": round(_ratio(tp_rule, rule_positives), 4),
+            "true_positive_share": round(_ratio(tp_rule, totals["tp"]), 4),
+            "false_positive_rate_on_benign": round(_ratio(fp_rule, max(1, totals["tn"] + totals["fp"])), 4),
+        }
+    host_days = len(benign_host_days)
+    scenarios = {
+        name: {
+            "rows": stats["rows"],
+            "detected_rows": stats["detected_rows"],
+            "rules": sorted(stats["rules"]),
+        }
+        for name, stats in sorted(scenario_stats.items())
+    }
+    detected_scenarios = sum(1 for stats in scenarios.values() if stats["detected_rows"] > 0)
     return {
         "schema": "aegis-detection-quality-corpus-v1",
         "samples": len(rows),
         "metrics": {
             **totals,
             "recall": round(recall, 4),
+            "false_negative_rate": round(1.0 - recall, 4),
             "false_positive_rate": round(fpr, 4),
             "precision": round(precision, 4),
+            "specificity": round(specificity, 4),
+            "f1": round(f1, 4),
+            "mcc": round(mcc, 4),
+            "benign_host_days": host_days,
+            "false_positives_per_host_day": round(_ratio(totals["fp"], host_days), 4),
+            "false_negatives_per_host_day": round(_ratio(totals["fn"], host_days), 4),
+            "scenarios_total": len(scenarios),
+            "scenarios_detected": detected_scenarios,
+            "scenario_detection_rate": round(_ratio(detected_scenarios, len(scenarios)), 4),
         },
+        "severity_breakdown": {level: dict(counts) for level, counts in sorted(severity_stats.items())},
+        "per_rule": per_rule,
+        "scenarios": scenarios,
         "host_day": dict(groups),
         "results": results,
     }
@@ -143,6 +219,8 @@ def main() -> int:
     parser.add_argument("--max-fpr", type=float, default=0.05)
     parser.add_argument("--enforce", action="store_true",
                         help="exit 1 when a threshold is not met")
+    parser.add_argument("--no-results", action="store_true",
+                        help="omit per-row results from the JSON report (summary only)")
     args = parser.parse_args()
     if args.corpus.is_dir():
         rows, corpus_meta = _load_split_dir(args.corpus)
@@ -155,6 +233,8 @@ def main() -> int:
         report["corpus_sha256"] = hashlib.sha256(raw).hexdigest()
     report["corpus"] = str(args.corpus)
     report["thresholds"] = {"min_recall": args.min_recall, "max_fpr": args.max_fpr}
+    if args.no_results:
+        report.pop("results", None)
     text = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
     if args.json_out:
         args.json_out.write_text(text, encoding="utf-8")

@@ -4,6 +4,10 @@ from __future__ import annotations
 ACTIONS = ("block", "allow", "sinkhole")
 SELECTORS = ("ip", "cidr", "asn", "domain", "domain_suffix")
 PROVIDERS = ("nftables", "pfsense", "aws_sg", "dns_sinkhole", "aegis_agent")
+DNS_PROVIDERS = ("dns_sinkhole",)
+FIREWALL_PROVIDERS = ("nftables", "pfsense", "aws_sg", "aegis_agent")
+DNS_ACTIONS = ("sinkhole", "block")
+DNS_SELECTORS = ("domain", "domain_suffix")
 SCOPES = ("ingress", "egress", "both")
 TARGET_TYPES = ("agent", "group")
 STATES = (
@@ -51,7 +55,7 @@ ERR_SHARED_ASN = "shared infrastructure refusal: bare asn selector requires forc
 ERR_SHARED_CIDR = "shared infrastructure refusal: %s overlaps shared/CDN range %s; set force_shared_ip=true to override"
 ERR_PROVIDER_SELECTOR = "provider %s requires selector ip, cidr or asn"
 ERR_SINKHOLE = "sinkhole action requires selector domain|domain_suffix and provider dns_sinkhole"
-ERR_DNS_SINKHOLE_ONLY = "provider dns_sinkhole accepts only action sinkhole with domain or domain_suffix selector"
+ERR_DNS_SINKHOLE_ONLY = "provider dns_sinkhole accepts only action sinkhole|block with domain or domain_suffix selector"
 ERR_AGENT_TARGET = "provider aegis_agent requires target_type agent|group and a non-empty target"
 ERR_TARGET_OTHER = "target is only valid for provider aegis_agent"
 ERR_SCOPE_BOTH = "scope both requires an explicit match (src_cidr or dst_cidr); a single provider match is a conjunction"

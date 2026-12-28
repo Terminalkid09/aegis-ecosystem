@@ -1,0 +1,89 @@
+topology_version: 2
+name: redteam-assault
+description: Multi-stage red-team exercise across DMZ and internal networks with action-level checkpoints.
+networks:
+  - name: dmz
+    subnet: 10.88.10.0/24
+  - name: corp
+    subnet: 10.88.20.0/24
+hosts:
+  - name: portal-01
+    network: dmz
+    ip: 10.88.10.10
+    os: ubuntu-22.04
+    roles: [web, public]
+    services:
+      - name: http
+        port: 8080
+        banner: nginx/1.24.0 (Ubuntu)
+      - name: ssh
+        port: 2022
+        banner: OpenSSH_8.9p1 Ubuntu-3ubuntu0.10
+      - name: ftp
+        port: 2121
+        banner: vsFTPd 3.0.5
+  - name: jump-01
+    network: dmz
+    ip: 10.88.10.20
+    os: windows-server-2022
+    roles: [bastion]
+    services:
+      - name: ssh
+        port: 2222
+        banner: OpenSSH_for_Windows_8.6
+        credentials_policy: deny
+      - name: http
+        port: 8081
+        banner: Microsoft-HTTPAPI/2.0
+      - name: telnet
+        port: 2323
+        banner: Microsoft Telnet Service
+        credentials_policy: deny
+  - name: db-01
+    network: corp
+    ip: 10.88.20.30
+    os: ubuntu-20.04
+    roles: [database]
+    services:
+      - name: ssh
+        port: 2017
+        banner: OpenSSH_8.2p1 Ubuntu-4ubuntu0.11
+      - name: ftp
+        port: 2021
+        banner: vsFTPd 3.0.5
+  - name: legacy-01
+    network: corp
+    ip: 10.88.20.40
+    os: debian-11
+    roles: [legacy, file]
+    services:
+      - name: telnet
+        port: 2323
+        banner: Debian GNU/Linux 11
+      - name: ftp
+        port: 2121
+        banner: vsFTPd 3.0.3
+      - name: http
+        port: 8082
+        banner: Apache/2.4.56 (Debian)
+assertions:
+  - host: portal-01
+    service: http
+    min_events: 1
+    actions: [http_request]
+  - host: portal-01
+    service: ssh
+    min_events: 1
+    actions: [ssh_client_banner]
+  - host: jump-01
+    service: ssh
+    min_events: 1
+    actions: [ssh_client_banner]
+  - host: legacy-01
+    service: telnet
+    min_events: 1
+    actions: [login_attempt]
+  - host: db-01
+    service: ftp
+    min_events: 1
+    actions: [login_attempt]

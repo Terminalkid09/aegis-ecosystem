@@ -151,8 +151,17 @@ def test_windows_installer_says_when_no_service_was_registered():
 def test_unified_is_a_single_agent_installer_not_both_legacy():
     assert deploy.VALID_AGENT_TYPES == {"unified"}
     assert deploy.artifact_name_for("unified", "4.3.0") == "unified-4.3.0.zip"
+    assert deploy.artifact_name_for("unified", "4.3.0", "linux") == "unified-4.3.0.tar.gz"
+    assert deploy.platform_for_agent_os("Windows") == "windows"
+    assert deploy.platform_for_agent_os("Ubuntu Linux") == "linux"
     with pytest.raises(ValueError):
         deploy.artifact_name_for("sensor", "4.3.0")
+    with pytest.raises(ValueError):
+        deploy.artifact_name_for("unified", "latest")
+    with pytest.raises(ValueError):
+        deploy.artifact_name_for("unified", "4.3.0", "darwin")
+    with pytest.raises(ValueError):
+        deploy.platform_for_agent_os("plan9")
     assert "unified-latest.zip" in INSTALL_PS1
     assert "unified-latest.tar.gz" in INSTALL_SH
     assert "aegis-agent" in INSTALL_PS1

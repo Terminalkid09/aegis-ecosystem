@@ -1,6 +1,8 @@
 # Documentation map (WS-D D1)
 
-Status: 2026-12-16, branch `5.0/ws-d-docs`. This is the inventory of every file
+Status: 2026-12-28, branch `dev` (rows updated for CLI,
+monitoring, Kraken/CAPEv2, PACKAGING, architecture READMEs and diagrams 05–06;
+original WS-D inventory 2026-12-16). This is the inventory of every file
 under `docs/`, the question it answers, its audience and when it was last
 verified. "Last verified" is the last git change date unless marked
 `2026-12-16 (WS-D)` for files read, run or edited in this pass. A document that
@@ -14,19 +16,29 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 
 | File | Audience | Question it answers | Last verified |
 |---|---|---|---|
-| `docs/AK_CLI.md` | operator, release engineer | How do I use `ak` (start/stop/status/logs/doctor/configure/update) and its exit codes? | 2026-11-24 |
-| `docs/ARCHITECTURE.md` | developer, auditor | What is the current component map, trust boundary and diagram set? | 2026-12-16 (WS-D) |
+| `docs/AI.md` | operator, developer, auditor | Which AI providers exist, what read-only Aegis/Kraken context is sent, how RBAC and cloud opt-in work, and where are citations stored? | 2026-12-21 |
+| `docs/AGENT_REPOINT.md` | operator, auditor, developer | How do Go endpoints learn/pin the Brain URL, and how do I move them to a different Brain with a signed, two-person, audited re-point and host-bound re-enrollment? | 2026-12-21 |
+| `docs/API_CONTRACTS_5.0.md` | developer, operator, auditor | What are the Brain 5.0 API contracts for session 429, disposition/resolve/remediation, SIEM/ingest and SentinelX/OSINT? | 2026-12-25 |
+| `docs/AIRGAPPED_TACTICAL.md` | operator, auditor | How do I run the air-gapped Compose bundle and the tactical store-and-forward agent profile, and what did the drills prove/not prove? | 2026-12-23 |
+| `docs/AEGISCTL_CLI.md` | operator, release engineer | How do I use `aegisctl` (start/stop/status/logs/doctor/configure/credentials/setup-token/update), configure Aegis/Kraken/CAPEv2/monitoring, migrate from `ak`, and read exit codes? | 2026-12-21 |
+| `docs/MONITORING.md` | operator | How does the shared suite Prometheus/Grafana/Alertmanager stack work, how do I change its bind/URL/ports/password, and how do VPN/company monitoring/Kubernetes integrate? | 2026-12-21 |
+| `docs/ARCHITECTURE.md` | developer, auditor | What is the current component map, trust boundary, file-analysis boundary and diagram set? | 2026-12-21 |
+| `docs/KRAKEN_DETONATION.md` | operator, auditor | How do I configure CAPEv2/HTTP detonation from CLI or the separate bundle, and what are its professional and lab limits? | 2026-12-21 |
 | `docs/BENCHMARK.md` | auditor, developer | What load methodology and measured numbers exist for 4.x? | 2026-12-03 |
-| `docs/DEMO.md` | operator, release engineer | How do I run the isolated demo tenant and the tag-only release tour? | 2026-12-06 |
+| `docs/DEMO.md` | operator, release engineer | How do I run the isolated demo tenant and the tag-only release tour? | 2026-12-22 |
 | `docs/DOCS_MAP.md` | all | Which document answers which question, and where is the single source per topic? | 2026-12-16 (WS-D) |
+| `docs/AEGIS_5.0_ACTION_PLAN.md` | developer, operator, release engineer, auditor | What Aegis-only work remains to reach the approved zero-budget 5.0 GA, how can independent agents work without path collisions, and what evidence closes each gate, including false-positive reduction? | 2026-12-25 |
+| `docs/KRAKEN_5.0_ACTION_PLAN.md` | developer, operator, release engineer, auditor | What Kraken-only work, decisions, scale benchmarks, packaging, operations and evidence are required for the approved zero-budget 5.0 GA? | 2026-12-24 |
 | `docs/DPA_TEMPLATE.md` | auditor, operator | What data-processing terms template is available? | 2026-11-24 |
+| `docs/AUDIT_AEGIS_KRAKEN_2026-12-23.md` | developer, operator, release engineer, auditor | What did the static repository audit find, and which runtime limits and historical evidence were recorded? Its dated static findings are supplemented by the later read-only UI observation in `benchmarks/5.0/ui-audit.md`. | 2026-12-25 (supplement link) |
 | `docs/EVENT_SCHEMA_V2.md` | developer, auditor | What is the frozen event contract and which fields are additive? | 2026-12-13 |
 | `docs/HA.md` | operator, auditor | Which state is shared vs per-process, what topology is proven, and what is not? | 2026-12-16 (WS-D) |
 | `docs/KERNEL_AND_DRIVERS.md` | developer, operator | Why eBPF/ETW instead of a driver, and what are the sensor modes/limits? | 2026-12-13 |
+| `docs/KUBERNETES_HA.md` | operator, release engineer | What does the HA-ready Helm chart cover (Aegis only), how do I run/validate it and the kind demo, and how does the Kraken honeypot work? | 2026-12-21 |
 | `docs/OIDC.md` | operator | How do I configure SSO, role mapping and break-glass? | 2026-11-20 |
 | `docs/OPERATIONS.md` | operator | How do I install, back up, restore, upgrade, retain, monitor and handle 5.0 incidents? | 2026-12-16 (WS-D) |
 | `docs/OS_COMPATIBILITY.md` | operator, auditor | Which OS versions/sensors/fallbacks are supported and what is live evidence? | 2026-11-23 |
-| `docs/PACKAGING.md` | release engineer, operator | How do I build and install endpoint/server packages? | 2026-12-16 (WS-D) |
+| `docs/PACKAGING.md` | release engineer, operator | How do I build and install endpoint/server packages, why are Windows server MSIs named `-server`, and how do bundles/CLI/monitoring/CAPEv2 fit? | 2026-12-21 |
 | `docs/PERSISTENCE.md` | operator | What restarts after a reboot, what does not, and what is the Docker daemon prerequisite? | 2026-11-23 |
 | `docs/PILOT_RUNBOOK.md` | operator | How do I run a pilot deployment, acceptance and the 5.0 additions? | 2026-12-16 (WS-D) |
 | `docs/PLAN_4.4.md` | developer, auditor | What was the 4.4 plan and its decisions? | 2026-11-30 |
@@ -40,9 +52,23 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | `docs/RELEASE_SIGNING.md` | release engineer, operator | How are packages/checksums signed and verified? | 2026-11-23 |
 | `docs/ROADMAP_LIVE_VALIDATION.md` | auditor, developer | What was the 4.3 live-validation decision record (5.0 points to PLAN_5.0)? | 2026-12-16 (WS-D) |
 | `docs/SECRETS.md` | operator | How do file/Docker/Kubernetes/Vault secrets work and fail closed? | 2026-11-20 |
+| `docs/SENTINELX_OSINT.md` | operator, developer, auditor | Which OSINT sources/inputs are used, and how do provenance, freshness/TTL, errors, confidence and privacy work? | 2026-12-25 |
+| `docs/UPDATE_SECURITY.md` | operator, developer, auditor | How does the 5.0 agent remote update verify signature/provenance, integrity and authorization, apply atomically, block downgrade/replay, recover after reboot and roll back, and which host tests remain? | 2026-12-28 |
 | `docs/THREAT_MODEL.md` | auditor, developer | What are the assets, trust boundaries and mitigations? | 2026-11-21 |
 | `docs/YARA_FEEDS.md` | operator | How do signed YARA feeds, key rotation and fail-closed import work? | 2026-11-20 |
 | `docs/youtrack_tickets.csv` | developer, auditor | Which YouTrack tickets were tracked for the 4.x work? | 2026-11-20 |
+
+### Component and bundle READMEs (outside `docs/`)
+
+| File | Audience | Question it answers | Last verified |
+|---|---|---|---|
+| `aegis-brain/README.md` | developer, operator | What does Brain own, where is its code, how do I test it and which trust boundaries apply? | 2026-12-21 |
+| `frontend/README.md` | developer, operator | Which pages exist, how do API/origins/session work, how do I build, test and capture Kraken screenshots? | 2026-12-21 |
+| `services/kraken/README.md` | developer, operator | How is Kraken laid out, exposed, sandboxed and accessed, and where are its diagrams/screenshots? | 2026-12-21 |
+| `packaging/server/aegis/README.md` | operator | What is in the Aegis-only server bundle and what is deliberately excluded? | 2026-12-21 |
+| `packaging/server/kraken/README.md` | operator | What is in the Kraken-only server bundle and how does it join Aegis/CAPEv2? | 2026-12-21 |
+| `packaging/server/aegis-suite/README.md` | operator | What is in the combined Aegis Suite bundle, including shared monitoring and agent artifacts? | 2026-12-21 |
+| `packaging/cape/README.md` | operator | How does the separate optional CAPEv2 bundle attach to Kraken? | 2026-12-21 |
 
 ## 2. Runbooks and OS validation
 
@@ -61,11 +87,13 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 
 | File | Audience | Question it answers | Last verified |
 |---|---|---|---|
-| `docs/diagrams/README.md` | developer, auditor | Which diagrams exist, what question does each answer, what is deliberately not shown, and how are they exported? | 2026-12-16 (WS-D) |
-| `docs/diagrams/01-aegis-kraken.drawio` + `.svg` + `.png` | developer, auditor | Components of Aegis + Kraken and the single Kraken → Aegis channel | 2026-12-17 (WS-D, re-exported) |
-| `docs/diagrams/02-kraken-standalone.drawio` + `.svg` + `.png` | developer, auditor | Kraken upload → static/detonated report without Aegis | 2026-12-17 (WS-D, re-exported) |
-| `docs/diagrams/03-kraken-to-aegis.drawio` + `.svg` + `.png` | developer, auditor | Signed event delivery with Brain down | 2026-12-17 (WS-D, re-exported) |
-| `docs/diagrams/04-command-queue.drawio` + `.svg` + `.png` | developer, auditor | Enqueue → ack and crash-before-ack redelivery | 2026-12-17 (WS-D, re-exported) |
+| `docs/diagrams/README.md` | developer, auditor | Which diagrams exist, what question does each answer, what is deliberately not shown, and how are they exported? | 2026-12-21 |
+| `docs/diagrams/01-aegis-kraken.drawio` + `.svg` + `.png` | developer, auditor | Components of Aegis + Kraken and the single Kraken → Aegis channel | 2026-12-21 (re-exported) |
+| `docs/diagrams/02-kraken-standalone.drawio` + `.svg` + `.png` | developer, auditor | Kraken upload → static/detonated report without Aegis | 2026-12-21 (re-exported) |
+| `docs/diagrams/03-kraken-to-aegis.drawio` + `.svg` + `.png` | developer, auditor | Signed event delivery with Brain down | 2026-12-21 (re-exported) |
+| `docs/diagrams/04-command-queue.drawio` + `.svg` + `.png` | developer, auditor | Enqueue → ack and crash-before-ack redelivery | 2026-12-21 (re-exported) |
+| `docs/diagrams/05-deployment-monitoring.drawio` + `.svg` + `.png` | developer, auditor, operator | Agent/Brain telemetry, Prometheus scrape, VPN/company monitoring, Kubernetes chart and CAPEv2 boundaries | 2026-12-21 |
+| `docs/diagrams/06-firewall-dns-policy.drawio` + `.svg` + `.png` | developer, auditor, operator | Firewall/DNS policy approval, command delivery, device ack, direct providers and TTL rollback | 2026-12-21 (new) |
 
 ## 4. 5.0 evidence (`docs/benchmarks/5.0/`)
 
@@ -85,9 +113,14 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | `docs/benchmarks/5.0/router.md` | auditor | What builds and budgets exist for the router profile, and what is open? | 2026-12-13 |
 | `docs/benchmarks/5.0/flow-capture.md` | auditor, developer | What is the flow-capture design, caps and phase-1 evidence? | 2026-12-13 |
 | `docs/benchmarks/5.0/legacy-references.md` | auditor | What legacy references remain and what is the burn-down? | 2026-12-03 |
-| `docs/benchmarks/5.0/ui-audit.md` | auditor, developer | Which screens exist, what was rebuilt, and what are the measured UI numbers? | 2026-12-13 (WS-U PR #40 adds U2–U6 record) |
+| `docs/benchmarks/5.0/ui-audit.md` | auditor, developer, operator | Which screens exist, what was rebuilt, what are the measured UI numbers, and what alert/network-data quality issues were observed in the read-only live UI? | 2026-12-25 |
 | `docs/benchmarks/5.0/network-policy.md` | auditor, operator | What is the network-policy design/provider evidence? | Open PR #37 (not on this branch) |
-| `docs/benchmarks/5.0/kraken-lab.md` | auditor, operator | What is the Kraken lab evidence and multi-host design? | Open PR #39 (not on this branch) |
+| `docs/benchmarks/5.0/kraken-lab.md` | auditor, operator | What is the Kraken native lab evidence, schema v2 and multi-host design? | 2026-12-23 |
+| `docs/benchmarks/5.0/ueba.md` | auditor, developer | What does the UEBA exporter, Redis baseline and evaluator prove, and what remains lab-only? | 2026-12-22 |
+| `docs/benchmarks/5.0/advanced-profiles.md` | auditor, operator | What did the advanced profiles closure prove for Time Machine/context, air-gapped/tactical profiles and consolidated scale/HA references? | 2026-12-23 |
+| `docs/benchmarks/5.0/brain-resolve-truth.md` | auditor, developer | How do Brain alerts and incidents require verified remediation before resolve/closure, and what did the live E2E prove? | 2026-12-25 |
+| `docs/benchmarks/5.0/brain-detection-sentinelx-siem.md` | auditor, developer | What did the Brain detection-quality, SentinelX/OSINT, SIEM reliability and alert disposition phase prove and not prove? | 2026-12-25 |
+| `docs/benchmarks/5.0/brain-phase3-remediation-contracts-siem.md` | auditor, developer | What did the phase-3 rate-limit, remediation, SIEM load/retention and contract work prove, and which GA gates remain open? | 2026-12-25 |
 
 ## 5. Archive (dated history, not current reference)
 
@@ -148,6 +181,8 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | Diagrams | `docs/diagrams/*.drawio` + `scripts/generate_diagrams.py` | `.drawio` is the only edit point; `.svg` is embedded; `.png` is a 2× raster fallback only. |
 | Release notes | `CHANGELOG.md` (gatekeeper) | `RELEASE_NOTES_5.0.0_DRAFT.md` is a draft only; the gatekeeper approves final wording and writes `CHANGELOG.md`. |
 | Incident procedures | `docs/OPERATIONS.md` §13 + `docs/runbooks/` | 5.0 additions (profiles, policy approval, metrics, soak, wrong-scope firewall, capture session) live in OPERATIONS §13; PILOT_RUNBOOK §12 is the pilot checklist. |
+| AI Chat context, privacy and citations | `docs/AI.md` | Read-only snapshot, role scope, cloud per-request opt-in, citation persistence and API contract live only here. |
+| Agent Brain URL, pinning and re-point | `docs/AGENT_REPOINT.md` | Endpoint bundle/MDM URL source, identity pin, signed `REPOINT_BRAIN` API/agent flow, host-bound token staging, rollback and enterprise DNS/LB guidance live only here. |
 
 ## 8. D3 — commands verified in this pass
 
@@ -186,7 +221,7 @@ commands, and are not counted.
 |---|---|---|
 | `README.md` | 4 | Not runnable here: clone/setup update need network/live install; demo needs a running stack + API key; Brain tests need disposable Postgres/Redis (CI covers) |
 | `UPGRADING.md` | 3 | Not runnable: requires published 5.0 release artifacts/tag (5.0 not released) |
-| `docs/AK_CLI.md` | 11 | Not runnable: needs installed `.deb`/`.msi`, root/systemd or UAC Windows host |
+| `docs/AEGISCTL_CLI.md` | 11 | Not runnable: needs installed `.deb`/`.msi`, root/systemd or UAC Windows host |
 | `docs/BENCHMARK.md` | 1 | Not run here: lab benchmark, needs running stack; measurements belong to benchmark evidence |
 | `docs/DEMO.md` | 1 | Not runnable: destructive cleanup against a live database |
 | `docs/HA.md` | 2 | Not runnable: guarded HA overlay and failure drill (destructive, needs lab stack) |
@@ -223,20 +258,22 @@ docs under `docs/archive/` are dated history and excluded.
 
 | Diagram | Question | Source | Embedded in | Re-export |
 |---|---|---|---|---|
-| 01 Aegis + Kraken | Which components exist and which single channel connects Kraken to Aegis? | `docs/diagrams/01-aegis-kraken.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-17 |
-| 02 Kraken standalone | How does a sample reach a static/detonated report without Aegis? | `docs/diagrams/02-kraken-standalone.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-17 |
-| 03 Kraken → Aegis | How does a signed event reach Aegis when the Brain is down? | `docs/diagrams/03-kraken-to-aegis.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-17 |
-| 04 Command queue | What happens between enqueue and ack, including crash before ack? | `docs/diagrams/04-command-queue.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-17 |
+| 01 Aegis + Kraken | Which components exist and which single channel connects Kraken to Aegis? | `docs/diagrams/01-aegis-kraken.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-21 |
+| 02 Kraken standalone | How does a sample reach a static/detonated report without Aegis? | `docs/diagrams/02-kraken-standalone.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-21 |
+| 03 Kraken → Aegis | How does a signed event reach Aegis when the Brain is down? | `docs/diagrams/03-kraken-to-aegis.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-21 |
+| 04 Command queue | What happens between enqueue and ack, including crash before ack? | `docs/diagrams/04-command-queue.drawio` | `docs/ARCHITECTURE.md`, `docs/diagrams/README.md` | 2026-12-21 |
+| 05 Deployment monitoring | How do agents, Prometheus, VPN/company monitoring, Kubernetes and CAPEv2 connect? | `docs/diagrams/05-deployment-monitoring.drawio` | `docs/ARCHITECTURE.md`, `docs/MONITORING.md`, `docs/diagrams/README.md` | 2026-12-21 |
+| 06 Firewall and DNS policy | How does a policy move from approval to delivery, ack and rollback? | `docs/diagrams/06-firewall-dns-policy.drawio` | `docs/ARCHITECTURE.md`, `docs/benchmarks/5.0/network-policy.md`, `docs/diagrams/README.md` | 2026-12-21 |
 
 No current document embeds a `.png`; the PNGs remain as 2× raster fallbacks
 with the reason stated in `docs/diagrams/README.md`. No diagram contains a
-measured number. The sources and exports were regenerated on 2026-12-17 from
+measured number. The sources and exports were regenerated on 2026-12-21 from
 `scripts/generate_diagrams.py`; the generator no longer emits the legacy Link
-edge/note (removed 4.3 gateway). Flow capture/device applier, policy modules and
-the multi-host Kraken lab remain deliberately not drawn and are listed in each
-diagram's "deliberately not shown" caption. Header version/date updated to
-`5.0.0` / `2026-12-17`. No open re-export obligation for the merged WS-L/S/R/N/K
-streams remains; any future subject change edits the generator and re-exports.
+edge/note (removed 4.3 gateway). Flow capture internals and the multi-host
+Kraken lab remain deliberately not drawn and are listed in each diagram's
+"deliberately not shown" caption. Header version/date updated to `5.0.0` /
+`2026-12-21`; diagram 06 now covers the policy path. Any future subject change
+edits the generator and re-exports.
 
 ## 10. D7 — release notes draft
 

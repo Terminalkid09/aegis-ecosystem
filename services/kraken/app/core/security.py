@@ -83,7 +83,8 @@ def decode_sso_assertion(token: str) -> Optional[dict]:
         return None
 
 
-def create_access_token(subject: str, expires_delta: Optional[timedelta] = None) -> str:
+def create_access_token(subject: str, expires_delta: Optional[timedelta] = None,
+                        token_version: int = 0) -> str:
     now = datetime.now(timezone.utc)
     expire = now + (expires_delta if expires_delta is not None else timedelta(minutes=settings.JWT_ACCESS_EXPIRE_MINUTES))
     payload = {
@@ -92,12 +93,13 @@ def create_access_token(subject: str, expires_delta: Optional[timedelta] = None)
         "iat": now,
         "iss": settings.JWT_ISSUER,
         "type": "access",
+        "ver": int(token_version or 0),
         "jti": str(uuid.uuid4()),
     }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
-def create_refresh_token(subject: str) -> str:
+def create_refresh_token(subject: str, token_version: int = 0) -> str:
     now = datetime.now(timezone.utc)
     expire = now + timedelta(minutes=settings.JWT_REFRESH_EXPIRE_MINUTES)
     payload = {
@@ -106,6 +108,7 @@ def create_refresh_token(subject: str) -> str:
         "iat": now,
         "iss": settings.JWT_ISSUER,
         "type": "refresh",
+        "ver": int(token_version or 0),
         "jti": str(uuid.uuid4()),
     }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)

@@ -91,13 +91,7 @@ func (l *Limiter) Admit(size int) Decision {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	now := l.now()
-	if now.Sub(l.windowStart) >= window {
-		l.windowStart = now
-		l.events = 0
-		l.bytes = 0
-		l.dropped = 0
-	}
+	l.rollWindowLocked()
 
 	if size < 0 {
 		size = 0
@@ -132,25 +126,38 @@ func (l *Limiter) Admit(size int) Decision {
 // from the event is how a sampling claim becomes unfalsifiable.
 const SamplingEvery = 4
 
+func (l *Limiter) rollWindowLocked() {
+	now := l.now()
+	if now.Sub(l.windowStart) >= window {
+		l.windowStart = now
+		l.events = 0
+		l.bytes = 0
+		l.dropped = 0
+	}
+}
+
 // Dropped reports how many events this limiter refused in the current window.
 func (l *Limiter) Dropped() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.rollWindowLocked()
 	return l.dropped
 }
 
 // Snapshot is a read-only view for the heartbeat and for tests.
 type Snapshot struct {
-	Events  int
-	Bytes   int
-	Dropped int
-	Max     int
+	Events   int
+	Bytes    int
+	Dropped  int
+	Max      int
+	MaxBytes int
 }
 
 func (l *Limiter) Snapshot() Snapshot {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return Snapshot{Events: l.events, Bytes: l.bytes, Dropped: l.dropped, Max: l.maxEvents}
+	l.rollWindowLocked()
+	return Snapshot{Events: l.events, Bytes: l.bytes, Dropped: l.dropped, Max: l.maxEvents, MaxBytes: l.maxBytes}
 }
 
 func itoa(n int) string {

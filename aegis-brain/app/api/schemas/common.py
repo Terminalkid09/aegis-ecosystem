@@ -10,6 +10,27 @@ from app.core.redaction import CONTROL_TAG, strip_control_chars
 # Marcatore di troncatura: finisce in `quality` (es. 'truncated:command_line').
 TRUNCATION_TAG = "truncated"
 
+# Limiti di lunghezza per classe schema, calcolati una sola volta. Il validatore
+# gira su OGNI evento: ricostruire la mappa dei ~90 campi a ogni chiamata era
+# costo puro nel percorso di ingestion ad alto volume.
+_SCHEMA_STRING_LIMITS_CACHE: dict[type, dict[str, tuple[str, int]]] = {}
+
+
+def _schema_string_limits(cls) -> dict[str, tuple[str, int]]:
+    limits = _SCHEMA_STRING_LIMITS_CACHE.get(cls)
+    if limits is None:
+        limits = {}
+        for name, info in cls.model_fields.items():
+            max_len = next((meta.max_length for meta in info.metadata
+                            if isinstance(meta, MaxLen)), None)
+            if not max_len:
+                continue
+            limits[name] = (name, max_len)
+            if info.alias:
+                limits[info.alias] = (name, max_len)
+        _SCHEMA_STRING_LIMITS_CACHE[cls] = limits
+    return limits
+
 # Helper to ensure UUIDs are treated as strings in responses
 UUIDStr = Annotated[UUID, BeforeValidator(lambda v: str(v) if isinstance(v, UUID) else v)]
 
@@ -62,6 +83,8 @@ class AlertResponse(BaseSchema):
     # pannello "Evidence" non comparirebbe mai (bug trovato end-to-end: la
     # response_model List[AlertResponse] scarta i campi non dichiarati).
     evidence: Optional[Dict[str, Any]] = None
+    # Ultima disposition registrata dall'analista (additivo, C1).
+    disposition: Optional[Dict[str, Any]] = None
     is_resolved: bool
     mitre_tactic_id: Optional[str] = None
     mitre_technique_id: Optional[str] = None
@@ -70,9 +93,18 @@ class AlertResponse(BaseSchema):
 
 
 class ResolveAlertResponse(AlertResponse):
-    """PATCH resolve: feedback esplicito sul muting (resolve che 'fa qualcosa')."""
+    """PATCH resolve: campi legacy mantenuti per C1; il resolve non muta e non uccide."""
     triage_muted_seconds: int = 0
     process_killed: bool = False
+
+class DetectionProfileState(BaseSchema):
+    """Server-authorized detection profile read-out for fleet views."""
+    profile: str = "standard"
+    authorized_by: Optional[str] = None
+    user_id: Optional[int] = None
+    reason: str = ""
+    updated_at: Optional[str] = None
+
 
 class AgentResponse(BaseSchema):
     agent_id: UUIDStr
@@ -84,12 +116,19 @@ class AgentResponse(BaseSchema):
     isolated: bool = False
     is_demo: bool = False
     last_seen: Optional[datetime] = None
+    # Ultimo evento accettato per l'agente (additivo, Ember handoff #7).
+    # None se non osservato: non viene inventato un timestamp.
+    last_event_at: Optional[datetime] = None
+    last_event_type: Optional[str] = None
     # M7 Fase 8: sito (da meta), stato e capabilities (additivi, default sicuri).
     site: str = "default"
     status: str = "unknown"
     # Certificato revocato: lo stato diventa "revoked" e non torna piu' online.
     revoked: bool = False
     capabilities: Optional[Any] = None
+    # Profilo di detection autorizzato lato server (additivo, C1).
+    # Default sicuro standard; il marker client non lo modifica.
+    detection_profile: DetectionProfileState = Field(default_factory=DetectionProfileState)
 
 class EventSchema(BaseModel):
     model_config = ConfigDict(
@@ -240,16 +279,8 @@ class EventSchema(BaseModel):
             return data
 
         # Limite per ciascun campo, indicizzato sia col nome sia con l'alias
-        # accettato dall'agente (camelCase).
-        limits: dict[str, tuple[str, int]] = {}
-        for name, info in cls.model_fields.items():
-            max_len = next((meta.max_length for meta in info.metadata
-                            if isinstance(meta, MaxLen)), None)
-            if not max_len:
-                continue
-            limits[name] = (name, max_len)
-            if info.alias:
-                limits[info.alias] = (name, max_len)
+        # accettato dall'agente (camelCase), calcolato una volta per classe.
+        limits = _schema_string_limits(cls)
 
         clean = dict(data)
         truncated: list[str] = []

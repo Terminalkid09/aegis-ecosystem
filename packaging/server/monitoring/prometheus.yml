@@ -1,0 +1,30 @@
+# Shared monitoring configuration for the Aegis Suite.
+# One Prometheus scrapes both stacks over the aegis_shared Docker network.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: aegis-suite
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["aegis-alertmanager:9093"]
+
+rule_files:
+  - /etc/prometheus/alerting_rules.yml
+
+scrape_configs:
+  - job_name: aegis-brain
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["aegis-brain:8000"]
+
+  - job_name: aegis-kraken
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["aegis-kraken:8000"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

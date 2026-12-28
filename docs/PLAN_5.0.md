@@ -4,6 +4,17 @@ Status: 2026-11-29 (revision 5). Supersedes `docs/PLAN_4.4.md`. Nothing here is
 merged: `v4.3.0` (`0c92ce5`, 70 assets, tag run `45433766631`) remains the
 published release and the last controlled-pilot claim.
 
+> **Execution authority update (2026-12-28):** this master plan preserves the
+> original scope and decision history. For the current Aegis-only execution
+> order, parallel workstream protocol, local evidence baseline, package/CI/GA
+> gates and zero-budget constraints, follow [`docs/AEGIS_5.0_ACTION_PLAN.md`](AEGIS_5.0_ACTION_PLAN.md).
+> Historical references below to merging into `dev` (or any protected branch)
+> are superseded: `main` is excluded; on 2026-12-28 Cristian authorized local
+> integration of verified, traceable lanes into `dev` (no push, tag or deploy).
+> Kraken has a separate execution plan at
+> [`docs/KRAKEN_5.0_ACTION_PLAN.md`](KRAKEN_5.0_ACTION_PLAN.md); its scope and
+> gates are not covered by the Aegis action plan.
+
 Decisions are numbered as in the working record, which starts at **5** because 1–4
 were the scope, wave and ordering decisions folded into the opening sections of
 this document. A brief may cite decisions 5–9 by number; nothing cites 1–4 as a

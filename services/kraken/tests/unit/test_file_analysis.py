@@ -12,7 +12,7 @@ from starlette.datastructures import UploadFile
 
 from app.core.config import settings
 from app.models.models import AnalysisJob
-from app.services import file_analysis
+from app.services import file_analysis, object_store
 from app.services.file_analysis import (
     analyze_sample,
     delete_stored_sample,
@@ -107,6 +107,33 @@ async def test_identical_uploads_have_independent_objects(tmp_path, monkeypatch)
     assert not os.path.exists(ref1)
     assert os.path.exists(ref2), "deleting one job must not remove another job's object"
     assert await delete_stored_sample(ref2) is True
+
+
+@pytest.mark.asyncio
+async def test_s3_upload_cleans_local_temp_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "FILE_ANALYSIS_STORAGE_DIR", str(tmp_path))
+    uploaded = {}
+
+    class FakeS3Store:
+        backend = "s3"
+
+        async def put_file(self, source, key):
+            uploaded["source"] = source
+            uploaded["key"] = key
+            with open(source, "rb") as handle:
+                uploaded["data"] = handle.read()
+            return f"s3://bucket/prefix/{key}"
+
+    monkeypatch.setattr(object_store, "get_object_store", lambda: FakeS3Store())
+    payload = b"s3 temp payload"
+    upload = UploadFile(filename="s3.bin", file=io.BytesIO(payload))
+    ref, sha, size = await store_upload(upload, "job-s3-temp")
+
+    assert ref == f"s3://bucket/prefix/job-s3-temp/{sha}"
+    assert uploaded["data"] == payload
+    assert sha == hashlib.sha256(payload).hexdigest()
+    assert size == len(payload)
+    assert list(tmp_path.iterdir()) == [], "S3 upload must not leave upload-* temp files"
 
 
 @pytest.mark.asyncio

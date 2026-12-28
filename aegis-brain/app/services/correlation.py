@@ -23,7 +23,6 @@ from app.core.severity import SEV_MEDIUM
 import hashlib
 import os
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 import redis.asyncio as redis_lib
@@ -99,6 +98,9 @@ class CorrelationMatch:
     # correlazione perdeva la tattica che l'alert Sigma invece riportava.
     tags: List[str] = field(default_factory=list)
     event: Optional[UnifiedEvent] = None
+    # Riferimenti agli eventi che hanno contribuito alla soglia/sequenza
+    # (additivi, bounded): l'alert può essere ricondotto agli eventi originali.
+    source_event_ids: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -107,7 +109,49 @@ class CorrelationMatch:
             "group_key": self.group_key, "group": self.group_label,
             "observed": self.observed, "window_seconds": self.window_seconds,
             "engine": "correlation", "type": "sequence" if self.group_label else "threshold",
+            "source_event_ids": list(self.source_event_ids),
         }
+
+
+_MAX_SOURCE_EVENTS = 50
+
+
+def _events_key(rule_id: str, group_key: str, step_index: int) -> str:
+    return f"corr-events:{rule_id}:{group_key}:{step_index}"
+
+
+async def _remember_event(rule: CorrelationRule, group_key: str,
+                          step_index: int, event: UnifiedEvent) -> None:
+    """Ricorda l'event_id nella lista bounded della finestra (fail-open)."""
+    event_id = str(getattr(event, "event_id", None) or "").strip()
+    if not event_id:
+        return
+    key = _events_key(rule.id, group_key, step_index)
+    try:
+        length = await rc.rpush(key, event_id[:128])
+        await rc.ltrim(key, -_MAX_SOURCE_EVENTS, -1)
+        # Stessa finestra fissa del contatore: il TTL parte col primo evento.
+        if int(length or 0) == 1:
+            await rc.expire(key, rule.window_seconds)
+    except Exception:
+        pass
+
+
+async def _read_event_ids(keys: Sequence[str], current_event: Any = None) -> List[str]:
+    ids: List[str] = []
+    for key in keys:
+        try:
+            values = await rc.lrange(key, 0, -1)
+        except Exception:
+            values = []
+        for value in values or []:
+            text = str(value)
+            if text and text not in ids:
+                ids.append(text)
+    current_id = str(getattr(current_event, "event_id", None) or "").strip()
+    if current_id and current_id not in ids:
+        ids.append(current_id)
+    return ids[:_MAX_SOURCE_EVENTS]
 
 
 def _compile_match(spec: Dict[str, Any]) -> tuple[Optional[Callable[[Any], bool]], List[str]]:
@@ -158,10 +202,69 @@ def load_correlation_rules(directory: Optional[str] = None) -> List[CorrelationR
         for doc in documents:
             items = doc if isinstance(doc, list) else [doc]
             for item in items:
-                rule = _build_rule(item, name)
+                # Una singola regola corrotta non deve impedire il caricamento
+                # delle altre (ne' far fallire la detection SIEM a ogni evento).
+                try:
+                    rule = _build_rule(item, name)
+                except Exception as exc:
+                    logger.warning(
+                        f"Regola di correlazione scartata ({name}): "
+                        f"{type(exc).__name__}: {exc}"
+                    )
+                    continue
                 if rule is not None:
                     rules.append(rule)
     return rules
+
+
+def _string_list(value: Any, *, limit: int, lower: bool = False,
+                 upper: bool = False) -> Optional[List[str]]:
+    """Normalizza una lista YAML senza iterare caratteri di una stringa.
+
+    Un campo scritto come scalare (`group_by: src_ip`) vale come lista di un
+    elemento; un tipo non testuale (dict, numero) e' un errore dichiarato, non
+    una lista vuota silenziosa.
+    """
+    if value is None:
+        return []
+    if isinstance(value, str):
+        items = [value] if value.strip() else []
+    elif isinstance(value, (list, tuple)):
+        items = list(value)
+    else:
+        return None
+    out: List[str] = []
+    for item in items:
+        if isinstance(item, (dict, list, tuple, bool)) or item is None:
+            return None
+        text = str(item).strip()
+        if not text:
+            continue
+        if lower:
+            text = text.lower()
+        if upper:
+            text = text.upper()
+        out.append(text)
+    return out[:limit]
+
+
+def _positive_int(value: Any, default: int, label: str,
+                  unsupported: List[str]) -> int:
+    """Intero positivo da YAML; un valore corrotto esclude la regola, non il motore."""
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        unsupported.append(f"invalid {label}: expected positive integer")
+        return default
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        unsupported.append(f"invalid {label}: expected positive integer")
+        return default
+    if parsed < 1:
+        unsupported.append(f"invalid {label}: must be >= 1")
+        return default
+    return parsed
 
 
 def _build_rule(doc: Any, filename: str) -> Optional[CorrelationRule]:
@@ -172,6 +275,7 @@ def _build_rule(doc: Any, filename: str) -> Optional[CorrelationRule]:
     if rtype not in SUPPORTED_TYPES:
         unsupported.append(f"unsupported correlation type: {rtype or 'missing'}")
     matchers: List[Callable[[Any], bool]] = []
+    normalized_steps: List[Dict[str, Any]] = []
     if rtype == "threshold":
         matcher, problems = _compile_match(doc.get("match") or {})
         unsupported.extend(problems)
@@ -181,10 +285,45 @@ def _build_rule(doc: Any, filename: str) -> Optional[CorrelationRule]:
         steps = doc.get("steps") or []
         if not isinstance(steps, list) or len(steps) < 2:
             unsupported.append("sequence requires at least 2 steps")
-        for step in steps if isinstance(steps, list) else []:
-            matcher, problems = _compile_match((step or {}).get("match") or {})
+        for index, step in enumerate(steps if isinstance(steps, list) else []):
+            if not isinstance(step, dict):
+                unsupported.append(f"step {index}: expected mapping")
+                matcher, problems = None, ["step is not a mapping"]
+                normalized_steps.append({"count": 1})
+            else:
+                matcher, problems = _compile_match(step.get("match") or {})
+                normalized_steps.append({
+                    **step,
+                    "count": _positive_int(
+                        step.get("count", 1), 1, f"step {index} count", unsupported
+                    ),
+                })
             unsupported.extend(problems)
             matchers.append(matcher if matcher else (lambda _e: False))
+    group_by = _string_list(doc.get("group_by"), limit=4)
+    if group_by is None:
+        unsupported.append("invalid group_by: expected a list of field names")
+        group_by = []
+    distinct_by = _string_list(doc.get("distinct_by"), limit=2)
+    if distinct_by is None:
+        unsupported.append("invalid distinct_by: expected a list of field names")
+        distinct_by = []
+    mitre = _string_list(doc.get("mitre"), limit=6, upper=True)
+    if mitre is None:
+        unsupported.append("invalid mitre: expected a list of technique ids")
+        mitre = []
+    tags = _string_list(doc.get("tags"), limit=20)
+    if tags is None:
+        unsupported.append("invalid tags: expected a list of strings")
+        tags = []
+    source_types = _string_list(doc.get("source_types"), limit=50, lower=True)
+    if source_types is None:
+        unsupported.append("invalid source_types: expected a list of strings")
+        source_types = []
+    threshold = _positive_int(doc.get("threshold", 5), 5, "threshold", unsupported)
+    window_seconds = _positive_int(
+        doc.get("window_seconds", 300), 300, "window_seconds", unsupported
+    )
     rule_id = str(doc.get("id") or "")
     if not rule_id:
         rule_id = "corr-" + hashlib.sha256(str(doc.get("title")).encode()).hexdigest()[:12]
@@ -192,17 +331,17 @@ def _build_rule(doc: Any, filename: str) -> Optional[CorrelationRule]:
         id=rule_id,
         title=str(doc["title"]),
         type=rtype,
-        group_by=[str(g) for g in (doc.get("group_by") or [])][:4],
-        distinct_by=[str(g) for g in (doc.get("distinct_by") or [])][:2],
-        threshold=max(1, int(doc.get("threshold", 5) or 5)),
-        window_seconds=max(1, int(doc.get("window_seconds", 300) or 300)),
+        group_by=group_by,
+        distinct_by=distinct_by,
+        threshold=threshold,
+        window_seconds=window_seconds,
         severity=str(doc.get("severity", SEV_MEDIUM)).upper(),
         description=str(doc.get("description", "") or ""),
-        mitre=[str(t).upper() for t in (doc.get("mitre") or [])][:6],
-        tags=[str(t) for t in (doc.get("tags") or [])][:20],
-        source_types=[str(s).lower() for s in (doc.get("source_types") or [])],
+        mitre=mitre,
+        tags=tags,
+        source_types=source_types,
         match=doc.get("match") or {},
-        steps=doc.get("steps") or [],
+        steps=normalized_steps if rtype == "sequence" else (doc.get("steps") or []),
         _matchers=matchers,
         unsupported=unsupported,
     )
@@ -278,6 +417,7 @@ class CorrelationEngine:
         group_key, ok = self._group_key(rule, event)
         if not ok:
             return None
+        await _remember_event(rule, group_key, step_index, event)
         if rule.distinct_by:
             distinct_key = f"corr-distinct:{rule.id}:{group_key}:{step_index}"
             for field_name in rule.distinct_by:
@@ -298,11 +438,15 @@ class CorrelationEngine:
                                "1", ex=rule.window_seconds, nx=True)
         if not claimed:
             return None
+        source_ids = await _read_event_ids(
+            [_events_key(rule.id, group_key, step_index)], event
+        )
         return CorrelationMatch(
             rule_id=rule.id, title=rule.title, severity=rule.severity,
             description=rule.description, mitre=rule.mitre, tags=rule.tags,
             group_key=group_key, group_label=self._label(rule, event),
             observed=count, window_seconds=rule.window_seconds, event=event,
+            source_event_ids=source_ids,
         )
 
     async def _eval_sequence(self, rule: CorrelationRule, event: UnifiedEvent) -> Optional[CorrelationMatch]:
@@ -322,15 +466,25 @@ class CorrelationEngine:
                                            "1", ex=rule.window_seconds, nx=True)
                     if not claimed:
                         return None
+                    source_ids = await _read_event_ids(
+                        [_events_key(rule.id, group_key, step)
+                         for step in range(last_index)],
+                        event,
+                    )
                     return CorrelationMatch(
                         rule_id=rule.id, title=rule.title, severity=rule.severity,
                         description=rule.description, mitre=rule.mitre, tags=rule.tags,
                         group_key=group_key, group_label=self._label(rule, event),
                         observed=len(rule._matchers), window_seconds=rule.window_seconds,
-                        event=event,
+                        event=event, source_event_ids=source_ids,
                     )
                 continue
-            needed = int((rule.steps[index] or {}).get("count", 1) or 1)
+            await _remember_event(rule, group_key, index, event)
+            try:
+                step = rule.steps[index] if index < len(rule.steps) else {}
+                needed = max(1, int((step or {}).get("count", 1) or 1))
+            except (AttributeError, TypeError, ValueError):
+                needed = 1
             counter_key = f"corr:{rule.id}:{group_key}:{index}"
             count = await rc.incr(counter_key)
             if count == 1:
@@ -344,7 +498,12 @@ class CorrelationEngine:
     def _label(rule: CorrelationRule, event: UnifiedEvent) -> str:
         """Descrizione leggibile del gruppo che ha scatenato la regola."""
         try:
-            return "|".join(str(get_values(event, f)[0]) for f in rule.group_by if get_values(event, f))
+            parts = []
+            for field_name in rule.group_by:
+                values = get_values(event, field_name)
+                if values:
+                    parts.append(str(values[0]))
+            return "|".join(parts)
         except Exception:
             return ""
 

@@ -58,6 +58,57 @@ async def test_sso_url_falls_back_to_relative_when_public_base_is_empty(
 
 
 @pytest.mark.asyncio
+async def test_sso_url_uses_allowed_browser_origin_and_loopback_alias(
+    client, user_auth_headers, monkeypatch
+):
+    monkeypatch.setattr(settings, "KRAKEN_SSO_ENABLED", True)
+    monkeypatch.setattr(settings, "KRAKEN_SSO_SECRET", "x" * 40)
+    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://aegis.local:18443")
+    monkeypatch.setattr(
+        settings, "ALLOWED_ORIGINS", "https://aegis.local:18443,http://localhost:13000"
+    )
+
+    local = await client.post(
+        "/api/v1/deception/token",
+        headers={**user_auth_headers, "Origin": "http://localhost:13000"},
+    )
+    assert local.status_code == status.HTTP_200_OK
+    assert local.json()["sso_url"] == "http://localhost:13000/kraken/sso"
+
+    loopback = await client.post(
+        "/api/v1/deception/token",
+        headers={**user_auth_headers, "Origin": "http://127.0.0.1:13000"},
+    )
+    assert loopback.status_code == status.HTTP_200_OK
+    assert loopback.json()["sso_url"] == "http://127.0.0.1:13000/kraken/sso"
+
+
+@pytest.mark.asyncio
+async def test_sso_url_ignores_disallowed_or_malformed_origin(
+    client, user_auth_headers, monkeypatch
+):
+    monkeypatch.setattr(settings, "KRAKEN_SSO_ENABLED", True)
+    monkeypatch.setattr(settings, "KRAKEN_SSO_SECRET", "x" * 40)
+    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://aegis.local")
+    monkeypatch.setattr(settings, "ALLOWED_ORIGINS", "https://aegis.local")
+
+    for bad_origin in (
+        "https://evil.example",
+        "https://aegis.local.evil.example",
+        "http://aegis.local",
+        "https://aegis.local:8443",
+        "https://aegis.local/path",
+        "null",
+    ):
+        response = await client.post(
+            "/api/v1/deception/token",
+            headers={**user_auth_headers, "Origin": bad_origin},
+        )
+        assert response.status_code == status.HTTP_200_OK, bad_origin
+        assert response.json()["sso_url"] == "https://aegis.local/kraken/sso", bad_origin
+
+
+@pytest.mark.asyncio
 async def test_sso_token_is_refused_when_not_configured(client, user_auth_headers, monkeypatch):
     monkeypatch.setattr(settings, "KRAKEN_SSO_ENABLED", False)
     monkeypatch.setattr(settings, "KRAKEN_SSO_SECRET", None)

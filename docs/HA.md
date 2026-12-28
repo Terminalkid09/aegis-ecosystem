@@ -12,10 +12,18 @@ What is proven: the **same-host** overlay with two Brain replicas and one
 Redis replica for the shared-state drills (see
 [`benchmarks/5.0/shared-state.md`](benchmarks/5.0/shared-state.md) and
 [`benchmarks/5.0/raw/redis-ha-drill.json`](benchmarks/5.0/raw/redis-ha-drill.json)),
-plus the unit/integration tests named in the table below. What is **not**
-proven: multi-host PostgreSQL/Redis failover, automatic failover, or HA beyond
-this drilled topology. The 2026-12-13 WS-A pass did not re-run the full
-two-replica kill drill; that limit is stated again under "Failure drill".
+plus the unit/integration tests named in the table below. On 2026-12-23 a
+two-network-namespace WSL drill ran real PostgreSQL 19 streaming replication,
+Redis 7 master/replica with three Sentinels, and two real Brain replicas
+through VIPs: external trigger, role/master change, both Brains JSON-ready,
+writes on the new primaries, zero lost events and zero probe loss; see
+[`benchmarks/5.0/wsl-multihost.md`](benchmarks/5.0/wsl-multihost.md) and
+[`raw/w3-multihost-2026-12-23/`](benchmarks/5.0/raw/w3-multihost-2026-12-23/README.md).
+What is **not** proven: independent physical hosts, managed PostgreSQL/Redis,
+production TLS/credentials, Patroni-style automatic promotion, or HA beyond
+this drilled topology (the WSL namespaces share one kernel). The 2026-12-13
+WS-A pass did not re-run the full two-replica kill drill; that limit is stated
+again under "Failure drill".
 
 ## Component state: shared or per-process
 
@@ -47,6 +55,32 @@ Caddy balances through DNS round-robin on `aegis-brain` (no Caddyfile
 change). Verify `GET /health/ready` on both replicas and
 `docker compose ps`.
 
+## Database scaling and migration (shared DB, not per replica)
+
+Every Brain replica shares **one logical PostgreSQL database** and one Redis;
+replicas are stateless app processes, not database shards. A DB per pod is not
+supported. For Kubernetes details and the SQLAlchemy pool / PgBouncer guidance,
+see [KUBERNETES_HA.md](KUBERNETES_HA.md#database-topology-one-shared-db-not-one-per-pod).
+
+- **Connection budget:** each pod has its own pool; ensure
+  `replicas × (pool_size + max_overflow)` stays under PostgreSQL
+  `max_connections`. Use PgBouncer or a managed pooler before scaling out
+  widely. This is the first place the shared DB can become a bottleneck.
+- **Write/read pressure:** partitions for SIEM events and existing indexes limit
+  hot-table scans; reporting/export queries should use a read replica
+  (operator-managed; Brain does not auto-route reads). Measure on the target
+  deployment; no PgBouncer/multi-host throughput claim is made here.
+- **Migrations:** Alembic runs behind a PostgreSQL advisory lock on startup, so
+  replicas do not race the schema. For large changes, use expand/contract and a
+  pre-deploy Job/step; back up and test restore first. Redis is shared for rate
+  limits, revoked tokens, dedup, command queues and retention lease — run it
+  with persistence/HA.
+- **Kubernetes volumes:** shared Brain replicas also need shared RWX volumes for
+  PKI (`/app/pki`), artifacts and dnsmasq policy; the chart defaults to per-pod
+  `emptyDir`, so configure `brain.pki.existingClaim`, `brain.artifacts.existingClaim`
+  and `brain.dnsmasq.existingClaim` (see KUBERNETES_HA.md). The kind demo only
+  checks health/failover with ephemeral volumes.
+
 ## True production (multi-host, still to do)
 
 1. **Managed PostgreSQL with a replica** (RDS/Cloud SQL/on-prem Patroni) plus
@@ -57,6 +91,10 @@ change). Verify `GET /health/ready` on both replicas and
    Caddy configured for both upstreams.
 4. **Shared backup directory** (`BACKUP_DIR` on a shared volume/S3).
 5. **Alerts**: `sendFailed>0`, growing DLQ, `not_ready`, p99 latency.
+
+## Restore drill
+
+Executed 2026-12-18 against a disposable `postgres:16-alpine` container, separate from the lab stacks: `bash scripts/tests/restore_drill_disposable.sh --tag 2026-12-18` runs `scripts/dr_drill.sh` and restored an encrypted PostgreSQL backup (probe row verified) and an encrypted PKI/artifact fixture. Evidence: `docs/benchmarks/5.0/raw/q4-restore-drill-2026-12-18.txt` and `raw/q4-dr-drill-2026-12-18.json` (`database_encrypted_restore: passed`, `pki_encrypted_restore: passed`). This proves the backup/restore scripts and encryption path on disposable targets; it does not prove multi-host failover or RTO/RPO targets.
 
 ## Failure drill
 
@@ -76,6 +114,37 @@ boundary. A full two-replica kill run against a fresh HA overlay was
 not re-executed in the 2026-12-13 WS-A pass (the lab stack is a
 single-replica stack on overridden ports); the 2026-12-05 redis-ha
 drill evidence above stands for the dedup/replica-loss properties.
+
+### WSL two-namespace failover drill (2026-12-23)
+
+On WSL Ubuntu, two isolated network namespaces ran a PostgreSQL 19
+primary/standby pair, Redis 7 master/replica with three Sentinels, and two
+native Aegis Brain replicas behind shared PG/Redis VIPs:
+
+```bash
+# Prerequisites: root in WSL Ubuntu, PostgreSQL 19 binaries, redis-server,
+# and /tmp/aegis-w3-venv + /tmp/w3-aegis-brain (no local .env).
+bash scripts/tests/wsl_multihost_failover_drill.sh
+```
+
+The wrapper waits for the product drill's trigger prompt, then simulates the
+external operator: stops the PostgreSQL primary, promotes the standby, kills
+the Redis master, lets Sentinel promote the replica and moves the VIPs. The
+product drill `scripts/multi_host_failure_drill.sh --yes` passed with
+`pg_before=primary replica` -> `pg_after=unknown primary`, Redis master
+`172.28.10.11:6379` -> `172.28.10.12:6379`, both Brain endpoints JSON-ready,
+`aegis_events_lost_total` 0 -> 0, and probe loss 0; observed script-level RTO
+was 3 s. A cleanup trap removed all processes/namespaces/temp links and
+verified addresses, routes, `/etc` files and `.wslconfig` hashes unchanged
+(no `.wslconfig` edit was needed). Evidence:
+[`benchmarks/5.0/wsl-multihost.md`](benchmarks/5.0/wsl-multihost.md),
+[`benchmarks/5.0/raw/w3-multihost-2026-12-23/`](benchmarks/5.0/raw/w3-multihost-2026-12-23/README.md).
+
+The product drill now also requires `/health/ready` JSON `status=ready`
+(HTTP 200 is not enough when a critical check returns `not_ready`). This
+proves the failover sequence on two network stacks sharing one WSL2 kernel;
+it does not prove independent physical hosts, managed services, node power
+failure, network partition or production TLS/mTLS.
 
 ## Non-HA by decision (documented)
 

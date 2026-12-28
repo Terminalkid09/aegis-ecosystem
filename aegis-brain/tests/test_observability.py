@@ -1,4 +1,3 @@
-import pytest
 from httpx import AsyncClient
 from app.core.metrics import inc, observe_hist, set_gauge, render_prometheus
 from app.core.rate_guard import RateGuard
@@ -92,7 +91,6 @@ def test_liveness_needs_no_dependencies():
 
 
 def test_logging_formatter_injects_service():
-    import logging
     from app.core.logging import get_logger, SERVICE_NAME
     assert SERVICE_NAME == "aegis-brain"
     logger = get_logger("test.svc")

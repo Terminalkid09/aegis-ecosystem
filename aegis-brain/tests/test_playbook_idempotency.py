@@ -5,8 +5,6 @@ ri-attivava il playbook a ogni ciclo di telemetria, rieseguendo contenimento
 (kill/isolate/eradicate) su un incidente già gestito. Questi test usano un
 Redis finto e un DB finto: nessun PG/Redis richiesto.
 """
-import sys
-import types
 from types import SimpleNamespace
 
 import pytest
@@ -94,8 +92,10 @@ def _playbook(pb_id=7):
 
 
 def _action():
+    # Azione low/reversible con opt-in esplicito: unico caso auto-ammesso.
     return SimpleNamespace(
-        id=1, playbook_id=7, action_type="kill_process", target="", params=None, order=0,
+        id=1, playbook_id=7, action_type="collect_ioc", target="", params=None,
+        autonomy="auto", order=0,
     )
 
 
@@ -120,11 +120,11 @@ async def test_playbook_runs_once_per_alert(patched):
     db = FakeDB([_playbook()], [_action()])
 
     await playbook_engine.check_and_execute_playbooks(db, alert)
-    assert executed == [("kill_process", 42)], "prima esecuzione attesa"
+    assert executed == [("collect_ioc", 42)], "prima esecuzione attesa"
 
     # Stessa telemetria/alert di nuovo (era il bug: riesecuzione ogni 60s)
     await playbook_engine.check_and_execute_playbooks(db, alert)
-    assert executed == [("kill_process", 42)], "l'alert deve essere idempotente"
+    assert executed == [("collect_ioc", 42)], "l'alert deve essere idempotente"
 
     await playbook_engine.check_and_execute_playbooks(db, alert)
     assert len(executed) == 1, "mai più di una esecuzione per (playbook, alert)"
@@ -140,7 +140,7 @@ async def test_playbook_runs_for_different_alerts(patched):
     await playbook_engine.check_and_execute_playbooks(db, _alert(alert_id=1, agent_id="aaaa"))
     await playbook_engine.check_and_execute_playbooks(db, _alert(alert_id=2, agent_id="bbbb"))
 
-    assert executed == [("kill_process", 1), ("kill_process", 2)]
+    assert executed == [("collect_ioc", 1), ("collect_ioc", 2)]
     assert "playbook:exec:7:1" in fake.kv and "playbook:exec:7:2" in fake.kv
 
 
@@ -157,7 +157,7 @@ async def test_agent_cooldown_anti_burst(patched):
     await playbook_engine.check_and_execute_playbooks(db, _alert(alert_id=1))
     await playbook_engine.check_and_execute_playbooks(db, _alert(alert_id=2))
 
-    assert executed == [("kill_process", 1)]
+    assert executed == [("collect_ioc", 1)]
     assert "playbook:cooldown:7:11111111-1111-1111-1111-111111111111" in fake.kv
 
 

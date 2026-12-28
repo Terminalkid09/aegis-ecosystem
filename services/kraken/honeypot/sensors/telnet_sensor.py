@@ -1,45 +1,116 @@
 import asyncio
 import uuid
+
 from loguru import logger
+
 from app.core.config import settings
+from honeypot import evidence, telemetry
 from honeypot.shell import FakeShell
 from honeypot.sensors.ssh_sensor import (
-    _post_ingest, _sandbox_create, _sandbox_exec, _sandbox_destroy,
+    _post_ingest,
+    _sandbox_create,
+    _sandbox_destroy,
+    _sandbox_exec_result,
 )
 
 
 class TelnetSensor:
-    def __init__(self, host: str = "0.0.0.0", port: int = None):
+    def __init__(
+        self,
+        host: str = "0.0.0.0",
+        port: int | None = None,
+        profile_name: str | None = None,
+    ):
         self.host = host
-        self.port = port or settings.TELNET_SENSOR_PORT
+        self.port = settings.TELNET_SENSOR_PORT if port is None else port
+        self.profile_name = profile_name
+        self.login_timeout = 8.0
+        self.bound_port: int | None = None
+        self._clients: set[asyncio.StreamWriter] = set()
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        self._clients.add(writer)
         peer = writer.get_extra_info("peername") or ("unknown", 0)
         attacker_ip, attacker_port = peer[0], peer[1]
+        local = writer.get_extra_info("sockname")
+        sensor_port = (
+            local[1] if isinstance(local, tuple) and len(local) >= 2 else self.port
+        )
         session_id = str(uuid.uuid4())
+        telemetry.record_connection("telnet")
         logger.info(f"[Telnet] {attacker_ip}:{attacker_port} — session {session_id}")
 
         username = password = None
-        commands = []
+        log = evidence.EvidenceLog()
         sandbox = None
+        stage = "banner"
+        login_complete = False
+        command_count = 0
+        log.add(
+            evidence.response_simulated(
+                protocol="telnet",
+                banner="Ubuntu 22.04.3 LTS\\r\\nlocalhost login:",
+                mode="emulated",
+            )
+        )
 
         try:
             writer.write(b"Ubuntu 22.04.3 LTS\r\nlocalhost login: ")
             await writer.drain()
-            line = await asyncio.wait_for(reader.readline(), timeout=8.0)
+            stage = "username"
+            line = await asyncio.wait_for(
+                reader.readline(), timeout=self.login_timeout
+            )
+            if not line:
+                log.add(
+                    evidence.input_missing(
+                        "login_username_eof", protocol="telnet"
+                    )
+                )
+                raise ConnectionResetError("client closed before username")
             raw_user = line.decode(errors="ignore").strip()
-            username = raw_user.replace('\xff', '')[:128]
+            username = raw_user.replace("\xff", "")[:128]
+            log.add(
+                evidence.input_observed(
+                    protocol="telnet", login_username=username
+                )
+            )
 
             writer.write(b"Password: ")
             await writer.drain()
-            line = await asyncio.wait_for(reader.readline(), timeout=8.0)
-            password = line.decode(errors="ignore").strip().replace('\xff', '')[:256]
+            stage = "password"
+            line = await asyncio.wait_for(
+                reader.readline(), timeout=self.login_timeout
+            )
+            if not line:
+                log.add(
+                    evidence.input_missing(
+                        "login_password_eof", protocol="telnet"
+                    )
+                )
+                raise ConnectionResetError("client closed before password")
+            password = (
+                line.decode(errors="ignore").strip().replace("\xff", "")[:256]
+            )
+            log.add(evidence.auth_simulated("telnet", username))
+            login_complete = True
 
-            writer.write(b"\r\nWelcome to Ubuntu 22.04.3 LTS (GNU/Linux 5.15.0-generic x86_64)\r\n\r\n")
+            writer.write(
+                b"\r\nWelcome to Ubuntu 22.04.3 LTS "
+                b"(GNU/Linux 5.15.0-generic x86_64)\r\n\r\n"
+            )
             await writer.drain()
+            log.add(
+                evidence.response_simulated(
+                    protocol="telnet",
+                    banner="Welcome to Ubuntu 22.04.3 LTS (GNU/Linux 5.15.0-generic x86_64)",
+                    mode="emulated",
+                )
+            )
 
             sandbox = await _sandbox_create(session_id)
             shell = None if sandbox else FakeShell()
+            stage = "shell"
 
             while True:
                 writer.write((shell.prompt() if shell else "root@ubuntu:~# ").encode())
@@ -47,55 +118,129 @@ class TelnetSensor:
 
                 line = await reader.readline()
                 if not line:
+                    if command_count == 0:
+                        log.add(
+                            evidence.input_missing(
+                                "no_commands_observed", protocol="telnet"
+                            )
+                        )
                     break
-                cmd = line.decode(errors="ignore").strip().replace('\xff', '')
+                cmd = line.decode(errors="ignore").strip().replace("\xff", "")
                 if not cmd:
                     continue
-                if len(commands) < 200:
-                    commands.append(cmd)
+                command_count += 1
+                log.add(evidence.input_observed(protocol="telnet", command=cmd))
 
                 if cmd in ("exit", "logout", "quit"):
+                    log.add(
+                        evidence.response_simulated(
+                            protocol="telnet", event="session_closed_by_client"
+                        )
+                    )
                     break
 
                 if sandbox:
-                    output = await _sandbox_exec(session_id, cmd)
-                    if output:
-                        out_str = output.replace('\n', '\r\n')
-                        writer.write(out_str.encode('utf-8'))
-                        if not out_str.endswith('\r\n'):
-                            writer.write(b"\r\n")
+                    ok, output = await _sandbox_exec_result(session_id, cmd)
+                    if ok:
+                        if output:
+                            out_str = output.replace("\n", "\r\n")
+                            writer.write(out_str.encode("utf-8"))
+                            if not out_str.endswith("\r\n"):
+                                writer.write(b"\r\n")
+                        log.add(evidence.output_broker("telnet", output))
                     else:
-                        writer.write(f"bash: {cmd}: command not found\r\n".encode())
+                        writer.write(
+                            f"bash: {cmd}: command not found\r\n".encode()
+                        )
+                        log.add(
+                            evidence.output_missing(
+                                "broker_exec_failed", protocol="telnet"
+                            )
+                        )
+                        log.add(
+                            evidence.response_simulated(
+                                protocol="telnet",
+                                fallback="command_not_found",
+                                reason="broker_exec_failed",
+                            )
+                        )
                 else:
                     output = shell.execute(cmd)
                     if output:
-                        out_str = output.replace('\n', '\r\n')
-                        writer.write(out_str.encode('utf-8'))
-                        if not out_str.endswith('\r\n'):
+                        out_str = output.replace("\n", "\r\n")
+                        writer.write(out_str.encode("utf-8"))
+                        if not out_str.endswith("\r\n"):
                             writer.write(b"\r\n")
+                    log.add(evidence.output_simulated("telnet", output))
                 await writer.drain()
 
-        except (asyncio.TimeoutError, ConnectionResetError, BrokenPipeError):
-            pass
+        except asyncio.TimeoutError:
+            if not any("missing]" in item for item in log.lines):
+                log.add(
+                    evidence.input_missing(
+                        f"{stage}_timeout", protocol="telnet"
+                    )
+                )
+        except (ConnectionResetError, BrokenPipeError):
+            if not any("missing]" in item for item in log.lines):
+                log.add(
+                    evidence.input_missing(
+                        f"{stage}_connection_closed", protocol="telnet"
+                    )
+                )
         finally:
             try:
                 writer.close()
                 await writer.wait_closed()
             except Exception:
                 pass
+            self._clients.discard(writer)
 
             if sandbox:
                 await _sandbox_destroy(session_id)
 
+            if login_complete and command_count == 0 and not any(
+                "no_commands_observed" in item for item in log.lines
+            ):
+                log.add(
+                    evidence.input_missing(
+                        "no_commands_observed", protocol="telnet"
+                    )
+                )
+            context = evidence.context_line(
+                protocol="telnet",
+                profile=self.profile_name,
+                peer_ip=attacker_ip,
+                peer_port=attacker_port,
+                sensor_port=sensor_port,
+                session_id=session_id,
+            )
             await _post_ingest({
                 "sensor_type": "telnet", "attacker_ip": attacker_ip,
-                "attacker_port": attacker_port, "sensor_port": self.port,
+                "attacker_port": attacker_port, "sensor_port": sensor_port,
                 "session_id": session_id, "username": username,
-                "password": password, "commands": commands,
+                "password": password, "commands": log.build(context),
             })
 
     async def start(self):
         server = await asyncio.start_server(self.handle, self.host, self.port)
-        logger.info(f"[Telnet Sensor] Listening on {self.host}:{self.port}")
-        async with server:
+        self.bound_port = server.sockets[0].getsockname()[1]
+        if not self.port:
+            self.port = self.bound_port
+        telemetry.listener_started("telnet")
+        logger.info(f"[Telnet Sensor] Listening on {self.host}:{self.bound_port}")
+        try:
             await server.serve_forever()
+        finally:
+            telemetry.listener_stopped("telnet")
+            for client in list(self._clients):
+                try:
+                    client.close()
+                except Exception:
+                    pass
+            self._clients.clear()
+            server.close()
+            try:
+                await asyncio.wait_for(server.wait_closed(), timeout=2.0)
+            except Exception:
+                pass

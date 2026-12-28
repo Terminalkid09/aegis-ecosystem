@@ -3,10 +3,11 @@ from sqlalchemy import select, delete as sa_delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import get_current_user, has_perm
 from app.core.audit import log_audit
-from app.services import ai_service, app_settings
+from app.services import ai_context, ai_service, app_settings
 from app.database.connection import get_db
 from app.database.models import AIMessage, AIThread, User
 from pydantic import BaseModel, Field
+from datetime import datetime
 from typing import Optional
 
 router = APIRouter(tags=["AI-Suite"])
@@ -18,24 +19,34 @@ class ChatRequest(BaseModel):
     model: Optional[str] = Field(None, max_length=100)
     thread_id: Optional[int] = None
     title: Optional[str] = Field(None, max_length=255)
+    # Read-only Aegis/Kraken snapshot. Cloud providers additionally require
+    # allow_cloud_context=true before a non-empty context is sent.
+    include_context: bool = True
+    allow_cloud_context: bool = False
+    # Optional Time Machine context: closed window ending at context_at.
+    context_at: Optional[datetime] = None
+    context_minutes: int = Field(30, ge=1, le=1440)
 
-async def get_or_create_thread(db: AsyncSession, user: User, thread_id: Optional[int], prompt: str, title: Optional[str] = None) -> AIThread:
-    if thread_id is not None:
-        try:
-            thread_id_int = int(thread_id)
-        except ValueError:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid thread_id")
-        result = await db.execute(select(AIThread).where(AIThread.id == thread_id_int, AIThread.user_id == user.id))
-        thread = result.scalars().first()
-        if not thread:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="AI thread not found")
-        return thread
 
-    thread_title = title or prompt.strip().splitlines()[0][:80] or "Security Investigation"
-    thread = AIThread(user_id=user.id, title=thread_title)
-    db.add(thread)
-    await db.commit()
-    await db.refresh(thread)
+def _stored_message_context(message: AIMessage) -> tuple[list, Optional[dict]]:
+    stored = message.citations
+    if isinstance(stored, dict):
+        return list(stored.get("items") or []), stored.get("context")
+    if isinstance(stored, list):
+        return list(stored), None
+    return [], None
+
+async def _load_owned_thread(db: AsyncSession, user: User, thread_id: int) -> AIThread:
+    try:
+        thread_id_int = int(thread_id)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid thread_id")
+    result = await db.execute(
+        select(AIThread).where(AIThread.id == thread_id_int, AIThread.user_id == user.id)
+    )
+    thread = result.scalars().first()
+    if not thread:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="AI thread not found")
     return thread
 
 @router.get("/status")
@@ -165,44 +176,122 @@ async def list_thread_messages(
         .where(AIMessage.thread_id == thread_id)
         .order_by(AIMessage.created_at.asc())
     )
-    return [
-        {
+    payloads = []
+    for message in messages.scalars().all():
+        citations, context = _stored_message_context(message)
+        payloads.append({
             "id": message.id,
             "role": message.role,
             "content": message.content,
             "model": message.model,
+            "citations": citations,
+            "context": context,
             "created_at": message.created_at,
-        }
-        for message in messages.scalars().all()
-    ]
+        })
+    return payloads
 
 @router.post("/chat")
-async def ai_chat(payload: ChatRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+async def ai_chat(
+    payload: ChatRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    if not has_perm(user.role, "read"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Insufficient permissions")
     if not await ai_service.check_rate_limit(user.id):
         raise HTTPException(status_code=429, detail="Rate limit exceeded")
-    
+
     try:
+        # Read-only snapshot before the provider call. No Kraken DB/API access:
+        # only Kraken data already ingested into Brain is included.
+        if payload.include_context:
+            try:
+                context = await ai_context.build_context(
+                    db, user, payload.prompt,
+                    at=payload.context_at, window_minutes=payload.context_minutes,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                    detail=str(exc))
+            if context.get("scope") == "denied":
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                                    detail="Insufficient permissions")
+        else:
+            context = ai_context.empty_context(user.role)
+
         # Audit: si persiste SOLO il prompt anonimizzato (mai PII raw in DB).
         safe_prompt = ai_service.anonymize_prompt(payload.prompt)
-        thread = await get_or_create_thread(db, user, payload.thread_id, safe_prompt, payload.title)
-        db.add(AIMessage(thread_id=thread.id, user_id=user.id, role="user", content=safe_prompt))
-        await db.commit()
+        existing_thread = None
+        if payload.thread_id is not None:
+            # Check ownership before calling the provider, but do not create or
+            # mutate the thread until the provider has answered successfully.
+            existing_thread = await _load_owned_thread(db, user, payload.thread_id)
 
-        response = await ai_service.generate_ai_response(payload.prompt, model=payload.model)
+        response = await ai_service.generate_chat_response(
+            payload.prompt,
+            model=payload.model,
+            context=context,
+            allow_cloud_context=payload.allow_cloud_context,
+            include_context=payload.include_context,
+        )
         if "error" in response:
+            if response.get("error") == "ai_cloud_context_requires_optin":
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=response)
             raise HTTPException(status_code=502, detail=response)
         if "model" in response and "model_used" not in response:
             response["model_used"] = response["model"]
+
+        citations = response.get("citations") or []
+        if not isinstance(citations, list):
+            citations = []
+        summary = ai_context.public_summary(context)
+        if response.get("context_redacted"):
+            summary["redacted"] = True
+        response["citations"] = citations
+        response["context"] = summary
+
+        if existing_thread is not None:
+            thread = existing_thread
+        else:
+            first_line = next(
+                (line.strip() for line in safe_prompt.splitlines() if line.strip()), ""
+            )
+            thread_title = payload.title or first_line[:80] or "Security Investigation"
+            thread = AIThread(user_id=user.id, title=thread_title)
+            db.add(thread)
+            await db.flush()
+
+        db.add(AIMessage(thread_id=thread.id, user_id=user.id, role="user", content=safe_prompt))
         db.add(AIMessage(
             thread_id=thread.id,
             user_id=user.id,
             role="ai",
             content=response.get("answer") or "",
-            model=response.get("model_used") or response.get("model")
+            model=response.get("model_used") or response.get("model"),
+            citations={"items": citations, "context": summary},
         ))
+        await db.commit()
+        await log_audit(
+            db, action="ai_chat", resource="ai", resource_id=str(thread.id),
+            details={
+                "provider": response.get("provider") or response.get("model_used"),
+                "context_scope": summary.get("scope"),
+                "context_records": summary.get("records"),
+                "context_truncated": summary.get("truncated"),
+                "cloud_context_consent": bool(payload.allow_cloud_context),
+                "context_at": payload.context_at.isoformat() if payload.context_at else None,
+                "context_minutes": payload.context_minutes if payload.context_at else None,
+            },
+            user_id=user.id, username=user.username,
+            ip_address=request.client.host if request and request.client else None,
+        )
         await db.commit()
         response["thread_id"] = thread.id
         return response
+    except HTTPException:
+        raise
     except ai_service.PromptInjectionError as e:
         raise HTTPException(status_code=403, detail=str(e))
 

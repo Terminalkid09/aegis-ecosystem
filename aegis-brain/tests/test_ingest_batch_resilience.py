@@ -193,3 +193,54 @@ async def test_error_path_survives_a_failed_write(
     assert body["rejected"] == 1, "l'evento che ha fallito è dichiarato"
     assert body["accepted"] == 1, \
         "dopo il rollback la sessione torna usabile: l'evento sano passa"
+
+
+@pytest.mark.asyncio
+async def test_metrics_batch_uses_bulk_fast_path_and_dedups(
+        client, agent_auth_headers, test_agent, db_session):
+    """Un batch di soli campioni metrici inserisce N righe, non N commit,
+    e la dedup pipeline scarta il replay dello stesso batch."""
+    import uuid
+    from sqlalchemy import select, func
+    from app.database.models import Telemetry
+
+    base = datetime.now(timezone.utc).isoformat()
+    payload = [
+        {
+            "agent_id": str(test_agent.agent_id),
+            "event_id": str(uuid.uuid4()),
+            "timestamp": base,
+            "event_type": "SYSTEM_METRICS",
+            "cpu_usage": 12.5,
+            "ram_usage": 33.0,
+            "disk_free": 1_000_000,
+            "disk_total": 2_000_000,
+        }
+        for _ in range(5)
+    ]
+    r = await client.post("/api/v1/telemetry/report/batch",
+                          json=payload, headers=agent_auth_headers)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["accepted"] == 5
+    assert body["rejected"] == 0
+    assert body["duplicates"] == 0
+
+    count = (await db_session.execute(
+        select(func.count()).select_from(Telemetry)
+        .where(Telemetry.device_id == test_agent.agent_id)
+    )).scalar_one()
+    assert count == 5
+
+    # Stesso batch (stessi event_id) -> tutto duplicato, nessuna nuova riga.
+    r2 = await client.post("/api/v1/telemetry/report/batch",
+                           json=payload, headers=agent_auth_headers)
+    assert r2.status_code == 200, r2.text
+    body2 = r2.json()
+    assert body2["accepted"] == 0
+    assert body2["duplicates"] == 5
+    count2 = (await db_session.execute(
+        select(func.count()).select_from(Telemetry)
+        .where(Telemetry.device_id == test_agent.agent_id)
+    )).scalar_one()
+    assert count2 == 5

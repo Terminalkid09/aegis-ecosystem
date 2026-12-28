@@ -1,0 +1,25 @@
+title: Port Sweep In Live Flow
+id: corr-flow-port-sweep
+type: threshold
+description: |
+  Quindici porte di destinazione distinte contattate dallo stesso host in un
+  minuto sono una scansione o un tentativo di ricognizione di servizi, visto
+  direttamente sui NETWORK_FLOW dell'endpoint.
+severity: MEDIUM
+window_seconds: 60
+threshold: 15
+group_by:
+  - src_ip
+distinct_by:
+  - dst_port
+match:
+  event_type: network_flow
+  # Loopback-only sweeps are local scans/health checks: the live-flow adapter
+  # already drops them, and this rule-level guard covers SIEM logs too.
+  src_ip|re: '^(?!(?:127\.|::1$|0*:0*:0*:0*:0*:0*:0*:1$|::ffff:127\.|localhost$)).+$'
+source_types:
+  - flow
+mitre:
+  - T1046
+tags:
+  - attack.discovery

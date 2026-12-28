@@ -6,14 +6,14 @@ import threading
 import time
 import uuid
 from app.database.connection import get_db
-from app.database.models import Agent
+from app.database.models import Agent, RevokedCert
 from app.core.security import (
     device_token_proof,
     verify_device_token_proof,
     verify_password,
 )
 from app.core.logging import get_logger
-from sqlalchemy import select
+from sqlalchemy import exists, select
 
 logger = get_logger(__name__)
 
@@ -88,10 +88,26 @@ async def _verify_agent_secret(
     except ValueError:
         raise HTTPException(status_code=401, detail="Invalid Agent ID format")
 
-    result = await db.execute(select(Agent).where(Agent.agent_id == agent_id_uuid))
-    agent = result.scalars().first()
+    # Agente e stato di revoca in UNA query (una round-trip in meno per ogni
+    # report): il controllo di revoca resta letto dal DB a ogni richiesta, non
+    # da cache. Un errore DB resta fail-closed 503.
+    try:
+        revoked_expr = exists().where(RevokedCert.agent_id == str(agent_id_uuid))
+        result = await db.execute(
+            select(Agent, revoked_expr.label("revoked")).where(Agent.agent_id == agent_id_uuid)
+        )
+        row = result.first()
+    except Exception as exc:
+        logger.exception("Agent/revocation lookup failed for agent %s", agent_id_uuid)
+        raise HTTPException(
+            status_code=503,
+            detail="Revocation store unavailable: agent authentication refused",
+        ) from exc
+    if not row:
+        raise HTTPException(status_code=401, detail="Agent not found or not registered")
+    agent, agent_revoked = row[0], bool(row[1])
 
-    if not agent or not agent.device_token_hash:
+    if not agent.device_token_hash:
         raise HTTPException(status_code=401, detail="Agent not found or not registered")
 
     meta = agent.meta if isinstance(getattr(agent, "meta", None), dict) else {}
@@ -114,23 +130,11 @@ async def _verify_agent_secret(
         new_meta["device_token_proof"] = device_token_proof(token, agent.device_token_hash)
         agent.meta = new_meta
 
-    # Revoca persistita in DB (primaria, auditata) — nega subito,.fail-closed.
-    # Se la tabella non esiste ancora (migr. non applicata) ignora gracefully.
-    try:
-        from app.database.models import RevokedCert
-        r = await db.execute(select(RevokedCert).where(RevokedCert.agent_id == str(agent_id_uuid)).limit(1))
-        if r.scalars().first() is not None:
-            raise HTTPException(status_code=403, detail="Agent revoked: contact SOC for re-admission")
-    except HTTPException:
-        raise
-    except Exception as exc:
-        # Fail-closed: con MTLS_MODE=off questo e' l'unico controllo di revoca.
-        # Un errore DB non puo' trasformare un agente revocato in autorizzato.
-        logger.exception("Revocation check failed for agent %s", agent_id_uuid)
-        raise HTTPException(
-            status_code=503,
-            detail="Revocation store unavailable: agent authentication refused",
-        ) from exc
+    # Revoca persistita in DB (primaria, auditata) — nega subito, fail-closed.
+    # Il valore arriva dalla stessa query dell'agente, dopo la verifica del
+    # segreto (un token invalido resta 401, un agente revocato 403).
+    if agent_revoked:
+        raise HTTPException(status_code=403, detail="Agent revoked: contact SOC for re-admission")
 
     return agent
 

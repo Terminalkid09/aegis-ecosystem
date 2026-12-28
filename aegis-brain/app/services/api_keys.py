@@ -45,14 +45,29 @@ def _global_key(raw: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _kraken_key(raw: str) -> Optional[Dict[str, Any]]:
+    """Chiave dedicata Kraken: solo sorgente kraken e scope di scrittura."""
+    expected = (settings.KRAKEN_INGEST_KEY or "").strip()
+    if expected and hmac.compare_digest(raw, expected):
+        return {
+            "kind": "api_key", "id": "kraken-ingest", "name": "kraken-ingest",
+            "username": "api-key", "source": "kraken",
+            "scopes": {"scopes": ["kraken:write"]}, "global": False,
+        }
+    return None
+
+
 async def resolve_api_key(db, raw: Optional[str]) -> Optional[Dict[str, Any]]:
-    """Risolve la chiave globale o una chiave DB attiva/non revocata."""
+    """Risolve la chiave globale, la chiave Kraken dedicata o una chiave DB attiva."""
     if not raw:
         return None
     raw = raw.strip()
     global_auth = _global_key(raw)
     if global_auth is not None:
         return global_auth
+    kraken_auth = _kraken_key(raw)
+    if kraken_auth is not None:
+        return kraken_auth
 
     result = await db.execute(
         select(APIKey).where(

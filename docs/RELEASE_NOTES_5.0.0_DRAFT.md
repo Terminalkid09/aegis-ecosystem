@@ -31,9 +31,14 @@ announcement.
   (same nginx/Chromium method). Evidence:
   [`benchmarks/5.0/ui-audit.md`](benchmarks/5.0/ui-audit.md) (WS-U PR #40).
 - **Kraken backend:** three closed sensor profiles, closed scenario schema,
-  scheduled retention with evidence protection, bounded metric labels and
-  declared pagination; Linux unit/integration suites pass. Evidence:
-  `docs/benchmarks/5.0/kraken-lab.md` (WS-K PR #39).
+  scheduled retention with evidence protection, bounded metric labels,
+  declared pagination and the native schema-v2 lab runtime/API/UI; Linux
+  unit/integration suites pass. Evidence:
+  [`benchmarks/5.0/kraken-lab.md`](benchmarks/5.0/kraken-lab.md).
+- **UEBA:** a Redis-backed baseline engine, corpus exporter/evaluator and
+  synthetic live pipeline probe produce explainable alerts without blocking
+  events; this is lab evidence, not a production detection-rate claim.
+  Evidence: [`benchmarks/5.0/ueba.md`](benchmarks/5.0/ueba.md).
 - **Network policy:** nftables and dnsmasq providers have real evidence;
   pfsense and aws_sg are mocked contract tests; the Brain-side agent delivery
   and state machine are tested. Evidence:
@@ -67,7 +72,10 @@ announcement.
   test-signed packages are not production signatures.
 - The formal seven-day soak is deferred and not compressed; a short run is a
   smoke test only.
-- Multi-host Kraken lab is design-only; the single-host lab is a simulation.
+- The native Kraken lab is a local, loopback-only simulation of SSH/HTTP/
+  Telnet/FTP banner and login exchanges. One run is active per process, an
+  abrupt process exit loses in-memory run events, and a real isolated
+  multi-host lab or malware detonation remains open.
 
 ## What needs an operator input
 

@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     ALLOW_REGISTRATION: bool = False
     # Mounted behind Caddy at /kraken in the Aegis stack; empty = standalone.
     PUBLIC_BASE_PATH: str = ""
+    # Container name shown in the first-run setup hint for this deployment.
+    SETUP_CONTAINER_NAME: str = "kraken_app"
 
     # Database
     DATABASE_URL: str = "postgresql+asyncpg://kraken:kraken_pass@localhost:5432/krakendb"
@@ -36,6 +38,10 @@ class Settings(BaseSettings):
     KRAKEN_SSO_SECRET: str = ""
     KRAKEN_SSO_ISSUER: str = "aegis-brain"
     KRAKEN_SSO_AUDIENCE: str = "kraken"
+    # K1: by default the Brain `admin` claim never promotes a Kraken account.
+    # An admin promotes a user explicitly from Kraken and the change is audited.
+    # Set true only in a suite deployment that must follow the Brain claim.
+    KRAKEN_SSO_TRUST_ADMIN_CLAIM: bool = False
 
     # Docker sandbox
     SANDBOX_IMAGE: str = "kraken_sandbox"
@@ -45,6 +51,9 @@ class Settings(BaseSettings):
     SANDBOX_MAX_CONCURRENT: int = 20
     SANDBOX_BROKER_URL: str = "http://kraken_sandbox_broker:8100"
     SANDBOX_BROKER_TOKEN: str = ""
+    # Internal lifecycle controller for optional sensors/RDP/broker containers.
+    KRAKEN_ACTIVATION_URL: str = "http://aegis-kraken-control:8200"
+    KRAKEN_ACTIVATION_TIMEOUT_S: float = 25.0
     MALWARE_MAX_FILE_BYTES: int = 64 * 1024 * 1024
     MALWARE_MAX_SESSION_BYTES: int = 256 * 1024 * 1024
     MALWARE_RETENTION_DAYS: int = 30
@@ -53,6 +62,16 @@ class Settings(BaseSettings):
     RETENTION_ENABLED: bool = True
     RETENTION_INTERVAL_S: int = 3600
     EVENT_RETENTION_DAYS: int = 90
+    # K2: file-analysis jobs and objects (local/S3), partial uploads and reports.
+    FILE_ANALYSIS_RETENTION_DAYS: int = 90
+    FILE_ANALYSIS_MAX_TOTAL_BYTES: int = 5 * 1024 * 1024 * 1024
+    FILE_ANALYSIS_UPLOAD_STALE_HOURS: int = 24
+    REPORT_RETENTION_DAYS: int = 90
+    # Backup observability (K6): status file written by scripts/backup.sh.
+    # The API container needs read access to the file (for example a read-only
+    # mount of the backup volume); a missing file is reported as never_run.
+    BACKUP_STATUS_FILE: str = "/backups/kraken_backup_status.json"
+    BACKUP_RPO_SECONDS: int = 86400
 
     # Paths — configurabili
     DATA_DIR: str = "/app/data"
@@ -67,6 +86,11 @@ class Settings(BaseSettings):
     AEGIS_INGEST_KEY: str = ""
     AEGIS_INGEST_SECRET: str = ""
     AEGIS_INGEST_TIMEOUT_S: float = 5.0
+    # Optional deep-static engine: Kraken uploads the sample to the Brain's
+    # internal Total engine with the shared service key (never executes it).
+    AEGIS_TOTAL_URL: str = ""
+    AEGIS_TOTAL_KEY: str = ""
+    AEGIS_TOTAL_TIMEOUT_S: float = 180.0
     # Transactional outbox worker. The defaults drain quickly without hammering
     # Aegis; max attempts prevents a poison event from looping forever.
     AEGIS_OUTBOX_POLL_INTERVAL_S: float = 2.0
@@ -96,6 +120,9 @@ class Settings(BaseSettings):
     # and protocol settings; SENSOR_PROTOCOLS is legacy and no longer read by
     # the sensor runner.
     SENSOR_PROFILE: str = "web-api"
+    # K3: runner telemetry heartbeat interval and staleness threshold.
+    SENSOR_HEARTBEAT_INTERVAL_S: int = 30
+    SENSOR_TELEMETRY_STALE_S: int = 90
     SENSOR_BIND_HOST: str = "0.0.0.0"
     SENSOR_PROTOCOLS: str = "ssh,http"
     # FTP passive data channel. The range must also be published by the
@@ -116,6 +143,7 @@ class Settings(BaseSettings):
     FILE_ANALYSIS_TIMEOUT_S: int = 30
     FILE_ANALYSIS_STORAGE_DIR: str = ""
     FILE_ANALYSIS_POLL_INTERVAL_S: float = 1.0
+    FILE_ANALYSIS_MAX_CONCURRENT: int = 2
     OBJECT_STORE_BACKEND: str = "local"
     OBJECT_STORE_S3_BUCKET: str = ""
     OBJECT_STORE_S3_PREFIX: str = "kraken-samples"
@@ -125,9 +153,14 @@ class Settings(BaseSettings):
     OBJECT_STORE_S3_REGION: str = ""
     OBJECT_STORE_S3_USE_SSL: bool = True
     DETONATION_ENABLED: bool = False
+    DETONATION_PROVIDER: str = "http"  # http (generic worker/bridge) or cape (self-hosted CAPEv2)
     DETONATION_URL: str = ""
     DETONATION_TOKEN: str = ""
     DETONATION_TIMEOUT_S: float = 120.0
+    CAPE_URL: str = ""
+    CAPE_API_TOKEN: str = ""
+    CAPE_MACHINE: str = ""
+    CAPE_POLL_INTERVAL_S: float = 5.0
 
     # Rate limiting
     RATE_LIMIT_LOGIN: str = "10/minute"
@@ -159,8 +192,15 @@ class Settings(BaseSettings):
         if (self.OBJECT_STORE_BACKEND or "local").lower() == "s3" and not self.OBJECT_STORE_S3_BUCKET:
             print("❌ OBJECT_STORE_S3_BUCKET is required when OBJECT_STORE_BACKEND=s3.")
             sys.exit(1)
-        if self.DETONATION_ENABLED and not self.DETONATION_URL:
-            print("❌ DETONATION_URL is required when DETONATION_ENABLED=true.")
+        provider = (self.DETONATION_PROVIDER or "http").strip().lower()
+        if provider not in ("http", "cape"):
+            print("❌ DETONATION_PROVIDER must be http or cape.")
+            sys.exit(1)
+        if self.DETONATION_ENABLED and provider == "http" and not self.DETONATION_URL:
+            print("❌ DETONATION_URL is required when DETONATION_ENABLED=true and DETONATION_PROVIDER=http.")
+            sys.exit(1)
+        if self.DETONATION_ENABLED and provider == "cape" and not self.CAPE_URL:
+            print("❌ CAPE_URL is required when DETONATION_ENABLED=true and DETONATION_PROVIDER=cape.")
             sys.exit(1)
         markers = ("changeme", "change-me", "replace-with", "please_change", "example", "dummy")
         for name, value in (("SECRET_KEY", self.SECRET_KEY), ("INTERNAL_API_KEY", self.INTERNAL_API_KEY)):
@@ -195,6 +235,25 @@ class Settings(BaseSettings):
             if self.KRAKEN_SSO_SECRET == self.SECRET_KEY:
                 print("❌ KRAKEN_SSO_SECRET must be distinct from SECRET_KEY.")
                 sys.exit(1)
+
+    def aegis_total_configured(self) -> bool:
+        return bool((self.AEGIS_TOTAL_URL or "").strip() and (self.AEGIS_TOTAL_KEY or "").strip())
+
+    def detonation_configured(self) -> bool:
+        if not self.DETONATION_ENABLED:
+            return False
+        provider = (self.DETONATION_PROVIDER or "http").strip().lower()
+        if provider == "cape":
+            return bool((self.CAPE_URL or "").strip())
+        return bool((self.DETONATION_URL or "").strip())
+
+    def detonation_label(self) -> str:
+        provider = (self.DETONATION_PROVIDER or "http").strip().lower()
+        if provider == "cape":
+            return "CAPEv2 dynamic"
+        if provider == "http":
+            return "Sandbox detonation"
+        return "Dynamic sandbox"
 
     def base_path(self) -> str:
         """Normalised public prefix ('' or '/kraken')."""

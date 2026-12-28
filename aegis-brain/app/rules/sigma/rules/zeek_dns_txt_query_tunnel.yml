@@ -1,0 +1,30 @@
+title: DNS TXT Query With Long Encoded Label
+id: 4e7b1c93-2a6d-4f85-b3c1-8d5e0a9f2c76
+status: experimental
+description: |
+  Le query TXT con label lunghe e codificate sono un canale classico di
+  esfiltrazione DNS. Il log Zeek DNS espone qtype_name e answers: il match
+  richiede sia il tipo TXT sia una label sospetta.
+references:
+  - https://attack.mitre.org/techniques/T1071/004/
+author: Aegis Sigma bundle
+date: 2026/12/22
+logsource:
+  product: zeek
+  service: dns
+detection:
+  selection_type:
+    qtype_name: 'TXT'
+  selection_long:
+    query|re: '[a-z0-9]{30,}\.'
+  condition: selection_type and selection_long
+fields:
+  - query
+  - qtype_name
+  - id.orig_h
+falsepositives:
+  - Verifiche di dominio, SPF/DKIM e servizi di reputazione su TXT
+level: high
+tags:
+  - attack.exfiltration
+  - attack.t1071.004

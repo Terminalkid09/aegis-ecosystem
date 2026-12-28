@@ -5,8 +5,11 @@ services:
     container_name: kraken_nginx
     restart: unless-stopped
     ports:
-      - "80:80"
-      - "443:443"
+      # Loopback by default: the dev UI/TLS proxy must not listen on every
+      # host interface. Set KRAKEN_UI_PUBLISH_IP explicitly only behind a
+      # trusted reverse proxy/firewall.
+      - "${KRAKEN_UI_PUBLISH_IP:-127.0.0.1}:${KRAKEN_UI_HTTP_PORT:-80}:80"
+      - "${KRAKEN_UI_PUBLISH_IP:-127.0.0.1}:${KRAKEN_UI_HTTPS_PORT:-443}:443"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./nginx/ssl:/etc/nginx/ssl
@@ -50,6 +53,15 @@ services:
       dockerfile: Dockerfile.broker
     container_name: kraken_sandbox_broker
     restart: unless-stopped
+    mem_limit: ${KRAKEN_BROKER_MEM_LIMIT:-512m}
+    cpus: "${KRAKEN_BROKER_CPUS:-0.50}"
+    pids_limit: ${KRAKEN_BROKER_PIDS:-200}
+    group_add:
+      - "${DOCKER_GID:-0}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       - SANDBOX_BROKER_TOKEN=${SANDBOX_BROKER_TOKEN:?SANDBOX_BROKER_TOKEN must be set}
       - SANDBOX_IMAGE=kraken_sandbox
@@ -85,6 +97,7 @@ services:
       - SECRET_KEY=${SECRET_KEY:?SECRET_KEY must be set}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY must be set}
       - PUBLIC_BASE_PATH=${PUBLIC_BASE_PATH:-}
+      - SETUP_CONTAINER_NAME=${KRAKEN_SETUP_CONTAINER:-kraken_app}
       - KRAKEN_SSO_ENABLED=${KRAKEN_SSO_ENABLED:-false}
       - KRAKEN_SSO_SECRET=${KRAKEN_SSO_SECRET:-}
       - KRAKEN_SSO_ISSUER=${KRAKEN_SSO_ISSUER:-aegis-brain}
@@ -97,7 +110,9 @@ services:
       - FILE_ANALYSIS_MAX_BYTES=${FILE_ANALYSIS_MAX_BYTES:-67108864}
       - FILE_ANALYSIS_TIMEOUT_S=${FILE_ANALYSIS_TIMEOUT_S:-30}
       - FILE_ANALYSIS_STORAGE_DIR=/app/data/samples
+      - DESIGN_TOKENS_PATH=/app/design-tokens.json
       - FILE_ANALYSIS_POLL_INTERVAL_S=${FILE_ANALYSIS_POLL_INTERVAL_S:-1}
+      - FILE_ANALYSIS_MAX_CONCURRENT=${FILE_ANALYSIS_MAX_CONCURRENT:-2}
       - OBJECT_STORE_BACKEND=${OBJECT_STORE_BACKEND:-local}
       - OBJECT_STORE_S3_BUCKET=${OBJECT_STORE_S3_BUCKET:-}
       - OBJECT_STORE_S3_PREFIX=${OBJECT_STORE_S3_PREFIX:-kraken-samples}
@@ -112,6 +127,10 @@ services:
       - DETONATION_TIMEOUT_S=${DETONATION_TIMEOUT_S:-120}
       - MALWARE_RETENTION_DAYS=${MALWARE_RETENTION_DAYS:-30}
       - MALWARE_MAX_TOTAL_BYTES=${MALWARE_MAX_TOTAL_BYTES:-5368709120}
+      - FILE_ANALYSIS_RETENTION_DAYS=${FILE_ANALYSIS_RETENTION_DAYS:-90}
+      - FILE_ANALYSIS_MAX_TOTAL_BYTES=${FILE_ANALYSIS_MAX_TOTAL_BYTES:-5368709120}
+      - FILE_ANALYSIS_UPLOAD_STALE_HOURS=${FILE_ANALYSIS_UPLOAD_STALE_HOURS:-24}
+      - REPORT_RETENTION_DAYS=${REPORT_RETENTION_DAYS:-90}
       - DEBUG=false
       - GEOIP_DB_PATH=/app/data/GeoLite2-City.mmdb
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
@@ -132,6 +151,7 @@ services:
       - ./data:/app/data
       - ./data/malware:/app/data/malware
       - ./data/logs:/app/data/logs
+      - ../../frontend/src/lib/design-tokens.json:/app/design-tokens.json:ro
     depends_on:
       kraken_db:
         condition: service_healthy
@@ -156,12 +176,15 @@ services:
     restart: unless-stopped
     command: python honeypot/runner.py
     ports:
-      - "2222:2222"
-      - "8080:8080"
-      - "2121:2121"
-      - "2323:2323"
-      - "445:445"
-      - "3389:3389"
+      # Loopback by default: a dev/lab stack must not expose decoys on every
+      # host interface. Set KRAKEN_SENSOR_PUBLISH_IP=0.0.0.0 explicitly only
+      # for an isolated lab network.
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:2222:2222"
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:8080:8080"
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:2121:2121"
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:2323:2323"
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:445:445"
+      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:3389:3389"
     environment:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY must be set}
       - SSH_SENSOR_PORT=2222
@@ -210,12 +233,13 @@ services:
       redis-server
       --maxmemory 128mb
       --maxmemory-policy allkeys-lru
+      --hz 2
       --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
     environment:
       - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set}", "ping"]
-      interval: 5s
+      interval: 30s
       timeout: 3s
       retries: 10
     networks:
@@ -305,6 +329,14 @@ services:
       - POSTGRES_DB=krakendb
       - DB_NAME=krakendb
       - REDIS_HOST=kraken_redis
+      - OBJECT_STORE_BACKEND=${OBJECT_STORE_BACKEND:-local}
+      - OBJECT_STORE_S3_BUCKET=${OBJECT_STORE_S3_BUCKET:-}
+      - OBJECT_STORE_S3_PREFIX=${OBJECT_STORE_S3_PREFIX:-kraken-samples}
+      - OBJECT_STORE_S3_ENDPOINT=${OBJECT_STORE_S3_ENDPOINT:-}
+      - OBJECT_STORE_S3_ACCESS_KEY=${OBJECT_STORE_S3_ACCESS_KEY:-}
+      - OBJECT_STORE_S3_SECRET_KEY=${OBJECT_STORE_S3_SECRET_KEY:-}
+      - OBJECT_STORE_S3_REGION=${OBJECT_STORE_S3_REGION:-}
+      - OBJECT_STORE_S3_USE_SSL=${OBJECT_STORE_S3_USE_SSL:-true}
     volumes:
       - ./data:/app/data:ro
       - ./secrets/backup_passphrase:/run/secrets/backup_passphrase:ro

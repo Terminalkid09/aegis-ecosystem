@@ -49,6 +49,11 @@ export const authAPI = {
   // Public policy for the login screen: with self-service off, do not show a
   // Register tab that can only end in 403.
   config: () => apiClient.get('/auth/config'),
+  setupStatus: () => apiClient.get('/auth/setup/status'),
+  setup: (data: { token: string; username: string; email: string; password: string }) =>
+    apiClient.post('/auth/setup', data),
+  changePassword: (data: { current_password: string; new_password: string }) =>
+    apiClient.post('/auth/change-password', data),
   oidcConfig: () => apiClient.get('/auth/oidc/config'),
   oidcLoginUrl: (returnTo?: string) =>
     `${API_BASE_URL}/auth/oidc/login${returnTo ? `?return_to=${encodeURIComponent(returnTo)}` : ''}`,
@@ -97,6 +102,19 @@ export const devicesAPI = {
 }
 
 // ─── Telemetry / Stats ───────────────────────────────────────────────────────
+export interface DetectionProfileState {
+  profile: 'standard' | 'dev'
+  authorized_by?: string | null
+  user_id?: number | null
+  reason?: string
+  updated_at?: string | null
+}
+
+export interface DetectionProfileMutationResult extends DetectionProfileState {
+  agent_id: string
+  previous_profile?: string | null
+}
+
 export const statsAPI = {
   getStats: () => apiClient.get('/telemetry/stats'),
   getRecentTelemetry: (params = {}) => apiClient.get('/telemetry/recent', { params }),
@@ -104,6 +122,10 @@ export const statsAPI = {
   getAgents: (params = {}) => apiClient.get('/telemetry/agents', { params }),
   isolateAgent: (agentId: string, reason: string) => apiClient.post(`/telemetry/agents/${agentId}/isolate`, { reason }),
   releaseAgent: (agentId: string) => apiClient.post(`/telemetry/agents/${agentId}/release`),
+  setAgentDetectionProfile: (agentId: string, payload: { profile: 'standard' | 'dev'; reason?: string }) =>
+    apiClient.put<DetectionProfileMutationResult>(`/telemetry/agents/${encodeURIComponent(agentId)}/detection-profile`, payload),
+  resetAgentDetectionProfile: (agentId: string, reason = '') =>
+    apiClient.delete<DetectionProfileMutationResult>(`/telemetry/agents/${encodeURIComponent(agentId)}/detection-profile`, { params: reason ? { reason } : {} }),
 }
 
 export const agentsAPI = statsAPI
@@ -175,9 +197,78 @@ export const pkiAPI = {
 }
 
 // ─── Alerts ──────────────────────────────────────────────────────────────────
+export interface AlertDispositionPayload {
+  disposition: 'true_positive' | 'false_positive' | 'inconclusive'
+  reason: string
+  evidence?: Record<string, unknown>
+  expected_revision?: number
+}
+
+export interface AlertDispositionRecord {
+  alert_id: number
+  disposition: string | null
+  previous_disposition?: string | null
+  revision: number
+  reason?: string | null
+  evidence?: Record<string, unknown> | null
+  actor?: { id?: number; username?: string; role?: string } | null
+  decided_at?: string | null
+  correction?: boolean
+  changed?: boolean
+  idempotent?: boolean
+}
+
+export interface AlertRemediationRecord {
+  id: number
+  alert_id?: number
+  action: string
+  target?: string | null
+  status: string
+  verified?: boolean
+  attested?: boolean
+  resolution_satisfied?: boolean
+  verification_basis?: 'independent_technical' | 'operator_attestation' | string | null
+  executed_at?: string | null
+  details?: string | null
+}
+
+export interface RemediationVerificationPayload {
+  outcome: 'attested' | 'failed'
+  reason: string
+  evidence?: Record<string, unknown>
+}
+
+export interface RemediationVerificationResult extends AlertRemediationRecord {
+  verification?: {
+    remediation_id?: number
+    alert_id?: number
+    outcome?: string
+    status?: string
+    previous_status?: string
+    verification_basis?: string | null
+    agent_status?: string | null
+    reason?: string
+    changed?: boolean
+    idempotent?: boolean
+    evidence_sha256?: string | null
+    actor?: { id?: number; username?: string; role?: string }
+    decided_at?: string | null
+  }
+  idempotent?: boolean
+}
+
 export const alertsAPI = {
   getAlerts: (params = {}) => apiClient.get('/telemetry/alerts', { params }),
-  getAlert: (id: number) => apiClient.get(`/telemetry/alerts/${id}`),
+  getAlert: (id: number) => apiClient.get<any>(`/telemetry/alerts/${id}`),
+  getDisposition: (id: number) => apiClient.get<AlertDispositionRecord>(`/telemetry/alerts/${id}/disposition`),
+  setDisposition: (id: number, payload: AlertDispositionPayload) =>
+    apiClient.patch<AlertDispositionRecord>(`/telemetry/alerts/${id}/disposition`, payload),
+  getRemediations: (params: { limit?: number } = {}) =>
+    apiClient.get<AlertRemediationRecord[]>('/telemetry/remediations', { params }),
+  decideRemediation: (remediationId: number, payload: ApprovalDecisionPayload) =>
+    apiClient.post<AlertRemediationRecord>(`/telemetry/remediations/${remediationId}/approval`, payload),
+  verifyRemediation: (remediationId: number, payload: RemediationVerificationPayload) =>
+    apiClient.post<RemediationVerificationResult>(`/telemetry/remediations/${remediationId}/verify`, payload),
   resolveAlert: (id: number, resolved = true) => apiClient.patch(`/telemetry/alerts/${id}/resolve`, { resolved }),
   resolveAll: () => apiClient.post('/telemetry/alerts/resolve-all'),
   deleteAll: () => apiClient.delete('/telemetry/alerts'),
@@ -216,21 +307,70 @@ export const osintAPI = {
   getHistory: (params = {}) => apiClient.get('/osint/history', { params }),
 }
 
-// ─── Aegis Total ─────────────────────────────────────────────────────────────
-export const totalAPI = {
-  getDisclaimer: () => apiClient.get('/total/disclaimer'),
-  // Audit 2026-09: la UI prometteva formati non supportati e rifiutava .pe /
-  // archivi. Ora la lista accettata è letta dal backend (unica fonte di verità).
-  getFormats: () => apiClient.get('/total/formats'),
-  listReports: () => apiClient.get('/total/reports'),
-  getReport: (sha256: string) => apiClient.get(`/total/reports/${sha256}`),
-  deleteReport: (sha256: string) => apiClient.delete(`/total/reports/${sha256}`),
-  upload: (file: File, acceptDisclaimer = true) => {
-    const fd = new FormData()
-    fd.append('file', file)
-    fd.append('accept_disclaimer', acceptDisclaimer ? 'true' : 'false')
-    return apiClient.post('/total/upload', fd, { timeout: 300000, headers: { 'Content-Type': 'multipart/form-data' } })
-  },
+export interface SentinelXRule {
+  id: string
+  name: string
+  description: string
+  kind: string
+  match_label: string
+  proposal_kind: string
+  enabled: boolean
+  severity: string
+  min_confidence: number
+  auto_propose: boolean
+  ttl_s: number
+  dns_action?: string
+}
+
+export interface SentinelXRulesResponse {
+  rules: SentinelXRule[]
+  providers: Record<string, boolean>
+}
+
+export interface SentinelXVerdict {
+  id: number
+  timestamp?: string | null
+  severity: string
+  agent_id: string
+  agent_hostname?: string | null
+  process_name?: string | null
+  event_type: string
+  description: string
+  is_resolved?: boolean | null
+  evidence?: Record<string, any>
+}
+
+export interface SentinelXProposal {
+  id: string
+  action: string
+  selector: string
+  value: string
+  match?: Record<string, unknown>
+  ttl_s: number
+  scope: string
+  reason: string
+  incident_id?: string | null
+  ticket_ref?: string | null
+  state: string
+  provider: string
+  target_type?: string | null
+  target?: string | null
+  target_label?: string | null
+  created_by?: string
+  created_at?: string | null
+  updated_at?: string | null
+  expires_at?: string | null
+  last_error?: string | null
+}
+
+export const sentinelxAPI = {
+  getRules: () => apiClient.get<SentinelXRulesResponse>('/sentinelx/rules'),
+  updateRule: (id: string, changes: Partial<Pick<SentinelXRule, 'enabled' | 'auto_propose' | 'min_confidence' | 'severity' | 'ttl_s' | 'dns_action'>>) =>
+    apiClient.patch<SentinelXRule>(`/sentinelx/rules/${encodeURIComponent(id)}`, changes),
+  getVerdicts: (params: { limit?: number } = {}) =>
+    apiClient.get<{ items: SentinelXVerdict[] }>('/sentinelx/verdicts', { params }),
+  getProposals: (params: { limit?: number } = {}) =>
+    apiClient.get<{ items: SentinelXProposal[] }>('/sentinelx/proposals', { params }),
 }
 
 export const aiAPI = {
@@ -238,20 +378,122 @@ export const aiAPI = {
   getSettings: () => apiClient.get('/ai/settings'),
   setSettings: (data: { provider?: string; model?: string; automatic_enrich?: boolean }) =>
     apiClient.put('/ai/settings', data),
-  chat: (prompt: string, model?: string | undefined, threadId?: string | number | null) =>
-    apiClient.post('/ai/chat', { prompt, model, thread_id: threadId }, { timeout: 300000 }),
+  chat: (
+    prompt: string,
+    model?: string | undefined,
+    threadId?: string | number | null,
+    options?: {
+      include_context?: boolean
+      allow_cloud_context?: boolean
+      context_at?: string
+      context_minutes?: number
+    },
+  ) => apiClient.post(
+    '/ai/chat',
+    { prompt, model, thread_id: threadId, ...(options || {}) },
+    { timeout: 300000 },
+  ),
   getThreads: () => apiClient.get('/ai/threads'),
   getMessages: (threadId: string | number) => apiClient.get(`/ai/threads/${threadId}/messages`),
   deleteThread: (threadId: string | number) => apiClient.delete(`/ai/threads/${threadId}`),
 }
 
 // ─── Playbooks / SOAR ────────────────────────────────────────────────────────
+export interface ApprovalDecisionPayload {
+  decision: 'approved' | 'rejected'
+  reason?: string
+}
+
+export interface PlaybookApprovalActor {
+  id?: number | null
+  username?: string | null
+  role?: string | null
+}
+
+export interface PlaybookApprovalInfo {
+  decision?: 'pending' | 'approved' | 'rejected' | string
+  required_approver?: string | null
+  requested_by?: PlaybookApprovalActor | null
+  requested_at?: string | null
+  actor?: PlaybookApprovalActor | null
+  decided_at?: string | null
+  reason?: string | null
+}
+
+export interface PlaybookExecutionAction {
+  id?: number
+  action_type?: string
+  target?: string
+  params?: Record<string, unknown>
+  order?: number
+  autonomy?: string
+  risk?: string
+  reversible?: boolean
+  approver?: string
+  auto_eligible?: boolean
+  preconditions?: string
+  decision?: string
+  reason?: string
+  status?: string
+  output?: string
+  command?: string
+  delivery_id?: string
+}
+
+export interface PlaybookExecutionResult {
+  decision?: string
+  approval?: PlaybookApprovalInfo
+  reason?: string | string[]
+  actions?: PlaybookExecutionAction[]
+  actor?: PlaybookApprovalActor
+  error?: string | null
+  dry_run?: boolean
+}
+
+export interface PlaybookExecutionRecord {
+  id: number
+  playbook_id?: number
+  alert_id?: number | null
+  triggered_by?: number | null
+  status?: string
+  approval?: PlaybookApprovalInfo | null
+  result?: PlaybookExecutionResult | null
+  started_at?: string | null
+  completed_at?: string | null
+}
+
+export interface PlaybookActionGateMeta {
+  id?: number
+  action_type: string
+  target?: string
+  params?: Record<string, unknown> | null
+  order?: number
+  autonomy?: 'recommended' | 'auto' | string
+  risk?: string
+  reversible?: boolean
+  approver?: string
+  auto_eligible?: boolean
+}
+
+export interface PlaybookRecord {
+  id: number
+  name: string
+  description?: string | null
+  is_active?: boolean
+  trigger_event_type?: string | null
+  trigger_severity?: string | null
+  trigger_process_name?: string | null
+  actions?: PlaybookActionGateMeta[]
+}
+
 export const playbookAPI = {
-  getPlaybooks: () => apiClient.get('/soar/playbooks'),
+  getPlaybooks: () => apiClient.get<PlaybookRecord[]>('/soar/playbooks'),
   createPlaybook: (data: object) => apiClient.post('/soar/playbooks', data),
   updatePlaybook: (id: number, data: object) => apiClient.put(`/soar/playbooks/${id}`, data),
   deletePlaybook: (id: number) => apiClient.delete(`/soar/playbooks/${id}`),
-  getExecutions: (params = {}) => apiClient.get('/soar/playbook-executions', { params }),
+  getExecutions: (params = {}) => apiClient.get<PlaybookExecutionRecord[]>('/soar/playbook-executions', { params }),
+  decideExecution: (executionId: number, payload: ApprovalDecisionPayload) =>
+    apiClient.post<PlaybookExecutionRecord>(`/soar/playbook-executions/${executionId}/approval`, payload),
 }
 
 // ─── Incidents (SOC) ─────────────────────────────────────────────────────────
@@ -262,6 +504,7 @@ export const incidentsAPI = {
   update: (id: number, data: object) => apiClient.patch(`/soc/incidents/${id}`, data),
   attach: (id: number, alertIds: number[]) => apiClient.post(`/soc/incidents/${id}/alerts`, alertIds),
   autoGroup: () => apiClient.post('/soc/incidents/auto-group'),
+  assignees: () => apiClient.get('/soc/incidents/assignees'),
 }
 
 // ─── Audit ───────────────────────────────────────────────────────────────────
@@ -294,9 +537,40 @@ export const siemAPI = {
 }
 
 // ─── Detection coverage and governed suppressions ───────────────────────────
+export interface NetworkCoverageRule {
+  id: string
+  title: string
+  engine: string
+  severity?: string | null
+  mitre: { id: string; name: string }[]
+}
+
+export interface NetworkCoverageCapability {
+  id: string
+  available: boolean
+  label: string
+  detail: string
+}
+
+export interface NetworkCoverageSection {
+  rules: NetworkCoverageRule[]
+  rule_count: number
+  techniques: { id: string; name: string }[]
+  capabilities: NetworkCoverageCapability[]
+}
+
+export interface NetworkCoverageResponse {
+  firewall: NetworkCoverageSection
+  dns: NetworkCoverageSection
+  formats: Record<string, string[]>
+  engines: Record<string, number>
+  generated_from: string
+}
+
 export const detectionsAPI = {
   coverage: (platform?: string) =>
     apiClient.get('/detections/coverage', { params: platform ? { platform } : {} }),
+  networkCoverage: () => apiClient.get<NetworkCoverageResponse>('/detections/network-coverage'),
 }
 
 export const suppressionsAPI = {
@@ -313,6 +587,12 @@ export const timelineAPI = {
     apiClient.get('/timeline', { params }),
 }
 
+// ─── Time Machine (closed read-only replay window) ───────────────────────────
+export const timeMachineAPI = {
+  query: (params: { at?: string; minutes?: number; limit?: number; sources?: string } = {}) =>
+    apiClient.get('/time-machine', { params }),
+}
+
 // ─── Kraken (separate service; read-only view + delegated SSO) ──────────────
 export const deceptionAPI = {
   overview: (hours = 24) => apiClient.get('/deception/overview', { params: { hours } }),
@@ -326,6 +606,237 @@ export const rulesAPI = {
   createRule: (data: object) => apiClient.post('/rules', data),
   updateRule: (id: number, data: object) => apiClient.patch(`/rules/${id}`, data),
   deleteRule: (id: number) => apiClient.delete(`/rules/${id}`),
+}
+
+// ─── Network policy (firewall + DNS rules) and observed flows ───────────────
+export interface PolicyRule {
+  id: string
+  created_by?: string
+  created_at?: string
+  updated_at?: string
+  action: string
+  selector: string
+  value: string
+  match?: Record<string, unknown>
+  ttl_s: number
+  scope: string
+  reason: string
+  incident_id?: string | null
+  ticket_ref?: string | null
+  state: string
+  provider: string
+  target_type?: string | null
+  target?: string | null
+  target_label?: string | null
+  force_shared_ip?: boolean
+  approved_by?: string | null
+  applied_at?: string | null
+  expires_at?: string | null
+  last_error?: string | null
+}
+
+export interface PolicyDevice {
+  device_id: string
+  device_label?: string | null
+  os_type?: string | null
+  status: string
+  applied_ruleset_hash?: string | null
+  detail?: string | null
+  command?: string | null
+  updated_at?: string | null
+  confirmed_at?: string | null
+}
+
+export interface FirewallTarget {
+  agent_id: string
+  hostname?: string | null
+  os_type?: string | null
+  agent_type?: string | null
+  ip_address?: string | null
+  last_seen?: string | null
+  is_demo?: boolean
+  group?: string | null
+}
+
+export interface FirewallTargetsResponse {
+  agents: FirewallTarget[]
+  groups: string[]
+}
+
+export interface FlowRecord {
+  id: number
+  agent_id?: string | null
+  agent_hostname?: string | null
+  exporter?: string | null
+  flow_id?: string | null
+  timestamp?: string | null
+  src_ip?: string
+  src_port?: number | null
+  dst_ip?: string
+  dst_port?: number | null
+  flow_proto?: string | null
+  direction?: string | null
+  flow_state?: string | null
+  flow_bytes?: number | null
+  flow_packets?: number | null
+  owner_process?: string | null
+  dns_qname?: string | null
+  flow_sensor?: string | null
+  flow_truncated?: boolean
+}
+
+export interface CaptureSession {
+  id: string
+  agent_id: string
+  iface: string
+  actor: string
+  reason: string
+  duration_s: number
+  max_bytes: number
+  max_packets: number
+  state: string
+  detail?: string | null
+  file_sha256?: string | null
+  file_bytes?: number | null
+  created_by: string
+  created_at?: string | null
+  updated_at?: string | null
+  completed_at?: string | null
+}
+
+export interface HoneytokenFile {
+  canary_id: string
+  agent_id: string
+  path: string
+  kind: string
+  mode?: 'defense' | 'lab'
+  sha256: string
+  decoy_username: string
+  state: string
+  mechanism: string
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface HoneytokenProposal {
+  type?: string
+  provider?: string
+  applyable?: boolean
+  reason?: string
+  effect?: string
+  rollback?: string
+  last_error?: string | null
+}
+
+export interface HoneytokenIncident {
+  id: number
+  canary_id: string
+  agent_id: string
+  alert_id?: number | null
+  severity?: string | null
+  scanner?: boolean
+  decoy_path?: string | null
+  access_mechanism?: string | null
+  access_process?: string | null
+  proposal?: HoneytokenProposal | null
+  containment_status?: string | null
+  containment_attempted?: boolean
+  policy_rule_id?: string | null
+  created_at?: string | null
+}
+
+export type OcsfSchema = {
+  ocsf_version?: string
+  product?: { vendor_name?: string; name?: string; version?: string }
+  mappings?: { source: string; target_class_uid: number; target_class_name: string; target_category: string; fields: string[] }[]
+  endpoints?: Record<string, string>
+  notes?: string
+}
+
+const makeRuleAPI = (base: string) => ({
+  listRules: (params: { state?: string; provider?: string } = {}) =>
+    apiClient.get(`${base}/rules`, { params }),
+  createRule: (payload: Record<string, unknown>) =>
+    apiClient.post(`${base}/rules`, payload),
+  approve: (id: string) => apiClient.post(`${base}/rules/${encodeURIComponent(id)}/approve`),
+  dryRun: (id: string) => apiClient.post(`${base}/rules/${encodeURIComponent(id)}/dry-run`),
+  apply: (id: string) => apiClient.post(`${base}/rules/${encodeURIComponent(id)}/apply`),
+  rollback: (id: string) => apiClient.post(`${base}/rules/${encodeURIComponent(id)}/rollback`),
+  devices: (id: string) => apiClient.get(`${base}/rules/${encodeURIComponent(id)}/devices`),
+})
+
+export const firewallAPI = {
+  ...makeRuleAPI('/firewall'),
+  targets: () => apiClient.get<FirewallTargetsResponse>('/firewall/targets'),
+}
+
+export const dnsAPI = makeRuleAPI('/dns')
+
+export const captureAPI = {
+  list: (params: { agent_id?: string; state?: string; limit?: number } = {}) =>
+    apiClient.get<CaptureSession[]>('/capture/sessions', { params }),
+  create: (payload: {
+    agent_id: string; iface: string; reason: string; duration_s: number; max_bytes: number; max_packets: number
+  }) => apiClient.post<CaptureSession>('/capture/sessions', payload),
+  stop: (id: string) =>
+    apiClient.post<CaptureSession>(`/capture/sessions/${encodeURIComponent(id)}/stop`),
+  download: (id: string) =>
+    apiClient.get(`/capture/sessions/${encodeURIComponent(id)}/download`, { responseType: 'blob' }),
+}
+
+// Legacy alias kept for API compatibility; new pages use firewallAPI, dnsAPI and captureAPI.
+export const policyAPI = {
+  ...makeRuleAPI('/policy'),
+  listCaptures: (params: { agent_id?: string; state?: string; limit?: number } = {}) =>
+    captureAPI.list(params),
+  createCapture: (payload: {
+    agent_id: string; iface: string; reason: string; duration_s: number; max_bytes: number; max_packets: number
+  }) => captureAPI.create(payload),
+  stopCapture: (id: string) => captureAPI.stop(id),
+}
+
+export const flowsAPI = {
+  list: (params: { hours?: number; limit?: number; src_ip?: string; dst_ip?: string; flow_sensor?: string } = {}) =>
+    apiClient.get('/flows', { params }),
+}
+
+// ─── Honeytokens (decoys, distribution, incidents) ──────────────────────────
+export const honeytokenAPI = {
+  listFiles: (params: { agent_id?: string; state?: string } = {}) =>
+    apiClient.get<HoneytokenFile[]>('/honeytoken/files', { params }),
+  generate: (agentId: string, profile: 'windows' | 'linux', mode: 'defense' | 'lab' = 'defense') =>
+    apiClient.post<HoneytokenFile[]>(`/honeytoken/agents/${encodeURIComponent(agentId)}/generate`, { profile, mode }),
+  distribute: (agentId: string, canaryIds?: string[]) =>
+    apiClient.post(`/honeytoken/agents/${encodeURIComponent(agentId)}/distribute`,
+      canaryIds && canaryIds.length ? { canary_ids: canaryIds } : {}),
+  requestInventory: (agentId: string) =>
+    apiClient.post(`/honeytoken/agents/${encodeURIComponent(agentId)}/inventory`),
+  retire: (canaryId: string) =>
+    apiClient.post<HoneytokenFile>(`/honeytoken/files/${encodeURIComponent(canaryId)}/retire`),
+  listIncidents: (params: { agent_id?: string; canary_id?: string } = {}) =>
+    apiClient.get<HoneytokenIncident[]>('/honeytoken/incidents', { params }),
+  containIncident: (incidentId: number) =>
+    apiClient.post<HoneytokenIncident>(`/honeytoken/incidents/${incidentId}/contain`),
+}
+
+// ─── OCSF export ────────────────────────────────────────────────────────────
+export interface OcsfEvent {
+  class_uid?: number
+  class_name?: string
+  time_dt?: string | null
+  time?: number | null
+  severity?: string | null
+  status?: string | null
+  finding_info?: { title?: string; uid?: string }
+  unmapped?: { aegis?: { hostname?: string | null; agent_id?: string } }
+}
+
+export const ocsfAPI = {
+  schema: () => apiClient.get<OcsfSchema>('/ocsf/schema'),
+  alerts: (params: { limit?: number; severity?: string; unresolved_only?: boolean } = {}) =>
+    apiClient.get<{ ocsf_version?: string; count?: number; events?: OcsfEvent[] }>('/ocsf/alerts', { params }),
+  downloadAlerts: (params: { limit?: number; severity?: string; unresolved_only?: boolean } = {}) =>
+    apiClient.get('/ocsf/alerts', { params: { ...params, download: true }, responseType: 'blob' }),
 }
 
 export default apiClient

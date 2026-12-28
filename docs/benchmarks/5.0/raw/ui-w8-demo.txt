@@ -1,0 +1,36 @@
+UI W8 slice raw checks — 2026-12-22, w3 live stack
+
+contrast check:
+  cd frontend && node scripts/check-contrast.mjs > ../docs/benchmarks/5.0/raw/ui-contrast.txt
+  exit code 0
+  dark: destructive-foreground on destructive 5.84:1 (was 3.45:1 with 0 84% 60%)
+  all 34 pairs PASS (17 dark + 17 light)
+
+frontend checks:
+  npm run lint -> 0 warnings, 0 errors (62 files)
+  npx tsc -b -> exit 0
+  npm run build -> exit 0
+  index-Ctusuxwa.js 263.98 kB raw / 83.57 kB gzip
+  DashboardOverview-Dk2Vh5F0.js 399.09 kB raw / 114.61 kB gzip
+
+live w3 frontend rebuild:
+  docker tag aegis-w3-aegis-frontend:latest aegis-w3-aegis-frontend:rollback-20261222-pre-w8
+  bash .tmp/w3_compose.sh build aegis-frontend
+  bash .tmp/w3_compose.sh up -d --no-deps aegis-frontend
+  GET https://aegis.local:18443/ -> 200
+
+live demo capture (E2E_EMAIL/E2E_PASSWORD from .tmp/w3_e2e.env, not printed):
+  cd frontend && node scripts/capture-demo-walkthrough.mjs
+  video=C:\Users\ilysm\desktop\github\aegis-ecosystem\docs\assets\demo\aegis-5.0-demo.webm
+  light_theme=ok
+  mobile={"scrollWidth":390,"innerWidth":390,"sidebarRight":0,"sentinelHeading":true}
+  page_errors=0
+  capture_rc=0
+
+live keyboard (real login session, API fixtures for deep paths):
+  E2E_BASE_URL=http://localhost:13000 E2E_NO_SERVER=1 E2E_IGNORE_HTTPS=1 npx playwright test e2e/keyboard.spec.ts --project=chromium --reporter=line
+  26 passed (2.1m)
+
+live Kraken lab re-run after frontend rebuild:
+  E2E_LIVE_KRAKEN_LAB=1 E2E_BASE_URL=http://localhost:13000 E2E_NO_SERVER=1 npx playwright test e2e/live-kraken-lab.spec.ts --project=chromium --reporter=line
+  2 passed (5.0s)

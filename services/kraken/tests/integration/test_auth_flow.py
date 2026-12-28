@@ -1,6 +1,9 @@
+from datetime import timedelta
+
 from httpx import AsyncClient
 
 from app.core.config import settings
+from app.core.security import create_access_token
 
 
 class TestAuthFlow:
@@ -92,6 +95,46 @@ class TestAuthFlow:
         assert logout.status_code == 204
         response = await client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token})
         assert response.status_code == 401
+
+    async def test_refresh_accepts_http_only_cookie_without_body(self, client: AsyncClient, test_user):
+        login = await client.post("/api/v1/auth/login", json={
+            "username": test_user.username,
+            "password": "testpass123",
+        })
+        refresh_token = login.json()["refresh_token"]
+        first = await client.post(
+            "/api/v1/auth/refresh", cookies={"kraken_refresh": refresh_token}
+        )
+        assert first.status_code == 200
+        assert first.json()["access_token"]
+        reuse = await client.post(
+            "/api/v1/auth/refresh", cookies={"kraken_refresh": refresh_token}
+        )
+        assert reuse.status_code == 401
+
+    async def test_refresh_without_body_or_cookie_is_unauthorized(self, client: AsyncClient):
+        response = await client.post("/api/v1/auth/refresh")
+        assert response.status_code == 401
+
+    async def test_web_page_opens_with_valid_refresh_cookie_after_access_expiry(
+        self, client: AsyncClient, test_user
+    ):
+        login = await client.post("/api/v1/auth/login", json={
+            "username": test_user.username,
+            "password": "testpass123",
+        })
+        refresh_token = login.json()["refresh_token"]
+        expired = create_access_token(
+            subject=test_user.username, expires_delta=timedelta(seconds=-5)
+        )
+        client.cookies.clear()
+        client.cookies.set("kraken_token", expired)
+        denied = await client.get("/")
+        assert denied.status_code == 401
+        client.cookies.set("kraken_refresh", refresh_token)
+        allowed = await client.get("/")
+        assert allowed.status_code == 200
+        assert "Kraken" in allowed.text
 
     async def test_cookie_auth_on_protected_route(self, client: AsyncClient, test_user):
         login_resp = await client.post("/api/v1/auth/login", json={

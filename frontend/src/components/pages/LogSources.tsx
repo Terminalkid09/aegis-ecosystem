@@ -8,6 +8,8 @@ import { siemAPI } from '@/services/api'
 import { cn } from '@/lib/utils'
 import { severityClass } from '@/lib/design-tokens'
 import { useRovingList } from '@/hooks/useRovingList'
+import { formatTimestampFull } from '@/lib/alertQuality'
+import { ErrorState, LoadingState } from '@/components/common/PageState'
 
 interface SourceRow {
   id: number
@@ -23,7 +25,24 @@ interface SourceRow {
 }
 
 function fmt(value?: string | null) {
-  return value ? new Date(value).toLocaleString() : '—'
+  return value ? new Date(value).toLocaleString() : 'never received'
+}
+
+/** Freshness/ingestion state from fields the API serves; no event is not "healthy". */
+function sourceIngestionState(src: SourceRow): { key: string; label: string; tone: string } {
+  if (src.last_error) return { key: 'error', label: 'error recorded', tone: 'text-red-400' }
+  if (!src.last_event_at) {
+    return {
+      key: 'never_received',
+      label: src.events_total > 0 ? 'events counted but no event timestamp' : 'never received — not proof of ingestion',
+      tone: 'text-amber-300',
+    }
+  }
+  const ageMs = Date.now() - new Date(src.last_event_at).getTime()
+  if (Number.isFinite(ageMs) && ageMs > 60 * 60_000) {
+    return { key: 'stale', label: 'stale — no event for more than 1 hour', tone: 'text-amber-300' }
+  }
+  return { key: 'receiving', label: 'recent event received', tone: 'text-emerald-400' }
 }
 
 export default function LogSources() {
@@ -34,7 +53,7 @@ export default function LogSources() {
   const [formError, setFormError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
 
-  const { data: sources = [], isLoading, isError } = useQuery<SourceRow[]>({
+  const { data: sources = [], isLoading, isError, refetch } = useQuery<SourceRow[]>({
     queryKey: ['siem-sources'],
     queryFn: () => siemAPI.getSources().then(r => r.data?.items || []),
     refetchInterval: 20000,
@@ -46,7 +65,7 @@ export default function LogSources() {
     staleTime: 5 * 60_000,
   })
 
-  const { data: stats } = useQuery({
+  const { data: stats, isLoading: statsLoading, isError: statsError } = useQuery({
     queryKey: ['siem-stats'],
     queryFn: () => siemAPI.getStats(24).then(r => r.data),
     refetchInterval: 30000,
@@ -93,15 +112,18 @@ export default function LogSources() {
   })
   const selectedSource = sources.find(source => source.id === selectedId) ?? null
 
-  const totalEvents = stats?.total ?? 0
-  const eps = stats?.events_per_second ?? 0
-  const healthy = sources.filter(s => !s.last_error).length
+  const statsAvailable = !statsLoading && !statsError && stats != null
+  const totalEvents = statsAvailable && typeof stats.total === 'number' ? stats.total : null
+  const eps = statsAvailable && typeof stats.events_per_second === 'number' ? stats.events_per_second : null
+  const withErrors = sources.filter(s => Boolean(s.last_error)).length
+  const neverReceived = sources.filter(s => !s.last_event_at).length
+  const partialSources = sources.filter(s => s.events_invalid > 0).length
 
   return (
     <div className="space-y-6 animate-slide-in">
       <div className="flex justify-between items-end shrink-0">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
+          <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
             <Database className="text-emerald-400" /> Log Sources
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
@@ -123,21 +145,25 @@ export default function LogSources() {
           <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-[hsl(var(--muted-foreground))]">
             <Activity size={14} /> Events 24h
           </div>
-          <div className="text-2xl font-bold text-white mt-2">{totalEvents.toLocaleString()}</div>
-          <div className="text-xs text-[hsl(var(--muted-foreground))]">{eps} avg events/s</div>
+          <div className="text-2xl font-bold text-foreground mt-2">{totalEvents === null ? '—' : totalEvents.toLocaleString()}</div>
+          <div className="text-xs text-[hsl(var(--muted-foreground))]">
+            {eps === null ? 'rate not available (not zero)' : `${eps} avg events/s`}
+          </div>
         </div>
         <div className="card p-4">
           <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-[hsl(var(--muted-foreground))]">
             <Database size={14} /> Sources
           </div>
-          <div className="text-2xl font-bold text-white mt-2">{sources.length}</div>
-          <div className="text-xs text-[hsl(var(--muted-foreground))]">{healthy} with no errors</div>
+          <div className="text-2xl font-bold text-foreground mt-2">{sources.length}</div>
+          <div className="text-xs text-[hsl(var(--muted-foreground))]">
+            {withErrors} with errors · {neverReceived} never received · {partialSources} partial (unparsed events). No error does not prove ingestion.
+          </div>
         </div>
         <div className="card p-4">
           <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-[hsl(var(--muted-foreground))]">
             <ShieldCheck size={14} /> Active Sigma rules
           </div>
-          <div className="text-2xl font-bold text-white mt-2">
+          <div className="text-2xl font-bold text-foreground mt-2">
             {stats?.detection?.sigma_rules ?? '—'}
             <span className="text-sm text-[hsl(var(--muted-foreground))]">/{stats?.detection?.sigma_rules_total ?? '—'}</span>
           </div>
@@ -147,7 +173,7 @@ export default function LogSources() {
           <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-[hsl(var(--muted-foreground))]">
             <ShieldCheck size={14} /> Active correlations
           </div>
-          <div className="text-2xl font-bold text-white mt-2">
+          <div className="text-2xl font-bold text-foreground mt-2">
             {stats?.detection?.correlation_rules ?? '—'}
             <span className="text-sm text-[hsl(var(--muted-foreground))]">/{stats?.detection?.correlation_rules_total ?? '—'}</span>
           </div>
@@ -158,11 +184,11 @@ export default function LogSources() {
       {/* Sources table */}
       <div className="card overflow-hidden">
         {isLoading ? (
-          <div className="py-16 flex items-center justify-center gap-3 text-[hsl(var(--muted-foreground))]">
-            <Loader2 size={24} className="animate-spin text-emerald-400" /> Loading sources…
-          </div>
+          <LoadingState label="Loading sources…" />
         ) : isError ? (
-          <div className="p-8 text-center text-sm text-red-300">Log sources are unavailable.</div>
+          <div className="p-6">
+            <ErrorState message="Log sources are unavailable. This is an error, not an empty source list." onRetry={() => refetch()} />
+          </div>
         ) : sources.length === 0 ? (
           <div className="py-16 text-center text-[hsl(var(--muted-foreground))] italic border border-dashed border-[hsl(var(--border))] rounded-lg m-4">
             <Database size={32} className="mx-auto mb-3 opacity-20 text-emerald-400" />
@@ -193,14 +219,20 @@ export default function LogSources() {
                     aria-selected={selectedId === src.id}
                     className={cn('hover:bg-[hsl(var(--secondary)/50)] transition-colors cursor-pointer', selectedId === src.id && 'bg-[hsl(var(--primary)/0.08)]')}
                   >
-                    <td className="p-4 text-white font-medium">{src.name}</td>
+                    <td className="p-4 text-foreground font-medium">{src.name}</td>
                     <td className="p-4 text-[hsl(var(--muted-foreground))]">{src.source_type}</td>
                     <td className="p-4 font-mono text-xs text-emerald-400">{src.parser}</td>
-                    <td className="p-4 text-white">{src.events_total.toLocaleString()}</td>
+                    <td className="p-4 text-foreground">{src.events_total.toLocaleString()}</td>
                     <td className={cn('p-4', src.events_invalid > 0 ? 'text-yellow-400' : 'text-[hsl(var(--muted-foreground))]')}>
                       {src.events_invalid.toLocaleString()}
                     </td>
-                    <td className="p-4 text-xs text-[hsl(var(--muted-foreground))] font-mono">{fmt(src.last_event_at)}</td>
+                    <td className="p-4 text-xs text-[hsl(var(--muted-foreground))] font-mono" title={formatTimestampFull(src.last_event_at)}>
+                      {fmt(src.last_event_at)}
+                      {(() => {
+                        const state = sourceIngestionState(src)
+                        return <span data-testid={`source-state-${src.id}`} className={cn('block text-[10px] font-sans', state.tone)}>{state.label}</span>
+                      })()}
+                    </td>
                     <td className="p-4 text-xs text-red-400 max-w-md truncate" title={src.last_error || ''}>
                       {src.last_error || '—'}
                     </td>
@@ -214,7 +246,7 @@ export default function LogSources() {
       {/* Parser catalog and source form */}
       <div className="grid lg:grid-cols-2 gap-4">
         <div className="card p-5 space-y-3">
-          <h2 className="font-semibold text-white flex items-center gap-2">
+          <h2 className="font-semibold text-foreground flex items-center gap-2">
             <Plus size={16} className="text-emerald-400" /> Register a source
           </h2>
           <p className="text-xs text-[hsl(var(--muted-foreground))]">
@@ -257,7 +289,7 @@ export default function LogSources() {
         </div>
 
         <div className="card p-5 space-y-3">
-          <h2 className="font-semibold text-white flex items-center gap-2">
+          <h2 className="font-semibold text-foreground flex items-center gap-2">
             <FlaskConical size={16} className="text-purple-400" /> Test a parser
           </h2>
           <p className="text-xs text-[hsl(var(--muted-foreground))]">
@@ -293,7 +325,7 @@ Nothing is stored: this only validates the format of a new source.
                 {testResult.events?.length
                   ? <CheckCircle2 size={14} className="text-emerald-400" />
                   : <AlertTriangle size={14} className="text-yellow-400" />}
-                <span className="text-white">
+                <span className="text-foreground">
                   parser: {testResult.parser || 'none'} · events: {testResult.events?.length ?? 0}
                   {testResult.unparsed ? ` · unrecognized: ${testResult.unparsed}` : ''}
                 </span>
@@ -311,7 +343,7 @@ Nothing is stored: this only validates the format of a new source.
 
       {/* Detection coverage */}
       <div className="card p-5">
-        <h2 className="font-semibold text-white flex items-center gap-2 mb-3">
+        <h2 className="font-semibold text-foreground flex items-center gap-2 mb-3">
           <ShieldCheck size={16} className="text-emerald-400" /> Detection coverage
         </h2>
         <div className="grid md:grid-cols-3 gap-4 text-sm">
@@ -328,12 +360,16 @@ Nothing is stored: this only validates the format of a new source.
           <div>
             <div className="text-xs uppercase tracking-wider text-[hsl(var(--muted-foreground))] mb-2">Correlation</div>
             <div className="text-[hsl(var(--muted-foreground))]">
-              threshold: {coverage?.correlation?.by_type?.threshold ?? 0} · sequence: {coverage?.correlation?.by_type?.sequence ?? 0}
+              threshold: {coverage ? (coverage?.correlation?.by_type?.threshold ?? '—') : '—'} · sequence: {coverage ? (coverage?.correlation?.by_type?.sequence ?? '—') : '—'}
             </div>
           </div>
           <div>
             <div className="text-xs uppercase tracking-wider text-[hsl(var(--muted-foreground))] mb-2">MITRE techniques covered</div>
-            <div className="text-white">{(coverage?.sigma?.mitre_techniques?.length || 0) + (coverage?.correlation?.mitre_techniques?.length || 0)} techniques</div>
+            <div className="text-foreground">
+              {coverage
+                ? `${(coverage?.sigma?.mitre_techniques?.length || 0) + (coverage?.correlation?.mitre_techniques?.length || 0)} techniques`
+                : '—'}
+            </div>
           </div>
         </div>
         {((coverage?.sigma?.excluded?.length || 0) + (coverage?.correlation?.excluded?.length || 0)) > 0 && (
@@ -347,14 +383,20 @@ Nothing is stored: this only validates the format of a new source.
       {selectedSource && (
         <div data-testid="source-detail" className="card p-4 border-emerald-500/30 bg-emerald-500/5 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-sm font-bold text-white">{selectedSource.name}</span>
+            <span className="text-sm font-bold text-foreground">{selectedSource.name}</span>
             <span className="text-[10px] uppercase font-bold text-emerald-400">{selectedSource.source_type} · parser {selectedSource.parser}</span>
           </div>
           <div className="grid md:grid-cols-4 gap-2 text-xs text-[hsl(var(--muted-foreground))]">
-            <span>Events: <span className="text-white font-mono">{selectedSource.events_total.toLocaleString()}</span></span>
-            <span>Unparsed: <span className={selectedSource.events_invalid > 0 ? 'text-yellow-400 font-mono' : 'text-white font-mono'}>{selectedSource.events_invalid.toLocaleString()}</span></span>
-            <span>Last event: <span className="text-white font-mono">{fmt(selectedSource.last_event_at)}</span></span>
-            <span>Health: <span className={selectedSource.last_error ? 'text-red-400' : 'text-emerald-400'}>{selectedSource.last_error ? 'error' : 'healthy'}</span></span>
+            <span>Events: <span className="text-foreground font-mono">{selectedSource.events_total.toLocaleString()}</span></span>
+            <span>Unparsed: <span className={selectedSource.events_invalid > 0 ? 'text-yellow-400 font-mono' : 'text-foreground font-mono'}>{selectedSource.events_invalid.toLocaleString()}</span></span>
+            <span>Last event: <span className="text-foreground font-mono">{fmt(selectedSource.last_event_at)}</span></span>
+            <span>
+              Ingestion state:{' '}
+              {(() => {
+                const state = sourceIngestionState(selectedSource)
+                return <span data-testid="source-detail-state" className={state.tone}>{state.label}</span>
+              })()}
+            </span>
           </div>
           {selectedSource.last_error && <p className="text-xs font-mono text-red-300 break-words">{selectedSource.last_error}</p>}
         </div>

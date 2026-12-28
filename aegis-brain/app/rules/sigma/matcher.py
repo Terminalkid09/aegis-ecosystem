@@ -10,7 +10,7 @@ from __future__ import annotations
 import base64
 import ipaddress
 import re
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, List, Optional, Sequence, Tuple
 
 # Modificatori implementati. `utf16*` sono no-op consapevoli: i valori sono già
 # decodificati a stringa dai parser, quindi la variante UTF-16 è soddisfatta.

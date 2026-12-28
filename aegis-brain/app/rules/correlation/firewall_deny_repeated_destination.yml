@@ -1,0 +1,21 @@
+title: Firewall Repeatedly Denies Same Destination
+id: corr-firewall-deny-repeat
+type: threshold
+description: |
+  Otto connessioni negate dallo stesso mittente verso la stessa destinazione
+  in due minuti indicano un host che insiste su un C2 o un servizio vietato.
+severity: MEDIUM
+window_seconds: 120
+threshold: 8
+group_by:
+  - src_ip
+  - dst_ip
+match:
+  event_type: network_denied
+source_types:
+  - firewall
+mitre:
+  - T1071
+  - T1571
+tags:
+  - attack.command_and_control

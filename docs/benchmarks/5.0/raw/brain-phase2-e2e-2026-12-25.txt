@@ -1,0 +1,10 @@
+PASS setup admin
+PASS pipeline state {"alerts": 0, "batch_size": 200, "batch_window_s": 1.0, "bind": "127.0.0.1:28082", "dropped": 0, "errors": 0, "ingested": 0, "queue_capacity": 20000, "queue_depth": 0, "rate_limited": 0, "received": 0, "running": true, "stored": 0, "syslog_rows": 0, "tcp": true, "tcp_error": null, "udp": true, "udp_error": null}
+PASS UDP NIL timestamp stored 2026-12-25T10:15:15.970416+00:00 marker e2e-udp-e5fb26849a
+PASS syslog_events raw writer
+PASS malformed 422
+PASS windows ingest {"accepted": 8, "stored": 8, "sigma": 6, "alerts": 6}
+PASS alert provenance {"detector": "sigma", "rule_id": "8c4d9e21-71aa-4f4b-8f2c-9e0b3a5c6d42", "event_id": "6e9b2a64b487165c5c3ca836cd95fbba", "event_time": "2026-09-15T12:00:20.523456+00:00", "confidence": "rule_match"}
+PASS disposition lifecycle + no suppression + alert not resolved
+PASS OSINT validation + SentinelX API ['virustotal', 'abuseipdb', 'shodan']
+ALL PASS

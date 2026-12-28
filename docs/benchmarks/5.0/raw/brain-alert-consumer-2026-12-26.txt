@@ -1,0 +1,13 @@
+date: 2026-12-26
+host: Windows 11, Git Bash; Python 3.13.14 (yara venv)
+db: disposable Postgres 127.0.0.1:25435/aegis_test; redis: disposable Redis 127.0.0.1:26382/0,15 (WSL Ubuntu)
+command: env -u AEGIS_ENROLL_TOKEN_FILE TEST_DATABASE_URL=... DATABASE_URL=... REDIS_URL=... AEGIS_TEST_REDIS_URL=... REQUIRE_INTEGRATION=1 python -m pytest tests/test_alert_explanation.py tests/test_alert_bus.py tests/test_ocsf.py tests/test_correlation_alerts_quality.py tests/test_sentinelx.py tests/integration/test_alert_explanation_compat.py tests/integration/test_correlation_engine_e2e.py tests/test_event_pipeline.py -q -p no:cacheprovider --no-cov -rs
+................................................................         [100%]
+============================== warnings summary ===============================
+..\..\brain-yara-venv313\Lib\site-packages\fastapi\telemetry\_api.py:10
+  C:\Users\ilysm\desktop\github\aegis-ecosystem\.tmp\brain-yara-venv313\Lib\site-packages\fastapi\telemetry\_api.py:10: DeprecationWarning: The opentelemetry._logs module is deprecated since version 1.46.0 and will be removed in a future release. Use opentelemetry.logs instead.
+    from opentelemetry._logs import Logger, LoggerProvider, SeverityNumber
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+64 passed, 1 warning in 4.21s
+exit_code=0

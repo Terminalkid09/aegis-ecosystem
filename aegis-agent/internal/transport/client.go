@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"math/rand/v2"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -67,6 +68,10 @@ type Command struct {
 	Manifest        string   `json:"manifest,omitempty"`
 	ManifestSig     string   `json:"manifest_sig,omitempty"`
 	Version         string   `json:"version,omitempty"`
+	// Signed Brain re-point (REPOINT_BRAIN). The canonical payload is signed by
+	// the old Brain's Ed25519 manifest key; no enrollment token is in the payload.
+	RepointPayload string `json:"repoint_payload,omitempty"`
+	RepointSig     string `json:"repoint_sig,omitempty"`
 	// Bounded capture session (WS-R R5). Additive wire fields: the
 	// sender (WS-N) fills them, the device clamps to design maxima.
 	SessionID  string               `json:"session_id,omitempty"`
@@ -257,6 +262,98 @@ func (c *Client) DoJSON(ctx context.Context, method, endpoint string, payload, o
 		// 429 e 503 dicono quando tornare: ignorare l'header e' il motivo per
 		// cui 15 agenti in enroll dallo stesso IP finivano in retry
 		// sincronizzato e nessuno entrava.
+		if err := wait(ctx, c.retryDelayFor(attempt, resp.Header, time.Now())); err != nil {
+			return err
+		}
+	}
+	return lastErr
+}
+
+// UploadFile posts one multipart file (field "file") using the same identity
+// headers and retry policy as JSON calls. Capture pcaps use this path.
+func (c *Client) UploadFile(ctx context.Context, endpoint, filename string, content []byte) error {
+	endpoint = strings.TrimSpace(endpoint)
+	if endpoint == "" {
+		return fmt.Errorf("endpoint vuoto")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if strings.TrimSpace(filename) == "" {
+		filename = "capture.pcap"
+	}
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	part, err := mw.CreateFormFile("file", filename)
+	if err != nil {
+		return fmt.Errorf("multipart capture: %w", err)
+	}
+	if _, err := part.Write(content); err != nil {
+		return fmt.Errorf("multipart capture: %w", err)
+	}
+	if err := mw.Close(); err != nil {
+		return fmt.Errorf("multipart capture: %w", err)
+	}
+	body := buf.Bytes()
+	contentType := mw.FormDataContentType()
+
+	attempts := c.MaxAttempts
+	if attempts < 1 {
+		attempts = 1
+	}
+	httpClient := c.HTTP
+	if httpClient == nil {
+		httpClient = http.DefaultClient
+	}
+
+	var lastErr error
+	for attempt := 1; attempt <= attempts; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+		if err != nil {
+			return fmt.Errorf("richiesta HTTP: %w", err)
+		}
+		req.Header.Set("Content-Type", contentType)
+		if c.Token != "" {
+			req.Header.Set("Authorization", "Bearer "+c.Token)
+		}
+		if c.AgentID != "" {
+			req.Header.Set("X-Agent-Id", c.AgentID)
+		}
+		if c.ClientCert != "" {
+			req.Header.Set("X-Client-Cert-Hash", c.ClientCert)
+		}
+
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			lastErr = err
+			if attempt == attempts {
+				return fmt.Errorf("trasporto: %w", err)
+			}
+			if err := wait(ctx, c.retryDelay(attempt)); err != nil {
+				return err
+			}
+			continue
+		}
+		data, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		_ = resp.Body.Close()
+		if readErr != nil {
+			lastErr = readErr
+			if attempt == attempts {
+				return fmt.Errorf("lettura risposta: %w", readErr)
+			}
+			if err := wait(ctx, c.retryDelay(attempt)); err != nil {
+				return err
+			}
+			continue
+		}
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			return nil
+		}
+		httpErr := &HTTPError{StatusCode: resp.StatusCode, Body: string(data)}
+		if !retryableStatus(resp.StatusCode) || attempt == attempts {
+			return httpErr
+		}
+		lastErr = httpErr
 		if err := wait(ctx, c.retryDelayFor(attempt, resp.Header, time.Now())); err != nil {
 			return err
 		}

@@ -1,0 +1,42 @@
+title: Flow DNS Query To Frequently Abused TLD
+id: 5c1e7d92-8a4f-4b16-9f23-7d2a6c8e1b41
+status: experimental
+description: |
+  Un nome DNS risolto da un endpoint verso un TLD economico e poco regolamentato
+  (.top, .xyz, .tk, .pw, .cc...) è un indicatore di priorità: questi TLD sono
+  sovra-rappresentati in malware e phishing. La regola opera sui NETWORK_FLOW
+  live degli agenti (dns_qname), senza aspettare un log Zeek esterno.
+references:
+  - https://attack.mitre.org/techniques/T1071/004/
+author: Aegis Sigma bundle
+date: 2026/12/22
+logsource:
+  product: aegis
+  service: flow
+detection:
+  selection_event:
+    event_type: 'network_flow'
+  selection_tld:
+    query|endswith:
+      - '.top'
+      - '.xyz'
+      - '.tk'
+      - '.pw'
+      - '.cc'
+      - '.click'
+      - '.gq'
+      - '.work'
+  filter_allowlist:
+    query|endswith:
+      - 'windowsupdate.xyz'
+  condition: selection_event and selection_tld and not filter_allowlist
+fields:
+  - src_ip
+  - dst_ip
+  - query
+falsepositives:
+  - Servizi legittimi di nuova generazione su TLD economici
+level: medium
+tags:
+  - attack.command_and_control
+  - attack.t1071.004

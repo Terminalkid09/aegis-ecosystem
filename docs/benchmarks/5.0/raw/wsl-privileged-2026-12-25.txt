@@ -1,0 +1,91 @@
+WSL/VM privileged gate evidence - 2026-12-25 (WS-S)
+Host: Windows host MSI; worktree ../aegis-wt-sensors; branch feat/sensors HEAD c2bd1cf.
+
+== Target verification ==
+wsl.exe -l -v:
+  Ubuntu          Running  2 (default)
+  docker-desktop  Running  2
+  kali-linux      Stopped  2
+Ubuntu: Ubuntu 24.04.3 LTS; Linux MSI 6.6.87.2-microsoft-standard-WSL2 x86_64
+root: uid=0(root); CapPrm/CapEff/CapBnd=000001ffffffffff; Seccomp=2
+user namespace: initial; PID namespace: /proc/self/ns/pid -> pid:[4026534097]
+kernel config (/proc/config.gz): CONFIG_AUDIT=y CONFIG_AUDITSYSCALL=y CONFIG_BPF=y
+  CONFIG_BPF_SYSCALL=y CONFIG_DEBUG_INFO_BTF=y CONFIG_KPROBES=y
+  CONFIG_KPROBE_EVENTS=y CONFIG_TRACEPOINTS=y CONFIG_FTRACE=y
+sysctls: unprivileged_bpf_disabled=2 perf_event_paranoid=2
+systemd: /run/systemd/system absent; systemctl reports not booted with systemd / Host is down
+pre-existing packages: aegis 4.3.0, aegis-agent 4.3.0, aegis-suite 4.3.0, kraken 4.3.0
+pre-existing aegis-agent binary sha256:
+  c6ef341377e023ca0a5bd5d42932763dee2b578fd4536aba47470b0291d74258
+Docker in Ubuntu: /var/run/docker.sock absent; no Aegis process
+Windows host AegisAgent service: Running before and after tests
+
+VirtualBox: VBoxManage 7.2.4r170995
+list vms: four entries "<inaccessible>"
+showvminfo aegis-gate-vb: VBOX_E_OBJECT_NOT_FOUND
+  (Could not find a registered machine named 'aegis-gate-vb')
+VirtualBox VMs/aegis-gate-vb: only empty Logs/; no .vbox/.vdi; list hdds empty
+No .vbox/.vdi/.vmdk/.vhd/.vhdx or Windows image under VirtualBox VMs or
+checked Downloads/Documents/Desktop trees; vmrun and qemu-system-x86_64 absent.
+Host: Windows 11 Home 10.0.26100; vmms service absent.
+
+== auditd live attempt ==
+Installed temporarily: auditd 1:3.1.2-2.1ubuntu0.1, libauparse0t64;
+  upgraded libaudit1/libaudit-common 1:3.1.2-2.1build1.1 -> 1:3.1.2-2.1ubuntu0.1
+auditctl -s:
+  exit 255: Error sending status request (Operation not permitted)
+auditctl -a always,exit -F arch=b64 -S execve -k aegis_exec:
+  exit 255: Error sending add rule data request (Operation not permitted)
+auditd -f:
+  exit 1: Error sending status request (Operation not permitted)
+          Error sending enable request (Operation not permitted)
+          type=DAEMON_ABORT ... op=set-enable ... res=failed
+          Unable to set initial audit startup state to 'enable', exiting
+Cause: WSL distro PID namespace pid:[4026534097] is not init_pid_ns;
+  audit_netlink_ok() returns -EPERM for audit control messages there.
+Cleanup: apt-get purge auditd libauparse0t64; auditctl absent; /etc/audit and
+  /var/log/audit absent; no auditd process; libaudit1/libaudit-common restored
+  to 1:3.1.2-2.1build1 (original .build1.1 no longer in apt indices).
+
+== eBPF build/live attempt ==
+Tools: clang 18.1.3, gcc 13.3.0, make 4.3, libbpf1 1.3.0, bpftool extracted from
+  downloaded linux-tools-6.8.0-155 deb (wrapper /usr/sbin/bpftool cannot resolve
+  the WSL kernel flavour; no system package installed)
+BTF: /sys/kernel/btf/vmlinux present (6,050,732 bytes)
+Build in temp copy (CRLF normalized only in copy): make exit 0
+  clang -target bpf -O2 -g -Wall -fno-stack-protector -I/usr/include/x86_64-linux-gnu -D__TARGET_ARCH_x86 -c aegis_exec.bpf.c -o aegis_exec.bpf.o
+  cc -O2 -Wall aegis_collector.c -o aegis-collector -lbpf -lelf -lz
+  aegis_exec.bpf.o 777880 bytes sha256 8e6364eedc84c216501bc2ed80ebfeff4882114ff359fc507ae39800c72d964e
+  aegis-collector 17384 bytes sha256 0587ae7e1ffeabb0b5dbeb4f6a242c9919495990791715a9ee9245d0c1ab6479
+Live test: test-ebpf.sh and bench.sh 50 never completed
+  bench baseline: 31ms for 50 exec; then "--- sensor active ---", no further output
+  /tmp/ev.jsonl, /tmp/ev_bench.jsonl, /tmp/collector.log, /tmp/bench.log: 0 bytes;
+  /tmp/ev_net.jsonl not created; test-ebpf.out empty
+Processes (unkillable D state after kill -9):
+  PID 5160 grep -i audit /proc/sys/kernel/* -> D wchan=ftrace_enable_sysctl;
+    stack proc_sys_read -> ftrace_enable_sysctl; fd 3=/proc/sys/kernel/ftrace_enabled; started 13:26:49
+  PID 5433 ./aegis-collector --obj aegis_exec.bpf.o -> D wchan=ftrace_set_hash;
+    stack __do_sys_perf_event_open -> perf_trace_event_init -> kprobe_register -> enable_kprobe -> ftrace_set_hash; started 13:29:41
+  PID 5500 ./aegis-collector --obj aegis_exec.bpf.o -> D wchan=perf_trace_init;
+    stack __do_sys_perf_event_open -> perf_trace_event_init -> perf_trace_init; started 13:31:41
+dmesg before runs: tasks_rcu_exit_srcu_stall messages present
+tracefs: mounted by test at /sys/kernel/tracing; remains mounted
+Cleanup: /tmp/aegis-ebpf-live, /tmp/ev*.jsonl, /tmp/collector.log, /tmp/bench.log
+  removed; pre-existing /src symlink left untouched; WSL not restarted because
+  docker-desktop shares the kernel with the active stack.
+
+== Linux agent package lifecycle (overlay/chroot) ==
+Build: aegis-agent 5.0.0-wslprev sha256 cd2778e5fb2b97a49bf134688c203bcb5daacdaa693cba424c6e7afa6310bc55
+       aegis-agent 5.0.0-wslnext sha256 9736d8bdac1d201f28b55747b47a16b99ff29b30346ed8b3e1d7e529614d0e49
+Debs (test signing, ephemeral GPG):
+  prev 1766584f8294e185b782c4774eb86b260e357325eb200ccb963323b638ca1ffb
+  next 928c53f481261b96846026794327f055f90b886e053230df59a58bc24060d8ce
+Chroot baseline: aegis-agent 4.3.0 install ok installed, binary 4.3.0 (lower layer)
+Sequence: dpkg -i prev -> dpkg -i next -> dpkg -i prev (rollback) -> dpkg -r -> dpkg -P
+Result: LIFECYCLE_PASS, failures=0
+Checks: version/hash match at each step; operator sentinel, token.json,
+  device.key/crt, /etc/aegis-agent/operator.env preserved; dirs 0700/0750;
+  remove keeps state/identity while removing binary/unit/env example; purge
+  removes state and keeps unowned operator env; /etc/aegis/server.env hash unchanged.
+Host WSL unchanged: aegis-agent 4.3.0, binary sha c6ef3413..., empty /var/lib/aegis-agent.
+Cleanup: overlay/tmpfs unmounted, /tmp/aegis-life removed.

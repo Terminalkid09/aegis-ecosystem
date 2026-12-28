@@ -2,9 +2,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_db
-from app.services.attack_service import get_events, get_dashboard_stats, get_event_by_session
+from app.services.attack_service import get_events, get_dashboard_stats
 from app.services.report_pro import report_pro_service
-from app.api.v1.endpoints.deps import get_current_user, get_current_admin
+from app.services.audit import record_audit
+from app.core.rbac import role_of
+from app.api.v1.endpoints.deps import require_permission
 from app.core.event_bus import event_bus
 from typing import Optional
 
@@ -12,7 +14,7 @@ router = APIRouter(prefix="/reports", tags=["reports"])
 
 
 @router.get("/")
-async def list_reports(_=Depends(get_current_user)):
+async def list_reports(_=Depends(require_permission("data:read"))):
     return report_pro_service.list_reports()
 
 
@@ -27,7 +29,7 @@ async def generate_report(
     limit: int = Query(100, ge=1, le=10000),
     days_back: Optional[int] = Query(None, ge=1, le=365),
     db: AsyncSession = Depends(get_db),
-    _=Depends(get_current_admin),
+    admin=Depends(require_permission("reports:manage")),
 ):
     stats = await get_dashboard_stats(db)
     events = await get_events(db, limit=limit)
@@ -65,12 +67,22 @@ async def generate_report(
         days_back=days_back,
     )
 
+    await record_audit(
+        db, actor=admin.username, actor_role=role_of(admin), action="report.generate",
+        target_type="report", target_id=str(report.get("id", "")),
+        detail={
+            "template": template[:50],
+            "title": title[:120],
+            "event_count": len(events_dicts),
+        },
+    )
+    await db.commit()
     await event_bus.emit("report.generated", report_id=report["id"], title=title, event_count=len(events_dicts))
     return report
 
 
 @router.get("/{report_id}/html")
-async def view_report_html(report_id: str, _=Depends(get_current_user)):
+async def view_report_html(report_id: str, _=Depends(require_permission("data:read"))):
     report = report_pro_service.get_report(report_id)
     if not report:
         raise HTTPException(status_code=404, detail="Report not found")
@@ -79,7 +91,7 @@ async def view_report_html(report_id: str, _=Depends(get_current_user)):
 
 
 @router.get("/{report_id}/pdf")
-async def download_report_pdf(report_id: str, _=Depends(get_current_user)):
+async def download_report_pdf(report_id: str, _=Depends(require_permission("data:read"))):
     report = report_pro_service.get_report(report_id)
     if not report:
         raise HTTPException(status_code=404, detail="Report not found")
@@ -94,13 +106,24 @@ async def download_report_pdf(report_id: str, _=Depends(get_current_user)):
 
 
 @router.delete("/{report_id}")
-async def delete_report(report_id: str, _=Depends(get_current_admin)):
+async def delete_report(
+    report_id: str,
+    db: AsyncSession = Depends(get_db),
+    admin=Depends(require_permission("reports:manage")),
+):
     success = report_pro_service.delete_report(report_id)
     if not success:
         raise HTTPException(status_code=404, detail="Report not found")
-    return {"status": "deleted", "report_id": report_id}
+    await record_audit(
+        db, actor=admin.username, actor_role=role_of(admin), action="report.delete",
+        target_type="report", target_id=report_id[:128],
+    )
+    await db.commit()
+    from app.services.report_pro import REPORTS_DIR
+    verified = not (REPORTS_DIR / f"{report_id}.json").exists()
+    return {"status": "deleted", "report_id": report_id, "verified": verified}
 
 
 @router.get("/templates")
-async def list_templates(_=Depends(get_current_user)):
+async def list_templates(_=Depends(require_permission("data:read"))):
     return report_pro_service.list_templates()

@@ -1,0 +1,49 @@
+[run_integration_tests] TEST_DATABASE_URL=postgresql+asyncpg://aegis_user:***@127.0.0.1:5444/aegis_test
+[run_integration_tests] REDIS_URL=redis://***@127.0.0.1:6379
+[run_integration_tests] .env=C:\Users\ilysm\desktop\github\aegis-ecosystem\.env
+........................................................................ [  7%]
+........................................................................ [ 14%]
+........................................................................ [ 21%]
+........................................................................ [ 28%]
+........................................................................ [ 35%]
+........................................................................ [ 42%]
+........................................................................ [ 49%]
+...........sss.......................................................... [ 57%]
+........................................................................ [ 64%]
+........................................................................ [ 71%]
+.......s.s...............s.............................................. [ 78%]
+........................................................................ [ 85%]
+........................................................................ [ 92%]
+.....................................................................s.. [ 99%]
+..                                                                       [100%]
+============================== warnings summary ===============================
+..\.venv315\Lib\site-packages\slowapi\extension.py:720: 17 warnings
+  C:\Users\ilysm\desktop\github\aegis-ecosystem\.venv315\Lib\site-packages\slowapi\extension.py:720: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead
+    if asyncio.iscoroutinefunction(func):
+
+tests/integration/test_soc_flow.py::test_soc_flow_login_overview_fleet_alert_incident_evidence_revoca
+tests/test_false_positive_regressions.py::test_anomaly_alert_does_not_blame_idle_process
+tests/test_false_positive_regressions.py::test_anomaly_alert_does_not_blame_idle_process
+tests/test_telemetry.py::test_anomaly_detection_creates_alert
+  C:\Users\ilysm\desktop\github\aegis-ecosystem\aegis-brain\app\services\telemetry_service.py:80: DeprecationWarning: Call to deprecated setex. (Use 'set' instead.) -- Deprecated since version 2.6.12.
+    await redis_client.setex(cache_key, ALERT_SUPPRESS_TTL, "1")
+
+tests/integration/test_telemetry.py::TestTelemetry::test_resolve_alert
+tests/test_telegram_ux.py::test_resolve_endpoint_triggers_notification
+  C:\Users\ilysm\desktop\github\aegis-ecosystem\aegis-brain\app\services\telemetry_service.py:101: DeprecationWarning: Call to deprecated setex. (Use 'set' instead.) -- Deprecated since version 2.6.12.
+    await redis_client.setex(cache_key, TRIAGE_MUTE_TTL, "1")
+
+tests/test_oidc_callback.py::test_id_token_rejects_none_hmac_and_unknown_kid
+  C:\Users\ilysm\desktop\github\aegis-ecosystem\.venv315\Lib\site-packages\jwt\api_jwt.py:149: InsecureKeyLengthWarning: The HMAC key is 13 bytes long, which is below the minimum recommended length of 32 bytes for SHA256. See RFC 7518 Section 3.2.
+    return self._jws.encode(
+
+tests/test_remember_me.py::test_logout_ends_trust
+  C:\Users\ilysm\desktop\github\aegis-ecosystem\aegis-brain\app\core\security.py:191: DeprecationWarning: Call to deprecated setex. (Use 'set' instead.) -- Deprecated since version 2.6.12.
+    await redis_client.setex(f"bl:{jti}", ttl, "1")
+
+tests/test_security.py::test_legacy_passlib_hash_migrates_to_pwdlib
+  C:\Users\ilysm\desktop\github\aegis-ecosystem\.venv315\Lib\site-packages\passlib\handlers\argon2.py:716: DeprecationWarning: Accessing argon2.__version__ is deprecated and will be removed in a future release. Use importlib.metadata directly to query for argon2-cffi's packaging metadata.
+    _argon2_cffi.__version__, max_version)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1003 passed, 7 skipped, 26 warnings in 118.16s (0:01:58)

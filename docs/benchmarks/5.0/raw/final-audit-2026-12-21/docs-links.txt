@@ -1,0 +1,5 @@
+
+== d ==
+docs-links       ok
+
+== summary: 1 ok, 0 failed, 0 skipped ==

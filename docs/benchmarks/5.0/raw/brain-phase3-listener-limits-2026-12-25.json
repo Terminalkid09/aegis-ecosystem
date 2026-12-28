@@ -1,0 +1,36 @@
+{"timestamp": "2026-12-25T12:44:31.157+00:00", "level": "INFO", "logger": "app.services.syslog_server", "correlation_id": "", "request_id": "", "message": "Syslog listener attivo su 127.0.0.1:28083 (udp)", "service": "aegis-brain"}
+{"timestamp": "2026-12-25T12:44:34.914+00:00", "level": "INFO", "logger": "app.services.syslog_server", "correlation_id": "", "request_id": "", "message": "Syslog listener fermato", "service": "aegis-brain"}
+{"timestamp": "2026-12-25T12:44:34.914+00:00", "level": "INFO", "logger": "app.services.syslog_server", "correlation_id": "", "request_id": "", "message": "Syslog listener attivo su 127.0.0.1:28084 (udp)", "service": "aegis-brain"}
+{"timestamp": "2026-12-25T12:44:37.056+00:00", "level": "INFO", "logger": "app.services.syslog_server", "correlation_id": "", "request_id": "", "message": "Syslog listener fermato", "service": "aegis-brain"}
+{
+  "ts": "2026-12-25T12:44:31.157324+00:00",
+  "rate_limit_listener": {
+    "received": 100,
+    "dropped": 80,
+    "rate_limited": 80,
+    "ingested": 20,
+    "stored": 20,
+    "alerts": 0,
+    "errors": 0,
+    "syslog_rows": 20
+  },
+  "queue_drop_listener": {
+    "max_queue_in_test": 2,
+    "received": 50,
+    "dropped": 46,
+    "rate_limited": 0,
+    "ingested": 4,
+    "stored": 4,
+    "alerts": 0,
+    "errors": 0,
+    "syslog_rows": 4
+  },
+  "cleanup_sources": [
+    "load-rl-listener",
+    "load-drop-listener"
+  ],
+  "rows_left": {
+    "siem_events": 0,
+    "syslog_events": 0
+  }
+}

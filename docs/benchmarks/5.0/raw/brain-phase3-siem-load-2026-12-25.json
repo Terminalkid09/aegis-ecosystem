@@ -1,0 +1,214 @@
+{
+  "ts": "2026-12-25T12:41:51.305954+00:00",
+  "setup": {
+    "status": 200
+  },
+  "pipeline_before": {
+    "siem_enabled": true,
+    "dedup": {
+      "backend": "redis",
+      "ttl_seconds": 86400,
+      "fail_open": true,
+      "in_batch": true
+    },
+    "limits": {
+      "max_events_per_request": 5000,
+      "max_raw_chars": 8192,
+      "retention_days": 30,
+      "syslog_retention_days": 30
+    },
+    "syslog": {
+      "running": true,
+      "bind": "127.0.0.1:28082",
+      "udp": true,
+      "tcp": true,
+      "udp_error": null,
+      "tcp_error": null,
+      "queue_depth": 0,
+      "queue_capacity": 20000,
+      "batch_size": 200,
+      "batch_window_s": 1.0,
+      "received": 0,
+      "dropped": 0,
+      "rate_limited": 0,
+      "ingested": 0,
+      "stored": 0,
+      "alerts": 0,
+      "errors": 0,
+      "syslog_rows": 0
+    }
+  },
+  "http_load": {
+    "requests": 30,
+    "events_per_request": 100,
+    "sent": 3000,
+    "seconds": 3.698,
+    "latency_ms": {
+      "p50": 105.619,
+      "p95": 231.13,
+      "p99": 247.058,
+      "max": 247.058
+    },
+    "accepted": 3000,
+    "stored": 3000,
+    "duplicates": 0,
+    "alerts": 0
+  },
+  "dedup_replay": {
+    "accepted": 100,
+    "stored": 0,
+    "duplicates": 100,
+    "alerts": 0
+  },
+  "syslog_health": {
+    "running": true,
+    "bind": "127.0.0.1:28082",
+    "udp": true,
+    "tcp": true,
+    "udp_error": null,
+    "tcp_error": null,
+    "queue_depth": 0,
+    "queue_capacity": 20000,
+    "batch_size": 200,
+    "batch_window_s": 1.0,
+    "received": 3100,
+    "dropped": 0,
+    "rate_limited": 0,
+    "ingested": 3100,
+    "stored": 3100,
+    "alerts": 0,
+    "errors": 0,
+    "syslog_rows": 3100
+  },
+  "syslog_visibility_seconds": 3.549,
+  "udp_send_seconds": 3.203,
+  "udp_sent": 3000,
+  "tcp_sent": 100,
+  "db_http": {
+    "rows": 3000,
+    "first_created": "2026-12-25T12:41:51.660803+00:00",
+    "last_created": "2026-12-25T12:41:55.243145+00:00"
+  },
+  "db_syslog_lag": {
+    "n": 3100,
+    "avg_lag_s": 0.132,
+    "p95_lag_s": 0.206,
+    "max_lag_s": 0.257
+  },
+  "db_syslog_rows": 3100,
+  "db_counts_by_source": {
+    "syslog": 3100,
+    "load-http-47460d3e": 3000
+  },
+  "ingest_stats": {
+    "window_hours": 24,
+    "total": 6100,
+    "events_per_second": 0.0706,
+    "by_severity": {
+      "INFO": 6100
+    },
+    "by_source": [
+      {
+        "source": "syslog",
+        "count": 3100
+      },
+      {
+        "source": "load-http-47460d3e",
+        "count": 3000
+      }
+    ],
+    "by_source_type": {
+      "syslog": 6100
+    },
+    "top_src_ips": [],
+    "detection": {
+      "sigma_rules": 26,
+      "sigma_rules_total": 26,
+      "correlation_rules": 10,
+      "correlation_rules_total": 10
+    }
+  },
+  "pipeline_after_load": {
+    "siem_enabled": true,
+    "dedup": {
+      "backend": "redis",
+      "ttl_seconds": 86400,
+      "fail_open": true,
+      "in_batch": true
+    },
+    "limits": {
+      "max_events_per_request": 5000,
+      "max_raw_chars": 8192,
+      "retention_days": 30,
+      "syslog_retention_days": 30
+    },
+    "syslog": {
+      "running": true,
+      "bind": "127.0.0.1:28082",
+      "udp": true,
+      "tcp": true,
+      "udp_error": null,
+      "tcp_error": null,
+      "queue_depth": 0,
+      "queue_capacity": 20000,
+      "batch_size": 200,
+      "batch_window_s": 1.0,
+      "received": 3100,
+      "dropped": 0,
+      "rate_limited": 0,
+      "ingested": 3100,
+      "stored": 3100,
+      "alerts": 0,
+      "errors": 0,
+      "syslog_rows": 3100
+    }
+  },
+  "me_200_headers": {
+    "x_ratelimit_limit": "300",
+    "x_ratelimit_remaining": "299",
+    "x_ratelimit_reset": "1798202580",
+    "retry_after": null
+  },
+  "auth_me_throttle": {
+    "requests": 310,
+    "statuses": {
+      "200": 300,
+      "429": 10
+    },
+    "first_429": {
+      "at_request": 301,
+      "retry_after": "57",
+      "x_ratelimit_limit": "300",
+      "x_ratelimit_remaining": "0",
+      "x_ratelimit_reset": "1798202580",
+      "body": {
+        "error": "Rate limit exceeded: 300 per 1 minute"
+      }
+    },
+    "latency_ms": {
+      "p50": 9.565,
+      "p95": 12.677,
+      "p99": 16.231,
+      "max": 60.237
+    }
+  },
+  "after_429_other_endpoint": {
+    "status": 200,
+    "body": {
+      "open_registration": false
+    }
+  },
+  "ingest_http_throttle": {
+    "statuses": {
+      "200": 600,
+      "429": 1
+    },
+    "first_429": {
+      "at_request": 601,
+      "retry_after": "30",
+      "x_ratelimit_limit": "600",
+      "x_ratelimit_remaining": "0",
+      "x_ratelimit_reset": "1798202583"
+    }
+  }
+}

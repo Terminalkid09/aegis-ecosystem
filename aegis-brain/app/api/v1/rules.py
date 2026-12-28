@@ -1,9 +1,9 @@
 from app.core.severity import SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL
 import time
 import json
-from fastapi import APIRouter, Depends, HTTPException, status, Body, Request, File, Form, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Body, Request, File, Form, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update
+from sqlalchemy import select
 from typing import List, Optional, Dict, Any
 from datetime import datetime
 from pydantic import BaseModel, Field
@@ -14,7 +14,6 @@ from app.core.audit import log_audit
 from app.rules.rule_definitions import (STATIC_RULES, ALL_RULES, EventSchema, stamp_result,
                                         rule_exceptions, rule_allowlist)
 
-from app.rules.heuristic_engine import HeuristicEngine
 from app.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -214,9 +213,15 @@ async def replay_corpus(payload: ReplayRequest, current_user = Depends(get_curre
     """
     from app.services.replay import score_corpus, DATASET_SPLITS
     if payload.split not in DATASET_SPLITS:
-        from fastapi import HTTPException
         raise HTTPException(status_code=422, detail=f"unknown split; expected one of {list(DATASET_SPLITS)}")
-    return score_corpus(include_canary=payload.include_canary, split=payload.split)
+    try:
+        return score_corpus(include_canary=payload.include_canary, split=payload.split)
+    except FileNotFoundError:
+        # Difesa in profondita': se l'immagine non ha il corpus (es. build
+        # vecchia o .dockerignore troppo aggressivo) rispondi 503 esplicito,
+        # non 500 interno.
+        logger.error("Replay corpus missing from deployment")
+        raise HTTPException(status_code=503, detail="Replay corpus is not available in this deployment")
 
 
 # Audit 2026-09: il replay girava solo sul corpus sintetico interno. Un numero
@@ -278,7 +283,9 @@ async def replay_import(
     report = score_corpus(
         benign=benign_rows,
         suspicious=suspicious_rows,
-        malformed=malformed_rows,
+        # Import esterno: se non carichi malformed.jsonl non leggere quello
+        # interno (prima l'endpoint andava in 500 sui container senza corpus).
+        malformed=malformed_rows if malformed_rows is not None else [],
         host_days=host_days if host_days > 0 else 1.0,
         include_canary=include_canary,
         split="training",

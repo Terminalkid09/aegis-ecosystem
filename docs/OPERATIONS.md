@@ -59,6 +59,9 @@ AEGIS_BRAIN_PIDS=300          # Linux only
 AEGIS_KRAKEN_SENSORS_MEM_LIMIT=384m
 AEGIS_KRAKEN_SENSORS_CPUS=0.40
 AEGIS_KRAKEN_RDP_MEM_LIMIT=896m
+AEGIS_KRAKEN_CONTROL_MEM_LIMIT=128m
+AEGIS_KRAKEN_CONTROL_CPUS=0.15
+AEGIS_KRAKEN_CONTROL_PIDS=64
 ```
 
 `scripts/check_compose_limits.py` verifies that the overrides reach the rendered
@@ -68,6 +71,40 @@ stack, then run `scripts/load_limits.sh`: it wraps the existing
 `cpus` are Compose v2 fields, not Swarm `deploy.resources`; `pids_limit` is
 Linux-only. Size the Brain/Postgres pair together: lowering only the Brain limit
 moves pressure to the DB and does not increase throughput.
+
+## 1a-bis. Kraken activation (Wave 4)
+
+Packaged Kraken starts **core + activation controller** only. The optional
+containers (`aegis-kraken-sensors`, `aegis-kraken-rdp`,
+`aegis-kraken-broker`) are created stopped by `kraken-up.sh` (which runs
+`docker compose create`, then starts only `aegis-kraken` and
+`aegis-kraken-control`). Windows `aegisctl start kraken` follows the same model.
+
+An admin starts/stops them from the **Kraken Activation** card on the Kraken
+dashboard:
+
+- **Start sensors** starts sensors + RDP (lab stays off); **Stop** returns to
+  off. **Start lab** opens a dialog with the declared resource cost (up to
+  1536 MB / 1.5 CPU for sensors+RDP; 2048 MB / 2.0 CPU including broker; each
+  sandbox up to 128 MB / 0.25 CPU, max 20) before starting the broker.
+- API equivalent (admin JWT in the packaged path `/kraken/api/v1/activation`):
+
+```bash
+TOKEN=...  # Kraken admin access token
+curl -s http://127.0.0.1:8001/api/v1/activation \
+  -H "Authorization: Bearer $TOKEN"
+curl -s -X POST http://127.0.0.1:8001/api/v1/activation \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"mode":"lab"}'
+```
+
+`mode` is `off`, `sensors` or `lab`. Any authenticated Kraken user can read
+status; only an admin can POST. The controller itself is reachable only on
+`kraken_internal` and requires `X-Internal-API-Key`; it only starts/stops the
+three fixed container names and cannot create arbitrary containers. If a
+container was never created, activation returns 409 with the missing names;
+run `docker compose create` (or `kraken-up.sh`) first. Stopping frees the
+optional containers while Kraken core, PostgreSQL and Redis keep running.
 
 ## 1b. First administrator (localhost and remote)
 
@@ -93,6 +130,40 @@ store it in `.env`. For automated installation, use
 visible only to admins, manages account creation, roles, activation and password
 reset with audit records.
 
+### Role permissions
+
+Roles are capability sets, not separate products. Every authenticated account
+can read console pages and their API data; write and privileged endpoints are
+gated by the permission matrix below. Source of truth:
+`aegis-brain/app/core/deps.py` (`ROLE_PERMISSIONS`), mirrored in
+`frontend/src/lib/permissions.ts`; the same table is shown to admins in
+**Users & Roles**.
+
+| Role | Permissions | What it can do |
+|---|---|---|
+| `viewer` | `read` | Read-only access to pages and API data. No audit, response, triage, deployment or rule actions. |
+| `user` | `read` | Legacy read-only role, same permissions as `viewer`. |
+| `auditor` | `read`, `audit` | Same page/API read access as `viewer`; the `audit` permission is declared for audit-log/evidence access, but no route currently enforces `require_perm("audit")` (see current limit below). Cannot contain hosts or change rules. |
+| `responder` | `read`, `respond` | Everything `viewer` can do, plus containment/response actions (`respond`), such as isolating or releasing a host. |
+| `analyst` | `read`, `audit`, `respond`, `triage`, `deploy`, `rules` | Day-to-day SOC role: triage, alert/incident actions, packet-capture request/stop/download (`triage`), deployment/scan/certificate actions (`deploy`), and proposing/dry-running detection, firewall and DNS rules (`rules`). Cannot approve/apply/roll back policy rules or manage users/settings. |
+| `admin` | `read`, `audit`, `respond`, `triage`, `deploy`, `rules`, `manage` | Full control, including `manage`: user management, policy approve/apply/rollback, and platform settings. |
+
+Permission meaning: `read` = page/API data access, `audit` = declared but not
+yet enforced audit/evidence capability, `respond` = containment, `triage` =
+triage and packet capture, `deploy` = deployment/scanning/certificate actions,
+`rules` = propose/dry-run detection and network rules, `manage` =
+approval/apply/rollback, users and sensitive platform changes.
+
+Current limits: full read-only enforcement for `viewer`/`auditor` on legacy
+endpoints is still hardening; some legacy endpoints check role names instead of
+`require_perm`, and the audit page remains readable by any authenticated user
+because no route requires `audit` yet. The 5.0 policy, capture, user, FIM, YARA
+and deployment endpoints use `require_perm` (`rules` to propose/dry-run,
+`manage` to approve/apply/rollback/users, `triage` for capture
+create/stop/download, `respond` for containment). The last active admin cannot
+be disabled or demoted; local admin accounts remain the break-glass path when
+SSO is unavailable.
+
 ## 1b. Enrollment token and host services
 
 In **Deployment Manager**, create a token for **AegisAgent (unified)** and choose
@@ -108,6 +179,15 @@ is only for the first enrollment: it cannot replace the device secret of an
 existing host. Agents also send the machine-id (`MachineGuid` on Windows,
 `/etc/machine-id` on Linux); the Brain stores only its hash and records an
 identity change in the audit log.
+
+To **move an enrolled agent to a different Brain URL**, do not edit only
+`AEGIS_BRAIN_URL`: the identity pin refuses a silent server change. Use the
+signed two-person `REPOINT_BRAIN` workflow documented in
+[`AGENT_REPOINT.md`](AGENT_REPOINT.md) (old Brain request + different admin
+approval, Ed25519 signature verified by `AEGIS_MANIFEST_PUBKEY`, host-bound
+token on the new Brain delivered by MDM, restart to re-enroll). For HA/upgrades,
+prefer a stable enterprise DNS/LB name in front of Brain so agents do not need
+re-pointing when backends change. `aegisctl` does not manage endpoint agents.
 
 The generated command:
 
@@ -155,7 +235,10 @@ docker compose exec aegis-brain python -m app.services.pki --dir /app/pki
 The one-liner installer injects the manifest public key into the agent
 environment; the enrollment token is written to a `0600` file, not to the
 persistent environment. OTA is Ed25519-only: a command without a signed manifest
-is rejected, with no HMAC fallback.
+is rejected, with no HMAC fallback. The agent now verifies the manifest and
+SHA-256 against a pinned Brain artifact path, rejects downgrade/replay, stages
+with an allowlist, swaps atomically, records a sealed journal/status and rolls
+back on failed boot health (`docs/UPDATE_SECURITY.md`, commit `f9e1d36`).
 
 Recommended: mount `/app/pki` on separate persistent storage and include it in
 encrypted backups (without the CA, new signatures are impossible).
@@ -202,6 +285,8 @@ The GitHub job `Backup Restore Check` runs the same path nightly with an
 encrypted backup; `restore-db.sh` uses `ON_ERROR_STOP=1`, so a corrupt dump
 cannot finish with exit 0.
 
+Encrypted DB + PKI restore drill executed 2026-12-18 against a disposable PostgreSQL container: `bash scripts/tests/restore_drill_disposable.sh --tag 2026-12-18` runs `scripts/dr_drill.sh` and passed both branches (`docs/benchmarks/5.0/raw/q4-restore-drill-2026-12-18.txt`, `raw/q4-dr-drill-2026-12-18.json`). Disposable targets only; multi-host failover and RTO/RPO still require 2+ hosts and managed services.
+
 PKI restore: copy `/app/pki` back from the backup before signing again.
 
 ## 4. Upgrade and rollback
@@ -211,11 +296,18 @@ failure means the container does not start, never a partial schema). Rollback:
 `git checkout <previous-tag> && up -d --build` (schema downgrade only with a
 dedicated, approved Alembic revision).
 
-Agent: `POST /deploy/update-command {agent_id, version}` (HMAC-signed artifact +
-Ed25519 manifest when the public key is distributed). The agent stages and
-applies on restart; the ok/failed ack is visible to the SOC. Agent rollback:
-re-send `update-command` with the previous version (versioned artifacts in
-`ARTIFACT_DIR`, never overwritten).
+Agent: `POST /v1/deploy/update-command {agent_id, version}` (`POST /deploy/update-command`
+in the API docs) requires an explicit dotted version, selects `.zip` for
+Windows or `.tar.gz` for Linux from the enrolled agent OS, and signs the
+Ed25519 manifest. The agent rejects the command if the pinned public key is
+missing, the URL leaves the Brain artifact path, the manifest/SHA/version do
+not match, or the target version is not newer than the running/recorded
+version. Linux applies on exit and confirms on the first healthy heartbeat
+(`systemctl restart`); Windows spawns the staged helper that waits for the
+agent to exit, swaps the service binary, starts the service and rolls back on
+failure. See `docs/UPDATE_SECURITY.md` for states, rollback and residual
+limits. Real elevated Windows service replacement/reboot is NOT TESTED yet;
+use the OS package until that host test is recorded.
 
 ## 5. Retention purge (manual, destructive)
 
@@ -271,11 +363,18 @@ integration tests under `tests/integration/`.
   Requires `GRAFANA_ADMIN_PASSWORD` in `.env`. The scrape config is tracked at
   `infra/prometheus/prometheus.yml` and mounted read-only. This is an optional
   lab profile, not production monitoring: one Prometheus, 14-day local
-  retention, no Alertmanager, no HA and no remote write. Prometheus and Grafana
-  bind to `127.0.0.1` only.
+  retention, no HA and no automatic remote write. Prometheus and Grafana bind
+  to `127.0.0.1` only; the shared suite stack can bind a VPN IP explicitly via
+  `aegisctl configure monitoring --bind-address`.
 - Consoles: Prometheus `http://localhost:9090` (scrapes
-  `aegis-brain:8000/metrics` and `aegis-link:8080/actuator/prometheus`), Grafana
-  `http://localhost:3001` (login `admin` + `GRAFANA_ADMIN_PASSWORD`).
+  `aegis-brain:8000/metrics`), Grafana `http://localhost:3001` (login `admin` +
+  `GRAFANA_ADMIN_PASSWORD`). For the `aegis-suite` shared Prometheus, Grafana
+  and Alertmanager stack that scrapes Brain and Kraken over `aegis_shared`, see
+  [MONITORING.md](MONITORING.md). Change bind address, public Grafana URL,
+  ports or retention with `sudo aegisctl configure monitoring ...` (read-only
+  without options) and read the generated Grafana credentials with
+  `sudo aegisctl credentials monitoring`; agents send telemetry to Brain, not
+  to Prometheus. On Windows use elevated `aegisctl` with the same options.
 - Brain metrics: `aegis_http_requests_total`, `aegis_http_request_seconds`
   (histogram), `aegis_events_*` (received/duplicates/errors per agent),
   `aegis_ingestion_latency_*`, detection latency and RedisConsumer queue depth.
@@ -394,18 +493,25 @@ when the honeypot overlay publishes those services (see
 Policy rules are data in the Brain; providers are derived. The operator flow is
 `propose -> approve -> dry-run -> apply -> rollback/expire`:
 
-1. `POST /api/v1/policy/rules` creates a rule in `proposed` (admin or analyst);
-   `ttl_s` is mandatory and bounded 60..604800 seconds.
-2. `POST /api/v1/policy/rules/{id}/approve` requires `admin`.
-3. `POST /api/v1/policy/rules/{id}/dry-run` returns the literal command or API
-   call that would run; it changes nothing.
-4. `POST /api/v1/policy/rules/{id}/apply` requires `admin` and an approved (or
-   retryable failed) rule; applying before approval is a 409. `expires_at` is
-   set when apply starts.
-5. `POST /api/v1/policy/rules/{id}/rollback` uses the stored rollback token and
-   works after a failed apply. The expiry loop runs every 15 s and rolls back
-   due rules; an unreachable device leaves the rule in `pending_rollback` until
-   the device confirms, never falsely `expired`.
+Canonical endpoints are `/api/v1/firewall/rules` (providers `aegis_agent`,
+`nftables`, `pfsense`, `aws_sg`) and `/api/v1/dns/rules` (provider
+`dns_sinkhole` only). Legacy `/api/v1/policy/*` routes stay as aliases.
+
+1. `POST /api/v1/firewall/rules` or `POST /api/v1/dns/rules` creates a rule in
+   `proposed` (permission `rules`: analyst or admin); `ttl_s` is mandatory and
+   bounded 60..604800 seconds. DNS rules always use scope `both` and accept
+   action `sinkhole` or `block` with selector `domain` or `domain_suffix`.
+2. `POST /api/v1/{firewall|dns}/rules/{id}/approve` requires permission `manage`
+   (admin).
+3. `POST /api/v1/{firewall|dns}/rules/{id}/dry-run` returns the literal command
+   or API call that would run; it changes nothing (permission `rules`).
+4. `POST /api/v1/{firewall|dns}/rules/{id}/apply` requires `manage` (admin) and
+   an approved (or retryable failed) rule; applying before approval is a 409.
+   `expires_at` is set when apply starts.
+5. `POST /api/v1/{firewall|dns}/rules/{id}/rollback` uses the stored rollback
+   token and works after a failed apply. The expiry loop runs every 15 s and
+   rolls back due rules; an unreachable device leaves the rule in
+   `pending_rollback` until the device confirms, never falsely `expired`.
 
 `POLICY_PROTECTED_CIDRS` protects the Brain management address and operator
 source ranges; a block overlapping them is rejected at validation.
@@ -413,9 +519,23 @@ source ranges; a block overlapping them is rejected at validation.
 ranges; a bare ASN block needs the audited `force_shared_ip=true` override.
 Providers: `nftables` (Brain host), `pfsense` and `aws_sg` (mocked contract
 tests only; live endpoints/credentials are operator input), `dns_sinkhole`
-(dnsmasq), and `aegis_agent` (device applier over the command channel).
-Evidence: `docs/benchmarks/5.0/network-policy.md` (WS-N PR #37); live device
-apply on Linux/Windows is named open there.
+(dnsmasq; actions `sinkhole` and `block`), and `aegis_agent` (device applier
+over the command channel). DNS `sinkhole` writes
+`address=/<domain>/<v4|v6>` (defaults `0.0.0.0` / `::`); DNS `block` writes
+`local=/<domain>/` so dnsmasq answers NXDOMAIN for the domain and its
+subdomains. Firewall targets for `aegis_agent` are shown with their enrolled
+hostname, OS, group and IP from `GET /api/v1/firewall/targets`; observed flows
+include `agent_hostname` for the same reason.
+Console: two pages in sidebar MANAGE: **Firewall** (route `firewall`) and
+**DNS** (route `dns`). Both expose the same propose -> approve -> dry-run ->
+apply -> rollback flow, dry-run output, per-device delivery status (agent UUIDs
+resolved to hostnames) and observed flows/DNS names with rule prefill.
+Proposing and dry-run need `rules` (analyst/admin); approve/apply/rollback
+need `manage` (admin). See `docs/benchmarks/5.0/network-policy.md` §2.8/§2.9
+for fields and permissions.
+Evidence: `docs/benchmarks/5.0/network-policy.md` (WS-N PR #37); live
+device apply on Linux and Windows is recorded in §2.6, while pfSense/AWS
+remain mocked contract tests.
 
 ### 13.3 New 5.0 metrics
 
@@ -449,24 +569,39 @@ seven-day soak was deferred by decision; see
 
 ### 13.5 Packet capture session (operator side)
 
-A capture is a bounded session, not a continuous mode. It requires the `deploy`
-permission, one named device and a reason of at least 8 characters; every
-transition is audited. Only one session may be `running` per device.
+A capture is a bounded session, not a continuous mode. Request/stop/download
+require the `triage` permission (analyst or admin); reading sessions needs any
+authenticated account. It needs one named device and a reason of at least 8
+characters; every transition is audited and download records `capture.download`.
+Only one session may be `running` per device.
 
-- Start: `POST /api/v1/policy/capture/sessions` with the agent id, reason and
-  caps; stop: `POST /api/v1/policy/capture/sessions/{id}/stop`; status:
-  `GET /api/v1/policy/capture/sessions/{id}`.
+- Start: `POST /api/v1/capture/sessions` with the agent id, reason and caps;
+  stop: `POST /api/v1/capture/sessions/{id}/stop`; status:
+  `GET /api/v1/capture/sessions/{id}`; list: `GET /api/v1/capture/sessions`.
+  Legacy `/api/v1/policy/capture/sessions*` routes remain aliases.
+- Agent upload: after a session ends (cap, stop or duration), the enrolled
+  agent POSTs the pcap as multipart field `file` to
+  `POST /api/v1/capture/sessions/{id}/upload` with its device identity. On a
+  confirmed 2xx the agent deletes its local copy; failed uploads retry with
+  backoff while the local retention window is active.
+- Download: `GET /api/v1/capture/sessions/{id}/download` returns the stored
+  pcap as an attachment for analyst/admin and writes an audit row. The
+  **Packet Capture** page (route `capture`) shows enrolled hostnames in the
+  endpoint selector, offers download on completed sessions, and can open with
+  an endpoint preselected from the fleet list or from a flow row on the
+  Firewall/DNS pages.
 - Three caps, first reached ends the capture: **300 s**, **64 MiB**, **100 000
   packets**. The device refuses to start when its spool filesystem is >= 85%
   full or has less than 2× the byte cap free (router floor 128 MiB).
 - Storage: pcap ring buffer in the device spool directory; one upload over the
-  authenticated channel when a cap ends the session; the Brain stores it under
+  authenticated channel when a session ends; the Brain stores it under
   the capture-session record and deletes the device copy after confirmed
   upload. The Brain copy expires after **7 days** by default (configurable
   1–30 days); a session that is never collected still expires and is deleted.
 - Never decrypted or content-inspected; chain-of-custody is **not** claimed.
-  The Brain upload half and device command tests exist; live packet capture
-  from an enrolled agent is named open in `docs/benchmarks/5.0/network-policy.md`.
+  Brain upload/download and agent multipart upload are covered by
+  unit/integration tests; live packet capture from an enrolled Linux agent is
+  still named open in `docs/benchmarks/5.0/network-policy.md`.
 
 ### 13.6 Incident: a firewall rule was applied to the wrong scope
 
@@ -527,3 +662,64 @@ Do this immediately; do not wait for TTL expiry.
   (Linux compose read → alert → auto-containment in 0.263 s; rule applied and
   removed by policy id). The Windows Search HKLM write and a full clean-host
   MSI uninstall with a decoy present are not yet measured live.
+
+## 14. 5.0 Advanced profiles: Time Machine, air-gapped and tactical
+
+### 14.1 Time Machine and time-scoped AI context
+
+- `GET /api/v1/time-machine` (`at`, `minutes` 1–1440 default 30, `limit`
+  1–500, optional `sources`) returns a read-only replay of the closed window
+  `[at - minutes, at]` with window bounds, per-source totals and window events.
+  An invalid or future `at` (beyond 5 minutes of skew) returns HTTP 422.
+- The replay is not a snapshot of historical field values: `is_resolved`,
+  `status` and other current columns show the live database row. No rollback
+  or database migration is involved.
+- In the UI, **Time Machine** (under INVESTIGATE) lets the operator choose the
+  point in time and preceding window, inspect an event, and use **Ask AI about
+  this window**. AI Chat sends `context_at` and `context_minutes` (1–1440) on
+  `POST /api/v1/ai/chat`; the context is read-only for the same closed window,
+  carries `window_start`/`window_end`, and is audited. Open evidence:
+  `docs/benchmarks/5.0/advanced-profiles.md`.
+
+### 14.2 Air-gapped Compose bundle
+
+On a connected host that already has the built or pulled images, seal the
+Compose project's images:
+
+```bash
+deploy/airgap/offline-images.sh save /media/transfer/aegis-offline-images.tar.gz \
+  --project aegis
+# add --with-kraken to include Kraken services
+```
+
+Copy the archive with its `.sha256` and `.images.txt` sidecars to the target,
+then verify, load and start without registry access:
+
+```bash
+deploy/airgap/offline-images.sh verify /path/to/aegis-offline-images.tar.gz
+deploy/airgap/offline-images.sh load   /path/to/aegis-offline-images.tar.gz
+docker compose -p aegis --env-file .env up -d --no-build --pull never
+```
+
+The helper refuses to save a missing image, rejects a SHA-256 mismatch before
+loading and verifies every declared reference after loading. It does not sign
+images; provenance stays with the image build/signing pipeline. Run the target
+on an internal network with no default route for the application containers.
+Full steps, measured drill and limits (four-image lab subset, localhost
+HTTP/gateway, packages not embedding OCI images):
+[`docs/AIRGAPPED_TACTICAL.md`](AIRGAPPED_TACTICAL.md).
+
+### 14.3 Tactical store-and-forward
+
+- Use the endpoint agent in `unified` profile on the edge node; the encrypted
+  outbox spool is `/var/lib/aegis-agent/spool/events.spool` (cap
+  `SpoolMaxBytes`, 50 MiB default). When Brain is unreachable, telemetry is
+  held by the outbox and replayed when Brain returns; heartbeat sensor fields
+  report `outbox_spooled`, `outbox_replayed`, `outbox_sent`,
+  `outbox_dropped` and `outbox_corrupted`.
+- Measured lab drill (2026-12-23): Brain stopped while the agent stayed
+  running for 14 s; telemetry count stayed 59, spool held 4,411 bytes; after
+  Brain restarted healthy, telemetry count reached 79, spool cleared to 0 and
+  7 replayed samples carried timestamps inside the outage window. Limits:
+  only Brain was restarted, not the agent; spool cap/field link/battery were
+  not tested. Raw output: `docs/benchmarks/5.0/raw/advanced-profiles-2026-12-23/tactical.txt`.

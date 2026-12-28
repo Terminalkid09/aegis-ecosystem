@@ -1,0 +1,13 @@
+﻿Windows MSI upgrade 4.3.0 -> 5.0.0 (2026-12-19, elevated)
+msi: C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\dist\aegis-agent-5.0.0-x64.msi (sha256 7ad95bc2baff2fa96cb44eef56748e07d9a02270e16c2bef842f1336f68791be)
+msiexec_exit: 0
+service_before: "C:\Program Files\Aegis\aegis-agent.exe"
+service_after: "C:\Program Files\Aegis\aegis-agent.exe"
+service_state_after: Stopped
+installed_exe_fileversion: 
+products:
+  Aegis Agent 5.0.0 
+  Aegis Suite 4.3.0 
+installed_exe_version_output: 5.0.0
+service_after_start: Running
+identity_files: secrets, aegis.images.ok, agent.log, agent.pid, caddy-root.crt, device.crt, device.key, enroll.token, kraken.images.ok, secret.json, server.env

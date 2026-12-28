@@ -1,0 +1,3 @@
+$ sh scripts/tests/aegisctl_smoke.sh
+aegisctl smoke PASS
+smoke_exit=0

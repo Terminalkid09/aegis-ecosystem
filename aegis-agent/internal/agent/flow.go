@@ -15,24 +15,46 @@ import (
 // through a buffered channel: the table never performs network I/O
 // while holding its lock, and a full channel drops counted, not silent.
 func (a *Agent) startFlowProducer(ctx context.Context) {
-	capacity, rate := flow.CapEndpoint, flow.RateEndpoint
+	a.flowMu.Lock()
+	if a.flowTable != nil {
+		a.flowMu.Unlock()
+		return
+	}
+	capacity, rate, queue := flow.CapEndpoint, flow.RateEndpoint, 4096
 	switch {
 	case a.cfg.Profile == config.ProfileRouter:
-		capacity, rate = flow.CapRouter, flow.RateRouter
+		capacity, rate, queue = flow.CapRouter, flow.RateRouter, 1024
 	case a.cfg.Mode == config.ModeSensor:
-		capacity, rate = flow.CapServer, flow.RateServer
+		capacity, rate, queue = flow.CapServer, flow.RateServer, 8192
 	}
-	a.flowCh = make(chan flow.Record, 8192)
-	a.flowTable = flow.NewTable(capacity, func(rec flow.Record) {
+	ch := make(chan flow.Record, queue)
+	table := flow.NewTable(capacity, func(rec flow.Record) {
 		select {
-		case a.flowCh <- rec:
+		case ch <- rec:
 		default:
 			a.flowDropped.Add(1)
 		}
 	})
-	a.flowTable.SetSampler(flow.NewSampler(rate))
+	table.SetSampler(flow.NewSampler(rate))
+	table.SetLocalIPs(flow.DiscoverLocalIPs())
+	table.SetTransitEnabled(a.cfg.Profile == config.ProfileRouter)
+	if a.guardETW != nil {
+		a.flowETWConsumer.Store(flow.NewETWLineConsumer(table))
+	}
+	a.flowCh = ch
+	a.flowTable = table
+	a.flowMu.Unlock()
 	go a.runFlowSender(ctx)
 	go a.runFlowLoop(ctx)
+}
+
+// handleETWNetworkData is installed on the ETW source before the helper
+// starts. It drops lines until the flow producer stores its consumer, then
+// passes every NETWORK_DATA line to the flow table.
+func (a *Agent) handleETWNetworkData(line string) {
+	if consumer := a.flowETWConsumer.Load(); consumer != nil {
+		consumer.Line(line, time.Now())
+	}
 }
 
 func (a *Agent) runFlowSender(ctx context.Context) {
@@ -66,12 +88,18 @@ func (a *Agent) runFlowSender(ctx context.Context) {
 			flush()
 		case rec := <-a.flowCh:
 			ev := rec.ToEvent(a.client.AgentID, a.cfg.DeviceName, config.OSName(), a.cfg.Version, time.Now().UTC())
-			if a.cfg.EndpointEnabled() && a.guardOutbox != nil {
-				// The outbox already batches and spools; stay out of its way.
-				if err := a.enqueueGuard(ev); err != nil {
-					a.log.Warn("invio NETWORK_FLOW (outbox) fallito", "error", err)
-				}
+			if a.guardOutbox != nil {
+				// The outbox already batches and spools; every profile uses the
+				// same S6 budget and delivery path instead of direct PostJSON.
+				a.emitSensorEvent(ev)
 				continue
+			}
+			allowed, sampling := a.admitSensorEvent(ev.EventType, sensorEventSize(ev))
+			if !allowed {
+				continue
+			}
+			if sampling != "" {
+				ev.Sampling = sampling
 			}
 			batch = append(batch, ev)
 			if len(batch) >= 100 {
@@ -82,17 +110,16 @@ func (a *Agent) runFlowSender(ctx context.Context) {
 }
 
 func (a *Agent) runFlowLoop(ctx context.Context) {
-	sensor, pushStarted := flow.StartSources(ctx, a.flowTable)
+	table := a.flowTableRef()
+	sensor, pushStarted := flow.StartSources(ctx, table)
 	a.log.Info("flow producer avviato", "flow_sensor", sensor, "push_source", pushStarted,
-		"cap", a.flowTable.Stats().Active)
-	if snap := a.sensorSnapshot(); snap != nil {
-		snap["flow_sensor"] = sensor
-		a.setSensorSummary(snap)
-	}
+		"cap", table.Stats().Active)
+	a.setSensorField("flow_sensor", sensor)
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	poll := time.NewTicker(5 * time.Second)
 	defer poll.Stop()
+	lastLocalIPs := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
@@ -101,11 +128,13 @@ func (a *Agent) runFlowLoop(ctx context.Context) {
 			}
 			return
 		case now := <-tick.C:
-			a.flowTable.Tick(now)
-		case now := <-poll.C:
-			if !pushStarted {
-				a.pollFlowsOnce(now)
+			table.Tick(now)
+			if now.Sub(lastLocalIPs) >= 30*time.Second {
+				table.SetLocalIPs(flow.DiscoverLocalIPs())
+				lastLocalIPs = now
 			}
+		case now := <-poll.C:
+			a.pollFlows(now, pushStarted)
 		}
 	}
 }

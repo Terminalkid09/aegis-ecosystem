@@ -58,6 +58,12 @@ def _normalise_sources(raw: Optional[str | Iterable[str]]) -> list[str]:
     return chosen or list(SOURCE_NAMES)
 
 
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 async def query_timeline(
     db: AsyncSession,
     *,
@@ -65,18 +71,32 @@ async def query_timeline(
     limit: int = 200,
     sources: Optional[str | Iterable[str]] = None,
     now: Optional[datetime] = None,
+    since: Optional[datetime] = None,
+    until: Optional[datetime] = None,
 ) -> Dict[str, Any]:
-    since = (now or datetime.now(timezone.utc)) - timedelta(hours=max(1, min(int(hours), 720)))
+    """Read a bounded timeline window.
+
+    Normal callers ask for the last ``hours`` before ``now``. Time Machine
+    passes an explicit ``since``/``until`` pair so the result never leaks a
+    record timestamped after the chosen point in time.
+    """
+    reference = _as_utc(now) if now is not None else datetime.now(timezone.utc)
+    start = _as_utc(since) if since is not None else reference - timedelta(
+        hours=max(1, min(int(hours), 720)))
+    end = _as_utc(until) if until is not None else None
+    if end is not None and end < start:
+        start = end
     limit = max(1, min(int(limit), 500))
     chosen = _normalise_sources(sources)
     items: List[Dict[str, Any]] = []
 
     if "siem" in chosen:
+        stmt = select(SiemEvent).where(
+            SiemEvent.time >= start, SiemEvent.source_type != "kraken")
+        if end is not None:
+            stmt = stmt.where(SiemEvent.time <= end)
         rows = (await db.execute(
-            select(SiemEvent)
-            .where(SiemEvent.time >= since, SiemEvent.source_type != "kraken")
-            .order_by(SiemEvent.time.desc())
-            .limit(limit)
+            stmt.order_by(SiemEvent.time.desc()).limit(limit)
         )).scalars().all()
         for row in rows:
             items.append(_item(
@@ -88,11 +108,12 @@ async def query_timeline(
             ))
 
     if "deception" in chosen:
+        stmt = select(SiemEvent).where(
+            SiemEvent.time >= start, SiemEvent.source_type == "kraken")
+        if end is not None:
+            stmt = stmt.where(SiemEvent.time <= end)
         rows = (await db.execute(
-            select(SiemEvent)
-            .where(SiemEvent.time >= since, SiemEvent.source_type == "kraken")
-            .order_by(SiemEvent.time.desc())
-            .limit(limit)
+            stmt.order_by(SiemEvent.time.desc()).limit(limit)
         )).scalars().all()
         for row in rows:
             raw = (row.extra or {}).get("kraken") or {}
@@ -106,9 +127,11 @@ async def query_timeline(
             ))
 
     if "alert" in chosen:
+        stmt = select(Alert).where(Alert.timestamp >= start)
+        if end is not None:
+            stmt = stmt.where(Alert.timestamp <= end)
         rows = (await db.execute(
-            select(Alert).where(Alert.timestamp >= since)
-            .order_by(Alert.timestamp.desc()).limit(limit)
+            stmt.order_by(Alert.timestamp.desc()).limit(limit)
         )).scalars().all()
         for row in rows:
             items.append(_item(
@@ -119,9 +142,11 @@ async def query_timeline(
             ))
 
     if "incident" in chosen:
+        stmt = select(Incident).where(Incident.updated_at >= start)
+        if end is not None:
+            stmt = stmt.where(Incident.updated_at <= end)
         rows = (await db.execute(
-            select(Incident).where(Incident.updated_at >= since)
-            .order_by(Incident.updated_at.desc()).limit(limit)
+            stmt.order_by(Incident.updated_at.desc()).limit(limit)
         )).scalars().all()
         for row in rows:
             items.append(_item(
@@ -132,11 +157,15 @@ async def query_timeline(
             ))
 
     if "telemetry" in chosen:
-        rows = (await db.execute(
+        stmt = (
             select(Telemetry, Agent.hostname)
             .outerjoin(Agent, Agent.agent_id == Telemetry.device_id)
-            .where(Telemetry.timestamp >= since)
-            .order_by(Telemetry.timestamp.desc()).limit(limit)
+            .where(Telemetry.timestamp >= start)
+        )
+        if end is not None:
+            stmt = stmt.where(Telemetry.timestamp <= end)
+        rows = (await db.execute(
+            stmt.order_by(Telemetry.timestamp.desc()).limit(limit)
         )).all()
         for row, hostname in rows:
             items.append(_item(
@@ -157,6 +186,8 @@ async def query_timeline(
         item.pop("_moment", None)
     return {
         "window_hours": hours,
+        "window_start": _iso(start),
+        "window_end": _iso(end or reference),
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "sources": list(SOURCE_NAMES),
         "selected_sources": chosen,

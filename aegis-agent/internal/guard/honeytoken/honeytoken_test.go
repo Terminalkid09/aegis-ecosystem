@@ -110,12 +110,6 @@ func TestInstallSafetyRejections(t *testing.T) {
 	if res := mgr.Install([]File{badSha}); res[0].Error == "" {
 		t.Fatalf("sha mismatch accepted: %+v", res[0])
 	}
-	noMarker := makeDecoyFile("canary_other", `~/Desktop/passwords.txt`)
-	noMarker.Content = "not a decoy"
-	noMarker.SHA256 = hashText(noMarker.Content)
-	if res := mgr.Install([]File{noMarker}); res[0].Error == "" {
-		t.Fatalf("content without marker accepted: %+v", res[0])
-	}
 	badExt := makeDecoyFile("canary_ext", `~/Desktop/passwords.exe`)
 	if res := mgr.Install([]File{badExt}); res[0].Error == "" {
 		t.Fatalf("executable extension accepted: %+v", res[0])
@@ -143,6 +137,54 @@ func TestInstallSafetyRejections(t *testing.T) {
 	}
 }
 
+func TestDefenseContentWithoutMarkerUsesManifestHash(t *testing.T) {
+	home := t.TempDir()
+	mgr := NewManager("agent-1", home, nil, nil)
+	defer mgr.Close()
+	content := "# Saved logins - corp.local\nhttps://vpn.corp.local/ | m.rossi | K7m2pQ9xL4vR!38\n"
+	f := File{
+		CanaryID: "canary_defense",
+		Path:     `~/Desktop/passwords.txt`,
+		Kind:     "password_file",
+		Content:  content,
+		SHA256:   hashText(content),
+	}
+	path := filepath.Join(home, "Desktop", "passwords.txt")
+	if res := mgr.Install([]File{f}); res[0].Error != "" || res[0].State != "installed" {
+		t.Fatalf("defense install = %+v", res[0])
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != content {
+		t.Fatalf("installed content mismatch: %v", err)
+	}
+	if strings.Contains(string(data), "canary_id") {
+		t.Fatalf("defense content contains a visible canary marker: %q", string(data))
+	}
+	inv := mgr.Inventory([]File{f})
+	if inv[0].Error != "" || !inv[0].Present || inv[0].State != "present" {
+		t.Fatalf("defense inventory = %+v", inv[0])
+	}
+
+	// The manifest hash allows replacing our own defense decoy with new content.
+	updated := f
+	updated.Content = "# Saved logins - corp.local\nhttps://mail.corp.local/ | m.rossi | N8x4tR2wQ7pL!52\n"
+	updated.SHA256 = hashText(updated.Content)
+	if res := mgr.Install([]File{updated}); res[0].Error != "" || res[0].State != "installed" {
+		t.Fatalf("defense reinstall with new content = %+v", res[0])
+	}
+
+	// A real file placed at the decoy path is never overwritten or removed.
+	if err := os.WriteFile(path, []byte("operator data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res := mgr.Install([]File{updated}); res[0].Error == "" || !strings.Contains(res[0].Error, "non-decoy") {
+		t.Fatalf("operator file overwrite not refused: %+v", res[0])
+	}
+	if rem := mgr.Remove([]File{updated}); rem[0].Error == "" || rem[0].State != "kept" {
+		t.Fatalf("operator file remove not refused: %+v", rem[0])
+	}
+}
+
 func TestReadDoesNotModifyDecoy(t *testing.T) {
 	home := t.TempDir()
 	mgr := NewManager("agent-1", home, nil, nil)
@@ -162,6 +204,31 @@ func TestReadDoesNotModifyDecoy(t *testing.T) {
 	after, _ := os.ReadFile(path)
 	if string(before) != string(after) || hashText(string(after)) != f.SHA256 {
 		t.Fatalf("read modified the decoy file")
+	}
+}
+
+func TestCleanupRemovesDefenseDecoyByManifestHash(t *testing.T) {
+	home := t.TempDir()
+	mgr := NewManager("agent-1", home, nil, nil)
+	defer mgr.Close()
+	content := "https://mail.corp.local/ | m.rossi | K7m2pQ9xL4vR!38\n"
+	f := File{
+		CanaryID: "canary_cleanup_defense",
+		Path:     `~/Documents/credenziali_vpn.txt`,
+		Kind:     "password_file",
+		Content:  content,
+		SHA256:   hashText(content),
+	}
+	if res := mgr.Install([]File{f}); res[0].Error != "" {
+		t.Fatalf("install failed: %+v", res[0])
+	}
+	stateDir := filepath.Join(home, ".aegis")
+	results, err := CleanupInstalled(stateDir)
+	if err != nil || len(results) != 1 || results[0].State != "removed" {
+		t.Fatalf("cleanup defense = %+v err=%v", results, err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "Documents", "credenziali_vpn.txt")); !os.IsNotExist(err) {
+		t.Fatalf("defense decoy survived cleanup: %v", err)
 	}
 }
 

@@ -1,0 +1,14 @@
+login 200 deploy token 200
+window 30.43s; CPU one-core=0.197%
+VmRSS=14.75 MiB VmHWM=14.75 MiB
+enrolled: False
+warn_404: 0
+poll_failed: 0
+log_tail:
+time=2026-12-18T16:41:48.216Z level=INFO msg="identità device rinnovata" dir=/work/state
+time=2026-12-18T16:41:48.216Z level=INFO msg="enrollment Guard completato" agent_id=36814fd7-b9c1-4640-8178-cd585210171e
+time=2026-12-18T16:41:48.231Z level=INFO msg="identità Guard caricata" agent_id=36814fd7-b9c1-4640-8178-cd585210171e
+time=2026-12-18T16:41:48.232Z level=INFO msg="ETW not active; process polling as the declared fallback" reason=disabled
+time=2026-12-18T16:41:48.296Z level=INFO msg="flow producer avviato" flow_sensor=af_packet push_source=true cap=0
+state_files: ['agent.pid', 'device.crt', 'device.key', 'secret.json']
+DONE

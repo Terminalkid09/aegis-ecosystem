@@ -1,199 +1,209 @@
 import { useEffect, useState } from 'react'
 import {
-  Sun,
-  Moon,
-  Shield,
-  LayoutDashboard,
-  AlertTriangle,
-  Monitor,
-  Network,
-  Rocket,
-  Search,
-  FileSearch,
-  Bot,
-  BookOpen,
-  BookMarked,
-  FileText,
-  ScrollText,
-  Settings,
   ChevronLeft,
   ChevronRight,
   LogOut,
+  Moon,
+  Shield,
+  Sun,
   User,
-  Zap,
-  Database,
-  SearchCode,
-  Binary,
-  Bug,
-  Clock3,
-  ShieldCheck,
-  ShieldOff,
-  Users as UsersIcon,
+  X,
 } from 'lucide-react'
-import { type Page, useAppStore } from '@/store/appStore'
+import { useAppStore } from '@/store/appStore'
 import { cn } from '@/lib/utils'
 import { authAPI } from '@/services/api'
+import { AREAS } from '@/lib/areas'
+import { formatBinding } from '@/lib/shortcuts'
+import { applyTheme, getPreferredTheme, persistTheme, toggleTheme, type Theme } from '@/lib/theme'
 
-const NAV_ITEMS: { id: Page; label: string; icon: React.ElementType; section?: string; adminOnly?: boolean }[] = [
-  { id: 'dashboard',  label: 'Dashboard',      icon: LayoutDashboard, section: 'MONITOR' },
-  { id: 'alerts',     label: 'Alerts',          icon: AlertTriangle },
-  { id: 'agents',     label: 'Endpoints',       icon: Monitor },
-  { id: 'incidents',  label: 'Incidents',       icon: Zap },
-  { id: 'discovery',  label: 'Discovery',       icon: Network,         section: 'INVESTIGATE' },
-  { id: 'sentinel',   label: 'SentinelX',       icon: Search },
-  { id: 'total',      label: 'Aegis Total',     icon: FileSearch },
-  { id: 'ai',         label: 'AI Chat',         icon: Bot },
-  { id: 'search',     label: 'Log Search',      icon: SearchCode,      section: 'SIEM' },
-  { id: 'timeline',   label: 'Timeline',        icon: Clock3 },
-  { id: 'coverage',   label: 'ATT&CK Coverage', icon: ShieldCheck },
-  { id: 'suppressions', label: 'Suppressions', icon: ShieldOff },
-  { id: 'kraken',     label: 'Kraken',          icon: Bug },
-  { id: 'logsources', label: 'Log Sources',     icon: Database },
-  { id: 'yara',       label: 'YARA & FIM',      icon: Binary },
-  { id: 'deploy',     label: 'Deploy',          icon: Rocket,          section: 'MANAGE' },
-  { id: 'playbooks',  label: 'Playbooks',       icon: BookOpen },
-  { id: 'rules',      label: 'Rules',           icon: BookMarked },
-  { id: 'audit',      label: 'Audit Log',       icon: FileText,        section: 'LOGS' },
-  { id: 'syslog',     label: 'Syslog',          icon: ScrollText },
-  { id: 'settings',   label: 'Settings',        icon: Settings,        section: 'SYSTEM' },
-  { id: 'users',      label: 'Users & Roles',   icon: UsersIcon,       section: 'SYSTEM', adminOnly: true },
-]
-
-export function Sidebar() {
-  const { currentPage, setCurrentPage, user, logout, liveStats, sidebarCollapsed, toggleSidebar } = useAppStore()
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    if (typeof document === 'undefined') return 'dark'
-    return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'
-  })
+export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: boolean; onMobileClose?: () => void }) {
+  const {
+    currentArea,
+    setCurrentArea,
+    currentPage,
+    user,
+    logout,
+    liveStats,
+    sidebarCollapsed,
+    toggleSidebar,
+    shortcuts,
+  } = useAppStore()
+  const [theme, setThemeState] = useState<Theme>(() => getPreferredTheme())
   useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    try { window.localStorage.setItem('aegis-theme', theme) } catch { /* storage off */ }
+    applyTheme(theme)
+    persistTheme(theme)
   }, [theme])
+  useEffect(() => {
+    const onTheme = (event: Event) => {
+      const next = (event as CustomEvent<Theme>).detail
+      if (next === 'light' || next === 'dark') setThemeState(next)
+    }
+    window.addEventListener('aegis:theme', onTheme)
+    return () => window.removeEventListener('aegis:theme', onTheme)
+  }, [])
 
   const criticalCount = liveStats?.current_critical_alerts ?? 0
-  const navItems = NAV_ITEMS.filter(item =>
-    !item.adminOnly || (user?.role || '').toLowerCase() === 'admin')
 
   async function handleLogout() {
-    try { await authAPI.logout() } catch {}
+    try { await authAPI.logout() } catch { /* session already gone */ }
     logout()
   }
 
+  function switchTheme() {
+    const next = toggleTheme()
+    setThemeState(next)
+  }
+
   return (
-    <aside
-      className={cn(
-        'flex flex-col h-screen border-r border-[hsl(var(--border))] bg-[hsl(var(--card))] transition-all duration-200 shrink-0',
-        sidebarCollapsed ? 'w-14' : 'w-56'
+    <>
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-[hsl(var(--background)/0.72)] backdrop-blur-sm md:hidden"
+          onClick={onMobileClose}
+          aria-hidden="true"
+        />
       )}
-    >
-      {/* Logo */}
-      <div className="flex items-center justify-between px-3 py-4 border-b border-[hsl(var(--border))]">
-        {!sidebarCollapsed && (
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-[hsl(var(--primary)/0.15)] border border-[hsl(var(--primary)/0.25)]">
-              <Shield size={16} className="text-[hsl(var(--primary))]" />
+      <aside
+        id="app-sidebar"
+        className={cn(
+          'fixed inset-y-0 left-0 z-50 flex h-screen shrink-0 flex-col border-r border-[hsl(var(--border))] bg-[hsl(var(--sidebar))] transition-all duration-200 md:static md:z-auto',
+          'w-[15rem]',
+          mobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0',
+          sidebarCollapsed ? 'md:w-[3.75rem]' : 'md:w-[13.5rem]',
+        )}
+      >
+        {/* Brand */}
+        <div className={cn('flex h-[3.25rem] shrink-0 items-center border-b border-[hsl(var(--border))]', sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3.5')}>
+          {!sidebarCollapsed && (
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--surface-2))] text-[hsl(var(--primary))]">
+                <Shield size={16} aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[13px] font-bold tracking-[0.14em] text-foreground">AEGIS</span>
+                  {criticalCount > 0 && <span className="badge badge-critical">{criticalCount}</span>}
+                </div>
+                <p className="text-[9px] font-medium uppercase tracking-[0.14em] text-[hsl(var(--muted-foreground))]">Security Console</p>
+              </div>
             </div>
-            <span className="font-bold text-sm tracking-wider text-white">AEGIS</span>
-            {criticalCount > 0 && (
-              <span className="badge badge-critical animate-pulse-glow ml-1">{criticalCount}</span>
-            )}
-          </div>
-        )}
-        {sidebarCollapsed && (
-          <div className="mx-auto p-1.5 rounded-lg bg-[hsl(var(--primary)/0.15)] border border-[hsl(var(--primary)/0.25)]">
-            <Shield size={16} className="text-[hsl(var(--primary))]" />
-          </div>
-        )}
-        {!sidebarCollapsed && (
-          <button
-            onClick={toggleSidebar}
-            aria-label="Collapse sidebar"
-            className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
-          >
-            <ChevronLeft size={14} aria-hidden="true" />
-          </button>
-        )}
-      </div>
-
-      {/* Nav */}
-      <nav className="flex-1 overflow-y-auto px-2 py-2 space-y-0.5">
-        {navItems.map((item) => (
-          <div key={item.id}>
-            {item.section && !sidebarCollapsed && (
-              <p className="text-[10px] font-semibold tracking-widest text-[hsl(var(--muted-foreground))] px-2 pt-4 pb-1 uppercase">
-                {item.section}
-              </p>
-            )}
-            <button
-              id={`nav-${item.id}`}
-              type="button"
-              onClick={() => setCurrentPage(item.id)}
-              aria-label={item.label}
-              aria-current={currentPage === item.id ? 'page' : undefined}
-              className={cn(
-                'sidebar-item w-full text-left',
-                currentPage === item.id && 'active',
-                sidebarCollapsed && 'justify-center px-0'
-              )}
-              title={sidebarCollapsed ? item.label : undefined}
-            >
-              <item.icon size={16} className="shrink-0" aria-hidden="true" />
-              {!sidebarCollapsed && <span>{item.label}</span>}
-              {!sidebarCollapsed && item.id === 'alerts' && criticalCount > 0 && (
-                <span className="ml-auto badge badge-critical">{criticalCount}</span>
-              )}
-            </button>
-          </div>
-        ))}
-      </nav>
-
-      {/* Theme, user + collapse */}
-      <div className="border-t border-[hsl(var(--border))] p-2 space-y-1">
-        <button
-          type="button"
-          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-          aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          className={cn(
-            'sidebar-item w-full text-left',
-            sidebarCollapsed && 'justify-center px-0'
           )}
-        >
-          {theme === 'dark'
-            ? <Sun size={16} className="shrink-0" aria-hidden="true" />
-            : <Moon size={16} className="shrink-0" aria-hidden="true" />}
-          {!sidebarCollapsed && <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>}
-        </button>
-        {sidebarCollapsed ? (
+          {sidebarCollapsed && (
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--surface-2))] text-[hsl(var(--primary))]">
+              <Shield size={16} aria-hidden="true" />
+            </div>
+          )}
+          {!sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              aria-label="Collapse sidebar"
+              title={`Collapse sidebar (${formatBinding(shortcuts.sidebar ?? 'mod+b')})`}
+              className="hidden rounded-md p-1.5 text-[hsl(var(--muted-foreground))] transition-colors hover:bg-[hsl(var(--secondary))] hover:text-foreground md:inline-flex"
+            >
+              <ChevronLeft size={14} aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
-            onClick={toggleSidebar}
-            aria-label="Expand sidebar"
-            className="w-full flex justify-center p-2 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+            onClick={onMobileClose}
+            aria-label="Close navigation"
+            className="rounded-md p-1.5 text-[hsl(var(--muted-foreground))] transition-colors hover:bg-[hsl(var(--secondary))] hover:text-foreground md:hidden"
           >
-            <ChevronRight size={14} aria-hidden="true" />
+            <X size={16} aria-hidden="true" />
           </button>
-        ) : user ? (
-          <div className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-[hsl(var(--secondary))]">
-            <div className="w-7 h-7 rounded-full bg-[hsl(var(--primary)/0.2)] flex items-center justify-center text-[hsl(var(--primary))] shrink-0">
-              <User size={12} />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-semibold text-white truncate">{user.username}</p>
-              <p className="text-[10px] text-[hsl(var(--muted-foreground))] truncate uppercase">{user.role}</p>
-            </div>
+        </div>
+
+        {/* Primary areas (5) */}
+        <nav className={cn('flex-1 overflow-y-auto py-2.5', sidebarCollapsed ? 'px-2' : 'px-2.5')} aria-label="Primary">
+          {!sidebarCollapsed && <p className="eyebrow mb-1.5 px-1.5">Workspace</p>}
+          <div className="space-y-0.5">
+            {AREAS.map((area) => {
+              const active = currentArea === area.id
+              const Icon = area.icon
+              const domId = area.id === 'dashboard' ? 'nav-dashboard' : `area-${area.id}`
+              return (
+                <button
+                  key={area.id}
+                  id={domId}
+                  type="button"
+                  onClick={() => { setCurrentArea(area.id); onMobileClose?.() }}
+                  aria-label={area.label}
+                  aria-current={active && currentPage === area.defaultPage && area.id === 'dashboard' ? 'page' : undefined}
+                  title={sidebarCollapsed ? area.label : area.description}
+                  className={cn('sidebar-area', active && 'active', sidebarCollapsed && 'justify-center px-0')}
+                >
+                  <Icon size={16} className="shrink-0" aria-hidden="true" />
+                  {!sidebarCollapsed && <span className="truncate">{area.label}</span>}
+                  {!sidebarCollapsed && area.id === 'triage' && criticalCount > 0 && (
+                    <span className="badge badge-critical ml-auto">{criticalCount}</span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+          {sidebarCollapsed && (
             <button
               type="button"
-              onClick={handleLogout}
-              aria-label="Logout"
-              title="Logout"
-              className="p-1 rounded text-muted-foreground hover:text-[hsl(var(--severity-critical))] transition-colors"
+              onClick={toggleSidebar}
+              aria-label="Expand sidebar"
+              title={`Expand sidebar (${formatBinding(shortcuts.sidebar ?? 'mod+b')})`}
+              className="mt-2 flex w-full justify-center rounded-md p-2 text-[hsl(var(--muted-foreground))] transition-colors hover:bg-[hsl(var(--secondary))] hover:text-foreground"
             >
-              <LogOut size={12} aria-hidden="true" />
+              <ChevronRight size={14} aria-hidden="true" />
             </button>
-          </div>
-        ) : null}
-      </div>
-    </aside>
+          )}
+        </nav>
+
+        {/* Footer: theme, user, logout */}
+        <div className={cn('shrink-0 space-y-2 border-t border-[hsl(var(--border))] p-2.5', sidebarCollapsed && 'px-2')}>
+          <button
+            type="button"
+            onClick={switchTheme}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={`${theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} (${formatBinding(shortcuts.theme ?? 'mod+shift+l')})`}
+            className={cn('sidebar-item w-full text-left', sidebarCollapsed && 'justify-center px-0')}
+          >
+            {theme === 'dark'
+              ? <Sun size={15} className="shrink-0" aria-hidden="true" />
+              : <Moon size={15} className="shrink-0" aria-hidden="true" />}
+            {!sidebarCollapsed && <span className="text-xs">{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>}
+          </button>
+
+          {user ? (
+            sidebarCollapsed ? (
+              <button
+                type="button"
+                onClick={handleLogout}
+                aria-label="Logout"
+                title={`${user.username} · Logout`}
+                className="flex w-full justify-center rounded-md p-2 text-[hsl(var(--muted-foreground))] transition-colors hover:bg-[hsl(var(--secondary))] hover:text-foreground"
+              >
+                <LogOut size={14} aria-hidden="true" />
+              </button>
+            ) : (
+              <div className="flex items-center gap-2 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--surface-1))] px-2 py-1.5">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))]">
+                  <User size={13} aria-hidden="true" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[11px] font-semibold text-foreground">{user.username}</p>
+                  <p className="truncate text-[9px] uppercase tracking-[0.1em] text-[hsl(var(--muted-foreground))]">{user.role}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  aria-label="Logout"
+                  title="Logout"
+                  className="rounded-md p-1.5 text-[hsl(var(--muted-foreground))] transition-colors hover:bg-[hsl(var(--secondary))] hover:text-[hsl(var(--severity-critical))]"
+                >
+                  <LogOut size={13} aria-hidden="true" />
+                </button>
+              </div>
+            )
+          ) : null}
+        </div>
+      </aside>
+    </>
   )
 }

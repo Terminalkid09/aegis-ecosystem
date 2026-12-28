@@ -8,6 +8,9 @@ import { siemAPI } from '@/services/api'
 import { cn } from '@/lib/utils'
 import { severityClass } from '@/lib/design-tokens'
 import { useRovingList } from '@/hooks/useRovingList'
+import { formatTimestampFull } from '@/lib/alertQuality'
+import { ErrorState, EmptyState, StaleBanner } from '@/components/common/PageState'
+import { staleDetail } from '@/lib/alertQuality'
 
 const FILTER_FIELDS = ['source', 'source_type', 'severity', 'hostname', 'src_ip', 'dst_ip', 'user', 'process_name'] as const
 
@@ -46,7 +49,7 @@ export default function Search() {
     [filters]
   )
 
-  const { data, isFetching, isError, refetch } = useQuery({
+  const { data, isFetching, isError, refetch, dataUpdatedAt } = useQuery({
     queryKey: ['siem-search', text, hours, activeFilters, order, page],
     queryFn: () => siemAPI.search({
       text: text.trim() || undefined,
@@ -71,8 +74,9 @@ export default function Search() {
   })
 
   const items: EventRow[] = data?.items || []
-  const total: number = data?.total || 0
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const totalRaw = data?.total
+  const total: number | null = typeof totalRaw === 'number' && Number.isFinite(totalRaw) ? totalRaw : null
+  const pages = total === null ? 1 : Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   const { containerRef: resultsRef, getItemProps: resultItemProps } = useRovingList<HTMLTableSectionElement>({
     count: items.length,
@@ -101,7 +105,7 @@ export default function Search() {
     <div className="space-y-6 animate-slide-in">
       <div className="flex justify-between items-end shrink-0">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2 text-white">
+          <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
             <SearchCode className="text-emerald-400" /> Log Search
           </h1>
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
@@ -181,7 +185,7 @@ export default function Search() {
         </div>
 
         <div className="flex items-center gap-4 text-xs text-[hsl(var(--muted-foreground))]">
-          <span><span className="text-white font-semibold">{total.toLocaleString()}</span> events found</span>
+          <span><span className="text-foreground font-semibold">{total === null ? '—' : total.toLocaleString()}</span> events found{total === null ? ' (API total not returned — not zero)' : ''}</span>
           {stats && <>
             <span className="flex items-center gap-1"><Database size={12} /> {Object.keys(stats.by_source_type || {}).length} source types</span>
             <span className="flex items-center gap-1"><Activity size={12} /> {stats.events_per_second} eps ({hours}h)</span>
@@ -190,6 +194,10 @@ export default function Search() {
         </div>
       </div>
 
+      {isError && items.length > 0 && (
+        <StaleBanner detail={staleDetail(dataUpdatedAt)} onRetry={() => refetch()} />
+      )}
+
       {/* Risultati */}
       <div className="card overflow-hidden">
         {isFetching && items.length === 0 ? (
@@ -197,11 +205,12 @@ export default function Search() {
             <Loader2 size={24} className="animate-spin text-emerald-400" /> Searching…
           </div>
         ) : isError && items.length === 0 ? (
-          <div className="py-16 text-center text-sm text-red-300">Search backend unavailable. Try again or widen the filters.</div>
+          <div className="p-6">
+            <ErrorState message="Search backend unavailable. This is an error, not zero matching events." onRetry={() => refetch()} />
+          </div>
         ) : items.length === 0 ? (
-          <div className="py-16 text-center text-[hsl(var(--muted-foreground))] italic border border-dashed border-[hsl(var(--border))] rounded-lg m-4">
-            <SearchCode size={32} className="mx-auto mb-3 opacity-20 text-emerald-400" />
-No events match the filters. Try widening the time window.
+          <div className="m-4 border border-dashed border-[hsl(var(--border))] rounded-lg">
+            <EmptyState title="No events match the filters." hint="Widen the time window or clear a field filter." />
           </div>
         ) : (
           <>
@@ -230,15 +239,15 @@ No events match the filters. Try widening the time window.
                         <td className="p-3 text-[hsl(var(--muted-foreground))]">
                           {expanded === ev.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                         </td>
-                        <td className="p-3 text-xs text-[hsl(var(--muted-foreground))] font-mono whitespace-nowrap">
-                          {ev.time ? new Date(ev.time).toLocaleString() : '—'}
+                        <td className="p-3 text-xs text-[hsl(var(--muted-foreground))] font-mono whitespace-nowrap" title={formatTimestampFull(ev.time)}>
+                          {ev.time ? new Date(ev.time).toLocaleString() : 'Not collected'}
                         </td>
                         <td className="p-3">
-                          <span className={cn(severityClass(ev.severity || 'INFO'), 'px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-widest border')}>
-                            {ev.severity || 'INFO'}
+                          <span className={cn(severityClass(ev.severity || 'unknown'), 'px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-widest border')}>
+                            {ev.severity || 'unknown'}
                           </span>
                         </td>
-                        <td className="p-3 text-white text-xs font-mono whitespace-nowrap">{ev.source || '—'}</td>
+                        <td className="p-3 text-foreground text-xs font-mono whitespace-nowrap">{ev.source || '—'}</td>
                         <td className="p-3 text-xs text-[hsl(var(--muted-foreground))] whitespace-nowrap">
                           {ev.hostname || '—'}{ev.user ? ` · ${ev.user}` : ''}
                         </td>
@@ -268,7 +277,9 @@ No events match the filters. Try widening the time window.
             {/* Paginazione */}
             <div className="flex items-center justify-between p-4 border-t border-[hsl(var(--border))] text-sm">
               <span className="text-[hsl(var(--muted-foreground))]">
-                {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} of {total.toLocaleString()}
+                {total === null
+                  ? `Page ${page + 1} · ${items.length} events on this page (API total not returned)`
+                  : `${page * PAGE_SIZE + 1}–${Math.min((page + 1) * PAGE_SIZE, total)} of ${total.toLocaleString()}`}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -281,7 +292,7 @@ No events match the filters. Try widening the time window.
                 <span className="text-xs text-[hsl(var(--muted-foreground))]">{page + 1} / {pages}</span>
                 <button
                   className="btn btn-ghost py-1.5 px-3 text-xs border border-[hsl(var(--border))] disabled:opacity-40"
-                  disabled={page + 1 >= pages}
+                  disabled={total === null || page + 1 >= pages}
                   onClick={() => setPage(p => p + 1)}
                 >
                   Successiva

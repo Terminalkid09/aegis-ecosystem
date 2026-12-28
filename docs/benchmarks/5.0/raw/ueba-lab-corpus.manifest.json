@@ -1,0 +1,17 @@
+{
+  "format": "aegis-ueba-jsonl-v1",
+  "generated_at": "2026-12-20T09:12:21.909177Z",
+  "source": "jsonl:ueba-lab-raw.jsonl",
+  "output": "ueba-lab-corpus.jsonl",
+  "sha256": "135ee806a7fb5d7743fe750f355c43f0360a302659dd11f00184ebc7c8787dd5",
+  "rows": 5,
+  "labels": {
+    "benign": 4,
+    "malicious": 1
+  },
+  "hosts": 1,
+  "users": 1,
+  "degraded_identity_rows": 0,
+  "label_windows": 2,
+  "note": "Operator labels are never invented; rows without a label window stay unlabeled."
+}

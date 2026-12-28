@@ -15,25 +15,29 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
+	"time"
 
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/agent"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/config"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/identity"
+	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/repoint"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/telemetry"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/transport"
+	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/update"
 )
 
 var buildVersion = config.DefaultVersion
 
 var (
-	flagProfile string
-	flagMode    string
-	flagHome    string
-	flagConfig  string
-	flagOnce    bool
-	flagCheck   bool
-	flagVersion bool
+	flagProfile       string
+	flagMode          string
+	flagHome          string
+	flagConfig        string
+	flagOnce          bool
+	flagCheck         bool
+	flagVersion       bool
 	flagCleanupDecoys bool
+	flagApplyUpdate   bool
 )
 
 func main() {
@@ -45,7 +49,15 @@ func main() {
 	flag.BoolVar(&flagCheck, "check", false, "check configuration and identity without network")
 	flag.BoolVar(&flagVersion, "version", false, "print the version")
 	flag.BoolVar(&flagCleanupDecoys, "cleanup-decoys", false, "remove installed honeytoken decoy files and exit (uninstall hook)")
+	flag.BoolVar(&flagApplyUpdate, "apply-update", false, "internal: apply a staged update after the previous process exits")
 	flag.Parse()
+
+	if flagApplyUpdate {
+		if err := runUpdateHelper(); err != nil {
+			fatal("update helper", err)
+		}
+		return
+	}
 
 	if flagCleanupDecoys {
 		if err := runCleanupDecoys(); err != nil {
@@ -102,9 +114,19 @@ func runAgent(ctx context.Context, serviceMode bool) (err error) {
 		if cfg.EndpointEnabled() && !fileExists(cfg.TokenFile) {
 			fmt.Fprintf(os.Stderr, "warning: no token at %s, the agent enrolls on first start\n", cfg.TokenFile)
 		}
+		repointPending := false
+		if rec, ok, loadErr := repoint.LoadRecord(filepath.Join(cfg.AgentHome, repoint.PendingFile)); loadErr != nil {
+			return fmt.Errorf("repoint pending: %w", loadErr)
+		} else if ok {
+			if _, err := repoint.VerifyAndParse(rec.Payload, rec.Signature, cfg.ManifestPubKey, time.Now().UTC()); err != nil {
+				return fmt.Errorf("repoint pending: %w", err)
+			}
+			repointPending = true
+		}
 		fmt.Printf("profile=%s mode=%s sensor=%t endpoint=%t version=%s home=%s server=%s token=%s\n",
 			cfg.Profile, cfg.Mode, cfg.SensorEnabled(), cfg.EndpointEnabled(),
 			cfg.Version, cfg.AgentHome, cfg.ServerURL, cfg.TokenFile)
+		fmt.Printf("repoint_pending=%t\n", repointPending)
 		// G8: capabilities are printed, never omitted. A capability
 		// this build/platform cannot provide says "none" out loud.
 		probe := transport.New(nil)
@@ -183,7 +205,28 @@ func runAgent(ctx context.Context, serviceMode bool) (err error) {
 	}
 	defer lock.Release()
 
+	exePath, err := os.Executable()
+	if err == nil {
+		exePath, err = filepath.EvalSymlinks(exePath)
+	}
+	if err != nil {
+		return fmt.Errorf("percorso agente: %w", err)
+	}
+	secret, secretErr := update.SecretFromDeviceKey(cfg.IdentityDir)
+	if secretErr != nil {
+		secret = ""
+	}
+	bootResult, bootErr := update.BootRecover(cfg.AgentHome, secret, exePath)
+	if bootErr != nil {
+		return fmt.Errorf("recupero update: %w", bootErr)
+	}
+	if bootResult.Warning != "" {
+		logger.Warn(bootResult.Warning)
+	}
+	_ = os.Remove(filepath.Join(cfg.AgentHome, "update-helper.exe"))
+
 	a := agent.New(cfg, identity.NewStore(cfg.TokenFile), client, telemetry.NewCollector(), logger)
+	a.SetUpdateBootResult(bootResult)
 	if !serviceMode {
 		var stop context.CancelFunc
 		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
@@ -225,7 +268,11 @@ func buildHTTPClient(cfg config.Config) (*http.Client, string, error) {
 	keyPath := filepath.Join(cfg.IdentityDir, "device.key")
 	certPath := filepath.Join(cfg.IdentityDir, "device.crt")
 	header := ""
-	if fileExists(certPath) || fileExists(keyPath) {
+	// A staged re-point replaces the old identity before enrolling on the new
+	// Brain. Do not present the old device certificate during that enrollment,
+	// matching a fresh host bootstrap.
+	hasPendingRepoint := fileExists(filepath.Join(cfg.AgentHome, repoint.PendingFile))
+	if !hasPendingRepoint && (fileExists(certPath) || fileExists(keyPath)) {
 		cert, err := tls.LoadX509KeyPair(certPath, keyPath)
 		if err != nil {
 			return nil, "", fmt.Errorf("identità client TLS: %w", err)

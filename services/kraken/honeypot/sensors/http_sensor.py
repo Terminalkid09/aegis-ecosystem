@@ -9,16 +9,25 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import datetime, timezone
 from email.utils import formatdate
 from typing import Optional
 
 from loguru import logger
 
 from app.core.config import settings
+from honeypot import evidence, telemetry
 from honeypot.sensors.ssh_sensor import _post_ingest
 
 _SERVER = "Apache/2.4.57 (Ubuntu)"
+_CAPTURE_HEADERS = (
+    "Host",
+    "User-Agent",
+    "X-Forwarded-For",
+    "Authorization",
+    "Cookie",
+    "Referer",
+    "Content-Type",
+)
 
 
 def _page(title: str, body: str, extra_head: str = "") -> bytes:
@@ -83,24 +92,49 @@ def _remote() -> bytes:
 
 
 class HTTPSensor:
-    def __init__(self, host: str = "0.0.0.0", port: int | None = None):
+    def __init__(
+        self,
+        host: str = "0.0.0.0",
+        port: int | None = None,
+        profile_name: str | None = None,
+    ):
         self.host = host
-        self.port = port or settings.HTTP_SENSOR_PORT
+        self.port = settings.HTTP_SENSOR_PORT if port is None else port
+        self.profile_name = profile_name
+        self.read_timeout = 5.0
+        self.bound_port: int | None = None
+        self._clients: set[asyncio.StreamWriter] = set()
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        self._clients.add(writer)
         peer = writer.get_extra_info("peername") or ("unknown", 0)
         attacker_ip, attacker_port = peer[0], peer[1]
+        local = writer.get_extra_info("sockname")
+        sensor_port = (
+            local[1] if isinstance(local, tuple) and len(local) >= 2 else self.port
+        )
         session_id = str(uuid.uuid4())
+        telemetry.record_connection("http")
         logger.info(f"[HTTP] {attacker_ip}:{attacker_port} — session {session_id}")
 
         raw = ""
+        missing_reason = None
         try:
-            raw = (await asyncio.wait_for(reader.read(8192), timeout=5.0)).decode(errors="ignore")
-        except (asyncio.TimeoutError, ConnectionResetError):
-            pass
+            chunk = await asyncio.wait_for(
+                reader.read(8192), timeout=self.read_timeout
+            )
+            raw = chunk.decode(errors="ignore")
+            if not raw:
+                missing_reason = "connection_closed_without_request"
+        except asyncio.TimeoutError:
+            missing_reason = "request_timeout"
+        except ConnectionResetError:
+            missing_reason = "connection_reset"
 
         method, path, headers, body = self._parse_request(raw)
-        status, response_headers, response_body = self._response(method, path, headers)
+        status, response_headers, response_body = self._response(
+            method, path, headers
+        )
         response_headers = {
             "Server": _SERVER,
             "Date": formatdate(usegmt=True),
@@ -110,11 +144,13 @@ class HTTPSensor:
             "Connection": "close",
             **response_headers,
         }
+        if isinstance(response_body, str):
+            response_body = response_body.encode("utf-8")
         try:
             head = f"HTTP/1.1 {status} {self._reason(status)}\r\n"
-            head += "".join(f"{key}: {value}\r\n" for key, value in response_headers.items())
-            if isinstance(response_body, str):
-                response_body = response_body.encode("utf-8")
+            head += "".join(
+                f"{key}: {value}\r\n" for key, value in response_headers.items()
+            )
             writer.write(head.encode("utf-8") + b"\r\n" + response_body)
             await writer.drain()
         except Exception:
@@ -125,16 +161,66 @@ class HTTPSensor:
                 await writer.wait_closed()
             except Exception:
                 pass
+            self._clients.discard(writer)
 
-        commands = []
-        if method and path:
-            commands.append(f"{method} {path}")
-        for name in ("Host", "User-Agent", "X-Forwarded-For"):
-            if headers.get(name):
-                commands.append(f"{name}: {headers[name][:256]}")
-        if body:
-            commands.append(f"body[{len(body)}]={body[:256]!r}")
-        await self._report(session_id, attacker_ip, attacker_port, commands)
+        lines = [
+            evidence.context_line(
+                protocol="http",
+                profile=self.profile_name,
+                peer_ip=attacker_ip,
+                peer_port=attacker_port,
+                sensor_port=sensor_port,
+                session_id=session_id,
+            )
+        ]
+        if raw:
+            request_line = (
+                f"{method} {path} HTTP/1.1" if method and path else raw.splitlines()[0][:512]
+            )
+            lines.append(
+                evidence.input_observed(protocol="http", request=request_line)
+            )
+            header_text = "; ".join(
+                f"{name}: {headers[name][:256]}"
+                for name in _CAPTURE_HEADERS
+                if headers.get(name)
+            )
+            if header_text:
+                lines.append(
+                    evidence.input_observed(
+                        protocol="http", headers=header_text
+                    )
+                )
+            if body:
+                lines.append(
+                    evidence.input_observed(
+                        protocol="http",
+                        body_bytes=len(body),
+                        body_sample=body[:200].decode("utf-8", "replace"),
+                    )
+                )
+        else:
+            lines.append(
+                evidence.input_missing(
+                    missing_reason or "no_http_request_received", protocol="http"
+                )
+            )
+        lines.append(
+            evidence.response_simulated(
+                protocol="http",
+                status=status,
+                bytes=len(response_body),
+                server=_SERVER,
+                executed=False,
+            )
+        )
+        await self._report(
+            session_id,
+            attacker_ip,
+            attacker_port,
+            evidence.bound_lines(lines),
+            sensor_port=sensor_port,
+        )
 
     def _parse_request(self, raw: str):
         method = path = None
@@ -215,15 +301,32 @@ class HTTPSensor:
             404: "Not Found", 405: "Method Not Allowed",
         }.get(status, "OK")
 
-    async def _report(self, session_id, ip, port, commands):
+    async def _report(self, session_id, ip, port, commands, sensor_port=None):
         await _post_ingest({
             "sensor_type": "http", "attacker_ip": ip,
-            "attacker_port": port, "sensor_port": self.port,
+            "attacker_port": port, "sensor_port": sensor_port or self.port,
             "session_id": session_id, "commands": commands,
         })
 
     async def start(self):
         server = await asyncio.start_server(self.handle, self.host, self.port)
-        logger.info(f"[HTTP Sensor] Listening on {self.host}:{self.port}")
-        async with server:
+        self.bound_port = server.sockets[0].getsockname()[1]
+        if not self.port:
+            self.port = self.bound_port
+        telemetry.listener_started("http")
+        logger.info(f"[HTTP Sensor] Listening on {self.host}:{self.bound_port}")
+        try:
             await server.serve_forever()
+        finally:
+            telemetry.listener_stopped("http")
+            for client in list(self._clients):
+                try:
+                    client.close()
+                except Exception:
+                    pass
+            self._clients.clear()
+            server.close()
+            try:
+                await asyncio.wait_for(server.wait_closed(), timeout=2.0)
+            except Exception:
+                pass

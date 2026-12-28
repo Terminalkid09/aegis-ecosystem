@@ -5,16 +5,17 @@ import {
 } from 'lucide-react'
 import { usersAPI, type ManagedUser } from '@/services/api'
 import { useAppStore } from '@/store/appStore'
+import { ROLE_PERMISSIONS } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
 import { useRovingList } from '@/hooks/useRovingList'
 
 const ROLES = [
   { value: 'viewer', label: 'Viewer', help: 'Read-only. No audit or response actions.' },
   { value: 'user', label: 'User', help: 'Legacy read-only role, same permissions as viewer.' },
-  { value: 'auditor', label: 'Auditor', help: 'Read + audit log and evidence.' },
-  { value: 'responder', label: 'Responder', help: 'Read + containment and response actions.' },
-  { value: 'analyst', label: 'Analyst', help: 'Triage, detection rules, deploy and response.' },
-  { value: 'admin', label: 'Admin', help: 'Full control, including user and platform settings.' },
+  { value: 'auditor', label: 'Auditor', help: 'Read-only, plus the reserved audit permission.' },
+  { value: 'responder', label: 'Responder', help: 'Read-only, plus containment and response actions.' },
+  { value: 'analyst', label: 'Analyst', help: 'Triage, packet capture, deployment, rule proposals and response.' },
+  { value: 'admin', label: 'Admin', help: 'Full control, including approvals, users and platform settings.' },
 ]
 
 function newPassword() {
@@ -29,8 +30,8 @@ function Modal({ title, children, onClose }: { title: string; children: ReactNod
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
       <div className="card w-full max-w-lg p-6 space-y-5 bg-[hsl(var(--card))] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[hsl(var(--border))] pb-4">
-          <h2 className="text-lg font-bold text-white">{title}</h2>
-          <button onClick={onClose} className="text-[hsl(var(--muted-foreground))] hover:text-white">
+          <h2 className="text-lg font-bold text-foreground">{title}</h2>
+          <button onClick={onClose} className="text-[hsl(var(--muted-foreground))] hover:text-foreground">
             <X size={18} />
           </button>
         </div>
@@ -137,7 +138,7 @@ export default function UsersPage() {
         <div>
           <div className="flex items-center gap-3">
             <UsersIcon size={22} className="text-cyan-400" />
-            <h1 className="text-3xl font-bold text-white tracking-tight">Users &amp; Roles</h1>
+            <h1 className="text-3xl font-bold text-foreground tracking-tight">Users &amp; Roles</h1>
           </div>
           <p className="text-[hsl(var(--muted-foreground))] mt-1">
             Admin-only account management. Roles are enforced by the backend on every request.
@@ -169,7 +170,7 @@ export default function UsersPage() {
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <KeyRound size={16} className="text-cyan-400" />
-              <h2 className="text-sm font-bold text-white">Temporary credentials — shown once</h2>
+              <h2 className="text-sm font-bold text-foreground">Temporary credentials — shown once</h2>
             </div>
             <div className="flex gap-2">
               <button onClick={copyCredentials} className="btn btn-ghost btn-sm border border-[hsl(var(--border))]">
@@ -183,7 +184,7 @@ export default function UsersPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
             <div>
               <p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Email</p>
-              <p className="font-mono text-white break-all">{credentials.email}</p>
+              <p className="font-mono text-foreground break-all">{credentials.email}</p>
             </div>
             <div>
               <p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Password</p>
@@ -229,7 +230,7 @@ export default function UsersPage() {
                   <tr key={u.id} {...userItemProps(index)} data-testid={`user-row-${u.id}`} className="border-b border-[hsl(var(--border))]/60 last:border-0">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
-                        <span className="font-semibold text-white">{u.username}</span>
+                        <span className="font-semibold text-foreground">{u.username}</span>
                         {u.oidc && <span className="px-1.5 py-0.5 rounded text-[9px] border border-cyan-500/20 bg-cyan-500/10 text-cyan-300">SSO</span>}
                         {isSelf && <span className="text-[10px] text-[hsl(var(--muted-foreground))]">(you)</span>}
                       </div>
@@ -297,26 +298,50 @@ export default function UsersPage() {
       <div className="card p-5 bg-[hsl(var(--secondary)/0.2)] border-dashed">
         <div className="flex items-center gap-2 mb-2">
           <ShieldCheck size={16} className="text-cyan-400" />
-          <h3 className="text-sm font-bold text-white">Role model</h3>
+          <h3 className="text-sm font-bold text-foreground">Role model</h3>
         </div>
-        <table className="w-full text-xs">
-          <thead>
-            <tr className="text-left text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))] border-b border-[hsl(var(--border))]">
-              <th className="py-2 pr-4">Role</th>
-              <th className="py-2">Permissions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ROLES.map(r => (
-              <tr key={r.value} className="border-b border-[hsl(var(--border))]/40 last:border-0">
-                <td className="py-2 pr-4 font-semibold text-white whitespace-nowrap">{r.label}</td>
-                <td className="py-2 text-[hsl(var(--muted-foreground))]">{r.help}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs" data-testid="role-matrix">
+            <thead>
+              <tr className="text-left text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))] border-b border-[hsl(var(--border))]">
+                <th className="py-2 pr-4">Role</th>
+                <th className="py-2 pr-4">Permissions</th>
+                <th className="py-2">What it can do</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {ROLES.map(r => (
+                <tr key={r.value} className="border-b border-[hsl(var(--border))]/40 last:border-0">
+                  <td className="py-2 pr-4 whitespace-nowrap align-top">
+                    <span className="block font-semibold text-foreground">{r.label}</span>
+                    <span className="block font-mono text-[10px] text-[hsl(var(--muted-foreground))]">{r.value}</span>
+                  </td>
+                  <td className="py-2 pr-4 align-top">
+                    <div className="flex flex-wrap gap-1">
+                      {(ROLE_PERMISSIONS[r.value] ?? []).map(perm => (
+                        <span key={perm} className="px-1.5 py-0.5 rounded border border-cyan-500/20 bg-cyan-500/10 text-cyan-300 font-mono text-[10px]">{perm}</span>
+                      ))}
+                    </div>
+                  </td>
+                  <td className="py-2 text-[hsl(var(--muted-foreground))] align-top">{r.help}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <p className="text-[11px] text-[hsl(var(--muted-foreground))] mt-3">
-          The last active admin cannot be disabled or demoted. Local admin accounts remain the break-glass path when SSO is unavailable.
+          Every authenticated user can read console pages and their API data. Mutations are gated by these permissions:
+          <span className="font-mono"> respond</span> = isolate/release and containment,
+          <span className="font-mono"> triage</span> = triage, packet capture and pcap download,
+          <span className="font-mono"> deploy</span> = deployment, scanning and cert revocation,
+          <span className="font-mono"> rules</span> = propose/dry-run policy and detection rules,
+          <span className="font-mono"> manage</span> = user management, policy approval/apply/rollback and platform settings.
+          The <span className="font-mono">audit</span> permission is reserved: no route enforces it yet, so the audit page
+          is readable by any authenticated user and full read-only enforcement on legacy endpoints is still hardening.
+        </p>
+        <p className="text-[11px] text-[hsl(var(--muted-foreground))] mt-2">
+          The same matrix is documented in docs/OPERATIONS.md. The last active admin cannot be disabled or demoted.
+          Local admin accounts remain the break-glass path when SSO is unavailable.
         </p>
       </div>
 

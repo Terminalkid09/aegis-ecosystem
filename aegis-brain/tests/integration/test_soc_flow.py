@@ -51,6 +51,16 @@ async def test_soc_flow_login_overview_fleet_alert_incident_evidence_revoca(clie
     for k in ("severity", "process_name", "description"):
         assert k in alert
 
+    # Il dettaglio alert deve esporre anche il contesto MITRE/regola/confidence
+    # (prima la response_model del dettaglio li scartava).
+    r = await client.get(f"/api/v1/telemetry/alerts/{alert['id']}", headers=admin_auth_headers)
+    assert r.status_code == 200, r.text
+    detail_alert = r.json()
+    for k in ("mitre_technique_id", "rule_id", "confidence"):
+        assert k in detail_alert
+    assert "Prevalence=" not in detail_alert["description"]
+    assert "{" not in detail_alert["description"]
+
     # 4. Incident timeline: crea incident con alert, assegna, nota, audit
     r = await client.post("/api/v1/soc/incidents", json={"title": f"Flow incident {hostname}", "alert_ids": [alert["id"]]}, headers=admin_auth_headers)
     assert r.status_code in (200, 201)
@@ -81,3 +91,48 @@ async def test_soc_flow_login_overview_fleet_alert_incident_evidence_revoca(clie
     # Revoca certificato: l'agent appena creato deve poter essere revocato
     r = await client.post(f"/api/v1/enroll/agents/{agent_id}/revoke", json={"reason": "flow-test"}, headers=admin_auth_headers)
     assert r.status_code in (200, 404)  # 404 se l'endpoint richiede agent diverso
+
+
+async def test_incident_assignees_directory_and_unassign(
+    client, admin_auth_headers, admin_user, user_auth_headers
+):
+    # Directory assegnatari: analyst/admin attivi; un viewer non la vede.
+    r = await client.get("/api/v1/soc/incidents/assignees", headers=admin_auth_headers)
+    assert r.status_code == 200, r.text
+    users = r.json()["users"]
+    assert any(u["id"] == admin_user.id and u["role"] == "admin" for u in users)
+    r = await client.get("/api/v1/soc/incidents/assignees", headers=user_auth_headers)
+    assert r.status_code == 403
+
+    r = await client.post("/api/v1/soc/incidents", json={"title": "Assignee flow"}, headers=admin_auth_headers)
+    assert r.status_code in (200, 201), r.text
+    inc_id = r.json()["id"]
+    assert r.json()["assignee_id"] is None
+
+    r = await client.patch(
+        f"/api/v1/soc/incidents/{inc_id}",
+        json={"assignee_id": admin_user.id},
+        headers=admin_auth_headers,
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["assignee_id"] == admin_user.id
+    assert body["assignee"] == admin_user.username
+
+    # null esplicito deve AZERARE l'assegnatario (prima veniva ignorato).
+    r = await client.patch(
+        f"/api/v1/soc/incidents/{inc_id}",
+        json={"assignee_id": None},
+        headers=admin_auth_headers,
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["assignee_id"] is None
+    assert body["assignee"] is None
+
+    r = await client.patch(
+        f"/api/v1/soc/incidents/{inc_id}",
+        json={"assignee_id": 999999},
+        headers=admin_auth_headers,
+    )
+    assert r.status_code == 400

@@ -54,11 +54,15 @@ export PGCONNECT_TIMEOUT=3
 export REDISCLI_AUTH="${REDIS_SENTINEL_PASSWORD:-}"
 
 curl_health() {
+  local body
   if [ "$CURL_INSECURE" = "1" ]; then
-    curl -ksSf --max-time 10 "$1/health/ready" >/dev/null
+    body="$(curl -ksSf --max-time 10 "$1/health/ready" 2>/dev/null)" || return 1
   else
-    curl -fsS --max-time 10 "$1/health/ready" >/dev/null
+    body="$(curl -fsS --max-time 10 "$1/health/ready" 2>/dev/null)" || return 1
   fi
+  # /health/ready returns HTTP 200 with status=not_ready when a critical check
+  # fails; require the JSON status, not only the HTTP status code.
+  printf '%s' "$body" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"ready"'
 }
 
 all_ready() {

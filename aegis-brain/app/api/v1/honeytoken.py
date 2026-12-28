@@ -18,6 +18,7 @@ router = APIRouter(tags=["Honeytokens"])
 
 class GenerateIn(BaseModel):
     profile: str = "linux"
+    mode: str = "defense"
 
 
 class DistributeIn(BaseModel):
@@ -39,6 +40,7 @@ def _file_out(row: HoneytokenFile) -> Dict[str, Any]:
         "agent_id": row.agent_id,
         "path": row.path,
         "kind": row.kind,
+        "mode": getattr(row, "mode", "defense"),
         "sha256": row.sha256,
         "decoy_username": row.decoy_username,
         "state": row.state,
@@ -97,7 +99,9 @@ async def generate_files(
     user=Depends(require_roles("admin", "analyst")),
 ):
     try:
-        rows = await service.generate_set(db, agent_id, payload.profile, user.username)
+        rows = await service.generate_set(
+            db, agent_id, payload.profile, user.username, mode=payload.mode
+        )
     except HoneytokenError as exc:
         raise _http_error(exc)
     return [_file_out(r) for r in rows]

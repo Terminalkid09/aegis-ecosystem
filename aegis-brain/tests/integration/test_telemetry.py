@@ -1,8 +1,6 @@
-import pytest
 from httpx import AsyncClient
-from app.database.models import Agent, Alert, Telemetry
+from app.database.models import Alert, Telemetry
 from datetime import datetime, timezone
-import uuid
 
 
 class TestTelemetry:

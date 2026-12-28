@@ -5,7 +5,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: Aegis <ops@aegis.local>
 Installed-Size: __SIZE__
-Depends: ca-certificates
+Depends: ca-certificates, libbpf1, libelf1, zlib1g
 Description: Aegis unified endpoint and sensor agent
  One binary with explicit full, sensor and endpoint modes. The package installs
  the systemd unit and leaves enrollment token provisioning to the operator or

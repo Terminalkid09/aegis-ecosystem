@@ -45,7 +45,7 @@ async def ingest_auth(
     authorization: Optional[str] = Header(None, alias="Authorization"),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
-    """Accetta API key globale/per-sorgente oppure JWT valido.
+    """Accetta API key globale, chiave Kraken dedicata, per-sorgente oppure JWT valido.
 
     Una chiave DB viene risolta per hash e puo' essere revocata senza toccare
     le altre integrazioni. Il rate limit usa l'identita' della chiave, non
@@ -179,6 +179,34 @@ async def ingest_stats(hours: int = Query(24, ge=1, le=720),
     return stats
 
 
+@router.get("/pipeline")
+async def pipeline_state(user=Depends(get_current_user)):
+    """Stato esplicito della pipeline di ingestione (listener, limiti, dedup)."""
+    from app.services.syslog_server import get_listener
+    from app.ingest.base import MAX_RAW_CHARS
+    listener = get_listener()
+    return {
+        "siem_enabled": settings.SIEM_ENABLED,
+        "dedup": {
+            "backend": "redis",
+            "ttl_seconds": settings.SIEM_EVENT_DEDUP_TTL_S,
+            "fail_open": True,
+            "in_batch": True,
+        },
+        "limits": {
+            "max_events_per_request": settings.SIEM_MAX_EVENTS_PER_REQUEST,
+            "max_raw_chars": MAX_RAW_CHARS,
+            "retention_days": settings.SIEM_RETENTION_DAYS,
+            "syslog_retention_days": settings.RETENTION_SYSLOG_DAYS,
+        },
+        "syslog": (listener.health() if listener is not None else {
+            "enabled": settings.SYSLOG_ENABLED,
+            "running": False,
+            "bind": f"{settings.SYSLOG_BIND}:{settings.SYSLOG_PORT}",
+        }),
+    }
+
+
 @router.get("/detection-coverage")
 async def detection_coverage(user=Depends(get_current_user)):
     """Copertura reale: quante regole Sigma e di correlazione girano, e perché
@@ -220,6 +248,7 @@ async def _upsert_deception_sessions(
     e conserva il primo `first_seen`.
     """
     touched = 0
+    pending: Dict[str, DeceptionSession] = {}
     for row in events:
         if not isinstance(row, dict):
             continue
@@ -233,11 +262,13 @@ async def _upsert_deception_sessions(
         context = str(raw.get("context") or "sensor").lower()
         if context not in ("sensor", "lab"):
             context = "sensor"
-        existing = (await db.execute(
-            select(DeceptionSession).where(DeceptionSession.session_id == session_id)
-        )).scalars().first()
+        existing = pending.get(session_id)
         if existing is None:
-            db.add(DeceptionSession(
+            existing = (await db.execute(
+                select(DeceptionSession).where(DeceptionSession.session_id == session_id)
+            )).scalars().first()
+        if existing is None:
+            session = DeceptionSession(
                 session_id=session_id,
                 sensor=str(raw.get("sensor") or row.get("source") or "kraken")[:32],
                 context=context,
@@ -251,7 +282,9 @@ async def _upsert_deception_sessions(
                 topology_id=str(raw.get("topology_id"))[:64] if raw.get("topology_id") else None,
                 incident_id=incident_id,
                 status="shadow" if context == "lab" else "active",
-            ))
+            )
+            db.add(session)
+            pending[session_id] = session
         else:
             existing.last_seen = max(existing.last_seen, occurred)
             existing.event_count = int(existing.event_count or 0) + 1
@@ -264,6 +297,7 @@ async def _upsert_deception_sessions(
                 existing.incident_id = incident_id
             if context == "lab":
                 existing.status = "shadow"
+            pending[session_id] = existing
         touched += 1
     await db.flush()
     return touched

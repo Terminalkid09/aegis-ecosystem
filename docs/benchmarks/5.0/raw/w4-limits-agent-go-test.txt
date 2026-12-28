@@ -1,0 +1,25 @@
+?   	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/aegis-agent/cmd/ws-s-noop	[no test files]
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/cmd/aegis-agent	14.680s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/agent	1.457s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/capture	0.597s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/config	0.400s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/event	0.537s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/flow	3.509s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/actions	0.675s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/budget	0.346s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/commands	0.417s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/etw	0.569s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/fim	0.873s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/honeytoken	1.068s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/monitor	0.465s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/outbox	1.834s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/platform	2.179s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/spool	0.448s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/guard/yara	0.339s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/identity	0.397s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/kernel	0.327s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/networkscan	0.328s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/policyapply	1.117s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/telemetry	0.319s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/transport	0.415s
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/update	0.391s

@@ -1,110 +1,86 @@
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.lib.units import cm
-from reportlab.lib import colors
-from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Table,
-    TableStyle, HRFlowable,
-)
 from datetime import datetime, timezone
 from typing import List
-import io
 
-_ACCENT = colors.HexColor("#6366f1")
-_DARK   = colors.HexColor("#0f172a")
-_LGRAY  = colors.HexColor("#f1f5f9")
-_GRID   = colors.HexColor("#e2e8f0")
-
-
-def _table_style(header_color=_ACCENT) -> TableStyle:
-    return TableStyle([
-        ("BACKGROUND",   (0, 0), (-1,  0), header_color),
-        ("TEXTCOLOR",    (0, 0), (-1,  0), colors.white),
-        ("FONTNAME",     (0, 0), (-1,  0), "Helvetica-Bold"),
-        ("FONTSIZE",     (0, 0), (-1, -1), 9),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, _LGRAY]),
-        ("GRID",         (0, 0), (-1, -1), 0.5, _GRID),
-        ("VALIGN",       (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING",   (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING",(0, 0), (-1, -1), 5),
-    ])
+from app.services.pdf_writer import CM, PDFDocument
 
 
 def generate_report_pdf(stats: dict, events: List[dict]) -> bytes:
-    buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=2*cm, bottomMargin=2*cm,
-                            leftMargin=2*cm, rightMargin=2*cm)
-    styles = getSampleStyleSheet()
-    title_s  = ParagraphStyle("T", parent=styles["Title"],  textColor=_ACCENT, fontSize=26, spaceAfter=4)
-    sub_s    = ParagraphStyle("S", parent=styles["Normal"], textColor=_DARK,   fontSize=10, spaceAfter=4)
-    h2_s     = ParagraphStyle("H2",parent=styles["Heading2"],textColor=_DARK,  fontSize=13,
-                               spaceBefore=18, spaceAfter=8)
-
-    story = []
+    doc = PDFDocument(
+        margin_left=2 * CM,
+        margin_right=2 * CM,
+        margin_top=2 * CM,
+        margin_bottom=2 * CM,
+        title="Kraken Honeypot Intelligence Report",
+    )
 
     # ── Header ────────────────────────────────────────────────────────────────
-    story.append(Paragraph("🦑  KRAKEN", title_s))
-    story.append(Paragraph("Honeypot Intelligence Report", sub_s))
-    story.append(Paragraph(f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')} UTC", sub_s))
-    story.append(HRFlowable(width="100%", thickness=1, color=_ACCENT, spaceAfter=14))
+    doc.paragraph("🦑  KRAKEN", font_size=26, leading=31, color="#6366f1", bold=True, space_after=4)
+    doc.paragraph("Honeypot Intelligence Report", font_size=10, leading=12.5, color="#0f172a", space_after=4)
+    doc.paragraph(
+        f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')} UTC",
+        font_size=10, leading=12.5, color="#0f172a", space_after=4,
+    )
+    doc.hr(color="#6366f1", thickness=1, space_after=14)
 
     # ── Executive summary ─────────────────────────────────────────────────────
-    story.append(Paragraph("Executive Summary", h2_s))
+    doc.paragraph("Executive Summary", font_size=13, leading=16, color="#0f172a", bold=True,
+                  space_before=18, space_after=8)
     top_country = (stats.get("top_countries") or [{}])[0].get("country", "N/A")
-    top_sensor  = (stats.get("top_sensors")   or [{}])[0].get("sensor",  "N/A")
+    top_sensor = (stats.get("top_sensors") or [{}])[0].get("sensor", "N/A")
     summary = [
         ["Metric", "Value"],
-        ["Total Attacks",          str(stats.get("total_attacks", 0))],
-        ["Attacks Today",          str(stats.get("attacks_today", 0))],
-        ["Unique Attacker IPs",    str(stats.get("unique_ips", 0))],
-        ["Top Country",            top_country],
-        ["Most Targeted Sensor",   top_sensor.upper()],
+        ["Total Attacks", str(stats.get("total_attacks", 0))],
+        ["Attacks Today", str(stats.get("attacks_today", 0))],
+        ["Unique Attacker IPs", str(stats.get("unique_ips", 0))],
+        ["Top Country", top_country],
+        ["Most Targeted Sensor", str(top_sensor).upper()],
     ]
-    story.append(Table(summary, colWidths=[8*cm, 8*cm], style=_table_style()))
-    story.append(Spacer(1, 12))
+    doc.table(summary, [8 * CM, 8 * CM], header_bg="#6366f1", font_size=9,
+              padding_x=5, padding_y=5)
+    doc.spacer(12)
 
     # ── Top countries ─────────────────────────────────────────────────────────
     if stats.get("top_countries"):
-        story.append(Paragraph("Top Attacking Countries", h2_s))
+        doc.paragraph("Top Attacking Countries", font_size=13, leading=16, color="#0f172a", bold=True,
+                      space_before=18, space_after=8)
         rows = [["Country", "Attacks"]] + [
-            [c["country"], str(c["count"])] for c in stats["top_countries"][:10]
+            [c.get("country", ""), str(c.get("count", 0))] for c in stats["top_countries"][:10]
         ]
-        story.append(Table(rows, colWidths=[10*cm, 6*cm], style=_table_style()))
-        story.append(Spacer(1, 12))
+        doc.table(rows, [10 * CM, 6 * CM], header_bg="#6366f1", font_size=9,
+                  padding_x=5, padding_y=5)
+        doc.spacer(12)
 
-    # ── Sensor breakdown ─────────────────────────────────────────────────────
+    # ── Sensor breakdown ──────────────────────────────────────────────────────
     if stats.get("top_sensors"):
-        story.append(Paragraph("Sensor Breakdown", h2_s))
+        doc.paragraph("Sensor Breakdown", font_size=13, leading=16, color="#0f172a", bold=True,
+                      space_before=18, space_after=8)
         rows = [["Sensor", "Attacks"]] + [
-            [s["sensor"].upper(), str(s["count"])] for s in stats["top_sensors"]
+            [str(s.get("sensor", "")).upper(), str(s.get("count", 0))] for s in stats["top_sensors"]
         ]
-        story.append(Table(rows, colWidths=[10*cm, 6*cm], style=_table_style()))
-        story.append(Spacer(1, 12))
+        doc.table(rows, [10 * CM, 6 * CM], header_bg="#6366f1", font_size=9,
+                  padding_x=5, padding_y=5)
+        doc.spacer(12)
 
     # ── Recent events ─────────────────────────────────────────────────────────
-    story.append(Paragraph("Recent Attack Events (last 20)", h2_s))
+    doc.paragraph("Recent Attack Events (last 20)", font_size=13, leading=16, color="#0f172a",
+                  bold=True, space_before=18, space_after=8)
     if events:
         rows = [["Timestamp", "IP", "Sensor", "Country", "City"]]
         for e in events[:20]:
-            ts = str(e.get("timestamp_start", ""))[:19]
             rows.append([
-                ts,
+                str(e.get("timestamp_start", ""))[:19],
                 e.get("attacker_ip", ""),
-                (e.get("sensor_type") or "").upper(),
+                str(e.get("sensor_type") or "").upper(),
                 e.get("country") or "—",
-                e.get("city")    or "—",
+                e.get("city") or "—",
             ])
-        story.append(Table(
-            rows,
-            colWidths=[3.8*cm, 3.5*cm, 2.5*cm, 3.5*cm, 3.5*cm],
-            style=_table_style(),
-        ))
+        doc.table(rows, [3.8 * CM, 3.5 * CM, 2.5 * CM, 3.5 * CM, 3.5 * CM],
+                  header_bg="#6366f1", font_size=9, padding_x=5, padding_y=5)
     else:
-        story.append(Paragraph("No attack events recorded yet.", sub_s))
+        doc.paragraph("No attack events recorded yet.", font_size=10, leading=12.5, color="#0f172a")
 
-    story.append(Spacer(1, 20))
-    story.append(HRFlowable(width="100%", thickness=1, color=_ACCENT))
-    story.append(Paragraph("Kraken Honeypot System — Confidential Intelligence Report", sub_s))
-
-    doc.build(story)
-    return buf.getvalue()
+    doc.spacer(20)
+    doc.hr(color="#6366f1", thickness=1)
+    doc.paragraph("Kraken Honeypot System — Confidential Intelligence Report",
+                  font_size=10, leading=12.5, color="#0f172a")
+    return doc.to_bytes()

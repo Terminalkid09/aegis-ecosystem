@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, Float, ForeignKey, Index, JSON
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, Float, ForeignKey, Index, JSON, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.db.session import Base
@@ -13,7 +13,38 @@ class User(Base):
     hashed_password = Column(String(256), nullable=False)
     is_active = Column(Boolean, default=True)
     is_admin = Column(Boolean, default=False)
+    # K1: viewer | analyst | admin.  `is_admin` stays as the compatibility flag
+    # and is kept in sync by the user-management endpoint and SSO sync.
+    role = Column(String(16), nullable=False, default="viewer", server_default="viewer")
+    token_version = Column(Integer, nullable=False, default=0, server_default="0")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class AuditLog(Base):
+    """Append-only audit row for sensitive actions and privilege changes."""
+    __tablename__ = "audit_logs"
+    __allow_unmapped__ = True
+
+    id = Column(Integer, primary_key=True, index=True)
+    occurred_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+    actor = Column(String(64), nullable=False, index=True)
+    actor_role = Column(String(16), nullable=False, default="system")
+    action = Column(String(64), nullable=False, index=True)
+    target_type = Column(String(32), nullable=False, default="")
+    target_id = Column(String(128), nullable=False, default="", index=True)
+    outcome = Column(String(16), nullable=False, default="success")
+    detail = Column(JSON, nullable=False, default=dict)
+
+
+class SetupToken(Base):
+    __tablename__ = "setup_tokens"
+    __allow_unmapped__ = True
+
+    id = Column(Integer, primary_key=True, index=True)
+    token_hash = Column(String(64), unique=True, nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class AttackEvent(Base):
@@ -151,6 +182,37 @@ class SensorNode(Base):
     last_seen = Column(DateTime(timezone=True), nullable=True)
     revoked_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class SensorTelemetry(Base):
+    """Last telemetry snapshot reported by a sensor runner (K3).
+
+    Free-form health is not stored: only counters, listener state/reason and
+    timestamps needed to show up/down, drops, lag and last error per sensor.
+    """
+    __tablename__ = "sensor_telemetry"
+    __table_args__ = (
+        UniqueConstraint("node_id", "sensor", name="uq_sensor_telemetry_node_sensor"),
+    )
+    __allow_unmapped__ = True
+
+    id = Column(Integer, primary_key=True, index=True)
+    node_id = Column(String(64), nullable=False, default="local", index=True)
+    sensor = Column(String(16), nullable=False, index=True)
+    profile = Column(String(64), nullable=False, default="")
+    version = Column(String(32), nullable=False, default="")
+    enabled = Column(Boolean, nullable=False, default=True)
+    listener_up = Column(Boolean, nullable=False, default=False)
+    listener_reason = Column(String(200), nullable=True)
+    connections = Column(Integer, nullable=False, default=0)
+    events_ingested = Column(Integer, nullable=False, default=0)
+    events_dropped = Column(Integer, nullable=False, default=0)
+    last_event_at = Column(DateTime(timezone=True), nullable=True)
+    last_ingest_at = Column(DateTime(timezone=True), nullable=True)
+    last_error = Column(String(200), nullable=True)
+    ingest_latency_seconds = Column(Float, nullable=False, default=0.0)
+    max_ingest_latency_seconds = Column(Float, nullable=False, default=0.0)
+    reported_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
 
 
 class Topology(Base):

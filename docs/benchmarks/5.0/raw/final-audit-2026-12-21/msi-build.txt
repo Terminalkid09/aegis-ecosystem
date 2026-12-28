@@ -1,0 +1,15 @@
+Authenticode pilot self-signed status: UnknownError thumbprint=399D2BA3BCC8BD2BF1C5CB87B3D93608C5B281CD
+Trust this certificate internally (Root + Trusted Publishers): aegis-server-pilot-signing.cer
+MSI: C:\Users\ilysm\desktop\github\aegis-ecosystem\dist\aegis-server-5.0.0-x64.msi
+Edition: aegis
+SHA256: 87282d9411339e4615ee6564e20ebffe9b3c3fb4fe5a7d24826dd14cca6c02ad
+Authenticode pilot self-signed status: UnknownError thumbprint=CDF495FAA485889D3C91195AF42B013B371D6914
+Trust this certificate internally (Root + Trusted Publishers): kraken-server-pilot-signing.cer
+MSI: C:\Users\ilysm\desktop\github\aegis-ecosystem\dist\kraken-server-5.0.0-x64.msi
+Edition: kraken
+SHA256: 1b60b970c7e09b5bd7cb42ed8ae690c3e286df0c93332e8487adc67998b067c5
+Authenticode pilot self-signed status: UnknownError thumbprint=719B578125A70F781345142F3FAB9B07DE96EFF8
+Trust this certificate internally (Root + Trusted Publishers): aegis-suite-pilot-signing.cer
+MSI: C:\Users\ilysm\desktop\github\aegis-ecosystem\dist\aegis-suite-5.0.0-x64.msi
+Edition: suite
+SHA256: f984fa26fc6f4f5d33897b6fdb09ed0114362874ff1e5cca138219cd5cf2cf8e

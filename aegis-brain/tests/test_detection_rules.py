@@ -2,7 +2,7 @@ import pytest
 from app.api.schemas.common import EventSchema
 from app.rules.heuristic_engine import HeuristicEngine
 from app.rules.rule_definitions import (
-    ALL_RULES, STATIC_RULES,
+    STATIC_RULES,
     rule_known_attack_tool, rule_suspicious_execution_path,
     rule_script_interpreter_abuse, rule_privilege_escalation,
     rule_double_extension, rule_encoded_command, rule_network_tool,

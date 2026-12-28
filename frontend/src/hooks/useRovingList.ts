@@ -14,8 +14,8 @@ export interface RovingItemProps {
 }
 
 /**
- * One roving tab stop per list/table: arrows/Home/End move focus, Enter/Space
- * activates the focused item, Escape hands control back to the caller.
+ * One roving tab stop per list/table: arrows (or j/k), Home/End move focus,
+ * Enter/Space activates the focused item, Escape hands control back.
  * Works with native rows (tabIndex on <tr>) and buttons; no `any`.
  */
 export function useRovingList<T extends HTMLElement = HTMLElement>({
@@ -40,24 +40,32 @@ export function useRovingList<T extends HTMLElement = HTMLElement>({
     tabIndex: index === activeIndex ? 0 : -1,
     onFocus: () => setStoredIndex(index),
     onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      const tag = target?.tagName?.toLowerCase()
+      const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable
+      if (typing) return
+      const key = event.key
+      const nextKey = key === 'ArrowDown' || key === 'ArrowRight' || key === 'j'
+      const prevKey = key === 'ArrowUp' || key === 'ArrowLeft' || key === 'k'
+      if (nextKey) {
         event.preventDefault()
         focusIndex(index + 1)
-      } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+      } else if (prevKey) {
         event.preventDefault()
         focusIndex(index - 1)
-      } else if (event.key === 'Home') {
+      } else if (key === 'Home') {
         event.preventDefault()
         focusIndex(0)
-      } else if (event.key === 'End') {
+      } else if (key === 'End') {
         event.preventDefault()
         focusIndex(count - 1)
-      } else if (event.key === 'Enter' || event.key === ' ') {
+      } else if (key === 'Enter' || key === ' ') {
         if (onActivate) {
           event.preventDefault()
           onActivate(index)
         }
-      } else if (event.key === 'Escape') {
+      } else if (key === 'Escape') {
         onEscape?.()
       }
     },

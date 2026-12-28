@@ -1,11 +1,11 @@
 from app.core.severity import SEV_LOW
-from typing import Optional, Any, Dict, List
+from typing import Optional, Any, Dict
 import re
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update
 from app.database.models import CustomRule
-from app.rules.rule_definitions import ALL_RULES, STATIC_RULES, RuleResult, stamp_result
+from app.rules.rule_definitions import ALL_RULES, RuleResult, stamp_result
 from app.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -51,6 +51,7 @@ class AnalysisResult:
         self.mitre_technique_id: Optional[str] = None
         self.triggered_rules: list = []
         self.auto_remediation: Optional[str] = None
+        self.auto_remediation_blocked_by_profile: bool = False
 
 def _check_whitelist(rule: CustomRule, hostname: Optional[str], ip: Optional[str]) -> bool:
     if not rule.whitelist:
@@ -149,10 +150,17 @@ def _bounded_repeat(tail: str) -> bool:
 
 
 class HeuristicEngine:
-    async def analyze(self, event: Any, db: Optional[AsyncSession] = None) -> AnalysisResult:
+    async def analyze(
+        self,
+        event: Any,
+        db: Optional[AsyncSession] = None,
+        detection_profile: str = "standard",
+    ) -> AnalysisResult:
         result = AnalysisResult()
         triggered_rules: list[RuleResult] = []
         auto_remediation: Optional[str] = None
+        from app.services.detection_profile import is_dev
+        dev_profile = is_dev(detection_profile)
 
         # Skip analysis for known legitimate processes SOLO da path sicuri
         # (il solo nome e' aggirabile rinominando il malware).
@@ -221,7 +229,12 @@ class HeuristicEngine:
                             )
 
                             if crule.auto_remediation:
-                                auto_remediation = crule.auto_remediation
+                                if dev_profile:
+                                    # Dev profile keeps the alert, never authorizes
+                                    # automatic remediation.
+                                    result.auto_remediation_blocked_by_profile = True
+                                else:
+                                    auto_remediation = crule.auto_remediation
 
                     except Exception as e:
                         logger.error("Error evaluating custom rule '%s': %s", crule.name, str(e))

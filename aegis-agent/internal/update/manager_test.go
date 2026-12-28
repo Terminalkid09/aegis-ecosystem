@@ -7,6 +7,7 @@ import (
 )
 
 const interopPub = "l2EBppcwnLG+lH4IW/2QB0iC3mxiMHmpWP+ty2nGWCg="
+
 // Stesso vettore gold di aegis-brain/tests/test_pki.py: il nome dell'artefatto
 // e' "aegis-guard-3.0.1.zip" e la firma copre quei byte esatti. Rinomare qui
 // senza rifirmare rende il vettore invalido (era il test rosso).

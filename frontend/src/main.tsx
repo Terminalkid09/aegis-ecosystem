@@ -2,6 +2,11 @@ import './index.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App.tsx'
+import { initTheme } from './lib/theme'
+
+// Apply the persisted (or dark-first default) theme before the first paint so
+// a dark operator never gets a white flash, and a light operator keeps it.
+initTheme()
 
 // Una tab aperta mentre il frontend viene ricostruito conserva i nomi dei chunk
 // lazy della build precedente. Dopo il deploy quei file non esistono più e le

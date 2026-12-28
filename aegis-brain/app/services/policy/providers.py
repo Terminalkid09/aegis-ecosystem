@@ -16,7 +16,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import tempfile
 import urllib.parse
 from dataclasses import dataclass, field
@@ -222,15 +221,23 @@ class DnsSinkholeProvider:
         return getattr(settings, "POLICY_DNSMASQ_BIN", "dnsmasq") or "dnsmasq"
 
     def render(self, rule: RuleView) -> str:
-        if rule.action != "sinkhole" or rule.selector not in ("domain", "domain_suffix"):
-            raise PolicyError("dns_sinkhole provider requires action sinkhole and domain/domain_suffix selector")
+        if rule.selector not in ("domain", "domain_suffix"):
+            raise PolicyError("dns_sinkhole provider requires domain/domain_suffix selector")
+        if rule.action not in ("sinkhole", "block"):
+            raise PolicyError("dns_sinkhole provider requires action sinkhole|block and domain/domain_suffix selector")
+        domain = rule.value.lower()
+        if rule.action == "block":
+            # dnsmasq local=/domain/ answers NXDOMAIN for the domain and all subdomains.
+            return (
+                f"# aegis policy {rule.id} action=block selector={rule.selector}\n"
+                f"local=/{domain}/\n"
+            )
         v4 = getattr(settings, "POLICY_DNSMASQ_SINKHOLE_IPV4", "0.0.0.0") or "0.0.0.0"  # nosec B104 - DNS answer
         v6 = getattr(settings, "POLICY_DNSMASQ_SINKHOLE_IPV6", "::") or "::"
         ipaddress.ip_address(v4)
         ipaddress.ip_address(v6)
-        domain = rule.value.lower()
         return (
-            f"# aegis policy {rule.id} selector={rule.selector}\n"
+            f"# aegis policy {rule.id} action=sinkhole selector={rule.selector}\n"
             f"address=/{domain}/{v4}\n"
             f"address=/{domain}/{v6}\n"
         )

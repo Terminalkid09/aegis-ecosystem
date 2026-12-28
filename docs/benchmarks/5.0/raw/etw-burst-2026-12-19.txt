@@ -1,0 +1,9 @@
+﻿ETW burst 2026-12-19 elevated (UAC accepted)
+helper: C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\dist\aegis-etw.exe (sha256 981797a75c7f0610ad7a4a309bc36fb457ccd12b0af8414e98943a949a694ca4)
+burst_wall_ms: 6503
+events_total: 301
+cmd_created: 50
+cmd_exited: 50
+distinct_created_pids: 50
+distinct_exited_pids: 50
+pids_with_both: 50

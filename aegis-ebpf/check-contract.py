@@ -224,6 +224,11 @@ def main():
         '"access_mechanism":"open-inotify","access_process":"explorer.exe"}')
     check("reserved DECOY_ACCESS accepted", validate_event(decoy, "decoy") is None,
           validate_event(decoy, "decoy") or "")
+    decoy_none = json.loads(
+        '{"pid":9,"event_type":"DECOY_ACCESS","comm":"x","access_mechanism":"none"}')
+    check("DECOY_ACCESS none mechanism accepted",
+          validate_event(decoy_none, "decoy-none") is None,
+          validate_event(decoy_none, "decoy-none") or "")
     bad_mech = json.loads(
         '{"pid":9,"event_type":"DECOY_ACCESS","comm":"x","access_mechanism":"magic"}')
     check("invalid access_mechanism rejected", validate_event(bad_mech, "decoy-bad") is not None)

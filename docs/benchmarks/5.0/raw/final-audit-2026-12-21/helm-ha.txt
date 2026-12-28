@@ -1,0 +1,18 @@
+v3.16.4+g7877b45
+--- helm lint ---
+==> Linting charts/aegis
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+--- helm template HA ---
+deployments: 2
+pdb: 2
+hpa: 0
+ingress: 1
+minAvailable2: 2
+replicas3: 2
+--- helm package ---
+Successfully packaged chart and saved it to: /tmp/aegis-helm-package/aegis-5.0.0.tgz
+total 8
+-rw-r--r-- 1 root root 5736 Dec 21 14:27 aegis-5.0.0.tgz
+3f1137ae83981d9a01df53a12805411d43f07aa2c58902f97b92f7d43ace6f9f  /tmp/aegis-helm-package/aegis-5.0.0.tgz

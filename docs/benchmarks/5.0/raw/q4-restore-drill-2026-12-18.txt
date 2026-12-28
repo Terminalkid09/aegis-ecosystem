@@ -1,0 +1,48 @@
+Q4 restore drill — 2026-12-18T18:15:05Z
+host: Windows/Linux dev host, Docker
+database: disposable postgres:16-alpine container, 256 MiB / 0.5 CPU
+command: bash scripts/tests/restore_drill_disposable.sh --tag 2026-12-18
+passphrase: ephemeral random value generated per run (not recorded)
+---
+== encrypted PostgreSQL backup/restore ==
+gpg: directory '/root/.gnupg' created
+Backup created (encrypted, AES256+MDC): /tmp/tmp.OodNJH/backups/aegis_db_20261218_181513.sql.gz.gpg (4.0K)
+Restore: ./scripts/restore-db.sh <file>.gpg [db]
+Old backups (>7 days) cleaned.
+gpg: AES256.CFB encrypted data
+gpg: encrypted with 1 passphrase
+SET
+SET
+SET
+SET
+SET
+ set_config 
+------------
+ 
+(1 row)
+
+SET
+SET
+SET
+SET
+SET
+SET
+CREATE TABLE
+COPY 1
+ALTER TABLE
+Restore completato su 'aegis_restore_dst_92'.
+PASS: backup/restore round-trip restored the probe row (aegis_db_20261218_181513.sql.gz.gpg)
+== encrypted PKI/artifact backup/restore ==
+PKI backup created (encrypted): /tmp/tmp.iKmnpG/backups/aegis_pki_20261218_181515.tar.gpg (4.0K)
+Restore: BACKUP_PASSPHRASE=... ./scripts/restore-pki.sh <file> <destdir>
+gpg: AES256.CFB encrypted data
+gpg: encrypted with 1 passphrase
+PKI ripristinata in staging: /tmp/tmp.iKmnpG/restored
+Verifica: ls -la /tmp/tmp.iKmnpG/restored/pki && openssl x509 -in /tmp/tmp.iKmnpG/restored/pki/ca.crt -noout -subject -dates
+Poi sposta in volume persistente e riavvia i servizi (OPERATIONS.md).
+DR drill evidence: /tmp/drills/dr-20261218T181513Z.json
+PASS: encrypted backup/restore drill (DB restored; PKI restored)
+---
+dr_drill exit status: 0
+evidence json: q4-dr-drill-2026-12-18.json
+cleanup: disposable container removed (docker rm -f); no live database or PKI volume touched

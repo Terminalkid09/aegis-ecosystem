@@ -97,6 +97,10 @@ def test_purge_statements_compile():
 def test_agent_response_has_fleet_fields():
     r = AgentResponse(agent_id="00000000-0000-0000-0000-000000000000")
     assert r.site == "default" and r.status == "unknown" and r.capabilities is None
+    assert r.detection_profile.profile == "standard"
+    assert r.detection_profile.authorized_by is None
+    assert r.detection_profile.reason == ""
+    assert r.detection_profile.updated_at is None
 
 
 def test_stats_has_fleet_counters():

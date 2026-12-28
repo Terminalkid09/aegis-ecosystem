@@ -9,11 +9,15 @@ import { defineConfig, devices } from '@playwright/test';
 // suite, non del prodotto.
 export default defineConfig({
   testDir: './e2e',
-  timeout: 30_000,
+  // The Brain limits /auth/me to 300/min per IP and returns Retry-After /
+  // X-RateLimit-* headers. The app keeps the limit visible and retries
+  // automatically; a test that lands on 429 waits through the window.
+  timeout: 120_000,
   retries: 0,
   use: {
     baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:5173',
     trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
     // The compose smoke test reaches Caddy at https://aegis.local without
     // changing the host's hosts file; both knobs are opt-in.
     ignoreHTTPSErrors: process.env.E2E_IGNORE_HTTPS === '1',

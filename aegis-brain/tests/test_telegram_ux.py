@@ -25,7 +25,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.database.models import Alert
+from sqlalchemy import func, select
+
+from app.database.models import Alert, AuditLog
 from app.services import app_settings, integration_settings, telegram_notifier
 
 FAKE_TOKEN = "123456:FAKE-TOKEN"
@@ -257,6 +259,36 @@ async def test_commands_from_unauthorized_chat_get_nothing(client, db_session, t
 async def test_unknown_command_is_silent(client, db_session, test_agent):
     await _enable(db_session, chat_id="12345", min_sev="HIGH")
     assert await telegram_notifier._handle_command(db_session, "/rm -rf", "12345") is None
+
+
+@pytest.mark.asyncio
+async def test_authorized_chat_commands_cannot_mutate_alerts_or_audit(
+    client, db_session, test_agent,
+):
+    """Telegram e' un canale di lettura: nessun comando apre/chiude alert o policy."""
+    await _enable(db_session, chat_id="12345", min_sev="HIGH")
+    alert = _alert(sev="HIGH", agent=test_agent)
+    db_session.add(alert)
+    await db_session.flush()
+    audits_before = (await db_session.execute(
+        select(func.count()).select_from(AuditLog)
+    )).scalar_one()
+
+    for command in (
+        f"/resolve {alert.id}",
+        "/isolate 127.0.0.1",
+        "/block 203.0.113.7",
+        "/policy block-all",
+        "/set telegram.enabled false",
+    ):
+        assert await telegram_notifier._handle_command(db_session, command, "12345") is None
+
+    await db_session.refresh(alert)
+    assert alert.is_resolved is False
+    audits_after = (await db_session.execute(
+        select(func.count()).select_from(AuditLog)
+    )).scalar_one()
+    assert audits_after == audits_before
 
 
 @pytest.mark.asyncio

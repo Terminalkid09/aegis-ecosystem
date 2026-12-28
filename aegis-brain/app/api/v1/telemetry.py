@@ -4,16 +4,17 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from datetime import datetime, timezone, timedelta
 from app.database.connection import get_db
 from app.database.models import (
     Alert, Agent, Telemetry, ThreatReport, RemediationAction, RevokedCert,
 )
-from app.core.deps import get_current_user, require_perm, has_perm
+from app.core.deps import get_current_user, has_perm, require_perm
 from app.core.agent_deps import get_current_agent
 from app.api.schemas.common import AlertResponse, ResolveAlertResponse, AgentResponse, StatsResponse, EventSchema
 from app.services import telemetry_service
+from app.services import alert_lifecycle
 from app.services import event_dedup
 from app.core.audit import log_audit
 from app.core.logging import get_logger
@@ -38,6 +39,42 @@ async def _revoked_agent_ids(db: AsyncSession) -> set[str]:
 
 class ResolveRequest(BaseModel):
     resolved: bool = True
+
+
+class DetectionProfileUpdate(BaseModel):
+    profile: Literal["standard", "dev"]
+    reason: str = Field(default="", max_length=500)
+
+
+def _safe_alert_evidence(alert: Alert) -> Optional[Dict[str, Any]]:
+    """Return stored evidence only when it is an object.
+
+    Legacy rows or corrupted JSON may contain a list/string. Returning None
+    keeps list/detail/resolve responses valid and logged instead of a 500.
+    """
+    evidence = alert.evidence
+    if evidence is None or isinstance(evidence, dict):
+        return evidence
+    logger.warning(
+        "Ignoring malformed evidence on alert %s (%s)", alert.id, type(evidence).__name__,
+    )
+    return None
+
+
+def _alert_model_data(alert: Alert) -> Dict[str, Any]:
+    data = {
+        column.name: getattr(alert, column.name)
+        for column in Alert.__table__.columns
+    }
+    data["evidence"] = _safe_alert_evidence(alert)
+    return data
+
+
+class DispositionRequest(BaseModel):
+    disposition: str = Field(..., min_length=1, max_length=32)
+    reason: str = Field(..., min_length=1, max_length=2000)
+    evidence: Optional[Dict[str, Any]] = None
+    expected_revision: Optional[int] = Field(None, ge=0)
 
 @router.get("/alerts", response_model=List[AlertResponse])
 async def get_alerts(
@@ -77,9 +114,13 @@ async def get_alerts(
             select(Agent.agent_id, Agent.hostname).where(Agent.agent_id.in_(agent_ids))
         )
         hosts = {str(r[0]): r[1] for r in rows}
+    dispositions = await alert_lifecycle.latest_dispositions(db, [a.id for a in alerts])
     return [
-        AlertResponse.model_validate(a, from_attributes=True).model_copy(
-            update={"agent_hostname": hosts.get(str(a.agent_id))}
+        AlertResponse.model_validate(_alert_model_data(a)).model_copy(
+            update={
+                "agent_hostname": hosts.get(str(a.agent_id)),
+                "disposition": dispositions.get(a.id),
+            }
         )
         for a in alerts
     ]
@@ -122,6 +163,10 @@ async def get_alert_detail(
             "action": r.action,
             "target": r.target,
             "status": r.status,
+            "verified": alert_lifecycle.is_verified_remediation_status(r.status),
+            "attested": alert_lifecycle.is_attested_remediation_status(r.status),
+            "resolution_satisfied": alert_lifecycle.is_resolution_satisfied_status(r.status),
+            "verification_basis": alert_lifecycle.remediation_verification_basis(r.status),
             "executed_at": r.executed_at.isoformat() if r.executed_at else None,
             "details": r.details,
         })
@@ -140,6 +185,17 @@ async def get_alert_detail(
             "network_flows": tel.network_flows,
         }
     
+    safe_evidence = _safe_alert_evidence(alert)
+    evidence = safe_evidence if isinstance(safe_evidence, dict) else {}
+    rules = evidence.get("rules") if isinstance(evidence.get("rules"), list) else []
+    first_rule = rules[0] if rules and isinstance(rules[0], dict) else {}
+    disposition = await alert_lifecycle.latest_disposition(db, alert.id)
+    explanation = evidence.get("explanation") if isinstance(evidence.get("explanation"), dict) else {}
+    explanation_confidence = (
+        explanation.get("confidence", {}).get("level")
+        if isinstance(explanation.get("confidence"), dict) else None
+    )
+    confidence = first_rule.get("confidence") or evidence.get("confidence") or explanation_confidence
     return {
         "id": alert.id,
         "agent_id": str(alert.agent_id),
@@ -153,8 +209,15 @@ async def get_alert_detail(
         "process_path": alert.process_path,
         "event_type": alert.event_type,
         "description": alert.description,
-        "evidence": alert.evidence,
+        "evidence": safe_evidence,
+        "mitre_tactic_id": alert.mitre_tactic_id,
+        "mitre_technique_id": alert.mitre_technique_id,
+        "mitre_tactic_name": alert.mitre_tactic_name,
+        "mitre_technique_name": alert.mitre_technique_name,
+        "rule_id": first_rule.get("id") or evidence.get("rule_id"),
+        "confidence": confidence,
         "is_resolved": alert.is_resolved,
+        "disposition": disposition,
         "telemetry": telemetry_sample,
         "threat_reports": threat_reports,
         "remediations": remediations,
@@ -168,30 +231,50 @@ async def resolve_all_alerts(
 ):
     if (_user.role or "user").lower() not in ("admin", "analyst"):
         raise HTTPException(status_code=403, detail="Bulk resolve requires admin/analyst role")
-    stmt = select(Alert).where(or_(Alert.is_resolved == False, Alert.is_resolved == None))
+    stmt = select(Alert).where(
+        or_(Alert.is_resolved == False, Alert.is_resolved == None)
+    ).with_for_update()
     result = await db.execute(stmt)
     alerts = result.scalars().all()
+    records = await alert_lifecycle.remediation_evidence(db, [a.id for a in alerts])
+    by_alert: dict[int, list[dict]] = {}
+    for record in records:
+        by_alert.setdefault(record["alert_id"], []).append(record)
+
     count = 0
-    muted = 0
+    skipped: list[dict] = []
+    decided_at = datetime.now(timezone.utc).isoformat()
     for alert in alerts:
-        if not alert.is_resolved:
-            alert.is_resolved = True
-            count += 1
-            if await telemetry_service.record_triage_mute(alert.agent_id, alert):
-                muted += 1
+        blockers = alert_lifecycle.remediation_blockers(by_alert.get(alert.id, []))
+        if blockers:
+            skipped.append({
+                "alert_id": alert.id,
+                "remediation": blockers,
+            })
+            continue
+        alert.is_resolved = True
+        count += 1
     await db.commit()
     await log_audit(
         db, action="resolve_all_alerts", resource="alert",
-        details={"count": count, "triage_muted": muted},
+        details={
+            "count": count,
+            "triage_muted": 0,
+            "skipped_unverified_remediation": len(skipped),
+            "skipped_sample": skipped[:25],
+            "decided_at": decided_at,
+        },
         user_id=_user.id, username=_user.username,
         ip_address=request.client.host if request else None,
     )
     await db.commit()
-    ttl_days = telemetry_service.TRIAGE_MUTE_TTL // 86400
     return {
         "resolved": count,
-        "triage_muted": muted,
-        "detail": f"Resolved {count} alerts; similar detections muted ~{ttl_days}d for triaged patterns",
+        "triage_muted": 0,
+        "detail": (
+            f"Resolved {count} alerts; skipped {len(skipped)} with unverified "
+            "remediation; no automatic triage muting"
+        ),
     }
 
 @router.delete("/alerts")
@@ -217,68 +300,122 @@ async def delete_all_alerts(
     await db.commit()
     return {"deleted": count, "detail": f"Deleted {count} alerts"}
 
-@router.patch("/alerts/{alert_id}/resolve", response_model=ResolveAlertResponse)
-async def resolve_alert(
-    alert_id: int, body: ResolveRequest,
+@router.get("/alerts/{alert_id}/disposition")
+async def get_alert_disposition(
+    alert_id: int,
     db: AsyncSession = Depends(get_db),
-    # Audit: triage per risolvere; KILL_PROCESS solo con "respond".
-    # Prima bastava un login qualsiasi (viewer compreso).
-    _user = Depends(require_perm("triage", "respond")),
-    request: Request = None,
+    _user = Depends(get_current_user),
 ):
     alert = await db.get(Alert, alert_id)
     if not alert:
         raise HTTPException(status_code=404, detail="Alert not found")
+    latest = await alert_lifecycle.latest_disposition(db, alert_id)
+    return latest or {
+        "alert_id": alert_id, "disposition": None, "previous_disposition": None,
+        "revision": 0, "reason": None, "evidence": None, "actor": None,
+        "decided_at": None, "correction": False,
+    }
 
-    killed = False
-    muted_seconds = 0
-    if not alert.is_resolved and body.resolved:
-        safe_to_kill = alert.event_type in ("PROCESS_CREATED", "custom_rule")
-        can_respond = has_perm(_user.role, "respond")
-        if alert.pid and safe_to_kill and can_respond:
-            try:
-                await telemetry_service.send_command_to_agent(alert.agent_id, {
-                    "command": "KILL_PROCESS",
-                    "pid": alert.pid,
-                    "process_name": alert.process_name,
-                    "alert_id": alert.id
-                })
-                killed = True
-            except Exception:
-                # Queue down (Redis) must not block SOC triage — alert still resolves.
-                killed = False
-        muted_seconds = await telemetry_service.record_triage_mute(alert.agent_id, alert)
 
-    if alert.is_resolved and not body.resolved:
-        # Re-open: rimuovi muting così la detection puo' tornare visibile.
-        from app.services.alert_policy import triage_mute_fingerprint
-        fp = triage_mute_fingerprint(alert)
-        try:
-            await telemetry_service.redis_client.delete(
-                f"sup:triage:{alert.agent_id}:{fp}"
+@router.patch("/alerts/{alert_id}/disposition")
+async def set_alert_disposition(
+    alert_id: int, body: DispositionRequest,
+    db: AsyncSession = Depends(get_db),
+    _user = Depends(require_perm("triage")),
+    request: Request = None,
+):
+    """Classifica il singolo alert (TP/FP/inconclusive) con audit, senza suppressioni."""
+    alert = (await db.execute(
+        select(Alert).where(Alert.id == alert_id).with_for_update()
+    )).scalars().first()
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    try:
+        record = await alert_lifecycle.record_disposition(
+            db, alert, body.disposition, body.reason, _user,
+            evidence=body.evidence, expected_revision=body.expected_revision,
+            ip_address=request.client.host if request else None,
+        )
+    except alert_lifecycle.DispositionValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except alert_lifecycle.DispositionConflict as exc:
+        raise HTTPException(status_code=409, detail={
+            "message": "disposition revision conflict: reload alert and retry",
+            "current_revision": exc.current_revision,
+        })
+    await db.commit()
+    return record
+
+
+@router.patch("/alerts/{alert_id}/resolve", response_model=ResolveAlertResponse)
+async def resolve_alert(
+    alert_id: int, body: ResolveRequest,
+    db: AsyncSession = Depends(get_db),
+    # Il triage chiude/riapre; le azioni di contenimento non partono piu'
+    # implicitamente da qui (richiedono policy, autorizzazione e verifica
+    # indipendente dell'esito).
+    _user = Depends(require_perm("triage")),
+    request: Request = None,
+):
+    result = await db.execute(
+        select(Alert).where(Alert.id == alert_id).with_for_update()
+    )
+    alert = result.scalars().first()
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+
+    was_resolved = bool(alert.is_resolved)
+    decided_at = datetime.now(timezone.utc).isoformat()
+    ip_address = request.client.host if request else None
+    remediation_records: list[dict] = []
+
+    if body.resolved and not was_resolved:
+        remediation_records = await alert_lifecycle.remediation_evidence(db, [alert.id])
+        blockers = alert_lifecycle.remediation_blockers(remediation_records)
+        if blockers:
+            detail = (
+                "Cannot resolve alert with unverified remediation: "
+                + alert_lifecycle.remediation_blocker_summary(blockers)
             )
-        except Exception:
-            pass
-        # Riaprire deve rendere di nuovo visibile la detection. Il muting di
-        # triage non e' l'unico blocco: l'ingest tiene un cooldown di un'ora per
-        # (agente, gravita', processo) contro le tempeste di alert. Senza
-        # rimuovere anche quello, "riaperto" restava senza nuovi alert per
-        # un'ora (verificato end-to-end: 1 -> 1 dopo il reopen).
+            await log_audit(
+                db, action="resolve_alert", resource="alert", resource_id=str(alert.id),
+                details={
+                    "resolved": True,
+                    "previous_resolved": was_resolved,
+                    "agent_id": str(alert.agent_id),
+                    "outcome": "refused_unverified_remediation",
+                    "reason": detail,
+                    "remediation_evidence": remediation_records[:20],
+                    "process_killed": False,
+                    "triage_muted_seconds": 0,
+                    "decided_at": decided_at,
+                },
+                user_id=_user.id, username=_user.username,
+                ip_address=ip_address,
+            )
+            await db.commit()
+            raise HTTPException(status_code=409, detail=detail)
+        alert.is_resolved = True
+        outcome = "resolved"
+    elif not body.resolved and was_resolved:
+        # Re-open: rimuovi il cooldown anti-storm dell'ingest per rendere di
+        # nuovo visibile la detection. Nessun muting di triage viene creato.
         try:
             await telemetry_service.redis_client.delete(
                 f"sup:alert:{alert.agent_id}:static:{alert.severity}:{alert.process_name}"
             )
         except Exception:
             pass
-        muted_seconds = 0
+        alert.is_resolved = False
+        outcome = "reopened"
+    else:
+        outcome = "idempotent"
 
-    was_resolved = alert.is_resolved
-    alert.is_resolved = body.resolved
     await db.commit()
     # Notifica di chiusura/riapertura: soltanto sulla TRANSIZIONE (risolvere due
     # volte non rimanda il messaggio) e con la stessa soglia di severita' delle
     # notifiche di apertura. Fail-soft: la triage non dipende da Telegram.
-    if was_resolved != body.resolved:
+    if was_resolved != bool(body.resolved):
         try:
             from app.services.telegram_notifier import notify_alert_resolved
             await notify_alert_resolved(db, alert, reopened=not body.resolved)
@@ -287,21 +424,25 @@ async def resolve_alert(
     await log_audit(
         db, action="resolve_alert", resource="alert", resource_id=str(alert.id),
         details={
-            "resolved": body.resolved,
+            "resolved": bool(body.resolved),
+            "previous_resolved": was_resolved,
             "agent_id": str(alert.agent_id),
-            "killed": killed,
-            "triage_muted_seconds": muted_seconds,
+            "outcome": outcome,
+            "remediation_evidence": remediation_records[:20],
+            "process_killed": False,
+            "triage_muted_seconds": 0,
+            "auto_remediation_attempted": False,
+            "decided_at": decided_at,
         },
         user_id=_user.id, username=_user.username,
-        ip_address=request.client.host if request else None,
+        ip_address=ip_address,
     )
     await db.commit()
     await db.refresh(alert)
-    base = ResolveAlertResponse.model_validate(alert, from_attributes=True)
-    return base.model_copy(update={
-        "triage_muted_seconds": muted_seconds if body.resolved else 0,
-        "process_killed": killed,
-    })
+    base = ResolveAlertResponse.model_validate(_alert_model_data(alert))
+    # Campi legacy mantenuti per compatibilita' C1: il resolve non muta piu'
+    # detection simili e non dichiara kill che non sono stati verificati.
+    return base.model_copy(update={"triage_muted_seconds": 0, "process_killed": False})
 
 @router.get("/agents", response_model=List[AgentResponse])
 async def get_agents(
@@ -313,6 +454,8 @@ async def get_agents(
     limit: int = Query(100, ge=1, le=1000)
 ):
     from app.services.fleet import get_site, agent_status
+    from app.services.agent_activity import get_agent_last_events
+    from app.services.detection_profile import effective_profile_state
     stmt = select(Agent)
     if active_only:
         threshold = datetime.now(timezone.utc) - timedelta(minutes=15)
@@ -320,22 +463,37 @@ async def get_agents(
     if not include_demo:
         stmt = stmt.where(Agent.is_demo == False)
 
-    stmt = stmt.order_by(Agent.last_seen.desc()).limit(limit)
+    # The site lives in the Agent.meta JSON and is normalised in Python by
+    # get_site. Applying limit before the site filter dropped older matching
+    # agents (e.g. limit=1&site=lab returned [] when a default-site agent was
+    # newer). Filter first, then take the requested window.
+    stmt = stmt.order_by(Agent.last_seen.desc())
     result = await db.execute(stmt)
+    agents = list(result.scalars().all())
+    if site:
+        wanted_site = site.strip().lower()
+        agents = [a for a in agents if get_site(a) == wanted_site]
+    agents = agents[:limit]
+    last_events = await get_agent_last_events(
+        [a.agent_id for a in agents], db=db
+    )
     revoked = await _revoked_agent_ids(db)
     out = []
-    for a in result.scalars().all():
-        if site and get_site(a) != site.strip().lower():
-            continue
+    for a in agents:
         is_revoked = str(a.agent_id) in revoked
+        last_event_at, last_event_type = last_events.get(
+            str(a.agent_id), (None, None)
+        )
         out.append(AgentResponse(
             agent_id=a.agent_id, hostname=a.hostname, ip_address=a.ip_address,
             os_type=a.os_type, agent_type=a.agent_type, agent_version=a.agent_version,
             isolated=bool(a.isolated), is_demo=bool(a.is_demo), last_seen=a.last_seen,
+            last_event_at=last_event_at, last_event_type=last_event_type,
             site=get_site(a),
             status="revoked" if is_revoked else agent_status(a.last_seen),
             revoked=is_revoked,
             capabilities=a.capabilities,
+            detection_profile=effective_profile_state(a),
         ))
     return out
 
@@ -533,6 +691,7 @@ async def agent_report(request: Request, payload: EventSchema, db: AsyncSession 
     try:
         await telemetry_service.process_telemetry(db, agent.agent_id, data, agent=agent)
     except Exception:
+        await event_dedup.release(payload.agent_id, event_key)
         inc("aegis_agent_errors_total", 1, f'agent="{agent.agent_id}",error="process_telemetry"')
         raise
     observe_hist("aegis_ingestion_latency_seconds", _time.perf_counter() - _t0)
@@ -583,12 +742,19 @@ async def agent_report_batch(
         inc("aegis_events_dropped_total", len(payload), f'reason="rate_limited",agent="{agent_ref}"')
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                             detail="rate exceeded", headers={"Retry-After": "5"})
+    from app.core.age_validation import TEMPORAL_HEADERS
+    # Controllo header temporale una volta per richiesta: senza header la
+    # validazione per-evento e' un no-op (prima ricostruiva la dict headers N volte).
+    has_temporal_header = any(
+        request.headers.get(name) is not None for name in TEMPORAL_HEADERS
+    )
+    validated: List[Any] = []
     for raw in payload:
         try:
             item = EventSchema.model_validate(raw)
         except ValidationError as exc:
             rejected += 1
-            inc("aegis_events_dropped_total", 1, f'reason="schema",agent="{agent.agent_id}"')
+            inc("aegis_events_dropped_total", 1, f'reason="schema",agent="{agent_ref}"')
             logger.warning("Evento fuori schema scartato nel batch (agent=%s): %s",
                            agent_ref, exc.errors()[:2])
             continue
@@ -597,25 +763,74 @@ async def agent_report_batch(
             continue
         # Audit L7: la validazione di `Age` è per-evento e non può abortire
         # l'intero batch (prima un solo evento stale scartava i 99 sani dopo).
-        try:
-            validate_age_header(request, item.timestamp)
-        except HTTPException:
-            rejected += 1
-            inc("aegis_events_dropped_total", 1, f'reason="stale_event",agent="{agent_ref}"')
-            continue
+        if has_temporal_header:
+            try:
+                validate_age_header(request, item.timestamp)
+            except HTTPException:
+                rejected += 1
+                inc("aegis_events_dropped_total", 1, f'reason="stale_event",agent="{agent_ref}"')
+                continue
         event_dedup.SEQ.observe(item.agent_id, item.boot_id, item.seq)
-        event_key = item.event_id or event_dedup.fingerprint(item.model_dump())
-        if await event_dedup.is_duplicate(item.agent_id, event_key):
+        # Un solo model_dump per evento (prima due): exclude_none non cambia
+        # il significato per process_telemetry e alleggerisce sanitize_event.
+        dumped = item.model_dump(exclude_none=True)
+        event_key = item.event_id or event_dedup.fingerprint(dumped)
+        validated.append((event_key, dumped))
+
+    # Dedup in una pipeline Redis per l'intero batch (un round-trip, non N).
+    duplicate_flags = await event_dedup.is_duplicate_many(
+        agent_ref, [event_key for event_key, _ in validated]
+    )
+    pending_fast: List[dict] = []
+    pending_fast_keys: List[str] = []
+
+    async def flush_fast_metrics() -> None:
+        nonlocal accepted, rejected, agent
+        if not pending_fast:
+            return
+        batch_events = list(pending_fast)
+        batch_keys = list(pending_fast_keys)
+        pending_fast.clear()
+        pending_fast_keys.clear()
+        try:
+            await telemetry_service.process_system_metrics_batch(
+                db, agent_id, batch_events, agent=agent
+            )
+            accepted += len(batch_events)
+        except Exception as exc:
+            rejected += len(batch_events)
+            for key in batch_keys:
+                await event_dedup.release(agent_ref, key)
+            try:
+                await db.rollback()
+            except Exception:
+                logger.exception("Rollback fallito durante l'ingestion batch")
+            inc("aegis_agent_errors_total", len(batch_events),
+                f'agent="{agent_ref}",error="process_telemetry"')
+            logger.warning("Batch metriche scartato (agent=%s, n=%d): %s",
+                           agent_ref, len(batch_events), exc)
+            try:
+                agent = await db.get(Agent, agent_id)
+            except Exception:
+                pass
+
+    for (event_key, dumped), is_dup in zip(validated, duplicate_flags):
+        if is_dup:
             duplicates += 1
             inc("aegis_events_duplicate_total", 1, f'agent="{agent_ref}"')
             continue
+        clean = sanitize_event(dumped)
+        if telemetry_service.is_fast_metrics_event(clean):
+            pending_fast.append(clean)
+            pending_fast_keys.append(event_key)
+            continue
+        await flush_fast_metrics()
         try:
-            await telemetry_service.process_telemetry(
-                db, agent_id, sanitize_event(item.model_dump()), agent=agent
-            )
+            await telemetry_service.process_telemetry(db, agent_id, clean, agent=agent)
             accepted += 1
         except Exception as exc:
             rejected += 1
+            await event_dedup.release(agent_ref, event_key)
             # Audit L2: senza rollback la sessione resta pending-rollback e
             # TUTTI gli eventi successivi del batch fallivano: un solo evento
             # rotto ne scartava fino a 99 sani.
@@ -629,6 +844,11 @@ async def agent_report_batch(
                 logger.exception("Rollback fallito durante l'ingestion batch")
             inc("aegis_agent_errors_total", 1, f'agent="{agent_ref}",error="process_telemetry"')
             logger.warning("Evento scartato nel batch (agent=%s): %s", agent_ref, exc)
+            try:
+                agent = await db.get(Agent, agent_id)
+            except Exception:
+                pass
+    await flush_fast_metrics()
     # T1/W0: qui non c'e' una profondita' di coda, e' il numero di eventi
     # accettati da QUESTO batch. Prima finiva in aegis_queue_depth con
     # stage="ingest": una "profondita'" che non lo era, e che sommata fra
@@ -644,8 +864,14 @@ async def agent_heartbeat(data: dict, db: AsyncSession = Depends(get_db), agent:
         if isinstance(data, dict):
             if data.get("agent_version"):
                 agent.agent_version = str(data.get("agent_version"))[:50]
-            if isinstance(data.get("capabilities"), (dict, list)):
-                agent.capabilities = data.get("capabilities")
+            from app.services.agent_activity import normalize_capabilities
+            raw_caps = data.get("capabilities")
+            raw_mode = data.get("sensor_mode")
+            caps = normalize_capabilities(raw_caps, sensor_mode=raw_mode)
+            if caps is None and isinstance(raw_mode, str) and raw_mode.strip():
+                caps = normalize_capabilities({}, sensor_mode=raw_mode)
+            if caps is not None:
+                agent.capabilities = caps
     except Exception:
         pass
     # M1 Discovery v2: auto-sync DiscoveredHost on every heartbeat so the
@@ -667,6 +893,37 @@ async def agent_heartbeat(data: dict, db: AsyncSession = Depends(get_db), agent:
     await db.commit()
     return {"status": "ok"}
 
+async def _pop_commands_with_reconciliation(rc, db, agent_ref: str, limit: int):
+    from app.services.command_queue import (
+        list_pending_reconciliation_ids,
+        pop_commands_detail,
+        push_reconciliation_ids,
+        remove_pending_reconciliation_ids,
+    )
+
+    detail = await pop_commands_detail(rc, agent_ref, limit)
+    await push_reconciliation_ids(rc, agent_ref, detail.get("delivery_ids") or [])
+    pending = await list_pending_reconciliation_ids(rc, agent_ref)
+    if pending:
+        from app.services.playbook_engine import reconcile_dead_lettered_remediations
+        try:
+            outcome = await reconcile_dead_lettered_remediations(
+                db, rc, agent_ref, pending
+            )
+            await remove_pending_reconciliation_ids(
+                rc, agent_ref, outcome.get("processed_ids") or []
+            )
+        except Exception:
+            try:
+                await db.rollback()
+            except Exception:
+                pass
+            logger.exception(
+                "Dead-letter remediation reconciliation failed for agent %s", agent_ref
+            )
+    return list(detail.get("commands") or [])
+
+
 @router.get("/commands")
 async def get_agent_commands(
     agent: Agent = Depends(get_current_agent),
@@ -674,10 +931,11 @@ async def get_agent_commands(
 ):
     import redis.asyncio as redis
     from app.core.redis_utils import get_redis_url
-    from app.services.command_queue import pop_commands
     rc = redis.from_url(get_redis_url(), decode_responses=True)
     try:
-        commands = await pop_commands(rc, str(agent.agent_id), 1)
+        commands = await _pop_commands_with_reconciliation(
+            rc, db, str(agent.agent_id), 1
+        )
         return commands[0] if commands else None
     finally:
         await rc.aclose()
@@ -692,10 +950,11 @@ async def get_agent_commands_batch(
     """Claim fino a N comandi; restano in processing finché l'agente non fa ack."""
     import redis.asyncio as redis
     from app.core.redis_utils import get_redis_url
-    from app.services.command_queue import pop_commands
     rc = redis.from_url(get_redis_url(), decode_responses=True)
     try:
-        return await pop_commands(rc, str(agent.agent_id), n)
+        return await _pop_commands_with_reconciliation(
+            rc, db, str(agent.agent_id), n
+        )
     except Exception:
         return []
     finally:
@@ -710,6 +969,56 @@ class CommandAck(BaseModel):
     delivery_id: Optional[str] = None
 
 
+_ACK_COMMAND_ACTIONS = {
+    "KILL_PROCESS": ("kill_process",),
+    "KILL_PROCESS_TREE": ("kill_process_tree",),
+    "BLOCK_IP": ("block_ip",),
+    "BLOCK_IP_TEMPORAL": ("block_ip_temporal",),
+    "ISOLATE_HOST": ("isolate_host",),
+    "DEISOLATE_HOST": ("deisolate_host", "release_host"),
+    "QUARANTINE_BINARY": ("quarantine_binary",),
+    "REMOVE_PERSISTENCE": ("remove_persistence",),
+    "DNS_SINKHOLE": ("dns_sinkhole",),
+    "COLLECT_IOC": ("collect_ioc",),
+    "VERIFY": ("verify",),
+    "UPDATE_AGENT": ("update_agent",),
+}
+
+
+_ACK_NON_EXECUTABLE_STATUSES = frozenset({
+    "pending_approval", "rejected", "unsupported", "blocked", "verified",
+    "operator_attested", "failed", "rolled_back",
+})
+
+
+def _pick_remediation_for_ack(rows, command):
+    """Sceglie la remediation giusta per l'ACK, senza toccare altri alert.
+
+    Un ACK puo' correlare solo una remediation per cui un comando e' stato
+    realmente accodato: mai una richiesta in attesa di approvazione, rifiutata
+    o non supportata. Il comando deve inoltre corrispondere all'azione della
+    riga; niente fallback su azioni diverse.
+    """
+    eligible = [
+        r for r in rows
+        if (r.status or "").strip().lower() not in _ACK_NON_EXECUTABLE_STATUSES
+    ]
+    if not eligible:
+        return None
+    cmd = (command or "").strip().upper()
+    actions = _ACK_COMMAND_ACTIONS.get(cmd, ())
+    if not actions:
+        return None
+    matching = [r for r in eligible if (r.action or "").strip().lower() in actions]
+    if not matching:
+        return None
+    pending = [
+        r for r in matching
+        if not alert_lifecycle.is_resolution_satisfied_status(r.status)
+    ]
+    return (pending or matching)[0]
+
+
 @router.post("/commands/ack")
 async def ack_agent_command(
     payload: CommandAck,
@@ -718,10 +1027,13 @@ async def ack_agent_command(
 ):
     """EDR command acknowledgement (CrowdStrike-style action confirmation).
 
-    Agents POST here after executing a queued command so the SOC sees
-    ok/failed instead of fire-and-forget. If alert_id is supplied the
-    matching RemediationAction is updated too.
+    Agents POST here after executing a queued command so the SOC sees the
+    execution result instead of fire-and-forget. A positive ACK is stored as
+    `ack_ok` and does not verify the outcome; an independent verification via
+    `/remediations/{id}/verify` is required before the alert can be resolved.
     """
+    agent_uuid = agent.agent_id
+    agent_ref = str(agent_uuid)
     # Ack the processing entry before touching DB fields: a retry is harmless
     # and the command must not be replayed just because the DB update failed.
     try:
@@ -753,14 +1065,155 @@ async def ack_agent_command(
             await handle_decoy_ack(db, agent.agent_id, payload.command, payload.status, payload.details)
     except Exception:
         pass
-    if payload.alert_id:
-        r = await db.execute(select(RemediationAction).where(RemediationAction.id == payload.alert_id))
-        rec = r.scalars().first()
+    rec = None
+    matched_by = None
+    mapping_conflict = False
+    delivery_mapped = False
+    if payload.delivery_id:
+        # Correlazione esatta: il delivery_id e' stato associato dal Brain
+        # alla riga di remediation quando il comando e' stato accodato.
+        # Evita che ACK di comandi diversi sullo stesso alert si sovrascrivano.
+        mapped = None
+        try:
+            import redis.asyncio as redis
+            from app.core.redis_utils import get_redis_url
+            from app.services.command_queue import lookup_delivery_remediation
+            rc_map = redis.from_url(get_redis_url(), decode_responses=True)
+            try:
+                mapped = await lookup_delivery_remediation(rc_map, payload.delivery_id)
+            finally:
+                await rc_map.aclose()
+        except Exception:
+            mapped = None
+        if mapped is not None:
+            # La presenza della mappa vale come correlazione esplicita: se il
+            # proprietario/alert non coincidono o la riga mappata manca, non
+            # si deve ricadere sull'euristica per alert (aggiornerebbe righe
+            # diverse da quella indicata dal Brain).
+            delivery_mapped = True
+            mapped_agent = str(mapped.get("agent_id") or "")
+            mapped_alert = mapped.get("alert_id")
+            mapped_remediation_raw = mapped.get("remediation_id")
+            if not mapped_agent or mapped_agent != agent_ref:
+                mapping_conflict = True
+                logger.warning(
+                    "ACK delivery_id %s di agente %s non corrisponde al proprietario %s",
+                    payload.delivery_id, agent_ref, mapped_agent or "mancante",
+                )
+            else:
+                try:
+                    alerts_conflict = (
+                        payload.alert_id is not None and mapped_alert is not None
+                        and int(payload.alert_id) != int(mapped_alert)
+                    )
+                except (TypeError, ValueError):
+                    alerts_conflict = True
+                if alerts_conflict:
+                    mapping_conflict = True
+                    logger.warning(
+                        "ACK delivery_id %s: alert %s diverso dalla mappa %s",
+                        payload.delivery_id, payload.alert_id, mapped_alert,
+                    )
+                else:
+                    try:
+                        mapped_remediation_id = int(mapped_remediation_raw or 0)
+                    except (TypeError, ValueError):
+                        mapped_remediation_id = 0
+                    r = await db.execute(
+                        select(RemediationAction)
+                        .where(
+                            RemediationAction.id == mapped_remediation_id,
+                            RemediationAction.agent_id == agent_uuid,
+                        )
+                        .with_for_update()
+                    )
+                    rec = r.scalars().first()
+                    if rec:
+                        matched_by = "delivery_id"
+                    else:
+                        logger.warning(
+                            "ACK delivery_id %s: remediation mappata %s non trovata per agente %s",
+                            payload.delivery_id, mapped_remediation_raw, agent_ref,
+                        )
+
+    if rec is None and payload.alert_id and not mapping_conflict and not delivery_mapped:
+        # Fallback (compatibilita' agenti/ACK senza delivery_id noto):
+        # Bug storico: si cercava RemediationAction.id == alert_id. Il campo
+        # inviato dall'agente e' l'alert id; l'aggiornamento deve restare
+        # confinato all'agente autenticato e alla remediation di quell'alert.
+        r = await db.execute(
+            select(RemediationAction)
+            .where(
+                RemediationAction.alert_id == payload.alert_id,
+                RemediationAction.agent_id == agent_uuid,
+            )
+            .order_by(RemediationAction.id.desc())
+            .with_for_update()
+        )
+        rec = _pick_remediation_for_ack(r.scalars().all(), payload.command)
         if rec:
-            rec.status = payload.status
-            if payload.details:
-                rec.details = (payload.details or "")[:2000]
-            await db.commit()
+            matched_by = "alert_agent_heuristic"
+
+    if rec and (rec.status or "").strip().lower() in _ACK_NON_EXECUTABLE_STATUSES:
+        # Difesa ulteriore per la mappa delivery_id: mai sovrascrivere uno
+        # stato che non ha inviato alcun comando.
+        rec = None
+    if rec:
+        previous_status = rec.status
+        ack_status = (payload.status or "unknown").strip().lower()[:40] or "unknown"
+        rec.status = alert_lifecycle.ack_remediation_status(payload.status)
+        if payload.details:
+            rec.details = (payload.details or "")[:2000]
+        await db.commit()
+        await log_audit(
+            db, action="remediation_ack", resource="alert",
+            resource_id=str(rec.alert_id),
+            details={
+                "agent_id": agent_ref,
+                "remediation_id": rec.id,
+                "command": payload.command,
+                "status": rec.status,
+                "ack_status": ack_status,
+                "previous_status": previous_status,
+                "delivery_id": payload.delivery_id,
+                "matched_by": matched_by,
+                "outcome_verified": False,
+            },
+            username=f"agent:{agent_ref}",
+        )
+        await db.commit()
+    # Signed re-point workflow: reconcile the Brain request with the agent ack.
+    try:
+        if (payload.command or "").upper() == "REPOINT_BRAIN":
+            from app.database.models import AgentRepointRequest
+            row = (await db.execute(
+                select(AgentRepointRequest).where(
+                    AgentRepointRequest.agent_id == str(agent.agent_id),
+                    AgentRepointRequest.status == "queued",
+                ).order_by(AgentRepointRequest.id.desc()).limit(1).with_for_update()
+            )).scalars().first()
+            if row:
+                row.status = "staged" if (payload.status or "").lower() == "ok" else "failed"
+                row.acked_at = datetime.now(timezone.utc)
+                row.ack_details = ((payload.details or payload.status or "")[:500])
+                meta = dict(agent.meta) if isinstance(agent.meta, dict) else {}
+                meta["repoint"] = {
+                    "request_id": row.id,
+                    "status": row.status,
+                    "new_brain_url": row.new_brain_url,
+                    "at": row.acked_at.isoformat(),
+                }
+                agent.meta = meta
+                await log_audit(
+                    db, action="agent_repoint_ack", resource="agent_repoint",
+                    resource_id=str(row.id),
+                    details={"agent_id": str(agent.agent_id), "status": row.status,
+                             "details": row.ack_details},
+                    username=agent.hostname,
+                )
+                await db.commit()
+    except Exception:
+        pass
     # Contain/release tracking: SOC sees at a glance which hosts are isolated.
     try:
         cmd = (payload.command or "").upper()
@@ -774,12 +1227,114 @@ async def ack_agent_command(
         pass
     return {"status": "acked", "command": payload.command, "agent_id": str(agent.agent_id)}
 
+def _remediation_out(a) -> Dict[str, Any]:
+    return {
+        "id": a.id, "alert_id": a.alert_id, "action": a.action, "target": a.target,
+        "status": a.status,
+        "verified": alert_lifecycle.is_verified_remediation_status(a.status),
+        "attested": alert_lifecycle.is_attested_remediation_status(a.status),
+        "resolution_satisfied": alert_lifecycle.is_resolution_satisfied_status(a.status),
+        "verification_basis": alert_lifecycle.remediation_verification_basis(a.status),
+        "executed_at": a.executed_at.isoformat() if a.executed_at else None,
+        "details": a.details,
+    }
+
+
+class RemediationApprovalRequest(BaseModel):
+    decision: str
+    reason: Optional[str] = Field(default=None, max_length=500)
+
+
+class RemediationVerificationRequest(BaseModel):
+    # `verified` resta accettato come alias legacy, ma il server registra
+    # sempre `operator_attested` (attestazione umana, non verifica tecnica).
+    outcome: Literal["attested", "operator_attested", "verified", "failed"] = "attested"
+    reason: str = Field(..., min_length=3, max_length=500)
+    evidence: Optional[Dict[str, Any]] = None
+
+
 @router.get("/remediations")
 async def get_remediation_actions(limit: int = 20, db: AsyncSession = Depends(get_db), _user = Depends(get_current_user)):
     from app.database.models import RemediationAction
     result = await db.execute(select(RemediationAction).order_by(RemediationAction.executed_at.desc()).limit(limit))
     actions = result.scalars().all()
-    return [{"id": a.id, "alert_id": a.alert_id, "action": a.action, "target": a.target, "status": a.status, "executed_at": a.executed_at.isoformat() if a.executed_at else None, "details": a.details} for a in actions]
+    return [_remediation_out(a) for a in actions]
+
+
+@router.post("/remediations/{remediation_id}/approval")
+async def decide_remediation_approval(
+    remediation_id: int,
+    payload: RemediationApprovalRequest,
+    db: AsyncSession = Depends(get_db),
+    _user = Depends(get_current_user),
+):
+    """Approva o rifiuta una remediation in attesa di approvazione (analyst/admin).
+
+    Solo l'approvazione accoda il comando; `queued` non e' un esito verificato.
+    La decisione e' registrata nell'audit `auto_remediation_approval`.
+    """
+    if (_user.role or "user").lower() not in ("admin", "analyst"):
+        raise HTTPException(status_code=403, detail="Remediation approval requires analyst or admin role")
+    from app.services.playbook_engine import (
+        decide_rule_auto_remediation, PlaybookApprovalPermissionError,
+        PlaybookApprovalStateError,
+    )
+    try:
+        remediation = await decide_rule_auto_remediation(
+            db, remediation_id, payload.decision,
+            actor_id=_user.id, actor_username=_user.username,
+            actor_role=_user.role or "user", reason=payload.reason,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except PlaybookApprovalPermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except PlaybookApprovalStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return _remediation_out(remediation)
+
+
+@router.post("/remediations/{remediation_id}/verify")
+async def verify_remediation_outcome(
+    remediation_id: int,
+    payload: RemediationVerificationRequest,
+    db: AsyncSession = Depends(get_db),
+    _user = Depends(require_perm("triage")),
+    request: Request = None,
+):
+    """Registra l'attestazione umana dell'esito di una remediation.
+
+    L'ACK dell'agente (stato `ack_ok`) dimostra solo l'esecuzione, non il
+    successo. Un attore con permesso triage puo' attestare l'esito con
+    motivazione ed evidenza obbligatoria target-bound/fresca: lo stato diventa
+    `operator_attested` (non `verified`, riservato a una verifica tecnica
+    indipendente del dispositivo). Il resolve resta un'azione separata.
+    """
+    result = await db.execute(
+        select(RemediationAction)
+        .where(RemediationAction.id == remediation_id)
+        .with_for_update()
+    )
+    remediation = result.scalars().first()
+    if remediation is None:
+        raise HTTPException(status_code=404, detail="Remediation not found")
+    try:
+        outcome = await alert_lifecycle.record_remediation_outcome(
+            db, remediation, payload.outcome, payload.reason, _user,
+            evidence=payload.evidence,
+            ip_address=request.client.host if request else None,
+        )
+    except alert_lifecycle.RemediationVerificationError as exc:
+        await db.commit()
+        raise HTTPException(status_code=400, detail=str(exc))
+    except alert_lifecycle.RemediationOutcomeStateError as exc:
+        await db.commit()
+        raise HTTPException(status_code=409, detail=str(exc))
+    await db.commit()
+    await db.refresh(remediation)
+    return {**_remediation_out(remediation), "verification": outcome, "idempotent": outcome.get("idempotent", False)}
 
 @router.get("/threat-reports")
 async def get_threat_reports(limit: int = 50, db: AsyncSession = Depends(get_db), _user = Depends(get_current_user)):
@@ -932,6 +1487,111 @@ async def release_agent(
 
 class SiteAssign(BaseModel):
     site: str = Field(..., max_length=64)
+
+
+def _detection_profile_state(agent: Agent) -> Dict[str, Any]:
+    from app.services.detection_profile import effective_profile_state
+    return {"agent_id": str(agent.agent_id), **effective_profile_state(agent)}
+
+
+async def _deny_detection_profile_change(
+    db: AsyncSession, request: Request, user: Any, agent_id: str, requested: str,
+) -> None:
+    """Audit and reject a non-admin attempt without touching profile state."""
+    await log_audit(
+        db, action="detection_profile_change_denied", resource="agent",
+        resource_id=str(agent_id)[:64],
+        details={"requested": requested, "reason": "insufficient_permissions"},
+        user_id=getattr(user, "id", None), username=getattr(user, "username", "unknown"),
+        ip_address=request.client.host if request and request.client else None,
+    )
+    await db.commit()
+    raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+
+async def _authorized_agent_for_profile(
+    db: AsyncSession, agent_id: str,
+) -> Agent:
+    try:
+        agent_uuid = uuid.UUID(agent_id)
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=400, detail="Invalid agent_id format")
+    agent = await db.get(Agent, agent_uuid)
+    if not agent:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    return agent
+
+
+@router.put("/agents/{agent_id}/detection-profile")
+async def set_detection_profile(
+    agent_id: str, payload: DetectionProfileUpdate, request: Request,
+    db: AsyncSession = Depends(get_db), user: Any = Depends(get_current_user),
+):
+    """Authorize the detection profile server-side (admin only, audited).
+
+    A client-sent ``capabilities.detection_profile`` is never trusted; only
+    this endpoint writes ``Agent.meta['detection_profile']`` and records the
+    transition in AuditLog. No migration or event-schema change is needed.
+    """
+    if not has_perm(getattr(user, "role", None), "manage"):
+        await _deny_detection_profile_change(db, request, user, agent_id, payload.profile)
+    agent = await _authorized_agent_for_profile(db, agent_id)
+    from app.services.detection_profile import (
+        DEV_PROFILE, PROFILE_META_KEY, profile_from_agent,
+    )
+    from app.services.telemetry_service import _audit_profile_transition
+    before = profile_from_agent(agent)
+    meta = dict(agent.meta) if isinstance(agent.meta, dict) else {}
+    now = datetime.now(timezone.utc)
+    if payload.profile == DEV_PROFILE:
+        meta[PROFILE_META_KEY] = {
+            "profile": DEV_PROFILE,
+            "authorized_by": user.username,
+            "user_id": user.id,
+            "reason": (payload.reason or "").strip()[:500],
+            "updated_at": now.isoformat(),
+        }
+    else:
+        meta.pop(PROFILE_META_KEY, None)
+    agent.meta = meta
+    after = profile_from_agent(agent)
+    await _audit_profile_transition(
+        db, agent.agent_id, before, after,
+        user_id=user.id, username=user.username,
+        ip_address=request.client.host if request and request.client else None,
+        reason=(payload.reason or "").strip() or None, source="admin_api",
+    )
+    await db.commit()
+    await db.refresh(agent)
+    return {**_detection_profile_state(agent), "previous_profile": before}
+
+
+@router.delete("/agents/{agent_id}/detection-profile")
+async def reset_detection_profile(
+    agent_id: str, request: Request,
+    reason: str = Query(default="", max_length=500),
+    db: AsyncSession = Depends(get_db), user: Any = Depends(get_current_user),
+):
+    """Reset an agent to the default standard profile (admin only, audited)."""
+    if not has_perm(getattr(user, "role", None), "manage"):
+        await _deny_detection_profile_change(db, request, user, agent_id, "standard")
+    agent = await _authorized_agent_for_profile(db, agent_id)
+    from app.services.detection_profile import PROFILE_META_KEY, profile_from_agent
+    from app.services.telemetry_service import _audit_profile_transition
+    before = profile_from_agent(agent)
+    meta = dict(agent.meta) if isinstance(agent.meta, dict) else {}
+    meta.pop(PROFILE_META_KEY, None)
+    agent.meta = meta
+    after = profile_from_agent(agent)
+    await _audit_profile_transition(
+        db, agent.agent_id, before, after,
+        user_id=user.id, username=user.username,
+        ip_address=request.client.host if request and request.client else None,
+        reason=(reason or "").strip() or None, source="admin_api",
+    )
+    await db.commit()
+    await db.refresh(agent)
+    return {**_detection_profile_state(agent), "previous_profile": before}
 
 
 @router.patch("/agents/{agent_id}/site")

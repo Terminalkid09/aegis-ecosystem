@@ -374,6 +374,23 @@ These numbers are measured on the lab-generated corpus, not on
 operator/pilot/production traffic. A production claim still requires the
 operator corpus below with valid manifest hashes and provenance.
 
+Follow-up 2026-12-27 (lab-only, still `production_claim=false`): the S014
+false positives above were fixed in `rule_network_beacon` (standard-path
+network clients alert only with download/piping abuse arguments). The table
+is kept as the historical pre-fix measurement; post-fix raw reports are
+`docs/benchmarks/5.0/raw/detection-quality-lab-{training,validation,regression}-2026-12-27.json`.
+All three splits now exit 0 with TP=120, FP=0, FN=0, TN=120
+(precision=1.0, recall=1.0, FPR=0.0) on this synthetic lab corpus; this is
+not a production false-positive rate or a GA claim.
+
+External public replay (2026-12-19): `detection-quality-real.md` measures
+596 real goodware rows (Nextron evtx-baseline) and 1,503 OTRF attack-scenario
+process-creation rows. It is public external data, not an operator corpus,
+uses conservative scenario-level labels and only EventID 1 fields. It does
+not change the production-claim requirement; it is the first real-data
+signal (FPR 4.53%, precision 0.797, row recall 7.05%, scenario detection
+71/105, gate fails recall) and raw is `raw/detection-quality-real-v1.json`.
+
 ### Acceptance for using the real corpus in a claim
 
 - Manifest hashes match; split provenance and disjointness are verified.

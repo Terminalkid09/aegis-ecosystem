@@ -1,4 +1,5 @@
 import hmac
+from types import SimpleNamespace
 from fastapi import Header, HTTPException, status, Depends, Request
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -132,6 +133,27 @@ async def get_current_user(
             detail="Missing authentication. Provide Authorization header or aegis_token cookie.",
         )
     return await _validate_token(token, db)
+
+
+async def get_current_user_or_kraken_service(
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    x_api_key: Optional[str] = Header(None, alias="X-Api-Key"),
+    request: Request = None,
+    db: AsyncSession = Depends(get_db),
+):
+    """User JWT, or Kraken's dedicated service key for its own analysis calls.
+
+    A request carrying X-Api-Key is authenticated as the service only when it
+    matches KRAKEN_INGEST_KEY; it never falls back to a user JWT. Requests
+    without X-Api-Key keep the normal dashboard authentication.
+    """
+    if x_api_key is not None:
+        expected = (settings.KRAKEN_INGEST_KEY or "").strip()
+        provided = x_api_key.strip()
+        if not expected or not provided or not hmac.compare_digest(provided, expected):
+            raise HTTPException(status_code=403, detail="Invalid service API key")
+        return SimpleNamespace(id=None, username="kraken-service", role="service", active=True)
+    return await get_current_user(authorization=authorization, request=request, db=db)
 
 
 async def get_optional_user(

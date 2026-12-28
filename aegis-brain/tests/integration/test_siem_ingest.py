@@ -244,7 +244,10 @@ class TestIngestPipeline:
         rows = (await db_session.execute(
             select(Alert).where(Alert.event_type == "CORRELATION"))).scalars().all()
         assert rows, "la correlazione brute-force non ha prodotto alert"
-        assert any("corr-ssh-bruteforce" in (r.description or "") for r in rows)
+        row = next(r for r in rows if "corr-ssh-bruteforce" in (r.description or ""))
+        assert row.evidence.get("observed") == 5
+        ids = row.evidence.get("source_event_ids") or []
+        assert len(ids) == 5 and len(set(ids)) == 5
 
     async def test_unparseable_payload_is_422_with_diagnosis(self, client, admin_auth_headers):
         response = await client.post(f"/api/v1/ingest/{_source('garbage')}",
@@ -414,3 +417,55 @@ class TestSearch:
         assert body["total"] >= 1
         assert body["detection"]["sigma_rules"] >= 14
         assert body["detection"]["correlation_rules"] >= 5
+
+
+class TestQueryRelevantObservability:
+    async def test_pipeline_state_endpoint_exposes_limits_and_syslog(self, client,
+                                                                   admin_auth_headers):
+        unauth = await client.get("/api/v1/ingest/pipeline")
+        assert unauth.status_code == 401
+        response = await client.get("/api/v1/ingest/pipeline",
+                                    headers=admin_auth_headers)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["siem_enabled"] is True
+        assert body["dedup"]["backend"] == "redis"
+        assert body["dedup"]["fail_open"] is True
+        assert body["limits"]["max_events_per_request"] >= 1
+        assert body["limits"]["max_raw_chars"] == 8192
+        assert "syslog" in body
+        assert "running" in body["syslog"]
+
+    async def test_sigma_alert_persists_provenance_evidence(self, client,
+                                                            admin_auth_headers,
+                                                            db_session):
+        source = _source("win-prov")
+        response = await client.post(
+            f"/api/v1/ingest/{source}?parser=windows_event",
+            json=_corpus("windows_security.jsonl"), headers=admin_auth_headers)
+        assert response.status_code == 200, response.text
+        assert response.json()["alerts"] >= 1
+        alerts = [a for a in await _alerts(db_session)
+                  if (a.description or "").startswith("[SIGMA ")]
+        assert alerts
+        newest = sorted(alerts, key=lambda a: a.id)[-1]
+        ev = newest.evidence or {}
+        assert ev.get("detector") == "sigma"
+        assert ev.get("rule_id")
+        assert ev.get("source") == source
+        assert ev.get("source_type") == "windows_event"
+        assert ev.get("event_id")
+        assert ev.get("event_time")
+        assert ev.get("confidence") == "rule_match"
+        assert "message_excerpt" in ev
+
+    async def test_malformed_payload_returns_diagnostic_422(self, client,
+                                                           admin_auth_headers):
+        response = await client.post(
+            f"/api/v1/ingest/{_source('bad')}?parser=windows_event",
+            json="this is not a windows event",
+            headers=admin_auth_headers)
+        assert response.status_code == 422, response.text
+        detail = response.json()["detail"]
+        assert detail["message"] == "payload received but no event could be parsed"
+        assert detail["errors"]

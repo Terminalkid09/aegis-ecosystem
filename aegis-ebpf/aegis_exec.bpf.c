@@ -45,6 +45,15 @@ struct {
 	__uint(max_entries, 1 << 20); /* 1 MiB */
 } events SEC(".maps");
 
+/* Per-CPU loss counter: incremented when the ring buffer is full so userspace
+ * can report drops instead of losing events silently. */
+struct {
+	__uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, __u64);
+} drop_count SEC(".maps");
+
 /* Filtro: PID da ignorare (es. il collector stesso per evitare loop). */
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
@@ -59,6 +68,14 @@ static __always_inline int is_excluded(__u32 pid)
 	return v != 0;
 }
 
+static __always_inline void count_drop(void)
+{
+	__u32 key = 0;
+	__u64 *value = bpf_map_lookup_elem(&drop_count, &key);
+	if (value)
+		(*value)++;
+}
+
 SEC("tracepoint/sched/sched_process_exec")
 int on_exec(struct trace_event_raw_sched_process_exec *ctx)
 {
@@ -68,8 +85,10 @@ int on_exec(struct trace_event_raw_sched_process_exec *ctx)
 		return 0;
 
 	struct aegis_event *e = bpf_ringbuf_reserve(&events, sizeof(*e), 0);
-	if (!e)
+	if (!e) {
+		count_drop();
 		return 0;
+	}
 
 	e->ts_ns = bpf_ktime_get_ns();
 	e->pid = tpid;
@@ -109,8 +128,10 @@ int on_exit(struct pt_regs *ctx)
 		return 0;
 
 	struct aegis_event *e = bpf_ringbuf_reserve(&events, sizeof(*e), 0);
-	if (!e)
+	if (!e) {
+		count_drop();
 		return 0;
+	}
 
 	e->ts_ns = bpf_ktime_get_ns();
 	e->pid = pid;
@@ -156,8 +177,10 @@ int on_tcp_state(struct trace_event_raw_inet_sock_set_state *ctx)
 		return 0;
 
 	struct aegis_event *e = bpf_ringbuf_reserve(&events, sizeof(*e), 0);
-	if (!e)
+	if (!e) {
+		count_drop();
 		return 0;
+	}
 
 	e->ts_ns = bpf_ktime_get_ns();
 	e->pid = pid;

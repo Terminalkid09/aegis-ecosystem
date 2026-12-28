@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Siren, UserCheck, RefreshCcw, Plus, ChevronDown, ChevronRight, CheckCircle2, ShieldAlert } from 'lucide-react'
-import { incidentsAPI, usersAPI } from '@/services/api'
+import { incidentsAPI } from '@/services/api'
 import { cn } from '@/lib/utils'
 import { PermissionGate } from '@/components/common/PermissionGate'
+import { ErrorState, LoadingState } from '@/components/common/PageState'
+import { formatTimestampFull } from '@/lib/alertQuality'
 
 const STATUS_COLOR: Record<string, string> = {
   open: 'severity-badge-critical',
@@ -15,7 +17,18 @@ const STATUS_COLOR: Record<string, string> = {
 
 type IncidentStatusChange = { id: number; status: string; previous: string; clearUndo?: boolean }
 
-type IncidentUser = { id: number; username: string }
+type IncidentUser = { id: number; username: string; role?: string }
+
+function formatDateTime(value?: string | null) {
+  if (!value) return 'Not collected'
+  return formatTimestampFull(value)
+}
+
+function incidentSource(inc: any): string {
+  if (inc.agent_hostname) return `${inc.agent_hostname} (${inc.agent_id || 'agent'})`
+  if (inc.agent_id) return String(inc.agent_id) === 'kraken' ? 'kraken (deception sensor)' : String(inc.agent_id)
+  return 'Unknown agent'
+}
 
 export default function Incidents() {
   const qc = useQueryClient()
@@ -32,13 +45,12 @@ export default function Incidents() {
     queryFn: () => incidentsAPI.list(filter ? { status: filter } : {}).then(r => r.data.items || []),
   })
 
-  // Assignee directory is admin-only; analysts keep the assignee display and
-  // the update still works with a numeric id through the API.
-  const { data: users = [] } = useQuery({
-    queryKey: ['incident-users'],
-    queryFn: () => usersAPI.list()
-      .then(r => (Array.isArray(r.data?.users) ? r.data.users : []) as IncidentUser[])
-      .catch(() => []),
+  // Directory dedicata agli assegnatari: analyst/admin attivi. Prima passava
+  // da /users (solo admin), quindi un analyst vedeva il select vuoto.
+  const { data: users = [], isError: usersError } = useQuery({
+    queryKey: ['incident-assignees'],
+    queryFn: () => incidentsAPI.assignees()
+      .then(r => (Array.isArray(r.data?.users) ? r.data.users : []) as IncidentUser[]),
     retry: false,
   })
 
@@ -67,8 +79,9 @@ export default function Incidents() {
     mutationFn: ({ id, assignee_id }: { id: number; assignee_id: number | null }) =>
       incidentsAPI.update(id, { assignee_id }),
     onSuccess: (_, variables) => {
+      const target = users.find(user => user.id === variables.assignee_id)
       setMsg(variables.assignee_id
-        ? `Incident #${variables.id} assigned.`
+        ? `Incident #${variables.id} assigned to ${target?.username || `user #${variables.assignee_id}`}.`
         : `Incident #${variables.id} unassigned.`)
       qc.invalidateQueries({ queryKey: ['incidents'] })
     },
@@ -108,7 +121,7 @@ export default function Incidents() {
           <h1 className="page-title flex items-center gap-2">
             <Siren className="severity-text-critical" aria-hidden="true" /> Incidents
           </h1>
-          <p className="page-subtitle mt-0.5">SOC Triage: Grouped alerts, status tracking, assignee, and timeline.</p>
+          <p className="page-subtitle mt-0.5">SOC triage: alert groups, status, assignment to an analyst/admin, and evidence timeline.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select
@@ -140,10 +153,7 @@ export default function Incidents() {
       </p>
 
       {isError && (
-        <div role="alert" className="rounded-lg border border-[hsl(var(--severity-critical)/0.4)] bg-[hsl(var(--severity-critical)/0.08)] px-4 py-3 text-sm flex items-center justify-between gap-3">
-          <span>Incidents could not be loaded.</span>
-          <button type="button" className="btn btn-ghost py-1 px-2" onClick={() => refetch()}>Retry</button>
-        </div>
+        <ErrorState message="Incidents could not be loaded. Existing rows, if any, are from the last successful fetch." onRetry={() => refetch()} />
       )}
 
       {msg && (
@@ -182,7 +192,9 @@ export default function Incidents() {
 
       <div className="space-y-3">
         {isLoading ? (
-          <div role="status" aria-live="polite" className="py-10 text-center text-muted-foreground italic">Loading incidents...</div>
+          <LoadingState label="Loading incidents…" />
+        ) : isError && items.length === 0 ? (
+          <ErrorState message="Incidents could not be loaded. This is an error, not an empty incident queue." onRetry={() => refetch()} />
         ) : items.length === 0 ? (
           <div className="py-12 text-center border-2 border-dashed border-border bg-secondary/30 rounded-xl text-muted-foreground">
             <ShieldAlert size={32} className="mx-auto mb-3 opacity-40 text-[hsl(var(--primary))]" aria-hidden="true" />
@@ -230,38 +242,85 @@ export default function Incidents() {
                   </div>
                 </div>
 
+                <div className="rounded-lg border border-border bg-secondary/40 p-4">
+                  <h4 className="eyebrow mb-3 border-b border-border pb-2">Incident context</h4>
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                    <div>
+                      <dt className="text-[hsl(var(--muted-foreground))] uppercase tracking-wider mb-0.5">Source / Agent</dt>
+                      <dd className="text-foreground font-mono break-all">{incidentSource(inc)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[hsl(var(--muted-foreground))] uppercase tracking-wider mb-0.5">Created</dt>
+                      <dd className="text-foreground font-mono">{formatDateTime(inc.created_at)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[hsl(var(--muted-foreground))] uppercase tracking-wider mb-0.5">Updated</dt>
+                      <dd className="text-foreground font-mono">{formatDateTime(inc.updated_at)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[hsl(var(--muted-foreground))] uppercase tracking-wider mb-0.5">Linked alerts</dt>
+                      <dd className="text-foreground font-mono">{inc.alert_count ?? (inc.timeline || []).length}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[hsl(var(--muted-foreground))] uppercase tracking-wider mb-0.5">Current assignee</dt>
+                      <dd className="text-foreground font-mono">{inc.assignee || 'Unassigned'}</dd>
+                    </div>
+                    {inc.resolved_at && (
+                      <div>
+                        <dt className="text-[hsl(var(--muted-foreground))] uppercase tracking-wider mb-0.5">Resolved</dt>
+                        <dd className="text-foreground font-mono">{formatDateTime(inc.resolved_at)}</dd>
+                      </div>
+                    )}
+                  </dl>
+                </div>
+
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <label htmlFor={`incident-assignee-${inc.id}`} className="eyebrow">Assignee</label>
-                  <select
-                    id={`incident-assignee-${inc.id}`}
-                    aria-label={`Assignee for incident ${inc.id}`}
-                    value={inc.assignee_id ?? ''}
-                    onChange={e => assignMut.mutate({
-                      id: inc.id,
-                      assignee_id: e.target.value ? Number(e.target.value) : null,
-                    })}
-                    disabled={assignMut.isPending}
-                    className="input py-1.5 px-3 max-w-[240px]"
-                  >
-                    <option value="">Unassigned</option>
-                    {users.map(user => (
-                      <option key={user.id} value={user.id}>{user.username}</option>
-                    ))}
-                  </select>
+                  <label htmlFor={`incident-assignee-${inc.id}`} className="eyebrow">Assign to user</label>
+                  <PermissionGate perms={['triage', 'rules']} mode="disable" reason="Assignment requires analyst or admin role">
+                    <select
+                      id={`incident-assignee-${inc.id}`}
+                      aria-label={`Assignee for incident ${inc.id}`}
+                      value={inc.assignee_id ?? ''}
+                      onChange={e => assignMut.mutate({
+                        id: inc.id,
+                        assignee_id: e.target.value ? Number(e.target.value) : null,
+                      })}
+                      disabled={assignMut.isPending || usersError}
+                      className="input py-1.5 px-3 max-w-[260px]"
+                    >
+                      <option value="">Unassigned (clear)</option>
+                      {users.map(user => (
+                        <option key={user.id} value={user.id}>
+                          {user.username}{user.role ? ` — ${user.role}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </PermissionGate>
+                  <span className="text-muted-foreground">
+                    {usersError
+                      ? 'Assignee directory requires analyst or admin role.'
+                      : users.length === 0
+                        ? 'No active analyst/admin users to assign.'
+                        : 'Analyst/admin accounts only; changes save immediately.'}
+                  </span>
                   {inc.assignee_id && !users.some(user => user.id === inc.assignee_id) && (
-                    <span className="text-muted-foreground">Current assignee id: {inc.assignee_id}</span>
+                    <span className="text-muted-foreground">Current: {inc.assignee || `user id ${inc.assignee_id}`}</span>
                   )}
                 </div>
 
                 <div>
-                  <h4 className="eyebrow mb-3 border-b border-border pb-2">Timeline</h4>
-                  <div className="space-y-1.5 max-h-[300px] overflow-y-auto pr-2">
+                  <h4 className="eyebrow mb-3 border-b border-border pb-2">Timeline · {(inc.timeline || []).length} alerts</h4>
+                  <div className="space-y-1.5 max-h-[320px] overflow-y-auto pr-2">
                     {(inc.timeline || []).map((t: any) => (
-                      <div key={t.id} className="flex items-center gap-3 rounded-lg border border-border bg-secondary px-4 py-2.5 text-xs">
-                        <span className="font-mono text-muted-foreground shrink-0">{t.timestamp?.slice(11, 19)}</span>
-                        <span className="font-mono text-[hsl(var(--primary))] font-semibold shrink-0 w-32 truncate">{t.process_name}</span>
-                        <span className="text-foreground/80 truncate flex-1">{t.description}</span>
-                        <span className={cn('badge shrink-0', t.severity === 'CRITICAL' ? 'severity-badge-critical' : t.severity === 'HIGH' ? 'severity-badge-high' : 'severity-badge-medium')}>{t.severity}</span>
+                      <div key={t.id} className="rounded-lg border border-border bg-secondary px-4 py-2.5 text-xs space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-muted-foreground shrink-0" title={formatDateTime(t.timestamp)}>{t.timestamp ? new Date(t.timestamp).toLocaleString() : 'Not collected'}</span>
+                          <span className="font-mono text-[hsl(var(--primary))] font-semibold shrink-0">{t.process_name}</span>
+                          {t.event_type && <span className="badge badge-info shrink-0">{t.event_type}</span>}
+                          <span className="text-muted-foreground shrink-0">Alert #{t.id}{t.is_resolved ? ' · resolved' : ''}</span>
+                          <span className={cn('badge shrink-0 ml-auto', t.severity === 'CRITICAL' ? 'severity-badge-critical' : t.severity === 'HIGH' ? 'severity-badge-high' : 'severity-badge-medium')}>{t.severity}</span>
+                        </div>
+                        <p className="text-foreground/80 break-words">{t.description}</p>
                       </div>
                     ))}
                     {(inc.timeline || []).length === 0 && <p className="text-xs text-muted-foreground italic text-center py-4 border border-dashed border-border rounded-lg">No alerts linked to this incident.</p>}

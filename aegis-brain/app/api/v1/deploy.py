@@ -10,6 +10,7 @@ import base64
 import hashlib
 import hmac
 import ipaddress
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -448,11 +449,35 @@ class ManifestUnavailable(RuntimeError):
     """La chiave privata Ed25519 del manifest non è disponibile."""
 
 
-def artifact_name_for(agent_type: str, version: str) -> str:
+UPDATE_VERSION_RE = re.compile(r"^v?[0-9]+(\.[0-9]+){1,3}([.-][0-9A-Za-z]+)*$")
+
+
+def validate_update_version(version: str) -> str:
+    """OTA needs an explicit comparable version; "latest" cannot be ordered."""
+    v = (version or "").strip()
+    if not v or len(v) > 60 or not UPDATE_VERSION_RE.match(v):
+        raise ValueError(f"unsupported update version: {version!r}")
+    return v
+
+
+def platform_for_agent_os(os_type: Optional[str]) -> str:
+    low = (os_type or "").strip().lower()
+    if low.startswith("win"):
+        return "windows"
+    if low.startswith(("linux", "ubuntu", "debian", "alpine", "openwrt", "rhel", "centos", "fedora")):
+        return "linux"
+    raise ValueError(f"unsupported agent OS for OTA: {os_type!r}")
+
+
+def artifact_name_for(agent_type: str, version: str, platform: str = "windows") -> str:
     if agent_type != "unified":
         raise ValueError(f"unsupported agent type: {agent_type}")
-    v = (version or "latest").strip() or "latest"
-    return f"unified-{v}.zip"
+    v = validate_update_version(version)
+    if platform == "windows":
+        return f"unified-{v}.zip"
+    if platform == "linux":
+        return f"unified-{v}.tar.gz"
+    raise ValueError(f"unsupported agent platform: {platform!r}")
 
 
 def sha256_file(path: Path) -> str:
@@ -481,12 +506,12 @@ def is_newer_version(current: Optional[str], target: str) -> bool:
 
 
 def build_update_command(agent_type: str, version: str, base_url: str, sha256: str,
-                         manifest: str, manifest_sig: str) -> Dict[str, Any]:
+                         manifest: str, manifest_sig: str, platform: str = "windows") -> Dict[str, Any]:
     return {
         "command": "UPDATE_AGENT",
         "agent_type": agent_type,
         "version": version,
-        "url": f"{base_url.rstrip('/')}/api/v1/deploy/artifacts/{artifact_name_for(agent_type, version)}",
+        "url": f"{base_url.rstrip('/')}/api/v1/deploy/artifacts/{artifact_name_for(agent_type, version, platform)}",
         "sha256": sha256,
         "manifest": manifest,
         "manifest_sig": manifest_sig,
@@ -634,7 +659,11 @@ async def push_update_command(
     normalized_type = (agent.agent_type or "").lower()
     if normalized_type != "unified":
         raise HTTPException(status_code=400, detail="OTA supported for unified agents only")
-    fname = artifact_name_for("unified", payload.version)
+    try:
+        platform = platform_for_agent_os(agent.os_type)
+        fname = artifact_name_for("unified", payload.version, platform)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     path = Path(settings.ARTIFACT_DIR) / fname
     if not path.is_file():
         raise HTTPException(status_code=404, detail=f"Artifact {fname} not published in ARTIFACT_DIR")
@@ -647,7 +676,7 @@ async def push_update_command(
     cmd = build_update_command(
         "unified", payload.version, settings.PUBLIC_BASE_URL, digest,
         _pki2.canonical_manifest_bytes(bundle["manifest"]).decode("utf-8"),
-        bundle["ed25519"],
+        bundle["ed25519"], platform,
     )
 
     try:
@@ -666,7 +695,7 @@ async def push_update_command(
     await db.commit()
     return {"queued": queued, "status": 200 if queued else 202, "command": cmd,
             "agent_id": str(agent.agent_id),
-            "note": "Agent verifies the Ed25519 manifest before staging. Restart applies (service wrapper)."} if queued else \
+            "note": "Agent verifies the Ed25519 manifest, stages atomically, applies with rollback on boot, then restarts."} if queued else \
            {"queued": False, "status": 202, "command": cmd, "agent_id": str(agent.agent_id),
             "note": "Queue unavailable — deliver command manually. The Ed25519 signature remains valid."}
 

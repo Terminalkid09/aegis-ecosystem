@@ -1,0 +1,73 @@
+C:\Users\ilysm\desktop\github\aegis-ecosystem\.venv315\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts =============================
+platform win32 -- Python 3.15.2, pytest-9.2.0, pluggy-1.7.0
+rootdir: C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\.tmp\kraken-deception-wt\services\kraken
+configfile: pytest.ini
+plugins: anyio-4.16.0, locust-2.47.0, platformdirs-4.14.5, asyncio-1.5.0, cov-7.1.0, mock-3.17.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 212 items / 1 skipped
+
+tests\unit\test_deception_evidence.py ....................               [  9%]
+tests\unit\test_rdp_log_shipper.py ............                          [ 15%]
+tests\unit\test_sensor_telemetry_k3.py ...........                       [ 20%]
+tests\unit\test_k3_residuals.py ..........                               [ 25%]
+tests\unit\test_sensor_pipeline_k3.py ......                             [ 27%]
+tests\unit\test_ftp_sensor.py .                                          [ 28%]
+tests\unit\test_http_sensor.py ...                                       [ 29%]
+tests\unit\test_smb_rdp_sensors.py .....                                 [ 32%]
+tests\unit\test_runner_health.py ..                                      [ 33%]
+tests\unit\test_profiles_and_scenarios.py ................               [ 40%]
+tests\unit\test_rdp_credential_success.py .                              [ 41%]
+tests\unit\test_source_ip_linux.py s                                     [ 41%]
+tests\unit\test_outbox.py .........                                      [ 45%]
+tests\unit\test_aegis_ingest.py ...                                      [ 47%]
+tests\unit\test_vm_preflight_k3b.py ......                               [ 50%]
+tests\unit\test_shell.py ..                                              [ 50%]
+tests\unit\test_kraken_security_hardening.py ....                        [ 52%]
+tests\unit\test_security.py ...................                          [ 61%]
+tests\unit\test_schemas.py .................................             [ 77%]
+tests\unit\test_compose_exposure.py .....                                [ 79%]
+tests\unit\test_lab_wave7.py ........................                    [ 91%]
+tests\unit\test_plugin_security.py .....                                 [ 93%]
+tests\unit\test_rbac.py ..............                                   [100%]
+
+============================== warnings summary ===============================
+app\core\config.py:10
+  C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\.tmp\kraken-deception-wt\services\kraken\app\core\config.py:10: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class Settings(BaseSettings):
+
+..\..\..\..\.venv315\Lib\site-packages\slowapi\extension.py:720: 12 warnings
+  C:\Users\ilysm\desktop\github\aegis-ecosystem\.venv315\Lib\site-packages\slowapi\extension.py:720: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead
+    if asyncio.iscoroutinefunction(func):
+
+tests/unit/test_sensor_telemetry_k3.py::test_migration_0009_upgrade_and_downgrade_are_reversible
+tests/unit/test_sensor_telemetry_k3.py::test_migration_0009_upgrade_and_downgrade_are_reversible
+tests/unit/test_sensor_telemetry_k3.py::test_migration_0009_upgrade_and_downgrade_are_reversible
+tests/unit/test_rbac.py::test_migration_0008_upgrade_backfills_and_downgrade_is_reversible
+tests/unit/test_rbac.py::test_migration_0008_upgrade_backfills_and_downgrade_is_reversible
+tests/unit/test_rbac.py::test_migration_0008_upgrade_backfills_and_downgrade_is_reversible
+tests/unit/test_rbac.py::test_migration_0008_upgrade_backfills_and_downgrade_is_reversible
+  C:\Users\ilysm\desktop\github\aegis-ecosystem\.venv315\Lib\site-packages\alembic\config.py:604: DeprecationWarning: No path_separator found in configuration; falling back to legacy splitting on spaces, commas, and colons for prepend_sys_path.  Consider adding path_separator=os to Alembic config.
+    util.warn_deprecated(
+
+tests/unit/test_k3_residuals.py::test_ingest_redacts_commands_and_timeline_orders_and_hides_secrets
+  <sys>:0: SAWarning: DELETE statement on table 'attack_commands' expected to delete 4 row(s); 0 were matched.  Please set confirm_deleted_rows=False within the mapper configuration to prevent this warning.
+
+tests/unit/test_k3_residuals.py::test_ingest_redacts_commands_and_timeline_orders_and_hides_secrets
+  <sys>:0: SAWarning: DELETE statement on table 'credential_attempts' expected to delete 1 row(s); 0 were matched.  Please set confirm_deleted_rows=False within the mapper configuration to prevent this warning.
+
+tests/unit/test_k3_residuals.py::test_ingest_redacts_commands_and_timeline_orders_and_hides_secrets
+  <sys>:0: SAWarning: DELETE statement on table 'malware_samples' expected to delete 1 row(s); 0 were matched.  Please set confirm_deleted_rows=False within the mapper configuration to prevent this warning.
+
+tests/unit/test_k3_residuals.py::test_timeline_redacts_legacy_unredacted_command_rows
+  <sys>:0: SAWarning: DELETE statement on table 'attack_commands' expected to delete 1 row(s); 0 were matched.  Please set confirm_deleted_rows=False within the mapper configuration to prevent this warning.
+
+tests/unit/test_profiles_and_scenarios.py::test_web_api_smoke_scenario_end_to_end
+  C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\.tmp\kraken-deception-wt\services\kraken\app\services\attack_service.py:42: SAWarning: Usage of the 'Session.add()' operation is not currently supported within the execution stage of the flush process. Results may not be consistent.  Consider using alternative event listeners or connection-level operations instead.
+    db.add(event)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================ 211 passed, 2 skipped, 25 warnings in 48.25s =================

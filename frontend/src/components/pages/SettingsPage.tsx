@@ -1,10 +1,19 @@
-import { useEffect, useState } from 'react'
-import { Bell, Lock, Zap, Shield, HelpCircle, Network, KeyRound, ExternalLink, RefreshCw, Sparkles, MonitorSmartphone, Send } from 'lucide-react'
+import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import {
+  Activity, AlertTriangle, Bell, Check, ExternalLink, KeyRound, Keyboard, Lock,
+  MonitorSmartphone, RefreshCw, RotateCcw, Shield, Sparkles,
+} from 'lucide-react'
 import { useAppStore } from '@/store/appStore'
 import { useRovingList } from '@/hooks/useRovingList'
-import { apiClient, aiAPI, devicesAPI, healthAPI, integrationsAPI } from '@/services/api'
+import { apiClient, aiAPI, authAPI, devicesAPI, healthAPI, integrationsAPI } from '@/services/api'
 import { PermissionGate } from '@/components/common/PermissionGate'
+import {
+  SHORTCUT_ACTIONS, bindingFromEvent, bindingTokens, formatBinding,
+  normalizeBinding, validateShortcut,
+} from '@/lib/shortcuts'
+import { getPreferredTheme, setTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
+import { hasAnyPerm } from '@/lib/permissions'
 
 interface ProviderSetting {
   key: string
@@ -18,15 +27,72 @@ interface ProviderSetting {
   overridable: boolean
 }
 
-/** Sezione API keys: i campi sono generati dalla risposta del backend
- *  (catalogo dinamico) — aggiungere un provider nel brain lo fa comparire
- *  qui senza toccare il frontend. Le chiavi non si rileggono mai: si vede
- *  solo il mascheramento; salvare una stringa vuota rimuove l'override. */
+/** Banner used for inline save / validation feedback inside a settings panel. */
+function Notice({ tone = 'ok', children }: { tone?: 'ok' | 'error'; children: React.ReactNode }) {
+  return (
+    <div
+      role="status"
+      className={cn(
+        'flex items-start gap-2 rounded-md border px-3 py-2 text-xs',
+        tone === 'error'
+          ? 'border-[hsl(var(--severity-critical)/0.3)] bg-[hsl(var(--severity-critical)/0.08)] text-[hsl(var(--severity-critical))]'
+          : 'border-[hsl(var(--border))] bg-[hsl(var(--surface-1))] text-[hsl(var(--muted-foreground))]',
+      )}
+    >
+      {tone === 'error'
+        ? <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+        : <Check size={13} className="mt-0.5 shrink-0 text-[hsl(var(--primary))]" aria-hidden="true" />}
+      <span>{children}</span>
+    </div>
+  )
+}
+
+function ToggleRow({
+  title, description, checked, onChange, disabled,
+}: {
+  title: string
+  description: string
+  checked: boolean
+  onChange: () => void
+  disabled?: boolean
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 py-2.5">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-foreground">{title}</p>
+        <p className="mt-0.5 text-xs leading-relaxed text-[hsl(var(--muted-foreground))]">{description}</p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={title}
+        disabled={disabled}
+        onClick={onChange}
+        className={cn(
+          'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors disabled:opacity-50',
+          checked
+            ? 'border-[hsl(var(--primary))] bg-[hsl(var(--primary))]'
+            : 'border-[hsl(var(--border))] bg-[hsl(var(--secondary))]',
+        )}
+      >
+        <span
+          className={cn(
+            'inline-block h-3.5 w-3.5 rounded-full bg-[hsl(var(--primary-foreground))] transition-transform',
+            checked ? 'translate-x-[1.05rem]' : 'translate-x-[0.15rem]',
+            !checked && 'bg-[hsl(var(--muted-foreground))]',
+          )}
+        />
+      </button>
+    </div>
+  )
+}
+
 function ApiKeysSection() {
   const [providers, setProviders] = useState<ProviderSetting[]>([])
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState('')
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
 
   const load = async () => {
     try {
@@ -37,91 +103,96 @@ function ApiKeysSection() {
     }
   }
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load() }, [])
 
   const save = async (p: ProviderSetting) => {
-    setBusy(true); setMsg('')
+    setBusy(true); setMsg(null)
     try {
       await integrationsAPI.setKey(p.key, drafts[p.key] ?? '')
       setDrafts(d => ({ ...d, [p.key]: '' }))
       await load()
-      setMsg(`${p.label} updated.`)
-    } catch (e: any) {
-      setMsg(e?.response?.status === 403
-        ? 'Admin role required to change API keys.'
-        : 'Save failed.')
+      setMsg({ tone: 'ok', text: `${p.label} updated.` })
+    } catch (e: unknown) {
+      const status = (e as { response?: { status?: number } })?.response?.status
+      setMsg({
+        tone: 'error',
+        text: status === 403 ? 'Admin role required to change API keys.' : 'Save failed.',
+      })
     } finally { setBusy(false) }
   }
 
   if (!providers.length) {
     return (
-      <div className="card p-6 bg-[hsl(var(--secondary)/0.3)]">
-        <div className="flex items-center gap-3">
-          <KeyRound size={20} className="text-cyan-400" />
-          <h3 className="text-lg font-bold text-white">Integrations & API Keys</h3>
-        </div>
-        <p className="text-sm text-[hsl(var(--muted-foreground))] mt-3">
+      <div className="space-y-3">
+        <p className="text-sm text-[hsl(var(--muted-foreground))]">
           No provider configured, or the backend is unreachable.
         </p>
+        <button onClick={load} className="btn btn-ghost btn-sm">
+          <RefreshCw size={13} aria-hidden="true" /> Reload
+        </button>
       </div>
     )
   }
 
   return (
-    <div className="card p-6 space-y-5 bg-[hsl(var(--secondary)/0.3)]">
-      <div className="flex items-center justify-between border-b border-[hsl(var(--border))] pb-4">
-        <div className="flex items-center gap-3">
-          <KeyRound size={20} className="text-cyan-400" />
-          <h3 className="text-lg font-bold text-white">Integrations & API Keys</h3>
-        </div>
-        <button onClick={load} className="btn btn-ghost btn-sm flex items-center gap-1.5">
-          <RefreshCw size={13} /> Reload
+    <div className="space-y-5">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-[hsl(var(--muted-foreground))]">
+          Keys are write-only: the console shows only a masked value. Saving an empty field removes a dashboard override.
+        </p>
+        <button onClick={load} className="btn btn-ghost btn-sm shrink-0">
+          <RefreshCw size={13} aria-hidden="true" /> Reload
         </button>
       </div>
-
-      {msg && <p className="text-xs text-cyan-300">{msg}</p>}
-
-      {providers.map(p => (
-        <div key={p.key} className="space-y-2">
-          <div className="flex items-center justify-between">
-            <label className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">
-              {p.label}
-              {p.active && <span className={cn('ml-2 px-1.5 py-0.5 rounded text-[9px] normal-case',
-                p.source === 'env' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                : 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/20')}>
-                {p.source === 'env' ? `from env (${p.masked})` : `from dashboard (${p.masked})`}
-              </span>}
-              {!p.active && <span className="ml-2 text-[9px] text-[hsl(var(--muted-foreground))] normal-case">not set</span>}
-            </label>
-            <a href={p.docs_url} target="_blank" rel="noreferrer"
-               className="text-[10px] text-cyan-400 hover:text-cyan-300 flex items-center gap-1">
-              get key <ExternalLink size={10} />
-            </a>
+      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+      <div className="space-y-4">
+        {providers.map(p => (
+          <div key={p.key} className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--surface-1))] p-3.5">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-xs font-semibold text-foreground">{p.label}</label>
+                {p.active ? (
+                  <span className="badge badge-ok">
+                    {p.source === 'env' ? `from env · ${p.masked}` : `dashboard · ${p.masked}`}
+                  </span>
+                ) : (
+                  <span className="badge">not set</span>
+                )}
+              </div>
+              <a
+                href={p.docs_url}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-1 text-[11px] text-[hsl(var(--primary))] hover:underline"
+              >
+                Get key <ExternalLink size={11} aria-hidden="true" />
+              </a>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="password"
+                autoComplete="off"
+                aria-label={`${p.label} API key`}
+                disabled={!p.overridable && p.source === 'env'}
+                placeholder={p.source === 'env' ? 'Managed by .env (override not possible)' : 'Enter API key…'}
+                value={drafts[p.key] ?? ''}
+                onChange={e => setDrafts(d => ({ ...d, [p.key]: e.target.value }))}
+                className="input font-mono text-xs"
+              />
+              <PermissionGate perms={['manage']}>
+                <button onClick={() => save(p)} disabled={busy} className="btn btn-primary btn-sm px-3">
+                  Save
+                </button>
+              </PermissionGate>
+            </div>
+            <p className="mt-2 text-[11px] leading-relaxed text-[hsl(var(--muted-foreground))]">
+              {p.help_text}
+              {p.source === 'database' && ' · Stored encrypted in the database (override active).'}
+              {p.source === 'env' && !p.overridable && ' · Set in .env; cannot be overridden here.'}
+            </p>
           </div>
-          <div className="flex gap-2">
-            <input
-              type="password"
-              autoComplete="off"
-              disabled={!p.overridable && p.source === 'env'}
-              placeholder={p.source === 'env' ? 'Managed by .env (override not possible)' : 'Enter API key...'}
-              value={drafts[p.key] ?? ''}
-              onChange={e => setDrafts(d => ({ ...d, [p.key]: e.target.value }))}
-              className="input w-full bg-[hsl(var(--background))] font-mono text-sm"
-            />
-            <PermissionGate perms={['manage']}>
-              <button onClick={() => save(p)} disabled={busy}
-                className="btn btn-primary bg-cyan-600 hover:bg-cyan-500 border-cyan-500 px-4 text-xs">
-                Save
-              </button>
-            </PermissionGate>
-          </div>
-          <p className="text-[10px] text-[hsl(var(--muted-foreground))]">
-            {p.help_text}
-            {p.source === 'database' && ' · Stored encrypted in the database (override active).'}
-          </p>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   )
 }
@@ -150,21 +221,18 @@ interface AISettings {
 }
 
 const sourceBadge = (source: 'env' | 'database' | 'default') => {
-  if (source === 'env') return { text: 'from .env', cls: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' }
-  if (source === 'database') return { text: 'from dashboard', cls: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20' }
-  return { text: 'default', cls: 'bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))]' }
+  if (source === 'env') return { text: 'from .env', cls: 'badge badge-ok' }
+  if (source === 'database') return { text: 'from dashboard', cls: 'badge badge-low' }
+  return { text: 'default', cls: 'badge' }
 }
 
-/** AI section: provider, model and consent for data leaving the network.
- *  Il valore di ogni campo dichiara la sua origine (.env o dashboard) perché
- *  un campo che non ha effetto senza dirlo è peggio di un campo assente. */
 function AISection() {
   const [data, setData] = useState<AISettings | null>(null)
   const [provider, setProvider] = useState('')
   const [model, setModel] = useState('')
   const [autoCloud, setAutoCloud] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState('')
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
 
   const load = async () => {
     try {
@@ -179,36 +247,32 @@ function AISection() {
     }
   }
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load() }, [])
 
   const save = async () => {
-    setBusy(true); setMsg('')
+    setBusy(true); setMsg(null)
     try {
-      const res = await aiAPI.setSettings({
-        provider,
-        model,
-        automatic_enrich: autoCloud,
-      })
+      const res = await aiAPI.setSettings({ provider, model, automatic_enrich: autoCloud })
       setData(res.data)
-      setMsg('AI settings saved. They apply immediately: no restart needed.')
-    } catch (e: any) {
-      setMsg(e?.response?.status === 403
-        ? 'Admin role required to change the AI provider.'
-        : e?.response?.data?.detail || 'Save failed.')
+      setMsg({ tone: 'ok', text: 'AI settings saved. They apply immediately: no restart needed.' })
+    } catch (e: unknown) {
+      const err = e as { response?: { status?: number; data?: { detail?: string } } }
+      setMsg({
+        tone: 'error',
+        text: err?.response?.status === 403
+          ? 'Admin role required to change the AI provider.'
+          : err?.response?.data?.detail || 'Save failed.',
+      })
     } finally { setBusy(false) }
   }
 
   if (!data) {
     return (
-      <div className="card p-6 bg-[hsl(var(--secondary)/0.3)]">
-        <div className="flex items-center gap-3">
-          <Sparkles size={20} className="text-cyan-400" />
-          <h3 className="text-lg font-bold text-white">AI Provider</h3>
-        </div>
-        <p className="text-sm text-[hsl(var(--muted-foreground))] mt-3">
-          Backend unreachable: AI status unavailable.
-        </p>
+      <div className="space-y-3">
+        <p className="text-sm text-[hsl(var(--muted-foreground))]">AI status unavailable: the backend did not answer.</p>
+        <button onClick={load} className="btn btn-ghost btn-sm">
+          <RefreshCw size={13} aria-hidden="true" /> Retry
+        </button>
       </div>
     )
   }
@@ -218,83 +282,73 @@ function AISection() {
   const placeholder = data.default_models[provider] || 'provider default'
 
   return (
-    <div className="card p-6 space-y-5 bg-[hsl(var(--secondary)/0.3)]">
-      <div className="flex items-center justify-between border-b border-[hsl(var(--border))] pb-4">
-        <div className="flex items-center gap-3">
-          <Sparkles size={20} className="text-cyan-400" />
-          <h3 className="text-lg font-bold text-white">AI Provider</h3>
-        </div>
-        <button onClick={load} className="btn btn-ghost btn-sm flex items-center gap-1.5">
-          <RefreshCw size={13} /> Reload
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={cn(
+          'badge',
+          data.status.provider === 'disabled' || data.status.reachable === false ? 'badge-medium' : 'badge-ok',
+        )}>
+          status: {data.status.provider}{data.status.model ? ` · ${data.status.model}` : ''}
+        </span>
+        <span className="badge">
+          {data.status.local ? 'local · no data leaves the network' : 'cloud · data leaves only when authorized'}
+        </span>
+        {data.status.reason && <span className="text-[11px] text-[hsl(var(--muted-foreground))]">{data.status.reason}</span>}
+        <button onClick={load} className="btn btn-ghost btn-sm ml-auto">
+          <RefreshCw size={13} aria-hidden="true" /> Reload
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 text-[10px]">
-        <span className={cn('px-2 py-1 rounded border font-mono',
-          data.status.provider === 'disabled' || data.status.reachable === false
-            ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-            : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20')}>
-          status: {data.status.provider}{data.status.model ? ` · ${data.status.model}` : ''}
-        </span>
-        <span className="px-2 py-1 rounded border bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))]">
-          {data.status.local ? 'no data leaves the network' : 'cloud provider: anonymized data leaves only when authorized'}
-        </span>
-        {data.status.reason && <span className="text-[hsl(var(--muted-foreground))]">{data.status.reason}</span>}
-      </div>
+      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
-      {msg && <p className="text-xs text-cyan-300">{msg}</p>}
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <label className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">
-            Provider{' '}
-            <span className={cn('ml-1 px-1.5 py-0.5 rounded border text-[9px] normal-case', pb.cls)}>{pb.text}</span>
+      <div className="grid gap-4 md:grid-cols-2">
+        <div>
+          <label className="field-label">
+            Provider <span className={cn('ml-1 normal-case', pb.cls)}>{pb.text}</span>
           </label>
-        </div>
-        <select value={provider} onChange={e => setProvider(e.target.value)}
-          disabled={data.current.provider_source === 'env'}
-          className="input w-full bg-[hsl(var(--background))] text-sm">
-          {data.providers.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
-        </select>
-        {data.current.provider_source === 'env' && (
-          <p className="text-[10px] text-[hsl(var(--muted-foreground))]">
-            Set in the <span className="font-mono">.env</span> (AI_PROVIDER): to choose it from the dashboard, remove it from the env.
+          <select
+            value={provider}
+            onChange={e => setProvider(e.target.value)}
+            disabled={data.current.provider_source === 'env'}
+            className="input text-sm"
+          >
+            {data.providers.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+          </select>
+          <p className="field-hint">
+            {data.current.provider_source === 'env'
+              ? 'Set in .env (AI_PROVIDER). Remove it from the env to choose it here.'
+              : 'Applies to new AI Chat requests and automatic alert enrichment.'}
           </p>
-        )}
-      </div>
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <label className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">
-            Model{' '}
-            <span className={cn('ml-1 px-1.5 py-0.5 rounded border text-[9px] normal-case', mb.cls)}>{mb.text}</span>
-          </label>
         </div>
-        <input value={model} onChange={e => setModel(e.target.value)}
-          disabled={data.current.model_source === 'env'}
-          placeholder={`empty = ${placeholder}`}
-          className="input w-full bg-[hsl(var(--background))] font-mono text-sm" />
-        <p className="text-[10px] text-[hsl(var(--muted-foreground))]">
-          With Ollama you can use a model served elsewhere (e.g. <span className="font-mono">qwen2.5:14b</span>) or point to a powerful machine on your network.
-        </p>
+        <div>
+          <label className="field-label">
+            Model <span className={cn('ml-1 normal-case', mb.cls)}>{mb.text}</span>
+          </label>
+          <input
+            value={model}
+            onChange={e => setModel(e.target.value)}
+            disabled={data.current.model_source === 'env'}
+            placeholder={`empty = ${placeholder}`}
+            className="input font-mono text-sm"
+          />
+          <p className="field-hint">
+            With Ollama you can name a model served elsewhere (e.g. <span className="font-mono">qwen2.5:14b</span>).
+          </p>
+        </div>
       </div>
 
-      <label className="flex items-start gap-3 cursor-pointer">
-        <input type="checkbox" checked={autoCloud} onChange={e => setAutoCloud(e.target.checked)}
+      <div className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--surface-1))] px-3.5">
+        <ToggleRow
+          title="Automatic enrichment with a cloud provider"
+          description="When on, new alerts are summarised automatically by the selected provider. With Gemini/OpenAI the anonymised context leaves the network. Off, AI Chat still works with its own per-request cloud opt-in."
+          checked={autoCloud}
+          onChange={() => setAutoCloud(value => !value)}
           disabled={data.current.automatic_source === 'env'}
-          className="mt-0.5 h-4 w-4 accent-cyan-500" />
-        <span className="text-xs text-[hsl(var(--muted-foreground))]">
-          <span className="font-semibold text-white">Automatic enrichment with a cloud provider</span>
-          <br />
-          When on, new alerts are summarized automatically by the selected provider — with Gemini/OpenAI the
-          context (IPs, emails and tokens already anonymized before sending) leaves the network. With a local
-          provider it stays always on and needs no consent. Off, the AI only answers questions.
-        </span>
-      </label>
+        />
+      </div>
 
       <PermissionGate perms={['manage']}>
-        <button onClick={save} disabled={busy}
-          className="btn btn-primary bg-cyan-600 hover:bg-cyan-500 border-cyan-500 px-4 text-xs w-full">
+        <button onClick={save} disabled={busy} className="btn btn-primary btn-sm px-3.5">
           {busy ? 'Saving…' : 'Save AI settings'}
         </button>
       </PermissionGate>
@@ -302,17 +356,20 @@ function AISection() {
   )
 }
 
-/** Notifiche Telegram: config live (chat_id, severita', heartbeat) + token
- *  nella sezione Integrations. Il bottone Test verifica token+chat davvero,
- *  senza aspettare il primo alert. */
 function TelegramSection() {
+  const user = useAppStore(s => s.user)
+  const canManageTelegram = hasAnyPerm(user?.role, 'manage')
   const [cfg, setCfg] = useState<any>(null)
   const [draft, setDraft] = useState<any>(null)
   const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const [chats, setChats] = useState<any[]>([])
 
   const load = async () => {
+    setLoading(true)
+    setLoadError(null)
     try {
       const res = await apiClient.get('/telegram/settings')
       setCfg(res.data)
@@ -322,92 +379,124 @@ function TelegramSection() {
         min_severity: res.data.min_severity,
         heartbeat_minutes: res.data.heartbeat_minutes,
       })
-    } catch { setCfg(null) }
+    } catch (e: unknown) {
+      const status = (e as { response?: { status?: number } })?.response?.status
+      setCfg(null)
+      setLoadError(
+        status === 401 || status === 403
+          ? 'Permission denied: your role cannot read Telegram settings.'
+          : 'Telegram configuration could not be loaded. The backend may be unreachable.',
+      )
+    } finally {
+      setLoading(false)
+    }
   }
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load() }, [])
 
   const save = async () => {
-    setBusy(true); setMsg('')
+    if (!canManageTelegram) {
+      setMsg({ tone: 'error', text: 'Permission denied: admin role is required.' })
+      return
+    }
+    setBusy(true); setMsg(null)
     try {
       await apiClient.put('/telegram/settings', draft)
-      setMsg('Saved.')
+      setMsg({ tone: 'ok', text: 'Telegram settings saved.' })
       await load()
-    } catch (e: any) {
-      setMsg(e?.response?.data?.detail || 'Save failed.')
+    } catch (e: unknown) {
+      setMsg({ tone: 'error', text: (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || 'Save failed.' })
     } finally { setBusy(false) }
   }
 
   const sendTest = async () => {
-    setBusy(true); setMsg('')
+    if (!canManageTelegram) {
+      setMsg({ tone: 'error', text: 'Permission denied: admin role is required to send a test message.' })
+      return
+    }
+    setBusy(true); setMsg(null)
     try {
       await apiClient.post('/telegram/test')
-      setMsg('Test message sent — check your Telegram chat.')
-    } catch (e: any) {
-      setMsg(e?.response?.data?.detail || 'Test failed.')
+      setMsg({ tone: 'ok', text: 'Test message sent — check your Telegram chat.' })
+    } catch (e: unknown) {
+      setMsg({ tone: 'error', text: (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || 'Test failed.' })
     } finally { setBusy(false) }
   }
 
-  // Scopre i chat_id che hanno scritto al bot: niente indovinelli — il chat_id
-  // personale NON e' il @username del bot e il bot lo vede solo se gli scrivi.
   const detectChats = async () => {
-    setBusy(true); setMsg('')
+    if (!canManageTelegram) {
+      setMsg({ tone: 'error', text: 'Permission denied: admin role is required to detect chats.' })
+      return
+    }
+    setBusy(true); setMsg(null)
     try {
       const res = await apiClient.post('/telegram/detect')
       setChats(res.data?.chats || [])
-      setMsg(res.data?.hint || (res.data?.chats?.length ? 'Click a chat below to use it.' : ''))
-    } catch (e: any) {
-      setMsg(e?.response?.data?.detail || 'Detect failed.')
+      setMsg({ tone: 'ok', text: res.data?.hint || (res.data?.chats?.length ? 'Click a chat below to use it.' : '') })
+    } catch (e: unknown) {
+      setMsg({ tone: 'error', text: (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || 'Detect failed.' })
     } finally { setBusy(false) }
+  }
+
+  if (loading && !cfg) {
+    return (
+      <div role="status" aria-live="polite" className="text-sm text-[hsl(var(--muted-foreground))]">Loading Telegram settings…</div>
+    )
   }
 
   if (!cfg) {
     return (
-      <div className="card p-6 bg-[hsl(var(--secondary)/0.3)]">
-        <div className="flex items-center gap-3">
-          <Send size={20} className="text-cyan-400" />
-          <h3 className="text-lg font-bold text-white">Telegram Notifications</h3>
+      <div className="space-y-3">
+        <div role="alert" data-testid="telegram-load-error" className="rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-sm text-red-300">
+          {loadError || 'Telegram configuration unavailable: backend unreachable.'}
         </div>
-        <p className="text-sm text-[hsl(var(--muted-foreground))] mt-3">Backend unreachable.</p>
+        <button onClick={load} data-testid="telegram-retry" className="btn btn-ghost btn-sm">
+          <RefreshCw size={13} aria-hidden="true" /> Retry
+        </button>
       </div>
     )
   }
 
   return (
-    <div className="card p-6 space-y-4 bg-[hsl(var(--secondary)/0.3)]">
-      <div className="flex items-center gap-3 border-b border-[hsl(var(--border))] pb-4">
-        <Send size={20} className="text-cyan-400" />
-        <h3 className="text-lg font-bold text-white">Telegram Notifications</h3>
-      </div>
-      <p className="text-xs text-[hsl(var(--muted-foreground))]">
-        Alerts at or above your chosen minimum severity, plus a periodic heartbeat,
-        delivered to your Telegram even when the dashboard is closed. Put the bot
-        token in <span className="text-cyan-400"> Integrations &amp; API Keys</span>
-        (from @BotFather, full format <span className="font-mono">123456789:ABC...</span>),
-        then detect your chat id here: send your bot any message and press Detect.
+    <div className="space-y-4">
+      <p className="text-xs leading-relaxed text-[hsl(var(--muted-foreground))]">
+        Alerts at or above your minimum severity, plus a periodic heartbeat, reach Telegram even when the dashboard is closed.
+        Put the bot token in <span className="text-[hsl(var(--primary))]">Integrations &amp; Keys</span> (from @BotFather, format{' '}
+        <span className="font-mono">123456789:ABC…</span>), then send your bot a message and press Detect.
       </p>
-      {msg && <p className="text-xs text-cyan-400">{msg}</p>}
+      {!canManageTelegram && (
+        <div role="alert" data-testid="telegram-permission-denied" className="rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-sm text-amber-200">
+          Permission denied: Telegram configuration and test sends require the admin role. The backend enforces the same rule.
+        </div>
+      )}
+      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       {draft && (
-        <div className="space-y-3">
-          <label className="flex items-center gap-2 text-sm text-white cursor-pointer select-none">
-            <input type="checkbox" className="accent-[hsl(var(--primary))] w-4 h-4"
-              checked={draft.enabled}
-              onChange={e => setDraft({ ...draft, enabled: e.target.checked })} />
-            Enable Telegram notifications
-          </label>
-          <div>
-            <label className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest mb-1 block">Chat ID</label>
-            <input className="input font-mono text-sm" placeholder="123456789 or @channelname"
-              value={draft.chat_id}
-              onChange={e => setDraft({ ...draft, chat_id: e.target.value })} />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-4">
+          <ToggleRow
+            title="Enable Telegram notifications"
+            description="Deliver alerts and heartbeat messages to the selected chat."
+            checked={draft.enabled}
+            onChange={() => setDraft({ ...draft, enabled: !draft.enabled })}
+          />
+          <div className="grid gap-3 md:grid-cols-3">
+            <div className="md:col-span-1">
+              <label className="field-label" htmlFor="telegram-chat">Chat ID</label>
+              <input
+                id="telegram-chat"
+                className="input font-mono text-sm"
+                placeholder="123456789 or @channelname"
+                value={draft.chat_id}
+                onChange={e => setDraft({ ...draft, chat_id: e.target.value })}
+              />
+            </div>
             <div>
-              <label className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest mb-1 block">Minimum severity</label>
-              <select className="input bg-[hsl(var(--background))] w-full text-sm"
+              <label className="field-label" htmlFor="telegram-severity">Minimum severity</label>
+              <select
+                id="telegram-severity"
+                className="input text-sm"
                 value={draft.min_severity}
-                onChange={e => setDraft({ ...draft, min_severity: e.target.value })}>
+                onChange={e => setDraft({ ...draft, min_severity: e.target.value })}
+              >
                 <option value="INFO">INFO — everything</option>
                 <option value="LOW">LOW and above</option>
                 <option value="MEDIUM">MEDIUM and above</option>
@@ -416,37 +505,41 @@ function TelegramSection() {
               </select>
             </div>
             <div>
-              <label className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest mb-1 block">Heartbeat (minutes)</label>
-              <input type="number" min={15} max={1440} className="input font-mono text-sm"
+              <label className="field-label" htmlFor="telegram-heartbeat">Heartbeat (minutes)</label>
+              <input
+                id="telegram-heartbeat"
+                type="number"
+                min={15}
+                max={1440}
+                className="input font-mono text-sm"
                 value={draft.heartbeat_minutes}
-                onChange={e => setDraft({ ...draft, heartbeat_minutes: parseInt(e.target.value || '60', 10) })} />
+                onChange={e => setDraft({ ...draft, heartbeat_minutes: parseInt(e.target.value || '60', 10) })}
+              />
             </div>
           </div>
-          <div className="flex items-center gap-3 pt-1">
-            <button onClick={save} disabled={busy} className="btn btn-primary btn-sm">Save</button>
-            <button onClick={sendTest} disabled={busy} className="btn btn-ghost btn-sm border border-[hsl(var(--border))]">Send test message</button>
-            <button onClick={detectChats} disabled={busy} className="btn btn-ghost btn-sm border border-[hsl(var(--border))]">Detect chat ID</button>
-            <span className="text-[10px] text-[hsl(var(--muted-foreground))]">
-              Bot token: {cfg.bot_token_configured ? 'configured' : 'NOT configured'}
+          <div className="flex flex-wrap items-center gap-2">
+            <button onClick={save} disabled={busy || !canManageTelegram} className="btn btn-primary btn-sm">Save</button>
+            <button onClick={sendTest} disabled={busy || !canManageTelegram} className="btn btn-ghost btn-sm">Send test message</button>
+            <button onClick={detectChats} disabled={busy || !canManageTelegram} className="btn btn-ghost btn-sm">Detect chat ID</button>
+            <span className="ml-auto text-[11px] text-[hsl(var(--muted-foreground))]" data-testid="telegram-token-status">
+              Bot token: {cfg.bot_token_configured ? 'configured (value not shown)' : 'not configured — set it in Integrations & Keys'}
             </span>
           </div>
-          {/* Comandi del bot: il telefono serve a sapere "sta girando?"
-              senza aprire la dashboard. Documentati qui perche' l'unico modo
-              di scoprirli e' /help dal telefono: se non lo sai, non esiste. */}
-          <p className="text-[11px] text-[hsl(var(--muted-foreground))] leading-relaxed">
-            Remote commands (answered only to the chat ID above):{' '}
-            <code className="font-mono text-cyan-400">/status</code> agents, devices and last contact ·{' '}
-            <code className="font-mono text-cyan-400">/alerts</code> open alerts above your threshold ·{' '}
-            <code className="font-mono text-cyan-400">/help</code> this list.
-            Resolution notices use the same threshold as the alerts.
+          <p className="text-[11px] leading-relaxed text-[hsl(var(--muted-foreground))]">
+            Remote commands (only from the chat ID above):{' '}
+            <code className="font-mono text-[hsl(var(--primary))]">/status</code> agents, devices and last contact ·{' '}
+            <code className="font-mono text-[hsl(var(--primary))]">/alerts</code> open alerts above your threshold ·{' '}
+            <code className="font-mono text-[hsl(var(--primary))]">/help</code> command list.
           </p>
           {chats.length > 0 && (
-            <div className="space-y-1 border border-[hsl(var(--border))] rounded p-3 bg-[hsl(var(--background))]">
-              <p className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Found chats — click to use</p>
+            <div className="space-y-1 rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--surface-1))] p-3">
+              <p className="field-label">Found chats — click to use</p>
               {chats.map(c => (
-                <button key={c.id}
+                <button
+                  key={c.id}
                   onClick={() => setDraft((d: any) => ({ ...d, chat_id: String(c.id) }))}
-                  className="block w-full text-left text-xs font-mono text-cyan-400 hover:text-cyan-300 py-0.5">
+                  className="block w-full rounded px-1 py-1 text-left font-mono text-xs text-[hsl(var(--primary))] hover:bg-[hsl(var(--secondary))]"
+                >
                   {c.id} — {c.title || c.username || c.type}
                 </button>
               ))}
@@ -458,13 +551,9 @@ function TelegramSection() {
   )
 }
 
-/** Dispositivi fidati ("Mantieni l'accesso"): elenco e revoca individuale.
- *  Il logout da un PC condiviso senza revocare da qui lascerebbe il trust
- *  attivo: la revoca qui è il modo ufficiale per chiudere una sessione
- *  persistente da un'altra macchina. */
 function TrustedDevicesSection() {
   const [devices, setDevices] = useState<any[]>([])
-  const [msg, setMsg] = useState('')
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
 
   const load = async () => {
     try {
@@ -473,15 +562,14 @@ function TrustedDevicesSection() {
     } catch { setDevices([]) }
   }
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load() }, [])
 
   const revoke = async (id: number) => {
     try {
       await devicesAPI.revoke(id)
-      setMsg('Device revoked.')
+      setMsg({ tone: 'ok', text: 'Device revoked.' })
       await load()
-    } catch { setMsg('Revoke failed.') }
+    } catch { setMsg({ tone: 'error', text: 'Revoke failed.' }) }
   }
 
   const fmt = (d?: string | null) => d
@@ -489,43 +577,33 @@ function TrustedDevicesSection() {
     : '—'
 
   return (
-    <div className="card p-6 space-y-4 bg-[hsl(var(--secondary)/0.3)]">
-      <div className="flex items-center justify-between border-b border-[hsl(var(--border))] pb-4">
-        <div className="flex items-center gap-3">
-          <MonitorSmartphone size={20} className="text-cyan-400" />
-          <h3 className="text-lg font-bold text-white">Trusted Devices</h3>
-        </div>
-        <button onClick={load} className="btn btn-ghost btn-sm flex items-center gap-1.5">
-          <RefreshCw size={13} /> Reload
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs leading-relaxed text-[hsl(var(--muted-foreground))]">
+          Browsers where “Stay signed in” is active. Logging out on a shared machine ends its session; revoke here to remove the 30-day trust.
+        </p>
+        <button onClick={load} className="btn btn-ghost btn-sm shrink-0">
+          <RefreshCw size={13} aria-hidden="true" /> Reload
         </button>
       </div>
-      <p className="text-xs text-[hsl(var(--muted-foreground))]">
-        Browsers where "Stay signed in" is active. Logging out on a shared
-        machine ends its session, but revoke here to remove the 30-day trust.
-      </p>
-      {msg && <p className="text-xs text-cyan-400">{msg}</p>}
+      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       {!devices.length ? (
         <p className="text-sm text-[hsl(var(--muted-foreground))]">No trusted devices.</p>
       ) : (
         <div className="space-y-2">
           {devices.map(d => (
-            <div key={d.id} className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[hsl(var(--background))] border border-[hsl(var(--border))]">
+            <div key={d.id} className="flex items-center justify-between gap-3 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--surface-1))] p-3">
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-white truncate">
+                <p className="truncate text-sm font-medium text-foreground">
                   {d.device_label || 'Unknown device'}
-                  {d.revoked && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-red-500/10 text-red-400 border border-red-500/20">revoked</span>}
+                  {d.revoked && <span className="badge badge-critical ml-2">revoked</span>}
                 </p>
-                <p className="text-[10px] text-[hsl(var(--muted-foreground))] truncate">
+                <p className="truncate text-[11px] text-[hsl(var(--muted-foreground))]">
                   Added {fmt(d.created_at)} · Last used {fmt(d.last_used_at)} · Expires {fmt(d.expires_at)}
                 </p>
               </div>
               {!d.revoked && (
-                <button
-                  onClick={() => revoke(d.id)}
-                  className="btn btn-ghost btn-sm shrink-0 hover:bg-red-500/10 hover:text-red-400"
-                >
-                  Revoke
-                </button>
+                <button onClick={() => revoke(d.id)} className="btn btn-danger btn-sm shrink-0">Revoke</button>
               )}
             </div>
           ))}
@@ -535,24 +613,166 @@ function TrustedDevicesSection() {
   )
 }
 
-function SettingCard({ icon: Icon, title, description, enabled, onChange, highlight = false }: any) {
+function ShortcutsSection() {
+  const { shortcuts, setShortcut, resetShortcut, resetShortcuts } = useAppStore()
+  const [recordingId, setRecordingId] = useState<string | null>(null)
+  const [pendingPrefix, setPendingPrefix] = useState<string | null>(null)
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, typeof SHORTCUT_ACTIONS>()
+    for (const action of SHORTCUT_ACTIONS) {
+      const list = map.get(action.group) ?? []
+      list.push(action)
+      map.set(action.group, list)
+    }
+    return [...map.entries()]
+  }, [])
+
+  const changedCount = SHORTCUT_ACTIONS.filter(action => normalizeBinding(shortcuts[action.id] ?? action.defaultBinding) !== action.defaultBinding).length
+
+  useEffect(() => {
+    if (!recordingId) return
+    function onKeyDown(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null
+      if (target?.dataset?.shortcutCapture !== 'true') return
+      const action = SHORTCUT_ACTIONS.find(item => item.id === recordingId)
+      if (!action) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.key === 'Escape') {
+        setRecordingId(null)
+        setPendingPrefix(null)
+        setMsg(null)
+        return
+      }
+      if (['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) return
+      const hasMod = event.ctrlKey || event.metaKey || event.altKey
+      if (pendingPrefix) {
+        if (hasMod) {
+          setPendingPrefix(null)
+          const chord = bindingFromEvent(event)
+          if (chord) commit(action, chord)
+          return
+        }
+        const key = event.key.toLowerCase()
+        if (key.length !== 1) {
+          setMsg({ tone: 'error', text: 'Second key must be a single character.' })
+          return
+        }
+        commit(action, `${pendingPrefix} ${key}`)
+        return
+      }
+      if (!hasMod && event.key.toLowerCase() === 'g') {
+        setPendingPrefix('g')
+        setMsg({ tone: 'ok', text: 'Sequence started — press the second key (Esc to cancel).' })
+        return
+      }
+      const binding = bindingFromEvent(event)
+      if (binding) commit(action, binding)
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recordingId, pendingPrefix, shortcuts])
+
+  function commit(action: typeof SHORTCUT_ACTIONS[number], candidate: string) {
+    const normalized = normalizeBinding(candidate)
+    const error = validateShortcut(normalized, action.id, shortcuts)
+    if (error) {
+      setMsg({ tone: 'error', text: error })
+      setPendingPrefix(null)
+      return
+    }
+    setShortcut(action.id, normalized)
+    setRecordingId(null)
+    setPendingPrefix(null)
+    setMsg({ tone: 'ok', text: `${action.label}: ${formatBinding(normalized)} saved in this browser.` })
+  }
+
+  function beginRecord(actionId: string) {
+    setRecordingId(actionId)
+    setPendingPrefix(null)
+    setMsg(null)
+    requestAnimationFrame(() => {
+      const node = document.getElementById(`shortcut-record-${actionId}`)
+      node?.focus()
+    })
+  }
+
   return (
-    <div className={cn("card p-6 flex items-center justify-between transition-all group", highlight ? "border-[hsl(var(--primary)/0.5)] shadow-[0_0_15px_rgba(6,182,212,0.1)]" : "hover:border-[hsl(var(--primary)/0.3)]")}>
-      <div className="flex items-center gap-4">
-        <div className={cn("p-3 rounded-xl transition-colors", enabled ? "bg-cyan-500/20 text-cyan-400" : "bg-[hsl(var(--background))] text-[hsl(var(--muted-foreground))] border border-[hsl(var(--border))] group-hover:text-cyan-400")}>
-          <Icon size={24} />
-        </div>
-        <div>
-          <h3 className="font-bold text-white text-base">{title}</h3>
-          <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">{description}</p>
-        </div>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <p className="max-w-2xl text-xs leading-relaxed text-[hsl(var(--muted-foreground))]">
+          Click <span className="font-medium text-foreground">Record</span> then press a combination.
+          Single shortcuts need a modifier (<span className="font-mono">Ctrl</span>, <span className="font-mono">Alt</span>, <span className="font-mono">Shift</span>);
+          two-key sequences start with <span className="font-mono">g</span> (for example <span className="font-mono">g</span> then <span className="font-mono">a</span>).
+          Changes are saved in this browser and checked for conflicts.
+        </p>
+        <button
+          type="button"
+          onClick={() => { resetShortcuts(); setRecordingId(null); setPendingPrefix(null); setMsg({ tone: 'ok', text: 'All shortcuts reset to defaults.' }) }}
+          disabled={changedCount === 0}
+          className="btn btn-ghost btn-sm shrink-0"
+        >
+          <RotateCcw size={13} aria-hidden="true" /> Reset all ({changedCount} changed)
+        </button>
       </div>
-      <button
-        onClick={onChange}
-        className={cn("relative inline-flex h-7 w-12 items-center rounded-full transition-colors shrink-0", enabled ? "bg-cyan-500 shadow-lg shadow-cyan-500/20" : "bg-[hsl(var(--secondary))] border border-[hsl(var(--border))]")}
-      >
-        <span className={cn("inline-block h-5 w-5 transform rounded-full bg-white transition-transform", enabled ? "translate-x-6" : "translate-x-1")} />
-      </button>
+      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+      <div className="space-y-5">
+        {grouped.map(([group, actions]) => (
+          <section key={group}>
+            <h3 className="eyebrow mb-1.5">{group}</h3>
+            <div className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--surface-1))] px-3">
+              {actions.map(action => {
+                const binding = shortcuts[action.id] ?? action.defaultBinding
+                const isDefault = normalizeBinding(binding) === action.defaultBinding
+                const recording = recordingId === action.id
+                return (
+                  <div key={action.id} className="shortcut-row">
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-medium text-foreground">{action.label}</p>
+                      <p className="truncate text-[11px] text-[hsl(var(--muted-foreground))]">{action.description}</p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="shortcut-keys" aria-label={`Current shortcut: ${formatBinding(binding)}`}>
+                        {bindingTokens(binding).map((token, index) => (
+                          <kbd key={`${token}-${index}`} className="kbd">{token}</kbd>
+                        ))}
+                      </span>
+                      <button
+                        type="button"
+                        id={`shortcut-record-${action.id}`}
+                        data-shortcut-capture="true"
+                        onClick={() => beginRecord(action.id)}
+                        onKeyDown={(event: ReactKeyboardEvent<HTMLButtonElement>) => {
+                          // Global shortcut listener handles capture; prevent the
+                          // focused button from treating Space/Enter as a click.
+                          if (recording && (event.key === ' ' || event.key === 'Enter')) event.preventDefault()
+                        }}
+                        className={cn('btn btn-ghost btn-sm min-w-[5.2rem]', recording && 'shortcut-recording')}
+                        aria-label={`Change ${action.label} shortcut`}
+                      >
+                        {recording ? (pendingPrefix ? 'Second key…' : 'Press keys…') : 'Record'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { resetShortcut(action.id); setMsg({ tone: 'ok', text: `${action.label}: reset to ${formatBinding(action.defaultBinding)}.` }) }}
+                        disabled={isDefault}
+                        className="btn btn-ghost btn-sm px-2"
+                        aria-label={`Reset ${action.label} shortcut`}
+                        title={`Reset to ${formatBinding(action.defaultBinding)}`}
+                      >
+                        <RotateCcw size={12} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        ))}
+      </div>
     </div>
   )
 }
@@ -564,33 +784,86 @@ const fmtUptime = (s?: number) => {
   return `${Math.floor(s)}s`
 }
 
-const SETTINGS_SECTIONS = [
-  { id: 'settings-ai', label: 'AI Provider' },
-  { id: 'settings-integrations', label: 'Integrations & Keys' },
-  { id: 'settings-devices', label: 'Trusted Devices' },
-  { id: 'settings-notifications', label: 'Notifications' },
-  { id: 'settings-system', label: 'API & System' },
-]
+function AccountSection() {
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
 
-export default function SettingsPage() {
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setMsg(null)
+    if (next.length < 12) { setMsg({ tone: 'error', text: 'New password must be at least 12 characters.' }); return }
+    if (next !== confirm) { setMsg({ tone: 'error', text: 'New passwords do not match.' }); return }
+    setBusy(true)
+    try {
+      await authAPI.changePassword({ current_password: current, new_password: next })
+      setCurrent(''); setNext(''); setConfirm('')
+      setMsg({ tone: 'ok', text: 'Password changed. Other sessions and trusted devices were revoked.' })
+    } catch (err: unknown) {
+      const e2 = err as { response?: { data?: { detail?: string } } }
+      setMsg({ tone: 'error', text: e2?.response?.data?.detail || 'Password change failed.' })
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <form onSubmit={submit} className="max-w-2xl space-y-4">
+      <p className="text-xs leading-relaxed text-[hsl(var(--muted-foreground))]">
+        Change your own password. All other sessions and trusted devices are revoked.
+      </p>
+      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+      <div>
+        <label className="field-label" htmlFor="settings-current-password">Current password</label>
+        <input
+          id="settings-current-password"
+          type="password"
+          className="input text-sm"
+          autoComplete="current-password"
+          value={current}
+          onChange={e => setCurrent(e.target.value)}
+          required
+        />
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <div>
+          <label className="field-label" htmlFor="settings-new-password">New password (min 12)</label>
+          <input
+            id="settings-new-password"
+            type="password"
+            className="input text-sm"
+            autoComplete="new-password"
+            minLength={12}
+            value={next}
+            onChange={e => setNext(e.target.value)}
+            required
+          />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="settings-confirm-password">Confirm new password</label>
+          <input
+            id="settings-confirm-password"
+            type="password"
+            className="input text-sm"
+            autoComplete="new-password"
+            minLength={12}
+            value={confirm}
+            onChange={e => setConfirm(e.target.value)}
+            required
+          />
+        </div>
+      </div>
+      <button type="submit" disabled={busy} className="btn btn-primary btn-sm px-3.5">
+        {busy ? 'Saving…' : 'Change password'}
+      </button>
+    </form>
+  )
+}
+
+function InterfaceSection() {
   const { settings, setSettings, resetSettings } = useAppStore()
-  const [activeSection, setActiveSection] = useState(SETTINGS_SECTIONS[0].id)
-
-  const { containerRef: settingsNavRef, getItemProps: settingsNavItemProps } = useRovingList<HTMLDivElement>({
-    count: SETTINGS_SECTIONS.length,
-    onActivate: (index) => {
-      const section = SETTINGS_SECTIONS[index]
-      if (!section) return
-      setActiveSection(section.id)
-      const target = document.getElementById(section.id)
-      if (target && typeof target.scrollIntoView === 'function') {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' })
-      }
-    },
-  })
-  // Versione e uptime arrivano dal backend: la pagina non li inventa (prima
-  // erano stringhe hardcoded, con una versione diversa da quella reale).
   const [backend, setBackend] = useState<{ version?: string; uptime_s?: number } | null>(null)
+  const [theme, setThemeState] = useState(() => getPreferredTheme())
 
   useEffect(() => {
     healthAPI.live()
@@ -598,157 +871,182 @@ export default function SettingsPage() {
       .catch(() => setBackend(null))
   }, [])
 
-  const toggleSetting = (key: keyof typeof settings) => {
-    setSettings({ [key]: !settings[key] })
-  }
-
-  const handleSave = () => {
-    // Note: Zustand persist automatically saves to localStorage
-    alert('Settings saved successfully!')
+  function switchTheme(next: 'dark' | 'light') {
+    setTheme(next)
+    setThemeState(next)
   }
 
   return (
-    <div className="space-y-8 animate-slide-in max-w-5xl mx-auto">
-      <div>
-        <h1 className="text-3xl font-bold text-white tracking-tight">Platform Settings</h1>
-        <p className="text-[hsl(var(--muted-foreground))] mt-1">Configure Aegis EDR preferences and system behaviors.</p>
-      </div>
-
-      <div ref={settingsNavRef} data-testid="settings-nav" className="flex flex-wrap gap-2" role="tablist" aria-label="Settings sections">
-        {SETTINGS_SECTIONS.map((section, index) => (
-          <button
-            key={section.id}
-            {...settingsNavItemProps(index)}
-            type="button"
-            role="tab"
-            aria-selected={activeSection === section.id}
-            onClick={() => { setActiveSection(section.id); document.getElementById(section.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}
-            className={cn('px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors',
-              activeSection === section.id
-                ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300'
-                : 'border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:text-white')}
-          >
-            {section.label}
-          </button>
-        ))}
-        <span className="ml-auto self-center text-[10px] text-[hsl(var(--muted-foreground))]">←/→ select · Enter jumps to section</span>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="space-y-6">
-          <div className="space-y-4">
-            <h3 className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest px-1">Alerts & Notifications</h3>
-            <SettingCard
-              icon={Bell}
-              title="Desktop Notifications"
-              description="Native OS alerts for critical detections."
-              enabled={settings.notifications}
-              onChange={() => toggleSetting('notifications')}
-              highlight={settings.notifications}
-            />
-            <SettingCard
-              icon={Zap}
-              title="Audio Alarms"
-              description="Play alert sounds when threats are detected."
-              enabled={settings.soundAlerts}
-              onChange={() => toggleSetting('soundAlerts')}
-            />
-          </div>
-
-          <div className="space-y-4">
-            <h3 className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest px-1">Performance</h3>
-            <SettingCard
-              icon={Zap}
-              title="Real-time Telemetry"
-              description="Live websocket streaming for dashboard widgets."
-              enabled={settings.autoRefresh}
-              onChange={() => toggleSetting('autoRefresh')}
-              highlight={settings.autoRefresh}
-            />
-          </div>
-        </div>
-
-        <div className="space-y-6">
-          <div id="settings-ai"><AISection /></div>
-
-          <div id="settings-integrations"><ApiKeysSection /></div>
-
-          <div id="settings-devices"><TrustedDevicesSection /></div>
-
-          <div id="settings-notifications"><TelegramSection /></div>
-
-          <div id="settings-system" className="card p-6 space-y-6 bg-[hsl(var(--secondary)/0.3)]">
-            <div className="flex items-center gap-3 border-b border-[hsl(var(--border))] pb-4">
-              <Lock size={20} className="text-cyan-400" />
-              <h3 className="text-lg font-bold text-white">API Configuration</h3>
+    <div className="space-y-5">
+      <section>
+        <h3 className="eyebrow mb-1.5">Interface preferences</h3>
+        <div className="divide-y divide-[hsl(var(--border))] rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--surface-1))] px-3.5">
+          <ToggleRow
+            title="Real-time telemetry"
+            description="Live websocket updates for dashboard widgets and status counters."
+            checked={settings.autoRefresh}
+            onChange={() => setSettings({ autoRefresh: !settings.autoRefresh })}
+          />
+          <div className="flex items-center justify-between gap-4 py-2.5">
+            <div>
+              <p className="text-sm font-medium text-foreground">Appearance</p>
+              <p className="mt-0.5 text-xs text-[hsl(var(--muted-foreground))]">Dark-first Graphite &amp; ice theme, with a curated light palette.</p>
             </div>
-            
-            <div className="space-y-4">
-              <div>
-                <label className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest mb-1.5 block">Endpoint Base URL</label>
-                <div className="flex relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]"><Network size={14}/></span>
-                  <input
-                    type="text"
-                    defaultValue={import.meta.env.VITE_API_URL || "http://localhost:8000/api/v1"}
-                    className="input pl-9 w-full bg-[hsl(var(--background))] font-mono text-sm"
-                  />
-                </div>
-                <p className="text-[10px] text-[hsl(var(--muted-foreground))] mt-2">Core API for Aegis backend services.</p>
-              </div>
-              
-              <div>
-                <label className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest mb-1.5 block">Local Storage Mode</label>
-                <select className="input bg-[hsl(var(--background))] w-full">
-                  <option>Persistent (IndexedDB)</option>
-                  <option>Session Only (RAM)</option>
-                </select>
-                <p className="text-[10px] text-[hsl(var(--muted-foreground))] mt-2">Controls how offline data is cached locally.</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="card p-6 bg-[hsl(var(--secondary)/0.3)] border-dashed">
-            <div className="flex items-center gap-3 mb-4">
-              <Shield size={20} className="text-emerald-400" />
-              <h3 className="text-lg font-bold text-white">System Info</h3>
-            </div>
-            
-            <div className="space-y-3">
-              <div className="flex justify-between items-center py-2 border-b border-[hsl(var(--border))]">
-                <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Platform Version</span>
-                <span className="font-mono text-sm font-bold text-white">
-                  {backend?.version ? `v${backend.version}` : 'backend unreachable'}
-                </span>
-              </div>
-              <div className="flex justify-between items-center py-2 border-b border-[hsl(var(--border))]">
-                <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Backend Uptime</span>
-                <span className="font-mono text-sm text-[hsl(var(--muted-foreground))]">{fmtUptime(backend?.uptime_s)}</span>
-              </div>
-              <div className="flex justify-between items-center py-2 border-b border-[hsl(var(--border))]">
-                <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">UI Framework</span>
-                <span className="text-sm font-semibold text-white">React 19 + Vite</span>
-              </div>
-              <div className="flex justify-between items-center py-2">
-                <span className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">State Management</span>
-                <span className="text-sm font-semibold text-white">Zustand + TanStack Query</span>
-              </div>
+            <div className="segmented shrink-0" role="group" aria-label="Theme">
+              <button type="button" className={theme === 'dark' ? 'active' : ''} onClick={() => switchTheme('dark')} aria-pressed={theme === 'dark'}>Dark</button>
+              <button type="button" className={theme === 'light' ? 'active' : ''} onClick={() => switchTheme('light')} aria-pressed={theme === 'light'}>Light</button>
             </div>
           </div>
         </div>
+        <button onClick={resetSettings} className="btn btn-ghost btn-sm mt-3">
+          <RotateCcw size={13} aria-hidden="true" /> Reset interface preferences
+        </button>
+      </section>
+
+      <section>
+        <h3 className="eyebrow mb-1.5">System information</h3>
+        <div className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--surface-1))] px-3.5">
+          {[
+            ['Platform version', backend?.version ? `v${backend.version}` : 'Backend unreachable'],
+            ['Backend uptime', fmtUptime(backend?.uptime_s)],
+            ['Console', 'Aegis React 19 · Vite'],
+            ['Data layer', 'TanStack Query · Zustand'],
+          ].map(([label, value], index, rows) => (
+            <div
+              key={label}
+              className={cn('flex items-center justify-between gap-3 py-2.5', index < rows.length - 1 && 'border-b border-[hsl(var(--border))]')}
+            >
+              <span className="text-xs text-[hsl(var(--muted-foreground))]">{label}</span>
+              <span className={cn('font-mono text-xs', label === 'Platform version' && !backend?.version ? 'text-[hsl(var(--severity-medium))]' : 'text-foreground')}>{value}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  )
+}
+
+const SETTINGS_SECTIONS = [
+  { id: 'account', label: 'Account & Password', title: 'Account & Password', description: 'Password and session hygiene.', icon: Lock },
+  { id: 'ai', label: 'AI Provider', title: 'AI Provider', description: 'Provider, model and consent for automatic enrichment and AI Chat.', icon: Sparkles },
+  { id: 'integrations', label: 'Integrations & Keys', title: 'Integrations & API Keys', description: 'Write-only provider keys stored encrypted or read from the environment.', icon: KeyRound },
+  { id: 'notifications', label: 'Notifications', title: 'Notifications', description: 'Local alert preferences and Telegram delivery.', icon: Bell },
+  { id: 'shortcuts', label: 'Keyboard Shortcuts', title: 'Keyboard Shortcuts', description: 'Remap every navigation and console shortcut. Conflicts are blocked.', icon: Keyboard },
+  { id: 'devices', label: 'Trusted Devices', title: 'Trusted Devices', description: 'Browsers with a 30-day “Stay signed in” trust.', icon: MonitorSmartphone },
+  { id: 'system', label: 'System & Interface', title: 'System & Interface', description: 'Interface preferences and live platform information.', icon: Shield },
+] as const
+
+type SettingsSectionId = typeof SETTINGS_SECTIONS[number]['id']
+
+export default function SettingsPage() {
+  const { settings } = useAppStore()
+  const [activeSection, setActiveSection] = useState<SettingsSectionId>('account')
+
+  const { containerRef: settingsNavRef, getItemProps: settingsNavItemProps } = useRovingList<HTMLDivElement>({
+    count: SETTINGS_SECTIONS.length,
+    onActivate: (index) => {
+      const section = SETTINGS_SECTIONS[index]
+      if (section) setActiveSection(section.id)
+    },
+  })
+
+  const active = SETTINGS_SECTIONS.find(section => section.id === activeSection) ?? SETTINGS_SECTIONS[0]
+  const ActiveIcon = active.icon
+
+  return (
+    <div className="settings-page animate-fade-in">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="eyebrow">System</p>
+          <h1 className="page-title mt-0.5">Platform Settings</h1>
+          <p className="page-subtitle mt-0.5">Sections open in place; local preferences are saved automatically in this browser.</p>
+        </div>
+        <div className="hidden items-center gap-1.5 text-[11px] text-[hsl(var(--muted-foreground))] lg:flex">
+          <span className="flex items-center gap-1"><Activity size={12} aria-hidden="true" /> {settings.autoRefresh ? 'live updates on' : 'live updates paused'}</span>
+        </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-4 pt-6 border-t border-[hsl(var(--border))]">
-        <div className="flex items-center gap-2 text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">
-          <HelpCircle size={14} /> Need help? Contact support
+      <div className="settings-workspace">
+        <div
+          ref={settingsNavRef}
+          data-testid="settings-nav"
+          className="settings-rail"
+          role="tablist"
+          aria-label="Settings sections"
+          aria-orientation="vertical"
+        >
+          {SETTINGS_SECTIONS.map((section, index) => {
+            const Icon = section.icon
+            const selected = activeSection === section.id
+            return (
+              <button
+                key={section.id}
+                {...settingsNavItemProps(index)}
+                id={`settings-tab-${section.id}`}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                aria-controls={`settings-${section.id}`}
+                onClick={() => setActiveSection(section.id)}
+                className="settings-rail-item"
+              >
+                <Icon size={15} className="shrink-0" aria-hidden="true" />
+                <span className="truncate">{section.label}</span>
+              </button>
+            )
+          })}
         </div>
-        <div className="flex gap-3">
-          <button onClick={resetSettings} className="btn btn-ghost border border-[hsl(var(--border))] hover:bg-red-500/10 hover:text-red-400 hover:border-red-500/20">
-            Reset Defaults
-          </button>
-          <button onClick={handleSave} className="btn btn-primary bg-cyan-600 hover:bg-cyan-500 border-cyan-500 shadow-cyan-500/20 px-8">
-            Apply Changes
-          </button>
+
+        <div
+          id={`settings-${active.id}`}
+          role="tabpanel"
+          aria-labelledby={`settings-tab-${active.id}`}
+          className="settings-panel card"
+        >
+          <div className="settings-panel-head">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--surface-1))] text-[hsl(var(--primary))]">
+                <ActiveIcon size={16} aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <h2 className="section-title">{active.title}</h2>
+                <p className="mt-0.5 text-xs text-[hsl(var(--muted-foreground))]">{active.description}</p>
+              </div>
+            </div>
+          </div>
+          <div className="settings-panel-body">
+            {activeSection === 'account' && <AccountSection />}
+            {activeSection === 'ai' && <AISection />}
+            {activeSection === 'integrations' && <ApiKeysSection />}
+            {activeSection === 'notifications' && (
+              <div className="space-y-5">
+                <section>
+                  <h3 className="eyebrow mb-1.5">Local alert preferences</h3>
+                  <div className="divide-y divide-[hsl(var(--border))] rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--surface-1))] px-3.5">
+                    <ToggleRow
+                      title="Desktop notifications"
+                      description="Native OS alerts for critical detections."
+                      checked={settings.notifications}
+                      onChange={() => useAppStore.getState().toggleSetting('notifications')}
+                    />
+                    <ToggleRow
+                      title="Audio alarms"
+                      description="Play a short alert sound when threats are detected."
+                      checked={settings.soundAlerts}
+                      onChange={() => useAppStore.getState().toggleSetting('soundAlerts')}
+                    />
+                  </div>
+                </section>
+                <section>
+                  <h3 className="eyebrow mb-1.5">Telegram</h3>
+                  <TelegramSection />
+                </section>
+              </div>
+            )}
+            {activeSection === 'shortcuts' && <ShortcutsSection />}
+            {activeSection === 'devices' && <TrustedDevicesSection />}
+            {activeSection === 'system' && <InterfaceSection />}
+          </div>
         </div>
       </div>
     </div>

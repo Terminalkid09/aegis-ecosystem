@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 )
@@ -306,6 +307,37 @@ func (m *Manager) Sweep(now time.Time) {
 			_ = os.Remove(path)
 			delete(m.finished, id)
 		}
+	}
+}
+
+// PendingUpload returns completed sessions whose pcap still waits for a
+// confirmed upload to the Brain. The caller owns ordering; IDs make it stable.
+func (m *Manager) PendingUpload() []*Session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]*Session, 0, len(m.finished))
+	for _, s := range m.finished {
+		if s.State() == StateCompleted {
+			out = append(out, s)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// MarkUploaded removes a finished capture after the Brain confirmed the upload
+// and deletes the local copy so spool space is freed.
+func (m *Manager) MarkUploaded(id string) {
+	clean := filepath.Base(id)
+	m.mu.Lock()
+	s := m.finished[clean]
+	delete(m.finished, clean)
+	m.mu.Unlock()
+	if s == nil {
+		return
+	}
+	if path := s.Path(); path != "" {
+		_ = os.Remove(path)
 	}
 }
 
