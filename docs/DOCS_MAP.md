@@ -114,7 +114,8 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | `docs/benchmarks/5.0/legacy-references.md` | auditor | What legacy references remain and what is the burn-down? | 2026-12-03 |
 | `docs/benchmarks/5.0/ui-audit.md` | auditor, developer, operator | Which screens exist, what was rebuilt, what are the measured UI numbers, and what alert/network-data quality issues were observed in the read-only live UI? | 2026-12-25 |
 | `docs/benchmarks/5.0/network-policy.md` | auditor, operator | What is the network-policy design/provider evidence? | Open PR #37 (not on this branch) |
-| `docs/benchmarks/5.0/kraken-lab.md` | auditor, operator | What is the Kraken lab evidence and multi-host design? | Open PR #39 (not on this branch) |
+| `docs/benchmarks/5.0/kraken-lab.md` | auditor, operator | What is the Kraken native lab evidence, schema v2 and multi-host design? | 2026-12-23 |
+| `docs/benchmarks/5.0/ueba.md` | auditor, developer | What does the UEBA exporter, Redis baseline and evaluator prove, and what remains lab-only? | 2026-12-22 |
 | `docs/benchmarks/5.0/advanced-profiles.md` | auditor, operator | What did the advanced profiles closure prove for Time Machine/context, air-gapped/tactical profiles and consolidated scale/HA references? | 2026-12-23 |
 | `docs/benchmarks/5.0/brain-resolve-truth.md` | auditor, developer | How do Brain alerts and incidents require verified remediation before resolve/closure, and what did the live E2E prove? | 2026-12-25 |
 | `docs/benchmarks/5.0/brain-detection-sentinelx-siem.md` | auditor, developer | What did the Brain detection-quality, SentinelX/OSINT, SIEM reliability and alert disposition phase prove and not prove? | 2026-12-25 |

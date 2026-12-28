@@ -43,7 +43,7 @@ The design goal is **honest operation**: deterministic detections, explicit degr
 
 | Area | What is included |
 |---|---|
-| **Endpoint** | One unified Go agent with explicit `full`, `sensor` and `endpoint` modes; process lineage, persistence, masquerading and security-control tampering detection; signed OTA updates. The mode selects capabilities, not a second agent. |
+| **Endpoint** | One unified Go agent with explicit `full`, `sensor` and `endpoint` modes; process lineage, persistence, masquerading and security-control tampering detection; signed update metadata is verified, while remote package apply is fail-closed and not implemented. The mode selects capabilities, not a second agent. |
 | **Kernel telemetry** | eBPF on Linux (`sched_process_exec`, `do_exit`, TCP state) and ETW kernel providers on Windows; no kernel driver and no Windows driver signing. |
 | **SIEM** | Syslog, Windows Event Log, Zeek, Suricata, nginx/Squid, pfSense/iptables; normalised events and source-health visibility. |
 | **Detection** | Static rules, custom AND/OR rules, Sigma with fail-loud exclusions, threshold/sequence correlation and MITRE ATT&CK mapping. |
@@ -182,7 +182,8 @@ is [`docs/benchmarks/5.0/index.md`](docs/benchmarks/5.0/index.md).
 | UI audit, tokens, bundle and first paint | raw-hex gate 0; contrast 38 pairs WCAG AA; largest gzip chunk 114.33 kB; FCP 344 ms -> 76 ms (local lab) | [`benchmarks/5.0/ui-audit.md`](docs/benchmarks/5.0/ui-audit.md) |
 | Persistence contracts (static) | `scripts/persistence_check.py` PASS; live reboot remains a gate | `scripts/persistence_check.py` |
 | Network policy | rule lifecycle API and Firewall & DNS console page; provider evidence (live Linux/Windows device apply, pfSense/AWS mocked) | [`benchmarks/5.0/network-policy.md`](docs/benchmarks/5.0/network-policy.md) |
-| Kraken lab | single-host scenario/profile evidence; multi-host design only | `docs/benchmarks/5.0/kraken-lab.md` (WS-K PR #39) |
+| Kraken lab | native schema v2, loopback runtime, admin API/UI and local tests; simulated protocols, no real detonation | [`benchmarks/5.0/kraken-lab.md`](docs/benchmarks/5.0/kraken-lab.md) |
+| UEBA | Redis-backed baseline, exporter/evaluator, LANL diagnostic and synthetic live probe; no production rate claim | [`benchmarks/5.0/ueba.md`](docs/benchmarks/5.0/ueba.md) |
 
 Not verified locally: hosted CI/tag workflow, bare-metal Linux, Windows Server
 live, macOS live, multi-host PostgreSQL/Redis failover, live pfSense/AWS policy
