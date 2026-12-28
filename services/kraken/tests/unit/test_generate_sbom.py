@@ -139,11 +139,11 @@ def test_direct_pin_is_used_when_direct_distribution_metadata_is_missing():
     assert graph["components"]["pillow"]["version"] == "13.0.0"
 
 
-def test_real_requirements_closure_contains_reportlab_pillow_dependency():
+def test_real_requirements_closure_has_no_reportlab_or_pillow_dependency():
     requirements = generate_sbom._requirement_lines(
         (generate_sbom.ROOT / "requirements.txt").read_text(encoding="utf-8")
     )
     graph = generate_sbom.resolve_components(requirements)
-    assert "reportlab" in graph["components"]
-    assert "pillow" in graph["components"]
-    assert "pillow" in graph["dependencies"]["reportlab"]
+    assert "fastapi" in graph["components"]
+    assert "reportlab" not in graph["components"]
+    assert "pillow" not in graph["components"]

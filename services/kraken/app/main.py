@@ -2,10 +2,6 @@ import json
 import os
 from pathlib import Path
 
-from app.core.pil_guard import disable_pil_imagemath
-
-disable_pil_imagemath()
-
 from fastapi import FastAPI, Request, HTTPException, status, Depends
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates

@@ -4,9 +4,9 @@ Versions come from the installed environment (importlib.metadata) when the
 distribution is installed; direct requirements fall back to their pinned
 version. The dependency graph is resolved from installed distribution metadata
 (Requires-Dist, environment markers and requested extras), so transitive
-packages such as ``reportlab``'s ``pillow`` are part of the SBOM instead of
-being omitted. Missing metadata for a transitive dependency is an error: the
-SBOM must not silently drop a package.
+packages are part of the SBOM instead of being omitted. Missing metadata
+for a transitive dependency is an error: the SBOM must not silently drop a
+package.
 
 Requires cyclonedx-python-lib (present in the build/test environment).
 """

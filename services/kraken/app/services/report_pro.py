@@ -8,9 +8,7 @@ from typing import Any, Dict, List, Optional
 from uuid import uuid4
 from loguru import logger
 from app.core.config import settings
-from app.core.pil_guard import disable_pil_imagemath
-
-disable_pil_imagemath()
+from app.services.pdf_writer import CM, PDFDocument
 
 REPORTS_DIR = Path(settings.DATA_DIR) / "reports"
 REPORT_INDEX_FILE = REPORTS_DIR / "index.json"
@@ -506,62 +504,28 @@ class ReportProService:
         return html
 
     def render_report_pdf(self, report: dict) -> bytes:
-        from reportlab.lib.pagesizes import A4
-        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-        from reportlab.lib.units import cm
-        from reportlab.lib import colors
-        from reportlab.platypus import (
-            SimpleDocTemplate, Paragraph, Spacer, Table,
-            TableStyle, HRFlowable,
+        branding = report.get("branding", {}) or {}
+        primary = branding.get("primary_color") or "#6366f1"
+        secondary = branding.get("secondary_color") or "#0f172a"
+        accent = branding.get("accent_color") or "#22d3ee"
+        grid_c = "#e2e8f0"
+        small_c = "#64748b"
+        footer_text = branding.get("footer_text") or "Kraken — Confidential"
+
+        doc = PDFDocument(
+            margin_left=2 * CM,
+            margin_right=2 * CM,
+            margin_top=2.5 * CM,
+            margin_bottom=2.5 * CM,
+            footer_text=footer_text,
+            title=report.get("title", ""),
         )
-        import io
 
-        branding = report.get("branding", {})
-        primary = colors.HexColor(branding.get("primary_color", "#6366f1"))
-        secondary = colors.HexColor(branding.get("secondary_color", "#0f172a"))
-        accent = colors.HexColor(branding.get("accent_color", "#22d3ee"))
-        lgray = colors.HexColor("#f1f5f9")
-        grid_c = colors.HexColor("#e2e8f0")
-
-        buf = io.BytesIO()
-
-        def header_footer(canvas, doc):
-            canvas.saveState()
-            canvas.setFont("Helvetica", 7)
-            canvas.setFillColor(colors.HexColor("#94a3b8"))
-            canvas.drawString(2*cm, 1.5*cm, branding.get("footer_text", "Kraken — Confidential"))
-            canvas.drawRightString(A4[0] - 2*cm, 1.5*cm, f"Page {doc.page}")
-            canvas.restoreState()
-
-        doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=2.5*cm, bottomMargin=2.5*cm,
-                                leftMargin=2*cm, rightMargin=2*cm)
-        styles = getSampleStyleSheet()
-
-        title_s = ParagraphStyle("T", parent=styles["Title"], textColor=primary, fontSize=24, spaceAfter=2)
-        sub_s = ParagraphStyle("S", parent=styles["Normal"], textColor=colors.HexColor("#64748b"), fontSize=9, spaceAfter=2)
-        h2_s = ParagraphStyle("H2", parent=styles["Heading2"], textColor=secondary, fontSize=14, spaceBefore=14, spaceAfter=8)
-        h3_s = ParagraphStyle("H3", parent=styles["Heading3"], textColor=secondary, fontSize=11, spaceBefore=10, spaceAfter=6)
-        small_s = ParagraphStyle("SM", parent=styles["Normal"], fontSize=8, leading=11, textColor=colors.HexColor("#64748b"))
-        bullet_s = ParagraphStyle("B", parent=styles["Normal"], fontSize=9, leading=13, leftIndent=12, bulletIndent=0)
-
-        def _ts(header_color=None):
-            return TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), header_color or primary),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                ("FONTSIZE", (0, 0), (-1, -1), 8),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, lgray]),
-                ("GRID", (0, 0), (-1, -1), 0.5, grid_c),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ])
-
-        story = []
-
-        story.append(Paragraph(report["title"], title_s))
-        story.append(Paragraph(f"Generated: {report.get('created_at', '')[:19]} UTC", sub_s))
-        story.append(HRFlowable(width="100%", thickness=1, color=primary, spaceAfter=12))
+        doc.paragraph(report.get("title", ""), font_size=24, leading=29, color=primary,
+                      bold=True, space_after=2)
+        doc.paragraph(f"Generated: {str(report.get('created_at', ''))[:19]} UTC", font_size=9,
+                      leading=11, color=small_c, space_after=2)
+        doc.hr(color=primary, thickness=1, space_after=12)
 
         stats = report.get("stats", {})
         stats_data = [
@@ -570,12 +534,14 @@ class ReportProService:
             ["Unique IPs", str(stats.get("unique_ips", 0)),
              "Events in Report", str(report.get("event_count", 0))],
         ]
-        story.append(Table(stats_data, colWidths=[4*cm, 3*cm, 4*cm, 3*cm], style=_ts(secondary)))
-        story.append(Spacer(1, 10))
+        doc.table(stats_data, [4 * CM, 3 * CM, 4 * CM, 3 * CM], header_bg=secondary,
+                  font_size=8, padding_x=5, padding_y=4)
+        doc.spacer(10)
 
         es = report.get("executive_summary")
         if es:
-            story.append(Paragraph("Executive Summary", h2_s))
+            doc.paragraph("Executive Summary", font_size=14, leading=17, color=secondary,
+                          bold=True, space_before=14, space_after=8)
             risk_level = es.get("risk_level", "Low")
             summary_data = [
                 ["Organization", es.get("organization", "N/A"),
@@ -583,57 +549,69 @@ class ReportProService:
                 ["Report Period", es.get("report_period", "N/A"),
                  "Known Threats", str(len(es.get("threat_ips", [])))],
             ]
-            t = Table(summary_data, colWidths=[4*cm, 4*cm, 3*cm, 4*cm], style=_ts(secondary))
-            story.append(t)
-            story.append(Spacer(1, 6))
-            story.append(Paragraph("Key Findings", h3_s))
+            doc.table(summary_data, [4 * CM, 4 * CM, 3 * CM, 4 * CM], header_bg=secondary,
+                      font_size=8, padding_x=5, padding_y=4)
+            doc.spacer(6)
+            doc.paragraph("Key Findings", font_size=11, leading=14, color=secondary,
+                          bold=True, space_before=10, space_after=6)
             for f_text in es.get("key_findings", []):
-                story.append(Paragraph(f"◆  {f_text}", bullet_s))
-            story.append(Spacer(1, 8))
+                doc.paragraph(f"◆  {f_text}", font_size=9, leading=13, indent=12)
+            doc.spacer(8)
 
         findings = report.get("findings_matrix", [])
         if findings:
-            story.append(Paragraph("Findings Matrix", h2_s))
+            doc.paragraph("Findings Matrix", font_size=14, leading=17, color=secondary,
+                          bold=True, space_before=14, space_after=8)
             f_data = [["Finding", "Severity", "Count", "Details"]]
             for f_item in findings:
                 f_data.append([
-                    f_item["finding"],
-                    f_item["severity"],
-                    str(f_item["count"]),
-                    f_item["details"],
+                    f_item.get("finding", ""),
+                    f_item.get("severity", ""),
+                    str(f_item.get("count", 0)),
+                    f_item.get("details", ""),
                 ])
-            story.append(Table(f_data, colWidths=[4*cm, 2.5*cm, 1.5*cm, 8*cm], style=_ts()))
-            story.append(Spacer(1, 8))
+            doc.table(f_data, [4 * CM, 2.5 * CM, 1.5 * CM, 8 * CM], header_bg=primary,
+                      font_size=8, padding_x=5, padding_y=4)
+            doc.spacer(8)
 
         recs = report.get("recommendations", [])
         if recs:
-            story.append(Paragraph("Recommendations", h2_s))
+            doc.paragraph("Recommendations", font_size=14, leading=17, color=secondary,
+                          bold=True, space_before=14, space_after=8)
             for r in recs:
-                story.append(Paragraph(f"→  {r}", bullet_s))
-            story.append(Spacer(1, 8))
+                doc.paragraph(f"→  {r}", font_size=9, leading=13, indent=12)
+            doc.spacer(8)
 
         geo = report.get("geo_summary", [])
         sensors_pdf = report.get("sensor_breakdown", [])
         if geo or sensors_pdf:
-            story.append(Paragraph("Breakdown", h2_s))
+            doc.paragraph("Breakdown", font_size=14, leading=17, color=secondary,
+                          bold=True, space_before=14, space_after=8)
             if geo:
-                story.append(Paragraph("Geographic Distribution", h3_s))
+                doc.paragraph("Geographic Distribution", font_size=11, leading=14, color=secondary,
+                              bold=True, space_before=10, space_after=6)
                 g_data = [["Country", "Attacks", "%"]] + [
-                    [g["country"], str(g["count"]), f"{g['percentage']}%"] for g in geo[:8]
+                    [g.get("country", ""), str(g.get("count", 0)), f"{g.get('percentage', 0)}%"]
+                    for g in geo[:8]
                 ]
-                story.append(Table(g_data, colWidths=[6*cm, 4*cm, 4*cm], style=_ts(accent)))
-                story.append(Spacer(1, 4))
+                doc.table(g_data, [6 * CM, 4 * CM, 4 * CM], header_bg=accent,
+                          font_size=8, padding_x=5, padding_y=4)
+                doc.spacer(4)
             if sensors_pdf:
-                story.append(Paragraph("Sensor Breakdown", h3_s))
+                doc.paragraph("Sensor Breakdown", font_size=11, leading=14, color=secondary,
+                              bold=True, space_before=10, space_after=6)
                 s_data = [["Sensor", "Attacks", "%"]] + [
-                    [s["sensor"], str(s["count"]), f"{s['percentage']}%"] for s in sensors_pdf
+                    [s.get("sensor", ""), str(s.get("count", 0)), f"{s.get('percentage', 0)}%"]
+                    for s in sensors_pdf
                 ]
-                story.append(Table(s_data, colWidths=[6*cm, 4*cm, 4*cm], style=_ts(accent)))
-            story.append(Spacer(1, 8))
+                doc.table(s_data, [6 * CM, 4 * CM, 4 * CM], header_bg=accent,
+                          font_size=8, padding_x=5, padding_y=4)
+            doc.spacer(8)
 
         events_data = report.get("events", [])
         if events_data:
-            story.append(Paragraph(f"Attack Events ({len(events_data)} total)", h2_s))
+            doc.paragraph(f"Attack Events ({len(events_data)} total)", font_size=14, leading=17,
+                          color=secondary, bold=True, space_before=14, space_after=8)
             e_data = [["Timestamp", "IP", "Sensor", "Country", "Threat"]]
             for e in events_data[:30]:
                 ts = str(e.get("timestamp_start", ""))[:19]
@@ -641,20 +619,21 @@ class ReportProService:
                 e_data.append([
                     ts,
                     e.get("attacker_ip", ""),
-                    (e.get("sensor_type") or "").upper(),
+                    str(e.get("sensor_type") or "").upper(),
                     e.get("country") or "—",
                     threat,
                 ])
-            story.append(Table(e_data, colWidths=[3.5*cm, 3.5*cm, 2.5*cm, 3.5*cm, 1.5*cm], style=_ts()))
+            doc.table(e_data, [3.5 * CM, 3.5 * CM, 2.5 * CM, 3.5 * CM, 1.5 * CM],
+                      header_bg=primary, font_size=8, padding_x=5, padding_y=4)
             if len(events_data) > 30:
-                story.append(Paragraph(f"Showing first 30 of {len(events_data)} events", small_s))
+                doc.paragraph(f"Showing first 30 of {len(events_data)} events", font_size=8,
+                              leading=11, color=small_c)
 
-        story.append(Spacer(1, 16))
-        story.append(HRFlowable(width="100%", thickness=0.5, color=grid_c))
-        story.append(Paragraph(branding.get("footer_text", "Kraken Honeypot System — Confidential"), small_s))
-
-        doc.build(story, onFirstPage=header_footer, onLaterPages=header_footer)
-        return buf.getvalue()
+        doc.spacer(16)
+        doc.hr(color=grid_c, thickness=0.5)
+        doc.paragraph(branding.get("footer_text") or "Kraken Honeypot System — Confidential",
+                      font_size=8, leading=11, color=small_c)
+        return doc.to_bytes()
 
     def delete_report(self, report_id: str) -> bool:
         index = self.list_reports()
