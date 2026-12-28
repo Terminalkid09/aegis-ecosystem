@@ -167,9 +167,10 @@ if ($productionSigning) {
 }
 
 $hash = Get-FileHash -Algorithm SHA256 -LiteralPath $msi
-# Write LF so sha256sum -c on Linux accepts the sidecar without CR stripping.
-$sha256Line = "$($hash.Hash.ToLower())  $(Split-Path -Leaf $msi)`n"
-[System.IO.File]::WriteAllText("${msi}.sha256", $sha256Line, [System.Text.Encoding]::ASCII)
+# Write LF explicitly: Set-Content uses CRLF on Windows and made the sidecar
+# differ between platforms even though the digest matched.
+$shaLine = "$($hash.Hash.ToLower())  $(Split-Path -Leaf $msi)`n"
+[System.IO.File]::WriteAllText("${msi}.sha256", $shaLine, [System.Text.Encoding]::ASCII)
 
 # A test signature is valid only for CI/local smoke. The sidecar makes that
 # explicit even if the file is copied out of the workflow artifact.
@@ -184,8 +185,9 @@ $signingInfo = [ordered]@{
     timestamp = if ($finalSignature.TimeStamperCertificate) { $finalSignature.TimeStamperCertificate.Subject } else { $null }
     sha256 = $hash.Hash.ToLower()
 }
-$signingInfo | ConvertTo-Json -Depth 4 |
-    Set-Content -LiteralPath "${msi}.signing.json" -Encoding ascii
+# ConvertTo-Json in Windows PowerShell 5.1 emits CRLF inside the string.
+$signingJson = (($signingInfo | ConvertTo-Json -Depth 4) -replace "`r`n", "`n") + "`n"
+[System.IO.File]::WriteAllText("${msi}.signing.json", $signingJson, [System.Text.Encoding]::ASCII)
 Write-Host "MSI: $msi"
 Write-Host "SHA256: $($hash.Hash.ToLower())"
 Write-Host "Signing mode: $mode ($($finalSignature.Status))"

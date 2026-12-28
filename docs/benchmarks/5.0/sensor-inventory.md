@@ -7,7 +7,9 @@ the row says **not measured** and names the reason.
 
 Scope: the eight packages owned by WS-S — `internal/telemetry`, `internal/kernel`,
 `internal/networkscan`, `internal/event`, `internal/guard/{etw,fim,monitor,yara}`.
-The table covers every non-test `.go` file in those packages (22 files).
+The S1 baseline covered 22 non-test `.go` files. The helper files added by S2
+are listed in §2.7; all 30 non-test files in these packages now appear in a
+table (coverage checked 2026-12-25).
 
 ## 1. Method
 
@@ -81,7 +83,7 @@ The payload is one `METRICS_REPORT` every `telemetry_interval`, default 10 s
 
 | File | Event / role | Fields | Cadence | Bytes/event (measured) | Events/host/min | Notes |
 |---|---|---|---|---|---:|---|
-| `scan.go` | Ping + TCP connect scan of a CIDR | `cidr`, `scan_hosts[]` with `ip_address`, `hostname`, `open_ports`, `os_guess` | on demand (command) | **155 B** Windows, **138 B** Linux for 1 host / 2 ports | one per scan | Bounds: /24 minimum prefix, 20 ports, 50 ms–1 s timeout. **No `event_type`**, only open ports (no state), no size cap. 648 ms Windows vs 24 ms Linux (DNS + ICMP differences). |
+| `scan.go` | Ping + TCP connect scan of a CIDR | `cidr`, `scan_hosts[]` with `ip_address`, `hostname`, `open_ports`, `os_guess` | on demand (command) | **155 B** Windows, **138 B** Linux for 1 host / 2 ports | one per scan | Bounds: /24 minimum prefix, 20 ports, 50 ms–1 s timeout. S1 baseline had no `event_type`, only open ports (no state), no size cap; S4 payload changes are in §10.2. 648 ms Windows vs 24 ms Linux (DNS + ICMP differences). |
 
 ### 2.4 `internal/event` — envelope
 
@@ -107,6 +109,13 @@ The payload is one `METRICS_REPORT` every `telemetry_interval`, default 10 s
 | File | Event / role | Fields | Cadence | Bytes/event (measured) | Events/host/min | Notes |
 |---|---|---|---|---|---:|---|
 | `monitor.go` | 1 s process poll; dedupe by PID+start time; heuristics | `pid`, `parent_pid`, `parent_process_name`, `process_name`, `process_path`, `user`, `file_hash`, `thread_count`, `command_line`, `command_line_raw`, `parent_chain`, `session_id`, `proc_start_ns`, `signature` (Windows), `provenance=polling`, `quality` | 1 s | **435.5 B** mean / **788 B** max Windows idle; **592.5 B** mean / **595 B** max Linux idle | **114/min** Windows idle; **8/min** Linux idle | Path/command line/user/session are captured in one pass before signature lookup, so a slow PowerShell cannot strip them from a later event (S2). `signature` is `authenticode-trusted`, `unsigned:not-signed`, `invalid:*` or `unknown`, never a merged value. Short-lived recovery: **5/50** Windows, **0/50** Linux (§6). |
+| `commandline.go` | Command-line normalisation and 4,096-byte cap helpers | helper; no event kind | per new process | included in monitor event | included in monitor rate | **Not measured separately, reason:** helper in the monitor event path; volume included in `monitor.go`. |
+| `identity.go` | PID+start-time identity and snapshot diff | helper; no event kind | per snapshot | — | — | **Not measured separately, reason:** helper; identity rules covered by tests. |
+| `parents.go` | Bounded parent-chain builder (8 links) | helper; emits `parent_chain` inside monitor events | per new process | included in monitor event | included in monitor rate | **Not measured separately, reason:** helper in the monitor event path. |
+| `session_linux.go` | Linux `/proc/<pid>/sessionid` reader | helper; fills `session_id` | per new process | included in monitor event | included in monitor rate | **Not measured separately, reason:** helper in the monitor event path. |
+| `session_other.go` | Non-Windows/non-Linux session stub | helper; returns `unknown` | per new process | — | — | **Not measured separately, reason:** no event kind on unsupported OSes. |
+| `session_windows.go` | `ProcessIdToSessionId` reader | helper; fills `session_id` | per new process | included in monitor event | included in monitor rate | **Not measured separately, reason:** helper in the monitor event path. |
+| `signature.go` | Authenticode result parser into distinct signature values | helper; fills `signature` and `publisher` | per new process (cached) | included in monitor event | included in monitor rate | **Not measured separately, reason:** helper in the monitor event path; live results in §9. |
 
 ### 2.8 `internal/guard/yara` — on-demand scanner
 
@@ -147,7 +156,7 @@ dedupe rule must account for that, not just sum the rows.
 | Network flows | gopsutil, 50 flows observed | gopsutil, 0 flows observed (no ESTABLISHED TCP) | Same code path; Linux flow attribution still unproven on a busy host. |
 | Network scan | ICMP + TCP, 648 ms for 1 host | ICMP + TCP, 24 ms for 1 host | Same result shape; Windows latency dominated by DNS/ICMP. |
 | Kernel source | ETW Kernel-Process/Kernel-Network (needs elevation) | eBPF tracepoint/kprobe (needs CAP_BPF/root) or auditd | No common kernel source; parity is at the event shape, not the mechanism. |
-| Short-lived processes | ETW can see them; polling 5/50 | eBPF 50/50; polling 0/50 | Windows proof blocked by elevation; Linux proof measured. |
+| Short-lived processes | ETW 50/50 on an elevated run (§9); polling 5/50 | eBPF 50/50; polling 0/50 | Windows proof measured elevated (`s2-windows-etw-burst.md`); Linux WSL2 proof measured. |
 
 ## 5. Blind spots and silent failures
 
@@ -221,21 +230,22 @@ A 50-process burst, same binary, measured separately from the steady state.
 | eBPF collector | Linux / WSL2 | 11 ms | **50/50** | **50/50** | Raw lines, `comm=true`, ppid present on create. |
 | Polling monitor | Linux / WSL2 | 76 ms | **0/50** | **0/50** | 1 s ticker; the processes were gone before the first poll. |
 | Polling monitor | Windows 11 | 16.4 s (Go no-op; ~0.33 s/process) | **5/50** | **0/50** | Host process creation is the bottleneck; the burst is not sub-second, yet 90% was still missed. |
-| ETW helper | Windows 11 | — | **not measured** | **not measured** | `aegis-etw.exe` exits 2 with a filtered token; no live session. |
+| ETW helper | Windows 11 elevated | 41.6 s for 50 | **50/50** | **50/50** | Measured 2026-12-12 on an elevated run, 50 distinct PIDs (`s2-windows-etw-burst.md`, §9). |
+| ETW helper live gate (Go supervisor) | Windows 11, operator-approved UAC | **4.283 s** for 50 | **50/50** | **50/50** | Measured 2026-12-25 with branch-built helper sha256 `09729afb...`; 50 distinct PIDs, `ts_wall_ns` matched event timestamp, schema v2, provenance `etw`; helper killed, restarted via `--replace`, restarted stream 3/3; `restarts=1`, `start_failures=0` (§12.3). |
 | C no-op control | Windows 11 | 11.1 s for 50 (0.74 s for one) | — | — | Confirms the ~0.2–0.7 s per-process cost is host-side, not the Go harness. |
 
-Consequence for S2: on Linux the eBPF path already satisfies "fully recoverable";
-on Windows the ETW path is the only candidate and it cannot be proven in this
-non-elevated session. The inventory states the limit instead of claiming parity.
-S2 did not change the polling interval; it added the provenance fields and the
-signature values (see §9).
+Consequence for S2: on Linux the eBPF path and on Windows the elevated ETW
+path both satisfy "fully recoverable" with a 50/50 measured burst (Windows
+re-verified 2026-12-25, §12.3). Polling remains the fallback, and its 5/50
+Windows and 0/50 Linux figures stand. S2 did not change the polling interval;
+it added the provenance fields and the signature values (see §9).
 
 ## 7. Not measured, with reason
 
 | Item | Reason |
 |---|---|
-| Live ETW process/network stream | Helper requires an elevated token; this session has a filtered administrator token. |
-| Live auditd stream | auditd is not installed in WSL (`systemctl` inactive, no `/var/log/audit`). |
+| Live ETW process stream | Measured 2026-12-25 via operator-approved UAC and an isolated lab session (§6, §12.3). Active-ETW CPU overhead, sustained load, buffer pressure and Windows Server remain unmeasured. |
+| Live auditd stream | WSL Ubuntu 24.04.3 (kernel 6.6.87.2-microsoft-standard-WSL2) was tested as root on 2026-12-25: auditd installed temporarily, but kernel audit control is denied (EPERM) from the WSL distro PID namespace even with full capabilities (§12.7). No live records/rotation; parser/tailer remain unit-tested. |
 | Live YARA scan | No `yara64.exe` / rules in the tree; `Available()` is false. |
 | Bare-metal Linux eBPF | Only WSL2 6.6.87.2 was available; BTF and caps are present, but this is not a distribution kernel. |
 | macOS collectors | Not implemented by design (EndpointSecurity entitlement); polling fallback only. |
@@ -281,8 +291,9 @@ were not re-measured and remain the S1 numbers.
   `PING.EXE` return `Valid` with a Microsoft publisher.
 - Linux telemetry reads `Ppid()` per new PID when the toolhelp map is absent;
   the WSL2 test asserts a non-zero parent.
-- Still open: the Windows 50/50 burst needs an elevated ETW session. Polling
-  remains 5/50 on this host and the doc says so.
+- The Windows 50/50 burst was closed later on 2026-12-12 by an elevated run
+  (`s2-windows-etw-burst.md`, STATUS S2 block); polling remains 5/50 on this
+  host and the doc says so.
 
 ## 10. S3/S4 delta (2026-12-13)
 
@@ -326,3 +337,927 @@ The flow seam is still blocked: `internal/flow/` does not exist yet, so S4
 imports nothing and adds no second `NETWORK_FLOW` producer. The scan is a
 command result, not an event kind; `event_type` was not invented for it.
 
+**Correction (2026-12-25):** at HEAD `532eda3`, `aegis-agent/internal/flow/`
+exists with Go sources (WS-R). The eight WS-S packages do not import it and
+contain no `NETWORK_FLOW` producer (grep over the owned packages). The paragraph
+above records the 2026-12-13 state and must not be cited as current; the
+single-producer acceptance belongs to WS-R, and S4 adds no second producer.
+
+## 11. I1 reliability/visibility delta (2026-12-25)
+
+Code and tests only; byte/rate columns above are not re-measured. No live stack,
+service, driver or host configuration was changed. The separate Windows ETW
+live gate is recorded in §12.3.
+
+| Area | Change | Tests |
+|---|---|---|
+| ETW supervisor (`guard/etw/watchdog.go`) | `Restarts()` now counts only recovery after a stream that had actually started ended; failed start attempts increment `StartFailures()` instead of faking restarts; explicit `Stop()` is not a restart. `etw_last_reason` still carries the failure reason. | `TestSupervisorRestartsAfterStreamEnds`, `TestSupervisorStartFailuresAreNotRestarts`, `TestSupervisorStopDoesNotCountAsRestart` |
+| ETW parser (`guard/etw/etw.go`) | `timestamp` uses the helper's `ts_wall_ns` when present (ingest time only as fallback); connection events without `remote ip:port` rejected; `ts_ns` keeps nanosecond range via JSON number decoding. | `TestParseETWUsesEventWallTime`, `TestParseETWRejectsOrphanSequenceAndGarbage` |
+| ETW binary check (`guard/etw`) | `TestFileSHA256` checks the real digest; `Source.Available` covers disabled, not-windows, relative-path, binary-missing, unsigned-without-pin, hash-mismatch and matching pin. | `TestFileSHA256`, `TestSourceAvailableReportsEveryFailureReason` |
+| auditd tailer (`kernel/auditd.go`) | Only complete newline-terminated lines advance the offset; a partial trailing record is read on the next poll. Rotation/replacement is detected with `os.SameFile` even when the new file is larger than the old offset; a missing file resets the baseline. `ParseAuditRecord` marks a missing `exe` as `degraded:missing-exe`. | `TestAuditdTailerWaitsForCompleteRecord`, `TestAuditdTailerConsumesCompletePrefixAndBuffersTail`, `TestAuditdTailerReloadsAfterRotationWithLargerFile`, `TestParseAuditRecordDegradesWhenExeIsMissing` |
+| eBPF report (`kernel/ebpf.go`) | `EventToReport` uses `ts_wall_ns` for `timestamp` when present and carries nanosecond fields as `int64`; missing `comm` yields `process_name=unknown` with `quality=degraded:missing-comm`; connection events without `remote ip:port` are rejected. | `TestEventToReportUsesWallClockAndPreservesNanoseconds`, `TestEventToReportMarksMissingCommAsDegraded`, `TestParseLineRejectsConnectionWithoutRemote`, `TestBatcherCountsOverflowDrops`; parity test normalises `json.Number` |
+| Process monitor (`guard/monitor/monitor.go`) | `quality=full` is no longer claimed when `fillDetails` leaves path, user or command line empty: reasons `degraded:path-unavailable`, `user-unavailable`, `command-line-unavailable` are appended. The metadata cache keeps the executable path, so a cached parent still contributes `process_path` to a child's `parent_chain`. | `TestMakeEventCarriesProvenanceAndExplicitUnknowns`, `TestMakeEventFullQualityWhenDetailsAreAvailable`, `TestMakeEventReportsDegradations`, `TestScanParentChainCarriesCachedParentPath` |
+| FIM (`guard/fim/fim.go`) | Watcher errors are counted and the last error is retained (`Errors()`, `LastError()`) instead of only being logged. When the fsnotify loop ends because its channels close, the monitor marks itself unavailable (`Available()==false`, `Apply` refuses) and records `watcher-closed`. | `TestFIMRecordsWatcherErrors`, `TestFIMBecomesUnavailableWhenWatcherCloses` |
+| eBPF/auditd report (`kernel/ebpf.go`) | Raw collector keys `session`, `integrity`, `namespace` are mapped to the canonical event names `session_id`, `integrity_level`, `net_namespace`; canonical input is accepted too. | `TestEventToReportUsesCanonicalV2FieldNames` |
+| Live ETW gate (`guard/etw/etw_live_test.go`) | Opt-in test uses the branch-built helper with a pinned SHA-256 and an isolated lab session; it verifies `Source.Available`, a 50-process burst, helper kill/restart with `--replace`, and an explicit Stop. | `TestETWLiveHelperBurstAndSupervisor` (executed elevated 2026-12-25, §12.3); `TestSourceHelperArgsDefaultAndIsolatedSession` |
+| S6 budget + delivery (`internal/agent/agent.go`, `flow.go`, `guard/budget/budget.go`) | One limiter per agent is created in `New`; `bootstrapSensorStreams` creates the budget and outbox before collector goroutines. `emitGuardEvent`, eBPF (`handleEBPFLine`), auditd (`handleAuditdEvents`), `KERNEL_MODULE_CHANGE` (`emitKernelModuleChanges`) and `NETWORK_FLOW` (`flow.go`, all profiles) go through `admitSensorEvent` and the shared outbox/spool. The local eBPF batcher/direct POST is removed. Budget `Snapshot` carries `MaxBytes`; the heartbeat `sensor` object reports `budget_events/bytes/dropped/max_events/max_bytes` and `outbox_failed`. | `TestSensorReportBudgetSamplingDropAndLogs`, `TestSensorReportBudgetByteAxis`, `TestKernelSensorReportsUseBudgetAndOutbox`, `TestSensorReportSpoolAndReplay`, `TestSensorSpoolCorruptionCounted`, `TestFlowSenderUsesBudgetAndOutboxInSensorProfile`, `TestSensorEventsUseBudgetFallbackWithoutOutbox` |
+| Heartbeat/FIM/ETW counters (`internal/agent/agent.go`) | `etw_start_failures` and `fim_watcher_errors` (counts only; raw FIM `LastError` excluded) are in `sensorSnapshot()`, the heartbeat `sensor` object and endpoint capabilities; `fim` availability is live; `sensor_start_failures` stays eBPF-only; sensor-profile heartbeat now uses the full `sensorState()`. | `TestSensorHeartbeatPayloadCarriesCounters`, `TestGuardHeartbeatCarriesETWAndFIMCounters`, `TestUnifiedCapabilitiesMergeBothProfiles`, `TestETWModeDoesNotOutliveItsCollector` |
+
+Still open and outside this lane's write scope (updated 2026-12-25 after wiring):
+
+- `exit_code` is emitted by `aegis_etw.c` and `aegis_collector.c` and allowed by
+  `EVENT_SCHEMA_V2.md` §3, `event.schema.json` and `check-contract.py`, but
+  `internal/event.Event` has no field and `kernel.EventToReport`/`etw.ParseLine`
+  drop it. C2 is frozen: needs a contract change plus Brain/UI consumers.
+- Telemetry caps (25 processes / 50 flows) and partial enrichment failures
+  remain silent (blind spots §5.7); the wire marker needs WS-G/C5 wiring
+  (proposal in §12.1).
+- `docs/OPERATIONS.md` has no S6 budget section at this HEAD; adding it is
+  WS-D's path (C9).
+- Live auditd and bare-metal eBPF tests were not run in this pass (same
+  environment limits as §7). The Windows ETW live gate was executed on
+  2026-12-25 with operator-approved UAC and an isolated lab session (§12.3);
+  heartbeat counter wiring was completed after that run and tested without
+  repeating the elevated gate (§12.4).
+
+## 12. S6 budget, coverage and live gate handoff (2026-12-25)
+
+### 12.1 S1 coverage and S6 declaration
+
+- **S1 coverage:** 30/30 non-test `.go` files in the eight owned packages appear
+  in a table in this document (§2.1–§2.8, §10.1 and the helper rows in §2.7).
+  No S1 measurement was re-run; the byte/rate columns remain the 2026-12-12
+  baseline.
+- **S6 declared budget (inventory side):** **6,000 events/min** and **16 MiB/min**
+  per host, one-minute window; over budget the agent keeps one event in four
+  (`sampling=sampled:1-in-4`) and logs a warning with the real dropped count.
+  Under budget nothing is marked. This matches `docs/EVENT_SCHEMA_V2.md` §6 and
+  `internal/guard/budget/budget.go`.
+- **S6 enforcement status (updated 2026-12-25):** at `532eda3` enforcement was
+  partial (`emitGuardEvent` only). It is now wired for every sensor event path:
+  guard events (monitor/FIM/ETW), eBPF (`emitSensorReport`),   auditd (`emitSensorReport`), `KERNEL_MODULE_CHANGE` (`emitSensorEvent`) and
+  `NETWORK_FLOW` (`flow.go`, all profiles). `New` creates one limiter;
+  `bootstrapSensorStreams` creates the budget and spool-backed outbox before any
+  collector goroutine starts. The eBPF local batcher use/direct POST was removed
+  in favour of the outbox's batching; when no outbox exists (unit/fallback path)
+  events still pass the S6 limiter before direct POST. Over-budget samples carry
+  `sampling=sampled:1-in-4`, refused events are not sent, and every decision logs
+  a warning with the real dropped count. The heartbeat `sensor` object now
+  carries `budget_events`, `budget_bytes`, `budget_dropped`, `budget_max_events`,
+  `budget_max_bytes` and `outbox_failed`. `docs/OPERATIONS.md` still has no
+  budget section at this HEAD; adding it is WS-D's path (C9). No C2 change was
+  needed.
+- **Monitor/FIM visibility (wired 2026-12-25):** `sensorSnapshot()` adds
+  `etw_start_failures` and `fim_watcher_errors` (counts only; raw
+  `LastError()` text with local paths is intentionally not sent); `sensorState()`
+  adds the same live values and live `fim` availability; endpoint
+  capabilities surface `etw_start_failures`, `fim_watcher_errors` and live
+  `fim`. `sensor_start_failures` keeps its eBPF-only meaning. The sensor-profile
+  heartbeat also uses the full `sensorState()` so sensor-only hosts see budget,
+  outbox and flow counters. Covered by
+  `TestSensorHeartbeatPayloadCarriesCounters` and
+  `TestGuardHeartbeatCarriesETWAndFIMCounters`.
+- **Telemetry cap visibility handoff (WS-G/C5):** `internal/telemetry` caps
+  processes at 25 and flows at 50 without marking the snapshot. Exact proposal:
+  add additive fields `processes_total`, `processes_truncated`, `flows_total`,
+  `flows_truncated` (and optional `enrichment_degraded`) to the snapshot and
+  `METRICS_REPORT` payload in `internal/agent/agent.go`, then map them in
+  WS-A/WS-U. C5 keeps the v4.3 telemetry payload, so no wire field is invented
+  here; this remains an open visibility gap, not claimed fixed.
+- **C2 additive change proposal (not implemented, freeze respected):** add
+  optional integer `exit_code` to `event.Event` (`exit_code,omitempty`), map
+  it in `kernel.EventToReport` and `etw.ParseLine`, then update
+  `docs/EVENT_SCHEMA_V2.md` §3, `event.schema.json`, `check-contract.py`,
+  Brain ingest, rules and timeline consumers in the same change; default is
+  absent when the OS does not provide it (Linux/ETW do; auditd can derive from
+  `exit=` if desired). Tests: validator accepts optional non-negative int and
+  rejects wrong type; Go round-trip; producer mapping for eBPF/ETW; Brain/UI
+  mapping tests. Rollback: omit the optional field. Owner: WS-S schema change
+  with WS-A/WS-DT/WS-U in the same PR; Brain/frontend paths are outside this
+  lane.
+- **C2 doc/schema drift to align with the same change task (no field change):**
+  `EVENT_SCHEMA_V2.md` §2 still lists `signature=authenticode-untrusted` and
+  calls `command_line_raw` uncapped while the code emits
+  `unsigned:not-signed`/`invalid:*` and caps both fields at 4,096 bytes;
+  `event.schema.json` still types raw `session`/`integrity`/`namespace` while
+  reports emit `session_id`/`integrity_level`/`net_namespace`. Align the frozen
+  document, JSON schema and validator in one contract-change PR; this lane did
+  not edit the frozen file out of band.
+
+### 12.2 Live gate commands and status
+
+The Windows ETW live gate executed on 2026-12-25 with operator-approved UAC and
+an isolated lab session; see §12.3. The remaining gates need privilege or a host
+not authorized for this test window. Do not run them against the active shared
+stack.
+
+| Gate | Target / prerequisites | Commands / tests to run | Expected evidence | Status / why not executed here |
+|---|---|---|---|---|
+| Windows ETW live | Windows 11 x64 host, elevated administrator token (`net session` exit 0), MinGW-w64 for the helper build or the released signed helper with its pinned SHA-256 | Build helper with `make aegis-etw.exe` in `aegis-ebpf/` (MinGW), or use the direct `windres` + `gcc` commands in §12.3 when `make` is absent. Configure process-scoped `AEGIS_ETW_ENABLED=true`, `AEGIS_ETW_PATH=<absolute path>`, `AEGIS_ETW_ALLOW_UNSIGNED=true`, `AEGIS_ETW_SHA256=<sha256>` for a pinned unsigned lab helper, then run the elevated agent/service or the opt-in live test. Burst 50 `cmd.exe /c exit` one by one; kill the helper to test the supervisor; inspect `etw_restarts`, `etw_last_reason`, `StartFailures()`/heartbeat counters | 50/50 created + 50/50 exited, distinct PIDs, `ts_wall_ns` populated, stale session replaced, watchdog restarts increment only after a started stream ends | **Executed 2026-12-25 on local lab target with operator-approved UAC: PASS** (§12.3). Heartbeat `etw_start_failures`/FIM and budget/outbox counters were wired and tested after the gate (§12.4); the live gate was not repeated. |
+| Linux auditd live | Linux host with auditd installed and active, root for `/var/log/audit/audit.log` and auditctl | Add an exec rule: `auditctl -a always,exit -F arch=b64 -S execve -k aegis_exec`; run the agent with `AEGIS_AUDITD=true` and `AEGIS_AUDIT_LOG=/var/log/audit/audit.log` (default path when unset); generate execs, rotate `/var/log/audit/audit.log` and append a partial line between polls; verify emitted execs and rotation | Real auditd records parsed, partial/rotated records not lost, missing `exe` yields `degraded:missing-exe` | **Blocked 2026-12-25 after trying WSL Ubuntu as root** (§12.7): `auditctl -s`, rule add and `auditd -f` fail with `Operation not permitted`; the kernel has CONFIG_AUDIT=y/CONFIG_AUDITSYSCALL=y and root has full capabilities, but the distro runs in PID namespace `pid:[4026534097]` (not initial), so `audit_netlink_ok()` rejects audit control messages with EPERM. auditd was installed temporarily and purged; no rules/log/daemon remain. Requires a Linux host/VM where audit runs in the initial PID namespace. |
+| eBPF live and bare-metal Linux | Linux kernel >= 5.8 with `/sys/kernel/btf/vmlinux`, root or `CAP_BPF`+`CAP_PERFMON`, `libbpf1`, Docker `--privileged` or local `clang`/`make`/`bpftool` | From repo root: `docker run --rm --privileged -v "$PWD/aegis-ebpf:/src" debian:bookworm-slim bash /src/ci.sh 300` (build + bench + `test-ebpf.sh`), or locally generate `vmlinux.h` with `bpftool btf dump file /sys/kernel/btf/vmlinux format c > vmlinux.h`, then `make` and run the test script as root; burst check is in §6 | `EBPF_TEST_PASS`, clean collector log, 50/50 created/exited burst, `127.0.0.1:18923` connections, parity with auditd | **Blocked 2026-12-25 after trying WSL Ubuntu as root** (§12.7): current-commit build succeeded (artifact hashes recorded), but `test-ebpf.sh` and `bench.sh 50` hung in the kernel before the collector reached listening. Stacks: `perf_event_open` -> `ftrace_set_hash` (kprobe) and `perf_trace_init` (tracepoint); an earlier read-only `grep` on `/proc/sys/kernel/ftrace_enabled` also blocked in `ftrace_enable_sysctl`. Three processes remain unkillable D state; WSL was not restarted because `docker-desktop` shares the kernel with the active stack. No `EBPF_TEST_PASS`, events, 50/50 burst, connection or parity evidence from this run; bare-metal/host with healthy ftrace required. |
+| Install / upgrade / rollback / uninstall | Disposable/restorable Windows host with elevation and Linux root VM, packages built from the same commit, lab stack secrets (not the shared active stack) | Build with `scripts/build-msi.ps1` (Windows) and `scripts/build-deb.sh` (Linux) per `docs/PACKAGING.md`; run install → check → enroll → service/health → upgrade from the previous published asset → verify identity/config/data retention → rollback → uninstall with the documented data policy → verify no services/files/rules remain | Lifecycle transcript, hash/sidecar verification, data retention and residual-service checks | **Partial 2026-12-25** (§12.7): Linux agent .deb lifecycle PASS in an isolated overlay/chroot on WSL Ubuntu (current-commit 5.0.0-wslprev -> 5.0.0-wslnext -> rollback -> `dpkg -r` -> `dpkg -P`; state/identity/operator-config retention checked), with the pre-existing WSL 4.3.0 install and active stack untouched. Not covered: systemd enable/start/service health, enrollment, published-asset upgrade (test packages built from this commit), server packages, and Windows MSI lifecycle. No usable Windows VM: VirtualBox `aegis-gate-vb` entry is inaccessible (no .vbox/disk, empty Logs) and no other Windows VM/disk exists; host with active `AegisAgent` is not authorized. |
+
+### 12.3 Windows ETW live gate — executed 2026-12-25
+
+Target checks before the run:
+
+- Local host `MSI`, Windows 10.0.26300.0, user `ilysm`. Active `AegisAgent` service
+  and two `aegis-agent.exe` processes (PIDs 24512 and 2072) were present; they were
+  not stopped, reconfigured or touched. No `aegis-etw.exe` process and no ETW
+  session (in particular no `AegisKernelProcess`) existed before the run.
+- Helper built from branch source `aegis-ebpf/aegis-etw.c` at `716ba73` (helper
+  source unchanged by commits `2a87a5a` and `8b00938`). `make` is not in the Git
+  Bash PATH, so the Makefile steps were executed directly with MinGW-w64 gcc
+  16.2.0 and windres 2.47:
+
+```bash
+cd aegis-ebpf
+windres -i aegis-etw.rc -O coff -o ../.lab-etw/aegis-etw.res.o
+gcc -O2 -Wall -specs=no-default-manifest.specs aegis_etw.c ../.lab-etw/aegis-etw.res.o \
+    -o ../.lab-etw/aegis-etw.exe -ladvapi32 -ltdh -lws2_32
+```
+
+- Lab helper SHA-256: `09729afb5418f5deb5f839ca1bfc5669be8f4728f5157f5c9c1d6fecc0e7bff5`
+  (`requireAdministrator` manifest present). The pin was verified by
+  `Source.Available` inside the live test. The lab binary lived only in the
+  temporary `.lab-etw/` directory and was removed after the run; the released
+  `dist/aegis-etw.exe` was not used or changed.
+- Elevated run: UAC was shown by `Start-Process -Verb RunAs` and approved on
+  screen by the operator. Test variables were set only in the elevated wrapper
+  process and inherited by the test child:
+  `AEGIS_ETW_LIVE_TEST=1`, `AEGIS_ETW_ENABLED=true`,
+  `AEGIS_ETW_PATH=<absolute lab helper>`, `AEGIS_ETW_ALLOW_UNSIGNED=true`,
+  `AEGIS_ETW_SHA256=09729afb...`.
+
+Commands:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .lab-etw/etw_lab_outer.ps1
+# elevated child:
+.\etw-live.test.exe -test.v -test.run '^TestETWLiveHelperBurstAndSupervisor$' -test.timeout 150s
+```
+
+The Go test used its isolated session `AegisEtwLab-10244-987071200`; the wrapper
+reserved a separate guard name that was never created. The test never used the
+default `AegisKernelProcess` session.
+
+| Measure | Actual result |
+|---|---:|
+| Live test exit | **0** (`--- PASS: TestETWLiveHelperBurstAndSupervisor (10.70s)`) |
+| Initial burst, 50 `cmd.exe /c exit` | 4.283 s, 50 distinct PIDs |
+| `cmd.exe` created / exited | **50/50 created, 50/50 exited** |
+| Event contract checks | `schema_version=2`, `provenance=etw`, `ts_wall_ns` present and equal to event timestamp |
+| Helper kill / supervisor restart | helper PID 8096 killed; restarted PID 30888; `restarts=1`, `start_failures=0` |
+| Stale session replacement | helper stderr: `replacing existing session AegisEtwLab-10244-987071200` |
+| Restarted stream | 3 `cmd.exe` burst in 214 ms; **3/3 created, 3/3 exited** |
+| Explicit `Stop()` | `restarts` stayed 1; `start_failures` stayed 0 |
+| Cleanup | no lab helper process; lab session absent; default session absent; `AegisAgent` service and agent PIDs 24512/2072 still Running |
+
+Residuals and limits of this proof:
+
+- The live test proves the package `Source`/`Supervisor`/parser path. The
+  heartbeat payload wiring (`etw_start_failures`, `fim_watcher_errors`, budget
+  and outbox counters) was completed after this run and is covered by unit
+  tests in §12.4; the elevated helper gate was not repeated.
+- Stale-session replacement was proven on the isolated lab session. The default
+  production session name was not exercised against the active service.
+- Launching the helper from a non-elevated Git Bash is stopped by the binary's
+  `requireAdministrator` manifest before helper code (Git Bash exit 126,
+  permission denied). The helper's internal exit 2 applies when a parent starts
+  it with a filtered token (for example the service); that path was not re-run.
+- Active-ETW CPU overhead, long-running load/buffer pressure, Windows Server,
+  Linux auditd live, bare-metal eBPF live, install/upgrade/uninstall and the
+  fleet end-to-end UI gate remain unexecuted.
+
+### 12.4 Sensor counters and S6 wiring evidence — 2026-12-25
+
+Code/test change (no Brain/frontend/Kraken; no frozen event-schema change and no
+shared-contract ownership change; additive heartbeat sensor-object counters and
+capability fields only; no live service or privilege use):
+
+- `internal/agent/agent.go`: shared `admitSensorEvent`/`emitSensorEvent`/
+  `emitSensorReport`; eBPF/auditd/module paths routed through the S6 budget and
+  outbox/spool; sensor-only bootstrap creates budget/outbox before collectors;
+  heartbeat/capabilities expose `etw_start_failures`, `fim_watcher_errors`,
+  live `fim`, budget counters and `outbox_failed`; sensor-profile heartbeat uses
+  `sensorState()`.
+- `internal/agent/flow.go`: `NETWORK_FLOW` uses the same budget/outbox path in
+  every profile that has an outbox, with budget enforcement on the direct
+  fallback too.
+- `internal/guard/budget/budget.go`: `Snapshot` includes `MaxBytes` for the
+  heartbeat budget ceiling.
+- Tests in `internal/agent/sensor_wiring_test.go` cover budget sampling/drop
+  and logs, byte-axis budget, eBPF/auditd/module outbox payloads, encrypted
+  spool failure/replay, corrupt-spool quarantine, sensor heartbeat payload,
+  unified ETW/FIM heartbeat/capabilities, flow sender budget/outbox, and the
+  no-outbox fallback.
+
+Checks run on the Windows test host after the change (no live gate repeated):
+
+| Check | Result |
+|---|---|
+| `go build ./...` (in `aegis-agent`) | exit 0 |
+| `go test -count=1 ./internal/agent` | ok |
+| `go test -count=1 ./internal/guard/budget` | ok |
+| `go test -count=1 ./internal/guard/outbox` | ok |
+| `go test -count=1 ./internal/guard/spool` | ok |
+| `bash scripts/ws_check.sh s` | exit 0: `2 ok, 0 failed, 0 skipped` |
+| `python aegis-ebpf/check-contract.py` | exit 0: `RESULT: ALL PASS` |
+| `GOOS=linux go vet ./internal/agent ./internal/guard/budget ./internal/guard/outbox ./internal/guard/spool` | exit 0 |
+| Linux test binaries (targeted agent tests plus budget/outbox/spool) under WSL Ubuntu | exit 0: 12 targeted agent tests PASS; budget, outbox and spool packages PASS |
+
+Still blocked/coordinated: telemetry cap wire fields (`processes_total`,
+`processes_truncated`, `flows_total`, `flows_truncated`) need the C5/Brain/UI
+proposal in §12.5; `exit_code` and doc/schema drift need the C2 PR; live auditd
+and bare-metal eBPF remain blocked by the WSL2/VM limits in §12.7, fleet E2E
+was not run, and the Linux agent package lifecycle passed only in an isolated
+overlay/chroot without systemd service/enrollment or Windows MSI coverage
+(§12.7).
+
+### 12.5 Telemetry 25/50 cap visibility contract — proposal only (2026-12-25)
+
+Status: **proposed, not implemented; awaiting explicit Brain (WS-A) and Ember
+(WS-U) sign-off (updated 2026-12-25)**. This is the precise handoff contract
+for `processes_total`, `processes_truncated`, `flows_total`,
+`flows_truncated` under C5. No production field, shared contract, Brain or
+frontend file was changed by WS-S. Do not cite this section as evidence that
+the wire fields exist: the acceptance tests below skip until the fields are
+implemented. WS-S has no direct message channel to the other lanes, so this
+section is the handoff record; the contract owner must relay and collect the
+answers before implementation starts.
+
+**Placement and types.** The four fields are optional additive top-level fields
+of the `METRICS_REPORT` JSON payload, next to `processes` and `network_flows`.
+They are not `EVENT_SCHEMA_V2` fields, not fields of the heartbeat `sensor`
+object, and not capability fields. The canonical wire names are snake_case. The
+proposed Go names on `telemetry.Snapshot` are `ProcessesTotal *int`,
+`ProcessesTruncated *bool`, `FlowsTotal *int` and `FlowsTruncated *bool`, with
+JSON tags `processes_total,omitempty`, `processes_truncated,omitempty`,
+`flows_total,omitempty` and `flows_truncated,omitempty`. Pointers are deliberate:
+a pair is present only when the corresponding enumeration succeeded. Omit the
+pair when the list is omitted or the enumeration failed; never send `0`/`false`
+for an unknown result.
+
+| Wire field | JSON type | Presence | Meaning and invariant |
+|---|---|---|---|
+| `processes_total` | integer >= 0 | Present with `processes` when process enumeration succeeded; omitted when `processes` is omitted or process enumeration failed | Number of valid process records considered before the 25-entry cut. Unreadable or skipped records are not counted because they cannot be ranked or emitted. `len(processes) == min(processes_total, 25)`. This is not the OS PID count. |
+| `processes_truncated` | boolean | Present with `processes_total`, omitted with it | True iff `processes_total > 25`; false when `processes_total <= 25`, including exactly 25. `len(processes) < processes_total` iff true. |
+| `flows_total` | integer >= 0 | Present with `network_flows` when flow enumeration succeeded; omitted when `network_flows` is omitted or flow enumeration failed | Number of eligible flow records before the 50-entry cut: each gopsutil connection record with `Status == "ESTABLISHED"` and a non-empty remote IP, counted once per connection record. `len(network_flows) == min(flows_total, 50)`. It is **not** `active_connections`, which counts all inet sockets including non-established states and empty remote addresses. |
+| `flows_truncated` | boolean | Present with `flows_total`, omitted with it | True iff `flows_total > 50`; false when `flows_total <= 50`, including exactly 50. `len(network_flows) < flows_total` iff true. |
+
+The caps remain 25 processes and 50 flows; list ordering, element shapes, size
+budget and `active_connections` semantics do not change.
+
+**Presence by producer path (`internal/agent/agent.go`):**
+
+| Path | Lists sent | Cap fields |
+|---|---|---|
+| Sensor profile, `sendTelemetry` | `processes` and `network_flows` always | Include each pair whose `Snapshot` field is known; omit an unknown pair. |
+| Unified/endpoint, `sendGuardTelemetry` with `EndpointEnabled() == true` | `processes`, `users`, `network_flows`, `anomalies` | Include both pairs with the lists (subject to the same known-unknown rule). |
+| Unified sensor-only or any path with `EndpointEnabled() == false` | Lists omitted | Omit all four fields; do not send `0`/`false`. |
+| Old agent before implementation | Lists sent | All four absent. Consumers must show/keep "unknown", not "complete". |
+
+**Enumeration and error semantics.** Successful enumeration with zero records
+emits `total: 0`, `truncated: false` and an empty array. On Linux, if gopsutil
+process enumeration fails, the existing `/proc` `processList` fallback supplies
+the list and its pre-cap count; if gopsutil connection enumeration fails, only
+the `/proc/net/tcp*` `establishedConnections()` fallback for `active_connections`
+remains and `network_flows` stays `[]`, with the flow pair omitted as unknown.
+The current collector returns a snapshot when some enrichment sources fail; the
+pair omission is what prevents an empty list from looking like a complete zero.
+
+**Consumer mapping required after C5 approval (consumer code inspected
+read-only on 2026-12-25; not edited here):**
+
+1. WS-A, `aegis-brain/app/api/schemas/common.py`: `EventSchema` uses
+   `alias_generator=to_camel` with `populate_by_name=True`, so snake_case and
+   camelCase input are both accepted, and Pydantic's default extra behavior
+   drops unknown fields today. Add optional nullable fields
+   `processes_total: Optional[int] = Field(None, ge=0)`,
+   `processes_truncated: Optional[bool] = None`,
+   `flows_total: Optional[int] = Field(None, ge=0)` and
+   `flows_truncated: Optional[bool] = None` (camel aliases `processesTotal`,
+   `processesTruncated`, `flowsTotal`, `flowsTruncated`). Do not make them
+   required: old agents omit them.
+2. WS-A, `aegis-brain/app/database/models.py` and
+   `app/services/telemetry_service.py`: add four nullable `Telemetry` columns
+   (Integer/Boolean, same names) through an additive reversible migration on
+   top of current head `0033_agent_repoint_requests.py`. Copy the four payload
+   values in `process_telemetry` and `process_system_metrics_batch`; also copy
+   them in `app/services/redis_consumer.py::_process_telemetry` when that path
+   stores a `Telemetry` row, so the optional Redis consumption path does not
+   lose cap metadata. `_FAST_PATH_UNSAFE_FIELDS` needs no new entry for these
+   scalars: an empty list with `total=0,truncated=false` may still take the
+   fast path, and `process_system_metrics_batch` must persist the scalars
+   there too. Keep NULL for old rows and for payloads where the pair is
+   omitted.
+3. WS-A, `aegis-brain/app/api/v1/telemetry.py::get_recent_telemetry`
+   (`GET /api/v1/telemetry/recent`): `slim=true` currently omits the heavy
+   `processes`/`users`/`network_flows` blobs. Expose the four nullable scalar
+   fields in both full and `slim` rows, since they are small metadata and are
+   needed by the dashboard; old rows serialize them as `null`.
+4. WS-U / Ember, `frontend/src/services/api.ts` and
+   `frontend/src/components/pages/DashboardOverview.tsx`: type the four fields
+   as nullable (`number | null`, `boolean | null`; absent = unknown).
+   `DashboardOverview.tsx` currently calls
+   `/telemetry/recent?limit=600&slim=true` and maps only
+   timestamp/hostname/agent_id/cpu_usage/ram_usage; it does not display a
+   process/flow cap state today. When adding a cap indicator, derive it only
+   from the four fields, not from `len(processes)`/`len(network_flows)`:
+   `truncated=true` means e.g. "25 of 26 shown"; `truncated=false` means the
+   count is complete; `null`/absent means "unknown". Do not label exactly 25
+   or 50 as truncated without the boolean, and do not treat a slim row's
+   omitted lists as evidence of truncation. `AlertsTable` process evidence is
+   a different shape and must not be confused with `Telemetry.processes`.
+
+**Compatibility, rollout and rollback.** The change is additive and optional.
+An old Brain ignores the unknown fields (Pydantic default) and still ingests
+the unchanged lists; a new Brain accepts old agents with absent fields and
+stores NULL; an old frontend ignores the added JSON keys, and a new frontend
+against an old Brain receives them absent/null and must show "unknown".
+Rollout order: Brain schema/migration/API, then agent producer, then UI; agent
+rollback removes the four fields and leaves the nullable columns/drop
+migration reversible. There is no change to the frozen event schema, no
+change to the 25/50 caps, and no new required field. C5 must be amended in
+`docs/PLAN_5.0/CONTRACTS.md` by the contract owner before this is implemented.
+
+**Prepared tests (committed with this proposal; not implementation proof):**
+
+| Test / artefact | Current state | Covers |
+|---|---|---|
+| `aegis-agent/internal/telemetry/testdata/telemetry_cap_contract.json` + `telemetry_cap_contract_test.go` `TestTelemetryCapContractFixtures` | PASS | Shared valid/invalid wire vectors: 0, below cap, exact 25/50, 26/51, unknown empty, omitted lists; rejects negative/non-integer totals, non-boolean truncation, half pairs, wrong `min(total, cap)` lengths, false-negative/false-positive truncation and fields without lists. |
+| `telemetry_cap_collector_test.go` `TestCollectorSnapshotListCaps` | PASS | Current collector lists are non-nil and bounded by 25/50; does not claim new fields. |
+| `telemetry_cap_collector_test.go` `TestCollectorTelemetryCapWireContract` | SKIP (proposal not implemented); `AEGIS_TELEMETRY_CAP_CONTRACT_REQUIRED=1` makes it fail | Auto-activates when `Snapshot` JSON carries fields; validates pair presence, types, cap lengths and truncation against a real collector sample. |
+| `internal/agent/telemetry_cap_contract_test.go` `TestTelemetryCapPayloadContract` | SKIP (proposal not implemented); same env gate | Auto-activates when Go fields exist; checks top-level placement in sensor and unified-full payloads, 25/50 list lengths, and omission in unified sensor-only. |
+
+Required implementation acceptance suite (add in the owning PRs, not runnable
+here yet): process boundaries 24/25/26 and flow boundaries 49/50/51; ordering
+preserved after the cut; filter test where `LISTEN` and empty-remote sockets do
+not count in `flows_total` while `active_connections` does; Linux `/proc`
+process fallback and gopsutil failure omitting unknowns; agent JSON paths for
+sensor/unified/endpoint; Brain `EventSchema` accept/reject, all insert paths,
+recent API full/slim, and old payload compatibility; frontend rendering for
+true/false/absent. **Coordination and open sign-off (2026-12-25):**
+
+- **Brain / WS-A (PENDING):** confirm (a) the four names, optional nullable
+  types and omission rule, (b) `Telemetry` columns through an additive
+  migration and all insert paths (including Redis consumer), (c) `slim` API
+  exposure with `null` for old rows. No Brain reply has been received; WS-S
+  did not edit Brain.
+- **Ember / WS-U (PENDING):** confirm nullable typing, "unknown" vs complete
+  wording, use of the scalar fields instead of list lengths, and whether the
+  dashboard should show cap state now or in a later UI change. No frontend
+  reply has been received; WS-S did not edit frontend.
+- **Cristian / contract owner (PENDING):** approve the C5 amendment in
+  `docs/PLAN_5.0/CONTRACTS.md` before any implementation. No shared contract
+  edit has been made by WS-S.
+
+The four fields remain a proposal until all three confirmations exist; then
+the owning lanes implement their parts and WS-S implements the Go producer
+with the acceptance tests above.
+
+### 12.6 Packaging and non-destructive verification — 2026-12-25
+
+No build, install, upgrade, rollback, uninstall or test-signing touched the
+active `AegisAgent` service or the shared stack. Temporary artifacts and the
+locally installed WiX tool were kept under ignored `.tmp/` and removed after
+verification.
+
+| Check | Result |
+|---|---|
+| `bash scripts/ws_check.sh p` | Exit 1 **only** because of two pre-existing/environment conditions: `docs/AEGIS_5.0_ACTION_PLAN.md:3` (untracked pre-existing document, excluded from WS-S commits) links a missing `KRAKEN_5.0_ACTION_PLAN.md`; `docker compose -f docker-compose.yml config -q` needs deployment secrets. The other checks passed: `release-signing-tests ok`, `bash -n scripts/build-deb.sh`, `scripts/build-server-deb.sh`, `install.sh` ok. |
+| Docs link scan | All docs links resolve except the same pre-existing untracked `docs/AEGIS_5.0_ACTION_PLAN.md:3`; no broken link from WS-S files. |
+| Compose syntax with all required variables set to inert test values | `docker compose -f docker-compose.yml config -q` exit 0 (no services started). |
+| `python -m pytest scripts/tests/test_server_packaging.py -q` | 17 passed. |
+| `python scripts/release-bundle-selftest.py` | Exit 0: `[OK] release bundle contract: manifest, checksums and smoke test agree`. |
+| `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/tests/test_windows_cli.ps1` | Passed in a temporary directory (`windows cli smoke PASS`); no server/data path touched. |
+| Linux agent `.deb` build in WSL Ubuntu (non-destructive) | Cross-compiled Linux agent to `.tmp`, ran `scripts/build-deb.sh` with `VERSION=5.0.0-contractcheck`, `OUT_DIR` in WSL `/tmp`, default ephemeral test GPG key. Exit 0; `dpkg-deb --info` and `--contents` passed; `.asc` signature verified in the build script; `.sha256` checked OK; `.signing.json` mode `test`. Contents: binary, systemd unit, env example, maintainer scripts; no eBPF collector/object (not built in this tree). |
+| Windows agent `.msi` build (unsigned, local temporary) | Installed WiX 5.0.2 into ignored `.tmp/wix5`; `scripts/build-msi.ps1 -Version 5.0.0 -OutDir .tmp/msi-check` exit 0; `.sha256` matched file and `.signing.json` reported `unsigned`/`NotSigned`. No `TestSign` or certificate-store change, no `msiexec` install/uninstall. |
+| Sensor/agent checks after adding contract tests | `bash scripts/ws_check.sh s` exit 0 (`2 ok, 0 failed, 0 skipped`); `bash scripts/ws_check.sh g` exit 0 (`agent-tests ok`); `GOOS=linux GOARCH=amd64 go vet ./internal/telemetry ./internal/agent` exit 0. |
+
+Packaging observations (WS-P coordination, not modified here): the default
+`packaging.yml` agent jobs do not build or pass `aegis-etw.exe`, `aegis-collector`
+or `aegis_exec.bpf.o`, so their artifacts omit those optional sensor helpers.
+Also, on a Windows CRLF checkout `dpkg-deb --info` showed carriage returns in
+the generated control fields, and the MSI `.sha256` sidecar written by Windows
+PowerShell ends in CRLF; the builds still passed. These are recorded for the
+packaging owner; no WS-P file was changed. Install/upgrade/rollback/uninstall
+and the sensor live/lifecycle gates in §12.2 were re-tested for WSL/VM
+availability in §12.7: the Linux agent package lifecycle passed in an isolated
+overlay/chroot; live auditd, live eBPF and Windows lifecycle remain blocked.
+
+### 12.7 Privileged WSL/VM gate attempts and isolated lifecycle — 2026-12-25
+
+Raw excerpts: [`raw/wsl-privileged-2026-12-25.txt`](raw/wsl-privileged-2026-12-25.txt).
+No push, merge, tag, deploy, shared-stack change, Docker `--privileged` run or
+Windows host service change was performed. No Brain/frontend/Kraken or shared
+contract file was changed; the telemetry cap fields remain the proposal in
+§12.5.
+
+#### Target verification before privileged tests
+
+- **WSL Ubuntu (used).** `wsl.exe -l -v` shows `Ubuntu` (Running, v2) and
+  `docker-desktop` (Running, v2); `kali-linux` is Stopped. Ubuntu is 24.04.3
+  LTS on `6.6.87.2-microsoft-standard-WSL2` x86_64, systemd PID 1 but
+  `/run/systemd/system` absent (`systemctl` offline/no bus). `wsl.exe -u root`
+  gives `uid=0` with `CapPrm/CapEff/CapBnd=000001ffffffffff` (includes
+  CAP_AUDIT_CONTROL, CAP_BPF, CAP_PERFMON), Seccomp 2, initial user namespace,
+  in distro PID namespace `pid:[4026534097]` (not the initial PID namespace).
+  `/proc/config.gz` has `CONFIG_AUDIT=y`, `CONFIG_AUDITSYSCALL=y`,
+  `CONFIG_BPF=y`, `CONFIG_BPF_SYSCALL=y`, `CONFIG_DEBUG_INFO_BTF=y`,
+  `CONFIG_KPROBES=y`, `CONFIG_KPROBE_EVENTS=y`, `CONFIG_TRACEPOINTS=y`,
+  `CONFIG_FTRACE=y`; `/sys/kernel/btf/vmlinux` is present;
+  `unprivileged_bpf_disabled=2`, `perf_event_paranoid=2`.
+- **Isolation check.** Ubuntu has no Aegis process and no Docker daemon/socket.
+  The active Windows `AegisAgent` service and Docker Desktop stacks (including
+  `aegis-w3`, `aegis` and other lanes' `aegisfe-e2e-*`/`brainv5-verify-*`) were
+  not touched. Ubuntu already had installed 4.3.0 packages (`aegis`,
+  `aegis-agent`, `aegis-suite`, `kraken`) and `/etc/aegis/*.env`; tests did not
+  modify them (version and binary SHA-256 verified before/after). Because
+  `docker-desktop` shares the WSL2 kernel with Ubuntu, no `wsl --shutdown` or
+  distro termination was issued.
+- **Windows VM (not available).** VirtualBox 7.2.4 `list vms` reports all four
+  registered machines as `<inaccessible>`; `showvminfo aegis-gate-vb` returns
+  `VBOX_E_OBJECT_NOT_FOUND` (`Could not find a registered machine named
+  'aegis-gate-vb'`). `C:\Users\ilysm\VirtualBox VMs\aegis-gate-vb` contains
+  only an empty `Logs` directory; no `.vbox`, `.vdi`, `.vmdk`, `.vhd`, `.vhdx`
+  or Windows image exists under VirtualBox VMs or the checked Downloads/
+  Documents/Desktop trees. `VBoxManage list hdds` is empty; `vmrun` and
+  `qemu-system-x86_64` are absent; the host is Windows 11 Home (no `vmms`
+  service; the optional-feature query needs elevation). The Windows host itself
+  is not a target: `AegisAgent` was Running before and after.
+
+#### Linux auditd live — blocked by WSL2 PID-namespace restriction
+
+Prerequisites: WSL Ubuntu above; `auditd` absent before the test; kernel audit
+flags and root capabilities present. Commands (root):
+
+```text
+apt-get install -y --no-install-recommends auditd
+# installed 1:3.1.2-2.1ubuntu0.1; added libauparse0t64; upgraded libaudit1/
+# libaudit-common from 1:3.1.2-2.1build1.1 to 1:3.1.2-2.1ubuntu0.1
+auditctl -s
+# exit 255: Error sending status request (Operation not permitted)
+auditctl -a always,exit -F arch=b64 -S execve -k aegis_exec
+# exit 255: Error sending add rule data request (Operation not permitted)
+auditd -f
+# exit 1: Error sending status request (Operation not permitted)
+#         Error sending enable request (Operation not permitted)
+#         Unable to set initial audit startup state to 'enable', exiting
+```
+
+Result/cause: `auditctl` and `auditd` cannot send audit control messages. The
+distro runs in a non-initial PID namespace; Linux `audit_netlink_ok()` returns
+`-EPERM` for control messages when `task_active_pid_ns(current) !=
+&init_pid_ns`. Root, CAP_AUDIT_CONTROL and `CONFIG_AUDIT=y` do not bypass this
+check. systemd is also offline (`/run/systemd/system` absent). No rule was loaded
+and no `/var/log/audit/audit.log` was produced.
+
+Cleanup: purged `auditd` and `libauparse0t64`; no auditd process, `/etc/audit`,
+`/var/log/audit` or `auditctl` remains. Cleanup restored `libaudit1` and
+`libaudit-common` to the available `1:3.1.2-2.1build1`; the original
+`1:3.1.2-2.1build1.1` is no longer in the configured apt indices, so this small
+package-version delta remains.
+
+Not proven: real auditd record parsing, log rotation, partial-line handling and
+`degraded:missing-exe` through a live daemon; those stay covered only by Go unit
+tests. A Linux host/VM where auditd runs in the initial PID namespace is still
+required.
+
+#### eBPF live — build PASS, live attach blocked by WSL kernel ftrace state
+
+Prerequisites: same WSL root; `clang 18.1.3`, `gcc 13.3.0`, `make 4.3`,
+`libbpf1 1.3.0`; `bpftool` extracted from the `linux-tools-6.8.0-155` package
+into `/tmp` because `/usr/sbin/bpftool` cannot resolve the WSL kernel flavour (no
+system package was installed); BTF present; tracefs initially unmounted.
+
+Commands: copied the current checkout `aegis-ebpf/` to a temporary `/tmp` tree
+(the pre-existing `/src` symlink was left untouched), generated `vmlinux.h` from
+`/sys/kernel/btf/vmlinux`, ran `make`, then ran the repository `test-ebpf.sh`
+and `bench.sh 50` with only their `cd /src` changed to the temp path.
+
+Result: `make` exit 0; artifacts `aegis_exec.bpf.o` 777,880 B SHA-256
+`8e6364eedc84c216501bc2ed80ebfeff4882114ff359fc507ae39800c72d964e` and
+`aegis-collector` 17,384 B SHA-256
+`0587ae7e1ffeabb0b5dbeb4f6a242c9919495990791715a9ee9245d0c1ab6479`.
+`test-ebpf.sh` produced no output; `bench.sh 50` logged `baseline: 31ms for 50
+exec` then stopped after `--- sensor active ---`. Both collectors never reached
+listening, and their output logs/JSONL were 0 bytes. They were in unkillable `D`
+state:
+
+- PID 5433 (`test-ebpf.sh`), wchan `ftrace_set_hash`, stack `perf_event_open` ->
+  `perf_trace_event_init` -> `kprobe_register` -> `enable_kprobe` ->
+  `ftrace_set_hash`.
+- PID 5500 (`bench.sh`), wchan `perf_trace_init`, stack `perf_event_open` ->
+  `perf_trace_event_init` -> `perf_trace_init`.
+- A read-only probe process (PID 5160, `grep ... /proc/sys/kernel/*`, started
+  before both collectors) was already blocked in `ftrace_enable_sysctl` while
+  reading `/proc/sys/kernel/ftrace_enabled`; dmesg also showed
+  `tasks_rcu_exit_srcu_stall` messages before the runs. `kill -9` did not clear
+  the `D` processes.
+
+The gate outcomes (`EBPF_TEST_PASS`, 50/50 created/exited burst,
+`127.0.0.1:18923` connections, parity with auditd) were not produced.
+
+Cleanup: removed `/tmp` build/evidence files, `/tmp/ev*.jsonl` and collector
+logs; the pre-existing `/src` symlink and `/tmp` files were untouched. Tracefs
+remains mounted at `/sys/kernel/tracing` and PIDs 5160/5433/5500 remain in `D`
+state. Clearing them needs a WSL2 kernel/VM restart, not run because
+`docker-desktop` shares that kernel with the active shared stack. This is a
+kernel-level block, not a source or compile defect.
+
+Not proven: live eBPF load/attach, 50/50 burst, TCP connection capture, auditd
+parity or bare-metal behaviour; only the current-commit build passed.
+
+#### Linux agent package lifecycle — PASS in isolated overlay/chroot
+
+Target/preconditions: WSL Ubuntu already has Aegis 4.3.0 installed; to avoid
+modifying it, a private tmpfs-backed overlay (`lowerdir=/`, tmpfs upper/work)
+and chroot at `/tmp/aegis-life/root` were used, with `/dev` bind-mounted. The
+chroot saw the existing dpkg 4.3.0 state in the read-only lower layer and had no
+running systemd (`/run/systemd/system` absent).
+
+Build: two Linux binaries from current HEAD `c2bd1cf` (Go 1.27.4,
+`GOOS=linux GOARCH=amd64 CGO_ENABLED=0`) with versions `5.0.0-wslprev`
+(SHA-256 `cd2778e5fb2b97a49bf134688c203bcb5daacdaa693cba424c6e7afa6310bc55`) and
+`5.0.0-wslnext`
+(SHA-256 `9736d8bdac1d201f28b55747b47a16b99ff29b30346ed8b3e1d7e529614d0e49`).
+`scripts/build-deb.sh` ran in test signing mode with ephemeral GPG keys; `.asc`
+verified in the script and `.signing.json` mode `test`. `.deb` SHA-256:
+prev `1766584f8294e185b782c4774eb86b260e357325eb200ccb963323b638ca1ffb`,
+next `928c53f481261b96846026794327f055f90b886e053230df59a58bc24060d8ce`.
+
+Commands (inside chroot): `dpkg -i prev` over the 4.3.0 state -> `dpkg -i next`
+-> `dpkg -i prev` (rollback) -> `dpkg -r aegis-agent` -> `dpkg -P aegis-agent`,
+with sentinels for `/var/lib/aegis-agent/operator-sentinel` (mode 600),
+`token.json`, `device.key`, `device.crt`, `/etc/aegis-agent/operator.env` and the
+pre-existing `/etc/aegis/server.env`.
+
+Result: all checks passed (`failures=0`, `LIFECYCLE_PASS`): binary version/hash
+matched at each step; state, identity and operator config were preserved across
+install, upgrade and rollback; dirs were 0700/0750; `dpkg -r` removed binary,
+unit and packaged env example while keeping agent state/identity and operator
+env; `dpkg -P` removed `/var/lib/aegis-agent` and kept unowned
+`/etc/aegis-agent/operator.env` and `/etc/aegis/server.env` byte-identical. The
+host WSL stayed at `aegis-agent 4.3.0` with binary SHA-256
+`c6ef341377e023ca0a5bd5d42932763dee2b578fd4536aba47470b0291d74258` and an empty
+`/var/lib/aegis-agent`.
+
+Cleanup: overlay and tmpfs were unmounted by the script trap; `/tmp/aegis-life`
+was removed and verified absent; no host package changed.
+
+Not proven: systemd enable/start/service health, first boot, enrollment/mTLS,
+install on a truly clean system (the chroot inherited 4.3.0), upgrade from a
+published 4.3.0 asset (test packages were built from this commit), server
+package lifecycle (existing `consumption.md`/`kraken-package.md` evidence uses
+fresh containers with stub `systemctl`/`docker`) or Windows MSI lifecycle.
+
+#### Windows lifecycle, ETW and fleet E2E
+
+- Windows install/upgrade/rollback/uninstall: **blocked** — no usable Windows
+  VM (see target verification); the active host `AegisAgent` service was not
+  stopped/started and no `msiexec` command ran. The unsigned MSI build check in
+  §12.6 is the only Windows package evidence.
+- Windows ETW live was not repeated (prior PASS in §12.3).
+- Fleet E2E was not run: other lanes' isolated stacks were active
+  (`aegisfe-e2e-*`, `brainv5-verify-*`) and were not touched; no own isolated
+  stack/UI contract integration was available. The telemetry 25/50 fields remain
+  proposed only (§12.5).
+
+### 12.8 Final sensor-lane audit — 2026-12-25
+
+Scope: final static and targeted test audit of the sensor/agent lane on
+`feat/sensors` through commit `e199ec7`, followed by local atomic commits.
+No privileged live test, no WSL/D-state/`tracefs` operation, no service or
+shared-stack restart and no push/merge/tag/deploy were performed. No Brain,
+frontend, Kraken or shared Brain/frontend contract was changed. The telemetry
+25/50 fields remain a proposal only (§12.5).
+
+#### Defects fixed in this audit
+
+| Commit | Area | Defect | Tests |
+|---|---|---|---|
+| `4027fdb` | `internal/guard/outbox` | Partial batch fallback re-sent events already delivered; single `404`/`405`/`501` were retried as transient; a `413` batch response did not fall back to single events; buffered events were lost when `Run` was cancelled during shutdown. | `TestBatchFallbackPartialFailureDoesNotResendDelivered`, `TestSpoolReplayPartialFallbackKeepsOnlyUndelivered`, `TestSingleNotFoundIsPermanentDuringReplay`, `TestBatchTooLargeFallsBackToSingles`, `TestRunPersistsBufferedEventsOnCancel` — all failed before the fix and pass after it. |
+| `d02e5f2` | `internal/guard/budget` | `Snapshot` and `Dropped` kept counters from an expired rate window because only `Admit` rolled the window. | `TestSnapshotAndDroppedExpireWithWindow` — failed before the fix, passes after. |
+| `a4a7cc4` | `internal/kernel` | `SeenCache` was unbounded and pruned expired keys before checking whether the arriving key was already a duplicate. | `TestSeenCacheStaysBounded` — failed before the fix (200 keys with max 16), passes after. |
+| `feee650` | `internal/agent` | An eBPF collector line larger than 1 MiB made `streamEBPF` deadlock while sending on the scanner channel; flow-table startup could race with guard collectors and a flow-loop summary update could replace a concurrent sensor failure field. | `TestStreamEBPFStopsCollectorWhenScannerFails` — failed before the fix with a 4 MiB helper line, passes after. `TestFlowStartupPreservesSensorFailureSummary` added; `go test -race ./internal/agent` passes. |
+| `0a1749f` | `internal/guard/fim` | Directory events were hidden when a single-file watch covered the same directory; `baselineBytes` was tracked but `MaxBaselineBytes` was not enforced while adding baseline files. | `TestFIMDirectoryEventsNotHiddenBySingleFileWatch` — failed before the fix, passes after. `TestFIMBaselineStopsAtByteLimit` added and passes. |
+| `0596d5c` | `internal/guard/spool` | `Replace` ignored write/`Sync`/`Close` errors on the temporary file before renaming it over the spool. | Existing spool round-trip, corruption and capacity tests pass. |
+| `e199ec7` | Linux packaging env example + `aegis-ebpf/README.md` | The example used legacy `NODETRACE_EBPF*` names that the agent does not read; added the active `AEGIS_AUDITD`/`AEGIS_AUDIT_LOG` examples. | `TestLinuxEnvExampleUsesActiveVariableNames` — failed before the fix, passes after. |
+
+#### Checks executed
+
+| Command | Result |
+|---|---|
+| Targeted regression run `go test ./internal/guard/outbox ./internal/guard/budget ./internal/kernel ./internal/config ./internal/guard/fim ./internal/agent -run 'Test(BatchFallbackPartialFailureDoesNotResendDelivered|SpoolReplayPartialFallbackKeepsOnlyUndelivered|SingleNotFoundIsPermanentDuringReplay|BatchTooLargeFallsBackToSingles|RunPersistsBufferedEventsOnCancel|SnapshotAndDroppedExpireWithWindow|SeenCacheStaysBounded|LinuxEnvExampleUsesActiveVariableNames|FIMDirectoryEventsNotHiddenBySingleFileWatch|StreamEBPFStopsCollectorWhenScannerFails)$' -count=1 -v -timeout 120s` | Exit 0; 10/10 passed. |
+| Added-test run `go test ./internal/guard/fim ./internal/guard/spool ./internal/agent -run 'Test(FIMBaselineStopsAtByteLimit|FIMDirectoryEventsNotHiddenBySingleFileWatch|FlowStartupPreservesSensorFailureSummary|Spool.*|Outbox.*)$' -count=1 -v -timeout 120s` | Exit 0; 3 new tests plus existing spool tests passed. |
+| Full touched packages `go test ./internal/guard/outbox ./internal/guard/budget ./internal/kernel ./internal/config ./internal/guard/fim ./internal/guard/spool ./internal/agent -count=1 -timeout 180s` | Exit 0. |
+| Race detector `go test -race` on the seven touched packages above | Exit 0. |
+| Cross-build `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...` in `aegis-agent` | Exit 0. |
+| `bash scripts/ws_check.sh s` | Exit 0: `2 ok, 0 failed, 0 skipped` (`sensors`, `schema-doc`). |
+| `bash scripts/ws_check.sh g` | Exit 0: `1 ok, 0 failed, 0 skipped` (`agent-tests`). |
+| `bash scripts/ws_check.sh r` | Exit 0: `2 ok, 0 failed, 0 skipped` (`agent-tests`, `flow-guard`). |
+| `bash scripts/ws_check.sh d` | Exit 1 **only** for pre-existing untracked `docs/AEGIS_5.0_ACTION_PLAN.md:3` linking missing `KRAKEN_5.0_ACTION_PLAN.md`; no broken link from WS-S files. |
+| `git diff --check` | Exit 0. |
+| `bash -n scripts/build-deb.sh` and `bash -n install.sh` | Exit 0 both. |
+
+Skipped/not re-run: privileged eBPF attach, live auditd, live ETW/Windows
+lifecycle, Fleet E2E, and the WSL chroot package lifecycle are unchanged from
+§12.3 and §12.7 and were not repeated. The optional helper packaging and
+Windows MSI builds in §12.6 were not rebuilt after the env-example text fix;
+the env-example guard test above covers the renamed keys.
+
+#### Residual limits and requested gates
+
+- **Live gates remain blocked as recorded in §12.7.** WSL still has PID 5160
+  (`ftrace_enable_sysctl`), 5433 (`ftrace_set_hash`) and 5500
+  (`perf_trace_init`) in D-state with `tracefs` mounted; auditd cannot send
+  audit netlink control messages from WSL2's non-initial PID namespace; no
+  usable Windows VM or own Fleet E2E stack exists. eBPF live, auditd live,
+  Windows MSI lifecycle and Fleet E2E must not be called passed.
+- **eBPF runtime limits.** The C probes ignore a failed
+  `bpf_ringbuf_reserve` without a drop counter, so ring-buffer-full losses are
+  not observable from userspace. `aegis-collector` exits after a ring-buffer
+  poll error without an explicit error summary. A collector that dies at
+  runtime produces the agent's fallback declaration, but the same run does not
+  start the auditd tailer as a replacement.
+- **Auditd parser limits.** The syscall filter covers x86_64 `execve` (59),
+  `execveat` (322) and textual names only; aarch64/compat-32 syscall numbers
+  are not mapped. Real daemon parsing, rotation and partial-line behaviour are
+  still unit-test-only until an initial-PID-namespace Linux host/VM is used.
+- **Flow resolver log limits.** `pollResolverLog` tracks a byte offset, not the
+  file inode, and stops on a line over 64 KiB without advancing past it; a
+  rotation to a larger file or one oversized line can skip/stall later DNS
+  correlations. This is a WS-R boundary observation and was not changed here.
+- **Outbox backpressure.** Flush runs synchronously; under a sustained Brain
+  outage the in-memory buffer can fill and drop its oldest events (counted in
+  `outbox_dropped`) even when the spool has free space. Spool replay reads and
+  rewrites the whole bounded file (50 MiB cap) per flush. These are accepted
+  bounded-memory/latency trade-offs, visible in heartbeat counters.
+- **Packaging observations (WS-P).** The default `packaging.yml` agent jobs do
+  not build/pass `aegis-etw.exe`, `aegis-collector` or `aegis_exec.bpf.o`; the
+  Linux package `Depends` lists only `ca-certificates` even when an optional
+  collector requiring `libbpf1` is bundled; CRLF control fields and MSI sidecar
+  were previously observed on Windows checkouts. No WS-P file was changed for
+  these items.
+- **Spool and secrets.** Spool records are AES-GCM encrypted with a key derived
+  from the device token, written with file mode `0600` in a `0700` directory
+  (subject to umask), and decryption failures are quarantined as `.corrupt`
+  instead of deleted. Key rotation on token change is not implemented; no new
+  secret is logged by the changes in this audit.
+
+### 12.9 §12.8 residual fixes and checks — 2026-12-25
+
+Scope: sensor-owner cleanup on `feat/sensors` after `52c3c85`, in seven local
+atomic commits. No Brain/frontend/Kraken/shared-contract edit, no push, merge,
+tag or deploy, no host install/lifecycle, no shared-stack change and no
+privileged WSL eBPF/auditd test was run. `docs/PLAN_5.0/STATUS.md`,
+`docs/AEGIS_5.0_ACTION_PLAN.md` and `docs/AUDIT_AEGIS_KRAKEN_2026-12-23.md`
+were excluded from staging; the telemetry 25/50 fields remain the proposal in
+§12.5 and are not implemented.
+
+#### Fixes
+
+| Commit | Area | Defect fixed | Regression tests |
+|---|---|---|---|
+| `fc5dcd4` | `internal/guard/fim` | `handle` called `addTree` while holding `m.mu`, deadlocking the FIM loop on a new directory under a recursive watch; baseline byte accounting could exceed the caps after rewrites/deletes. | `TestFIMRecursiveNewDirectoryDoesNotDeadlock`, `TestFIMBaselineStaysWithinCapsAfterChanges`; existing FIM tests pass. |
+| `8a877a7` | `internal/guard/spool` | Replay had to load the whole spool and rewrite it for each batch. Added bounded `ReadFirst(limit)` and streaming `RemovePrefix(count)`; corrupt/short framing is rejected. | `TestSpoolReadFirstAndRemovePrefix`, `TestSpoolRemovePrefixRejectsCorruptOrShortFile`; existing spool tests pass. |
+| `b628717` | `internal/guard/outbox` | A full in-memory buffer dropped the oldest event even when the encrypted spool had room; replay loaded and rewrote the whole spool. Overflow now spills to the spool, and replay drains one bounded batch at a time while preserving concurrent appends. | `TestBufferOverflowSpillsToSpoolInsteadOfDropping`, `TestBufferOverflowDropsWhenSpoolIsFull`; existing outbox tests pass. |
+| `26f85c8` | `internal/kernel` | Audit exec filtering used x86_64 numbers only; a runtime fallback had no way to skip historical audit lines. Added per-arch syscall maps (x86_64, i386, aarch64, arm EABI, textual names), legacy arch-less fallback and `AuditdTailer.SeekEnd()`. | `TestParseAuditExecSyscallNumbersByArchitecture`, `TestAuditdTailerSeekEndSkipsExistingHistory`; existing kernel tests pass. |
+| `d872ba0` | `internal/agent` | An eBPF failure declared the degradation but did not start auditd until restart. When `AEGIS_AUDITD` is enabled, the same run now starts one auditd tailer at the current end of the log and updates the summary. | `TestStreamEBPFFailureStartsAuditdFallbackSameRun`; existing agent tests pass. |
+| `7321bf3` | `aegis-ebpf` | Failed `bpf_ringbuf_reserve` calls were silent; the collector had no final summary and returned 0 after poll errors. Probes increment a per-CPU `drop_count` map; the collector logs rate-limited drops, prints `summary events=... dropped=... exit=...`, closes the object and exits 1 on poll errors. | Static contract check plus non-privileged compile check (see below); no live attach/run. |
+| `388d155` | `scripts/build-deb.sh`, `scripts/build-msi.ps1` | Windows CRLF leaked into the Debian `control` file; `libbpf1` was missing when the bundled collector was present; MSI sidecars used CRLF. Control is normalized, `Depends` adds `libbpf1` only with the collector, and both sidecars are written with LF. | Build-helper stub checks (see below); no install lifecycle. |
+
+#### Checks executed
+
+| Check | Result |
+|---|---|
+| `go test ./internal/guard/fim ./internal/guard/spool ./internal/guard/outbox ./internal/kernel ./internal/agent -count=1 -timeout 180s` | Exit 0; all five packages `ok`. |
+| `go test -race` on the same five packages | Exit 0; all five packages `ok`. |
+| `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...` and `go vet` on the five touched packages | Exit 0 both. |
+| `python aegis-ebpf/check-contract.py` | Exit 0: `RESULT: ALL PASS`. |
+| `bash scripts/ws_check.sh s`, `g`, `r` | Exit 0: `2 ok`, `1 ok`, `2 ok` respectively; 0 failed, 0 skipped. |
+| eBPF/collector non-privileged compile check in WSL (temp copy, no load/attach/perf run) | Exit 0: `clang -target bpf` produced `aegis_exec.bpf.o` and `cc -lbpf -lelf -lz` linked `aegis-collector`. WSL's installed `bpftool` wrapper exits 2 for kernel `6.6.87.2-microsoft`, so a minimal stub `vmlinux.h` with only the referenced structs/types was used; this is a syntax/map/helper compile check, not a BTF verifier load. |
+| Debian packaging helper check with stub `dpkg-deb`, dummy agent and `SKIP_SIGN=1` | Exit 0: control file has LF only; with collector `Depends: ca-certificates, libbpf1`, without collector `Depends: ca-certificates`; `bash -n scripts/build-deb.sh` exit 0. Real `dpkg-deb` build/lifecycle not rerun. |
+| MSI helper check with stub `wix.exe`, dummy agent, unsigned mode | Exit 0: PowerShell parse passed; `.sha256` and `.signing.json` have LF only, digest matches, signing JSON reports `unsigned` with the same digest. Real WiX MSI build and Windows lifecycle not run. |
+| `python -m pytest scripts/tests/test_server_packaging.py -q` | 17 passed. |
+| `git diff --check` | Exit 0. |
+
+Skipped / not claimed: live eBPF attach and drop-counter observation (WSL still has the D-state processes and mounted `tracefs` from §12.7; not touched), live auditd parsing and fallback with a real daemon (WSL2 non-initial PID namespace EPERM), Windows MSI install/upgrade/rollback/uninstall (no VM; host `AegisAgent` not touched), Fleet E2E, real Debian build with `dpkg-deb`, and the four telemetry cap fields. The contract tests for the 25/50 fields remain SKIP until Brain/Ember/contract sign-off and implementation.
+
+#### Residual limits and requested gates after §12.9
+
+- **Still blocked live gates:** eBPF live, auditd live, Windows MSI lifecycle and Fleet E2E remain unproven for the reasons in §12.7. The collector compile check does not prove the kernel verifier accepts the object or that drops are counted live; the agent fallback test uses the fake collector and a temporary audit log, not a real auditd daemon.
+- **Outbox/spool residuals:** overflow spill and bounded replay are fixed, but `Flush` is still synchronous and spilling does an fsync while the outbox lock is held; `RemovePrefix` still copies the remaining spool per batch (memory bounded, I/O grows with the tail), and spool key rotation on token change is still not implemented. At-least-once delivery remains the contract if a spool rewrite fails after a batch was delivered.
+- **Packaging residuals:** the scripts now produce LF control/sidecar files and conditional `libbpf1`, but the default `packaging.yml` agent jobs still do not build or pass `aegis-etw.exe`, `aegis-collector` or `aegis_exec.bpf.o`; changing the workflow is WS-P/gatekeeper territory and was not done. Real `dpkg-deb` and WiX builds were not rerun; the WSL package lifecycle in §12.7 remains the only Linux lifecycle evidence.
+- **WS-R boundary:** `internal/flow` (`pollResolverLog` inode tracking and >64 KiB line handling) was not changed; it remains a WS-R-owned limit.
+- **Telemetry 25/50 proposal:** §12.5 now records the inspected Brain/frontend paths and explicit PENDING confirmations for Brain/WS-A, Ember/WS-U and the C5 contract owner. Until those replies exist, the four fields are only a proposal; WS-S will not add shared fields or modify Brain/frontend/Kraken.
+
+### 12.10 §12.9 sensor-side residual fixes, measurements and packaging handoff — 2026-12-25
+
+Scope: sensor-owned work on `feat/sensors` after `89d41c4`, in five local
+atomic commits, plus this documentation commit. `internal/flow` was changed
+only as explicitly requested: the DNS resolver-log reader moved into a
+cross-platform, testable tailer in `internal/flow`. No Brain/frontend/Kraken or
+shared telemetry-contract change, no staging of
+`docs/PLAN_5.0/STATUS.md`, `docs/AEGIS_5.0_ACTION_PLAN.md` or
+`docs/AUDIT_AEGIS_KRAKEN_2026-12-23.md`, no push/merge/tag/deploy, no
+host/stack change and no privileged live WSL eBPF or auditd test were
+performed. `.github/workflows/**` was not modified
+(`git diff 89d41c4..HEAD -- .github/workflows` is empty). The telemetry 25/50
+fields remain the proposal in §12.5 and are not implemented.
+
+#### Fixes
+
+| Commit | Area | Fix | Regression tests |
+|---|---|---|---|
+| `37b33e8` | `internal/flow`, `internal/agent` | Resolver-log tailing now opens the file and keeps `os.FileInfo` + offset; it resets on inode replacement (`os.SameFile`) or truncation, advances only past complete newline-terminated lines, and discards lines over `ResolverLogMaxLineBytes` (64 KiB) as a unit while still parsing following lines. The Linux agent delegates to `flow.TailResolverLog` and logs skipped oversized lines at debug level. | `TestTailResolverLogSkipsOversizedLineAndParsesFollowingLines`, `TestTailResolverLogWaitsForCompleteLineWithoutDuplicates`, `TestTailResolverLogRotatesToLargerFileAndResetAfterTruncate`. |
+| `8d21352` | `internal/guard/spool` | Added AES-GCM key rotation (`RotateKey`) from the old device credential to the new one: streams records through a temp file in the same directory, fsyncs, renames atomically, and only then activates the new key; empty key, old-key authentication failure, corruption, `ErrFull` or I/O error leave the file and active key unchanged (fail-closed). A missing or empty spool only updates the active key. Added `AppendBatch` (one write + one fsync) and `ReadBatch`; `RemovePrefix` now scans with a buffered reader instead of per-record seeks. | `TestSpoolRotateKeyOldNewAndFailClosed`, `TestSpoolRotateKeyWrongKeyOrCorruptFailsClosed`, `TestSpoolAppendBatchAndPartialFull`; existing spool tests pass. |
+| `9570313` | `internal/guard/outbox` | Overflow spill sends chunks through `AppendBatch` (max 64 records per spill, performed outside `o.mu` while serialized by `spillMu`) instead of one fsync per event; replay reads bounded batches with `ReadBatch` and removes the consumed prefix once per pass instead of rewriting the tail per batch. At-least-once semantics are documented explicitly: if prefix removal/rewrite fails after a batch was delivered, those records stay queued and can be sent again on the next pass; duplicates are possible, but delivered events are not silently lost. | `TestTransientBatchSpoolsWithOneAppendBatch`, `TestReplayRemovesConsumedPrefixOncePerPass`, `TestOverflowSpillReleasesBufferLockDuringFsync`; existing outbox tests pass. |
+| `58428ca` | `internal/agent` | Signed repoint rotates the queued spool from the old device secret to the new enrolled secret before `pending.Commit`; if rotation fails, identity rollback runs and the repoint stays pending for retry; if commit fails after rotation, the spool is rotated back before identity rollback. No secret is logged or written in clear. | `TestEnsureIdentityRotatesSpoolKeyOnRepoint`, `TestEnsureIdentityRotationFailureRollsBackRepoint`; existing repoint tests pass. |
+| `6500158` | `scripts/build-deb.sh`, Debian `control`, helper tests | Debian control template now declares `ca-certificates, libbpf1, libelf1, zlib1g`; the build keeps all four when the bundled collector is present and narrows to `ca-certificates` when it is absent; adds the exact CRLF normalization `sed -i 's/\r$//' "$STAGE/DEBIAN/control"` expected by the packaging-ci contract. Added static helper contract tests matching local script/template/MSI artifact names and sidecar LF behavior. | `scripts/tests/test_agent_packaging_helpers.py` (4 tests) plus `test_server_packaging.py` (17 tests): 21 passed. |
+
+#### Spool fsync/replay measurements
+
+Measured on this Windows host with a temporary `internal/guard/spool` test in a
+temporary directory (removed after measurement; single run, indicative only,
+not a benchmark guarantee):
+
+| Workload | Before (§12.9 code) | After |
+|---|---|---|
+| Append 50 records of 256 bytes | 50 × `Append` = 50 fsyncs: `76.4956ms` (`1.529912ms/record`) | one `AppendBatch(50)` = 1 fsync: `6.6767ms` |
+| Replay 500 records (~900-byte payloads) | 5 × `ReadFirst(100)` + 5 × `RemovePrefix(100)`: `24.1636ms` | 5 × `ReadBatch(100)` + one `RemovePrefix(500)`: `4.6314ms` |
+
+The batch path also measured `10.303ms` for appending those 500 records in one
+`AppendBatch` (one fsync plus encryption). The gain comes from replacing
+per-record/per-batch fsyncs and tail copies, not from changing AES-GCM.
+Remaining limit: `Flush` is still synchronous, a batch spill still takes one
+fsync on the calling goroutine while `spillMu` serializes spills, and
+`ReadBatch` opens the file per call (bounded memory, not zero-copy I/O).
+
+#### Checks executed
+
+| Check | Result |
+|---|---|
+| `go test ./internal/flow ./internal/guard/spool ./internal/guard/outbox ./internal/agent -count=1 -timeout 180s` | PASS (exit 0; all four packages `ok`). |
+| `go test -race ./internal/flow ./internal/guard/spool ./internal/guard/outbox ./internal/agent -count=1 -timeout 240s` | PASS (exit 0). |
+| `go vet` on the same four packages; `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...` and Linux `go vet` on the same four packages | PASS (exit 0 each; includes Linux `flow_linux.go`). |
+| `python -m pytest scripts/tests/test_agent_packaging_helpers.py scripts/tests/test_server_packaging.py -q` | PASS: 21 passed. |
+| `python aegis-ebpf/check-contract.py` | PASS: `RESULT: ALL PASS`. |
+| Debian helper stub check (`dpkg-deb`, dummy agent, `SKIP_SIGN=1`, with and without collector) and `bash -n scripts/build-deb.sh` | PASS: collector `Depends: ca-certificates, libbpf1, libelf1, zlib1g`; no collector `Depends: ca-certificates`; CRLF-free control. |
+| `bash scripts/ws_check.sh s`, `g`, `r` | PASS (exit 0; `2 ok`, `1 ok`, `2 ok`; 0 failed, 0 skipped). |
+| `bash scripts/ws_check.sh d` | FAIL (exit 1) only on pre-existing untracked excluded `docs/AEGIS_5.0_ACTION_PLAN.md:3` linking missing `KRAKEN_5.0_ACTION_PLAN.md`; no broken link from touched files. |
+| `git diff --check`; `git diff 89d41c4..HEAD -- .github/workflows` | PASS (exit 0; workflow diff empty). |
+
+#### Packaging handoff to `feat/packaging-ci` (`ab15b38`)
+
+No workflow edit was made from `feat/sensors`. Compatibility check against the
+packaging-ci branch's artifact layout and static contract:
+
+- Names/paths now match: `aegis-ebpf/aegis-collector`, `aegis-ebpf/aegis_exec.bpf.o`
+  and `aegis-ebpf/aegis-etw.exe` are the defaults consumed by `build-deb.sh` /
+  `build-msi.ps1`; the MSI accepts `-EtwSource` and `aegis-agent.wxs` installs
+  it under `INSTALLFOLDER` `Aegis` (`Program Files\Aegis\aegis-etw.exe`), matching
+  the workflow install check.
+- `aegis-agent/packaging/linux/DEBIAN/control` now contains exactly the four
+  `Depends` expected by packaging-ci; `scripts/build-deb.sh` contains the exact
+  `sed -i 's/\r$//' "$STAGE/DEBIAN/control"` line and produces four deps when
+  the workflow stages the collector/object. `scripts/build-msi.ps1` writes both
+  `.sha256` and `.signing.json` with LF (packaging-ci requires `.sha256` LF; ours
+  is a superset).
+- Merge action for WS-P: `scripts/build-deb.sh` has overlapping edits in the
+  control/`Depends` block. Keep the sensor-lane conditional `Depends` plus the
+  exact `sed -i` line; if the packaging-ci file is taken verbatim, the package
+  will declare all four deps even when no collector is bundled (CI artifacts are
+  unaffected because that job always builds helpers, but no-collector local
+  builds become less accurate). The control template and MSI sidecar edits are
+  compatible and should merge as-is.
+- Documentation follow-up for WS-P: `docs/PACKAGING.md` and
+  `packaging/PACKAGING_CI_5.0.md` are WS-P docs and were not changed from this
+  branch. They should document `-EtwSource`, the `EBPF_COLLECTOR`/`EBPF_OBJ`
+  overrides (conditional `Depends` with vs. without a bundled collector) and the
+  helper artifact names above; the CI description that `Depends` is always the
+  four-package set is true for packaged CI artifacts with helpers.
+
+#### Pass / fail / skip summary and open gates
+
+- **PASS:** flow inode/truncation/oversized-line tests; spool batch, replay,
+  rotation old/new fail-closed tests; outbox batch spill/replay/at-least-once
+  tests; signed repoint rotation and rollback test; targeted + race + vet +
+  Linux cross-build/vet; packaging helper pytest (21); eBPF static contract;
+  ws `s`/`g`/`r`; helper stub checks.
+- **FAIL:** `ws_check.sh d` only for the pre-existing untracked excluded
+  `docs/AEGIS_5.0_ACTION_PLAN.md` link (not introduced here; file not staged).
+- **SKIP (environmental gates open, unchanged):** live eBPF attach/drop counters
+  (WSL D-state PIDs 5160/5433/5500 + mounted `tracefs`; not touched), live
+  auditd (WSL2 non-initial PID namespace EPERM), Windows MSI install/upgrade/
+  rollback/uninstall (no VM; host `AegisAgent` not touched), Fleet E2E (no own
+  isolated stack), real `dpkg-deb`/WiX package builds (stub only; WSL package
+  lifecycle from §12.7 remains the prior evidence), and the 25/50 telemetry
+  contract tests (pending C5, Brain/WS-A and Ember/WS-U confirmation; proposal
+  only in §12.5).
+- **Residual sensor limits:** `RotateKey` is wired to signed repoint only (not
+  to manual credential file edits or a full re-enrollment); spool rewrite uses
+  temp-file + fsync + rename without an fsync of the parent directory; the flow
+  skipped-line count is logged at debug, not exported as a counter; outbox stays
+  at-least-once with possible duplicates after a failed prefix rewrite, and
+  overflow spill still blocks on the spool fsync.
+
+### 12.11 Resolver-log reconciliation, sensor reliability tests and flow limits — 2026-12-26
+
+Branch `feat/sensors`, on top of `cca49df`; `internal/flow/**` was not modified.
+Commits: `8f0746c` (agent resolver-log polling with push source active),
+`1cfb821` (outbox spill failure counted once + at-least-once/spill tests),
+`3110041` (spool limit/error-path tests), `dcf699f` (sensor enrollment,
+heartbeat/fallback/failure tests), `ccb80d9` (flow-capture alignment).
+
+#### Resolver-log reconciliation (Network report item)
+
+- `Agent.runFlowLoop` called `pollFlowsOnce` only when `!pushStarted`, and the
+  Linux `pollFlowsOnce` was the only caller of `pollResolverLog`: with
+  conntrack or AF_PACKET active, `/var/log/dnsmasq.log` was never read. Fixed
+  with cross-platform `Agent.pollFlows(now, pushStarted)` (`flow_resolver.go`):
+  the proc poll still runs only without a push source, and `pollResolverLog`
+  now runs on every 5 s poll tick. Linux keeps `/var/log/dnsmasq.log` as the
+  default path; Windows/other define an empty path and keep resolver polling a
+  no-op. `37b33e8` inode-bound rotation, 64 KiB oversized-line skip, truncation
+  reset and partial-line handling remain in `internal/flow`.
+- `docs/benchmarks/5.0/flow-capture.md` now separates the R0 target from what
+  the `feat/sensors` producer actually does: Linux ctnetlink/AF_PACKET/proc
+  limits (IPv4 only, AF_PACKET `lo` only with no BPF filter, no runtime source
+  failover, router profile = caps only), Windows `GetExtendedTcpTable` IPv4
+  TCP only with ETW enrichment by destination (ETW is not a `NETWORK_FLOW`
+  producer), other-OS empty source, resolver log (dnsmasq only, client-IP
+  FIFO with global 4 096 cap, no 50/s gate or answer-IP check), table caps,
+  timeouts, periodic updates, sampler, channel/outbox delivery, heartbeat
+  counter subset (no Prometheus `aegis_flow_*`/`aegis_capture_*` series), and
+  capture actual caps/watermark/upload/limits versus the R0 design. It also
+  records that the Network branch's newer producer hardening and live flow
+  tests are not merged here.
+
+#### Sensor reliability verification added
+
+| Area | New/relevant tests | Positive / negative evidence |
+|---|---|---|
+| Resolver polling wiring | `TestPollResolverLogAdoptsQueriesAcrossRotationAndOversizedLine`, `TestPollResolverLogMissingFileIsNoop` (`internal/agent`) | With `pushStarted=true` the resolver query is adopted and attached to a closed flow; an oversized (>64 KiB) line is skipped and logged at debug while the next line is parsed; no replay of an already-consumed query; a replaced inode larger than the old offset resets and parses the new query; missing file is a silent no-op. Existing `internal/flow` `TestTailResolverLog*` still cover inode rotation, truncation and partial-line waits. |
+| Enrollment | `TestEnsureIdentitySensorEnrollmentFailureLeavesNoIdentity`, `TestEnsureIdentitySensorRejectsChangedServerPin` | 403 enrollment returns an error, makes one request, writes no token file and sets no client credentials; a stored server pin that no longer matches the configured server makes **zero** enrollment calls and leaves the stored identity unchanged. |
+| Heartbeat/capabilities/fallback | `TestSensorHeartbeatWithoutSummaryReportsFallbackAndHidesSecret`, `TestHandleEBPFFailureWithoutAuditdLeavesAuditdFalse`, `TestStreamEBPFCollectorCleanExitEmitsThenDeclaresFallback` | Sensor host without bootstrap summary sends `sensor.mode=fallback` and `capabilities.sensor_mode=fallback`, `telemetry=true`, with no device secret in the body; 503 heartbeat returns an error containing `heartbeat`. eBPF failure with `AuditdEnabled=false` sets fallback, `ebpf=false`, keeps `auditd=false`, increments `sensor_start_failures`, sets `last_error`, and does not start the auditd tailer. Fake collector (`clean-exit`) emits one valid `PROCESS_CREATED` event, then exit-without-error triggers fallback, `ebpf=false`, `auditd=false`, failure count 1 and `last_error` containing `collector terminato senza errore`. |
+| Drop/error counters | `TestSensorStateExposesDroppedEventsAndFlowFailures`, existing `TestSensorReportBudgetSamplingDropAndLogs`, `TestSensorHeartbeatPayloadCarriesCounters` | A 64-byte spool under a transient sender failure yields `outbox_dropped=3`, `outbox_failed=3` (was double-counted before `1cfb821`), and channel-full flow drops appear as `flow_dropped`; existing tests cover budget drops and heartbeat counter carriage. |
+| Outbox/spool error paths | `TestReplayPrefixRemovalFailureDuplicatesOnNextPass`, `TestSpillPartialFullCountsSpooledAndDropped`, `TestSpoolDisabledMissingAndEmptyBatch`, `TestSpoolRotateKeyMissingAndEmptyUpdatesKeyOnly`, `TestSpoolRotateKeyCapacityFailureFailsClosed`, `TestSpoolReplaceOverCapPreservesExisting` | Prefix-removal failure after delivery leaves records queued and the next pass resends the same `event_id` (documented at-least-once duplicate window); partial-full spill counts `Spooled=1`, `Dropped=1`, `Failed=1` and keeps newest buffer payloads. Spool empty path returns `ErrDisabled`; default cap applies for 0; empty batch is a no-op without creating a file; all-over-cap batch returns `0, ErrFull` without creating a file; `RotateKey` on missing/empty files updates only the key and new records need it; capacity failure preserves file, temp-file cleanup and old key; over-cap `Replace` preserves existing spool and leaves no temp file. |
+
+#### Checks executed on 2026-12-26
+
+| Check | Result |
+|---|---|
+| `go test ./internal/agent ./internal/flow ./internal/guard/spool ./internal/guard/outbox ./internal/kernel ./internal/telemetry ./internal/event ./internal/networkscan ./internal/guard/etw ./internal/guard/fim ./internal/guard/monitor ./internal/guard/yara ./internal/guard/budget ./internal/guard/platform -count=1 -timeout 240s` | PASS (exit 0; all 14 packages `ok`). |
+| `go test -race ./internal/agent ./internal/flow ./internal/guard/spool ./internal/guard/outbox ./internal/kernel -count=1 -timeout 300s` | PASS (exit 0). |
+| `go vet ./...`; `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...`; `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go vet ./internal/agent ./internal/flow ./internal/guard/spool ./internal/guard/outbox ./internal/kernel` | PASS (exit 0 each; includes Linux `flow_linux.go`/agent wiring and Windows host build). |
+| `python aegis-ebpf/check-contract.py` | PASS: `RESULT: ALL PASS`. |
+| `bash scripts/ws_check.sh s g r` | PASS: 5 ok, 0 failed, 0 skipped. |
+| `bash scripts/ws_check.sh d` | FAIL (exit 1) only on pre-existing untracked excluded `docs/AEGIS_5.0_ACTION_PLAN.md:3` linking missing `KRAKEN_5.0_ACTION_PLAN.md`; no broken link from this change set. |
+| `python -m pytest scripts/tests/test_agent_packaging_helpers.py scripts/tests/test_server_packaging.py -q` | PASS: 21 passed. |
+| `git diff --check` | PASS: exit 0 (only Git LF/CRLF notices on Windows). |
+
+#### Pass / fail / blocked / not started and handoff
+
+- **PASS:** resolver-log wiring with push active + rotation/oversized/missing
+  tests; enrollment positive/negative; heartbeat fallback/capabilities/secret
+  absence; eBPF clean-exit and auditd-disabled fallback; drop/error counters;
+  outbox at-least-once duplicate window and spill accounting; spool missing,
+  disabled, capacity, rotate and replace paths; targeted tests, race, host vet,
+  Linux cross-build/vet, contract check, ws `s`/`g`/`r`, packaging pytest,
+  `git diff --check`.
+- **FAIL:** `ws_check.sh d` only for the pre-existing untracked excluded
+  `docs/AEGIS_5.0_ACTION_PLAN.md` link (not staged, not modified here).
+- **BLOCKED / NOT STARTED (not claimed as live):** live eBPF attach and drop
+  counters (WSL D-state PIDs 5160/5433/5500 + `tracefs`), live auditd (PID
+  namespace EPERM), live Linux router/OpenWrt flow capture, live Windows
+  MSI/ETW or ETW flow production, flow loadtest/soak/CPU/RSS and spool MB/s,
+  live Linux capture/tap + Brain capture-storage/expiry E2E, Fleet E2E on an
+  isolated stack (none owned by this lane), real package builds, and the 25/50
+  telemetry contract tests (proposal PENDING C5, Brain/WS-A, Ember/WS-U).
+- **Last event / ingest lag / stale UI:** the sensor heartbeat exposes flow and
+  outbox counters but no `last_event` timestamp or ingest-lag field; stale and
+  `last_seen` presentation is Brain/WS-A and Fleet UI/WS-U ownership. It was
+  not implemented or verified in this lane; handoff to those lanes rather than
+  claiming evidence here.
+- **Handoff to Network (WS-R):** `37b33e8` resolver rotation is present and now
+  polled while push sources are active; `flow-capture.md` is aligned to this
+  branch's producer. The Network branch's newer flow hardening (close-time
+  timestamps, ambiguous-DNS drop, 50 qnames/s gate, IPv6/proc6 coverage,
+  all-interface BPF packet source, owner resolution, live flow tests) remains
+  unmerged and must be reconciled in the Network/WS-R lane.
+- **Residual sensor limits:** resolver path is fixed to `/var/log/dnsmasq.log`;
+  DNS orphan/sampled and skipped-line counters are not exported to heartbeat or
+  Prometheus; flow source selection has no runtime failover; no Prometheus
+  `aegis_flow_*`/`aegis_capture_*` series; capture role check/Brain audit rows
+  and Brain-side expiry are not in this branch; spool rewrite still lacks parent
+  directory fsync; outbox remains at-least-once with duplicates possible after
+  failed prefix removal and overflow spill still holds the spill lock during
+  fsync.
+- **Cleanup:** no live stack (`127.0.0.1:13000`) or containers were touched;
+  new tests use `t.TempDir()` and `httptest` servers closed in the test; the
+  `/proc` and kernel live gates were not invoked. Temporary test files/dirs are
+  removed by the Go test framework; no project files outside the commits were
+  changed or staged.

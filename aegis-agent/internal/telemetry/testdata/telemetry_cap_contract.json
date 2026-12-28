@@ -1,0 +1,154 @@
+{
+  "schema": "aegis-telemetry-cap-contract-v1",
+  "status": "proposed-not-implemented",
+  "scope": "METRICS_REPORT top-level payload fields; not AGENT_HEARTBEAT, capabilities or EVENT_SCHEMA_V2",
+  "caps": {
+    "processes": 25,
+    "network_flows": 50
+  },
+  "fields": [
+    "processes_total",
+    "processes_truncated",
+    "flows_total",
+    "flows_truncated"
+  ],
+  "valid": [
+    {
+      "name": "complete_below_cap",
+      "processes": {"present": true, "len": 3, "total": 3, "truncated": false},
+      "flows": {"present": true, "len": 2, "total": 2, "truncated": false}
+    },
+    {
+      "name": "complete_zero",
+      "processes": {"present": true, "len": 0, "total": 0, "truncated": false},
+      "flows": {"present": true, "len": 0, "total": 0, "truncated": false}
+    },
+    {
+      "name": "exact_process_cap",
+      "processes": {"present": true, "len": 25, "total": 25, "truncated": false},
+      "flows": {"present": true, "len": 0, "total": 0, "truncated": false}
+    },
+    {
+      "name": "processes_over_cap",
+      "processes": {"present": true, "len": 25, "total": 26, "truncated": true},
+      "flows": {"present": true, "len": 0, "total": 0, "truncated": false}
+    },
+    {
+      "name": "exact_flow_cap",
+      "processes": {"present": true, "len": 1, "total": 1, "truncated": false},
+      "flows": {"present": true, "len": 50, "total": 50, "truncated": false}
+    },
+    {
+      "name": "flows_over_cap",
+      "processes": {"present": true, "len": 1, "total": 1, "truncated": false},
+      "flows": {"present": true, "len": 50, "total": 51, "truncated": true}
+    },
+    {
+      "name": "enumeration_unknown_empty",
+      "processes": {"present": true, "len": 0},
+      "flows": {"present": true, "len": 0}
+    },
+    {
+      "name": "lists_omitted_sensor_only",
+      "processes": {"present": false},
+      "flows": {"present": false}
+    },
+    {
+      "name": "processes_unknown_flows_known",
+      "processes": {"present": true, "len": 0},
+      "flows": {"present": true, "len": 2, "total": 2, "truncated": false}
+    }
+  ],
+  "invalid": [
+    {
+      "name": "negative_processes_total",
+      "reason": "totals are non-negative integers",
+      "processes": {"present": true, "len": 0, "total": -1, "truncated": false},
+      "flows": {"present": true, "len": 0, "total": 0, "truncated": false}
+    },
+    {
+      "name": "string_processes_total",
+      "reason": "total must be a JSON integer, not a string",
+      "processes": {"present": true, "len": 0, "total": "0", "truncated": false},
+      "flows": {"present": true, "len": 0, "total": 0, "truncated": false}
+    },
+    {
+      "name": "float_processes_total",
+      "reason": "total must be an integer, not a decimal",
+      "processes": {"present": true, "len": 0, "total": 3.5, "truncated": false},
+      "flows": {"present": true, "len": 0, "total": 0, "truncated": false}
+    },
+    {
+      "name": "non_boolean_truncated",
+      "reason": "truncated must be a JSON boolean",
+      "processes": {"present": true, "len": 0, "total": 0, "truncated": "false"},
+      "flows": {"present": true, "len": 0, "total": 0, "truncated": false}
+    },
+    {
+      "name": "missing_truncated_when_total_present",
+      "reason": "total and truncated are a pair",
+      "processes": {"present": true, "len": 3, "total": 3},
+      "flows": {"present": true, "len": 0, "total": 0, "truncated": false}
+    },
+    {
+      "name": "missing_total_when_truncated_present",
+      "reason": "total and truncated are a pair",
+      "processes": {"present": true, "len": 3, "truncated": false},
+      "flows": {"present": true, "len": 0, "total": 0, "truncated": false}
+    },
+    {
+      "name": "total_below_emitted_count",
+      "reason": "len cannot exceed total",
+      "processes": {"present": true, "len": 3, "total": 2, "truncated": false},
+      "flows": {"present": true, "len": 0, "total": 0, "truncated": false}
+    },
+    {
+      "name": "truncated_true_without_cut",
+      "reason": "truncated is true only when total exceeds the cap",
+      "processes": {"present": true, "len": 3, "total": 3, "truncated": true},
+      "flows": {"present": true, "len": 0, "total": 0, "truncated": false}
+    },
+    {
+      "name": "truncated_false_when_cut",
+      "reason": "truncated cannot be false when a cut occurred",
+      "processes": {"present": true, "len": 25, "total": 26, "truncated": false},
+      "flows": {"present": true, "len": 0, "total": 0, "truncated": false}
+    },
+    {
+      "name": "list_over_process_cap",
+      "reason": "processes list cannot exceed 25 entries",
+      "processes": {"present": true, "len": 26, "total": 26, "truncated": false},
+      "flows": {"present": true, "len": 0, "total": 0, "truncated": false}
+    },
+    {
+      "name": "underfilled_process_list",
+      "reason": "processes list must be min(total, 25)",
+      "processes": {"present": true, "len": 24, "total": 26, "truncated": true},
+      "flows": {"present": true, "len": 0, "total": 0, "truncated": false}
+    },
+    {
+      "name": "underfilled_flow_list",
+      "reason": "network_flows list must be min(total, 50)",
+      "processes": {"present": true, "len": 0, "total": 0, "truncated": false},
+      "flows": {"present": true, "len": 49, "total": 51, "truncated": true}
+    },
+    {
+      "name": "fields_present_without_list",
+      "reason": "count fields are omitted when the list is omitted",
+      "processes": {"present": false, "total": 0, "truncated": false},
+      "flows": {"present": false}
+    },
+    {
+      "name": "nonempty_list_unknown",
+      "reason": "a non-empty list must carry both count fields",
+      "processes": {"present": true, "len": 1},
+      "flows": {"present": false}
+    },
+    {
+      "name": "exact_process_cap_marked_truncated",
+      "reason": "exactly 25 records is not truncation",
+      "processes": {"present": true, "len": 25, "total": 25, "truncated": true},
+      "flows": {"present": true, "len": 0, "total": 0, "truncated": false}
+    }
+  ]
+}

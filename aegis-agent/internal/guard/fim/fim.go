@@ -40,20 +40,25 @@ type Monitor struct {
 	emit         Emitter
 	log          *slog.Logger
 
-	mu          sync.Mutex
-	watcher     *fsnotify.Watcher
-	recursive   bool
-	watches     map[string]bool
-	singles     map[string]bool
-	baseline    map[string]string
-	lastEventMS map[string]int64
-	running     bool
-	cancel      context.CancelFunc
-	closed      bool
-	excluded    func(string) bool
+	mu           sync.Mutex
+	watcher      *fsnotify.Watcher
+	recursive    bool
+	watches      map[string]bool
+	dirs         map[string]bool
+	singles      map[string]bool
+	baseline     map[string]string
+	baselineSize map[string]int64
+	lastEventMS  map[string]int64
+	running      bool
+	cancel       context.CancelFunc
+	closed       bool
+	loopStopped  bool
+	excluded     func(string) bool
 
 	baselineFiles int
 	baselineBytes int64
+	watcherErrors int
+	lastError     string
 }
 
 func New(agentID, osName, agentVersion, hostname string, emit Emitter, logger *slog.Logger) (*Monitor, error) {
@@ -73,8 +78,10 @@ func New(agentID, osName, agentVersion, hostname string, emit Emitter, logger *s
 		log:          logger,
 		watcher:      watcher,
 		watches:      make(map[string]bool),
+		dirs:         make(map[string]bool),
 		singles:      make(map[string]bool),
 		baseline:     make(map[string]string),
+		baselineSize: make(map[string]int64),
 		lastEventMS:  make(map[string]int64),
 	}, nil
 }
@@ -82,7 +89,24 @@ func New(agentID, osName, agentVersion, hostname string, emit Emitter, logger *s
 func (m *Monitor) Available() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.watcher != nil && !m.closed
+	return m.watcher != nil && !m.closed && !m.loopStopped
+}
+
+// Errors returns how many watcher errors fsnotify has reported since Start.
+// Errors are not silent: a watcher that keeps failing (queue overflow, removed
+// root) is visible to the agent instead of leaving only a log line.
+func (m *Monitor) Errors() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.watcherErrors
+}
+
+// LastError returns the most recent watcher error text, or empty when none
+// has been reported.
+func (m *Monitor) LastError() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.lastError
 }
 
 func (m *Monitor) Start(ctx context.Context) {
@@ -118,8 +142,10 @@ func (m *Monitor) Close() {
 	watcher := m.watcher
 	m.watcher = nil
 	m.watches = make(map[string]bool)
+	m.dirs = make(map[string]bool)
 	m.singles = make(map[string]bool)
 	m.baseline = make(map[string]string)
+	m.baselineSize = make(map[string]int64)
 	m.lastEventMS = make(map[string]int64)
 	m.mu.Unlock()
 	if watcher != nil {
@@ -147,7 +173,7 @@ func (m *Monitor) pathExcluded(path string) bool {
 // Paths that do not exist are reported but do not abort the other watches.
 func (m *Monitor) Apply(paths []string, recursive bool) (int, []string, error) {
 	m.mu.Lock()
-	if m.closed || m.watcher == nil {
+	if m.closed || m.watcher == nil || m.loopStopped {
 		m.mu.Unlock()
 		return 0, nil, fmt.Errorf("FIM unavailable")
 	}
@@ -155,8 +181,10 @@ func (m *Monitor) Apply(paths []string, recursive bool) (int, []string, error) {
 		_ = m.watcher.Remove(path)
 	}
 	m.watches = make(map[string]bool)
+	m.dirs = make(map[string]bool)
 	m.singles = make(map[string]bool)
 	m.baseline = make(map[string]string)
+	m.baselineSize = make(map[string]int64)
 	m.lastEventMS = make(map[string]int64)
 	m.recursive = recursive
 	m.baselineFiles = 0
@@ -214,6 +242,13 @@ func (m *Monitor) Apply(paths []string, recursive bool) (int, []string, error) {
 }
 
 func (m *Monitor) addTree(root string, recursive bool) (int, error) {
+	m.mu.Lock()
+	watcher := m.watcher
+	unavailable := m.closed || m.loopStopped || watcher == nil
+	m.mu.Unlock()
+	if unavailable {
+		return 0, fmt.Errorf("FIM unavailable")
+	}
 	count := 0
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
@@ -228,13 +263,19 @@ func (m *Monitor) addTree(root string, recursive bool) (int, error) {
 		if entry.IsDir() {
 			m.mu.Lock()
 			limit := len(m.watches) >= MaxWatchedDirs
+			closed := m.closed
 			m.mu.Unlock()
-			if limit {
+			if limit || closed {
 				return filepath.SkipDir
 			}
-			if addErr := m.watcher.Add(path); addErr == nil {
+			if addErr := watcher.Add(path); addErr == nil {
 				m.mu.Lock()
+				if m.closed {
+					m.mu.Unlock()
+					return filepath.SkipDir
+				}
 				m.watches[path] = true
+				m.dirs[path] = true
 				m.mu.Unlock()
 				count++
 			}
@@ -255,29 +296,50 @@ func (m *Monitor) hashBaseline(path string) {
 	if m.pathExcluded(path) {
 		return
 	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > MaxBaselineBytes {
+		return
+	}
 	m.mu.Lock()
-	if m.baselineFiles >= MaxBaselineFiles || m.closed {
+	_, exists := m.baseline[path]
+	if m.closed || (!exists && (m.baselineFiles >= MaxBaselineFiles || m.baselineBytes+info.Size() > MaxBaselineBytes)) {
 		m.mu.Unlock()
 		return
 	}
 	m.mu.Unlock()
-	info, err := os.Stat(path)
-	if err != nil || info.Size() > MaxBaselineBytes {
-		return
-	}
 	hash, err := hashFile(path, MaxHashBytes)
 	if err != nil {
 		return
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.baselineFiles >= MaxBaselineFiles {
+	finalInfo, err := os.Stat(path)
+	if err != nil || !finalInfo.Mode().IsRegular() {
 		return
 	}
-	if _, exists := m.baseline[path]; !exists {
-		m.baselineFiles++
-		m.baselineBytes += info.Size()
+	size := finalInfo.Size()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return
 	}
+	if oldSize, tracked := m.baselineSize[path]; tracked {
+		if m.baselineBytes-oldSize+size > MaxBaselineBytes {
+			delete(m.baseline, path)
+			delete(m.baselineSize, path)
+			m.baselineBytes -= oldSize
+			m.baselineFiles--
+			return
+		}
+		m.baselineBytes += size - oldSize
+		m.baselineSize[path] = size
+		m.baseline[path] = hash
+		return
+	}
+	if m.baselineFiles >= MaxBaselineFiles || m.baselineBytes+size > MaxBaselineBytes {
+		return
+	}
+	m.baselineFiles++
+	m.baselineBytes += size
+	m.baselineSize[path] = size
 	m.baseline[path] = hash
 }
 
@@ -294,17 +356,39 @@ func (m *Monitor) loop(ctx context.Context) {
 			return
 		case err, ok := <-watcher.Errors:
 			if !ok {
+				m.markWatcherStopped()
 				return
 			}
 			if err != nil {
+				m.mu.Lock()
+				m.watcherErrors++
+				m.lastError = err.Error()
+				m.mu.Unlock()
 				m.log.Warn("FIM watcher error", "error", err)
 			}
 		case change, ok := <-watcher.Events:
 			if !ok {
+				m.markWatcherStopped()
 				return
 			}
 			m.handle(change)
 		}
+	}
+}
+
+// markWatcherStopped records that the fsnotify loop ended without Close(). A
+// watcher whose channels close silently must not leave Available() true while
+// no file event can be observed.
+func (m *Monitor) markWatcherStopped() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return
+	}
+	m.loopStopped = true
+	m.running = false
+	if m.lastError == "" {
+		m.lastError = "watcher-closed"
 	}
 }
 
@@ -328,7 +412,10 @@ func (m *Monitor) handle(change fsnotify.Event) {
 				break
 			}
 		}
-		if !matched && hasSingleParent {
+		// A parent watched only because of a single-file entry must filter
+		// sibling files; a directory that is itself watched must keep emitting
+		// its own events even when a single file lives in the same parent.
+		if !matched && hasSingleParent && !m.dirs[parent] {
 			m.mu.Unlock()
 			return
 		}
@@ -343,13 +430,18 @@ func (m *Monitor) handle(change fsnotify.Event) {
 		m.lastEventMS = make(map[string]int64)
 	}
 	m.lastEventMS[key] = now
-	if change.Has(fsnotify.Create) && m.recursive {
+	_, hadPrevious := m.baseline[path]
+	addNewDir := change.Has(fsnotify.Create) && m.recursive
+	m.mu.Unlock()
+
+	// addTree locks m.mu: it must never run with m.mu already held, otherwise
+	// creating a directory under a recursive watch deadlocks the FIM loop and
+	// all later file events are lost.
+	if addNewDir {
 		if info, err := os.Stat(path); err == nil && info.IsDir() {
 			_, _ = m.addTree(path, true)
 		}
 	}
-	_, hadPrevious := m.baseline[path]
-	m.mu.Unlock()
 
 	changeName := "modified"
 	if change.Has(fsnotify.Create) {
@@ -359,14 +451,43 @@ func (m *Monitor) handle(change fsnotify.Event) {
 	}
 
 	hash := ""
+	fileSize := int64(0)
 	if changeName != "deleted" {
-		info, err := os.Stat(path)
-		if err == nil && info.Mode().IsRegular() && info.Size() <= MaxHashBytes {
-			hash, _ = hashFile(path, MaxHashBytes)
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			fileSize = info.Size()
+			if info.Size() <= MaxHashBytes {
+				hash, _ = hashFile(path, MaxHashBytes)
+			}
 		}
 	}
 	m.mu.Lock()
-	m.baseline[path] = hash
+	switch {
+	case changeName == "deleted":
+		if oldSize, tracked := m.baselineSize[path]; tracked {
+			m.baselineBytes -= oldSize
+			m.baselineFiles--
+			delete(m.baselineSize, path)
+		}
+		delete(m.baseline, path)
+	case hash != "":
+		if oldSize, tracked := m.baselineSize[path]; tracked {
+			if m.baselineBytes-oldSize+fileSize <= MaxBaselineBytes {
+				m.baselineBytes += fileSize - oldSize
+				m.baselineSize[path] = fileSize
+				m.baseline[path] = hash
+			} else {
+				m.baselineBytes -= oldSize
+				m.baselineFiles--
+				delete(m.baselineSize, path)
+				delete(m.baseline, path)
+			}
+		} else if m.baselineFiles < MaxBaselineFiles && m.baselineBytes+fileSize <= MaxBaselineBytes {
+			m.baseline[path] = hash
+			m.baselineSize[path] = fileSize
+			m.baselineFiles++
+			m.baselineBytes += fileSize
+		}
+	}
 	m.mu.Unlock()
 	isNew := !hadPrevious && changeName != "deleted"
 	detail := fmt.Sprintf("[FIM] %s%s: %s", changeName, map[bool]string{true: " new", false: ""}[isNew], path)

@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"encoding/json"
 	"testing"
 )
 
@@ -79,6 +80,12 @@ func asInt(v any) int64 {
 		return n
 	case float64:
 		return int64(n)
+	case json.Number:
+		parsed, err := n.Int64()
+		if err != nil {
+			return -1
+		}
+		return parsed
 	case string:
 		var out int64
 		for _, r := range n {

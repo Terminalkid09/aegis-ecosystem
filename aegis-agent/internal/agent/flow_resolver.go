@@ -31,9 +31,9 @@ func (a *Agent) pollResolverLog(now time.Time) {
 	}
 	// TailResolverLog returns complete queries parsed before a read error; adopt
 	// them before returning so the advanced cursor cannot lose them.
-	if a.flowTable != nil {
+	if table := a.flowTableRef(); table != nil {
 		for _, q := range queries {
-			a.flowTable.ObserveDNS(q.ClientIP, q.Qname, now)
+			table.ObserveDNS(q.ClientIP, q.Qname, now)
 		}
 	}
 	if err != nil {

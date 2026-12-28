@@ -9,6 +9,22 @@ func TestETWArgsReplaceStaleSession(t *testing.T) {
 	}
 }
 
+func TestSourceHelperArgsDefaultAndIsolatedSession(t *testing.T) {
+	if got := (&Source{}).helperArgs(); len(got) != 1 || got[0] != "--replace" {
+		t.Fatalf("default helperArgs = %v, want --replace", got)
+	}
+	got := (&Source{sessionName: "AegisEtwLab-test"}).helperArgs()
+	want := []string{"--session", "AegisEtwLab-test", "--replace"}
+	if len(got) != len(want) {
+		t.Fatalf("isolated helperArgs = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("isolated helperArgs = %v, want %v", got, want)
+		}
+	}
+}
+
 func TestParseETWLine(t *testing.T) {
 	line := `{"pid":42,"ppid":1,"comm":"cmd.exe","event_type":"PROCESS_CREATED","event_id":"e-1","boot_id":"b-1","seq":7,"proc_start_ns":99,"remote":"1.2.3.4:443"}`
 	ev, ok := ParseLine("agent-1", "Windows", "4.3.0", line)
@@ -28,11 +44,33 @@ func TestParseETWRejectsOrphanSequenceAndGarbage(t *testing.T) {
 		`{"pid":1,"event_type":"PROCESS_CREATED","seq":2}`,
 		`{"pid":0,"event_type":"PROCESS_CREATED"}`,
 		`{"event_type":"PROCESS_CREATED"}`,
+		`{"pid":7,"event_type":"CONNECTION_ESTABLISHED"}`,
+		`{"pid":7,"event_type":"CONNECTION_ESTABLISHED","remote":"not-a-tuple"}`,
 		`not-json`,
 	} {
 		if _, ok := ParseLine("a", "Windows", "4", line); ok {
 			t.Fatalf("accepted %s", line)
 		}
+	}
+}
+
+func TestParseETWUsesEventWallTime(t *testing.T) {
+	const wallNS = int64(1700000000123456789)
+	line := `{"ts_ns":99,"ts_wall_ns":1700000000123456789,"pid":42,"ppid":1,` +
+		`"comm":"cmd.exe","filename":"C:\\Windows\\System32\\cmd.exe",` +
+		`"event_type":"PROCESS_CREATED"}`
+	ev, ok := ParseLine("agent-1", "Windows", "5.0.0", line)
+	if !ok {
+		t.Fatal("valid ETW line rejected")
+	}
+	if ev.TsWallNS == nil || *ev.TsWallNS != wallNS {
+		t.Fatalf("ts_wall_ns = %v, want %d", ev.TsWallNS, wallNS)
+	}
+	if got := ev.Timestamp.UnixNano(); got != wallNS {
+		t.Fatalf("timestamp = %d, want event wall time %d", got, wallNS)
+	}
+	if ev.TsMonotonicNS == nil || *ev.TsMonotonicNS != 99 {
+		t.Fatalf("ts_ns = %v, want 99", ev.TsMonotonicNS)
 	}
 }
 

@@ -48,8 +48,12 @@ func applyWindowsFlowSourceStatus(table *flow.Table, etwConfigured, etwRunning b
 // the active producer; while ETW is running the flow table is fed by the
 // guard ETW NETWORK_DATA callback. Source health reflects helper lifecycle.
 func (a *Agent) pollFlowsOnce(now time.Time) {
+	table := a.flowTableRef()
+	if table == nil {
+		return
+	}
 	if a.guardETW != nil {
-		if applyWindowsFlowSourceStatus(a.flowTable, true, a.guardETW.Running(), a.guardETW.LastReason()) {
+		if applyWindowsFlowSourceStatus(table, true, a.guardETW.Running(), a.guardETW.LastReason()) {
 			return
 		}
 	}
@@ -58,5 +62,5 @@ func (a *Agent) pollFlowsOnce(now time.Time) {
 		a.log.Debug("poll tabella TCP non disponibile", "error", err)
 		return
 	}
-	a.flowTable.ObserveSnapshot(records, now, 5*time.Second)
+	table.ObserveSnapshot(records, now, 5*time.Second)
 }

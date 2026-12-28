@@ -39,6 +39,11 @@ type Source struct {
 	// helper. They are not event.Event values and never enter the Guard
 	// outbox: the flow producer consumes them through its own table.
 	NetworkData func(line string)
+
+	// sessionName is an optional lab/test override. Production keeps the
+	// default AegisKernelProcess session; tests can isolate their helper from
+	// a real agent on the same host.
+	sessionName string
 }
 
 func New(agentID, osName, agentVersion string, enabled bool, path string, allowUnsigned bool, pinnedSHA256 ...string) *Source {
@@ -167,7 +172,7 @@ func (s *Source) Start(ctx context.Context, emit func(event.Event)) (*Stream, bo
 		return nil, false
 	}
 	runCtx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(runCtx, s.Path, etwArgs()...)
+	cmd := exec.CommandContext(runCtx, s.Path, s.helperArgs()...)
 	cmd.Stderr = os.Stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -226,13 +231,24 @@ func etwArgs() []string {
 	return []string{"--replace"}
 }
 
+// helperArgs keeps the production arguments (--replace on the default
+// session) unless a lab/test override selected an isolated session name.
+func (s *Source) helperArgs() []string {
+	if s != nil && strings.TrimSpace(s.sessionName) != "" {
+		return []string{"--session", s.sessionName, "--replace"}
+	}
+	return etwArgs()
+}
+
 func ParseLine(agentID, osName, agentVersion, line string) (event.Event, bool) {
 	line = strings.TrimSpace(line)
 	if line == "" || agentID == "" {
 		return event.Event{}, false
 	}
 	var raw map[string]any
-	if err := json.Unmarshal([]byte(line), &raw); err != nil {
+	dec := json.NewDecoder(strings.NewReader(line))
+	dec.UseNumber()
+	if err := dec.Decode(&raw); err != nil {
 		return event.Event{}, false
 	}
 	eventType := stringValue(raw["event_type"])
@@ -244,6 +260,10 @@ func ParseLine(agentID, osName, agentVersion, line string) (event.Event, bool) {
 		return event.Event{}, false
 	}
 	ppid, _ := intValue(raw["ppid"])
+	remote := stringValue(raw["remote"])
+	if eventType == "CONNECTION_ESTABLISHED" && !strings.Contains(remote, ":") {
+		return event.Event{}, false
+	}
 	ev := event.Event{
 		AgentID:       agentID,
 		Timestamp:     time.Now().UTC(),
@@ -275,8 +295,12 @@ func ParseLine(agentID, osName, agentVersion, line string) (event.Event, bool) {
 	if ts, ok := int64Value(raw["ts_ns"]); ok && ts >= 0 {
 		ev.TsMonotonicNS = &ts
 	}
-	if ts, ok := int64Value(raw["ts_wall_ns"]); ok && ts >= 0 {
+	if ts, ok := int64Value(raw["ts_wall_ns"]); ok && ts > 0 {
 		ev.TsWallNS = &ts
+		// The helper sends the ETW event time when it is available. Using it
+		// here keeps the event timeline honest even when delivery is delayed;
+		// time.Now() remains the fallback for producers that omit it.
+		ev.Timestamp = time.Unix(0, ts).UTC()
 	}
 	if ts, ok := int64Value(raw["proc_start_ns"]); ok {
 		ev.ProcStartNS = &ts
@@ -297,10 +321,7 @@ func ParseLine(agentID, osName, agentVersion, line string) (event.Event, bool) {
 		ev.Signature = "unknown"
 	}
 	if eventType == "CONNECTION_ESTABLISHED" {
-		remote := stringValue(raw["remote"])
-		if remote != "" {
-			ev.NetworkFlows = []map[string]any{{"remote": remote, "state": "ESTABLISHED"}}
-		}
+		ev.NetworkFlows = []map[string]any{{"remote": remote, "state": "ESTABLISHED"}}
 	}
 	if ev.EventID == "" {
 		if id, err := event.NewID(); err == nil {

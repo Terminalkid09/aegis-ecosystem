@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,6 +51,7 @@ type processInfoCache struct {
 	name    string
 	ppid    int32
 	startNS int64
+	path    string
 	at      time.Time
 }
 
@@ -165,7 +167,7 @@ func (m *Monitor) scan(ctx context.Context, emitNew bool) ([]processInfo, error)
 		}
 		if entry, ok := cached[p.Pid]; ok && now.Sub(entry.at) < processInfoTTL {
 			infos = append(infos, processInfo{
-				PID: p.Pid, PPID: entry.ppid, Name: entry.name, StartNS: entry.startNS,
+				PID: p.Pid, PPID: entry.ppid, Name: entry.name, StartNS: entry.startNS, Path: entry.path,
 			})
 			continue
 		}
@@ -175,6 +177,10 @@ func (m *Monitor) scan(ctx context.Context, emitNew bool) ([]processInfo, error)
 		}
 		ppid, _ := p.PpidWithContext(ctx)
 		created, _ := p.CreateTimeWithContext(ctx)
+		// Keep the executable path in the metadata cache as well: the parent
+		// chain is built from this snapshot, so a cached parent that lost its
+		// path would make a complete chain look like a pathless one.
+		exePath, _ := p.ExeWithContext(ctx)
 		startNS := int64(0)
 		if created > 0 {
 			startNS = created * int64(time.Millisecond)
@@ -183,10 +189,10 @@ func (m *Monitor) scan(ctx context.Context, emitNew bool) ([]processInfo, error)
 		if len(m.meta) >= processInfoMax {
 			m.meta = make(map[int32]processInfoCache, processInfoMax)
 		}
-		m.meta[p.Pid] = processInfoCache{name: name, ppid: ppid, startNS: startNS, at: now}
+		m.meta[p.Pid] = processInfoCache{name: name, ppid: ppid, startNS: startNS, path: exePath, at: now}
 		m.mu.Unlock()
 		infos = append(infos, processInfo{
-			PID: p.Pid, PPID: ppid, Name: name, StartNS: startNS,
+			PID: p.Pid, PPID: ppid, Name: name, StartNS: startNS, Path: exePath,
 		})
 	}
 	names := make(map[int32]string, len(infos))
@@ -228,6 +234,14 @@ func (m *Monitor) scan(ctx context.Context, emitNew bool) ([]processInfo, error)
 		info := &created[i]
 		info.Chain, info.ChainComplete = buildParentChain(info.PPID, byPID)
 		m.fillDetails(ctx, info)
+		if info.Path != "" {
+			m.mu.Lock()
+			if entry, ok := m.meta[info.PID]; ok && entry.path == "" {
+				entry.path = info.Path
+				m.meta[info.PID] = entry
+			}
+			m.mu.Unlock()
+		}
 	}
 	for i := range created {
 		m.emit(m.makeEvent(created[i]))
@@ -296,6 +310,18 @@ func (m *Monitor) makeEvent(info processInfo) event.Event {
 	}
 	if !info.ChainComplete {
 		ev.Quality = degrade(ev.Quality, "parent-chain-incomplete")
+	}
+	// Missing details are not a healthy full-quality event: the process may
+	// have exited before fillDetails could read them, or access may be denied.
+	// Say which field is absent instead of leaving it empty under quality=full.
+	if strings.TrimSpace(info.Path) == "" {
+		ev.Quality = degrade(ev.Quality, "path-unavailable")
+	}
+	if strings.TrimSpace(info.User) == "" {
+		ev.Quality = degrade(ev.Quality, "user-unavailable")
+	}
+	if strings.TrimSpace(info.Command) == "" {
+		ev.Quality = degrade(ev.Quality, "command-line-unavailable")
 	}
 	if info.Path != "" {
 		ev.FileHash = hashFile(info.Path)

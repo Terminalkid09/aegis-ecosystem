@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include <errno.h>
 #include <stdint.h>
+#include <time.h>
 #include <arpa/inet.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
@@ -39,6 +40,7 @@ struct aegis_event {
 };
 
 static volatile int running = 1;
+static unsigned long long events_printed = 0;
 
 static void on_sigint(int sig)
 {
@@ -90,7 +92,28 @@ static int on_event(void *ctx, void *data, size_t len)
 	else
 		printf(",\"event_type\":\"PROCESS_CREATED\"}\n");
 	fflush(stdout);
+	events_printed++;
 	return 0;
+}
+
+static unsigned long long read_drop_count(int map_fd)
+{
+	if (map_fd < 0)
+		return 0;
+	__u32 key = 0;
+	int ncpus = libbpf_num_possible_cpus();
+	if (ncpus <= 0)
+		return 0;
+	__u64 *values = calloc((size_t)ncpus, sizeof(*values));
+	if (!values)
+		return 0;
+	unsigned long long total = 0;
+	if (bpf_map_lookup_elem(map_fd, &key, values) == 0) {
+		for (int i = 0; i < ncpus; i++)
+			total += values[i];
+	}
+	free(values);
+	return total;
 }
 
 int main(int argc, char **argv)
@@ -118,12 +141,14 @@ int main(int argc, char **argv)
 	}
 	if (bpf_object__load(obj)) {
 		fprintf(stderr, "load: %s\n", strerror(errno));
+		bpf_object__close(obj);
 		return 1;
 	}
 	struct bpf_program *p;
 	bpf_object__for_each_program(p, obj) {
 		if (bpf_program__attach(p) == NULL) {
 			fprintf(stderr, "attach %s: %s\n", bpf_program__name(p), strerror(errno));
+			bpf_object__close(obj);
 			return 1;
 		}
 	}
@@ -141,21 +166,44 @@ int main(int argc, char **argv)
 	int rb_fd = bpf_object__find_map_fd_by_name(obj, "events");
 	if (rb_fd < 0) {
 		fprintf(stderr, "ringbuf map not found\n");
+		bpf_object__close(obj);
 		return 1;
 	}
+	int drop_fd = bpf_object__find_map_fd_by_name(obj, "drop_count");
 	struct ring_buffer *rb = ring_buffer__new(rb_fd, on_event, NULL, NULL);
 	if (!rb) {
 		fprintf(stderr, "ring_buffer__new: %s\n", strerror(errno));
+		bpf_object__close(obj);
 		return 1;
 	}
 
 	signal(SIGINT, on_sigint);
 	signal(SIGTERM, on_sigint);
 	fprintf(stderr, "aegis-collector: listening (obj=%s), Ctrl-C per fermare\n", obj_path);
+	int exit_code = 0;
+	unsigned long long logged_drops = 0;
+	time_t last_drop_log = 0;
 	while (running) {
-		if (ring_buffer__poll(rb, 500) < 0 && errno != EINTR)
+		if (ring_buffer__poll(rb, 500) < 0 && errno != EINTR) {
+			fprintf(stderr, "aegis-collector: ring_buffer__poll: %s\n", strerror(errno));
+			exit_code = 1;
 			break;
+		}
+		unsigned long long drops = read_drop_count(drop_fd);
+		if (drops > logged_drops) {
+			time_t now = time(NULL);
+			if (last_drop_log == 0 || now - last_drop_log >= 5) {
+				fprintf(stderr, "aegis-collector: ringbuf drops total=%llu (+%llu)\n",
+					drops, drops - logged_drops);
+				logged_drops = drops;
+				last_drop_log = now;
+			}
+		}
 	}
+	unsigned long long total_drops = read_drop_count(drop_fd);
+	fprintf(stderr, "aegis-collector: summary events=%llu dropped=%llu exit=%d\n",
+		events_printed, total_drops, exit_code);
 	ring_buffer__free(rb);
-	return 0;
+	bpf_object__close(obj);
+	return exit_code;
 }
