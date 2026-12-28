@@ -962,3 +962,78 @@ Scope: only `frontend/**` and this note plus `docs/PLAN_5.0/STATUS.md`; commits 
 - Frontend rebuilt from `feat/frontend` with `VITE_API_URL=/api/v1`; a first Docker build under Git Bash passed the build arg as `C:/Program Files/Git/api/v1` and the live check caught the broken session probe; rebuilt with `MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'`; served assets `assets/index--la7fHra.js` and `assets/index-ft04HzT5.css`, `/` 200.
 - Kraken built from the current tree (build layers cached, no content change) and `aegis-w3-kraken` recreated; health 200; SSO popup from the Aegis wrapper reached `/kraken/` titled `Kraken`.
 - Live headless Chromium at 1440x900 against the real rebuilt stack (existing w3 admin session): Dashboard, Playbooks (create form open showing `recommended`/`auto` hint), Alerts list + detail (real alert 468 with triage disposition and "No remediation actions recorded — outcome not verified" panel), Rules, Audit Log, Kraken wrapper and Kraken dashboard all rendered; `pageErrors=[]`, `consoleErrors=[]`; temporary screenshots reviewed during the check. The w3 DB has 0 playbooks and no pending remediation at check time, so the live screen check verified rendering and health only, not a new live approval transaction; the real gate transactions were exercised on the isolated stack above.
+
+### Frontend GA UI closure — 2026-12-28 (branch `feat/frontend-ga-ui`)
+
+Scope: UI, API client, browser tests and owned UI docs only; no Brain,
+Kraken backend, API schema, DB, agent, Compose or workflow changes. Commits
+`170a2d9`, `b58099f`, `7bd4f93` and the docs commit. Contract inputs:
+Brain `3505501`, Kraken File Analysis `17223d6`, Kraken Deception `6baf205`
+(backend/docs only; runtime probes blocked), Network/Sensors `7c77227`
+(R6 FAIL remains, owner network).
+
+What changed:
+- `AgentsList.tsx` + `lib/detectionProfile.ts` + `services/api.ts`: show the
+  server-reported `detection_profile` (default `standard`, dev only when
+  authorized server-side); admin PUT/reset controls with reason, viewer
+  read-only, 403/audit surfaced; client capability markers ignored; malformed
+  payloads fail closed and optional fields sanitized.
+- `AlertsTable.tsx`, `PlaybookManager.tsx`, `lib/alertQuality.ts`: explanation
+  facts/inferences/unknowns and severity/confidence rationales from
+  `evidence.explanation`; evidence `profile_adjustment` plus
+  `original_severity`; separate `verified` vs `attested` badges/fields
+  (`verified=false · attested=true · resolution_satisfied=true ·
+  verification_basis=operator_attestation` for human attestation), never
+  “verified on device”; pending approval/rejected/failed/queued/attested
+  states; target-bound fresh evidence form; failed is terminal; resolve
+  criterion uses real `resolution_satisfied=true`; long detail values now use
+  `min-w-0` + `break-words` instead of breaking words mid-token.
+- `services/kraken/app/static/js/analysis.js`: File Analysis `17223d6` report
+  sections and escaped untrusted strings (see `docs/KRAKEN_UI_VERIFICATION_FE.md`).
+- `frontend/playwright.config.ts`: `screenshot: only-on-failure` alongside
+  `trace: retain-on-failure`.
+
+Fresh verification on the cold disposable stack `fga2` (volumes removed,
+migrations from zero, images `--no-cache`, Playwright 1.63.x / Chromium 153,
+frontend `index-BhV3RHDO.js` matching local build): **86 passed, 1 skipped,
+0 failed, retries 0**; static checks (`tsc -b`, lint 0 errors / 4 pre-existing
+warnings, build, contrast 34/34, Kraken JS syntax) exit 0. Details and log
+names are in `docs/FRONTEND_READINESS_MATRIX.md`. The single skip is the
+existing SentinelX verdict test (no real verdict in the isolated stack).
+
+Visual review (real stack, admin, 1440×900/1000, 0 page errors, screenshots
+in `.tmp/fga2/soc-shots/`): Dashboard (CPU/RAM chart with 61 samples,
+accessible table, stale warning), Alerts list and detail (explanation,
+facts/inferences/unknowns, dev profile adjustment with original severity,
+operator-attested, failed, pending-approval panels), Fleet (detection profile
+badges), Playbooks, SentinelX/OSINT, Log Search, Firewall, DNS, Settings →
+Telegram, Kraken cockpit, Kraken File Analysis report and Kraken events.
+Observed: readable dark-theme typography, honest empty/unknown states, no
+clipped action controls; long-value wrapping defect in the alert detail grid
+was fixed and re-inspected. The screenshots are disposable local evidence and
+are not committed.
+
+Accessibility: `a11y-smoke.spec.ts` 2 passed (skip link, landmarks, accessible
+names, 390×844 mobile drawer), 22 keyboard paths passed across kept screens,
+focus ring measured as 2 px solid, contrast 34/34 PASS. **Screen-reader gate
+BLOCKED**: NVDA/JAWS are not available and were not installed; no automated
+scan substitutes for the manual pass. Manual checklist for the handoff:
+1. NVDA or JAWS with Chromium: verify page title/landmarks/skip link, alert
+   row `aria-expanded` and detail region announcement.
+2. Alert detail: verify facts/inferences/unknowns and the separate
+   “Operator-attested” vs “Technically verified” badge/fields are read fully.
+3. Remediation forms: verify labels, target readout, outcome/select, error and
+   status live regions announce save/verify/approve results.
+4. Keyboard-only sweep at 390×844 and 1440×900 with the screen reader running;
+   check focus is not stolen and dialogs/tables expose names and states.
+5. Confirm no reliance on colour alone for severity/status badges.
+
+Limits: `flow-filters.spec.ts` and keyboard deep paths use existing route
+fixtures (not real-backend E2E claims); real firewall/DNS policy mutation was
+not exercised (no authorized device/target); Telegram real delivery success
+is unverified (no token/chat); Keycloak OIDC `sso.spec.ts` not run (no IdP);
+live stack specs (`live-*.spec.ts`) not run against the read-only stack;
+historical outage drill not rerun; Kraken Deception runtime probes and
+CAPE/KVM remain blocked; Network R6 remains FAIL. **UI PASS is not
+Brain/Kraken/Aegis GA.**
+

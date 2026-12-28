@@ -1,10 +1,92 @@
-# Frontend readiness matrix — integration branch (2026-12-26)
+# Frontend readiness matrix — `feat/frontend-ga-ui` (2026-12-28)
+
+## Current wave — fresh evidence on 2026-12-28
+
+Scope: UI frontend Aegis/Kraken, API client, browser tests and owned UI docs.
+Branch `feat/frontend-ga-ui`, base/previous upstream `76d5ccb56835c9622b1955a8e93250956b7528c2`.
+App commits: `170a2d9` (detection profile, explanation, remediation
+verification) and `b58099f` (Kraken static triage UI). Test-config commit
+`7bd4f93` adds failure screenshots; this docs commit follows it. The final
+branch SHA is reported in the handoff. Live stack `http://127.0.0.1:13000/`
+was never touched.
+
+Contract inputs checked by the fresh tests:
+
+| Input | SHA | What was verified |
+|---|---|---|
+| Brain | `3505501cc17c2a00ccc469b3852172f23cfeb064` | Additive `detection_profile` from `GET /telemetry/agents` (default `standard`, `dev` only when server-authorized); admin PUT/DELETE, permissions, audit; `operator_attested` vs technical `verified` semantics, `resolution_satisfied`, `verification_basis`, 400/409 paths, idempotent replay, audit |
+| Kraken File Analysis | `17223d670f85cda70e070824fed6358ccd0f508e` | `kraken.analysis_report.v1` fields rendered as untrusted text; `not_assessed`/null score never becomes zero/safe/clean; `no_indicators_in_declared_checks` is not benign |
+| Kraken Deception | `6baf20593171348ebc7c32907f88bd7542a299c3` | Backend/docs only in this wave; no UI change. Runtime live deception probes remain blocked and are not presented as live/GA |
+| Network / Sensors | `7c77227a2e45e3b0c021c645da1fb5d7764f06b4` | R6 gate remains FAIL (owner network). UI PASS does not turn the Network gate green |
+
+Environment: disposable Compose project `fga2`, network `fga2_default`,
+containers `fga2-{brain,frontend,kraken,kraken-control,postgres,redis,kraken-db,kraken-redis}`.
+Collision check found only existing `fga2` resources; `down -v --remove-orphans`
+removed all volumes; fresh cold start ran Alembic migrations from zero
+(`Alembic migrations applied successfully`, `Kraken database migrations applied`).
+Images were rebuilt `--no-cache`; the served frontend bundle was
+`index-BhV3RHDO.js` + `api-BC7a4kg3.js` (same hashes as the local build, `/api/v1`
+base URL confirmed). Runner: Playwright `1.63.x` (package `^1.63.0`), Chromium 153
+headless in `node:22.24.0` on the disposable network; Docker 29.5.3, Compose
+v5.1.4, host Windows 11 / Git Bash. Build note: the first cold frontend build
+inherited a Git-Bash-converted `VITE_API_URL`; the frontend image was rebuilt
+with `MSYS2_ENV_CONV_EXCL=VITE_API_URL` and the bundle was checked before tests.
+
+Static checks (fresh, same source): `npx tsc -b` exit 0; `npm run lint` exit 0
+(0 errors, 4 pre-existing `set-state-in-effect` warnings in `SettingsPage.tsx`);
+`MSYS2_ENV_CONV_EXCL=VITE_API_URL MSYS2_ARG_CONV_EXCL='*' VITE_API_URL=/api/v1 npm run build` exit 0 (served bundle hash matched the local build); `node scripts/check-contrast.mjs`
+exit 0 (34/34 pairs PASS, dark and light); `node --check services/kraken/app/static/js/analysis.js`
+exit 0.
+
+Fresh real-backend E2E on the cold stack (`retries: 0`, no mocks for product
+backend claims, no `waitForTimeout` as synchronization, no new skips):
+
+| Log | Specs | Result |
+|---|---|---|
+| `finalA.log` | a11y-smoke, cpu-ram-mapping, flow-filters, keyboard, kraken-analysis, kraken, missing-data-honesty, pages, session, smoke, stale-pagination, telegram-settings, time-machine, ui-states, users | **61 passed** (2.6m) |
+| `finalB.log` | alert-case-remediation, detection-profile, fleet-health, visual-data | **10 passed** (39.1s) |
+| `finalContracts.log` | brain-contracts | **6 passed, 1 skipped** (1.2m); existing skip: `No real SentinelX verdict in the isolated stack (requires provider data/fixture)` at `brain-contracts.spec.ts:545` |
+| `finalGate.log` | brain-approval-gate | **4 passed** (56.2s) |
+| `finalResilience.log` | kraken-resilience (`fga2-kraken` stopped during the run, then restarted) | **2 passed** (23.2s) |
+| `finalSuiteNav.log` | suite-navigation (Brain recreated with `aegis-only.override.yml`, `KRAKEN_SSO_ENABLED=false`; restored afterwards) | **3 passed** (16.1s) |
+
+Total fresh execution: **86 passed, 1 skipped, 0 failed**, with the existing
+skip above. Pacing: enroll batches were separated by 65 s sleeps because Brain
+limits `POST /enroll/enroll` to 10/minute per IP. Each batch includes the shared
+setup test. Failure artifacts (`trace: retain-on-failure`, `screenshot: only-on-failure`)
+are configured; the final clean runs produced no failures.
+
+### View verdicts (current wave)
+
+| Area | Verdict | Fresh evidence |
+|---|---|---|
+| Dashboard CPU/RAM charts | PASS (UI) | `cpu-ram-mapping`, `visual-data`: real telemetry samples, accessible data table capped at 50, explicit local/UTC labels, stale warning; screenshot `01-dashboard.png` (61 samples) |
+| Fleet / sensor health | PASS (UI) | `fleet-health`: fallback degraded, none not collecting, etw recovery; `detection-profile`: server-read badge, dev details, admin controls, reset/reload, viewer read-only, 403 + audit, malformed DB seeds fail closed, client capability marker ignored; screenshots `04`, `02b` |
+| Alerts / explanation / remediation | PASS (fresh Brain 3505501) | `alert-case-remediation`, `brain-contracts`, `brain-approval-gate`: facts/inferences/unknowns and rationale from `evidence.explanation`; severity vs confidence; provenance; `profile_adjustment`/`original_severity` from `evidence`; pending approval, rejected, failed, queued, operator-attested and resolve-blocked 409 paths; verify 400 missing/wrong-target/stale evidence, replay idempotency, failed terminal 409; `operator_attested` shown separately from technical `verified`; resolve only after `resolution_satisfied=true`. Screenshots `02b`–`02e`. Technical `verified=true` is not emitted by the public endpoint; the UI only shows fields returned by the API and does not offer an invented technical flow |
+| Playbook approval gate | PASS (fresh Brain 3505501) | `brain-approval-gate`: recommended proposal, UI approve/reject, roles, idempotency, real 409/404/422, completed not verified, resolve blocked, role downgrade 403 |
+| Logs / search | PASS (render/keyboard) | `pages`, `keyboard`, `ui-states` on the real stack; screenshot `06-log-search.png` shows the real ingested event. Deep filter paths in `keyboard.spec.ts` use route fixtures (existing design) and are not counted as real-backend data proof |
+| SentinelX / OSINT | PARTIAL | OSINT real lookup passed in `brain-contracts` (provider_status, cache state, unavailable providers not clean); empty states passed in `ui-states`; screenshot `05`. Existing SentinelX verdict test skipped in this stack because no real verdict exists; live provider keys are not configured (BLOCKED, historical provider work not rerun) |
+| Firewall / DNS / flow | PARTIAL | `flow-filters` passed with route-mocked API fixtures (existing spec, not a real-backend E2E claim); keyboard policy/DNS/flow paths passed; real screens render honest empty states (screenshots `07`, `08`). Real policy mutations need an authorized device/target and were not run; Network R6 remains FAIL (owner network) |
+| Telegram | PASS (UI, no real delivery) | `telegram-settings`: admin save/reload, test-send failure visible, token never shown; viewer permission denied and mutations disabled; screenshot `09`. Real Telegram delivery success is unverified (no authorized token/chat) |
+| Kraken standalone + cockpit + SSO drill-through | PASS (UI, File Analysis 17223d6) | `kraken` (SSO popup, dashboard, events, plugins, reports, per-event drill-through, no external assets), `kraken-analysis` (upload + contract fields + XSS escaping), `missing-data-honesty` (unknown cockpit severity); screenshots `10`, `12`, `13`. Deception 6baf205 runtime probes remain blocked; not live/GA |
+| Suite navigation / degraded / standalone | PASS (UI) | `suite-navigation` 3 passed with SSO disabled (Aegis standalone state, deep links, reload, history); `kraken-resilience` 2 passed with Kraken stopped (unreachable status, disabled open action, Aegis remains usable); Brain/Kraken restored after each check. Existing OIDC `sso.spec.ts` needs a real Keycloak IdP and was not run (BLOCKED) |
+| Error / stale / offline / empty states | PASS (covered paths) | `ui-states`, `stale-pagination`, `session`, `smoke`, `missing-data-honesty` fresh on the real stack. Historical outage drill was not rerun |
+| Screen-reader AT (NVDA/JAWS) | **BLOCKED** | No AT available; not installed. Automated a11y smoke 2 passed, 22 keyboard paths passed, contrast 34/34 and 2px focus ring observed; manual NVDA/JAWS checklist remains in `docs/benchmarks/5.0/ui-audit.md` |
+| Retention / S3 / packaging / backup / K8s | Owner Kraken, not re-certified here | See Kraken lane claim matrix; no claim changed by this UI wave |
+| Network/Sensors GA gate | **FAIL (R6, owner network)** | Not fixed or re-certified by this frontend wave; UI PASS is not a Network/Aegis/Kraken GA verdict |
+
+Limits: flow-filters and keyboard deep paths use existing route fixtures; real
+firewall/DNS/flow data was not mutated; no live CAPE/KVM detonation, no RDP live
+probe, no SSO Keycloak IdP, no screen reader. UI PASS is not Brain/Kraken/Aegis GA.
+
+---
+
+## Historical snapshot — integration branch (2026-12-26, not rerun on this SHA)
 
 Scope: frontend views in the Aegis console and the Kraken UI, verified from
 the frontend lane on branch `feat/integration-frontend-network-flow`.
-This matrix records what is verified, what is not, and who owns each gap.
-It is not a GA certification: gates marked `BLOCKED` or `NOT STARTED`
-remain open. States: `PASS`, `FAIL`, `BLOCKED`, `NOT STARTED`.
+This historical matrix records earlier evidence; it is not evidence executed
+on the current SHA. States: `PASS`, `FAIL`, `BLOCKED`, `NOT STARTED`.
 
 Environment rule: the live stack (`127.0.0.1:13000`) was never touched.
 Every mutating or live test used isolated disposable stacks

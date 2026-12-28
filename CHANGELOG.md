@@ -16,6 +16,22 @@ the tag audit and the release policy.
 
 ### Added
 
+- The console now shows the Brain-reported `detection_profile` on Fleet with
+  admin-only PUT/reset controls (viewer read-only, real 403 and audit),
+  fail-closed handling of malformed payloads, and evidence
+  `profile_adjustment`/`original_severity` on alerts (Brain `3505501`).
+- Alert detail now renders facts, inferences, unknowns and severity/confidence
+  rationales from `evidence.explanation`, distinguishes technical `verified`
+  from `operator_attested` (`resolution_satisfied`, `verification_basis`),
+  shows pending approval/rejected/failed/queued/attested outcomes and
+  requires a real `resolution_satisfied=true` before resolve.
+- Kraken File Analysis now renders the `17223d6` report contract as escaped
+  text: status, verdict/reason, confidence, risk status/score and explicit
+  experimental/labeled-corpus/not-antivirus flags, parser, coverage/limits,
+  indicators, static findings, network literals, archive, next step,
+  limitations, partial/error detonation and Aegis summary; missing or
+  `not_assessed` values never become zero/safe/clean.
+
 - Three console pages are now available: **Honeytokens** (decoy set
   generation per endpoint/profile, distribute, inventory, retire, access
   incidents and analyst/admin containment), **Packet Capture** (bounded

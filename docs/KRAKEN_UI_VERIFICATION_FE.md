@@ -1,4 +1,66 @@
-# Kraken UI verification — frontend lane evidence (updated 2026-12-26)
+# Kraken UI verification — frontend lane evidence (updated 2026-12-28)
+
+## Current wave — Kraken File Analysis contract `17223d6` (2026-12-28)
+
+Branch `feat/frontend-ga-ui`, app commit `b58099f` (Kraken UI change
+`services/kraken/app/static/js/analysis.js` + `frontend/e2e/kraken-analysis.spec.ts`).
+Contract reference: Kraken File Analysis `17223d670f85cda70e070824fed6358ccd0f508e`
+and `docs/KRAKEN_STATIC_TRIAGE.md`; Kraken Deception `6baf20593171348ebc7c32907f88bd7542a299c3`
+is backend/docs only in this wave. Live stack `127.0.0.1:13000` untouched.
+
+### What the File Analysis UI now renders
+
+- `analysis_status`, `verdict`, `verdict_reason`, confidence and
+  `risk.status` / `risk.score` with explicit flags `experimental`,
+  `labeled_corpus`, `not_antivirus_verdict`.
+- Parser, coverage (`executed`/`skipped`/checks), declared limits,
+  `indicators`, `static_triage.findings`, `network_literals`, `archive`
+  (nothing extracted state), `next_step`, `limitations`.
+- `detonation` including `partial` and `error`, with adapter status, reason,
+  run id, partial flag/lifecycle/artifacts; `aegis_summary` with
+  sandbox-awareness wording that never presents a sandbox result as safe.
+- Missing/`not_assessed` status, null score and missing sections stay
+  unknown/absent; they never become zero, safe or clean.
+  `no_indicators_in_declared_checks` is not treated as benign.
+- File name, report strings, evidence, findings and messages are escaped and
+  rendered as text (never executable HTML). The Playwright spec seeds an XSS
+  payload in a synthetic file name and evidence and checks rendered text.
+
+### Fresh execution (disposable stack, real backends)
+
+Cold start: Compose project `fga2`, volumes removed, migrations from zero,
+images built `--no-cache`; Brain `3505501`, Kraken app from `17223d6` UI with
+the `analysis.js` above, frontend bundle `index-BhV3RHDO.js` (`/api/v1`,
+matches local build). Playwright 1.63.x / Chromium 153 in `node:22.24.0`.
+
+| Check | Result | Evidence |
+|---|---|---|
+| `kraken.spec.ts`: Aegis cockpit reads real Kraken ingest, SSO popup opens standalone dashboard, Events/Plugins/Reports boot with local assets, no external requests | **2 passed** | `finalA.log` (includes per-event drill-through to `/kraken/events`) |
+| `kraken-analysis.spec.ts`: login, capabilities, upload synthetic C++ sample, report separates status/verdict/risk/coverage/confidence/next-step, explicit risk flags, indicators/findings/network_literals/archive/limits/parser, never says sandbox ready/clean, XSS filename+evidence escaped | **1 passed** | `finalA.log` (1.3m) |
+| `missing-data-honesty.spec.ts`: cockpit unknown severity and dashes instead of INFO/zeros | **passed** | `finalA.log` |
+| `kraken-resilience.spec.ts`: Kraken container stopped; `/kraken/api/v1/health` fails; cockpit shows unreachable, disables open action, Aegis pages stay usable | **2 passed** (setup + 1) | `finalResilience.log`; Kraken restarted after |
+| `suite-navigation.spec.ts`: Brain recreated with `KRAKEN_SSO_ENABLED=false`; Aegis standalone state, deep links, reload and history | **3 passed** | `finalSuiteNav.log`; normal Brain restored after |
+| Static checks | **PASS** | `node --check services/kraken/app/static/js/analysis.js` exit 0; frontend `tsc -b`, lint, build, contrast exit 0 |
+| Visual review (real stack) | **inspected, 0 page errors** | screenshots in `.tmp/fga2/soc-shots/`: `10-kraken-cockpit.png`, `12-kraken-analysis-report.png`, `13-kraken-events.png`; text readable, no horizontal clipping observed at 1440×900/1000 |
+
+### Verdict and limits
+
+- Kraken standalone UI + Aegis cockpit read-only + SSO drill-through +
+  File Analysis contract rendering: **PASS (UI)** on the disposable stack.
+- Kraken Deception `6baf205`: runtime live probes (CAPE/KVM detonation, RDP
+  live, deception runtime claims) are **BLOCKED**; they are not presented as
+  live functions or GA. The cockpit only shows deception data already
+  ingested into Brain.
+- Not run: real OIDC `sso.spec.ts` (needs Keycloak IdP), CAPEv2/KVM live,
+  live stack read-only specs (`live-*.spec.ts`), Kraken retention/S3/packaging/
+  backup claims (Owner Kraken, unchanged). **UI PASS is not Kraken GA.**
+
+---
+
+### Historical evidence (2026-12-26 and earlier, not rerun on this SHA)
+
+# Historical Kraken UI verification — frontend lane evidence (updated 2026-12-26)
+
 
 Scope: Kraken UI in standalone mode and in the Aegis suite, verified from
 the frontend lane (`feat/frontend`). This is a
