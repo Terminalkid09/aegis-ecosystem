@@ -8,6 +8,9 @@ from typing import Any, Dict, List, Optional
 from uuid import uuid4
 from loguru import logger
 from app.core.config import settings
+from app.core.pil_guard import disable_pil_imagemath
+
+disable_pil_imagemath()
 
 REPORTS_DIR = Path(settings.DATA_DIR) / "reports"
 REPORT_INDEX_FILE = REPORTS_DIR / "index.json"

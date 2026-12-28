@@ -1,3 +1,7 @@
+from app.core.pil_guard import disable_pil_imagemath
+
+disable_pil_imagemath()
+
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import cm
