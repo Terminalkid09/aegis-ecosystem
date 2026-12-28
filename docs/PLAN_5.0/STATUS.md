@@ -1797,6 +1797,87 @@ check: history audit (`git log --all --format` for subjects/bodies) and `git gre
 evidence: commits `599a778`, `5d55664`, `342c5c3`, `326ab17`, `4439ca5`; `docs/benchmarks/5.0/advanced-profiles.md`; temporary mobile/root screenshots in `.tmp/ui-shots-mobile` and `.tmp/ui-shots-root` (not committed)
 notes: external CAPEv2 appliance is not present on the lab host; the dynamic path is covered by API-client and engine unit tests with a local stub server, not a real sandbox run. K8s 3-node remains blocked until the seven-day soak ends `2026-12-28T12:24:34Z`. Local ignored private logs and chat archives were not modified. Soak `aegis-gate` untouched; no push/merge/tag.
 
+### [WS-D] Piano operativo Aegis GA e riallineamento checklist firme — done (documentazione locale)
+date: 2026-12-24
+branch: 5.0/integration-w3-w4
+pr: none (nessun commit/push per istruzione dell’operatore)
+changed: `docs/AEGIS_5.0_ACTION_PLAN.md` (nuovo piano autosufficiente Aegis-only, corsie/path ownership, task handoff, gate/evidenze ed E2E UI nominati); `docs/PLAN_5.0.md` (autorità del piano attuale e superamento delle vecchie istruzioni di merge); `docs/DOCS_MAP.md` (voce nuova e data aggiornata); `docs/RELEASE_CHECKLIST_5.0.md` (budget zero, trust mode distinto da GA/pilot e sezione input iniziali); questo blocco
+check: controllo link Markdown equivalente a `check_docs_links()` eseguito con Node -> `ok: 133 documents`; `git diff --check` -> exit 0 (warning Git LF→CRLF su tre documenti esistenti); `bash scripts/ws_check.sh d` -> non avviato, Windows Bash ha restituito `Bash/E_ACCESSDENIED`; tentativo dell’interprete `.venv315/Scripts/python.exe` -> Accesso negato; nessun test applicativo, servizio, fetch o modifica runtime eseguiti
+ evidence: `docs/AEGIS_5.0_ACTION_PLAN.md`, `docs/RELEASE_CHECKLIST_5.0.md`, `docs/PLAN_5.0.md`, `docs/DOCS_MAP.md`
+notes: Il controllo di copertura statico resta distinto dalla prova GA: resolve/remediation, Telegram, SentinelX/OSINT, sensori reali Windows/Linux, corpus detection, CI sul commit finale, install/upgrade, air-gap host, Helm/HA multi-host e monitoring live sono gate da provare o blocker espliciti. Soak di 7 giorni ancora in corso secondo lo STATUS, previsto terminare il 2026-12-28; non se ne presume l’esito. `docs/AUDIT_AEGIS_KRAKEN_2026-12-23.md` era già untracked e non è stato incluso né modificato. Nessun branch/worktree/commit/push/tag; Kraken non analizzato.
+
+
+### [WS-D/WS-K] Continuità del piano Aegis e ricognizione statica Kraken — documentazione locale
+ date: 2026-12-24
+ branch: 5.0/integration-w3-w4
+ pr: none (nessun commit/push per istruzione dell’operatore)
+ changed: verificati in `docs/AEGIS_5.0_ACTION_PLAN.md` §1.1 i confini autonomi Aegis/Kraken e la composizione opzionale `aegis-suite`; verificati §3.3 autonomia e continuità dei task indipendenti, massimo 9 domande per box e limite della garanzia sonora dipendente da Manus client/OS. Ricognizione statica Kraken condotta su backend/security/integration, UI/journey e packaging/operations; nessun codice o stack modificato.
+ check: `git diff --check -- docs/AEGIS_5.0_ACTION_PLAN.md docs/PLAN_5.0/STATUS.md` -> exit 0 (avviso LF→CRLF su STATUS.md); rilettura del piano conferma i paragrafi inseriti. Nessun test, servizio, rete, browser o comando runtime eseguito. Gli audit statici rilevano retention dei file-analysis sample non dimostrata e probabile disallineamento tra storage directory e retention; accesso job/report senza ownership visibile; SSO proprietario Brain→Kraken ma non OIDC/SAML/SCIM; CAPE esterno non provato come boundary di produzione; UI di operations/cockpit e accessibilità parziali; backup/restore Kraken-specifico, HA Kraken e bundle offline su host isolato non provati. Packaging separato e `aegis-suite` opzionale sono documentati, ma build medesimo commit, join e lifecycle del candidato restano gate da provare.
+ evidence: `docs/AEGIS_5.0_ACTION_PLAN.md`; `docs/SECURITY_REVIEW_KRAKEN_5.0.md`; `docs/KRAKEN_LAB.md`; `docs/PACKAGING.md`; `docs/KUBERNETES_HA.md`; `services/kraken/README.md`; audit statici read-only dei workstream backend, UI e packaging svolti nel task corrente.
+ notes: I test elencati in codice/documenti non sono stati rieseguiti e non sono conteggiati come pass attuale. Il lab nativo ha prove locali documentate ma resta simulativo, bounded e non persistente su arresto brusco senza stop amministrativo; CAPE è esterno e la prova documentata usa host/VM di laboratorio e campioni benigni. La sicurezza review chiude i finding nel proprio scope, non certifica l’intero servizio o la GA. Il file preesistente `docs/AUDIT_AEGIS_KRAKEN_2026-12-23.md` non è stato modificato. Nessun branch/worktree/commit/push/tag; `dev` e `main` non toccati.
+
+
+### [WS-D/WS-K] Piano Kraken 5.0 GA e decisioni di prodotto — documentazione locale
+ date: 2026-12-24
+ branch: 5.0/integration-w3-w4
+ pr: none (nessun commit/push per istruzione dell’operatore)
+ changed: creato `docs/KRAKEN_5.0_ACTION_PLAN.md` con decisioni approvate, baseline/gap, fasi K0–K8, acceptance, workstream/path ownership, matrice claim-evidence, benchmark Compose e criterio per decidere K8s; aggiunto il riferimento in `docs/DOCS_MAP.md`, `docs/PLAN_5.0.md` e `docs/AEGIS_5.0_ACTION_PLAN.md`. Decisioni: Kraken standalone e `aegis-suite` preconfigurata; join successivo guidato e semplice; Compose benchmark prima della scelta K8s; single-tenant per deployment con RBAC; login locale standalone e SSO Brain→Kraken in suite; retention proposta 30 giorni campioni, 90 giorni eventi/job/report, quota iniziale 5 GiB configurabile; CAPE opzionale con tentativo di usare risorse KVM/VM gratuite già disponibili; cockpit Aegis read-only con drill-through; backup/restore Kraken-specifici come gate GA.
+ check: validazione statica documentale Node -> `DOC_CHECK_OK` (5 file, struttura/link relativi/whitespace/final newline); `git diff --check` -> exit 0 (avvisi LF→CRLF su file esistenti); nessun test applicativo, stack, browser o rete eseguito.
+ evidence: `docs/KRAKEN_5.0_ACTION_PLAN.md`; `docs/AEGIS_5.0_ACTION_PLAN.md`; `docs/DOCS_MAP.md`; `docs/PLAN_5.0.md`; `docs/benchmarks/5.0/consumption.md`; audit statici Kraken del task corrente.
+ notes: I workload Kraken numerici non sono ancora fissati; la Fase K7 deve misurare sensori/host, eventi/s e burst, sessioni, sandbox/file analysis, storage, latency e recovery prima di un claim di capacità. K8s/HA Kraken non è requisito presunto; se richiesto dopo il benchmark, chart, storage, background job replica-safe e failover su host indipendenti sono gate separati. CAPE non è supportato in un profilo senza host/VM isolato verificato; non è stato acquistato o predisposto alcun ambiente. Il file `docs/AUDIT_AEGIS_KRAKEN_2026-12-23.md` resta preesistente, non modificato e non canonico. Nessun commit/push/tag; `dev` e `main` non toccati.
+
+
+### [WS-D/WS-K] Product scope Kraken e qualità informativa alert — aggiornamento documentale
+ date: 2026-12-24
+ branch: 5.0/integration-w3-w4
+ pr: none (nessun commit/push)
+ changed: ampliato `docs/KRAKEN_5.0_ACTION_PLAN.md` con architettura di un solo prodotto a tre aree (Deception/Honeypot, Analysis statica/dinamica, Lab), honeypot high-interaction con isolamento e visibilità della sessione, provisioning VM guidato senza VM sempre accese, profili/on-demand e limiti risorsa; aggiunto scope Kraken Lab come cyber-range multi-host red/blue con scenari, ruoli/team, scoring e report; aggiornati gate, benchmark, claim-evidence e ownership. Aggiornato `docs/AEGIS_5.0_ACTION_PLAN.md` con requisito per alert chiari e investigabili, distinguendo severità/confidenza, fatti/inferenze/ignoto, fonti, prove, correlazioni e remediation verificata. Decisioni raccolte: prodotto Kraken coerente a tre aree; Deception high-interaction; wizard/provisioning gratuito guidato con hypervisor e risorse disponibili, immagini/licenze rispettate, VM on-demand; alert/evidenze strutturati; Lab cyber-range ampio scelto dall’utente.
+ check: controllo PowerShell di presenza contenuti, whitespace e newline -> `DOC_CHECK_OK`; `git diff --check -- docs/AEGIS_5.0_ACTION_PLAN.md docs/PLAN_5.0/STATUS.md` -> exit 0 (warning Git LF→CRLF su STATUS.md). Nessun test applicativo o runtime eseguito.
+ evidence: `docs/AEGIS_5.0_ACTION_PLAN.md`; `docs/KRAKEN_5.0_ACTION_PLAN.md`; `docs/PLAN_5.0/STATUS.md`.
+ notes: high-interaction e cyber-range sono gate di prodotto, non claim già supportati. VM/hypervisor devono superare preflight e prove di isolamento; in assenza Kraken mantiene modalità leggere e segnala il profilo non disponibile. Nessun acquisto, commit o push; `dev` e `main` non toccati; l’audit locale preesistente non modificato.
+
+
+### [WS-D/WS-K] Analisi statica C++, UI in suite e orchestrazione multi-istanza — aggiornamento
+ date: 2026-12-24
+ branch: 5.0/integration-w3-w4
+ pr: none (nessun commit/push)
+ changed: in `docs/KRAKEN_5.0_ACTION_PLAN.md` aggiunto il fixture della calcolatrice C++ benigna, il percorso statico bounded per sorgente C/C++, la distinzione tra stato di analisi e giudizio, motivi obbligatori per risultati inconclusivi e acceptance UI che impediscono `unknown` opaco o badge `clean` ingiustificato; definiti test su input benigno, malformato e indicatori sintetici senza compilare/eseguire il sorgente. Estesa la UI standalone/suite di Kraken con SSO, deep-link, failure isolation e acceptance E2E. In entrambi i piani il parallelismo è ora globale ai due microservizi, massimo quattro corsie attive e ulteriormente ridotto in base agli slot FreeBuff/provider e alla capacità di review; task eccedenti restano in coda. In `docs/AEGIS_5.0_ACTION_PLAN.md` aggiunti acceptance UI Aegis standalone e suite e task E2E UI-E7 shell/navigazione.
+ check: controllo PowerShell di contenuti obbligatori, whitespace e newline -> `DOC_CHECK_OK`; `git diff --check -- docs/AEGIS_5.0_ACTION_PLAN.md` -> exit 0. Nessun test applicativo/runtime eseguito.
+ evidence: `docs/AEGIS_5.0_ACTION_PLAN.md`; `docs/KRAKEN_5.0_ACTION_PLAN.md`; `docs/PLAN_5.0/STATUS.md`.
+ notes: il fixture C++ definisce un risultato descrittivo static-only (nessun indicatore osservato nei controlli dichiarati), non certifica innocuità né sostituisce AV; nessuna modifica a codice, branch `dev`/`main`, commit o push. Audit locale preesistente non modificato.
+
+
+### [WS-D/WS-K] Orchestratore AI e worker FreeBuff — protocollo multi-istanza
+ date: 2026-12-24
+ branch: 5.0/integration-w3-w4
+ pr: none (nessun commit/push)
+ changed: aggiornati `docs/AEGIS_5.0_ACTION_PLAN.md` §3.3 e `docs/KRAKEN_5.0_ACTION_PLAN.md` §3 per definire un’istanza AI orchestratrice che mantiene il registro/coda e comunica con l’utente; worker con task atomici riportano soltanto all’orchestratore. Specificato il conteggio dello slot orchestratore nel budget FreeBuff/provider, massimo quattro corsie worker attive globali (meno secondo slot e capacità di review), coda e handoff manuale se lo spawn automatico non è disponibile o verificato.
+ check: validazione documentale e `git diff --check` da ripetere dopo l’append; nessun test applicativo/runtime previsto o eseguito.
+ evidence: `docs/AEGIS_5.0_ACTION_PLAN.md`; `docs/KRAKEN_5.0_ACTION_PLAN.md`; `docs/PLAN_5.0/STATUS.md`.
+ notes: non è stata verificata la capacità effettiva dell’installazione FreeBuff; i documenti definiscono un protocollo compatibile sia con orchestrazione automatica sia con handoff manuali. Nessun acquisto, commit o push; `dev` e `main` non toccati.
+
+
+### [WS-D/WS-K] Verifica finale protocollo orchestratore
+ date: 2026-12-24
+ branch: 5.0/integration-w3-w4
+ check: controllo presenza file/final newline completato; `git diff --check -- docs/AEGIS_5.0_ACTION_PLAN.md docs/PLAN_5.0/STATUS.md` -> exit 0; branch invariato. Nessun test/runtime, commit o push.
+
+### [WS-D/WS-DT/WS-U] Triage Aegis live: falsi positivi e qualità delle evidenze
+ date: 2026-12-25 (UI osservata 2026-12-24)
+ branch: 5.0/integration-w3-w4
+ pr: none (documentazione locale; nessun commit/push)
+ changed: aggiornato `docs/AEGIS_5.0_ACTION_PLAN.md` per rendere la riduzione dei falsi positivi e dell’alert noise una priorità prima di aumentare il volume detection; aggiunti gate di etichettatura, fixture negative, metriche per regola/fonte/OS, gestione dei duplicati e trattamento conservativo dei dati mancanti/degraded. Aggiornato `docs/benchmarks/5.0/ui-audit.md` con evidenza read-only dalla UI `127.0.0.1:13000`, e `docs/AUDIT_AEGIS_KRAKEN_2026-12-23.md` con un supplemento che mantiene separati i risultati statici del 23 dicembre e l’osservazione UI successiva. Aggiornata `docs/DOCS_MAP.md` per i collegamenti e le date.
+ evidence: nello snapshot live Triage: 150 alert totali, 149 unresolved, 1 critico aperto; dashboard: 50 incidenti aperti, 101 sensori degraded, oltre 6.100 eventi persi. Esempi visibili: alert ripetuti UEBA su TCP rate e CPU/RAM, port-sweep associati a `127.0.0.1`; alert critico PowerShell con host `live-sentinelx-agent` accanto a processo/path Windows, utente non raccolto, rete non raccolta per l’evento process-only e MITRE dettagliato/sommario non riconciliati. Firewall: 7 regole / 0 applied; DNS: 6 regole / 0 applied e 0 query/nomi osservati nelle ultime 24h. Flussi spesso `closed`, 0 byte/packet, `unknown process` o loopback. Nessun raw export o ground truth raccolto.
+ check: document review dei file aggiornati; da completare con `git diff --check` e verifica link/doc map dopo l’append. Nessun test applicativo, azione mutativa o intervento sullo stack eseguito.
+ notes: i casi loopback/repeated UEBA sono candidati prioritari e plausibili a falsi positivi, non una classificazione ground-truth di tutti i 149 alert; dataset live varia nel tempo. I contatori sono snapshot. Nessun resolve, clear, proposta, approvazione, apply, isolamento o refresh manuale; nessuna modifica a codice, `dev`/`main`, commit o push. Il piano richiede che ogni regola attiva superi fixture negative, che inconclusivo non sia contato come positivo e che nessuna remediation automatica parta da evidenze mancanti o incoerenti.
+
+### [WS-D] Verifica supplemento live Aegis e gate anti-falso-positivo
+ date: 2026-12-25
+ branch: 5.0/integration-w3-w4
+ check: rilettura delle sezioni aggiornate in `AEGIS_5.0_ACTION_PLAN.md`, `benchmarks/5.0/ui-audit.md`, `AUDIT_AEGIS_KRAKEN_2026-12-23.md` e `DOCS_MAP.md`; PowerShell ha verificato esistenza dei target e newline finale nei documenti pertinenti (`DOC_CHECK_OK`); `git diff --check -- docs/AEGIS_5.0_ACTION_PLAN.md docs/benchmarks/5.0/ui-audit.md docs/DOCS_MAP.md docs/AUDIT_AEGIS_KRAKEN_2026-12-23.md docs/PLAN_5.0/STATUS.md` -> exit 0. Le verifiche di contenuto/link sono documentali, non test applicativi. I target relativi nel supplemento audit (`benchmarks/5.0/ui-audit.md`, `PLAN_5.0/STATUS.md`) esistono.
+ evidence: i controlli sono passati; i warning Git riguardano la conversione LF→CRLF configurata per alcune copie di lavoro e non errori di whitespace. Nessun test, mutazione UI/runtime, commit o push eseguito.
+ notes: `git diff --check` copre file tracciati, non i nuovi file ancora untracked; esistenza, newline e link dei documenti nuovi sono stati controllati separatamente con PowerShell. La working tree conserva modifiche preesistenti (`PLAN_5.0.md`, `RELEASE_CHECKLIST_5.0.md`, `.manus/` e documenti locali untracked); non sono state ripulite né incluse nel cambiamento richiesto.
+
 ### [WS-U] UI-E1–E7 Aegis SOC clarity and states — partial (contracts missing), implementation verified
 date: 2026-12-25
 branch: feat/frontend
@@ -2188,3 +2269,29 @@ check aggiuntivi:
 - `aegis-ebpf/check-contract.py` -> RESULT: ALL PASS
 - `scripts/check_compose_limits.py` -> PASS; `scripts/check_compose_overlays.py` -> BLOCKED ambiente (PermissionError WinError 5 su subprocess)
 limiti: `check_compose_overlays.py` non eseguibile in questo ambiente; nessun push/CI sul commit `dev` locale; live `127.0.0.1:13000` non raggiungibile dall'host; test E2E live/disposable non eseguiti in questa sessione; GA non raggiunta.
+### [Integrazione] Verifica locale `dev`, fix E2E, audit commit unici e cleanup — 2026-12-28
+date: 2026-12-28
+branch: dev
+base: `4ef5926751738dd1977dcb71800989d90a01b060` (412 commit avanti a `origin/dev`); `main` invariato `0c92ce5b59d0398785968699f8054dbb40ce7158`
+commits locali (nessun push): `a880c46` fix(brain) dedupe deception sessions within ingest batch; `21ecba1` fix(brain) enroll rate limit configurabile (default `10/minute`); `87ac5bd` fix(compose) passthrough `ENROLL_RATE_LIMIT` e `KRAKEN_SSO_TRUST_ADMIN_CLAIM` (default sicuri); `afa1f74` test(e2e) env Compose E2E completo e skip condizionali; `b659813` docs(5.0) riconciliazione benchmark/claim; questo blocco ledger.
+changed:
+- `aegis-brain/app/api/v1/ingest.py`: cache `pending` per batch in `_upsert_deception_sessions` (corregge `UniqueViolationError ix_deception_sessions_session_id` con 2 eventi stesso `session_id`); regression test in `tests/integration/test_kraken_ingest.py`.
+- `aegis-brain/app/core/config.py`, `app/api/v1/enroll.py`: `ENROLL_RATE_LIMIT` configurabile, default invariato.
+- `docker-compose.yml`: passthrough env; `.github/workflows/ci.yml`: env E2E, bootstrap viewer, trust admin solo stack CI effimero, rate limit 120/min.
+- `frontend/e2e/detection-profile.spec.ts`, `suite-navigation.spec.ts`: skip condizionali.
+- `README.md`, `docs/DOCS_MAP.md`, `docs/benchmarks/5.0/index.md`, `docs/RELEASE_NOTES_5.0.0_DRAFT.md`: Kraken lab/UEBA allineati, claim OTA F-03 corretto fail-closed.
+test (base `4ef5926` + modifiche poi committate; Windows/Docker Desktop, container disposable su reti isolate):
+- Brain full post-fix: runner `aegis-w3-aegis-brain:latest` su rete `aegis-devtest-brn-net-20261228`, Postgres/Redis dedicati; `1355 passed, 4 skipped, 26 warnings in 142.13s`, log `.tmp/brain-full-postfix-20261228.log`; il wrapper del comando è stato interrotto durante l'attesa ma il container ha completato con summary senza failure (exit code wrapper non catturato). Test mirati post-commit `test_kraken_ingest.py`, `test_enroll_security.py`, `test_rate_limit_keys.py`, `test_rate_limit_headers.py`: 17 passed exit 0 (`.tmp/brain-targeted-postcommit-20261228.log`). Pre-fix: 1354 passed, 4 skipped in 111.04s (`.tmp/brain-full-20261228.log`).
+- Alembic fresh DB isolato `aegis_mig_test`: `upgrade head` -> `0034 (head)` exit 0 (`.tmp/alembic-20261228.log`).
+- Go `go test ./...` exit 0, risultati cached (`.tmp/go-test-20261228.log`).
+- Compose E2E Gate isolated project `aegis-devtest-e2e-20261228`, override `.tmp/e2e-override-20261228.yml`: bootstrap + viewer + seed outbox 2 eventi (1 batch) exit 0; API smoke ALL PASS (`.tmp/e2e-api-smoke-clean2-20261228.log`); Playwright container `aegis-devtest-pw-clean2-20261228`: **76 passed, 14 skipped, 0 failed in 2.6m, exit 0** (`.tmp/e2e-playwright-clean2-20261228.log`). Skip locali: big detection-profile (manca docker CLI/env PG nel container PW locale; CI configurata), approval-gate Redis (env Redis non passato al container PW locale; CI configurata), Kraken analysis/resilience e live tests opt-in, OIDC/SSO reale, suite-navigation standalone con Kraken attivo, verdict SentinelX reale assente. Pre-run clean1: 74 passed, 2 failed (429 enroll; 403 SSO viewer) risolti da `21ecba1`/`87ac5bd`/`afa1f74`.
+- `scripts/check_compose_overlays.py` exit 0 (6 OK) (`.tmp/compose-overlays-postfix-20261228.log`); YAML `ci.yml` parse OK; `bash scripts/ws_check.sh d` exit 0 docs-links ok (`.tmp/ws-check-d-20261228.log`); `git diff --check` exit 0.
+- `pip_audit -r services/kraken/requirements.txt` exit 1: 1 finding `pillow 13.0.0 CVE-2026-137940`, `Fix Versions` vuoto, 13.1.0/13.0.1 non pubblicate su PyPI; `npm audit` frontend exit 0, 0 vulnerabilità (`.tmp/npm-audit-20261228.json`). Gate Pillow resta FAIL aperto.
+- F-03 verificato: `handleUpdate` agente risponde fail-closed `remote update is disabled: package apply on restart is not implemented` (`update_failclosed_test.go`); README corretto.
+uniques e Sensors (nessuna modifica di codice integrata da questi rami; branch preservati):
+- `feat/frontend` 7 commit unici: `a9b981c` e `1d47e49` patch-equivalenti in dev (`git cherry -`); `b0ddd90` merge network-flow già in dev; `3b2f13d`/`05ba0b8` superati da `analysis.js`/`operations.js` telemetria e `test_ui_k5` dev; `53e095e` superato da `KRAKEN_UI_VERIFICATION_FE.md` 2026-12-28; `795eb65` superato da `85cad4a` e spec dev più ampia.
+- `park/5.0-w4-w9` 2 commit (`d114836`, `c10a42b`, UEBA/lab v2 2026-12-18) superati da lane Brain/Kraken più recenti (UEBA Redis, `lab_runtime`/`lab_topology`); `docs/UEBA.md`/ADR/native_lab obsoleti non integrati.
+- Sensors `../aegis-wt-sensors` (`feat/sensors c1cc301`) preservato dirty: `STATUS.md` +81 righe WS-D identiche a quelle integrate in dev; `AUDIT_AEGIS_KRAKEN_2026-12-23.md` untracked con sha256 `6b052979...` identico al file tracciato dev; `AEGIS_5.0_ACTION_PLAN.md` untracked differisce da dev solo per la nota di autorizzazione del 2026-12-28; nessun file rimosso/spostato.
+cleanup: teardown esclusivo riuscito (`DOWN_EXIT=0`, `RM_EXIT=0`, `NET_EXIT=0`, `IMG_EXIT=0`, log `.tmp/teardown-20261228.log`): rimossi stack/progetto `aegis-devtest-e2e-20261228` (container, reti, 9 volumi), container `aegis-devtest-brn-pg-20261228`/`-redis-20261228`, rete `aegis-devtest-brn-net-20261228`, immagini `aegis-devtest-*:local`; verifica finale filtrata `devtest`: NONE per container/reti/volumi/immagini. Root dirty, `.tmp/dev-wt`, `../aegis-wt-sensors`, branch `feat/frontend`/`park/5.0-w4-w9`/`feat/sensors` e stack live non toccati.
+limiti e gate: soak 7 giorni tentativo `2026-12-20-7d-rc` con scadenza 2026-12-28T12:24:34Z senza report finale accessibile/verificabile -> NOT TESTED/BLOCKED, nessun PASS; CI remota su `dev` locale NOT TESTED (nessun push); R6 CPU, G8/G10/G11/G12, host Windows elevato, OpenWrt, K8s/HA, CAPE, screen reader, OIDC reale, Telegram reale, firma/release e Pillow CVE restano aperti/non provati. GA NON raggiunta.
+privacy: nessun push, tag, release, deploy o modifica a `main`/stack live; live `127.0.0.1:13000` non raggiungibile dall'host (solo timeout rilevato, nessuna azione).
