@@ -4,19 +4,32 @@ Use this list for the final RC and the `v5.0.0` tag. A box is ticked only when
 its command output is attached to the release record; an unticked box is an
 open gate, not a reminder. Commands run from the repository root on a clean
 checkout of the tagged commit.
-
 ## 0. Inputs that must exist before starting
 
-- [ ] 5.0 signing profile is **free-only** (decided 2026-12-20): no paid
-      Authenticode certificate is bought or required. The pilot chain uses
-      cosign keyless (tag workflow), self-signed GPG (`SIGNING_MODE=self-signed`
-      in `build-server-deb.sh`), self-signed server MSIs
-      (`build-server-msi.ps1 -SelfSigned`, `mode=self-signed`, `.cer` shipped)
-      and test-signed agent MSIs (`.cer` shipped). No `production-signing`
-      secret is needed for the free pilot; trust is distributed internally via
-      GPO/Intune (Root + Trusted Publishers). The operator PFX/GPG production
-      path stays optional and outside 5.0; only if that paid path is chosen,
-      run `python scripts/signing_preflight.py --profile all` and require exit 0.
+The approved product target is broad Aegis GA with **zero monetary spend**.
+Signing metadata (for example `self-signed`, `test`, `keyless`, or `production`)
+describes an artifact's technical trust mode; it does not by itself decide
+whether the product release is called GA or pilot. Release notes must state the
+actual Windows trust prompts and operator-managed certificate path. Do not buy
+certificates or claim public Windows trust. Use a Microsoft Store route only if
+its no-cost eligibility and end-to-end distribution are verified; otherwise the
+zero-cost direct-download path and its limitations must be explicit. Any change
+to this target requires a new user decision.
+
+- [ ] The release candidate uses only signing/distribution paths that cost
+      zero: no paid Authenticode certificate, paid store fee, or other purchase.
+      Record exact mode per artifact (including cosign bundle, GPG sidecar,
+      Windows MSI certificate and unsigned artifacts), verifier command/output,
+      and the Windows trust/onboarding instructions. GPO/Intune is an optional
+      operator-managed trust path, not assumed to exist. A route is not included
+      in the support matrix until eligibility and lifecycle are verified.
+- [ ] The release classification (GA vs pilot) is approved from the feature and
+      release gates, not inferred solely from the signing mode. Never relabel an
+      artifact's signing metadata or describe self-signed MSI as publicly trusted.
+- [ ] Paid operator keys are not a required input for the approved zero-budget
+      release. If an optional paid signing path is separately selected in the
+      future, run `python scripts/signing_preflight.py --profile all` and verify
+      that it is isolated from the default no-cost path.
 - [ ] Dedicated soak host is reserved, with the RC image digest and a
       sampling gap monitor. Wall clock is not compressed.
 - [ ] `docs/benchmarks/5.0/soak-7d.md`, `scale-100x5000.md` and
@@ -46,8 +59,10 @@ checkout of the tagged commit.
       count is stated (reference: 70 assets on `v4.3.0`; 5.0.0 count recorded
       at tag).
 - [ ] `python scripts/verify_release_signatures.py --tag v5.0.0 --allow-pilot`
-      is used only if the release is explicitly pilot; a production release
-      must omit `--allow-pilot` and pass positive verification.
+      is used only when the actual artifact modes require it; the flag is a
+      verifier allowance and does not itself classify the product release as a
+      pilot. Record the exact artifact modes and verifier result. Never omit a
+      required check or call an unverified package trusted.
 - [ ] `docs/SECURITY_REVIEW_5.0.md` and
       `docs/SECURITY_REVIEW_KRAKEN_5.0.md` have no open Critical/High finding.
 
@@ -55,13 +70,16 @@ checkout of the tagged commit.
 
 - [ ] `aegis`, `kraken`, `aegis-suite` packages are built from the same commit;
       the workflow emits `Commit: ${{ github.sha }}` in both platform jobs and
-      in `PILOT_SIGNING.txt` / the release body.
+      in the signing manifest / release body. If the workflow emits
+      `PILOT_SIGNING.txt`, preserve its filename for compatibility but do not
+      infer the product release classification from that filename alone.
 - [ ] Windows: clean-host MSI install/uninstall passes on `windows-latest`
       (elevated upgrade needs an operator host; record `not executed` with the
       missing UAC host if no runner has the previous published 4.3.0 MSI).
-      For a free pilot install, import the shipped `*-pilot-signing.cer` /
-      `*-test-signing.cer` into `Cert:\LocalMachine\Root` and
-      `Cert:\LocalMachine\TrustedPublisher` first (GPO/Intune on fleets).
+      If the selected artifact is self/test-signed, verify the operator
+      installation instructions by importing its actual certificate into
+      `Cert:\LocalMachine\Root` and `Cert:\LocalMachine\TrustedPublisher`
+      before install (GPO/Intune only where already available).
 - [ ] Linux: clean-host deb and RPM install/uninstall pass; upgrade from the
       published 4.3.0 package to 5.0.0 preserves data and stays healthy.
       If the published artifact is unreachable, record `not executed` and name
@@ -86,14 +104,17 @@ checkout of the tagged commit.
 - [ ] Wait for `Release Artifacts` and `Endpoint Packaging` on the tag. The tag
       run must be green on the first attempt.
 - [ ] Record the run URL and the commit SHA from the release body.
-- [ ] Confirm `PILOT_SIGNING.txt` is absent from a paid production release; a
-      free pilot release must contain it and every package mode must say
-      `self-signed`/`test`/`unsigned` (never relabelled `production`) with the
-      pilot public key and `*-pilot-signing.cer` attached.
+- [ ] Verify the signing manifest and every package mode against the actual
+      artifact (`self-signed`/`test`/`unsigned`/`keyless`/`production`); do not
+      relabel modes. Attach all public verification material required by the
+      selected free path. The manifest's filename does not classify the release.
 - [ ] Production Linux server debs come from `production_linux_server`; the
-      release contains `aegis-release-signing-key.asc` and every `.deb` sidecar
-      says `mode: production` (no self-signed `aegis-server-packages` deb or
-      pilot key attached to a production release).
+      job is required only if the approved release profile actually uses
+      production GPG signing and its required inputs are available at zero cost.
+      Otherwise publish only artifacts built by the approved no-cost workflow,
+      preserve their true `mode` metadata and verify each sidecar. Never mix a
+      self-signed package into an asset set represented as uniformly
+      production-signed.
 
 ## 4. Post-publication verification (last gate before announcing)
 
@@ -101,14 +122,15 @@ checkout of the tagged commit.
       `gh release download v5.0.0 --dir verify-v5`
 - [ ] Run:
       `python scripts/verify_release_signatures.py --tag v5.0.0 --allow-pilot`
-      for the free pilot (omit `--allow-pilot` only for a paid production
-      release). It must check LF-only `SHA256SUMS.txt`, the cosign keyless
+      when required by the actual free artifact modes (the option does not
+      classify the whole release as pilot). The verifier must check LF-only
+      `SHA256SUMS.txt`, the cosign keyless
       bundle identity, package sidecars and modes, MSI timestamp, and GPG
       signatures for deb/rpm.
 - [ ] Run:
       `python scripts/release-smoke.py verify-v5 --require-agent --require-image-sboms --allow-self-signed`
-      for the free pilot (omit `--allow-self-signed` only for a paid production
-      release).
+      when required by the actual artifact modes. This verifier allowance does
+      not classify the overall release as pilot; record the exact mode and result.
 - [ ] Run: `python scripts/release-bundle-selftest.py`
 - [ ] Check the release page asset count against `docs/RELEASES.md`; every
       extra/missing asset is explained before announcement.
@@ -118,10 +140,11 @@ checkout of the tagged commit.
 
 ## 5. Known inputs that cannot be supplied by the repository
 
-- Paid production signing keys (P4, optional and outside 5.0): the paid
-  Authenticode path is blocked without operator keys; the 5.0 free-only pilot
-  does not need them and uses cosign keyless, self-signed GPG and self-signed
-  pilot MSI certificates with internal trust.
+- Paid signing keys/certificates are excluded by the zero-spend decision; do not
+  treat their absence as permission to spend or silently downgrade trust claims.
+- A no-cost Windows distribution route with public trust is not assumed. Verify
+  Store eligibility/fees if proposing that route; otherwise document the direct
+  download warning and operator-managed certificate path honestly.
 - Elevated Windows host for the 4.3.0 → 5.0.0 MSI upgrade (P5).
 - Second host / managed PostgreSQL+Redis for failover (P6).
 - `pg_stat_statements` on the production database (P7).

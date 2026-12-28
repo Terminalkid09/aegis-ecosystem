@@ -339,6 +339,56 @@ override is honoured).
   rebuild remains partial on mobile layout beyond Dashboard/SentinelX smoke;
   contrast check covers semantic token pairs, not every composed page color.
 
+### Live Aegis triage, alert quality and network-data review (2026-12-24)
+
+Read-only inspection of the running local UI at `http://127.0.0.1:13000/`;
+no resolve, clear, proposal, approval, apply, isolation, refresh or stack change
+was performed. Counts below are a point-in-time snapshot, not a durable metric.
+
+- Triage showed **150 alerts total, 149 unresolved, 1 critical open**; the
+  dashboard snapshot showed **50 open incidents, 101 degraded sensors and more
+  than 6,100 lost events**. These signals make the alert backlog itself a
+  usability and detection-quality risk: operators cannot assume every displayed
+  detection is a confirmed incident.
+- Repeated UEBA alerts for TCP rate and CPU/RAM, and port-sweep alerts involving
+  `127.0.0.1`, are **strong false-positive candidates** that require benign
+  reproductions and per-rule adjudication. The loopback address is not by itself
+  proof of malicious scanning; nor does a repeated alert prove a new incident.
+  The UI did not provide enough supporting evidence in the reviewed rows to
+  validate these as real attacks. Do not claim all 149 unresolved alerts are
+  false positives: no raw export or independent ground truth was collected.
+- The expanded critical PowerShell alert had a concrete inconsistency: host
+  `live-sentinelx-agent` alongside a Windows process/path; user was not
+  collected; network evidence was not collected for the process-only event; and
+  the detailed MITRE `T1204` did not reconcile the summary's
+  `AEGIS-S002/S009/S012` and `T1204/T1059/T1218`. `TrustedSigned=False` was
+  explained only as unknown publisher/not trusted. The reviewed detail did not
+  show a verified remediation outcome. These gaps make the alert difficult to
+  validate, even where the command line merits investigation.
+- Firewall and DNS are under **Fleet & policies → Firewall / DNS**; SentinelX
+  links to both views. The snapshot showed **7 firewall rules / 0 applied** and
+  **6 DNS rules / 0 applied**; proposal rows and some DNS `ROLLED_BACK` records
+  are not proof of enforcement. DNS observed queries showed **0 records and no
+  names in the last 24 hours**. Flow rows were metadata-only and often showed
+  TCP `closed`, `0 / 0` bytes/packets, `unknown process`, or loopback; some
+  external IPs also appeared. This is insufficient context to infer malicious
+  activity from a row alone.
+
+**Required product work:** prioritize false-positive reduction before adding
+detection volume. Build a redacted, labeled replay set spanning every active
+rule/family and the live candidates above; include benign loopback/health-check,
+closed/zero-byte flow, legitimate resource spikes, duplicate/replayed events,
+sensor-degraded and missing-field cases. Record `true positive`, `false
+positive`, or `inconclusive` with provenance and rationale. Measure per-rule and
+per-source false positives, precision/recall and duplicate-alert rate against a
+declared baseline; keep inconclusive cases out of the true-positive numerator.
+Require negative regression fixtures for each active rule, visible sensor/data
+quality badges, explicit dedup/correlation links, and separate severity from
+confidence. Do not auto-remediate or label an alert confirmed when critical
+evidence is missing or internally inconsistent. The action plan's detection
+gate is authoritative for implementation and acceptance; this section records
+the UI evidence and its limitations.
+
 ### UI-E1–E7 implementation and verification (2026-12-25, branch `feat/frontend`)
 
 Scope: only `frontend/**` and this evidence note. No Brain, sensor or Kraken

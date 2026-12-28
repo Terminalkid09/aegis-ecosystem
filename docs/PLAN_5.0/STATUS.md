@@ -2147,3 +2147,30 @@ reader, K8s/HA, SK-14, review indipendente e workflow CI condiviso restano
 **SKIP/BLOCKED**; nessuna modifica a Frontend, Brain, Network, Packaging,
 `dev`/`main` o Compose condiviso; stack live `127.0.0.1:13000` non toccato.
 Kraken non è GA-ready.
+
+### [Integrazione] Integrazione progressiva in `dev` e audit finale — 2026-12-28
+date: 2026-12-28
+branch: dev
+autorizzazione: Cristian ha autorizzato l'integrazione progressiva locale in `dev` (2026-12-28); `main`, push, tag e deploy restano esclusi.
+dev iniziale: `b04d798a383fe68c3e49563d1fe30a658d3a607f`
+gruppi integrati (merge `--no-ff`, commit originali preservati):
+- `5.0/integration-w3-w4` (`532eda3`) -> `d88934b` (144 commit; include `5.0/w3-closure` e `5.0/w4-efficiency`)
+- `feat/packaging-ci` (`a802fe9`) -> `1bd4ae5` (6 commit; pulito)
+- `feat/integration-frontend-network-flow` (`c757a65`, include `feat/frontend-ga-ui` `a8727ee`) -> `b70b872`
+- `feat/network-flow` (`7c77227`) -> `bb87982` (pulito)
+- `feat/brain` (`3505501`) -> `2139f43` (65 commit; conflitto solo `docs/PLAN_5.0/STATUS.md`, risolto mantenendo entrambi i blocchi)
+- `feat/sensors` (`c1cc301`) -> `79a408f` (44 commit; 9 conflitti Network↔Sensors risolti: `flow_resolver*`/`resolverlog*` presi dalla versione Network che include già inode binding e polling con push attivo; `agent.go`/`flow.go` combinati con `flowMu` e consumer ETW; `flowTableRef()` usato anche nel polling; `etw.go` mantiene `NetworkData` e `sessionName`; `scripts/build-msi.ps1` allineato)
+- `feat/kraken` (`79ff459`) -> `98c9cec` (70 commit; conflitti UI: dashboard/operations/template presi dalla corsia Kraken coperta da `test_ui_k5`; `analysis.js` mantiene `verdictExplanation` e `triageStatusBadge`; STATUS entrambi)
+- `feat/kraken-deception` (`6baf205`) -> `38b5ffa` (pulito)
+- `5.0/kraken-file-analysis` (`17223d6`) -> `934dd78` (pulito)
+documenti: portati in `dev` `docs/AEGIS_5.0_ACTION_PLAN.md`, `docs/KRAKEN_5.0_ACTION_PLAN.md`, `docs/AUDIT_AEGIS_KRAKEN_2026-12-23.md`; aggiornati `docs/PLAN_5.0.md`, `docs/DOCS_MAP.md`, `docs/RELEASE_CHECKLIST_5.0.md` (trust mode distinto dalla classificazione GA, budget zero, firma), `docs/benchmarks/5.0/ui-audit.md` (sezione review read-only 2026-12-24).
+check sul tree integrato:
+- `bash scripts/ws_check.sh d` -> ok (docs links)
+- `cd aegis-agent && go build ./... && go test ./...` -> tutti i pacchetti ok
+- `cd frontend && npm run lint` -> 0 errori, 4 warning; `npm run build` -> ok, chunk gzip massimo 108,14 kB
+- `ruff check services/kraken/app services/kraken/tests` -> All checks passed (F401 `timedelta` in `auth.py` risolto dall'integrazione della corsia Kraken)
+- `ruff check aegis-brain/app aegis-brain/tests` -> All checks passed
+- Brain mirati (`test_agent_activity`, `test_false_positive_gates`, `test_dev_workload_profile`, `test_agent_last_event`, `test_alert_disposition`) -> 54 passed, 11 skipped
+- Kraken mirati (`test_ui_k5`, `test_static_cpp`, `test_k3_residuals`) -> 38 passed
+- Packaging contracts (`scripts/tests/test_packaging_ci_contracts.py`) -> 7 passed; `bash -n` script ok
+note e limiti: nessun push, tag, deploy o modifica a `main`/stack live. Live `http://127.0.0.1:13000/` non raggiungibile dall'host in questa sessione (timeout curl); nessun controllo mutativo su stack condiviso. CI remota non eseguita sul commit integrato (nessun push); sulle punte remote `Aegis CI/CD Pipeline` risulta fallita e `Compose E2E Gate` skipped per `needs: [kraken]`. GA NON raggiunta: soak 7 giorni, host/device reali (Windows elevato, OpenWrt, cluster multi-host), corpus detection operatore, firma/trust Windows pubblico, CAPE/detonazione reale e alcuni gate Kraken restano aperti o non provati. Worktree `aegis-wt-sensors` e root restano preservati perché dirty.

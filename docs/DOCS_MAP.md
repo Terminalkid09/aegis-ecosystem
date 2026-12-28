@@ -1,6 +1,6 @@
 # Documentation map (WS-D D1)
 
-Status: 2026-12-21, branch `5.0/integration-w3-w4` (rows updated for CLI,
+Status: 2026-12-28, branch `dev` (rows updated for CLI,
 monitoring, Kraken/CAPEv2, PACKAGING, architecture READMEs and diagrams 05–06;
 original WS-D inventory 2026-12-16). This is the inventory of every file
 under `docs/`, the question it answers, its audience and when it was last
@@ -27,7 +27,10 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | `docs/BENCHMARK.md` | auditor, developer | What load methodology and measured numbers exist for 4.x? | 2026-12-03 |
 | `docs/DEMO.md` | operator, release engineer | How do I run the isolated demo tenant and the tag-only release tour? | 2026-12-22 |
 | `docs/DOCS_MAP.md` | all | Which document answers which question, and where is the single source per topic? | 2026-12-16 (WS-D) |
+| `docs/AEGIS_5.0_ACTION_PLAN.md` | developer, operator, release engineer, auditor | What Aegis-only work remains to reach the approved zero-budget 5.0 GA, how can independent agents work without path collisions, and what evidence closes each gate, including false-positive reduction? | 2026-12-25 |
+| `docs/KRAKEN_5.0_ACTION_PLAN.md` | developer, operator, release engineer, auditor | What Kraken-only work, decisions, scale benchmarks, packaging, operations and evidence are required for the approved zero-budget 5.0 GA? | 2026-12-24 |
 | `docs/DPA_TEMPLATE.md` | auditor, operator | What data-processing terms template is available? | 2026-11-24 |
+| `docs/AUDIT_AEGIS_KRAKEN_2026-12-23.md` | developer, operator, release engineer, auditor | What did the static repository audit find, and which runtime limits and historical evidence were recorded? Its dated static findings are supplemented by the later read-only UI observation in `benchmarks/5.0/ui-audit.md`. | 2026-12-25 (supplement link) |
 | `docs/EVENT_SCHEMA_V2.md` | developer, auditor | What is the frozen event contract and which fields are additive? | 2026-12-13 |
 | `docs/HA.md` | operator, auditor | Which state is shared vs per-process, what topology is proven, and what is not? | 2026-12-16 (WS-D) |
 | `docs/KERNEL_AND_DRIVERS.md` | developer, operator | Why eBPF/ETW instead of a driver, and what are the sensor modes/limits? | 2026-12-13 |
@@ -109,7 +112,7 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | `docs/benchmarks/5.0/router.md` | auditor | What builds and budgets exist for the router profile, and what is open? | 2026-12-13 |
 | `docs/benchmarks/5.0/flow-capture.md` | auditor, developer | What is the flow-capture design, caps and phase-1 evidence? | 2026-12-13 |
 | `docs/benchmarks/5.0/legacy-references.md` | auditor | What legacy references remain and what is the burn-down? | 2026-12-03 |
-| `docs/benchmarks/5.0/ui-audit.md` | auditor, developer | Which screens exist, what was rebuilt, and what are the measured UI numbers? | 2026-12-13 (WS-U PR #40 adds U2–U6 record) |
+| `docs/benchmarks/5.0/ui-audit.md` | auditor, developer, operator | Which screens exist, what was rebuilt, what are the measured UI numbers, and what alert/network-data quality issues were observed in the read-only live UI? | 2026-12-25 |
 | `docs/benchmarks/5.0/network-policy.md` | auditor, operator | What is the network-policy design/provider evidence? | Open PR #37 (not on this branch) |
 | `docs/benchmarks/5.0/kraken-lab.md` | auditor, operator | What is the Kraken lab evidence and multi-host design? | Open PR #39 (not on this branch) |
 | `docs/benchmarks/5.0/advanced-profiles.md` | auditor, operator | What did the advanced profiles closure prove for Time Machine/context, air-gapped/tactical profiles and consolidated scale/HA references? | 2026-12-23 |
