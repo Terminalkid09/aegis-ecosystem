@@ -73,7 +73,7 @@ raw output: not produced
 result: **not executed** — wall clock has not started. The formal soak runs on the frozen 5.0.0 RC in Wave 9 after code freeze; it is never compressed or simulated by a short run. The 6 h confirmation runs above are separate evidence and do not replace this gate.
 does not prove: nothing yet. Missing inputs: frozen RC commit/image and a dedicated host with no deployments during the seven days. Continuous regression soak (`scripts/pilot_soak.py`) and the short gate dispatches are separate evidence and do not replace this file.
 
-## Seven-day soak — attempt `2026-12-20-7d-rc` (IN PROGRESS)
+## Seven-day soak — attempt `2026-12-20-7d-rc` (FAILED / NOT VERIFIABLE)
 
 date: started 2026-12-21T12:24:34Z; finishes 2026-12-28T12:24:34Z
 branch: 5.0/integration-w3-w4 working tree
@@ -87,8 +87,31 @@ AGENT_ENROLL_KEY=... python3 soak_7d.py --agents 20 --duration 7d \
   --require-docker --tag 2026-12-20-7d-rc
 ```
 raw output: in the VM at `/opt/aegis/soak-7d/soak-2026-12-20-7d-rc.jsonl` (samples every 300 s) and final report `/opt/aegis/soak-7d/soak-2026-12-20-7d-rc.json`; first sample copied to `docs/benchmarks/5.0/raw/soak-7d-2026-12-20/soak-samples-start.jsonl`.
-result: **in progress** — process PID 67364 was running at 2026-12-21T12:26:33Z; first sample `healthy=true`, `lost=0`, accepted/heartbeat/reports 20, errors 0, enroll_fail 0, duplicates 0; RSS bytes Brain 1,079,110,533, Caddy 55,868,129, dnsmasq 2,441,084, frontend 14,491,320, PostgreSQL 112,407,347, Redis 3,273,838,821. No pass claim; final report must show `passed=true`, continuity gaps none, 0 errors/lost and RSS growth within 128 MiB per container.
-notes: The host laptop/WSL must stay on and must not suspend for the full seven days; a suspend fails the continuity/elapsed checks by design. The attempt runs on the post-gate VM disk (the gate data remains in PostgreSQL/Redis); full JSONL/JSON will be copied to git only after completion.
+result: **failed / not verifiable** — on 2026-12-28 the VM was off, no qemu/soak process was running, `/root/vm/gate.pid` was stale (23072), and no final JSON report existed. The recovered JSONL `/opt/aegis/soak-7d/soak-2026-12-20-7d-rc.jsonl` (copied out as `.tmp/archive/soak-2026-12-20-7d-rc.jsonl`) has only 88 samples: first `2026-12-21T12:24:34Z` at elapsed 0 s (stats 20/20/20, errors 0, lost 0), last `2026-12-22T13:35:17Z` at elapsed 26,287.2 s of 604,800 s (~7.3 h), 253,168 reports accepted, 6 HTTP errors starting `2026-12-21T18:42:14Z` (13 samples with cumulative errors=6), lost 0, duplicates 0, enroll_fail 0. The process stopped after ~7.3 h; the scheduled end `2026-12-28T12:24:34Z` passed without a report. No PASS; the 7 real days were not completed. The first-sample copy remains in `docs/benchmarks/5.0/raw/soak-7d-2026-12-20/`.
+notes: The host laptop/WSL must stay on and must not suspend for the full seven days; a suspend fails the continuity/elapsed checks by design. The previous VM disk is left untouched until the new attempt is prepared.
+
+## Seven-day soak — attempt `2026-12-28-7d-rc2` (PREPARED, not started)
+
+date: prepared 2026-12-28; wall-clock start to be recorded when the runner starts
+commit (frozen RC): `f9e1d36f4400b1bbdba85e2bdf639794f82f9bb4` on `dev` (includes Pillow guard `63fffec`, verified remote updater `f9e1d36`, Brain OTA artifact/version validation; docs-only commits after the freeze do not change runtime images)
+target: dedicated QEMU/KVM VM `aegis-gate` (8 vCPU, 8192 MB RAM, aegis-gate qcow2 100G) inside WSL2 Ubuntu 24.04; Compose stack with Brain, PostgreSQL 16, Redis 7, Caddy TLS, frontend, dnsmasq and the other core services
+base URL: `http://127.0.0.1:8000` inside the VM (Brain health/ingest/telemetry API)
+load: 20 synthetic enrolled agents (`scripts/soak_7d.py`, using `pilot_soak.py`)
+duration: `7d` = 604,800 s of real wall clock; not compressible; no PASS before the final report
+sample interval: 300 s; readiness, server lost-event delta, HTTP error counters, enrollment failures, heartbeats and reports are sampled; RSS is sampled for the named Compose containers every interval
+command (to run inside the VM as user `aegis` from the RC checkout):
+```bash
+AGENT_ENROLL_KEY=... python3 scripts/soak_7d.py --agents 20 --duration 7d \
+  --sample-interval 300 --base http://127.0.0.1:8000 \
+  --out-dir /opt/aegis/soak-7d \
+  --containers aegis-brain,aegis-postgres,aegis-redis,aegis-caddy,aegis-frontend,aegis-dnsmasq \
+  --require-docker --tag 2026-12-28-7d-rc2
+```
+pass thresholds (enforced by `scripts/soak_7d.py` `evaluate`): `passed=true`, `failures=[]`; `enroll_fail=0`; `reports>=1` and `accepted>=1`; `heartbeat>=1`; `errors=0`; `lost_delta=0`; `health_failures=0`; no continuity gap > max(2 * 300 s, 330 s) including the tail after the last sample; `elapsed_s` within 604,800 s - 150 s and + 600 s (no early exit, no overrun); per-container RSS growth from first to maximum sample <= 128.0 MiB.
+monitoring and logs: runner writes `/opt/aegis/soak-7d/soak-2026-12-28-7d-rc2.jsonl` (one sample per 300 s) and the final `/opt/aegis/soak-7d/soak-2026-12-28-7d-rc2.json`; additionally record VM serial log `/root/vm/gate-serial.log` and `docker ps`/health counters at start and during checks; copy raw JSONL/JSON into git only after completion.
+failure management: any sample with HTTP error, readiness failure, lost delta != 0, missing Docker RSS, or gap > 330 s fails the run; a VM stop, WSL suspend, host reboot or container restart is recorded as a failed attempt (never patched, truncated or averaged). A failed attempt is documented in this file with the observed gaps/counters and a new tag is used for a later run; the host laptop must stay powered on and awake for all seven days. No modification is made while the run is active except read-only checks; a planned restart ends the attempt.
+teardown (only after the run ends or is abandoned): stop the runner, copy the JSONL/JSON and logs out of the VM, stop the Compose stack created in the VM with `docker compose down` (preserve volumes only if evidence is needed, then remove the dedicated VM disk if cleanup is authorized), and shut down the VM. Never touch the live host stack at `127.0.0.1:13000`.
+status: **PREPARED / NOT STARTED (BLOCKED on environment)** — read-only host check on 2026-12-28 found the VM off and its base intact; for inspection the VM was booted with TCG only (`/dev/kvm` is absent in WSL2; no nested virtualization) and shut down again. Inside the VM the source is the 2026-12-20 snapshot (`aegis-aegis-brain:latest` image ID `308f4593420f`, no `.git`) and the soak scripts live in `/opt/aegis/soak/soak_7d.py`, so the frozen RC `f9e1d36` images are not present and the new run was not started. Prerequisites to start: restore KVM or accept slower TCG with the RC rebuilt/synced into the VM (`aegis-brain`, `frontend`, compose/scripts at `f9e1d36`), verify health and rerun `soak_7d.py` from `/opt/aegis/soak`, and leave the host laptop powered on/awake for 7 real days. No soak clock has started for `2026-12-28-7d-rc2`; there is no PASS claim.
 
 ## Seven-day soak — RC release gate (historical template, not started at that time)
 

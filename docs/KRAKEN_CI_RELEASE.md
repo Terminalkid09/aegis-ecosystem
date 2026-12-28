@@ -145,6 +145,21 @@ SBOM (`fa68dad`) registra `pillow 13.0.0` nella closure transitiva
 `unresolved_metadata` è valorizzata nel venv parziale locale e deve essere
 vuota in un ambiente completo. Nessuna soppressione; gate FAIL/aperto.
 
+Mitigazione tecnica 2026-12-28 (`63fffec`): `app/core/pil_guard.py`
+disabilita `PIL.ImageMath` (sostituisce `unsafe_eval`/`lambda_eval`/`eval` e
+`_Operand.apply`, e le entry `_imagingmath.binop`/`unop`, con funzioni che
+sollevano `RuntimeError`) prima dell'import di reportlab, richiamato da
+`app/main.py`, `app/services/report.py` e `report_pro.py`. Test
+`tests/unit/test_pil_guard.py`: processo figlio con `INT32_MIN / -1` bloccato
+da `RuntimeError` (nessun crash SIGFPE) e PDF ancora generato; passato nel
+venv locale (Pillow 13.0.0, reportlab 5.1.0) e nel container
+`aegis-kraken:local` (Pillow 13.0.0, reportlab 4.2.0) con
+`DESIGN_TOKENS_PATH=/app/design-tokens.json` e mount design-tokens. Il guard
+riduce l'esposizione effettiva ma non sostituisce la fix: `pillow 13.0.0`
+resta installato e transitivamente importato, `pip_audit` resta exit 1,
+nessuna soppressione e gate FAIL/aperto fino a `pillow>=13.1.0` o formale
+accettazione del rischio firmata.
+
 ## Workflow CI proposto (da coordinare, non applicato)
 
 Il proprietario del file CI condiviso può aggiungere un job Kraken isolato;

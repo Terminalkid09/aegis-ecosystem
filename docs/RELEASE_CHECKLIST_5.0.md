@@ -151,3 +151,10 @@ to this target requires a new user decision.
 - Real operator UEBA corpus with labels and SHA-256 (U4).
 - Live pfSense/AWS endpoints, OpenWrt hardware, MDM tenant, and elevated
   Windows/Linux hosts for live policy/capture.
+
+## 6. Stato gate al 2026-12-28 (non una dichiarazione di GA)
+
+- **FAIL**: `pip_audit` Kraken per `pillow 13.0.0` / `CVE-2026-137940`; mitigazione `63fffec` (`ImageMath` disabilitato prima di ReportLab, test subprocess + PDF in venv e container), ma la dipendenza resta installata/importata e `13.1.0` non è pubblicata. Pillow resta aperto.
+- **Codice 5.0 / residuo NOT TESTED**: update remoto agente `f9e1d36` (verifica Ed25519/URL/SHA/versione/allowlist, journal sigillato, apply atomico, boot health, rollback, anti-downgrade/replay, helper Windows) coperto da `go test ./...` e test Linux in container disposable; sostituzione reale del servizio Windows elevato + reboot e test su host Linux systemd reale restano **NOT TESTED**. F-03 chiuso a livello di codice, aperto come gate live.
+- **NOT STARTED / BLOCKED**: soak 7 giorni. Tentativo `2026-12-20-7d-rc` fallito dopo 88 campioni / 26.287 s con 6 errori HTTP e nessun report finale; nuovo tentativo `2026-12-28-7d-rc2` preparato (RC `f9e1d36`, soglie e piano in `docs/benchmarks/5.0/soak-7d.md`) ma non avviato: `/dev/kvm` assente in WSL2 e VM `aegis-gate` ferma con sorgenti/immagini del 2026-12-20.
+- **Aperti/non provati**: CI remota su `dev` (push da verificare), R6 CPU, G8/G10/G11/G12, host Windows elevato, OpenWrt, K8s/HA, CAPE, screen reader reale, OIDC reale, Telegram reale, firma/packaging/clean install, E2E Playwright dopo l'ultima modifica Brain (run clean2 76 passed/14 skipped prima del tweak OTA in `deploy.py`). Evidenza dettagliata in `docs/PLAN_5.0/STATUS.md` voce 2026-12-28. GA NON raggiunta.

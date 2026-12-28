@@ -52,6 +52,8 @@ Il piano 5.0 mostra progressi concreti oltre la vecchia roadmap: flussi `NETWORK
 
 **Raccomandazione:** prima di promuovere gli update remoti, dimostrare con test d’integrazione il ciclo staging→riavvio→verifica MAC/hash→applicazione→rollback, inclusi crash a ogni confine. Se il consumer esiste in un altro entrypoint o installer, documentarne il collegamento e la prova.
 
+**Aggiornamento 2026-12-28 (`dev` `f9e1d36`):** F-03 risolto a livello di codice. `handleUpdate` ora esegue `Apply`/`StageForHelper`, `BootRecover` gira nel `main` dell'agente prima del loop, `MarkHealthy` conferma hash e versione runtime dopo il primo heartbeat e `update_helper` gestisce il swap Windows del servizio. Test: `go test ./...` agente exit 0 su Windows (incluso `internal/update` 13 test: firma, allowlist, downgrade/replay, apply/boot recovery, rollback tamper, health limit, mismatch versione, helper stage/apply/cancel) e stesso binario test Linux in container disposable exit 0. Dettagli e limiti in `docs/UPDATE_SECURITY.md`. **Residuo NOT TESTED:** sostituzione reale del servizio Windows elevato e riavvio fisico/VM (Linux systemd reale); il finding resta aperto per il gate GA finché quel test non è fatto.
+
 ### F-04 — Lo script eBPF segnala `FAIL` senza restituire un exit code non-zero e modifica la fixture golden
 
 **Severità: Media. Confidenza: alta.** `aegis-ebpf/test-ebpf.sh` imposta `FAIL=1` in caso di controlli falliti (`righe 32-56`), ma termina con una stampa `EBPF_TEST_FAIL` e non esegue `exit "$FAIL"` (`righe 59-61`). La pipeline può registrare il test come riuscito nonostante la parola `FAIL`. Inoltre la riga 57 accoda un evento live a `/src/tests/golden.jsonl`, rendendo il test non read-only e potenzialmente alterando il dato usato dai test successivi.

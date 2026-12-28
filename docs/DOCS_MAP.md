@@ -53,6 +53,7 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | `docs/ROADMAP_LIVE_VALIDATION.md` | auditor, developer | What was the 4.3 live-validation decision record (5.0 points to PLAN_5.0)? | 2026-12-16 (WS-D) |
 | `docs/SECRETS.md` | operator | How do file/Docker/Kubernetes/Vault secrets work and fail closed? | 2026-11-20 |
 | `docs/SENTINELX_OSINT.md` | operator, developer, auditor | Which OSINT sources/inputs are used, and how do provenance, freshness/TTL, errors, confidence and privacy work? | 2026-12-25 |
+| `docs/UPDATE_SECURITY.md` | operator, developer, auditor | How does the 5.0 agent remote update verify signature/provenance, integrity and authorization, apply atomically, block downgrade/replay, recover after reboot and roll back, and which host tests remain? | 2026-12-28 |
 | `docs/THREAT_MODEL.md` | auditor, developer | What are the assets, trust boundaries and mitigations? | 2026-11-21 |
 | `docs/YARA_FEEDS.md` | operator | How do signed YARA feeds, key rotation and fail-closed import work? | 2026-11-20 |
 | `docs/youtrack_tickets.csv` | developer, auditor | Which YouTrack tickets were tracked for the 4.x work? | 2026-11-20 |

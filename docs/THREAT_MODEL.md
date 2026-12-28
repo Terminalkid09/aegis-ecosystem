@@ -25,7 +25,7 @@ Verified against code (not descriptions): `aegis-brain/app/main.py`,
 | A3 | VaultX credentials | PG `notes` (encrypted, `encrypted_dek` on `users`) | `MASTER_KEY_B64` envelope |
 | A4 | Single-use enrollment token | PG `enroll_tokens` (SHA-256 hash only) | Default TTL 15 min, single-use, revocable; a token with `target_hostname` is the only accepted proof for re-enrollment |
 | A5 | Agent secrets (device token) | PG `agents.device_token_hash` (Argon2) + `meta.device_token_proof` (SHA-256 bound to the hash), local 60 s cache | Never plaintext; re-enrollment/revocation invalidate the proof; revocation is checked against the DB on every request |
-| A6 | Agent artifacts / OTA | `ARTIFACT_DIR` (`/app/artifacts`) | Ed25519 manifest required; HMAC OTA removed in 4.1.0 |
+| A6 | Agent artifacts / OTA | `ARTIFACT_DIR` (`/app/artifacts`) | Ed25519 manifest required; HMAC OTA removed in 4.1.0; Brain pins explicit version and OS artifact; agent checks signed manifest/SHA/allowlist, rejects downgrade/replay, atomic swap with sealed journal/rollback (`docs/UPDATE_SECURITY.md`, `f9e1d36`) |
 | A7 | Agent commands (including `UPDATE_AGENT`, isolate) | Redis queue through `telemetry_service.send_command_to_agent` | Queue with 202 fallback if Redis is down |
 | A8 | Audit log | PG `audit_logs` | 365-day target retention |
 | A9 | Syslog | PG `syslog_events`, syslog listener in Brain (UDP/TCP 1514, disabled by default in 5.0) | 30-day target retention |
