@@ -82,6 +82,7 @@ done
 SIZE="$(du -sk "$STAGE" | cut -f1)"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__SIZE__/$SIZE/" \
     "$ROOT/aegis-agent/packaging/linux/DEBIAN/control" > "$STAGE/DEBIAN/control"
+sed -i 's/\r$//' "$STAGE/DEBIAN/control"
 
 mkdir -p "$OUT_DIR"
 DEB="$OUT_DIR/aegis-agent_${VERSION}_amd64.deb"

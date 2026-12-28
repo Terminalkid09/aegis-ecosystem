@@ -40,13 +40,59 @@ jobs:
           fi
           echo "tag v${tag} matches the packaged version"
 
+  packaging_kernel_helpers:
+    name: Packaging kernel helpers (eBPF + ETW)
+    needs: version_guard
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build Windows ETW helper
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+          # Same build path as the release job: Makefile embeds the
+          # requireAdministrator manifest with windres.
+          make -C aegis-ebpf aegis-etw.exe
+          test -s aegis-ebpf/aegis-etw.exe
+          if ! grep -a -q 'requireAdministrator' aegis-ebpf/aegis-etw.exe; then
+            echo "::error::ETW helper is missing the requireAdministrator manifest"
+            exit 1
+          fi
+      - name: Build Linux eBPF helpers
+        run: |
+          set -euo pipefail
+          # Same build path as the release job: the CO-RE object needs the
+          # kernel BTF for vmlinux.h, so it compiles in a disposable container.
+          docker run --rm --privileged \
+            -v "$PWD/aegis-ebpf:/src" \
+            debian:bookworm-slim \
+            bash /src/build-in-docker.sh
+          test -s aegis-ebpf/aegis_exec.bpf.o
+          test -s aegis-ebpf/aegis-collector
+      - name: Upload kernel helpers
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: aegis-kernel-helpers
+          path: |
+            aegis-ebpf/aegis-etw.exe
+            aegis-ebpf/aegis-collector
+            aegis-ebpf/aegis_exec.bpf.o
+          if-no-files-found: error
+
   packaging_windows:
     name: Packaging Windows (test-signed MSI)
-    needs: version_guard
+    needs: [version_guard, packaging_kernel_helpers]
     timeout-minutes: 25
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Download kernel helpers
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: aegis-kernel-helpers
+          path: aegis-ebpf
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.27.4'
@@ -58,7 +104,9 @@ jobs:
           .\.tmp\wix5\wix.exe extension add -g WixToolset.Util.wixext/5.0.2
       - name: Build and test-sign MSI
         shell: pwsh
-        run: .\scripts\build-msi.ps1 -Version 5.0.0 -OutDir dist -TestSign
+        run: |
+          if (-not (Test-Path -LiteralPath .\aegis-ebpf\aegis-etw.exe)) { throw 'aegis-etw.exe helper is missing from the packaging input' }
+          .\scripts\build-msi.ps1 -Version 5.0.0 -OutDir dist -TestSign -EtwSource .\aegis-ebpf\aegis-etw.exe
       - name: Show Authenticode identity
         shell: pwsh
         run: |
@@ -104,6 +152,9 @@ jobs:
           if (-not (Test-Path "C:\Program Files\Aegis\aegis-agent.exe")) {
             throw "agent binary was not installed"
           }
+          if (-not (Test-Path "C:\Program Files\Aegis\aegis-etw.exe")) {
+            throw "ETW helper was not installed"
+          }
           $service = Get-Service -Name AegisAgent -ErrorAction SilentlyContinue
           if (-not $service) { throw "AegisAgent service was not registered" }
           # sc.exe output is localized and -notmatch on an array only filters,
@@ -121,6 +172,9 @@ jobs:
           }
           if (Test-Path "C:\Program Files\Aegis\aegis-agent.exe") {
             throw "agent binary survived uninstall"
+          }
+          if (Test-Path "C:\Program Files\Aegis\aegis-etw.exe") {
+            throw "ETW helper survived uninstall"
           }
           if (Get-Service -Name AegisAgent -ErrorAction SilentlyContinue) {
             throw "AegisAgent service survived uninstall"
@@ -278,7 +332,7 @@ jobs:
 
   packaging_linux:
     name: Packaging Linux (test-signed deb)
-    needs: version_guard
+    needs: [version_guard, packaging_kernel_helpers]
     timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
@@ -289,11 +343,26 @@ jobs:
           cache-dependency-path: aegis-agent/go.sum
       - name: Install Debian packaging tools
         run: sudo apt-get update && sudo apt-get install -y dpkg-dev gnupg
+      - name: Download kernel helpers
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: aegis-kernel-helpers
+          path: aegis-ebpf
       - name: Build and test-sign deb
-        run: VERSION=5.0.0 ./scripts/build-deb.sh
+        run: |
+          test -s aegis-ebpf/aegis-collector
+          test -s aegis-ebpf/aegis_exec.bpf.o
+          VERSION=5.0.0 ./scripts/build-deb.sh
       - name: Verify deb metadata, signature and checksum
         run: |
           dpkg-deb --info dist/aegis-agent_5.0.0_amd64.deb
+          dpkg-deb --contents dist/aegis-agent_5.0.0_amd64.deb > /tmp/aegis-agent-deb-contents.txt
+          grep -F './usr/local/lib/aegis-agent/aegis-collector' /tmp/aegis-agent-deb-contents.txt > /dev/null
+          grep -F './usr/local/lib/aegis-agent/aegis_exec.bpf.o' /tmp/aegis-agent-deb-contents.txt > /dev/null
+          depends="$(dpkg-deb --field dist/aegis-agent_5.0.0_amd64.deb Depends)"
+          for dep in ca-certificates libbpf1 libelf1 zlib1g; do
+            printf '%s\n' "$depends" | grep -F "$dep" > /dev/null
+          done
           gpg --list-packets dist/aegis-agent_5.0.0_amd64.deb.asc | head -20
           (cd dist && sha256sum -c aegis-agent_5.0.0_amd64.deb.sha256)
       - name: Upload deb test artifact
@@ -321,14 +390,20 @@ jobs:
       - name: Install, verify layout, remove
         run: |
           set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libbpf1 libelf1 zlib1g
           sudo dpkg -i dist/*.deb
           test -x /usr/local/bin/aegis-agent
+          test -x /usr/local/lib/aegis-agent/aegis-collector
+          test -f /usr/local/lib/aegis-agent/aegis_exec.bpf.o
           unit_path="$(dpkg -L aegis-agent | grep -E '/(usr/)?lib/systemd/system/aegis-agent\.service$')"
           test -n "$unit_path"
           test -f "$unit_path"
           sudo test -f /etc/aegis-agent/aegis-agent.env.example
           sudo dpkg -r aegis-agent
           test ! -e /usr/local/bin/aegis-agent
+          test ! -e /usr/local/lib/aegis-agent/aegis-collector
+          test ! -e /usr/local/lib/aegis-agent/aegis_exec.bpf.o
           test ! -e "$unit_path"
           echo "deb install/uninstall PASS"
 
@@ -806,6 +881,7 @@ jobs:
     # skips these jobs instead of failing on missing signing secrets: the
     # variable is the explicit switch, not the tag name.
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.production_signing) || (startsWith(github.ref, 'refs/tags/v') && vars.PRODUCTION_SIGNING == 'true') }}
+    needs: [version_guard, packaging_kernel_helpers]
     timeout-minutes: 25
     runs-on: windows-latest
     environment: production-signing
@@ -823,6 +899,11 @@ jobs:
         run: |
           dotnet tool install --tool-path .tmp/wix5 wix --version 5.0.2
           .\.tmp\wix5\wix.exe extension add -g WixToolset.Util.wixext/5.0.2
+      - name: Download kernel helpers
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: aegis-kernel-helpers
+          path: aegis-ebpf
       - name: Signing preflight
         shell: pwsh
         # W0/T5: un segreto mancante deve fermare il job qui, in un secondo,
@@ -836,7 +917,8 @@ jobs:
           $pfx = Join-Path $PWD ".tmp\codesign.pfx"
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:AEGIS_WINDOWS_PFX_BASE64))
           try {
-            .\scripts\build-msi.ps1 -Version 5.0.0 -OutDir dist -ProductionSign -PfxPath $pfx
+            if (-not (Test-Path -LiteralPath .\aegis-ebpf\aegis-etw.exe)) { throw 'aegis-etw.exe helper is missing from the packaging input' }
+            .\scripts\build-msi.ps1 -Version 5.0.0 -OutDir dist -ProductionSign -PfxPath $pfx -EtwSource .\aegis-ebpf\aegis-etw.exe
           } finally {
             Remove-Item -LiteralPath $pfx -Force -ErrorAction SilentlyContinue
           }
@@ -954,6 +1036,7 @@ jobs:
     # A tag build must be production-signed, otherwise release_assets has nothing
     # publishable to attach (the CI default is a test certificate).
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.production_signing) || (startsWith(github.ref, 'refs/tags/v') && vars.PRODUCTION_SIGNING == 'true') }}
+    needs: [version_guard, packaging_kernel_helpers]
     timeout-minutes: 20
     runs-on: ubuntu-latest
     environment: production-signing
@@ -966,6 +1049,11 @@ jobs:
         with:
           go-version: '1.27.4'
           cache-dependency-path: aegis-agent/go.sum
+      - name: Download kernel helpers
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: aegis-kernel-helpers
+          path: aegis-ebpf
       - name: Signing preflight
         # W0/T5: senza questo, gpg --import fallisce dopo il checkout con un
         # messaggio che non nomina la variabile assente.
@@ -974,10 +1062,19 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$GPG_PRIVATE_KEY"
+          test -s aegis-ebpf/aegis-collector
+          test -s aegis-ebpf/aegis_exec.bpf.o
           printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
           SIGNING_MODE=production VERSION=5.0.0 ./scripts/build-deb.sh
           gpg --batch --verify dist/aegis-agent_5.0.0_amd64.deb.asc \
             dist/aegis-agent_5.0.0_amd64.deb
+          dpkg-deb --contents dist/aegis-agent_5.0.0_amd64.deb > /tmp/aegis-agent-deb-production.txt
+          grep -F './usr/local/lib/aegis-agent/aegis-collector' /tmp/aegis-agent-deb-production.txt > /dev/null
+          grep -F './usr/local/lib/aegis-agent/aegis_exec.bpf.o' /tmp/aegis-agent-deb-production.txt > /dev/null
+          depends="$(dpkg-deb --field dist/aegis-agent_5.0.0_amd64.deb Depends)"
+          for dep in ca-certificates libbpf1 libelf1 zlib1g; do
+            printf '%s\n' "$depends" | grep -F "$dep" > /dev/null
+          done
       - name: Upload production deb
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

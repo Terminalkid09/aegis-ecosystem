@@ -15,8 +15,8 @@ scope instead of the old `aegis-server` / `aegis-kraken` ambiguity:
 | `aegis-server-<version>-x64.msi` | **Aegis only on Windows**: Brain, dashboard, PostgreSQL, Redis, Caddy, Compose source, `aegisctl.cmd` and FQDN/ACME/port wizard | Windows server with Docker Desktop |
 | `kraken-server-<version>-x64.msi` | **Kraken only on Windows**: app, sensors, broker, RDP, private PostgreSQL/Redis, Compose source and `aegisctl.cmd` | Windows server with Docker Desktop |
 | `aegis-suite-<version>-x64.msi` | **Aegis + Kraken together on Windows**: the combined Compose payload, shared Prometheus/Grafana/Alertmanager stack, dashboard, `aegisctl.cmd` and wizard | Windows server with Docker Desktop |
-| `aegis-agent_<version>_amd64.deb` | **Endpoint only**: `aegis-agent`, optional eBPF helper, `aegis-agent.service` | Debian/Ubuntu endpoint |
-| `aegis-agent-<version>-x64.msi` | **Endpoint only**: `aegis-agent.exe`, optional ETW helper, `AegisAgent` service | Windows endpoint |
+| `aegis-agent_<version>_amd64.deb` | **Endpoint only**: `aegis-agent`, `aegis-collector`, `aegis_exec.bpf.o`, `aegis-agent.service`; Depends `libbpf1`, `libelf1`, `zlib1g` | Debian/Ubuntu endpoint |
+| `aegis-agent-<version>-x64.msi` | **Endpoint only**: `aegis-agent.exe`, `aegis-etw.exe`, `AegisAgent` service | Windows endpoint |
 
 Bundle-specific guides are installed with each package: `aegis/README.md`,
 `kraken/README.md` and `aegis-suite/README.md` in this directory. They state
@@ -318,6 +318,15 @@ sudo systemctl restart aegis
 `apt remove` stops and disables the unit. It does **not** delete
 `/etc/aegis/*.env` or the Docker volumes: database, PKI, artifacts and Kraken
 samples remain. Back up those secrets and volumes before a `purge`.
+
+## Packaging/CI integration gates (5.0)
+
+The packaging CI builds the sensor helpers (`aegis-etw.exe` for Windows;
+`aegis-collector` and `aegis_exec.bpf.o` for Linux), verifies they are in the
+MSI/deb payloads, and declares the endpoint deb runtime dependencies
+(`libbpf1`, `libelf1`, `zlib1g`). A separate CI job enforces the frontend
+chunk budget (`<= 250 KiB` gzip per JS/CSS chunk). Details, local checks and
+limits are in [packaging/PACKAGING_CI_5.0.md](../PACKAGING_CI_5.0.md).
 
 ## Boundaries
 
