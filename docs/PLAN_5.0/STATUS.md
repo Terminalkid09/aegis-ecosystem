@@ -2174,3 +2174,17 @@ check sul tree integrato:
 - Kraken mirati (`test_ui_k5`, `test_static_cpp`, `test_k3_residuals`) -> 38 passed
 - Packaging contracts (`scripts/tests/test_packaging_ci_contracts.py`) -> 7 passed; `bash -n` script ok
 note e limiti: nessun push, tag, deploy o modifica a `main`/stack live. Live `http://127.0.0.1:13000/` non raggiungibile dall'host in questa sessione (timeout curl); nessun controllo mutativo su stack condiviso. CI remota non eseguita sul commit integrato (nessun push); sulle punte remote `Aegis CI/CD Pipeline` risulta fallita e `Compose E2E Gate` skipped per `needs: [kraken]`. GA NON raggiunta: soak 7 giorni, host/device reali (Windows elevato, OpenWrt, cluster multi-host), corpus detection operatore, firma/trust Windows pubblico, CAPE/detonazione reale e alcuni gate Kraken restano aperti o non provati. Worktree `aegis-wt-sensors` e root restano preservati perché dirty.
+
+### [Integrazione] Merge `feat/frontend-ga-ui` e chiusura verifica integrazione — 2026-12-28
+date: 2026-12-28
+branch: dev
+autorizzazione: stessa autorizzazione locale in `dev` (2026-12-28); `main`, push, tag e deploy restano esclusi.
+dev dopo il merge funzionale: `e604aab`
+- aggiunto merge `feat/frontend-ga-ui` (`a8727ee`) -> `e604aab` (9 commit: chiusura UI 5.0, contratto detection profile, remediation verificata, static triage, lockfile axios/es-toolkit). Conflitto solo in `services/kraken/app/static/js/analysis.js`, risolto combinando il renderer GA UI più recente con il notice managed-VM (`managed_vm_profiles`, "not a VM sandbox") e gli helper `renderStaticTriage`/`triageStatusBadge` della corsia Kraken.
+check aggiuntivi:
+- `cd services/kraken && pytest tests/unit -q --no-cov` sul tree integrato Kraken -> 475 passed, 2 skipped, 26 warnings in 478.46s (exit 0); dopo il merge frontend-ga-ui: `test_ui_k5`, `test_static_cpp`, `test_k3_residuals` -> 38 passed
+- `ruff check services/kraken/app services/kraken/tests` -> All checks passed
+- `cd frontend && npm run lint` -> 0 errori, 4 warning; `npm run build` -> ok; `scripts/check_frontend_chunk_budget.py --dir frontend/dist/assets` -> PASS (65 chunk, massimo 104.59 KiB gzip; build 108.59 kB gzip)
+- `aegis-ebpf/check-contract.py` -> RESULT: ALL PASS
+- `scripts/check_compose_limits.py` -> PASS; `scripts/check_compose_overlays.py` -> BLOCKED ambiente (PermissionError WinError 5 su subprocess)
+limiti: `check_compose_overlays.py` non eseguibile in questo ambiente; nessun push/CI sul commit `dev` locale; live `127.0.0.1:13000` non raggiungibile dall'host; test E2E live/disposable non eseguiti in questa sessione; GA non raggiunta.
