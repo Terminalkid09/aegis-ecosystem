@@ -62,12 +62,13 @@ type Agent struct {
 
 	// WS-R flow producer: one table fed by the platform source,
 	// emitting NETWORK_FLOW records through flowCh to a sender loop.
-	flowTable   *flow.Table
-	flowCh      chan flow.Record
-	flowDropped atomic.Int64
-	flowDNSOff  int64
-	captureMu   sync.Mutex
-	captureMgr  *capture.Manager
+	flowTable       *flow.Table
+	flowCh          chan flow.Record
+	flowDropped     atomic.Int64
+	flowETWConsumer atomic.Pointer[flow.ETWLineConsumer]
+	flowDNSState    flow.ResolverLogState
+	captureMu       sync.Mutex
+	captureMgr      *capture.Manager
 }
 
 func New(cfg config.Config, store *identity.Store, client *transport.Client, collector telemetry.Collector, logger *slog.Logger) *Agent {
@@ -805,7 +806,20 @@ func (a *Agent) sensorState() map[string]any {
 		out["flow_bad_record"] = stats.BadRecord
 		out["flow_dns_orphan"] = stats.DNSOrphan
 		out["flow_dns_sampled"] = stats.DNSSampled
+		out["flow_dns_correlated"] = stats.DNSCorrelated
+		out["flow_dns_ambiguous"] = stats.DNSAmbiguous
+		out["flow_source_health"] = stats.SourceHealth
+		out["flow_source_reason"] = stats.SourceReason
+		out["flow_source_fallback"] = stats.SourceFallback
+		out["flow_counters"] = stats.Counters
+		out["flow_source_dropped"] = stats.SourceDropped
 		out["flow_dropped"] = a.flowDropped.Load()
+	}
+	if consumer := a.flowETWConsumer.Load(); consumer != nil {
+		stats := consumer.Stats()
+		out["flow_etw_lines"] = stats.Lines
+		out["flow_etw_mapped"] = stats.Mapped
+		out["flow_etw_rejected"] = stats.Rejected
 	}
 	if a.guardOutbox != nil {
 		stats := a.guardOutbox.Stats()
@@ -1013,6 +1027,10 @@ func (a *Agent) bootstrapGuard(ctx context.Context) {
 	etwSource := etw.New(a.client.AgentID, config.OSName(), a.cfg.Version,
 		a.cfg.ETWEnabled, a.cfg.ETWPath, a.cfg.ETWAllowUnsigned, a.cfg.ETWSHA256)
 	if a.cfg.ETWEnabled {
+		// NETWORK_DATA lines feed the flow table only after the flow producer
+		// has created its table; the callback resolves the consumer lazily so
+		// the ETW stream does not have to start after the producer.
+		etwSource.NetworkData = a.handleETWNetworkData
 		// The supervisor restarts the helper if its ETW session or process
 		// disappears. It does not make the user-mode agent unkillable; it
 		// closes the silent "ETW died once, polling forever" gap.

@@ -43,6 +43,7 @@ func ParseNfConntrack(content string) []Record {
 		var legs []leg
 		cur := -1
 		skip := false
+		invalid := false
 		for _, tok := range fields[3:] {
 			switch tok {
 			case "ESTABLISHED":
@@ -79,12 +80,22 @@ func ParseNfConntrack(content string) []Record {
 			case "dport":
 				legs[cur].dport, _ = strconv.Atoi(value)
 			case "packets":
-				legs[cur].packets, _ = strconv.ParseInt(value, 10, 64)
+				v, ok := parseNfConntrackCounter(value)
+				if !ok {
+					invalid = true
+					continue
+				}
+				legs[cur].packets = v
 			case "bytes":
-				legs[cur].bytes, _ = strconv.ParseInt(value, 10, 64)
+				v, ok := parseNfConntrackCounter(value)
+				if !ok {
+					invalid = true
+					continue
+				}
+				legs[cur].bytes = v
 			}
 		}
-		if skip || len(legs) == 0 {
+		if skip || invalid || len(legs) == 0 {
 			continue
 		}
 		rec.SrcIP, rec.DstIP = legs[0].src, legs[0].dst
@@ -92,14 +103,28 @@ func ParseNfConntrack(content string) []Record {
 			rec.SrcPort, rec.DstPort = legs[0].sport, legs[0].dport
 		}
 		for _, l := range legs {
-			rec.Packets += l.packets
-			rec.Bytes += l.bytes
+			if !addConntrackCounter(&rec.Packets, uint64(l.packets)) ||
+				!addConntrackCounter(&rec.Bytes, uint64(l.bytes)) {
+				invalid = true
+				break
+			}
+		}
+		if invalid {
+			continue
 		}
 		if rec.Valid() {
 			out = append(out, rec)
 		}
 	}
 	return out
+}
+
+func parseNfConntrackCounter(value string) (int64, bool) {
+	v, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || v < 0 {
+		return 0, false
+	}
+	return v, true
 }
 
 // ParseProcNet parses /proc/net/tcp, tcp6, udp or udp6 content, IPv4
@@ -124,7 +149,7 @@ func ParseProcNet(content string, proto string) []Record {
 		remotePort int
 		state      string
 	}
-	listenPorts := make(map[int]bool)
+	listenPorts := make(map[listenerKey]bool)
 	var rows []row
 	for i, line := range strings.Split(content, "\n") {
 		if i == 0 {
@@ -141,7 +166,7 @@ func ParseProcNet(content string, proto string) []Record {
 		state := fields[3]
 		if state == "0A" { // LISTEN: a socket, not a flow yet
 			if proto == "tcp" {
-				listenPorts[localPort] = true
+				listenPorts[listenerKey{ip: localIP, port: localPort}] = true
 			}
 			continue
 		}
@@ -163,7 +188,7 @@ func ParseProcNet(content string, proto string) []Record {
 		}
 		rec := Record{Proto: proto, Sensor: SensorProc}
 		loopback := isLoopbackIP(r.localIP) && isLoopbackIP(r.remoteIP)
-		if proto == "tcp" && listenPorts[r.localPort] {
+		if proto == "tcp" && isListenerFor(listenPorts, r.localIP, r.localPort) {
 			rec.SrcIP, rec.SrcPort = r.remoteIP, r.remotePort
 			rec.DstIP, rec.DstPort = r.localIP, r.localPort
 			rec.Direction = DirInbound
@@ -183,7 +208,7 @@ func ParseProcNet(content string, proto string) []Record {
 		case "04", "05", "08", "09", "0B":
 			rec.State = StateEstablished // closing but still present
 		default:
-			rec.State = StateNew
+			continue // unknown state code: never invent a live flow
 		}
 		// fields[9] is the inode; the owning pid is not derivable
 		// from the file alone, so OwnerPID stays zero (unknown).

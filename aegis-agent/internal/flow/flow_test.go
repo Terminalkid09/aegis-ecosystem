@@ -3,6 +3,7 @@ package flow
 import (
 	"encoding/binary"
 	"fmt"
+	"net"
 	"testing"
 	"time"
 )
@@ -347,3 +348,24 @@ func TestBadRecordsAreCountedNotEmitted(t *testing.T) {
 }
 
 var _ = fmt.Sprint
+
+func TestParseTCP6Table(t *testing.T) {
+	buf := make([]byte, 4+56)
+	binary.LittleEndian.PutUint32(buf[0:4], 1)
+	row := buf[4:60]
+	copy(row[0:16], net.ParseIP("2001:db8::10").To16())
+	binary.BigEndian.PutUint16(row[20:22], 49152)
+	copy(row[24:40], net.ParseIP("2001:db8::20").To16())
+	binary.BigEndian.PutUint16(row[44:46], 443)
+	binary.LittleEndian.PutUint32(row[48:52], 5) // ESTABLISHED
+	binary.LittleEndian.PutUint32(row[52:56], 4321)
+	recs := ParseTCP6Table(buf)
+	if len(recs) != 1 {
+		t.Fatalf("records = %+v", recs)
+	}
+	r := recs[0]
+	if r.SrcIP != "2001:db8::10" || r.SrcPort != 49152 || r.DstIP != "2001:db8::20" || r.DstPort != 443 ||
+		r.OwnerPID != 4321 || r.State != StateEstablished || r.Direction != DirOutbound {
+		t.Fatalf("record = %+v", r)
+	}
+}
