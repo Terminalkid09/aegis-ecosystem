@@ -62,7 +62,7 @@ async def _deny_reenroll(db: AsyncSession, request: Request, existing: Agent,
 
 
 @router.post("/enroll", response_model=EnrollResponse)
-@limiter.limit("10/minute")
+@limiter.limit(settings.ENROLL_RATE_LIMIT)
 async def enroll_agent(request: Request, payload: EnrollRequest, db: AsyncSession = Depends(get_db)):
     # Static key (headless/IoT) OR single-use EnrollToken (one-liner install).
     # Rate-limit anti brute-force sulla enroll key (audit).

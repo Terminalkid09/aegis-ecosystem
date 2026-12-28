@@ -153,6 +153,9 @@ class Settings(BaseSettings):
     # senza questo flag tutti i limiti per-IP collassano in un bucket unico
     # condiviso da tutti gli utenti. Attivare solo se l'ingress è il nostro proxy.
     RATE_LIMIT_TRUST_FORWARDED_FOR: bool = False
+    # Limite anti brute-force sull'enroll (per IP). Default invariato
+    # 10/minuto; alzalo solo in stack di test o roll-out fidati.
+    ENROLL_RATE_LIMIT: str = "10/minute"
 
     # Detection canary (M4 Fase 5): rule_id separati da virgola in log-only.
     RULE_CANARY_IDS: str = ""
