@@ -117,6 +117,12 @@ function applyCapabilities(data) {
   }
 
   const kraken = engineCaps.get('kraken') || { available: false, reason: 'Capability missing' };
+  // Static coverage note from the backend (technical judgment, not an
+  // antivirus verdict). Shown only when the backend sends it; textContent,
+  // never HTML.
+  const krakenNote = kraken.coverage && kraken.coverage.verdict_note
+    ? ` ${kraken.coverage.verdict_note}`
+    : '';
   const krakenCard = document.getElementById('engine-kraken-card');
   const krakenInput = document.getElementById('engine-kraken');
   const krakenState = document.getElementById('engine-kraken-state');
@@ -124,7 +130,7 @@ function applyCapabilities(data) {
   if (kraken.available) {
     if (krakenInput) { krakenInput.checked = true; krakenInput.disabled = true; }
     if (krakenState) {
-      krakenState.textContent = 'Available — always included in every scan';
+      krakenState.textContent = `Available — always included in every scan${krakenNote}`;
       krakenState.className = 'engine-state ok';
     }
     if (krakenCard) krakenCard.classList.remove('is-disabled');

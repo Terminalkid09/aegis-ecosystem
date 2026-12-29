@@ -123,6 +123,10 @@ the tag audit and the release policy.
 
 ### Fixed
 
+- Kraken analysis now shows the static engine's coverage note (technical
+  judgment, not an antivirus verdict) on the Kraken engine card, and sensor
+  telemetry counters that the API reports as missing render as `—` instead
+  of `0` or `0.00s`.
 - The dashboard no longer claims a `Normal` posture or zero counters before
   the alert counts arrive: posture is `Not available` and missing counts are
   shown as `—` until the API delivers them. The Kraken cockpit no longer
