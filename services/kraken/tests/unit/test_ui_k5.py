@@ -102,3 +102,22 @@ def test_browser_smoke_covers_keyboard_paths_without_sleeps():
     assert "operations_tabs_keyboard" in script
     assert "events_timeline_keyboard_close" in script
     assert "analysis_report_keyboard_close" in script
+
+
+def test_analysis_engine_shows_static_coverage_verdict_note():
+    js = (_root() / "app" / "static" / "js" / "analysis.js").read_text(encoding="utf-8")
+    assert "kraken.coverage.verdict_note" in js
+    assert "always included in every scan${krakenNote}" in js
+
+
+def test_sensor_telemetry_counters_do_not_invent_zero_when_missing():
+    js = (_root() / "app" / "static" / "js" / "operations.js").read_text(encoding="utf-8")
+    assert "s.connections ?? '—'" in js
+    assert "s.events_ingested ?? '—'" in js
+    assert "s.events_dropped ?? '—'" in js
+    assert "function fmtLatency(value)" in js
+    assert "fmtLatency(s.max_ingest_latency_seconds)" in js
+    assert "s.connections ?? 0" not in js
+    assert "s.events_ingested ?? 0" not in js
+    assert "s.events_dropped ?? 0" not in js
+    assert "max_ingest_latency_seconds || 0" not in js

@@ -147,6 +147,11 @@ function telemetryBadge(status) {
   return `<span class="badge ${tone}">${escapeHtml(value)}</span>`;
 }
 
+function fmtLatency(value) {
+  if (value == null || value === '' || !Number.isFinite(Number(value))) return '—';
+  return `${Number(value).toFixed(2)}s`;
+}
+
 async function loadSensorTelemetry() {
   const body = document.getElementById('sensor-telemetry-body');
   const status = document.getElementById('sensor-telemetry-status');
@@ -166,10 +171,10 @@ async function loadSensorTelemetry() {
           <td class="mono">${escapeHtml(s.sensor)}</td>
           <td>${telemetryBadge(s.status)}</td>
           <td class="muted">${escapeHtml(s.reason || (s.last_error ? `last error: ${s.last_error}` : '—'))}</td>
-          <td class="right mono">${escapeHtml(s.connections ?? 0)}</td>
-          <td class="right mono">${escapeHtml(s.events_ingested ?? 0)}</td>
-          <td class="right mono">${escapeHtml(s.events_dropped ?? 0)}</td>
-          <td class="right mono">${escapeHtml(Number(s.max_ingest_latency_seconds || 0).toFixed(2))}s</td>
+          <td class="right mono">${escapeHtml(s.connections ?? '—')}</td>
+          <td class="right mono">${escapeHtml(s.events_ingested ?? '—')}</td>
+          <td class="right mono">${escapeHtml(s.events_dropped ?? '—')}</td>
+          <td class="right mono">${escapeHtml(fmtLatency(s.max_ingest_latency_seconds))}</td>
           <td class="text-xs muted">${fmtDate(s.last_event_at)}</td>
         </tr>`).join('');
       return `
