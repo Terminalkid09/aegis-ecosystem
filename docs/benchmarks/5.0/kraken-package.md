@@ -1,5 +1,11 @@
 # Kraken 5.0.0 distribution and standalone package verification
 
+> **Nota storica 2026-12-30.** Le verifiche su native lab/redteam/activation in
+> questo file si riferiscono a componenti poi rimossi (Lab ritirato il
+> 2026-12-30; il literal mode `lab` del controller di attivazione resta un
+> dettaglio storico del contratto API congelato). Il packaging lifecycle e i
+> gate clean install restano aperti (SK-14).
+
 Date: 2026-12-23
 Branch: `5.0/integration-w3-w4` (local, no push/merge/tag)
 Raw evidence: `docs/benchmarks/5.0/raw/kraken-package-2026-12-23/`

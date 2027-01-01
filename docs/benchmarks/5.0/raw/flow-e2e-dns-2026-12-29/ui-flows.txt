@@ -1,0 +1,48 @@
+TIME	ENDPOINT / SENSOR	SOURCE → DESTINATION	PROTO / STATE	BYTES / PACKETS	PROCESS / DNS OBSERVATION	ACTIONS
+12/29/2026, 5:38:50 PM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:47073 → 127.0.0.11:53
+LOOPBACK
+	udp · closed	255 B / 4 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/29/2026, 5:38:45 PM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:51809 → 127.0.0.11:53
+LOOPBACK
+	udp · closed	141 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/29/2026, 5:38:24 PM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.22.0.6:55528 → 172.22.0.4:8000
+	tcp · closed	983 B / 11 pkts	
+python
+flow-e2e-dns.exampleDNS observation (heuristic)
+	
+Dst
+Src
+Capture
+
+12/29/2026, 5:38:11 PM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:57926 → 127.0.0.1:43681
+LOOPBACK
+	tcp · closed	426 B / 7 pkts	
+python
+	
+Dst
+Src
+Capture

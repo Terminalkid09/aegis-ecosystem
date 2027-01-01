@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -55,6 +56,12 @@ var (
 	conntrackNoEventGrace                 = 2
 	conntrackTrafficPacketThreshold int64 = 20
 	conntrackFallbackPollInterval         = 5 * time.Second
+	// In small-table mode the event filter coalesces the ESTABLISHED
+	// update, the one-second GET refresh keeps state and counters
+	// current, and large tables keep ESTABLISHED events with the 5 s
+	// cadence to avoid per-entry GET fan-out.
+	conntrackFastRefreshInterval = 1 * time.Second
+	conntrackFastTableMax        = 256
 )
 
 // conntrackMonitor counts evidence received from ctnetlink. A bound
@@ -138,6 +145,67 @@ func conntrackHandshake(fd int, table *Table, mon *conntrackMonitor) error {
 	}
 }
 
+// refreshConntrackCounters refreshes live flow counters every refresh
+// interval. It sends targeted GET queries for live TCP/UDP tuples so the
+// kernel does not copy and userspace does not parse closed rows that the
+// table already emitted. Any non-TCP/UDP live entry falls back to one
+// bounded table dump so ICMP and other protocols keep their counters.
+func refreshConntrackCounters(fd int, table *Table, mon *conntrackMonitor, dumpAddr *unix.SockaddrNetlink) {
+	tuples := table.ConntrackActiveTuples(make([]flowKey, 0, 64))
+	if len(tuples) == 0 {
+		return
+	}
+	for i := range tuples {
+		if tuples[i].Proto != "tcp" && tuples[i].Proto != "udp" {
+			if err := unix.Sendto(fd, conntrackDumpRequest(), 0, dumpAddr); err == nil {
+				mon.dumpRequests.Add(1)
+			}
+			return
+		}
+	}
+	const maxGetBatch = 64
+	buf := make([]byte, 0, maxGetBatch*72)
+	nextSeq := uint32(mon.dumpRequests.Load())
+	queued := 0
+	flush := func() {
+		if len(buf) == 0 {
+			return
+		}
+		if err := unix.Sendto(fd, buf, 0, dumpAddr); err == nil {
+			mon.dumpRequests.Add(int64(queued))
+		}
+		buf = buf[:0]
+		queued = 0
+	}
+	for i := range tuples {
+		nextSeq++
+		var ok bool
+		buf, ok = appendConntrackGetV4Request(buf, tuples[i], nextSeq)
+		if !ok {
+			req := conntrackGetRequest(tuples[i], nextSeq)
+			if len(req) == 0 {
+				continue
+			}
+			if err := unix.Sendto(fd, req, 0, dumpAddr); err == nil {
+				mon.dumpRequests.Add(1)
+			}
+			continue
+		}
+		queued++
+		if queued >= maxGetBatch {
+			flush()
+		}
+	}
+	flush()
+}
+
+func conntrackFastCadence() time.Duration {
+	if conntrackRefreshInterval < conntrackFastRefreshInterval {
+		return conntrackRefreshInterval
+	}
+	return conntrackFastRefreshInterval
+}
+
 func conntrackAccountingCounters() string {
 	return conntrackAccountingMode("/proc/sys/net/netfilter/nf_conntrack_acct")
 }
@@ -219,12 +287,88 @@ func StartConntrackListener(ctx context.Context, table *Table) error {
 	return startConntrackListener(ctx, table, false)
 }
 
+const sourceRecvBufBytes = 8 << 20
+
+// ctnetlink notifications are one datagram per event. Receiving a batch of
+// datagrams per recvmsg reduces syscall entry/exit and scheduler churn under
+// load without changing ordering, timeouts or loss accounting.
+const (
+	conntrackRecvBatchSize = 16
+	conntrackRecvBufBytes  = 64 << 10
+)
+
+// recvMmsgHdr matches Linux struct mmsghdr (struct msghdr + msg_len).
+// unix.Msghdr already carries the architecture padding, so the trailing
+// Len lands at the kernel offset on both 32-bit and 64-bit ABIs.
+type recvMmsgHdr struct {
+	Hdr unix.Msghdr
+	Len uint32
+}
+
+type conntrackRecvBatch struct {
+	hdrs []recvMmsgHdr
+	iovs []unix.Iovec
+	bufs [][]byte
+}
+
+func newConntrackRecvBatch(n int) *conntrackRecvBatch {
+	b := &conntrackRecvBatch{
+		hdrs: make([]recvMmsgHdr, n),
+		iovs: make([]unix.Iovec, n),
+		bufs: make([][]byte, n),
+	}
+	for i := range b.bufs {
+		b.bufs[i] = make([]byte, conntrackRecvBufBytes)
+		b.iovs[i] = unix.Iovec{Base: &b.bufs[i][0], Len: conntrackRecvBufBytes}
+		b.hdrs[i].Hdr = unix.Msghdr{Iov: &b.iovs[i], Iovlen: 1}
+	}
+	return b
+}
+
+// recv waits for at least one datagram (MSG_WAITFORONE) and drains up to
+// the whole batch already queued. The socket SO_RCVTIMEO still bounds the
+// wait, so cancellation/health checks keep their existing liveness.
+func (b *conntrackRecvBatch) recv(fd int) (int, unix.Errno) {
+	flags := uintptr(unix.MSG_WAITFORONE)
+	for i := range b.hdrs {
+		b.hdrs[i].Len = 0
+		b.hdrs[i].Hdr.Flags = 0
+	}
+	r1, _, errno := unix.Syscall6(
+		unix.SYS_RECVMMSG,
+		uintptr(fd),
+		uintptr(unsafe.Pointer(&b.hdrs[0])),
+		uintptr(len(b.hdrs)),
+		flags,
+		0, 0,
+	)
+	if errno != 0 {
+		return 0, errno
+	}
+	n := int(r1)
+	if n > len(b.hdrs) {
+		n = len(b.hdrs)
+	}
+	return n, 0
+}
+
+// setSourceRecvBuf enlarges the socket receive queue. SO_RCVBUFFORCE is
+// honored when the process has CAP_NET_ADMIN, which lets a privileged
+// listener keep a larger queue than net.core.rmem_max; without that
+// capability it falls back to the regular capped SO_RCVBUF. A larger queue
+// absorbs scheduler/GC bursts instead of dropping netlink or packet events.
+func setSourceRecvBuf(fd int) {
+	if err := unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUFFORCE, sourceRecvBufBytes); err != nil {
+		_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF, sourceRecvBufBytes)
+	}
+}
+
 func startConntrackListener(ctx context.Context, table *Table, runtimeFallback bool) error {
 	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW, unix.NETLINK_NETFILTER)
 	if err != nil {
 		return fmt.Errorf("conntrack socket: %w", err)
 	}
-	_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF, 4<<20)
+	setSourceRecvBuf(fd)
 	// Groups for ctnetlink events (new/update/destroy). The mask is
 	// deliberately wide: bits beyond the defined groups are ignored
 	// by the kernel, and the parser drops anything that is not a
@@ -238,6 +382,10 @@ func startConntrackListener(ctx context.Context, table *Table, runtimeFallback b
 	if err := conntrackHandshake(fd, table, mon); err != nil {
 		_ = unix.Close(fd)
 		return err
+	}
+	if err := attachConntrackEventFilter(fd, false); err != nil {
+		_ = unix.Close(fd)
+		return fmt.Errorf("conntrack filter: %w", err)
 	}
 	tv := unix.NsecToTimeval(int64(sourceRecvTimeout))
 	if err := unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv); err != nil {
@@ -263,12 +411,15 @@ func startConntrackListener(ctx context.Context, table *Table, runtimeFallback b
 	}
 	var wg sync.WaitGroup
 	wg.Add(2)
-	// Periodic dumps refresh counters and provide liveness evidence.
+	// Periodic targeted refreshes keep counters current and provide
+	// liveness evidence.
 	go func() {
 		defer wg.Done()
-		dumpTicker := time.NewTicker(conntrackRefreshInterval)
-		defer dumpTicker.Stop()
+		refreshTicker := time.NewTicker(conntrackFastCadence())
+		defer refreshTicker.Stop()
 		healthTicker := time.NewTicker(conntrackHealthInterval)
+		aggressive := false
+		lastRefresh := time.Now()
 		defer healthTicker.Stop()
 		havePackets := false
 		var lastPackets int64
@@ -280,10 +431,23 @@ func startConntrackListener(ctx context.Context, table *Table, runtimeFallback b
 				return
 			case <-stop:
 				return
-			case <-dumpTicker.C:
-				if err := unix.Sendto(fd, conntrackDumpRequest(), 0, dumpAddr); err == nil {
-					mon.dumpRequests.Add(1)
+			case now := <-refreshTicker.C:
+				active := table.Stats().Active
+				wantAggressive := active < conntrackFastTableMax
+				if wantAggressive != aggressive {
+					if err := attachConntrackEventFilter(fd, wantAggressive); err == nil {
+						aggressive = wantAggressive
+					}
 				}
+				interval := conntrackRefreshInterval
+				if aggressive {
+					interval = conntrackFastCadence()
+				}
+				if now.Sub(lastRefresh) < interval {
+					continue
+				}
+				lastRefresh = now
+				refreshConntrackCounters(fd, table, mon, dumpAddr)
 			case <-healthTicker.C:
 				records := mon.records.Load()
 				packets, err := readProcNetDevPackets()
@@ -311,11 +475,45 @@ func startConntrackListener(ctx context.Context, table *Table, runtimeFallback b
 	}()
 	go func() {
 		defer wg.Done()
-		buf := make([]byte, 65535)
+		batch := newConntrackRecvBatch(conntrackRecvBatchSize)
+		records := make([]Record, 0, conntrackRecvBatchSize)
+		var cache ipCache
+		parseBatch := func(n int) {
+			for i := 0; i < n; i++ {
+				if batch.hdrs[i].Hdr.Flags&unix.MSG_TRUNC != 0 {
+					table.noteSourceDrop()
+					continue
+				}
+				msgLen := int(batch.hdrs[i].Len)
+				if msgLen < 0 || msgLen > len(batch.bufs[i]) {
+					table.noteSourceDrop()
+					continue
+				}
+				remaining := batch.bufs[i][:msgLen]
+				for len(remaining) >= 16 {
+					length := int(binary.LittleEndian.Uint32(remaining[0:4]))
+					if length < 16 || length > len(remaining) {
+						break
+					}
+					msg := remaining[:length]
+					if len(msg) >= 6 && binary.LittleEndian.Uint16(msg[4:6]) == nlMsgDone {
+						mon.dumpDone.Add(1)
+					} else if rec, ok := parseConntrackMessage(msg, &cache); ok {
+						mon.records.Add(1)
+						records = append(records, rec)
+					}
+					padded := (length + 3) &^ 3
+					if padded >= len(remaining) {
+						break
+					}
+					remaining = remaining[padded:]
+				}
+			}
+		}
 		for {
-			n, _, err := unix.Recvfrom(fd, buf, 0)
-			if err != nil {
-				if err == unix.ENOBUFS {
+			n, errno := batch.recv(fd)
+			if errno != 0 {
+				if errno == unix.ENOBUFS {
 					if ctx.Err() != nil {
 						return
 					}
@@ -327,7 +525,7 @@ func startConntrackListener(ctx context.Context, table *Table, runtimeFallback b
 						continue
 					}
 				}
-				if err == unix.EINTR {
+				if errno == unix.EINTR {
 					if ctx.Err() != nil {
 						return
 					}
@@ -338,7 +536,7 @@ func startConntrackListener(ctx context.Context, table *Table, runtimeFallback b
 						continue
 					}
 				}
-				if err == unix.EAGAIN || err == unix.EWOULDBLOCK {
+				if errno == unix.EAGAIN || errno == unix.EWOULDBLOCK {
 					if ctx.Err() != nil {
 						return
 					}
@@ -361,16 +559,13 @@ func startConntrackListener(ctx context.Context, table *Table, runtimeFallback b
 				degrade("conntrack_recv_error")
 				return
 			}
-			now := time.Now()
-			for _, msg := range SplitNetlinkMessages(buf[:n]) {
-				if len(msg) >= 6 && binary.LittleEndian.Uint16(msg[4:6]) == nlMsgDone {
-					mon.dumpDone.Add(1)
-					continue
-				}
-				if rec, ok := ParseConntrackMessage(msg); ok {
-					mon.records.Add(1)
-					table.Observe(rec, now)
-				}
+			if n == 0 {
+				continue
+			}
+			parseBatch(n)
+			if len(records) > 0 {
+				table.ObserveBatch(records, time.Now())
+				records = records[:0]
 			}
 		}
 	}()
@@ -435,7 +630,7 @@ func startAFPacketListener(ctx context.Context, table *Table, runtimeFallback bo
 	if err != nil {
 		return fmt.Errorf("af_packet socket: %w", err)
 	}
-	_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF, 4<<20)
+	setSourceRecvBuf(fd)
 	sockaddr := &unix.SockaddrLinklayer{
 		Protocol: htons(unix.ETH_P_ALL),
 		Ifindex:  0,

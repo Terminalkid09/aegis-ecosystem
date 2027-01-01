@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Globe, Search, History, ShieldAlert, Zap, MapPin, AlertCircle } from 'lucide-react'
-import { osintAPI, sentinelxAPI, type SentinelXRule, type SentinelXProposal, type SentinelXVerdict } from '@/services/api'
+import { osintAPI, sentinelxAPI, type SentinelXRule, type SentinelXProposal, type SentinelXVerdict, type SentinelXRuleProposal } from '@/services/api'
 import { sentinelVerdictInfo, sentinelVerdictLines, formatTimestampFull } from '@/lib/alertQuality'
 import { useRovingList } from '@/hooks/useRovingList'
 import { useAppStore } from '@/store/appStore'
@@ -45,6 +45,8 @@ export default function SentinelX() {
   })
   const sxRules: SentinelXRule[] = sxRulesData?.rules || []
   const sxProviders = sxRulesData?.providers || {}
+  const sxProviderHealth = sxRulesData?.provider_health || {}
+  const sxOsintStatus = sxRulesData?.osint_status
 
   const { data: sxVerdicts = [], isError: sxVerdictsError, isLoading: sxVerdictsLoading, refetch: refetchVerdicts } = useQuery({
     queryKey: ['sentinelx-verdicts'],
@@ -56,6 +58,12 @@ export default function SentinelX() {
     queryFn: () => sentinelxAPI.getProposals({ limit: 12 }).then(r => r.data.items || []),
     refetchInterval: 15000,
   })
+  const { data: ruleProposalData, isError: ruleProposalsError, isLoading: ruleProposalsLoading, refetch: refetchRuleProposals } = useQuery({
+    queryKey: ['sentinelx-rule-proposals'],
+    queryFn: () => sentinelxAPI.getRuleProposals().then(r => r.data),
+    refetchInterval: 30000,
+  })
+  const ruleProposals: SentinelXRuleProposal[] = ruleProposalData?.items || []
 
   const ruleMut = useMutation({
     mutationFn: (args: { id: string; changes: Partial<Pick<SentinelXRule, 'enabled' | 'auto_propose'>> }) =>
@@ -67,6 +75,35 @@ export default function SentinelX() {
     },
     onError: (err: any) => {
       setRuleNotice(err?.response?.data?.detail || 'Rule update failed')
+    },
+  })
+
+  const scanRuleProposalsMut = useMutation({
+    mutationFn: () => sentinelxAPI.scanRuleProposals(),
+    onSuccess: (res) => {
+      const items = res.data?.items || []
+      setRuleNotice(`Rule proposal scan complete: ${items.length} broad candidate(s).`)
+      qc.invalidateQueries({ queryKey: ['sentinelx-rule-proposals'] })
+    },
+    onError: (err: any) => {
+      setRuleNotice(err?.response?.data?.detail || 'Rule proposal scan failed')
+    },
+  })
+
+  const approveRuleProposalMut = useMutation({
+    mutationFn: (id: string) => sentinelxAPI.approveRuleProposal(id, {
+      reason: 'analyst approved from SentinelX UI', activate: false,
+    }),
+    onSuccess: (res, id) => {
+      const created = res.data?.created
+      const rule = res.data?.rule
+      setRuleNotice(created && rule
+        ? `Proposal ${id} approved: inactive rule #${rule.id} created (${rule.name}).`
+        : `Proposal ${id} was already approved; no duplicate rule created.`)
+      qc.invalidateQueries({ queryKey: ['sentinelx-rule-proposals'] })
+    },
+    onError: (err: any) => {
+      setRuleNotice(err?.response?.data?.detail || 'Rule proposal approval failed')
     },
   })
 
@@ -180,7 +217,29 @@ export default function SentinelX() {
         </div>
 
         <div className="card p-5 space-y-3" data-testid="sentinel-provider-status">
-          <h3 className="text-xs font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">OSINT providers</h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">OSINT providers</h3>
+            {sxOsintStatus && (
+              <span
+                data-testid="sentinel-osint-status-badge"
+                title={sxOsintStatus.note}
+                className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                  sxOsintStatus.badge === 'OK'
+                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                    : sxOsintStatus.badge === 'LAB-ONLY'
+                      ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                      : 'bg-red-500/10 text-red-300 border-red-500/30'
+                }`}
+              >
+                {sxOsintStatus.badge}
+              </span>
+            )}
+          </div>
+          {sxOsintStatus && (
+            <p data-testid="sentinel-osint-status-note" role="status" className="text-[10px] text-amber-300">
+              {sxOsintStatus.note}
+            </p>
+          )}
           {providerEntries.length === 0 && sxRulesLoading && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">Loading provider status…</p>}
           {providerEntries.length === 0 && !sxRulesLoading && !sxRulesError && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No provider status reported.</p>}
           {providerEntries.length === 0 && sxRulesError && (
@@ -189,17 +248,45 @@ export default function SentinelX() {
               <button type="button" onClick={() => refetchRules()} className="btn btn-ghost py-1 px-2 text-xs">Retry</button>
             </div>
           )}
-          {providerEntries.map(([name, configured]) => (
-            <div key={name} className="flex items-center justify-between bg-[hsl(var(--secondary))] rounded-lg p-2.5 border border-[hsl(var(--border))]">
-              <span className="text-xs font-mono text-foreground uppercase">{name}</span>
-              <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${configured ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' : 'bg-[hsl(var(--background))] text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))]'}`}>
-                {configured ? 'CONFIGURED' : 'NOT CONFIGURED'}
-              </span>
-            </div>
-          ))}
+          {providerEntries.map(([name, configured]) => {
+            const health = sxProviderHealth[name]
+            return (
+              <div key={name} className="space-y-1 bg-[hsl(var(--secondary))] rounded-lg p-2.5 border border-[hsl(var(--border))]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-mono text-foreground uppercase">{name}</span>
+                  <div className="flex items-center gap-1.5">
+                    {health && (
+                      <span
+                        data-testid={`sentinel-provider-health-${name}`}
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                          health.badge === 'ok'
+                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                            : health.badge === 'blocked'
+                              ? 'bg-red-500/10 text-red-300 border-red-500/30'
+                              : health.badge === 'degraded'
+                                ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                                : 'bg-[hsl(var(--background))] text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))]'
+                        }`}
+                      >
+                        {String(health.badge).toUpperCase()} · {health.status}
+                      </span>
+                    )}
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${configured ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' : 'bg-[hsl(var(--background))] text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))]'}`}>
+                      {configured ? 'CONFIGURED' : 'NOT CONFIGURED'}
+                    </span>
+                  </div>
+                </div>
+                {health?.note && (
+                  <p data-testid={`sentinel-provider-note-${name}`} className="text-[10px] text-[hsl(var(--muted-foreground))]">
+                    {health.note}
+                  </p>
+                )}
+              </div>
+            )
+          })}
           <p className="text-[10px] text-[hsl(var(--muted-foreground))]">Cached reports and seeded reputation work even without live API keys.</p>
           <p data-testid="sentinel-provider-note" className="text-[10px] text-[hsl(var(--muted-foreground))]">
-            The rules endpoint reports configured yes/no only. Provider health, freshness and fallback are shown only when returned by a lookup (provider_status) or by verdict provenance; configured is not proof of health.
+            Provider health reflects configuration plus the latest cached lookup; configured is not proof of health. LAB-ONLY, BLOCKED and DEGRADED badges are explicit and do not support production claims.
           </p>
         </div>
 
@@ -338,6 +425,63 @@ export default function SentinelX() {
         </div>
       </div>
 
+      <div className="card p-5 space-y-3" data-testid="sentinel-rule-proposals">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Custom rule proposals (broad-case validated)</h3>
+            <p className="text-[10px] text-[hsl(var(--muted-foreground))]">Each proposal requires multiple hosts or days, at least two stable conditions and zero matches on benign controls. Approved rules are created inactive.</p>
+          </div>
+          {canManage && (
+            <button
+              type="button"
+              data-testid="sentinel-rule-proposals-scan"
+              disabled={scanRuleProposalsMut.isPending}
+              onClick={() => scanRuleProposalsMut.mutate()}
+              className="btn btn-ghost py-1 px-2 text-xs"
+            >
+              {scanRuleProposalsMut.isPending ? 'Scanning…' : 'Scan recent alerts'}
+            </button>
+          )}
+        </div>
+        {ruleNotice && <p role="status" className="text-[10px] text-amber-300">{ruleNotice}</p>}
+        {ruleProposalsError && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-red-400">
+            <span>Rule proposals unavailable.</span>
+            <button type="button" onClick={() => refetchRuleProposals()} className="btn btn-ghost py-1 px-2 text-xs">Retry</button>
+          </div>
+        )}
+        {ruleProposalsLoading && <p className="text-xs text-[hsl(var(--muted-foreground))] italic">Loading rule proposals…</p>}
+        {ruleProposals.map((proposal) => (
+          <div key={proposal.id} data-testid={`sentinel-rule-proposal-${proposal.id}`} className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-2.5 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-foreground">{proposal.title}</span>
+              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded border bg-purple-500/10 text-purple-300 border-purple-500/30 uppercase">{proposal.status}</span>
+            </div>
+            <p className="text-[10px] text-[hsl(var(--muted-foreground))] font-mono break-words">
+              {(proposal.conditions?.conditions || []).map(c => `${c.target_field} ${c.operator} ${c.pattern}`).join(' AND ')}
+            </p>
+            <p className="text-[10px] text-[hsl(var(--muted-foreground))]">
+              {proposal.validation?.explanation || 'Validation summary unavailable.'}
+            </p>
+            {proposal.review?.rule_id && <p className="text-[10px] text-emerald-300">Created rule #{proposal.review.rule_id}</p>}
+            {canManage && proposal.status === 'proposed' && (
+              <button
+                type="button"
+                data-testid={`sentinel-rule-proposal-approve-${proposal.id}`}
+                disabled={approveRuleProposalMut.isPending}
+                onClick={() => approveRuleProposalMut.mutate(proposal.id)}
+                className="btn btn-ghost py-1 px-2 text-xs"
+              >
+                Approve as inactive rule
+              </button>
+            )}
+          </div>
+        ))}
+        {!ruleProposalsLoading && !ruleProposalsError && ruleProposals.length === 0 && (
+          <p className="text-xs text-[hsl(var(--muted-foreground))] italic">No broad rule proposals yet. Run a scan or wait for the automatic SentinelX cycle.</p>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 xl:grid-cols-4 gap-6">
         {/* Search Panel */}
         <div className="xl:col-span-1 space-y-6">
@@ -372,7 +516,7 @@ export default function SentinelX() {
               <button
                 type="submit"
                 disabled={scanMut.isPending}
-                className="btn btn-primary w-full bg-purple-600 hover:bg-purple-500 border-purple-500 shadow-purple-500/20 py-2.5 justify-center text-foreground font-bold"
+                className="btn btn-primary w-full py-2.5 justify-center font-bold"
               >
                 {scanMut.isPending ? (
                   <span className="flex items-center gap-2">

@@ -14,3 +14,8 @@ import (
 func (a *Agent) startCaptureTap(ctx context.Context, session *capture.Session) error {
 	return fmt.Errorf("capture tap not supported on this platform")
 }
+
+// startContinuousCaptureTap: no packet tap on this platform yet.
+func (a *Agent) startContinuousCaptureTap(ctx context.Context, ring *capture.Ring) error {
+	return fmt.Errorf("continuous capture tap not supported on this platform")
+}

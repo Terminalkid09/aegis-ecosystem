@@ -98,6 +98,7 @@ def test_benign_cpp_calculator_is_complete_with_explicit_coverage(tmp_path):
     assert triage["tool"]["name"] == "kraken-static"
     assert triage["tool"]["version"] == settings.APP_VERSION
     assert triage["unknowns"]
+    assert report["executed_in_web_process"] is False
     assert "static-only" in report["provenance"]
     assert report["sha256"] == hashlib.sha256(CALCULATOR_CPP.encode()).hexdigest()
 
@@ -120,6 +121,7 @@ def test_malformed_source_is_partial_and_inconclusive(tmp_path):
 
     assert triage["status"] == "partial"
     assert report["analysis_status"] == "partial"
+    assert report["executed_in_web_process"] is False
     assert triage["verdict"] == "inconclusive"
     assert "unbalanced braces" in triage["verdict_reason"]
     assert triage["confidence"] == "low"
@@ -161,6 +163,7 @@ def test_synthetic_indicators_report_lines_severity_and_provenance(tmp_path):
     assert triage["status"] == "complete"
     assert triage["verdict"] == "indicators_observed"
     assert report["verdict"] == "indicators_observed"
+    assert report["executed_in_web_process"] is False
     assert triage["confidence"] == "medium"
 
     findings = triage["findings"]
@@ -264,24 +267,27 @@ def test_static_capability_summary_matches_declared_coverage():
     assert summary["complete"] == [
         "text", "source_c", "source_c_header", "source_cpp", "source_cpp_header",
         "source_python", "source_javascript", "source_typescript", "source_shell",
-        "source_powershell", "source_html", "pe", "elf", "zip", "tar",
+        "source_powershell", "source_html", "source_json", "source_yaml", "source_xml",
+        "source_css", "source_sql", "source_batch", "source_config",
+        "pe", "elf", "macho", "pdf", "ole", "zip", "tar", "gzip", "bzip2", "xz",
     ]
     assert {".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hh"} <= set(summary["source_extensions"])
     assert {".py", ".js", ".ts", ".sh", ".ps1", ".html"} <= set(summary["source_extensions"])
-    assert summary["partial_strings_only"] == [
-        "source_batch", "source_config", "source_css", "source_json", "source_sql",
-        "source_xml", "source_yaml", "7z", "binary", "bzip2", "gzip", "ole",
-        "pdf", "rar", "xz",
-    ]
+    assert summary["partial_strings_only"] == ["7z", "binary", "rar"]
     assert summary["unsupported"] == ["empty"]
     formats = {row["format"]: row for row in summary["formats"]}
     assert formats["pe"]["status"] == "supported"
     assert formats["elf"]["status"] == "supported"
+    assert formats["macho"]["status"] == "supported"
+    assert formats["pdf"]["status"] == "supported"
+    assert formats["ole"]["status"] == "supported"
+    assert formats["ooxml (docx/xlsx/pptx)"]["status"] == "supported"
     assert formats["empty"]["status"] == "unsupported"
     assert any("pe_import_scan" in row["checks"] for row in summary["formats"])
-    assert summary["risk_methodology"]["id"] == "kraken-static-evidence-v1"
+    assert summary["risk_methodology"]["id"] == "kraken-static-evidence-v2"
     assert summary["risk_methodology"]["experimental"] is True
     assert summary["risk_methodology"]["labeled_corpus"] is False
+    assert "min(100" in summary["risk_methodology"]["formula"]
     assert summary["formats"][0]["limits"] and summary["formats"][0]["tests"]
     assert summary["limits"]["max_archive_entries"] == static_triage.ARCHIVE_MAX_ENTRIES
     assert summary["limits"]["max_archive_depth"] == static_triage.ARCHIVE_MAX_DEPTH
@@ -330,24 +336,30 @@ def test_triage_never_executes_or_compiles_and_has_no_process_imports(tmp_path):
     assert report["verdict"] == "indicators_observed"
     assert not marker.exists()
 
-    tree = ast.parse(Path(static_triage.__file__).read_text(encoding="utf-8"))
-    imported = {
-        alias.name.split(".")[0]
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    }
-    imported |= {
-        node.module.split(".")[0]
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and node.module
-    }
-    assert imported <= {
+    from app.services import static_formats_extra
+
+    allowed = {
         "__future__", "re", "bisect", "typing", "hashlib", "time",
         "bz2", "io", "json", "lzma", "math", "struct", "tarfile", "zipfile", "zlib",
+        "app", "yaml", "xml", "defusedxml", "configparser", "olefile", "rarfile",
+        "pypdf", "importlib",
     }
-    for banned in ("subprocess", "os", "shutil", "ctypes", "tempfile", "socket"):
-        assert banned not in imported
+    for module_path in (static_triage.__file__, static_formats_extra.__file__):
+        tree = ast.parse(Path(module_path).read_text(encoding="utf-8"))
+        imported = {
+            alias.name.split(".")[0]
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Import)
+            for alias in node.names
+        }
+        imported |= {
+            node.module.split(".")[0]
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom) and node.module
+        }
+        assert imported <= allowed, (module_path, sorted(imported - allowed))
+        for banned in ("subprocess", "os", "shutil", "ctypes", "tempfile", "socket"):
+            assert banned not in imported
 
 
 @pytest.mark.asyncio

@@ -5,6 +5,7 @@ package flow
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func dumpLiveTable(t *testing.T, tb *Table) {
@@ -443,8 +446,46 @@ func conntrackHooksActiveInNetns() bool {
 	time.Sleep(100 * time.Millisecond)
 	data, err := os.ReadFile("/proc/net/nf_conntrack")
 	active := err == nil && strings.TrimSpace(string(data)) != ""
+	if !active {
+		active = conntrackNetlinkActive()
+	}
 	<-done
 	return active
+}
+
+// conntrackNetlinkActive is the portable fallback for kernels built without
+// CONFIG_NF_CONNTRACK_PROCFS: it asks ctnetlink for a dump and reports
+// whether the loopback flow exists in conntrack. Test-only helper.
+func conntrackNetlinkActive() bool {
+	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW, unix.NETLINK_NETFILTER)
+	if err != nil {
+		return false
+	}
+	defer unix.Close(fd)
+	if err := unix.Bind(fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
+		return false
+	}
+	tv := unix.NsecToTimeval(int64(500 * time.Millisecond))
+	_ = unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv)
+	if err := unix.Sendto(fd, conntrackDumpRequest(), 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
+		return false
+	}
+	buf := make([]byte, 65535)
+	for attempt := 0; attempt < 8; attempt++ {
+		n, _, err := unix.Recvfrom(fd, buf, 0)
+		if err != nil {
+			return false
+		}
+		for _, msg := range SplitNetlinkMessages(buf[:n]) {
+			if len(msg) >= 6 && binary.LittleEndian.Uint16(msg[4:6]) == nlMsgDone {
+				return false
+			}
+			if _, ok := ParseConntrackMessage(msg); ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func TestLinuxConntrackLivenessFallback(t *testing.T) {

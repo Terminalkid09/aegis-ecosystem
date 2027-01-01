@@ -34,6 +34,23 @@ MAX_SCAN_BYTES = 32 * 1024 * 1024  # tetto: sopra, skip dichiarato
 SEVERITY_SCORE = {"low": 10, "medium": 25, "high": 40, "critical": 60}
 
 
+def validate_rule_source(content: str) -> Optional[str]:
+    """Return a compile error for one rule, or None when valid/unavailable.
+
+    When yara-python is installed this is the authoritative syntax check used
+    by the manual rule API (matching the feed importer). Without the compiler
+    the caller keeps its static structural checks and must not claim that a
+    native compile succeeded.
+    """
+    if not YARA_AVAILABLE:
+        return None
+    try:
+        yara.compile(source=content)
+    except Exception as exc:
+        return str(exc)[:300]
+    return None
+
+
 def compile_rules(rules: List[Tuple[str, str]]) -> Tuple[List[Tuple[str, Any]], List[Dict[str, str]]]:
     """Compila ogni regola singolarmente.
 

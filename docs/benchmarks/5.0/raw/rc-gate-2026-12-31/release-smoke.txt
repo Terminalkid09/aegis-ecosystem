@@ -1,0 +1,34 @@
+date_utc: 2026-12-31T17:11:08Z
+commit: 1be772b44f79c676581e81dbcf84e00d389d616f
+command: python scripts/release-bundle.py --version v5.0.0-rc1 --out .tmp/release-stage --agent-dir .tmp/release-agent --require-agent --force
+Release bundle v5.0.0-rc1: 25 files in C:\Users\ilysm\Desktop\GitHub\aegis-wt-kraken-analysis\.tmp\release-stage
+  58056d0bc28f63ce5885c3b3bdfd0c485e9718c44916d6bfcc7f2f6dd8566475  aegis-chart-5.0.0-rc1.tgz
+  24d461008145981b895b5068d4c3d314668921bd10376d68f21fb127f7c7c824  aegis-source.tar.gz
+  97a9b3b4baf4d8ce2c2b36c1ce1f3be023a83153472022afd7b4f6306f9cd249  Caddyfile
+  f6d18b9dad43b23185dad35e77560501db4b8ff9edb664f61b58c58f75a24b20  Caddyfile.mtls
+  07bbc75939e598be55a0027ea3ab8a4a52f991413c65dd52dd1019b5d3edb3aa  CHANGELOG.md
+  b3f702ee3395ee9a3d2ceadb092d124747553f485c2fd51a5bad88bb799a330d  docker-compose.ha.yml
+  4bfb09222dccef10763d0f5e72f1f3706c3dcef756a9e571db2ea7a0068bcb7a  docker-compose.mtls.yml
+  e436140b43727f4136e530479dd582a04802571d18254d6a7ef5836b96bbcbb6  docker-compose.prod.yml
+  3ae1fbcd064dd7a461f9da4ac0789c4290cc4f910cc2615f58fe2ad520141679  docker-compose.yml
+  88bcea0554574b1b695d3e16b9aca29bce6f66f10f0dac684b83ceceea643059  env.example
+  77190203c4be665d7b4e938df65d734c6ea1db6cfcee020d88f497f3e9ffeec8  frontend.zip
+  1c786646f985446bfc97354ae36f035ca26e6dc77331538653b470e6b2adca0e  install.ps1
+  547222aa467bb4b8aa44d5e4b64e7cc812ae91e913bbe49bff5e065780aed898  install.sh
+  e0eedba615d5cd1b986afb6c5b3a4b1ae33713e7e9dc74d19daec5e3221f9d2e  LICENSE
+  7615a4cb54a623fb862c189e7431524c2da191e1b8f7edfb1dc753234635b25c  NOTICE
+  4c811f38e680e86711890e3d9fd7e79a20e469f2e9d4957f0deec6017c72cd0c  README.md
+  209f3fd609d05e57a153b5e3fe026e672b60cd8c62b8f4ce87cb1a1b7cb5a374  RELEASE_SIGNING.md
+  d5417cbe4dde2e71232696355096bd3c21b1b44df13aa16e966776ac2ba1b271  sbom.cyclonedx.json
+  db19fd7ad2beb8c351bf7c6c376f1f921072a96fa573dff41dec7cb00000645d  SECURITY.md
+  15c684833465fec8c0340776c26e48108c0ec56edd1cdb28fa5feb2df66434b8  TRADEMARK.md
+  7d565c928e6e458c2136895a48f4905076d1a83e8b4ca544126bdb3034480f0c  unified-5.0.0-rc1.tar.gz
+  4898279fa539ad8b212c37573a479dc6477d7d352e4fe5cb484f1a6fdecb5fe8  unified-5.0.0-rc1.zip
+  7d565c928e6e458c2136895a48f4905076d1a83e8b4ca544126bdb3034480f0c  unified-latest.tar.gz
+  4898279fa539ad8b212c37573a479dc6477d7d352e4fe5cb484f1a6fdecb5fe8  unified-latest.zip
+  5864af5473daab0bce2816aff78268f342c4e19c3e9079a8fd0acb920b8268a7  UPGRADING.md
+BUNDLE_EXIT=0
+---
+command: python scripts/release-smoke.py .tmp/release-stage --require-agent
+[OK] release v5.0.0-rc1 verified: 25 files
+SMOKE_EXIT=0

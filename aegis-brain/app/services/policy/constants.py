@@ -52,6 +52,7 @@ ERR_MATCH_PORTS = "match.%s must be a list of integers 1..65535"
 ERR_MATCH_PROCESS = "match.process is not supported by any provider in 5.0"
 ERR_CONTROL_PLANE = "rule would block the control plane address or operator range (%s)"
 ERR_SHARED_ASN = "shared infrastructure refusal: bare asn selector requires force_shared_ip=true"
+ERR_ASN_UNSUPPORTED = "selector asn cannot be resolved to a CIDR by any provider in 5.0; use an ip or cidr rule"
 ERR_SHARED_CIDR = "shared infrastructure refusal: %s overlaps shared/CDN range %s; set force_shared_ip=true to override"
 ERR_PROVIDER_SELECTOR = "provider %s requires selector ip, cidr or asn"
 ERR_SINKHOLE = "sinkhole action requires selector domain|domain_suffix and provider dns_sinkhole"
@@ -62,6 +63,11 @@ ERR_SCOPE_BOTH = "scope both requires an explicit match (src_cidr or dst_cidr); 
 ERR_AWS_ALLOW_ONLY = "provider aws_sg accepts only action allow: security groups cannot express deny"
 ERR_UNKNOWN_TARGET = "unknown target: no agent matches %s %s"
 ERR_DNS_SINKHOLE_SCOPE = "provider dns_sinkhole does not use match scope"
+ERR_CATCH_ALL_BLOCK = "block rule cannot use a /0 catch-all address or match: it would block all traffic"
+ERR_ICMP_PORTS = "match.proto icmp cannot be combined with ports"
+ERR_DNS_ACTION_CONFLICT = "active DNS policy already exists for %s with action %s"
+ERR_PROVIDER_MATCH = "provider %s does not support match.%s"
+ERR_PROVIDER_SCOPE = "provider %s requires scope ingress or egress"
 
 
 class PolicyError(ValueError):

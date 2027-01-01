@@ -1,0 +1,6 @@
+Warning: Permanently added '[127.0.0.1]:2223' (ED25519) to the list of known hosts.
+time=2026-12-31T09:36:00.272Z level=INFO msg="identità device rinnovata" dir=C:\aegis\state
+time=2026-12-31T09:36:00.341Z level=INFO msg="enrollment completato" device_id=115e82fa-103f-4934-b161-78e2756c4f53 status=enrolled
+time=2026-12-31T09:36:00.343Z level=INFO msg="identità caricata" device_id=115e82fa-103f-4934-b161-78e2756c4f53
+time=2026-12-31T09:36:00.579Z level=INFO msg="flow producer avviato" flow_sensor=proc push_source=false cap=0
+AGENT_SESSION_ENDED

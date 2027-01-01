@@ -1,9 +1,84 @@
 # Kraken 5.0 — CI, freeze e release gate (K8)
 
-Data: 2026-12-26 (aggiornamento 2026-12-27). Branch `feat/kraken`. Questo
-documento elenca i gate eseguibili in locale e quelli ancora aperti. Kraken
-**non è dichiarato GA-ready**: restano gate obbligatori non dimostrati (vedi
-§4).
+Data: 2026-12-26 (aggiornamento 2026-12-27, 2026-12-30 e 2026-12-31). Branch
+`feat/kraken` / `5.0/par-kraken-analysis` / `5.0/par-kraken-deception`. Questo documento elenca i gate
+eseguibili in locale e quelli ancora aperti. Kraken **non è dichiarato
+GA-ready**: restano gate obbligatori non dimostrati (vedi §4).
+
+## Aggiornamento 2026-12-30 — Deception VM, Lab ritirato, RDP/broker
+
+Passaggio Deception/Pipeline sul branch `5.0/par-kraken-deception` (base
+`ad423b2`), senza modificare `frontend/**`, `docs-private/**`, file CI
+condivisi o stack live/condivisi.
+
+- **Lab ritirato**: backend `/api/v1/lab/*` e UI native Lab rimossi (K4b fuori
+  GA, non sviluppato). Restano solo record storici `/ops/lab-runs`
+  (`data:read` in lettura, `lab:control` admin per scrittura legacy).
+  Regressione: `test_rbac.py::test_retired_lab_routes_are_gone_and_lab_run_history_stays`,
+  `test_ui_k5.py::test_retired_lab_ui_is_cleaned_up`.
+- **Runtime Deception high-interaction VM implementato e provato**:
+  `app/services/deception_vm.py` (QEMU/KVM disposable, overlay qcow2,
+  `restrict=on`, hostfwd solo loopback, serial one-way + QMP, TTL/reset/stop/
+  cleanup), API `/api/v1/ops/deception/vm*` (RBAC/audit), provisioning
+  idempotente `scripts/provision_deception_vm.py`, preflight aggiornato.
+  Prova live WSL Ubuntu/KVM (root, QEMU 8.2.2, Debian 12 genericcloud qcow2):
+  **27/27 check PASS, exit 0** (SSH loopback reale, egress host/LAN/Internet/
+  DNS bloccato, no share host, conflitto 409, reset pulito, stop/cleanup,
+  TTL 10 s, base hash invariato). Dettagli e limiti in
+  `docs/KRAKEN_VM_RUNTIME.md`.
+- **Analysis `dynamic_analysis` e Deception `high_interaction` convivono nel preflight**: la corsia `5.0/par-kraken-analysis` ha implementato il runtime QEMU/KVM per `dynamic_analysis` (`qemu_vm_runtime.py`, gate WSL2/KVM PASS 2026-12-30, evidenza in `docs/benchmarks/5.0/raw/`). Il runtime Deception non abilita Analysis e non introduce fallback: con Deception attivo `profiles.high_interaction=available` e `profiles.dynamic_analysis` dipende dal proprio runtime/golden manifest; nessun profilo usa il native lab o un fallback in-process. `analysis.js` e `dashboard.js` mostrano entrambi gli stati senza dichiarare disponibilità non verificate.
+- **RDP live container PASS**: rerun `python scripts/k3_rdp_live_probe.py` →
+  **exit 0** con risorse disposable (`kraken-rdpit-951c85fc-*`), API reale,
+  `xfreerdp3` in container, 5 righe evento API, login reale verificato,
+  password assenti, stack condiviso invariato 20→20, cleanup pulito
+  (`clean=true`, `images_removed=true`). Resta container xrdp, non VM.
+- **Broker tmpfs chiuso**: `/home/sandbox` uid 1000 mode 0700, `/tmp` mode
+  1777; prova `broker_disposable_proof.py` → **exit 0**, estrazione SHA-256
+  di artefatti `/tmp` e `/home/sandbox`, symlink saltato, cleanup pulito.
+- **Test mirati**: 196 passed (Deception VM, preflight K3b, Analysis engines,
+  RBAC, UI K5, broker capture, socket proxy, docker manager), exit 0; suite
+  mirata estesa il 2026-12-30 (aggiunti K3 residual/telemetry/pipeline/
+  deception evidence/rdp log shipper, compose exposure, activation honesty,
+  health broker, security) **294 passed, exit 0** in 41,27 s;
+  `test_source_ip_linux.py` + `test_smb_engine.py` in WSL (**2 passed**,
+  exit 0); ruff pulito sui file modificati. Evidenza 2026-12-30 completa in
+  `docs/KRAKEN_CLAIM_MATRIX.md` e `docs/KRAKEN_SENSOR_TELEMETRY.md`.
+- **Gate ancora aperti**: guest Windows/escape/stress del runtime QEMU, escape/stress
+  hypervisor e benchmark overhead K3b, immagine RDP/Windows guest con
+  licenza operatore, KVM accessibile in WSL solo via root, clean
+  install/upgrade/uninstall (SK-14), join Aegis, E2E browser suite/SSO,
+  screen reader, K8s/HA/K7, review sicurezza indipendente sul tree congelato,
+  workflow CI condivisi, outbox Kraken→Aegis live. **Kraken non è GA-ready**
+  e K3b non è dichiarato chiuso dalla sola prova Deception.
+
+## Aggiornamento 2026-12-30 — chiusure backend e packaging SK-14 lato repo
+
+- **SK-14 lato repository**: il compose confezionato include
+  `aegis-kraken-backup` (cron 02:00, pass-through `OBJECT_STORE_*`),
+  `kraken_backup_data` montato read-only in API a `/backups`, status `0640`
+  con gruppo API (`AEGIS_KRAKEN_UID`), `BACKUP_RPO_SECONDS`,
+  `AUDIT_RETENTION_DAYS` e `KRAKEN_INGEST_ANALYSIS_SUMMARY_ENABLED`;
+  `postinst`/`configure-server.ps1` creano la passphrase; `Dockerfile.backup`
+  compatibile classic builder. Test statici: `test_packaging_ci_contracts.py`
+  (9) + `test_server_packaging.py` (17) = 26 passed. Prova container reale:
+  status `640 0:1000` leggibile da UID `1000`
+  (`docs/benchmarks/5.0/raw/kraken-backup-status-permissions-2026-12-30.txt`).
+- **Runtime VM nativo**: gate reali WSL2/KVM 2026-12-30 PASS — runtime v2
+  13/13 (5,63 s), boundary 35/35 (18,13 s), provider in container
+  `aegis-kraken:local` con `/dev/kvm` 7,8 s; overlay Compose opt-in
+  `docker-compose.native-vm.yml` (dev e packaging), base senza `/dev/kvm`.
+- **Outbox**: `raw.analysis_summary` dietro flag opt-in default disattivo
+  (`AEGIS_INGEST_ANALYSIS_SUMMARY_ENABLED=false`), test 25 passed.
+- **Retention audit**: `AUDIT_RETENTION_DAYS=365` ed
+  `enforce_audit_retention` con audit `retention.audit.delete`; tamper-proof
+  resta esterno (WORM/SIEM).
+- **Restano esterni/bloccati**: clean install/upgrade/uninstall da target
+  pulito, round-trip S3 sul pacchetto, login Xorg/XFCE RDP, `docker compose
+  run` del gate (plugin Compose assente in WSL), guest Windows,
+  `high_interaction` (altra sessione), host fisico/soak, review indipendente,
+  interop Brain live e workflow CI condivisi. Le righe storiche
+  2026-12-26/27 che indicano SK-14 aperto o compose confezionato incompleto
+  sono superate da questa sezione.
 
 ## Aggiornamento 2026-12-28 — risoluzione Pillow (ReportLab rimosso)
 
@@ -499,3 +574,40 @@ Acceptance criteria:
   confezionato (SK-14), restore su host fisico/volumi grandi, versioning/
   object lock, guest isolation/VM (BLOCKED), clean install/join/E2E suite,
   screen reader, K8s/HA, review indipendente e workflow CI condiviso.
+
+## Verifica 2026-12-29 — corsia `5.0/par-kraken-analysis` (base `7383012`)
+
+- **Isolamento suite (AUD-29-08)**: `tests/conftest.py` aggiunge la fixture
+  autouse function-scope `clean_database(setup_database)` che cancella le
+  tabelle `Base.metadata.sorted_tables` in ordine inverso prima di ogni test
+  (stessa SQLite condivisa, nessun assert indebolito, nessun test saltato).
+  Regressione mirata
+  `pytest tests/unit/test_lab_wave7.py tests/integration/test_events.py tests/integration/test_export.py -q --no-cov`
+  -> **35 passed**, exit 0.
+- **Suite completa in una sola invocazione**:
+  `pytest tests -q --no-cov` -> **548 passed, 2 skipped, 29 warnings in 844,72s**,
+  exit 0. Il comando resta lo stesso; la CI può continuare a separare
+  unit/integration.
+- **Gate locale K8**:
+  `PYTHON_BIN=../../../aegis-ecosystem/.venv315/Scripts/python.exe SKIP_PIP_AUDIT=1 bash scripts/ci_check.sh`
+  -> exit 0: `python-compileall`, `js-syntax` (`node --check`), `secret-scan`
+  (`scanned 188 files, findings 0`), `ruff-lint`, `unit-tests`
+  (**493 passed, 2 skipped in 670,16s**), `integration-tests` (**55 passed in
+  17,71s**), `compose-config`, `sbom` (81 componenti / 82 dependency entries,
+  `build/kraken-sbom.json` ignorato da git); `pip-audit` saltato in questo
+  comando con `SKIP_PIP_AUDIT=1`.
+- **Dipendenze**: `pip_audit -r requirements.txt --progress-spinner off`
+  eseguito a parte -> exit 0, `No known vulnerabilities found`.
+- **Lint/sintassi/diff**: `ruff check app tests` exit 0,
+  `node --check app/static/js/*.js` exit 0, `git diff --check` exit 0.
+- **Test mirati**: `test_ui_k5.py` (13) + `test_k3_residuals.py` (10) +
+  `test_sensor_telemetry_k3.py` (12) -> **35 passed**; lista mirata di 16
+  file (`test_static_cpp`, `test_static_formats`, `test_analysis_engines`,
+  `test_file_analysis`, `test_cape_adapter`, `test_detonation_cape`,
+  `test_report_pdf`, `test_report_pro_escaping`, `test_retention_k2`,
+  `test_retention_job`, `test_retention`, `test_upload_limits`,
+  `test_upload_cleanup`, `test_ui_k5`, `test_k3_residuals`,
+  `test_sensor_telemetry_k3`) -> **197 passed**.
+- **Non verificato**: browser/E2E Playwright (`k5_browser_smoke.cjs`),
+  screen reader, clean install/join, K8s/HA e review indipendente. La suite
+  resta locale: nessuna modifica a workflow CI condivisi né a `packaging/**`.

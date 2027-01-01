@@ -1,0 +1,6 @@
+aegis-agent-1  | agent entrypoint: Brain live
+aegis-agent-1  | time=2026-12-30T12:37:37.875Z level=INFO msg="identità device rinnovata" dir=/state
+aegis-agent-1  | time=2026-12-30T12:37:37.875Z level=INFO msg="enrollment completato" device_id=2a513201-f061-45df-965d-01c6b0e57344 status=enrolled
+aegis-agent-1  | time=2026-12-30T12:37:37.880Z level=INFO msg="identità caricata" device_id=2a513201-f061-45df-965d-01c6b0e57344
+aegis-agent-1  | time=2026-12-30T12:37:37.887Z level=INFO msg="flow producer avviato" flow_sensor=conntrack push_source=true cap=8
+aegis-agent-1  | time=2026-12-30T12:38:11.945Z level=INFO msg="capture uploaded" session=cap_fc5c55f238f84d4090d4 bytes=52660

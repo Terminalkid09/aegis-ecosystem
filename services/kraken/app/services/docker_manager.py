@@ -8,6 +8,10 @@ from app.core.config import settings
 from app.services.sample_archive import safe_extract as _safe_extract  # noqa: F401
 
 
+class SandboxBrokerError(RuntimeError):
+    """The sandbox broker is unreachable, timed out, or returned an error."""
+
+
 class DockerManager:
     """Talk to the sandbox broker; this process never receives the Docker socket."""
 
@@ -15,18 +19,38 @@ class DockerManager:
         self._active: Dict[str, Tuple[str, asyncio.Task]] = {}
         self._lock = asyncio.Lock()
 
-    async def _request(self, method: str, path: str, **kwargs) -> dict:
+    async def _request(
+        self, method: str, path: str, *, timeout: float = 30.0, **kwargs
+    ) -> dict:
         if not settings.SANDBOX_BROKER_URL:
-            raise RuntimeError("SANDBOX_BROKER_URL is not configured")
-        headers = {"Authorization": f"Bearer {settings.SANDBOX_BROKER_TOKEN}"}
-        async with httpx.AsyncClient(
-            base_url=settings.SANDBOX_BROKER_URL.rstrip("/"),
-            headers=headers,
-            timeout=30.0,
-        ) as client:
-            response = await client.request(method, path, **kwargs)
-            response.raise_for_status()
+            raise SandboxBrokerError("SANDBOX_BROKER_URL is not configured")
+        bounded_timeout = min(max(float(timeout), 0.1), 30.0)
+        headers = {}
+        if settings.SANDBOX_BROKER_TOKEN:
+            headers["Authorization"] = f"Bearer {settings.SANDBOX_BROKER_TOKEN}"
+        try:
+            async with httpx.AsyncClient(
+                base_url=settings.SANDBOX_BROKER_URL.rstrip("/"),
+                headers=headers,
+                timeout=httpx.Timeout(bounded_timeout, connect=min(bounded_timeout, 2.0)),
+            ) as client:
+                response = await client.request(method, path, **kwargs)
+        except httpx.TimeoutException as exc:
+            raise SandboxBrokerError(
+                f"Sandbox broker timed out after {bounded_timeout:.1f}s"
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise SandboxBrokerError(
+                f"Sandbox broker unreachable: {type(exc).__name__}"
+            ) from exc
+        if response.status_code >= 400:
+            raise SandboxBrokerError(
+                f"Sandbox broker returned HTTP {response.status_code}"
+            )
+        try:
             return response.json()
+        except ValueError as exc:
+            raise SandboxBrokerError("Sandbox broker returned invalid JSON") from exc
 
     async def create_sandbox(self, session_id: str) -> Optional[Dict]:
         # The capacity check and registration must be atomic.
@@ -103,13 +127,17 @@ class DockerManager:
         except asyncio.CancelledError:
             pass
 
-    async def list_active(self) -> List[Dict]:
-        try:
-            result = await self._request("GET", "/v1/sandboxes")
-            return result if isinstance(result, list) else result.get("sandboxes", [])
-        except Exception as e:
-            logger.error(f"Error listing sandboxes: {e}")
-            return []
+    async def list_active(self, *, timeout: float = 3.0) -> List[Dict]:
+        """Return active sandboxes or raise ``SandboxBrokerError``.
+
+        A dead or timed-out broker must never look like an empty sandbox list.
+        """
+        result = await self._request("GET", "/v1/sandboxes", timeout=timeout)
+        if isinstance(result, list):
+            return result
+        if isinstance(result, dict) and isinstance(result.get("sandboxes"), list):
+            return result["sandboxes"]
+        raise SandboxBrokerError("Sandbox broker returned an invalid sandbox list")
 
 
 docker_manager = DockerManager()

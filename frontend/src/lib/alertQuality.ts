@@ -60,23 +60,34 @@ export function sensorHealth(input: {
       note: 'Sensor reports no collection. Zero events from this host is not proof of a healthy host.',
     }
   }
-  if (status === 'offline' || status === 'stale' || quality.startsWith('degraded')) {
+  if (status === 'offline' || status === 'stale') {
     return {
       mode,
-      label: `unknown (${status || quality || 'no mode in API'})`,
+      label: `unknown (${status})`,
       badgeClass: 'severity-badge-medium',
       isCollecting: false,
       isDegraded: true,
-      note: 'Host is stale/offline or degraded. Do not treat silence as health.',
+      note: 'Host is stale or offline. Do not treat silence as health.',
+    }
+  }
+  if (quality.startsWith('degraded')) {
+    const detail = quality.replace(/^degraded:?/, '').replace(/\+/g, ' + ')
+    return {
+      mode,
+      label: `degraded${detail ? ` (${detail})` : ''}`,
+      badgeClass: 'severity-badge-medium',
+      isCollecting: false,
+      isDegraded: true,
+      note: `Collection quality is degraded${detail ? `: ${detail}` : ''}. Missing fields and silence are not proof of health.`,
     }
   }
   return {
     mode,
-    label: 'unknown — no mode in API',
+    label: 'unknown — sensor mode not reported',
     badgeClass: 'severity-badge-low',
     isCollecting: false,
     isDegraded: true,
-    note: 'The API did not report sensor_mode. Collection quality is unknown.',
+    note: 'This alert does not report a sensor mode or collection quality; treat collection as unverified.',
   }
 }
 
@@ -362,7 +373,7 @@ export function analystDisposition(alert: unknown): string {
   if (hasField) return 'Not classified — no disposition recorded'
   const fallback = a.analyst_disposition ?? a.verdict ?? a.analyst_verdict
   if (typeof fallback === 'string' && fallback.trim()) return dispositionLabel(fallback)
-  return 'Not classified — no disposition field in API (contract pending)'
+  return 'Not classified — no disposition recorded'
 }
 
 export function remediationOutcome(alert: unknown): string {
@@ -395,7 +406,7 @@ export function remediationOutcome(alert: unknown): string {
     return `Not satisfied — ${blockers.length}/${rows.length} action(s) lack resolution (verified=false, attested=false, resolution_satisfied=false): ${detail}`
   }
   if (a.process_killed === true) return 'Kill queued (not a verified outcome)'
-  return 'Not verified — no remediation outcome in API'
+  return 'Not verified — no remediation outcome recorded'
 }
 
 export function recommendationInfo(alert: unknown): string {
@@ -413,8 +424,7 @@ export function recommendationInfo(alert: unknown): string {
   const remediation = asRecord(a.remediation)
   const value = a.recommendation ?? a.recommended_action ?? remediation.recommendation
   if (typeof value === 'string' && value.trim()) return value
-  if (Array.isArray(a.threat_reports)) return 'Not provided — no threat report recommendation in API (contract pending)'
-  return 'Not provided — contract pending (no recommendation field in API)'
+  return 'No recommendation provided by the API'
 }
 
 export function rawEvidenceInfo(alert: unknown): string {
@@ -434,7 +444,7 @@ export function rawEvidenceInfo(alert: unknown): string {
     hash !== undefined && hash !== null && String(hash).trim() !== '' ? `sha256 ${String(hash)}` : '',
   ].filter(Boolean)
   if (parts.length) return parts.join(' · ')
-  return 'Not linked — contract pending (no raw event link/hash in AlertResponse)'
+  return 'Not linked — the API returns no raw event link or hash'
 }
 
 export function timestampSeparationInfo(alert: unknown): string {
@@ -444,9 +454,9 @@ export function timestampSeparationInfo(alert: unknown): string {
   if (eventTs && receivedTs) {
     return `Event: ${formatTimestampFull(eventTs)} · Received: ${formatTimestampFull(receivedTs)}`
   }
-  if (eventTs) return `Event: ${formatTimestampFull(eventTs)} · Received not in API (contract pending)`
-  if (receivedTs) return `Received: ${formatTimestampFull(receivedTs)} · Event not in API (contract pending)`
-  return 'Not separated in API (one timestamp only) — contract pending'
+  if (eventTs) return `Event: ${formatTimestampFull(eventTs)} · Received time not reported`
+  if (receivedTs) return `Received: ${formatTimestampFull(receivedTs)} · Event time not reported`
+  return 'Single timestamp only — event and received time are not separated'
 }
 
 export function correlationInfo(alert: unknown): string {
@@ -461,8 +471,226 @@ export function correlationInfo(alert: unknown): string {
   if (value !== undefined && value !== null && String(value).trim() !== '') {
     return `Linked to ${String(value)}`
   }
-  return 'No correlation/dedup link in API'
+  return 'No correlation or duplicate link reported'
 }
+
+export function isStatisticalAnomaly(alert: unknown): boolean {
+  const a = asRecord(alert)
+  const ev = asRecord(a.evidence)
+  const eventType = String(a.event_type || '').toLowerCase()
+  if (eventType.includes('anomaly')) return true
+  return typeof ev.metric === 'string' && (ev.z_score !== undefined || ev.baseline !== undefined)
+}
+
+/** Clean status for a field that the sensor did not provide. */
+export function fieldAvailability(alert: unknown, kind: 'process' | 'network' | 'signature' = 'process'): string {
+  if (isStatisticalAnomaly(alert)) return 'Not applicable for statistical anomaly'
+  const a = asRecord(alert)
+  const ev = asRecord(a.evidence)
+  const prov = asRecord(ev.provenance)
+  const quality = String(prov.quality ?? a.quality ?? '').toLowerCase()
+  const label = kind === 'network' ? 'Network evidence' : kind === 'signature' ? 'Signature' : 'Field'
+  if (quality.startsWith('degraded')) return `${label} not collected by sensor (degraded collection)`
+  return 'Not collected'
+}
+
+export type SignatureState = {
+  label: string
+  short: string
+  tone: 'ok' | 'warn' | 'bad' | 'neutral'
+  note: string
+}
+
+export function signatureState(alert: unknown): SignatureState {
+  const a = asRecord(alert)
+  const ev = asRecord(a.evidence)
+  const identity = asRecord(ev.identity)
+  const raw = identity.signature ?? ev.signature ?? a.signature
+  const rawText = raw === null || raw === undefined ? '' : String(raw).trim()
+  if (!rawText) {
+    if (isStatisticalAnomaly(alert)) {
+      return { label: 'N/A', short: 'N/A', tone: 'neutral', note: 'Digital signature is not applicable for statistical anomaly telemetry.' }
+    }
+    return { label: 'Not collected', short: 'No signature', tone: 'neutral', note: 'The sensor did not report a digital signature for this event.' }
+  }
+  const lower = rawText.toLowerCase()
+  if (lower.includes('unsigned')) {
+    return { label: 'Unsigned', short: 'Unsigned', tone: 'warn', note: `No code signature (${rawText}). Verify the binary hash before acting.` }
+  }
+  if (lower.includes('invalid')) {
+    return { label: 'Invalid signature', short: 'Invalid', tone: 'bad', note: `Signature validation failed (${rawText}). Treat the binary as untrusted.` }
+  }
+  if (lower.includes('trusted')) {
+    return { label: 'Signed · trusted', short: 'Signed', tone: 'ok', note: `Code signature verified as trusted (${rawText}).` }
+  }
+  if (lower.includes('unknown')) {
+    return { label: 'Signature unknown', short: 'Unknown', tone: 'neutral', note: 'Signature state could not be determined. Verify the binary hash before acting.' }
+  }
+  return { label: rawText, short: rawText, tone: 'neutral', note: `Signature state reported by the API: ${rawText}.` }
+}
+
+export function alertHost(alert: unknown): string {
+  const a = asRecord(alert)
+  const ev = asRecord(a.evidence)
+  const host = a.agent_hostname ?? a.hostname ?? ev.hostname
+  return typeof host === 'string' && host.trim() ? host.trim() : 'Not reported'
+}
+
+export function alertUser(alert: unknown): string {
+  const a = asRecord(alert)
+  const ev = asRecord(a.evidence)
+  const proc = asRecord(ev.process)
+  const user = proc.user ?? ev.user ?? a.user
+  if (user && String(user).trim()) {
+    const role = proc.role && String(proc.role).trim() ? ` (${String(proc.role).trim()})` : ''
+    return `${String(user).trim()}${role}`
+  }
+  if (isStatisticalAnomaly(alert)) return 'N/A'
+  return 'Not collected'
+}
+
+export type PrevalenceInfo = {
+  count?: number
+  process?: string
+  label: string
+  note: string
+}
+
+export function prevalenceInfo(alert: unknown): PrevalenceInfo {
+  const a = asRecord(alert)
+  const ev = asRecord(a.evidence)
+  const prevalence = asRecord(ev.prevalence)
+  const raw = prevalence.seen_count
+  const count = typeof raw === 'number'
+    ? raw
+    : typeof raw === 'string' && raw.trim() !== '' && !Number.isNaN(Number(raw))
+      ? Number(raw)
+      : undefined
+  const process = typeof prevalence.process === 'string' && prevalence.process.trim() ? prevalence.process.trim() : undefined
+  if (count === undefined) {
+    return { process, label: '—', note: 'Prevalence count not reported for this event.' }
+  }
+  return {
+    process,
+    count,
+    label: `×${count.toLocaleString()}`,
+    note: `Seen ${count.toLocaleString()} times in the fleet prevalence baseline${process ? ` for ${process}` : ''}. This is prevalence, not a deduplication count.`,
+  }
+}
+
+export function alertMitreTag(alert: unknown): string {
+  const a = asRecord(alert)
+  const ev = asRecord(a.evidence)
+  const top = typeof a.mitre_technique_id === 'string' ? a.mitre_technique_id.trim() : ''
+  if (top) return top
+  const rules = Array.isArray(ev.rules) ? ev.rules.map(asRecord) : []
+  for (const rule of rules) {
+    if (typeof rule.mitre === 'string' && rule.mitre.trim()) return rule.mitre.trim()
+  }
+  return ''
+}
+
+export type AnomalyInfo = {
+  metric: string
+  metricLabel: string
+  current: string
+  zScore: string
+  threshold: string
+  confidence: string
+  corroborated: string
+  context: string
+  baselineMean: string
+  baselineStd: string
+  baselineMedian: string
+  baselineMad: string
+  baselineScale: string
+  scaleSource: string
+  samples: string
+  windowSize: string
+  minSamples: string
+  persistence: string
+  persistenceMin: string
+  absoluteThreshold: string
+  meetsAbsoluteThreshold: string
+  samplingStatus: string
+  source: string
+  baselineContextSource: string
+  baselineContextProcess: string
+  inferences: string[]
+  unknowns: string[]
+  contributors: string[]
+  valueUnit: string
+}
+
+function numberText(value: unknown): string {
+  if (value === null || value === undefined || value === '') return 'Not reported'
+  if (typeof value === 'boolean') return value ? 'yes' : 'no'
+  return String(value)
+}
+
+const METRIC_LABELS: Record<string, string> = {
+  ram_usage: 'Memory usage',
+  memory_usage: 'Memory usage',
+  cpu_usage: 'CPU usage',
+  disk_usage: 'Disk usage',
+}
+
+export function anomalyInfo(alert: unknown): AnomalyInfo | null {
+  if (!isStatisticalAnomaly(alert)) return null
+  const a = asRecord(alert)
+  const ev = asRecord(a.evidence)
+  const baseline = asRecord(ev.baseline)
+  const baselineContext = asRecord(ev.baseline_context)
+  const metric = typeof ev.metric === 'string' && ev.metric.trim() ? ev.metric.trim() : 'metric'
+  const unit = metric.endsWith('_usage') || metric.includes('percent') ? '%' : ''
+  const metricLabel = METRIC_LABELS[metric.toLowerCase()] || metric.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
+  const currentRaw = numberText(ev.value)
+  const current = currentRaw === 'Not reported' || !unit ? currentRaw : `${currentRaw}${unit}`
+  const listFrom = (value: unknown): string[] => {
+    if (!Array.isArray(value)) return []
+    return value.map(item => {
+      if (typeof item === 'string') return item.trim()
+      if (typeof item === 'number') return String(item)
+      if (typeof item === 'object' && item !== null) {
+        const obj = item as Record<string, unknown>
+        return String(obj.statement ?? obj.description ?? obj.field ?? '').trim()
+      }
+      return ''
+    }).filter(Boolean)
+  }
+  return {
+    metric,
+    metricLabel,
+    current,
+    zScore: numberText(ev.z_score),
+    threshold: numberText(ev.threshold),
+    confidence: numberText(ev.confidence),
+    corroborated: numberText(ev.corroborated),
+    context: numberText(ev.context),
+    baselineMean: numberText(baseline.mean),
+    baselineStd: numberText(baseline.std),
+    baselineMedian: numberText(baseline.median),
+    baselineMad: numberText(baseline.mad),
+    baselineScale: numberText(baseline.scale),
+    scaleSource: numberText(baseline.scale_source),
+    samples: numberText(baseline.samples),
+    windowSize: numberText(baseline.window_size),
+    minSamples: numberText(baseline.min_samples),
+    persistence: numberText(ev.persistence),
+    persistenceMin: numberText(ev.persistence_min),
+    absoluteThreshold: numberText(ev.absolute_threshold),
+    meetsAbsoluteThreshold: numberText(ev.meets_absolute_threshold),
+    samplingStatus: numberText(ev.sampling_status),
+    source: numberText(ev.source),
+    baselineContextSource: numberText(baselineContext.source),
+    baselineContextProcess: numberText(baselineContext.process),
+    inferences: listFrom(ev.inferences).slice(0, 3),
+    unknowns: listFrom(ev.unknowns),
+    contributors: listFrom(ev.contributors),
+    valueUnit: unit,
+  }
+}
+
 
 export type SentinelVerdictInfo = {
   indicator?: string
@@ -577,9 +805,10 @@ export function missingEvidence(alert: unknown): string[] {
   const user = proc.user ?? ev.user ?? a.user
   const cmd = proc.cmdline ?? ev.command_line ?? ev.cmdline
   const hasNetwork = ev.network || ev.src_ip || ev.dst_ip || ev.ip || a.src_ip || a.dst_ip
-  if (!user) missing.push('user not collected')
-  if (!cmd && !a.process_name) missing.push('command line not collected')
-  if (!hasNetwork) missing.push('network evidence not collected for this event')
+  const anomaly = isStatisticalAnomaly(a)
+  if (!user) missing.push(anomaly ? 'user not included in the anomaly sample' : 'user not collected')
+  if (!cmd && !a.process_name) missing.push(anomaly ? 'command line not included in the anomaly sample' : 'command line not collected')
+  if (!hasNetwork) missing.push(anomaly ? 'network flow not part of this event type' : 'network evidence not collected for this event')
   if (!a.agent_hostname && !a.hostname) missing.push('hostname not collected')
   return missing
 }

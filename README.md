@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/brand/aegis-mark.svg" width="88" height="88" alt="Aegis mark" />
+</p>
+
 <h1 align="center">Aegis Ecosystem</h1>
 <p align="center">
   <strong>Open-source SOC-in-a-box</strong><br/>
@@ -114,15 +118,16 @@ python scripts/demo.py --tag v5.0.0             # measure and write the tour
 
 ![Aegis 5.0 live walkthrough](docs/assets/demo/aegis-5.0-demo.gif)
 
-Live capture on the running `aegis-w3` stack (19.3 s, 720x450 GIF): login,
-dashboard, SentinelX, ATT&CK Coverage, Firewall, DNS, Kraken wrapper, Kraken
-native multi-host lab `redteam-range` start/stop, back to dashboard. Real login,
-real backend, no synthetic numbers. GitHub does not play WebM inline; the WebM
-source is `docs/assets/demo/aegis-5.0-demo.webm`.
+Live capture on the running `aegis-w3` stack: dashboard, SentinelX, ATT&CK
+Coverage, Firewall, DNS, Log Search filters, Packet Capture/Syslog/Log Sources
+filters, Kraken wrapper and Kraken SSO dashboard/events/analysis, back to
+dashboard. The retired native lab is not shown. Real login, real backend, no
+synthetic numbers. GitHub does not play WebM inline; the WebM source is
+`docs/assets/demo/aegis-5.0-demo.webm`.
 
-| Light theme | Mobile 390x844 | Kraken native lab |
+| Light theme | Mobile 390x844 | Kraken events |
 |---|---|---|
-| <img src="docs/assets/demo/20-light-dashboard.png" alt="Light theme dashboard" width="360"> | <img src="docs/assets/demo/21-mobile-dashboard.png" alt="Mobile dashboard" width="170"> | <img src="docs/assets/demo/19-kraken-native-lab.png" alt="Kraken native multi-host lab active" width="360"> |
+| <img src="docs/assets/demo/20-light-dashboard.png" alt="Light theme dashboard" width="360"> | <img src="docs/assets/demo/21-mobile-dashboard.png" alt="Mobile dashboard" width="170"> | <img src="docs/assets/demo/19b-kraken-events.png" alt="Kraken events with filters and totals" width="360"> |
 
 More screenshots and recapture commands: [docs/assets/demo/README.md](docs/assets/demo/README.md).
 
@@ -182,7 +187,7 @@ is [`docs/benchmarks/5.0/index.md`](docs/benchmarks/5.0/index.md).
 | UI audit, tokens, bundle and first paint | raw-hex gate 0; contrast 38 pairs WCAG AA; largest gzip chunk 114.33 kB; FCP 344 ms -> 76 ms (local lab) | [`benchmarks/5.0/ui-audit.md`](docs/benchmarks/5.0/ui-audit.md) |
 | Persistence contracts (static) | `scripts/persistence_check.py` PASS; live reboot remains a gate | `scripts/persistence_check.py` |
 | Network policy | rule lifecycle API and Firewall & DNS console page; provider evidence (live Linux/Windows device apply, pfSense/AWS mocked) | [`benchmarks/5.0/network-policy.md`](docs/benchmarks/5.0/network-policy.md) |
-| Kraken lab | native schema v2, loopback runtime, admin API/UI and local tests; simulated protocols, no real detonation | [`benchmarks/5.0/kraken-lab.md`](docs/benchmarks/5.0/kraken-lab.md) |
+| Kraken UI and deception | separate managed VM profiles, events/analysis filters and totals, SSO cockpit and doc handoff; Kraken GA not claimed | [`KRAKEN_5.0_ACTION_PLAN.md`](docs/KRAKEN_5.0_ACTION_PLAN.md), [`KRAKEN_UI_VERIFICATION_FE.md`](docs/KRAKEN_UI_VERIFICATION_FE.md) |
 | UEBA | Redis-backed baseline, exporter/evaluator, LANL diagnostic and synthetic live probe; no production rate claim | [`benchmarks/5.0/ueba.md`](docs/benchmarks/5.0/ueba.md) |
 
 Not verified locally: hosted CI/tag workflow, bare-metal Linux, Windows Server

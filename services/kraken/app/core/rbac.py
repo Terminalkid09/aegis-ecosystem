@@ -1,13 +1,16 @@
 """Single-tenant Kraken role and permission matrix (K1).
 
 One deployment has one organisation and multiple users.  Roles are additive
-across the three product areas (deception, analysis, lab) and are enforced by
-the API; the UI only hides actions the role cannot perform.
+across the two product areas (deception, analysis) and are enforced by the
+API; the UI only hides actions the role cannot perform.
 
 - ``viewer``  reads operational status and inventory only.
-- ``analyst`` reads deployment data (events, reports, jobs, samples, lab
-  evidence, exports) and can validate a lab topology without side effects.
+- ``analyst`` reads deployment data (events, reports, jobs, samples, exports).
 - ``admin``   performs every mutation and manages users and audit.
+
+``lab:control`` is kept only for admin mutations on historical
+``/ops/lab-runs`` records (listing requires ``data:read``); the native Lab
+backend was retired.
 """
 from __future__ import annotations
 
@@ -21,7 +24,6 @@ VALID_ROLES = (ROLE_VIEWER, ROLE_ANALYST, ROLE_ADMIN)
 P_OPS_READ = "ops:read"
 P_DATA_READ = "data:read"
 P_EVENTS_EXPORT = "events:export"
-P_LAB_VALIDATE = "lab:validate"
 P_LAB_CONTROL = "lab:control"
 P_SAMPLES_UPLOAD = "samples:upload"
 P_SAMPLES_DELETE = "samples:delete"
@@ -37,7 +39,6 @@ ALL_PERMISSIONS = frozenset({
     P_OPS_READ,
     P_DATA_READ,
     P_EVENTS_EXPORT,
-    P_LAB_VALIDATE,
     P_LAB_CONTROL,
     P_SAMPLES_UPLOAD,
     P_SAMPLES_DELETE,
@@ -56,7 +57,6 @@ ROLE_PERMISSIONS = {
         P_OPS_READ,
         P_DATA_READ,
         P_EVENTS_EXPORT,
-        P_LAB_VALIDATE,
     }),
     ROLE_ADMIN: ALL_PERMISSIONS,
 }

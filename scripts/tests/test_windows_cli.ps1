@@ -73,6 +73,7 @@ try {
     $monEnv = Read-TestEnv (Join-Path $data "monitoring.env")
     Assert-True ($serverEnv["AEGIS_UI_PORT"] -eq "3005") "Aegis port written"
     Assert-True ($serverEnv.ContainsKey("KRAKEN_DETONATION_PROVIDER") -and $serverEnv.ContainsKey("KRAKEN_CAPE_URL")) "Kraken detonation keys generated"
+    Assert-True ($serverEnv["KRAKEN_DETONATION_PROVIDER"] -eq "native") "Kraken default detonation provider is native"
     Assert-True ($monEnv["MONITORING_BIND_ADDRESS"] -eq "127.0.0.1" -and $monEnv["GRAFANA_ROOT_URL"] -eq "http://localhost:3001") "monitoring defaults generated"
 
     $showMon = Invoke-Cli @("configure", "monitoring")
@@ -111,6 +112,11 @@ try {
     Set-Content -LiteralPath $capeToken -Value "cape+token&value|1" -Encoding ascii
     Set-Content -LiteralPath $detToken -Value "det+token&value|2" -Encoding ascii
 
+    $nativeCfg = Invoke-Cli @("configure", "kraken", "--native", "--no-restart")
+    Assert-True ($nativeCfg.Code -eq 0 -and $nativeCfg.Output -match "Detonation: Kraken native \(QEMU/KVM\)") "Kraken native provider configured: $($nativeCfg.Output)"
+    $serverEnv = Read-TestEnv (Join-Path $data "server.env")
+    Assert-True ($serverEnv["KRAKEN_DETONATION_ENABLED"] -eq "true" -and $serverEnv["KRAKEN_DETONATION_PROVIDER"] -eq "native") "Kraken native provider stored"
+
     $cfgKraken = Invoke-Cli @("configure", "kraken", "--port", "8101", "--public-base-path", "/deception/", "--ingest-url", "http://brain.example:8000/", "--cape-url", "https://cape.lab.example/", "--cape-token-file", $capeToken, "--cape-machine", "win10-analysis", "--cape-poll-interval", "6", "--detonation-timeout", "150", "--no-restart")
     Assert-True ($cfgKraken.Code -eq 0 -and $cfgKraken.Output -match "Configured Kraken: port 8101, base path /deception, ingest http://brain.example:8000" -and $cfgKraken.Output -match "Detonation: CAPEv2 https://cape.lab.example \(token set\)") "Kraken configure output: $($cfgKraken.Output)"
     Assert-True ($cfgKraken.Output -notmatch "cape\+token") "Kraken configure does not print token"
@@ -146,7 +152,7 @@ try {
     $disable = Invoke-Cli @("configure", "kraken", "--disable-detonation", "--no-restart")
     Assert-True ($disable.Code -eq 0 -and $disable.Output -match "Detonation: disabled") "detonation disabled"
     $serverEnv = Read-TestEnv (Join-Path $data "server.env")
-    Assert-True ($serverEnv["KRAKEN_DETONATION_ENABLED"] -eq "false" -and $serverEnv["KRAKEN_DETONATION_PROVIDER"] -eq "http") "disabled detonation saved"
+    Assert-True ($serverEnv["KRAKEN_DETONATION_ENABLED"] -eq "false" -and $serverEnv["KRAKEN_DETONATION_PROVIDER"] -eq "native") "disabled detonation saved"
 
     $rootBase = Invoke-Cli @("configure", "kraken", "--public-base-path", "/", "--no-restart")
     $serverEnv = Read-TestEnv (Join-Path $data "server.env")
@@ -156,6 +162,8 @@ try {
     Assert-True ($badKraken.Code -eq 2) "invalid CAPE URL exits 2"
     $badKraken2 = Invoke-Cli @("configure", "kraken", "--disable-cape", "--cape-url", "https://cape.lab.example")
     Assert-True ($badKraken2.Code -eq 2) "conflicting Kraken options exit 2"
+    $badKraken3 = Invoke-Cli @("configure", "kraken", "--native", "--cape-url", "https://cape.lab.example")
+    Assert-True ($badKraken3.Code -eq 2) "conflicting native and CAPE options exit 2"
 
     $credentials = Invoke-Cli @("credentials", "all")
     Assert-True ($credentials.Code -eq 0) "credentials all succeeds: $($credentials.Output)"

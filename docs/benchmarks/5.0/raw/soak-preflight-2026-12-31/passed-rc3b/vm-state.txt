@@ -1,0 +1,57 @@
+2027-01-01T09:28:06Z
+===INSPECT===
+OOMKilled=false ExitCode=0 Restarts=0 Started=2026-12-31T17:55:06.689436399Z Finished=0001-01-01T00:00:00Z
+===PS===
+aegis-brain Up 16 hours (healthy)
+aegis-caddy Up 16 hours (healthy)
+aegis-dnsmasq Up 16 hours
+aegis-frontend Up 16 hours
+aegis-postgres Up 16 hours (healthy)
+aegis-redis Up 16 hours (healthy)
+===HEALTH===
+{"status":"ready","checks":{"database":{"status":"healthy"},"redis":{"status":"healthy"},"ollama":{"status":"unhealthy"},"pipeline":{"status":"healthy"},"pki":{"status":"healthy"},"mtls":{"status":"healthy"}}}
+HTTP=200 TIME=0.075113
+===BRAIN ERRORS===
+{"timestamp": "2026-12-31T18:59:00.674+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "517e6552", "message": "New agent enrolled: 4a8bfa54-b0d2-467c-84f3-6855c5fe8ff7 (soak-2026-12-31-preflight-rc3b-1)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T18:59:00.679+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "0bf8dd6c", "message": "New agent enrolled: 834ce642-2b65-436b-8b5a-d8a1940d40f6 (soak-2026-12-31-preflight-rc3b-6)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T18:59:00.680+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "f118cd4c", "message": "New agent enrolled: f517a2f0-14ea-4d66-b9dd-f67e623a2dd1 (soak-2026-12-31-preflight-rc3b-5)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T18:59:01.609+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "f0465ab3", "message": "New agent enrolled: 0a8952f6-51fa-43d7-ac9f-9dc17efdbc81 (soak-2026-12-31-preflight-rc3b-4)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T18:59:01.611+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "a126ff75", "message": "New agent enrolled: be8f6bf8-ba86-4d6d-a593-88fe77e6ba1f (soak-2026-12-31-preflight-rc3b-16)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T18:59:01.612+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "991e87bf", "message": "New agent enrolled: ed4e1211-9a51-4051-8bbb-92ce5b64debb (soak-2026-12-31-preflight-rc3b-0)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T18:59:01.612+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "d2d64896", "message": "New agent enrolled: 1e772a96-3300-43e6-aee4-2757fc555ae7 (soak-2026-12-31-preflight-rc3b-18)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T18:59:01.621+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "0c25f0ad", "message": "New agent enrolled: 4b67bf51-484c-477f-accf-ed3362d7a8f0 (soak-2026-12-31-preflight-rc3b-3)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T18:59:01.626+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "8a22b94c", "message": "New agent enrolled: d50e1f0c-86a8-486d-b8a5-e4d5a5ae1233 (soak-2026-12-31-preflight-rc3b-17)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T18:59:01.709+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "fd2a5d63", "message": "New agent enrolled: 3a29af8a-601d-4504-a809-347b88dd5b65 (soak-2026-12-31-preflight-rc3b-2)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T19:00:02.912+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "e86414f4", "message": "New agent enrolled: bcf94af6-4f34-44a2-85c9-d150b62eb73c (soak-2026-12-31-preflight-rc3b-7)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T19:00:07.032+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "1be41328", "message": "New agent enrolled: 8adb4178-4049-4945-a763-cb6cd8964070 (soak-2026-12-31-preflight-rc3b-14)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T19:00:07.073+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "d1300784", "message": "New agent enrolled: d50adec0-be0a-40ee-a8ec-1149a8e5ca2c (soak-2026-12-31-preflight-rc3b-15)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T19:00:07.107+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "b6f1a474", "message": "New agent enrolled: 532406de-78b7-4bbf-b905-bfd40a4eae94 (soak-2026-12-31-preflight-rc3b-11)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T19:00:07.115+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "5c5adcf4", "message": "New agent enrolled: fe66b72a-8bbf-4420-b1af-8b4ef3aac1e1 (soak-2026-12-31-preflight-rc3b-12)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T19:00:07.120+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "d58f126f", "message": "New agent enrolled: 11636757-8549-4840-a00d-e88aa070dc78 (soak-2026-12-31-preflight-rc3b-10)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T19:00:07.121+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "56bb70f3", "message": "New agent enrolled: 48ef3455-a42d-4b63-adba-e08c9d8616c9 (soak-2026-12-31-preflight-rc3b-9)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T19:00:07.121+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "df68aab3", "message": "New agent enrolled: 2e9a4b99-35e4-4fa6-9270-b6710132c71a (soak-2026-12-31-preflight-rc3b-8)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T19:00:07.127+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "47398eed", "message": "New agent enrolled: 62e00eda-c6c9-4aea-a8a9-e0d7c3da5b73 (soak-2026-12-31-preflight-rc3b-13)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T19:00:07.160+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "d81d7832", "message": "New agent enrolled: c4ffa75e-186c-451f-ae9f-b9afa0ffd3f4 (soak-2026-12-31-preflight-rc3b-19)", "service": "aegis-brain"}
+===HEALTH LINES===
+13
+===DMESG TAIL===
+[Fri Jan  1 09:13:37 2027] systemd[1]: Starting ssh.service - OpenBSD Secure Shell server...
+[Fri Jan  1 09:13:37 2027] systemd[1]: systemd-networkd-wait-online.service: Deactivated successfully.
+[Fri Jan  1 09:13:37 2027] systemd[1]: Stopped systemd-networkd-wait-online.service - Wait for Network to be Configured.
+[Fri Jan  1 09:13:37 2027] systemd[1]: Stopping systemd-networkd-wait-online.service - Wait for Network to be Configured...
+[Fri Jan  1 09:13:37 2027] systemd[1]: Stopping systemd-networkd.service - Network Configuration...
+[Fri Jan  1 09:13:37 2027] systemd[1]: Stopping systemd-resolved.service - Network Name Resolution...
+[Fri Jan  1 09:13:37 2027] systemd[1]: Stopping systemd-timesyncd.service - Network Time Synchronization...
+[Fri Jan  1 09:13:37 2027] systemd[1]: Stopping udisks2.service - Disk Manager...
+[Fri Jan  1 09:13:37 2027] systemd[1]: udisks2.service: Deactivated successfully.
+[Fri Jan  1 09:13:37 2027] systemd[1]: Stopped udisks2.service - Disk Manager.
+[Fri Jan  1 09:13:37 2027] systemd-journald[112467]: Collecting audit messages is disabled.
+[Fri Jan  1 09:13:37 2027] systemd[1]: Starting udisks2.service - Disk Manager...
+[Fri Jan  1 09:13:37 2027] systemd[1]: Started ssh.service - OpenBSD Secure Shell server.
+[Fri Jan  1 09:13:37 2027] systemd[1]: systemd-networkd.service: Deactivated successfully.
+[Fri Jan  1 09:13:37 2027] systemd[1]: Stopped systemd-networkd.service - Network Configuration.
+[Fri Jan  1 09:13:37 2027] systemd[1]: Stopping systemd-udevd.service - Rule-based Manager for Device Events and Files...
+[Fri Jan  1 09:13:37 2027] systemd[1]: Started systemd-journald.service - Journal Service.
+[Fri Jan  1 09:13:37 2027] audit: type=1400 audit(1798794817.781:122): apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="rsyslogd" pid=112478 comm="apparmor_parser"
+[Fri Jan  1 09:13:47 2027] audit: type=1400 audit(1798794827.248:123): apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="rsyslogd" pid=113172 comm="apparmor_parser"
+[Fri Jan  1 09:13:47 2027] audit: type=1400 audit(1798794827.739:124): apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="rsyslogd" pid=113254 comm="apparmor_parser"

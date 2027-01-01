@@ -1,0 +1,6 @@
+date: 2026-12-30T11:39:14Z
+image: sha256:58f1470bff9a
+stat_from_backup_container:
+640 0:1000 /backups/kraken_backup_status.json
+api_uid_read_only_check:
+read_ok kraken-backup-status-v1 failed

@@ -1,0 +1,6 @@
+checked_at_utc=2026-12-30T11:00:41Z
+commit=76137cf774d369b5a22f0cf68b712ee827427619
+branch=5.0/par-agents-network
+tested_agent_tree_commit=76137cf774d369b5a22f0cf68b712ee827427619 (Go/agent tree; ring_consumption_bench.py -a fix applied uncommitted at run time)
+command=python scripts/ring_consumption_bench.py --output docs/benchmarks/5.0/raw/apn-ring-consumption-2026-12-30
+result=RING_BENCH_PASS; 9/9 checks true; cleanup_ok=true

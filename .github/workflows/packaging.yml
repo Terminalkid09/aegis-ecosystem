@@ -501,7 +501,8 @@ jobs:
           grep -F './opt/aegis/server/offline/images.tar.gz' /tmp/offline-aegis.txt > /dev/null
           grep -F './opt/aegis/server/offline/images.tar.gz.sha256' /tmp/offline-aegis.txt > /dev/null
           grep -F './opt/aegis/server/offline/images.tar.gz.images.txt' /tmp/offline-aegis.txt > /dev/null
-          grep -F './usr/local/lib/aegis/offline-runtime.sh' /tmp/offline-aegis.txt > /dev/null
+          grep -F './usr/local/lib/aegis/aegis-offline-runtime.sh' /tmp/offline-aegis.txt > /dev/null
+          grep -F './usr/local/lib/aegis/kraken-offline-runtime.sh' /tmp/offline-kraken.txt > /dev/null
           grep -F './usr/local/lib/aegis/server-up.sh' /tmp/offline-aegis.txt > /dev/null
           dpkg-deb --contents dist/kraken-offline_5.0.0_amd64.deb > /tmp/offline-kraken.txt
           grep -F './opt/aegis/kraken/offline/images.tar.gz' /tmp/offline-kraken.txt > /dev/null

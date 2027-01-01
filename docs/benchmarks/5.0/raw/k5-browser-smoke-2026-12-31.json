@@ -1,0 +1,185 @@
+{
+  "started_at": "2026-12-31T09:26:03.147073+00:00",
+  "browser": {
+    "engine": "Microsoft Edge headless via Playwright",
+    "edge_path": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "edge_version": "Microsoft Edge 159.0.4402.78",
+    "node_exit": 0,
+    "stderr_tail": []
+  },
+  "ui": {
+    "checks": [
+      {
+        "name": "dashboard",
+        "ok": true,
+        "error_visible": false,
+        "canvas_aria": "Attacks over time chart",
+        "table_excerpts": [
+          "Attacks over time\nDAY\tATTACKS\n2026-12-31\t1",
+          "Top countries by attack count: no data in this window.",
+          "Sensor distribution\nSENSOR\tEVENTS\nSSH\t1"
+        ]
+      },
+      {
+        "name": "dashboard_actions_consumption_camouflage",
+        "ok": true,
+        "flags": {
+          "has_chart": true,
+          "chart_instance_alive": true,
+          "has_seeded_action": true,
+          "no_action_error": true,
+          "consumption_vm": true,
+          "consumption_sensors": true,
+          "consumption_container_not_vm": true,
+          "camouflage_honest": true,
+          "camouflage_new_sensors": true,
+          "camouflage_rdp_banner": true,
+          "no_panel_errors": true
+        },
+        "actions_excerpt": "TIME (UTC)\tATTACKER\tSENSOR\tKIND\tACTION\n2026-12-31 09:26:18\t203.0.113.77\tSSH\tCOMMAND\tcurl -u admin:*** http://198.51.100.20/x\n2026-12-31 09:26:18\t203.0.113.77\tSSH\tCOMMAND\texport API",
+        "consumption_excerpt": "DISPOSABLE VM\nIDLE\nnot available · inactive\nCONTAINER SENSORS\n0\n0 node(s) · 0 listening · 0 down/stale · 0 disabled\nSENSOR TRAFFIC\n0\n0 connections · 0 dropped\n\nVM (KVM): Disabled by default; no VM is created or started.\n"
+      },
+      {
+        "name": "dashboard_attacker_view",
+        "ok": true,
+        "flags": {
+          "has_hosts": true,
+          "has_why": true,
+          "has_mitre": true,
+          "has_seeded_action": true,
+          "has_explanation": true,
+          "no_error": true
+        },
+        "excerpt": "Spiegazioni derivate dalle azioni registrate e dal profilo statico dei decoy. Le etichette MITRE sono un'interpretazione, non una verifica automatica del comportamento dell'attaccante. Nessun comando viene eseguito.\n\nCosa vede un attaccante"
+      },
+      {
+        "name": "events_timeline",
+        "ok": true,
+        "flags": {
+          "has_masked_token": true,
+          "has_password_presence": true,
+          "no_token_secret": true,
+          "no_plain_password": true,
+          "has_sensor_source": true
+        },
+        "dialog_labelled_by_title": true,
+        "excerpt": "Ordering: sequence ascending: session, then timestamp, then kind (credential, command, artifact), then row id. Source: sensor. per-action timestamps are row insert times; sensors do not yet send a per-command capture timestamp literal secret values in commands are masked with ***; stored passwords are keyed hashes and NTLM material is stored only as presence in this view\n\n#\tKIND\tTIMESTAMP (UTC)\tDETAIL\n0\tsession\t2026-12-31T09:26:18.785075+00:00\tssh · 203.0.113.77:45555 · context sensor\n1\tcredential\t2026-12-31T09:26:18.785075+00:00\tuser root · password present: yes · NTLM hash present: no\n2\tcommand\t2026-12-31T09:26:18.785075+00:00\tid\n3\tcommand\t2026-12-31T09:26:18.785075+00:00\texport API_TOKEN=***\n4\tcommand\t2026-12-31T09:26:18.785075+00:00\tcurl -u admin:*** http://198.51.100.20/x"
+      },
+      {
+        "name": "events_timeline_keyboard_close",
+        "ok": true,
+        "escape_closed": true,
+        "focus_returned_to_opener": true
+      },
+      {
+        "name": "analysis_report",
+        "ok": true,
+        "flags": {
+          "has_analysis_status": true,
+          "has_verdict": true,
+          "has_source_cpp": true,
+          "has_complete": true,
+          "has_checks": true,
+          "has_no_indicator_text": true,
+          "no_clean_word": true,
+          "explicit_verdict": true
+        },
+        "dialog_labelled_by_title": true,
+        "excerpt": "VERDICT\nNo indicators in declared checks — not a benign verdict\nANALYSIS STATUS\nCOMPLETE\nRISK SCORE (EXPERIMENTAL)\nNot assessed (score=null, not zero)\nCONFIDENCE\nmedium\nENGINES\nKraken static\nPROVENANCE\nstatic-only; no execution, network or sandbox detonation\nANALYSED\n31/12/2026, 10:26:28\nStatic triage (Kraken static)\nCOMPLETE\nAnalysis status: COMPLETE\nTechnical judgement: No indicators in declared checks — not a benign verdict\ndeclared static checks found no suspicious API, literal or network indicator; this is not a benign verdict\nConfidence: medium\nbounded source checks completed; no dynamic behaviour observed\nParser kind: specific\nRISK (EXPERIMENTAL — NOT AN ANTIVIRUS VERDICT)\n\nRisk: not_assessed — score=null (not assessed, not zero, not safe)\n\nexperimental=true; labeled_corpus=false; not_antivirus_verdict=true\n\nno risk score computed: zero indicators observed in declared checks (format_detection, c_structure_scan, risky_api_scan, string_literal_scan); absence of indicators is not evidence of safety\n\nCOVERAGE AND CHECKS\nFormats:\nsource_cpp\nParser: kind=specific · language=cpp · name=kraken-c-lexical · version=k4.2-bounded\nbounded C/C++ lexical scan; no preprocessor, compilation or execution\nCHECKS (7: 4 RAN · 0 LIMITED · 3 SKIPPED)\nformat_detection [ran] extension plus magic/content check\nc_structure_scan [ran] bounded lexical scan of includes, functions and classes\nrisky_api_scan [ran] fixed API pattern list over code with comments/literals masked\nstring_literal_scan [ran"
+      },
+      {
+        "name": "skip_link",
+        "ok": true,
+        "skip_link": {
+          "focused": true,
+          "top": 12,
+          "text": "Skip to main content"
+        },
+        "target": {
+          "active_id": "main-content",
+          "hash": "#main-content"
+        }
+      },
+      {
+        "name": "operations_tabs_keyboard",
+        "ok": true,
+        "semantics": {
+          "ok": true,
+          "count": 5,
+          "error_boxes": 5,
+          "errors_hidden": true
+        },
+        "after_arrow_right": {
+          "active": "ops-tab-sensors",
+          "selected": "ops-tab-sensors",
+          "sensors_selected": "true",
+          "sensors_tabindex": "0",
+          "sensors_hidden": false,
+          "campaigns_hidden": true
+        },
+        "active_after_arrow_right": "ops-tab-topologies",
+        "active_after_end": "ops-tab-samples",
+        "active_after_home": "ops-tab-campaigns",
+        "active_after_wrap_left": "ops-tab-samples"
+      },
+      {
+        "name": "operations_telemetry_panel",
+        "ok": true,
+        "status": "0 NODES",
+        "excerpt": "No runner telemetry reported yet. Start a sensor profile with a reachable API endpoint."
+      },
+      {
+        "name": "viewer_role",
+        "ok": true,
+        "upload_endpoint_status": 403,
+        "timeline_endpoint_status": 403,
+        "analysis_error_text": "Could not load analysis jobs: Insufficient permissions.",
+        "analysis_page_has_permission_error": true,
+        "report_escape_focus_returned": true
+      },
+      {
+        "name": "analysis_report_keyboard_close",
+        "ok": true,
+        "focus_returned_to_opener": true
+      }
+    ],
+    "console_errors": [],
+    "page_errors": [],
+    "artifacts": {
+      "dashboard.png": 69945,
+      "dashboard_actions.png": 108024,
+      "dashboard_camouflage.png": 169777,
+      "dashboard_attacker_view.png": 199728,
+      "timeline.png": 73533,
+      "analysis_report.png": 107322,
+      "operations_sensors.png": 58851
+    },
+    "ok": true
+  },
+  "artifact_dir": "C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-wt-kraken-deception\\docs\\benchmarks\\5.0\\raw\\ui-2026-12-31",
+  "api_start_s": 3.953,
+  "resources": {
+    "network": "kraken-k5ui-c6ef9455-net",
+    "postgres": "kraken-k5ui-c6ef9455-pg",
+    "redis": "kraken-k5ui-c6ef9455-redis",
+    "image_postgres": "postgres:16-alpine",
+    "image_redis": "redis:7-alpine"
+  },
+  "shared_stack": {
+    "before": 20,
+    "after": 20,
+    "unchanged": true,
+    "added_outside": [],
+    "removed_outside": []
+  },
+  "cleanup": {
+    "leftovers": {
+      "containers": [],
+      "volumes": [],
+      "networks": []
+    },
+    "own_running": [],
+    "clean": true
+  },
+  "finished_at": "2026-12-31T09:26:43.501978+00:00"
+}

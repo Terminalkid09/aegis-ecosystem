@@ -151,11 +151,31 @@ def test_kraken_optional_components_are_off_by_default_with_controller() -> None
     for compose in (root, kraken):
         services = compose["services"]
         assert "aegis-kraken-control" in services
+        assert "aegis-kraken-socket-proxy" in services
+        proxy = services["aegis-kraken-socket-proxy"]
+        assert "/var/run/docker.sock:/var/run/docker.sock" in proxy["volumes"]
+        assert "kraken_docker_proxy" in proxy["networks"]
+        assert "kraken_internal" not in proxy["networks"]
+        assert proxy["cap_drop"] == ["ALL"]
+        assert proxy["read_only"] is True
         control = services["aegis-kraken-control"]
         assert control["environment"]["INTERNAL_API_KEY"]
-        assert "/var/run/docker.sock:/var/run/docker.sock" in control["volumes"]
+        assert control["environment"]["DOCKER_HOST"] == "tcp://aegis-kraken-socket-proxy:2375"
+        assert not any("docker.sock" in str(v) for v in control.get("volumes", []))
         assert "kraken_internal" in control["networks"]
+        assert "kraken_docker_proxy" in control["networks"]
         assert "default" not in control["networks"]
+        assert "aegis-kraken-socket-proxy" in control["depends_on"]
+        broker = services["aegis-kraken-broker"]
+        assert broker["environment"]["DOCKER_HOST"] == "tcp://aegis-kraken-socket-proxy:2375"
+        assert not any("docker.sock" in str(v) for v in broker.get("volumes", []))
+        assert "kraken_internal" in broker["networks"]
+        assert "kraken_docker_proxy" in broker["networks"]
+        assert "aegis-kraken-socket-proxy" in broker["depends_on"]
+        for name, service in services.items():
+            if name != "aegis-kraken-socket-proxy":
+                assert not any("docker.sock" in str(v) for v in service.get("volumes", [])), name
+                assert "group_add" not in service, name
         kraken_app = services["aegis-kraken"]
         deps = kraken_app["depends_on"]
         assert "aegis-kraken-broker" not in deps
@@ -419,7 +439,7 @@ def test_free_pilot_server_msi_self_signed_profile() -> None:
     assert "-SelfSigned" in workflow
     assert "*pilot-signing.cer" in workflow
     assert "free-only" in signing_doc
-    assert "free-only" in checklist
+    assert "zero monetary spend" in checklist
     assert "--allow-pilot" in checklist and "--allow-self-signed" in checklist
 
 
@@ -462,11 +482,16 @@ def test_offline_variants_embed_verified_oci_and_never_pull() -> None:
     for token in ("SHA-256 mismatch", "docker load -i", "docker image inspect", "offline-images.ok"):
         assert token in runtime, token
     assert "offline_prepare /opt/aegis/server/offline" in server_build
+    assert "aegis-offline-runtime.sh" in server_build
     assert "refusing to build from the network" in server_build
     assert "--no-build --pull never" in server_up
     assert "--no-build --pull never" in kraken_up
     assert "offline_prepare /opt/aegis/kraken/offline" in kraken_build
+    assert "kraken-offline-runtime.sh" in kraken_build
     assert "refusing to build from the network" in kraken_build
+    assert "aegis-offline-runtime.sh" in deb and "kraken-offline-runtime.sh" in deb
+    assert "/usr/local/lib/aegis/aegis-offline-runtime.sh" in deb
+    assert "/usr/local/lib/aegis/kraken-offline-runtime.sh" in deb
     assert "offline_prepare" in monitoring_up and "--no-build --pull never" in monitoring_up
     assert "ExecStart=/usr/local/lib/aegis/server-up.sh" in service
 

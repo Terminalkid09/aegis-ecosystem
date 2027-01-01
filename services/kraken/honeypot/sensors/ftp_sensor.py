@@ -13,7 +13,9 @@ decoy: this is not a VM high-interaction profile.
 from __future__ import annotations
 
 import asyncio
+import errno
 import hashlib
+import os
 import threading
 import uuid
 from pathlib import Path
@@ -25,25 +27,26 @@ from pyftpdlib.servers import FTPServer
 
 from app.core.config import settings
 from app.services.siem import siem_logger
-from honeypot import evidence, telemetry
+from honeypot import evidence, identity, telemetry
 from honeypot.sensors.ssh_sensor import _post_ingest
 
 QUEUE_MAXSIZE = 1000
+MAX_UPLOAD_BYTES = 16 * 1024 * 1024
+MAX_ROOT_BYTES = 64 * 1024 * 1024
+_UPLOAD_LOCK = threading.Lock()
 
 
 def _root() -> Path:
     root = Path(settings.DATA_DIR) / "ftp_root"
     root.mkdir(parents=True, exist_ok=True)
-    decoys = {
-        "README.txt": "Acme file transfer service\nAuthorized users only.\n",
-        "finance_q4.csv": "department,vendor,amount\nfinance,acme,1000\nfinance,globex,2500\n",
-        "backup/notes.txt": "Nightly backup target: vault01.corp.local\n",
-    }
+    decoys = identity.current()["ftp"]["files"]
     for relative, content in decoys.items():
-        path = root / relative
+        path = (root / relative).resolve()
+        if root.resolve() not in path.parents and path != root.resolve():
+            continue
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.exists():
-            path.write_text(content, encoding="utf-8")
+            path.write_text(str(content), encoding="utf-8")
     return root
 
 
@@ -86,8 +89,52 @@ class _AnyUserAuthorizer(DummyAuthorizer):
         pass
 
 
+class _QuotaFile:
+    """File proxy that enforces per-file and root upload quotas."""
+
+    def __init__(self, file_obj, handler: "_KrakenFTPHandler", initial_size: int):
+        self._file = file_obj
+        self._handler = handler
+        self._pos = initial_size
+        self._max_size = initial_size
+        self.name = file_obj.name
+
+    @property
+    def closed(self):
+        return self._file.closed
+
+    def write(self, data):
+        chunk_len = len(data)
+        if self._pos + chunk_len > MAX_UPLOAD_BYTES:
+            raise OSError(errno.EFBIG, "FTP upload size limit exceeded")
+        with _UPLOAD_LOCK:
+            if self._handler._root_usage() + chunk_len > MAX_ROOT_BYTES:
+                raise OSError(errno.EFBIG, "FTP root quota exceeded")
+            written = self._file.write(data)
+        if written is None:
+            written = chunk_len
+        self._pos += written
+        if self._pos > self._max_size:
+            self._max_size = self._pos
+        return written
+
+    def writelines(self, lines):
+        for data in lines:
+            self.write(data)
+
+    def seek(self, offset, whence=0):
+        result = self._file.seek(offset, whence)
+        self._pos = result
+        if result > self._max_size:
+            self._max_size = result
+        return result
+
+    def __getattr__(self, name):
+        return getattr(self._file, name)
+
+
 class _KrakenFTPHandler(FTPHandler):
-    banner = "220 (vsFTPd 3.0.5)"
+    banner = "220 (vsFTPd 3.0.5)"  # replaced from the estate in FTPSensor.start()
     timeout = 300
     auth_failed_timeout = 5
 
@@ -145,12 +192,65 @@ class _KrakenFTPHandler(FTPHandler):
 
     def _inside_root(self, file) -> Path | None:
         try:
+            root = Path(self.authorizer.home).resolve()
             path = Path(file).resolve()
-            if not str(path).startswith(str(Path(self.authorizer.home).resolve())):
+            if not path.is_relative_to(root):
                 return None
             return path
         except Exception:
             return None
+
+    def _root_usage(self) -> int:
+        root = Path(self.authorizer.home).resolve()
+        total = 0
+        try:
+            for directory, _dirs, files in os.walk(root):
+                for name in files:
+                    try:
+                        total += os.lstat(os.path.join(directory, name)).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            return MAX_ROOT_BYTES
+        return total
+
+    def run_as_current_user(self, function, *args, **kwargs):
+        result = super().run_as_current_user(function, *args, **kwargs)
+        try:
+            name = getattr(function, "__name__", "")
+            if name == "open" and args:
+                mode = args[1] if len(args) > 1 else kwargs.get("mode", "r")
+                if not any(flag in str(mode) for flag in ("w", "a", "x", "+")):
+                    return result
+                path = self._inside_root(args[0])
+            elif name == "mkstemp":
+                path = self._inside_root(result.name)
+            else:
+                return result
+            if path is None or not hasattr(result, "write"):
+                return result
+            try:
+                initial_size = path.stat().st_size
+            except OSError:
+                initial_size = 0
+            return _QuotaFile(result, self, initial_size)
+        except Exception:
+            if hasattr(result, "close"):
+                try:
+                    result.close()
+                except OSError:
+                    pass
+            raise
+
+    def on_incomplete_file_received(self, file):
+        try:
+            path = self._inside_root(file)
+            if path is None or path == Path(self.authorizer.home).resolve():
+                return
+            if path.is_file() or path.is_symlink():
+                path.unlink(missing_ok=True)
+        except Exception as exc:
+            logger.warning(f"[FTP] incomplete upload cleanup failed: {exc}")
 
     def on_file_received(self, file):
         try:
@@ -158,6 +258,9 @@ class _KrakenFTPHandler(FTPHandler):
             if path is None:
                 return
             size = path.stat().st_size
+            if size > MAX_UPLOAD_BYTES:
+                logger.warning(f"[FTP] upload exceeds per-file limit: {path.name}")
+                return
             digest = hashlib.sha256()
             with path.open("rb") as handle:
                 for chunk in iter(lambda: handle.read(1024 * 1024), b""):
@@ -301,8 +404,11 @@ class FTPSensor:
             self.profile_name
         )
 
+        banner = str(identity.current()["ftp"]["banner"])
+        _KrakenFTPHandler.banner = banner
         authorizer = _AnyUserAuthorizer(_root())
         handler = type("KrakenFTPHandler", (_KrakenFTPHandler,), {
+            "banner": banner,
             "authorizer": authorizer,
             "passive_ports": range(
                 settings.FTP_PASV_MIN_PORT, settings.FTP_PASV_MAX_PORT + 1

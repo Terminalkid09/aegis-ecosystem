@@ -1,0 +1,52 @@
+{
+  "max_ms": 123.469,
+  "metric": "flow close in agent container -> first GET /api/v1/flows visibility",
+  "min_ms": 18.964,
+  "p50_ms": 60.382,
+  "p95_ms": 123.469,
+  "poll_interval_ms": 100,
+  "sample_count": 5,
+  "samples": [
+    {
+      "closed_at_epoch": 1798727588.0785234,
+      "detected_at_epoch": 1798727588.2019928,
+      "dst_port": 44100,
+      "flow_id": "dad3bdcda9aa038c",
+      "latency_ms": 123.469,
+      "src_port": 59340
+    },
+    {
+      "closed_at_epoch": 1798727590.776413,
+      "detected_at_epoch": 1798727590.8367953,
+      "dst_port": 44101,
+      "flow_id": "9ae7b313b76c8937",
+      "latency_ms": 60.382,
+      "src_port": 57782
+    },
+    {
+      "closed_at_epoch": 1798727593.0095603,
+      "detected_at_epoch": 1798727593.0291102,
+      "dst_port": 44102,
+      "flow_id": "751c694f693453de",
+      "latency_ms": 19.55,
+      "src_port": 56440
+    },
+    {
+      "closed_at_epoch": 1798727595.9701483,
+      "detected_at_epoch": 1798727595.9891124,
+      "dst_port": 44103,
+      "flow_id": "4b17195c0b90ea87",
+      "latency_ms": 18.964,
+      "src_port": 36102
+    },
+    {
+      "closed_at_epoch": 1798727599.2440977,
+      "detected_at_epoch": 1798727599.348641,
+      "dst_port": 44104,
+      "flow_id": "f5d767a9450c79fd",
+      "latency_ms": 104.543,
+      "src_port": 48594
+    }
+  ],
+  "spread_ms": 104.505
+}

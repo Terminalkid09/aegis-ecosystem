@@ -1,0 +1,15 @@
+{
+  "schema": "aegis-multihost-failover-v1",
+  "timestamp_utc": "20261231T095018Z",
+  "brain_urls": 2,
+  "pg_members_configured": true,
+  "redis_sentinels_configured": true,
+  "pg_before": "primary replica",
+  "pg_after": "unknown primary",
+  "redis_master_before": "172.28.10.11:6379",
+  "redis_master_after": "172.28.10.12:6379",
+  "lost_before": 0,
+  "lost_after": 0,
+  "triggered_by": "external_operator",
+  "passed": true
+}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Loader2, Network, Play, RefreshCcw, XCircle } from 'lucide-react'
 import { captureAPI, statsAPI, type CaptureSession } from '@/services/api'
@@ -17,6 +17,12 @@ type AgentRow = {
 }
 
 const TERMINAL_STATES = ['completed', 'stopped', 'failed']
+const DEFAULT_LIVE_IFACES = ['lo', 'eth0', 'wlan0']
+const CUSTOM_IFACE = '__custom__'
+const DURATION_PRESETS = [15, 30, 60, 180, 300]
+const BYTES_PRESETS_MB = [1, 5, 10, 25, 50]
+const PACKET_PRESETS = [10000, 50000, 100000, 500000]
+const CAPTURE_STATES = ['requested', 'running', 'stopping', 'completed', 'stopped', 'failed']
 
 function errorDetail(error: unknown): string {
   const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
@@ -43,14 +49,24 @@ function stateBadge(state: string): string {
   return 'border-cyan-500/30 bg-cyan-500/10 text-cyan-300'
 }
 
+function isRingSession(session: CaptureSession): boolean {
+  return session.source === 'ring' || session.iface === 'ring'
+}
+
 export default function CaptureSessions() {
   const qc = useQueryClient()
   const captureAgentId = useAppStore(s => s.captureAgentId)
   const setCaptureAgentId = useAppStore(s => s.setCaptureAgentId)
   const [manualAgentId, setManualAgentId] = useState('')
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
-  const [iface, setIface] = useState('any')
+  const [source, setSource] = useState<'live' | 'ring'>('live')
+  const [iface, setIface] = useState('lo')
+  const [ifaceCustom, setIfaceCustom] = useState('')
   const [reason, setReason] = useState('')
+  const [sessionStateFilter, setSessionStateFilter] = useState('')
+  const [sessionSourceFilter, setSessionSourceFilter] = useState('')
+  const [sessionEndpointFilter, setSessionEndpointFilter] = useState('')
+  const [sessionSearch, setSessionSearch] = useState('')
   const [durationS, setDurationS] = useState(60)
   const [maxBytes, setMaxBytes] = useState(10 * 1024 * 1024)
   const [maxPackets, setMaxPackets] = useState(100000)
@@ -82,23 +98,62 @@ export default function CaptureSessions() {
     queryFn: () => captureAPI.list({ limit: 100 }).then(r => asArray<CaptureSession>(r.data)),
     refetchInterval: 10000,
   })
-  const sessions = sessionsQuery.data ?? []
+  const sessions = useMemo(() => sessionsQuery.data ?? [], [sessionsQuery.data])
   const selectedSession = sessions.find(session => session.id === selectedSessionId) ?? null
+  const selectedIsRing = selectedSession ? isRingSession(selectedSession) : false
 
-  function endpointLabel(agentId: string): string {
+  const availableIfaces = useMemo(() => {
+    const values = new Set<string>(DEFAULT_LIVE_IFACES)
+    for (const session of sessions) {
+      if (session.iface && session.iface !== 'ring') values.add(session.iface)
+    }
+    if (iface !== CUSTOM_IFACE && iface && iface !== 'any') values.add(iface)
+    return Array.from(values)
+  }, [sessions, iface])
+
+  const effectiveIface = source === 'ring'
+    ? 'ring'
+    : (iface === CUSTOM_IFACE ? ifaceCustom.trim() : iface.trim())
+
+  const endpointLabel = useCallback((agentId: string): string => {
     const agent = agentMap.get(agentId)
     if (agent?.hostname) return agent.hostname
     return agentId.length > 12 ? `${agentId.slice(0, 12)}…` : agentId
-  }
+  }, [agentMap])
+
+  const filteredSessions = useMemo(() => {
+    const query = sessionSearch.trim().toLowerCase()
+    return sessions.filter(session => {
+      if (sessionStateFilter && session.state !== sessionStateFilter) return false
+      if (sessionSourceFilter && (isRingSession(session) ? 'ring' : 'live') !== sessionSourceFilter) return false
+      if (sessionEndpointFilter && session.agent_id !== sessionEndpointFilter) return false
+      if (query) {
+        const haystack = `${session.id} ${session.reason} ${session.iface} ${endpointLabel(session.agent_id)}`.toLowerCase()
+        if (!haystack.includes(query)) return false
+      }
+      return true
+    })
+  }, [sessions, sessionStateFilter, sessionSourceFilter, sessionEndpointFilter, sessionSearch, endpointLabel])
+
+  const sessionEndpointOptions = useMemo(() => {
+    const ids = new Set<string>()
+    for (const session of sessions) ids.add(session.agent_id)
+    return Array.from(ids).map(id => ({ id, label: endpointLabel(id) })).sort((a, b) => a.label.localeCompare(b.label))
+  }, [sessions, endpointLabel])
+
+  const hasSessionFilters = Boolean(sessionStateFilter || sessionSourceFilter || sessionEndpointFilter || sessionSearch.trim())
+  const selectedAgent = agentMap.get(effectiveAgentId)
+  const selectedAgentIsWindows = Boolean(selectedAgent?.os_type && /win/i.test(selectedAgent.os_type))
 
   const createSession = useMutation({
     mutationFn: () => captureAPI.create({
       agent_id: effectiveAgentId,
-      iface: iface.trim() || 'any',
+      source,
+      iface: effectiveIface || 'lo',
       reason: reason.trim(),
-      duration_s: durationS,
+      duration_s: source === 'ring' ? 0 : durationS,
       max_bytes: maxBytes,
-      max_packets: maxPackets,
+      max_packets: source === 'ring' ? 0 : maxPackets,
     }),
     onMutate: () => { setError(''); setMsg('') },
     onSuccess: (res) => {
@@ -144,9 +199,9 @@ export default function CaptureSessions() {
   }
 
   const { containerRef, getItemProps } = useRovingList<HTMLTableSectionElement>({
-    count: sessions.length,
+    count: filteredSessions.length,
     onActivate: index => {
-      const session = sessions[index]
+      const session = filteredSessions[index]
       if (session) setSelectedSessionId(current => current === session.id ? null : session.id)
     },
     onEscape: () => setSelectedSessionId(null),
@@ -163,7 +218,11 @@ export default function CaptureSessions() {
       setError('Reason is required and must be at least 8 characters.')
       return
     }
-    if (!Number.isInteger(durationS) || durationS < 1 || durationS > 300) {
+    if (source === 'live' && iface === CUSTOM_IFACE && !ifaceCustom.trim()) {
+      setError('Enter the interface name to capture on (for example eth0).')
+      return
+    }
+    if (source === 'live' && (!Number.isInteger(durationS) || durationS < 1 || durationS > 300)) {
       setError('Duration must be an integer between 1 and 300 seconds.')
       return
     }
@@ -171,7 +230,7 @@ export default function CaptureSessions() {
       setError('Max bytes must be an integer between 1 and 52428800.')
       return
     }
-    if (!Number.isInteger(maxPackets) || maxPackets < 1 || maxPackets > 500000) {
+    if (source === 'live' && (!Number.isInteger(maxPackets) || maxPackets < 1 || maxPackets > 500000)) {
       setError('Max packets must be an integer between 1 and 500000.')
       return
     }
@@ -221,7 +280,7 @@ export default function CaptureSessions() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold text-foreground">New capture request</h2>
           <span className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
-            duration 1–300 s · upload by agent
+            {source === 'live' ? 'duration 1–300 s · upload by agent' : 'latest ring segment · on-demand upload'}
           </span>
         </div>
 
@@ -235,7 +294,7 @@ export default function CaptureSessions() {
           </p>
         ) : (
           <>
-            <div className="grid sm:grid-cols-2 xl:grid-cols-5 gap-3">
+            <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
               <label className="block text-xs font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
                 Endpoint
                 <select
@@ -253,53 +312,152 @@ export default function CaptureSessions() {
                     </option>
                   ))}
                 </select>
+                {selectedAgentIsWindows && (
+                  <span className="mt-1 block text-[10px] font-normal normal-case tracking-normal text-amber-300">
+                    Windows endpoints currently refuse packet capture; choose a Linux endpoint.
+                  </span>
+                )}
               </label>
               <label className="block text-xs font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
-                Interface
-                <input
-                  data-testid="capture-iface"
-                  className="input mt-1 w-full normal-case tracking-normal font-mono"
-                  value={iface}
-                  placeholder="any"
-                  onChange={event => setIface(event.target.value)}
-                />
-              </label>
-              <label className="block text-xs font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
-                Duration (seconds)
-                <input
-                  data-testid="capture-duration"
+                Source
+                <select
+                  data-testid="capture-source"
                   className="input mt-1 w-full normal-case tracking-normal font-normal"
-                  type="number"
-                  min={1}
-                  max={300}
-                  value={durationS}
-                  onChange={event => setDurationS(Number(event.target.value))}
-                />
+                  value={source}
+                  onChange={event => setSource(event.target.value as 'live' | 'ring')}
+                >
+                  <option value="live">Live bounded capture</option>
+                  <option value="ring">Latest local ring segment</option>
+                </select>
               </label>
-              <label className="block text-xs font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
-                Max bytes
-                <input
-                  data-testid="capture-max-bytes"
-                  className="input mt-1 w-full normal-case tracking-normal font-normal"
-                  type="number"
-                  min={1}
-                  max={52428800}
-                  value={maxBytes}
-                  onChange={event => setMaxBytes(Number(event.target.value))}
-                />
-              </label>
-              <label className="block text-xs font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
-                Max packets
-                <input
-                  data-testid="capture-max-packets"
-                  className="input mt-1 w-full normal-case tracking-normal font-normal"
-                  type="number"
-                  min={1}
-                  max={500000}
-                  value={maxPackets}
-                  onChange={event => setMaxPackets(Number(event.target.value))}
-                />
-              </label>
+              {source === 'live' && (
+                <label className="block text-xs font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+                  Interface
+                  <select
+                    data-testid="capture-iface"
+                    aria-label="Capture interface"
+                    className="input mt-1 w-full normal-case tracking-normal font-normal"
+                    value={iface === CUSTOM_IFACE || !availableIfaces.includes(iface) ? CUSTOM_IFACE : iface}
+                    onChange={event => setIface(event.target.value)}
+                  >
+                    {availableIfaces.map(value => (
+                      <option key={value} value={value}>{value}</option>
+                    ))}
+                    <option value={CUSTOM_IFACE}>Other interface…</option>
+                  </select>
+                  {(iface === CUSTOM_IFACE || !availableIfaces.includes(iface)) && (
+                    <input
+                      data-testid="capture-iface-custom"
+                      aria-label="Custom capture interface"
+                      className="input mt-2 w-full normal-case tracking-normal font-mono"
+                      value={ifaceCustom}
+                      placeholder="interface name (e.g. ens18)"
+                      maxLength={64}
+                      onChange={event => setIfaceCustom(event.target.value)}
+                    />
+                  )}
+                  <span className="mt-1 block text-[10px] font-normal normal-case tracking-normal text-[hsl(var(--muted-foreground))]">
+                    Interfaces already used by sessions are listed too; choose Other for a custom name.
+                  </span>
+                </label>
+              )}
+              {source === 'live' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block text-xs font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+                    Duration preset
+                    <select
+                      data-testid="capture-duration-preset"
+                      aria-label="Duration preset"
+                      className="input mt-1 w-full normal-case tracking-normal font-normal"
+                      value={DURATION_PRESETS.includes(durationS) ? String(durationS) : 'custom'}
+                      onChange={event => {
+                        if (event.target.value !== 'custom') setDurationS(Number(event.target.value))
+                      }}
+                    >
+                      {DURATION_PRESETS.map(seconds => (
+                        <option key={seconds} value={seconds}>{seconds} s</option>
+                      ))}
+                      <option value="custom">Custom…</option>
+                    </select>
+                  </label>
+                  <label className="block text-xs font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+                    Duration (seconds)
+                    <input
+                      data-testid="capture-duration"
+                      className="input mt-1 w-full normal-case tracking-normal font-normal"
+                      type="number"
+                      min={1}
+                      max={300}
+                      value={durationS}
+                      onChange={event => setDurationS(Number(event.target.value))}
+                    />
+                  </label>
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block text-xs font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+                  Max bytes preset
+                  <select
+                    data-testid="capture-max-bytes-preset"
+                    aria-label="Max bytes preset"
+                    className="input mt-1 w-full normal-case tracking-normal font-normal"
+                    value={BYTES_PRESETS_MB.some(mb => mb * 1024 * 1024 === maxBytes) ? String(maxBytes / (1024 * 1024)) : 'custom'}
+                    onChange={event => {
+                      if (event.target.value !== 'custom') setMaxBytes(Number(event.target.value) * 1024 * 1024)
+                    }}
+                  >
+                    {BYTES_PRESETS_MB.map(mb => (
+                      <option key={mb} value={mb}>{mb} MB</option>
+                    ))}
+                    <option value="custom">Custom…</option>
+                  </select>
+                </label>
+                <label className="block text-xs font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+                  Max bytes
+                  <input
+                    data-testid="capture-max-bytes"
+                    className="input mt-1 w-full normal-case tracking-normal font-normal"
+                    type="number"
+                    min={1}
+                    max={52428800}
+                    value={maxBytes}
+                    onChange={event => setMaxBytes(Number(event.target.value))}
+                  />
+                </label>
+              </div>
+              {source === 'live' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block text-xs font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+                    Max packets preset
+                    <select
+                      data-testid="capture-max-packets-preset"
+                      aria-label="Max packets preset"
+                      className="input mt-1 w-full normal-case tracking-normal font-normal"
+                      value={PACKET_PRESETS.includes(maxPackets) ? String(maxPackets) : 'custom'}
+                      onChange={event => {
+                        if (event.target.value !== 'custom') setMaxPackets(Number(event.target.value))
+                      }}
+                    >
+                      {PACKET_PRESETS.map(count => (
+                        <option key={count} value={count}>{count.toLocaleString()}</option>
+                      ))}
+                      <option value="custom">Custom…</option>
+                    </select>
+                  </label>
+                  <label className="block text-xs font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+                    Max packets
+                    <input
+                      data-testid="capture-max-packets"
+                      className="input mt-1 w-full normal-case tracking-normal font-normal"
+                      type="number"
+                      min={1}
+                      max={500000}
+                      value={maxPackets}
+                      onChange={event => setMaxPackets(Number(event.target.value))}
+                    />
+                  </label>
+                </div>
+              )}
             </div>
             <label className="block text-xs font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
               Reason
@@ -307,15 +465,16 @@ export default function CaptureSessions() {
                 data-testid="capture-reason"
                 className="input mt-1 w-full normal-case tracking-normal font-normal"
                 placeholder="Reason (at least 8 characters)"
+                maxLength={2000}
                 value={reason}
                 onChange={event => setReason(event.target.value)}
               />
             </label>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-[11px] text-[hsl(var(--muted-foreground))] max-w-2xl">
-                The console requests and stops captures (CAPTURE_START / CAPTURE_STOP commands). The enrolled Linux agent
-                captures the pcap and uploads it automatically to the Brain when the session ends; the local copy is deleted
-                after upload. Windows and unsupported builds refuse capture. Bytes and packets are hard caps.
+                {source === 'ring'
+                  ? 'The console asks the agent to upload its latest local ring segment (CAPTURE_RING_UPLOAD). The opt-in continuous ring keeps running and the local segment is not deleted; the agent must have capture_continuous enabled, otherwise the session fails with the agent reason.'
+                  : 'The console requests and stops bounded captures (CAPTURE_START / CAPTURE_STOP). The enrolled Linux agent captures the pcap and uploads it automatically to the Brain when the session ends; the local copy is deleted after upload. Windows and unsupported builds refuse capture. Bytes and packets are hard caps.'}
               </p>
               <PermissionGate perms={['triage']} reason="Requires analyst or admin role">
                 <button
@@ -341,8 +500,10 @@ export default function CaptureSessions() {
             <span className="text-[11px] font-mono text-[hsl(var(--muted-foreground))]">{selectedSession.id}</span>
           </div>
           <p className="text-sm text-foreground">
-            {endpointLabel(selectedSession.agent_id)} · {selectedSession.iface} · {selectedSession.duration_s}s ·
-            cap {formatBytes(selectedSession.max_bytes)} / {selectedSession.max_packets} packets
+            {endpointLabel(selectedSession.agent_id)} · {selectedIsRing ? 'ring · latest local segment' : selectedSession.iface} ·{' '}
+            {selectedIsRing
+              ? `cap ${formatBytes(selectedSession.max_bytes)}`
+              : `${selectedSession.duration_s}s · cap ${formatBytes(selectedSession.max_bytes)} / ${selectedSession.max_packets} packets`}
           </p>
           <p className="text-xs text-slate-300">Reason: {selectedSession.reason}</p>
           <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
@@ -386,16 +547,91 @@ export default function CaptureSessions() {
         <div className="px-4 py-3 border-b border-[hsl(var(--border))] flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
             <Network size={15} className="text-cyan-400" /> Capture sessions
-            <span className="text-xs font-normal text-[hsl(var(--muted-foreground))]">({sessions.length})</span>
+            <span className="text-xs font-normal text-[hsl(var(--muted-foreground))]">
+              ({filteredSessions.length}{filteredSessions.length !== sessions.length ? ` of ${sessions.length}` : ''})
+            </span>
           </h2>
           <span className="text-[10px] text-[hsl(var(--muted-foreground))]">auto-refresh every 10s · ↑/↓ select · Esc closes</span>
         </div>
+        {sessions.length > 0 && (
+          <div className="px-4 py-3 border-b border-[hsl(var(--border))] flex flex-wrap items-end gap-3" role="search" aria-label="Filter capture sessions">
+            <label className="text-[10px] font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+              State
+              <select
+                data-testid="capture-filter-state"
+                aria-label="Filter capture sessions by state"
+                className="input mt-1 w-full min-w-36 normal-case tracking-normal font-normal text-xs"
+                value={sessionStateFilter}
+                onChange={event => setSessionStateFilter(event.target.value)}
+              >
+                <option value="">All states</option>
+                {CAPTURE_STATES.map(value => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </label>
+            <label className="text-[10px] font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+              Source
+              <select
+                data-testid="capture-filter-source"
+                aria-label="Filter capture sessions by source"
+                className="input mt-1 w-full min-w-32 normal-case tracking-normal font-normal text-xs"
+                value={sessionSourceFilter}
+                onChange={event => setSessionSourceFilter(event.target.value)}
+              >
+                <option value="">All sources</option>
+                <option value="live">Live</option>
+                <option value="ring">Ring</option>
+              </select>
+            </label>
+            <label className="text-[10px] font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+              Endpoint
+              <select
+                data-testid="capture-filter-endpoint"
+                aria-label="Filter capture sessions by endpoint"
+                className="input mt-1 w-full min-w-44 normal-case tracking-normal font-normal text-xs"
+                value={sessionEndpointFilter}
+                onChange={event => setSessionEndpointFilter(event.target.value)}
+              >
+                <option value="">All endpoints</option>
+                {sessionEndpointOptions.map(option => (
+                  <option key={option.id} value={option.id}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex-1 min-w-48 text-[10px] font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+              Search
+              <input
+                data-testid="capture-filter-search"
+                aria-label="Search capture sessions"
+                className="input mt-1 w-full normal-case tracking-normal font-normal text-xs"
+                placeholder="session id, reason, interface…"
+                value={sessionSearch}
+                onChange={event => setSessionSearch(event.target.value)}
+              />
+            </label>
+            {hasSessionFilters && (
+              <button
+                type="button"
+                className="btn btn-ghost py-1.5 px-3 text-xs border border-[hsl(var(--border))]"
+                onClick={() => {
+                  setSessionStateFilter('')
+                  setSessionSourceFilter('')
+                  setSessionEndpointFilter('')
+                  setSessionSearch('')
+                }}
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+        )}
         {sessionsQuery.isLoading ? (
           <p className="p-8 text-center text-sm text-[hsl(var(--muted-foreground))] italic">Loading capture sessions…</p>
         ) : sessionsQuery.isError ? (
           <p role="alert" className="p-6 text-sm text-red-300">{errorDetail(sessionsQuery.error)}</p>
         ) : sessions.length === 0 ? (
           <p className="p-8 text-center text-sm text-[hsl(var(--muted-foreground))] italic">No capture sessions requested yet.</p>
+        ) : filteredSessions.length === 0 ? (
+          <p className="p-8 text-center text-sm text-[hsl(var(--muted-foreground))] italic">No capture sessions match the filters.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs" data-testid="capture-sessions">
@@ -411,11 +647,13 @@ export default function CaptureSessions() {
                 </tr>
               </thead>
               <tbody ref={containerRef}>
-                {sessions.map((session, index) => {
+                {filteredSessions.map((session, index) => {
                   const terminal = TERMINAL_STATES.includes(session.state)
+                  const ring = isRingSession(session)
                   return (
                     <tr
                       key={session.id}
+                      data-source={ring ? 'ring' : 'live'}
                       {...getItemProps(index)}
                       onClick={() => setSelectedSessionId(current => current === session.id ? null : session.id)}
                       aria-selected={selectedSessionId === session.id}
@@ -426,6 +664,11 @@ export default function CaptureSessions() {
                     >
                       <td className="px-4 py-2.5 font-mono text-cyan-400 whitespace-nowrap">
                         {session.id}
+                        {ring && (
+                          <span data-testid="capture-ring-badge" className="ml-2 text-[9px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded border border-purple-500/30 bg-purple-500/10 text-purple-300">
+                            ring
+                          </span>
+                        )}
                         <div className="text-[10px] text-[hsl(var(--muted-foreground))]">
                           {session.created_at ? timeAgo(session.created_at) : '—'}
                         </div>
@@ -438,13 +681,15 @@ export default function CaptureSessions() {
                         </span>
                       </td>
                       <td className="px-4 py-2.5 text-slate-400 whitespace-nowrap">
-                        {session.duration_s}s · {formatBytes(session.max_bytes)} · {session.max_packets} pkt
+                        {ring
+                          ? `latest segment · cap ${formatBytes(session.max_bytes)}`
+                          : `${session.duration_s}s · ${formatBytes(session.max_bytes)} · ${session.max_packets} pkt`}
                       </td>
                       <td className="px-4 py-2.5 text-slate-400 whitespace-nowrap">
                         {session.file_bytes != null ? formatBytes(session.file_bytes) : '—'}
                       </td>
                       <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                        {!terminal && (
+                        {!terminal && !ring && (
                           <PermissionGate perms={['triage']} reason="Requires analyst or admin role">
                             <button
                               type="button"

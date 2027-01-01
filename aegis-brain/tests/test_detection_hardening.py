@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from app.api.schemas.common import EventSchema
 from app.rules.rule_definitions import (
     rule_discovery_commands,
+    rule_encoded_command,
     rule_known_attack_tool,
     rule_lolbin_usage,
     rule_recovery_destruction,
@@ -90,6 +91,135 @@ def test_windows_standard_interpreter_with_encoded_context_alerts():
         process_path=r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
         command_line="powershell.exe -enc SQBuAHYAbwBrAGUALQBFAHgAcAByAGUAcwBzAGkAbwBuAA=="))
     assert result.triggered is True
+
+
+def test_windows_store_pwsh_without_context_is_silent():
+    """Regressione corpus operativo: pwsh Store in WindowsApps senza cmd."""
+    result = rule_script_interpreter_abuse(ev(
+        process_name="pwsh.exe",
+        process_path=(
+            r"C:\Program Files\WindowsApps\Microsoft.PowerShell_7.7.1.0_"
+            r"x64__8wekyb3d8bbwe\pwsh.exe"
+        ),
+        command_line=None,
+        quality="etw-no-command-line"))
+    assert result.triggered is False
+
+
+def test_windows_store_pwsh_with_encoded_context_alerts():
+    result = rule_script_interpreter_abuse(ev(
+        process_name="pwsh.exe",
+        process_path=(
+            r"C:\Program Files\WindowsApps\Microsoft.PowerShell_7.7.1.0_"
+            r"x64__8wekyb3d8bbwe\pwsh.exe"
+        ),
+        command_line="pwsh.exe -enc SQBuAHYAbwBrAGUALQBFAHgAcAByAGUAcwBzAGkAbwBuAA=="))
+    assert result.triggered is True
+
+
+def test_windows_store_pwsh_lolbin_without_args_is_silent():
+    result = rule_lolbin_usage(ev(
+        process_name="pwsh.exe",
+        process_path=(
+            r"C:\Program Files\WindowsApps\Microsoft.PowerShell_7.7.1.0_"
+            r"x64__8wekyb3d8bbwe\pwsh.exe"
+        ),
+        command_line=None,
+        quality="etw-no-command-line"))
+    assert result.triggered is False
+
+
+def test_windows_store_pwsh_lolbin_with_suspicious_args_alerts():
+    result = rule_lolbin_usage(ev(
+        process_name="pwsh.exe",
+        process_path=(
+            r"C:\Program Files\WindowsApps\Microsoft.PowerShell_7.7.1.0_"
+            r"x64__8wekyb3d8bbwe\pwsh.exe"
+        ),
+        command_line="pwsh.exe -EncodedCommand SQBuAHYAbwBrAGUALQBFAHgAcAByAGUAcwBzAGkAbwBuAA=="))
+    assert result.triggered is True
+
+
+def test_windows_user_python_install_without_context_is_silent():
+    """Regressione corpus operativo: python.org per-utente senza cmd."""
+    result = rule_script_interpreter_abuse(ev(
+        process_name="python.exe",
+        process_path=(
+            r"C:\Users\dev\AppData\Local\Programs\Python\Python315\python.exe"
+        ),
+        command_line=None,
+        quality="etw-no-command-line"))
+    assert result.triggered is False
+
+
+def test_windows_user_python_install_with_suspicious_context_alerts():
+    result = rule_script_interpreter_abuse(ev(
+        process_name="python.exe",
+        process_path=(
+            r"C:\Users\dev\AppData\Local\Programs\Python\Python315\python.exe"
+        ),
+        command_line="python.exe -c __import__('base64').b64decode('AAAA')"))
+    assert result.triggered is True
+
+
+def test_python_in_user_temp_still_alerts():
+    result = rule_script_interpreter_abuse(ev(
+        process_name="python.exe",
+        process_path=r"C:\Users\dev\AppData\Local\Temp\python.exe",
+        command_line=None,
+        quality="etw-no-command-line"))
+    assert result.triggered is True
+
+
+def test_windows_program_files_node_without_context_is_silent():
+    """Regressione corpus operativo: node.exe nel path standard Node.js."""
+    result = rule_script_interpreter_abuse(ev(
+        process_name="node.exe",
+        process_path=r"C:\Program Files\nodejs\node.exe",
+        command_line=None,
+        quality="etw-no-command-line"))
+    assert result.triggered is False
+
+
+def test_node_in_user_temp_still_alerts():
+    result = rule_script_interpreter_abuse(ev(
+        process_name="node.exe",
+        process_path=r"C:\Users\dev\AppData\Local\Temp\node.exe",
+        command_line=None,
+        quality="etw-no-command-line"))
+    assert result.triggered is True
+
+
+def test_encoded_command_ignores_x64_directory_in_process_path():
+    """Regressione corpus operativo: \\x64 di un path e' un falso encoded."""
+    result = rule_encoded_command(ev(
+        process_name="SamSM.exe",
+        process_path=(
+            r"C:\Users\dev\Downloads\Game\Bin\x64\SamSM.exe"
+        ),
+        command_line=None,
+        quality="etw-no-command-line"))
+    assert result.triggered is False
+
+
+def test_encoded_command_keeps_legacy_payload_after_executable():
+    result = rule_encoded_command(ev(
+        process_name="powershell.exe",
+        process_path=(
+            r"C:\Users\dev\Temp\p.ps1 -e SQBuAHYAbwBrAGEAAAA="
+        ),
+        command_line=None))
+    assert result.triggered is True
+
+
+def test_interpreter_network_telemetry_does_not_trip_process_rule():
+    """Regression: node.exe loopback NETWORK_CONNECTION was an S009 FP."""
+    result = rule_script_interpreter_abuse(ev(
+        event_type="NETWORK_CONNECTION",
+        process_name="node.exe",
+        process_path=r"C:\Program Files\nodejs\node.exe",
+        command_line="node server.js --host 127.0.0.1"))
+    assert result.triggered is False
 
 
 def test_windows_rundll32_comsvcs_dump_still_alerts():

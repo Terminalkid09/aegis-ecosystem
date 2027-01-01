@@ -204,6 +204,7 @@ func processList(totalRAMKB int64) []Process {
 			continue
 		}
 		path, _ := os.Readlink(filepath.Join("/proc", entry.Name(), "exe"))
+		cmdline := readProcCmdline(filepath.Join("/proc", entry.Name(), "cmdline"))
 		username := ""
 		if status.uid != "" {
 			if u, lookupErr := user.LookupId(status.uid); lookupErr == nil {
@@ -220,6 +221,7 @@ func processList(totalRAMKB int64) []Process {
 			ParentPID:     status.ppid,
 			Path:          path,
 			User:          username,
+			CommandLine:   cmdline,
 			MemoryPercent: memPercent,
 		})
 	}
@@ -237,6 +239,22 @@ type procStatus struct {
 	ppid  int
 	uid   string
 	rssKB int64
+}
+
+func readProcCmdline(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 {
+		return ""
+	}
+	parts := strings.Split(string(data), "\x00")
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+	}
+	cmd := strings.TrimSpace(strings.Join(parts, " "))
+	if len(cmd) > 4096 {
+		cmd = cmd[:4096]
+	}
+	return cmd
 }
 
 func readProcStatus(path string) (procStatus, error) {

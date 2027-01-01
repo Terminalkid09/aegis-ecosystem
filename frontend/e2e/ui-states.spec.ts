@@ -62,7 +62,7 @@ test.describe('UI-E2 SOC states: loading, empty, error, stale and permission bou
     } else {
       await expect(proposals).toContainText('proposed')
     }
-    await expect(page.getByTestId('sentinel-provider-note')).toContainText('The rules endpoint reports configured yes/no only. Provider health, freshness and fallback are shown only when returned by a lookup (provider_status) or by verdict provenance; configured is not proof of health.')
+    await expect(page.getByTestId('sentinel-provider-note')).toContainText('Provider health reflects configuration plus the latest cached lookup; configured is not proof of health. LAB-ONLY, BLOCKED and DEGRADED badges are explicit and do not support production claims.')
     await expect(page.getByText('Loading provider status')).toHaveCount(0)
   })
 

@@ -79,7 +79,7 @@ set_env() {
 
 if [ "$DISABLE" -eq 1 ]; then
     set_env KRAKEN_DETONATION_ENABLED false
-    set_env KRAKEN_DETONATION_PROVIDER http
+    set_env KRAKEN_DETONATION_PROVIDER native
     echo "Kraken CAPEv2 detonation disabled in $ENV_FILE"
 else
     case "$URL" in

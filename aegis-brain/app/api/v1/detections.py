@@ -35,6 +35,20 @@ _SENTINELX_TECHNIQUES = {
 }
 
 
+def validation_badge() -> Dict[str, Any]:
+    """Explicit scope badge: coverage is an inventory, not a quality claim."""
+    return {
+        "badge": "BLOCKED",
+        "gate": "AUD-29-13",
+        "scope": "lab-only",
+        "note": (
+            "BLOCKED: no labelled operational corpus with provenance/checksum is "
+            "evaluated at runtime; static/Sigma/lab results are LAB-ONLY and are "
+            "not a production precision/recall claim."
+        ),
+    }
+
+
 def _platform_for(logsource: Dict[str, Any]) -> str:
     product = str((logsource or {}).get("product") or "").lower()
     return _PRODUCT_PLATFORM.get(product, "other")
@@ -107,6 +121,7 @@ def coverage(platform: Optional[str] = None,
             "sentinelx": {"rules_enabled": len(_sentinelx_rule_list(sentinelx_rules))},
         },
         "platforms": ["all", "windows", "linux", "macos", "network", "deception", "endpoint", "other"],
+        "validation": validation_badge(),
     }
 
 
@@ -240,6 +255,7 @@ def network_coverage(sentinelx_rules: Optional[List[Dict[str, Any]]] = None) -> 
             "sentinelx_rules_enabled": len(sx_rules),
         },
         "generated_from": "live engines, not a static matrix",
+        "validation": validation_badge(),
     }
     for bucket in ("firewall", "dns"):
         rules = buckets[bucket]

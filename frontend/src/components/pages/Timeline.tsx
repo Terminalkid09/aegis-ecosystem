@@ -152,7 +152,7 @@ export default function Timeline() {
           )
         })}
         <span className="ml-auto text-xs text-muted-foreground" role="status" aria-live="polite">
-          {items.length.toLocaleString()} events · virtualised list · Arrow keys select, Enter opens details. Showing the first {items.length} of the window (API limit 500, no offset — contract pending).
+          {items.length.toLocaleString()} events · virtualised list · Arrow keys select, Enter opens details. Showing the first {items.length} of the loaded window (the API returns up to 500 events with no offset).
         </span>
       </div>
 

@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api.v1 import auth, vault, osint, ai, telemetry, enroll, history, rules, discovery, ws, playbooks, syslog, audit, deploy, repoint, total, incidents, ocsf, ingest, search, integrations, fim, yara, users, telegram, deception, timeline, detections, suppressions, demo, flows, policy, honeytoken, sentinelx, time_machine
+from app.api.v1 import auth, vault, osint, ai, telemetry, enroll, history, rules, discovery, ws, playbooks, syslog, audit, deploy, repoint, total, incidents, ocsf, ingest, search, integrations, fim, yara, users, telegram, deception, timeline, detections, suppressions, demo, flows, policy, honeytoken, sentinelx, time_machine, soc_workbench
 
 api_router = APIRouter()
 
@@ -17,6 +17,8 @@ api_router.include_router(deploy.router, prefix="/deploy")
 api_router.include_router(repoint.router, prefix="/deploy")
 api_router.include_router(total.router, prefix="/total")
 api_router.include_router(incidents.router, prefix="/soc")
+# L2: alert investigation, normalized entity pivots, saved queries and hunting.
+api_router.include_router(soc_workbench.router, prefix="/soc")
 api_router.include_router(playbooks.router, prefix="/soar")
 api_router.include_router(syslog.router, prefix="/syslog")
 api_router.include_router(ocsf.router, prefix="/ocsf")

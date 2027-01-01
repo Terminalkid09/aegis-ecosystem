@@ -219,7 +219,7 @@ export default function PlaybookManager() {
         <PermissionGate perms={['rules']}>
           <button
             onClick={() => setShowForm(!showForm)}
-            className={cn("btn btn-primary px-4 py-2", showForm ? "bg-[hsl(var(--secondary))] hover:bg-[hsl(var(--secondary)/0.8)] border-[hsl(var(--border))]" : "bg-purple-600 hover:bg-purple-500 border-purple-500 shadow-purple-500/20 text-foreground")}
+            className={cn("btn btn-primary px-4 py-2", showForm && "bg-[hsl(var(--secondary))] hover:bg-[hsl(var(--secondary)/0.8)] border-[hsl(var(--border))]")}
           >
             {showForm ? 'Cancel' : <><Plus size={16} /> New Playbook</>}
           </button>
@@ -301,7 +301,7 @@ export default function PlaybookManager() {
           </div>
 
           {formError && <p role="alert" data-testid="playbook-create-error" className="mt-4 text-xs text-red-300">{formError}</p>}
-          <button onClick={handleCreate} disabled={createMut.isPending} className="btn btn-primary bg-cyan-600 hover:bg-cyan-500 w-full mt-6 py-2.5 shadow-cyan-500/20">
+          <button onClick={handleCreate} disabled={createMut.isPending} className="btn btn-primary w-full mt-6 py-2.5">
             {createMut.isPending ? 'Creating...' : 'Deploy Playbook'}
           </button>
         </div>

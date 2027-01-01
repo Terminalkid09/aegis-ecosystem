@@ -157,7 +157,7 @@ export default function DeployManager() {
         <div className="card p-5 space-y-4">
           <h3 className="text-xs font-bold uppercase tracking-widest text-[hsl(var(--muted-foreground))] flex items-center gap-2"><KeyRound size={14} /> One-time Enrollment Token</h3>
           <div className="flex gap-2">
-            <input value={tokenLabel} onChange={e => setTokenLabel(e.target.value)} placeholder="Label (e.g. office-rollout)" className="input flex-1" />
+            <input value={tokenLabel} onChange={e => setTokenLabel(e.target.value)} placeholder="Label (e.g. office-rollout)" className="input flex-1" aria-label="Enrollment token label" />
             <select value={tokenMode} onChange={e => setTokenMode(e.target.value)} className="input" aria-label="Agent capabilities">
               <option value="full">Unified — sensor + endpoint</option>
               <option value="sensor">Unified — sensor only</option>
@@ -166,7 +166,7 @@ export default function DeployManager() {
           </div>
           <p className="text-[10px] text-[hsl(var(--muted-foreground))]">One agent and one enrollment. The mode only selects which capabilities start on the host; it does not create a second agent.</p>
           <div className="space-y-1">
-            <input value={tokenTargetHost} onChange={e => setTokenTargetHost(e.target.value)} placeholder="Target hostname (re-enrollment only)" className="input w-full" />
+            <input value={tokenTargetHost} onChange={e => setTokenTargetHost(e.target.value)} placeholder="Target hostname (re-enrollment only)" className="input w-full" aria-label="Target hostname for re-enrollment" />
             <p className="text-[10px] text-[hsl(var(--muted-foreground))]">Leave empty for a first install. Set it to the existing hostname when replacing an already-enrolled device.</p>
           </div>
           <div className="rounded-lg border border-cyan-500/20 bg-cyan-500/10 p-3 text-xs text-cyan-300">
@@ -242,6 +242,7 @@ export default function DeployManager() {
             rows={4} 
             placeholder={"192.168.1.20\n192.168.1.21"} 
             className="input font-mono text-sm resize-none" 
+            aria-label="Target IP addresses, one per line"
           />
           
           <div className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-3 text-[11px] leading-relaxed text-[hsl(var(--muted-foreground))]">
@@ -250,7 +251,7 @@ export default function DeployManager() {
           </div>
           
           <PermissionGate perms={['deploy']}>
-            <button onClick={handleCreateJob} disabled={createJobMut.isPending} className="btn btn-primary w-full bg-purple-600 hover:bg-purple-500 border-purple-500 text-foreground shadow-purple-500/20">
+            <button onClick={handleCreateJob} disabled={createJobMut.isPending} className="btn btn-primary w-full">
               {createJobMut.isPending ? 'Recording...' : 'Record Rollout'}
             </button>
           </PermissionGate>
@@ -282,9 +283,9 @@ export default function DeployManager() {
           
           <div className="border-t border-[hsl(var(--border))] pt-4 space-y-2">
             <p className="text-[10px] font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))] mb-2">Signed OTA Update Push</p>
-            <input value={otaAgent} onChange={e => setOtaAgent(e.target.value)} placeholder="Target Agent ID (UUID)" className="input font-mono text-xs" />
+            <input value={otaAgent} onChange={e => setOtaAgent(e.target.value)} placeholder="Target Agent ID (UUID)" className="input font-mono text-xs" aria-label="OTA target agent ID" />
             <div className="flex gap-2">
-              <input value={otaVersion} onChange={e => setOtaVersion(e.target.value)} placeholder="Version (e.g. latest)" className="input font-mono text-xs flex-1" />
+              <input value={otaVersion} onChange={e => setOtaVersion(e.target.value)} placeholder="Version (e.g. latest)" className="input font-mono text-xs flex-1" aria-label="OTA version" />
               <button onClick={() => otaMut.mutate()} disabled={otaMut.isPending} className="btn btn-primary px-3 py-1.5 text-xs">Push</button>
             </div>
             

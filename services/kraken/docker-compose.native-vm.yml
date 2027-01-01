@@ -1,0 +1,69 @@
+# Opt-in overlay for the managed QEMU/KVM runtime (Kraken dynamic analysis).
+#
+# Requires a Linux host with /dev/kvm, an approved golden image + manifest in
+# KRAKEN_NATIVE_VM_HOST_BASE_DIR, and KRAKEN_KVM_GID set to the numeric group
+# of /dev/kvm (run `stat -c %g /dev/kvm` on the host).
+#
+#   KRAKEN_KVM_GID=$(stat -c %g /dev/kvm) docker compose \
+#     -f docker-compose.yml -f docker-compose.native-vm.yml up -d
+#
+# The base compose remains fail-closed and works without KVM; this overlay is
+# the only place that grants the API container access to /dev/kvm and the
+# read-only golden snapshot.
+services:
+  kraken_app:
+    mem_limit: ${AEGIS_KRAKEN_NATIVE_VM_MEM_LIMIT:-2g}
+    cpus: "${AEGIS_KRAKEN_NATIVE_VM_CONTAINER_CPUS:-2.0}"
+    pids_limit: ${AEGIS_KRAKEN_NATIVE_VM_PIDS:-300}
+    group_add:
+      - "${KRAKEN_KVM_GID:-109}"
+    devices:
+      - "${KRAKEN_NATIVE_VM_KVM_DEVICE:-/dev/kvm}:/dev/kvm"
+    environment:
+      - KRAKEN_NATIVE_VM_WORK_DIR=/var/lib/kraken/native-vm
+      - KRAKEN_NATIVE_VM_BASE_IMAGE=/var/lib/kraken/native-vm-base/kraken-ubuntu-24.04-golden.qcow2
+      - KRAKEN_NATIVE_VM_MANIFEST=/var/lib/kraken/native-vm-base/kraken-ubuntu-24.04-golden.qcow2.manifest.json
+      - KRAKEN_NATIVE_VM_MAX_OVERLAY_MB=${KRAKEN_NATIVE_VM_MAX_OVERLAY_MB:-1024}
+      - KRAKEN_NATIVE_VM_SAMPLE_MAX_PIDS=${KRAKEN_NATIVE_VM_SAMPLE_MAX_PIDS:-64}
+      - KRAKEN_NATIVE_VM_SAMPLE_MAX_FILE_MB=${KRAKEN_NATIVE_VM_SAMPLE_MAX_FILE_MB:-64}
+    volumes:
+      - ${KRAKEN_NATIVE_VM_HOST_BASE_DIR:-./data/native-vm-base}:/var/lib/kraken/native-vm-base:ro
+      - kraken_native_vm_work:/var/lib/kraken/native-vm
+
+  kraken_native_vm_gate:
+    profiles: ["native-vm-gate"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    group_add:
+      - "${KRAKEN_KVM_GID:-109}"
+    devices:
+      - "${KRAKEN_NATIVE_VM_KVM_DEVICE:-/dev/kvm}:/dev/kvm"
+    environment:
+      - DETONATION_ENABLED=true
+      - DETONATION_PROVIDER=native
+      - KRAKEN_NATIVE_VM_WORK_DIR=/var/lib/kraken/native-vm
+      - KRAKEN_NATIVE_VM_BASE_IMAGE=/var/lib/kraken/native-vm-base/kraken-ubuntu-24.04-golden.qcow2
+      - KRAKEN_NATIVE_VM_MANIFEST=/var/lib/kraken/native-vm-base/kraken-ubuntu-24.04-golden.qcow2.manifest.json
+      - KRAKEN_NATIVE_VM_MAX_CONCURRENT=1
+      - KRAKEN_NATIVE_VM_MAX_OVERLAY_MB=${KRAKEN_NATIVE_VM_MAX_OVERLAY_MB:-1024}
+    volumes:
+      - ${KRAKEN_NATIVE_VM_HOST_BASE_DIR:-./data/native-vm-base}:/var/lib/kraken/native-vm-base:ro
+      - ${KRAKEN_NATIVE_VM_EVIDENCE_DIR:-./data/native-vm-evidence}:/evidence
+      - kraken_native_vm_work:/var/lib/kraken/native-vm
+    entrypoint: ["python"]
+    command:
+      - scripts/native_vm_provider_gate.py
+      - --work-dir
+      - /var/lib/kraken/native-vm
+      - --base-image
+      - /var/lib/kraken/native-vm-base/kraken-ubuntu-24.04-golden.qcow2
+      - --manifest
+      - /var/lib/kraken/native-vm-base/kraken-ubuntu-24.04-golden.qcow2.manifest.json
+      - --evidence-output
+      - /evidence/container-provider-gate.json
+      - --job-id
+      - analysis-native-container-gate
+
+volumes:
+  kraken_native_vm_work:

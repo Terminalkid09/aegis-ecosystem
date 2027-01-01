@@ -14,11 +14,11 @@ import json
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
@@ -37,6 +37,23 @@ from app.services.file_analysis import (
     normalize_engines,
     run_analysis_job,
     store_upload,
+)
+from app.services.analysis_export import (
+    CANONICALIZATION,
+    INTEGRITY_SCHEMA,
+    MAX_BUNDLE_JOBS,
+    MAX_REPORT_EXPORT_BYTES,
+    ReportExportError,
+    build_analysis_bundle,
+    build_analysis_diff,
+    build_export_envelope,
+    export_envelope_json,
+    export_envelope_markdown,
+    export_iocs_csv,
+    export_iocs_stix,
+    report_sha256,
+    report_verdict,
+    safe_export_filename,
 )
 from app.api.v1.endpoints.deps import require_permission
 from app.core.rbac import role_of
@@ -79,6 +96,17 @@ class LabRunCreate(BaseModel):
 class LabRunFinish(BaseModel):
     status: str = Field("completed", pattern=r"^(completed|failed|aborted)$")
     evidence: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AnalysisBundleRequest(BaseModel):
+    job_ids: List[str] = Field(..., min_length=2, max_length=MAX_BUNDLE_JOBS)
+
+
+_MAX_VERDICT_FILTER_SCAN = 5000
+_VERDICT_FILTER_PATTERN = (
+    "^(|malicious|suspicious|clean|benign|unknown|indicators_observed|"
+    "no_indicators_in_declared_checks|inconclusive)$"
+)
 
 
 def _utcnow() -> datetime:
@@ -196,23 +224,34 @@ async def analysis_capabilities(_user=Depends(require_permission("ops:read"))):
     from app.services.vm_preflight import run_vm_preflight
 
     det_configured = settings.detonation_configured()
+    det_provider = settings.detonation_provider()
     aegis_configured = settings.aegis_total_configured()
     vm = run_vm_preflight()
     managed_profiles = {
-        "runtime_implemented": vm["runtime_implemented"],
-        "host_ready": vm["available"],
+        "runtime_implemented": bool(vm.get("runtime_implemented")),
+        "host_ready": bool(vm.get("host_ready", vm.get("available"))),
         "reasons": list(vm.get("reasons") or []),
         "profiles": vm["profiles"],
         "provisioning": vm["provisioning"],
         "egress_policy": vm["egress_policy"],
-        "fallback": "none: static analysis stays available; the native lab is an in-process simulation, not a VM sandbox",
+        "snapshot_id": vm.get("snapshot_id"),
+        "fallback": "none: static analysis stays available; no in-process sandbox fallback is provided",
     }
     dynamic_profile = vm["profiles"]["dynamic_analysis"]
-    dynamic_reason = None if det_configured else (
-        "Configure CAPEv2 (CAPE_URL) or a detonation worker (DETONATION_URL). "
-        f"Managed VM profiles are not available on this host: {dynamic_profile['reason']}. "
-        "No fallback to the native lab or static mode is used."
-    )
+    if det_configured:
+        dynamic_reason = None
+    elif det_provider == "native":
+        dynamic_reason = (
+            "Kraken native dynamic analysis is not available. "
+            f"Managed VM profiles are not available on this host: {dynamic_profile['reason']}. "
+            "No fallback to an in-process simulation or static mode is used."
+        )
+    else:
+        dynamic_reason = (
+            "Configure CAPEv2 (CAPE_URL) or a detonation worker (DETONATION_URL). "
+            f"Managed VM profiles are not available on this host: {dynamic_profile['reason']}. "
+            "No fallback to an in-process simulation or static mode is used."
+        )
     default = [ENGINE_KRAKEN]
     if det_configured:
         default.append(ENGINE_DETONATION)
@@ -223,9 +262,11 @@ async def analysis_capabilities(_user=Depends(require_permission("ops:read"))):
                 "id": ENGINE_KRAKEN,
                 "label": "Kraken static",
                 "description": (
-                    "Always-on local static triage: bounded C/C++ source structure "
-                    "and API checks, strings/IOC extraction, ZIP manifest, candidate "
-                    "Sigma. Samples are never executed or compiled."
+                    "Always-on local static triage: bounded C/C++ and script/source "
+                    "checks, JSON/YAML/XML/CSS/SQL/batch/config parsers, PE/ELF/Mach-O "
+                    "headers, PDF/OLE/OOXML/archive inspection, strings/IOC extraction, "
+                    "explicit experimental risk scoring and candidate Sigma. "
+                    "Samples are never executed or compiled."
                 ),
                 "available": bool(settings.FILE_ANALYSIS_ENABLED),
                 "required": True,
@@ -243,7 +284,15 @@ async def analysis_capabilities(_user=Depends(require_permission("ops:read"))):
             {
                 "id": ENGINE_DETONATION,
                 "label": settings.detonation_label(),
-                "description": "Submits the sample to the explicitly configured external sandbox worker or CAPEv2 and imports process tree, DNS history, behaviour and ATT&CK techniques. This is not the managed VM profile and never falls back to the native lab.",
+                "description": (
+                    "Runs the sample through Kraken's managed VM runtime contract "
+                    "(isolated disposable guest, egress denied by default) or an explicitly "
+                    "configured legacy external provider, and imports process tree, DNS history, "
+                    "behaviour and ATT&CK techniques. The sample never runs in the web process "
+                    "and there is no fallback to an in-process simulation or static mode."
+                    if det_provider == "native"
+                    else "Submits the sample to the explicitly configured external sandbox worker or CAPEv2 and imports process tree, DNS history, behaviour and ATT&CK techniques. This is not the managed VM profile and never falls back to an in-process simulation."
+                ),
                 "available": det_configured,
                 "required": False,
                 "reason": dynamic_reason,
@@ -314,10 +363,12 @@ async def create_analysis_job(
             if ENGINE_AEGIS in requested and not settings.aegis_total_configured():
                 raise HTTPException(status_code=400, detail="Aegis deep static engine is not configured")
             if ENGINE_DETONATION in requested and not settings.detonation_configured():
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"{settings.detonation_label()} is not configured",
+                detail = (
+                    f"{settings.detonation_label()} is not available"
+                    if settings.detonation_provider() == "native"
+                    else f"{settings.detonation_label()} is not configured"
                 )
+                raise HTTPException(status_code=400, detail=detail)
         job_id = f"analysis-{uuid.uuid4().hex[:12]}"
         try:
             path, sha, size = await store_upload(file, job_id)
@@ -368,17 +419,135 @@ async def list_analysis_jobs(
     response: Response,
     offset: int = Query(0, ge=0),
     limit: int = Query(200, ge=1, le=200),
+    status_filter: str = Query(
+        "", alias="status", max_length=24,
+        pattern="^(|completed|failed|queued|running|deleted)$",
+    ),
+    verdict_filter: str = Query(
+        "", alias="verdict", max_length=64, pattern=_VERDICT_FILTER_PATTERN,
+    ),
+    expiry: str = Query("", max_length=8, pattern="^(|active|soon|expired)$"),
+    q: Optional[str] = Query(None, max_length=128),
     db: AsyncSession = Depends(get_db),
     _user=Depends(require_permission("data:read")),
 ):
-    """List analysis jobs; pagination declared in X-Total-Count/X-Page/X-Page-Size."""
-    total = int((await db.execute(select(func.count(AnalysisJob.id)))).scalar() or 0)
-    rows = (await db.execute(
-        select(AnalysisJob).order_by(AnalysisJob.created_at.desc())
-        .offset(offset).limit(limit)
-    )).scalars().all()
+    """List analysis jobs with optional status, verdict, expiry and text filters.
+
+    Pagination is declared in X-Total-Count/X-Page/X-Page-Size. Text ``q`` is
+    matched literally (case-insensitive substring of filename, sha256 or job_id)
+    and filters are applied before counting so the total always matches the
+    filtered set.
+    """
+    filters = []
+    if status_filter:
+        filters.append(AnalysisJob.status == status_filter)
+    retention_cutoff = _utcnow() - timedelta(days=settings.FILE_ANALYSIS_RETENTION_DAYS)
+    if expiry == "expired":
+        filters.append(AnalysisJob.created_at <= retention_cutoff)
+    elif expiry == "active":
+        filters.append(AnalysisJob.created_at > retention_cutoff)
+    elif expiry == "soon":
+        filters.append(and_(
+            AnalysisJob.created_at > retention_cutoff,
+            AnalysisJob.created_at <= retention_cutoff + timedelta(days=7),
+        ))
+    query_text = (q or "").strip()
+    if query_text:
+        escaped = query_text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        filters.append(or_(
+            AnalysisJob.filename.ilike(pattern, escape="\\"),
+            AnalysisJob.sha256.ilike(pattern, escape="\\"),
+            AnalysisJob.job_id.ilike(pattern, escape="\\"),
+        ))
+    rows_stmt = select(AnalysisJob)
+    if filters:
+        rows_stmt = rows_stmt.where(*filters)
+    ordered_stmt = rows_stmt.order_by(AnalysisJob.created_at.desc(), AnalysisJob.id.desc())
+    if verdict_filter:
+        # Bound the scan before loading reports into memory, then reject oversize scans.
+        candidates = (await db.execute(
+            ordered_stmt.limit(_MAX_VERDICT_FILTER_SCAN + 1)
+        )).scalars().all()
+        if len(candidates) > _MAX_VERDICT_FILTER_SCAN:
+            raise HTTPException(
+                status_code=422,
+                detail="verdict filter is too broad; narrow it with status or q",
+            )
+        matched = [job for job in candidates if report_verdict(job.report) == verdict_filter]
+        total = len(matched)
+        rows = matched[offset:offset + limit]
+    else:
+        total_stmt = select(func.count(AnalysisJob.id))
+        if filters:
+            total_stmt = total_stmt.where(*filters)
+        total = int((await db.execute(total_stmt)).scalar() or 0)
+        rows = (await db.execute(ordered_stmt.offset(offset).limit(limit))).scalars().all()
     set_pagination_headers(response, total=total, offset=offset, limit=limit)
     return [_job_out(job) for job in rows]
+
+
+@router.post("/analysis-jobs/export-bundle")
+async def export_analysis_bundle(
+    body: AnalysisBundleRequest,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(require_permission("data:read")),
+):
+    """Download up to 10 reports as a deterministic ZIP with manifest digests."""
+    job_ids: List[str] = []
+    seen: set[str] = set()
+    for raw in body.job_ids:
+        job_id = raw.strip() if isinstance(raw, str) else ""
+        if not job_id or len(job_id) > 120:
+            raise HTTPException(
+                status_code=422,
+                detail="job_ids must contain non-empty identifiers up to 120 characters",
+            )
+        if job_id in seen:
+            raise HTTPException(status_code=422, detail="job_ids must be unique")
+        seen.add(job_id)
+        job_ids.append(job_id)
+    jobs = []
+    for job_id in job_ids:
+        job = await _analysis_job_or_404(db, job_id)
+        state_error = _analysis_export_state_error(job)
+        if state_error:
+            raise HTTPException(status_code=409, detail=f"{job_id}: {state_error}")
+        jobs.append(job)
+    try:
+        bundle = build_analysis_bundle([_job_out(job) for job in jobs])
+    except ReportExportError as exc:
+        code = 413 if "size limit" in str(exc) else 422
+        raise HTTPException(status_code=code, detail=f"Analysis bundle cannot be exported: {exc}")
+    manifest = bundle["manifest"]
+    manifest_digest = bundle["manifest_sha256"]
+    await record_audit(
+        db, actor=user.username, actor_role=role_of(user),
+        action="analysis_job.export_bundle", target_type="analysis_job_bundle",
+        target_id=f"bundle-{len(job_ids)}",
+        detail={
+            "count": len(job_ids),
+            "job_ids": job_ids,
+            "manifest_sha256": manifest_digest,
+            "reports": [
+                {"job_id": item["job_id"], "report_sha256": item["report_sha256"]}
+                for item in manifest["jobs"]
+            ],
+        },
+    )
+    await db.commit()
+    filename = f"kraken-analysis-bundle-{manifest_digest[:12]}.zip"
+    return Response(
+        content=bundle["content"],
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Kraken-Bundle-Manifest-SHA256": manifest_digest,
+            "X-Kraken-Bundle-Count": str(len(job_ids)),
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.get("/analysis-jobs/{job_id}")
@@ -390,6 +559,138 @@ async def get_analysis_job(job_id: str, db: AsyncSession = Depends(get_db),
     if job is None:
         raise HTTPException(status_code=404, detail="Analysis job not found")
     return _job_out(job)
+
+
+def _analysis_export_state_error(job: AnalysisJob) -> Optional[str]:
+    if job.status == "deleted":
+        return "Analysis job was deleted; no report is available"
+    if job.status in ("queued", "running"):
+        return f"Analysis job is not finished (status={job.status})"
+    if not isinstance(job.report, dict) or not job.report:
+        return "Analysis job has no report to export"
+    return None
+
+
+async def _analysis_job_or_404(db: AsyncSession, job_id: str) -> AnalysisJob:
+    job = (await db.execute(
+        select(AnalysisJob).where(AnalysisJob.job_id == job_id)
+    )).scalars().first()
+    if job is None:
+        raise HTTPException(status_code=404, detail="Analysis job not found")
+    return job
+
+
+@router.get("/analysis-jobs/{job_id}/integrity")
+async def analysis_job_integrity(
+    job_id: str,
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(require_permission("data:read")),
+):
+    """Return the canonical report digest used to verify downloads in the UI."""
+    job = await _analysis_job_or_404(db, job_id)
+    state_error = _analysis_export_state_error(job)
+    if state_error:
+        raise HTTPException(status_code=409, detail=state_error)
+    try:
+        digest = report_sha256(job.report)
+    except ReportExportError as exc:
+        code = 413 if "size limit" in str(exc) else 422
+        raise HTTPException(status_code=code, detail=f"Analysis report digest cannot be computed: {exc}")
+    return {
+        "schema": INTEGRITY_SCHEMA,
+        "job_id": job.job_id,
+        "sample_sha256": _text_hex(job.sha256),
+        "algorithm": "sha256",
+        "canonicalization": CANONICALIZATION,
+        "report_sha256": digest,
+    }
+
+
+def _text_hex(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    return text if len(text) == 64 and all(ch in "0123456789abcdef" for ch in text) else ""
+
+
+@router.get("/analysis-jobs/{job_id}/export")
+async def export_analysis_job(
+    job_id: str,
+    format: str = Query("json", pattern="^(json|markdown|md|ioc-csv|stix)$"),
+    db: AsyncSession = Depends(get_db),
+    user=Depends(require_permission("data:read")),
+):
+    """Download one stored report as JSON, Markdown, IOC CSV or STIX 2.1."""
+    job = await _analysis_job_or_404(db, job_id)
+    state_error = _analysis_export_state_error(job)
+    if state_error:
+        raise HTTPException(status_code=409, detail=state_error)
+    fmt = {"md": "markdown", "ioc-csv": "ioc-csv", "stix": "stix"}.get(format, format)
+    if fmt not in ("json", "markdown", "ioc-csv", "stix"):
+        fmt = "json"
+    meta = _job_out(job)
+    meta.pop("report", None)
+    meta.pop("error", None)
+    try:
+        envelope = build_export_envelope(meta, job.report)
+        digest = envelope["integrity"]["report_sha256"]
+        if fmt == "markdown":
+            content = export_envelope_markdown(envelope)
+            media_type = "text/markdown"
+        elif fmt == "ioc-csv":
+            content = export_iocs_csv(envelope)
+            media_type = "text/csv"
+        elif fmt == "stix":
+            content = export_iocs_stix(envelope)
+            media_type = "application/stix+json"
+        else:
+            content = export_envelope_json(envelope)
+            media_type = "application/json"
+        if len(content.encode("utf-8")) > MAX_REPORT_EXPORT_BYTES * 2:
+            raise ReportExportError("export output exceeds the size limit")
+    except ReportExportError as exc:
+        code = 413 if "size limit" in str(exc) else 422
+        raise HTTPException(status_code=code, detail=f"Analysis report cannot be exported: {exc}")
+    await record_audit(
+        db, actor=user.username, actor_role=role_of(user), action="analysis_job.export",
+        target_type="analysis_job", target_id=job.job_id,
+        detail={
+            "format": fmt,
+            "sha256": job.sha256,
+            "report_sha256": digest,
+            "schema": envelope["schema"],
+        },
+    )
+    await db.commit()
+    filename = safe_export_filename(job.job_id, fmt)
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Kraken-Report-SHA256": digest,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/analysis-jobs/{job_id}/compare/{other_job_id}")
+async def compare_analysis_jobs(
+    job_id: str,
+    other_job_id: str,
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(require_permission("data:read")),
+):
+    """Compare two finished analysis jobs without exposing sample binaries."""
+    left = await _analysis_job_or_404(db, job_id)
+    right = await _analysis_job_or_404(db, other_job_id)
+    for job in (left, right):
+        state_error = _analysis_export_state_error(job)
+        if state_error:
+            raise HTTPException(status_code=409, detail=f"{job.job_id}: {state_error}")
+    try:
+        return build_analysis_diff(_job_out(left), _job_out(right))
+    except ReportExportError as exc:
+        raise HTTPException(status_code=422, detail=f"Analysis reports cannot be compared: {exc}")
 
 
 @router.delete("/analysis-jobs/{job_id}")
@@ -538,14 +839,19 @@ async def sensor_fleet_telemetry(
             nodes[row.node_id] = node
         if row.enabled:
             node["enabled"].append(row.sensor)
+        node_stale = node["status"] == "stale"
+        reason = row.listener_reason or (None if row.enabled else "not in profile")
+        if row.enabled and node_stale and not reason:
+            reason = "telemetry stale"
         node["sensors"].append({
             "sensor": row.sensor,
             "listener_up": bool(row.listener_up),
+            "node_status": node["status"],
             "status": (
                 "disabled" if not row.enabled
-                else ("listening" if row.listener_up else "down")
+                else ("stale" if node_stale else ("listening" if row.listener_up else "down"))
             ),
-            "reason": row.listener_reason or (None if row.enabled else "not in profile"),
+            "reason": reason,
             "connections": row.connections,
             "events_ingested": row.events_ingested,
             "events_dropped": row.events_dropped,
@@ -558,15 +864,18 @@ async def sensor_fleet_telemetry(
     for node in nodes.values():
         reported_sensors = {item["sensor"] for item in node["sensors"]}
         node["enabled"].sort()
-        for name in ("ssh", "http", "ftp", "telnet", "smb", "rdp"):
+        for name in ("ssh", "http", "ftp", "telnet", "smb", "rdp", "smtp", "mysql", "redis"):
             if name in reported_sensors:
                 continue
+            # Sensors the runner never reported get null counters: zero would
+            # invent measurements that were not observed.
             node["sensors"].append({
                 "sensor": name, "listener_up": False, "status": "disabled",
-                "reason": "not in profile", "connections": 0, "events_ingested": 0,
-                "events_dropped": 0, "last_event_at": None, "last_ingest_at": None,
-                "last_error": None, "ingest_latency_seconds": 0.0,
-                "max_ingest_latency_seconds": 0.0,
+                "node_status": node["status"],
+                "reason": "not in profile", "connections": None, "events_ingested": None,
+                "events_dropped": None, "last_event_at": None, "last_ingest_at": None,
+                "last_error": None, "ingest_latency_seconds": None,
+                "max_ingest_latency_seconds": None,
             })
         node["sensors"].sort(key=lambda item: item["sensor"])
     return {

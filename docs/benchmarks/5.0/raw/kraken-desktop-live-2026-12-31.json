@@ -1,0 +1,251 @@
+{
+  "started_at": "2026-12-31T14:10:19.329704+00:00",
+  "ok": true,
+  "environment": {
+    "base_image": "/var/lib/kraken-desktop-prov/desktop-rdp-base.qcow2",
+    "seed_iso": "",
+    "extra_ports": "3389",
+    "memory_mb": 3072,
+    "cpus": 2
+  },
+  "checks": {
+    "qemu_restrict_on": true,
+    "hostfwd": [
+      [
+        "127.0.0.1",
+        "34015",
+        "22"
+      ],
+      [
+        "127.0.0.1",
+        "42251",
+        "3389"
+      ]
+    ],
+    "hostfwd_only_loopback": true,
+    "ssh": {
+      "host_port": 34015,
+      "tcp_ready": true,
+      "banner": "SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u10",
+      "looks_like_openssh": true
+    },
+    "rdp": {
+      "host_port": 42251,
+      "tcp_ready": true,
+      "x224": {
+        "ok": true,
+        "response_hex": "030000130ed000001234000201080001000000"
+      }
+    },
+    "rdp_wrong_password": {
+      "available": true,
+      "returncode": null,
+      "timed_out": true,
+      "elapsed_seconds": 20.0,
+      "output_tail": [],
+      "guest_no_session_created": true
+    },
+    "guest_before_valid_login": {
+      "returncode": 0,
+      "count_zero": true,
+      "xfce_zero": true,
+      "login_failed_logged": true,
+      "tail": [
+        "[20261231-14:10:39] [WARN ] local keymap file for 0x00000409 found and doesn't match built in keymap, using local keymap file",
+        "[20261231-14:10:39] [INFO ] connecting to sesman on 127.0.0.1:3350",
+        "[20261231-14:10:39] [INFO ] xrdp_wm_log_msg: sesman connect ok",
+        "[20261231-14:10:40] [INFO ] sesman connect ok",
+        "[20261231-14:10:40] [INFO ] sending login info to session manager. Please wait...",
+        "[20261231-14:10:40] [ERROR] dynamic_monitor_open_response: error",
+        "[20261231-14:10:40] [ERROR] xrdp_rdp_recv: xrdp_channel_process failed",
+        "[20261231-14:10:42] [INFO ] xrdp_wm_log_msg: login failed for user jmorris",
+        "[20261231-14:10:42] [INFO ] login failed for user jmorris",
+        "Warning: Permanently added '[127.0.0.1]:34015' (ED25519) to the list of known hosts."
+      ]
+    },
+    "rdp_auth_only": {
+      "available": true,
+      "returncode": 0,
+      "timed_out": false,
+      "elapsed_seconds": 2.7,
+      "output_tail": [
+        "[15:11:04:402] [94832:94833] [ERROR][com.freerdp.core] - Authentication only, exit status 0",
+        "[15:11:04:402] [94832:94833] [ERROR][com.freerdp.client.x11] - Authentication only, exit status 0",
+        "[15:11:04:445] [94832:94832] [ERROR][com.freerdp.core] - freerdp_abort_connect:freerdp_set_last_error_ex ERRCONNECT_CONNECT_CANCELLED [0x0002000B]",
+        "[15:11:01:367] [94832:94833] [INFO][com.freerdp.client.x11] - Authentication only. Don't connect to X."
+      ]
+    },
+    "rdp_full_session_window": {
+      "available": true,
+      "returncode": null,
+      "timed_out": true,
+      "elapsed_seconds": 9.0,
+      "output_tail": [
+        "[15:11:07:096] [94880:94911] [WARN][com.freerdp.channels.rdpdr.client] - Checking ExtendedPDU::RDPDR_USER_LOGGEDON_PDU, client supported, server not found"
+      ]
+    },
+    "guest_session": {
+      "returncode": 0,
+      "xrdp_session_started": true,
+      "xfce4_session_running": true,
+      "output_tail": [
+        "[20261231-14:11:05] [INFO ] Session started successfully for user jmorris on display 10",
+        "[20261231-14:11:05] [INFO ] Starting the xrdp channel server for display 10",
+        "[20261231-14:11:05] [INFO ] Starting the default window manager on display 10: /etc/xrdp/startwm.sh",
+        "[20261231-14:11:05] [INFO ] Session in progress on display 10, waiting until the window manager (pid 654) exits to end the session",
+        "===PS",
+        "root     /usr/lib/xorg/Xorg :0 -seat seat0 -auth /var/run/lightdm/root/:0 -nolisten tcp vt7 -novtswitch",
+        "jmorris  xfce4-session",
+        "jmorris  /usr/lib/xorg/Xorg :10 -auth .Xauthority -config xrdp/xorg.conf -noreset -nolisten tcp -logfile .xorgxrdp.%s.log",
+        "jmorris  /bin/dbus-launch --sh-syntax --exit-with-session xfce4-session",
+        "Warning: Permanently added '[127.0.0.1]:34015' (ED25519) to the list of known hosts."
+      ]
+    },
+    "listening_bindings": {
+      "34015": "0100007F",
+      "42251": "0100007F"
+    },
+    "all_forward_ports_loopback": true,
+    "qemu_rss_kb": 1132324,
+    "elapsed_to_verify_seconds": 53.4,
+    "serial": {
+      "bytes": 118,
+      "exposes_cloud_serial_console": false,
+      "mentions_cidata": false,
+      "tail": [
+        "\u001b[H\u001b[J\u001b[1;1H\u001b[H\u001b[J\u001b[1;1H  Booting `Debian GNU/Linux'",
+        "Loading Linux 6.1.0-61-amd64 ...",
+        "Loading initial ramdisk ..."
+      ]
+    },
+    "guest_identity": {
+      "returncode": 0,
+      "dmi": [
+        "sys_vendor=Dell Inc.",
+        "product_name=OptiPlex 7090",
+        "product_serial=5F2K9L3",
+        "board_vendor=Dell Inc.",
+        "board_name=0K3J9M",
+        "bios_vendor=American Megatrends Inc.",
+        "bios_version=F4a"
+      ],
+      "cpu": [
+        "model name\t: Intel(R) Core(TM) i7-11700 CPU @ 2.40GHz",
+        "hypervisor_flag=absent"
+      ],
+      "cmdline": [
+        "BOOT_IMAGE=/boot/vmlinuz-6.1.0-61-amd64 root=PARTUUID=ccfc67ca-1c7d-45b8-84d4-f1cbd6f492d8 ro consoleblank=0"
+      ],
+      "disk": [
+        "sda  Samsung SSD 870 EVO 500GB S5Y2NJ0R123456  64G    0 sata",
+        "/dev/sda1        63G  2.1G   59G   4% /"
+      ],
+      "mac": [
+        "enp0s1=3c:52:82:1a:4f:c7",
+        "lo=00:00:00:00:00:00"
+      ],
+      "pci": [
+        "0x8086 0x29c0 0x060000",
+        "0x8086 0x10d3 0x020000",
+        "0x1002 0x5046 0x030000",
+        "0x8086 0x2918 0x060100",
+        "0x8086 0x2922 0x010601",
+        "0x8086 0x2930 0x0c0500"
+      ],
+      "os": [
+        "ws-fin-014",
+        "NAME=\"Debian GNU/Linux\"",
+        "VERSION_ID=\"12\""
+      ],
+      "cloud": [
+        "no-cloud-dir",
+        "cloud-init=disabled"
+      ],
+      "user": [
+        "uid=1000(jmorris) gid=1000(jmorris) groups=1000(jmorris)",
+        "jmorris:Finance Workstation:/home/jmorris:/bin/bash"
+      ],
+      "residue": [
+        "cloud-modules=absent",
+        "apt-install-log=absent"
+      ],
+      "home": [
+        ".ICEauthority",
+        ".Xauthority",
+        ".bash_history",
+        ".cache",
+        ".config",
+        ".dbus",
+        ".gnupg",
+        ".local",
+        ".pcsc10",
+        ".ssh",
+        ".xorgxrdp.10.log",
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Music",
+        "Pictures",
+        "Public",
+        "Templates",
+        "Videos",
+        "thinclient_drives",
+        "Warning: Permanently added '[127.0.0.1]:34015' (ED25519) to the list of known hosts."
+      ],
+      "tail": [
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Music",
+        "Pictures",
+        "Public",
+        "Templates",
+        "Videos",
+        "thinclient_drives",
+        "Warning: Permanently added '[127.0.0.1]:34015' (ED25519) to the list of known hosts."
+      ]
+    },
+    "hardware_camouflage": {
+      "dmi_dell_optiplex": true,
+      "bios_ami": true,
+      "disk_samsung_sata": true,
+      "nic_e1000e_mac": true,
+      "no_hypervisor_cpuid": true,
+      "cpu_model_i7_11700": true,
+      "no_serial_console_cmdline": true,
+      "cloud_init_disabled": true,
+      "guest_decoy_user": true,
+      "no_cloud_kernel_residue": true,
+      "no_build_install_log": true
+    }
+  },
+  "instance": {
+    "vm_id": "vm-a1b50f9cac7e",
+    "forwards": [
+      {
+        "host": "127.0.0.1",
+        "port": 34015,
+        "guest_port": 22
+      },
+      {
+        "host": "127.0.0.1",
+        "port": 42251,
+        "guest_port": 3389
+      }
+    ],
+    "network_policy": "user restrict=on; hostfwd bound to 127.0.0.1 only (2 forward(s))",
+    "telemetry": "serial console log + QMP status; no guest command channel",
+    "status": "running"
+  },
+  "stopped_at": "2026-12-31T14:11:15.060665+00:00",
+  "stop": {
+    "stopped": true,
+    "vm_id": "vm-a1b50f9cac7e",
+    "reason": "api",
+    "clean": true
+  },
+  "final_status": {
+    "active": false,
+    "state_file_exists": false
+  }
+}

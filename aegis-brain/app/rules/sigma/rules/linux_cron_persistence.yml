@@ -1,0 +1,32 @@
+title: Crontab Modification Through Sudo
+id: d9a1e6b4-7c52-4f03-a8d6-3e2b5c9f1a47
+status: experimental
+description: |
+  La modifica di un crontab tramite sudo crea persistenza su host Linux.
+  La regola copre l'esecuzione di crontab registrata da sudo, non le
+  esecuzioni periodiche normali di cron.
+references:
+  - https://attack.mitre.org/techniques/T1053/003/
+author: Aegis Sigma bundle
+date: 2026/12/30
+logsource:
+  product: linux
+detection:
+  selection_program:
+    program|contains: 'sudo'
+  selection_command:
+    message|contains:
+      - '/usr/bin/crontab'
+      - '/bin/crontab'
+      - 'crontab -e'
+      - 'crontab -l'
+  condition: selection_program and selection_command
+fields:
+  - user
+  - message
+falsepositives:
+  - Automazione di configurazione che gestisce crontab via sudo
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1053.003

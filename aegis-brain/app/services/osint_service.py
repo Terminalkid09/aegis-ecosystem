@@ -25,6 +25,7 @@ from app.core.config import settings
 from app.core.logging import get_logger
 from app.database.connection import AsyncSessionLocal
 from app.database.models import OSINTReport
+from app.services import osint_extended
 
 logger = get_logger(__name__)
 
@@ -286,6 +287,56 @@ async def _virustotal_lookup(client: httpx.AsyncClient, ip: str,
         return _error_response(exc)
 
 
+async def _extended_lookup(
+    client: httpx.AsyncClient, indicator: str, indicator_type: str,
+    db: Optional[AsyncSession], *, allow_dnsbl: bool,
+) -> tuple[Dict[str, Dict[str, Any]], Dict[str, Any]]:
+    """Optional extended sources, omitted from `sources` unless active/matched."""
+    urlscan_key = await _provider_key(db, "urlscan")
+    otx_key = await _provider_key(db, "otx")
+    configured = {"urlscan": bool(urlscan_key), "otx": bool(otx_key)}
+    extended_sources: Dict[str, Dict[str, Any]] = {}
+    urlscan: Optional[Dict[str, Any]] = None
+    otx: Optional[Dict[str, Any]] = None
+    if urlscan_key:
+        urlscan = await osint_extended.urlscan_lookup(client, indicator, indicator_type, urlscan_key)
+        extended_sources["urlscan"] = urlscan
+    if otx_key:
+        otx = await osint_extended.otx_lookup(client, indicator, indicator_type, otx_key)
+        extended_sources["otx"] = otx
+    if indicator_type == "ip":
+        local = await asyncio.to_thread(osint_extended.local_feed_match_ip, indicator)
+    else:
+        local = await asyncio.to_thread(osint_extended.local_feed_match_domain, indicator)
+    if local.get("matched"):
+        extended_sources["local_feeds"] = {
+            "matched": True,
+            "feeds": [record.get("feed") for record in local.get("records", [])],
+            "records": local.get("records", []),
+            "files": local.get("files", []),
+        }
+    spamhaus: Optional[Dict[str, Any]] = None
+    if allow_dnsbl and bool(getattr(settings, "OSINT_SPAMHAUS_DNSBL_ENABLED", False)):
+        spamhaus = await osint_extended.spamhaus_dnsbl_lookup(indicator)
+        extended_sources["spamhaus_dnsbl"] = spamhaus
+    summary = osint_extended.extended_provider_flags(configured)
+    summary["local_feeds"].update({
+        "matched": bool(local.get("matched")),
+        "files": local.get("files", []),
+        "records": len(local.get("records", [])),
+    })
+    summary["urlscan"]["status"] = (
+        source_status(urlscan) if urlscan is not None else "api_key_not_configured"
+    )
+    summary["otx"]["status"] = source_status(otx) if otx is not None else "api_key_not_configured"
+    summary["spamhaus_dnsbl"]["status"] = (
+        source_status(spamhaus) if spamhaus is not None else (
+            "disabled" if allow_dnsbl else "not_applicable"
+        )
+    )
+    return extended_sources, summary
+
+
 async def fetch_ip_info(ip: str, db: Optional[AsyncSession] = None) -> Dict[str, Any]:
     if not _valid_ip(ip):
         return {"target": ip, "error": "invalid_ip", "sources": {}}
@@ -295,11 +346,16 @@ async def fetch_ip_info(ip: str, db: Optional[AsyncSession] = None) -> Dict[str,
             _virustotal_lookup(client, ip, db),
         )
         sources = {"shodan": shodan, "abuseipdb": abuse, "virustotal": vt}
+        extended_sources, extended_summary = await _extended_lookup(
+            client, ip, "ip", db, allow_dnsbl=True,
+        )
+        sources.update(extended_sources)
         return {
             "target": ip,
             "fetched_at": _now_iso(),
             "sources": sources,
             "provider_status": {k: source_status(v) for k, v in sources.items()},
+            "extended_sources": extended_summary,
         }
 
 
@@ -352,10 +408,15 @@ async def fetch_domain_info(domain: str, db: Optional[AsyncSession] = None) -> D
         dns = {"error": "resolve_failed", "exception": type(exc).__name__}
     async with httpx.AsyncClient() as client:
         vt = await _virustotal_domain_lookup(client, domain, db)
+        extended_sources, extended_summary = await _extended_lookup(
+            client, domain, "domain", db, allow_dnsbl=False,
+        )
     sources = {"dns": dns, "virustotal": vt}
+    sources.update(extended_sources)
     return {
         "target": domain,
         "fetched_at": _now_iso(),
         "sources": sources,
         "provider_status": {k: source_status(v) for k, v in sources.items()},
+        "extended_sources": extended_summary,
     }

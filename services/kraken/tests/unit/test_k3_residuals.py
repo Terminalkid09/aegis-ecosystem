@@ -434,4 +434,6 @@ def test_operations_ui_has_telemetry_panel_and_events_ui_has_timeline_link():
     assert "loadSensorTelemetry" in js and "telemetryBadge" in js
     assert "sensor-telemetry-retry" in js
     assert 'value="smb"' in events_html and 'value="rdp"' in events_html
+    assert 'value="smtp"' in events_html and 'value="mysql"' in events_html
+    assert 'value="redis"' in events_html
     assert "/timeline" in events_js

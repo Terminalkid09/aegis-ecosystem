@@ -1,0 +1,286 @@
+{
+  "started_at": "2026-12-31T18:38:36.847882+00:00",
+  "ok": true,
+  "environment": {
+    "base_image": "/var/lib/kraken-desktop-prov/desktop-rdp-base.qcow2",
+    "seed_iso": "",
+    "extra_ports": "3389",
+    "memory_mb": 2048,
+    "cpus": 2
+  },
+  "checks": {
+    "qemu_restrict_on": true,
+    "hostfwd": [
+      [
+        "127.0.0.1",
+        "57767",
+        "22"
+      ],
+      [
+        "127.0.0.1",
+        "35813",
+        "3389"
+      ]
+    ],
+    "hostfwd_only_loopback": true,
+    "qemu_serial_ringbuf": true,
+    "ssh": {
+      "host_port": 57767,
+      "tcp_ready": true,
+      "banner": "SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u10",
+      "looks_like_openssh": true
+    },
+    "rdp": {
+      "host_port": 35813,
+      "tcp_ready": true,
+      "x224": {
+        "ok": true,
+        "response_hex": "030000130ed000001234000201080001000000"
+      }
+    },
+    "rdp_wrong_password": {
+      "available": true,
+      "returncode": null,
+      "timed_out": true,
+      "elapsed_seconds": 20.0,
+      "output_tail": [],
+      "guest_no_session_created": true
+    },
+    "guest_before_valid_login": {
+      "returncode": 0,
+      "count_zero": true,
+      "xfce_zero": true,
+      "login_failed_logged": true,
+      "tail": [
+        "[20261231-18:39:00] [WARN ] local keymap file for 0x00000409 found and doesn't match built in keymap, using local keymap file",
+        "[20261231-18:39:00] [INFO ] connecting to sesman on 127.0.0.1:3350",
+        "[20261231-18:39:00] [INFO ] xrdp_wm_log_msg: sesman connect ok",
+        "[20261231-18:39:00] [INFO ] sesman connect ok",
+        "[20261231-18:39:00] [INFO ] sending login info to session manager. Please wait...",
+        "[20261231-18:39:01] [ERROR] dynamic_monitor_open_response: error",
+        "[20261231-18:39:01] [ERROR] xrdp_rdp_recv: xrdp_channel_process failed",
+        "[20261231-18:39:02] [INFO ] xrdp_wm_log_msg: login failed for user jmorris",
+        "[20261231-18:39:02] [INFO ] login failed for user jmorris",
+        "Warning: Permanently added '[127.0.0.1]:57767' (ED25519) to the list of known hosts."
+      ]
+    },
+    "rdp_auth_only": {
+      "available": true,
+      "returncode": 0,
+      "timed_out": false,
+      "elapsed_seconds": 1.6,
+      "output_tail": [
+        "[19:39:21:530] [129557:129558] [ERROR][com.freerdp.core] - Authentication only, exit status 0",
+        "[19:39:21:530] [129557:129558] [ERROR][com.freerdp.client.x11] - Authentication only, exit status 0",
+        "[19:39:21:535] [129557:129557] [ERROR][com.freerdp.core] - freerdp_abort_connect:freerdp_set_last_error_ex ERRCONNECT_CONNECT_CANCELLED [0x0002000B]",
+        "[19:39:20:925] [129557:129558] [INFO][com.freerdp.client.x11] - Authentication only. Don't connect to X."
+      ]
+    },
+    "rdp_full_session_window": {
+      "available": true,
+      "returncode": null,
+      "timed_out": true,
+      "elapsed_seconds": 9.0,
+      "output_tail": [
+        "[19:39:24:289] [129605:129636] [WARN][com.freerdp.channels.rdpdr.client] - Checking ExtendedPDU::RDPDR_USER_LOGGEDON_PDU, client supported, server not found"
+      ]
+    },
+    "guest_session": {
+      "returncode": 0,
+      "xrdp_session_started": true,
+      "xfce4_session_running": true,
+      "output_tail": [
+        "[20261231-18:39:21] [INFO ] Starting session reconnection script on display 10: /etc/xrdp/reconnectwm.sh",
+        "[20261231-18:39:21] [ERROR] sesman_data_in: scp_process_msg failed",
+        "[20261231-18:39:22] [ERROR] sesman_main_loop: trans_check_wait_objs failed, removing trans",
+        "[20261231-18:39:22] [INFO ] Process 667 has exited",
+        "===PS",
+        "root     /usr/lib/xorg/Xorg :0 -seat seat0 -auth /var/run/lightdm/root/:0 -nolisten tcp vt7 -novtswitch",
+        "jmorris  xfce4-session",
+        "jmorris  /usr/lib/xorg/Xorg :10 -auth .Xauthority -config xrdp/xorg.conf -noreset -nolisten tcp -logfile .xorgxrdp.%s.log",
+        "jmorris  /bin/dbus-launch --sh-syntax --exit-with-session xfce4-session",
+        "Warning: Permanently added '[127.0.0.1]:57767' (ED25519) to the list of known hosts."
+      ]
+    },
+    "listening_bindings": {
+      "57767": "0100007F",
+      "35813": "0100007F"
+    },
+    "all_forward_ports_loopback": true,
+    "qemu_rss_kb": 913660,
+    "elapsed_to_verify_seconds": 54.0,
+    "serial": {
+      "bytes": 119,
+      "ring_bytes": 262144,
+      "exposes_cloud_serial_console": false,
+      "mentions_cidata": false,
+      "tail": [
+        "\u001b[H\u001b[J\u001b[1;1H\u001b[H\u001b[J\u001b[1;1H  Booting `Debian GNU/Linux'",
+        "Loading Linux 6.1.0-61-amd64 ...",
+        "Loading initial ramdisk ..."
+      ]
+    },
+    "guest_identity": {
+      "returncode": 0,
+      "dmi": [
+        "sys_vendor=Dell Inc.",
+        "product_name=OptiPlex 7090",
+        "product_serial=5F2K9L3",
+        "board_vendor=Dell Inc.",
+        "board_name=0K3J9M",
+        "bios_vendor=American Megatrends Inc.",
+        "bios_version=F4a"
+      ],
+      "dmi4": [
+        "Family: Other",
+        "Manufacturer: Intel(R) Corporation",
+        "Version: Intel(R) Core(TM) i7-11700 CPU @ 2.40GHz",
+        "Max Speed: 4900 MHz",
+        "Current Speed: 2500 MHz"
+      ],
+      "acpi": [
+        "oem_id=DELL",
+        "oem_table_id=OPTIPLEX",
+        "bochs_tables=0",
+        "bxpc_creator_tables=6"
+      ],
+      "net": [
+        "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever",
+        "2: enp0s1    inet 10.20.30.52/24 brd 10.20.30.255 scope global enp0s1\\       valid_lft forever preferred_lft forever",
+        "default via 10.20.30.1 dev enp0s1 proto static",
+        "10.20.30.0/24 dev enp0s1 proto kernel scope link src 10.20.30.52",
+        "---RESOLV",
+        "search acme.local",
+        "nameserver 10.20.30.10",
+        "---HOSTS",
+        "127.0.0.1 localhost",
+        "127.0.1.1 ws-fin-014.acme.local ws-fin-014"
+      ],
+      "cpu": [
+        "model name\t: Intel(R) Core(TM) i7-11700 CPU @ 2.40GHz",
+        "hypervisor_flag=absent"
+      ],
+      "cmdline": [
+        "BOOT_IMAGE=/boot/vmlinuz-6.1.0-61-amd64 root=PARTUUID=ccfc67ca-1c7d-45b8-84d4-f1cbd6f492d8 ro consoleblank=0"
+      ],
+      "disk": [
+        "sda  SanDisk SD8SBAT-064G-1122 161234450678  64G    0 sata",
+        "/dev/sda1        63G  2.1G   59G   4% /"
+      ],
+      "mac": [
+        "enp0s1=3c:52:82:1a:4f:c7",
+        "lo=00:00:00:00:00:00"
+      ],
+      "pci": [
+        "0x8086 0x29c0 0x060000",
+        "0x8086 0x10d3 0x020000",
+        "0x1002 0x5046 0x030000",
+        "0x8086 0x2918 0x060100",
+        "0x8086 0x2922 0x010601",
+        "0x8086 0x2930 0x0c0500"
+      ],
+      "os": [
+        "ws-fin-014",
+        "NAME=\"Debian GNU/Linux\"",
+        "VERSION_ID=\"12\""
+      ],
+      "cloud": [
+        "no-cloud-dir",
+        "etc-cloud=absent",
+        "cloud-init=purged",
+        "cloud-init=not-disabled"
+      ],
+      "user": [
+        "uid=1000(jmorris) gid=1000(jmorris) groups=1000(jmorris)",
+        "jmorris:Finance Workstation:/home/jmorris:/bin/bash"
+      ],
+      "residue": [
+        "cloud-modules=absent",
+        "apt-install-log=absent",
+        "apt-history-log=absent"
+      ],
+      "home": [
+        ".ICEauthority",
+        ".Xauthority",
+        ".bash_history",
+        ".cache",
+        ".config",
+        ".dbus",
+        ".gnupg",
+        ".local",
+        ".pcsc10",
+        ".ssh",
+        ".xorgxrdp.10.log",
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Music",
+        "Pictures",
+        "Public",
+        "Templates",
+        "Videos",
+        "thinclient_drives",
+        "Warning: Permanently added '[127.0.0.1]:57767' (ED25519) to the list of known hosts."
+      ],
+      "tail": [
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Music",
+        "Pictures",
+        "Public",
+        "Templates",
+        "Videos",
+        "thinclient_drives",
+        "Warning: Permanently added '[127.0.0.1]:57767' (ED25519) to the list of known hosts."
+      ]
+    },
+    "hardware_camouflage": {
+      "dmi_dell_optiplex": true,
+      "dmi_type4_intel": true,
+      "acpi_oem_dell_optiplex": true,
+      "bios_ami": true,
+      "disk_sandisk_sata": true,
+      "nic_e1000e_mac": true,
+      "no_hypervisor_cpuid": true,
+      "cpu_model_i7_11700": true,
+      "estate_network": true,
+      "hostname_fqdn": true,
+      "resolv_search_acme": true,
+      "no_serial_console_cmdline": true,
+      "cloud_init_purged": true,
+      "guest_decoy_user": true,
+      "no_cloud_kernel_residue": true,
+      "no_build_install_log": true
+    }
+  },
+  "instance": {
+    "vm_id": "vm-a9c0b215e9f5",
+    "forwards": [
+      {
+        "host": "127.0.0.1",
+        "port": 57767,
+        "guest_port": 22
+      },
+      {
+        "host": "127.0.0.1",
+        "port": 35813,
+        "guest_port": 3389
+      }
+    ],
+    "network_policy": "user restrict=on; hostfwd bound to 127.0.0.1 only (2 forward(s))",
+    "telemetry": "bounded serial ring buffer + QMP status; no guest command channel",
+    "status": "running"
+  },
+  "stopped_at": "2026-12-31T18:39:33.420005+00:00",
+  "stop": {
+    "stopped": true,
+    "vm_id": "vm-a9c0b215e9f5",
+    "reason": "api",
+    "clean": true
+  },
+  "final_status": {
+    "active": false,
+    "state_file_exists": false
+  }
+}

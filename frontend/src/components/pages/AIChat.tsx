@@ -156,11 +156,11 @@ export default function AIChat() {
         </div>
         <div className="flex items-center gap-2">
           {!user && (
-            <button onClick={() => setCurrentPage('settings')} className="btn btn-primary bg-cyan-600 hover:bg-cyan-500 py-1.5 px-3 text-xs">
+            <button onClick={() => setCurrentPage('settings')} className="btn btn-primary py-1.5 px-3 text-xs">
               <LogIn size={14} /> Login
             </button>
           )}
-          <button onClick={newThread} className="btn btn-primary bg-purple-600 hover:bg-purple-500 border-purple-500 shadow-purple-500/20 py-1.5 px-3 text-xs">
+          <button onClick={newThread} className="btn btn-primary py-1.5 px-3 text-xs">
             <Plus size={14} /> New Chat
           </button>
           <button onClick={() => setMessages(messages.length ? [messages[0]] : [])} className="btn btn-ghost py-1.5 px-3 text-xs border border-[hsl(var(--border))]">
@@ -324,6 +324,7 @@ export default function AIChat() {
               type="text"
               placeholder={user ? "Ask about an alert or paste logs for analysis..." : "Login required to chat..."}
               className="input flex-1 bg-[hsl(var(--background))]"
+              aria-label="Message to Aegis AI"
               value={input}
               onChange={e => setInput(e.target.value)}
               disabled={chatMut.isPending || !user}
@@ -331,7 +332,8 @@ export default function AIChat() {
             <button
               type="submit"
               disabled={chatMut.isPending || !input.trim() || !user}
-              className="btn btn-primary bg-purple-600 hover:bg-purple-500 border-purple-500 shadow-purple-500/20 px-4"
+              className="btn btn-primary px-4"
+              aria-label="Send message"
             >
               <Send size={18} />
             </button>

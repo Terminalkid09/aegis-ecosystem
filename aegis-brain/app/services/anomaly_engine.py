@@ -26,7 +26,12 @@ import redis.asyncio as redis
 
 from app.core.logging import get_logger
 from app.core.redis_utils import get_redis_url
-from app.core.severity import SEV_HIGH, SEV_MEDIUM
+from app.core.severity import (
+    SEV_HIGH,
+    SEV_MEDIUM,
+    normalize as normalize_severity,
+    rank as severity_rank,
+)
 
 logger = get_logger(__name__)
 
@@ -201,6 +206,44 @@ class AnomalyEngine:
         base = f"anomaly:last:{agent_id}:{metric_name}"
         suffix = _context_key(context)
         return f"{base}:ctx:{suffix}" if suffix else base
+
+    def _episode_key(self, agent_id: str, metric_name: str, context: Dict[str, Any] | None = None) -> str:
+        """Redis key of the currently alerted anomaly episode (bounded TTL)."""
+        base = f"anomaly:{agent_id}:{metric_name}:episode"
+        suffix = _context_key(context)
+        return f"{base}:ctx:{suffix}" if suffix else base
+
+    async def _load_episode(self, agent_id: str, metric_name: str,
+                            context: Dict[str, Any] | None = None) -> str | None:
+        try:
+            rc = await self._get_redis()
+            raw = await rc.get(self._episode_key(agent_id, metric_name, context))
+        except Exception:
+            return None
+        if not raw:
+            return None
+        value = str(raw).split(":", 1)[0].strip().upper()
+        return value or None
+
+    async def _save_episode(self, agent_id: str, metric_name: str, severity: str,
+                            context: Dict[str, Any] | None = None) -> None:
+        try:
+            rc = await self._get_redis()
+            ttl = int(max(self.max_gap_s, 60.0)) if self.max_gap_s > 0 else 3600
+            await rc.set(
+                self._episode_key(agent_id, metric_name, context),
+                str(normalize_severity(severity)).upper(), ex=ttl,
+            )
+        except Exception:
+            pass
+
+    async def _clear_episode(self, agent_id: str, metric_name: str,
+                             context: Dict[str, Any] | None = None) -> None:
+        try:
+            rc = await self._get_redis()
+            await rc.delete(self._episode_key(agent_id, metric_name, context))
+        except Exception:
+            pass
 
     async def _load_last_seen(
         self, agent_id: str, metric_name: str, context: Dict[str, Any] | None = None,
@@ -463,6 +506,18 @@ class AnomalyEngine:
         if not clean_history:
             unknowns.append("baseline")
         unknowns.append("independent_confirmation")  # no packet/process telemetry here
+        if scale_source == "mad":
+            inference_text = (
+                f"metric {metric_name}={numeric} is {round(z_score, 2)} robust deviations "
+                f"(MAD-scaled) above median {round(med, 4)}"
+            )
+            summary_label = "Robust z-score"
+        else:
+            inference_text = (
+                f"metric {metric_name}={numeric} is {round(z_score, 2)} standard-deviation-scaled "
+                f"deviations above median {round(med, 4)} (MAD was zero; std fallback)"
+            )
+            summary_label = "Std-fallback z-score"
         return {
             "metric": metric_name,
             "value": numeric,
@@ -482,16 +537,22 @@ class AnomalyEngine:
             },
             "absolute_threshold": threshold,
             "meets_absolute_threshold": meets_absolute,
+            # Sotto soglia assoluta la metrica e' solo capacita'/carico:
+            # l'alert e' ammesso solo se corroborato da altri indicatori.
+            "capacity_only": not meets_absolute,
             "persistence": persistence,
             "persistence_min": self.persistence_min,
             "sampling_status": "ready",
             "contributors": contributors,
             "inferences": [
-                f"metric {metric_name}={numeric} is {round(z_score, 2)} robust deviations above median {round(med, 4)}",
+                inference_text,
                 f"single observation classified as {severity}; HIGH requires {self.persistence_min} consecutive anomalies and absolute threshold",
             ],
             "unknowns": unknowns,
-            "summary": f"High {metric_name} detected: {numeric:.1f} (Z-Score: {z_score:.1f})",
+            "summary": (
+                f"High {metric_name} detected: {numeric:.1f} "
+                f"({summary_label}: {z_score:.1f})"
+            ),
         }, "anomaly"
 
     def _detect(
@@ -607,6 +668,30 @@ class AnomalyEngine:
                     history, metric_name, numeric, persistence=persistence,
                     trusted_history=trusted_order,
                 )[0]
+                previous = await self._load_episode(
+                    agent_id, metric_name, context,
+                )
+                current_severity = anomaly["severity"]
+                if previous and (
+                    severity_rank(current_severity) <= severity_rank(previous)
+                ):
+                    # Same alerting episode: refresh the bounded episode TTL so
+                    # a sustained CPU/RAM anomaly does not create one alert per
+                    # sample (or per cooldown window) until it returns to normal.
+                    await self._save_episode(
+                        agent_id, metric_name, previous, context,
+                    )
+                    logger.debug(
+                        "Repeated anomaly suppressed for agent %s: %s=%s (episode=%s)",
+                        agent_id, metric_name, numeric, previous,
+                    )
+                    continue
+                await self._save_episode(
+                    agent_id, metric_name, current_severity, context,
+                )
+                anomaly["episode"] = "escalated" if previous else "new"
+                if previous:
+                    anomaly["previous_severity"] = previous
                 logger.warning(
                     "Anomaly detected for agent %s: %s=%s (z-score=%.2f, persistence=%s)",
                     agent_id, metric_name, numeric, anomaly["z_score"], persistence,
@@ -617,6 +702,7 @@ class AnomalyEngine:
             await self._update_streak(
                 agent_id, metric_name, now_ts, False, context, context_suffix,
             )
+            await self._clear_episode(agent_id, metric_name, context)
             # Save only valid, in-order, non-outlier observations. Equal
             # payload timestamps are accepted with a tiny monotonic bump so
             # the zset keeps insertion order.

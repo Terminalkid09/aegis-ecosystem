@@ -100,6 +100,8 @@ def nft_script_for(rule: RuleView) -> str:
             parts.append(f"{proto} sport {{ {', '.join(map(str, m['src_ports']))} }}")
         if m.get("dst_ports"):
             parts.append(f"{proto} dport {{ {', '.join(map(str, m['dst_ports']))} }}")
+    if not parts:
+        raise PolicyError("nftables rule has no match fields; refusing an empty-match rule")
     match_txt = " ".join(parts)
     rule_line = f'add rule inet aegis enforce {match_txt} counter {verb} comment "{rule.id}"'
     script = (
@@ -356,6 +358,8 @@ class PfsenseProvider:
         m = effective_match(rule)
         src = m.get("src_cidr") or "any"
         dst = m.get("dst_cidr") or "any"
+        if src == "any" and dst == "any":
+            raise PolicyError("pfsense rule has no source or destination; refusing an empty-match rule")
         ports = m.get("dst_ports") or []
         proto = str(m.get("proto") or "tcp").lower()
         v6 = False
@@ -513,6 +517,9 @@ class AwsSgProvider:
             raise PolicyError("aws_sg requires dst_ports for tcp/udp")
         if proto == "icmp":
             ports = [None]  # no ports
+        wire_proto = "icmpv6" if proto == "icmp" and net.version == 6 else proto
+        range_key = "Ipv6Ranges" if net.version == 6 else "IpRanges"
+        cidr_key = "CidrIpv6" if net.version == 6 else "CidrIp"
         cfg = self._cfg()
         params: List[Tuple[str, str]] = [
             ("Action", action_name),
@@ -521,12 +528,12 @@ class AwsSgProvider:
         ]
         for i, port in enumerate(ports or [None], 1):
             base = f"IpPermissions.{i}"
-            params.append((f"{base}.IpProtocol", proto))
+            params.append((f"{base}.IpProtocol", wire_proto))
             if port is not None:
                 params.append((f"{base}.FromPort", str(port)))
                 params.append((f"{base}.ToPort", str(port)))
-            params.append((f"{base}.IpRanges.1.CidrIp", str(net)))
-            params.append((f"{base}.IpRanges.1.Description", f"aegis:{rule.id}"))
+            params.append((f"{base}.{range_key}.1.{cidr_key}", str(net)))
+            params.append((f"{base}.{range_key}.1.Description", f"aegis:{rule.id}"))
         return params
 
     def _action_for(self, rule: RuleView) -> Tuple[str, str]:

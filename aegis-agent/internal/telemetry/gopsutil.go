@@ -22,12 +22,22 @@ import (
 // e utente di un PID non cambiano (cambiano solo se il PID viene riusato),
 // quindi si tengono per 5 minuti; il costo per tick resta su CPU e memoria.
 type processMeta struct {
-	name string
-	path string
-	user string
-	ppid int32
-	at   time.Time
-	ttl  time.Duration
+	name        string
+	path        string
+	user        string
+	commandLine string
+	ppid        int32
+	at          time.Time
+	ttl         time.Duration
+}
+
+const maxCommandLineLen = 4096
+
+func clampCommandLine(value string) string {
+	if len(value) <= maxCommandLineLen {
+		return value
+	}
+	return value[:maxCommandLineLen]
 }
 
 const (
@@ -134,8 +144,10 @@ func enrichProcesses(ctx context.Context, snap *Snapshot) {
 			}
 			exe, _ := p.Exe()
 			username, _ := p.Username()
+			cmdline, _ := p.Cmdline()
 			meta = processMeta{
-				name: name, path: exe, user: username, ppid: int32(ppid),
+				name: name, path: exe, user: username,
+				commandLine: clampCommandLine(cmdline), ppid: int32(ppid),
 				at: now,
 				// Jitter sul PID: senza, tutti i metadati raccolti nello
 				// stesso tick scadrebbero nello stesso tick 5 minuti dopo,
@@ -148,7 +160,7 @@ func enrichProcesses(ctx context.Context, snap *Snapshot) {
 		memoryPercent, _ := p.MemoryPercent()
 		prev = Process{
 			Name: meta.name, PID: int(pid), ParentPID: int(meta.ppid),
-			Path: meta.path, User: meta.user,
+			Path: meta.path, User: meta.user, CommandLine: meta.commandLine,
 			CPUPercent:    round1(cpuPercent),
 			MemoryPercent: round1(float64(memoryPercent)),
 		}

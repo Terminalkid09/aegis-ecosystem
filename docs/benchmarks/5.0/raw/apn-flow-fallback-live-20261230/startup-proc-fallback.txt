@@ -1,0 +1,3 @@
+=== RUN   TestLinuxStartSourcesStartupProcFallbackStatus
+--- PASS: TestLinuxStartSourcesStartupProcFallbackStatus (0.00s)
+PASS

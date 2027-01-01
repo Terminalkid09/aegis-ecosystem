@@ -1,0 +1,257 @@
+{
+  "status": "completed",
+  "detonation_type": "capev2",
+  "sha256": "30fb10a6e4e696e2f199cc7021fcc4de5a5122b67733349f7202818a0bc245ae",
+  "process_tree": [],
+  "dns_history": [],
+  "iocs": {
+    "ips": [],
+    "domains": [],
+    "urls": [],
+    "sha256": [
+      "30fb10a6e4e696e2f199cc7021fcc4de5a5122b67733349f7202818a0bc245ae"
+    ],
+    "emails": []
+  },
+  "mitre": [
+    {
+      "technique": "T1553.002",
+      "name": "invalid_authenticode_signature"
+    },
+    {
+      "technique": "T1036",
+      "name": "invalid_authenticode_signature"
+    },
+    {
+      "technique": "T1553",
+      "name": "invalid_authenticode_signature"
+    }
+  ],
+  "behavior": [
+    {
+      "action": "invalid_authenticode_signature",
+      "description": "Authenticode signature is invalid",
+      "severity": 2,
+      "confidence": 30,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "static"
+      ],
+      "artifact_only": true,
+      "techniques": [
+        "T1553.002",
+        "T1036",
+        "T1553"
+      ]
+    }
+  ],
+  "signature_names": [
+    "invalid_authenticode_signature"
+  ],
+  "signature_count": 1,
+  "signature_categories": {
+    "static": 1
+  },
+  "verdict": "unknown",
+  "raw_verdict": "benign",
+  "score": 0,
+  "score_available": true,
+  "malscore": 0.0,
+  "confidence": "low",
+  "confidence_score": 0,
+  "score_scale": "0-100 mapped from CAPEv2 malscore 0-10 (multiplied by 10)",
+  "score_methodology": {
+    "source": "capev2_malscore",
+    "malscore_scale": "0-10",
+    "conversion": "round(clamp(malscore, 0, 10) * 10)",
+    "thresholds": {
+      "malicious": 7.0,
+      "suspicious": 3.0,
+      "unknown_above": 0.0,
+      "benign": 0.0
+    },
+    "derived_by_kraken": true,
+    "not_antivirus_verdict": true
+  },
+  "assessment": {
+    "methodology": {
+      "id": "kraken-dynamic-assessment-v1",
+      "version": "1.0",
+      "source": "capev2",
+      "not_antivirus_verdict": true,
+      "adjustment": "benign->unknown"
+    },
+    "verdict": "unknown",
+    "raw_verdict": "benign",
+    "adjusted": "benign->unknown",
+    "score": 0,
+    "raw_malscore": 0.0,
+    "score_available": true,
+    "confidence": "low",
+    "confidence_score": 0,
+    "confidence_reasons": [
+      "numeric provider score available (+10)",
+      "no process observed in the guest (-15)",
+      "guest machine status 'failed' (-25)",
+      "only static-artifact signatures (-10)",
+      "3 ATT&CK technique(s) mapped (+5)"
+    ],
+    "execution": {
+      "observed": false,
+      "process_count": 0,
+      "machine_status": "failed",
+      "machine_failed": true
+    },
+    "signatures": {
+      "total": 1,
+      "behavioral": 0,
+      "behavioral_medium": 0,
+      "behavioral_high": 0,
+      "artifact_only": 1,
+      "categories": {
+        "static": 1
+      }
+    },
+    "behavior": {
+      "counts": {
+        "files_accessed": 0,
+        "files_written": 0,
+        "files_deleted": 0,
+        "registry_keys_accessed": 0,
+        "registry_keys_written": 0,
+        "registry_keys_deleted": 0,
+        "mutexes": 0,
+        "resolved_apis": 0,
+        "services_started": 0,
+        "services_created": 0,
+        "executed_commands": 0
+      },
+      "commands": 0,
+      "dns_records": 0,
+      "network_items": 0,
+      "mitre_techniques": 3,
+      "api_calls": 0
+    },
+    "explanation": [
+      "CAPEv2 malscore 0 with zero observed processes and a failed guest does not demonstrate benign behaviour; verdict is unknown.",
+      "Signature split: 0 behavioral (0 medium, 0 high/or alert) and 1 static-artifact-only."
+    ],
+    "limits": [
+      "Kraken dynamic assessment is derived from provider evidence and explicit rules; it is not an antivirus or safety verdict",
+      "no process was observed in the guest: absence of activity is not proof of safety",
+      "the guest machine reported 'failed': the run may be incomplete (provider timeout or failure)",
+      "static-artifact signatures (PE metadata, packer, Authenticode) are kept as evidence but are not treated as behavioral execution proof",
+      "one guest run only; sandbox-aware samples can hide behaviour and no guest Aegis telemetry is connected"
+    ],
+    "not_safety_verdict": true
+  },
+  "verdict_reason": "CAPEv2 malscore 0.0/10 maps to score 0/100 (benign; thresholds: malicious>=7.0, suspicious>=3.0, unknown>0, benign=0); 1 signature(s), 0 process(es), 0 DNS record(s), 3 MITRE technique(s); CAPE guest machine status=failed (CAPE-side timeout/failure, recorded as a limit); no process activity was observed while the guest reported a failed state, so the verdict was downgraded from benign to unknown (absence of activity is not a safe verdict)",
+  "explanation": [
+    "Dynamic evidence comes from the CAPEv2 guest report for task 8; Kraken did not execute the sample.",
+    "CAPEv2 score is its own malscore 0-10 mapped to 0-100; this is a lab detonation signal, not a Kraken antivirus verdict.",
+    "CAPE reports guest machine status 'failed'; observed behaviour may be incomplete (bounded CAPE timeout).",
+    "CAPEv2 malscore 0 with zero observed processes and a failed guest does not demonstrate benign behaviour; verdict is unknown.",
+    "Signature split: 0 behavioral (0 medium, 0 high/or alert) and 1 static-artifact-only."
+  ],
+  "limits": [
+    "CAPEv2 verdict is derived by Kraken thresholds (malicious>=7.0, suspicious>=3.0, unknown>0, benign=0), not a Kraken antivirus verdict",
+    "a single guest run can be affected by sandbox awareness, a missing runtime or a CAPE machine timeout; absence of activity is not a safe verdict",
+    "Kraken dynamic assessment is derived from provider evidence and explicit rules; it is not an antivirus or safety verdict",
+    "no process was observed in the guest: absence of activity is not proof of safety",
+    "the guest machine reported 'failed': the run may be incomplete (provider timeout or failure)",
+    "static-artifact signatures (PE metadata, packer, Authenticode) are kept as evidence but are not treated as behavioral execution proof",
+    "one guest run only; sandbox-aware samples can hide behaviour and no guest Aegis telemetry is connected"
+  ],
+  "evidence_counts": {
+    "processes": 0,
+    "dns_records": 0,
+    "signatures": 1,
+    "mitre": 3,
+    "urls": 0,
+    "hosts": 0,
+    "commands": 0,
+    "files_accessed": 0,
+    "files_written": 0,
+    "registry_keys_accessed": 0,
+    "registry_keys_written": 0,
+    "mutexes": 0,
+    "services_started": 0,
+    "api_calls": 0,
+    "behavioral_signatures": 0,
+    "artifact_signatures": 1,
+    "dropped_files": 0,
+    "tcp_connections": 0,
+    "udp_connections": 0
+  },
+  "machine_status": "failed",
+  "machine_name": "cuckoo1",
+  "duration_s": 127.0,
+  "cape_timeout_s": null,
+  "commands": [],
+  "behavior_summary": {
+    "files_accessed": 0,
+    "files_written": 0,
+    "files_deleted": 0,
+    "registry_keys_accessed": 0,
+    "registry_keys_written": 0,
+    "registry_keys_deleted": 0,
+    "mutexes": 0,
+    "resolved_apis": 0,
+    "services_started": 0,
+    "services_created": 0,
+    "executed_commands": 0,
+    "sample_files_accessed": [],
+    "sample_files_written": [],
+    "sample_registry_keys_accessed": [],
+    "sample_registry_keys_written": [],
+    "sample_mutexes": [],
+    "sample_services_started": [],
+    "sample_resolved_apis": []
+  },
+  "api_call_count": 0,
+  "api_categories": {},
+  "high_signal_apis": [],
+  "dropped_files": [],
+  "not_safety_verdict": true,
+  "provenance": "detonation:cape:8",
+  "hybrid_assessment": {
+    "methodology": {
+      "id": "kraken-hybrid-assessment-v1",
+      "version": "1.0",
+      "not_antivirus_verdict": true
+    },
+    "verdict": "suspicious",
+    "confidence": "medium",
+    "confidence_score": 55,
+    "static": {
+      "verdict": "indicators_observed",
+      "score": 100,
+      "band": "critical"
+    },
+    "dynamic": {
+      "status": "completed",
+      "verdict": "unknown",
+      "raw_verdict": "benign",
+      "confidence": "low",
+      "score": 0,
+      "execution_observed": false,
+      "adjusted": "benign->unknown"
+    },
+    "signals": [
+      "static indicators observed while the dynamic assessment is unknown"
+    ],
+    "explanation": [
+      "static indicators observed while the dynamic assessment is unknown",
+      "Static source: verdict=indicators_observed, score=100, band=critical.",
+      "Dynamic source: status=completed, verdict=unknown, confidence=low, execution_observed=false, score=0."
+    ],
+    "limits": [
+      "dynamic evidence did not resolve the static indicators"
+    ],
+    "not_safety_verdict": true
+  },
+  "captured_adapter_verdict": "benign",
+  "captured_adapter_score": 0,
+  "captured_machine_status": "failed"
+}

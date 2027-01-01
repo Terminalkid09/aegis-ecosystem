@@ -674,6 +674,46 @@ async def storage_status(db: AsyncSession, *, now: Optional[datetime] = None) ->
     }
 
 
+async def enforce_audit_retention(
+    db: "AsyncSession",
+    *,
+    retention_days: int,
+    now: Optional[datetime] = None,
+) -> dict[str, Any]:
+    """Delete audit rows older than ``retention_days`` and record the count.
+
+    This bounds audit table growth. It is not tamper-proof storage: a DB owner
+    can still rewrite rows, so export to an append-only/WORM sink when the
+    deployment requires tamper evidence.
+    """
+    if retention_days < 1:
+        raise ValueError("retention_days must be >= 1")
+    from sqlalchemy import delete
+
+    from app.models.models import AuditLog
+    from app.services.audit import record_audit
+
+    current = _as_utc(now)
+    cutoff = current - timedelta(days=retention_days)
+    result = await db.execute(delete(AuditLog).where(AuditLog.occurred_at < cutoff))
+    deleted = int(result.rowcount or 0)
+    if deleted:
+        await record_audit(
+            db,
+            actor="system",
+            actor_role="system",
+            action="retention.audit.delete",
+            target_type="retention",
+            target_id="audit",
+            detail={"deleted_count": deleted, "retention_days": retention_days},
+        )
+    return {
+        "deleted_audit_rows": deleted,
+        "retention_days": retention_days,
+        "cutoff": cutoff.isoformat(),
+    }
+
+
 async def run_retention_cycle(
     *,
     now: Optional[datetime] = None,
@@ -774,6 +814,20 @@ async def run_retention_cycle(
 
     try:
         async with session_factory() as db:
+            audit_report = await enforce_audit_retention(
+                db, retention_days=settings.AUDIT_RETENTION_DAYS, now=current
+            )
+            await db.commit()
+    except Exception as exc:
+        logger.exception("[retention] audit retention failed")
+        audit_report = {
+            "deleted_audit_rows": 0, "retention_days": settings.AUDIT_RETENTION_DAYS,
+            "error": str(exc)[:200],
+        }
+        errors.append({"area": "audit_retention", "reason": type(exc).__name__})
+
+    try:
+        async with session_factory() as db:
             if file_report:
                 await record_audit(
                     db, actor="system", actor_role="system", action="retention.malware.delete",
@@ -848,6 +902,7 @@ async def run_retention_cycle(
         "analysis": analysis_report,
         "partial_uploads": partial_report,
         "reports": report_prune,
+        "audit": audit_report,
         "errors": errors,
     }
     _LAST_CYCLE = report

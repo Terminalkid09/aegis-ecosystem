@@ -137,6 +137,45 @@ Errori: `404` alert inesistente; `422` valore/evidenza non validi;
 (con `id`, `action`, `target`, `status`, `executed_at`, `details`) e gli altri
 campi esistenti.
 
+**Contratto paginazione/ricerca (AUD-29-04, additivo C1).** La risposta del
+vecchio `GET /api/v1/telemetry/alerts` resta un array `List[AlertResponse]`.
+Parametri:
+
+- `severity` (opzionale): match esatto, come prima.
+- `is_resolved` (opzionale, alias legacy `resolved`): stesso significato di
+  prima; senza filtro sono restituiti tutti gli alert.
+- `skip` intero >= 0 (default 0), `limit` intero 1..1000 (default 200).
+  Valori fuori intervallo o non interi: `422`.
+- `q` stringa max 200 caratteri (opzionale); `search` e' un alias accettato.
+  Se `q` e' presente ha precedenza su `search`. La ricerca e' server-side,
+  case-insensitive e per sottostringa letterale (i caratteri `%`, `_`, `\\`
+  sono escapati) sui campi `process_name`, `process_path`,
+  `parent_process_name`, `description`, `event_type`, `severity`,
+  `mitre_tactic_id`, `mitre_technique_id`, `mitre_tactic_name`,
+  `mitre_technique_name` e sull'`agent_hostname` dell'agente.
+- I filtri (`severity`, `is_resolved`, ricerca) sono applicati al DB prima di
+  `skip`/`limit`; l'ordinamento e' stabile `timestamp DESC, id DESC`.
+- Header additivi sulla risposta del vecchio endpoint: `X-Total-Count`
+  (totale esatto dei record filtrati), `X-Limit`, `X-Offset`.
+
+Per la UI che preferisce un corpo JSON con il totale (e non dipende
+dall'esposizione CORS degli header) e' disponibile il nuovo endpoint:
+
+`GET /api/v1/telemetry/alerts/page` (permesso `read`), stessi parametri e
+stessa semantica di ricerca/filtri/ordinamento. Risposta `200`:
+
+```json
+{"items": [/* AlertResponse */], "total": 123, "skip": 0, "limit": 50}
+```
+
+`items` contiene al massimo `limit` record della pagina, `total` e' il numero
+esatto di record filtrati su tutte le pagine e non dipende da `skip`/`limit`.
+`401` senza sessione valida; `422` per parametri invalidi; la lettura resta
+consentita a ogni ruolo con permesso `read` (incluso `viewer`), mentre
+resolve/disposition continuano a richiedere `triage` (`403` per viewer).
+
+Esempio: `GET /api/v1/telemetry/alerts/page?is_resolved=false&severity=HIGH&q=older-needle&skip=50&limit=50`.
+
 ### 2.3 Resolve e riapertura
 
 `PATCH /api/v1/telemetry/alerts/{alert_id}/resolve` — permesso `triage`.
@@ -167,6 +206,28 @@ rifiuta con `409` se esiste un alert collegato non risolto oppure una
 remediation non verificata, con audit
 `incident_update`/`outcome=refused_unverified_closure`. `assignee_id: null`
 rimuove l'assegnatario. `note` (max 2000) e' audit `incident_note`.
+
+### 2.5 Flows: paginazione e totale (AUD-29-18)
+
+`GET /api/v1/flows` (permesso `read`) accetta `hours` 1..720 (default 24),
+`limit` 1..500 (default 200), `offset` intero >= 0 (default 0) e i filtri
+`src_ip`, `dst_ip`, `exporter`, `flow_sensor`. Valori fuori intervallo:
+`422`; senza sessione: `401`.
+
+Risposta `200` (chiavi esistenti mantenute, campi additivi):
+
+```json
+{"count": 20, "total": 55, "offset": 0, "limit": 20, "flows": [/* FlowOut */]}
+```
+
+- `count` e' il numero di righe nella pagina corrente; `total` e' il numero
+  esatto di flow che rispettano la finestra `hours` e tutti i filtri, su tutte
+  le pagine; `offset` e `limit` sono i valori applicati.
+- Ordinamento stabile `timestamp DESC, id DESC`; filtri e finestra temporale
+  sono applicati prima di `offset`/`limit`.
+- I record restano metadata-only (C2): nessun payload, contenuto o PCAP.
+- I consumer esistenti che leggono `{count, flows}` continuano a funzionare;
+  la UI puo' usare `total` per il pager e `offset` per la pagina successiva.
 
 ## 3. Remediation e ACK (lato Brain, nessuna esecuzione su host)
 
@@ -210,6 +271,29 @@ Garanzie implementate:
   `running`/`completed`/`failed`/`dry_run`) e righe remediation riflettono
   l'esito reale dell'accodamento; `completed` dell'execution non significa
   remediation verificata e non sblocca il resolve.
+
+### 2.5 Flows: paginazione e totale (AUD-29-18)
+
+`GET /api/v1/flows` (permesso `read`) accetta `hours` 1..720 (default 24),
+`limit` 1..500 (default 200), `offset` intero 0..9223372036854775807 (limite
+BIGINT PostgreSQL; default 0) e i filtri `src_ip`, `dst_ip`, `exporter`,
+`flow_sensor` (stringhe senza NUL/caratteri di controllo). Valori fuori
+intervallo o filtri con caratteri di controllo: `422`; senza sessione: `401`.
+
+Risposta `200` (chiavi esistenti mantenute, campi additivi):
+
+```json
+{"count": 20, "total": 55, "offset": 0, "limit": 20, "flows": [/* FlowOut */]}
+```
+
+- `count` e' il numero di righe nella pagina corrente; `total` e' il numero
+  esatto di flow che rispettano la finestra `hours` e tutti i filtri, su tutte
+  le pagine; `offset` e `limit` sono i valori applicati.
+- Ordinamento stabile `timestamp DESC, id DESC`; filtri e finestra temporale
+  sono applicati prima di `offset`/`limit`.
+- I record restano metadata-only (C2): nessun payload, contenuto o PCAP.
+- I consumer esistenti che leggono `{count, flows}` continuano a funzionare;
+  la UI puo' usare `total` per il pager e `offset` per la pagina successiva.
 
 ### 3.1 ACK agente — `POST /api/v1/telemetry/commands/ack`
 
@@ -513,6 +597,10 @@ credenziale/quota autorizzata); il contratto e' verificato con test e stub.
   nell'ACK e' opzionale e additivo. Il limite di enrollment (10/min per IP)
   non e' stato toccato.
 - Nessun campo esistente rimosso/rinominato; nessuna nuova migrazione.
+- `GET /telemetry/alerts` resta una lista (body invariato) e aggiunge solo
+  `X-Total-Count`/`X-Limit`/`X-Offset` e i parametri `q`/`search`; il nuovo
+  `GET /telemetry/alerts/page` e' la forma consigliata per la UI. `GET /flows`
+  mantiene `count`/`flows` e aggiunge `total`/`offset`/`limit`.
 - La UI non deve dedurre remediation eseguita da `completed`/`queued`: usare
   `status` verificato (`ok|success|verified`) e i blocker del resolve.
 - Non mostrare `known`/clean OSINT quando `degraded=true` o `source=none`:

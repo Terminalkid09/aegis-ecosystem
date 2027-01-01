@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"net"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -167,6 +169,92 @@ func TestSamplingMetadataAndFactor(t *testing.T) {
 	tbNoSampler := NewTable(4, func(Record) {})
 	if got := tbNoSampler.Stats().SampleFactor; got != 1 {
 		t.Fatalf("no-sampler factor = %d, want 1", got)
+	}
+}
+
+// TestSampledLabelOnlyForActuallySampledAdmissions locks the metadata rule:
+// flows admitted inside the ceiling stay unlabeled even when the sampler's
+// factor is still elevated from a previous overload window. Labeling them
+// would misreport whole flows as sampled:1-in-N and allocate a string for
+// every new flow at the nominal ceiling.
+func TestSampledLabelOnlyForActuallySampledAdmissions(t *testing.T) {
+	var emitted []Record
+	tb := NewTable(100, func(r Record) { emitted = append(emitted, r) })
+	tb.SetSampler(NewSampler(3))
+	t0 := time.Unix(1700000000, 0)
+	for i := 0; i < 12; i++ {
+		tb.Observe(recTuple("tcp", "10.0.0.1", 20000+i, "10.0.0.2", 443), t0)
+	}
+	if st := tb.Stats(); st.SampleFactor < 2 {
+		t.Fatalf("factor = %d after overload window, want >= 2", st.SampleFactor)
+	}
+	t1 := t0.Add(time.Second)
+	for i := 0; i < 3; i++ {
+		rec := recTuple("tcp", "10.0.0.1", 30000+i, "10.0.0.2", 443)
+		tb.Observe(rec, t1)
+	}
+	tb.mu.Lock()
+	defer tb.mu.Unlock()
+	for _, port := range []int{30000, 30001, 30002} {
+		ent, ok := tb.entries[flowPairKey(recTuple("tcp", "10.0.0.1", port, "10.0.0.2", 443))]
+		if !ok {
+			t.Fatalf("within-ceiling flow port %d missing", port)
+		}
+		if ent.rec.Sampling != "" {
+			t.Fatalf("within-ceiling flow port %d mislabeled %q", port, ent.rec.Sampling)
+		}
+	}
+}
+
+// TestFastIPHelpersMatchReference locks parseIPv4Fast, validIP,
+// isLoopbackIP and the ipCache interner to their standard-library reference
+// behavior so the hot-path shortcuts cannot widen validation or loopback
+// detection.
+func TestFastIPHelpersMatchReference(t *testing.T) {
+	cases := []string{
+		"0.0.0.0", "127.0.0.1", "127.255.255.255", "10.0.0.1", "255.255.255.255",
+		"01.2.3.4", "1.02.3.4", "1.2.3.04", "1.2.3", "1.2.3.4.5", "256.1.1.1",
+		"1.2.3.", ".1.2.3", "1..2.3", " 127.0.0.1", "127.0.0.1 ", "127.0.0.1%lo",
+		"::1", "::", "::ffff:127.0.0.1", "::ffff:10.0.0.1", "2001:db8::1", "fe80::1%eth0",
+		"", "not-an-ip",
+	}
+	for _, s := range cases {
+		addr, err := netip.ParseAddr(s)
+		wantValid := err == nil && addr.Zone() == ""
+		if got := validIP(s); got != wantValid {
+			t.Errorf("validIP(%q) = %v, want %v", s, got, wantValid)
+		}
+		ip := net.ParseIP(canonicalIP(s))
+		wantLoop := ip != nil && ip.IsLoopback()
+		if got := isLoopbackIP(s); got != wantLoop {
+			t.Errorf("isLoopbackIP(%q) = %v, want %v", s, got, wantLoop)
+		}
+		if v4, ok := parseIPv4Fast(s); ok {
+			want := netip.AddrFrom4([4]byte{byte(v4 >> 24), byte(v4 >> 16), byte(v4 >> 8), byte(v4)})
+			if want.String() != s {
+				t.Errorf("parseIPv4Fast(%q) decoded to %s", s, want.String())
+			}
+		}
+	}
+	var cache ipCache
+	for i := 0; i < 600; i++ {
+		b := []byte{byte(i), byte(i >> 8), byte(i * 3), 255 - byte(i)}
+		want := dotted4(b)
+		for pass := 0; pass < 2; pass++ {
+			if got := cache.dotted4(b); got != want {
+				t.Fatalf("cache.dotted4(%v) pass %d = %q, want %q", b, pass, got, want)
+			}
+		}
+		var b6 [16]byte
+		for j := range b6 {
+			b6[j] = byte(i + j)
+		}
+		want6 := net.IP(b6[:]).String()
+		for pass := 0; pass < 2; pass++ {
+			if got := cache.ipv6String(b6[:]); got != want6 {
+				t.Fatalf("cache.ipv6String pass %d = %q, want %q", pass, got, want6)
+			}
+		}
 	}
 }
 
@@ -477,7 +565,7 @@ func TestParseConntrackMessageRejectsMalformedAndOverflowing(t *testing.T) {
 	}{
 		{"truncated attr header", wrapConntrackMsg(nfgenAFInet, ctMsgNew, []byte{4, 0})},
 		{"unaligned trailing bytes", wrapConntrackMsg(nfgenAFInet, ctMsgNew, []byte{4, 0, 1, 0, 0xff})},
-		{"truncated counter payload", withExtra(nestedAttrBytes(ctaCountersOrig, attrBytes(ctaCountersPackets, []byte{0, 0, 0, 0})))},
+		{"truncated counter data", withExtra(nestedAttrBytes(ctaCountersOrig, attrBytes(ctaCountersPackets, []byte{0, 0, 0, 0})))},
 		{"malformed nested counter attr", withExtra(nestedAttrBytes(ctaCountersOrig, []byte{2, 0, 1, 0}))},
 		{"overflowing counter", withExtra(nestedAttrBytes(ctaCountersOrig, conntrackCounters(math.MaxUint64, 0)))},
 		{"combined leg overflow", withExtra(nestedAttrBytes(ctaCountersReply, conntrackCounters(math.MaxInt64, math.MaxInt64)))},

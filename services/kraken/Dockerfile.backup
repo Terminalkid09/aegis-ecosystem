@@ -25,9 +25,11 @@ RUN mkdir -p /backups /var/log && \
     adduser -D -h /backups backup && \
     chown -R backup:backup /backups
 
-# Install crontab as root, run cron as daemon
-COPY <<'CRON' /etc/crontabs/root
-0 2 * * * /usr/local/bin/backup.sh >> /var/log/backup.log 2>&1
-CRON
+# Install crontab as root, run cron as daemon. Keep this build classic-builder
+# compatible (no heredoc COPY): some Docker engines lack BuildKit/buildx.
+RUN printf '%s\n' \
+    '0 2 * * * /usr/local/bin/backup.sh >> /var/log/backup.log 2>&1' \
+    > /etc/crontabs/root && \
+    chmod 0600 /etc/crontabs/root
 
 CMD ["/bin/bash", "-c", "crond -f -l 2 & exec tail -f /dev/null"]

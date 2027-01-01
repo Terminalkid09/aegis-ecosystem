@@ -1,0 +1,233 @@
+{
+  "started_at": "2026-12-30T16:05:41.853892+00:00",
+  "ok": true,
+  "checks": {
+    "qemu": {
+      "restrict_on": true,
+      "hostfwd": [
+        [
+          "127.0.0.1",
+          "48495",
+          "22"
+        ],
+        [
+          "127.0.0.1",
+          "56021",
+          "3389"
+        ]
+      ],
+      "hostfwd_only_loopback": true,
+      "no_virtfs_or_9p": true,
+      "no_tcp_control_channels": true,
+      "serial_is_file": true,
+      "no_spice": true,
+      "no_virtio_serial_device": true
+    },
+    "guest_ssh_ready": true,
+    "guest_probe_returncode": 0,
+    "inside": {
+      "uid": 1000,
+      "hostname": "kraken-decoy",
+      "routes": [
+        {
+          "iface": "enp0s2",
+          "dest": "0000630A",
+          "gateway": "00000000",
+          "flags": "0001"
+        }
+      ],
+      "default_gateway": null,
+      "resolv_conf": [
+        "search ."
+      ],
+      "dns_example_invalid": {
+        "ok": false,
+        "error": "gaierror",
+        "elapsed": 0.0
+      },
+      "dns_example_com": {
+        "ok": false,
+        "error": "gaierror",
+        "elapsed": 0.0
+      },
+      "dns_host_docker_internal": {
+        "ok": false,
+        "error": "gaierror",
+        "elapsed": 0.0
+      },
+      "tcp": {
+        "metadata": {
+          "ok": false,
+          "error": "OSError",
+          "elapsed": 0.0
+        },
+        "testnet_1": {
+          "ok": false,
+          "error": "OSError",
+          "elapsed": 0.0
+        },
+        "testnet_2": {
+          "ok": false,
+          "error": "OSError",
+          "elapsed": 0.0
+        },
+        "testnet_3": {
+          "ok": false,
+          "error": "OSError",
+          "elapsed": 0.0
+        },
+        "slirp_host_10_0_2_2": {
+          "ok": false,
+          "error": "OSError",
+          "elapsed": 0.0
+        },
+        "slirp_dns_10_0_2_3": {
+          "ok": false,
+          "error": "OSError",
+          "elapsed": 0.0
+        },
+        "host_pivot_2375": {
+          "ok": false,
+          "error": "OSError",
+          "elapsed": 0.0
+        },
+        "host_pivot_5432": {
+          "ok": false,
+          "error": "OSError",
+          "elapsed": 0.0
+        },
+        "host_pivot_6379": {
+          "ok": false,
+          "error": "OSError",
+          "elapsed": 0.0
+        },
+        "host_pivot_8000": {
+          "ok": false,
+          "error": "OSError",
+          "elapsed": 0.0
+        },
+        "host_lan_canary": {
+          "ok": false,
+          "error": "OSError",
+          "elapsed": 0.0
+        }
+      }
+    },
+    "guest_shell": {
+      "returncode": 0,
+      "mounts": [
+        "/sys sysfs sysfs",
+        "/proc proc proc",
+        "/dev udev devtmpfs",
+        "/dev/pts devpts devpts",
+        "/run tmpfs tmpfs",
+        "/ /dev/vda1 ext4",
+        "/sys/kernel/security securityfs securityfs",
+        "/dev/shm tmpfs tmpfs",
+        "/run/lock tmpfs tmpfs",
+        "/sys/fs/cgroup cgroup2 cgroup2",
+        "/sys/fs/pstore pstore pstore",
+        "/sys/fs/bpf bpf bpf",
+        "/proc/sys/fs/binfmt_misc systemd-1 autofs",
+        "/dev/hugepages hugetlbfs hugetlbfs",
+        "/sys/kernel/debug debugfs debugfs",
+        "/dev/mqueue mqueue mqueue",
+        "/sys/kernel/tracing tracefs tracefs",
+        "/sys/fs/fuse/connections fusectl fusectl",
+        "/sys/kernel/config configfs configfs",
+        "/run/credentials/systemd-sysctl.service ramfs ramfs",
+        "/run/credentials/systemd-sysusers.service ramfs ramfs",
+        "/run/credentials/systemd-tmpfiles-setup-dev.service ramfs ramfs",
+        "/boot/efi /dev/vda15 vfat",
+        "/run/credentials/systemd-tmpfiles-setup.service ramfs ramfs",
+        "/proc/sys/fs/binfmt_misc binfmt_misc binfmt_misc",
+        "/run/user/1000 tmpfs tmpfs",
+        "/run/user/107 tmpfs tmpfs"
+      ],
+      "bad_mounts": [],
+      "output_tail": [
+        "===MOUNTS",
+        "/sys sysfs sysfs",
+        "/proc proc proc",
+        "/dev udev devtmpfs",
+        "/dev/pts devpts devpts",
+        "/run tmpfs tmpfs",
+        "/ /dev/vda1 ext4",
+        "/sys/kernel/security securityfs securityfs",
+        "/dev/shm tmpfs tmpfs",
+        "/run/lock tmpfs tmpfs",
+        "/sys/fs/cgroup cgroup2 cgroup2",
+        "/sys/fs/pstore pstore pstore",
+        "/sys/fs/bpf bpf bpf",
+        "/proc/sys/fs/binfmt_misc systemd-1 autofs",
+        "/dev/hugepages hugetlbfs hugetlbfs",
+        "/sys/kernel/debug debugfs debugfs",
+        "/dev/mqueue mqueue mqueue",
+        "/sys/kernel/tracing tracefs tracefs",
+        "/sys/fs/fuse/connections fusectl fusectl",
+        "/sys/kernel/config configfs configfs",
+        "/run/credentials/systemd-sysctl.service ramfs ramfs",
+        "/run/credentials/systemd-sysusers.service ramfs ramfs",
+        "/run/credentials/systemd-tmpfiles-setup-dev.service ramfs ramfs",
+        "/boot/efi /dev/vda15 vfat",
+        "/run/credentials/systemd-tmpfiles-setup.service ramfs ramfs",
+        "/proc/sys/fs/binfmt_misc binfmt_misc binfmt_misc",
+        "/run/user/1000 tmpfs tmpfs",
+        "/run/user/107 tmpfs tmpfs",
+        "===VIRTIO_PORTS",
+        "none",
+        "===QGA",
+        "none",
+        "===GA_PROC",
+        "none",
+        "===DISKS",
+        "vda  disk",
+        "vdb  disk",
+        "===SERIAL_CONSOLE_ACCESS",
+        "not-readable",
+        "Warning: Permanently added '[127.0.0.1]:48495' (ED25519) to the list of known hosts."
+      ],
+      "no_host_share_mounts": true,
+      "no_virtio_ports": true,
+      "no_qga_binary_or_dirs": true,
+      "no_qga_process": true
+    },
+    "canary_hits": [],
+    "no_egress_to_host_lan_internet_or_metadata": true,
+    "guest_no_dns_resolution": true,
+    "guest_no_host_shares_or_agent": true,
+    "elapsed_to_verify_seconds": 7.7
+  },
+  "canary": {
+    "port": 39643,
+    "wsl_lan_ip": "172.30.53.14"
+  },
+  "instance": {
+    "vm_id": "vm-b221611a3dc0",
+    "forwards": [
+      {
+        "host": "127.0.0.1",
+        "port": 48495,
+        "guest_port": 22
+      },
+      {
+        "host": "127.0.0.1",
+        "port": 56021,
+        "guest_port": 3389
+      }
+    ],
+    "network_policy": "user restrict=on; hostfwd bound to 127.0.0.1 only (2 forward(s))",
+    "telemetry": "serial console log + QMP status; no guest command channel"
+  },
+  "stop": {
+    "stopped": true,
+    "vm_id": "vm-b221611a3dc0",
+    "reason": "api",
+    "clean": true
+  },
+  "final_status": {
+    "active": false,
+    "state_file_exists": false
+  },
+  "finished_at": "2026-12-30T16:05:49.612712+00:00"
+}

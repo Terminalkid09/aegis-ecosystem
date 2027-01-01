@@ -14,7 +14,9 @@ import threading
 import time
 from typing import Any, Optional
 
-KNOWN_SENSORS = ("ssh", "http", "ftp", "telnet", "smb", "rdp")
+KNOWN_SENSORS = (
+    "ssh", "http", "ftp", "telnet", "smb", "rdp", "smtp", "mysql", "redis",
+)
 _INTERNAL_SENSORS = KNOWN_SENSORS + ("unknown",)
 _MAX_ERROR = 200
 

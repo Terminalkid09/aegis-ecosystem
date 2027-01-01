@@ -1,0 +1,261 @@
+{
+  "status": "error",
+  "adapter_status": "error",
+  "provider": "capev2",
+  "sha256": "42a9b86689946e2a3e392b2eb8985245df9476521ddc419bb9f3f5c123dd629c",
+  "sample_sha256": "42a9b86689946e2a3e392b2eb8985245df9476521ddc419bb9f3f5c123dd629c",
+  "run_id": "4",
+  "lifecycle": [
+    {
+      "stage": "configure",
+      "status": "ok",
+      "at": "2026-12-30T13:59:09.104901+00:00",
+      "provider": "capev2",
+      "base_configured": true
+    },
+    {
+      "stage": "read_sample",
+      "status": "ok",
+      "at": "2026-12-30T13:59:09.109444+00:00",
+      "size": 62,
+      "sample_sha256": "42a9b86689946e2a3e392b2eb8985245df9476521ddc419bb9f3f5c123dd629c"
+    },
+    {
+      "stage": "submit",
+      "status": "started",
+      "at": "2026-12-30T13:59:09.171350+00:00"
+    },
+    {
+      "stage": "submit",
+      "status": "ok",
+      "at": "2026-12-30T13:59:09.757261+00:00",
+      "run_id": "4"
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T13:59:09.777962+00:00",
+      "run_id": "4",
+      "state": "pending",
+      "poll": 1
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T13:59:12.796637+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 2
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T13:59:15.809647+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 3
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T13:59:18.831465+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 4
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T13:59:21.849416+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 5
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T13:59:24.867092+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 6
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T13:59:27.886865+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 7
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T13:59:30.909645+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 8
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T13:59:33.927384+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 9
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T13:59:36.948010+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 10
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T13:59:39.971371+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 11
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T13:59:42.988084+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 12
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T13:59:46.010187+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 13
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T13:59:49.023638+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 14
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T13:59:52.040890+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 15
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T13:59:55.054174+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 16
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T13:59:58.065595+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 17
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T14:00:01.082099+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 18
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T14:00:04.101908+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 19
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T14:00:07.118617+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 20
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T14:00:10.128974+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 21
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T14:00:13.152873+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 22
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T14:00:16.175107+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 23
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T14:00:19.188836+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 24
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-30T14:00:22.206486+00:00",
+      "run_id": "4",
+      "state": "running",
+      "poll": 25
+    },
+    {
+      "stage": "status",
+      "status": "error",
+      "at": "2026-12-30T14:02:59.078669+00:00",
+      "run_id": "4",
+      "detail": "ConnectError"
+    }
+  ],
+  "artifacts": [
+    {
+      "kind": "cape_task_submission",
+      "run_id": "4",
+      "sample_sha256": "42a9b86689946e2a3e392b2eb8985245df9476521ddc419bb9f3f5c123dd629c",
+      "source": "cape:/apiv2/tasks/create/file/",
+      "provenance": "detonation:cape:4",
+      "executed_in_web_process": false
+    }
+  ],
+  "adapter": {
+    "name": "kraken-capev2-adapter",
+    "version": "1.0",
+    "mode": "capev2_http_api",
+    "executes_sample_in_web_process": false,
+    "note": "Kraken only submits the sample to the configured CAPE API and retrieves reports; CAPE executes it in its isolated guest outside this process."
+  },
+  "reason": "CAPE status request failed: All connection attempts failed",
+  "cancel_requested": false
+}

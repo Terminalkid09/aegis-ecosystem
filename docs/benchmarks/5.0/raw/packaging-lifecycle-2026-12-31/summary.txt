@@ -1,0 +1,9 @@
+date_utc: 2026-12-31
+old_packages: GitHub release v4.3.0 (published, downloaded with gh release download)
+new_packages: built from working tree in debian:bookworm-slim VERSION=5.0.0 SIGNING_MODE=unsigned
+old_packages_sha256_verified: true
+lifecycle_script: scripts/tests/linux_package_lifecycle.sh
+lifecycle_container: debian:bookworm-slim (fresh, stubbed systemctl/docker)
+lifecycle_result: 98 checks, 0 failed, exit 0
+defect_found: shared /usr/local/lib/aegis/offline-runtime.sh overwritten by kraken over aegis
+fix: per-package aegis-offline-runtime.sh and kraken-offline-runtime.sh

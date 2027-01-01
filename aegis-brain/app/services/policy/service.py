@@ -37,6 +37,7 @@ _POLICY_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _DETAIL_POLICY_RE = re.compile(r"policy_id=([A-Za-z0-9._-]+)")
 _DETAIL_STATE_RE = re.compile(r"state=([a-z_]+)")
 _DETAIL_HASH_RE = re.compile(r"ruleset_hash=([0-9a-fA-F]*)")
+_DETAIL_CAPTURE_SESSION_RE = re.compile(r"\bsession=([A-Za-z0-9._-]+)")
 
 
 def _aware(dt: Optional[datetime]) -> Optional[datetime]:
@@ -252,13 +253,18 @@ async def apply_rule(db: AsyncSession, rule_id: str, actor: str) -> PolicyRule:
                 detail=item.get("detail"), command=item.get("command"),
                 nonce=item.get("nonce"),
             )
-        if result.state == "pending":
+        await db.flush()
+        rows = await _devices_for_rule(db, rule.id)
+        failed_rows = [row for row in rows if row.status == "failed"]
+        if result.state == "pending" and not failed_rows:
             rule.last_error = None
             await db.commit()
             await db.refresh(rule)
             return rule
-        rule.last_error = result.detail
-        _transition(db, rule, "failed", actor, result.detail, {"provider": rule.provider, "detail": result.detail})
+        rule.last_error = (
+            failed_rows[0].detail if failed_rows else result.detail
+        ) or "device failed to apply rule"
+        _transition(db, rule, "failed", actor, rule.last_error, {"provider": rule.provider, "detail": rule.last_error})
         await db.commit()
         await db.refresh(rule)
         return rule
@@ -301,6 +307,19 @@ async def rollback_rule(db: AsyncSession, rule_id: str, actor: str) -> PolicyRul
         if rule.provider == "aegis_agent":
             agents = await resolve_target_agents(db, rule)
             devices = [(str(a.agent_id), a.os_type) for a in agents]
+            existing_rows = await _devices_for_rule(db, rule.id)
+            if existing_rows and all(row.status == "expired" for row in existing_rows):
+                rule.last_error = None
+                rule.pending_target_state = None
+                if rule.state != "rolled_back":
+                    _transition(db, rule, "rolled_back", actor, "all target devices already confirmed")
+                await db.commit()
+                await db.refresh(rule)
+                return rule
+            if rule.state == "pending_rollback":
+                expired_ids = {row.device_id for row in existing_rows if row.status == "expired"}
+                if expired_ids:
+                    devices = [d for d in devices if d[0] not in expired_ids]
             result: ProviderResult = await provider.rollback(view, devices)
         else:
             result = await provider.rollback(view)
@@ -325,6 +344,8 @@ async def rollback_rule(db: AsyncSession, rule_id: str, actor: str) -> PolicyRul
             await db.commit()
             await db.refresh(rule)
             return rule
+        # A rollback that could not even be queued stays pending_rollback so
+        # the retry path can deliver it later.
         rule.last_error = result.detail
         if rule.state != "pending_rollback":
             _transition(db, rule, "pending_rollback", actor, result.detail)
@@ -380,25 +401,31 @@ async def expire_due_rules(db: AsyncSession, now: Optional[datetime] = None, act
                 devices = [(str(a.agent_id), a.os_type) for a in agents]
             except PolicyError:
                 devices = []
-            already_pending = rule.state == "pending_rollback"
-            if not already_pending:
-                result = await provider.rollback(view, devices) if devices else ProviderResult(
-                    "failed", "no target device available for rollback", devices=[]
+            rows = await _devices_for_rule(db, rule.id)
+            if rule.state == "pending_rollback":
+                # Pending_rollback rows are already queued and wait for the
+                # device ack. Retry only targets whose delivery failed, or a
+                # rule that has no device row yet.
+                failed_ids = {row.device_id for row in rows if row.status == "failed"}
+                if rows and not failed_ids:
+                    await db.flush()
+                    continue
+                if failed_ids:
+                    devices = [d for d in devices if d[0] in failed_ids]
+            result = await provider.rollback(view, devices) if devices else ProviderResult(
+                "failed", "no target device available for rollback", devices=[]
+            )
+            for item in result.devices:
+                await _upsert_device(
+                    db, rule.id, item["device_id"], item["status"],
+                    detail="expiry: " + str(item.get("detail") or ""),
+                    command=item.get("command"), nonce=item.get("nonce"),
                 )
-                for item in result.devices:
-                    await _upsert_device(
-                        db, rule.id, item["device_id"], "pending_rollback",
-                        detail="expiry: " + str(item.get("detail") or ""),
-                        command=item.get("command"), nonce=item.get("nonce"),
-                    )
-                rule.last_error = "expiry rollback queued" if result.state == "pending_rollback" else (
-                    "expiry rollback pending: " + result.detail
-                )
-                if rule.state != "pending_rollback":
-                    _transition(db, rule, "pending_rollback", actor, rule.last_error)
-                _=result
-            else:
-                await db.flush()
+            rule.last_error = "expiry rollback queued" if result.state == "pending_rollback" else (
+                "expiry rollback pending: " + result.detail
+            )
+            if rule.state != "pending_rollback":
+                _transition(db, rule, "pending_rollback", actor, rule.last_error)
             continue
         try:
             result = await provider.rollback(view)
@@ -498,8 +525,17 @@ async def handle_agent_ack(
             ok = status == "ok" and reported_state == "applied" and bool(reported_hash)
             if ok:
                 view = RuleView.from_any(rule)
-                expected = expected_ruleset_hash(view, getattr(agent, "os_type", None))
-                if expected and reported_hash != expected:
+                os_type = getattr(agent, "os_type", None)
+                expected = expected_ruleset_hash(view, os_type)
+                if not expected:
+                    ok = False
+                    row.status = "failed"
+                    row.detail = (
+                        "ruleset hash cannot be verified: unsupported or unknown "
+                        f"device OS {os_type!r}"
+                    )
+                    row.updated_at = now
+                elif reported_hash != expected:
                     ok = False
                     row.status = "failed"
                     row.detail = f"ruleset hash mismatch: expected {expected}, device reported {reported_hash}"
@@ -534,21 +570,32 @@ async def handle_agent_ack(
                 row.detail = text[:4000] or "rollback confirmed"
                 row.updated_at = now
                 row.confirmed_at = now
-                target = rule.pending_target_state or "rolled_back"
-                if target not in ("expired", "rolled_back"):
-                    target = "rolled_back"
-                rule.pending_target_state = None
-                rule.last_error = None
-                if rule.state == "pending_rollback" or target in TRANSITIONS.get(rule.state, set()):
-                    _transition(db, rule, target, "agent-ack", f"rollback confirmed by {agent_id}")
+                await db.flush()
+                all_rows = await _devices_for_rule(db, rule.id)
+                waiting = [
+                    r for r in all_rows if r.status in ("pending", "pending_rollback")
+                ]
+                failed_rows = [r for r in all_rows if r.status == "failed"]
+                if failed_rows:
+                    rule.last_error = failed_rows[0].detail or "rollback failed on target device"
+                elif waiting:
+                    rule.last_error = f"rollback pending on {len(waiting)} device(s)"
                 else:
-                    rule.state = target
+                    target = rule.pending_target_state or "rolled_back"
+                    if target not in ("expired", "rolled_back"):
+                        target = "rolled_back"
+                    if rule.state != target and target not in TRANSITIONS.get(rule.state, set()):
+                        rule.last_error = f"cannot confirm rollback: invalid transition {rule.state} -> {target}"
+                    else:
+                        rule.pending_target_state = None
+                        rule.last_error = None
+                        if rule.state != target:
+                            _transition(db, rule, target, "agent-ack", f"rollback confirmed by {agent_id}")
             else:
                 row.status = "failed"
                 row.detail = (text or "rollback failed on device")[:4000]
                 row.updated_at = now
-                if rule.state not in ("pending_rollback",):
-                    rule.last_error = row.detail
+                rule.last_error = row.detail
         else:  # POLICY_STATE
             if status == "ok" and reported_state:
                 row.status = reported_state if reported_state in (
@@ -561,6 +608,36 @@ async def handle_agent_ack(
     if changed:
         await db.commit()
     return changed
+
+
+async def handle_capture_ack(
+    db: AsyncSession, agent_id: Any, command: str, status: str, details: Optional[str],
+) -> bool:
+    """Mark a capture session failed when the agent reports a failed command.
+
+    The agent prefixes the failed detail with ``session=<id>`` so the ACK can
+    be tied to the session without another delivery lookup. Successful ACKs
+    do not change state: upload completion is confirmed by the upload endpoint.
+    """
+    cmd = (command or "").upper()
+    if cmd not in ("CAPTURE_START", "CAPTURE_STOP", "CAPTURE_RING_UPLOAD"):
+        return False
+    if (status or "").strip().lower() != "failed":
+        return False
+    text = (details or "").replace("\x00", "")
+    match = _DETAIL_CAPTURE_SESSION_RE.search(text)
+    if not match:
+        return False
+    session = await db.get(PolicyCaptureSession, match.group(1))
+    if session is None or session.agent_id != str(agent_id):
+        return False
+    if session.state in ("completed", "failed"):
+        return False
+    session.state = "failed"
+    session.detail = text[:4000]
+    session.updated_at = utc_now()
+    await db.commit()
+    return True
 
 
 # ── N5 capture sessions ─────────────────────────────────────────────────────
@@ -597,32 +674,62 @@ async def create_capture_session(db: AsyncSession, payload: Dict[str, Any], acto
     agent = await db.get(Agent, wanted)
     if agent is None:
         raise PolicyError("unknown agent for capture session")
+    source = str(payload.get("source") or "live").strip().lower()
+    if source not in ("live", "ring"):
+        raise PolicyError("source must be live or ring")
     iface = str(payload.get("iface") or "any").strip()[:64] or "any"
     reason = str(payload.get("reason") or "").strip()
+    if "\x00" in iface or "\x00" in reason:
+        raise PolicyError("capture fields contain invalid control characters")
     if len(reason) < 8:
         raise PolicyError("reason is required (min 8 characters)")
+    if len(reason) > 2000:
+        raise PolicyError("reason must be at most 2000 characters")
+
+    def _limit(key: str, default: int) -> int:
+        # Only a missing/empty value takes the default: an explicit 0 or
+        # negative limit must reach the bounds check instead of being
+        # silently replaced by the default (0 is falsy in `or`).
+        raw = payload.get(key)
+        if raw is None or raw == "":
+            return default
+        return int(raw)
+
     try:
-        duration = int(payload.get("duration_s") or 60)
-        max_bytes = int(payload.get("max_bytes") or (10 * 1024 * 1024))
-        max_packets = int(payload.get("max_packets") or 100000)
+        duration = _limit("duration_s", 60)
+        max_bytes = _limit("max_bytes", 10 * 1024 * 1024)
+        max_packets = _limit("max_packets", 100000)
     except (TypeError, ValueError):
         raise PolicyError("capture limits must be integers") from None
-    if not (1 <= duration <= 300):
-        raise PolicyError("duration_s must be between 1 and 300")
-    if not (1 <= max_bytes <= int(getattr(settings, "POLICY_CAPTURE_MAX_BYTES", 52428800))):
-        raise PolicyError("max_bytes outside allowed bounds")
-    if not (1 <= max_packets <= 500000):
-        raise PolicyError("max_packets must be between 1 and 500000")
+    if source == "ring":
+        iface = "ring"
+        duration = 0
+        max_packets = 0
+        if not (1 <= max_bytes <= int(getattr(settings, "POLICY_CAPTURE_MAX_BYTES", 52428800))):
+            raise PolicyError("max_bytes outside allowed bounds")
+    else:
+        if not (1 <= duration <= 300):
+            raise PolicyError("duration_s must be between 1 and 300")
+        if not (1 <= max_bytes <= int(getattr(settings, "POLICY_CAPTURE_MAX_BYTES", 52428800))):
+            raise PolicyError("max_bytes outside allowed bounds")
+        if not (1 <= max_packets <= 500000):
+            raise PolicyError("max_packets must be between 1 and 500000")
     session = PolicyCaptureSession(
         id="cap_" + uuid.uuid4().hex[:20], agent_id=str(agent.agent_id), iface=iface,
         actor=actor, reason=reason, duration_s=duration, max_bytes=max_bytes,
         max_packets=max_packets, state="requested", created_by=actor,
     )
-    command = {
-        "command": "CAPTURE_START", "session_id": session.id, "iface": iface,
-        "actor": actor, "reason": reason, "duration_seconds": duration,
-        "max_bytes": max_bytes, "max_packets": max_packets,
-    }
+    if source == "ring":
+        command = {
+            "command": "CAPTURE_RING_UPLOAD", "session_id": session.id,
+            "actor": actor, "reason": reason, "max_bytes": max_bytes,
+        }
+    else:
+        command = {
+            "command": "CAPTURE_START", "session_id": session.id, "iface": iface,
+            "actor": actor, "reason": reason, "duration_seconds": duration,
+            "max_bytes": max_bytes, "max_packets": max_packets,
+        }
     ok, detail = await _queue_capture(str(agent.agent_id), command)
     if not ok:
         raise PolicyStateError(detail)
@@ -636,6 +743,8 @@ async def stop_capture_session(db: AsyncSession, session_id: str, actor: str) ->
     session = await db.get(PolicyCaptureSession, session_id)
     if session is None:
         raise PolicyStateError(f"capture session not found: {session_id}")
+    if session.iface == "ring":
+        raise PolicyStateError("ring capture sessions are uploaded on demand and cannot be stopped")
     if session.state in ("completed", "stopped", "failed"):
         raise PolicyStateError(f"capture session is already {session.state}")
     ok, detail = await _queue_capture(session.agent_id, {
@@ -661,6 +770,8 @@ async def accept_capture_upload(
         raise PolicyStateError("capture session does not belong to this agent")
     if session.state == "completed":
         raise PolicyStateError("capture session already completed")
+    if session.state == "failed":
+        raise PolicyStateError("capture session already failed")
     max_global = int(getattr(settings, "POLICY_CAPTURE_MAX_BYTES", 52428800))
     if len(content) == 0:
         raise PolicyError("capture upload is empty")
@@ -673,6 +784,10 @@ async def accept_capture_upload(
     safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", filename or f"{session.id}.pcap")
     if not safe_name.endswith((".pcap", ".pcapng")):
         safe_name += ".pcap"
+    if session.iface == "ring" and not safe_name.startswith("ring-"):
+        raise PolicyError("ring capture upload must be a ring-*.pcap segment")
+    if len(safe_name) > 128:
+        raise PolicyError("capture filename too long (max 128 characters)")
     dest = cap_dir / f"{session.id}-{safe_name}"
     tmp = dest.with_suffix(dest.suffix + ".tmp")
     tmp.write_bytes(content)

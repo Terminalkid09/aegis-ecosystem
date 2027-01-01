@@ -97,15 +97,18 @@ def main() -> int:
                 f"{name}: expected mem={mem} cpus={cpus} pids={pids}; "
                 f"got mem={actual_mem} cpus={actual_cpus} pids={actual_pids}"
             )
-    rdp_ports = services.get("aegis-kraken-rdp", {}).get("ports") or []
-    if not any(str(port.get("target")) == "3389" for port in rdp_ports):
-        failures.append("aegis-kraken-rdp: port 3389 is not published by the overlay")
+    for isolated in ("aegis-kraken-sensors", "aegis-kraken-rdp"):
+        service = services.get(isolated) or {}
+        if service.get("ports"):
+            failures.append(
+                f"{isolated}: must not publish ports on the internal honeypot network"
+            )
     if failures:
         print("compose limits check FAILED", file=sys.stderr)
         for failure in failures:
             print(f"  - {failure}", file=sys.stderr)
         return 1
-    print("compose limits check PASS (env overrides + RDP overlay port)")
+    print("compose limits check PASS (env overrides; honeypot ports not published)")
     return 0
 
 

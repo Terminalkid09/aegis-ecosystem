@@ -9,6 +9,7 @@ import asyncio
 import hashlib
 import json
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -33,6 +34,7 @@ class _CapeAdapterHandler(BaseHTTPRequestHandler):
     status_sequence = ["running", "reported"]
     status_calls = 0
     status_code = 200
+    status_fail_sequence: list[int] = []
     status_raw: bytes | None = None
     status_payload: dict | None = None
     submit_status = 200
@@ -52,6 +54,7 @@ class _CapeAdapterHandler(BaseHTTPRequestHandler):
         cls.status_sequence = ["running", "reported"]
         cls.status_calls = 0
         cls.status_code = 200
+        cls.status_fail_sequence = []
         cls.status_raw = None
         cls.status_payload = None
         cls.submit_status = 200
@@ -108,6 +111,10 @@ class _CapeAdapterHandler(BaseHTTPRequestHandler):
         if self.path == f"/apiv2/tasks/status/{cls.task_id}/":
             cls.status_calls += 1
             cls.status_seen.set()
+            if cls.status_fail_sequence:
+                code = cls.status_fail_sequence.pop(0)
+                self._send(code, b"transient status error", "text/plain")
+                return
             if cls.status_code != 200:
                 raw = cls.status_raw if cls.status_raw is not None else b"status error"
                 self._send(cls.status_code, raw, "text/plain")
@@ -162,6 +169,13 @@ def _configure_cape(monkeypatch, url: str, *, enabled: bool = True,
     monkeypatch.setattr(settings, "CAPE_POLL_INTERVAL_S", 0.01)
     monkeypatch.setattr(settings, "DETONATION_TIMEOUT_S", 5.0)
     monkeypatch.setattr(settings, "FILE_ANALYSIS_MAX_BYTES", 1024 * 1024)
+
+
+def _closed_port_url() -> str:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    return f"http://127.0.0.1:{port}"
 
 
 def _sample(tmp_path: Path, raw: bytes = b"cape synthetic sample") -> tuple[str, str, str]:
@@ -623,7 +637,7 @@ def test_aegis_summary_standalone_contains_no_sample_or_secret():
     assert 1 <= summary["risk"]["score"] <= 100
     assert summary["risk"]["experimental"] is True
     assert summary["risk"]["labeled_corpus"] is False
-    assert summary["risk"]["methodology_id"] == "kraken-static-evidence-v1"
+    assert summary["risk"]["methodology_id"] == "kraken-static-evidence-v2"
     assert summary["confidence"] == "medium"
     assert summary["coverage"]["formats"] == ["pe"]
     assert summary["coverage"]["parser"]["kind"] == "specific"
@@ -664,6 +678,7 @@ def static_engine_version() -> str:
 
 def test_proposed_aegis_summary_is_additive_and_preserves_existing_outbox_contract(monkeypatch):
     monkeypatch.setattr(settings, "AEGIS_INGEST_ENABLED", True)
+    monkeypatch.setattr(settings, "AEGIS_INGEST_ANALYSIS_SUMMARY_ENABLED", False)
     job = SimpleNamespace(
         job_id="job-summary-1",
         sha256="a" * 64,
@@ -714,6 +729,19 @@ def test_proposed_aegis_summary_is_additive_and_preserves_existing_outbox_contra
 
     report_non_completed = dict(report, detonation={"status": "partial"})
     assert enqueue_detonation_event(db, job, report_non_completed) is None
+
+    # Opt-in additive field: raw.analysis_summary appears only when enabled.
+    monkeypatch.setattr(settings, "AEGIS_INGEST_ANALYSIS_SUMMARY_ENABLED", True)
+    summary_entry = enqueue_detonation_event(db, job, report)
+    assert summary_entry is not None
+    summary_raw = summary_entry.payload["events"][0]["raw"]
+    assert summary_raw["analysis_summary"] == report["aegis_summary"]
+    assert "sample_bytes_included" not in json.dumps(summary_raw["analysis_summary"]).replace(
+        '"sample_bytes_included": false', ""
+    )
+    assert summary_entry.payload["events"][0]["file_hash"] == "a" * 64
+
+    monkeypatch.setattr(settings, "AEGIS_INGEST_ANALYSIS_SUMMARY_ENABLED", False)
     monkeypatch.setattr(settings, "AEGIS_INGEST_ENABLED", False)
     assert enqueue_detonation_event(db, job, report) is None
 
@@ -802,3 +830,101 @@ def test_aegis_brain_parser_accepts_proposed_raw_analysis_summary_additively():
     assert parsed["extra"]["kraken"]["detonation"]["status"] == "completed"
     assert parsed["extra"]["kraken"]["detonation"]["provenance"] == "detonation:cape:77"
     assert parsed["extra"]["kraken"]["sample_sha256"] == "a" * 64
+
+
+@pytest.mark.asyncio
+async def test_cape_adapter_provider_down_is_explicit_error(tmp_path, monkeypatch):
+    path, filename, sha = _sample(tmp_path)
+    _configure_cape(monkeypatch, _closed_port_url())
+
+    result = await run_cape_v2_adapter(path, filename, sha, timeout_s=2.0, poll_interval_s=0.01)
+
+    assert result["status"] == "error"
+    assert result["adapter_status"] == "error"
+    assert result["run_id"] is None
+    assert result["artifacts"] == []
+    assert "CAPE submission request failed" in result["reason"]
+    assert result["adapter"]["executes_sample_in_web_process"] is False
+    assert result["cancel_requested"] is False
+    assert "verdict" not in result and "score" not in result
+    stages = [(event["stage"], event["status"]) for event in result["lifecycle"]]
+    assert ("configure", "ok") in stages
+    assert ("read_sample", "ok") in stages
+    assert ("submit", "error") in stages
+    assert not any(stage in ("complete", "report") for stage, _ in stages)
+
+
+@pytest.mark.asyncio
+async def test_worker_cape_provider_down_keeps_static_report_without_clean_fallback(
+    tmp_path, monkeypatch, test_session_factory
+):
+    monkeypatch.setattr(settings, "FILE_ANALYSIS_STORAGE_DIR", str(tmp_path))
+    monkeypatch.setattr(settings, "AEGIS_INGEST_ENABLED", False)
+    _configure_cape(monkeypatch, _closed_port_url())
+    raw = fixture_bytes("benign_cpp_calculator")
+    sha = hashlib.sha256(raw).hexdigest()
+    sample = tmp_path / "calculator.cpp"
+    sample.write_bytes(raw)
+    job_id = "k5-cape-provider-down"
+    async with test_session_factory() as db:
+        await db.execute(delete(AnalysisJob).where(AnalysisJob.job_id == job_id))
+        db.add(AnalysisJob(
+            job_id=job_id, sha256=sha, filename="calculator.cpp", size=len(raw),
+            storage_path=str(sample), status="queued",
+            report={"requested_engines": ["kraken", "detonation"]},
+        ))
+        await db.commit()
+
+    assert await run_analysis_job(job_id, test_session_factory, _FakeLease()) is True
+    async with test_session_factory() as db:
+        row = (await db.execute(
+            select(AnalysisJob).where(AnalysisJob.job_id == job_id)
+        )).scalars().first()
+        assert row.status == "completed"
+        report = row.report
+        assert report["analysis_status"] == "complete"
+        assert report["static_triage"]["status"] == "complete"
+        assert report["static_triage"]["verdict"] == "no_indicators_in_declared_checks"
+        assert report["verdict"] == "no_indicators_in_declared_checks"
+        assert report["verdict"] not in ("clean", "benign")
+        assert report["executed_in_web_process"] is False
+        detonation = report["detonation"]
+        assert detonation["status"] == "error"
+        assert detonation["adapter_status"] == "error"
+        assert "CAPE submission request failed" in detonation["reason"]
+        assert report["provenance"].startswith("static-only")
+        assert report["limitations"][0].startswith("static-only: detonation error")
+        assert report["process_tree"] == [] and report["dns_history"] == []
+        summary = report["aegis_summary"]
+        assert summary["provenance"]["detonation"]["status"] == "error"
+        assert summary["sandbox_awareness"]["status"] == "not_assessed"
+        assert summary["sandbox_awareness"]["no_activity_is_not_safe"] is True
+        await db.delete(row)
+        await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_cape_adapter_retries_transient_status_5xx(tmp_path, monkeypatch, cape_server):
+    handler, url = cape_server
+    _configure_cape(monkeypatch, url)
+    path, filename, sha = _sample(tmp_path)
+    handler.task_id = "77"
+    handler.status_sequence = ["running", "reported"]
+    handler.status_fail_sequence = [503, 503]
+    handler.report_payload = _cape_report(sha)
+    result = await run_cape_v2_adapter(
+        path, filename, sha, timeout_s=5.0, poll_interval_s=0.01
+    )
+    assert result["status"] == "completed"
+    assert result["run_id"] == "77"
+    retries = [
+        event for event in result["lifecycle"]
+        if event.get("stage") == "status" and event.get("status") == "retry"
+    ]
+    assert len(retries) == 2
+    assert result["verdict"] == "suspicious"
+    assert result["signature_names"] == ["suspicious_api"]
+    assert result["malscore"] == 4.2
+    assert result["score_methodology"]["source"] == "capev2_malscore"
+    assert "CAPEv2 malscore 4.2/10" in result["verdict_reason"]
+    assert result["explanation"]

@@ -220,7 +220,7 @@ test.describe('live policy stack', () => {
     await expect(agentSelect).toBeVisible({ timeout: 15000 });
     await expect.poll(async () => agentSelect.locator(`option[value="${endpoint!.agent_id}"]`).count(), { timeout: 15000 }).toBe(1);
     await agentSelect.selectOption(endpoint!.agent_id);
-    await page.getByTestId('capture-iface').fill('lo');
+    await page.getByTestId('capture-iface').selectOption('lo');
     await page.getByTestId('capture-duration').fill('3');
     const reason = `Live E2E capture ${Date.now()}`;
     await page.getByTestId('capture-reason').fill(reason);

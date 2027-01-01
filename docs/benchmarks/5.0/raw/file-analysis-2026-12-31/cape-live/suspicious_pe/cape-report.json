@@ -1,0 +1,2964 @@
+{
+ "statistics": {
+  "processing": [
+   {
+    "name": "CAPE",
+    "time": 0.751
+   },
+   {
+    "name": "AnalysisInfo",
+    "time": 0.019
+   },
+   {
+    "name": "BehaviorAnalysis",
+    "time": 0.001
+   },
+   {
+    "name": "Debug",
+    "time": 0.002
+   },
+   {
+    "name": "NetworkAnalysis",
+    "time": 0.0
+   },
+   {
+    "name": "UrlAnalysis",
+    "time": 0.0
+   },
+   {
+    "name": "script_log_processing",
+    "time": 0.0
+   },
+   {
+    "name": "ProcessMemory",
+    "time": 0.0
+   }
+  ],
+  "signatures": [
+   {
+    "name": "packer_themida",
+    "time": 0.0
+   },
+   {
+    "name": "stealth_network",
+    "time": 0.0
+   },
+   {
+    "name": "network_artex_useragent",
+    "time": 0.0
+   },
+   {
+    "name": "network_cyberstrikeai_useragent",
+    "time": 0.0
+   },
+   {
+    "name": "network_hexstrike_useragent",
+    "time": 0.0
+   },
+   {
+    "name": "anomalous_deletefile",
+    "time": 0.0
+   },
+   {
+    "name": "antiav_servicestop",
+    "time": 0.0
+   },
+   {
+    "name": "antidebug_outputdebugstring",
+    "time": 0.0
+   },
+   {
+    "name": "antidebug_windows",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_foregroundwindows",
+    "time": 0.0
+   },
+   {
+    "name": "mouse_movement_detect",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_script_timer",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_sleep",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_system_parameters_info",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_unhook",
+    "time": 0.0
+   },
+   {
+    "name": "hardware_id_profiling",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_windows_activation",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_directory_objects",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_display",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_generic_system",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_checks_available_memory",
+    "time": 0.0
+   },
+   {
+    "name": "detect_virtualization_via_recent_files",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vmware_events",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_wmi",
+    "time": 0.0
+   },
+   {
+    "name": "api_spamming",
+    "time": 0.0
+   },
+   {
+    "name": "api_uuidfromstringa",
+    "time": 0.0
+   },
+   {
+    "name": "bcdedit_command",
+    "time": 0.0
+   },
+   {
+    "name": "direct_hdd_access",
+    "time": 0.0
+   },
+   {
+    "name": "physical_drive_access",
+    "time": 0.0
+   },
+   {
+    "name": "potential_overwrite_mbr",
+    "time": 0.0
+   },
+   {
+    "name": "read_file_raw_disk_access",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_iocontrol_codes",
+    "time": 0.0
+   },
+   {
+    "name": "browser_local_tls_interception",
+    "time": 0.0
+   },
+   {
+    "name": "browser_needed",
+    "time": 0.0
+   },
+   {
+    "name": "amsi_enumeration",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_ntdll_disk_load",
+    "time": 0.0
+   },
+   {
+    "name": "direct_syscall_evasion",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_syscall_execution",
+    "time": 0.0
+   },
+   {
+    "name": "uac_bypass_cmstp",
+    "time": 0.0
+   },
+   {
+    "name": "uac_bypass_eventvwr",
+    "time": 0.0
+   },
+   {
+    "name": "privilege_elevation_check",
+    "time": 0.0
+   },
+   {
+    "name": "dotnet_code_compile",
+    "time": 0.0
+   },
+   {
+    "name": "queries_computer_name",
+    "time": 0.0
+   },
+   {
+    "name": "queries_user_name",
+    "time": 0.0
+   },
+   {
+    "name": "creates_largekey",
+    "time": 0.0
+   },
+   {
+    "name": "creates_nullvalue",
+    "time": 0.0
+   },
+   {
+    "name": "access_windows_passwords_vault",
+    "time": 0.0
+   },
+   {
+    "name": "credential_access_windows_hello_ngc",
+    "time": 0.0
+   },
+   {
+    "name": "lsass_credential_dumping",
+    "time": 0.0
+   },
+   {
+    "name": "critical_process",
+    "time": 0.0
+   },
+   {
+    "name": "cng_large_decryption",
+    "time": 0.0
+   },
+   {
+    "name": "query_fips_reconnaissance",
+    "time": 0.0
+   },
+   {
+    "name": "cryptopool_domains",
+    "time": 0.0
+   },
+   {
+    "name": "dead_connect",
+    "time": 0.0
+   },
+   {
+    "name": "dead_link",
+    "time": 0.0
+   },
+   {
+    "name": "decoy_document",
+    "time": 0.0
+   },
+   {
+    "name": "decoy_image",
+    "time": 0.0
+   },
+   {
+    "name": "deletes_consolehost_history",
+    "time": 0.0
+   },
+   {
+    "name": "dep_bypass",
+    "time": 0.0
+   },
+   {
+    "name": "dep_disable",
+    "time": 0.0
+   },
+   {
+    "name": "disables_wfp",
+    "time": 0.0
+   },
+   {
+    "name": "mountpoint_manager_access",
+    "time": 0.0
+   },
+   {
+    "name": "mountpoints_volume_discovery",
+    "time": 0.0
+   },
+   {
+    "name": "dllload_suspicious_directory",
+    "time": 0.0
+   },
+   {
+    "name": "document_script_exe_drop",
+    "time": 0.0
+   },
+   {
+    "name": "malformed_dll_loading",
+    "time": 0.0
+   },
+   {
+    "name": "dynamic_function_loading",
+    "time": 0.0
+   },
+   {
+    "name": "encrypted_ioc",
+    "time": 0.0
+   },
+   {
+    "name": "registers_vectored_exception_handler",
+    "time": 0.0
+   },
+   {
+    "name": "allocated_memory_protection_noaccess",
+    "time": 0.0
+   },
+   {
+    "name": "exception_driven_execution",
+    "time": 0.0
+   },
+   {
+    "name": "process_creation_suspicious_location",
+    "time": 0.0
+   },
+   {
+    "name": "exploit_getbasekerneladdress",
+    "time": 0.0
+   },
+   {
+    "name": "exploit_gethaldispatchtable",
+    "time": 0.0
+   },
+   {
+    "name": "exploit_heapspray",
+    "time": 0.0
+   },
+   {
+    "name": "per_file_acl_token_check",
+    "time": 0.0
+   },
+   {
+    "name": "takeownership_check",
+    "time": 0.0
+   },
+   {
+    "name": "downloads_from_filehosting",
+    "time": 0.0
+   },
+   {
+    "name": "generic_phish",
+    "time": 0.0
+   },
+   {
+    "name": "http_request",
+    "time": 0.0
+   },
+   {
+    "name": "infostealer_browser",
+    "time": 0.0
+   },
+   {
+    "name": "infostealer_browser_password",
+    "time": 0.0
+   },
+   {
+    "name": "infostealer_cookies",
+    "time": 0.0
+   },
+   {
+    "name": "image_processing_harvesting",
+    "time": 0.0
+   },
+   {
+    "name": "captures_screenshot",
+    "time": 0.0
+   },
+   {
+    "name": "creates_suspended_process",
+    "time": 0.0
+   },
+   {
+    "name": "injection_module_stomping_probing",
+    "time": 0.0
+   },
+   {
+    "name": "injection_network_traffic",
+    "time": 0.0
+   },
+   {
+    "name": "section_mapping_injection",
+    "time": 0.0
+   },
+   {
+    "name": "injection_themeinitapihook",
+    "time": 0.0
+   },
+   {
+    "name": "apc_injection",
+    "time": 0.0
+   },
+   {
+    "name": "resumethread_remote_process",
+    "time": 0.0
+   },
+   {
+    "name": "injection_write_exe_process",
+    "time": 0.0
+   },
+   {
+    "name": "injection_write_process",
+    "time": 0.0
+   },
+   {
+    "name": "internet_dropper",
+    "time": 0.0
+   },
+   {
+    "name": "interprocess_comms_mutex",
+    "time": 0.0
+   },
+   {
+    "name": "interprocess_comms_named_pipe",
+    "time": 0.0
+   },
+   {
+    "name": "interprocess_comms_shared_memory",
+    "time": 0.0
+   },
+   {
+    "name": "wm_copydata_ipc",
+    "time": 0.0
+   },
+   {
+    "name": "escalate_privilege_via_named_pipe",
+    "time": 0.0
+   },
+   {
+    "name": "ipc_namedpipe",
+    "time": 0.0
+   },
+   {
+    "name": "js_phish",
+    "time": 0.0
+   },
+   {
+    "name": "js_suspicious_redirect",
+    "time": 0.0
+   },
+   {
+    "name": "execute_binary_via_internet_explorer_exporter",
+    "time": 0.0
+   },
+   {
+    "name": "execute_binary_via_run_exe_helper_utility",
+    "time": 0.0
+   },
+   {
+    "name": "execute_ps_via_syncappvpublishingserver",
+    "time": 0.0
+   },
+   {
+    "name": "malicious_dynamic_function_loading",
+    "time": 0.0
+   },
+   {
+    "name": "reads_memory_remote_process",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_amsi_patching",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_debug_object_query",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_etw_patching",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_exception_filter",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_hardware_breakpoint_set",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_ntdll_unhooking",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_privilege_escalation",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_process_mitigation_alteration",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_scheduled_task_creation",
+    "time": 0.0
+   },
+   {
+    "name": "thread_unbacked_memory",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_api_resolution",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_dotnet_execution",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_library_load",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_memory_apc_execution",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_memory_protection_alteration",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_mutex_creation",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_process_creation",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_veh_registration",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_com_instantiation",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_crypto_operations",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_delay_execution",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_file_dropping",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_process_enumeration",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_registry_modification",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_service_manipulation",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_token_manipulation",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_wmi_execution",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_bind_shell",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_dns_resolution",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_memory_network_connection",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_named_pipe_creation",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_useragent_retrieval",
+    "time": 0.0
+   },
+   {
+    "name": "mimics_filetime",
+    "time": 0.0
+   },
+   {
+    "name": "execution_from_self_extracting_archive",
+    "time": 0.0
+   },
+   {
+    "name": "Suspicious_Scheduled_Task_Creation_Via_Masqueraded_XML_File",
+    "time": 0.0
+   },
+   {
+    "name": "uses_restart_manager_for_suspicious_activities",
+    "time": 0.0
+   },
+   {
+    "name": "modify_desktop_wallpaper",
+    "time": 0.0
+   },
+   {
+    "name": "multiple_useragents",
+    "time": 0.0
+   },
+   {
+    "name": "network_anomaly",
+    "time": 0.0
+   },
+   {
+    "name": "network_bind",
+    "time": 0.0
+   },
+   {
+    "name": "etherhiding_smart_contract_call",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_http_timeouts",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_archive",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_free_webhosting",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_interactsh",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_llm_api",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_opensource",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_pastesite",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_serviceinterface",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_socialmedia",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_tempstorage",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_temp_urldns",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_urlshortener",
+    "time": 0.0
+   },
+   {
+    "name": "network_document_http",
+    "time": 0.0
+   },
+   {
+    "name": "explorer_http",
+    "time": 0.0
+   },
+   {
+    "name": "legitimate_domain_abuse",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_communication_trusted_site",
+    "time": 0.0
+   },
+   {
+    "name": "network_http_rmm",
+    "time": 0.0
+   },
+   {
+    "name": "network_tor",
+    "time": 0.0
+   },
+   {
+    "name": "network_stun_turn",
+    "time": 0.0
+   },
+   {
+    "name": "network_webrtc_ice_dtls",
+    "time": 0.0
+   },
+   {
+    "name": "network_websocket",
+    "time": 0.0
+   },
+   {
+    "name": "office_cve2017_11882",
+    "time": 0.0
+   },
+   {
+    "name": "office_cve2017_11882_network",
+    "time": 0.0
+   },
+   {
+    "name": "office_cve_2021_40444",
+    "time": 0.0
+   },
+   {
+    "name": "office_cve_2021_40444_m2",
+    "time": 0.0
+   },
+   {
+    "name": "office_flash_load",
+    "time": 0.0
+   },
+   {
+    "name": "office_postscript",
+    "time": 0.0
+   },
+   {
+    "name": "office_suspicious_processes",
+    "time": 0.0
+   },
+   {
+    "name": "office_write_exe",
+    "time": 0.0
+   },
+   {
+    "name": "decompress_exe",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_autorun",
+    "time": 0.001
+   },
+   {
+    "name": "persistence_autorun_tasks",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_bootexecute",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_registry_script",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_windows_recovery_resetconfig",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_windows_setup_autounattend",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_network_connection",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_download",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_request",
+    "time": 0.0
+   },
+   {
+    "name": "createtoolhelp32snapshot_module_enumeration",
+    "time": 0.0
+   },
+   {
+    "name": "enumerates_running_processes",
+    "time": 0.0
+   },
+   {
+    "name": "process_interest",
+    "time": 0.0
+   },
+   {
+    "name": "process_needed",
+    "time": 0.0
+   },
+   {
+    "name": "ransomware_iocp_asynchronous_encryption",
+    "time": 0.0
+   },
+   {
+    "name": "kernel_crypto_driver_abuse",
+    "time": 0.0
+   },
+   {
+    "name": "mass_data_encryption",
+    "time": 0.0
+   },
+   {
+    "name": "ransomware_extension_hijack",
+    "time": 0.0
+   },
+   {
+    "name": "mass_file_modification_access",
+    "time": 0.0
+   },
+   {
+    "name": "ransomware_attribute_stripping",
+    "time": 0.0
+   },
+   {
+    "name": "ransomware_file_modifications",
+    "time": 0.0
+   },
+   {
+    "name": "mass_ransom_note_drop",
+    "time": 0.0
+   },
+   {
+    "name": "ransomware_message",
+    "time": 0.0
+   },
+   {
+    "name": "reads_self",
+    "time": 0.0
+   },
+   {
+    "name": "recon_beacon",
+    "time": 0.0
+   },
+   {
+    "name": "recon_programs",
+    "time": 0.0
+   },
+   {
+    "name": "accesses_recyclebin",
+    "time": 0.0
+   },
+   {
+    "name": "script_created_process",
+    "time": 0.0
+   },
+   {
+    "name": "script_network_activity",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_js_script",
+    "time": 0.0
+   },
+   {
+    "name": "javascript_timer",
+    "time": 0.0
+   },
+   {
+    "name": "secure_login_phishing",
+    "time": 0.0
+   },
+   {
+    "name": "securityxploded_modules",
+    "time": 0.0
+   },
+   {
+    "name": "sets_autoconfig_url",
+    "time": 0.0
+   },
+   {
+    "name": "spoofs_procname",
+    "time": 0.0
+   },
+   {
+    "name": "stack_pivot",
+    "time": 0.0
+   },
+   {
+    "name": "stack_pivot_file_created",
+    "time": 0.0
+   },
+   {
+    "name": "stack_pivot_process_create",
+    "time": 0.0
+   },
+   {
+    "name": "stealth_childproc",
+    "time": 0.0
+   },
+   {
+    "name": "stealth_file",
+    "time": 0.0
+   },
+   {
+    "name": "stealth_window",
+    "time": 0.0
+   },
+   {
+    "name": "queries_keyboard_layout",
+    "time": 0.0
+   },
+   {
+    "name": "queries_locale_api",
+    "time": 0.0
+   },
+   {
+    "name": "tamper_chromium_browser_extension",
+    "time": 0.0
+   },
+   {
+    "name": "terminates_remote_process",
+    "time": 0.0
+   },
+   {
+    "name": "user_enum",
+    "time": 0.0
+   },
+   {
+    "name": "virus",
+    "time": 0.0
+   },
+   {
+    "name": "webmail_phish",
+    "time": 0.0
+   },
+   {
+    "name": "persists_dev_util",
+    "time": 0.0
+   },
+   {
+    "name": "spawns_dev_util",
+    "time": 0.0
+   },
+   {
+    "name": "alters_windows_utility",
+    "time": 0.0
+   },
+   {
+    "name": "overwrites_accessibility_utility",
+    "time": 0.0
+   },
+   {
+    "name": "transient_kernel_driver",
+    "time": 0.0
+   },
+   {
+    "name": "wiper_disk_fill_attack",
+    "time": 0.0
+   },
+   {
+    "name": "wiper_epmntdrv_rawdisk",
+    "time": 0.0
+   },
+   {
+    "name": "wiper_zeroedbytes",
+    "time": 0.0
+   },
+   {
+    "name": "wmi_create_process",
+    "time": 0.0
+   },
+   {
+    "name": "wmi_script_process",
+    "time": 0.0
+   },
+   {
+    "name": "antianalysis_tls_section",
+    "time": 0.0
+   },
+   {
+    "name": "antivirus_clamav",
+    "time": 0.0
+   },
+   {
+    "name": "antivirus_virustotal",
+    "time": 0.0
+   },
+   {
+    "name": "bad_certs",
+    "time": 0.0
+   },
+   {
+    "name": "bad_ssl_certs",
+    "time": 0.0
+   },
+   {
+    "name": "banker_zeus_p2p",
+    "time": 0.0
+   },
+   {
+    "name": "banker_zeus_url",
+    "time": 0.0
+   },
+   {
+    "name": "binary_yara",
+    "time": 0.0
+   },
+   {
+    "name": "bot_athenahttp",
+    "time": 0.0
+   },
+   {
+    "name": "bot_dirtjumper",
+    "time": 0.0
+   },
+   {
+    "name": "bot_drive",
+    "time": 0.0
+   },
+   {
+    "name": "bot_drive2",
+    "time": 0.0
+   },
+   {
+    "name": "bot_madness",
+    "time": 0.0
+   },
+   {
+    "name": "byod_loldrivers_match",
+    "time": 0.0
+   },
+   {
+    "name": "byod_novel_driver",
+    "time": 0.0
+   },
+   {
+    "name": "byod_post_load_exploitation",
+    "time": 0.0
+   },
+   {
+    "name": "byod_driver_service_install",
+    "time": 0.0
+   },
+   {
+    "name": "com_spawned_process",
+    "time": 0.0
+   },
+   {
+    "name": "phishing_kit_detected",
+    "time": 0.0
+   },
+   {
+    "name": "family_proxyback",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_antianalysis",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_collection",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_communication",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_compiler",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_datamanipulation",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_executable",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_hostinteraction",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_impact",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_lib",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_linking",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_loadcode",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_malwarefamily",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_nursery",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_persistence",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_runtime",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_targeting",
+    "time": 0.0
+   },
+   {
+    "name": "threatfox",
+    "time": 0.0
+   },
+   {
+    "name": "log4shell",
+    "time": 0.0
+   },
+   {
+    "name": "mimics_extension",
+    "time": 0.0
+   },
+   {
+    "name": "network_country_distribution",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_http",
+    "time": 0.0
+   },
+   {
+    "name": "network_ip_exe",
+    "time": 0.0
+   },
+   {
+    "name": "network_dga",
+    "time": 0.0
+   },
+   {
+    "name": "network_dga_fraunhofer",
+    "time": 0.0
+   },
+   {
+    "name": "network_dyndns",
+    "time": 0.0
+   },
+   {
+    "name": "network_excessive_udp",
+    "time": 0.0
+   },
+   {
+    "name": "network_http",
+    "time": 0.0
+   },
+   {
+    "name": "network_icmp",
+    "time": 0.0
+   },
+   {
+    "name": "network_irc",
+    "time": 0.0
+   },
+   {
+    "name": "network_open_proxy",
+    "time": 0.0
+   },
+   {
+    "name": "network_questionable_http_path",
+    "time": 0.0
+   },
+   {
+    "name": "network_questionable_https_path",
+    "time": 0.0
+   },
+   {
+    "name": "network_smtp",
+    "time": 0.0
+   },
+   {
+    "name": "network_torgateway",
+    "time": 0.0
+   },
+   {
+    "name": "origin_langid",
+    "time": 0.0
+   },
+   {
+    "name": "origin_resource_langid",
+    "time": 0.0
+   },
+   {
+    "name": "overlay",
+    "time": 0.0
+   },
+   {
+    "name": "pe_deep_entrypoint",
+    "time": 0.0
+   },
+   {
+    "name": "pe_entrypoint_in_non_code_section",
+    "time": 0.0
+   },
+   {
+    "name": "pe_entrypoint_outside_sections",
+    "time": 0.0
+   },
+   {
+    "name": "pe_exports_in_executable",
+    "time": 0.0
+   },
+   {
+    "name": "pe_section_vsize_rsize_anomaly",
+    "time": 0.0
+   },
+   {
+    "name": "pe_tls_callbacks",
+    "time": 0.0
+   },
+   {
+    "name": "pe_writable_executable_section",
+    "time": 0.0
+   },
+   {
+    "name": "packer_unknown_pe_section_name",
+    "time": 0.0
+   },
+   {
+    "name": "packer_aspack",
+    "time": 0.0
+   },
+   {
+    "name": "packer_aspirecrypt",
+    "time": 0.0
+   },
+   {
+    "name": "packer_bedsprotector",
+    "time": 0.0
+   },
+   {
+    "name": "packer_confuser",
+    "time": 0.0
+   },
+   {
+    "name": "packer_enigma",
+    "time": 0.0
+   },
+   {
+    "name": "packer_entropy",
+    "time": 0.0
+   },
+   {
+    "name": "packer_mpress",
+    "time": 0.0
+   },
+   {
+    "name": "packer_nate",
+    "time": 0.0
+   },
+   {
+    "name": "packer_nspack",
+    "time": 0.0
+   },
+   {
+    "name": "packer_smartassembly",
+    "time": 0.0
+   },
+   {
+    "name": "packer_spices",
+    "time": 0.0
+   },
+   {
+    "name": "packer_themida",
+    "time": 0.0
+   },
+   {
+    "name": "packer_titan",
+    "time": 0.0
+   },
+   {
+    "name": "packer_upx",
+    "time": 0.0
+   },
+   {
+    "name": "packer_vmprotect",
+    "time": 0.0
+   },
+   {
+    "name": "packer_yoda",
+    "time": 0.0
+   },
+   {
+    "name": "pdf_annot_urls_checker",
+    "time": 0.0
+   },
+   {
+    "name": "pe_cert_invalid_signature",
+    "time": 0.0
+   },
+   {
+    "name": "pe_cert_self_signed",
+    "time": 0.0
+   },
+   {
+    "name": "pe_cert_suspicious_issuer",
+    "time": 0.0
+   },
+   {
+    "name": "polymorphic",
+    "time": 0.0
+   },
+   {
+    "name": "punch_plus_plus_pcres",
+    "time": 0.0
+   },
+   {
+    "name": "procmem_yara",
+    "time": 0.0
+   },
+   {
+    "name": "recon_checkip",
+    "time": 0.0
+   },
+   {
+    "name": "sigma_events",
+    "time": 0.0
+   },
+   {
+    "name": "static_authenticode",
+    "time": 0.0
+   },
+   {
+    "name": "invalid_authenticode_signature",
+    "time": 0.0
+   },
+   {
+    "name": "static_dotnet_anomaly",
+    "time": 0.0
+   },
+   {
+    "name": "static_java",
+    "time": 0.0
+   },
+   {
+    "name": "static_pdf",
+    "time": 0.0
+   },
+   {
+    "name": "contains_pe_overlay",
+    "time": 0.0
+   },
+   {
+    "name": "static_pe_anomaly",
+    "time": 0.0
+   },
+   {
+    "name": "pe_compile_timestomping",
+    "time": 0.0
+   },
+   {
+    "name": "static_pe_pdbpath",
+    "time": 0.0
+   },
+   {
+    "name": "cape_shellcode_confirmed",
+    "time": 0.0
+   },
+   {
+    "name": "cape_shellcode_encoder",
+    "time": 0.0
+   },
+   {
+    "name": "cape_shellcode_framework",
+    "time": 0.0
+   },
+   {
+    "name": "cape_shellcode_likely",
+    "time": 0.0
+   },
+   {
+    "name": "cape_shellcode_network_iocs",
+    "time": 0.0
+   },
+   {
+    "name": "cape_shellcode_pe_loader",
+    "time": 0.0
+   },
+   {
+    "name": "cape_shellcode_evasive_technique",
+    "time": 0.0
+   },
+   {
+    "name": "static_versioninfo_anomaly",
+    "time": 0.0
+   },
+   {
+    "name": "browser_credential_theft_headless",
+    "time": 0.0
+   },
+   {
+    "name": "suricata_alert",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_html_body",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_html_name",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_html_title",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_devicetree_1",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_handles_1",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_ldrmodules_1",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_ldrmodules_2",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_malfind_1",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_malfind_2",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_modscan_1",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_svcscan_1",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_svcscan_2",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_svcscan_3",
+    "time": 0.0
+   },
+   {
+    "name": "whois_create",
+    "time": 0.0
+   },
+   {
+    "name": "accesses_ai_agent_config",
+    "time": 0.001
+   },
+   {
+    "name": "accesses_local_llm_assets",
+    "time": 0.0
+   },
+   {
+    "name": "accesses_mailslot",
+    "time": 0.0
+   },
+   {
+    "name": "accesses_netlogon_regkey",
+    "time": 0.0
+   },
+   {
+    "name": "accesses_public_folder",
+    "time": 0.0
+   },
+   {
+    "name": "accesses_sysvol",
+    "time": 0.0
+   },
+   {
+    "name": "writes_sysvol",
+    "time": 0.0
+   },
+   {
+    "name": "adds_admin_user",
+    "time": 0.0
+   },
+   {
+    "name": "adds_user",
+    "time": 0.0
+   },
+   {
+    "name": "overwrites_admin_password",
+    "time": 0.0
+   },
+   {
+    "name": "antianalysis_detectfile",
+    "time": 0.001
+   },
+   {
+    "name": "antianalysis_detectreg",
+    "time": 0.0
+   },
+   {
+    "name": "modify_attachment_manager",
+    "time": 0.0
+   },
+   {
+    "name": "antiav_detectfile",
+    "time": 0.001
+   },
+   {
+    "name": "antiav_detectreg",
+    "time": 0.001
+   },
+   {
+    "name": "antiav_srp",
+    "time": 0.0
+   },
+   {
+    "name": "antiav_whitespace",
+    "time": 0.0
+   },
+   {
+    "name": "antidebug_devices",
+    "time": 0.0
+   },
+   {
+    "name": "antiemu_windefend",
+    "time": 0.0
+   },
+   {
+    "name": "antiemu_wine_reg",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_cuckoo_files",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_fortinet_files",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_joe_anubis_files",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_sboxie_mutex",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_sunbelt_files",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_threattrack_files",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_bochs_keys",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_generic_bios",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_generic_diskreg",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_hyperv_keys",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_parallels_keys",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_recentdocs",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vbox_devices",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vbox_files",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vbox_keys",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vmware_devices",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vmware_files",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vmware_keys",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vmware_mutexes",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vpc_files",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vpc_keys",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vpc_mutex",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_xen_keys",
+    "time": 0.0
+   },
+   {
+    "name": "ketrican_regkeys",
+    "time": 0.0
+   },
+   {
+    "name": "bitcoin_opencl",
+    "time": 0.0
+   },
+   {
+    "name": "enumerates_physical_drives",
+    "time": 0.0
+   },
+   {
+    "name": "bot_russkill",
+    "time": 0.0
+   },
+   {
+    "name": "browser_addon",
+    "time": 0.0
+   },
+   {
+    "name": "chromium_browser_extension_directory",
+    "time": 0.0
+   },
+   {
+    "name": "browser_helper_object",
+    "time": 0.0
+   },
+   {
+    "name": "browser_security",
+    "time": 0.0
+   },
+   {
+    "name": "browser_startpage",
+    "time": 0.0
+   },
+   {
+    "name": "executes_headless_browser",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_browser_arguments",
+    "time": 0.0
+   },
+   {
+    "name": "ie_disables_process_tab",
+    "time": 0.0
+   },
+   {
+    "name": "odbcconf_bypass",
+    "time": 0.0
+   },
+   {
+    "name": "squiblydoo_bypass",
+    "time": 0.0
+   },
+   {
+    "name": "squiblytwo_bypass",
+    "time": 0.0
+   },
+   {
+    "name": "bypass_chromium_protection",
+    "time": 0.0
+   },
+   {
+    "name": "bypass_firewall",
+    "time": 0.0
+   },
+   {
+    "name": "checks_uac_status",
+    "time": 0.0
+   },
+   {
+    "name": "uac_bypass_cmstpcom",
+    "time": 0.0
+   },
+   {
+    "name": "uac_bypass_delegateexecute_sdclt",
+    "time": 0.0
+   },
+   {
+    "name": "uac_bypass_fodhelper",
+    "time": 0.0
+   },
+   {
+    "name": "cape_extracted_content",
+    "time": 0.0
+   },
+   {
+    "name": "clears_logs",
+    "time": 0.0
+   },
+   {
+    "name": "cmdline_obfuscation",
+    "time": 0.0
+   },
+   {
+    "name": "cmdline_switches",
+    "time": 0.0
+   },
+   {
+    "name": "cmdline_terminate",
+    "time": 0.0
+   },
+   {
+    "name": "cmdline_forfiles_wildcard",
+    "time": 0.0
+   },
+   {
+    "name": "cmdline_http_link",
+    "time": 0.0
+   },
+   {
+    "name": "cmdline_long_string",
+    "time": 0.0
+   },
+   {
+    "name": "cmdline_reversed_http_link",
+    "time": 0.0
+   },
+   {
+    "name": "long_commandline",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_renamed_commandline",
+    "time": 0.0
+   },
+   {
+    "name": "copies_self",
+    "time": 0.0
+   },
+   {
+    "name": "credwiz_credentialaccess",
+    "time": 0.0
+   },
+   {
+    "name": "enables_wdigest",
+    "time": 0.0
+   },
+   {
+    "name": "vaultcmd_credentialaccess",
+    "time": 0.0
+   },
+   {
+    "name": "file_credential_store_access",
+    "time": 0.0
+   },
+   {
+    "name": "file_credential_store_write",
+    "time": 0.0
+   },
+   {
+    "name": "kerberos_credential_access_via_rubeus",
+    "time": 0.0
+   },
+   {
+    "name": "registry_credential_dumping",
+    "time": 0.0
+   },
+   {
+    "name": "registry_credential_store_access",
+    "time": 0.0
+   },
+   {
+    "name": "registry_lsa_secrets_access",
+    "time": 0.0
+   },
+   {
+    "name": "comsvcs_credentialdump",
+    "time": 0.0
+   },
+   {
+    "name": "cryptomining_stratum_command",
+    "time": 0.0
+   },
+   {
+    "name": "deepfreeze_mutex",
+    "time": 0.0
+   },
+   {
+    "name": "deletes_executed_files",
+    "time": 0.0
+   },
+   {
+    "name": "disables_app_launch",
+    "time": 0.0
+   },
+   {
+    "name": "disables_auto_app_termination",
+    "time": 0.0
+   },
+   {
+    "name": "disables_appv_virtualization",
+    "time": 0.0
+   },
+   {
+    "name": "disables_backups",
+    "time": 0.0
+   },
+   {
+    "name": "disables_browser_warn",
+    "time": 0.0
+   },
+   {
+    "name": "disables_context_menus",
+    "time": 0.0
+   },
+   {
+    "name": "disables_cpl_disable",
+    "time": 0.0
+   },
+   {
+    "name": "disables_crashdumps",
+    "time": 0.0
+   },
+   {
+    "name": "disables_event_logging",
+    "time": 0.0
+   },
+   {
+    "name": "disables_folder_options",
+    "time": 0.0
+   },
+   {
+    "name": "disables_notificationcenter",
+    "time": 0.0
+   },
+   {
+    "name": "disables_power_options",
+    "time": 0.0
+   },
+   {
+    "name": "disables_restore_default_state",
+    "time": 0.0
+   },
+   {
+    "name": "disables_run_command",
+    "time": 0.0
+   },
+   {
+    "name": "disables_smartscreen",
+    "time": 0.0
+   },
+   {
+    "name": "disables_startmenu_search",
+    "time": 0.0
+   },
+   {
+    "name": "disables_system_restore",
+    "time": 0.0
+   },
+   {
+    "name": "disables_uac",
+    "time": 0.0
+   },
+   {
+    "name": "disables_wer",
+    "time": 0.0
+   },
+   {
+    "name": "disables_windows_defender",
+    "time": 0.0
+   },
+   {
+    "name": "disables_windows_defender_logging",
+    "time": 0.0
+   },
+   {
+    "name": "removes_windows_defender_contextmenu",
+    "time": 0.0
+   },
+   {
+    "name": "removes_windows_defender_updates",
+    "time": 0.0
+   },
+   {
+    "name": "windows_defender_powershell",
+    "time": 0.0
+   },
+   {
+    "name": "disables_windows_file_protection",
+    "time": 0.0
+   },
+   {
+    "name": "disables_windowsupdate",
+    "time": 0.0
+   },
+   {
+    "name": "disables_winfirewall",
+    "time": 0.0
+   },
+   {
+    "name": "folder_enumeration",
+    "time": 0.0
+   },
+   {
+    "name": "discover_registry_mount_points",
+    "time": 0.0
+   },
+   {
+    "name": "adfind_domain_enumeration",
+    "time": 0.0
+   },
+   {
+    "name": "domain_enumeration_commands",
+    "time": 0.0
+   },
+   {
+    "name": "driver_filtermanager",
+    "time": 0.0
+   },
+   {
+    "name": "dropper",
+    "time": 0.0
+   },
+   {
+    "name": "dll_archive_execution",
+    "time": 0.0
+   },
+   {
+    "name": "lnk_archive_execution",
+    "time": 0.0
+   },
+   {
+    "name": "script_archive_execution",
+    "time": 0.0
+   },
+   {
+    "name": "excel4_macro_urls",
+    "time": 0.0
+   },
+   {
+    "name": "escalate_privilege_via_ntlm_relay",
+    "time": 0.0
+   },
+   {
+    "name": "spooler_access",
+    "time": 0.0
+   },
+   {
+    "name": "spooler_svc_start",
+    "time": 0.0
+   },
+   {
+    "name": "file_ownership_takeover",
+    "time": 0.0
+   },
+   {
+    "name": "mapped_drives_uac",
+    "time": 0.0
+   },
+   {
+    "name": "hides_recycle_bin_icon",
+    "time": 0.0
+   },
+   {
+    "name": "infostealer_bitcoin",
+    "time": 0.001
+   },
+   {
+    "name": "infostealer_ftp",
+    "time": 0.001
+   },
+   {
+    "name": "infostealer_im",
+    "time": 0.0
+   },
+   {
+    "name": "infostealer_mail",
+    "time": 0.0
+   },
+   {
+    "name": "js_credential_access",
+    "time": 0.0
+   },
+   {
+    "name": "js_discovery",
+    "time": 0.0
+   },
+   {
+    "name": "js_download_execute",
+    "time": 0.0
+   },
+   {
+    "name": "js_eval_downloaded_code",
+    "time": 0.0
+   },
+   {
+    "name": "js_eval_large_code",
+    "time": 0.0
+   },
+   {
+    "name": "js_exfil_channel",
+    "time": 0.0
+   },
+   {
+    "name": "js_lolbin_spawn",
+    "time": 0.0
+   },
+   {
+    "name": "js_persistence",
+    "time": 0.0
+   },
+   {
+    "name": "js_raw_tcp",
+    "time": 0.0
+   },
+   {
+    "name": "js_self_delete",
+    "time": 0.0
+   },
+   {
+    "name": "js_spawns_process",
+    "time": 0.0
+   },
+   {
+    "name": "Evade_Execution_Via_ASPNet_Compiler",
+    "time": 0.0
+   },
+   {
+    "name": "Evade_Execute_Via_DeviceCredentialDeployment",
+    "time": 0.0
+   },
+   {
+    "name": "Evade_Execution_Via_Filter_Manager_Control",
+    "time": 0.0
+   },
+   {
+    "name": "Evade_Execution_Via_Intel_GFXDownloadWrapper",
+    "time": 0.0
+   },
+   {
+    "name": "execute_binary_via_appvlp",
+    "time": 0.0
+   },
+   {
+    "name": "execute_binary_via_pcalua",
+    "time": 0.0
+   },
+   {
+    "name": "Execute_Binary_Via_OpenSSH",
+    "time": 0.0
+   },
+   {
+    "name": "execute_binary_via_pcalua",
+    "time": 0.0
+   },
+   {
+    "name": "Execute_Binary_Via_PesterPSModule",
+    "time": 0.0
+   },
+   {
+    "name": "Execute_Binary_Via_ScriptRunner",
+    "time": 0.0
+   },
+   {
+    "name": "execute_binary_via_ttdinject",
+    "time": 0.0
+   },
+   {
+    "name": "Execute_Binary_Via_VisualStudioLiveShare",
+    "time": 0.0
+   },
+   {
+    "name": "Execute_Msiexec_Via_Explorer",
+    "time": 0.0
+   },
+   {
+    "name": "execute_remote_msi",
+    "time": 0.0
+   },
+   {
+    "name": "execute_suspicious_powershell_via_runscripthelper",
+    "time": 0.0
+   },
+   {
+    "name": "execute_suspicious_powershell_via_sqlps",
+    "time": 0.0
+   },
+   {
+    "name": "Indirect_Command_Execution_Via_ConsoleWindowHost",
+    "time": 0.0
+   },
+   {
+    "name": "Perform_Malicious_Activities_Via_Headless_Browser",
+    "time": 0.0
+   },
+   {
+    "name": "Register_DLL_Via_CertOC",
+    "time": 0.0
+   },
+   {
+    "name": "Register_DLL_Via_MSIEXEC",
+    "time": 0.0
+   },
+   {
+    "name": "Register_DLL_Via_Odbcconf",
+    "time": 0.0
+   },
+   {
+    "name": "Scriptlet_Proxy_Execution_Via_Pubprn",
+    "time": 0.0
+   },
+   {
+    "name": "ie_martian_children",
+    "time": 0.0
+   },
+   {
+    "name": "office_martian_children",
+    "time": 0.0
+   },
+   {
+    "name": "mimics_icon",
+    "time": 0.0
+   },
+   {
+    "name": "masquerade_process_name",
+    "time": 0.0
+   },
+   {
+    "name": "mimikatz_modules",
+    "time": 0.0
+   },
+   {
+    "name": "ms_office_cmd_rce",
+    "time": 0.0
+   },
+   {
+    "name": "mount_copy_to_webdav_share",
+    "time": 0.0
+   },
+   {
+    "name": "potential_protocol_tunneling_via_legit_utilities",
+    "time": 0.0
+   },
+   {
+    "name": "potential_protocol_tunneling_via_qemu",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_execution_via_dotnet_remoting",
+    "time": 0.0
+   },
+   {
+    "name": "modify_certs",
+    "time": 0.0
+   },
+   {
+    "name": "dotnet_clr_usagelog_regkeys",
+    "time": 0.0
+   },
+   {
+    "name": "modify_hostfile",
+    "time": 0.0
+   },
+   {
+    "name": "modify_oem_information",
+    "time": 0.0
+   },
+   {
+    "name": "modify_security_center_warnings",
+    "time": 0.0
+   },
+   {
+    "name": "modify_uac_prompt",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_blockchain",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_llm_api",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_opennic",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_paste_site",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_reverse_proxy",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_temp_file_storage",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_temp_urldns",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_url_shortener",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_doh_tls",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_tld",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_rmm",
+    "time": 0.0
+   },
+   {
+    "name": "rmm_artifact_written",
+    "time": 0.0
+   },
+   {
+    "name": "network_tor_service",
+    "time": 0.0
+   },
+   {
+    "name": "office_code_page",
+    "time": 0.0
+   },
+   {
+    "name": "office_addinloading",
+    "time": 0.0
+   },
+   {
+    "name": "office_perfkey",
+    "time": 0.0
+   },
+   {
+    "name": "office_macro",
+    "time": 0.0
+   },
+   {
+    "name": "changes_trust_center_settings",
+    "time": 0.0
+   },
+   {
+    "name": "disables_vba_trust_access",
+    "time": 0.0
+   },
+   {
+    "name": "office_macro_autoexecution",
+    "time": 0.0
+   },
+   {
+    "name": "office_macro_ioc",
+    "time": 0.0
+   },
+   {
+    "name": "office_macro_malicious_prediction",
+    "time": 0.0
+   },
+   {
+    "name": "office_macro_suspicious",
+    "time": 0.0
+   },
+   {
+    "name": "rtf_aslr_bypass",
+    "time": 0.0
+   },
+   {
+    "name": "rtf_anomaly_characterset",
+    "time": 0.0
+   },
+   {
+    "name": "rtf_anomaly_version",
+    "time": 0.0
+   },
+   {
+    "name": "rtf_embedded_content",
+    "time": 0.0
+   },
+   {
+    "name": "rtf_embedded_office_file",
+    "time": 0.0
+   },
+   {
+    "name": "rtf_exploit_static",
+    "time": 0.0
+   },
+   {
+    "name": "office_security",
+    "time": 0.0
+   },
+   {
+    "name": "accesses_office_username",
+    "time": 0.0
+   },
+   {
+    "name": "office_anomalous_feature",
+    "time": 0.0
+   },
+   {
+    "name": "office_dde_command",
+    "time": 0.0
+   },
+   {
+    "name": "packer_armadillo_mutex",
+    "time": 0.0
+   },
+   {
+    "name": "packer_armadillo_regkey",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_safeboot",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_ifeo",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_silent_process_exit",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_rdp_registry",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_rdp_shadowing",
+    "time": 0.001
+   },
+   {
+    "name": "persistence_shim_database",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_scriptblock_logging",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_command_suspicious",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_history_save_mod",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_renamed",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_reversed",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_variable_obfuscation",
+    "time": 0.0
+   },
+   {
+    "name": "prevents_safeboot",
+    "time": 0.0
+   },
+   {
+    "name": "cmdline_process_discovery",
+    "time": 0.0
+   },
+   {
+    "name": "ransomware_extensions_generic",
+    "time": 0.0
+   },
+   {
+    "name": "ransomware_extensions_known",
+    "time": 0.002
+   },
+   {
+    "name": "ransomware_files",
+    "time": 0.003
+   },
+   {
+    "name": "ransomware_recyclebin",
+    "time": 0.0
+   },
+   {
+    "name": "ransomware_revil_regkey",
+    "time": 0.0
+   },
+   {
+    "name": "reads_password_database",
+    "time": 0.0
+   },
+   {
+    "name": "recon_ai_software",
+    "time": 0.0
+   },
+   {
+    "name": "recon_fingerprint",
+    "time": 0.0
+   },
+   {
+    "name": "rdptcp_key",
+    "time": 0.0
+   },
+   {
+    "name": "uses_rdp_clip",
+    "time": 0.0
+   },
+   {
+    "name": "uses_remote_desktop_session",
+    "time": 0.0
+   },
+   {
+    "name": "removes_networking_icon",
+    "time": 0.0
+   },
+   {
+    "name": "removes_pinned_programs",
+    "time": 0.0
+   },
+   {
+    "name": "removes_security_maintenance_icon",
+    "time": 0.0
+   },
+   {
+    "name": "removes_startmenu_defaults",
+    "time": 0.0
+   },
+   {
+    "name": "removes_username_startmenu",
+    "time": 0.0
+   },
+   {
+    "name": "sniffer_winpcap",
+    "time": 0.0
+   },
+   {
+    "name": "spreading_autoruninf",
+    "time": 0.0
+   },
+   {
+    "name": "stealth_hidden_extension",
+    "time": 0.0
+   },
+   {
+    "name": "stealth_hiddenreg",
+    "time": 0.0
+   },
+   {
+    "name": "stealth_hide_notifications",
+    "time": 0.0
+   },
+   {
+    "name": "stealth_webhistory",
+    "time": 0.0
+   },
+   {
+    "name": "sysinternals_psexec",
+    "time": 0.0
+   },
+   {
+    "name": "sysinternals_tools",
+    "time": 0.0
+   },
+   {
+    "name": "language_check_registry",
+    "time": 0.0
+   },
+   {
+    "name": "tampers_etw",
+    "time": 0.0
+   },
+   {
+    "name": "lsa_tampering",
+    "time": 0.0
+   },
+   {
+    "name": "tampers_powershell_logging",
+    "time": 0.0
+   },
+   {
+    "name": "territorial_disputes_sigs",
+    "time": 0.001
+   },
+   {
+    "name": "uses_adfind",
+    "time": 0.0
+   },
+   {
+    "name": "uses_ms_protocol",
+    "time": 0.0
+   },
+   {
+    "name": "owa_web_shell_files",
+    "time": 0.0
+   },
+   {
+    "name": "web_shell_files",
+    "time": 0.0
+   },
+   {
+    "name": "web_shell_processes",
+    "time": 0.0
+   },
+   {
+    "name": "webshell_file_write",
+    "time": 0.0
+   },
+   {
+    "name": "dotnet_csc_build",
+    "time": 0.0
+   },
+   {
+    "name": "mavinject_lolbin",
+    "time": 0.0
+   },
+   {
+    "name": "multiple_explorer_instances",
+    "time": 0.0
+   },
+   {
+    "name": "script_tool_executed",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_certutil_use",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_command_tools",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_mpcmdrun_use",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_ping_use",
+    "time": 0.0
+   },
+   {
+    "name": "uses_powershell_copyitem",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_appcmd",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_csvde_ldifde",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_cipher",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_clickonce",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_curl",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_dsquery",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_esentutl",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_finger",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_mode",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_ntdsutil",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_nltest",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_setx",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_xcopy",
+    "time": 0.0
+   },
+   {
+    "name": "wmic_command_suspicious",
+    "time": 0.0
+   },
+   {
+    "name": "wiper_commandline_disk_destruction",
+    "time": 0.0
+   },
+   {
+    "name": "wiper_recycle_bin_destruction",
+    "time": 0.0
+   },
+   {
+    "name": "wiper_rmdir_drive",
+    "time": 0.0
+   },
+   {
+    "name": "scrcons_wmi_script_consumer",
+    "time": 0.0
+   }
+  ],
+  "reporting": [
+   {
+    "name": "BinGraph",
+    "time": 0.0
+   }
+  ]
+ },
+ "target": {
+  "category": "file",
+  "file": {
+   "name": "suspicious_pe.exe",
+   "path": "/opt/CAPEv2/storage/binaries/30fb10a6e4e696e2f199cc7021fcc4de5a5122b67733349f7202818a0bc245ae",
+   "guest_paths": "",
+   "size": 1024,
+   "crc32": "AB94D47F",
+   "md5": "35ee64834c6dff7f4f025fd0afa1cbea",
+   "sha1": "fe6c4358ab3637a7d8a358b4a1a87d783bf64914",
+   "sha256": "30fb10a6e4e696e2f199cc7021fcc4de5a5122b67733349f7202818a0bc245ae",
+   "sha512": "038fa80e0131fdfce74ba7889067a01e03e5a010863fee8ef410a1b3b3958de06cd782c7f0b41202d1af7192137bde45b3e9cfb84a2b220be1360a1aaae28936",
+   "rh_hash": null,
+   "ssdeep": "6:ya3t/8JprV0/oFeuvERCNQEplGAERC8gKSl0y4Hb/l0pAVR:neJppU1ucRORplGhRC8D/lEAH",
+   "type": "PE32 executable (console) Intel 80386, for MS Windows",
+   "yara": [],
+   "cape_yara": [],
+   "clamav": [],
+   "tlsh": "T13E117D462BCC1CE3C48D4F3519D45436BEF08094066BC9201BC8F043091E3C57068B63",
+   "sha3_384": "5dff36854ab3492328b52e2ec9446cb5688c21d7aa4c4392a539af6c63b686aa4ad4953d5a30204ab131439b5ac1399b",
+   "yara_hash": "b037df54d884f510ddbc974e1ab1ce89cb511842ec4d246561f8840710fb58e5",
+   "options_hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "pe": {
+    "guest_signers": {
+     "aux_sha1": null,
+     "aux_timestamp": null,
+     "aux_valid": false,
+     "aux_error": true,
+     "aux_error_desc": "File not found: C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\8\\suspicious_pe.exe",
+     "aux_signers": []
+    },
+    "digital_signers": [],
+    "imagebase": "0x00400000",
+    "entrypoint": "0x00001000",
+    "ep_bytes": "36100000000000000000000028100000",
+    "peid_signatures": null,
+    "reported_checksum": "0x00000000",
+    "osversion": "0.0",
+    "machine_type": "IMAGE_FILE_MACHINE_I386",
+    "pdbpath": null,
+    "imports": {
+     "KERNEL32": {
+      "dll": "KERNEL32.dll",
+      "imports": [
+       {
+        "address": "0x401036",
+        "name": "VirtualAllocEx"
+       },
+       {
+        "address": "0x40103a",
+        "name": "WriteProcessMemory"
+       },
+       {
+        "address": "0x40103e",
+        "name": "CreateRemoteThread"
+       },
+       {
+        "address": "0x401042",
+        "name": "CreateProcessA"
+       },
+       {
+        "address": "0x401046",
+        "name": "LoadLibraryA"
+       },
+       {
+        "address": "0x40104a",
+        "name": "URLDownloadToFileA"
+       },
+       {
+        "address": "0x40104e",
+        "name": "IsDebuggerPresent"
+       }
+      ]
+     }
+    },
+    "exported_dll_name": null,
+    "exports": [],
+    "dirents": [
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_EXPORT",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_IMPORT",
+      "virtual_address": "0x00001000",
+      "size": "0x00000028"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_RESOURCE",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_EXCEPTION",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_SECURITY",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_BASERELOC",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_DEBUG",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_COPYRIGHT",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_GLOBALPTR",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_TLS",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_BOUND_IMPORT",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_IAT",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_COM_DESCRIPTOR",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_RESERVED",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     }
+    ],
+    "sections": [
+     {
+      "name": ".text",
+      "raw_address": "0x00000200",
+      "virtual_address": "0x00001000",
+      "virtual_size": "0x00000200",
+      "size_of_data": "0x00000200",
+      "characteristics": "IMAGE_SCN_CNT_CODE|IMAGE_SCN_MEM_EXECUTE|IMAGE_SCN_MEM_READ",
+      "characteristics_raw": "0x60000020",
+      "entropy": "3.23"
+     }
+    ],
+    "overlay": null,
+    "resources": [],
+    "versioninfo": [],
+    "imphash": "ce81293179a0111e947377532b9d1f4f",
+    "timestamp": "1970-01-01 01:00:00",
+    "icon": null,
+    "icon_hash": null,
+    "icon_fuzzy": null,
+    "icon_dhash": null,
+    "imported_dll_count": 1
+   },
+   "data": null,
+   "strings": [
+    "LoadLibraryA",
+    "KERNEL32.dll",
+    "IsDebuggerPresent",
+    "CreateRemoteThread",
+    "mimikatz",
+    "CreateProcessA",
+    ".text",
+    "http://c2.example.net/dropper.bin",
+    "VirtualAllocEx",
+    "URLDownloadToFileA",
+    "WriteProcessMemory"
+   ],
+   "virustotal": {
+    "error": true,
+    "msg": "Unable to complete connection to VirusTotal. Status code: 429"
+   },
+   "executed_tools": [
+    "msi_extract",
+    "overlay",
+    "kixtart_extract",
+    "vbe_extract",
+    "batch_extract",
+    "UnAutoIt_extract",
+    "UPX_unpack",
+    "RarSFX_extract",
+    "Inno_extract",
+    "SevenZip_unpack",
+    "de4dot_deobfuscate",
+    "office_one"
+   ],
+   "cape_type_code": 0,
+   "cape_type": ""
+  }
+ },
+ "CAPE": {
+  "payloads": [],
+  "configs": []
+ },
+ "info": {
+  "version": "2.5",
+  "started": "2026-12-31 09:30:09",
+  "ended": "2026-12-31 09:32:16",
+  "duration": 127,
+  "id": 8,
+  "category": "file",
+  "custom": "",
+  "machine": {
+   "id": 8,
+   "status": "failed",
+   "name": "cuckoo1",
+   "label": "cuckoo1",
+   "platform": "windows",
+   "manager": "KVM",
+   "started_on": "2026-12-31 09:30:09",
+   "shutdown_on": "2026-12-31 09:32:15"
+  },
+  "package": "exe",
+  "timeout": false,
+  "tlp": null,
+  "parent_sample": null,
+  "options": {},
+  "source_url": null,
+  "route": "none",
+  "user_id": 0,
+  "CAPE_current_commit": "358794afa1c664152fb6ad56650b364f584d3134"
+ },
+ "behavior": {
+  "processes": []
+ },
+ "debug": {
+  "log": "2026-12-20 14:54:30,525 [root] INFO: Date set to: 20261231T09:30:21, timeout set to: 200\n2026-12-31 09:30:34,631 [root] DEBUG: Starting analyzer from: C:\\ak57pr_l\n2026-12-31 09:30:34,847 [root] DEBUG: Storing results at: C:\\gkjULdCCZ\n2026-12-31 09:30:35,092 [root] DEBUG: Pipe server name: \\\\.\\PIPE\\bdNXGIKV\n2026-12-31 09:30:35,094 [root] DEBUG: Python path: C:\\Program Files\\Python314\n2026-12-31 09:30:35,927 [root] INFO: analysis running as an admin\n2026-12-31 09:30:36,456 [root] INFO: analysis package specified: \"exe\"\n2026-12-31 09:30:36,517 [root] DEBUG: importing analysis package module: \"modules.packages.exe\"...\n2026-12-31 09:30:39,935 [root] DEBUG: imported analysis package \"exe\"\n2026-12-31 09:30:40,030 [root] DEBUG: initializing analysis package \"exe\"...\n2026-12-31 09:30:40,069 [lib.common.common] INFO: no wrapping\n2026-12-31 09:30:40,216 [lib.core.compound] INFO: C:\\Users\\ADMINI~1\\AppData\\Local\\Temp already exists, skipping creation\n2026-12-31 09:30:40,430 [root] DEBUG: New location of moved file: C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\suspicious_pe.exe\n2026-12-31 09:30:42,357 [root] INFO: Analyzer: Package modules.packages.exe does not specify a dll option\n2026-12-31 09:30:42,494 [root] INFO: Analyzer: Package modules.packages.exe does not specify a dll_64 option\n2026-12-31 09:30:42,710 [root] INFO: Analyzer: Package modules.packages.exe does not specify a loader option\n2026-12-31 09:30:43,134 [root] INFO: Analyzer: Package modules.packages.exe does not specify a loader_64 option\n2026-12-31 09:30:44,020 [root] INFO: Analyzer: capemon.dll sha256 c62736ba0e55fe563df6143a67aa2220b3411458ff18c613bc434420fe709070 (staged as dll\\EsmCkV.dll)\n2026-12-31 09:30:44,777 [root] INFO: Analyzer: capemon_x64.dll sha256 84dec34b4c680beca19d98b80c0f0bc8862e8facf940fd56fed6658bee893a5e (staged as dll\\SJJIauV.dll)\n2026-12-31 09:30:44,912 [root] INFO: Analyzer: loader.exe sha256 8cd3cc12e3965772c8e09c3c7388378f74f103b8f91b346215bf22cd496f9ca1 (staged as bin\\GIkiMdu.exe)\n2026-12-31 09:30:45,472 [root] INFO: Analyzer: loader_x64.exe sha256 66e111d644c4de5d658f5dfc082f50a6d4c9f5bce4fdf6f5725e0e0d92b2095b (staged as bin\\TRihpcyO.exe)\n2026-12-31 09:30:46,142 [root] DEBUG: Imported auxiliary module \"modules.auxiliary.browser\"\n2026-12-31 09:30:47,440 [root] DEBUG: Imported auxiliary module \"modules.auxiliary.digisig\"\n2026-12-31 09:30:49,466 [root] DEBUG: Imported auxiliary module \"modules.auxiliary.disguise\"\n2026-12-31 09:30:50,241 [root] DEBUG: Imported auxiliary module \"modules.auxiliary.human\"\n2026-12-31 09:30:50,356 [lib.api.screenshot] DEBUG: Importing 'PIL.ImageChops'\n2026-12-31 09:30:50,361 [lib.api.screenshot] ERROR: No module named 'PIL'\n2026-12-31 09:30:50,365 [root] DEBUG: Imported auxiliary module \"modules.auxiliary.screenshots\"\n2026-12-31 09:30:50,389 [root] DEBUG: Imported auxiliary module \"modules.auxiliary.tlsdump\"\n2026-12-31 09:30:50,395 [root] DEBUG: Initialized auxiliary module \"Browser\"\n2026-12-31 09:30:50,399 [root] DEBUG: attempting to configure 'Browser' from data\n2026-12-31 09:30:50,417 [root] DEBUG: module Browser does not support data configuration, ignoring\n2026-12-31 09:30:50,464 [root] DEBUG: Trying to start auxiliary module \"modules.auxiliary.browser\"...\n2026-12-31 09:30:50,498 [root] DEBUG: Started auxiliary module modules.auxiliary.browser\n2026-12-31 09:30:50,503 [root] DEBUG: Initialized auxiliary module \"DigiSig\"\n2026-12-31 09:30:50,504 [root] DEBUG: attempting to configure 'DigiSig' from data\n2026-12-31 09:30:50,505 [root] DEBUG: module DigiSig does not support data configuration, ignoring\n2026-12-31 09:30:50,506 [root] DEBUG: Trying to start auxiliary module \"modules.auxiliary.digisig\"...\n2026-12-31 09:30:50,507 [modules.auxiliary.digisig] DEBUG: Checking for a digital signature\n2026-12-31 09:30:56,702 [modules.auxiliary.digisig] DEBUG: File has an invalid signature\n2026-12-31 09:30:56,707 [modules.auxiliary.digisig] INFO: Uploading signature results to aux/DigiSig.json\n2026-12-31 09:30:56,749 [root] DEBUG: Started auxiliary module modules.auxiliary.digisig\n2026-12-31 09:30:56,757 [root] DEBUG: Initialized auxiliary module \"Disguise\"\n2026-12-31 09:30:56,762 [root] DEBUG: attempting to configure 'Disguise' from data\n2026-12-31 09:30:56,773 [root] DEBUG: module Disguise does not support data configuration, ignoring\n2026-12-31 09:30:56,785 [root] DEBUG: Trying to start auxiliary module \"modules.auxiliary.disguise\"...\n2026-12-31 09:30:56,801 [lib.api.process] DEBUG: Explorer parent pid: 4972\n2026-12-31 09:30:57,894 [modules.auxiliary.disguise] INFO: Launched background process notepad.exe hidden (PID: 8672)\n2026-12-31 09:30:57,899 [modules.auxiliary.disguise] INFO: Disguising GUID to 17a95ddf-23fb-43c2-a196-d858664af404\n2026-12-31 09:30:57,905 [root] DEBUG: Started auxiliary module modules.auxiliary.disguise\n2026-12-31 09:30:57,906 [root] DEBUG: Initialized auxiliary module \"Human\"\n2026-12-31 09:30:57,907 [root] DEBUG: attempting to configure 'Human' from data\n2026-12-31 09:30:57,911 [root] DEBUG: module Human does not support data configuration, ignoring\n2026-12-31 09:30:57,912 [root] DEBUG: Trying to start auxiliary module \"modules.auxiliary.human\"...\n2026-12-31 09:30:57,915 [root] DEBUG: Started auxiliary module modules.auxiliary.human\n2026-12-31 09:30:57,918 [root] DEBUG: Initialized auxiliary module \"Screenshots\"\n2026-12-31 09:30:57,980 [root] DEBUG: attempting to configure 'Screenshots' from data\n2026-12-31 09:30:57,990 [root] DEBUG: module Screenshots does not support data configuration, ignoring\n2026-12-31 09:30:57,991 [root] DEBUG: Trying to start auxiliary module \"modules.auxiliary.screenshots\"...\n2026-12-31 09:30:57,990 [modules.auxiliary.human] DEBUG: Loaded 5 clickable and 3 ignored Windows MUI dialog labels\n2026-12-31 09:30:57,994 [modules.auxiliary.screenshots] WARNING: Python Image Library is not installed, screenshots are disabled\n2026-12-31 09:30:57,994 [root] DEBUG: Started auxiliary module modules.auxiliary.screenshots\n2026-12-31 09:30:57,996 [root] DEBUG: Initialized auxiliary module \"TLSDumpMasterSecrets\"\n2026-12-31 09:30:57,997 [root] DEBUG: attempting to configure 'TLSDumpMasterSecrets' from data\n2026-12-31 09:30:57,998 [root] DEBUG: module TLSDumpMasterSecrets does not support data configuration, ignoring\n2026-12-31 09:30:57,999 [root] DEBUG: Trying to start auxiliary module \"modules.auxiliary.tlsdump\"...\n2026-12-31 09:30:58,006 [modules.auxiliary.tlsdump] INFO: lsass.exe found, pid 852\n2026-12-31 09:30:58,208 [lib.api.uia] DEBUG: Initialized native Windows UI Automation client (UIA2=True, cached=True)\n2026-12-31 09:30:58,584 [lib.api.process] INFO: Monitor config for process 852: C:\\ak57pr_l\\dll\\852.ini\n2026-12-31 09:30:58,586 [lib.api.process] INFO: Option 'tlsdump' with value '1' sent to monitor\n2026-12-31 09:30:58,801 [lib.api.process] INFO: 64-bit DLL to inject is C:\\ak57pr_l\\dll\\SJJIauV.dll, loader C:\\ak57pr_l\\bin\\TRihpcyO.exe\n2026-12-31 09:31:00,509 [root] DEBUG: Loader version \"1737-bd7b751f\" (64-bit): Injecting process 852 with C:\\ak57pr_l\\dll\\SJJIauV.dll.\n2026-12-31 09:31:00,598 [root] DEBUG: Loader: Copied config file C:\\ak57pr_l\\dll\\852.ini to system path C:\\852.ini\n2026-12-31 09:31:01,359 [root] DEBUG: Loader: Unable to open process, launched: PPLinject64.exe 852 C:\\ak57pr_l\\dll\\SJJIauV.dll\n2026-12-31 09:31:01,370 [root] DEBUG: Successfully injected DLL C:\\ak57pr_l\\dll\\SJJIauV.dll.\n2026-12-31 09:31:01,439 [lib.api.process] INFO: Injected into 64-bit <Process 852 lsass.exe>\n2026-12-31 09:31:01,462 [root] DEBUG: Started auxiliary module modules.auxiliary.tlsdump\n2026-12-31 09:31:19,062 [root] INFO: Restarting WMI Service\n2026-12-31 09:31:19,925 [root] DEBUG: package modules.packages.exe does not support configure, ignoring\n2026-12-31 09:31:19,952 [root] WARNING: configuration error for package modules.packages.exe: error importing data.packages.exe: No module named 'data.packages'\n2026-12-31 09:31:19,965 [lib.core.compound] INFO: C:\\Users\\ADMINI~1\\AppData\\Local\\Temp already exists, skipping creation\n2026-12-31 09:31:19,969 [lib.api.process] DEBUG: Explorer parent pid: 4972\n2026-12-31 09:31:20,649 [lib.api.process] WARNING: Failed to execute process from path \"C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\suspicious_pe.exe\" with explorer parent (Error: %1 is not a valid Win32 application (ERROR_BAD_EXE_FORMAT)), retrying without parent attribute\n2026-12-31 09:31:20,752 [lib.api.process] ERROR: Failed to execute process from path \"C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\suspicious_pe.exe\" with arguments \"None\" (Error: %1 is not a valid Win32 application (ERROR_BAD_EXE_FORMAT))\n2026-12-31 09:31:20,775 [root] ERROR: Analysis failed: The package \"modules.packages.exe\" start function raised an error: Unable to execute initial process 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\suspicious_pe.exe': %1 is not a valid Win32 application (ERROR_BAD_EXE_FORMAT)\nTraceback (most recent call last):\n  File \"C:\\ak57pr_l/analyzer.py\", line 797, in run\n    pids = self.package.start(self.target)\n  File \"C:\\ak57pr_l\\modules\\packages\\exe.py\", line 47, in start\n    return self.execute(path, args, path)\n           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^\n  File \"C:\\ak57pr_l\\lib\\common\\abstracts.py\", line 189, in execute\n    raise CuckooPackageError(err_msg)\nlib.common.exceptions.CuckooPackageError: Unable to execute initial process 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\suspicious_pe.exe': %1 is not a valid Win32 application (ERROR_BAD_EXE_FORMAT)\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"C:\\ak57pr_l/analyzer.py\", line 1803, in <module>\n    success = analyzer.run()\n  File \"C:\\ak57pr_l/analyzer.py\", line 802, in run\n    raise CuckooError(f'The package \"{self.package_name}\" start function raised an error: {e}') from e\nlib.common.exceptions.CuckooError: The package \"modules.packages.exe\" start function raised an error: Unable to execute initial process 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\suspicious_pe.exe': %1 is not a valid Win32 application (ERROR_BAD_EXE_FORMAT)\n2026-12-31 09:31:21,385 [root] WARNING: Folder at path \"C:\\gkjULdCCZ\\debugger\" does not exist, skipping\n2026-12-31 09:31:21,387 [root] WARNING: Folder at path \"C:\\gkjULdCCZ\\tlsdump\" does not exist, skipping\n2026-12-31 09:31:21,388 [root] INFO: Analysis completed\n",
+  "errors": []
+ },
+ "network": {},
+ "url_analysis": {},
+ "procmemory": [],
+ "signatures": [
+  {
+   "name": "invalid_authenticode_signature",
+   "description": "Authenticode signature is invalid",
+   "categories": [
+    "static"
+   ],
+   "severity": 2,
+   "weight": 1,
+   "confidence": 30,
+   "references": [],
+   "data": [
+    {
+     "authenticode error": "File not found: C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\8\\suspicious_pe.exe"
+    }
+   ],
+   "new_data": [],
+   "alert": false,
+   "families": []
+  }
+ ],
+ "malscore": 0,
+ "ttps": [
+  {
+   "signature": "invalid_authenticode_signature",
+   "ttps": [
+    "T1553.002",
+    "T1036",
+    "T1553"
+   ],
+   "mbcs": []
+  }
+ ],
+ "malstatus": "Failed"
+}

@@ -85,6 +85,11 @@ class AlertResponse(BaseSchema):
     evidence: Optional[Dict[str, Any]] = None
     # Ultima disposition registrata dall'analista (additivo, C1).
     disposition: Optional[Dict[str, Any]] = None
+    # Aggregazione su finestra degli eventi equivalenti.
+    dedup_key: Optional[str] = None
+    seen_count: int = 1
+    first_seen: Optional[datetime] = None
+    last_seen: Optional[datetime] = None
     is_resolved: bool
     mitre_tactic_id: Optional[str] = None
     mitre_technique_id: Optional[str] = None
@@ -92,10 +97,20 @@ class AlertResponse(BaseSchema):
     mitre_technique_name: Optional[str] = None
 
 
+class AlertPageResponse(BaseSchema):
+    """Paginated alert list with exact total for server-side search."""
+    items: List[AlertResponse]
+    total: int
+    skip: int
+    limit: int
+
+
 class ResolveAlertResponse(AlertResponse):
     """PATCH resolve: campi legacy mantenuti per C1; il resolve non muta e non uccide."""
     triage_muted_seconds: int = 0
     process_killed: bool = False
+    # Additivo: diagnosi read-only e evidenza della chiusura/riapertura.
+    resolution: Optional[Dict[str, Any]] = None
 
 class DetectionProfileState(BaseSchema):
     """Server-authorized detection profile read-out for fleet views."""

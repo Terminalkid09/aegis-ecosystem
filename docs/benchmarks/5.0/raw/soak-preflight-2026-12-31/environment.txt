@@ -1,0 +1,42 @@
+2026-12-31T17:59:57Z
+=== OS ===
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+VERSION_ID="24.04"
+Linux aegis-gate 6.8.0-155-generic #155-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 12:32:28 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+6
+               total        used        free      shared  buff/cache   available
+Mem:           3.8Gi       1.1Gi       346Mi        30Mi       2.7Gi       2.8Gi
+/dev/vda1        96G  7.2G   89G   8% /
+=== SOURCE ===
+-rw------- aegis aegis 2131 .env
+-rw-rw-r-- aegis aegis 256 docker-compose.gate.yml
+-rw-rw-r-- aegis aegis 33985 docker-compose.yml
+7febdb3e7a06ee386beb7c1ca913fc759a737ff9de6752290f916281a6667a41  scripts/soak_7d.py
+e247712eec3ef2f647a720ed8965263ad0d5afed59e8dfd3c2aa47a55e93c4f0  aegis-brain/Dockerfile
+9e6ea66ad459cc696ac5c970a46b6449cf9b3bf810ac2374e1b51c1efcc0ca8f  frontend/Dockerfile
+=== IMAGES ===
+aegis-aegis-brain:latest d69905532d1b 995MB 12 minutes ago
+aegis-aegis-dnsmasq:latest a3b7a6bb7031 12.8MB 15 minutes ago
+aegis-aegis-frontend:latest b43cf0ab5f1d 106MB 11 minutes ago
+aegis-helm-brain:5.0.0-local 308f4593420f 1.01GB 11 days ago
+aegis-helm-frontend:5.0.0-local 3e6870a38cd7 104MB 11 days ago
+aegis-w3-aegis-dnsmasq:latest e6319b76c428 12.8MB 13 days ago
+caddy:2-alpine de23def33b17 88.8MB 3 months ago
+caddy:<none> 5f5c8640aae0 88.7MB 6 months ago
+postgres:16-alpine 4e6e670bb069 395MB 8 months ago
+postgres:<none> cf78e76683b9 420MB 4 months ago
+redis:7-alpine 57e4255cc971 57.8MB 2 months ago
+redis:<none> ff02b58f971e 57.8MB 4 months ago
+=== CONTAINERS ===
+aegis-brain aegis-aegis-brain Up 4 minutes (healthy)
+aegis-caddy caddy:2-alpine Up 4 minutes (healthy)
+aegis-dnsmasq aegis-aegis-dnsmasq Up 5 minutes
+aegis-frontend aegis-aegis-frontend Up 4 minutes
+aegis-postgres postgres:16-alpine Up 5 minutes (healthy)
+aegis-redis redis:7-alpine Up 5 minutes (healthy)
+=== HEALTH ===
+{"status":"ready","checks":{"database":{"status":"healthy"},"redis":{"status":"healthy"},"ollama":{"status":"unhealthy"},"pipeline":{"status":"healthy"},"pki":{"status":"healthy"},"mtls":{"status":"healthy"}}}
+=== ALEMBIC ===
+0034
+=== PREFLIGHT ===
+-rw-r--r-- 1 root root 388 Dec 31 17:56 /opt/aegis/soak-7d/soak-2026-12-31-preflight-rc3.jsonl

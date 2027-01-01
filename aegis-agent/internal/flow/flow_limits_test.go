@@ -134,7 +134,7 @@ func TestSampledOutTupleDoesNotReenterSampler(t *testing.T) {
 		t.Fatalf("fresh event after sampled-out close = %+v, want active=3 sampled=1", st)
 	}
 	tb.mu.Lock()
-	ent, ok := tb.entries[c.key()]
+	ent, ok := tb.entries[flowPairKey(c)]
 	label := ""
 	if ok {
 		label = ent.rec.Sampling

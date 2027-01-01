@@ -39,8 +39,10 @@ const (
 	loadHelperEnv     = "AEGIS_FLOW_LOAD_HELPER"
 	loadHelperRateEnv = "AEGIS_FLOW_LOAD_RATE"
 	loadHelperDurEnv  = "AEGIS_FLOW_LOAD_DURATION_MS"
+	loadHelperHoldEnv = "AEGIS_FLOW_LOAD_HOLD"
 	loadHelperWorkers = 16
-	loadPayloadLen    = 64
+	holdRampRate      = 1500
+	loadFrameLen      = 64
 	loadQueueCap      = 8192
 	loadWaitIdle      = 10 * time.Second
 )
@@ -61,7 +63,7 @@ type loadHelperResult struct {
 	RequestedMs    int64       `json:"requested_duration_ms"`
 	Completed      int64       `json:"completed"`
 	Errors         int64       `json:"errors"`
-	PayloadBytes   int64       `json:"payload_bytes"`
+	FrameBytes     int64       `json:"frame_bytes"`
 	StartUnixNano  int64       `json:"start_unix_nano"`
 	EndUnixNano    int64       `json:"end_unix_nano"`
 	WallMs         float64     `json:"wall_ms"`
@@ -69,6 +71,9 @@ type loadHelperResult struct {
 	RSSBytes       int64       `json:"rss_bytes"`
 	HWMBytes       int64       `json:"hwm_bytes"`
 	Latency        loadLatency `json:"latency"`
+	HoldTarget     int         `json:"hold_target,omitempty"`
+	HoldConnected  int         `json:"hold_connected,omitempty"`
+	HoldSetupMs    float64     `json:"hold_setup_ms,omitempty"`
 	SetupError     string      `json:"setup_error,omitempty"`
 	FirstErrorText string      `json:"first_error,omitempty"`
 }
@@ -145,10 +150,11 @@ func TestLinuxFlowLoadGeneratorHelper(t *testing.T) {
 	}
 	rate, _ := strconv.Atoi(os.Getenv(loadHelperRateEnv))
 	durMS, _ := strconv.Atoi(os.Getenv(loadHelperDurEnv))
+	hold, _ := strconv.Atoi(os.Getenv(loadHelperHoldEnv))
 	if durMS <= 0 {
 		durMS = 1000
 	}
-	result := runLoadGenerator(rate, time.Duration(durMS)*time.Millisecond)
+	result := runLoadGenerator(rate, time.Duration(durMS)*time.Millisecond, hold)
 	raw, err := json.Marshal(result)
 	if err != nil {
 		t.Fatalf("marshal helper result: %v", err)
@@ -156,7 +162,7 @@ func TestLinuxFlowLoadGeneratorHelper(t *testing.T) {
 	fmt.Printf("LOAD_HELPER %s\n", raw)
 }
 
-func runLoadGenerator(rate int, duration time.Duration) loadHelperResult {
+func runLoadGenerator(rate int, duration time.Duration, hold int) loadHelperResult {
 	res := loadHelperResult{Mode: "paced", RateTarget: rate, RequestedMs: duration.Milliseconds()}
 	if rate == 0 {
 		res.Mode = "unthrottled"
@@ -180,7 +186,7 @@ func runLoadGenerator(rate int, duration time.Duration) loadHelperResult {
 				defer serverWG.Done()
 				defer c.Close()
 				_ = c.SetDeadline(time.Now().Add(2 * time.Second))
-				buf := make([]byte, loadPayloadLen)
+				buf := make([]byte, loadFrameLen)
 				if _, err := io.ReadFull(c, buf); err != nil {
 					return
 				}
@@ -198,7 +204,90 @@ func runLoadGenerator(rate int, duration time.Duration) loadHelperResult {
 		serverWG.Wait()
 	}()
 
-	payload := bytes.Repeat([]byte("l"), loadPayloadLen)
+	// Hold connections make the concurrent-flow scenario reproducible: they
+	// are established at a sub-ceiling ramp rate (so the new-flow sampler
+	// admits all of them into the table), then kept open while the paced
+	// churn workload runs. The helper announces LOAD_HELPER_READY after the
+	// ramp and a settle pause, so the parent measures only churn load with
+	// the table already holding the concurrent entries.
+	var holdClients []net.Conn
+	var holdServer []net.Conn
+	var holdLn net.Listener
+	var holdAcceptWG sync.WaitGroup
+	if hold > 0 {
+		var err error
+		holdLn, err = net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			res.SetupError = "hold listen: " + err.Error()
+			return res
+		}
+		var holdMu sync.Mutex
+		holdAcceptWG.Add(1)
+		go func() {
+			defer holdAcceptWG.Done()
+			for {
+				conn, err := holdLn.Accept()
+				if err != nil {
+					return
+				}
+				holdMu.Lock()
+				holdServer = append(holdServer, conn)
+				holdMu.Unlock()
+			}
+		}()
+		closeHold := func() {
+			for _, conn := range holdClients {
+				if tcp, ok := conn.(*net.TCPConn); ok {
+					_ = tcp.SetLinger(0)
+				}
+				_ = conn.Close()
+			}
+			_ = holdLn.Close()
+			holdAcceptWG.Wait()
+			holdMu.Lock()
+			for _, conn := range holdServer {
+				_ = conn.Close()
+			}
+			holdMu.Unlock()
+		}
+		setupStart := time.Now()
+		attempted := 0
+		firstHoldErr := ""
+		addr := holdLn.Addr().String()
+		rampTicker := time.NewTicker(5 * time.Millisecond)
+		for attempted < hold {
+			<-rampTicker.C
+			target := int(time.Since(setupStart).Seconds() * holdRampRate)
+			if target > hold {
+				target = hold
+			}
+			for attempted < target {
+				attempted++
+				conn, err := net.DialTimeout("tcp4", addr, 3*time.Second)
+				if err != nil {
+					if firstHoldErr == "" {
+						firstHoldErr = err.Error()
+					}
+					continue
+				}
+				holdClients = append(holdClients, conn)
+			}
+		}
+		rampTicker.Stop()
+		res.HoldTarget = hold
+		res.HoldConnected = len(holdClients)
+		if res.HoldConnected != hold {
+			res.SetupError = fmt.Sprintf("hold setup connected %d/%d: %s", res.HoldConnected, hold, firstHoldErr)
+			closeHold()
+			return res
+		}
+		// Let the sampler window roll over before churn starts.
+		time.Sleep(1100 * time.Millisecond)
+		res.HoldSetupMs = float64(time.Since(setupStart)) / float64(time.Millisecond)
+		defer closeHold()
+	}
+
+	frame := bytes.Repeat([]byte("l"), loadFrameLen)
 	jobs := make(chan struct{}, 256)
 	type workerResult struct {
 		completed int64
@@ -214,7 +303,7 @@ func runLoadGenerator(rate int, duration time.Duration) loadHelperResult {
 		go func() {
 			defer wg.Done()
 			var out workerResult
-			buf := make([]byte, loadPayloadLen)
+			buf := make([]byte, loadFrameLen)
 			for range jobs {
 				start := time.Now()
 				conn, err := net.DialTimeout("tcp4", addr, 2*time.Second)
@@ -229,10 +318,10 @@ func runLoadGenerator(rate int, duration time.Duration) loadHelperResult {
 					_ = tcp.SetLinger(0)
 				}
 				_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
-				if _, err := conn.Write(payload); err == nil {
+				if _, err := conn.Write(frame); err == nil {
 					if _, err = io.ReadFull(conn, buf); err == nil {
 						out.completed++
-						out.bytes += int64(loadPayloadLen * 2)
+						out.bytes += int64(loadFrameLen * 2)
 						out.latency = append(out.latency, time.Since(start))
 					} else {
 						out.errors++
@@ -252,6 +341,9 @@ func runLoadGenerator(rate int, duration time.Duration) loadHelperResult {
 		}()
 	}
 
+	if os.Getenv(loadHelperEnv) == "1" {
+		fmt.Printf("LOAD_HELPER_READY\n")
+	}
 	startSnap := takeSelfSnapshot()
 	start := time.Now()
 	deadline := start.Add(duration)
@@ -294,7 +386,7 @@ func runLoadGenerator(rate int, duration time.Duration) loadHelperResult {
 		wr := <-results
 		res.Completed += wr.completed
 		res.Errors += wr.errors
-		res.PayloadBytes += wr.bytes
+		res.FrameBytes += wr.bytes
 		if res.FirstErrorText == "" && wr.firstErr != "" {
 			res.FirstErrorText = wr.firstErr
 		}
@@ -304,7 +396,7 @@ func runLoadGenerator(rate int, duration time.Duration) loadHelperResult {
 	return res
 }
 
-func runLoadHelperProcess(t *testing.T, rate int, duration time.Duration) loadHelperResult {
+func runLoadHelperProcess(t *testing.T, rate int, duration time.Duration, hold int, onReady func()) loadHelperResult {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -316,6 +408,7 @@ func runLoadHelperProcess(t *testing.T, rate int, duration time.Duration) loadHe
 		loadHelperEnv+"=1",
 		loadHelperRateEnv+"="+strconv.Itoa(rate),
 		loadHelperDurEnv+"="+strconv.FormatInt(duration.Milliseconds(), 10),
+		loadHelperHoldEnv+"="+strconv.Itoa(hold),
 	)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -327,10 +420,18 @@ func runLoadHelperProcess(t *testing.T, rate int, duration time.Duration) loadHe
 	}
 	var result loadHelperResult
 	found := false
+	ready := false
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 64*1024), 1<<20)
 	for scanner.Scan() {
 		line := scanner.Text()
+		if line == "LOAD_HELPER_READY" {
+			ready = true
+			if onReady != nil {
+				onReady()
+			}
+			continue
+		}
 		if !strings.HasPrefix(line, "LOAD_HELPER ") {
 			continue
 		}
@@ -347,6 +448,9 @@ func runLoadHelperProcess(t *testing.T, rate int, duration time.Duration) loadHe
 	}
 	if result.SetupError != "" {
 		t.Fatalf("helper setup failed: %s", result.SetupError)
+	}
+	if !ready {
+		t.Fatal("helper produced no LOAD_HELPER_READY line")
 	}
 	return result
 }
@@ -365,8 +469,8 @@ func TestLinuxFlowLoadProbe(t *testing.T) {
 	if acct != "1" {
 		t.Fatalf("load probe requires nf_conntrack_acct=1 in this netns, got %q", acct)
 	}
-	t.Logf("PROBE load_config: kernel=%s acct=%s gomaxprocs=%d numcpu=%d table_cap=%d rate_ceiling=%d queue_cap=%d workers=%d payload_len=%d traffic=loopback_tcp_rst",
-		readCostTrim("/proc/sys/kernel/osrelease"), acct, runtime.GOMAXPROCS(0), runtime.NumCPU(), CapServer, RateServer, loadQueueCap, loadHelperWorkers, loadPayloadLen)
+	t.Logf("PROBE load_config: kernel=%s acct=%s gomaxprocs=%d numcpu=%d table_cap=%d rate_ceiling=%d queue_cap=%d workers=%d frame_len=%d traffic=loopback_tcp_rst",
+		readCostTrim("/proc/sys/kernel/osrelease"), acct, runtime.GOMAXPROCS(0), runtime.NumCPU(), CapServer, RateServer, loadQueueCap, loadHelperWorkers, loadFrameLen)
 
 	events := make(chan Record, loadQueueCap)
 	var queueDropped atomic.Int64
@@ -434,81 +538,162 @@ func TestLinuxFlowLoadProbe(t *testing.T) {
 			phaseDur = time.Duration(ms) * time.Millisecond
 		}
 	}
-	phases := []struct {
+	repeats := 1
+	if v := os.Getenv("AEGIS_FLOW_LOAD_REPEAT"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 1 && n <= 20 {
+			repeats = n
+		}
+	}
+	type loadPhase struct {
 		name string
 		rate int
-	}{
-		{"r6_1x", RateServer},
-		{"r6_2x", 2 * RateServer},
-		{"unthrottled", 0},
+		hold int
 	}
-	for _, phase := range phases {
+	phaseDefs := []loadPhase{
+		{"r6_1x", RateServer, 0},
+		{"r6_2x", 2 * RateServer, 0},
+		{"r6_concurrent_10k", RateServer, 10000},
+		{"unthrottled", 0, 0},
+	}
+	selected := map[string]bool{}
+	for _, name := range strings.Split(os.Getenv("AEGIS_FLOW_LOAD_PHASES"), ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			selected[name] = true
+		}
+	}
+	phases := make([]loadPhase, 0, len(phaseDefs))
+	for _, def := range phaseDefs {
+		if len(selected) == 0 {
+			if def.hold == 0 {
+				phases = append(phases, def)
+			}
+			continue
+		}
+		if selected[def.name] {
+			phases = append(phases, def)
+		}
+	}
+	if len(phases) == 0 {
+		t.Fatal("AEGIS_FLOW_LOAD_PHASES selected no known phase")
+	}
+	warmupMs := 0
+	if v := os.Getenv("AEGIS_FLOW_LOAD_WARMUP_MS"); v != "" {
+		if ms, err := strconv.Atoi(v); err == nil && ms >= 500 && ms <= 120000 {
+			warmupMs = ms
+		}
+	}
+	if warmupMs > 0 {
+		warm := runLoadHelperProcess(t, RateServer, time.Duration(warmupMs)*time.Millisecond, 0, nil)
 		if err := waitCostIdle(tb, loadWaitIdle); err != nil {
-			t.Fatalf("%s: pre-phase idle: %v", phase.name, err)
+			t.Fatalf("warm-up idle: %v", err)
 		}
-		stBefore := tb.Stats()
-		closedBefore := closedEvents.Load()
-		expiredBefore := expiredEvents.Load()
-		otherBefore := otherEvents.Load()
-		qBefore := queueDropped.Load()
-		phaseStartSnap := takeSelfSnapshot()
-		gen := runLoadHelperProcess(t, phase.rate, phaseDur)
-		genReturn := time.Now()
-		genEndSnap := takeSelfSnapshot()
-		if gen.Errors > 0 {
-			t.Logf("PROBE load_warn phase=%s generator_errors=%d first_error=%q", phase.name, gen.Errors, gen.FirstErrorText)
-		}
-		idleStart := time.Now()
-		if err := waitCostIdle(tb, loadWaitIdle); err != nil {
-			t.Fatalf("%s: post-phase idle: %v (stats=%+v)", phase.name, err, tb.Stats())
-		}
-		idleWait := time.Since(idleStart)
-		drainStart := time.Now()
 		deadline := time.Now().Add(2 * time.Second)
 		for processed.Load() < sentEvents.Load() && time.Now().Before(deadline) {
 			time.Sleep(time.Millisecond)
 		}
-		drainWait := time.Since(drainStart)
-		pendingEvents := sentEvents.Load() - processed.Load()
-		tb.mu.Lock()
-		sampledOutPending := len(tb.sampledOut)
-		tb.mu.Unlock()
-		endSnap := takeSelfSnapshot()
-		stAfter := tb.Stats()
-		closedDelta := closedEvents.Load() - closedBefore
-		expiredDelta := expiredEvents.Load() - expiredBefore
-		otherDelta := otherEvents.Load() - otherBefore
-		qDelta := queueDropped.Load() - qBefore
-		sampledDelta := stAfter.Sampled - stBefore.Sampled
-		emittedDelta := stAfter.Emitted - stBefore.Emitted
-		evictedDelta := stAfter.Evicted - stBefore.Evicted
-		badDelta := stAfter.BadRecord - stBefore.BadRecord
-		droppedDelta := stAfter.Dropped - stBefore.Dropped
-		sourceDroppedDelta := stAfter.SourceDropped - stBefore.SourceDropped
-		admittedExpected := gen.Completed - sampledDelta
-		missing := admittedExpected - closedDelta
-		genRate := float64(gen.Completed) / (gen.WallMs / 1000)
-		evRate := float64(closedDelta) / (gen.WallMs / 1000)
-		listenerPhaseCPU := genEndSnap.deltaMS(phaseStartSnap)
-		listenerPhaseWall := genEndSnap.at.Sub(phaseStartSnap.at)
-		listenerDrainCPU := endSnap.deltaMS(genEndSnap)
-		listenerCPU := endSnap.deltaMS(phaseStartSnap)
-		listenerWall := endSnap.at.Sub(phaseStartSnap.at)
-		t.Logf("PROBE load phase=%s rate_target=%d requested_ms=%d completed=%d errors=%d gen_wall_ms=%.3f gen_cpu_ms=%.3f gen_cpu_pct=%.2f achieved_flows_s=%.0f event_flows_s=%.0f latency[%s] helper_return_ms=%.3f idle_wait_ms=%.3f drain_wait_ms=%.3f pending_events=%d sampled_out_pending=%d listener_phase_wall_ms=%.3f listener_phase_cpu_ms=%.3f listener_phase_cpu_pct=%.2f listener_drain_cpu_ms=%.3f listener_wall_ms=%.3f listener_cpu_ms=%.3f listener_cpu_pct=%.2f rss_bytes=%d hwm_bytes=%d rss_delta_bytes=%d emitted_delta=%d closed_events=%d expired_events=%d other_events=%d sampled_delta=%d sample_factor=%d evicted_delta=%d table_dropped_delta=%d bad_delta=%d queue_dropped_delta=%d source_dropped_delta=%d missing_events=%d source_health=%s counters=%s",
-			phase.name, phase.rate, phaseDur.Milliseconds(), gen.Completed, gen.Errors,
-			gen.WallMs, gen.CPUMs, costCPUPercent(gen.CPUMs, time.Duration(gen.WallMs)*time.Millisecond),
-			genRate, evRate, loadLatencyString(gen.Latency),
-			float64(genReturn.Sub(phaseStartSnap.at))/float64(time.Millisecond), float64(idleWait)/float64(time.Millisecond), float64(drainWait)/float64(time.Millisecond), pendingEvents, sampledOutPending,
-			float64(listenerPhaseWall)/float64(time.Millisecond), listenerPhaseCPU, costCPUPercent(listenerPhaseCPU, listenerPhaseWall), listenerDrainCPU,
-			float64(listenerWall)/float64(time.Millisecond), listenerCPU, costCPUPercent(listenerCPU, listenerWall),
-			endSnap.rssBytes, endSnap.hwmBytes, endSnap.rssBytes-phaseStartSnap.rssBytes,
-			emittedDelta, closedDelta, expiredDelta, otherDelta, sampledDelta, stAfter.SampleFactor,
-			evictedDelta, droppedDelta, badDelta, qDelta, sourceDroppedDelta, missing, stAfter.SourceHealth, stAfter.Counters)
-		if stAfter.SourceHealth != "ok" || stAfter.Counters != "conntrack_dump_refresh" || stAfter.Sensor != SensorConntrack {
-			t.Fatalf("%s: degraded source status: %+v", phase.name, stAfter)
-		}
-		if stAfter.Active != 0 {
-			t.Fatalf("%s: active=%d after idle", phase.name, stAfter.Active)
+		time.Sleep(1100 * time.Millisecond)
+		t.Logf("PROBE load_warmup requested_ms=%d completed=%d errors=%d gen_wall_ms=%.3f idle_settle_ms=1100", warmupMs, warm.Completed, warm.Errors, warm.WallMs)
+	}
+	for repeat := 1; repeat <= repeats; repeat++ {
+		for _, phase := range phases {
+			if err := waitCostIdle(tb, loadWaitIdle); err != nil {
+				t.Fatalf("%s: pre-phase idle: %v", phase.name, err)
+			}
+			var stBefore Stats
+			var closedBefore, expiredBefore, otherBefore, qBefore int64
+			var phaseStartSnap selfSnapshot
+			ready := false
+			gen := runLoadHelperProcess(t, phase.rate, phaseDur, phase.hold, func() {
+				phaseStartSnap = takeSelfSnapshot()
+				stBefore = tb.Stats()
+				closedBefore = closedEvents.Load()
+				expiredBefore = expiredEvents.Load()
+				otherBefore = otherEvents.Load()
+				qBefore = queueDropped.Load()
+				ready = true
+			})
+			if !ready {
+				t.Fatal("helper did not signal READY")
+			}
+			genReturn := time.Now()
+			genEndSnap := takeSelfSnapshot()
+			closedAtReturn := closedEvents.Load() - closedBefore
+			expiredAtReturn := expiredEvents.Load() - expiredBefore
+			activeAtReturn := tb.Stats().Active
+			if gen.Errors > 0 {
+				t.Logf("PROBE load_warn phase=%s repeat=%d generator_errors=%d first_error=%q", phase.name, repeat, gen.Errors, gen.FirstErrorText)
+			}
+			if gen.HoldTarget > 0 {
+				t.Logf("PROBE load_hold phase=%s repeat=%d target=%d connected=%d setup_ms=%.3f", phase.name, repeat, gen.HoldTarget, gen.HoldConnected, gen.HoldSetupMs)
+			}
+			idleStart := time.Now()
+			if err := waitCostIdle(tb, loadWaitIdle); err != nil {
+				t.Fatalf("%s: post-phase idle: %v (stats=%+v)", phase.name, err, tb.Stats())
+			}
+			idleWait := time.Since(idleStart)
+			drainStart := time.Now()
+			deadline := time.Now().Add(2 * time.Second)
+			for processed.Load() < sentEvents.Load() && time.Now().Before(deadline) {
+				time.Sleep(time.Millisecond)
+			}
+			drainWait := time.Since(drainStart)
+			pendingEvents := sentEvents.Load() - processed.Load()
+			tb.mu.Lock()
+			sampledOutPending := len(tb.sampledOut)
+			tb.mu.Unlock()
+			endSnap := takeSelfSnapshot()
+			stAfter := tb.Stats()
+			closedDelta := closedEvents.Load() - closedBefore
+			expiredDelta := expiredEvents.Load() - expiredBefore
+			otherDelta := otherEvents.Load() - otherBefore
+			qDelta := queueDropped.Load() - qBefore
+			sampledDelta := stAfter.Sampled - stBefore.Sampled
+			emittedDelta := stAfter.Emitted - stBefore.Emitted
+			evictedDelta := stAfter.Evicted - stBefore.Evicted
+			badDelta := stAfter.BadRecord - stBefore.BadRecord
+			droppedDelta := stAfter.Dropped - stBefore.Dropped
+			sourceDroppedDelta := stAfter.SourceDropped - stBefore.SourceDropped
+			baselineActive := int64(stBefore.Active)
+			admittedDelta := stAfter.Admitted - stBefore.Admitted
+			admittedExpected := gen.Completed - sampledDelta
+			// Two honest views of loss:
+			// - table_unaccounted: entries admitted (or live at READY) that did
+			//   not end in a closed/expired emission. Admitted counts table
+			//   entries, including live flows re-admitted after eviction.
+			// - generator_unaccounted: completed generator flows beyond sampler
+			//   rejections that never produced a closed/expired emission; this
+			//   exposes netlink/queue loss before Observe. It is negative for the
+			//   held-connection phase because baseline live flows also terminate,
+			//   so missing_events uses table_unaccounted there.
+			tableUnaccounted := baselineActive + admittedDelta - closedDelta - expiredDelta - int64(stAfter.Active)
+			generatorUnaccounted := gen.Completed - sampledDelta - closedDelta - expiredDelta
+			missing := generatorUnaccounted
+			if phase.hold > 0 {
+				missing = tableUnaccounted
+			}
+			genRate := float64(gen.Completed) / (gen.WallMs / 1000)
+			evRate := float64(closedDelta) / (gen.WallMs / 1000)
+			listenerPhaseCPU := genEndSnap.deltaMS(phaseStartSnap)
+			listenerPhaseWall := genEndSnap.at.Sub(phaseStartSnap.at)
+			listenerDrainCPU := endSnap.deltaMS(genEndSnap)
+			listenerCPU := endSnap.deltaMS(phaseStartSnap)
+			listenerWall := endSnap.at.Sub(phaseStartSnap.at)
+			t.Logf("PROBE load phase=%s repeat=%d rate_target=%d hold_target=%d hold_connected=%d baseline_active=%d requested_ms=%d completed=%d errors=%d gen_wall_ms=%.3f gen_cpu_ms=%.3f gen_cpu_pct=%.2f achieved_flows_s=%.0f event_flows_s=%.0f latency[%s] helper_return_ms=%.3f active_at_return=%d closed_at_return=%d expired_at_return=%d idle_wait_ms=%.3f drain_wait_ms=%.3f pending_events=%d sampled_out_pending=%d listener_phase_wall_ms=%.3f listener_phase_cpu_ms=%.3f listener_phase_cpu_pct=%.2f listener_drain_cpu_ms=%.3f listener_wall_ms=%.3f listener_cpu_ms=%.3f listener_cpu_pct=%.2f rss_bytes=%d hwm_bytes=%d rss_delta_bytes=%d 	emitted_delta=%d admitted_delta=%d closed_events=%d expired_events=%d other_events=%d sampled_delta=%d admitted_expected=%d sample_factor=%d evicted_delta=%d table_dropped_delta=%d bad_delta=%d queue_dropped_delta=%d source_dropped_delta=%d missing_events=%d table_unaccounted_events=%d generator_unaccounted_events=%d source_health=%s counters=%s",
+				phase.name, repeat, phase.rate, gen.HoldTarget, gen.HoldConnected, baselineActive, phaseDur.Milliseconds(), gen.Completed, gen.Errors,
+				gen.WallMs, gen.CPUMs, costCPUPercent(gen.CPUMs, time.Duration(gen.WallMs)*time.Millisecond),
+				genRate, evRate, loadLatencyString(gen.Latency),
+				float64(genReturn.Sub(phaseStartSnap.at))/float64(time.Millisecond), activeAtReturn, closedAtReturn, expiredAtReturn, float64(idleWait)/float64(time.Millisecond), float64(drainWait)/float64(time.Millisecond), pendingEvents, sampledOutPending,
+				float64(listenerPhaseWall)/float64(time.Millisecond), listenerPhaseCPU, costCPUPercent(listenerPhaseCPU, listenerPhaseWall), listenerDrainCPU,
+				float64(listenerWall)/float64(time.Millisecond), listenerCPU, costCPUPercent(listenerCPU, listenerWall),
+				endSnap.rssBytes, endSnap.hwmBytes, endSnap.rssBytes-phaseStartSnap.rssBytes,
+				emittedDelta, admittedDelta, closedDelta, expiredDelta, otherDelta, sampledDelta, admittedExpected, stAfter.SampleFactor,
+				evictedDelta, droppedDelta, badDelta, qDelta, sourceDroppedDelta, missing, tableUnaccounted, generatorUnaccounted, stAfter.SourceHealth, stAfter.Counters)
+			if stAfter.SourceHealth != "ok" || stAfter.Counters != "conntrack_dump_refresh" || stAfter.Sensor != SensorConntrack {
+				t.Fatalf("%s: degraded source status: %+v", phase.name, stAfter)
+			}
+			if stAfter.Active != 0 {
+				t.Fatalf("%s: active=%d after idle", phase.name, stAfter.Active)
+			}
 		}
 	}
 	finalSnap := takeSelfSnapshot()
@@ -518,8 +703,8 @@ func TestLinuxFlowLoadProbe(t *testing.T) {
 	if st.Active != 0 || st.SourceHealth != "ok" || st.Counters != "conntrack_dump_refresh" {
 		t.Fatalf("final load status = %+v", st)
 	}
-	t.Logf("PROBE load_final: emitted=%d sampled=%d evicted=%d table_dropped=%d bad=%d queue_dropped=%d source_dropped=%d sample_factor=%d rss_bytes=%d hwm_bytes=%d",
-		st.Emitted, st.Sampled, st.Evicted, st.Dropped, st.BadRecord, queueDropped.Load(), st.SourceDropped, st.SampleFactor, finalSnap.rssBytes, finalSnap.hwmBytes)
+	t.Logf("PROBE load_final: emitted=%d admitted=%d sampled=%d evicted=%d table_dropped=%d bad=%d queue_dropped=%d source_dropped=%d sample_factor=%d rss_bytes=%d hwm_bytes=%d",
+		st.Emitted, st.Admitted, st.Sampled, st.Evicted, st.Dropped, st.BadRecord, queueDropped.Load(), st.SourceDropped, st.SampleFactor, finalSnap.rssBytes, finalSnap.hwmBytes)
 }
 
 func loadLatencyString(l loadLatency) string {

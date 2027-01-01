@@ -1,206 +1,200 @@
-# Kraken native multi-host lab (Wave 7)
+# Kraken Lab — retired backend and shared runtime
 
-The native lab lets an operator or red team build isolated virtual networks and
-hosts with custom services, non-standard ports, banners, credentials policy and
-scenario assertions. It is **off by default** and starts only from the Kraken
-dashboard (**Native Multi-Host Lab** panel, admin only) or the admin API. See
-`docs/adr/0001-kraken-lab-backend.md` for the backend decision.
+**Status 2026-12-30:** the native Lab/cyber-range backend has been **retired**.
+Kraken 5.0 has two product areas: **Deception/Honeypot** and **File Analysis**.
+Lab/cyber-range is not a third product, not an autonomous navigation area and
+not a GA claim. K4b (multi-host cyber-range, red/blue scenarios, scoring) is
+out of GA scope and is not developed further. The old in-process simulation
+must not be presented as a professional cyber-range or as guest/VM isolation.
 
-The native lab is an **in-process simulation**, not a guest VM, container
-sandbox or cyber-range. Its containment boundaries are listed below; it must
-not be presented as a substitute for the VM-backed high-interaction profile.
+This file replaces the former implementation and topology reference. The
+removed code remains available in git history; historical live evidence is in
+`docs/benchmarks/5.0/kraken-lab.md` and must be read as history, not as current
+capability.
 
-## Topology schema v2
+## What was removed (2026-12-30)
 
-Closed schema; unknown keys fail validation. File or API payload:
+Backend removal owned by the Deception/Pipeline lane:
 
-```yaml
-topology_version: 2
-name: redteam-range
-description: Red-team range with non-standard ports
-networks:
-  - name: range-net
-    subnet: 192.168.77.0/24
-hosts:
-  - name: target-a
-    network: range-net
-    ip: 192.168.77.11
-    os: windows-server-2022
-    roles: [target]
-    services:
-      - name: ssh
-        port: 2017
-        banner: OpenSSH_for_Windows_8.6
-        credentials_policy: deny
-assertions:
-  - host: target-a
-    service: ssh
-    min_events: 1
-    actions: [ssh_client_banner]
-```
+- `/api/v1/lab/*` routes (`templates`, `validate`, `status`, `start`, `stop`,
+  `events`, `evidence`, `history`, plus the former topology routes); router
+  include and tag removed.
+- Services `app/services/lab_bridge.py`, `lab_runtime.py`, `lab_topology.py`
+  and `app/api/v1/endpoints/lab.py`.
+- Built-in topology templates `services/kraken/lab_topologies/*.yaml`
+  (`enterprise-dmz`, `redteam-range`, `redteam-assault`).
+- Dedicated tests `tests/unit/test_lab_wave7.py` and the Lab measurement script
+  `scripts/measure_native_lab.py`.
+- `lab:validate` permission; analyst no longer has any Lab permission.
+- Shutdown hook and in-process "native lab" wording in `app/main.py`,
+  `app/api/v1/router.py`, `app/api/v1/endpoints/ops.py`.
 
-Rules enforced by `app/services/lab_topology.py`:
+The retired routes return 404. Regression coverage:
+`tests/unit/test_rbac.py::test_retired_lab_routes_are_gone_and_lab_run_history_stays`.
 
-- Subnets are RFC1918 IPv4 only (`10/8`, `172.16/12`, `192.168/16`), prefix
-  /16–/29, no overlap between networks; host IP inside its network and not
-  network/broadcast; unique host names and IPs.
-- Services: `ssh`, `http`, `telnet`, `ftp`; port 1024–65535; unique service name
-  and port per host; banner printable, max 256 chars; `credentials_policy`
-  `accept_any` (default) or `deny`.
-- Limits: 4 networks, 8 hosts, 4 services per host, 16 listeners total,
-  16 assertions; assertions must reference an existing host/service.
-- Assertions accept an optional `actions` list (max 8, unique) to require a
-  specific captured action instead of any connection. Allowed values:
-  `service_connect`, `tcp_probe`, `http_request`, `ssh_client_banner`,
-  `login_attempt`, `telnet_command`, `ftp_command`. Without `actions`, the
-  assertion counts every event for that host/service as before.
-- Built-in templates in `services/kraken/lab_topologies/`:
-  `enterprise-dmz`, `redteam-range` and `redteam-assault` (4 hosts, 2 networks,
-  11 listeners, action-level checkpoints across DMZ and internal hosts).
-- Template names are validated with `^[a-z0-9][a-z0-9-]{0,63}$` before
-  `TEMPLATES_DIR` is joined; `../`, absolute paths and path separators are
-  rejected (negative test in `test_lab_wave7.py`).
+## What remains (historical records only)
 
-## Containment boundaries (audit 2026-12-26)
+- `LabRun` model and its migration are retained so existing databases and
+  historical evidence stay readable.
+- `/api/v1/ops/lab-runs`: `GET` lists historical runs with pagination
+  (`data:read`); `POST /lab-runs` and `POST /lab-runs/{run_id}/finish` remain
+  admin-only writes guarded by the retained `lab:control` permission. They are
+  legacy record endpoints, not a Lab runtime.
+- `lab_runs` counter in `/ops/...` overview counts historical rows only.
 
-| Surface | Actual behavior | Not provided |
+No Lab listener, topology validator, template, in-process event capture or
+automatic ingestion runs in Kraken.
+
+## Shared runtime primitives (internal infrastructure, not a Lab product)
+
+These components are shared by Deception/Honeypot and File Analysis (or by the
+Docker broker boundary). They are **not** a third product and are not exposed
+as a cyber-range:
+
+| Component | Internal role | Not provided |
 |---|---|---|
-| Bind / network | One loopback alias per host (`127.77.0.x`, max 8 hosts) and one listener per service; start binds all listeners atomically or closes them all (`409`). Same port on different aliases is allowed. | No public interface bind, no virtual switch, no routing, no packet forwarding, no network namespace isolation. Any process on the same host can connect to the loopback aliases. |
-| Egress | Runtime is pure asyncio string I/O; AST test forbids outbound/connect/process primitives and restricts imports to stdlib `asyncio/html/uuid/collections/datetime/typing` plus `loguru`/`app`. No DNS, HTTP client, socket client or subprocess is used by the runtime. | No guest-originated traffic exists to police; outbound policy for VM guests is **not verified** because no VM runtime exists. |
-| Filesystem | Runtime has no file open/write calls (AST test also forbids `open`, `eval`, `exec`, `compile`); only `load_template` reads a validated YAML from `lab_topologies/`. | No guest filesystem, upload/download, persistence or snapshot; host filesystem is not exposed through lab protocol handlers. |
-| Host processes | Handlers simulate banners, request lines, login attempts and command-not-found replies; no `subprocess`, `os`, `socket`, `Popen`, shell or command execution. | No guest OS processes and no host command execution. |
-| Resources | Max 64 concurrent connections overall and 16 per listener, 16 listeners, 8 hosts, 4 networks, 10 commands per connection, 512-byte line, 8 KiB HTTP head, 3 s total HTTP head budget, 500 events, TTL 900 s watchdog. Per-connection SSH/telnet/FTP reads are bounded by 0.5–3 s timeouts and command caps. | **No CPU, RAM, storage quota or cgroup**, no process isolation; the runtime shares the Kraken API process/event loop and port space. TTL is fixed at 900 s (not an env setting). |
-| Reset | `stop` closes listeners, cancels client tasks, clears active connection counts and keeps bounded evidence in memory for LabRun persistence/reconciliation. Restart on the same port is verified. | No guest snapshot/reset or filesystem rollback; abrupt process stop loses in-memory evidence (no ingest). |
+| `app/services/vm_preflight.py` | Readiness preflight condiviso (KVM, risorse, permessi) + stato profilo Deception; `dynamic_analysis` resta `not available` con motivo | Nessun runtime Analysis; nessun fallback silenzioso |
+| `app/services/deception_vm.py` | Runtime Deception high-interaction opt-in: QEMU/KVM disposable, overlay qcow2, TTL/reset/stop/cleanup, serial log one-way + QMP, egress bloccato (`restrict=on`), hostfwd solo loopback; API `/ops/deception/vm` admin-only; provisioning `scripts/provision_deception_vm.py` idempotente | Non abilita Analysis `dynamic_analysis`; nessuna immagine RDP/Windows inclusa; escape/stress hypervisor e benchmark non eseguiti |
+| `app/services/sandbox_policy.py` | Fixed policy for ephemeral sandbox containers (network `none`, read-only rootfs, cap drop ALL, no-new-privileges, memory/CPU/PIDs/tmpfs limits) | Container isolation is **not** VM/guest isolation |
+| `socket_proxy/server.py` | Allowlisted Docker API broker boundary (only sandbox create/start/inspect/archive/exec/stop, activation container controls); dangerous operations denied (see README threat model) | No arbitrary Docker API, host mounts, privileges, host network/PID, devices, extra capabilities, images pull/list/build or socket access |
+| `app/services/docker_manager.py` | Broker client used by the shared sandbox path | No Lab runtime |
+| `app/services/activation.py` | Client for the internal activation controller; normalizes all-`unknown` container states to `available=false` with an explicit error | Controller still uses historical mode label `lab` for broker activation (handoff below) |
+| `app/services/scenario.py` | Scenario/preset helpers retained for deception/sensor flows | No Lab topology/scoring engine |
+| `app/services/file_analysis.py`, `app/services/detonation.py` | File Analysis detonation path and provider boundary (owned by Analysis lane; contract handoff in `docs/KRAKEN_VM_RUNTIME.md`) | No VM available without proven KVM/guest host; static analysis stays available |
 
-Explicit declarations exposed by `/api/v1/lab/templates`, `/lab/start` and
-`/lab/status` (also while running):
-`outbound=false`, `routing=false`, `process_isolation=false`,
-`guest_isolation=false`, `network_namespace_isolation=false`,
-`filesystem_isolation=false`, `host_process_access=false`,
-`shared_host_loopback=true`, `cpu_ram_storage_limits=false`, `lab_default=off`
-and a `reset` description. `warning` states that the lab is in-process, has no
-guest isolation and is not a substitute for a VM-backed high-interaction
-sandbox. The dashboard displays `warning` from `/lab/status`.
+Deception support is intentionally distinguished:
 
-## Runtime behavior
+- **Emulators:** protocol handlers/banners in the honeypot services; not a full
+  host and not a VM.
+- **Containers:** isolated honespot/RDP desktop containers on internal
+  `kraken_honeypot` network with no published ports; the RDP cap allowlist and
+  socket-proxy policy are enforced. Container isolation is not VM isolation.
+- **VM/high-interaction guest profile:** runtime Deception implementato il
+  2026-12-30 (`deception_vm.py`, API `/ops/deception/vm`, opt-in con
+  `DECEPTION_VM_ENABLED=true` e immagine base configurata/provisionata).
+  Disponibile solo su host Linux/KVM con permessi `/dev/kvm`; prova live WSL
+  Ubuntu/KVM 27/27 check PASS (egress host/LAN/Internet/DNS bloccato, no share
+  host, reset pulito, TTL/cleanup, serial one-way). Il profilo Analysis
+  `dynamic_analysis` resta non implementato e non viene sbloccato. L'escape
+  hypervisor/CVE e il benchmark overhead formali restano da fare; nessuna
+  immagine RDP/Windows è inclusa nel repo.
 
-- Each host maps to unique loopback alias `127.77.0.x`; each service listens on
-  its declared port on that alias. Virtual IPs/subnets are metadata.
-- Start validates and binds all listeners atomically: if any bind fails, all
-  previous listeners are closed and the error is returned (`409`).
-- Only one native lab run is active at a time. `stop` takes the runtime lock,
-  invalidates pending callbacks, closes listeners and cancels handlers before
-  building an internal snapshot of events/run id; app shutdown calls the same
-  cleanup. The running panel polls `/api/v1/lab/events` every 2 seconds.
-- **Connection limits**: excess connections are closed immediately, counted in
-  `resource_usage.connections_active/connections_rejected` and per listener
-  `active_connections/rejected_connections`; rejected connections are not
-  recorded as captured events and cannot satisfy assertions.
-- **HTTP head limit**: the whole HTTP head has a 3 s deadline
-  (`HTTP_HEAD_TIMEOUT`, exposed as `max_http_head_seconds`), not a reset per
-  read. An incomplete head (empty connection, trickle/slowloris or bytes without
-  `\r\n\r\n`) is recorded as `tcp_probe` with detail `empty HTTP connection` or
-  `incomplete HTTP head`, receives no HTTP response, and cannot satisfy an
-  `http_request` assertion. Complete request lines are recorded as
-  `http_request`; host `name`/`ip`/`os` are HTML-escaped in the response body.
-- **TTL / auto-stop**: `MAX_RUN_SECONDS = 900` starts a watchdog at `start`.
-  At expiry the runtime stops itself with `last_run.status=expired`, closes
-  listeners and cancels handlers; `/lab/status` exposes `max_run_seconds` and
-  `deadline` in `resource_usage`. The normal `/lab/stop` or the next
-  `/lab/start` reconciles the `LabRun` row to `expired`, persists captured
-  sessions once to LAB-tagged events/outbox, and marks evidence
-  `reconciled=true`. A stale `running` row from a previous process becomes
-  `aborted`. Repeated `/lab/stop` calls do not duplicate ingestion.
-- **Bounded per connection**: 10 commands (`MAX_COMMANDS`), 8 KiB HTTP head
-  (`MAX_HTTP_HEAD`), 3 s HTTP head deadline, 512-byte line (`MAX_LINE`), short
-  read timeouts; events deque max 500 (`MAX_EVENTS`).
-- Custom topology save/load is not implemented: `/lab/start` rejects
-  `save_topology=true` with 422 instead of silently ignoring it. Run evidence is
-  persisted on stop as a `LabRun`; abrupt process stop loses in-memory evidence.
-- Built-in template assertions require real captures: `redteam-range` has
-  `min_events: 1` for both SSH checkpoints.
-- Captured actions are bounded to 500 events per run: connection, HTTP request
-  line/Host, SSH client banner, Telnet login username + commands (passwords are
-  never stored), FTP login username. Each event carries a per-connection
-  `session_id` (`lab-…`) and the real peer port; passwords are not included in
-  events or evidence export.
-- `teardown`/stop evaluates assertions (`min_events` over captured events per
-  host/service, filtered by `actions` when present) and writes a `LabRun` row
-  with `mode=native` and summary evidence; full evidence is available from
-  `/api/v1/lab/evidence`.
-- On admin stop, each captured connection is also persisted as a Kraken
-  `AttackEvent` with `threat_tags=lab` (visible in Events with a LAB badge) and
-  `context=lab`; when `AEGIS_INGEST_ENABLED=true` the transactional outbox
-  queues the signed wire events (`raw.context=lab`, `run_id`, `scenario_id`),
-  so Aegis stores them as shadow deception sessions, not production attacks.
-  Persistence happens only for a real stop (not when the lab was already
-  stopped) and is bounded by the 500-event cap.
+## Historical in-process simulation (for context only)
 
-## High-interaction / VM gate: BLOCKED
+## Native lab ritirato e profili VM (aggiornamento 2026-12-31)
 
-Native lab TTL, connection caps and loopback-only binds are **not** guest
-isolation. `guest_isolation=false` means the high-interaction profile is not
-supported without a proven isolated VM: the VM-backed high-interaction
-profile stays `not available` (`runtime_implemented=false`) on this host.
-Closing that gate requires a dedicated Linux/KVM host, a clean guest image
-with license/media where applicable, and disposable negative proof of
-host/LAN/Internet/filesystem/process isolation, egress deny, CPU/RAM/storage
-limits and snapshot reset. See `docs/KRAKEN_VM_RUNTIME.md` for the
-requirement, the implementable inventory and the negative acceptance matrix.
-No container-based substitute is claimed to satisfy the guest boundary.
+The retired native Lab was an in-process asyncio simulation inside the Kraken
+API process. It bound at most 8 loopback aliases (`127.77.0.x`) with 16
+emulated listeners (SSH/HTTP/Telnet/FTP), stored at most 500 events in memory
+per run, had a fixed 900 s TTL, and wrote `LabRun` plus `lab`-tagged
+`AttackEvent`/outbox rows on stop. It had **no** VM, container, network
+namespace, filesystem, process or CPU/RAM/storage isolation; any local process
+could connect to the loopback aliases. It was never a substitute for the
+VM-backed high-interaction profile and was not a cyber-range. Its removal is
+the applied product decision, not a temporary toggle. Native lab TTL,
+connection caps and loopback-only binds are not guest isolation.
 
-**Regressioni 2026-12-26 (`f99df51`)**: `test_kvm_ready_host_still_blocks_managed_vm_profiles_without_runtime`
-simula un host Linux con `/dev/kvm`, RAM e disco sufficienti e verifica che
-`GET /ops/analysis-capabilities` esponga comunque `managed_vm_profiles`
-`not available` (`runtime_implemented=false`, motivo esplicito, nessun
-fallback) e che `POST /ops/analysis-jobs` con engine `kraken,detonation`
-rifiuti con 400 `not configured` senza cadere nel lab in-process. Il test
-non esegue VM né prova isolamento: il gate resta **BLOCKED**.
+I due profili VM sono distinti e usano runtime separati:
 
-## API (prefix `/api/v1`)
+- **`dynamic_analysis` (File Analysis)** — `app/services/qemu_vm_runtime.py`:
+  golden image Linux pre-provisionata, overlay per sessione, campione/config
+  read-only, `-nic none`, serial evidence e cleanup verificato. Gate reale su
+  WSL2/KVM (guest Linux disposable) **PASS** il 2026-12-30 (evidenza in
+  `docs/benchmarks/5.0/raw/`). Restano **BLOCKED/NOT PROVEN** guest Windows,
+  escape e stress/concorrenza reali su host fisico, contatori firewall e review
+  indipendente. Dettagli, matrice di accettazione e requisiti Compose in
+  `docs/KRAKEN_VM_RUNTIME.md` (Parte A).
+- **`high_interaction` (Deception)** — `app/services/deception_vm.py`: QEMU/KVM
+  disposable opt-in (`DECEPTION_VM_ENABLED`, immagine base, seed), overlay
+  qcow2, hostfwd solo loopback, serial one-way + QMP, TTL/reset/stop/cleanup.
+  Prova live WSL Ubuntu/KVM **27/27 check PASS** e benchmark overhead
+  **22/22 PASS** il 2026-12-30. KVM-ready da solo non avvia VM. Dettagli in
+  `docs/KRAKEN_VM_RUNTIME.md` (Parte B).
 
-| Method | Path | Role | Purpose |
-|---|---|---|---|
-| GET | `/lab/templates` | user | List templates, limits (events, connections, TTL, commands, buffers, HTTP head bytes/seconds, `assertion_actions`) and isolation declarations (`outbound=false`, `guest_isolation=false`, `process_isolation=false`, `network_namespace_isolation=false`, `filesystem_isolation=false`, `shared_host_loopback=true`, `cpu_ram_storage_limits=false`, `reset`) |
-| GET | `/lab/templates/{name}` | user | Template definition (validated name allowlist) |
-| POST | `/lab/validate` | user | Validate a topology payload (no side effects) |
-| GET | `/lab/status` | user | Running state, topology, listeners, usage, warning, isolation declarations |
-| POST | `/lab/start` | admin | Start `{template}` or `{topology}`; 422 invalid, unsupported `save_topology=true` or 409 busy/bind |
-| POST | `/lab/stop` | admin | Stop listeners, finalize the `LabRun`, persist captured sessions and return `ingested_sessions` |
-| GET | `/lab/events?limit=` | user | Bounded captured attacker actions |
-| GET | `/lab/evidence` | user | Export current/last run evidence JSON |
-| GET | `/lab/history` | user | Recent native `LabRun` rows |
+Il preflight read-only `GET /api/v1/ops/runtime/vm-preflight` riporta entrambi i
+profili con stato e motivi separati (`profiles.dynamic_analysis`,
+`profiles.high_interaction`, `deception_vm`). Un host KVM-ready senza golden
+image/manifest attestato resta `blocked`/`not_available` con motivo esplicito;
+nessun profilo ricade sul native lab o sul triage statico come se fosse
+detonazione, e la UI non usa un fallback in-process. Container/RDP non sono VM
+e non vengono dichiarati equivalenti. Il gate K3b completo/GA non è dichiarato
+chiuso dalla sola prova Deception né dalla prova Linux/KVM di Analysis.
 
-## Verification
+## Handoffs
 
-- Unit/integration: `services/kraken/tests/unit/test_lab_wave7.py` (24 tests):
-  schema negatives including bad/duplicate assertion actions, 3 templates,
-  multi-host same-port start, action-filtered checkpoints with session/peer
-  metadata, SSH/HTTP/Telnet/FTP banners, credential policy without password
-  capture, bind-failure cleanup, API auth/admin/start/stop/history, LAB-tagged
-  event persistence and `context=lab` outbox rows; TTL auto-stop closing
-  listeners, global/per-listener connection caps and recovery, actual bound
-  sockets only on `127.77.0.x` with `127.0.0.1:<same port>` refused, AST check
-  with no outbound/process/file primitives and restricted imports, API
-  reconciliation of stale/expired rows with one ingest and no duplicate on
-  repeated stop; plus 2026-12-26 containment tests: template path-traversal
-  names rejected, HTTP trickle/slowloris blocked by total head timeout with
-  `tcp_probe` and no `http_request` assertion, host OS HTML escaped, stop
-  cancels active handlers and restart reuses the port, `/lab/templates` and
-  `/lab/status` declare no guest isolation and managed-VM warning; full
-  `ISOLATION` equality and the strengthened warning are asserted on
-  `/lab/start` and on `/lab/status` while running (all isolation/resource
-  flags false, `shared_host_loopback=true`).
-- Boundary/VM lockout: `test_analysis_engines.py` (11 test) include
-  `test_kvm_ready_host_still_blocks_managed_vm_profiles_without_runtime`
-  (host KVM-ready simulato: profili gestiti ancora `not available`, nessun
-  fallback al native lab, upload detonation rifiutato 400) e il lockout con
-  detonation esterna `http`/`cape`; `test_vm_preflight_k3b.py` (6 test) copre
-  preflight Windows/Linux senza KVM/RAM insufficiente/KVM simulato/read-only.
-  Inventario e acceptance negative per il futuro host sono in
-  `docs/KRAKEN_VM_RUNTIME.md`; nessuna prova su VM/guest reale è stata
-eseguita.
-- Raw output in `docs/benchmarks/5.0/kraken-lab.md` (historical live UI/bench
-  run).
-- Live UI: Kraken dashboard panel (`#native-lab-panel`) driven through the
-  Aegis → Kraken SSO path; see the benchmark evidence file.
+### Kraken Console / UI (owner 03)
+
+Pulizia UI Lab eseguita in questa lane il 2026-12-30: rimossi
+`#native-lab-panel` e `lab.js` da `dashboard.html`, rimosso
+`static/js/lab.js`, aggiornati testi `activation.js`/`analysis.js` (resta
+substring `"not a VM sandbox"`), tab "Lab history" read-only e rimossa la form
+`#lab-form` in `operations.html`/`operations.js`; aggiunto test
+`test_ui_k5.py::test_retired_lab_ui_is_cleaned_up` (10 test UI verdi).
+Handoff frontend chiuso il 2027-01-01 nella corsia `feat/frontend-ux-5.0`:
+`frontend/e2e/live-kraken-lab.spec.ts` ritirato e
+`frontend/scripts/capture-demo-walkthrough.mjs` riscritto senza alcun blocco Lab
+(ora copre filtri Aegis e Kraken dashboard/events/analysis via SSO reale).
+Restano fuori perimetro il packaging Compose/test legacy che citano il vecchio
+Lab. Non aggiungere nuove chiamate `/lab/*` né presentare Lab come feature GA.
+
+Handoff Frontend chiuso il 2027-01-01: `frontend/e2e/live-kraken-lab.spec.ts`
+rimosso e sostituito da `frontend/e2e/live-kraken-pages.spec.ts`
+(`E2E_LIVE_KRAKEN_UI=1`, verifica Deception/Analysis e assenza del Lab);
+`frontend/scripts/capture-demo-walkthrough.mjs` non apre più il Lab e salva
+`19-kraken-deception.png` e `19b-kraken-analysis.png`. Il test live non è
+stato eseguito in questa sessione; il packaging/compose non ha più richiami
+`/api/v1/lab/*` nell'ispezione mirata. Non aggiungere nuove chiamate `/lab/*`
+né presentare Lab come feature GA.
+
+### Core / coordinator
+
+- `LabRun` model/migration, `Topology` relation, `lab:control` permission and
+  contract C6 (`docs/PLAN_5.0/CONTRACTS.md`) / ADR
+  `docs/adr/0001-kraken-lab-backend.md`: decide whether to freeze or remove the
+  legacy `/ops/lab-runs` write endpoints and permission in a dedicated schema
+  change. This lane kept them for history compatibility.
+- Activation controller (`services/kraken/activation/main.py`, outside this
+  lane): it accepts mode literal `lab` and emits `resource_cost.lab`. The app
+  client now reports `available=false, mode=unknown, error=...` when all
+  container states are `unknown`; renaming the activation mode/response keys
+  needs a coordinated API/UI change.
+- Riferimenti documentali Kraken-owned aggiornati il 2026-12-30
+  (`KRAKEN_RBAC.md`, `KRAKEN_FRONTEND_HANDOFF.md`, `KRAKEN_CI_RELEASE.md`,
+  `KRAKEN_SENSOR_TELEMETRY.md`, `KRAKEN_VM_RUNTIME.md`, ADR/benchmark con nota
+  storico). Il 2027-01-01 sono stati ritirati anche i residui Frontend
+  (`live-kraken-lab.spec.ts` → `live-kraken-pages.spec.ts`,
+  `capture-demo-walkthrough.mjs` senza Lab); `scripts/k2_compose_lifecycle.py`
+  non contiene richiami al Lab nell'ispezione mirata.
+
+### File Analysis lane
+
+Nessun sorgente Analysis modificato per il runtime VM Deception: il profilo
+`dynamic_analysis` resta non implementato/non disponibile e
+`tests/unit/test_deception_vm.py::test_deception_vm_does_not_unlock_analysis_dynamic_profile`
+verifica che anche con Deception `high_interaction=available` l'upload
+`kraken,detonation` resti rifiutato senza fallback. Vedi
+`docs/KRAKEN_VM_RUNTIME.md` per configurazione, policy, prova live e limiti.
+
+## Current verification
+
+- `pytest tests/unit/test_deception_vm.py tests/unit/test_vm_preflight_k3b.py
+  tests/unit/test_analysis_engines.py tests/unit/test_rbac.py
+  tests/unit/test_ui_k5.py tests/unit/test_broker_capture.py
+  tests/unit/test_socket_proxy.py tests/unit/test_docker_manager.py
+  -q --no-cov` — **196 passed, exit 0** (2026-12-30): runtime VM Deception,
+  preflight/lockout Analysis, RBAC/audit, UI cleanup, broker capture tmpfs e
+  socket proxy/docker manager. Suite mirata estesa (aggiunti compose
+  exposure, activation honesty, health broker, security, K3 residual/
+  telemetry/pipeline/deception evidence/rdp log shipper) → **294 passed,
+  exit 0** in 41,27 s; `ruff check app tests` e script modificati puliti
+  exit 0; `check_compose_limits.py` e `check_compose_overlays.py` PASS,
+  exit 0.
+- Test Linux-only in WSL: `test_source_ip_linux.py` e `test_smb_engine.py`
+  **2 passed, exit 0**.
+- Prova live Deception VM WSL/KVM: **27/27 PASS, exit 0**; prova live broker
+  disposable e RDP live: exit 0 (dettagli in `docs/KRAKEN_VM_RUNTIME.md` e
+  `docs/KRAKEN_SENSOR_TELEMETRY.md`).
+- `pytest tests/unit/test_socket_proxy.py tests/unit/test_compose_exposure.py
+  -q --no-cov` — proxy allowlist/negative policy e network/socket boundary.
+  Il limite tmpfs `/home/sandbox` del broker è stato corretto e verificato
+  (cattura di `/tmp` e `/home/sandbox` con prova disposable).

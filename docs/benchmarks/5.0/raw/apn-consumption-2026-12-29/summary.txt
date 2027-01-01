@@ -1,0 +1,16 @@
+[baseline] elapsed=30.0s
+container	cpu1c%	cpuhost%	cg_mem_end_MiB	cg_mem_peak_MiB	pid1_cpu1c%	pid1_rss_end_MiB	pid1_rss_peak_MiB	eth0_rx_B	eth0_tx_B	lo_rx_B	lo_tx_B	io_r_B	io_w_B
+aegis-agent	0.4621	0.033	57.09	57.09	0.3333	19.41	19.41	8968	18215	554	554	0	0
+aegis-brain	2.2422	0.1602	129.879	130.664	0.7333	148.543	148.543	60277	82556	21318	21318	0	32768
+postgres	1.9681	0.1406	85.668	85.668	0.0333	26.0	26.0	28058	27348	0	0	0	0
+redis	2.0153	0.1439	10.52	18.992	0.4667	13.309	13.309	45530	14714	11680	11680	None	None
+TOTAL	6.6877		283.157	292.414
+[load] elapsed=60.001s
+container	cpu1c%	cpuhost%	cg_mem_end_MiB	cg_mem_peak_MiB	pid1_cpu1c%	pid1_rss_end_MiB	pid1_rss_peak_MiB	eth0_rx_B	eth0_tx_B	lo_rx_B	lo_tx_B	io_r_B	io_w_B
+aegis-agent	1.3914	0.0994	59.676	59.676	1.2667	19.766	19.766	308036	549196	260885	260885	0	0
+aegis-brain	8.6147	0.6153	130.605	130.605	7.1666	148.668	148.668	1449146	1793234	41630	41630	0	73728
+postgres	2.5946	0.1853	86.574	86.574	0.0167	26.0	26.0	685064	755581	0	0	0	0
+redis	2.2378	0.1598	10.156	10.203	0.75	13.309	13.309	800134	144369	22630	22630	None	None
+TOTAL	14.8385		287.011	287.058
+checks={"baseline_agent_cpu_within_target": true, "baseline_agent_memory_within_target": true, "load_agent_cpu_within_target": true, "load_agent_memory_growth_within_target": true, "load_flows_closed": true, "load_flows_conntrack": true, "load_flows_with_counters": true, "load_generated_flows_persisted": true, "load_generator_completed": true, "no_secrets_in_logs": true, "warmup_flows_completed": true}
+flow_db_delta={"closed": 500, "conntrack": 500, "dst_port": 39069, "dst_port_flows": 500, "positive_bytes": 500}

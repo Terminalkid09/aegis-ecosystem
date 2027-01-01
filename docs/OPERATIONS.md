@@ -351,11 +351,26 @@ integration tests under `tests/integration/`.
   `events_duplicated`, `events_seq_gaps` (measured loss).
 - `GET /telemetry/agents?site=<site>`: coverage by site.
 - Container logs: 5×10 MB rotation (prod overlay).
-- `GET /health/live`: `database`, `redis`, `ollama`, `pipeline`, `pki` and `mtls`.
-  `ollama` is optional: if unconfigured or offline it appears as `degraded` but
-  does not make the core platform unready. Database, Redis, pipeline, PKI and
-  mTLS remain critical dependencies. Use `/health/ready` to decide whether to
-  accept traffic and always read the detail of each check.
+- `GET /health/live`: process liveness only (no dependency checks). Use
+  `/health/ready` for the dependency checks: `database`, `redis`, `ollama`,
+  `pipeline`, `pki` and `mtls`.
+  `ollama` is optional: if unconfigured or offline it appears as `degraded` or
+  `unhealthy` but does not make the core platform unready. Database, Redis,
+  pipeline, PKI and mTLS remain critical dependencies. Use `/health/ready` to
+  decide whether to accept traffic and always read the detail of each check.
+- Readiness latency (AUD-29-12): all checks run concurrently; optional checks
+  (`ollama`, `grafana`, `prometheus`, `osint`) are bounded by
+  `OPTIONAL_CHECK_TIMEOUT_S = 1.5` s (`HealthChecker(optional_timeout_s=...)`;
+  the HTTP Ollama client also uses `min(5.0, optional_timeout_s)`). A timed-out
+  optional check is reported as `unhealthy` with
+  `optional check timed out after 1.5s` and never makes `/health/ready`
+  `not_ready`. Operational target: readiness below 2.5 s while an optional
+  endpoint hangs. Measured on disposable Postgres 16/Redis 7 (2026-12-29,
+  local HTTP server accepting Ollama connections without replying): 5 requests
+  -> all `200 ready` with `ollama: unhealthy`; p50 1514.2 ms, max 1559.8 ms
+  (default timeout 1.5 s). The timeout is a code constant because `config.py`
+  is outside this change's ownership; changing the runtime default needs a
+  config owner change.
 
 ## 7. Observability (lab "observability" profile)
 

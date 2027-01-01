@@ -26,6 +26,7 @@ from app.core.severity import (
     weight as severity_weight,
 )
 from app.services.detection_context import (
+    evidence_gaps,
     is_signed_verified,
     is_trusted_signed,
     user_role,
@@ -187,17 +188,47 @@ def _event_bits(event: Any, ctx: Optional[dict[str, Any]] = None) -> tuple[list[
     else:
         _unknown(unknowns, "process.command_line", "not reported by sensor")
 
-    for name, reason in (
-        ("process.path", "not reported by sensor"),
-        ("process.parent_name", "not reported by sensor"),
-        ("process.user", "not reported by sensor"),
-        ("identity.signature", "not reported by sensor; signature trust not verified"),
-        ("identity.publisher", "not reported by sensor"),
-        ("identity.file_hash", "not reported by sensor"),
-        ("event.quality", "sensor quality not reported"),
+    # Single source of truth for missing process/identity/sensor fields: each
+    # unknown carries reason and impact, so a missing PID or signature is not
+    # silently shown as a negative fact.
+    for gap in evidence_gaps(event):
+        if gap["field"] not in seen:
+            reason = gap["reason"]
+            if gap.get("impact"):
+                reason = f"{reason}; {gap['impact']}"
+            _unknown(unknowns, gap["field"], reason)
+
+    # Network evidence is optional on process-only sensor events. Report
+    # whatever was observed, and keep missing network context explicit instead
+    # of letting a process-only alert look fully corroborated.
+    event_type = str(getattr(event, "event_type", "") or "").upper()
+    network_expected = not event_type.startswith(
+        ("FILE_", "FIM_", "YARA", "REGISTRY_", "CONFIG_")
+    )
+    network_seen = False
+    for name, value in (
+        ("network.src_ip", getattr(event, "src_ip", None)),
+        ("network.dst_ip", getattr(event, "dst_ip", None)),
+        ("network.dst_port", getattr(event, "dst_port", None)),
+        ("network.direction", getattr(event, "direction", None)),
+        ("network.dns_query", getattr(event, "dns_qname", None) or getattr(event, "dns_query", None)),
     ):
-        if name not in seen:
-            _unknown(unknowns, name, reason)
+        cleaned = _clean(value)
+        if cleaned is not None:
+            _fact(facts, name, cleaned)
+            network_seen = True
+    connections = getattr(event, "network_connections", None)
+    if isinstance(connections, (list, tuple)) and connections:
+        _fact(facts, "network.connections", list(connections)[:5])
+        network_seen = True
+    elif isinstance(connections, str) and connections.strip():
+        _fact(facts, "network.connections", connections)
+        network_seen = True
+    if network_expected and not network_seen:
+        _unknown(
+            unknowns, "network.evidence",
+            "not reported by sensor; no network evidence for this event",
+        )
 
     prevalence = ctx.get("prevalence") if isinstance(ctx, dict) else None
     if isinstance(prevalence, dict) and prevalence.get("seen_count") is not None:
@@ -346,6 +377,23 @@ def build_static_explanation(
             f"Medium: the highest-declared contributing rule {best_id} declares confidence=medium; "
             f"{len(rules)} rule(s) matched."
         )
+    if len(rules) > 1:
+        mitre_map = ", ".join(
+            f"{str(getattr(r, 'rule_id', None) or 'unknown')}="
+            f"{getattr(r, 'mitre_technique_id', None) or 'unmapped'}"
+            for r in rules
+        )
+        best_mitre = (
+            getattr(best_res, "mitre_technique_id", None) or "unmapped"
+            if best_res is not None else "unmapped"
+        )
+        _inference(
+            inferences,
+            f"Contributor MITRE mapping: {mitre_map}. Alert-level MITRE uses the "
+            f"highest-declared contributor {best_id} ({best_mitre}); every matched "
+            "rule remains listed in evidence.contributors.",
+            kind="mitre_mapping",
+        )
     quality = getattr(event, "quality", None)
     if quality not in (None, "", "ok"):
         confidence_rationale += f" Event quality is '{str(quality)[:64]}'."
@@ -411,6 +459,23 @@ def build_heuristic_explanation(
         f"{confidence_level.capitalize()}: based on contributing rule {best_id} confidence "
         f"({best_conf}); detector confidence is not analyst confirmation."
     )
+    if len(rules) > 1:
+        mitre_map = ", ".join(
+            f"{str(getattr(r, 'rule_id', None) or 'custom')}="
+            f"{getattr(r, 'mitre_technique_id', None) or 'unmapped'}"
+            for r in rules
+        )
+        best_mitre = (
+            getattr(best, "mitre_technique_id", None) or "unmapped"
+            if best is not None else "unmapped"
+        )
+        _inference(
+            inferences,
+            f"Contributor MITRE mapping: {mitre_map}. Alert-level MITRE uses the "
+            f"highest-severity contributor {best_id} ({best_mitre}); every matched "
+            "rule remains listed in evidence.contributors.",
+            kind="mitre_mapping",
+        )
     return build_explanation(
         facts=facts,
         inferences=inferences,
@@ -605,8 +670,8 @@ def build_anomaly_explanation(
                 "samples", "window_size", "min_samples"):
         if baseline.get(key) is not None:
             _fact(facts, f"baseline.{key}", baseline.get(key), "baseline")
-    for key in ("absolute_threshold", "meets_absolute_threshold", "persistence",
-                "persistence_min", "sampling_status"):
+    for key in ("absolute_threshold", "meets_absolute_threshold", "capacity_only",
+                "persistence", "persistence_min", "sampling_status"):
         if anomaly.get(key) is not None:
             _fact(facts, f"anomaly.{key}", anomaly.get(key), "detector")
     if not baseline:
@@ -615,7 +680,19 @@ def build_anomaly_explanation(
         _fact(facts, "anomaly.contributors", anomaly.get("contributors"), "detector")
 
     mean = baseline.get("mean")
-    if mean is not None and z_score is not None and threshold is not None:
+    scale_source = str(baseline.get("scale_source") or "")
+    if (
+        scale_source == "mad"
+        and baseline.get("median") is not None
+        and z_score is not None
+        and threshold is not None
+    ):
+        statement = (
+            f"Metric {metric}={value} is a robust z-score of {z_score} above baseline median "
+            f"{baseline.get('median')} (MAD {baseline.get('mad')}, scale {baseline.get('scale')}, "
+            f"{baseline.get('samples')} sample(s)); threshold is {threshold}."
+        )
+    elif mean is not None and z_score is not None and threshold is not None:
         statement = (
             f"Metric {metric}={value} is {z_score} standard deviations above baseline mean "
             f"{mean} (std {baseline.get('std')}, {baseline.get('samples')} sample(s)); "
@@ -631,12 +708,18 @@ def build_anomaly_explanation(
         statement = f"Metric {metric}={value} was flagged by the anomaly detector."
     _inference(inferences, statement, kind="z_score")
     if anomaly.get("absolute_threshold") is not None or anomaly.get("persistence") is not None:
+        capacity_note = (
+            " Below the absolute capacity threshold the alert is emitted only when "
+            "corroborated by suspicious indicators on the same host/window."
+            if anomaly.get("meets_absolute_threshold") is False else ""
+        )
         _inference(
             inferences,
             (
                 f"Absolute threshold {anomaly.get('absolute_threshold')} "
                 f"(met={anomaly.get('meets_absolute_threshold')}); persistence "
                 f"{anomaly.get('persistence')} sample(s); single spike is not HIGH/CRITICAL."
+                f"{capacity_note}"
             ),
             kind="severity_gate",
         )
@@ -872,6 +955,7 @@ def build_sentinelx_explanation(
         "trigger", "flow_id", "src_ip", "src_port", "dst_ip", "dst_port",
         "dns_qname", "flow_proto", "owner_process", "source_alert_id",
         "source_event_type", "process_name", "process_path",
+        "indicator_fields", "source_urls", "source_command_line",
     ):
         if context.get(key) is not None:
             _fact(facts, f"context.{key}", context.get(key), "context")

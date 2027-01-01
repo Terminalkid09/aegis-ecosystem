@@ -27,7 +27,7 @@ from loguru import logger
 
 from app.core.config import settings
 from app.core.metrics import record_sensor_connection
-from honeypot import evidence, telemetry
+from honeypot import evidence, identity, telemetry
 from honeypot.sensors.ssh_sensor import _post_ingest
 
 try:  # pragma: no cover - exercised by the integration test when installed
@@ -110,9 +110,22 @@ def _negotiate_response(message_id: int = 0) -> bytes:
     return _smb2_header(0, message_id) + body
 
 
-def _ntlm_type2(challenge: bytes, target_name: str = "FILESERVER01") -> bytes:
+def _smb_estate() -> dict:
+    return identity.current()["smb"]
+
+
+def _share_name() -> str:
+    return str(_smb_estate()["share_name"])
+
+
+def _server_name() -> str:
+    return str(_smb_estate()["server_name"])
+
+
+def _ntlm_type2(challenge: bytes, target_name: str | None = None) -> bytes:
     if len(challenge) != 8:
         raise ValueError("NTLM challenge must be exactly 8 bytes")
+    target_name = target_name or _server_name()
     encoded_target = target_name.encode("utf-16-le")
     target_info = b"\x00\x00\x00\x00"
     flags = 0x00008201
@@ -131,7 +144,7 @@ def _ntlm_type2(challenge: bytes, target_name: str = "FILESERVER01") -> bytes:
 
 
 def _session_setup_challenge(
-    challenge: bytes, message_id: int = 1, target_name: str = "FILESERVER01"
+    challenge: bytes, message_id: int = 1, target_name: str | None = None
 ) -> bytes:
     ntlm = _ntlm_type2(challenge, target_name)
     oid = bytes.fromhex("060a2b06010401823702020a")
@@ -144,19 +157,17 @@ def _session_setup_challenge(
 
 
 def _share_root() -> Path:
-    root = Path(settings.DATA_DIR) / "smb" / settings.SMB_SHARE_NAME
+    root = Path(settings.DATA_DIR) / "smb" / _share_name()
     root.mkdir(parents=True, exist_ok=True)
-    decoys = {
-        "README.txt": "Finance file server. Authorized users only.\n",
-        "finance_q4.csv": "department,vendor,amount\nfinance,acme,1000\nfinance,globex,2500\n",
-        "payroll_2024.xlsx": "employee,department,salary\n",
-        "IT/backup-notes.txt": "Restore point: vault01.corp.local\\backups\n",
-    }
+    decoys = _smb_estate()["files"]
+    resolved_root = root.resolve()
     for relative, content in decoys.items():
-        path = root / relative
+        path = (root / relative).resolve()
+        if resolved_root not in path.parents and path != resolved_root:
+            continue
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.exists():
-            path.write_text(content, encoding="utf-8")
+            path.write_text(str(content), encoding="utf-8")
     return root
 
 
@@ -174,6 +185,7 @@ class SMBSensor:
         self.queue_size = max(1, int(queue_size))
         self.challenge = secrets.token_bytes(8)
         self.decoy_path = ""
+        self.decoy_name = ""
         self.read_timeout = 10.0
         self.bound_port: int | None = None
         self._server = None
@@ -191,13 +203,15 @@ class SMBSensor:
         """Keep the legacy raw listener's deterministic lure file."""
         directory = os.path.join(settings.DATA_DIR, "decoy")
         os.makedirs(directory, exist_ok=True)
-        path = os.path.join(directory, "finance_q4.csv")
-        content = (b"department,vendor,amount\nfinance,acme,1000\n"
-                   b"finance,globex,2500\n")
+        raw_decoy = _smb_estate()["raw_decoy"]
+        decoy_name = str(raw_decoy["name"])
+        path = os.path.join(directory, decoy_name)
+        content = str(raw_decoy["content"]).encode("utf-8")
         if not os.path.exists(path):
             with open(path, "wb") as handle:
                 handle.write(content)
         self.decoy_path = path
+        self.decoy_name = decoy_name
         return content
 
     async def _consume(self):
@@ -279,8 +293,8 @@ class SMBSensor:
             sensor_port=sensor_port,
             session_id=session_id,
             engine="impacket",
-            share=settings.SMB_SHARE_NAME,
-            server_name=settings.SMB_SERVER_NAME,
+            share=_share_name(),
+            server_name=_server_name(),
         )
         self._enqueue({
             "sensor_type": "smb",
@@ -304,14 +318,17 @@ class SMBSensor:
             listenPort=self.port,
         )
         config = self._server.getServer().getServerConfig()
-        config.set("global", "server_name", settings.SMB_SERVER_NAME)
+        config.set("global", "server_name", _server_name())
         config.set("global", "server_os", "Windows Server 2019 17763")
-        config.set("global", "server_domain", "CORP")
+        config.set("global", "server_domain", identity.NETBIOS_DOMAIN)
         config.set("global", "challenge", self.challenge.hex())
         config.set("global", "log_file", str(log_path))
         self._server.getServer().processConfigFile()
         self._server.addShare(
-            settings.SMB_SHARE_NAME, str(root), shareComment="Finance", readOnly="no"
+            _share_name(),
+            str(root),
+            shareComment=str(_smb_estate()["share_comment"]),
+            readOnly="no",
         )
         self._server.setSMB2Support(True)
         self._server.setAuthCallback(self._auth_callback)
@@ -332,7 +349,7 @@ class SMBSensor:
         telemetry.listener_started("smb")
         logger.info(
             f"[SMB Sensor] Listening on {self.host}:{self.port} "
-            f"(SMB2, share={settings.SMB_SHARE_NAME})"
+            f"(SMB2, share={_share_name()})"
         )
         self.ready.set()
         consumer = asyncio.create_task(self._consume())
@@ -409,7 +426,7 @@ class SMBSensor:
                 protocol="smb",
                 engine="raw",
                 event="SMB negotiation",
-                decoy="finance_q4.csv",
+                decoy=self.decoy_name,
                 sha256=decoy_sha256,
             )
         )
@@ -538,7 +555,7 @@ class SMBSensor:
                             )
                         )
                     response = _session_setup_challenge(
-                        challenge, message_id + 1, settings.SMB_SERVER_NAME
+                        challenge, message_id + 1, _server_name()
                     )
                     writer.write(response)
                     await writer.drain()
@@ -569,7 +586,7 @@ class SMBSensor:
                 sensor_port=sensor_port,
                 session_id=session_id,
                 engine="raw",
-                decoy="finance_q4.csv",
+                decoy=self.decoy_name,
                 decoy_sha256=decoy_sha256,
             )
             await _post_ingest({

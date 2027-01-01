@@ -54,44 +54,67 @@ endpoint and did not upload a real pcap or execute decoy files on an endpoint.
 The full walkthrough video/GIF, light theme and mobile assets were added on
 2026-12-22 (below); the earlier screenshots remain desktop 1440x1000.
 
-## Walkthrough video, GIF, light theme and mobile (2026-12-22, live w3)
+## Walkthrough video, filters, light theme and mobile (2027-01-01, live w3)
 
-Captured against the running `aegis-w3` stack with headless Chromium and real
-login/SSO; no route mocks and no synthetic numbers. Data includes the live lab
-verification session (alerts, SentinelX draft proposals, UEBA alerts and
-enrolled agents).
+Captured against the running `aegis-w3` stack with rebuilt worktree frontend and
+Kraken images, real SSO and live data; no route mocks and no synthetic numbers.
+Recaptured on 2027-01-01 after merging the Kraken analysis/deception backend
+commits and applying the Aegis/Kraken UX polish (live session check countdown,
+context badges, chart empty states, accessible labels, consistent accents);
+the files below replace the earlier set.
+The retired native multi-host lab is not shown and its old screenshot was
+removed. The local browser session used a short-lived admin JWT cookie
+(`E2E_TOKEN_FILE`) instead of storing credentials.
 
 | File | Screen / state |
 |---|---|
-| `aegis-5.0-demo.gif` | Inline GIF preview of the walkthrough: 19.3 s, 720x450, 5 fps, 64 colours (6.3 MB) |
-| `aegis-5.0-demo.webm` | Live walkthrough source, 1440x900 (19.3 s, 2.2 MB): login, dashboard, SentinelX, ATT&CK Coverage, Firewall, DNS, Kraken wrapper, Kraken dashboard, native multi-host lab `redteam-range` start/stop, back to dashboard |
-| `19-kraken-native-lab.png` | Kraken dashboard: Native Multi-Host Lab active with `redteam-range` (2 hosts, 4 loopback listeners); stopped after the screenshot |
+| `aegis-5.0-demo.gif` | Inline preview of the new walkthrough: 31.4 s, 640x400, 4 fps, 48 colours, 126 frames (~5.1 MB) |
+| `aegis-5.0-demo.webm` | Live walkthrough source, 1440x900, 31.4 s: dashboard, SentinelX, ATT&CK Coverage, Firewall, DNS, Log Search filters, Packet Capture/Syslog/Log Sources filters, Kraken dashboard/events/analysis through SSO, back to dashboard |
+| `19-kraken-dashboard.png` | Kraken dashboard after real Aegis SSO |
+| `19b-kraken-events.png` | Attack Events with page size 100 and total/range from `X-Total-Count` |
+| `19c-kraken-analysis.png` | File Analysis jobs with status/search filter row and separate `dynamic_analysis`/`high_interaction` profile wording |
 | `20-light-dashboard.png` | Light theme dashboard with live pipeline health strip (`database:healthy`, `redis:healthy`, `pipeline:healthy`, `pki:healthy`, `mtls:healthy`) |
 | `20b-light-sentinelx.png` | Light theme SentinelX page with automatic verdicts and draft proposals |
+| `20c-light-log-search.png` | Light theme Log Search with filters |
 | `21-mobile-dashboard.png` | Mobile 390x844 dashboard with the new top bar and two-column cards |
 | `21b-mobile-nav.png` | Mobile off-canvas navigation drawer open |
 | `21c-mobile-sentinelx.png` | Mobile SentinelX page after selecting it from the drawer (drawer closed) |
+| `22-log-search-filters.png` | Log Search with all 24 server-side filterable fields, 30-day window, ordering and page size |
+| `23-packet-capture-filters.png` | Packet Capture with interface select, duration/bytes/packets presets, endpoint/source select and session filters (no capture requested) |
+| `24-syslog-filters.png` | Syslog Events filtered by severity with hostname filter and page size |
+| `25-log-sources-filters.png` | Log Sources filtered by type with ingestion-state and text filters |
 
 Inline preview:
 
 ![Aegis 5.0 live walkthrough](aegis-5.0-demo.gif)
 
-| Light theme | Mobile 390x844 | Kraken native lab |
+| Light theme | Mobile 390x844 | Kraken events |
 |---|---|---|
-| ![Light theme dashboard](20-light-dashboard.png) | ![Mobile dashboard](21-mobile-dashboard.png) | ![Kraken native multi-host lab](19-kraken-native-lab.png) |
+| ![Light theme dashboard](20-light-dashboard.png) | ![Mobile dashboard](21-mobile-dashboard.png) | ![Kraken events with totals](19b-kraken-events.png) |
+
+| Log Search filters | Packet Capture filters | Syslog filters |
+|---|---|---|
+| ![Log Search filters](22-log-search-filters.png) | ![Packet Capture filters](23-packet-capture-filters.png) | ![Syslog filters](24-syslog-filters.png) |
 
 Recapture from `frontend/` without printing secrets:
 
 ```bash
-E2E_BASE_URL=http://localhost:13000 E2E_EMAIL=... E2E_PASSWORD=... \
-  node scripts/capture-demo-walkthrough.mjs
+E2E_BASE_URL=http://localhost:13000 E2E_EMAIL=... E2E_PASSWORD=...   node scripts/capture-demo-walkthrough.mjs
 ```
 
-The capture script follows the Kraken SSO popup in the same recorded page, so
-the WebM includes the native lab start/stop, and saves
-`19-kraken-native-lab.png`. Output: `light_theme=ok`,
+For a local session, set `E2E_TOKEN_FILE` to a file containing a short-lived
+JWT cookie value instead of credentials. The script records the two-level Aegis
+navigation, selects real filters with no mutation, follows the Kraken SSO
+popup, and saves the files above. Output: `light_theme=ok`,
 `mobile={"scrollWidth":390,"innerWidth":390,"sidebarRight":0,"sentinelHeading":true}`,
 `page_errors=0`. The GIF was built from the WebM with Chromium frame capture
 and Pillow (Playwright's bundled ffmpeg has no VP8 decoder or GIF muxer); no
 new dependency was added. Raw check: `docs/benchmarks/5.0/raw/ui-contrast.txt`,
-`docs/benchmarks/5.0/raw/ui-gif-demo.txt`, `docs/benchmarks/5.0/ui-audit.md`.
+`docs/benchmarks/5.0/ui-audit.md`, `docs/KRAKEN_UI_VERIFICATION_FE.md`.
+
+## Historical live screenshots (2026-12-20/21)
+
+The original `01`–`18` screenshots above were captured on the 2026-12-20/21
+stack and remain as historical UI references; the current operator flow is
+covered by the 2027-01-01 set in this section. The old native-lab screenshot
+`19-kraken-native-lab.png` was removed when the lab was retired.

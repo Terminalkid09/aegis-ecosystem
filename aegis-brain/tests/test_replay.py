@@ -1,4 +1,6 @@
 """M4 Fase 5: replay deterministico, metriche e canary (tutto senza DB)."""
+import re
+
 from app.services.replay import run_static_replay, score_corpus, CORPUS_HOST_DAYS
 from app.rules.rule_definitions import (
     STATIC_RULES, ALL_RULES, RULE_BY_FN, stamp_result,
@@ -22,7 +24,7 @@ def test_registry_ids_unique_and_versioned():
     assert len(ids) == len(set(ids))
     assert len(ids) >= 15
     assert all(i.startswith("AEGIS-S") for i in ids)
-    assert all(s.version == "1.0" for s in STATIC_RULES)
+    assert all(re.fullmatch(r"\d+\.\d+", s.version) for s in STATIC_RULES)
     assert {s.confidence for s in STATIC_RULES} <= {"high", "medium", "low"}
     assert len(RULE_BY_FN) == len(ALL_RULES)
 

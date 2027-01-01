@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/brand/aegis-mark.svg" width="64" height="64" alt="Aegis mark" />
+</p>
+
 # Documentation map (WS-D D1)
 
 Status: 2026-12-28, branch `dev` (rows updated for CLI,
@@ -24,10 +28,12 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | `docs/MONITORING.md` | operator | How does the shared suite Prometheus/Grafana/Alertmanager stack work, how do I change its bind/URL/ports/password, and how do VPN/company monitoring/Kubernetes integrate? | 2026-12-21 |
 | `docs/ARCHITECTURE.md` | developer, auditor | What is the current component map, trust boundary, file-analysis boundary and diagram set? | 2026-12-21 |
 | `docs/KRAKEN_DETONATION.md` | operator, auditor | How do I configure CAPEv2/HTTP detonation from CLI or the separate bundle, and what are its professional and lab limits? | 2026-12-21 |
+| `docs/KRAKEN_GA_REVIEW_PACK.md` | operator, auditor, release engineer | What are the Deception-lane evidence, reproduction commands and open gates for an independent Kraken 5.0 GA review? | 2026-12-31 |
 | `docs/BENCHMARK.md` | auditor, developer | What load methodology and measured numbers exist for 4.x? | 2026-12-03 |
 | `docs/DEMO.md` | operator, release engineer | How do I run the isolated demo tenant and the tag-only release tour? | 2026-12-22 |
 | `docs/DOCS_MAP.md` | all | Which document answers which question, and where is the single source per topic? | 2026-12-16 (WS-D) |
 | `docs/AEGIS_5.0_ACTION_PLAN.md` | developer, operator, release engineer, auditor | What Aegis-only work remains to reach the approved zero-budget 5.0 GA, how can independent agents work without path collisions, and what evidence closes each gate, including false-positive reduction? | 2026-12-25 |
+| `docs/AEGIS_CLAIM_MATRIX.md` | developer, operator, release engineer, auditor | Which Aegis 5.0 claims map to implementation, consumer/UI, tests, raw evidence, limits and status (verified/partial/not proven/blocked), and which external inputs block GA? | 2026-12-30 |
 | `docs/KRAKEN_5.0_ACTION_PLAN.md` | developer, operator, release engineer, auditor | What Kraken-only work, decisions, scale benchmarks, packaging, operations and evidence are required for the approved zero-budget 5.0 GA? | 2026-12-24 |
 | `docs/DPA_TEMPLATE.md` | auditor, operator | What data-processing terms template is available? | 2026-11-24 |
 | `docs/AUDIT_AEGIS_KRAKEN_2026-12-23.md` | developer, operator, release engineer, auditor | What did the static repository audit find, and which runtime limits and historical evidence were recorded? Its dated static findings are supplemented by the later read-only UI observation in `benchmarks/5.0/ui-audit.md`. | 2026-12-25 (supplement link) |
@@ -53,6 +59,8 @@ Audiences: **operator** (runs the stack), **developer** (changes code),
 | `docs/ROADMAP_LIVE_VALIDATION.md` | auditor, developer | What was the 4.3 live-validation decision record (5.0 points to PLAN_5.0)? | 2026-12-16 (WS-D) |
 | `docs/SECRETS.md` | operator | How do file/Docker/Kubernetes/Vault secrets work and fail closed? | 2026-11-20 |
 | `docs/SENTINELX_OSINT.md` | operator, developer, auditor | Which OSINT sources/inputs are used, and how do provenance, freshness/TTL, errors, confidence and privacy work? | 2026-12-25 |
+| `docs/SOC_INVESTIGATION_HUNTING.md` | developer, operator, auditor | Which SOC L2 APIs cover alert investigation, normalized entity pivots, saved queries and the hunting workspace, and what are their limits and draft-only guarantees? | 2026-12-31 |
+| `docs/SIEM_CAPABILITY_GAPS.md` | developer, operator, auditor | Which SIEM capabilities are missing or partial after the SOC workbench, and what are the proposed priority slices and limits? | 2026-12-31 |
 | `docs/UPDATE_SECURITY.md` | operator, developer, auditor | How does the 5.0 agent remote update verify signature/provenance, integrity and authorization, apply atomically, block downgrade/replay, recover after reboot and roll back, and which host tests remain? | 2026-12-28 |
 | `docs/THREAT_MODEL.md` | auditor, developer | What are the assets, trust boundaries and mitigations? | 2026-11-21 |
 | `docs/YARA_FEEDS.md` | operator | How do signed YARA feeds, key rotation and fail-closed import work? | 2026-11-20 |

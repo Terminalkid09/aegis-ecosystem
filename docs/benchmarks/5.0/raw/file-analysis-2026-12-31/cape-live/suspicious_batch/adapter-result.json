@@ -1,0 +1,641 @@
+{
+  "status": "completed",
+  "adapter_status": "completed",
+  "provider": "capev2",
+  "sha256": "6e367a605e9cb26bbb0ecef2480a6abf2fdb7f217c9bc8cfbd06b5d94f05bfc7",
+  "sample_sha256": "6e367a605e9cb26bbb0ecef2480a6abf2fdb7f217c9bc8cfbd06b5d94f05bfc7",
+  "run_id": "7",
+  "lifecycle": [
+    {
+      "stage": "configure",
+      "status": "ok",
+      "at": "2026-12-31T09:23:14.504860+00:00",
+      "provider": "capev2",
+      "base_configured": true
+    },
+    {
+      "stage": "read_sample",
+      "status": "ok",
+      "at": "2026-12-31T09:23:14.507968+00:00",
+      "size": 90,
+      "sample_sha256": "6e367a605e9cb26bbb0ecef2480a6abf2fdb7f217c9bc8cfbd06b5d94f05bfc7"
+    },
+    {
+      "stage": "submit",
+      "status": "started",
+      "at": "2026-12-31T09:23:14.594482+00:00"
+    },
+    {
+      "stage": "submit",
+      "status": "ok",
+      "at": "2026-12-31T09:23:15.583087+00:00",
+      "run_id": "7"
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:23:15.600419+00:00",
+      "run_id": "7",
+      "state": "pending",
+      "poll": 1
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:23:18.616571+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 2
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:23:21.633308+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 3
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:23:24.648490+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 4
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:23:27.673453+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 5
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:23:30.693591+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 6
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:23:33.720218+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 7
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:23:36.731869+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 8
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:23:39.758105+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 9
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:23:42.787697+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 10
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:23:45.817799+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 11
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:23:48.848538+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 12
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:23:51.883673+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 13
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:23:54.915815+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 14
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:23:57.942651+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 15
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:24:00.963154+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 16
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:24:03.980588+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 17
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:24:07.004385+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 18
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:24:10.045993+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 19
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:24:13.067658+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 20
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:24:16.082473+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 21
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:24:19.107852+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 22
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:24:22.126557+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 23
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:24:25.147398+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 24
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:24:28.186805+00:00",
+      "run_id": "7",
+      "state": "running",
+      "poll": 25
+    },
+    {
+      "stage": "complete",
+      "status": "ok",
+      "at": "2026-12-31T09:30:06.579240+00:00",
+      "run_id": "7",
+      "provenance": "detonation:cape:7"
+    }
+  ],
+  "artifacts": [
+    {
+      "kind": "cape_task_submission",
+      "run_id": "7",
+      "sample_sha256": "6e367a605e9cb26bbb0ecef2480a6abf2fdb7f217c9bc8cfbd06b5d94f05bfc7",
+      "source": "cape:/apiv2/tasks/create/file/",
+      "provenance": "detonation:cape:7",
+      "executed_in_web_process": false
+    },
+    {
+      "kind": "cape_report_json",
+      "run_id": "7",
+      "sample_sha256": "6e367a605e9cb26bbb0ecef2480a6abf2fdb7f217c9bc8cfbd06b5d94f05bfc7",
+      "sha256": "238b9f4803c51721ba5c6b7cbf0e99c64059b302bccfc7e4da0438693c202e11",
+      "size": 19237320,
+      "source": "cape:/apiv2/tasks/get/report/7/json/",
+      "provenance": "detonation:cape:7",
+      "bounded": true
+    }
+  ],
+  "adapter": {
+    "name": "kraken-capev2-adapter",
+    "version": "1.1",
+    "mode": "capev2_http_api",
+    "executes_sample_in_web_process": false,
+    "note": "Kraken only submits the sample to the configured CAPE API and retrieves reports; CAPE executes it in its isolated guest outside this process."
+  },
+  "reason": null,
+  "cancel_requested": false,
+  "last_state": "reported",
+  "process_tree": [
+    {
+      "pid": 2180,
+      "ppid": 4972,
+      "name": "cmd.exe",
+      "path": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "pid": 2664,
+      "ppid": 2180,
+      "name": "cmd.exe",
+      "path": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "pid": 6620,
+      "ppid": 2664,
+      "name": "powershell.exe",
+      "path": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "pid": 992,
+      "ppid": 832,
+      "name": "svchost.exe",
+      "path": "C:\\Windows\\System32\\svchost.exe"
+    },
+    {
+      "pid": 5444,
+      "ppid": 992,
+      "name": "WmiPrvSE.exe",
+      "path": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"
+    },
+    {
+      "pid": 5716,
+      "ppid": 832,
+      "name": "svchost.exe",
+      "path": "C:\\Windows\\System32\\svchost.exe"
+    },
+    {
+      "pid": 436,
+      "ppid": 992,
+      "name": "dllhost.exe",
+      "path": "C:\\Windows\\System32\\dllhost.exe"
+    },
+    {
+      "pid": 848,
+      "ppid": 992,
+      "name": "backgroundTaskHost.exe",
+      "path": "C:\\Windows\\System32\\backgroundTaskHost.exe"
+    },
+    {
+      "pid": 7888,
+      "ppid": 992,
+      "name": "Widgets.exe",
+      "path": "C:\\Program Files\\WindowsApps\\MicrosoftWindows.Client.WebExperience_424.1301.270.9_x64__cw5n1h2txyewy\\Dashboard\\Widgets.exe"
+    },
+    {
+      "pid": 4668,
+      "ppid": 992,
+      "name": "WmiPrvSE.exe",
+      "path": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"
+    }
+  ],
+  "dns_history": [],
+  "iocs": {
+    "ips": [],
+    "domains": [],
+    "urls": [],
+    "sha256": [
+      "6e367a605e9cb26bbb0ecef2480a6abf2fdb7f217c9bc8cfbd06b5d94f05bfc7"
+    ],
+    "emails": []
+  },
+  "mitre": [],
+  "behavior": [
+    {
+      "action": "antivm_checks_available_memory",
+      "description": "Checks available memory",
+      "severity": "1",
+      "confidence": 100,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "queries_user_name",
+      "description": "Queries the username",
+      "severity": "1",
+      "confidence": 100,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "queries_locale_api",
+      "description": "Queries the computer locale (possible geofencing)",
+      "severity": "1",
+      "confidence": 100,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "antidebug_setunhandledexceptionfilter",
+      "description": "SetUnhandledExceptionFilter detected (possible anti-debug)",
+      "severity": "1",
+      "confidence": 40,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "stealth_timeout",
+      "description": "Possible date expiration check, exits too soon after checking local time",
+      "severity": "1",
+      "confidence": 40,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "language_check_registry",
+      "description": "Checks system language via registry key (possible geofencing)",
+      "severity": "1",
+      "confidence": 100,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "privilege_elevation_check",
+      "description": "Queries process token information to check for Administrator privileges or UAC elevation status",
+      "severity": "2",
+      "confidence": 80,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "query_fips_reconnaissance",
+      "description": "Queried the FIPS cryptography policy, can be used to adapt C2 network encryption or by legitimate encryption software",
+      "severity": "2",
+      "confidence": 50,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "registers_vectored_exception_handler",
+      "description": "Registers a vectored exception handler (VEH), possibly to hijack execution flow",
+      "severity": "2",
+      "confidence": 80,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "creates_suspended_process",
+      "description": "Creates a process in a suspended state, likely for injection",
+      "severity": "2",
+      "confidence": 50,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "resumethread_remote_process",
+      "description": "Resumed a thread in another process",
+      "severity": "2",
+      "confidence": 100,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "terminates_remote_process",
+      "description": "Terminates another process",
+      "severity": "2",
+      "confidence": 100,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "script_tool_executed",
+      "description": "A scripting utility was executed",
+      "severity": "2",
+      "confidence": 80,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "uses_windows_utilities",
+      "description": "Uses Windows utilities for basic functionality",
+      "severity": "2",
+      "confidence": 80,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "hardware_id_profiling",
+      "description": "Queries the Volume Serial Number or Physical Hardware ID, possibly for anti-sandbox, victim profiling or environmental keying",
+      "severity": "3",
+      "confidence": 80,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "amsi_enumeration",
+      "description": "Enumerated Anti-Malware Scan Interface (AMSI) providers, a potential precursor to AMSI bypass or EDR unhooking",
+      "severity": "3",
+      "confidence": 40,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "unbacked_process_mitigation_alteration",
+      "description": "Manipulated process mitigation policies (CFG/DEP) from dynamically allocated (unbacked) memory",
+      "severity": "3",
+      "confidence": 100,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "unbacked_api_resolution",
+      "description": "Manually resolves API addresses from dynamically allocated (unbacked) memory, indicative of shellcode or an unpacker",
+      "severity": "3",
+      "confidence": 100,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "unbacked_library_load",
+      "description": "Loads a new DLL where the caller address originates from dynamically allocated (unbacked) memory",
+      "severity": "3",
+      "confidence": 100,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "unbacked_memory_protection_alteration",
+      "description": "Altered memory protections from dynamically allocated (unbacked) memory, indicative of self-modifying shellcode or memory patching",
+      "severity": "3",
+      "confidence": 20,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "unbacked_mutex_creation",
+      "description": "Created or queried a mutex from dynamically allocated (unbacked) memory, indicative of a fileless payload checking or creating an infection marker",
+      "severity": "3",
+      "confidence": 100,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "unbacked_com_instantiation",
+      "description": "Attempted to use a COM object (CoCreateInstance) from dynamically allocated (unbacked) memory, possibly for WMI reconnaissance or DCOM lateral movement",
+      "severity": "3",
+      "confidence": 80,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "unbacked_crypto_operations",
+      "description": "Invoked native Windows cryptographic APIs from dynamically allocated (unbacked) memory, possible encryption/decryption of payloads, c2, files or data",
+      "severity": "3",
+      "confidence": 40,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "unbacked_delay_execution",
+      "description": "Paused execution (sleep/delay) in a thread executing in dynamically allocated (unbacked) memory, indicative of sandbox evasion or C2 sleeping between callbacks",
+      "severity": "3",
+      "confidence": 100,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "unbacked_token_manipulation",
+      "description": "Attempted to open, duplicate, or impersonate an access token from dynamically allocated (unbacked) memory, indicative of credential theft or lateral movement",
+      "severity": "3",
+      "confidence": 100,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "powershell_command_suspicious",
+      "description": "Attempts to execute suspicious powershell command arguments",
+      "severity": "3",
+      "confidence": 70,
+      "weight": 1,
+      "alert": false
+    }
+  ],
+  "verdict": "malicious",
+  "verdict_reason": "CAPEv2 malscore 10.0/10 maps to score 100/100 (malicious; thresholds: malicious>=7.0, suspicious>=3.0, unknown>0, benign=0); 26 signature(s), 10 process(es), 0 DNS record(s), 0 MITRE technique(s); CAPE guest machine status=failed (CAPE-side timeout/failure, recorded as a limit)",
+  "explanation": [
+    "Dynamic evidence comes from the CAPEv2 guest report for task 7; Kraken did not execute the sample.",
+    "CAPEv2 score is its own malscore 0-10 mapped to 0-100; this is a lab detonation signal, not a Kraken antivirus verdict.",
+    "CAPE reports guest machine status 'failed'; observed behaviour may be incomplete (bounded CAPE timeout)."
+  ],
+  "limits": [
+    "CAPEv2 verdict is derived by Kraken thresholds (malicious>=7.0, suspicious>=3.0, unknown>0, benign=0), not a Kraken antivirus verdict",
+    "a single guest run can be affected by sandbox awareness, a missing runtime or a CAPE machine timeout; absence of activity is not a safe verdict"
+  ],
+  "score": 100,
+  "score_available": true,
+  "malscore": 10.0,
+  "score_scale": "0-100 mapped from CAPEv2 malscore 0-10 (multiplied by 10)",
+  "score_methodology": {
+    "source": "capev2_malscore",
+    "malscore_scale": "0-10",
+    "conversion": "round(clamp(malscore, 0, 10) * 10)",
+    "thresholds": {
+      "malicious": 7.0,
+      "suspicious": 3.0,
+      "unknown_above": 0.0,
+      "benign": 0.0
+    },
+    "derived_by_kraken": true,
+    "not_antivirus_verdict": true
+  },
+  "signature_names": [
+    "antivm_checks_available_memory",
+    "queries_user_name",
+    "queries_locale_api",
+    "antidebug_setunhandledexceptionfilter",
+    "stealth_timeout",
+    "language_check_registry",
+    "privilege_elevation_check",
+    "query_fips_reconnaissance",
+    "registers_vectored_exception_handler",
+    "creates_suspended_process",
+    "resumethread_remote_process",
+    "terminates_remote_process",
+    "script_tool_executed",
+    "uses_windows_utilities",
+    "hardware_id_profiling",
+    "amsi_enumeration",
+    "unbacked_process_mitigation_alteration",
+    "unbacked_api_resolution",
+    "unbacked_library_load",
+    "unbacked_memory_protection_alteration",
+    "unbacked_mutex_creation",
+    "unbacked_com_instantiation",
+    "unbacked_crypto_operations",
+    "unbacked_delay_execution",
+    "unbacked_token_manipulation",
+    "powershell_command_suspicious"
+  ],
+  "signature_count": 26,
+  "evidence_counts": {
+    "processes": 10,
+    "dns_records": 0,
+    "signatures": 26,
+    "mitre": 0,
+    "urls": 0,
+    "hosts": 0
+  },
+  "machine_status": "failed",
+  "machine_name": "cuckoo1",
+  "duration_s": 387.0,
+  "not_safety_verdict": true,
+  "detonation_type": "capev2",
+  "provenance": "detonation:cape:7",
+  "report_summary": {
+    "verdict": "malicious",
+    "score": 100,
+    "process_tree_count": 10,
+    "dns_history_count": 0,
+    "behavior_count": 26,
+    "mitre_count": 0,
+    "signature_count": 26,
+    "malscore": 10.0,
+    "score_available": true,
+    "machine_status": "failed",
+    "report_sha256": "238b9f4803c51721ba5c6b7cbf0e99c64059b302bccfc7e4da0438693c202e11",
+    "report_size": 19237320,
+    "sample_sha256_in_report": true
+  }
+}

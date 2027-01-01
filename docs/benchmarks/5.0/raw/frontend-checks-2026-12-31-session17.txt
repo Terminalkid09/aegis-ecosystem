@@ -1,0 +1,138 @@
+=== npm run lint ===
+
+> frontend-v2@4.3.0 lint
+> oxlint
+
+
+  ! react(set-state-in-effect): Calling setState synchronously within an effect can trigger cascading renders
+     ,-[src/components/pages/SettingsPage.tsx:106:21]
+ 105 | 
+ 106 |   useEffect(() => { load() }, [])
+     :   ^^^^|^^^^         ^^|^
+     :       |               `-- Avoid calling setState() directly within an effect
+     :       `-- This is the containing effect
+ 107 | 
+     `----
+  help: Effects should synchronize React with external systems. Calling setState synchronously inside an effect starts another render and is usually unnecessary. Derive the value during render, initialize state directly, or update it from the event that caused the change. Use an effect only when synchronizing with an external system.
+  note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect
+
+  ! react(set-state-in-effect): Calling setState synchronously within an effect can trigger cascading renders
+     ,-[src/components/pages/SettingsPage.tsx:250:21]
+ 249 | 
+ 250 |   useEffect(() => { load() }, [])
+     :   ^^^^|^^^^         ^^|^
+     :       |               `-- Avoid calling setState() directly within an effect
+     :       `-- This is the containing effect
+ 251 | 
+     `----
+  help: Effects should synchronize React with external systems. Calling setState synchronously inside an effect starts another render and is usually unnecessary. Derive the value during render, initialize state directly, or update it from the event that caused the change. Use an effect only when synchronizing with an external system.
+  note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect
+
+  ! react(set-state-in-effect): Calling setState synchronously within an effect can trigger cascading renders
+     ,-[src/components/pages/SettingsPage.tsx:395:21]
+ 394 | 
+ 395 |   useEffect(() => { load() }, [])
+     :   ^^^^|^^^^         ^^|^
+     :       |               `-- Avoid calling setState() directly within an effect
+     :       `-- This is the containing effect
+ 396 | 
+     `----
+  help: Effects should synchronize React with external systems. Calling setState synchronously inside an effect starts another render and is usually unnecessary. Derive the value during render, initialize state directly, or update it from the event that caused the change. Use an effect only when synchronizing with an external system.
+  note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect
+
+  ! react(set-state-in-effect): Calling setState synchronously within an effect can trigger cascading renders
+     ,-[src/components/pages/SettingsPage.tsx:565:21]
+ 564 | 
+ 565 |   useEffect(() => { load() }, [])
+     :   ^^^^|^^^^         ^^|^
+     :       |               `-- Avoid calling setState() directly within an effect
+     :       `-- This is the containing effect
+ 566 | 
+     `----
+  help: Effects should synchronize React with external systems. Calling setState synchronously inside an effect starts another render and is usually unnecessary. Derive the value during render, initialize state directly, or update it from the event that caused the change. Use an effect only when synchronizing with an external system.
+  note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect
+
+Found 4 warnings and 0 errors.
+Finished in 183ms on 98 files with 116 rules using 16 threads.
+
+=== npm run build ===
+
+> frontend-v2@4.3.0 build
+> tsc -b && vite build
+
+[33m(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - `__dirname` (vite.config.ts:11:25). Use `import.meta.dirname` instead
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.[39m
+[36mvite v8.3.8 [32mbuilding client environment for production...[36m[39m
+transforming...
+✓ 2625 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                              0.76 kB │ gzip:   0.45 kB
+dist/assets/index-DwmLO0P7.css              81.97 kB │ gzip:  14.75 kB
+dist/assets/check-CUzXq66W.js                0.11 kB │ gzip:   0.12 kB
+dist/assets/chevron-down-CuNcVqW7.js         0.11 kB │ gzip:   0.12 kB
+dist/assets/loader-circle-C7GAJyGT.js        0.13 kB │ gzip:   0.14 kB
+dist/assets/plus-D3xN_AGr.js                 0.14 kB │ gzip:   0.13 kB
+dist/assets/clock-BSUFrQqy.js                0.15 kB │ gzip:   0.15 kB
+dist/assets/ban-BDNKvvfO.js                  0.16 kB │ gzip:   0.16 kB
+dist/assets/circle-check-DY4RzbrP.js         0.17 kB │ gzip:   0.16 kB
+dist/assets/play-C6OUOS4G.js                 0.17 kB │ gzip:   0.17 kB
+dist/assets/rotate-ccw-fzbFKmwQ.js           0.18 kB │ gzip:   0.17 kB
+dist/assets/circle-x-CpQdLHHl.js             0.19 kB │ gzip:   0.17 kB
+dist/assets/download-B4H2XMoS.js             0.21 kB │ gzip:   0.18 kB
+dist/assets/activity-CGOlqDJa.js             0.22 kB │ gzip:   0.19 kB
+dist/assets/circle-alert-jpwVciV5.js         0.23 kB │ gzip:   0.17 kB
+dist/assets/external-link-DZAMn7lG.js        0.23 kB │ gzip:   0.19 kB
+dist/assets/funnel-BFVpXK9M.js               0.24 kB │ gzip:   0.20 kB
+dist/assets/send-Cer7BTIH.js                 0.27 kB │ gzip:   0.22 kB
+dist/assets/refresh-ccw-DhlXmijk.js          0.30 kB │ gzip:   0.21 kB
+dist/assets/refresh-cw-BH0JyHcD.js           0.30 kB │ gzip:   0.21 kB
+dist/assets/trash-BvEiTVuP.js                0.31 kB │ gzip:   0.20 kB
+dist/assets/server-D5gXOtTE.js               0.32 kB │ gzip:   0.20 kB
+dist/assets/calendar-clock-CHwBf2ag.js       0.36 kB │ gzip:   0.25 kB
+dist/assets/clipboard-list-C-9pfUxT.js       0.39 kB │ gzip:   0.25 kB
+dist/assets/fleetGroup-BE-H7u6W.js           0.40 kB │ gzip:   0.23 kB
+dist/assets/permissions-Cvn1Slye.js          0.59 kB │ gzip:   0.29 kB
+dist/assets/PermissionGate-BFszsK60.js       0.60 kB │ gzip:   0.39 kB
+dist/assets/eye-oA1qal3p.js                  0.62 kB │ gzip:   0.33 kB
+dist/assets/sparkles-DwkwmJnX.js             0.63 kB │ gzip:   0.35 kB
+dist/assets/apiError-aOZIhMaB.js             0.73 kB │ gzip:   0.37 kB
+dist/assets/useRovingList-00OLWotd.js        0.99 kB │ gzip:   0.58 kB
+dist/assets/useMutation-CaSM2vsc.js          2.33 kB │ gzip:   0.97 kB
+dist/assets/PageState-CZwVZ0nm.js            2.76 kB │ gzip:   0.96 kB
+dist/assets/SyslogViewer-BTG-vSws.js         6.13 kB │ gzip:   2.32 kB
+dist/assets/Suppressions-locGH0CY.js         6.33 kB │ gzip:   2.19 kB
+dist/assets/AuditLogViewer-BHMEFMFF.js       7.55 kB │ gzip:   2.56 kB
+dist/assets/DnsPolicy-BEFe5fLK.js            7.55 kB │ gzip:   2.55 kB
+dist/assets/AttackCoverage-CvA9Jp1H.js       7.57 kB │ gzip:   2.42 kB
+dist/assets/useQuery-Bm4FI17M.js             8.04 kB │ gzip:   2.96 kB
+dist/assets/Timeline-Dv2EKig0.js             9.37 kB │ gzip:   3.25 kB
+dist/assets/Search-B6rSWzdN.js               9.55 kB │ gzip:   3.22 kB
+dist/assets/TimeMachine-CfNkXX4e.js         11.84 kB │ gzip:   3.45 kB
+dist/assets/OcsfExport-DdVFt3mY.js          12.45 kB │ gzip:   3.59 kB
+dist/assets/alertQuality-BiUqLW1X.js        12.94 kB │ gzip:   4.09 kB
+dist/assets/Kraken-CgabRKNF.js              13.26 kB │ gzip:   3.88 kB
+dist/assets/AIChat-CNI_goVl.js              13.41 kB │ gzip:   4.44 kB
+dist/assets/YaraManager-4o35PBhm.js         13.50 kB │ gzip:   4.38 kB
+dist/assets/Incidents-DlonvCsg.js           13.75 kB │ gzip:   4.12 kB
+dist/assets/FirewallPolicy-DJxp80yg.js      14.44 kB │ gzip:   4.13 kB
+dist/assets/CaptureSessions-Cr1JwmIv.js     14.75 kB │ gzip:   4.23 kB
+dist/assets/LogSources-Dyy1KnIC.js          15.38 kB │ gzip:   4.33 kB
+dist/assets/UsersPage-Rn5RSJyL.js           16.16 kB │ gzip:   4.55 kB
+dist/assets/AgentsList-BbkAhW0V.js          16.98 kB │ gzip:   5.43 kB
+dist/assets/LoginModal-J3T8uvHm.js          17.40 kB │ gzip:   4.48 kB
+dist/assets/Honeytokens-DGsuoDte.js         18.56 kB │ gzip:   4.64 kB
+dist/assets/DeployManager-BRuysC0V.js       19.33 kB │ gzip:   5.59 kB
+dist/assets/DiscoveryCenter-DhXZSLzq.js     22.74 kB │ gzip:   5.52 kB
+dist/assets/RulesManager-DyHvKOp9.js        24.06 kB │ gzip:   5.85 kB
+dist/assets/PlaybookManager-BKDYHfG0.js     28.99 kB │ gzip:   7.01 kB
+dist/assets/policyShared-Dga71lfn.js        29.42 kB │ gzip:   7.38 kB
+dist/assets/SettingsPage-BQK8Z7KK.js        31.28 kB │ gzip:   8.47 kB
+dist/assets/SentinelX-bf5hRdIG.js           37.46 kB │ gzip:   7.74 kB
+dist/assets/AlertsTable-BjFjPiZy.js         51.97 kB │ gzip:  13.66 kB
+dist/assets/api-ByLjK8ET.js                 83.26 kB │ gzip:  29.31 kB
+dist/assets/index-CNyqt_5X.js              322.20 kB │ gzip: 101.76 kB
+dist/assets/DashboardOverview-DQB9r8RY.js  376.71 kB │ gzip: 108.71 kB
+
+[32m✓ built in 1.19s[39m

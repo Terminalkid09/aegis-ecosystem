@@ -1,0 +1,19 @@
+=== RUN   TestLinuxProcNetLiveLoopback
+--- PASS: TestLinuxProcNetLiveLoopback (0.01s)
+=== RUN   TestLinuxConntrackLivenessFallback
+=== RUN   TestLinuxConntrackLivenessFallback/disabled
+=== RUN   TestLinuxConntrackLivenessFallback/active
+--- PASS: TestLinuxConntrackLivenessFallback (1.88s)
+    --- PASS: TestLinuxConntrackLivenessFallback/disabled (0.76s)
+    --- PASS: TestLinuxConntrackLivenessFallback/active (0.87s)
+=== RUN   TestLinuxSourceStopReleasesWorkers
+=== RUN   TestLinuxSourceStopReleasesWorkers/af_packet
+    source_linux_test.go:642: TIMING af_packet cycle=0 start_wait=970.843µs stop=659.485572ms threshold=1500ms
+    source_linux_test.go:642: TIMING af_packet cycle=1 start_wait=309.985µs stop=549.879538ms threshold=1500ms
+    source_linux_test.go:642: TIMING af_packet cycle=2 start_wait=966.919µs stop=530.087065ms threshold=1500ms
+=== RUN   TestLinuxSourceStopReleasesWorkers/conntrack
+    source_linux_test.go:679: TIMING conntrack start_wait=667.584µs stop=510.579411ms threshold=1500ms
+--- PASS: TestLinuxSourceStopReleasesWorkers (2.26s)
+    --- PASS: TestLinuxSourceStopReleasesWorkers/af_packet (1.75s)
+    --- PASS: TestLinuxSourceStopReleasesWorkers/conntrack (0.52s)
+PASS

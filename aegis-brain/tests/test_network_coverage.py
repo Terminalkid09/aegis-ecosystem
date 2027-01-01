@@ -110,6 +110,38 @@ def test_sigma_firewall_and_dns_bundle_rules_positive_negative():
     }
 
 
+def test_cleartext_remote_protocol_sigma_rules():
+    drop = registry.parse(
+        "pfirewall",
+        "2026-12-22 10:00:01 DROP TCP 10.10.0.20 203.0.113.5 51235 23 60 - - - - - - - - - SEND",
+        {"source": "fw-test"}).events[0]
+    assert "Firewall Denied Connection To Cleartext Remote Administration Protocol" in {
+        m.title for m in sigma.evaluate(drop)
+    }
+    allow = registry.parse(
+        "pfirewall",
+        "2026-12-22 10:00:01 ALLOW TCP 10.10.0.20 203.0.113.5 51235 23 60 - - - - - - - - - SEND",
+        {"source": "fw-test"}).events[0]
+    assert "Firewall Denied Connection To Cleartext Remote Administration Protocol" not in {
+        m.title for m in sigma.evaluate(allow)
+    }
+    now = datetime.now(timezone.utc)
+    flow = flow_detections.flow_unified_event(uuid.uuid4(), {
+        "event_type": "NETWORK_FLOW", "timestamp": now,
+        "flow_id": "f-ftp", "src_ip": "10.1.1.5", "dst_ip": "203.0.113.5",
+        "dst_port": 21, "flow_proto": "tcp", "owner_process": "ftp",
+    })
+    assert "Flow To Cleartext Remote Administration Port" in {m.title for m in sigma.evaluate(flow)}
+    https = flow_detections.flow_unified_event(uuid.uuid4(), {
+        "event_type": "NETWORK_FLOW", "timestamp": now,
+        "flow_id": "f-https", "src_ip": "10.1.1.5", "dst_ip": "203.0.113.5",
+        "dst_port": 443, "flow_proto": "tcp", "owner_process": "curl",
+    })
+    assert "Flow To Cleartext Remote Administration Port" not in {
+        m.title for m in sigma.evaluate(https)
+    }
+
+
 def test_live_flow_sigma_rules_and_logsource_isolation():
     now = datetime.now(timezone.utc)
     bad = flow_detections.flow_unified_event(uuid.uuid4(), {
@@ -267,3 +299,20 @@ async def test_network_coverage_api_and_attack_matrix(
     assert items["T1568.002"]["technique"] == "Domain Generation Algorithms"
     assert any(r["engine"] == "sentinelx" for r in items["T1071"]["rules"])
     assert any(r["engine"] == "sentinelx" for r in items["T1071.004"]["rules"])
+
+
+@pytest.mark.asyncio
+async def test_detection_coverage_exposes_explicit_lab_only_blocked_badge(
+    client, user_auth_headers,
+):
+    r = await client.get("/api/v1/detections/coverage", headers=user_auth_headers)
+    assert r.status_code == 200, r.text
+    validation = r.json()["validation"]
+    assert validation["badge"] == "BLOCKED"
+    assert validation["gate"] == "AUD-29-13"
+    assert validation["scope"] == "lab-only"
+    assert "not a production precision/recall claim" in validation["note"]
+
+    net = await client.get("/api/v1/detections/network-coverage", headers=user_auth_headers)
+    assert net.status_code == 200, net.text
+    assert net.json()["validation"] == validation

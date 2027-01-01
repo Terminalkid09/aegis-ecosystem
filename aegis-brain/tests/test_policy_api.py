@@ -259,3 +259,170 @@ async def test_flows_return_agent_hostname_for_enrolled_agents(
     by_id = {flow["flow_id"]: flow for flow in r.json()["flows"]}
     assert by_id["f-host"]["agent_hostname"] == "test-host"
     assert by_id["f-exp"]["agent_hostname"] is None
+
+
+@pytest.mark.asyncio
+async def test_capture_ring_upload_contract(
+    client, admin_auth_headers, user_auth_headers, agent_auth_headers, test_agent, db_session, monkeypatch, tmp_path,
+):
+    from app.services.policy import service as policy_service
+
+    queued = []
+
+    async def fake_queue(agent_id, command):
+        queued.append((agent_id, command))
+        return True, "queued"
+
+    monkeypatch.setattr(policy_service, "_queue_capture", fake_queue)
+    monkeypatch.setattr(settings, "POLICY_CAPTURE_DIR", str(tmp_path))
+    payload = {
+        "agent_id": str(test_agent.agent_id), "source": "ring", "iface": "eth0",
+        "reason": "ring upload test", "duration_s": 60,
+        "max_bytes": 4096, "max_packets": 500,
+    }
+    r = await client.post("/api/v1/capture/sessions", json=payload, headers=admin_auth_headers)
+    assert r.status_code == 201, r.text
+    session = r.json()
+    assert session["source"] == "ring"
+    assert session["iface"] == "ring"
+    assert session["duration_s"] == 0 and session["max_packets"] == 0
+    assert session["state"] == "requested"
+    assert len(queued) == 1
+    queued_agent, command = queued[0]
+    assert queued_agent == str(test_agent.agent_id)
+    assert command["command"] == "CAPTURE_RING_UPLOAD"
+    assert command["session_id"] == session["id"]
+    assert command["max_bytes"] == 4096
+    assert "duration_seconds" not in command and "iface" not in command
+
+    r = await client.post(
+        "/api/v1/capture/sessions", json={**payload, "source": "bogus"}, headers=admin_auth_headers,
+    )
+    assert r.status_code == 422
+    r = await client.post("/api/v1/capture/sessions", json=payload, headers=user_auth_headers)
+    assert r.status_code == 403
+    r = await client.post(
+        f"/api/v1/capture/sessions/{session['id']}/stop", headers=admin_auth_headers,
+    )
+    assert r.status_code == 409
+    assert len(queued) == 1
+
+    pcap = b"\xd4\xc3\xb2\xa1" + b"\x00" * 60
+    bad_name = await client.post(
+        f"/api/v1/capture/sessions/{session['id']}/upload",
+        headers=agent_auth_headers,
+        files={"file": ("x.pcap", pcap, "application/vnd.tcpdump.pcap")},
+    )
+    assert bad_name.status_code == 422
+    upload = await client.post(
+        f"/api/v1/capture/sessions/{session['id']}/upload",
+        headers=agent_auth_headers,
+        files={"file": ("ring-20231114T221320.000000000Z-000001.pcap", pcap, "application/vnd.tcpdump.pcap")},
+    )
+    assert upload.status_code == 200, upload.text
+    done = upload.json()
+    assert done["state"] == "completed" and done["source"] == "ring"
+    assert done["file_bytes"] == len(pcap)
+    download = await client.get(
+        f"/api/v1/capture/sessions/{session['id']}/download", headers=admin_auth_headers,
+    )
+    assert download.status_code == 200 and download.content == pcap
+    audit_rows = (await db_session.execute(
+        select(AuditLog).where(AuditLog.resource_id == session["id"])
+    )).scalars().all()
+    actions = {row.action for row in audit_rows}
+    assert {"capture.request", "capture.upload", "capture.download"} <= actions
+
+    second = (await client.post(
+        "/api/v1/capture/sessions", json=payload, headers=admin_auth_headers,
+    )).json()
+    ok_ack = await policy_service.handle_capture_ack(
+        db_session, test_agent.agent_id, "CAPTURE_RING_UPLOAD", "ok",
+        f"session={second['id']} source=ring uploaded=true",
+    )
+    assert ok_ack is False
+    wrong_agent = await policy_service.handle_capture_ack(
+        db_session, "00000000-0000-0000-0000-000000000099", "CAPTURE_RING_UPLOAD", "failed",
+        f"session={second['id']} continuous capture ring is not enabled",
+    )
+    assert wrong_agent is False
+    failed_ack = await policy_service.handle_capture_ack(
+        db_session, test_agent.agent_id, "CAPTURE_RING_UPLOAD", "failed",
+        f"session={second['id']} continuous capture ring is not enabled",
+    )
+    assert failed_ack is True
+    failed = await client.get(
+        f"/api/v1/capture/sessions/{second['id']}", headers=admin_auth_headers,
+    )
+    assert failed.status_code == 200
+    assert failed.json()["state"] == "failed"
+    assert "not enabled" in failed.json()["detail"]
+    refused = await client.post(
+        f"/api/v1/capture/sessions/{second['id']}/upload",
+        headers=agent_auth_headers,
+        files={"file": ("ring-20231114T221322.000000000Z-000002.pcap", pcap, "application/vnd.tcpdump.pcap")},
+    )
+    assert refused.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_capture_input_hardening_and_bounds(
+    client, admin_auth_headers, agent_auth_headers, test_agent, db_session, monkeypatch, tmp_path,
+):
+    from app.services.policy import service as policy_service
+
+    queued = []
+
+    async def fake_queue(agent_id, command):
+        queued.append((agent_id, command))
+        return True, "queued"
+
+    monkeypatch.setattr(policy_service, "_queue_capture", fake_queue)
+    monkeypatch.setattr(settings, "POLICY_CAPTURE_DIR", str(tmp_path))
+    base = {"agent_id": str(test_agent.agent_id), "reason": "capture hardening test"}
+
+    for label, extra in (
+        ("nul_iface", {"iface": "eth0\x00x"}),
+        ("nul_reason", {"reason": "abcdefgh\x00"}),
+        ("long_reason", {"reason": "r" * 2001}),
+        ("zero_duration", {"duration_s": 0}),
+        ("zero_bytes", {"max_bytes": 0}),
+        ("zero_packets", {"max_packets": 0}),
+        ("ring_zero_bytes", {"source": "ring", "max_bytes": 0}),
+    ):
+        r = await client.post("/api/v1/capture/sessions", json={**base, **extra}, headers=admin_auth_headers)
+        assert r.status_code == 422, (label, r.status_code, r.text)
+    assert queued == []
+
+    created = await client.post("/api/v1/capture/sessions", json=base, headers=admin_auth_headers)
+    assert created.status_code == 201, created.text
+    sid = created.json()["id"]
+    pcap = b"\xd4\xc3\xb2\xa1" + b"\x00" * 60
+    long_name = await client.post(
+        f"/api/v1/capture/sessions/{sid}/upload", headers=agent_auth_headers,
+        files={"file": ("x" * 300 + ".pcap", pcap, "application/vnd.tcpdump.pcap")},
+    )
+    assert long_name.status_code == 422, long_name.text
+    assert list(tmp_path.iterdir()) == []
+    upload = await client.post(
+        f"/api/v1/capture/sessions/{sid}/upload", headers=agent_auth_headers,
+        files={"file": ("../../evil.pcap", pcap, "application/vnd.tcpdump.pcap")},
+    )
+    assert upload.status_code == 200, upload.text
+    stored = list(tmp_path.iterdir())
+    assert len(stored) == 1
+    assert stored[0].resolve().parent == tmp_path.resolve()
+    assert stored[0].name.startswith(f"{sid}-")
+
+    for url in (
+        "/api/v1/capture/sessions?agent_id=%00",
+        "/api/v1/capture/sessions?state=%00",
+        "/api/v1/capture/sessions/%00",
+        "/api/v1/firewall/rules?state=%00",
+        "/api/v1/firewall/rules?provider=%00",
+        "/api/v1/dns/rules?state=%00",
+        "/api/v1/policy/rules?provider=%00",
+        "/api/v1/firewall/rules/%00",
+    ):
+        r = await client.get(url, headers=admin_auth_headers)
+        assert r.status_code == 422, (url, r.status_code, r.text)

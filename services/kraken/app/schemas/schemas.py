@@ -1,7 +1,9 @@
-from pydantic import BaseModel, field_validator, Field
+from pydantic import BaseModel, computed_field, field_validator, Field
 from typing import Optional, List
 from datetime import datetime
 import ipaddress
+
+from app.core.redaction import redact_command
 
 
 # ── Auth ──────────────────────────────────────────────────────────────────────
@@ -60,6 +62,8 @@ class CredentialAttemptOut(BaseModel):
     username: Optional[str]
     success: bool
     timestamp: datetime
+    password_present: bool = False
+    ntlm_hash_present: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -68,6 +72,23 @@ class AttackCommandOut(BaseModel):
     id: int
     command: str
     timestamp: datetime
+
+    model_config = {"from_attributes": True}
+
+    @field_validator("command")
+    @classmethod
+    def _redact_command(cls, value: str) -> str:
+        # Legacy rows may predate ingest-time redaction; never emit a literal
+        # secret from the detail endpoint.
+        return redact_command(value)
+
+
+class MalwareSampleOut(BaseModel):
+    id: int
+    filename: str
+    sha256: str
+    size: Optional[int] = None
+    timestamp: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
 
@@ -93,9 +114,15 @@ class AttackEventOut(BaseModel):
     threat_tags: Optional[str]
     commands: List[AttackCommandOut] = []
     credentials: List[CredentialAttemptOut] = []
-    malware_samples: List[dict] = []
+    malware_samples: List[MalwareSampleOut] = []
 
     model_config = {"from_attributes": True}
+
+    @computed_field
+    @property
+    def context(self) -> str:
+        """Sensor traffic vs lab context, derived from threat_tags."""
+        return "lab" if (self.threat_tags or "") == "lab" else "sensor"
 
 
 class AttackEventSummary(BaseModel):
@@ -126,7 +153,9 @@ class DashboardStats(BaseModel):
 
 # ── Sensor telemetry ingest ───────────────────────────────────────────────────
 
-_ALLOWED_SENSORS = {"ssh", "http", "ftp", "telnet", "smtp", "rdp", "smb"}
+_ALLOWED_SENSORS = {
+    "ssh", "http", "ftp", "telnet", "smtp", "rdp", "smb", "mysql", "redis",
+}
 
 
 class SensorEventIn(BaseModel):
@@ -180,7 +209,9 @@ class SensorEventIn(BaseModel):
 
 # ── Sensor telemetry (K3) ────────────────────────────────────────────────────
 
-_SENSOR_TELEMETRY_NAMES = ("ssh", "http", "ftp", "telnet", "smb", "rdp")
+_SENSOR_TELEMETRY_NAMES = (
+    "ssh", "http", "ftp", "telnet", "smb", "rdp", "smtp", "mysql", "redis",
+)
 _SENSOR_TELEMETRY_BUCKETS = (*_SENSOR_TELEMETRY_NAMES, "unknown")
 
 
@@ -188,7 +219,9 @@ class SensorTelemetryItem(BaseModel):
     # ``unknown`` is the bounded bucket for malformed sensor labels reported
     # by the runner; keeping it accepted prevents one bad label from rejecting
     # the whole telemetry snapshot (and hiding the drop).
-    sensor: str = Field(..., pattern=r"^(ssh|http|ftp|telnet|smb|rdp|unknown)$")
+    sensor: str = Field(
+        ..., pattern=r"^(ssh|http|ftp|telnet|smb|rdp|smtp|mysql|redis|unknown)$"
+    )
     listener_up: bool = False
     listener_reason: Optional[str] = Field(None, max_length=200)
     connections: int = Field(0, ge=0, le=1_000_000_000)

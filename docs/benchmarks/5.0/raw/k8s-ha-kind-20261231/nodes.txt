@@ -1,0 +1,4 @@
+NAME                     STATUS   ROLES           AGE     VERSION   INTERNAL-IP   EXTERNAL-IP   OS-IMAGE                         KERNEL-VERSION                     CONTAINER-RUNTIME
+aegis-ha-control-plane   Ready    control-plane   2m32s   v1.27.3   172.18.0.3    <none>        Debian GNU/Linux 11 (bullseye)   6.6.87.2-microsoft-standard-WSL2   containerd://1.7.1
+aegis-ha-worker          Ready    <none>          2m7s    v1.27.3   172.18.0.2    <none>        Debian GNU/Linux 11 (bullseye)   6.6.87.2-microsoft-standard-WSL2   containerd://1.7.1
+aegis-ha-worker2         Ready    <none>          2m7s    v1.27.3   172.18.0.4    <none>        Debian GNU/Linux 11 (bullseye)   6.6.87.2-microsoft-standard-WSL2   containerd://1.7.1

@@ -57,7 +57,7 @@ async def _make_user(db_session, *, role: str, password: str = "password1234", a
 def test_role_permission_matrix_is_minimal_and_additive():
     assert ROLE_PERMISSIONS[ROLE_VIEWER] == frozenset({"ops:read"})
     assert ROLE_PERMISSIONS[ROLE_ANALYST] == frozenset(
-        {"ops:read", "data:read", "events:export", "lab:validate"}
+        {"ops:read", "data:read", "events:export"}
     )
     assert ROLE_PERMISSIONS[ROLE_ADMIN] == ALL_PERMISSIONS
     assert ROLE_PERMISSIONS[ROLE_VIEWER] < ROLE_PERMISSIONS[ROLE_ANALYST] < ALL_PERMISSIONS
@@ -116,9 +116,6 @@ async def test_viewer_reads_status_only_and_gets_403_on_data_and_mutations(
         ("get", "/api/v1/ops/sensors"),
         ("get", "/api/v1/ops/topologies"),
         ("get", "/api/v1/ops/analysis-capabilities"),
-        ("get", "/api/v1/lab/templates"),
-        ("get", "/api/v1/lab/templates/enterprise-dmz"),
-        ("get", "/api/v1/lab/status"),
     ]
     for method, path in ok:
         res = await client.request(method, path, headers=h)
@@ -137,20 +134,14 @@ async def test_viewer_reads_status_only_and_gets_403_on_data_and_mutations(
         ("get", "/api/v1/export/csv"),
         ("get", "/api/v1/export/json"),
         ("get", "/api/v1/export/pdf"),
-        ("get", "/api/v1/lab/events"),
-        ("get", "/api/v1/lab/evidence"),
-        ("get", "/api/v1/lab/history"),
         ("get", "/api/v1/containers/active"),
         ("get", "/api/v1/plugins/"),
         ("get", "/api/v1/ops/audit"),
         ("get", "/api/v1/auth/users"),
-        ("post", "/api/v1/lab/validate"),
         ("post", "/api/v1/ops/campaigns"),
         ("post", "/api/v1/ops/sensors"),
         ("post", "/api/v1/ops/topologies"),
         ("post", "/api/v1/ops/lab-runs"),
-        ("post", "/api/v1/lab/start"),
-        ("post", "/api/v1/lab/stop"),
         ("post", "/api/v1/reports/generate"),
         ("delete", "/api/v1/reports/rep-1"),
         ("post", "/api/v1/activation"),
@@ -182,9 +173,6 @@ async def test_analyst_reads_and_exports_but_cannot_mutate(client, analyst_auth_
         "/api/v1/reports/templates",
         "/api/v1/export/csv",
         "/api/v1/export/json",
-        "/api/v1/lab/events",
-        "/api/v1/lab/evidence",
-        "/api/v1/lab/history",
     ]
     for path in ok:
         res = await client.get(path, headers=h)
@@ -198,8 +186,6 @@ async def test_analyst_reads_and_exports_but_cannot_mutate(client, analyst_auth_
         ("post", "/api/v1/ops/sensors"),
         ("post", "/api/v1/ops/topologies"),
         ("post", "/api/v1/ops/lab-runs"),
-        ("post", "/api/v1/lab/start"),
-        ("post", "/api/v1/lab/stop"),
         ("post", "/api/v1/reports/generate"),
         ("delete", "/api/v1/reports/rep-1"),
         ("post", "/api/v1/activation"),
@@ -217,12 +203,23 @@ async def test_analyst_reads_and_exports_but_cannot_mutate(client, analyst_auth_
 
 
 @pytest.mark.asyncio
-async def test_analyst_can_validate_lab_topology(client, analyst_auth_headers):
-    from app.services.lab_topology import load_template, topology_to_dict
-    payload = topology_to_dict(load_template("enterprise-dmz"))
-    res = await client.post("/api/v1/lab/validate", json=payload, headers=analyst_auth_headers)
-    assert res.status_code == 200, res.text
-    assert res.json()["valid"] is True
+async def test_retired_lab_routes_are_gone_and_lab_run_history_stays(client, admin_auth_headers):
+    legacy = [
+        ("get", "/api/v1/lab/templates"),
+        ("get", "/api/v1/lab/templates/enterprise-dmz"),
+        ("get", "/api/v1/lab/status"),
+        ("get", "/api/v1/lab/events"),
+        ("get", "/api/v1/lab/evidence"),
+        ("get", "/api/v1/lab/history"),
+        ("post", "/api/v1/lab/validate"),
+        ("post", "/api/v1/lab/start"),
+        ("post", "/api/v1/lab/stop"),
+    ]
+    for method, path in legacy:
+        res = await client.request(method, path, headers=admin_auth_headers)
+        assert res.status_code == 404, f"{method} {path} -> {res.status_code} {res.text}"
+    history = await client.get("/api/v1/ops/lab-runs", headers=admin_auth_headers)
+    assert history.status_code == 200, history.text
 
 
 @pytest.mark.asyncio

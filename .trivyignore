@@ -5,7 +5,7 @@
 # (`docker run ... aquasec/trivy image <img> -f json`, controllare FixedVersion)
 # e rimuovere le CVE fixate oppure rinnovare la review con motivazione.
 # `apt-get upgrade` / `apk upgrade` al build time aggiornano gia' tutto il
-# disponibile: queste CVE restano perche' SENZA fix upstream (settembre 2026).
+# disponibile: queste CVE restano perche' SENZA fix upstream (dicembre 2026).
 
 # === group: caddy-go-binary ===
 # package: usr/bin/caddy (gobinary) in caddy:2-alpine
@@ -43,58 +43,35 @@ GHSA-hrxh-6v49-42gf
 
 # === group: util-linux ===
 # package: util-linux/mount/bsdutils/login 2.41.5-0+deb13u1
-# image: python:3.12-slim (Debian bookworm)
-# reason: tool di sistema non esposti al runtime (niente mount/setuid chiamato dal servizio)
+# image: python:3.12-slim (Debian 13.8; sidecar E2E/bench) e python:3.15-slim (base runtime Brain)
+# reason: tool di sistema non esposti al runtime (niente mount/setuid chiamato dal servizio). Riscan Trivy 0.66.0 del 2026-12-31: le 4 advisory restano senza fix upstream; rimosse dalla lista le 14 CVE non piu' presenti in python:3.12-slim (Debian 13.8). Le stesse 4 restano nella base python:3.15-slim del Brain.
 # fix: none upstream
 # owner: platform
-# review: 2026-10-12
-# expiry: 2026-12-31
+# review: 2026-12-31
+# expiry: 2027-02-28
 CVE-2026-76642
 CVE-2026-78408
 CVE-2026-78409
 CVE-2026-78410
 
 # === group: parsers ===
-# package: gzip, acl, sqlite3, libsystemd, pcre2, ncurses (yacc/parser)
-# image: python:3.12-slim (Debian bookworm)
-# reason: librerie di parsing di sistema; input telemetria validato da EventSchema prima dell'uso
+# package: ncurses, libsystemd/libudev, acl
+# image: python:3.12-slim (Debian 13.8; sidecar E2E/bench) e python:3.15-slim (base runtime Brain)
+# reason: librerie di parsing/sistema non esposte a input diretto; input telemetria validato da EventSchema. Riscan Trivy 0.66.0 del 2026-12-31 in python:3.12-slim: restano CVE-2025-69720 (ncurses-bin/libncursesw6), CVE-2026-16742 (libudev1/libsystemd0), CVE-2026-54369 (libacl1), tutte senza fix upstream; le altre 5 del gruppo non sono piu' presenti.
 # fix: none upstream
 # owner: platform
-# review: 2026-10-12
-# expiry: 2026-12-31
-CVE-2026-41992
-CVE-2026-54369
-CVE-2026-11822
-CVE-2026-11824
-CVE-2026-16742
-CVE-2026-86145
-CVE-2026-89161
+# review: 2026-12-31
+# expiry: 2027-02-28
 CVE-2025-69720
+CVE-2026-16742
+CVE-2026-54369
 
 # === group: perl-base ===
-# package: perl-base 5.40.1-6+deb13u1 (incluso CRITICAL)
-# image: python:3.12-slim (Debian bookworm)
-# reason: perl non invocato dal servizio (dipendenza transitiva di sistema)
-# fix: none upstream su bookworm
-# owner: platform
-# review: 2026-10-12
-# expiry: 2026-12-31
-CVE-2026-13221
-CVE-2026-42496
-CVE-2026-42497
-CVE-2026-48962
-CVE-2026-57432
-CVE-2026-57433
-CVE-2026-8376
-CVE-2026-9538
-
-# === group: wget ===
-# package: wget 1.25.0-2
-# image: python:3.12-slim (Debian bookworm)
-# reason: usato solo dall'healthcheck del container, mai su input esterno
+# package: perl-base 5.40.1-6+deb13u1
+# image: python:3.12-slim (Debian 13.8; sidecar E2E/bench) e python:3.15-slim (base runtime Brain)
+# reason: perl non invocato dal servizio (dipendenza transitiva di sistema). Riscan Trivy 0.66.0 del 2026-12-31 in python:3.12-slim: resta CVE-2026-9538 senza fix upstream; le altre 7 del gruppo non sono piu' presenti.
 # fix: none upstream
 # owner: platform
-# review: 2026-10-12
-# expiry: 2026-12-31
-CVE-2026-58471
-CVE-2026-58472
+# review: 2026-12-31
+# expiry: 2027-02-28
+CVE-2026-9538

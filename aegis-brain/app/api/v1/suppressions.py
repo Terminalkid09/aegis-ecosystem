@@ -10,7 +10,9 @@ from app.core.audit import log_audit
 from app.core.deps import get_current_user
 from app.database.connection import get_db
 from app.database.models import Suppression
-from app.services.suppressions import MAX_TTL_DAYS, normalize_expiry
+from app.services.suppressions import (
+    MAX_TTL_DAYS, normalize_expiry, validate_suppression_scope,
+)
 
 router = APIRouter(tags=["Suppressions"])
 
@@ -70,9 +72,10 @@ async def create_suppression(payload: SuppressionCreate, db: AsyncSession = Depe
         expires = normalize_expiry(payload.expires_at)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    scope = payload.scope or {}
-    if len(scope) > 12:
-        raise HTTPException(status_code=422, detail="scope supports at most 12 fields")
+    try:
+        scope = validate_suppression_scope(payload.scope, payload.rule_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     row = Suppression(
         rule_id=payload.rule_id, scope=scope, reason=payload.reason,
         created_by=user.id, expires_at=expires, active=True,

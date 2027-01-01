@@ -1,0 +1,46 @@
+title: Security Service Or Firewall Tampering Through sc/net/netsh
+id: e2f5a8c3-9d41-4b76-b0e2-6c3a1f7d9b58
+status: experimental
+description: |
+  Tentativi di fermare o disabilitare Defender, il servizio Sicurezza o il
+  firewall tramite sc/net/netsh sono difese disattivate prima di un attacco.
+references:
+  - https://attack.mitre.org/techniques/T1562/001/
+  - https://attack.mitre.org/techniques/T1562/004/
+author: Aegis Sigma bundle
+date: 2026/12/30
+logsource:
+  product: windows
+  category: process_creation
+detection:
+  selection_process:
+    EventID: 4688
+    NewProcessName|endswith:
+      - 'sc.exe'
+      - 'net.exe'
+      - 'netsh.exe'
+  selection_target:
+    CommandLine|contains:
+      - 'WinDefend'
+      - 'wscsvc'
+      - 'MpsSvc'
+      - 'firewall'
+  filter_benign:
+    CommandLine|contains:
+      - 'query'
+      - 'show state'
+      - 'start WinDefend'
+      - 'start wscsvc'
+      - 'start MpsSvc'
+  condition: selection_process and selection_target and not filter_benign
+fields:
+  - NewProcessName
+  - CommandLine
+  - ParentProcessName
+falsepositives:
+  - Script di hardening o inventario che leggono lo stato dei servizi
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.t1562.001
+  - attack.t1562.004

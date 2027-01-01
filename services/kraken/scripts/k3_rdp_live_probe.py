@@ -107,7 +107,6 @@ async def _main() -> dict:
         ">/dev/null && rm -rf /var/lib/apt/lists/*\n",
         encoding="utf-8",
     )
-    api_log = tmp_root / "api.log"
     before_containers = shared_containers()
     evidence: dict = {"started_at": datetime.now(timezone.utc).isoformat()}
     started_client_image = False
@@ -225,7 +224,9 @@ async def _main() -> dict:
         rdp_ready = False
         while time.time() < deadline:
             probe = _docker_capture(
-                ["docker", "exec", rdp_name, "nc", "-z", "127.0.0.1", "3389"], timeout=10
+                ["docker", "exec", rdp_name, "bash", "-c",
+                 "echo > /dev/tcp/127.0.0.1/3389"],
+                timeout=10,
             )
             if probe.returncode == 0:
                 rdp_ready = True
@@ -285,6 +286,22 @@ async def _main() -> dict:
 
         # Wait for real RDP telemetry to reach Kraken's ingest API/DB.
         expected_commands = {"RDP authentication failed", "RDP session success"}
+
+        def _observed_events(event_rows: list[dict]) -> set[str]:
+            observed: set[str] = set()
+            for event_row in event_rows:
+                for part in (event_row["commands"] or "").split(" | "):
+                    for legacy in expected_commands:
+                        if part.startswith(f"event[observed] {legacy}"):
+                            observed.add(legacy)
+            return observed
+
+        def _has_observed(event_row: dict, legacy: str) -> bool:
+            return any(
+                part.startswith(f"event[observed] {legacy}")
+                for part in (event_row["commands"] or "").split(" | ")
+            )
+
         rows: list[dict] = []
         deadline = time.time() + 30
         while time.time() < deadline:
@@ -308,31 +325,22 @@ async def _main() -> dict:
                 rows = [dict(r) for r in raw]
             finally:
                 await conn.close()
-            got = set()
-            for row in rows:
-                if row["commands"]:
-                    for part in row["commands"].split(" | "):
-                        got.add(part)
-            if expected_commands <= got and len(rows) >= 3:
+            if expected_commands <= _observed_events(rows) and len(rows) >= 3:
                 break
             await asyncio.sleep(1)
 
-        got_commands = set()
-        for row in rows:
-            for part in (row["commands"] or "").split(" | "):
-                if part:
-                    got_commands.add(part)
+        got_commands = _observed_events(rows)
         assert expected_commands <= got_commands, (
             f"missing RDP events: rows={rows} client={evidence['client']}"
         )
         assert any(
-            row["commands"] == "RDP session success"
+            _has_observed(row, "RDP session success")
             and "administrator" in (row["usernames"] or "")
             and row["credential_success"] is True
             for row in rows
         ), rows
         assert any(
-            row["commands"] == "RDP authentication failed"
+            _has_observed(row, "RDP authentication failed")
             and "administrator" in (row["usernames"] or "")
             and row["credential_success"] is False
             for row in rows

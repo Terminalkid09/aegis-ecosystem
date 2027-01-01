@@ -3,6 +3,8 @@
 package telemetry
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -53,5 +55,31 @@ func TestDetectAnomaliesBeaconingIgnoresLocal(t *testing.T) {
 func TestRound1(t *testing.T) {
 	if round1(12.345) != 12.3 || round1(12.36) != 12.4 {
 		t.Fatal("arrotondamento telemetria errato")
+	}
+}
+
+func TestProcessCommandLineJSON(t *testing.T) {
+	proc := Process{
+		Name: "powershell.exe", PID: 42, ParentPID: 7,
+		Path: `C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`,
+		User: "alice", CommandLine: "powershell.exe -NoProfile -Command Get-Process",
+	}
+	data, err := json.Marshal(proc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"command_line":"powershell.exe -NoProfile -Command Get-Process"`) {
+		t.Fatalf("command_line mancante nel JSON: %s", data)
+	}
+	empty, _ := json.Marshal(Process{Name: "x", PID: 1})
+	if strings.Contains(string(empty), "command_line") {
+		t.Fatalf("command_line vuoto deve essere omesso: %s", empty)
+	}
+}
+
+func TestClampCommandLine(t *testing.T) {
+	long := strings.Repeat("a", maxCommandLineLen+50)
+	if len(clampCommandLine(long)) != maxCommandLineLen {
+		t.Fatal("command line non troncata")
 	}
 }

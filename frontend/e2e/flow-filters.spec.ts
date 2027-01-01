@@ -59,7 +59,11 @@ test.describe('firewall flow filters', () => {
       await route.continue();
     });
     await page.route('**/api/v1/flows**', async route => {
-      await route.fulfill({ json: { count: flows.length, flows } });
+      const url = new URL(route.request().url());
+      const limit = Number(url.searchParams.get('limit') ?? 100);
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      const pageFlows = flows.slice(offset, offset + limit);
+      await route.fulfill({ json: { count: pageFlows.length, total: flows.length, offset, limit, flows: pageFlows } });
     });
     await page.route('**/api/v1/detections/network-coverage**', async route => {
       await route.fulfill({ json: {} });

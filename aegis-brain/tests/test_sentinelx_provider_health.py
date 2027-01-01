@@ -152,3 +152,38 @@ async def test_unconfigured_provider_is_missing_even_with_old_success(
         assert item["status"] == "missing"
         assert item["last_error"] == "api_key_not_configured"
         assert datetime.fromisoformat(item["last_success_at"]) == old
+
+
+async def test_provider_health_exposes_explicit_badges_and_lab_only_status(
+    client, db_session, user_auth_headers, monkeypatch,
+):
+    for attr in ("VIRUSTOTAL_API_KEY", "ABUSEIPDB_API_KEY", "SHODAN_API_KEY"):
+        monkeypatch.setattr(settings, attr, "")
+    response = await client.get("/api/v1/sentinelx/rules", headers=user_auth_headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    health = body["provider_health"]
+    for name in ("virustotal", "abuseipdb", "shodan"):
+        assert health[name]["badge"] == "blocked"
+        assert health[name]["degraded"] is True
+        assert health[name]["note"].startswith("BLOCKED:")
+    status = body["osint_status"]
+    assert status["mode"] == "lab-only"
+    assert status["badge"] == "LAB-ONLY"
+    assert status["degraded"] is True
+    assert set(status["blocked"]) == {"virustotal", "abuseipdb", "shodan"}
+    assert "no production claim" in status["note"]
+
+
+async def test_configured_unused_provider_is_unverified_not_live_ok(
+    client, db_session, admin_auth_headers, monkeypatch,
+):
+    for attr in ("VIRUSTOTAL_API_KEY", "ABUSEIPDB_API_KEY", "SHODAN_API_KEY"):
+        monkeypatch.setattr(settings, attr, "configured")
+    response = await client.get("/api/v1/sentinelx/rules", headers=admin_auth_headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["provider_health"]["virustotal"]["badge"] == "unverified"
+    assert body["provider_health"]["virustotal"]["note"].startswith("UNVERIFIED:")
+    assert body["osint_status"]["badge"] == "DEGRADED"
+    assert "virustotal" in body["osint_status"]["unverified"]

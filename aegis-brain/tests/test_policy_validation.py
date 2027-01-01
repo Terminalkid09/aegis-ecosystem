@@ -72,9 +72,17 @@ def test_control_plane_and_shared_infrastructure_refusals():
         validate_rule({**BASE, "selector": "asn", "value": "AS13335"})
     assert str(exc.value) == "shared infrastructure refusal: bare asn selector requires force_shared_ip=true"
 
-    # Explicit override is allowed and recorded on the rule.
-    out = validate_rule({**BASE, "selector": "asn", "value": "AS13335", "force_shared_ip": True})
-    assert out["force_shared_ip"] is True
+    # No provider resolves a bare ASN in 5.0: force_shared_ip cannot turn it
+    # into a CIDR, so it is refused instead of producing an empty-match rule.
+    asn_unsupported = (
+        "selector asn cannot be resolved to a CIDR by any provider in 5.0; use an ip or cidr rule"
+    )
+    with pytest.raises(PolicyError) as exc:
+        validate_rule({**BASE, "selector": "asn", "value": "AS13335", "force_shared_ip": True})
+    assert str(exc.value) == asn_unsupported
+    with pytest.raises(PolicyError) as exc:
+        validate_rule({**BASE, "action": "allow", "selector": "asn", "value": "AS13335"})
+    assert str(exc.value) == asn_unsupported
     out2 = validate_rule({**BASE, "value": "8.8.8.8", "force_shared_ip": True})
     assert out2["value"] == "8.8.8.8"
 

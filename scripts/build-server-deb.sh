@@ -235,8 +235,10 @@ build_aegis() {
         "$stage/usr/local/lib/aegis/ui-port.sh"
     install -m 0755 "$ROOT/packaging/server/aegis/ensure-ui-port.sh" \
         "$stage/usr/local/lib/aegis/ensure-ui-port.sh"
+    # Each package owns its own copy: aegis and kraken can be installed
+    # together, and dpkg rejects a path shipped by two packages.
     install -m 0644 "$ROOT/packaging/server/offline-runtime.sh" \
-        "$stage/usr/local/lib/aegis/offline-runtime.sh"
+        "$stage/usr/local/lib/aegis/aegis-offline-runtime.sh"
     install -m 0755 "$ROOT/packaging/server/aegis/server-up.sh" \
         "$stage/usr/local/lib/aegis/server-up.sh"
     # Ship the idempotent join helper in the standalone package too, under a
@@ -259,7 +261,7 @@ build_aegis() {
         "$stage/usr/local/lib/aegis/server-env.sh" \
         "$stage/usr/local/lib/aegis/ui-port.sh" \
         "$stage/usr/local/lib/aegis/ensure-ui-port.sh" \
-        "$stage/usr/local/lib/aegis/offline-runtime.sh" \
+        "$stage/usr/local/lib/aegis/aegis-offline-runtime.sh" \
         "$stage/usr/local/lib/aegis/server-up.sh" \
         "$stage/usr/local/lib/aegis/aegis-join.sh" \
         "$stage/usr/local/lib/aegis/aegisctl-aegis"
@@ -294,6 +296,8 @@ build_kraken() {
     install -d -m 0755 "$stage/DEBIAN" "$doc" "$app"
     install -m 0644 "$ROOT/packaging/server/kraken/docker-compose.yml" \
         "$app/docker-compose.yml"
+    install -m 0644 "$ROOT/packaging/server/kraken/docker-compose.native-vm.yml" \
+        "$app/docker-compose.native-vm.yml"
     install -m 0644 "$ROOT/frontend/src/lib/design-tokens.json" \
         "$app/design-tokens.json"
     install -m 0644 "$ROOT/packaging/server/kraken/README.md" "$doc/README.md"
@@ -334,7 +338,7 @@ build_kraken() {
     install -m 0755 "$ROOT/packaging/server/kraken/kraken-env.sh" \
         "$stage/usr/local/lib/aegis/kraken-env.sh"
     install -m 0644 "$ROOT/packaging/server/offline-runtime.sh" \
-        "$stage/usr/local/lib/aegis/offline-runtime.sh"
+        "$stage/usr/local/lib/aegis/kraken-offline-runtime.sh"
     install -m 0755 "$ROOT/packaging/server/aegis-suite/wire.sh" \
         "$stage/usr/local/lib/aegis/kraken-join.sh"
     sed -e "s/__VERSION__/$VERSION/g" "$ROOT/packaging/server/aegisctl.sh" \
@@ -349,7 +353,7 @@ build_kraken() {
         "$stage/usr/local/lib/aegis/kraken-up.sh" \
         "$stage/usr/local/lib/aegis/kraken-down.sh" \
         "$stage/usr/local/lib/aegis/kraken-env.sh" \
-        "$stage/usr/local/lib/aegis/offline-runtime.sh" \
+        "$stage/usr/local/lib/aegis/kraken-offline-runtime.sh" \
         "$stage/usr/local/lib/aegis/kraken-join.sh" \
         "$stage/usr/local/lib/aegis/aegisctl-kraken"
 

@@ -1,0 +1,974 @@
+{
+  "status": "completed",
+  "adapter_status": "completed",
+  "provider": "capev2",
+  "sha256": "fac7e5b80b6b579cd9e3b5a2964a59e52035c9b6f82419e2856e42a461f6f0fa",
+  "sample_sha256": "fac7e5b80b6b579cd9e3b5a2964a59e52035c9b6f82419e2856e42a461f6f0fa",
+  "run_id": "12",
+  "lifecycle": [
+    {
+      "stage": "configure",
+      "status": "ok",
+      "at": "2026-12-31T14:48:09.699817+00:00",
+      "provider": "capev2",
+      "base_configured": true
+    },
+    {
+      "stage": "read_sample",
+      "status": "ok",
+      "at": "2026-12-31T14:48:09.700353+00:00",
+      "size": 304,
+      "sample_sha256": "fac7e5b80b6b579cd9e3b5a2964a59e52035c9b6f82419e2856e42a461f6f0fa"
+    },
+    {
+      "stage": "submit",
+      "status": "started",
+      "at": "2026-12-31T14:48:09.708172+00:00"
+    },
+    {
+      "stage": "submit",
+      "status": "ok",
+      "at": "2026-12-31T14:48:09.778230+00:00",
+      "run_id": "12"
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:48:09.789730+00:00",
+      "run_id": "12",
+      "state": "pending",
+      "poll": 1
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:48:12.801910+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 2
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:48:15.815656+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 3
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:48:18.833636+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 4
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:48:21.852168+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 5
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:48:24.863470+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 6
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:48:27.886941+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 7
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:48:30.912644+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 8
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:48:33.928235+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 9
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:48:36.952660+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 10
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:48:39.962477+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 11
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:48:42.975355+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 12
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:48:45.994546+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 13
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:48:49.013744+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 14
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:48:52.038905+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 15
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:48:55.056330+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 16
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:48:58.065402+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 17
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:49:01.080877+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 18
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:49:04.102780+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 19
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:49:07.120268+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 20
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:49:10.145760+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 21
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:49:13.167612+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 22
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:49:16.185739+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 23
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:49:19.209447+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 24
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:49:22.232041+00:00",
+      "run_id": "12",
+      "state": "running",
+      "poll": 25
+    },
+    {
+      "stage": "complete",
+      "status": "ok",
+      "at": "2026-12-31T14:53:51.110668+00:00",
+      "run_id": "12",
+      "provenance": "detonation:cape:12"
+    }
+  ],
+  "artifacts": [
+    {
+      "kind": "cape_task_submission",
+      "run_id": "12",
+      "sample_sha256": "fac7e5b80b6b579cd9e3b5a2964a59e52035c9b6f82419e2856e42a461f6f0fa",
+      "source": "cape:/apiv2/tasks/create/file/",
+      "provenance": "detonation:cape:12",
+      "executed_in_web_process": false
+    },
+    {
+      "kind": "cape_report_json",
+      "run_id": "12",
+      "sample_sha256": "fac7e5b80b6b579cd9e3b5a2964a59e52035c9b6f82419e2856e42a461f6f0fa",
+      "sha256": "34a6f87c25d38494604998b34ec130ec7ea7b2443f9e5e8be84b812f76d76468",
+      "size": 2421940,
+      "source": "cape:/apiv2/tasks/get/report/12/json/",
+      "provenance": "detonation:cape:12",
+      "bounded": true
+    }
+  ],
+  "adapter": {
+    "name": "kraken-capev2-adapter",
+    "version": "1.1",
+    "mode": "capev2_http_api",
+    "executes_sample_in_web_process": false,
+    "note": "Kraken only submits the sample to the configured CAPE API and retrieves reports; CAPE executes it in its isolated guest outside this process."
+  },
+  "reason": null,
+  "cancel_requested": false,
+  "last_state": "reported",
+  "process_tree": [
+    {
+      "pid": 7512,
+      "ppid": 4972,
+      "name": "cmd.exe",
+      "path": "C:\\Windows\\System32\\cmd.exe",
+      "first_seen": "2026-12-31 15:49:41,798",
+      "api_calls_count": 253
+    },
+    {
+      "pid": 2376,
+      "ppid": 7512,
+      "name": "cmd.exe",
+      "path": "C:\\Windows\\System32\\cmd.exe",
+      "first_seen": "2026-12-31 15:49:44,964",
+      "api_calls_count": 568
+    },
+    {
+      "pid": 2656,
+      "ppid": 2376,
+      "name": "schtasks.exe",
+      "path": "C:\\Windows\\System32\\schtasks.exe",
+      "first_seen": "2026-12-31 15:49:45,977",
+      "api_calls_count": 310
+    },
+    {
+      "pid": 1440,
+      "ppid": 832,
+      "name": "svchost.exe",
+      "path": "C:\\Windows\\System32\\svchost.exe",
+      "first_seen": "2026-12-31 15:49:46,763",
+      "api_calls_count": 120
+    },
+    {
+      "pid": 5140,
+      "ppid": 2376,
+      "name": "reg.exe",
+      "path": "C:\\Windows\\System32\\reg.exe",
+      "first_seen": "2026-12-31 15:49:49,124",
+      "api_calls_count": 111
+    },
+    {
+      "pid": 1744,
+      "ppid": 1440,
+      "name": "appidcertstorecheck.exe",
+      "path": "C:\\Windows\\System32\\appidcertstorecheck.exe",
+      "first_seen": "2026-12-31 15:50:16,375",
+      "api_calls_count": 124
+    },
+    {
+      "pid": 8880,
+      "ppid": 1440,
+      "name": "appidcertstorecheck.exe",
+      "path": "C:\\Windows\\System32\\appidcertstorecheck.exe",
+      "first_seen": "2026-12-31 15:51:16,445",
+      "api_calls_count": 123
+    },
+    {
+      "pid": 6244,
+      "ppid": 1440,
+      "name": "sc.exe",
+      "path": "C:\\Windows\\System32\\sc.exe",
+      "first_seen": "2026-12-31 15:51:36,214",
+      "api_calls_count": 85
+    },
+    {
+      "pid": 6528,
+      "ppid": 1440,
+      "name": "taskhostw.exe",
+      "path": "C:\\Windows\\System32\\taskhostw.exe",
+      "first_seen": "2026-12-31 15:52:12,094",
+      "api_calls_count": 479
+    }
+  ],
+  "dns_history": [],
+  "iocs": {
+    "ips": [],
+    "domains": [],
+    "urls": [],
+    "sha256": [
+      "fac7e5b80b6b579cd9e3b5a2964a59e52035c9b6f82419e2856e42a461f6f0fa"
+    ],
+    "emails": []
+  },
+  "mitre": [
+    {
+      "technique": "T1106",
+      "name": "antidebug_setunhandledexceptionfilter"
+    },
+    {
+      "technique": "T1053",
+      "name": "uses_windows_utilities_to_create_scheduled_task"
+    },
+    {
+      "technique": "T1497",
+      "name": "stealth_timeout"
+    },
+    {
+      "technique": "T1082",
+      "name": "hardware_id_profiling"
+    },
+    {
+      "technique": "T1033",
+      "name": "privilege_elevation_check"
+    },
+    {
+      "technique": "T1055",
+      "name": "creates_suspended_process"
+    },
+    {
+      "technique": "T1112",
+      "name": "persistence_autorun_tasks"
+    },
+    {
+      "technique": "T1059",
+      "name": "cmdline_terminate"
+    },
+    {
+      "technique": "T1202",
+      "name": "suspicious_command_tools"
+    }
+  ],
+  "behavior": [
+    {
+      "action": "queries_computer_name",
+      "description": "Queries computer hostname",
+      "severity": 1,
+      "confidence": 100,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "system_discovery"
+      ],
+      "artifact_only": false
+    },
+    {
+      "action": "queries_locale_api",
+      "description": "Queries the computer locale (possible geofencing)",
+      "severity": 1,
+      "confidence": 100,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "location_discovery",
+        "geofence"
+      ],
+      "artifact_only": false
+    },
+    {
+      "action": "antidebug_setunhandledexceptionfilter",
+      "description": "SetUnhandledExceptionFilter detected (possible anti-debug)",
+      "severity": 1,
+      "confidence": 40,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "anti-debug"
+      ],
+      "artifact_only": false,
+      "techniques": [
+        "T1106"
+      ]
+    },
+    {
+      "action": "cmdline_terminate",
+      "description": "Executed a command line with /C or /R argument to terminate command shell on completion which can be used to hide execution",
+      "severity": 1,
+      "confidence": 100,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "command"
+      ],
+      "artifact_only": false,
+      "techniques": [
+        "T1059"
+      ]
+    },
+    {
+      "action": "stealth_timeout",
+      "description": "Possible date expiration check, exits too soon after checking local time",
+      "severity": 1,
+      "confidence": 40,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "stealth"
+      ],
+      "artifact_only": false,
+      "techniques": [
+        "T1497"
+      ]
+    },
+    {
+      "action": "language_check_registry",
+      "description": "Checks system language via registry key (possible geofencing)",
+      "severity": 1,
+      "confidence": 100,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "location_discovery",
+        "geofence"
+      ],
+      "artifact_only": false
+    },
+    {
+      "action": "privilege_elevation_check",
+      "description": "Queries process token information to check for Administrator privileges or UAC elevation status",
+      "severity": 2,
+      "confidence": 80,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "discovery",
+        "privilege_escalation"
+      ],
+      "artifact_only": false,
+      "techniques": [
+        "T1033",
+        "T1082"
+      ]
+    },
+    {
+      "action": "creates_suspended_process",
+      "description": "Creates a process in a suspended state, likely for injection",
+      "severity": 2,
+      "confidence": 50,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "injection",
+        "process hollowing"
+      ],
+      "artifact_only": false,
+      "techniques": [
+        "T1055"
+      ]
+    },
+    {
+      "action": "resumethread_remote_process",
+      "description": "Resumed a thread in another process",
+      "severity": 2,
+      "confidence": 100,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "injection",
+        "unpacking"
+      ],
+      "artifact_only": false,
+      "techniques": [
+        "T1055"
+      ]
+    },
+    {
+      "action": "terminates_remote_process",
+      "description": "Terminates another process",
+      "severity": 2,
+      "confidence": 100,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "persistence",
+        "stealth"
+      ],
+      "artifact_only": false
+    },
+    {
+      "action": "uses_windows_utilities",
+      "description": "Uses Windows utilities for basic functionality",
+      "severity": 2,
+      "confidence": 80,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "command",
+        "lateral"
+      ],
+      "artifact_only": false,
+      "techniques": [
+        "T1202"
+      ]
+    },
+    {
+      "action": "uses_windows_utilities_to_create_scheduled_task",
+      "description": "Uses Windows utilities to create a scheduled task",
+      "severity": 2,
+      "confidence": 80,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "command",
+        "lateral"
+      ],
+      "artifact_only": false,
+      "techniques": [
+        "T1053"
+      ]
+    },
+    {
+      "action": "hardware_id_profiling",
+      "description": "Queries the Volume Serial Number or Physical Hardware ID, possibly for anti-sandbox, victim profiling or environmental keying",
+      "severity": 3,
+      "confidence": 80,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "evasion",
+        "recon",
+        "anti-sandbox"
+      ],
+      "artifact_only": false,
+      "techniques": [
+        "T1082"
+      ]
+    },
+    {
+      "action": "mountpoint_manager_access",
+      "description": "Repeatedly opens the MountPointManager device to enumerate drive letters and resolve volume paths to discover all attached drives and network shares",
+      "severity": 3,
+      "confidence": 60,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "ransomware",
+        "wiper",
+        "discovery"
+      ],
+      "artifact_only": false,
+      "techniques": [
+        "T1082"
+      ]
+    },
+    {
+      "action": "interprocess_comms_mutex",
+      "description": "Inter-process synchronization via mutexes, possibly for routing local C2 traffic or injection",
+      "severity": 3,
+      "confidence": 100,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "lateral_movement",
+        "c2",
+        "ipc",
+        "stealth"
+      ],
+      "artifact_only": false
+    },
+    {
+      "action": "persistence_autorun_tasks",
+      "description": "Installs itself for autorun at Windows startup",
+      "severity": 3,
+      "confidence": 100,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "persistence"
+      ],
+      "artifact_only": false,
+      "techniques": [
+        "T1053",
+        "T1112"
+      ]
+    },
+    {
+      "action": "suspicious_command_tools",
+      "description": "Uses suspicious command line tools or Windows utilities",
+      "severity": 3,
+      "confidence": 80,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "command",
+        "lateral"
+      ],
+      "artifact_only": false,
+      "techniques": [
+        "T1202"
+      ]
+    }
+  ],
+  "verdict": "malicious",
+  "raw_verdict": "malicious",
+  "confidence": "high",
+  "confidence_score": 90,
+  "assessment": {
+    "methodology": {
+      "id": "kraken-dynamic-assessment-v1",
+      "version": "1.0",
+      "source": "capev2",
+      "not_antivirus_verdict": true,
+      "adjustment": null
+    },
+    "verdict": "malicious",
+    "raw_verdict": "malicious",
+    "adjusted": null,
+    "score": 100,
+    "raw_malscore": 10.0,
+    "score_available": true,
+    "confidence": "high",
+    "confidence_score": 90,
+    "confidence_reasons": [
+      "numeric provider score available (+10)",
+      "9 process(es) observed in the guest (+20)",
+      "guest machine not reported failed (+10)",
+      "5 high-severity behavioral signature(s) (+30)",
+      "executed command line(s) observed (+5)",
+      "file/registry/service/mutex activity observed (+5)",
+      "2173 API call(s) recorded (+5)",
+      "9 ATT&CK technique(s) mapped (+5)"
+    ],
+    "execution": {
+      "observed": true,
+      "process_count": 9,
+      "machine_status": "stopping",
+      "machine_failed": false
+    },
+    "signatures": {
+      "total": 17,
+      "behavioral": 17,
+      "behavioral_medium": 6,
+      "behavioral_high": 5,
+      "artifact_only": 0,
+      "categories": {
+        "anti-debug": 1,
+        "anti-sandbox": 1,
+        "c2": 1,
+        "command": 4,
+        "discovery": 2,
+        "evasion": 1,
+        "geofence": 2,
+        "injection": 2,
+        "ipc": 1,
+        "lateral": 3,
+        "lateral_movement": 1,
+        "location_discovery": 2,
+        "persistence": 2,
+        "privilege_escalation": 1,
+        "process hollowing": 1,
+        "ransomware": 1,
+        "recon": 1,
+        "stealth": 3,
+        "system_discovery": 1,
+        "unpacking": 1,
+        "wiper": 1
+      }
+    },
+    "behavior": {
+      "counts": {
+        "files_accessed": 34,
+        "files_written": 3,
+        "files_deleted": 1,
+        "registry_keys_accessed": 75,
+        "registry_keys_written": 3,
+        "registry_keys_deleted": 0,
+        "mutexes": 10,
+        "resolved_apis": 2,
+        "services_started": 1,
+        "services_created": 0,
+        "executed_commands": 7
+      },
+      "commands": 7,
+      "dns_records": 0,
+      "network_items": 0,
+      "mitre_techniques": 9,
+      "api_calls": 2173
+    },
+    "explanation": [
+      "Signature split: 17 behavioral (6 medium, 5 high/or alert) and 0 static-artifact-only."
+    ],
+    "limits": [
+      "Kraken dynamic assessment is derived from provider evidence and explicit rules; it is not an antivirus or safety verdict",
+      "one guest run only; sandbox-aware samples can hide behaviour and no guest Aegis telemetry is connected"
+    ],
+    "not_safety_verdict": true
+  },
+  "verdict_reason": "CAPEv2 malscore 10.0/10 maps to score 100/100 (malicious; thresholds: malicious>=7.0, suspicious>=3.0, unknown>0, benign=0); 17 signature(s), 9 process(es), 0 DNS record(s), 9 MITRE technique(s)",
+  "explanation": [
+    "Dynamic evidence comes from the CAPEv2 guest report for task 12; Kraken did not execute the sample.",
+    "CAPEv2 score is its own malscore 0-10 mapped to 0-100; this is a lab detonation signal, not a Kraken antivirus verdict.",
+    "Signature split: 17 behavioral (6 medium, 5 high/or alert) and 0 static-artifact-only."
+  ],
+  "limits": [
+    "CAPEv2 verdict is derived by Kraken thresholds (malicious>=7.0, suspicious>=3.0, unknown>0, benign=0), not a Kraken antivirus verdict",
+    "a single guest run can be affected by sandbox awareness, a missing runtime or a CAPE machine timeout; absence of activity is not a safe verdict",
+    "Kraken dynamic assessment is derived from provider evidence and explicit rules; it is not an antivirus or safety verdict",
+    "one guest run only; sandbox-aware samples can hide behaviour and no guest Aegis telemetry is connected"
+  ],
+  "score": 100,
+  "score_available": true,
+  "malscore": 10.0,
+  "score_scale": "0-100 mapped from CAPEv2 malscore 0-10 (multiplied by 10)",
+  "score_methodology": {
+    "source": "capev2_malscore",
+    "malscore_scale": "0-10",
+    "conversion": "round(clamp(malscore, 0, 10) * 10)",
+    "thresholds": {
+      "malicious": 7.0,
+      "suspicious": 3.0,
+      "unknown_above": 0.0,
+      "benign": 0.0
+    },
+    "derived_by_kraken": true,
+    "not_antivirus_verdict": true
+  },
+  "signature_names": [
+    "queries_computer_name",
+    "queries_locale_api",
+    "antidebug_setunhandledexceptionfilter",
+    "cmdline_terminate",
+    "stealth_timeout",
+    "language_check_registry",
+    "privilege_elevation_check",
+    "creates_suspended_process",
+    "resumethread_remote_process",
+    "terminates_remote_process",
+    "uses_windows_utilities",
+    "uses_windows_utilities_to_create_scheduled_task",
+    "hardware_id_profiling",
+    "mountpoint_manager_access",
+    "interprocess_comms_mutex",
+    "persistence_autorun_tasks",
+    "suspicious_command_tools"
+  ],
+  "signature_count": 17,
+  "signature_categories": {
+    "anti-debug": 1,
+    "anti-sandbox": 1,
+    "c2": 1,
+    "command": 4,
+    "discovery": 2,
+    "evasion": 1,
+    "geofence": 2,
+    "injection": 2,
+    "ipc": 1,
+    "lateral": 3,
+    "lateral_movement": 1,
+    "location_discovery": 2,
+    "persistence": 2,
+    "privilege_escalation": 1,
+    "process hollowing": 1,
+    "ransomware": 1,
+    "recon": 1,
+    "stealth": 3,
+    "system_discovery": 1,
+    "unpacking": 1,
+    "wiper": 1
+  },
+  "commands": [
+    "C:\\WINDOWS\\system32\\cmd.exe  /K \"C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\persistence_batch.bat\"",
+    "reg  add \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\" /v KrakenBench /t REG_SZ /d \"cmd.exe /c echo kraken\" /f",
+    "schtasks  /Create /SC ONCE /TN KrakenBench /TR \"cmd.exe /c echo kraken\" /ST 23:59 /F",
+    "reg  query \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\" /v KrakenBench",
+    "\"C:\\WINDOWS\\system32\\appidcertstorecheck.exe\"",
+    "\"C:\\WINDOWS\\system32\\sc.exe\" start pushtoinstall registration",
+    "taskhostw.exe"
+  ],
+  "behavior_summary": {
+    "files_accessed": 34,
+    "files_written": 3,
+    "files_deleted": 1,
+    "registry_keys_accessed": 75,
+    "registry_keys_written": 3,
+    "registry_keys_deleted": 0,
+    "mutexes": 10,
+    "resolved_apis": 2,
+    "services_started": 1,
+    "services_created": 0,
+    "executed_commands": 7,
+    "sample_files_accessed": [
+      "C:\\Windows\\System32\\wldp.dll",
+      "\\Device\\SrpDevice",
+      "C:\\Users\\Administrator\\AppData\\Local\\Temp",
+      "C:\\",
+      "C:\\Users\\",
+      "C:\\Users\\Administrator\\",
+      "C:\\Users\\Administrator\\AppData\\",
+      "C:\\Users\\Administrator\\AppData\\Local\\",
+      "C:\\Users\\Administrator\\AppData\\Local\\Temp\\persistence_batch.bat",
+      "C:\\Windows\\System32\\cmdext.dll"
+    ],
+    "sample_files_written": [
+      "C:\\Windows\\System32\\Tasks\\KrakenBench",
+      "C:\\Windows\\System32\\Tasks\\Microsoft\\Windows\\UpdateOrchestrator\\Schedule Work",
+      "C:\\Windows\\System32\\Tasks\\Microsoft\\Windows\\PushToInstall\\Registration"
+    ],
+    "sample_registry_keys_accessed": [
+      "HKEY_LOCAL_MACHINE\\System\\CurrentControlSet\\Control\\Session Manager",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySleepLoopWindowSize",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySpinCountThreshold",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayBaseYield",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtFactorYield",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayMaxYield",
+      "HKEY_CURRENT_USER\\Software\\Policies\\Microsoft\\Windows\\System",
+      "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Command Processor",
+      "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Command Processor\\DisableUNCCheck",
+      "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Command Processor\\EnableExtensions"
+    ],
+    "sample_registry_keys_written": [
+      "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Fcon\\DU",
+      "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Fcon\\PDU",
+      "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Fcon\\PUU"
+    ],
+    "sample_mutexes": [
+      "Local\\SM0:7512:304:WilStaging_02",
+      "Local\\SM0:7512:120:WilError_03",
+      "Local\\SM0:2376:304:WilStaging_02",
+      "Local\\SM0:2376:120:WilError_03",
+      "Local\\SM0:2656:304:WilStaging_02",
+      "CertStore",
+      "Local\\SM0:1744:304:WilStaging_02",
+      "Local\\SM0:8880:304:WilStaging_02",
+      "Local\\SM0:6528:304:WilStaging_02",
+      "\\FeatureUsageReportingMutex"
+    ],
+    "sample_services_started": [
+      "PushToInstall"
+    ],
+    "sample_resolved_apis": [
+      "ntdll.dll.RtlWow64GetCurrentMachine",
+      "ntdll.dll.RtlWow64IsWowGuestMachineSupported"
+    ]
+  },
+  "api_call_count": 2173,
+  "api_categories": {
+    "com": 2,
+    "device": 137,
+    "filesystem": 216,
+    "hooking": 9,
+    "misc": 38,
+    "process": 418,
+    "registry": 295,
+    "services": 3,
+    "synchronization": 94,
+    "system": 675,
+    "threading": 119,
+    "trace": 167
+  },
+  "high_signal_apis": [
+    "IsDebuggerPresent",
+    "NtCreateThreadEx",
+    "NtResumeThread",
+    "OpenSCManagerW",
+    "RegCreateKeyExW",
+    "RegSetValueExW"
+  ],
+  "dropped_files": [
+    "Schedule Work",
+    "KrakenBench"
+  ],
+  "evidence_counts": {
+    "processes": 9,
+    "dns_records": 0,
+    "signatures": 17,
+    "mitre": 9,
+    "urls": 0,
+    "hosts": 0,
+    "commands": 7,
+    "files_accessed": 34,
+    "files_written": 3,
+    "registry_keys_accessed": 75,
+    "registry_keys_written": 3,
+    "mutexes": 10,
+    "services_started": 1,
+    "api_calls": 2173,
+    "behavioral_signatures": 17,
+    "artifact_signatures": 0,
+    "dropped_files": 2,
+    "tcp_connections": 0,
+    "udp_connections": 0
+  },
+  "machine_status": "stopping",
+  "machine_name": "cuckoo1",
+  "duration_s": 331.0,
+  "cape_timeout_s": null,
+  "not_safety_verdict": true,
+  "detonation_type": "capev2",
+  "provenance": "detonation:cape:12",
+  "report_summary": {
+    "verdict": "malicious",
+    "raw_verdict": "malicious",
+    "confidence": "high",
+    "confidence_score": 90,
+    "adjusted": null,
+    "score": 100,
+    "process_tree_count": 9,
+    "dns_history_count": 0,
+    "behavior_count": 17,
+    "mitre_count": 9,
+    "command_count": 7,
+    "api_call_count": 2173,
+    "signature_count": 17,
+    "behavioral_signature_count": 17,
+    "artifact_signature_count": 0,
+    "malscore": 10.0,
+    "score_available": true,
+    "machine_status": "stopping",
+    "report_sha256": "34a6f87c25d38494604998b34ec130ec7ea7b2443f9e5e8be84b812f76d76468",
+    "report_size": 2421940,
+    "sample_sha256_in_report": true
+  }
+}

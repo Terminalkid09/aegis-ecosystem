@@ -1,0 +1,373 @@
+{
+  "started_at": "2026-12-30T13:50:34.622807+00:00",
+  "host": {
+    "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpu_count": 14,
+    "clock_ticks_per_second": 100
+  },
+  "config": {
+    "base_image": "/var/tmp/kraken-vm-bench/debian-12-genericcloud-amd64.qcow2",
+    "memory_mb": 1024,
+    "cpus": 1,
+    "guest_port": 22,
+    "cycles": 2,
+    "settle_seconds": 15.0,
+    "idle_seconds": 20.0,
+    "ttl_seconds": 10,
+    "boot_timeout_seconds": 120.0
+  },
+  "preflight": {
+    "available": true,
+    "runtime_implemented": true,
+    "high_interaction": {
+      "status": "available",
+      "reason": null,
+      "runtime_implemented": true,
+      "enabled": true,
+      "configured": true
+    },
+    "dynamic_analysis": {
+      "status": "not available",
+      "reason": "dynamic_analysis VM runtime and provisioning are not implemented in this lane; no VM image is created, started, reset or isolation-tested for Analysis",
+      "runtime_implemented": false
+    }
+  },
+  "cycles": [
+    {
+      "cycle": 1,
+      "vm_id": "vm-60a966e2cf6e",
+      "start_api_seconds": 0.207,
+      "boot_to_ssh_banner_seconds": 9.032,
+      "start_to_banner_seconds": 9.239,
+      "idle": {
+        "window_seconds": 20.001,
+        "samples": 41,
+        "rss_avg_mib": 384.104,
+        "rss_max_mib": 385.082,
+        "peak_rss_mib": 385.082,
+        "cpu_avg_pct_one_core": 0.5,
+        "cpu_max_pct_one_core": 3.997,
+        "overlay_max_mib": 15.438,
+        "serial_log_bytes": 57903,
+        "settle_seconds": 15.0
+      },
+      "reset": {
+        "api_seconds": 0.251,
+        "to_banner_seconds": 7.787,
+        "generation": 2,
+        "port_changed": true,
+        "overlay_recreated": true,
+        "old_process_gone": true
+      },
+      "stop": {
+        "api_seconds": 0.074,
+        "clean": true,
+        "workspace_removed": true,
+        "process_gone": true,
+        "state_file_removed": true
+      },
+      "checks": [
+        {
+          "name": "start_returns_active_vm",
+          "ok": true,
+          "detail": "vm-60a966e2cf6e on 127.0.0.1:43773"
+        },
+        {
+          "name": "guest_ssh_banner_reachable",
+          "ok": true,
+          "detail": "9.032s"
+        },
+        {
+          "name": "guest_settle_completed",
+          "ok": true,
+          "detail": "wait=15.0s (boot/cloud-init excluded from idle window)"
+        },
+        {
+          "name": "qemu_alive_after_idle",
+          "ok": true,
+          "detail": "rss_max=385.082 MiB"
+        },
+        {
+          "name": "reset_new_generation",
+          "ok": true,
+          "detail": "generation=2 port_changed=True"
+        },
+        {
+          "name": "reset_removes_previous_files",
+          "ok": true,
+          "detail": "overlay_recreated=True old_pid_gone=True"
+        },
+        {
+          "name": "reset_guest_ssh_banner_reachable",
+          "ok": true,
+          "detail": "7.536s"
+        },
+        {
+          "name": "stop_clean_and_idle",
+          "ok": true,
+          "detail": "clean=True workspace_removed=True process_gone=True"
+        }
+      ],
+      "ok": true
+    },
+    {
+      "cycle": 2,
+      "vm_id": "vm-24547acf0a2c",
+      "start_api_seconds": 0.137,
+      "boot_to_ssh_banner_seconds": 8.52,
+      "start_to_banner_seconds": 8.657,
+      "idle": {
+        "window_seconds": 20.0,
+        "samples": 41,
+        "rss_avg_mib": 399.25,
+        "rss_max_mib": 402.996,
+        "peak_rss_mib": 402.996,
+        "cpu_avg_pct_one_core": 0.75,
+        "cpu_max_pct_one_core": 9.991,
+        "overlay_max_mib": 15.5,
+        "serial_log_bytes": 58417,
+        "settle_seconds": 15.0
+      },
+      "reset": {
+        "api_seconds": 0.27,
+        "to_banner_seconds": 8.308,
+        "generation": 2,
+        "port_changed": true,
+        "overlay_recreated": true,
+        "old_process_gone": true
+      },
+      "stop": {
+        "api_seconds": 0.093,
+        "clean": true,
+        "workspace_removed": true,
+        "process_gone": true,
+        "state_file_removed": true
+      },
+      "checks": [
+        {
+          "name": "start_returns_active_vm",
+          "ok": true,
+          "detail": "vm-24547acf0a2c on 127.0.0.1:42291"
+        },
+        {
+          "name": "guest_ssh_banner_reachable",
+          "ok": true,
+          "detail": "8.52s"
+        },
+        {
+          "name": "guest_settle_completed",
+          "ok": true,
+          "detail": "wait=15.0s (boot/cloud-init excluded from idle window)"
+        },
+        {
+          "name": "qemu_alive_after_idle",
+          "ok": true,
+          "detail": "rss_max=402.996 MiB"
+        },
+        {
+          "name": "reset_new_generation",
+          "ok": true,
+          "detail": "generation=2 port_changed=True"
+        },
+        {
+          "name": "reset_removes_previous_files",
+          "ok": true,
+          "detail": "overlay_recreated=True old_pid_gone=True"
+        },
+        {
+          "name": "reset_guest_ssh_banner_reachable",
+          "ok": true,
+          "detail": "8.038s"
+        },
+        {
+          "name": "stop_clean_and_idle",
+          "ok": true,
+          "detail": "clean=True workspace_removed=True process_gone=True"
+        }
+      ],
+      "ok": true
+    }
+  ],
+  "ttl": {
+    "ttl_seconds": 10,
+    "start_api_seconds": 0.131,
+    "auto_stop_total_seconds": 10.165,
+    "reason": "ttl_expired",
+    "workspace_removed": true,
+    "process_gone": true,
+    "checks": [
+      {
+        "name": "ttl_vm_started",
+        "ok": true,
+        "detail": "ttl=10s start_api=0.131s"
+      },
+      {
+        "name": "ttl_auto_stop",
+        "ok": true,
+        "detail": "inactive=True reason=ttl_expired"
+      },
+      {
+        "name": "ttl_cleanup",
+        "ok": true,
+        "detail": "workspace_removed=True process_gone=True"
+      },
+      {
+        "name": "ttl_stop_timing",
+        "ok": true,
+        "detail": "total=10.165s window=10s..30s"
+      }
+    ],
+    "ok": true
+  },
+  "checks": [
+    {
+      "name": "preflight_high_interaction_available",
+      "ok": true,
+      "detail": "available"
+    },
+    {
+      "name": "analysis_dynamic_stays_unavailable",
+      "ok": true,
+      "detail": "not available"
+    },
+    {
+      "name": "cycle1.start_returns_active_vm",
+      "ok": true,
+      "detail": "vm-60a966e2cf6e on 127.0.0.1:43773"
+    },
+    {
+      "name": "cycle1.guest_ssh_banner_reachable",
+      "ok": true,
+      "detail": "9.032s"
+    },
+    {
+      "name": "cycle1.guest_settle_completed",
+      "ok": true,
+      "detail": "wait=15.0s (boot/cloud-init excluded from idle window)"
+    },
+    {
+      "name": "cycle1.qemu_alive_after_idle",
+      "ok": true,
+      "detail": "rss_max=385.082 MiB"
+    },
+    {
+      "name": "cycle1.reset_new_generation",
+      "ok": true,
+      "detail": "generation=2 port_changed=True"
+    },
+    {
+      "name": "cycle1.reset_removes_previous_files",
+      "ok": true,
+      "detail": "overlay_recreated=True old_pid_gone=True"
+    },
+    {
+      "name": "cycle1.reset_guest_ssh_banner_reachable",
+      "ok": true,
+      "detail": "7.536s"
+    },
+    {
+      "name": "cycle1.stop_clean_and_idle",
+      "ok": true,
+      "detail": "clean=True workspace_removed=True process_gone=True"
+    },
+    {
+      "name": "cycle2.start_returns_active_vm",
+      "ok": true,
+      "detail": "vm-24547acf0a2c on 127.0.0.1:42291"
+    },
+    {
+      "name": "cycle2.guest_ssh_banner_reachable",
+      "ok": true,
+      "detail": "8.52s"
+    },
+    {
+      "name": "cycle2.guest_settle_completed",
+      "ok": true,
+      "detail": "wait=15.0s (boot/cloud-init excluded from idle window)"
+    },
+    {
+      "name": "cycle2.qemu_alive_after_idle",
+      "ok": true,
+      "detail": "rss_max=402.996 MiB"
+    },
+    {
+      "name": "cycle2.reset_new_generation",
+      "ok": true,
+      "detail": "generation=2 port_changed=True"
+    },
+    {
+      "name": "cycle2.reset_removes_previous_files",
+      "ok": true,
+      "detail": "overlay_recreated=True old_pid_gone=True"
+    },
+    {
+      "name": "cycle2.reset_guest_ssh_banner_reachable",
+      "ok": true,
+      "detail": "8.038s"
+    },
+    {
+      "name": "cycle2.stop_clean_and_idle",
+      "ok": true,
+      "detail": "clean=True workspace_removed=True process_gone=True"
+    },
+    {
+      "name": "ttl.ttl_vm_started",
+      "ok": true,
+      "detail": "ttl=10s start_api=0.131s"
+    },
+    {
+      "name": "ttl.ttl_auto_stop",
+      "ok": true,
+      "detail": "inactive=True reason=ttl_expired"
+    },
+    {
+      "name": "ttl.ttl_cleanup",
+      "ok": true,
+      "detail": "workspace_removed=True process_gone=True"
+    },
+    {
+      "name": "ttl.ttl_stop_timing",
+      "ok": true,
+      "detail": "total=10.165s window=10s..30s"
+    }
+  ],
+  "ok": true,
+  "summary": {
+    "start_api_seconds": [
+      0.207,
+      0.137
+    ],
+    "start_to_banner_seconds": [
+      9.239,
+      8.657
+    ],
+    "reset_api_seconds": [
+      0.251,
+      0.27
+    ],
+    "reset_to_banner_seconds": [
+      7.787,
+      8.308
+    ],
+    "stop_api_seconds": [
+      0.074,
+      0.093
+    ],
+    "idle_rss_avg_mib": [
+      384.104,
+      399.25
+    ],
+    "idle_rss_max_mib": [
+      385.082,
+      402.996
+    ],
+    "idle_cpu_avg_pct_one_core": [
+      0.5,
+      0.75
+    ],
+    "ttl_auto_stop_total_seconds": 10.165,
+    "ttl_reason": "ttl_expired"
+  },
+  "finished_at": "2026-12-30T13:52:30.823897+00:00"
+}

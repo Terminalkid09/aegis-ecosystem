@@ -16,6 +16,21 @@ the tag audit and the release policy.
 
 ### Added
 
+- Network Flow capture now supports on-demand upload of the newest bounded
+  continuous pcap ring segment (`source=ring`): the agent uploads the latest
+  segment through the existing upload endpoint without deleting the local ring
+  file or uploading automatically, Brain returns and audits `source` for
+  request/upload/download, rejects ring stop with 409, marks failed `CAPTURE_*`
+  ACKs as failed, and the Packet Capture page shows a source selector, RING
+  badge and no Stop control.
+- Agent heartbeat `capabilities` now exposes `flow_sensor`,
+  `flow_source_health/reason/fallback`, `flow_counters` and
+  `flow_source_dropped`, persisted by Brain without a migration.
+- `scripts/ring_consumption_bench.py` and `scripts/ring_traffic_gen.py` provide
+  a repeatable continuous-ring consumption benchmark; docs record the
+  2026-12-30 ring run, Linux AF_PACKET/proc fallback live tests, elevated
+  Windows ETW helper capture, and the R6 load probe (≤5% CPU gate not met on
+  the 2-vCPU shared test host).
 - The console now shows the Brain-reported `detection_profile` on Fleet with
   admin-only PUT/reset controls (viewer read-only, real 403 and audit),
   fail-closed handling of malformed payloads, and evidence
@@ -123,6 +138,10 @@ the tag audit and the release policy.
 
 ### Fixed
 
+- The ETW live UAC launcher now quotes paths with spaces in `Start-Process`,
+  avoiding a silent exit 1 without `result.json` when Go is under
+  `Program Files`; Packet Capture state comparison in the UI is case-insensitive
+  so `COMPLETED` rows render correctly.
 - Kraken analysis now shows the static engine's coverage note (technical
   judgment, not an antivirus verdict) on the Kraken engine card, and sensor
   telemetry counters that the API reports as missing render as `—` instead

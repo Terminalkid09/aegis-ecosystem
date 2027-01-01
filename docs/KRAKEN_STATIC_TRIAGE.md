@@ -1,6 +1,356 @@
 # Kraken 5.0 — Triage statico file, qualità del report, CAPEv2 opzionale e fattibilità Aegis nel guest
 
-Data: 2026-12-27. Branch locale: `5.0/kraken-file-analysis`, base
+## Aggiornamento 2027-01-01 (worktree `5.0/par-kraken-analysis`)
+
+- **Export portabile del report (`GET /api/v1/ops/analysis-jobs/{job_id}/export?format=json|markdown`)**
+  con permesso `data:read` (analyst/admin; viewer 403, anonimo 401) e audit
+  `analysis_job.export`:
+
+  - envelope JSON schema `kraken.analysis_export.v1` con metadati del job
+    (id, SHA-256 campione, filename, size, stato, date) più `report` sanificato;
+    i numeri non finiti diventano `null` e la profondità massima è 64;
+  - integrità: `integrity.report_sha256` è lo SHA-256 del JSON canonico
+    compatto (`json.dumps(..., sort_keys=True, separators=(',', ':'),
+    ensure_ascii=False, allow_nan=False)`, UTF-8) e viene ripetuto
+    nell'header `X-Kraken-Report-SHA256`; `Content-Disposition` usa solo il
+    `job_id` sanitizzato (mai il filename utente), `X-Content-Type-Options:
+    nosniff`, `Cache-Control: no-store`;
+  - Markdown: metadati con escaping HTML/Markdown, riepilogo di stato/verdetto
+    ibrido/limiti e report JSON in code fence più lungo di eventuali backtick
+    contenuti; nessun binario o segreto;
+  - fail-closed: job mancante 404; job cancellato, `queued`/`running`, senza
+    report 409; report oltre `MAX_REPORT_EXPORT_BYTES` (8 MiB canonici) 413;
+    un job `failed` con report strutturato è esportabile;
+  - `MAX_REPORT_EXPORT_BYTES` (8 MiB) limita il JSON canonico; l'output
+    finale (JSON pretty o Markdown) è a sua volta rifiutato con 413 oltre
+    `2 × MAX_REPORT_EXPORT_BYTES` (16 MiB).
+- **Confronto tra due analisi (`GET /api/v1/ops/analysis-jobs/{job_id}/compare/{other_job_id}`)**
+  con permesso `data:read`; schema `kraken.analysis_diff.v1`:
+  `same_sample` (SHA-256), `verdict`, `analysis_status`, `risk`, `hybrid`,
+  `dynamic`, `static`, diff IOC per `ips`/`domains`/`urls`/`sha256`/`emails`,
+  finding added/removed (static + Aegis), MITRE added/removed e `summary`;
+  nessun report completo né campione viene restituito, solo viste limitate a
+  200 elementi per lista. Stessi stati fail-closed (404/409) e messaggi 409 con
+  il job colpevole.
+- **UI (`analysis.html` / `analysis.js`)**: pulsanti `Export JSON` e
+  `Export Markdown` nel dialog del report (download via `apiFetch` con token,
+  filename da `Content-Disposition` ristretto a caratteri sicuri, messaggio di
+  esito/errore in `#analysis-export-msg`); checkbox di selezione nelle righe e
+  pulsante `Compare selected (n/2)` con dialog dedicato `#analysis-compare-dialog`
+  (tabella variazioni, diff IOC/finding/MITRE, stato `changed/same` mai verde).
+  I job `failed` con report strutturato mostrano ora il pulsante `Report`
+  (prima era nascosto) e sono selezionabili per il confronto.
+- **Test**: `tests/unit/test_analysis_export_diff.py` (9 test: digest,
+  sanificazione non finiti/profondità/dimensione, Markdown/fence/escape,
+  filename, diff completo e stabile, diff stesso campione, API export
+  JSON/Markdown con 401/403/audit, stati 409/404/413 e job failed, API compare
+  con 401/403/404/409 e contratto diff) più `test_ui_k5.py` (18 test, sorgente
+  export/compare e fix Report per job failed). Suite mirata
+  `test_analysis_export_diff.py`, `test_analysis_engines.py`,
+  `test_file_analysis.py`, `test_static_cpp.py`, `test_ui_k5.py`,
+  `test_analysis_race.py`, `test_kraken_security_hardening.py`: **71 passed**,
+  13 warnings, 10.37 s; `ruff check` pulito; `node --check analysis.js` exit 0.
+  Non provato in browser/E2E né con screen reader.
+
+### Aggiornamento 2027-01-01 — filtri job, export IOC CSV/STIX 2.1, integrità export
+
+- **Filtri e ricerca job (`GET /api/v1/ops/analysis-jobs`)** con permesso
+  `data:read`: parametri opzionali `status` (`completed|failed|queued|running|
+  deleted`), `q` (max 128, ricerca letterale case-insensitive su filename,
+  SHA-256 e job_id; `%`/`_`/`\` sono escapati, niente wildcard), `offset` e
+  `limit`. `X-Total-Count`/paginazione riflettono i filtri; stato non valido o
+  `q` troppo lungo → 422. UI Analysis: form `#analysis-filter-form` con ricerca,
+  select stato, Filter/Clear; polling e richieste concorrenti usano un contatore
+  (`jobsRequestId`) per scartare risposte stale; stato vuoto distingue "no jobs"
+  da "no match".
+- **Export IOC (`?format=ioc-csv|stix`)** sullo stesso endpoint di export
+  (`data:read`, audit `analysis_job.export` con format `ioc-csv`/`stix`, header
+  `X-Kraken-Report-SHA256`, `nosniff`, `no-store`, limiti 8 MiB canonici e
+  16 MiB output):
+
+  - CSV RFC 4180 (`text/csv`, filename `...-iocs.csv`): colonne `kind,value,
+    job_id,sample_sha256,report_sha256,exported_at`; valori con prefisso
+    `= + - @ TAB CR` neutralizzati con apice per evitare formula injection;
+    IOC deduplicati e limitati a 200 per tipo (fonte `_collect_iocs`).
+  - STIX 2.1 (`application/stix+json`, filename `...stix.json`): bundle con
+    `identity` Kraken, oggetto custom `x-kraken-analysis-export` (job, SHA-256
+    campione/report, limiti, disclaimer) e `indicator` con pattern
+    `ipv4-addr`/`ipv6-addr`, `domain-name`, `url`, `file:hashes.'SHA-256'`,
+    `email-addr`; `indicator_types: ["unknown"]` (nessun claim di attività
+    malicious); UUID deterministici UUIDv5; control character rimossi dai
+    pattern e apici/backslash escapati. È una struttura STIX 2.1 non validata
+    con una libreria/validator esterno; nessun campione o binario esportato.
+- **Verifica integrità export**: `GET /api/v1/ops/analysis-jobs/{job_id}/integrity`
+  (`data:read`, schema `kraken.analysis_integrity.v1`) restituisce algoritmo,
+  canonicalizzazione, SHA-256 del report canonico e SHA-256 campione; stessi
+  fail-closed 404/409/413/422 dell'export. UI: il dialog report mostra il
+  digest (`#analysis-report-digest`) con pulsante `Copy digest`; dopo ogni
+  export confronta l'header `X-Kraken-Report-SHA256` con il digest atteso e
+  mostra esito esplicito: match verificato, header mancante/non valido (file
+  non verificato), digest atteso non disponibile (verifica manuale) o mismatch
+  (non fidarsi del file). Se si cambia report durante l'export, l'esito non
+  viene attribuito al nuovo report. Copy clipboard via `navigator.clipboard`
+  con messaggio di fallback se non disponibile.
+- **UI**: pulsanti `Export IOC CSV` e `Export STIX 2.1` nel dialog report;
+  filtri e ricerca job; digest visibile/copiabile. Test: `test_analysis_
+  export_diff.py` 11 test (CSV/STIX/escape/formula injection/determinismo,
+  API IOC/STIX/integrity con 401/403/404/409/413/audit), `test_analysis_
+  jobs_filter.py` 2 test (filtri stato/testo/SHA/job_id, escape LIKE,
+  paginazione, 401/403/422), `test_ui_k5.py` 20 test (sorgente + harness Node
+  per `exportIntegrityText`, `digestLooksValid`, `analysisJobQuery`). Suite
+  mirata (`test_analysis_export_diff`, `test_analysis_jobs_filter`,
+  `test_analysis_engines`, `test_file_analysis`, `test_static_cpp`,
+  `test_ui_k5`, `test_analysis_race`, `test_kraken_security_hardening`):
+  **77 passed**, 13 warnings, 16.28 s; `ruff check` pulito; `node --check
+  analysis.js` exit 0. Non provato in browser/E2E né con screen reader; nessun
+  validatore STIX esterno eseguito.
+
+### Aggiornamento 2027-01-01 — bundle ZIP, filtri verdetto/scadenza, accessibilità dialog
+
+- **Bundle ZIP multi-report (`POST /api/v1/ops/analysis-jobs/export-bundle`)**
+  con permesso `data:read` e body `{"job_ids": [...]}` (2–10 ID univoci,
+  non vuoti, max 120 caratteri; 422 su duplicati/limiti/body invalido):
+  restituisce `application/zip` deterministico (timestamp ZIP fisso, entry in
+  ordine richiesto) con `manifest.json` schema `kraken.analysis_bundle.v1`
+  (job, entry, `report_sha256` per report, limiti, nessun campione) e un
+  envelope JSON `kraken.analysis_export.v1` per job; filename
+  `kraken-analysis-bundle-<12 hex manifest>.zip`; header
+  `X-Kraken-Bundle-Manifest-SHA256`, `X-Kraken-Bundle-Count`, `nosniff`,
+  `no-store`; audit `analysis_job.export_bundle` con `job_ids`, `manifest_sha256`
+  e digest per report. Fail-closed: job mancante 404; `deleted`/`queued`/`running`
+  o report vuoto 409; bundle oltre `MAX_BUNDLE_EXPORT_BYTES` (32 MiB) 413;
+  job `failed` con report strutturato ammesso. UI: checkbox selezionabili fino
+  a 10 (Compare resta esattamente 2, Export bundle abilitato da 2 a 10),
+  pulsante `#analysis-bundle-btn`, messaggio `#analysis-bundle-msg`,
+  validazione header manifest e download blob; `Select up to 10...` se si
+  tenta l'undicesimo.
+- **Filtri verdetto e scadenza** su `GET /api/v1/ops/analysis-jobs`: `verdict`
+  (enum `malicious|suspicious|clean|benign|unknown|indicators_observed|
+  no_indicators_in_declared_checks|inconclusive`) calcolato con `report_verdict`
+  sulle righe già filtrate da status/q/expiry, con tetto di scansione 5000
+  (oltre → 422 "too broad"); `expiry` (`active|soon|expired`) derivato da
+  `created_at + FILE_ANALYSIS_RETENTION_DAYS` (scadenza ≤7 giorni per `soon`,
+  sempre non scaduto); header paginazione e totale riflettono i filtri. UI:
+  select `#analysis-verdict-filter` e `#analysis-expiry-filter` inclusi nella
+  query e nel Clear; harness Node copre `analysisJobQuery` con tutti e 4 i
+  parametri.
+- **Accessibilità dialog Analysis/Compare**: `dialog` con `tabindex="-1"`,
+  `openAnalysisDialog`/`closeAnalysisDialog`/`initAnalysisDialog`,
+  `dialogFocusable`, `dialogOpeners` WeakMap; focus iniziale sul dialog per
+  annunciare `aria-labelledby`; Tab/Shift+Tab confinati tra i controlli con
+  wrap; Escape e `cancel` chiudono; `close` e chiusura esplicita ripristinano
+  il focus sull'opener (pulsante Report o Compare). Test Node simulano dialog,
+  focus e eventi verificando wrap, Escape, cancel e ritorno focus.
+- **Test**: `test_analysis_export_diff.py` 13 test (bundle deterministico,
+  manifest, zip, limiti, API bundle 401/403/404/409/413/422/audit, ecc.),
+  `test_analysis_jobs_filter.py` 3 (verdetto, scadenza, scan cap, filtri
+  esistenti), `test_ui_k5.py` 21 (bundle, a11y dialog, query filtri, harness
+  Node). Focused 37 passed (8.22 s); suite mirata **81 passed**, 13 warnings,
+  16.60 s; `ruff check` pulito; `node --check analysis.js` exit 0. Non
+  provato in browser/E2E né con screen reader; validatore ZIP/STIX esterno non
+  usato.
+
+### Aggiornamento 2027-01-01 — deep link report, paginazione job, retry indipendenti
+
+- **Deep link report `?job=<id>`**: `linkedJobId`, `syncJobParam`,
+  `clearJobParam`, `openLinkedReport`; il click su Report aggiorna la URL con
+  `history.pushState` (preserva altri parametri/hash); chiusura, Escape e cancel
+  rimuovono `job` con `replaceState`; `popstate` riapre il report collegato o
+  chiude il dialog. Se il job non è nella pagina corrente viene letto con
+  `GET /analysis-jobs/{job_id}` e si apre solo se `completed`/`failed` con
+  report non vuoto; altrimenti errore `Could not open linked report: ...`.
+  La lista non viene duplicata e l'opener nullo è gestito da
+  `openAnalysisDialog`.
+- **Paginazione lista Analysis**: `JOBS_PAGE_SIZE=50`,
+  `analysisJobListPath(page)` aggiunge `limit=50&offset=...` alla query filtri;
+  `analysisApiWithMeta` legge `X-Total-Count`, `X-Page`, `X-Page-Size`;
+  `#analysis-pagination` con `#analysis-page-info`, `#analysis-prev-page`,
+  `#analysis-next-page`; il contatore mostra il totale filtrato; una pagina
+  oltre il massimo (es. ultima riga cancellata) viene riportata all'ultima
+  pagina valida; filter/clear/upload riportano a pagina 1, refresh/poll
+  restano sulla pagina corrente; la selezione Compare/Bundle resta limitata
+  alle righe visibili. `analysisJobQuery` resta solo filtri (test invariati).
+- **Retry indipendenti Analysis**: `#analysis-capabilities-retry` (visibile
+  su errore, nascosto su successo, ripulisce il proprio messaggio e abilita
+  Submit solo a capabilities caricate), `#analysis-retention-retry` (default
+  nascosto, visibile su errore, banner warn), `#analysis-jobs-retry`
+  (visibile su errore lista, nascosto su successo); avvio con
+  `Promise.allSettled([loadCapabilities(), loadJobs(true), loadRetentionSummary()])`
+  così un pannello in errore non blocca gli altri; il deep link si apre dopo
+  il settle.
+- **Test**: `test_ui_k5.py` 22 test; nuovo
+  `test_analysis_ui_deep_link_pagination_and_independent_retries` con harness
+  Node per `analysisJobListPath`/`renderPagination` (incl. `100%`),
+  `syncJobParam`/`clearJobParam`/`linkedJobId`, `openLinkedReport`
+  (cache/fetch/queued/errore/dialogo già aperto), `loadJobs` (errore→retry,
+  clamp pagina, retry nascosto), `loadCapabilities`/`loadRetentionSummary`
+  (fail→retry→success). Suite mirata **82 passed**, 13 warnings, 15.82 s;
+  `ruff check` pulito; `node --check app/static/js/analysis.js` exit 0;
+  `bash scripts/ws_check.sh d` e `git diff --check` exit 0. Non provato in
+  browser/E2E né con screen reader; `popstate`/history nativo non eseguito in
+  browser.
+
+## Aggiornamento verifica 2026-12-31 (worktree `5.0/par-kraken-analysis`, engine `k5.0-bounded`)
+
+- **Metodologia di rischio v2** (`kraken-static-evidence-v2`, versione `2.0`):
+  formula `min(100, sum(peso massimo per regola distinta) + min(15, max(0, categorie_distinte - 1) * 5) + min(10, max(ioc_count, network_count) * 2))`.
+  Pesi severità invariati (`critical=40`, `high=25`, `medium=10`, `low=4`),
+  bonus multi-segnale per categorie distinte (5 per categoria oltre la prima,
+  tetto 15) e letterali di rete/IOC (2 ciascuno, tetto 10). Fasce
+  sperimentali: `low` 1–24, `moderate` 25–49, `high` 50–74, `critical` 75–100.
+  Ogni `risk` include `band`, `explanation` (lista di righe leggibili),
+  `contributors` con `category_spread_bonus`/`network_or_ioc_literals`; ogni
+  report top-level (incluso `make_error_report`) include `risk_band`; ogni
+  finding include `explanation` dalla mappa regola/categoria. Senza indicatori
+  resta `status=not_assessed`, `score=null`, nessun 0 "sicuro".
+- **Statico = analisi di codice e contenuto, non solo hash**: il motore non
+  esegue lookup di reputazione hash (`hash_lookup_performed=false` nel
+  benchmark). Il benchmark 2026-12-31 registra 26 check distinti eseguiti
+  (`format_detection`, `language_detection`, `language_structure_scan`,
+  `risky_api_scan`, `string_literal_scan`, `structured_rule_scan`,
+  `pe_header_parse`/`pe_section_scan`/`pe_import_scan`/`strings_ioc_extract`,
+  `elf_*`, `macho_*`, `pdf_object_scan`/`pdf_keyword_scan`/`pdf_structure_parse`,
+  `7z_header_verify`, `archive_safety_checks`, `container_structure_scan`,
+  `member_format_triage`, `eicar_test_string_scan`, ...). Regole codice
+  aggiunte/estese per Python, JS/TS, shell, PowerShell, HTML, batch e sorgenti
+  C (`privilege_api`, `process_enumeration`, `credential_access` inclusi).
+- **Meno falsi positivi su PE e stringhe binarie**: le regole import PE a
+  bassa specificità (`privilege_api`, `debugger_or_vm_check`,
+  `process_enumeration`) sono emesse solo se corroborate da un altro finding
+  import forte o da import ripetuti nella stessa regola; `GetTickCount` e
+  `QueryPerformanceCounter` non sono più indicatori da soli. Lo scan binario
+  scarta `*.pdb`, suffissi CamelCase da manifest (es.
+  `Microsoft.Windows.Filesystem.WhoAmI`) e quadruple versione tipo `5.1.0.0`
+  (ultimi due ottetti `.0.0`, primo ottetto `0`). `whoami.exe` di sistema
+  risulta `no_indicators_in_declared_checks`.
+- **Cartelle e archivi**: `archive.folder_tree` (schema
+  `kraken.archive_tree.v1`) con `root` (verdict, files, bytes, rules,
+  `members_deep_scanned`, `members_limited`, `max_member_score`), `folders`,
+  `files`, `limits`. Deep triage bounded per massimo 8 membri ≤ 256 KiB
+  (sorgenti/strutturati/PE/ELF/Mach-O/PDF/OLE): i finding dei membri sono
+  uniti a quelli dell'archivio con provenance `archive_path`/`member`; check
+  `member_format_triage`; `archive.member_deep_analyses` e
+  `archive.max_member_score`. ZIP/TAR/GZ sono trattati come albero cartella
+  (cartelle sintetizzate dal path), visibile anche in UI.
+- **7z**: nuovo parser header non compresso (kHeader 0x01,
+  FilesInfo/Name/WinAttrib/EmptyStream/EmptyFile, StreamsInfo) con entry,
+  traversal e flag; header encoded (0x17) resta non decodificato con motivo
+  esplicito. Nessun archivio 7z reale disponibile su questo host per un test
+  end-to-end (solo fixture header sintetica).
+- **EICAR**: finding `eicar_test_string` (categoria `test_artifact`,
+  severità `medium`, peso 10) e check `eicar_test_string_scan`; il campione
+  EICAR standard è rilevato senza eseguire nulla (`indicators_observed`,
+  score 10, band `low`).
+- **UI** (`app/static/js/analysis.js`): mostra `risk.band`, lista
+  `risk.explanation`, `finding.explanation` e albero cartella da
+  `archive.folder_tree` (verdetto radice, cartelle, file, deep-scan).
+- **Dinamico e benchmark**: `normalize_cape_report` arricchito (signature,
+  malscore, `score_methodology`, `verdict_reason`, `explanation`, `limits`,
+  `machine_status`, `duration_s`, command line da `processtree`, evidenze per
+  processo/behavior); adapter CAPEv2 1.1 con retry sui poll di stato
+  transitori; benchmark live 2026-12-31 in
+  `docs/benchmarks/5.0/kraken-file-analysis.md` e raw in
+  `docs/benchmarks/5.0/raw/file-analysis-2026-12-31/`.
+- **Verifica 2026-12-31**: `test_static_formats.py` **69 passed**,
+  `test_static_cpp.py` 21 passed, suite mirata (static_formats, static_cpp,
+  file_analysis, analysis_engines, upload_limits, cape_adapter,
+  detonation_cape, ui_k5) verde; benchmark statico 28 campioni (14 sospetti,
+  9 benigni, 1 EICAR, 4 non etichettati) con 0 falsi negativi e 0 falsi
+  positivi sul corpus sintetico autolabeled; dettaglio e numeri live nella doc
+  di benchmark.
+
+## Aggiornamento verifica 2026-12-30 (worktree `5.0/par-kraken-analysis`, engine `k5.0-bounded`)
+
+- Motore `kraken-static` portato a **`k5.0-bounded`**; `RISK_METHODOLOGY_VERSION`
+  resta `1.0` con formula esplicita in `risk_methodology.formula`. Il processo
+  Kraken resta senza esecuzione, compilazione, rendering o estrazione su disco:
+  `executed_in_web_process=false` in ogni report, anche di errore.
+- Nuove dipendenze statiche in `requirements.txt` (tutte pure Python, nessuna
+  esecuzione di codice campione): `pypdf==7.4.2`, `olefile==0.47`,
+  `rarfile==4.5`, `defusedxml==0.7.1`; PyYAML era gia' presente. Mach-O e' un
+  parser `struct` interno. `py7zr`/`pybcj` non sono installabili su Python 3.15
+  Windows senza MSVC: 7z resta a verifica header/CRC/bounds + stringhe.
+- Copertura nuovi formati (dettaglio nella matrice §4):
+  - **completi** se entro i limiti: JSON, YAML, XML, CSS, SQL, batch, config;
+    Mach-O 32/64/fat; PDF; OLE (CFB); OOXML (`.docx/.xlsx/.pptx/.docm`)
+    con rilevamento `vbaProject.bin`; gzip/bzip2/xz single-stream o TAR se il
+    payload decompresso viene scansito entro i limiti.
+  - **partial solo stringhe/IOC**: 7z (header/CRC/bounds), RAR (header,
+    metadati, traversal, cifratura), binario generico.
+  - **unsupported**: file vuoto.
+  - Non eseguiti per scelta: decompressione entry 7z/RAR, disassemblaggio,
+    decompilazione, preprocessore C/C++, rendering PDF, esecuzione macro,
+    esecuzione o emulazione del campione.
+- Limiti dimensionali: upload `FILE_ANALYSIS_MAX_BYTES=64 MiB` (limite API,
+  nginx `65m`); sorgenti 2 MiB/20.000 righe/2 s; stringhe binarie 8 MiB/2 s;
+  PDF 8 MiB/200 pagine/5 s; OLE 16 MiB/200 stream; strutturati 10.000 nodi/
+  profondita' 64/50 alias; archivi 200 entry/8 MiB per membro/32 MiB espansi/
+  profondita' 2/rapporto 100/2 s; Mach-O 256 load command, 200 librerie,
+  64 segmenti; 7z/RAR 200 entry; massimo 100 finding, 20.000 stringhe,
+  2.000 letterali ispezionati, scansione IOC 8 MiB.
+- Calcolo del risultato: il rischio sperimentale usa
+  `raw = sum(peso massimo per regola distinta) + min(10, max(ioc_count, network_count) * 2)`
+  e `score = min(100, raw)` (critical 40, high 25, medium 10, low 4; tutte le
+  regole distinte, non solo le prime 20). Ogni report include `formula`,
+  `raw_score`, `capped`, `contributors` e `verdict_reason` con i primi 3
+  finding (`descrizione`, severita', riga). Senza indicatori il rischio e'
+  `not_assessed` con `score=null`, mai 0. I report nuovi non usano mai
+  `unknown`: usano `indicators_observed`, `no_indicators_in_declared_checks`
+  o `inconclusive`. La UI mostra `summary.statement`, descrizione dei finding,
+  formula/raw/capped e spiega i report legacy senza verdetto
+  (`Not assessed (legacy/missing verdict)`) invece di mostrare un `unknown`
+  opaco.
+- Evidenza live CAPE 2026-12-30 (guest Windows 11 Evaluation gratuito gia'
+  esistente, nessun pagamento): task #5 `reported`, adapter `completed`,
+  `provenance=detonation:cape:5`, `verdict=suspicious`, `score=46`
+  (`malscore` 4.6), 3 processi (`cmd.exe` 8832 -> `cmd.exe` 6740 ->
+  `HOSTNAME.EXE` 2840), 7 signature, report SHA-bound; la VM ha poi colpito
+  l'hard timeout CAPE di 320 s (agente non responsivo), quindi
+  `info.machine.status=failed`: limite registrato, non nascosto. Dettaglio in
+  `docs/benchmarks/5.0/raw/cape-live-2026-12-30/README.md`.
+- Verifica 2026-12-30: `tests/unit/test_static_formats.py` **62 passed**;
+  suite mirata (static_formats, static_cpp, file_analysis, analysis_engines,
+  upload_limits, cape_adapter, detonation_cape, ui_k5) verde; fixtures 64;
+  pacchetti `.deb` (`aegis`, `kraken`, `aegis-suite`) e MSI Kraken
+  `kraken-server-5.0.0-x64.msi` costruiti in locale (unsigned, nessuna
+  installazione pulita eseguita); smoke browser Edge/Playwright **10/10 check**
+  passato su stack standalone isolato con cleanup pulito; guest Windows nativo
+  resta BLOCKED; clean install/upgrade/join non eseguiti.
+
+## Aggiornamento verifica 2026-12-29 (worktree `5.0/par-kraken-analysis`, base `7383012`)
+
+- Motore invariato `kraken-static` `k4.2-bounded` (solo standard library,
+  bounded, nessuna compilazione/esecuzione/estrazione su disco). Ogni report
+  top-level di `analyze_sample` e `_error_analysis_report` include ora
+  `executed_in_web_process: false`; `execution` e `compilation` restano
+  `skipped` in coverage/capability.
+- Test aggiunti in `tests/unit/test_static_formats.py`: bzip2/xz malformati e
+  compression bomb (limite/ratio, `bomb_suspected`, nessun `clean`/`safe`/
+  `unknown`), tar con limite entry/malformato/limite membro, 7z/RAR/PDF/OLE
+  corrotti e annidati in ZIP con output esplicito (status/parser/limits/
+  next_step, nessun verdetto opaco). `test_static_cpp.py` conferma
+  `executed_in_web_process=false` per C/C++ benigno (calcolatrice), malformato
+  e con indicatori sintetici. `test_static_formats.py` 45 test,
+  `test_static_cpp.py` 21 test: tutti verdi il 2026-12-29 (Python 3.15.2).
+- Distinzione esplicita dei tre livelli:
+  - **Triage statico Kraken**: analisi locale bounded nel processo Kraken,
+    senza esecuzione/compilazione; produce `analysis_status`, giudizio tecnico
+    (`indicators_observed` / `no_indicators_in_declared_checks` /
+    `inconclusive`), coverage, limiti e `risk.status=not_assessed` (o score
+    sperimentale); non e' un verdetto antivirus e non dice mai `clean`/`safe`.
+  - **Osservazione sensori Aegis/Kraken**: eventi, comandi e credenziali
+    catturati dai sensori/honeypot (es. RDP `emulated-banner` vs xrdp reale) e
+    timeline di sessione; non e' analisi statica del file ne' detonazione.
+  - **Detonazione CAPEv2**: esecuzione del campione in guest isolato esterno,
+    opzionale e configurabile via `CAPE_URL`; su questo host e' **BLOCKED**
+    (host KVM/guest/snapshot assenti), con adapter/worker verificati solo con
+    server HTTP locale/mock. Nessun fallback silenzioso a static/clean.
+- `docs/KRAKEN_DETONATION.md` e `docs/KRAKEN_CLAIM_MATRIX.md` sono aggiornati
+  nella stessa data; le parti storiche 2026-12-19/20 restano marcate come
+  storiche. La base `7383012` include la rimozione di ReportLab/Pillow
+  (`648a4dd`).
+
+Data (versione storica del documento): 2026-12-27. Branch locale: `5.0/kraken-file-analysis`, base
 `79ff4593d393d8bd286948bd081624b6aba55e50` (`origin/feat/kraken`). Questo
 documento è l'unico documento dedicato di questa corsia e descrive il codice
 presente in `services/kraken/app/services/static_triage.py` e
@@ -10,10 +360,12 @@ sono stati modificati.
 
 ## 1. Confini e garanzie
 
-- Il motore statico è `kraken-static`, engine `k4.2-bounded`; usa solo la
-  standard library Python (`bz2`, `io`, `json`, `lzma`, `math`, `struct`,
-  `tarfile`, `zipfile`, `zlib`, più `re`, `bisect`, `hashlib`, `time`,
-  `typing`). Nessuna nuova dipendenza.
+- Il motore statico è `kraken-static`, engine `k5.0-bounded`; il core
+  `static_triage.py` usa la standard library (`bz2`, `io`, `json`, `lzma`,
+  `math`, `struct`, `tarfile`, `zipfile`, `zlib`, `re`, `bisect`, `hashlib`,
+  `time`, `typing`). I parser specifici sono in `static_formats_extra.py` e
+  usano `pypdf`, `olefile`, `rarfile`, `defusedxml`, PyYAML, `configparser`;
+  nessuna libreria esegue il campione.
 - Il processo Kraken non compila, non esegue, non renderizza e non estrae su
   disco il campione. Gli archivi vengono letti e decompressi in memoria con
   limiti espliciti. `execution`, `compilation`, `preprocessor_expansion`,
@@ -78,31 +430,40 @@ dell'estensione:
 ## 4. Matrice di copertura
 
 `static_triage.capability_summary()` espone questa matrice in forma
-macchina; `GET /api/v1/ops/analysis-capabilities` (endpoint esistente, non
-modificato in questa corsia) la restituisce in `engines[kraken].coverage`
-con `formats` (campi `format`, `status`, `fields`, `checks`, `limits`,
-`tests`), `engine`, `complete`/`partial_strings_only`/`unsupported` legacy,
-`checks`, `skipped`, `limits`, `risk_methodology`, `statuses`, `judgments`,
-`verdict_note`.
+macchina; `GET /api/v1/ops/analysis-capabilities` (endpoint esistente) la
+restituisce in `engines[kraken].coverage` con `formats` (campi `format`,
+`status`, `fields`, `checks`, `limits`, `tests`), `engine`, `complete`
+(`text`, sorgenti e strutturati, `pe`, `elf`, `macho`, `pdf`, `ole`, `zip`,
+`tar`, `gzip`, `bzip2`, `xz`), `partial_strings_only` (`7z`, `binary`,
+`rar`), `unsupported` (`empty`), `checks`, `skipped`, `limits`,
+`risk_methodology` (con `formula`), `statuses`, `judgments`, `verdict_note`.
 
-| Formato | Stato | Parser | Campi e controlli | Limiti principali | Test |
-|---|---|---|---|---|---|
-| Testo generico (`text`) | `supported` | generico | tipo, righe, IOC/URL/domini/IP, `structure.line_count` | 2 MiB, 20.000 righe, 8 MiB scansione IOC, 20.000 stringhe | `test_static_cpp.py`, `test_static_formats.py` |
-| Sorgenti C/C++ (`.c/.h/.cpp/.cc/.cxx/.hpp/.hh`) | `supported` | specifico `kraken-c-lexical` | lessico C/C++, commenti/stringhe/raw string, include, funzioni, classi, API rischiose, letterali di rete, finding con riga/colonna/offset | 2 MiB, 20.000 righe, 2 s, 100 finding, 500 letterali, 2.000 letterali ispezionati, 50 elementi di struttura, 150 riferimenti | `test_static_cpp.py` |
-| Python, JavaScript, TypeScript, shell, PowerShell, HTML | `supported` | specifico | struttura bounded (funzioni/classi/script/event handler/link), API/pattern rischiosi, stringhe e IOC | stessi limiti sorgente; nessun parser semantico o rendering | `test_static_formats.py` |
-| JSON, XML, YAML, CSS, SQL, batch, config | `partial` | generico | tipo/lingua, `structure.line_count`, scansione IOC/stringhe; `language_specific_scan` è `skipped` | stessi limiti sorgente; nessun parser specifico del formato | `test_static_formats.py` |
-| PE (PE32/PE32+) | `supported` | specifico `kraken-pe-parser` | header, macchina, entry point, sezioni con entropia, directories, import (DLL/nome/thunk offset), stringhe/IOC, finding | 96 sezioni, 300 import, 16 directory, 2 s, 20.000 stringhe, 8 MiB scansione IOC; nessun disassembler | `test_static_formats.py` |
-| ELF (32/64, little/big endian) | `supported` | specifico `kraken-elf-parser` | header, endianness, macchina, interprete, segmenti con flag, sezioni con flag, `DT_NEEDED`, stringhe/IOC, finding (incluso W^X e `ld.so.preload`) | 64 segmenti, 96 sezioni, 300 import, 2 s, 20.000 stringhe, 8 MiB scansione IOC; nessun disassembler | `test_static_formats.py` |
-| ZIP | `supported` | specifico bounded in memoria | elenco entry, dimensioni, CRC/ratio, traversal, symlink, file speciali, cifratura, annidamento, IOC/stringhe, finding | 200 entry, profondità 2, 20 archivi annidati, 8 MiB/membro, 32 MiB espansi, ratio 100 da 16 KiB, 2 s | `test_static_formats.py` |
-| TAR | `supported` | specifico bounded in memoria | entry, tipo file (regolare/symlink/special), traversal, dimensioni, annidamento, IOC/stringhe, finding | stessi limiti archivio; nessuna estrazione | `test_static_formats.py` |
-| GZIP, BZIP2, XZ | `partial` | contenitore bounded in memoria | payload singolo decompresso bounded, riconoscimento tar interno, IOC/stringhe, ratio/bomb finding | 8 MiB/membro, 32 MiB espansi, ratio 100, 2 s; metadati del formato non completi | `test_static_formats.py` |
-| PDF | `partial` | token scan | token PDF per JavaScript/OpenAction, stringhe/IOC | 8 MiB scansione IOC, 20.000 stringhe; parser PDF strutturale non eseguito | `test_static_formats.py` |
-| 7z, RAR, OLE, binario generico | `partial` | generico | rilevamento formato/tipo, stringhe/IOC, `execution` skippato | 8 MiB scansione IOC, 20.000 stringhe; parser specifico non disponibile | `test_static_formats.py` |
-| File vuoto | `unsupported` | nessuno | solo `format_detection`; motivo "empty file" e `next_step` | nessun contenuto da analizzare | `test_static_cpp.py`, `test_static_formats.py` |
+| Formato | Stato k5.0 | Parser | Controlli principali | Limiti |
+|---|---|---|---|---|
+| Testo, C/C++ e script/sorgenti | `supported` | specifico | struttura, API rischiose, stringhe/IOC, finding | 2 MiB, 20.000 righe, 2 s |
+| JSON, YAML, XML, CSS, SQL, batch, config | `supported` | specifico (`kind=specific`) | struttura bounded, nodi/alias, DTD/entity bloccati in XML, pattern rischiosi, stringhe/IOC | 10.000 nodi, profondità 64, 50 alias, stessi limiti sorgente |
+| PE / ELF | `supported` | specifico | header, sezioni/segmenti, import, W^X, stringhe/IOC | 96 sezioni, 64 segmenti, 300 import, 8 MiB IOC |
+| Mach-O 32/64/fat | `supported` | specifico | header, magic/endianness, load command, segmenti, librerie, rpath, W^X, code signature, stringhe/IOC | 256 load command, 200 librerie, 64 segmenti, 8 MiB IOC |
+| PDF | `supported` | specifico (`pypdf` + token/string scan) | pagina/struttura bounded, JavaScript, OpenAction, embedded file, stringhe/IOC | 8 MiB, 200 pagine, 5 s, nessun rendering/esecuzione |
+| OLE (CFB) | `supported` | specifico (`olefile`) | stream, nomi VBA/sospetti, embedded object, macro, stringhe/IOC | 16 MiB, 200 stream, nessuna esecuzione macro |
+| ZIP (incluso OOXML) | `supported` | specifico in memoria | elenco entry, CRC/ratio/traversal/symlink/cifratura/annidamento; per OOXML rileva `vbaProject.bin` (finding `ooxml_macro_present`) | 200 entry, 8 MiB/membro, 32 MiB espansi, profondità 2, ratio 100, 2 s |
+| TAR / gzip / bzip2 / xz | `supported` se completo nei limiti | specifico in memoria | payload singolo o TAR interno, IOC/stringhe, bombe/malformati | stessi limiti archivio; bombe/limiti restano `partial` |
+| 7z | `partial` (solo stringhe/IOC) | header + scansione | magic/header, CRC, bounds, stringhe/IOC | 200 entry; decompressione entry non disponibile (`py7zr` non installabile qui) |
+| RAR | `partial` (solo stringhe/IOC) | header + scansione | metadati, traversal, cifratura, stringhe/IOC | 200 entry; contenuto compresso non decodificato |
+| Binario generico | `partial` (solo stringhe/IOC) | generico | tipo, stringhe/IOC | 8 MiB scansione IOC, 2 s |
+| File vuoto | `unsupported` | nessuno | solo `format_detection` | nessun contenuto |
 
-I 7z/RAR/OLE non vengono mai aperti come archivi: sono `partial` con
-estrazione e parser specifico dichiarati come `skipped`. La matrice non
-dichiara copertura per formati assenti dal repository o non implementati.
+La tabella precedente (storica 2026-12-29) resta sotto come riferimento;
+in caso di difformità vale questa matrice `k5.0-bounded` e il campo
+`engine` restituito dall'API.
+
+> Nota: la matrice storica 2026-12-29 (JSON/XML/YAML/CSS/SQL/batch/config
+> `partial` generico; PDF/OLE/7z/RAR `partial`; gzip/bzip2/xz `partial`)
+> e' superata dalla matrice `k5.0-bounded` sopra. La fonte autorevole in
+> esecuzione e' `static_triage.capability_summary()` / `GET /api/v1/ops/analysis-capabilities`.
+> I 7z/RAR non vengono decompressi (solo header/metadati + stringhe/IOC);
+> PDF/OLE/OOXML sono parsati strutturalmente senza rendering/esecuzione;
+> nessun formato assente dal repository e' dichiarato coperto.
 
 ## 5. Sorgenti: specifico, generico e malformato
 
@@ -116,10 +477,13 @@ dichiara copertura per formati assenti dal repository o non implementati.
   pattern/API rischiosi; non eseguono il codice né risolvono import o
   dipendenze. HTML riporta script inline, event handler e link
   `javascript:`, senza rendering.
-- JSON/XML/YAML/CSS/SQL/batch/config usano un parser **generico**: stato
-  `partial`, giudizio `inconclusive` se non ci sono indicatori, `parser.kind`
-  valorizzato `generic`, `language_specific_scan` skippato. Le stringhe/IOC
-  osservati restano visibili e possono produrre `indicators_observed`.
+- JSON/XML/YAML/CSS/SQL/batch/config hanno ora parser **specifici** in
+  `static_formats_extra.py`: JSON/YAML contano nodi/profondità/alias in modo
+  bounded, XML blocca DTD/entity con finding `xml_doctype_or_entity`
+  (`defusedxml`), CSS/SQL/batch/config estraggono struttura e pattern
+  rischiosi; `parser.kind="specific"`, stato `complete` se entro i limiti,
+  `partial`/`inconclusive` su troncamento o malformazione. I finding e le
+  stringhe/IOC restano visibili con descrizione.
 - Un file malformato (per esempio C++/Python non chiuso) produce
   `partial`/`inconclusive` con `structure.malformed`, motivo e `next_step`
   che vieta di trattarlo come benigno. Il troncamento per byte, righe,
@@ -177,14 +541,21 @@ Comportamento verificato dalle fixture e dai test:
   verificare ogni soglia senza creare file enormi.
 - **File corrotti/malformati** (ZIP, TAR, GZIP): `partial`/`inconclusive`,
   `archive.malformed` o motivo, nessun finding, `risk=not_assessed`, con
-  `next_step`. I contenitori gzip/bzip2/xz non-TAR restano `partial` per
-  definizione perché il formato è single-stream; il payload decompresso
-  bounded viene comunque ispezionato per IOC.
+  `next_step`. I contenitori gzip/bzip2/xz non-TAR sono `complete` quando il
+  payload single-stream viene decompresso e scansito entro i limiti
+  (incluso riconoscimento TAR interno); bombe, cifratura e limiti restano
+  `partial`/`inconclusive`.
+- **PDF/OLE/7z/RAR/OOXML**: PDF e OLE sono parsati in modo strutturale
+  bounded (`pypdf`/`olefile`) senza rendering né esecuzione; i file OOXML
+  dentro ZIP producono `archive.container.ooxml` e, se presente
+  `vbaProject.bin`, finding `ooxml_macro_present` high. 7z e RAR verificano
+  header/CRC/bounds/metadati ma non decodificano le entry; nessun byte viene
+  scritto su disco.
 - `archive.extracted_to_disk` è sempre `false`; le fixture verificate non
   lasciano artefatti nella directory di lavoro. `report.zip_entries` resta
   un elenco descrittivo compatibile con i consumer esistenti.
 
-## 7. PE ed ELF: metadati sicuri e finding
+## 7. PE, ELF e Mach-O: metadati sicuri e finding
 
 - **PE**: parsing manuale con `struct` di DOS header, PE header, optional
   header PE32/PE32+, section table (96 sezioni), data directories (16),
@@ -206,24 +577,45 @@ Comportamento verificato dalle fixture e dai test:
   provenienza `elf_content`. Header o offset corretti ma incompleti danno
   `partial`/`inconclusive` con `next_step`; nessun disassembler né
   esecuzione.
+- **Mach-O**: parser `struct` per magic 32/64/fat, endianness, load command
+  (256), segmenti (64), librerie (200), rpath, flag W^X e code signature;
+  header malformati/limitati danno `partial`/`inconclusive` con motivo;
+  stringhe/IOC bounded. Nessuna esecuzione.
 - Nessun binario viene caricato in memoria eseguibile o passato a un
   linker/emulatore.
 
 ## 8. Metodologia del rischio
 
-Identificativo `kraken-static-evidence-v1`, versione `1.0`,
-`experimental=true`, `labeled_corpus=false`, `not_antivirus_verdict=true`:
+Identificativo `kraken-static-evidence-v2`, versione `2.0`,
+`experimental=true`, `labeled_corpus=false`, `not_antivirus_verdict=true`.
+Formula esplicita (anche in `risk.formula` e
+`risk.methodology.formula` / `coverage.risk_methodology.formula`):
+
+`score = min(100, sum(peso massimo per ogni regola distinta) + min(15, max(0, categorie_distinte - 1) * 5) + min(10, max(ioc_count, network_count) * 2))`
 
 1. Per ogni regola distinta osservata nei finding si prende la severità
-   massima: `critical=40`, `high=25`, `medium=10`, `low=4`. Lo stesso rule
-   è conteggiato una volta con il proprio peso; il conteggio compare in
-   `contributors` (massimo 20).
-2. I letterali di rete/IOC aggiungono `min(10, count * 2)`.
-3. Il punteggio è la somma, limitata a 100. Se non ci sono finding né
-   letterali, oppure lo stato è `unsupported`/`error`, `status="not_assessed"`
-   e `score=null` con motivo; non viene mai restituito 0 come "sicuro".
-4. Lo score è sperimentale/lab-only: manca un corpus etichettato e non
-   vengono dichiarati precision/recall di produzione.
+   massima: `critical=40`, `high=25`, `medium=10`, `low=4`. Ogni regola è
+   conteggiata una volta (tutte, non solo le prime 20); `contributors` elenca
+   la ripartizione per regola.
+2. Il bonus multi-segnale aggiunge `min(15, max(0, categorie_distinte - 1) * 5)`
+   quando finding di categorie diverse compaiono insieme; il contributore
+   `category_spread_bonus` lo mostra.
+3. I letterali di rete/IOC aggiungono `min(10, max(ioc_count, network_count) * 2)`
+   (tetto 10), contributore `network_or_ioc_literals`.
+4. Il punteggio è la somma limitata a 100; `raw_score` mostra il valore prima
+   del cap e `capped` indica se il cap è stato applicato. Se non ci sono
+   finding né letterali, oppure lo stato è `unsupported`/`error`,
+   `status="not_assessed"` e `score=null` con motivo; non viene mai
+   restituito 0 come "sicuro".
+5. `band` mappa lo score in fasce sperimentali (`low` 1–24, `moderate` 25–49,
+   `high` 50–74, `critical` 75–100) ed è ripetuto top-level come `risk_band`;
+   `explanation` è una lista di righe leggibili (riepilogo, contributi,
+   letterali, limiti) e ogni finding ha `explanation` dalla mappa
+   regola/categoria. `verdict_reason` riporta i primi 3 finding (`rule`,
+   severità, riga, descrizione) e viene ereditato da `summary.statement`
+   mostrato in UI. Il valore `risk.score` è sperimentale/lab-only: manca un
+   corpus etichettato e non vengono dichiarati precision/recall di produzione;
+   i numeri del benchmark sintetico autolabeled sono solo diagnostici.
 
 Esempio: un PE sospetto con più finding high e un URL ottiene uno score
 sperimentale limitato a 100, `verdict="indicators_observed"`, confidenza
@@ -233,7 +625,7 @@ sperimentale limitato a 100, `verdict="indicators_observed"`, confidenza
 ## 9. Fixture e manifest
 
 - Generatore deterministico: `services/kraken/tests/unit/static_fixtures.py`
-  (56 fixture sintetiche, nessun malware reale, nessun campione esterno,
+  (64 fixture sintetiche, nessun malware reale, nessun campione esterno,
   nessuna dipendenza di rete). I ZIP usano `ZIP_STORED` con header,
   `create_system=3` e data fissi; i GZIP usano header fisso (OS=3) e blocchi
   deflate stored; le bomb usano un flusso deflate raw costante incorporato.
@@ -245,9 +637,10 @@ sperimentale limitato a 100, `verdict="indicators_observed"`, confidenza
   `provenance`). Il test `test_fixture_manifest_records_hashes_size_and_provenance`
   verifica che ogni hash, dimensione, categoria e provenienza corrisponda ai
   byte rigenerati.
-- Categorie coperte: sorgenti benigni/positivi/malformati, sorgenti
-  generici, PE/ELF benigni/positivi/malformati, archivi benigni/positivi/
-  bomb/nested/limit/borderline/malformati, PDF, OLE/7z/RAR e file vuoto.
+- Categorie coperte: sorgenti benigni/positivi/malformati, strutturati
+  JSON/YAML/XML/CSS/SQL/batch/config, PE/ELF/Mach-O benigni/positivi/
+  malformati, OOXML con macro, archivi benigni/positivi/bomb/nested/limit/
+  borderline/malformati, PDF, OLE/7z/RAR e file vuoto.
 - Esempi di voci del manifest:
 
 | Fixture | Categoria | Est. | Byte | SHA-256 |
@@ -275,14 +668,18 @@ sperimentali/lab-only e i test non dichiarano precision/recall.
 
 Il report di `analyze_sample` è un oggetto JSON diviso in top-level e blocco
 annidato `static_triage` (contratto dati additivo `kraken.analysis_report.v1`,
-2026-12-27; nessuno schema condiviso modificato). I campi top-level sono:
+2026-12-27; nessuno schema condiviso modificato). Gli esempi JSON sotto sono
+uno snapshot 2026-12-29 (versione aggiornata a `k5.0-bounded`); i campi restano
+compatibili, ma oggi `benign_json` e' `source_json`/`complete` con parser
+`specific` e ogni finding include `description`, mentre `summary.statement`
+riporta `verdict_reason` con i top finding. I campi top-level sono:
 
 - identità e stato: `filename` (caratteri di controllo sostituiti con `?`,
   massimo 255 caratteri; il contenuto HTML/script resta dato JSON letterale),
   `sha256` (hash dell'intero file in streaming), `size`, `file_type`,
   `language`, `parser` (`kind: specific|generic`, `language`, `name`,
   `version`, `note`), `engine` (`{name:"kraken-static",
-  version:"k4.2-bounded"}`), `analysis_status`, `verdict`, `verdict_reason`,
+  version:"k5.0-bounded"}`), `analysis_status`, `verdict`, `verdict_reason`,
   `confidence`, `confidence_reason`, `risk`, `risk_score`, `risk_status`,
   `status_reason`, `next_step`, `limitations`, `provenance`, `error`,
   `analyzed_at`;
@@ -739,12 +1136,78 @@ Test` sulla base fallisce anche `Dependency audit` (`pillow 13.0.0`
 CVE-2026-137940). Handoff richiesto agli owner Frontend/CI/Supply Chain;
 lockfile, workflow e requirements non sono modificati qui.
 
-Limiti dell'evidenza: nessun test live CAPE/KVM, nessun guest Aegis, nessuno
-snapshot/rollback, nessun browser/UI (UI non modificata), nessuna prova
-Compose mutativa eseguita in questo passaggio. I test adapter usano server
-fake/protocollo e fixture sintetiche; non provano detonazione reale né
-comportamento su malware. I test di triage/archivio non eseguono né
-estragono campioni.
+Limiti dell'evidenza 2026-12-29: nessun test live CAPE/KVM in quel passaggio,
+nessun guest Aegis, nessuno snapshot/rollback, nessun browser/UI (UI non
+modificata allora), nessuna prova Compose mutativa. I test adapter usano
+server fake/protocollo e fixture sintetiche.
+
+### Verifica 2026-12-30 (`k5.0-bounded`)
+
+Ambiente: Windows 11, Python 3.15.2 (`.venv315`), pytest 9.2.0, Node v26.13.1,
+WSL2 Ubuntu 24.04 con dpkg-deb/GPG per i pacchetti e WiX 5.0.2 + PowerShell per
+l'MSI. Stack live `127.0.0.1:13000` non toccato.
+
+| Comando | Exit | Esito |
+|---|---|---|
+| `pytest tests/unit/test_static_formats.py -q --no-cov` | 0 | **62 passed** |
+| `pytest tests/unit/test_static_formats.py tests/unit/test_static_cpp.py tests/unit/test_file_analysis.py tests/unit/test_analysis_engines.py tests/unit/test_upload_limits.py tests/unit/test_cape_adapter.py tests/unit/test_detonation_cape.py tests/unit/test_ui_k5.py -q --no-cov` | 0 | **157 passed**, 13 warning, 30.62 s |
+| `ruff check` sui file modificati e `app tests` (via CI) | 0 | `All checks passed!` |
+| `node --check app/static/js/analysis.js` (via CI js-syntax) | 0 | sintassi JS ok |
+| fixture manifest (64 fixture) | 0 | test manifest verde nella suite `test_static_formats.py` |
+| `SIGNING_MODE=unsigned bash scripts/build-server-deb.sh` (WSL2) | 0 | `aegis_5.0.0_amd64.deb`, `kraken_5.0.0_amd64.deb` (587,986 B), `aegis-suite_5.0.0_all.deb`, bundle `.tar.gz`, sidecar `.sha256`/`.signing.json`; `dpkg-deb -I/-c` ok |
+| `powershell ... scripts/build-server-msi.ps1 -Edition kraken -Version 5.0.0 -OutDir .tmp\msi-check-kraken` | 0 | `kraken-server-5.0.0-x64.msi` (1,012,139 B), SHA-256 `a326487d...faa3e`, sidecar `.sha256`/`.signing.json` unsigned |
+| `pytest scripts/tests/test_server_packaging.py scripts/tests/test_packaging_ci_contracts.py -q --no-cov` | 0 | 17 + 9 = **26 passed** |
+| CAPE live 2026-12-30 (`scripts/cape_live_probe.py`) | 0 | task #5 `reported`, adapter `completed`, verdict `suspicious`, score 46, 3 processi, 7 signature, report SHA-bound; `info.machine.status=failed` per hard timeout 320 s; evidenza in `docs/benchmarks/5.0/raw/cape-live-2026-12-30/` |
+| CI completa `SKIP_PIP_AUDIT=1 PYTHON_BIN=... bash scripts/ci_check.sh` | 0 | compileall, js-syntax, secret-scan **196 file/0 finding**, ruff, unit **546 passed/2 skipped** (888.65 s), integration **55 passed**, compose-config, SBOM 85 componenti/86 dependency entries; `pip-audit` saltato con `SKIP_PIP_AUDIT=1` |
+| Browser smoke `python scripts/k5_browser_smoke.py` (Edge headless/Playwright, Postgres+Redis isolati) | 0 | **10/10 check**, 0 console/page errors, 36.6 s, cleanup pulito (`leftovers=[]`), 5 screenshot; check nuovi `analysis_report` e `analysis_suspicious_explanation_and_formula` (Explanation, descrizione finding, Formula, raw_score=66, capped=false, 66/100, severity=high); evidenza `docs/benchmarks/5.0/raw/kraken-browser-smoke-2026-12-30.json` |
+| Fix timestamp browser (`events.js`, `analysis.js`, `operations.js`, `reports.js`) | 0 | Chromium rifiutava `dateStyle`/`timeStyle` insieme a `timeZoneName` (`TypeError: Invalid option : option`); passato a campi espliciti + fuso orario; smoke browser e `test_ui_k5.py` 15 passed |
+
+Limiti dell'evidenza 2026-12-30: nessun guest Aegis e nessun test su malware
+reale; niente clean install/upgrade/uninstall/join dei pacchetti `.deb`/MSI;
+nessun test di escape/stress/soak. Lo smoke browser copre lo stack Kraken
+standalone isolato (login, dashboard, eventi/timeline, analisi benigna e
+sospetta, operazioni, ruolo viewer) ma non la suite Aegis completa con SSO,
+né screen reader o login RDP/Xorg; gli screenshot sono temporanei e non
+committati (restano solo dimensioni e flag nel JSON di evidenza). La shared
+stack e' passata da 20 a 21 container per un container esterno non nostro
+(`kraken-proto-6cb0ffeb-pg`), mentre i residui della run sono vuoti. I
+pacchetti sono unsigned e non firmati in modo pubblico. CAPE live ha colpito
+l'hard timeout della VM (agente non responsivo) dopo aver prodotto il report;
+resta un lab a VM singola, non una prova di detection rate. Il guest Windows
+nativo QEMU/KVM resta BLOCKED; il guest Linux nativo e' coperto dai gate
+2026-12-30 in `docs/KRAKEN_CLAIM_MATRIX.md`.
+
+### Verifica 2026-12-31 (`k5.0-bounded`, worktree `5.0/par-kraken-analysis`)
+
+Ambiente: Windows 11, Python 3.15.2 (`.venv315`), pytest 9.2.0, Node
+v26.13.1, WSL2 Ubuntu 24.04 con CAPEv2 live, Edge headless via Playwright;
+stack live `127.0.0.1:13000` non toccato. Commit locali della corsia:
+`2c175b7` (triage statico v2, regole codice, folder tree, EICAR, 7z,
+filtri PE/IOC, UI, test), `bee75d5` (normalizzazione CAPE, downgrade
+`failed`+0 processi, retry, test), `01293a2` (harness benchmark, raw e doc);
+questo blocco documentale nel commit successivo.
+
+| Comando | Exit | Esito |
+|---|---|---|
+| `pytest tests/unit/test_static_formats.py -q --no-cov` | 0 | **69 passed** (inclusi 2 test PE corroborazione/IOC binari) |
+| `pytest tests/unit/test_static_cpp.py -q --no-cov` | 0 | **21 passed** |
+| `pytest` mirato: static_formats, static_cpp, file_analysis, analysis_engines, upload_limits, cape_adapter, detonation_cape, ui_k5 | 0 | **167 passed** (raccolti 167) |
+| CI completa `SKIP_PIP_AUDIT=1 PYTHON_BIN=... bash scripts/ci_check.sh` | 0 | compileall, js-syntax, secret-scan **198 file/0 finding**, ruff `All checks passed!`, unit **556 passed, 2 skipped, 26 warnings** (1095,95 s), integration **55 passed** (31,00 s), compose-config, SBOM 85 componenti/86 dependency entries; `pip-audit` saltato con `SKIP_PIP_AUDIT=1`; raw `docs/benchmarks/5.0/raw/full-suite-kraken-2026-12-31.txt` |
+| `python scripts/k5_file_benchmark.py --out-dir .../file-analysis-2026-12-31` | 0 | 28 campioni: 14/14 sospetti rilevati, 9/9 benigni puliti (incluso `whoami.exe` 98.304 B), EICAR rilevato (`eicar_test_string`, score 10), 0 falsi positivi/negativi sul corpus autolabeled; 16 score, 30 finding di codice in 7 campioni, 26 check distinti, 7 folder tree/10 membri deep-scanned; 219,145 ms totali (mediana 0,513 ms, max 177,776 ms); `hash_lookup_performed=false` |
+| CAPE live 2026-12-31 (`--cape-live`, guest Windows 11 Evaluation `cuckoo1`) | 0 | 3/3 adapter `completed` (task #7–#9, 692,605 s): `suspicious_batch` statico 94/critical vs CAPE `malscore` 10.0/score 100 `malicious` (26 signature, 10 processi, machine `failed`, durata 387 s); `suspicious_pe` statico 100/critical vs CAPE `malscore` 0.0/score 0 (0 processi, machine `failed`; live `benign` declassato a `unknown` post-fix); `os_whoami` statico pulito vs CAPE `malscore` 2.7/score 27 `unknown` (7 signature, 1 processo, machine `stopping`); raw `docs/benchmarks/5.0/raw/file-analysis-2026-12-31/`, doc `docs/benchmarks/5.0/kraken-file-analysis.md` |
+| Browser smoke `python scripts/k5_browser_smoke.py` (Edge headless/Playwright, Postgres+Redis isolati) | 0 | **10/10 check**, 0 console/page errors, 33,96 s, shared stack 20→20 invariata, cleanup `clean=true`/`leftovers=[]`; check `analysis_suspicious_explanation_and_formula` verde anche per `raw_score=71`, `capped=false`, `71/100`, `band high`, spiegazione multi-segnale; evidenza `docs/benchmarks/5.0/raw/kraken-browser-smoke-2026-12-31.json` |
+| `python scripts/k5_renormalize_cape_evidence.py --dir .../file-analysis-2026-12-31` | 0 | normalizzazione finale sui report grezzi: solo `suspicious_pe` cambia (`benign`→`unknown`), `os_whoami` (`stopping`) senza falso avviso di failure |
+| `git diff --check` | 0 | nessun errore di whitespace |
+
+Limiti dell'evidenza 2026-12-31: corpus sintetico autolabeled + 1 binario
+OS benigno, nessun malware reale e nessun claim di detection rate; CAPE live
+limitato a 3 campioni su VM singola Windows 11 Evaluation, `machine.status`
+`failed` in 2/3 per hard timeout CAPE di 320 s, 0 DNS/MITRE osservati; il
+primo submit del turno (task #6) e' fallito per VM spenta dopo lo spegnimento
+idle di WSL2 ed e' escluso; report batch conservato compresso (`.json.gz`);
+7z testato solo su header sintetico, nessun archivio 7z reale; nessun runtime
+Aegis nel guest. La GA Kraken 5.0 resta non raggiunta: restano aperti i gate
+esterni elencati nella claim matrix.
 
 ## 15. Limiti noti e handoff
 
@@ -767,26 +1230,43 @@ estragono campioni.
   serializzabile e invarianti stato/giudizio/rischio rispettate. Probe e log
   sono temporanei e non fanno parte del repository; i casi rappresentativi
   sono fissati nei test.
-- Parser PE/ELF e archivi restano statici e bounded; nessun disassembler,
-  decompilatore, preprocessore, parser semantico o esecuzione. I formati
-  `partial` dichiarano esattamente i controlli mancanti.
+- Parser PE/ELF/Mach-O, PDF, OLE, archivi e strutturati restano statici e
+  bounded; nessun disassembler, decompilatore, preprocessore, rendering,
+  esecuzione macro o esecuzione del campione. 7z: l'header non compresso
+  (kHeader 0x01, FilesInfo/Name/WinAttrib/EmptyStream/EmptyFile, StreamsInfo)
+  viene parsato con entry e traversal; l'header encoded (0x17) resta non
+  decodificato con motivo esplicito; la decompressione delle entry non e'
+  disponibile senza `pybcj`/MSVC su questo host e non esiste un archivio 7z
+  reale testato end-to-end. RAR resta `partial` (header/metadati +
+  stringhe/IOC); i formati `partial` dichiarano esattamente i controlli
+  mancanti.
 - Le fixture sono sintetiche e non etichettate: nessuna stima di
-  precision/recall; ogni score è sperimentale/lab-only.
-- CAPE reale e runtime Aegis nel guest richiedono host KVM/VM disposable,
-  snapshot e isolamento di rete; restano **BLOCKED** in questa verifica.
+  precision/recall di produzione; ogni score è sperimentale/lab-only. Il
+  benchmark 2026-12-31 in `docs/benchmarks/5.0/kraken-file-analysis.md`
+  riporta solo metriche diagnostiche su corpus autolabeled + 3 campioni
+  CAPE live, senza claim di detection rate.
+- Runtime nativo QEMU/KVM Linux: gate reali PASS su WSL2 (runtime, boundary,
+  provider in container) documentati in `docs/KRAKEN_CLAIM_MATRIX.md`.
+  Guest Windows nativo **BLOCKED** (manca golden image + agente Windows);
+  `high_interaction` BLOCKED. CAPE live con guest Windows 11 Evaluation
+  gratuito eseguito il 2026-12-30 (task #5 `reported`, hard timeout 320 s,
+  evidenza in `docs/benchmarks/5.0/raw/cape-live-2026-12-30/`); runtime Aegis
+  nel guest non eseguito.
 - La separazione nativa canale telemetria/comandi dell'agent Aegis non
   esiste; la mitigazione richiesta è esterna o richiede modifica
   all'agent, fuori ownership di questa corsia. Handoff con file/linea nella
   sezione 12.
-- `docs/KRAKEN_CLAIM_MATRIX.md` e la parte storica di
-  `docs/KRAKEN_DETONATION.md` non sono modificati in questa corsia: la loro
-  riconciliazione con la nuova matrice statica e con i blocker CAPE/Aegis
-  spetta al coordinatore/Terra.
+- `docs/KRAKEN_CLAIM_MATRIX.md` e `docs/KRAKEN_DETONATION.md` sono stati
+  riconciliati il 2026-12-29/30 con la matrice statica `k5.0-bounded`, la
+  distinzione triage statico/osservazione sensori/detonazione nativa o CAPE,
+  l'evidenza CAPE live 2026-12-30 e i blocker residui.
 - Failure CI fuori ownership da girare agli owner: `axios`/`es-toolkit` high
   (`npm audit` Frontend, GHSA-6746-99mh-37fc, GHSA-26pv-57r2-4g6r,
   GHSA-mc5p-3gj7-h877), step Trivy HIGH/CRITICAL (Supply Chain),
   `pillow 13.0.0` CVE-2026-137940 (`pip-audit`, Kraken Dependency audit).
   Evidenza: run `52149067724` e base `52086106412`; nessuna modifica a
   frontend/lockfile, workflow o requirements in questa corsia.
-- UI, template, JS/React, migrazioni, router condivisi, `honeypot/**`,
+- `app/static/js/analysis.js` e' stata aggiornata per mostrare descrizione dei
+  finding, `summary.statement`, formula/raw/capped e giudizio legacy esplicito;
+  template, React/Frontend, migrazioni, router condivisi, `honeypot/**`,
   `rdp/**`, Compose e workflow restano invariati.

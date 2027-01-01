@@ -181,6 +181,63 @@ def should_skip_agent_helper(rule_id: str, event: Any) -> bool:
     return not has_abuse_marker(event)
 
 
+# Runtime di sviluppo legittimi che vivono in node_modules o sono lanciati
+# dal toolchain Node. Il match richiede anche il path node_modules.
+DEV_RUNTIME_CHILDREN = frozenset({
+    "workerd.exe", "workerd", "esbuild.exe", "esbuild",
+    "node.exe", "node", "deno.exe", "deno", "bun.exe", "bun",
+})
+DEV_RUNTIME_PARENTS = DEV_HOST_PARENTS | frozenset({
+    "node.exe", "node", "npm.exe", "npm.cmd", "npx.cmd",
+    "workerd.exe", "workerd", "esbuild.exe", "esbuild",
+})
+_DEV_RUNTIME_TEMP_MARKERS = (
+    "/appdata/local/temp/", "/windows/temp/", "/temp/", "/tmp/",
+    "/var/tmp/", "/dev/shm/",
+)
+
+
+def _event_path(event: Any) -> str:
+    if isinstance(event, dict):
+        raw = event.get("process_path") or event.get("processPath") or ""
+    else:
+        raw = getattr(event, "process_path", None) or ""
+    return str(raw).replace("\\", "/").lower()
+
+
+def is_dev_runtime_event(event: Any) -> bool:
+    """True per un runtime Node/Workerd/Esbuild dentro un progetto locale."""
+    if _child_name(event) not in DEV_RUNTIME_CHILDREN:
+        return False
+    path = _event_path(event)
+    if "/node_modules/" not in path:
+        return False
+    if any(marker in path for marker in _DEV_RUNTIME_TEMP_MARKERS):
+        return False
+    if _user(event) in {"system", "nt authority\\system", "root"}:
+        return False
+    parent = _parent(event)
+    if parent and parent not in DEV_RUNTIME_PARENTS:
+        return False
+    return True
+
+
+def should_skip_dev_runtime(rule_id: str, event: Any) -> bool:
+    """Context layer per runtime di sviluppo dentro ``node_modules``.
+
+    Copre ``workerd.exe``/``esbuild.exe``/``node.exe`` lanciati da un progetto
+    locale (path ``.../node_modules/...``). Non e' una allowlist per nome:
+    richiede path node_modules, nessun path temporaneo, utente non di sistema,
+    parent assente o coerente col toolchain e nessun marcatore di abuso.
+    Un binario con lo stesso nome in Temp/Downloads NON viene esentato.
+    """
+    if rule_id not in CONTEXT_RULE_IDS:
+        return False
+    if not is_dev_runtime_event(event):
+        return False
+    return not has_abuse_marker(event)
+
+
 def should_skip_behavioral_tag(tag: str, event: Any) -> bool:
     """Tag dell'endpoint emesso dall'IDE mentre esegue un comando normale."""
     if tag not in CONTEXT_TAGS:

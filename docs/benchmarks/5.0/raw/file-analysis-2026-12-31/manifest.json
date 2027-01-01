@@ -1,0 +1,289 @@
+{
+  "schema": "kraken.file_benchmark.v1",
+  "generated_at": "2026-12-31T09:23:14.187003+00:00",
+  "host": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.15.2",
+    "machine": "AMD64"
+  },
+  "static_engine": {
+    "version": "k5.0-bounded",
+    "methodology_id": "kraken-static-evidence-v2",
+    "methodology_version": "2.0"
+  },
+  "corpus": [
+    {
+      "id": "benign_pe",
+      "filename": "benign_pe.exe",
+      "sha256": "57b113565ba0640e41a5c64ec83e5cb99cc717fe55b61e657b6a56a2b6d6e279",
+      "size": 1024,
+      "label": "benign",
+      "source": "synthetic_fixture",
+      "note": "Synthetic benign PE fixture"
+    },
+    {
+      "id": "suspicious_pe",
+      "filename": "suspicious_pe.exe",
+      "sha256": "30fb10a6e4e696e2f199cc7021fcc4de5a5122b67733349f7202818a0bc245ae",
+      "size": 1024,
+      "label": "suspicious",
+      "source": "synthetic_fixture",
+      "note": "Synthetic suspicious PE fixture"
+    },
+    {
+      "id": "suspicious_elf",
+      "filename": "suspicious_elf.elf",
+      "sha256": "64a48b3fed2a6aec5a1d211e1c411ec20e70d926099c85665cdd0940f96ba212",
+      "size": 736,
+      "label": "suspicious",
+      "source": "synthetic_fixture",
+      "note": "Synthetic suspicious ELF fixture"
+    },
+    {
+      "id": "suspicious_macho",
+      "filename": "suspicious_macho.macho",
+      "sha256": "2b8f191b273545bdb0b73db193a764e13291afec69398a019c701280bbd7ff7b",
+      "size": 289,
+      "label": "suspicious",
+      "source": "synthetic_fixture",
+      "note": "Synthetic suspicious Mach-O fixture"
+    },
+    {
+      "id": "suspicious_python",
+      "filename": "suspicious_python.py",
+      "sha256": "37317fa2e1415612f2cb0d72fd4b40055bbb452f67d2fa3a33595bf6cb4c8b94",
+      "size": 255,
+      "label": "suspicious",
+      "source": "synthetic_fixture",
+      "note": "Python code: os.system/subprocess/eval/requests"
+    },
+    {
+      "id": "suspicious_javascript",
+      "filename": "suspicious_javascript.js",
+      "sha256": "fb8700aee8f60adbd47375dd945374982db95185d0e994b394533171afd6a5a4",
+      "size": 163,
+      "label": "suspicious",
+      "source": "synthetic_fixture",
+      "note": "JS code: child_process/eval/fetch"
+    },
+    {
+      "id": "suspicious_shell",
+      "filename": "suspicious_shell.sh",
+      "sha256": "bd0af80224681e2a6bbd272a344d7bd6cbc946c2ec9ca92a7b78cc1a8d9a9379",
+      "size": 63,
+      "label": "suspicious",
+      "source": "synthetic_fixture",
+      "note": "Shell code: curl|sh + crontab"
+    },
+    {
+      "id": "suspicious_powershell",
+      "filename": "suspicious_powershell.ps1",
+      "sha256": "193c7a0ac8d208e0fff9b21a8b05131cc7be6faf94805444ce3780dd48708870",
+      "size": 196,
+      "label": "suspicious",
+      "source": "synthetic_fixture",
+      "note": "PowerShell: IEX DownloadString + Run key"
+    },
+    {
+      "id": "suspicious_batch",
+      "filename": "suspicious_batch.bat",
+      "sha256": "6e367a605e9cb26bbb0ecef2480a6abf2fdb7f217c9bc8cfbd06b5d94f05bfc7",
+      "size": 90,
+      "label": "suspicious",
+      "source": "synthetic_fixture",
+      "note": "Batch: powershell -enc + certutil download"
+    },
+    {
+      "id": "suspicious_pdf",
+      "filename": "suspicious_pdf.pdf",
+      "sha256": "ba3d451fabf2575f35be216934089e24e1a9b076a3ebbd3405054fd33e6b6ce8",
+      "size": 389,
+      "label": "suspicious",
+      "source": "synthetic_fixture",
+      "note": "PDF: JavaScript/OpenAction fixture"
+    },
+    {
+      "id": "benign_pdf",
+      "filename": "benign_pdf.pdf",
+      "sha256": "3519201aa7aa8a0545eded09749366e24409199d5c43f540ea14b6e223b830f0",
+      "size": 335,
+      "label": "benign",
+      "source": "synthetic_fixture",
+      "note": "Benign PDF fixture"
+    },
+    {
+      "id": "ooxml_macro_docm",
+      "filename": "macro.docm",
+      "sha256": "9ba74d8b316fc76b10507117545186ea38d9636de337614e65ac322171e14789",
+      "size": 858,
+      "label": "suspicious",
+      "source": "synthetic_fixture",
+      "note": "OOXML macro docm fixture"
+    },
+    {
+      "id": "malicious_zip_traversal_symlink",
+      "filename": "traversal_symlink.zip",
+      "sha256": "ebf5425fa5c2b0ed839f98621af47b29b13e7a0478f487bd991fdb89e36fe011",
+      "size": 358,
+      "label": "suspicious",
+      "source": "synthetic_fixture",
+      "note": "ZIP traversal + symlink fixture"
+    },
+    {
+      "id": "malicious_tar_gz",
+      "filename": "malicious.tar.gz",
+      "sha256": "1c2b69360314cfe06bdbdde0fd075e414b2412704c4ab09c094b2f064cb02134",
+      "size": 10263,
+      "label": "suspicious",
+      "source": "synthetic_fixture",
+      "note": "TAR.GZ suspicious fixture"
+    },
+    {
+      "id": "benign_zip",
+      "filename": "benign.zip",
+      "sha256": "701e2c41932dce9aa1bd136d84030ad86975be6c78721e5a929815bbd127fb6e",
+      "size": 132,
+      "label": "benign",
+      "source": "synthetic_fixture",
+      "note": "Benign ZIP fixture"
+    },
+    {
+      "id": "seven_zip_header_valid",
+      "filename": "header_valid.7z",
+      "sha256": "5bc3a0638e7c9286a5b28dd5f32cd096bf5dd9c56e2c45afbd5e27d5353ce4ba",
+      "size": 32,
+      "label": "borderline",
+      "source": "synthetic_fixture",
+      "note": "7z header-only fixture (no runnable archive)"
+    },
+    {
+      "id": "ole_magic",
+      "filename": "sample.doc",
+      "sha256": "cac904a3421942d75023eea83c67b8c0534e15cf28b96eb8f94c380f31b117db",
+      "size": 97,
+      "label": "unknown",
+      "source": "synthetic_fixture",
+      "note": "OLE magic only, not a full compound document"
+    },
+    {
+      "id": "binary_blob",
+      "filename": "blob.bin",
+      "sha256": "74d323ee4f54da5227a143a017c568bc2eef82f5b5bb593406bf5c295dabf5de",
+      "size": 600,
+      "label": "unknown",
+      "source": "synthetic_fixture",
+      "note": "Unknown binary fallback"
+    },
+    {
+      "id": "benign_python",
+      "filename": "benign_python.py",
+      "sha256": "5927c298f88fa25008a3ca42b835f50b4cf849c46d50dd91e1567e1245d7ac5f",
+      "size": 153,
+      "label": "benign",
+      "source": "synthetic_fixture",
+      "note": "Benign Python source"
+    },
+    {
+      "id": "benign_shell",
+      "filename": "benign_shell.sh",
+      "sha256": "b094192a380c214f9b2e22e2afda5b3c998413cc13eef88d0d607f00b0c89e25",
+      "size": 29,
+      "label": "benign",
+      "source": "synthetic_fixture",
+      "note": "Benign shell source"
+    },
+    {
+      "id": "benign_batch",
+      "filename": "benign_batch.bat",
+      "sha256": "90f4e934b0b2fc21cfd88a443ab5dd99c076c087f832dabd83b509940e5a39aa",
+      "size": 21,
+      "label": "benign",
+      "source": "synthetic_fixture",
+      "note": "Benign batch source"
+    },
+    {
+      "id": "eicar",
+      "filename": "eicar.com.txt",
+      "sha256": "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f",
+      "size": 68,
+      "label": "artifact",
+      "source": "eicar_test_string",
+      "note": "Standard EICAR antivirus test string, not malware"
+    },
+    {
+      "id": "folder_bundle_zip",
+      "filename": "folder_bundle.zip",
+      "sha256": "96860d51bf9fe9a57237fe73eb7674103c0ec7749a8697a2be78a14e5e2acb18",
+      "size": 966,
+      "label": "suspicious",
+      "source": "synthetic_folder",
+      "note": "ZIP folder tree with suspicious shell/python/PE members"
+    },
+    {
+      "id": "folder_bundle_targz",
+      "filename": "folder_bundle.tar.gz",
+      "sha256": "9ae1b7fcdaa8d0684c224ea6be5b78add80f1a83483ee2a31e90d668c85e24af",
+      "size": 661,
+      "label": "suspicious",
+      "source": "synthetic_folder",
+      "note": "TAR.GZ folder tree with suspicious shell/python/PE members"
+    },
+    {
+      "id": "folder_benign_zip",
+      "filename": "benign_folder.zip",
+      "sha256": "58b3cf93e577955bab4dd1f162a1761586e793e6a13d0f877e984e17106d4ef1",
+      "size": 385,
+      "label": "benign",
+      "source": "synthetic_folder",
+      "note": "ZIP folder tree with benign Python member"
+    },
+    {
+      "id": "benign_text",
+      "filename": "notes.txt",
+      "sha256": "3e9d870fb6c2287040cbf755db97f06ce543470e82104a07d751eabb67b5dc47",
+      "size": 41,
+      "label": "benign",
+      "source": "synthetic_fixture",
+      "note": "Plain text file"
+    },
+    {
+      "id": "empty_file",
+      "filename": "empty.bin",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "label": "unknown",
+      "source": "synthetic_fixture",
+      "note": "Empty file"
+    },
+    {
+      "id": "os_whoami",
+      "filename": "whoami.exe",
+      "sha256": "23240ef9f8b0a9a324110b1c2331de31dc1b0e08f5359cb707e51a939af56cd3",
+      "size": 98304,
+      "label": "benign",
+      "source": "os_sample",
+      "note": "Real Windows whoami.exe from the benchmark host"
+    }
+  ],
+  "os_note": {
+    "whoami_included": true,
+    "whoami_size": 98304
+  },
+  "not_production_claim": true,
+  "labeled_corpus": false,
+  "sample_bytes_persisted": false,
+  "cape_live": {
+    "requested": true,
+    "provider": "cape",
+    "enabled": true,
+    "cape_url_configured": true,
+    "cape_machine": "cuckoo1",
+    "selected": [
+      "suspicious_batch",
+      "suspicious_pe",
+      "os_whoami"
+    ],
+    "timeout_s": 420.0,
+    "poll_interval_s": 3.0
+  }
+}

@@ -4,7 +4,7 @@
 
 {% block content %}
 <div class="page-head">
-    <p class="page-desc">Captured sessions across all sensors. Filter by sensor or attacker address, then open the JSON detail for a single event.</p>
+    <p class="page-desc">Captured sessions across all sensors. Filter by sensor, context or attacker address, then open the redacted session detail or timeline for a single event.</p>
 </div>
 
 <form id="events-filters" class="filter-row" role="search">
@@ -17,9 +17,25 @@
         <option value="telnet">Telnet</option>
         <option value="smb">SMB</option>
         <option value="rdp">RDP</option>
+        <option value="smtp">SMTP</option>
+        <option value="mysql">MySQL</option>
+        <option value="redis">Redis</option>
+    </select>
+    <label class="sr-only" for="filter-context">Context</label>
+    <select id="filter-context" class="input">
+        <option value="">All contexts</option>
+        <option value="sensor">Sensor (captured)</option>
+        <option value="lab">Lab (historical)</option>
     </select>
     <label class="sr-only" for="filter-ip">Attacker IP</label>
-    <input id="filter-ip" type="text" class="input wide" placeholder="Filter by IP…" autocomplete="off" />
+    <input id="filter-ip" type="text" class="input wide" placeholder="Exact attacker IP…" autocomplete="off" />
+    <label class="sr-only" for="filter-page-size">Rows per page</label>
+    <select id="filter-page-size" class="input" title="Rows per page">
+        <option value="25">25 / page</option>
+        <option value="50" selected>50 / page</option>
+        <option value="100">100 / page</option>
+        <option value="200">200 / page</option>
+    </select>
     <button id="apply-filters" type="submit" class="btn-primary">Apply filters</button>
     <button id="reset-filters" type="button" class="btn-secondary">Reset</button>
 </form>
@@ -28,6 +44,14 @@
     <span id="events-error-text"></span>
     <button id="events-retry" type="button" class="btn-secondary btn-sm">Retry</button>
 </div>
+
+<section class="card" id="credentials-summary-panel">
+    <div class="panel-head">
+        <h2>Credentials triage</h2>
+        <button id="credentials-summary-reload" type="button" class="btn-secondary btn-sm">Reload</button>
+    </div>
+    <div id="credentials-summary-body" class="text-xs muted">Loading credential summary…</div>
+</section>
 
 <section class="card flush">
     <div class="table-wrap">
@@ -39,7 +63,7 @@
                     <th>Sensor</th>
                     <th>Country</th>
                     <th>City</th>
-                    <th>Threat</th>
+                    <th>Context / threat</th>
                     <th>Detail</th>
                 </tr>
             </thead>
@@ -50,12 +74,24 @@
     </div>
 </section>
 
-<dialog id="timeline-dialog" class="k-dialog" aria-labelledby="timeline-title" style="max-width:min(58rem,94vw);">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;">
-        <h3 id="timeline-title" style="margin:0;font-size:.95rem;">Session timeline</h3>
+<dialog id="timeline-dialog" class="k-dialog" aria-labelledby="timeline-title">
+    <div class="k-dialog-head">
+        <h3 id="timeline-title">Session timeline</h3>
         <button type="button" id="timeline-close" class="btn-secondary btn-sm">Close</button>
     </div>
-    <div id="timeline-body" style="margin-top:.6rem;">Loading…</div>
+    <div id="timeline-body" class="k-dialog-body">
+        <p class="muted">Loading timeline…</p>
+    </div>
+</dialog>
+
+<dialog id="detail-dialog" class="k-dialog" aria-labelledby="detail-title">
+    <div class="k-dialog-head">
+        <h3 id="detail-title">Session detail</h3>
+        <button type="button" id="detail-close" class="btn-secondary btn-sm">Close</button>
+    </div>
+    <div id="detail-body" class="k-dialog-body">
+        <p class="muted">Loading session detail…</p>
+    </div>
 </dialog>
 
 <div class="pager">

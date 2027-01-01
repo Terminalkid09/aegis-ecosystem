@@ -5,9 +5,11 @@ from app.db.session import get_db
 from app.db.redis import get_redis
 from app.services.docker_manager import docker_manager
 from app.core.config import settings
+import asyncio
 import time
 
 router = APIRouter(prefix="/health", tags=["health"])
+BROKER_HEALTH_TIMEOUT_S = 3.0
 
 
 @router.get("")
@@ -58,17 +60,26 @@ async def health_detailed(db: AsyncSession = Depends(get_db)):
         if overall == "healthy":
             overall = "unhealthy"
 
-    # ── Docker daemon ─────────────────────────────────────────────────────────
+    # ── Docker daemon (via sandbox broker) ────────────────────────────────────
     t0 = time.monotonic()
     try:
-        active = await docker_manager.list_active()
+        active = await asyncio.wait_for(
+            docker_manager.list_active(timeout=BROKER_HEALTH_TIMEOUT_S),
+            timeout=BROKER_HEALTH_TIMEOUT_S + 0.5,
+        )
         checks["docker"] = {
             "status": "ok",
             "latency_ms": round((time.monotonic() - t0) * 1000, 2),
+            "timeout_s": BROKER_HEALTH_TIMEOUT_S,
             "active_sandboxes": len(active),
         }
     except Exception as e:
-        checks["docker"] = {"status": "degraded", "detail": str(e)}
+        checks["docker"] = {
+            "status": "degraded",
+            "detail": (str(e) or type(e).__name__)[:300],
+            "latency_ms": round((time.monotonic() - t0) * 1000, 2),
+            "timeout_s": BROKER_HEALTH_TIMEOUT_S,
+        }
         if overall == "healthy":
             overall = "degraded"
 

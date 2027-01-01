@@ -3,12 +3,14 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    dbus dbus-x11 netcat-openbsd python3 rsyslog sudo xfce4 xfce4-terminal \
+    dbus dbus-x11 python3 rsyslog xfce4 xfce4-terminal \
     xorgxrdp xrdp \
     && rm -rf /var/lib/apt/lists/*
 
 # Deliberate weak decoy accounts. They exist only inside this disposable
-# container and grant an unprivileged XFCE session, never a host shell.
+# container and grant an unprivileged XFCE session, never a host shell. The
+# image intentionally excludes sudo/netcat and runs with cap_drop ALL plus a
+# minimal allowlist in compose. This is a container, not an isolated VM.
 RUN set -eux; \
     for entry in "administrator:Password123!" "admin:Admin123!" "kraken:Finance2024!"; do \
         user="${entry%%:*}"; pass="${entry#*:}"; \

@@ -1,0 +1,38 @@
+title: Flow To Cleartext Remote Administration Port
+id: f3b9d6a2-8c14-4e57-a9b3-2d7c5e1f8a69
+status: experimental
+description: |
+  Connessioni di rete verso porte di protocolli in chiaro (FTP, Telnet,
+  TFTP, rsh/rlogin) viste nei NETWORK_FLOW degli endpoint. Indicano
+  possibile amministrazione o trasferimento non cifrato.
+references:
+  - https://attack.mitre.org/techniques/T1048/
+  - https://attack.mitre.org/techniques/T1078/
+author: Aegis Sigma bundle
+date: 2026/12/30
+logsource:
+  product: aegis
+  service: flow
+detection:
+  selection_event:
+    event_type: 'network_flow'
+  selection_ports:
+    dst_port:
+      - 21
+      - 23
+      - 69
+      - 512
+      - 513
+      - 514
+  condition: selection_event and selection_ports
+fields:
+  - src_ip
+  - dst_ip
+  - dst_port
+  - owner_process
+falsepositives:
+  - Dispositivi di rete legacy che espongono Telnet in rete interna
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1048

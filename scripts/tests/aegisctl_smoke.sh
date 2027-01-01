@@ -293,6 +293,13 @@ grep -q "^KRAKEN_PUBLIC_BASE_PATH=/deception$" "$KRAKEN_ENV_FILE"
 grep -q "^KRAKEN_INGEST_URL=http://brain.example:8000$" "$KRAKEN_ENV_FILE"
 grep -q "^KEEP_KRAKEN=keep-kraken-sentinel$" "$KRAKEN_ENV_FILE"
 
+sh "$AEGISCTL" configure kraken --native > "$TMP/kraken-native.out"
+grep -q "Detonation: Kraken native (QEMU/KVM)" "$TMP/kraken-native.out"
+grep -q "^KRAKEN_DETONATION_ENABLED=true$" "$KRAKEN_ENV_FILE"
+grep -q "^KRAKEN_DETONATION_PROVIDER=native$" "$KRAKEN_ENV_FILE"
+sh "$AEGISCTL" configure kraken > "$TMP/kraken-native-show.out"
+grep -q "Detonation: Kraken native (QEMU/KVM)" "$TMP/kraken-native-show.out"
+
 sh "$AEGISCTL" configure kraken \
     --cape-url https://cape.lab.example/ \
     --cape-token-file "$TMP/cape.token" \
@@ -335,13 +342,14 @@ grep -qF 'KRAKEN_DETONATION_TOKEN=http+detonation&token' "$KRAKEN_ENV_FILE"
 sh "$AEGISCTL" configure kraken --disable-detonation > "$TMP/kraken-disable.out"
 grep -q "Detonation: disabled" "$TMP/kraken-disable.out"
 grep -q "^KRAKEN_DETONATION_ENABLED=false$" "$KRAKEN_ENV_FILE"
-grep -q "^KRAKEN_DETONATION_PROVIDER=http$" "$KRAKEN_ENV_FILE"
+grep -q "^KRAKEN_DETONATION_PROVIDER=native$" "$KRAKEN_ENV_FILE"
 
 for bad in \
     "configure kraken --port 0" \
     "configure kraken --ingest-url brain.example" \
     "configure kraken --public-base-path bad" \
     "configure kraken --cape-url https://cape.lab --detonation-url https://det.lab" \
+    "configure kraken --native --cape-url https://cape.lab" \
     "configure kraken --disable-cape --cape-url https://cape.lab" \
     "configure kraken --cape-poll-interval 0" \
     "configure kraken --detonation-timeout 2" \

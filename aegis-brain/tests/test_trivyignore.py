@@ -53,7 +53,7 @@ def test_trivyignore_no_duplicate_cves():
         for cve in g["_cves"]:
             assert cve not in seen, f"{cve} duplicata in {seen[cve]} e {g['group']}"
             seen[cve] = g["group"]
-    assert len(seen) == 38, f"attese 38 advisory documentate, trovate {len(seen)}"
+    assert len(seen) == 24, f"attese 24 advisory documentate, trovate {len(seen)}"
 
 
 def test_trivyignore_expiry_forces_review():

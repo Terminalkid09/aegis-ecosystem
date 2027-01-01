@@ -1,0 +1,20 @@
+{
+  "agent_id": "ee137031-8b99-4e6b-8b01-a08872b3b52c",
+  "direction": "unknown",
+  "dns_qname": null,
+  "dst_ip": "127.0.0.1",
+  "dst_port": 46101,
+  "exporter": null,
+  "flow_bytes": 426,
+  "flow_id": "c15c21133f2d03c1",
+  "flow_packets": 7,
+  "flow_proto": "tcp",
+  "flow_sensor": "conntrack",
+  "flow_state": "closed",
+  "flow_truncated": false,
+  "id": 11,
+  "owner_process": "python",
+  "src_ip": "127.0.0.1",
+  "src_port": 45172,
+  "timestamp": "2026-12-29T17:55:04.662007+00:00"
+}

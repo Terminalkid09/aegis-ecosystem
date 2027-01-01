@@ -35,7 +35,7 @@ test.describe('stale/offline, pagination and live region', () => {
     const pager = page.getByTestId('syslog-pager')
     if ((await pager.count()) > 0) {
       await expect(pager).toContainText('Page 1')
-      await expect(pager).toContainText('API has no total — contract pending')
+      await expect(pager).toContainText('server does not report a total')
       await expect(pager.getByRole('button', { name: 'Previous' })).toBeDisabled()
     }
     expect(skips).toContain('0')
@@ -58,7 +58,7 @@ test.describe('stale/offline, pagination and live region', () => {
     await waitForAuthRecovery(page)
     await openPage(page, 'timeline')
     await expect(page.getByRole('heading', { name: /Unified Timeline/ })).toBeVisible({ timeout: 15000 })
-    await expect(page.getByText(/API limit 500, no offset — contract pending/)).toBeVisible({ timeout: 15000 })
+    await expect(page.getByText(/API returns up to 500 events with no offset/)).toBeVisible({ timeout: 15000 })
   })
 
   test('critical-alert live region announces a new critical without stealing focus', async ({ page }) => {
@@ -116,7 +116,7 @@ test.describe('stale/offline, pagination and live region', () => {
     await expect(rows).toHaveCount(100, { timeout: 15000 })
     const pager = page.getByTestId('audit-pager')
     await expect(pager).toContainText('Page 1')
-    await expect(pager).toContainText('API has no total — contract pending')
+    await expect(pager).toContainText('server does not report a total')
     await expect(pager.getByRole('button', { name: 'Previous' })).toBeDisabled()
     await pager.getByRole('button', { name: 'Next' }).click()
     await expect(pager).toContainText('Page 2', { timeout: 15000 })

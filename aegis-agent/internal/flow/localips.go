@@ -2,6 +2,7 @@ package flow
 
 import (
 	"net"
+	"net/netip"
 	"sort"
 	"strings"
 )
@@ -77,22 +78,50 @@ func canonicalIP(s string) string {
 }
 
 func isLoopbackIP(s string) bool {
-	ip := net.ParseIP(canonicalIP(s))
-	return ip != nil && ip.IsLoopback()
+	if v, ok := parseIPv4Fast(s); ok {
+		return v>>24 == 127
+	}
+	if s == "::1" {
+		return true
+	}
+	addr, err := netip.ParseAddr(canonicalIP(s))
+	return err == nil && addr.Zone() == "" && addr.IsLoopback()
+}
+
+func (t *Table) hasLocalIPLocked(s string) bool {
+	if _, ok := t.localIPs[s]; ok {
+		return true
+	}
+	// Canonical IPv4 strings are already checked verbatim above; only
+	// non-canonical spellings need normalization.
+	if _, ok := parseIPv4Fast(s); ok {
+		return false
+	}
+	c := canonicalIP(s)
+	if c == s {
+		return false
+	}
+	_, ok := t.localIPs[c]
+	return ok
 }
 
 // classifyDirectionLocked derives direction from the host address set.
 // Loopback is deliberately unknown: the contract has no "local" value
 // and both endpoints are on this host.
 func (t *Table) classifyDirectionLocked(src, dst string) string {
+	if src == dst {
+		if src == "127.0.0.1" || src == "::1" {
+			return DirUnknown
+		}
+	}
 	if isLoopbackIP(src) && isLoopbackIP(dst) {
 		return DirUnknown
 	}
 	if len(t.localIPs) == 0 {
 		return DirUnknown
 	}
-	_, srcLocal := t.localIPs[canonicalIP(src)]
-	_, dstLocal := t.localIPs[canonicalIP(dst)]
+	srcLocal := t.hasLocalIPLocked(src)
+	dstLocal := t.hasLocalIPLocked(dst)
 	switch {
 	case srcLocal && !dstLocal:
 		return DirOutbound

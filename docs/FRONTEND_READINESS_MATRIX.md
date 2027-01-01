@@ -1,5 +1,7 @@
 # Frontend readiness matrix — `feat/frontend-ga-ui` (2026-12-28)
 
+> Nota 2026-12-31 (corsia Agents/Network): questo documento fotografa la wave frontend del 2026-12-28. Dopo tale data R6 è stato ricertificato **PASS** su WSL Ubuntu nativo 2 vCPU dedicato (1x 3.30%, 2x 4.45%, 10k 4.07%; `docs/benchmarks/5.0/raw/apn-r6-2026-12-31-wsl-final/`) e la paginazione flow è stata verificata in E2E live 78/78 (`raw/flow-e2e-pagination-20261231/`). Le righe "R6 gate remains FAIL / Network R6 remains FAIL / Network/Sensors GA gate FAIL" restano il verdetto di quella wave; il soak 7g resta sospeso e GA piena non dichiarata. Dettagli in `docs/PLAN_5.0/STATUS.md` (blocco 2026-12-31).
+
 ## Current wave — fresh evidence on 2026-12-28
 
 Scope: UI frontend Aegis/Kraken, API client, browser tests and owned UI docs.

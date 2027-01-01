@@ -76,7 +76,10 @@ def _load_split_dir(path: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
             event = row.get("event")
             if not isinstance(event, dict):
                 raise SystemExit(f"{name}:{lineno}: event must be an object")
-            rows.append({"label": label, "event": event})
+            row_out = {"label": label, "event": event}
+            if isinstance(row.get("scenario"), str):
+                row_out["scenario"] = row["scenario"]
+            rows.append(row_out)
             files[name]["lines"] += 1
     malformed = path / "malformed.jsonl"
     if malformed.exists():
@@ -101,6 +104,64 @@ def _ratio(num: int, den: int) -> float:
     return num / den if den else 0.0
 
 
+_RULE_FAMILIES = ("static", "sigma", "custom", "other")
+
+
+def _rule_family(rule_id: str) -> str:
+    rid = (rule_id or "").lower()
+    if rid.startswith("aegis-s"):
+        return "static"
+    if "sigma" in rid:
+        return "sigma"
+    if rid.startswith("custom") or rid == "custom":
+        return "custom"
+    return "other"
+
+
+def _sensor_quality(event: Any) -> str:
+    quality = str(getattr(event, "quality", None) or "ok").strip().lower()
+    if quality in {"", "ok", "none"}:
+        return "ok"
+    if quality.startswith("degraded") or "degraded" in quality:
+        return "degraded_sensor"
+    if "truncated" in quality or "missing" in quality or quality.startswith("incomplete"):
+        return "incomplete_telemetry"
+    return quality[:64]
+
+
+def _row_dimensions(event: Any) -> dict[str, str]:
+    os_name = str(getattr(event, "os", None) or "unknown")
+    event_type = str(getattr(event, "event_type", None) or "").upper()
+    has_flow = bool(getattr(event, "flow_sensor", None) or getattr(event, "flow_id", None)
+                    or event_type in {"NETWORK_FLOW", "NETWORK_CONNECTION"})
+    sensor_family = "network" if has_flow else os_name.lower()
+    return {
+        "os": os_name.lower(),
+        "sensor_family": sensor_family,
+        "sensor_quality": _sensor_quality(event),
+    }
+
+
+def _dimension_bucket() -> dict[str, int]:
+    return {"tp": 0, "fn": 0, "fp": 0, "tn": 0}
+
+
+def _finalize_dimension(stats: dict[str, dict[str, int]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for name, counts in sorted(stats.items()):
+        tp, fp, tn = counts["tp"], counts["fp"], counts["tn"]
+        positives = tp + fp
+        negatives = fp + tn
+        out[name] = {
+            "samples": sum(counts.values()),
+            **counts,
+            "recall": round(_ratio(tp, tp + counts["fn"]), 4),
+            "precision": round(_ratio(tp, positives), 4),
+            "false_positive_rate": round(_ratio(fp, negatives), 4),
+        }
+    return out
+
+
 async def _measure(rows: list[dict[str, Any]]) -> dict[str, Any]:
     from app.api.schemas.common import EventSchema
     from app.rules.heuristic_engine import HeuristicEngine
@@ -115,6 +176,14 @@ async def _measure(rows: list[dict[str, Any]]) -> dict[str, Any]:
         lambda: {"tp": 0, "fp": 0}
     )
     scenario_stats: dict[str, dict[str, Any]] = {}
+    dimension_stats: dict[str, dict[str, dict[str, int]]] = {
+        "os": defaultdict(_dimension_bucket),
+        "sensor_family": defaultdict(_dimension_bucket),
+        "sensor_quality": defaultdict(_dimension_bucket),
+    }
+    rule_family_stats: dict[str, dict[str, int]] = defaultdict(
+        lambda: {"malicious_triggered": 0, "benign_triggered": 0}
+    )
     results = []
     for row in rows:
         event = EventSchema(**row["event"])
@@ -128,16 +197,22 @@ async def _measure(rows: list[dict[str, Any]]) -> dict[str, Any]:
             benign_host_days.add(host_day)
         if detected:
             severity_stats[result.severity][outcome] += 1
+        dimensions = _row_dimensions(event)
+        for dim_name, dim_value in dimensions.items():
+            dimension_stats[dim_name][dim_value][outcome] += 1
         rule_ids = []
         for triggered in getattr(result, "triggered_rules", []):
             rule_id = getattr(triggered, "rule_id", "unknown") or "unknown"
             rule_ids.append(rule_id)
             key = "malicious_fired" if malicious else "benign_fired"
             rule_stats[rule_id][key] += 1
+            family_key = "malicious_triggered" if malicious else "benign_triggered"
+            rule_family_stats[_rule_family(rule_id)][family_key] += 1
         scenario = row.get("scenario")
-        if scenario and malicious:
+        if scenario:
             stats = scenario_stats.setdefault(
-                scenario, {"rows": 0, "detected_rows": 0, "rules": set()}
+                scenario, {"label": row["label"], "rows": 0, "detected_rows": 0,
+                          "rules": set()}
             )
             stats["rows"] += 1
             if detected:
@@ -145,11 +220,13 @@ async def _measure(rows: list[dict[str, Any]]) -> dict[str, Any]:
             stats["rules"].update(rule_ids)
         results.append({
             "label": row["label"],
+            "scenario": scenario,
             "detected": detected,
             "outcome": outcome,
             "host_day": host_day,
             "severity": result.severity if detected else "NONE",
             "rules": sorted(set(rule_ids)),
+            "dimensions": dimensions,
         })
     totals = {key: sum(group[key] for group in groups.values()) for key in ("tp", "fn", "fp", "tn")}
     positives = totals["tp"] + totals["fp"]
@@ -177,13 +254,25 @@ async def _measure(rows: list[dict[str, Any]]) -> dict[str, Any]:
     host_days = len(benign_host_days)
     scenarios = {
         name: {
+            "label": stats["label"],
             "rows": stats["rows"],
             "detected_rows": stats["detected_rows"],
             "rules": sorted(stats["rules"]),
         }
         for name, stats in sorted(scenario_stats.items())
     }
-    detected_scenarios = sum(1 for stats in scenarios.values() if stats["detected_rows"] > 0)
+    detected_scenarios = sum(1 for stats in scenarios.values()
+                            if stats["label"] == "malicious" and stats["detected_rows"] > 0)
+    malicious_scenarios = sum(1 for stats in scenarios.values() if stats["label"] == "malicious")
+    benign_scenarios = sum(1 for stats in scenarios.values() if stats["label"] == "benign")
+    per_rule_family = {
+        family: {
+            **counts,
+            "precision": round(_ratio(counts["malicious_triggered"],
+                                      counts["malicious_triggered"] + counts["benign_triggered"]), 4),
+        }
+        for family, counts in sorted(rule_family_stats.items())
+    }
     return {
         "schema": "aegis-detection-quality-corpus-v1",
         "samples": len(rows),
@@ -200,11 +289,17 @@ async def _measure(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "false_positives_per_host_day": round(_ratio(totals["fp"], host_days), 4),
             "false_negatives_per_host_day": round(_ratio(totals["fn"], host_days), 4),
             "scenarios_total": len(scenarios),
+            "malicious_scenarios": malicious_scenarios,
+            "benign_scenarios": benign_scenarios,
             "scenarios_detected": detected_scenarios,
-            "scenario_detection_rate": round(_ratio(detected_scenarios, len(scenarios)), 4),
+            "scenario_detection_rate": round(_ratio(detected_scenarios, malicious_scenarios), 4),
         },
         "severity_breakdown": {level: dict(counts) for level, counts in sorted(severity_stats.items())},
+        "dimensions": {
+            name: _finalize_dimension(stats) for name, stats in dimension_stats.items()
+        },
         "per_rule": per_rule,
+        "per_rule_family": per_rule_family,
         "scenarios": scenarios,
         "host_day": dict(groups),
         "results": results,

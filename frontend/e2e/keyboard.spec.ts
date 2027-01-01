@@ -165,12 +165,7 @@ test.describe('keyboard paths', () => {
 
   test('alerts: arrows select, Enter reads, R resolves, U undoes', async ({ page }) => {
     const resolveCalls: boolean[] = [];
-    await page.route('**/api/v1/telemetry/**', async route => {
-      const url = new URL(route.request().url());
-      const path = url.pathname;
-      if (path.endsWith('/telemetry/alerts')) {
-        await route.fulfill({
-          json: [
+    const mockAlerts = [
             {
               id: 101,
               severity: 'CRITICAL',
@@ -220,8 +215,16 @@ test.describe('keyboard paths', () => {
               is_resolved: false,
               agent_id: 'agent-db-01',
             },
-          ],
-        });
+    ];
+    await page.route('**/api/v1/telemetry/**', async route => {
+      const url = new URL(route.request().url());
+      const path = url.pathname;
+      if (path.endsWith('/telemetry/alerts/page')) {
+        await route.fulfill({ json: { items: mockAlerts, total: mockAlerts.length, skip: 0, limit: 50 } });
+        return;
+      }
+      if (path.endsWith('/telemetry/alerts')) {
+        await route.fulfill({ json: mockAlerts });
         return;
       }
       if (path.includes('/telemetry/alerts/') && path.endsWith('/resolve')) {
@@ -737,7 +740,7 @@ test.describe('keyboard paths', () => {
     await page.route('**/api/v1/flows**', async route => {
       await route.fulfill({
         json: {
-          count: 1,
+          count: 1, total: 1, offset: 0, limit: 100,
           flows: [
             { id: 1, agent_id: 'web-01', agent_hostname: 'web-01', flow_id: 'f-1', timestamp: now, src_ip: '10.0.0.5', src_port: 51244, dst_ip: '203.0.113.10', dst_port: 443, flow_proto: 'tcp', direction: 'outbound', flow_state: 'closed', flow_bytes: 4096, flow_packets: 12, owner_process: 'curl', dns_qname: 'ads.example', flow_sensor: 'conntrack', flow_truncated: false },
           ],

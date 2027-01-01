@@ -1,3 +1,4 @@
+import asyncio
 import time
 from dataclasses import dataclass
 from enum import Enum
@@ -10,6 +11,11 @@ from app.core.logging import get_logger
 from app.core.redis_utils import get_redis_url
 
 logger = get_logger(__name__)
+
+# Upper bound for an optional dependency check (Ollama, Grafana, Prometheus,
+# OSINT). Optional checks run in parallel with the critical ones, so readiness
+# stays below the usual 5 s probe timeout when an optional endpoint hangs.
+OPTIONAL_CHECK_TIMEOUT_S = 1.5
 
 class HealthStatus(Enum):
     HEALTHY = "healthy"
@@ -32,7 +38,8 @@ class HealthChecker:
     # rendere il servizio not-ready. Nomi non registrati sono ignorati.
     OPTIONAL_CHECKS = {"ollama", "grafana", "prometheus", "osint"}
 
-    def __init__(self):
+    def __init__(self, optional_timeout_s: float = OPTIONAL_CHECK_TIMEOUT_S):
+        self.optional_timeout_s = max(0.05, float(optional_timeout_s))
         self._checks = {}
         self._register_default_checks()
 
@@ -47,34 +54,57 @@ class HealthChecker:
     def register(self, name: str, check_func):
         self._checks[name] = check_func
 
-    async def run_all(self) -> Dict[str, HealthCheckResult]:
-        results = {}
-        for name, check_func in self._checks.items():
-            start = time.perf_counter()
-            try:
-                result = await check_func()
-                latency = (time.perf_counter() - start) * 1000
-                if isinstance(result, HealthCheckResult):
-                    result.latency_ms = latency
-                    results[name] = result
-                else:
-                    results[name] = HealthCheckResult(
-                        name=name,
-                        status=HealthStatus.HEALTHY if result else HealthStatus.UNHEALTHY,
-                        latency_ms=latency,
-                        details={}
-                    )
-            except Exception as e:
-                latency = (time.perf_counter() - start) * 1000
-                logger.error(f"Health check {name} failed", extra={"error": str(e)})
-                results[name] = HealthCheckResult(
-                    name=name,
-                    status=HealthStatus.UNHEALTHY,
-                    latency_ms=latency,
-                    details={},
-                    error=str(e)
+    async def _run_one(self, name: str, check_func) -> HealthCheckResult:
+        start = time.perf_counter()
+        try:
+            if name in self.OPTIONAL_CHECKS:
+                result = await asyncio.wait_for(
+                    check_func(), timeout=self.optional_timeout_s
                 )
-        return results
+            else:
+                result = await check_func()
+            latency = (time.perf_counter() - start) * 1000
+            if isinstance(result, HealthCheckResult):
+                result.latency_ms = latency
+                return result
+            return HealthCheckResult(
+                name=name,
+                status=HealthStatus.HEALTHY if result else HealthStatus.UNHEALTHY,
+                latency_ms=latency,
+                details={}
+            )
+        except asyncio.TimeoutError:
+            latency = (time.perf_counter() - start) * 1000
+            logger.warning(
+                f"Health check {name} timed out",
+                extra={"timeout_s": self.optional_timeout_s},
+            )
+            return HealthCheckResult(
+                name=name,
+                status=HealthStatus.UNHEALTHY,
+                latency_ms=latency,
+                details={"timeout_s": self.optional_timeout_s},
+                error=f"optional check timed out after {self.optional_timeout_s:g}s"
+            )
+        except Exception as e:
+            latency = (time.perf_counter() - start) * 1000
+            logger.error(f"Health check {name} failed", extra={"error": str(e)})
+            return HealthCheckResult(
+                name=name,
+                status=HealthStatus.UNHEALTHY,
+                latency_ms=latency,
+                details={},
+                error=str(e)
+            )
+
+    async def run_all(self) -> Dict[str, HealthCheckResult]:
+        names = list(self._checks.keys())
+        if not names:
+            return {}
+        results = await asyncio.gather(
+            *(self._run_one(name, self._checks[name]) for name in names)
+        )
+        return dict(zip(names, results))
 
     async def _check_database(self) -> HealthCheckResult:
         try:
@@ -98,7 +128,7 @@ class HealthChecker:
         if not settings.OLLAMA_URL:
             return HealthCheckResult("ollama", HealthStatus.DEGRADED, 0, {}, "Not configured")
         try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
+            async with httpx.AsyncClient(timeout=min(5.0, self.optional_timeout_s)) as client:
                 resp = await client.get(f"{settings.OLLAMA_URL.replace('/api/generate', '')}/api/tags")
                 if resp.status_code == 200:
                     models = resp.json().get("models", [])

@@ -1,0 +1,8 @@
+checked_at_utc=2026-12-30T11:00:40Z
+commit=76137cf774d369b5a22f0cf68b712ee827427619
+branch=5.0/par-agents-network
+tested_agent_tree_commit=76137cf774d369b5a22f0cf68b712ee827427619 (ETW launcher quoting fix applied uncommitted at run time; Go tree unchanged)
+helper_sha256=17b2bdee575b64d4e66834ad989d4ee23e4bd22feb064cd283cbdbd669e1e8d8
+helper_bytes=77306
+command=powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/etw_live_uac.ps1 -OutDir <raw>/etw-live-20261230 -Helper .tmp/etw-live-20261230/aegis-etw.exe -Traffic scripts/etw_live_traffic.py -GoExe <go.exe> -PythonExe <python.exe> -WorkRoot <worktree>
+result=ETW_PS_EXIT=0; elevated_run=true; go_test.exit_code=0

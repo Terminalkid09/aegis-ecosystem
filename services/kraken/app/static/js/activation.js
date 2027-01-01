@@ -21,7 +21,7 @@
     const brokerCpus = Math.max(0, l.cpus - s.cpus).toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
     return (
       `Sensors + RDP: up to ${s.memory_mb} MB RAM / ${s.cpus} CPU. ` +
-      `Lab adds the sandbox broker (${brokerMemory} MB / ${brokerCpus} CPU) and each sandbox up to ` +
+      `The sandbox broker adds ${brokerMemory} MB / ${brokerCpus} CPU and each sandbox up to ` +
       `${l.per_sandbox_memory_mb} MB / ${l.per_sandbox_cpus} CPU ` +
       `(max ${l.max_sandboxes} sandboxes). Stopping frees the containers but keeps databases running.`
     );
@@ -31,9 +31,9 @@
     current = data;
     const available = data.available !== false;
     const labels = {
-      off: 'Off — sensors, RDP, broker and lab are stopped.',
-      sensors: 'Sensors active — RDP and sensors are running; lab is off.',
-      lab: 'Lab active — sensors, RDP and sandbox broker are running.',
+      off: 'Off — sensors, RDP, sandbox broker and sandboxes are stopped.',
+      sensors: 'Sensors active — RDP and sensors are running; sandbox broker is off.',
+      lab: 'Sandbox mode active — sensors, RDP and sandbox broker are running.',
     };
     statusEl.textContent = available
       ? (labels[data.mode] || 'Unknown activation state.')
@@ -96,14 +96,14 @@
     if (dialog && typeof dialog.showModal === 'function') {
       dialog.showModal();
     } else if (window.confirm(costText(current.resource_cost))) {
-      setMode('lab', 'Lab started.');
+      setMode('lab', 'Sandbox broker started.');
     }
   });
 
   cancelBtn?.addEventListener('click', () => dialog?.close());
   confirmBtn?.addEventListener('click', () => {
     dialog?.close();
-    setMode('lab', 'Lab started.');
+    setMode('lab', 'Sandbox broker started.');
   });
 
   refresh();

@@ -228,6 +228,7 @@ Kraken options:
   --port PORT             Local 127.0.0.1 Kraken port (1-65535).
   --public-base-path PATH Suite path behind Caddy (default /kraken; empty for /).
   --ingest-url URL        Brain ingest URL used by Kraken signed ingest.
+  --native                Enable Kraken native QEMU/KVM detonation (default provider; a golden image must be provisioned on the host).
   --cape-url URL          Enable CAPEv2 detonation against this CAPE API URL.
   --cape-token-file FILE  Read the CAPE API token from a one-line file.
   --cape-machine NAME     CAPE VM/machine name (optional).
@@ -258,9 +259,10 @@ rewrites secrets. If the requested port is already in use the command fails
 instead of silently changing it; use `aegisctl start` to let the start-time
 fallback choose one.
 
-Kraken: token values are never printed. Changing a detonation URL without a new
-token file clears the old token so it cannot leak to a new endpoint. CAPEv2 runs
-on a separate host; see docs/KRAKEN_DETONATION.md.
+Kraken: token values are never printed. The default provider is native QEMU/KVM;
+CAPEv2 and HTTP are explicit opt-in external providers. Changing a detonation URL
+without a new token file clears the old token so it cannot leak to a new endpoint.
+See docs/KRAKEN_DETONATION.md and docs/KRAKEN_VM_RUNTIME.md.
 
 Monitoring: binding a non-loopback address exposes Grafana, Prometheus and
 Alertmanager on that interface. Restrict access with the VPN/firewall or a TLS
@@ -1341,6 +1343,7 @@ cmd_configure_kraken() {
     _kc_detonation_url=""
     _kc_detonation_token_file=""
     _kc_timeout=""
+    _kc_native=0
     _kc_disable=0
     _kc_restart=-1
     _kc_changed=0
@@ -1409,6 +1412,11 @@ cmd_configure_kraken() {
                 _kc_changed=1
                 shift 2
                 ;;
+            --native)
+                _kc_native=1
+                _kc_changed=1
+                shift
+                ;;
             --disable-cape|--disable-detonation)
                 _kc_disable=1
                 _kc_changed=1
@@ -1439,7 +1447,7 @@ cmd_configure_kraken() {
     _kc_cur_enabled="$(env_value KRAKEN_DETONATION_ENABLED "$KRAKEN_ENV")"
     [ -n "$_kc_cur_enabled" ] || _kc_cur_enabled=false
     _kc_cur_provider="$(env_value KRAKEN_DETONATION_PROVIDER "$KRAKEN_ENV")"
-    [ -n "$_kc_cur_provider" ] || _kc_cur_provider=http
+    [ -n "$_kc_cur_provider" ] || _kc_cur_provider=native
     _kc_cur_cape_url="$(env_value KRAKEN_CAPE_URL "$KRAKEN_ENV")"
     _kc_cur_cape_machine="$(env_value KRAKEN_CAPE_MACHINE "$KRAKEN_ENV")"
     _kc_cur_det_url="$(env_value KRAKEN_DETONATION_URL "$KRAKEN_ENV")"
@@ -1453,8 +1461,10 @@ cmd_configure_kraken() {
         if [ "$_kc_cur_enabled" = "true" ] && [ "$_kc_cur_provider" = "cape" ]; then
             printf 'Detonation: CAPEv2 (%s)%s\n' "${_kc_cur_cape_url:-(URL not set)}" \
                 "$([ -n "$_kc_cur_cape_machine" ] && printf ' machine %s' "$_kc_cur_cape_machine")"
-        elif [ "$_kc_cur_enabled" = "true" ]; then
+        elif [ "$_kc_cur_enabled" = "true" ] && [ "$_kc_cur_provider" = "http" ]; then
             printf 'Detonation: HTTP (%s)\n' "${_kc_cur_det_url:-(URL not set)}"
+        elif [ "$_kc_cur_enabled" = "true" ]; then
+            printf 'Detonation: Kraken native (QEMU/KVM)\n'
         else
             printf 'Detonation: disabled\n'
         fi
@@ -1471,6 +1481,12 @@ cmd_configure_kraken() {
     fi
     if [ -n "$_kc_cape_url" ] && [ -n "$_kc_detonation_url" ]; then
         usage_error "use --cape-url or --detonation-url, not both"
+    fi
+    if [ "$_kc_native" -eq 1 ] \
+        && { [ "$_kc_disable" -eq 1 ] || [ -n "$_kc_cape_url" ] || [ -n "$_kc_cape_token_file" ] \
+            || [ "$_kc_cape_machine_set" -eq 1 ] || [ -n "$_kc_cape_poll" ] \
+            || [ -n "$_kc_detonation_url" ] || [ -n "$_kc_detonation_token_file" ]; }; then
+        usage_error "use --native, --cape-url or --detonation-url, not together"
     fi
 
     require_root configure
@@ -1532,6 +1548,8 @@ cmd_configure_kraken() {
     _kc_mode=""
     if [ "$_kc_disable" -eq 1 ]; then
         _kc_mode=disable
+    elif [ "$_kc_native" -eq 1 ]; then
+        _kc_mode=native
     elif [ -n "$_kc_cape_url" ] || [ -n "$_kc_cape_token_file" ] \
         || [ "$_kc_cape_machine_set" -eq 1 ] || [ -n "$_kc_cape_poll" ]; then
         _kc_mode=cape
@@ -1560,7 +1578,13 @@ cmd_configure_kraken() {
         disable)
             aegisctl_set_env KRAKEN_DETONATION_ENABLED false "$KRAKEN_ENV" \
                 || die "cannot update $KRAKEN_ENV"
-            aegisctl_set_env KRAKEN_DETONATION_PROVIDER http "$KRAKEN_ENV" \
+            aegisctl_set_env KRAKEN_DETONATION_PROVIDER native "$KRAKEN_ENV" \
+                || die "cannot update $KRAKEN_ENV"
+            ;;
+        native)
+            aegisctl_set_env KRAKEN_DETONATION_ENABLED true "$KRAKEN_ENV" \
+                || die "cannot update $KRAKEN_ENV"
+            aegisctl_set_env KRAKEN_DETONATION_PROVIDER native "$KRAKEN_ENV" \
                 || die "cannot update $KRAKEN_ENV"
             ;;
         cape)
@@ -1635,10 +1659,12 @@ cmd_configure_kraken() {
         printf 'Detonation: CAPEv2 %s (token %s)\n' \
             "$(env_value KRAKEN_CAPE_URL "$KRAKEN_ENV")" \
             "$([ -n "$(env_value KRAKEN_CAPE_API_TOKEN "$KRAKEN_ENV")" ] && printf 'set' || printf 'empty')"
-    elif [ "$_kc_show_enabled" = "true" ]; then
+    elif [ "$_kc_show_enabled" = "true" ] && [ "$_kc_show_provider" = "http" ]; then
         printf 'Detonation: HTTP %s (token %s)\n' \
             "$(env_value KRAKEN_DETONATION_URL "$KRAKEN_ENV")" \
             "$([ -n "$(env_value KRAKEN_DETONATION_TOKEN "$KRAKEN_ENV")" ] && printf 'set' || printf 'empty')"
+    elif [ "$_kc_show_enabled" = "true" ]; then
+        printf 'Detonation: Kraken native (QEMU/KVM)\n'
     else
         printf 'Detonation: disabled\n'
     fi

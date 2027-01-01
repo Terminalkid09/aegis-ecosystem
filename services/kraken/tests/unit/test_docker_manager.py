@@ -20,7 +20,12 @@ def test_sandbox_policy_has_no_network_and_read_only_rootfs():
     assert SANDBOX_RUN_KWARGS["read_only"] is True
     assert SANDBOX_RUN_KWARGS["cap_drop"] == ["ALL"]
     assert SANDBOX_RUN_KWARGS["security_opt"] == ["no-new-privileges:true"]
-    assert "/tmp" in SANDBOX_RUN_KWARGS["tmpfs"]
+    assert SANDBOX_RUN_KWARGS["tmpfs"]["/tmp"] == (
+        "rw,noexec,nosuid,size=64m,mode=1777"
+    )
+    assert SANDBOX_RUN_KWARGS["tmpfs"]["/home/sandbox"] == (
+        "rw,noexec,nosuid,size=64m,uid=1000,gid=1000,mode=0700"
+    )
     assert "network" not in SANDBOX_RUN_KWARGS
 
 

@@ -7,7 +7,7 @@ from sqlalchemy import delete, func, select
 
 from app.core import metrics as kraken_metrics
 from app.core.config import settings
-from app.core.redaction import redact_command
+from app.core.redaction import MAX_TEXT, redact_command
 from app.models.models import (
     AttackCommand,
     AttackEvent,
@@ -83,6 +83,23 @@ def test_redaction_masks_cookie_header_url_credentials_and_session_tokens():
     )
     for secret in ("abc123", "ghp_secret", "csrf-secret"):
         assert secret not in combined
+    assert redact_command("https://host.example:8080/path") == "https://host.example:8080/path"
+
+
+def test_redaction_masks_unterminated_quotes_cut_by_text_limit():
+    secret = "S" * (MAX_TEXT + 64)
+    cases = [
+        'password="' + secret,
+        "Cookie: '" + secret,
+        "export API_TOKEN='" + secret,
+        "--password \"" + secret,
+        "redis-cli -a '" + secret,
+        "sshpass -p \"" + secret,
+    ]
+    for raw in cases:
+        safe = redact_command(raw)
+        assert "S" * 32 not in safe
+        assert "***" in safe
 
 
 @pytest.mark.asyncio
@@ -284,7 +301,7 @@ async def test_disabled_profile_stays_visible_and_unknown_bucket_is_kept(
     node = next(n for n in listing.json()["nodes"] if n["node_id"] == "k3-empty-node")
     assert node["status"] == "online"
     assert node["enabled"] == []
-    assert len(node["sensors"]) == 6
+    assert len(node["sensors"]) == len(telemetry.KNOWN_SENSORS)
     assert {item["status"] for item in node["sensors"]} == {"disabled"}
     assert {item["reason"] for item in node["sensors"]} == {"not in profile"}
     assert _metric("kraken_sensor_listener_up", {"sensor": "ssh"}) == 0.0
@@ -363,3 +380,30 @@ async def test_enrolled_heartbeat_ignores_malformed_config_without_posting(monke
         client = _Client(response)
         assert await runner._enrolled_heartbeat(client, "web-api", ["http"]) is None
         assert [call[0] for call in client.calls] == ["GET"]
+def test_redaction_masks_login_form_password_fields():
+    cases = (
+        "POST /login body_sample=user=alice&password=body-secret",
+        "POST /login body_sample=user=alice&pass=short-secret",
+        "POST /RDWeb/Pages/en-US/login.aspx body_sample=DomainUserName=CORP%5Cerin&UserPass=rd-secret",
+        "login passcode=otp-secret",
+        "login passphrase=phrase-secret",
+    )
+    combined = " ".join(cases)
+    safe = redact_command(combined)
+    for secret in (
+        "body-secret", "short-secret", "rd-secret", "otp-secret", "phrase-secret",
+    ):
+        assert secret not in safe
+    assert "UserPass=***" in safe
+def test_redaction_masks_json_login_fields():
+    raw = (
+        '{"username":"alice","password":"json-secret","ok":true} '
+        '{"UserPass":"json-pass-secret"} '
+        '{"api_key":"json-key-secret"}'
+    )
+    safe = redact_command(raw)
+    for secret in ("json-secret", "json-pass-secret", "json-key-secret"):
+        assert secret not in safe
+    assert '"password":***' in safe
+    assert '"UserPass":***' in safe
+    assert '"api_key":***' in safe

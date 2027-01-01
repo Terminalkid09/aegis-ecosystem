@@ -353,11 +353,27 @@ test.describe('Brain 5.0 alert contracts', () => {
     await expect(remPanel).not.toContainText('Verified outcome — analyst attestation recorded')
     await expect(controls).toHaveCount(0)
 
-    const resolveResponse = page.waitForResponse(r => (
+    // Active-risk alerts require an explicit confirm_risk=true and a reason.
+    const riskCheck = page.waitForResponse(r => (
       r.url().includes(`/api/v1/telemetry/alerts/${alert!.id}/resolve`) && r.request().method() === 'PATCH'
     ))
     await page.getByRole('button', { name: `Resolve alert ${alert!.id}` }).click()
-    expect((await resolveResponse).status()).toBe(200)
+    expect((await riskCheck).status()).toBe(409)
+    const riskDialog = page.getByTestId('confirm-dialog')
+    await expect(riskDialog).toBeVisible()
+    await expect(riskDialog).toContainText('active risk signals')
+    await riskDialog.getByLabel('Reason for resolving active-risk alert (required)').fill('Operator-attested remediation confirmed; active risk accepted for isolated E2E alert')
+    const resolveResponse = page.waitForResponse(r => (
+      r.url().includes(`/api/v1/telemetry/alerts/${alert!.id}/resolve`) && r.request().method() === 'PATCH'
+    ))
+    await riskDialog.getByTestId('confirm-dialog-confirm').click()
+    const resolveRes = await resolveResponse
+    expect(resolveRes.status()).toBe(200)
+    expect(resolveRes.request().postDataJSON()).toMatchObject({
+      resolved: true,
+      confirm_risk: true,
+      reason: expect.stringContaining('Operator-attested remediation confirmed'),
+    })
     const feedback = page.getByRole('status').filter({ hasText: 'Marked resolved' })
     await expect(feedback).toBeVisible({ timeout: 10000 })
     await expect(feedback).toContainText('Triage state only — resolve is not a remediation outcome.')
@@ -393,6 +409,7 @@ test.describe('Brain 5.0 alert contracts', () => {
     const failedRem = failedDetail.body.remediations[0]
     await openPage(page, 'alerts')
     await page.getByRole('button', { name: 'Unresolved' }).click()
+    await page.getByRole('button', { name: 'Refresh alerts' }).click()
     const failedRow = page.getByRole('button', { name: `powershell.exe alert ${failedAlert.id}` })
     await expect(failedRow).toBeVisible({ timeout: 15000 })
     await failedRow.click()
@@ -635,6 +652,9 @@ test.describe('Brain 5.0 /auth/me rate limit contract', () => {
     await expect(alert).toContainText('The session was not cleared')
     await expect(alert).toContainText(`Retry-After ${retryAfter}s.`)
     await expect(alert).toContainText('Retrying automatically in')
+    const countdown = page.getByTestId('session-probe-countdown')
+    const firstCountdown = await countdown.innerText()
+    await expect(countdown).not.toHaveText(firstCountdown, { timeout: 4000 })
     await expect(page.getByRole('button', { name: 'Sign in instead' })).toBeHidden()
     await expect(page.getByTestId('login-email')).toHaveCount(0)
 

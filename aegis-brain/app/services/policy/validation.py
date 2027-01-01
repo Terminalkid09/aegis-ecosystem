@@ -8,9 +8,11 @@ from typing import Any, Dict, Iterable, List
 from app.core.config import settings
 from app.services.policy.constants import (
     ACTIONS, DNS_ACTIONS, DNS_SELECTORS, ERR_ACTION, ERR_AGENT_TARGET, ERR_ASN,
+    ERR_ASN_UNSUPPORTED,
     ERR_AWS_ALLOW_ONLY, ERR_CIDR, ERR_CONTROL_PLANE, ERR_DNS_SINKHOLE_ONLY, ERR_DOMAIN,
-    ERR_IP, ERR_MATCH_CIDR, ERR_MATCH_PORTS, ERR_MATCH_PROCESS, ERR_MATCH_PROTO,
-    ERR_MATCH_TYPE, ERR_MATCH_UNKNOWN, ERR_PROVIDER, ERR_PROVIDER_SELECTOR, ERR_REASON,
+    ERR_IP, ERR_MATCH_CIDR, ERR_MATCH_PORTS,     ERR_CATCH_ALL_BLOCK, ERR_ICMP_PORTS, ERR_MATCH_PROCESS, ERR_MATCH_PROTO,
+    ERR_MATCH_TYPE, ERR_MATCH_UNKNOWN, ERR_PROVIDER, ERR_PROVIDER_MATCH,
+    ERR_PROVIDER_SCOPE, ERR_PROVIDER_SELECTOR, ERR_REASON,
     ERR_SCOPE, ERR_SCOPE_BOTH, ERR_SELECTOR, ERR_SHARED_ASN, ERR_SHARED_CIDR,
     ERR_SINKHOLE, ERR_TARGET_OTHER, ERR_TTL_BOUNDS, ERR_TTL_REQUIRED,
     FIREWALL_PROVIDERS, MATCH_KEYS, PROVIDERS, SCOPES, SELECTORS, TARGET_TYPES,
@@ -147,6 +149,11 @@ def validate_rule(data: Dict[str, Any]) -> Dict[str, Any]:
         elif key == "process":
             raise PolicyError(ERR_MATCH_PROCESS)
 
+    if normalized_match.get("proto") == "icmp" and (
+        "src_ports" in normalized_match or "dst_ports" in normalized_match
+    ):
+        raise PolicyError(ERR_ICMP_PORTS)
+
     target_type = data.get("target_type")
     target = data.get("target")
     if provider == "aegis_agent":
@@ -164,6 +171,11 @@ def validate_rule(data: Dict[str, Any]) -> Dict[str, Any]:
             raise PolicyError(ERR_DNS_SINKHOLE_ONLY)
         if normalized_match:
             raise PolicyError("provider dns_sinkhole does not accept match fields")
+    if provider in ("pfsense", "aws_sg"):
+        if scope == "both":
+            raise PolicyError(ERR_PROVIDER_SCOPE % provider)
+        if "src_ports" in normalized_match:
+            raise PolicyError(ERR_PROVIDER_MATCH % (provider, "src_ports"))
     if provider == "aws_sg" and action != "allow":
         raise PolicyError(ERR_AWS_ALLOW_ONLY)
     if provider in FIREWALL_PROVIDERS and selector not in ("ip", "cidr", "asn"):
@@ -178,6 +190,20 @@ def validate_rule(data: Dict[str, Any]) -> Dict[str, Any]:
 
     force_shared = bool(data.get("force_shared_ip") or False)
     if action == "block":
+        # A /0 block (selector or explicit match) would deny all traffic and is
+        # never a safe single-rule containment action. Refuse it before any
+        # state change, including when force_shared_ip is set.
+        if selector == "cidr":
+            try:
+                if ipaddress.ip_network(value, strict=False).prefixlen == 0:
+                    raise PolicyError(ERR_CATCH_ALL_BLOCK)
+            except ValueError as exc:
+                if isinstance(exc, PolicyError):
+                    raise
+        for key in ("src_cidr", "dst_cidr"):
+            if key in normalized_match:
+                if ipaddress.ip_network(normalized_match[key], strict=False).prefixlen == 0:
+                    raise PolicyError(ERR_CATCH_ALL_BLOCK)
         pools = protected_cidrs()
         net = _value_network(selector, value) if selector in ("ip", "cidr") else None
         if net is not None:
@@ -204,6 +230,12 @@ def validate_rule(data: Dict[str, Any]) -> Dict[str, Any]:
                     hit = _overlaps_any(mnet, shared)
                     if hit is not None:
                         raise PolicyError(ERR_SHARED_CIDR % (normalized_match[key], str(hit)))
+
+    # No provider can express a bare ASN in 5.0 (the C11 match carries
+    # CIDRs only). Accepting it would generate an empty-match rule that drops
+    # or allows all traffic, so refuse it before any state change.
+    if selector == "asn":
+        raise PolicyError(ERR_ASN_UNSUPPORTED)
 
     return {
         "action": action,

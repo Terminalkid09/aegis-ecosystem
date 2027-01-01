@@ -163,6 +163,21 @@ PostgreSQL and Redis as separate Services, installs the chart with
 waits for the Brain rollout and checks the health endpoint again. It writes
 evidence files when `--evidence DIR` is passed.
 
+Executed 2026-12-31 in WSL Ubuntu native (Docker 29.1.3, kind v0.20.0,
+kubectl v1.29.4, helm v3.14.4, kernel 6.6.87.2) on branch
+`5.0/par-agents-network`: `K8S_EXIT=0`, `HA failover demo PASS`. Evidence:
+[`benchmarks/5.0/raw/k8s-ha-kind-20261231/`](benchmarks/5.0/raw/k8s-ha-kind-20261231/)
+(`nodes.txt` 3 Ready nodes, `pods-before.txt` 3 Brain/3 frontend spread over
+both workers, `pdb.txt` minAvailable 2 with allowed disruptions 1,
+`pods-after-drain.txt` all pods Running, `health-before.json`/`health-after.json`
+`status=alive`, `helm-list.txt`, `run.log`). The same-date script fix adds
+`DATABASE_URL` and `REDIS_URL` to the existing Secret so
+`secrets.existingSecret` installs correctly; during drain the PDB correctly
+refused eviction until a replacement replica was available, then the drain
+and rollout completed. This proves control-plane health/failover on kind with
+ephemeral `emptyDir` volumes and bundled ext PG/Redis; it does not prove
+shared RWX PKI/artifact/dnsmasq coherence or production persistence.
+
 Requirements on the demo host: Docker, kind, kubectl, helm, curl and enough RAM
 (about 4 GB free for the containers). Do not run it on a host that is already
 running a production soak VM or another large cluster. The demo script is
@@ -185,5 +200,6 @@ Local check on 2026-12-22 (Helm 3.16.2 in a disposable container): `helm lint
 charts/aegis` passed and `helm template` with `values-ha.yaml` rendered the
 expected `/health/ready` readiness probe and, when the three existing claims
 are set, three `persistentVolumeClaim` volumes for PKI, artifacts and dnsmasq.
-The 3-node kind failover demo and real shared-storage drill were not run in
-this pass.
+The 3-node kind failover demo was executed on 2026-12-31 with `K8S_EXIT=0`
+and `HA failover demo PASS` (see "3-node kind failover demo" above); the real
+shared-storage/RWX drill was not run.

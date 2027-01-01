@@ -1,0 +1,16 @@
+=== post-failover 2026-12-31T17:57:20Z ===
+pg_vip_state=primary
+INSERT 0 1
+1:before-failover
+2:after-failover
+pg_probe_row1=before-failover
+redis_probe_vip=before-failover
+redis_probe_promoted=before-failover
+rpo_probe_loss=0
+redis_vip_set=OK
+redis_vip_get=ok
+redis_b_get=ok
+brain_a_ready_after={"status":"ready","checks":{"database":{"status":"healthy"},"redis":{"status":"healthy"},"ollama":{"status":"degraded"},"pipeline":{"status":"healthy"},"pki":{"status":"healthy"},"mtls":{"status":"healthy"}}}
+brain_b_ready_after={"status":"ready","checks":{"database":{"status":"healthy"},"redis":{"status":"healthy"},"ollama":{"status":"degraded"},"pipeline":{"status":"healthy"},"pki":{"status":"healthy"},"mtls":{"status":"healthy"}}}
+brain_a_lost_after=0
+brain_b_lost_after=0

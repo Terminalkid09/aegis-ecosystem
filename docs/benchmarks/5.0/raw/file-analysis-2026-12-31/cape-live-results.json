@@ -1,0 +1,469 @@
+{
+  "summary": {
+    "requested": 3,
+    "completed": 3,
+    "statuses": {
+      "completed": 3
+    },
+    "elapsed_s_total": 692.605,
+    "score_available": 3,
+    "machine_statuses": {
+      "failed": 2,
+      "stopping": 1
+    },
+    "verdicts": {
+      "malicious": 1,
+      "benign": 1,
+      "unknown": 1
+    },
+    "signature_count_total": 34,
+    "process_tree_total": 11,
+    "dns_history_total": 0,
+    "behavior_total": 34,
+    "mitre_total": 0,
+    "verdict_reason_present": 3,
+    "explanation_present": 3,
+    "limits_present": 3,
+    "lifecycle_retries": 0,
+    "not_production_claim": true
+  },
+  "samples": [
+    {
+      "id": "suspicious_batch",
+      "filename": "suspicious_batch.bat",
+      "label": "suspicious",
+      "sha256": "6e367a605e9cb26bbb0ecef2480a6abf2fdb7f217c9bc8cfbd06b5d94f05bfc7",
+      "size": 90,
+      "adapter_status": "completed",
+      "adapter_reason": null,
+      "run_id": "7",
+      "elapsed_s": 412.086,
+      "timeout_s": 420.0,
+      "verdict": "malicious",
+      "score": 100,
+      "score_available": true,
+      "malscore": 10.0,
+      "verdict_reason": "CAPEv2 malscore 10.0/10 maps to score 100/100 (malicious; thresholds: malicious>=7.0, suspicious>=3.0, unknown>0, benign=0); 26 signature(s), 10 process(es), 0 DNS record(s), 0 MITRE technique(s); CAPE guest machine status=failed (CAPE-side timeout/failure, recorded as a limit)",
+      "explanation": [
+        "Dynamic evidence comes from the CAPEv2 guest report for task 7; Kraken did not execute the sample.",
+        "CAPEv2 score is its own malscore 0-10 mapped to 0-100; this is a lab detonation signal, not a Kraken antivirus verdict.",
+        "CAPE reports guest machine status 'failed'; observed behaviour may be incomplete (bounded CAPE timeout)."
+      ],
+      "limits": [
+        "CAPEv2 verdict is derived by Kraken thresholds (malicious>=7.0, suspicious>=3.0, unknown>0, benign=0), not a Kraken antivirus verdict",
+        "a single guest run can be affected by sandbox awareness, a missing runtime or a CAPE machine timeout; absence of activity is not a safe verdict"
+      ],
+      "signature_count": 26,
+      "signature_names": [
+        "antivm_checks_available_memory",
+        "queries_user_name",
+        "queries_locale_api",
+        "antidebug_setunhandledexceptionfilter",
+        "stealth_timeout",
+        "language_check_registry",
+        "privilege_elevation_check",
+        "query_fips_reconnaissance",
+        "registers_vectored_exception_handler",
+        "creates_suspended_process",
+        "resumethread_remote_process",
+        "terminates_remote_process",
+        "script_tool_executed",
+        "uses_windows_utilities",
+        "hardware_id_profiling",
+        "amsi_enumeration",
+        "unbacked_process_mitigation_alteration",
+        "unbacked_api_resolution",
+        "unbacked_library_load",
+        "unbacked_memory_protection_alteration",
+        "unbacked_mutex_creation",
+        "unbacked_com_instantiation",
+        "unbacked_crypto_operations",
+        "unbacked_delay_execution",
+        "unbacked_token_manipulation",
+        "powershell_command_suspicious"
+      ],
+      "process_tree_count": 10,
+      "dns_history_count": 0,
+      "behavior_count": 26,
+      "mitre_count": 0,
+      "behavior_actions": [
+        "antivm_checks_available_memory",
+        "queries_user_name",
+        "queries_locale_api",
+        "antidebug_setunhandledexceptionfilter",
+        "stealth_timeout",
+        "language_check_registry",
+        "privilege_elevation_check",
+        "query_fips_reconnaissance",
+        "registers_vectored_exception_handler",
+        "creates_suspended_process",
+        "resumethread_remote_process",
+        "terminates_remote_process",
+        "script_tool_executed",
+        "uses_windows_utilities",
+        "hardware_id_profiling",
+        "amsi_enumeration",
+        "unbacked_process_mitigation_alteration",
+        "unbacked_api_resolution",
+        "unbacked_library_load",
+        "unbacked_memory_protection_alteration"
+      ],
+      "iocs": {
+        "ips": 0,
+        "domains": 0,
+        "urls": 0,
+        "sha256": 1,
+        "emails": 0
+      },
+      "evidence_counts": {
+        "processes": 10,
+        "dns_records": 0,
+        "signatures": 26,
+        "mitre": 0,
+        "urls": 0,
+        "hosts": 0
+      },
+      "machine_status": "failed",
+      "score_methodology": {
+        "source": "capev2_malscore",
+        "malscore_scale": "0-10",
+        "conversion": "round(clamp(malscore, 0, 10) * 10)",
+        "thresholds": {
+          "malicious": 7.0,
+          "suspicious": 3.0,
+          "unknown_above": 0.0,
+          "benign": 0.0
+        },
+        "derived_by_kraken": true,
+        "not_antivirus_verdict": true
+      },
+      "report_summary": {
+        "verdict": "malicious",
+        "score": 100,
+        "process_tree_count": 10,
+        "dns_history_count": 0,
+        "behavior_count": 26,
+        "mitre_count": 0,
+        "signature_count": 26,
+        "malscore": 10.0,
+        "score_available": true,
+        "machine_status": "failed",
+        "report_sha256": "238b9f4803c51721ba5c6b7cbf0e99c64059b302bccfc7e4da0438693c202e11",
+        "report_size": 19237320,
+        "sample_sha256_in_report": true
+      },
+      "cape_native": {
+        "malscore": 10.0,
+        "signatures_count": 26,
+        "signature_names": [
+          "antivm_checks_available_memory",
+          "queries_user_name",
+          "queries_locale_api",
+          "antidebug_setunhandledexceptionfilter",
+          "stealth_timeout",
+          "language_check_registry",
+          "privilege_elevation_check",
+          "query_fips_reconnaissance",
+          "registers_vectored_exception_handler",
+          "creates_suspended_process",
+          "resumethread_remote_process",
+          "terminates_remote_process",
+          "script_tool_executed",
+          "uses_windows_utilities",
+          "hardware_id_profiling"
+        ],
+        "machine_status": "failed",
+        "machine_name": "cuckoo1",
+        "duration_s": 387,
+        "report_bytes": 19237320,
+        "report_keys": [
+          "CAPE",
+          "behavior",
+          "debug",
+          "dropped",
+          "info",
+          "malscore",
+          "malstatus",
+          "network",
+          "procmemory",
+          "signatures",
+          "statistics",
+          "target",
+          "ttps",
+          "url_analysis"
+        ]
+      },
+      "status_http": 200,
+      "report_http": 200,
+      "lifecycle_events": 30,
+      "lifecycle_retries": 0,
+      "artifacts": 2,
+      "static_compare": {
+        "static_verdict": "indicators_observed",
+        "static_detected": true,
+        "static_risk_score": 94,
+        "static_risk_band": "critical",
+        "cape_flagged": true,
+        "score_delta_cape_minus_static": 6
+      }
+    },
+    {
+      "id": "suspicious_pe",
+      "filename": "suspicious_pe.exe",
+      "label": "suspicious",
+      "sha256": "30fb10a6e4e696e2f199cc7021fcc4de5a5122b67733349f7202818a0bc245ae",
+      "size": 1024,
+      "adapter_status": "completed",
+      "adapter_reason": null,
+      "run_id": "8",
+      "elapsed_s": 135.325,
+      "timeout_s": 420.0,
+      "verdict": "benign",
+      "score": 0,
+      "score_available": true,
+      "malscore": 0.0,
+      "verdict_reason": "CAPEv2 malscore 0.0/10 maps to score 0/100 (benign; thresholds: malicious>=7.0, suspicious>=3.0, unknown>0, benign=0); 1 signature(s), 0 process(es), 0 DNS record(s), 0 MITRE technique(s); CAPE guest machine status=failed (CAPE-side timeout/failure, recorded as a limit)",
+      "explanation": [
+        "Dynamic evidence comes from the CAPEv2 guest report for task 8; Kraken did not execute the sample.",
+        "CAPEv2 score is its own malscore 0-10 mapped to 0-100; this is a lab detonation signal, not a Kraken antivirus verdict.",
+        "CAPE reports guest machine status 'failed'; observed behaviour may be incomplete (bounded CAPE timeout)."
+      ],
+      "limits": [
+        "CAPEv2 verdict is derived by Kraken thresholds (malicious>=7.0, suspicious>=3.0, unknown>0, benign=0), not a Kraken antivirus verdict",
+        "a single guest run can be affected by sandbox awareness, a missing runtime or a CAPE machine timeout; absence of activity is not a safe verdict"
+      ],
+      "signature_count": 1,
+      "signature_names": [
+        "invalid_authenticode_signature"
+      ],
+      "process_tree_count": 0,
+      "dns_history_count": 0,
+      "behavior_count": 1,
+      "mitre_count": 0,
+      "behavior_actions": [
+        "invalid_authenticode_signature"
+      ],
+      "iocs": {
+        "ips": 0,
+        "domains": 0,
+        "urls": 0,
+        "sha256": 1,
+        "emails": 0
+      },
+      "evidence_counts": {
+        "processes": 0,
+        "dns_records": 0,
+        "signatures": 1,
+        "mitre": 0,
+        "urls": 0,
+        "hosts": 0
+      },
+      "machine_status": "failed",
+      "score_methodology": {
+        "source": "capev2_malscore",
+        "malscore_scale": "0-10",
+        "conversion": "round(clamp(malscore, 0, 10) * 10)",
+        "thresholds": {
+          "malicious": 7.0,
+          "suspicious": 3.0,
+          "unknown_above": 0.0,
+          "benign": 0.0
+        },
+        "derived_by_kraken": true,
+        "not_antivirus_verdict": true
+      },
+      "report_summary": {
+        "verdict": "benign",
+        "score": 0,
+        "process_tree_count": 0,
+        "dns_history_count": 0,
+        "behavior_count": 1,
+        "mitre_count": 0,
+        "signature_count": 1,
+        "malscore": 0.0,
+        "score_available": true,
+        "machine_status": "failed",
+        "report_sha256": "1ce45070f65e599a57f8c7796bc1cdcf368310805fb7d28050eb4598d91a6227",
+        "report_size": 71795,
+        "sample_sha256_in_report": true
+      },
+      "cape_native": {
+        "malscore": 0,
+        "signatures_count": 1,
+        "signature_names": [
+          "invalid_authenticode_signature"
+        ],
+        "machine_status": "failed",
+        "machine_name": "cuckoo1",
+        "duration_s": 127,
+        "report_bytes": 71795,
+        "report_keys": [
+          "CAPE",
+          "behavior",
+          "debug",
+          "info",
+          "malscore",
+          "malstatus",
+          "network",
+          "procmemory",
+          "signatures",
+          "statistics",
+          "target",
+          "ttps",
+          "url_analysis"
+        ]
+      },
+      "status_http": 200,
+      "report_http": 200,
+      "lifecycle_events": 30,
+      "lifecycle_retries": 0,
+      "artifacts": 2,
+      "static_compare": {
+        "static_verdict": "indicators_observed",
+        "static_detected": true,
+        "static_risk_score": 100,
+        "static_risk_band": "critical",
+        "cape_flagged": false,
+        "score_delta_cape_minus_static": -100
+      }
+    },
+    {
+      "id": "os_whoami",
+      "filename": "whoami.exe",
+      "label": "benign",
+      "sha256": "23240ef9f8b0a9a324110b1c2331de31dc1b0e08f5359cb707e51a939af56cd3",
+      "size": 98304,
+      "adapter_status": "completed",
+      "adapter_reason": null,
+      "run_id": "9",
+      "elapsed_s": 145.194,
+      "timeout_s": 420.0,
+      "verdict": "unknown",
+      "score": 27,
+      "score_available": true,
+      "malscore": 2.7,
+      "verdict_reason": "CAPEv2 malscore 2.7/10 maps to score 27/100 (unknown; thresholds: malicious>=7.0, suspicious>=3.0, unknown>0, benign=0); 7 signature(s), 1 process(es), 0 DNS record(s), 0 MITRE technique(s); CAPE guest machine status=stopping (CAPE-side timeout/failure, recorded as a limit)",
+      "explanation": [
+        "Dynamic evidence comes from the CAPEv2 guest report for task 9; Kraken did not execute the sample.",
+        "CAPEv2 score is its own malscore 0-10 mapped to 0-100; this is a lab detonation signal, not a Kraken antivirus verdict.",
+        "CAPE reports guest machine status 'stopping'; observed behaviour may be incomplete (bounded CAPE timeout)."
+      ],
+      "limits": [
+        "CAPEv2 verdict is derived by Kraken thresholds (malicious>=7.0, suspicious>=3.0, unknown>0, benign=0), not a Kraken antivirus verdict",
+        "a single guest run can be affected by sandbox awareness, a missing runtime or a CAPE machine timeout; absence of activity is not a safe verdict"
+      ],
+      "signature_count": 7,
+      "signature_names": [
+        "static_pe_pdbpath",
+        "antidebug_setunhandledexceptionfilter",
+        "language_check_registry",
+        "pe_tls_callbacks",
+        "packer_unknown_pe_section_name",
+        "invalid_authenticode_signature",
+        "pe_compile_timestomping"
+      ],
+      "process_tree_count": 1,
+      "dns_history_count": 0,
+      "behavior_count": 7,
+      "mitre_count": 0,
+      "behavior_actions": [
+        "static_pe_pdbpath",
+        "antidebug_setunhandledexceptionfilter",
+        "language_check_registry",
+        "pe_tls_callbacks",
+        "packer_unknown_pe_section_name",
+        "invalid_authenticode_signature",
+        "pe_compile_timestomping"
+      ],
+      "iocs": {
+        "ips": 0,
+        "domains": 0,
+        "urls": 0,
+        "sha256": 1,
+        "emails": 0
+      },
+      "evidence_counts": {
+        "processes": 1,
+        "dns_records": 0,
+        "signatures": 7,
+        "mitre": 0,
+        "urls": 0,
+        "hosts": 0
+      },
+      "machine_status": "stopping",
+      "score_methodology": {
+        "source": "capev2_malscore",
+        "malscore_scale": "0-10",
+        "conversion": "round(clamp(malscore, 0, 10) * 10)",
+        "thresholds": {
+          "malicious": 7.0,
+          "suspicious": 3.0,
+          "unknown_above": 0.0,
+          "benign": 0.0
+        },
+        "derived_by_kraken": true,
+        "not_antivirus_verdict": true
+      },
+      "report_summary": {
+        "verdict": "unknown",
+        "score": 27,
+        "process_tree_count": 1,
+        "dns_history_count": 0,
+        "behavior_count": 7,
+        "mitre_count": 0,
+        "signature_count": 7,
+        "malscore": 2.7,
+        "score_available": true,
+        "machine_status": "stopping",
+        "report_sha256": "6b679bad65843ef53ad3fa58bc2a891ede466717092ae261b202a4e618a0ecde",
+        "report_size": 219614,
+        "sample_sha256_in_report": true
+      },
+      "cape_native": {
+        "malscore": 2.7,
+        "signatures_count": 7,
+        "signature_names": [
+          "static_pe_pdbpath",
+          "antidebug_setunhandledexceptionfilter",
+          "language_check_registry",
+          "pe_tls_callbacks",
+          "packer_unknown_pe_section_name",
+          "invalid_authenticode_signature",
+          "pe_compile_timestomping"
+        ],
+        "machine_status": "stopping",
+        "machine_name": "cuckoo1",
+        "duration_s": 134,
+        "report_bytes": 219614,
+        "report_keys": [
+          "CAPE",
+          "behavior",
+          "debug",
+          "info",
+          "malscore",
+          "malstatus",
+          "network",
+          "procmemory",
+          "signatures",
+          "statistics",
+          "target",
+          "ttps",
+          "url_analysis"
+        ]
+      },
+      "status_http": 200,
+      "report_http": 200,
+      "lifecycle_events": 30,
+      "lifecycle_retries": 0,
+      "artifacts": 2,
+      "static_compare": {
+        "static_verdict": "no_indicators_in_declared_checks",
+        "static_detected": false,
+        "static_risk_score": null,
+        "static_risk_band": null,
+        "cape_flagged": false,
+        "score_delta_cape_minus_static": null
+      }
+    }
+  ]
+}

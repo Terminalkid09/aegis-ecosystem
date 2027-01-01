@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import ftplib
 import io
 import json
@@ -24,7 +25,7 @@ from app.models.models import (
 from app.schemas.schemas import SensorEventIn
 from app.services import attack_service
 from app.services.attack_service import get_session_timeline, ingest_sensor_event
-from honeypot import evidence, telemetry
+from honeypot import evidence, identity, telemetry
 from honeypot.runner import _unsupported_profile_payload
 from honeypot.sensors import (
     ftp_sensor,
@@ -179,7 +180,7 @@ async def test_http_provenance_redaction_and_missing_timeout(monkeypatch):
         data = await asyncio.wait_for(reader.read(8192), timeout=3)
         writer.close()
         await writer.wait_closed()
-        assert data.startswith(b"HTTP/1.1 200")
+        assert data.startswith(b"HTTP/1.1 401")
         assert await _wait_for(lambda: len(payloads) >= 1)
         payload = payloads[0]
         commands = payload["commands"]
@@ -196,10 +197,14 @@ async def test_http_provenance_redaction_and_missing_timeout(monkeypatch):
         body_line = _line(commands, "input[observed]", "body_sample=")
         assert body_line and "password=***" in body_line
         response = _line(commands, "response[simulated]")
-        assert response and "status=200" in response and "executed=false" in response
-        serialized = json.dumps(payload)
+        assert response and "status=401" in response and "executed=false" in response
+        assert payload["username"] == "admin"
+        assert payload["password"] == "body-secret"
+        assert payload["credential_success"] is False
+        assert _line(commands, "input[observed]", "login_username=") is not None
+        serialized_commands = json.dumps(commands)
         for secret in ("query-secret", "jwt-secret", "cookie-secret", "body-secret"):
-            assert secret not in serialized
+            assert secret not in serialized_commands
 
         # Idle client: no request must be declared missing, not faked as observed.
         reader, writer = await asyncio.open_connection("127.0.0.1", port)
@@ -321,6 +326,109 @@ async def test_ssh_provenance_redaction_simulated_output_and_stop_restart(
 
 
 @pytest.mark.asyncio
+async def test_ssh_enforces_command_limit_and_oversized_line(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "DATA_DIR", str(tmp_path))
+    payloads = []
+
+    async def fake_ingest(payload):
+        payloads.append(payload)
+        return True
+
+    async def no_sandbox(session_id):
+        return None
+
+    async def no_destroy(session_id):
+        return None
+
+    monkeypatch.setattr(ssh_sensor, "_post_ingest", fake_ingest)
+    monkeypatch.setattr(ssh_sensor, "_sandbox_create", no_sandbox)
+    monkeypatch.setattr(ssh_sensor, "_sandbox_destroy", no_destroy)
+    monkeypatch.setattr(ssh_sensor, "MAX_COMMANDS", 2)
+    monkeypatch.setattr(ssh_sensor, "READ_TIMEOUT", 2.0)
+    monkeypatch.setattr(ssh_sensor, "SESSION_TIMEOUT", 5.0)
+    sensor = ssh_sensor.SSHSensor(host="127.0.0.1", port=0)
+    task = asyncio.create_task(sensor.start())
+
+    async def send(payload_bytes):
+        conn = await asyncssh.connect(
+            "127.0.0.1",
+            sensor.bound_port,
+            username="root",
+            password="pw",
+            known_hosts=None,
+            client_keys=None,
+        )
+        proc = await conn.create_process()
+        proc.stdin.write(payload_bytes)
+        await proc.stdin.drain()
+        await asyncio.wait_for(proc.wait(), timeout=3)
+        conn.close()
+        await conn.wait_closed()
+
+    try:
+        assert await _wait_for(lambda: bool(sensor.bound_port), timeout=5)
+        await send("id\nid\nid\n")
+        assert await _wait_for(lambda: len(payloads) >= 1, timeout=3)
+        limited = payloads[0]
+        assert _line(limited["commands"], "input[missing]", "max_commands_reached")
+        assert sum(
+            "input[observed]" in item and "command=" in item
+            for item in limited["commands"]
+        ) == 2
+
+        await send("x" * 5000 + "\n")
+        assert await _wait_for(lambda: len(payloads) >= 2, timeout=3)
+        oversized = payloads[1]
+        assert _line(oversized["commands"], "input[missing]", "command_too_long")
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_ssh_shell_read_timeout_closes_idle_session(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "DATA_DIR", str(tmp_path))
+    payloads = []
+
+    async def fake_ingest(payload):
+        payloads.append(payload)
+        return True
+
+    async def no_sandbox(session_id):
+        return None
+
+    async def no_destroy(session_id):
+        return None
+
+    monkeypatch.setattr(ssh_sensor, "_post_ingest", fake_ingest)
+    monkeypatch.setattr(ssh_sensor, "_sandbox_create", no_sandbox)
+    monkeypatch.setattr(ssh_sensor, "_sandbox_destroy", no_destroy)
+    monkeypatch.setattr(ssh_sensor, "READ_TIMEOUT", 0.15)
+    monkeypatch.setattr(ssh_sensor, "SESSION_TIMEOUT", 5.0)
+    sensor = ssh_sensor.SSHSensor(host="127.0.0.1", port=0)
+    task = asyncio.create_task(sensor.start())
+    try:
+        assert await _wait_for(lambda: bool(sensor.bound_port), timeout=5)
+        conn = await asyncssh.connect(
+            "127.0.0.1",
+            sensor.bound_port,
+            username="root",
+            password="pw",
+            known_hosts=None,
+            client_keys=None,
+        )
+        proc = await conn.create_process()
+        await asyncio.wait_for(proc.wait(), timeout=3)
+        conn.close()
+        await conn.wait_closed()
+        assert await _wait_for(lambda: len(payloads) >= 1, timeout=3)
+        assert _line(payloads[0]["commands"], "input[missing]", "shell_timeout")
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
 async def test_ssh_connection_without_auth_declares_missing(monkeypatch):
     payloads = []
 
@@ -434,6 +542,106 @@ async def test_telnet_idle_timeout_and_redacted_flow(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_telnet_enforces_command_limit_and_oversized_line(monkeypatch):
+    payloads = []
+
+    async def fake_ingest(payload):
+        payloads.append(payload)
+        return True
+
+    async def no_sandbox(session_id):
+        return None
+
+    async def no_destroy(session_id):
+        return None
+
+    monkeypatch.setattr(telnet_sensor, "_post_ingest", fake_ingest)
+    monkeypatch.setattr(telnet_sensor, "_sandbox_create", no_sandbox)
+    monkeypatch.setattr(telnet_sensor, "_sandbox_destroy", no_destroy)
+    sensor = telnet_sensor.TelnetSensor(host="127.0.0.1", port=0)
+    sensor.max_commands = 3
+    sensor.read_timeout = 0.5
+    task = asyncio.create_task(sensor.start())
+
+    async def login():
+        reader, writer = await asyncio.open_connection("127.0.0.1", sensor.bound_port)
+        await asyncio.wait_for(reader.read(1024), timeout=3)
+        writer.write(b"root\n")
+        await writer.drain()
+        await asyncio.wait_for(reader.read(1024), timeout=3)
+        writer.write(b"pw\n")
+        await writer.drain()
+        await asyncio.wait_for(reader.read(1024), timeout=3)
+        return reader, writer
+
+    try:
+        assert await _wait_for(lambda: bool(sensor.bound_port), timeout=5)
+
+        reader, writer = await login()
+        for _ in range(4):
+            writer.write(b"id\n")
+            await writer.drain()
+        assert await _wait_for(lambda: len(payloads) >= 1, timeout=3)
+        writer.close()
+        await writer.wait_closed()
+        limited = payloads[0]
+        assert _line(limited["commands"], "input[missing]", "max_commands_reached")
+        assert sum("input[observed]" in item and "command=" in item for item in limited["commands"]) == 3
+
+        reader, writer = await login()
+        writer.write(b"x" * 5000 + b"\n")
+        await writer.drain()
+        assert await _wait_for(lambda: len(payloads) >= 2, timeout=3)
+        writer.close()
+        await writer.wait_closed()
+        oversized = payloads[1]
+        assert _line(oversized["commands"], "input[missing]", "command_too_long")
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_telnet_shell_session_timeout_closes_idle_client(monkeypatch):
+    payloads = []
+
+    async def fake_ingest(payload):
+        payloads.append(payload)
+        return True
+
+    async def no_sandbox(session_id):
+        return None
+
+    async def no_destroy(session_id):
+        return None
+
+    monkeypatch.setattr(telnet_sensor, "_post_ingest", fake_ingest)
+    monkeypatch.setattr(telnet_sensor, "_sandbox_create", no_sandbox)
+    monkeypatch.setattr(telnet_sensor, "_sandbox_destroy", no_destroy)
+    sensor = telnet_sensor.TelnetSensor(host="127.0.0.1", port=0)
+    sensor.session_timeout = 0.4
+    sensor.read_timeout = 5.0
+    task = asyncio.create_task(sensor.start())
+    try:
+        assert await _wait_for(lambda: bool(sensor.bound_port), timeout=5)
+        reader, writer = await asyncio.open_connection("127.0.0.1", sensor.bound_port)
+        await asyncio.wait_for(reader.read(1024), timeout=3)
+        writer.write(b"root\n")
+        await writer.drain()
+        await asyncio.wait_for(reader.read(1024), timeout=3)
+        writer.write(b"pw\n")
+        await writer.drain()
+        await asyncio.wait_for(reader.read(1024), timeout=3)
+        assert await _wait_for(lambda: len(payloads) >= 1, timeout=3)
+        assert _line(payloads[0]["commands"], "input[missing]", "shell_timeout")
+        writer.close()
+        await writer.wait_closed()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
 async def test_ftp_commands_responses_artifacts_and_clean_stop(
     monkeypatch, tmp_path
 ):
@@ -468,7 +676,8 @@ async def test_ftp_commands_responses_artifacts_and_clean_stop(
             assert "README.txt" in ftp.nlst()
             buf = io.BytesIO()
             ftp.retrbinary("RETR README.txt", buf.write)
-            assert b"Acme file transfer" in buf.getvalue()
+            expected_readme = identity.current()["ftp"]["files"]["README.txt"]
+            assert expected_readme.replace("\n", "\r\n").encode() == buf.getvalue()
             ftp.storbinary("STOR upload.txt", io.BytesIO(b"captured"))
             ftp.quit()
 
@@ -1053,7 +1262,9 @@ async def test_unsupported_profile_payload_is_visible_through_telemetry_api(
         assert node["enabled"] == []
         assert by_name["unknown"]["status"] == "disabled"
         assert "unsupported profile: unknown profile: no-such-profile" in by_name["unknown"]["reason"]
-        assert {by_name[name]["reason"] for name in ("ssh", "http", "ftp", "telnet", "smb", "rdp")} == {
+        assert {by_name[name]["reason"] for name in (
+            "ssh", "http", "ftp", "telnet", "smb", "rdp", "smtp", "mysql", "redis"
+        )} == {
             "not in profile"
         }
     finally:
@@ -1061,3 +1272,126 @@ async def test_unsupported_profile_payload_is_visible_through_telemetry_api(
             delete(SensorTelemetry).where(SensorTelemetry.node_id == node_id)
         )
         await db_session.commit()
+@pytest.mark.asyncio
+async def test_http_rdweb_credentials_are_captured_and_redacted(monkeypatch):
+    payloads = []
+
+    async def fake_ingest(payload):
+        payloads.append(payload)
+        return True
+
+    monkeypatch.setattr(http_sensor, "_post_ingest", fake_ingest)
+    sensor = http_sensor.HTTPSensor(host="127.0.0.1", port=0)
+    server = await asyncio.start_server(sensor.handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    try:
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        body = b"DomainUserName=CORP%5Cerin&UserPass=rd-secret"
+        head = (
+            "POST /RDWeb/Pages/en-US/login.aspx?ReturnUrl=%2FRDWeb%2F HTTP/1.1\r\n"
+            "Host: portal.acme.local\r\n"
+            "Content-Type: application/x-www-form-urlencoded\r\n"
+            f"Content-Length: {len(body)}\r\n\r\n"
+        )
+        writer.write(head.encode() + body)
+        await writer.drain()
+        data = await asyncio.wait_for(reader.read(8192), timeout=3)
+        writer.close()
+        await writer.wait_closed()
+        assert data.startswith(b"HTTP/1.1 200")
+        assert await _wait_for(lambda: len(payloads) >= 1)
+    finally:
+        server.close()
+        await server.wait_closed()
+
+    payload = payloads[0]
+    commands = payload["commands"]
+    assert payload["username"] == "CORP\\erin"
+    assert payload["password"] == "rd-secret"
+    assert payload["credential_success"] is False
+    body_line = _line(commands, "input[observed]", "body_sample=")
+    assert body_line and "UserPass=***" in body_line
+    assert "rd-secret" not in json.dumps(commands)
+@pytest.mark.asyncio
+async def test_http_basic_credentials_are_captured_and_header_redacted(monkeypatch):
+    payloads = []
+
+    async def fake_ingest(payload):
+        payloads.append(payload)
+        return True
+
+    monkeypatch.setattr(http_sensor, "_post_ingest", fake_ingest)
+    sensor = http_sensor.HTTPSensor(host="127.0.0.1", port=0)
+    server = await asyncio.start_server(sensor.handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    token = base64.b64encode(b"basic-user:basic-secret").decode()
+    try:
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        request = (
+            "GET /admin HTTP/1.1\r\n"
+            "Host: portal.acme.local\r\n"
+            f"Authorization: Basic {token}\r\n\r\n"
+        )
+        writer.write(request.encode())
+        await writer.drain()
+        data = await asyncio.wait_for(reader.read(8192), timeout=3)
+        writer.close()
+        await writer.wait_closed()
+        assert data.startswith(b"HTTP/1.1 200")
+        assert await _wait_for(lambda: len(payloads) >= 1)
+    finally:
+        server.close()
+        await server.wait_closed()
+
+    payload = payloads[0]
+    commands = payload["commands"]
+    assert payload["username"] == "basic-user"
+    assert payload["password"] == "basic-secret"
+    assert payload["credential_success"] is False
+    header_line = _line(commands, "input[observed]", "Authorization: Basic ***")
+    assert header_line
+    serialized = json.dumps(commands)
+    assert token not in serialized
+    assert "basic-secret" not in serialized
+
+
+@pytest.mark.asyncio
+async def test_http_json_credentials_are_captured_and_redacted(monkeypatch):
+    payloads = []
+
+    async def fake_ingest(payload):
+        payloads.append(payload)
+        return True
+
+    monkeypatch.setattr(http_sensor, "_post_ingest", fake_ingest)
+    sensor = http_sensor.HTTPSensor(host="127.0.0.1", port=0)
+    server = await asyncio.start_server(sensor.handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    body = b'{"username":"json-user","password":"json-secret"}'
+    try:
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        request = (
+            "POST /api/v1/auth/login HTTP/1.1\r\n"
+            "Host: api.acme.local\r\n"
+            "Content-Type: application/json\r\n"
+            f"Content-Length: {len(body)}\r\n\r\n"
+        )
+        writer.write(request.encode() + body)
+        await writer.drain()
+        data = await asyncio.wait_for(reader.read(8192), timeout=3)
+        writer.close()
+        await writer.wait_closed()
+        assert data.startswith(b"HTTP/1.1 404")
+        assert await _wait_for(lambda: len(payloads) >= 1)
+    finally:
+        server.close()
+        await server.wait_closed()
+
+    payload = payloads[0]
+    commands = payload["commands"]
+    assert payload["username"] == "json-user"
+    assert payload["password"] == "json-secret"
+    assert payload["credential_success"] is False
+    body_line = _line(commands, "input[observed]", "body_sample=")
+    assert body_line and "***" in body_line
+    assert "json-secret" not in json.dumps(commands)

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Shield, Mail, Lock, Eye, EyeOff, AlertCircle, CheckCircle2, Radar, Sparkles, Fingerprint } from 'lucide-react'
+import { AegisMark } from '@/components/common/AegisMark'
 import { authAPI } from '@/services/api'
 import { useAppStore } from '@/store/appStore'
 import { cn } from '@/lib/utils'
@@ -127,7 +128,7 @@ export default function LoginModal() {
         <div className="relative w-full max-w-lg animate-slide-in">
           <div className="mb-6 flex items-center gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[hsl(var(--primary)/0.35)] bg-[hsl(var(--primary)/0.12)] text-[hsl(var(--primary))] shadow-[0_0_24px_-8px_hsl(var(--primary)/0.8)]">
-              <Shield size={22} aria-hidden="true" />
+              <AegisMark size={26} />
             </div>
             <div>
               <p className="text-base font-black tracking-[0.2em] text-foreground">AEGIS</p>
@@ -211,7 +212,7 @@ export default function LoginModal() {
           <div className="relative">
             <div className="flex items-center gap-3">
               <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[hsl(var(--primary)/0.35)] bg-[hsl(var(--primary)/0.12)] text-[hsl(var(--primary))] shadow-[0_0_24px_-8px_hsl(var(--primary)/0.8)]">
-                <Shield size={22} aria-hidden="true" />
+                <AegisMark size={26} />
               </div>
               <div>
                 <p className="text-base font-black tracking-[0.2em] text-foreground">AEGIS</p>
@@ -219,12 +220,13 @@ export default function LoginModal() {
               </div>
             </div>
             <div className="mt-12">
-              <p className="eyebrow text-[hsl(var(--primary))]">Unified SOC platform</p>
+              <p className="eyebrow text-[hsl(var(--primary))]">Aegis · the watchful owl</p>
               <h1 className="mt-3 max-w-sm text-[28px] font-bold leading-[1.15] tracking-tight text-foreground">
                 See the whole incident. Keep every decision auditable.
               </h1>
               <p className="mt-3 max-w-sm text-sm leading-relaxed text-[hsl(var(--muted-foreground))]">
-                Endpoint telemetry, detection, investigation and response in one console built for air-gapped and tactical operations.
+                Named after Athena&apos;s shield, guided by her owl: endpoint telemetry, detection,
+                investigation and response in one console built for air-gapped and tactical operations.
               </p>
             </div>
           </div>
@@ -244,7 +246,7 @@ export default function LoginModal() {
         <section className="p-6 sm:p-8">
           <div className="mb-6 flex items-center gap-2.5 lg:hidden">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[hsl(var(--primary)/0.35)] bg-[hsl(var(--primary)/0.12)] text-[hsl(var(--primary))]">
-              <Shield size={17} aria-hidden="true" />
+              <AegisMark size={19} />
             </div>
             <span className="text-sm font-black tracking-[0.2em] text-foreground">AEGIS</span>
           </div>
@@ -426,7 +428,7 @@ export default function LoginModal() {
 
             <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-[hsl(var(--muted-foreground))]">
               <CheckCircle2 size={12} className="text-[hsl(var(--severity-ok))]" aria-hidden="true" />
-              Protected by Aegis Security Platform
+              Protected by Aegis · the watchful owl
             </p>
           </div>
         </section>

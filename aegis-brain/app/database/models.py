@@ -108,6 +108,12 @@ class Alert(Base):
     # gli alert pre-0019 e alcune sorgenti (Sigma) non la popolano ancora.
     evidence: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
     is_resolved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Aggregazione su finestra: gli eventi equivalenti aggiornano l'alert
+    # esistente (seen_count/first_seen/last_seen) invece di crearne uno nuovo.
+    dedup_key: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, index=True)
+    seen_count: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
+    first_seen: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_seen: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # MITRE ATT&CK mapping (populated from CustomRule or enrichment)
     mitre_tactic_id: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
@@ -743,3 +749,288 @@ class Suppression(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
     suppressed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     last_suppressed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SocSavedQuery(Base):
+    """Saved SOC pivot/aggregate/investigation query owned by a user."""
+    __tablename__ = "soc_saved_queries"
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_soc_saved_queries_user_name"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    params: Mapped[Dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    is_shared: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class SocHuntingCase(Base):
+    """Analyst hunting workspace anchored to an alert/incident or hypothesis."""
+    __tablename__ = "soc_hunting_cases"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="open", nullable=False, index=True)
+    alert_id: Mapped[Optional[int]] = mapped_column(ForeignKey("alerts.id", ondelete="SET NULL"), nullable=True, index=True)
+    incident_id: Mapped[Optional[int]] = mapped_column(ForeignKey("incidents.id", ondelete="SET NULL"), nullable=True, index=True)
+    hostname: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class SocHuntingHypothesis(Base):
+    """Immutable version of a hunting hypothesis (one row per revision)."""
+    __tablename__ = "soc_hunting_hypotheses"
+    __table_args__ = (
+        UniqueConstraint("case_id", "version", name="uq_soc_hunting_hypothesis_case_version"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("soc_hunting_cases.id", ondelete="CASCADE"), nullable=False, index=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    statement: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="open", nullable=False)
+    rationale: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SocHuntingQuestion(Base):
+    """Open question that blocks or guides the hunting loop."""
+    __tablename__ = "soc_hunting_questions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("soc_hunting_cases.id", ondelete="CASCADE"), nullable=False, index=True)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="open", nullable=False, index=True)
+    answer: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    linked_entity_type: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    linked_entity_value: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class SocHuntingRun(Base):
+    """Bounded hunting run with its comparable result reference set."""
+    __tablename__ = "soc_hunting_runs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("soc_hunting_cases.id", ondelete="CASCADE"), nullable=False, index=True)
+    hypothesis_version_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("soc_hunting_hypotheses.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    saved_query_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("soc_saved_queries.id", ondelete="SET NULL"), nullable=True
+    )
+    query_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    query: Mapped[Dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    summary: Mapped[Dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    result_refs: Mapped[List[str]] = mapped_column(JSON, nullable=False, default=list)
+    result_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    result_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    refs_truncated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SocHuntingEvidence(Base):
+    """Evidence linked to a case, run, hypothesis and optionally an alert."""
+    __tablename__ = "soc_hunting_evidence"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("soc_hunting_cases.id", ondelete="CASCADE"), nullable=False, index=True)
+    run_id: Mapped[Optional[int]] = mapped_column(ForeignKey("soc_hunting_runs.id", ondelete="SET NULL"), nullable=True)
+    hypothesis_version_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("soc_hunting_hypotheses.id", ondelete="SET NULL"), nullable=True
+    )
+    alert_id: Mapped[Optional[int]] = mapped_column(ForeignKey("alerts.id", ondelete="SET NULL"), nullable=True, index=True)
+    store: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    event_ref: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    entity_type: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    entity_value: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    label: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SocDetectionProposal(Base):
+    """Draft detection proposal from hunting; never auto-creates/activates rules."""
+    __tablename__ = "soc_detection_proposals"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("soc_hunting_cases.id", ondelete="CASCADE"), nullable=False, index=True)
+    hypothesis_version_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("soc_hunting_hypotheses.id", ondelete="SET NULL"), nullable=True
+    )
+    alert_id: Mapped[Optional[int]] = mapped_column(ForeignKey("alerts.id", ondelete="SET NULL"), nullable=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    severity: Mapped[str] = mapped_column(String(20), default=SEV_MEDIUM, nullable=False)
+    target_field: Mapped[str] = mapped_column(String(64), nullable=False)
+    pattern: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    conditions: Mapped[Optional[List[Dict[str, Any]]]] = mapped_column(JSON, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="draft", nullable=False, index=True)
+    created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class SocDetectionProposalTransition(Base):
+    """Audited lifecycle transition with mandatory corpus backtest and version diff."""
+    __tablename__ = "soc_detection_proposal_transitions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    proposal_id: Mapped[int] = mapped_column(
+        ForeignKey("soc_detection_proposals.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    from_status: Mapped[str] = mapped_column(String(24), nullable=False)
+    to_status: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    actor_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    backtest_report: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    rule_diff: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SocHuntSchedule(Base):
+    """Opt-in schedule that runs a saved hunting query and tracks result hash."""
+    __tablename__ = "soc_hunt_schedules"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    case_id: Mapped[int] = mapped_column(
+        ForeignKey("soc_hunting_cases.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    saved_query_id: Mapped[int] = mapped_column(
+        ForeignKey("soc_saved_queries.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    interval_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=3600)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    next_run_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    last_run_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_result_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    last_result_count: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class SocHuntScheduleRun(Base):
+    """Bounded schedule execution record with hash comparison and case note link."""
+    __tablename__ = "soc_hunt_schedule_runs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    schedule_id: Mapped[int] = mapped_column(
+        ForeignKey("soc_hunt_schedules.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    run_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("soc_hunting_runs.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    saved_query_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("soc_saved_queries.id", ondelete="SET NULL"), nullable=True
+    )
+    result_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    result_count: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    previous_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    previous_count: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    outcome: Mapped[str] = mapped_column(String(24), nullable=False)
+    change_detected: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    evidence_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("soc_hunting_evidence.id", ondelete="SET NULL"), nullable=True
+    )
+    error: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SocIngestSlo(Base):
+    """Per-source ingest SLO thresholds evaluated by the read-only health report."""
+    __tablename__ = "soc_ingest_slos"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source_id: Mapped[int] = mapped_column(
+        ForeignKey("log_sources.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
+    )
+    source_name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    stale_after_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    min_recent_events: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    max_invalid_ratio: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    updated_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class SocIngestHealthSnapshot(Base):
+    """Point-in-time per-source health, lag, drop and SLO breach history."""
+    __tablename__ = "soc_ingest_health_snapshots"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("log_sources.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    source_name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    state: Mapped[str] = mapped_column(String(24), nullable=False)
+    age_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    lag_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    recent_events: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    events_total: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    events_invalid: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    events_dropped: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    invalid_ratio: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    slo_status: Mapped[str] = mapped_column(String(24), default="not_configured", nullable=False)
+    compliant: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    breaches: Mapped[List[str]] = mapped_column(JSON, nullable=False, default=list)
+    slo_config: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SocCorrelationRule(Base):
+    """Versioned correlation rule over normalized SIEM events; immutable definition per row."""
+    __tablename__ = "soc_correlation_rules"
+    __table_args__ = (
+        UniqueConstraint("name", "version", name="uq_soc_correlation_rule_name_version"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    severity: Mapped[str] = mapped_column(String(20), default=SEV_MEDIUM, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    window_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=300)
+    entity_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    stages: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    mitre_technique_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    created_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class SocCorrelationMatch(Base):
+    """Emitted correlation match with stable dedupe key and linked alert."""
+    __tablename__ = "soc_correlation_matches"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    rule_id: Mapped[int] = mapped_column(
+        ForeignKey("soc_correlation_rules.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    rule_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    dedupe_key: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    entity_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    entity_value: Mapped[str] = mapped_column(String(512), nullable=False)
+    alert_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("alerts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    matched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    evidence: Mapped[Dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -257,8 +257,99 @@ export interface RemediationVerificationResult extends AlertRemediationRecord {
   idempotent?: boolean
 }
 
+export interface AlertResolutionPlan {
+  schema?: string
+  alert_id?: number
+  recommendation?: string
+  reasons?: string[]
+  requires_confirmation?: boolean
+  proposed_actions?: Array<{ action?: string; label?: string; requires_approval?: boolean; reason?: string }>
+  remediation_blockers?: unknown[]
+  active_signals?: string[]
+  open_incidents?: unknown[]
+  auto_remediation_attempted?: boolean
+  triage_muted_seconds?: number
+  system_process?: { protected?: boolean; name?: string; reason?: string }
+  malware?: {
+    suspected_malware?: boolean
+    has_persistence?: boolean
+    malware_indicators?: string[]
+    persistence_indicators?: string[]
+  }
+  containment?: {
+    eligible?: boolean
+    blocked_reason?: string | null
+    actions?: Array<{ action?: string; label?: string; requires_approval?: boolean }>
+  }
+}
+
+export interface ContainmentRequestResult {
+  alert_id?: number
+  status?: string
+  actions?: string[]
+  remediation_ids?: number[]
+  no_command_sent?: boolean
+  detail?: string
+}
+
+export interface ResolveWorkflowPayload {
+  dry_run?: boolean
+  scope?: 'safe' | 'stale' | 'duplicates' | 'spikes'
+  older_than_hours?: number
+  duplicate_window_hours?: number
+  limit?: number
+  reason?: string
+}
+
+export interface ResolveWorkflowResult {
+  dry_run?: boolean
+  scope?: string
+  evaluated?: number
+  eligible?: number
+  resolved?: number
+  skipped?: number
+  eligible_sample?: Array<{ alert_id?: number; recommendation?: string; reasons?: string[] }>
+  detail?: string
+  triage_muted?: number
+  auto_remediation_attempted?: boolean
+}
+
+export type AlertPageWindow<T = any> = {
+  items: T[]
+  total: number | null
+  skip: number
+  limit: number
+}
+
 export const alertsAPI = {
   getAlerts: (params = {}) => apiClient.get('/telemetry/alerts', { params }),
+  // Exact server-side total and search via /alerts/page. Older Brain builds
+  // without that route fall back to the legacy list + X-Total-Count header
+  // instead of breaking the triage screen.
+  getAlertsPage: async (params: { severity?: string; is_resolved?: boolean; skip?: number; limit?: number; q?: string } = {}): Promise<AlertPageWindow> => {
+    try {
+      const res = await apiClient.get('/telemetry/alerts/page', { params })
+      const data = res.data || {}
+      return {
+        items: Array.isArray(data.items) ? data.items : [],
+        total: typeof data.total === 'number' ? data.total : null,
+        skip: typeof data.skip === 'number' ? data.skip : (params.skip ?? 0),
+        limit: typeof data.limit === 'number' ? data.limit : (params.limit ?? 50),
+      }
+    } catch (error) {
+      const status = (error as { response?: { status?: number } })?.response?.status
+      if (status !== 404 && status !== 405 && status !== 422) throw error
+      const res = await apiClient.get('/telemetry/alerts', { params })
+      const header = res.headers?.['x-total-count']
+      const parsed = header !== undefined && header !== null && String(header).trim() !== '' ? Number(header) : NaN
+      return {
+        items: Array.isArray(res.data) ? res.data : (Array.isArray(res.data?.items) ? res.data.items : []),
+        total: Number.isFinite(parsed) ? parsed : null,
+        skip: params.skip ?? 0,
+        limit: params.limit ?? 50,
+      }
+    }
+  },
   getAlert: (id: number) => apiClient.get<any>(`/telemetry/alerts/${id}`),
   getDisposition: (id: number) => apiClient.get<AlertDispositionRecord>(`/telemetry/alerts/${id}/disposition`),
   setDisposition: (id: number, payload: AlertDispositionPayload) =>
@@ -269,8 +360,18 @@ export const alertsAPI = {
     apiClient.post<AlertRemediationRecord>(`/telemetry/remediations/${remediationId}/approval`, payload),
   verifyRemediation: (remediationId: number, payload: RemediationVerificationPayload) =>
     apiClient.post<RemediationVerificationResult>(`/telemetry/remediations/${remediationId}/verify`, payload),
-  resolveAlert: (id: number, resolved = true) => apiClient.patch(`/telemetry/alerts/${id}/resolve`, { resolved }),
+  resolveAlert: (id: number, resolved = true, options?: { confirm_risk?: boolean; reason?: string }) =>
+    apiClient.patch(`/telemetry/alerts/${id}/resolve`, {
+      resolved,
+      ...(options?.confirm_risk ? { confirm_risk: true } : {}),
+      ...(options?.reason ? { reason: options.reason } : {}),
+    }),
   resolveAll: () => apiClient.post('/telemetry/alerts/resolve-all'),
+  getResolutionPlan: (id: number) => apiClient.get<AlertResolutionPlan>(`/telemetry/alerts/${id}/resolution-plan`),
+  resolveWorkflow: (payload: ResolveWorkflowPayload) =>
+    apiClient.post<ResolveWorkflowResult>('/telemetry/alerts/resolve-workflow', payload),
+  requestContainment: (id: number, payload: { confirm: boolean; reason?: string }) =>
+    apiClient.post<ContainmentRequestResult>(`/telemetry/alerts/${id}/containment-request`, payload),
   deleteAll: () => apiClient.delete('/telemetry/alerts'),
 }
 
@@ -322,9 +423,35 @@ export interface SentinelXRule {
   dns_action?: string
 }
 
+export interface SentinelXProviderHealth {
+  provider: string
+  configured: boolean
+  requires_key: boolean
+  status: string
+  badge: 'ok' | 'blocked' | 'unverified' | 'degraded' | string
+  degraded: boolean
+  note: string
+  last_checked_at?: string | null
+  last_success_at?: string | null
+  last_error?: string | null
+  timeout_s?: number
+}
+
+export interface SentinelXOsintStatus {
+  mode: 'lab-only' | 'degraded' | 'live' | string
+  badge: 'LAB-ONLY' | 'DEGRADED' | 'OK' | string
+  degraded: boolean
+  blocked: string[]
+  degraded_providers: string[]
+  unverified: string[]
+  note: string
+}
+
 export interface SentinelXRulesResponse {
   rules: SentinelXRule[]
   providers: Record<string, boolean>
+  provider_health?: Record<string, SentinelXProviderHealth>
+  osint_status?: SentinelXOsintStatus
 }
 
 export interface SentinelXVerdict {
@@ -363,8 +490,47 @@ export interface SentinelXProposal {
   last_error?: string | null
 }
 
+export interface SentinelXRuleProposal {
+  id: string
+  status: string
+  title: string
+  description?: string
+  severity?: string
+  target_field?: string
+  pattern?: string
+  conditions?: { logic?: string; conditions?: Array<{ target_field: string; pattern: string; operator: string }> }
+  support?: { events?: number; distinct_agents?: number; distinct_days?: number }
+  validation?: {
+    broad_applicability?: boolean
+    gate?: string
+    positive_events?: number
+    positive_matched?: number
+    distinct_agents?: number
+    distinct_days?: number
+    negative_controls?: number
+    negative_matches?: number
+    explanation?: string
+  }
+  review?: { required?: boolean; approved_by?: string | null; approved_at?: string | null; rule_id?: number | null; reason?: string | null }
+  created_at?: string | null
+}
+
+interface SentinelXRuleProposalsResponse {
+  items: SentinelXRuleProposal[]
+  stats?: Record<string, unknown>
+  rejections?: Array<{ process_name?: string; reason?: string; support?: number }>
+}
+
 export const sentinelxAPI = {
   getRules: () => apiClient.get<SentinelXRulesResponse>('/sentinelx/rules'),
+  getRuleProposals: (params: { status?: string } = {}) =>
+    apiClient.get<SentinelXRuleProposalsResponse>('/sentinelx/rule-proposals', { params }),
+  scanRuleProposals: () =>
+    apiClient.post<SentinelXRuleProposalsResponse>('/sentinelx/rule-proposals/scan'),
+  approveRuleProposal: (id: string, payload: { reason?: string; activate?: boolean } = {}) =>
+    apiClient.post<{ created: boolean; rule?: { id: number; name: string; is_active: boolean } }>(
+      `/sentinelx/rule-proposals/${encodeURIComponent(id)}/approve`, payload,
+    ),
   updateRule: (id: string, changes: Partial<Pick<SentinelXRule, 'enabled' | 'auto_propose' | 'min_confidence' | 'severity' | 'ttl_s' | 'dns_action'>>) =>
     apiClient.patch<SentinelXRule>(`/sentinelx/rules/${encodeURIComponent(id)}`, changes),
   getVerdicts: (params: { limit?: number } = {}) =>
@@ -688,6 +854,7 @@ export interface FlowRecord {
 export interface CaptureSession {
   id: string
   agent_id: string
+  source?: 'live' | 'ring' | string
   iface: string
   actor: string
   reason: string
@@ -776,7 +943,7 @@ export const captureAPI = {
   list: (params: { agent_id?: string; state?: string; limit?: number } = {}) =>
     apiClient.get<CaptureSession[]>('/capture/sessions', { params }),
   create: (payload: {
-    agent_id: string; iface: string; reason: string; duration_s: number; max_bytes: number; max_packets: number
+    agent_id: string; source?: 'live' | 'ring'; iface: string; reason: string; duration_s: number; max_bytes: number; max_packets: number
   }) => apiClient.post<CaptureSession>('/capture/sessions', payload),
   stop: (id: string) =>
     apiClient.post<CaptureSession>(`/capture/sessions/${encodeURIComponent(id)}/stop`),
@@ -790,14 +957,25 @@ export const policyAPI = {
   listCaptures: (params: { agent_id?: string; state?: string; limit?: number } = {}) =>
     captureAPI.list(params),
   createCapture: (payload: {
-    agent_id: string; iface: string; reason: string; duration_s: number; max_bytes: number; max_packets: number
+    agent_id: string; source?: 'live' | 'ring'; iface: string; reason: string; duration_s: number; max_bytes: number; max_packets: number
   }) => captureAPI.create(payload),
   stopCapture: (id: string) => captureAPI.stop(id),
 }
 
+export interface FlowListResponse {
+  count: number
+  total?: number
+  offset?: number
+  limit?: number
+  flows: FlowRecord[]
+}
+
 export const flowsAPI = {
-  list: (params: { hours?: number; limit?: number; src_ip?: string; dst_ip?: string; flow_sensor?: string } = {}) =>
-    apiClient.get('/flows', { params }),
+  list: (params: {
+    hours?: number; limit?: number; offset?: number
+    src_ip?: string; dst_ip?: string; exporter?: string; flow_sensor?: string
+  } = {}) =>
+    apiClient.get<FlowListResponse>('/flows', { params }),
 }
 
 // ─── Honeytokens (decoys, distribution, incidents) ──────────────────────────

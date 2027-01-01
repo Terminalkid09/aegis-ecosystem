@@ -18,6 +18,8 @@ func (a *Agent) SetUpdateBootResult(result update.BootResult) {
 }
 
 func (a *Agent) restartSignal() <-chan struct{} {
+	a.restartMu.Lock()
+	defer a.restartMu.Unlock()
 	if a.restartCh == nil {
 		a.restartCh = make(chan struct{})
 	}
@@ -26,10 +28,12 @@ func (a *Agent) restartSignal() <-chan struct{} {
 
 func (a *Agent) requestRestart() {
 	a.restartOnce.Do(func() {
+		a.restartMu.Lock()
 		if a.restartCh == nil {
 			a.restartCh = make(chan struct{})
 		}
 		close(a.restartCh)
+		a.restartMu.Unlock()
 	})
 }
 

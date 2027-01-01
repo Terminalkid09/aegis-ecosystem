@@ -197,6 +197,26 @@ async def test_port_sweep_correlation_excludes_loopback_but_fires_external(monke
         matches.extend(await engine.evaluate([event("10.9.9.9", 3000 + i)]))
     assert [m.rule_id for m in matches] == ["corr-flow-port-sweep"]
 
+    # Firewall port sweep (corr-port-sweep): same loopback exclusion and
+    # external positive case on network_denied events.
+    def denied(ip, port):
+        return UnifiedEvent(
+            time=datetime.now(timezone.utc), source="test", source_type="firewall",
+            event_id=str(uuid.uuid4()), src_ip=ip, dst_ip="45.33.32.200",
+            dst_port=port, protocol="tcp",
+            extra={"event_type": "network_denied"},
+        )
+
+    for ip in ("127.0.0.1", "::1", "localhost"):
+        matches = []
+        for i in range(15):
+            matches.extend(await engine.evaluate([denied(ip, 4000 + i)]))
+        assert "corr-port-sweep" not in [m.rule_id for m in matches], ip
+    matches = []
+    for i in range(15):
+        matches.extend(await engine.evaluate([denied("10.9.9.10", 5000 + i)]))
+    assert "corr-port-sweep" in [m.rule_id for m in matches]
+
 
 @pytest.mark.asyncio
 async def test_ueba_rate_excludes_loopback_zero_payload_and_degraded():
@@ -266,6 +286,48 @@ async def test_ueba_login_degraded_identity_low_and_sensor_degraded_skipped():
     assert await engine2.analyze_event(_auth(base, q="degraded:etw-disabled")) == []
 
 
+@pytest.mark.asyncio
+async def test_ueba_rate_sustained_episode_suppressed_until_normal_minute():
+    rc = FakeRedis()
+    engine = UEBAEngine(client=rc, min_samples=3, threshold=3.5, cooldown_s=600)
+    base = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+    for m in range(3):
+        assert await engine.analyze_event(_flow_event(
+            base + timedelta(minutes=m), nbytes=120, packets=4,
+        )) == []
+    burst = []
+    for s in range(5):
+        burst.extend(await engine.analyze_event(_flow_event(
+            base + timedelta(minutes=3, seconds=s), nbytes=120, packets=4,
+        )))
+    assert len(burst) == 1 and burst[0]["kind"] == "tcp_rate"
+    hist_key = next(
+        key for key in rc.lists
+        if key.startswith("ueba:rate:tcp:") and key.endswith(":hist")
+    )
+    history_len = len(rc.lists[hist_key])
+    # Simulate cooldown expiry: the open episode still blocks a repeat alert.
+    for key in [k for k in rc.data if k.startswith("ueba:cool:rate:")]:
+        await rc.delete(key)
+    repeats = []
+    for s in range(5):
+        repeats.extend(await engine.analyze_event(_flow_event(
+            base + timedelta(minutes=4, seconds=s), nbytes=120, packets=4,
+        )))
+    assert repeats == []
+    assert len(rc.lists[hist_key]) == history_len
+    # One normal minute, then a new burst: the episode re-arms and alerts again.
+    assert await engine.analyze_event(_flow_event(
+        base + timedelta(minutes=5), nbytes=120, packets=4,
+    )) == []
+    second = []
+    for s in range(5):
+        second.extend(await engine.analyze_event(_flow_event(
+            base + timedelta(minutes=6, seconds=s), nbytes=120, packets=4,
+        )))
+    assert len(second) == 1 and second[0]["kind"] == "tcp_rate"
+
+
 def test_ueba_flow_skip_reason_matches_quality_gate():
     ts = datetime.now(timezone.utc)
     assert ueba_flow_skip_reason(_flow_event(ts, src="127.0.0.1", dst="127.0.0.1")) == "loopback_only"
@@ -303,6 +365,56 @@ def test_anomaly_engine_rejects_non_finite_values_and_poisoned_history():
     assert spike is not None
     assert spike["baseline"]["samples"] == 5
     assert spike["z_score"] > 2.0
+
+
+class _EpisodeAnomalyFakeRedis:
+    """Minimal zset+kv Redis surface for anomaly episode tests."""
+
+    def __init__(self):
+        self.zsets = {}
+        self.kv = {}
+
+    async def zrange(self, key, start, end, withscores=False):
+        items = list(self.zsets.get(key, []))
+        if withscores:
+            return [(member, score) for member, score in items]
+        return [member for member, _score in items]
+
+    async def zadd(self, key, mapping):
+        bucket = self.zsets.setdefault(key, [])
+        for member, score in mapping.items():
+            bucket.append((member, score))
+        bucket.sort(key=lambda item: (item[1], item[0]))
+        return len(mapping)
+
+    async def zremrangebyrank(self, key, start, end):
+        bucket = self.zsets.get(key, [])
+        n = len(bucket)
+        s = max(0, start if start >= 0 else n + start)
+        e = min(end if end >= 0 else n + end, n - 1)
+        if s > e or s >= n:
+            return 0
+        del bucket[s:e + 1]
+        return 1
+
+    async def get(self, key):
+        return self.kv.get(key)
+
+    async def set(self, key, value, ex=None):
+        self.kv[key] = value
+        return True
+
+    async def delete(self, *keys):
+        removed = 0
+        for key in keys:
+            if self.zsets.pop(key, None) is not None:
+                removed += 1
+            if self.kv.pop(key, None) is not None:
+                removed += 1
+        return removed
+
+    def pipeline(self, transaction=False):
+        return _AnomalyFakePipeline(self)
 
 
 class _AnomalyFakeRedis:
@@ -350,6 +462,51 @@ class _AnomalyFakePipeline:
             else:
                 results.append(0)
         return results
+
+
+@pytest.mark.asyncio
+async def test_anomaly_episode_suppresses_repeats_and_rearms_after_normal_sample():
+    rc = _EpisodeAnomalyFakeRedis()
+    engine = AnomalyEngine(min_samples=5, threshold=2.0, max_gap_s=900.0)
+    engine._redis_client = rc
+    ctx = {"role": "developer", "source": "telemetry_report"}
+    base_ts = 2000.0
+    for index, value in enumerate([50.0, 52.0, 49.0, 51.0, 50.0]):
+        assert await engine.analyze(
+            "host-ep", {"cpu_usage": value},
+            timestamp=base_ts + index, context=ctx,
+        ) == []
+    first = await engine.analyze(
+        "host-ep", {"cpu_usage": 97.0}, timestamp=base_ts + 10, context=ctx,
+    )
+    assert len(first) == 1
+    assert first[0]["severity"] == "MEDIUM"
+    assert first[0]["episode"] == "new"
+    second = await engine.analyze(
+        "host-ep", {"cpu_usage": 98.0}, timestamp=base_ts + 20, context=ctx,
+    )
+    assert len(second) == 1 and second[0]["severity"] == "HIGH"
+    assert second[0]["episode"] == "escalated"
+    assert second[0]["previous_severity"] == "MEDIUM"
+    # Sustained HIGH anomaly: no duplicate alert while the episode is open.
+    third = await engine.analyze(
+        "host-ep", {"cpu_usage": 99.0}, timestamp=base_ts + 30, context=ctx,
+    )
+    assert third == []
+    episode_key = engine._episode_key("host-ep", "cpu_usage", ctx)
+    assert episode_key.startswith("anomaly:host-ep:")
+    assert rc.kv.get(episode_key) == "HIGH"
+    # A normal sample closes the episode and re-arms detection.
+    normal = await engine.analyze(
+        "host-ep", {"cpu_usage": 50.0}, timestamp=base_ts + 40, context=ctx,
+    )
+    assert normal == []
+    assert episode_key not in rc.kv
+    again = await engine.analyze(
+        "host-ep", {"cpu_usage": 96.0}, timestamp=base_ts + 50, context=ctx,
+    )
+    assert len(again) == 1 and again[0]["severity"] == "MEDIUM"
+    assert again[0]["episode"] == "new"
 
 
 @pytest.mark.asyncio

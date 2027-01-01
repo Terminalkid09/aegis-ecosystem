@@ -431,3 +431,18 @@ def test_backup_status_api_stale_alert(monkeypatch):
         )
         assert result["state"] == "stale"
         assert result["alert_reasons"] == ["rpo_target_exceeded"]
+
+
+def test_status_file_permissions_default_group_readable_and_fallback(monkeypatch):
+    monkeypatch.delenv("BACKUP_STATUS_FILE_MODE", raising=False)
+    monkeypatch.delenv("BACKUP_STATUS_GROUP_GID", raising=False)
+    assert bs._status_file_permissions() == (0o600, None)
+
+    monkeypatch.setenv("BACKUP_STATUS_FILE_MODE", "0640")
+    monkeypatch.setenv("BACKUP_STATUS_GROUP_GID", "1000")
+    assert bs._status_file_permissions() == (0o640, 1000)
+
+    # Never allow a world-readable or group-writable status file.
+    monkeypatch.setenv("BACKUP_STATUS_FILE_MODE", "0666")
+    monkeypatch.setenv("BACKUP_STATUS_GROUP_GID", "not-a-gid")
+    assert bs._status_file_permissions() == (0o600, None)

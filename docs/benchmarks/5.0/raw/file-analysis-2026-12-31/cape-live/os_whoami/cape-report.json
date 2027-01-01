@@ -1,0 +1,7820 @@
+{
+ "statistics": {
+  "processing": [
+   {
+    "name": "CAPE",
+    "time": 4.533
+   },
+   {
+    "name": "AnalysisInfo",
+    "time": 0.091
+   },
+   {
+    "name": "BehaviorAnalysis",
+    "time": 0.006
+   },
+   {
+    "name": "Debug",
+    "time": 0.004
+   },
+   {
+    "name": "NetworkAnalysis",
+    "time": 0.0
+   },
+   {
+    "name": "UrlAnalysis",
+    "time": 0.0
+   },
+   {
+    "name": "script_log_processing",
+    "time": 0.0
+   },
+   {
+    "name": "ProcessMemory",
+    "time": 0.0
+   }
+  ],
+  "signatures": [
+   {
+    "name": "packer_themida",
+    "time": 0.0
+   },
+   {
+    "name": "stealth_network",
+    "time": 0.0
+   },
+   {
+    "name": "network_artex_useragent",
+    "time": 0.0
+   },
+   {
+    "name": "network_cyberstrikeai_useragent",
+    "time": 0.0
+   },
+   {
+    "name": "network_hexstrike_useragent",
+    "time": 0.0
+   },
+   {
+    "name": "anomalous_deletefile",
+    "time": 0.0
+   },
+   {
+    "name": "antiav_360_libs",
+    "time": 0.0
+   },
+   {
+    "name": "antiav_ahnlab_libs",
+    "time": 0.0
+   },
+   {
+    "name": "antiav_avast_libs",
+    "time": 0.0
+   },
+   {
+    "name": "antiav_bitdefender_libs",
+    "time": 0.0
+   },
+   {
+    "name": "antiav_bullguard_libs",
+    "time": 0.0
+   },
+   {
+    "name": "antiav_emsisoft_libs",
+    "time": 0.0
+   },
+   {
+    "name": "antiav_qurb_libs",
+    "time": 0.0
+   },
+   {
+    "name": "antiav_servicestop",
+    "time": 0.0
+   },
+   {
+    "name": "antiav_apioverride_libs",
+    "time": 0.0
+   },
+   {
+    "name": "antidebug_guardpages",
+    "time": 0.0
+   },
+   {
+    "name": "antiav_nthookengine_libs",
+    "time": 0.0
+   },
+   {
+    "name": "antidebug_outputdebugstring",
+    "time": 0.0
+   },
+   {
+    "name": "antidebug_setunhandledexceptionfilter",
+    "time": 0.0
+   },
+   {
+    "name": "antidebug_windows",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_foregroundwindows",
+    "time": 0.0
+   },
+   {
+    "name": "mouse_movement_detect",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_sboxie_libs",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_script_timer",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_sleep",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_sunbelt_libs",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_system_parameters_info",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_unhook",
+    "time": 0.0
+   },
+   {
+    "name": "hardware_id_profiling",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_windows_activation",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_directory_objects",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_display",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_generic_disk",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_generic_system",
+    "time": 0.001
+   },
+   {
+    "name": "antivm_checks_available_memory",
+    "time": 0.0
+   },
+   {
+    "name": "detect_virtualization_via_recent_files",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vbox_libs",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vmware_events",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vmware_libs",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_wmi",
+    "time": 0.0
+   },
+   {
+    "name": "api_spamming",
+    "time": 0.0
+   },
+   {
+    "name": "api_uuidfromstringa",
+    "time": 0.0
+   },
+   {
+    "name": "bcdedit_command",
+    "time": 0.0
+   },
+   {
+    "name": "bootkit",
+    "time": 0.0
+   },
+   {
+    "name": "direct_hdd_access",
+    "time": 0.0
+   },
+   {
+    "name": "physical_drive_access",
+    "time": 0.0
+   },
+   {
+    "name": "potential_overwrite_mbr",
+    "time": 0.0
+   },
+   {
+    "name": "read_file_raw_disk_access",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_iocontrol_codes",
+    "time": 0.0
+   },
+   {
+    "name": "browser_local_tls_interception",
+    "time": 0.0
+   },
+   {
+    "name": "browser_needed",
+    "time": 0.0
+   },
+   {
+    "name": "amsi_enumeration",
+    "time": 0.0
+   },
+   {
+    "name": "regsvr32_squiblydoo_dll_load",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_ntdll_disk_load",
+    "time": 0.0
+   },
+   {
+    "name": "direct_syscall_evasion",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_syscall_execution",
+    "time": 0.0
+   },
+   {
+    "name": "uac_bypass_cmstp",
+    "time": 0.0
+   },
+   {
+    "name": "uac_bypass_eventvwr",
+    "time": 0.0
+   },
+   {
+    "name": "uac_bypass_windows_Backup",
+    "time": 0.0
+   },
+   {
+    "name": "privilege_elevation_check",
+    "time": 0.0
+   },
+   {
+    "name": "dotnet_code_compile",
+    "time": 0.0
+   },
+   {
+    "name": "queries_computer_name",
+    "time": 0.0
+   },
+   {
+    "name": "queries_user_name",
+    "time": 0.0
+   },
+   {
+    "name": "creates_largekey",
+    "time": 0.0
+   },
+   {
+    "name": "creates_nullvalue",
+    "time": 0.0
+   },
+   {
+    "name": "access_windows_passwords_vault",
+    "time": 0.0
+   },
+   {
+    "name": "credential_access_windows_hello_ngc",
+    "time": 0.0
+   },
+   {
+    "name": "dump_lsa_via_windows_error_reporting",
+    "time": 0.0
+   },
+   {
+    "name": "lsass_credential_dumping",
+    "time": 0.0
+   },
+   {
+    "name": "critical_process",
+    "time": 0.0
+   },
+   {
+    "name": "cng_large_decryption",
+    "time": 0.0
+   },
+   {
+    "name": "query_fips_reconnaissance",
+    "time": 0.0
+   },
+   {
+    "name": "cryptopool_domains",
+    "time": 0.0
+   },
+   {
+    "name": "dead_connect",
+    "time": 0.0
+   },
+   {
+    "name": "dead_link",
+    "time": 0.0
+   },
+   {
+    "name": "decoy_document",
+    "time": 0.0
+   },
+   {
+    "name": "decoy_image",
+    "time": 0.0
+   },
+   {
+    "name": "deletes_consolehost_history",
+    "time": 0.0
+   },
+   {
+    "name": "dep_bypass",
+    "time": 0.0
+   },
+   {
+    "name": "dep_disable",
+    "time": 0.0
+   },
+   {
+    "name": "disables_wfp",
+    "time": 0.0
+   },
+   {
+    "name": "mountpoint_manager_access",
+    "time": 0.0
+   },
+   {
+    "name": "mountpoints_volume_discovery",
+    "time": 0.0
+   },
+   {
+    "name": "dll_load_uncommon_file_types",
+    "time": 0.001
+   },
+   {
+    "name": "dllload_suspicious_directory",
+    "time": 0.0
+   },
+   {
+    "name": "document_script_exe_drop",
+    "time": 0.0
+   },
+   {
+    "name": "malformed_dll_loading",
+    "time": 0.0
+   },
+   {
+    "name": "dynamic_function_loading",
+    "time": 0.0
+   },
+   {
+    "name": "encrypted_ioc",
+    "time": 0.0
+   },
+   {
+    "name": "registers_vectored_exception_handler",
+    "time": 0.0
+   },
+   {
+    "name": "allocated_memory_protection_noaccess",
+    "time": 0.0
+   },
+   {
+    "name": "exception_driven_execution",
+    "time": 0.0
+   },
+   {
+    "name": "exec_crash",
+    "time": 0.0
+   },
+   {
+    "name": "process_creation_suspicious_location",
+    "time": 0.0
+   },
+   {
+    "name": "exploit_getbasekerneladdress",
+    "time": 0.0
+   },
+   {
+    "name": "exploit_gethaldispatchtable",
+    "time": 0.0
+   },
+   {
+    "name": "exploit_heapspray",
+    "time": 0.0
+   },
+   {
+    "name": "per_file_acl_token_check",
+    "time": 0.0
+   },
+   {
+    "name": "takeownership_check",
+    "time": 0.0
+   },
+   {
+    "name": "downloads_from_filehosting",
+    "time": 0.0
+   },
+   {
+    "name": "generic_phish",
+    "time": 0.0
+   },
+   {
+    "name": "http_request",
+    "time": 0.0
+   },
+   {
+    "name": "infostealer_browser",
+    "time": 0.004
+   },
+   {
+    "name": "infostealer_browser_dpapi",
+    "time": 0.001
+   },
+   {
+    "name": "infostealer_browser_password",
+    "time": 0.0
+   },
+   {
+    "name": "infostealer_cookies",
+    "time": 0.0
+   },
+   {
+    "name": "image_processing_harvesting",
+    "time": 0.0
+   },
+   {
+    "name": "captures_screenshot",
+    "time": 0.0
+   },
+   {
+    "name": "injection_createremotethread",
+    "time": 0.0
+   },
+   {
+    "name": "creates_suspended_process",
+    "time": 0.0
+   },
+   {
+    "name": "injection_explorer",
+    "time": 0.0
+   },
+   {
+    "name": "injection_module_stomping_probing",
+    "time": 0.0
+   },
+   {
+    "name": "injection_network_traffic",
+    "time": 0.0
+   },
+   {
+    "name": "injection_runpe",
+    "time": 0.0
+   },
+   {
+    "name": "injection_rwx",
+    "time": 0.0
+   },
+   {
+    "name": "section_mapping_injection",
+    "time": 0.0
+   },
+   {
+    "name": "injection_themeinitapihook",
+    "time": 0.0
+   },
+   {
+    "name": "apc_injection",
+    "time": 0.0
+   },
+   {
+    "name": "resumethread_remote_process",
+    "time": 0.0
+   },
+   {
+    "name": "injection_write_exe_process",
+    "time": 0.0
+   },
+   {
+    "name": "injection_write_process",
+    "time": 0.0
+   },
+   {
+    "name": "internet_dropper",
+    "time": 0.0
+   },
+   {
+    "name": "interprocess_comms_mutex",
+    "time": 0.0
+   },
+   {
+    "name": "interprocess_comms_named_pipe",
+    "time": 0.0
+   },
+   {
+    "name": "interprocess_comms_shared_memory",
+    "time": 0.0
+   },
+   {
+    "name": "wm_copydata_ipc",
+    "time": 0.0
+   },
+   {
+    "name": "escalate_privilege_via_named_pipe",
+    "time": 0.0
+   },
+   {
+    "name": "ipc_namedpipe",
+    "time": 0.0
+   },
+   {
+    "name": "js_phish",
+    "time": 0.0
+   },
+   {
+    "name": "js_suspicious_redirect",
+    "time": 0.0
+   },
+   {
+    "name": "execute_binary_via_internet_explorer_exporter",
+    "time": 0.0
+   },
+   {
+    "name": "execute_binary_via_run_exe_helper_utility",
+    "time": 0.0
+   },
+   {
+    "name": "execute_ps_via_syncappvpublishingserver",
+    "time": 0.0
+   },
+   {
+    "name": "malicious_dynamic_function_loading",
+    "time": 0.0
+   },
+   {
+    "name": "reads_memory_remote_process",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_amsi_patching",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_debug_object_query",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_etw_patching",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_exception_filter",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_hardware_breakpoint_set",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_ntdll_unhooking",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_privilege_escalation",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_process_mitigation_alteration",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_scheduled_task_creation",
+    "time": 0.0
+   },
+   {
+    "name": "thread_unbacked_memory",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_api_resolution",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_dotnet_execution",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_library_load",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_memory_apc_execution",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_memory_protection_alteration",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_mutex_creation",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_process_creation",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_veh_registration",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_com_instantiation",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_crypto_operations",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_delay_execution",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_file_dropping",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_process_enumeration",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_registry_modification",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_service_manipulation",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_token_manipulation",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_wmi_execution",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_bind_shell",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_dns_resolution",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_memory_network_connection",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_named_pipe_creation",
+    "time": 0.0
+   },
+   {
+    "name": "unbacked_useragent_retrieval",
+    "time": 0.0
+   },
+   {
+    "name": "mimics_filetime",
+    "time": 0.0
+   },
+   {
+    "name": "credential_access_via_windows_credential_history",
+    "time": 0.0
+   },
+   {
+    "name": "dll_hijacking_via_microsoft_exchange",
+    "time": 0.0
+   },
+   {
+    "name": "execute_file_downloaded_via_openssh",
+    "time": 0.0
+   },
+   {
+    "name": "execute_scripts_via_microsoft_management_console",
+    "time": 0.0
+   },
+   {
+    "name": "execution_from_self_extracting_archive",
+    "time": 0.0
+   },
+   {
+    "name": "Suspicious_Scheduled_Task_Creation_Via_Masqueraded_XML_File",
+    "time": 0.0
+   },
+   {
+    "name": "uses_restart_manager_for_suspicious_activities",
+    "time": 0.0
+   },
+   {
+    "name": "modify_desktop_wallpaper",
+    "time": 0.0
+   },
+   {
+    "name": "modify_zoneid_ads",
+    "time": 0.0
+   },
+   {
+    "name": "multiple_useragents",
+    "time": 0.0
+   },
+   {
+    "name": "network_anomaly",
+    "time": 0.0
+   },
+   {
+    "name": "network_bind",
+    "time": 0.0
+   },
+   {
+    "name": "etherhiding_smart_contract_call",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_http_timeouts",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_archive",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_free_webhosting",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_interactsh",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_llm_api",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_opensource",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_pastesite",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_serviceinterface",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_socialmedia",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_tempstorage",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_temp_urldns",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_https_urlshortener",
+    "time": 0.0
+   },
+   {
+    "name": "network_document_http",
+    "time": 0.0
+   },
+   {
+    "name": "explorer_http",
+    "time": 0.0
+   },
+   {
+    "name": "legitimate_domain_abuse",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_communication_trusted_site",
+    "time": 0.0
+   },
+   {
+    "name": "network_http_rmm",
+    "time": 0.0
+   },
+   {
+    "name": "network_tor",
+    "time": 0.003
+   },
+   {
+    "name": "network_stun_turn",
+    "time": 0.0
+   },
+   {
+    "name": "network_webrtc_ice_dtls",
+    "time": 0.0
+   },
+   {
+    "name": "network_websocket",
+    "time": 0.0
+   },
+   {
+    "name": "office_com_load",
+    "time": 0.0
+   },
+   {
+    "name": "office_dotnet_load",
+    "time": 0.0
+   },
+   {
+    "name": "office_mshtml_load",
+    "time": 0.0
+   },
+   {
+    "name": "office_vb_load",
+    "time": 0.0
+   },
+   {
+    "name": "office_wmi_load",
+    "time": 0.0
+   },
+   {
+    "name": "office_cve2017_11882",
+    "time": 0.0
+   },
+   {
+    "name": "office_cve2017_11882_network",
+    "time": 0.0
+   },
+   {
+    "name": "office_cve_2021_40444",
+    "time": 0.0
+   },
+   {
+    "name": "office_cve_2021_40444_m2",
+    "time": 0.0
+   },
+   {
+    "name": "office_flash_load",
+    "time": 0.0
+   },
+   {
+    "name": "office_postscript",
+    "time": 0.0
+   },
+   {
+    "name": "office_suspicious_processes",
+    "time": 0.0
+   },
+   {
+    "name": "office_write_exe",
+    "time": 0.0
+   },
+   {
+    "name": "decompress_exe",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_autorun",
+    "time": 0.003
+   },
+   {
+    "name": "persistence_autorun_tasks",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_bootexecute",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_registry_script",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_windows_recovery_resetconfig",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_windows_setup_autounattend",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_network_connection",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_download",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_request",
+    "time": 0.0
+   },
+   {
+    "name": "createtoolhelp32snapshot_module_enumeration",
+    "time": 0.0
+   },
+   {
+    "name": "enumerates_running_processes",
+    "time": 0.0
+   },
+   {
+    "name": "process_interest",
+    "time": 0.0
+   },
+   {
+    "name": "process_needed",
+    "time": 0.0
+   },
+   {
+    "name": "ransomware_iocp_asynchronous_encryption",
+    "time": 0.0
+   },
+   {
+    "name": "kernel_crypto_driver_abuse",
+    "time": 0.0
+   },
+   {
+    "name": "mass_data_encryption",
+    "time": 0.0
+   },
+   {
+    "name": "ransomware_extension_hijack",
+    "time": 0.0
+   },
+   {
+    "name": "mass_file_modification_access",
+    "time": 0.0
+   },
+   {
+    "name": "ransomware_attribute_stripping",
+    "time": 0.0
+   },
+   {
+    "name": "ransomware_file_modifications",
+    "time": 0.0
+   },
+   {
+    "name": "mass_ransom_note_drop",
+    "time": 0.0
+   },
+   {
+    "name": "ransomware_message",
+    "time": 0.0
+   },
+   {
+    "name": "reads_self",
+    "time": 0.0
+   },
+   {
+    "name": "recon_beacon",
+    "time": 0.0
+   },
+   {
+    "name": "recon_programs",
+    "time": 0.0
+   },
+   {
+    "name": "recon_systeminfo",
+    "time": 0.0
+   },
+   {
+    "name": "accesses_recyclebin",
+    "time": 0.0
+   },
+   {
+    "name": "script_created_process",
+    "time": 0.0
+   },
+   {
+    "name": "script_network_activity",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_js_script",
+    "time": 0.0
+   },
+   {
+    "name": "javascript_timer",
+    "time": 0.0
+   },
+   {
+    "name": "secure_login_phishing",
+    "time": 0.0
+   },
+   {
+    "name": "securityxploded_modules",
+    "time": 0.0
+   },
+   {
+    "name": "sets_autoconfig_url",
+    "time": 0.0
+   },
+   {
+    "name": "spoofs_procname",
+    "time": 0.0
+   },
+   {
+    "name": "stack_pivot",
+    "time": 0.0
+   },
+   {
+    "name": "stack_pivot_file_created",
+    "time": 0.0
+   },
+   {
+    "name": "stack_pivot_process_create",
+    "time": 0.0
+   },
+   {
+    "name": "stealth_childproc",
+    "time": 0.0
+   },
+   {
+    "name": "stealth_file",
+    "time": 0.0
+   },
+   {
+    "name": "stealth_timeout",
+    "time": 0.0
+   },
+   {
+    "name": "stealth_window",
+    "time": 0.0
+   },
+   {
+    "name": "queries_keyboard_layout",
+    "time": 0.0
+   },
+   {
+    "name": "queries_locale_api",
+    "time": 0.0
+   },
+   {
+    "name": "tamper_chromium_browser_extension",
+    "time": 0.0
+   },
+   {
+    "name": "terminates_remote_process",
+    "time": 0.0
+   },
+   {
+    "name": "uiautomationcore_load",
+    "time": 0.0
+   },
+   {
+    "name": "user_enum",
+    "time": 0.0
+   },
+   {
+    "name": "mmc_dll_script_load",
+    "time": 0.0
+   },
+   {
+    "name": "mmc_dotnet_load",
+    "time": 0.0
+   },
+   {
+    "name": "virus",
+    "time": 0.0
+   },
+   {
+    "name": "webmail_phish",
+    "time": 0.0
+   },
+   {
+    "name": "persists_dev_util",
+    "time": 0.0
+   },
+   {
+    "name": "spawns_dev_util",
+    "time": 0.0
+   },
+   {
+    "name": "alters_windows_utility",
+    "time": 0.0
+   },
+   {
+    "name": "overwrites_accessibility_utility",
+    "time": 0.0
+   },
+   {
+    "name": "uses_Microsoft_HTML_Help_Executable",
+    "time": 0.0
+   },
+   {
+    "name": "transient_kernel_driver",
+    "time": 0.0
+   },
+   {
+    "name": "wiper_disk_fill_attack",
+    "time": 0.0
+   },
+   {
+    "name": "wiper_epmntdrv_rawdisk",
+    "time": 0.0
+   },
+   {
+    "name": "wiper_zeroedbytes",
+    "time": 0.0
+   },
+   {
+    "name": "wmi_create_process",
+    "time": 0.0
+   },
+   {
+    "name": "wmi_script_process",
+    "time": 0.0
+   },
+   {
+    "name": "antianalysis_tls_section",
+    "time": 0.0
+   },
+   {
+    "name": "antivirus_clamav",
+    "time": 0.0
+   },
+   {
+    "name": "antivirus_virustotal",
+    "time": 0.0
+   },
+   {
+    "name": "bad_certs",
+    "time": 0.0
+   },
+   {
+    "name": "bad_ssl_certs",
+    "time": 0.0
+   },
+   {
+    "name": "banker_zeus_p2p",
+    "time": 0.0
+   },
+   {
+    "name": "banker_zeus_url",
+    "time": 0.0
+   },
+   {
+    "name": "binary_yara",
+    "time": 0.0
+   },
+   {
+    "name": "bot_athenahttp",
+    "time": 0.0
+   },
+   {
+    "name": "bot_dirtjumper",
+    "time": 0.0
+   },
+   {
+    "name": "bot_drive",
+    "time": 0.012
+   },
+   {
+    "name": "bot_drive2",
+    "time": 0.008
+   },
+   {
+    "name": "bot_madness",
+    "time": 0.0
+   },
+   {
+    "name": "byod_loldrivers_match",
+    "time": 0.0
+   },
+   {
+    "name": "byod_novel_driver",
+    "time": 0.0
+   },
+   {
+    "name": "byod_post_load_exploitation",
+    "time": 0.0
+   },
+   {
+    "name": "byod_driver_service_install",
+    "time": 0.0
+   },
+   {
+    "name": "com_spawned_process",
+    "time": 0.0
+   },
+   {
+    "name": "phishing_kit_detected",
+    "time": 0.0
+   },
+   {
+    "name": "family_proxyback",
+    "time": 0.002
+   },
+   {
+    "name": "flare_capa_antianalysis",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_collection",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_communication",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_compiler",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_datamanipulation",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_executable",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_hostinteraction",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_impact",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_lib",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_linking",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_loadcode",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_malwarefamily",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_nursery",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_persistence",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_runtime",
+    "time": 0.0
+   },
+   {
+    "name": "flare_capa_targeting",
+    "time": 0.0
+   },
+   {
+    "name": "threatfox",
+    "time": 0.0
+   },
+   {
+    "name": "log4shell",
+    "time": 0.0
+   },
+   {
+    "name": "mimics_extension",
+    "time": 0.0
+   },
+   {
+    "name": "network_country_distribution",
+    "time": 0.0
+   },
+   {
+    "name": "network_cnc_http",
+    "time": 0.0
+   },
+   {
+    "name": "network_ip_exe",
+    "time": 0.0
+   },
+   {
+    "name": "network_dga",
+    "time": 0.0
+   },
+   {
+    "name": "network_dga_fraunhofer",
+    "time": 0.0
+   },
+   {
+    "name": "network_dyndns",
+    "time": 0.0
+   },
+   {
+    "name": "network_excessive_udp",
+    "time": 0.0
+   },
+   {
+    "name": "network_http",
+    "time": 0.0
+   },
+   {
+    "name": "network_icmp",
+    "time": 0.0
+   },
+   {
+    "name": "network_irc",
+    "time": 0.0
+   },
+   {
+    "name": "network_open_proxy",
+    "time": 0.0
+   },
+   {
+    "name": "network_questionable_http_path",
+    "time": 0.0
+   },
+   {
+    "name": "network_questionable_https_path",
+    "time": 0.0
+   },
+   {
+    "name": "network_smtp",
+    "time": 0.0
+   },
+   {
+    "name": "network_torgateway",
+    "time": 0.0
+   },
+   {
+    "name": "origin_langid",
+    "time": 0.0
+   },
+   {
+    "name": "origin_resource_langid",
+    "time": 0.0
+   },
+   {
+    "name": "overlay",
+    "time": 0.0
+   },
+   {
+    "name": "pe_deep_entrypoint",
+    "time": 0.0
+   },
+   {
+    "name": "pe_entrypoint_in_non_code_section",
+    "time": 0.0
+   },
+   {
+    "name": "pe_entrypoint_outside_sections",
+    "time": 0.0
+   },
+   {
+    "name": "pe_exports_in_executable",
+    "time": 0.0
+   },
+   {
+    "name": "pe_section_vsize_rsize_anomaly",
+    "time": 0.0
+   },
+   {
+    "name": "pe_tls_callbacks",
+    "time": 0.0
+   },
+   {
+    "name": "pe_writable_executable_section",
+    "time": 0.0
+   },
+   {
+    "name": "packer_unknown_pe_section_name",
+    "time": 0.0
+   },
+   {
+    "name": "packer_aspack",
+    "time": 0.0
+   },
+   {
+    "name": "packer_aspirecrypt",
+    "time": 0.0
+   },
+   {
+    "name": "packer_bedsprotector",
+    "time": 0.0
+   },
+   {
+    "name": "packer_confuser",
+    "time": 0.0
+   },
+   {
+    "name": "packer_enigma",
+    "time": 0.0
+   },
+   {
+    "name": "packer_entropy",
+    "time": 0.0
+   },
+   {
+    "name": "packer_mpress",
+    "time": 0.0
+   },
+   {
+    "name": "packer_nate",
+    "time": 0.0
+   },
+   {
+    "name": "packer_nspack",
+    "time": 0.0
+   },
+   {
+    "name": "packer_smartassembly",
+    "time": 0.0
+   },
+   {
+    "name": "packer_spices",
+    "time": 0.0
+   },
+   {
+    "name": "packer_themida",
+    "time": 0.0
+   },
+   {
+    "name": "packer_titan",
+    "time": 0.0
+   },
+   {
+    "name": "packer_upx",
+    "time": 0.0
+   },
+   {
+    "name": "packer_vmprotect",
+    "time": 0.0
+   },
+   {
+    "name": "packer_yoda",
+    "time": 0.0
+   },
+   {
+    "name": "pdf_annot_urls_checker",
+    "time": 0.0
+   },
+   {
+    "name": "pe_cert_invalid_signature",
+    "time": 0.0
+   },
+   {
+    "name": "pe_cert_self_signed",
+    "time": 0.0
+   },
+   {
+    "name": "pe_cert_suspicious_issuer",
+    "time": 0.0
+   },
+   {
+    "name": "polymorphic",
+    "time": 0.0
+   },
+   {
+    "name": "punch_plus_plus_pcres",
+    "time": 0.0
+   },
+   {
+    "name": "procmem_yara",
+    "time": 0.0
+   },
+   {
+    "name": "recon_checkip",
+    "time": 0.001
+   },
+   {
+    "name": "sigma_events",
+    "time": 0.0
+   },
+   {
+    "name": "static_authenticode",
+    "time": 0.0
+   },
+   {
+    "name": "invalid_authenticode_signature",
+    "time": 0.0
+   },
+   {
+    "name": "static_dotnet_anomaly",
+    "time": 0.0
+   },
+   {
+    "name": "static_java",
+    "time": 0.0
+   },
+   {
+    "name": "static_pdf",
+    "time": 0.0
+   },
+   {
+    "name": "contains_pe_overlay",
+    "time": 0.0
+   },
+   {
+    "name": "static_pe_anomaly",
+    "time": 0.0
+   },
+   {
+    "name": "pe_compile_timestomping",
+    "time": 0.0
+   },
+   {
+    "name": "static_pe_pdbpath",
+    "time": 0.0
+   },
+   {
+    "name": "cape_shellcode_confirmed",
+    "time": 0.0
+   },
+   {
+    "name": "cape_shellcode_encoder",
+    "time": 0.0
+   },
+   {
+    "name": "cape_shellcode_framework",
+    "time": 0.0
+   },
+   {
+    "name": "cape_shellcode_likely",
+    "time": 0.0
+   },
+   {
+    "name": "cape_shellcode_network_iocs",
+    "time": 0.0
+   },
+   {
+    "name": "cape_shellcode_pe_loader",
+    "time": 0.0
+   },
+   {
+    "name": "cape_shellcode_evasive_technique",
+    "time": 0.0
+   },
+   {
+    "name": "static_versioninfo_anomaly",
+    "time": 0.0
+   },
+   {
+    "name": "browser_credential_theft_headless",
+    "time": 0.0
+   },
+   {
+    "name": "suricata_alert",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_html_body",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_html_name",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_html_title",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_devicetree_1",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_handles_1",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_ldrmodules_1",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_ldrmodules_2",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_malfind_1",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_malfind_2",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_modscan_1",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_svcscan_1",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_svcscan_2",
+    "time": 0.0
+   },
+   {
+    "name": "volatility_svcscan_3",
+    "time": 0.0
+   },
+   {
+    "name": "whois_create",
+    "time": 0.0
+   },
+   {
+    "name": "accesses_ai_agent_config",
+    "time": 0.002
+   },
+   {
+    "name": "accesses_local_llm_assets",
+    "time": 0.001
+   },
+   {
+    "name": "accesses_mailslot",
+    "time": 0.0
+   },
+   {
+    "name": "accesses_netlogon_regkey",
+    "time": 0.0
+   },
+   {
+    "name": "accesses_public_folder",
+    "time": 0.0
+   },
+   {
+    "name": "accesses_sysvol",
+    "time": 0.0
+   },
+   {
+    "name": "writes_sysvol",
+    "time": 0.0
+   },
+   {
+    "name": "adds_admin_user",
+    "time": 0.0
+   },
+   {
+    "name": "adds_user",
+    "time": 0.0
+   },
+   {
+    "name": "overwrites_admin_password",
+    "time": 0.0
+   },
+   {
+    "name": "antianalysis_detectfile",
+    "time": 0.014
+   },
+   {
+    "name": "antianalysis_detectreg",
+    "time": 0.002
+   },
+   {
+    "name": "modify_attachment_manager",
+    "time": 0.0
+   },
+   {
+    "name": "antiav_detectfile",
+    "time": 0.004
+   },
+   {
+    "name": "antiav_detectreg",
+    "time": 0.011
+   },
+   {
+    "name": "antiav_srp",
+    "time": 0.0
+   },
+   {
+    "name": "antiav_whitespace",
+    "time": 0.0
+   },
+   {
+    "name": "antidebug_devices",
+    "time": 0.001
+   },
+   {
+    "name": "antiemu_windefend",
+    "time": 0.001
+   },
+   {
+    "name": "antiemu_wine_reg",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_cuckoo_files",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_fortinet_files",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_joe_anubis_files",
+    "time": 0.001
+   },
+   {
+    "name": "antisandbox_sboxie_mutex",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_sunbelt_files",
+    "time": 0.0
+   },
+   {
+    "name": "antisandbox_threattrack_files",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_bochs_keys",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_generic_bios",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_generic_diskreg",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_hyperv_keys",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_parallels_keys",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_recentdocs",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vbox_devices",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vbox_files",
+    "time": 0.001
+   },
+   {
+    "name": "antivm_vbox_keys",
+    "time": 0.001
+   },
+   {
+    "name": "antivm_vmware_devices",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vmware_files",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vmware_keys",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vmware_mutexes",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vpc_files",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vpc_keys",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_vpc_mutex",
+    "time": 0.0
+   },
+   {
+    "name": "antivm_xen_keys",
+    "time": 0.0
+   },
+   {
+    "name": "ketrican_regkeys",
+    "time": 0.0
+   },
+   {
+    "name": "bitcoin_opencl",
+    "time": 0.0
+   },
+   {
+    "name": "enumerates_physical_drives",
+    "time": 0.0
+   },
+   {
+    "name": "bot_russkill",
+    "time": 0.0
+   },
+   {
+    "name": "browser_addon",
+    "time": 0.0
+   },
+   {
+    "name": "chromium_browser_extension_directory",
+    "time": 0.0
+   },
+   {
+    "name": "browser_helper_object",
+    "time": 0.0
+   },
+   {
+    "name": "browser_security",
+    "time": 0.0
+   },
+   {
+    "name": "browser_startpage",
+    "time": 0.0
+   },
+   {
+    "name": "executes_headless_browser",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_browser_arguments",
+    "time": 0.0
+   },
+   {
+    "name": "ie_disables_process_tab",
+    "time": 0.0
+   },
+   {
+    "name": "odbcconf_bypass",
+    "time": 0.0
+   },
+   {
+    "name": "squiblydoo_bypass",
+    "time": 0.0
+   },
+   {
+    "name": "squiblytwo_bypass",
+    "time": 0.0
+   },
+   {
+    "name": "bypass_chromium_protection",
+    "time": 0.0
+   },
+   {
+    "name": "bypass_firewall",
+    "time": 0.0
+   },
+   {
+    "name": "checks_uac_status",
+    "time": 0.0
+   },
+   {
+    "name": "uac_bypass_cmstpcom",
+    "time": 0.0
+   },
+   {
+    "name": "uac_bypass_delegateexecute_sdclt",
+    "time": 0.0
+   },
+   {
+    "name": "uac_bypass_fodhelper",
+    "time": 0.0
+   },
+   {
+    "name": "cape_extracted_content",
+    "time": 0.0
+   },
+   {
+    "name": "clears_logs",
+    "time": 0.0
+   },
+   {
+    "name": "cmdline_obfuscation",
+    "time": 0.0
+   },
+   {
+    "name": "cmdline_switches",
+    "time": 0.0
+   },
+   {
+    "name": "cmdline_terminate",
+    "time": 0.0
+   },
+   {
+    "name": "cmdline_forfiles_wildcard",
+    "time": 0.0
+   },
+   {
+    "name": "cmdline_http_link",
+    "time": 0.0
+   },
+   {
+    "name": "cmdline_long_string",
+    "time": 0.0
+   },
+   {
+    "name": "cmdline_reversed_http_link",
+    "time": 0.0
+   },
+   {
+    "name": "long_commandline",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_renamed_commandline",
+    "time": 0.0
+   },
+   {
+    "name": "copies_self",
+    "time": 0.0
+   },
+   {
+    "name": "credwiz_credentialaccess",
+    "time": 0.0
+   },
+   {
+    "name": "enables_wdigest",
+    "time": 0.0
+   },
+   {
+    "name": "vaultcmd_credentialaccess",
+    "time": 0.0
+   },
+   {
+    "name": "file_credential_store_access",
+    "time": 0.0
+   },
+   {
+    "name": "file_credential_store_write",
+    "time": 0.0
+   },
+   {
+    "name": "kerberos_credential_access_via_rubeus",
+    "time": 0.0
+   },
+   {
+    "name": "registry_credential_dumping",
+    "time": 0.0
+   },
+   {
+    "name": "registry_credential_store_access",
+    "time": 0.001
+   },
+   {
+    "name": "registry_lsa_secrets_access",
+    "time": 0.0
+   },
+   {
+    "name": "comsvcs_credentialdump",
+    "time": 0.0
+   },
+   {
+    "name": "cryptomining_stratum_command",
+    "time": 0.001
+   },
+   {
+    "name": "deepfreeze_mutex",
+    "time": 0.0
+   },
+   {
+    "name": "deletes_executed_files",
+    "time": 0.0
+   },
+   {
+    "name": "disables_app_launch",
+    "time": 0.0
+   },
+   {
+    "name": "disables_auto_app_termination",
+    "time": 0.0
+   },
+   {
+    "name": "disables_appv_virtualization",
+    "time": 0.0
+   },
+   {
+    "name": "disables_backups",
+    "time": 0.0
+   },
+   {
+    "name": "disables_browser_warn",
+    "time": 0.001
+   },
+   {
+    "name": "disables_context_menus",
+    "time": 0.0
+   },
+   {
+    "name": "disables_cpl_disable",
+    "time": 0.0
+   },
+   {
+    "name": "disables_crashdumps",
+    "time": 0.0
+   },
+   {
+    "name": "disables_event_logging",
+    "time": 0.0
+   },
+   {
+    "name": "disables_folder_options",
+    "time": 0.0
+   },
+   {
+    "name": "disables_notificationcenter",
+    "time": 0.0
+   },
+   {
+    "name": "disables_power_options",
+    "time": 0.002
+   },
+   {
+    "name": "disables_restore_default_state",
+    "time": 0.0
+   },
+   {
+    "name": "disables_run_command",
+    "time": 0.0
+   },
+   {
+    "name": "disables_smartscreen",
+    "time": 0.0
+   },
+   {
+    "name": "disables_startmenu_search",
+    "time": 0.0
+   },
+   {
+    "name": "disables_system_restore",
+    "time": 0.0
+   },
+   {
+    "name": "disables_uac",
+    "time": 0.0
+   },
+   {
+    "name": "disables_wer",
+    "time": 0.0
+   },
+   {
+    "name": "disables_windows_defender",
+    "time": 0.0
+   },
+   {
+    "name": "disables_windows_defender_logging",
+    "time": 0.0
+   },
+   {
+    "name": "removes_windows_defender_contextmenu",
+    "time": 0.0
+   },
+   {
+    "name": "removes_windows_defender_updates",
+    "time": 0.0
+   },
+   {
+    "name": "windows_defender_powershell",
+    "time": 0.0
+   },
+   {
+    "name": "disables_windows_file_protection",
+    "time": 0.0
+   },
+   {
+    "name": "disables_windowsupdate",
+    "time": 0.0
+   },
+   {
+    "name": "disables_winfirewall",
+    "time": 0.0
+   },
+   {
+    "name": "folder_enumeration",
+    "time": 0.0
+   },
+   {
+    "name": "discover_registry_mount_points",
+    "time": 0.0
+   },
+   {
+    "name": "adfind_domain_enumeration",
+    "time": 0.0
+   },
+   {
+    "name": "domain_enumeration_commands",
+    "time": 0.0
+   },
+   {
+    "name": "driver_filtermanager",
+    "time": 0.0
+   },
+   {
+    "name": "dropper",
+    "time": 0.0
+   },
+   {
+    "name": "dll_archive_execution",
+    "time": 0.0
+   },
+   {
+    "name": "lnk_archive_execution",
+    "time": 0.0
+   },
+   {
+    "name": "script_archive_execution",
+    "time": 0.0
+   },
+   {
+    "name": "excel4_macro_urls",
+    "time": 0.0
+   },
+   {
+    "name": "escalate_privilege_via_ntlm_relay",
+    "time": 0.0
+   },
+   {
+    "name": "spooler_access",
+    "time": 0.0
+   },
+   {
+    "name": "spooler_svc_start",
+    "time": 0.0
+   },
+   {
+    "name": "file_ownership_takeover",
+    "time": 0.0
+   },
+   {
+    "name": "mapped_drives_uac",
+    "time": 0.0
+   },
+   {
+    "name": "hides_recycle_bin_icon",
+    "time": 0.0
+   },
+   {
+    "name": "infostealer_bitcoin",
+    "time": 0.004
+   },
+   {
+    "name": "infostealer_ftp",
+    "time": 0.004
+   },
+   {
+    "name": "infostealer_im",
+    "time": 0.002
+   },
+   {
+    "name": "infostealer_mail",
+    "time": 0.001
+   },
+   {
+    "name": "js_credential_access",
+    "time": 0.0
+   },
+   {
+    "name": "js_discovery",
+    "time": 0.0
+   },
+   {
+    "name": "js_download_execute",
+    "time": 0.0
+   },
+   {
+    "name": "js_eval_downloaded_code",
+    "time": 0.0
+   },
+   {
+    "name": "js_eval_large_code",
+    "time": 0.0
+   },
+   {
+    "name": "js_exfil_channel",
+    "time": 0.0
+   },
+   {
+    "name": "js_lolbin_spawn",
+    "time": 0.0
+   },
+   {
+    "name": "js_persistence",
+    "time": 0.0
+   },
+   {
+    "name": "js_raw_tcp",
+    "time": 0.0
+   },
+   {
+    "name": "js_self_delete",
+    "time": 0.0
+   },
+   {
+    "name": "js_spawns_process",
+    "time": 0.0
+   },
+   {
+    "name": "Evade_Execution_Via_ASPNet_Compiler",
+    "time": 0.0
+   },
+   {
+    "name": "Evade_Execute_Via_DeviceCredentialDeployment",
+    "time": 0.0
+   },
+   {
+    "name": "Evade_Execution_Via_Filter_Manager_Control",
+    "time": 0.0
+   },
+   {
+    "name": "Evade_Execution_Via_Intel_GFXDownloadWrapper",
+    "time": 0.0
+   },
+   {
+    "name": "execute_binary_via_appvlp",
+    "time": 0.0
+   },
+   {
+    "name": "execute_binary_via_pcalua",
+    "time": 0.0
+   },
+   {
+    "name": "Execute_Binary_Via_OpenSSH",
+    "time": 0.0
+   },
+   {
+    "name": "execute_binary_via_pcalua",
+    "time": 0.0
+   },
+   {
+    "name": "Execute_Binary_Via_PesterPSModule",
+    "time": 0.0
+   },
+   {
+    "name": "Execute_Binary_Via_ScriptRunner",
+    "time": 0.0
+   },
+   {
+    "name": "execute_binary_via_ttdinject",
+    "time": 0.0
+   },
+   {
+    "name": "Execute_Binary_Via_VisualStudioLiveShare",
+    "time": 0.0
+   },
+   {
+    "name": "Execute_Msiexec_Via_Explorer",
+    "time": 0.0
+   },
+   {
+    "name": "execute_remote_msi",
+    "time": 0.0
+   },
+   {
+    "name": "execute_suspicious_powershell_via_runscripthelper",
+    "time": 0.0
+   },
+   {
+    "name": "execute_suspicious_powershell_via_sqlps",
+    "time": 0.0
+   },
+   {
+    "name": "Indirect_Command_Execution_Via_ConsoleWindowHost",
+    "time": 0.0
+   },
+   {
+    "name": "Perform_Malicious_Activities_Via_Headless_Browser",
+    "time": 0.0
+   },
+   {
+    "name": "Register_DLL_Via_CertOC",
+    "time": 0.0
+   },
+   {
+    "name": "Register_DLL_Via_MSIEXEC",
+    "time": 0.0
+   },
+   {
+    "name": "Register_DLL_Via_Odbcconf",
+    "time": 0.0
+   },
+   {
+    "name": "Scriptlet_Proxy_Execution_Via_Pubprn",
+    "time": 0.0
+   },
+   {
+    "name": "ie_martian_children",
+    "time": 0.0
+   },
+   {
+    "name": "office_martian_children",
+    "time": 0.0
+   },
+   {
+    "name": "mimics_icon",
+    "time": 0.0
+   },
+   {
+    "name": "masquerade_process_name",
+    "time": 0.002
+   },
+   {
+    "name": "mimikatz_modules",
+    "time": 0.0
+   },
+   {
+    "name": "ms_office_cmd_rce",
+    "time": 0.0
+   },
+   {
+    "name": "mount_copy_to_webdav_share",
+    "time": 0.0
+   },
+   {
+    "name": "potential_protocol_tunneling_via_legit_utilities",
+    "time": 0.0
+   },
+   {
+    "name": "potential_protocol_tunneling_via_qemu",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_execution_via_dotnet_remoting",
+    "time": 0.0
+   },
+   {
+    "name": "modify_certs",
+    "time": 0.0
+   },
+   {
+    "name": "dotnet_clr_usagelog_regkeys",
+    "time": 0.001
+   },
+   {
+    "name": "modify_hostfile",
+    "time": 0.0
+   },
+   {
+    "name": "modify_oem_information",
+    "time": 0.0
+   },
+   {
+    "name": "modify_security_center_warnings",
+    "time": 0.0
+   },
+   {
+    "name": "modify_uac_prompt",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_blockchain",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_llm_api",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_opennic",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_paste_site",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_reverse_proxy",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_temp_file_storage",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_temp_urldns",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_url_shortener",
+    "time": 0.003
+   },
+   {
+    "name": "network_dns_doh_tls",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_tld",
+    "time": 0.0
+   },
+   {
+    "name": "network_dns_rmm",
+    "time": 0.0
+   },
+   {
+    "name": "rmm_artifact_written",
+    "time": 0.0
+   },
+   {
+    "name": "network_tor_service",
+    "time": 0.0
+   },
+   {
+    "name": "office_code_page",
+    "time": 0.0
+   },
+   {
+    "name": "office_addinloading",
+    "time": 0.0
+   },
+   {
+    "name": "office_perfkey",
+    "time": 0.0
+   },
+   {
+    "name": "office_macro",
+    "time": 0.0
+   },
+   {
+    "name": "changes_trust_center_settings",
+    "time": 0.0
+   },
+   {
+    "name": "disables_vba_trust_access",
+    "time": 0.0
+   },
+   {
+    "name": "office_macro_autoexecution",
+    "time": 0.0
+   },
+   {
+    "name": "office_macro_ioc",
+    "time": 0.0
+   },
+   {
+    "name": "office_macro_malicious_prediction",
+    "time": 0.0
+   },
+   {
+    "name": "office_macro_suspicious",
+    "time": 0.0
+   },
+   {
+    "name": "rtf_aslr_bypass",
+    "time": 0.0
+   },
+   {
+    "name": "rtf_anomaly_characterset",
+    "time": 0.0
+   },
+   {
+    "name": "rtf_anomaly_version",
+    "time": 0.0
+   },
+   {
+    "name": "rtf_embedded_content",
+    "time": 0.0
+   },
+   {
+    "name": "rtf_embedded_office_file",
+    "time": 0.0
+   },
+   {
+    "name": "rtf_exploit_static",
+    "time": 0.0
+   },
+   {
+    "name": "office_security",
+    "time": 0.0
+   },
+   {
+    "name": "accesses_office_username",
+    "time": 0.0
+   },
+   {
+    "name": "office_anomalous_feature",
+    "time": 0.0
+   },
+   {
+    "name": "office_dde_command",
+    "time": 0.0
+   },
+   {
+    "name": "packer_armadillo_mutex",
+    "time": 0.0
+   },
+   {
+    "name": "packer_armadillo_regkey",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_ads",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_safeboot",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_ifeo",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_silent_process_exit",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_rdp_registry",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_rdp_shadowing",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_service",
+    "time": 0.0
+   },
+   {
+    "name": "persistence_shim_database",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_scriptblock_logging",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_command_suspicious",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_history_save_mod",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_renamed",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_reversed",
+    "time": 0.0
+   },
+   {
+    "name": "powershell_variable_obfuscation",
+    "time": 0.0
+   },
+   {
+    "name": "prevents_safeboot",
+    "time": 0.0
+   },
+   {
+    "name": "cmdline_process_discovery",
+    "time": 0.0
+   },
+   {
+    "name": "ransomware_extensions_generic",
+    "time": 0.0
+   },
+   {
+    "name": "ransomware_extensions_known",
+    "time": 0.006
+   },
+   {
+    "name": "ransomware_files",
+    "time": 0.008
+   },
+   {
+    "name": "ransomware_recyclebin",
+    "time": 0.001
+   },
+   {
+    "name": "ransomware_revil_regkey",
+    "time": 0.0
+   },
+   {
+    "name": "reads_password_database",
+    "time": 0.0
+   },
+   {
+    "name": "recon_ai_software",
+    "time": 0.0
+   },
+   {
+    "name": "recon_fingerprint",
+    "time": 0.001
+   },
+   {
+    "name": "rdptcp_key",
+    "time": 0.0
+   },
+   {
+    "name": "uses_rdp_clip",
+    "time": 0.0
+   },
+   {
+    "name": "uses_remote_desktop_session",
+    "time": 0.0
+   },
+   {
+    "name": "removes_networking_icon",
+    "time": 0.0
+   },
+   {
+    "name": "removes_pinned_programs",
+    "time": 0.0
+   },
+   {
+    "name": "removes_security_maintenance_icon",
+    "time": 0.0
+   },
+   {
+    "name": "removes_startmenu_defaults",
+    "time": 0.0
+   },
+   {
+    "name": "removes_username_startmenu",
+    "time": 0.0
+   },
+   {
+    "name": "sniffer_winpcap",
+    "time": 0.0
+   },
+   {
+    "name": "spreading_autoruninf",
+    "time": 0.0
+   },
+   {
+    "name": "stealth_hidden_extension",
+    "time": 0.0
+   },
+   {
+    "name": "stealth_hiddenreg",
+    "time": 0.0
+   },
+   {
+    "name": "stealth_hide_notifications",
+    "time": 0.0
+   },
+   {
+    "name": "stealth_webhistory",
+    "time": 0.0
+   },
+   {
+    "name": "sysinternals_psexec",
+    "time": 0.0
+   },
+   {
+    "name": "sysinternals_tools",
+    "time": 0.0
+   },
+   {
+    "name": "language_check_registry",
+    "time": 0.0
+   },
+   {
+    "name": "tampers_etw",
+    "time": 0.0
+   },
+   {
+    "name": "lsa_tampering",
+    "time": 0.0
+   },
+   {
+    "name": "tampers_powershell_logging",
+    "time": 0.0
+   },
+   {
+    "name": "territorial_disputes_sigs",
+    "time": 0.002
+   },
+   {
+    "name": "uses_adfind",
+    "time": 0.0
+   },
+   {
+    "name": "uses_ms_protocol",
+    "time": 0.0
+   },
+   {
+    "name": "owa_web_shell_files",
+    "time": 0.0
+   },
+   {
+    "name": "web_shell_files",
+    "time": 0.0
+   },
+   {
+    "name": "web_shell_processes",
+    "time": 0.0
+   },
+   {
+    "name": "webshell_file_write",
+    "time": 0.0
+   },
+   {
+    "name": "dotnet_csc_build",
+    "time": 0.0
+   },
+   {
+    "name": "mavinject_lolbin",
+    "time": 0.0
+   },
+   {
+    "name": "multiple_explorer_instances",
+    "time": 0.0
+   },
+   {
+    "name": "script_tool_executed",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_certutil_use",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_command_tools",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_mpcmdrun_use",
+    "time": 0.0
+   },
+   {
+    "name": "suspicious_ping_use",
+    "time": 0.0
+   },
+   {
+    "name": "uses_powershell_copyitem",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_appcmd",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_csvde_ldifde",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_cipher",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_clickonce",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_curl",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_dsquery",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_esentutl",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_finger",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_mode",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_ntdsutil",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_nltest",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_setx",
+    "time": 0.0
+   },
+   {
+    "name": "uses_windows_utilities_xcopy",
+    "time": 0.0
+   },
+   {
+    "name": "wmic_command_suspicious",
+    "time": 0.0
+   },
+   {
+    "name": "wiper_commandline_disk_destruction",
+    "time": 0.0
+   },
+   {
+    "name": "wiper_recycle_bin_destruction",
+    "time": 0.0
+   },
+   {
+    "name": "wiper_rmdir_drive",
+    "time": 0.0
+   },
+   {
+    "name": "scrcons_wmi_script_consumer",
+    "time": 0.0
+   }
+  ],
+  "reporting": [
+   {
+    "name": "BinGraph",
+    "time": 0.0
+   }
+  ]
+ },
+ "target": {
+  "category": "file",
+  "file": {
+   "name": "whoami.exe",
+   "path": "/opt/CAPEv2/storage/binaries/23240ef9f8b0a9a324110b1c2331de31dc1b0e08f5359cb707e51a939af56cd3",
+   "guest_paths": "",
+   "size": 98304,
+   "crc32": "D3FC5894",
+   "md5": "956692dadc5b2ceb46e9219f7a5beffa",
+   "sha1": "c23488ba47972b04f795d34b35c8257ec4b7ac9d",
+   "sha256": "23240ef9f8b0a9a324110b1c2331de31dc1b0e08f5359cb707e51a939af56cd3",
+   "sha512": "bfe03cfcc51dd231556c466362e6de24627ab0176fdf7e4ae4b227d3b004de635f031b79df4d715fd6abbaac29569a3f6d9cc24f545dff03749ffaa6bc5d20fa",
+   "rh_hash": null,
+   "ssdeep": "1536:wjYwm5U4UNGSRDgba1iZxIi5ev8kRgGZHkO+lL/ckatAsxPpLTo:wjYV5UnGSRVkl5uPRBHL+CJusxi",
+   "type": "PE32+ executable (console) x86-64, for MS Windows",
+   "yara": [],
+   "cape_yara": [],
+   "clamav": [],
+   "tlsh": "T1CCA3185E669830FCD066927C86824607D3B1B071236117FF53E1CAB91E23BE56E3AF46",
+   "sha3_384": "e618ff7516809367fdde8829ba286f80148ead55db609d184d065f49b01408d87407634f5fd184cbee70eb0c4b0b48e0",
+   "yara_hash": "b037df54d884f510ddbc974e1ab1ce89cb511842ec4d246561f8840710fb58e5",
+   "options_hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "pe": {
+    "guest_signers": {
+     "aux_sha1": null,
+     "aux_timestamp": null,
+     "aux_valid": false,
+     "aux_error": true,
+     "aux_error_desc": "File not found: C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\9\\whoami.exe",
+     "aux_signers": []
+    },
+    "digital_signers": [],
+    "imagebase": "0x140000000",
+    "entrypoint": "0x00001cb0",
+    "ep_bytes": "4883ec28e8fb0400004883c428e92efe",
+    "peid_signatures": null,
+    "reported_checksum": "0x0002716d",
+    "osversion": "10.0",
+    "machine_type": "IMAGE_FILE_MACHINE_AMD64",
+    "pdbpath": "whoami.pdb",
+    "imports": {
+     "ADVAPI32": {
+      "dll": "ADVAPI32.dll",
+      "imports": [
+       {
+        "address": "0x140010c08",
+        "name": "LookupPrivilegeDisplayNameW"
+       },
+       {
+        "address": "0x140010c10",
+        "name": "LookupPrivilegeNameW"
+       },
+       {
+        "address": "0x140010c18",
+        "name": "GetSidIdentifierAuthority"
+       },
+       {
+        "address": "0x140010c20",
+        "name": "LookupAccountSidW"
+       },
+       {
+        "address": "0x140010c28",
+        "name": "GetLengthSid"
+       },
+       {
+        "address": "0x140010c30",
+        "name": "OpenProcessToken"
+       },
+       {
+        "address": "0x140010c38",
+        "name": "IsValidSid"
+       },
+       {
+        "address": "0x140010c40",
+        "name": "CopySid"
+       },
+       {
+        "address": "0x140010c48",
+        "name": "GetSidSubAuthority"
+       },
+       {
+        "address": "0x140010c50",
+        "name": "GetSidSubAuthorityCount"
+       },
+       {
+        "address": "0x140010c58",
+        "name": "AdjustTokenPrivileges"
+       },
+       {
+        "address": "0x140010c60",
+        "name": "LookupPrivilegeValueW"
+       },
+       {
+        "address": "0x140010c68",
+        "name": "GetTokenInformation"
+       },
+       {
+        "address": "0x140010c70",
+        "name": "InitializeSid"
+       },
+       {
+        "address": "0x140010c78",
+        "name": "EqualSid"
+       }
+      ]
+     },
+     "KERNEL32": {
+      "dll": "KERNEL32.dll",
+      "imports": [
+       {
+        "address": "0x140010cb0",
+        "name": "LocalFree"
+       },
+       {
+        "address": "0x140010cb8",
+        "name": "CloseHandle"
+       },
+       {
+        "address": "0x140010cc0",
+        "name": "GetCurrentProcess"
+       },
+       {
+        "address": "0x140010cc8",
+        "name": "FileTimeToSystemTime"
+       },
+       {
+        "address": "0x140010cd0",
+        "name": "GetTimeFormatW"
+       },
+       {
+        "address": "0x140010cd8",
+        "name": "GetModuleFileNameW"
+       },
+       {
+        "address": "0x140010ce0",
+        "name": "HeapSize"
+       },
+       {
+        "address": "0x140010ce8",
+        "name": "HeapReAlloc"
+       },
+       {
+        "address": "0x140010cf0",
+        "name": "HeapAlloc"
+       },
+       {
+        "address": "0x140010cf8",
+        "name": "HeapValidate"
+       },
+       {
+        "address": "0x140010d00",
+        "name": "HeapFree"
+       },
+       {
+        "address": "0x140010d08",
+        "name": "GetProcessHeap"
+       },
+       {
+        "address": "0x140010d10",
+        "name": "HeapSetInformation"
+       },
+       {
+        "address": "0x140010d18",
+        "name": "GetConsoleOutputCP"
+       },
+       {
+        "address": "0x140010d20",
+        "name": "ExitProcess"
+       },
+       {
+        "address": "0x140010d28",
+        "name": "WriteConsoleW"
+       },
+       {
+        "address": "0x140010d30",
+        "name": "CompareStringA"
+       },
+       {
+        "address": "0x140010d38",
+        "name": "GetThreadLocale"
+       },
+       {
+        "address": "0x140010d40",
+        "name": "CompareStringW"
+       },
+       {
+        "address": "0x140010d48",
+        "name": "lstrlenW"
+       },
+       {
+        "address": "0x140010d50",
+        "name": "GetStdHandle"
+       },
+       {
+        "address": "0x140010d58",
+        "name": "GetConsoleMode"
+       },
+       {
+        "address": "0x140010d60",
+        "name": "GetFileType"
+       },
+       {
+        "address": "0x140010d68",
+        "name": "WideCharToMultiByte"
+       },
+       {
+        "address": "0x140010d70",
+        "name": "FindStringOrdinal"
+       },
+       {
+        "address": "0x140010d78",
+        "name": "FormatMessageW"
+       },
+       {
+        "address": "0x140010d80",
+        "name": "TerminateProcess"
+       },
+       {
+        "address": "0x140010d88",
+        "name": "UnhandledExceptionFilter"
+       },
+       {
+        "address": "0x140010d90",
+        "name": "GetTickCount"
+       },
+       {
+        "address": "0x140010d98",
+        "name": "GetSystemTimeAsFileTime"
+       },
+       {
+        "address": "0x140010da0",
+        "name": "GetCurrentThreadId"
+       },
+       {
+        "address": "0x140010da8",
+        "name": "GetCurrentProcessId"
+       },
+       {
+        "address": "0x140010db0",
+        "name": "QueryPerformanceCounter"
+       },
+       {
+        "address": "0x140010db8",
+        "name": "GetModuleHandleW"
+       },
+       {
+        "address": "0x140010dc0",
+        "name": "SetUnhandledExceptionFilter"
+       },
+       {
+        "address": "0x140010dc8",
+        "name": "SleepConditionVariableSRW"
+       },
+       {
+        "address": "0x140010dd0",
+        "name": "WakeAllConditionVariable"
+       },
+       {
+        "address": "0x140010dd8",
+        "name": "AcquireSRWLockExclusive"
+       },
+       {
+        "address": "0x140010de0",
+        "name": "ReleaseSRWLockExclusive"
+       },
+       {
+        "address": "0x140010de8",
+        "name": "GetLastError"
+       },
+       {
+        "address": "0x140010df0",
+        "name": "SetThreadUILanguage"
+       },
+       {
+        "address": "0x140010df8",
+        "name": "SetLastError"
+       },
+       {
+        "address": "0x140010e00",
+        "name": "Sleep"
+       }
+      ]
+     },
+     "msvcrt": {
+      "dll": "msvcrt.dll",
+      "imports": [
+       {
+        "address": "0x140010e88",
+        "name": "fflush"
+       },
+       {
+        "address": "0x140010e90",
+        "name": "fprintf"
+       },
+       {
+        "address": "0x140010e98",
+        "name": "wcstok"
+       },
+       {
+        "address": "0x140010ea0",
+        "name": "_get_osfhandle"
+       },
+       {
+        "address": "0x140010ea8",
+        "name": "_fileno"
+       },
+       {
+        "address": "0x140010eb0",
+        "name": "wcschr"
+       },
+       {
+        "address": "0x140010eb8",
+        "name": "wcstoul"
+       },
+       {
+        "address": "0x140010ec0",
+        "name": "wcstol"
+       },
+       {
+        "address": "0x140010ec8",
+        "name": "wcstod"
+       },
+       {
+        "address": "0x140010ed0",
+        "name": "_errno"
+       },
+       {
+        "address": "0x140010ed8",
+        "name": "?terminate@@YAXXZ"
+       },
+       {
+        "address": "0x140010ee0",
+        "name": "??1type_info@@UEAA@XZ"
+       },
+       {
+        "address": "0x140010ee8",
+        "name": "_onexit"
+       },
+       {
+        "address": "0x140010ef0",
+        "name": "__dllonexit"
+       },
+       {
+        "address": "0x140010ef8",
+        "name": "_unlock"
+       },
+       {
+        "address": "0x140010f00",
+        "name": "_lock"
+       },
+       {
+        "address": "0x140010f08",
+        "name": "_commode"
+       },
+       {
+        "address": "0x140010f10",
+        "name": "_fmode"
+       },
+       {
+        "address": "0x140010f18",
+        "name": "__C_specific_handler"
+       },
+       {
+        "address": "0x140010f20",
+        "name": "_initterm"
+       },
+       {
+        "address": "0x140010f28",
+        "name": "__setusermatherr"
+       },
+       {
+        "address": "0x140010f30",
+        "name": "_cexit"
+       },
+       {
+        "address": "0x140010f38",
+        "name": "_exit"
+       },
+       {
+        "address": "0x140010f40",
+        "name": "exit"
+       },
+       {
+        "address": "0x140010f48",
+        "name": "__set_app_type"
+       },
+       {
+        "address": "0x140010f50",
+        "name": "__wgetmainargs"
+       },
+       {
+        "address": "0x140010f58",
+        "name": "_amsg_exit"
+       },
+       {
+        "address": "0x140010f60",
+        "name": "_XcptFilter"
+       },
+       {
+        "address": "0x140010f68",
+        "name": "memmove"
+       },
+       {
+        "address": "0x140010f70",
+        "name": "memcpy"
+       },
+       {
+        "address": "0x140010f78",
+        "name": "__CxxFrameHandler3"
+       },
+       {
+        "address": "0x140010f80",
+        "name": "_CxxThrowException"
+       },
+       {
+        "address": "0x140010f88",
+        "name": "?what@exception@@UEBAPEBDXZ"
+       },
+       {
+        "address": "0x140010f90",
+        "name": "??1exception@@UEAA@XZ"
+       },
+       {
+        "address": "0x140010f98",
+        "name": "??0exception@@QEAA@AEBV0@@Z"
+       },
+       {
+        "address": "0x140010fa0",
+        "name": "??0exception@@QEAA@AEBQEBDH@Z"
+       },
+       {
+        "address": "0x140010fa8",
+        "name": "??0exception@@QEAA@AEBQEBD@Z"
+       },
+       {
+        "address": "0x140010fb0",
+        "name": "_purecall"
+       },
+       {
+        "address": "0x140010fb8",
+        "name": "_callnewh"
+       },
+       {
+        "address": "0x140010fc0",
+        "name": "malloc"
+       },
+       {
+        "address": "0x140010fc8",
+        "name": "??3@YAXPEAX@Z"
+       },
+       {
+        "address": "0x140010fd0",
+        "name": "_ultow"
+       },
+       {
+        "address": "0x140010fd8",
+        "name": "_vsnwprintf"
+       },
+       {
+        "address": "0x140010fe0",
+        "name": "__CxxFrameHandler4"
+       },
+       {
+        "address": "0x140010fe8",
+        "name": "__iob_func"
+       },
+       {
+        "address": "0x140010ff0",
+        "name": "_memicmp"
+       },
+       {
+        "address": "0x140010ff8",
+        "name": "memset"
+       }
+      ]
+     },
+     "ntdll": {
+      "dll": "ntdll.dll",
+      "imports": [
+       {
+        "address": "0x140011018",
+        "name": "RtlVerifyVersionInfo"
+       },
+       {
+        "address": "0x140011020",
+        "name": "RtlCaptureContext"
+       },
+       {
+        "address": "0x140011028",
+        "name": "RtlLookupFunctionEntry"
+       },
+       {
+        "address": "0x140011030",
+        "name": "VerSetConditionMask"
+       },
+       {
+        "address": "0x140011038",
+        "name": "RtlVirtualUnwind"
+       }
+      ]
+     },
+     "USER32": {
+      "dll": "USER32.dll",
+      "imports": [
+       {
+        "address": "0x140010e38",
+        "name": "LoadStringW"
+       },
+       {
+        "address": "0x140010e40",
+        "name": "CharLowerW"
+       },
+       {
+        "address": "0x140010e48",
+        "name": "CharUpperW"
+       }
+      ]
+     },
+     "WS2_32": {
+      "dll": "WS2_32.dll",
+      "imports": [
+       {
+        "address": "0x140010e78",
+        "name": "WSACleanup"
+       }
+      ]
+     },
+     "VERSION": {
+      "dll": "VERSION.dll",
+      "imports": [
+       {
+        "address": "0x140010e58",
+        "name": "GetFileVersionInfoSizeExW"
+       },
+       {
+        "address": "0x140010e60",
+        "name": "GetFileVersionInfoExW"
+       },
+       {
+        "address": "0x140010e68",
+        "name": "VerQueryValueW"
+       }
+      ]
+     },
+     "AUTHZ": {
+      "dll": "AUTHZ.dll",
+      "imports": [
+       {
+        "address": "0x140010c88",
+        "name": "FreeClaimDefinitions"
+       },
+       {
+        "address": "0x140010c90",
+        "name": "InitializeClaimDictionary"
+       },
+       {
+        "address": "0x140010c98",
+        "name": "GetClaimDefinitions"
+       },
+       {
+        "address": "0x140010ca0",
+        "name": "FreeClaimDictionary"
+       }
+      ]
+     },
+     "SspiCli": {
+      "dll": "SspiCli.dll",
+      "imports": [
+       {
+        "address": "0x140010e10",
+        "name": "GetUserNameExW"
+       },
+       {
+        "address": "0x140010e18",
+        "name": "LsaConnectUntrusted"
+       },
+       {
+        "address": "0x140010e20",
+        "name": "LsaCallAuthenticationPackage"
+       },
+       {
+        "address": "0x140010e28",
+        "name": "LsaLookupAuthenticationPackage"
+       }
+      ]
+     },
+     "wkscli": {
+      "dll": "wkscli.dll",
+      "imports": [
+       {
+        "address": "0x140011048",
+        "name": "NetGetJoinInformation"
+       }
+      ]
+     },
+     "netutils": {
+      "dll": "netutils.dll",
+      "imports": [
+       {
+        "address": "0x140011008",
+        "name": "NetApiBufferFree"
+       }
+      ]
+     }
+    },
+    "exported_dll_name": null,
+    "exports": [],
+    "dirents": [
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_EXPORT",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_IMPORT",
+      "virtual_address": "0x0001311c",
+      "size": "0x000000f0"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_RESOURCE",
+      "virtual_address": "0x00016000",
+      "size": "0x00000840"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_EXCEPTION",
+      "virtual_address": "0x00015000",
+      "size": "0x00000840"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_SECURITY",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_BASERELOC",
+      "virtual_address": "0x00017000",
+      "size": "0x000001cc"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_DEBUG",
+      "virtual_address": "0x00011f20",
+      "size": "0x00000070"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_COPYRIGHT",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_GLOBALPTR",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_TLS",
+      "virtual_address": "0x00010be0",
+      "size": "0x00000028"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG",
+      "virtual_address": "0x00010aa0",
+      "size": "0x00000140"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_BOUND_IMPORT",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_IAT",
+      "virtual_address": "0x00010c08",
+      "size": "0x00000450"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_COM_DESCRIPTOR",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     },
+     {
+      "name": "IMAGE_DIRECTORY_ENTRY_RESERVED",
+      "virtual_address": "0x00000000",
+      "size": "0x00000000"
+     }
+    ],
+    "sections": [
+     {
+      "name": ".text",
+      "raw_address": "0x00001000",
+      "virtual_address": "0x00001000",
+      "virtual_size": "0x0000d16c",
+      "size_of_data": "0x0000e000",
+      "characteristics": "IMAGE_SCN_CNT_CODE|IMAGE_SCN_MEM_EXECUTE|IMAGE_SCN_MEM_READ",
+      "characteristics_raw": "0x60000020",
+      "entropy": "5.94"
+     },
+     {
+      "name": "fothk",
+      "raw_address": "0x0000f000",
+      "virtual_address": "0x0000f000",
+      "virtual_size": "0x00001000",
+      "size_of_data": "0x00001000",
+      "characteristics": "IMAGE_SCN_CNT_CODE|IMAGE_SCN_MEM_EXECUTE|IMAGE_SCN_MEM_READ",
+      "characteristics_raw": "0x60000020",
+      "entropy": "0.02"
+     },
+     {
+      "name": ".rdata",
+      "raw_address": "0x00010000",
+      "virtual_address": "0x00010000",
+      "virtual_size": "0x00003fe8",
+      "size_of_data": "0x00004000",
+      "characteristics": "IMAGE_SCN_CNT_INITIALIZED_DATA|IMAGE_SCN_MEM_READ",
+      "characteristics_raw": "0x40000040",
+      "entropy": "4.71"
+     },
+     {
+      "name": ".data",
+      "raw_address": "0x00014000",
+      "virtual_address": "0x00014000",
+      "virtual_size": "0x000009c0",
+      "size_of_data": "0x00001000",
+      "characteristics": "IMAGE_SCN_CNT_INITIALIZED_DATA|IMAGE_SCN_MEM_READ|IMAGE_SCN_MEM_WRITE",
+      "characteristics_raw": "0xc0000040",
+      "entropy": "0.41"
+     },
+     {
+      "name": ".pdata",
+      "raw_address": "0x00015000",
+      "virtual_address": "0x00015000",
+      "virtual_size": "0x00000840",
+      "size_of_data": "0x00001000",
+      "characteristics": "IMAGE_SCN_CNT_INITIALIZED_DATA|IMAGE_SCN_MEM_READ",
+      "characteristics_raw": "0x40000040",
+      "entropy": "2.86"
+     },
+     {
+      "name": ".rsrc",
+      "raw_address": "0x00016000",
+      "virtual_address": "0x00016000",
+      "virtual_size": "0x00000840",
+      "size_of_data": "0x00001000",
+      "characteristics": "IMAGE_SCN_CNT_INITIALIZED_DATA|IMAGE_SCN_MEM_READ",
+      "characteristics_raw": "0x40000040",
+      "entropy": "2.64"
+     },
+     {
+      "name": ".reloc",
+      "raw_address": "0x00017000",
+      "virtual_address": "0x00017000",
+      "virtual_size": "0x00000224",
+      "size_of_data": "0x00001000",
+      "characteristics": "IMAGE_SCN_CNT_INITIALIZED_DATA|IMAGE_SCN_MEM_DISCARDABLE|IMAGE_SCN_MEM_READ",
+      "characteristics_raw": "0x42000040",
+      "entropy": "1.09"
+     }
+    ],
+    "overlay": null,
+    "resources": [
+     {
+      "name": "MUI",
+      "offset": "0x00016778",
+      "size": "0x000000c8",
+      "filetype": "data",
+      "language": "LANG_ENGLISH",
+      "sublanguage": "SUBLANG_ENGLISH_US",
+      "entropy": "2.70"
+     },
+     {
+      "name": "RT_VERSION",
+      "offset": "0x000163b0",
+      "size": "0x000003c8",
+      "filetype": "data",
+      "language": "LANG_ENGLISH",
+      "sublanguage": "SUBLANG_ENGLISH_US",
+      "entropy": "3.48"
+     },
+     {
+      "name": "RT_MANIFEST",
+      "offset": "0x000160f0",
+      "size": "0x000002be",
+      "filetype": "XML 1.0 document, ASCII text, with CRLF line terminators",
+      "language": "LANG_ENGLISH",
+      "sublanguage": "SUBLANG_ENGLISH_US",
+      "entropy": "4.88"
+     }
+    ],
+    "versioninfo": [
+     {
+      "name": "CompanyName",
+      "value": "Microsoft Corporation"
+     },
+     {
+      "name": "FileDescription",
+      "value": "whoami - displays logged on user information"
+     },
+     {
+      "name": "FileVersion",
+      "value": "10.0.26100.1882 (WinBuild.160101.0800)"
+     },
+     {
+      "name": "InternalName",
+      "value": "whoami.exe"
+     },
+     {
+      "name": "LegalCopyright",
+      "value": "\u00c2\u00a9 Microsoft Corporation. All rights reserved."
+     },
+     {
+      "name": "OriginalFilename",
+      "value": "whoami.exe"
+     },
+     {
+      "name": "ProductName",
+      "value": "Microsoft\u00c2\u00ae Windows\u00c2\u00ae Operating System"
+     },
+     {
+      "name": "ProductVersion",
+      "value": "10.0.26100.1882"
+     },
+     {
+      "name": "Translation",
+      "value": "0x0409 0x04b0"
+     }
+    ],
+    "imphash": "e4464bcd92df7ac69ccd074cb9c0efed",
+    "timestamp": "2084-02-26 14:49:05",
+    "actual_checksum": "0x0002716d",
+    "icon": null,
+    "icon_hash": null,
+    "icon_fuzzy": null,
+    "icon_dhash": null,
+    "imported_dll_count": 11
+   },
+   "data": null,
+   "strings": [
+    "WAVAWH",
+    "BUFFER",
+    "UATAUAVAWH",
+    "message size",
+    "address not available",
+    "!This program cannot be run in DOS mode.",
+    "_commode",
+    "VWATAVAWH",
+    "8\"t@H",
+    ".gehcont",
+    "not a directory",
+    ";D$0~",
+    "iostream",
+    "UVWAVAWH",
+    "connection aborted",
+    "A_A^_^[]",
+    "wrong protocol type",
+    "A_A^A]_^",
+    "owner dead",
+    "AUTHZ.dll",
+    "identifier removed",
+    "`fothk",
+    "fD90t",
+    "__set_app_type",
+    "host_unreachable",
+    " Operating System",
+    "_lock",
+    "u%D9l$pt",
+    "L$PL;",
+    "SetUnhandledExceptionFilter",
+    "wcschr",
+    "__CxxFrameHandler4",
+    "GetLastError",
+    "?what@exception@@UEBAPEBDXZ",
+    "argument list too long",
+    "memmove",
+    "GetFileType",
+    "_errno",
+    ".pdata",
+    "LocalFree",
+    "t$ WH",
+    "D$ E3",
+    ".idata$3",
+    "WATAUAVAWH",
+    "GetTokenInformation",
+    "permission denied",
+    "GetModuleFileNameW",
+    ")t$pH",
+    ".rsrc$02",
+    "LookupPrivilegeValueW",
+    "resource unavailable try again",
+    "??1exception@@UEAA@XZ",
+    "SeDebugPrivilege",
+    "</trustInfo>",
+    "interrupted",
+    "VarFileInfo",
+    "FreeClaimDictionary",
+    "address_in_use",
+    "wcstoul",
+    "no_protocol_option",
+    "t$ A;",
+    "NetGetJoinInformation",
+    "ProductName",
+    "result out of range",
+    " Microsoft Corporation. All rights reserved.",
+    "operation canceled",
+    "0x%02hx%02hx%02hx%02hx%02hx%02hx",
+    "x AVH",
+    "__C_specific_handler",
+    "GetModuleHandleW",
+    "resource deadlock would occur",
+    "0A_A^A]A\\_",
+    "D;l$\\",
+    "_memicmp",
+    "__CxxFrameHandler3",
+    "_get_osfhandle",
+    "GetSidIdentifierAuthority",
+    "VWAVH",
+    "GetUserNameExW",
+    "??0exception@@QEAA@AEBV0@@Z",
+    "GetCurrentProcessId",
+    "_unlock",
+    "LookupPrivilegeDisplayNameW",
+    "IsValidSid",
+    "LsaCallAuthenticationPackage",
+    "0A_A^A\\_^",
+    "{ UATAUAVAWH",
+    "f;+sJ",
+    "T$@A9VH",
+    "??3@YAXPEAX@Z",
+    " A_A^A]A\\_^]",
+    "8A^A\\_^][",
+    "VWAUAVAWH",
+    "Microsoft",
+    "VWAWH",
+    "SleepConditionVariableSRW",
+    "_callnewh",
+    ".rdata$brc",
+    "InitializeSid",
+    "3.`TF",
+    "    <security>",
+    "l$@A;",
+    "GetFileVersionInfoSizeExW",
+    "no_buffer_space",
+    "\\VarFileInfo\\Translation",
+    "whoami.exe",
+    "D$ I;",
+    "HeapAlloc",
+    "LegalCopyright",
+    "L$HH3",
+    "network unreachable",
+    "RtlVirtualUnwind",
+    "_onexit",
+    "%I64d",
+    "RtlCaptureContext",
+    "UnhandledExceptionFilter",
+    "SetThreadUILanguage",
+    ".rdata$zzzdbg",
+    "memset",
+    "not a stream",
+    "AdjustTokenPrivileges",
+    "FreeClaimDefinitions",
+    "wcstol",
+    "D$0fD90t",
+    "10.0.26100.1882",
+    "                uiAccess=\"false\"",
+    "uaRich",
+    "CopySid",
+    "wkscli.dll",
+    "            />",
+    "address in use",
+    "no child process",
+    "already_connected",
+    "GetSidSubAuthorityCount",
+    "network reset",
+    "10.0.26100.1882 (WinBuild.160101.0800)",
+    "FileVersion",
+    "__setusermatherr",
+    "F fD90t",
+    ".data$brc",
+    "x UATAUAVAWH",
+    "bad message",
+    "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">",
+    "too many symbolic link levels",
+    "msvcrt.dll",
+    "D9{Lv1",
+    ".CRT$XLZ",
+    "_fileno",
+    "USVWAVH",
+    ".xdata$x",
+    "USVWATAUAVAWH",
+    "not supported",
+    "CharLowerW",
+    "CompareStringW",
+    "RtlLookupFunctionEntry",
+    "L$ Hc",
+    "w%D9m",
+    ";@8:t",
+    "not_a_socket",
+    "        </requestedPrivileges>",
+    "ReleaseSRWLockExclusive",
+    "VerQueryValueW",
+    "not connected",
+    "value too large",
+    "file too large",
+    "fflush",
+    "Microsoft Corporation",
+    ".?AVexception@@",
+    "\"%s %u.%u.%u.%02u\"",
+    "HeapSetInformation",
+    ".CRT$XCA",
+    "no link",
+    "<!-- Copyright (c) Microsoft Corporation -->",
+    "fogrp",
+    "KERNEL32.dll",
+    "BtFE3",
+    "connection_reset",
+    "D9|$XtC",
+    "A_A^A\\_^[]",
+    "_fmode",
+    "too many links",
+    "QueryPerformanceCounter",
+    ".tls$ZZZ",
+    "                level=\"asInvoker\"",
+    "groups",
+    ";D$P~",
+    "    name=\"Microsoft.Windows.Filesystem.WhoAmI\"",
+    "A_A^]",
+    ".idata$6",
+    "FindStringOrdinal",
+    "unknown error",
+    "u*9Q<|%",
+    "t$ UWAVH",
+    "@.rsrc",
+    "whoami.pdb",
+    "operation would block",
+    ".CRT$XCU",
+    "GetStdHandle",
+    "`.rdata",
+    "HeapReAlloc",
+    "FileDescription",
+    ".xdata",
+    "_amsg_exit",
+    "invalid seek",
+    "network_down",
+    "iostream stream error",
+    "    </security>",
+    " A_A^_",
+    "OpenProcessToken",
+    "directory not empty",
+    "A_A^A]A\\_^]",
+    "destination address required",
+    "@.data",
+    "HcA<H",
+    "is a directory",
+    "    type=\"win32\"",
+    "StringFileInfo",
+    "too many files open in system",
+    "l$pA;",
+    "WakeAllConditionVariable",
+    "invalid_argument",
+    "argument out of domain",
+    "L96t2H",
+    "(t$pH",
+    "L$pH3",
+    "uGD9m",
+    "logonid",
+    "@A^_^",
+    "no space on device",
+    "InitializeClaimDictionary",
+    "cross device link",
+    "state not recoverable",
+    ".text$x",
+    "??0exception@@QEAA@AEBQEBDH@Z",
+    "ntdll.dll",
+    "L9?t3A",
+    "lstrlenW",
+    "no such device or address",
+    "GetTickCount",
+    "read only file system",
+    "network down",
+    ".CRT$XIY",
+    "protocol not supported",
+    "D9t$(t",
+    "CharUpperW",
+    "`A^_^[]",
+    "L$PH3",
+    "claims",
+    "PARSER2",
+    "CompareStringA",
+    "connection already in progress",
+    "D$(H9|$ ",
+    "no message",
+    ".CRT$XCZ",
+    "L$ SVWAVH",
+    "@SUVWH",
+    "t$@E3",
+    "wcstod",
+    "network_reset",
+    "fD91t",
+    "            <requestedExecutionLevel",
+    "bad_address",
+    "\\$0E3",
+    "ADVAPI32.dll",
+    "FileTimeToSystemTime",
+    "8A^_^[",
+    "SspiCli.dll",
+    "(|$@H",
+    "_vsnwprintf",
+    "D9{Tv!",
+    ";|$pu",
+    "no such file or directory",
+    "GetCurrentProcess",
+    "FormatMessageW",
+    "not_connected",
+    "EqualSid",
+    "WS2_32.dll",
+    ";D$T~",
+    "_ultow",
+    "address family not supported",
+    "PA_A^A]A\\_^]",
+    "9^Hv'H",
+    "SetLastError",
+    "CompanyName",
+    "filename_too_long",
+    ".data$r$brc",
+    "%s %s",
+    "D$HE3",
+    "host unreachable",
+    "too many files open",
+    "GetConsoleMode",
+    "AcquireSRWLockExclusive",
+    "no lock available",
+    "wrong_protocol_type",
+    ".?AVlength_error@std@@",
+    "SVWAVH",
+    "_initterm",
+    "operation in progress",
+    "no stream resources",
+    "XA_A^A]A\\_^[]",
+    "VERSION.dll",
+    ";D$@~",
+    "too_many_files_open",
+    "@A__^",
+    "broken pipe",
+    "not enough memory",
+    ".text$di",
+    ";D$D~",
+    "bad file descriptor",
+    ".CRT$XLA",
+    "filename too long",
+    "table|list|csv",
+    "?terminate@@YAXXZ",
+    "LookupAccountSidW",
+    "connection_already_in_progress",
+    "L$(H3",
+    "device or resource busy",
+    "bad_file_descriptor",
+    "s@L9>tCA",
+    "Sleep",
+    "_CxxThrowException",
+    "f9H\\u",
+    "invalid argument",
+    ".rdata",
+    "L$8H3",
+    "L9t$ t",
+    "s0M9>tOA",
+    " A^_^",
+    "D$8E3",
+    "illegal byte sequence",
+    "@USVWAVAWH",
+    "bad allocation",
+    "map/set<T> too long",
+    "L9v u",
+    "stream timeout",
+    "D9{Hv<",
+    ".gfids",
+    ".idata$2",
+    "operation not permitted",
+    ".?AVlogic_error@std@@",
+    "`A_A^A]A\\_^]",
+    "%I64u",
+    "RtlVerifyVersionInfo",
+    "(t$ H",
+    "memcpy",
+    "operation not supported",
+    "H9o u",
+    "t$ WATAUAVAWH",
+    ".?AVout_of_range@std@@",
+    "l$ VWAVH",
+    "system",
+    "no message available",
+    "protocol_not_supported",
+    "\\$ UH",
+    "CloseHandle",
+    "L$ SUVWATAVH",
+    "_XcptFilter",
+    "GetSystemTimeAsFileTime",
+    "|$TA;",
+    ".tls$",
+    "    processorArchitecture=\"amd64\"",
+    "0A_A^_^]",
+    "9\\$xuG;",
+    "HcQ<H",
+    "connection_aborted",
+    ".text$mn",
+    "??1type_info@@UEAA@XZ",
+    "GetThreadLocale",
+    "A_A^A]A\\_",
+    "GetSidSubAuthority",
+    "not a socket",
+    "D$0E3",
+    "hA_A^A]A\\_^[]",
+    "HeapSize",
+    "VS_VERSION_INFO",
+    "040904B0",
+    "__iob_func",
+    "address_family_not_supported",
+    "timed_out",
+    "generic",
+    "9\\$pu*;",
+    "D96vL",
+    "connection_refused",
+    "bad address",
+    "GetProcessHeap",
+    "wcstok",
+    "io error",
+    "operation_not_supported",
+    "GetFileVersionInfoExW",
+    "LsaLookupAuthenticationPackage",
+    "H9o t2H",
+    ")t$ H",
+    ".CRT$XIAA",
+    "w|H9{",
+    "network_unreachable",
+    "LookupPrivilegeNameW",
+    "H!D$XH",
+    "<assemblyIdentity",
+    ".CRT$XIA",
+    "9D$Hs",
+    "protocol error",
+    ".00cfg",
+    "TerminateProcess",
+    ".rdata$T$brc",
+    "L$ USVWATAUAVAWH",
+    ".?AVbad_alloc@std@@",
+    "timed out",
+    "I9.t5H",
+    "operation_in_progress",
+    ".giats",
+    "    version=\"5.1.0.0\"",
+    "l$ VWATAVAWH",
+    "@88vgH",
+    "USER32.dll",
+    "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>",
+    "permission_denied",
+    "\\StringFileInfo\\%04x%04x\\InternalName",
+    ".data",
+    "executable format error",
+    "udD9m",
+    "no such device",
+    "file exists",
+    "no protocol option",
+    ".idata$5",
+    ".CRT$XCAA",
+    "LsaConnectUntrusted",
+    "function not supported",
+    "GetCurrentThreadId",
+    "HeapFree",
+    "p AWH",
+    "ExitProcess",
+    "\\$p9\\$tt",
+    ";\\$ptpH",
+    "InternalName",
+    ".idata$4",
+    ".text$yd",
+    "L9v t7I",
+    "WriteConsoleW",
+    " A_A^A]A\\_",
+    "no buffer space",
+    "        <requestedPrivileges>",
+    "inappropriate io control operation",
+    "HeapValidate",
+    "invalid string position",
+    ".rdata$voltmd",
+    "NetApiBufferFree",
+    "whoami - displays logged on user information",
+    "VerSetConditionMask",
+    "connection reset",
+    "<description>whoami - displays logged on user information</description>",
+    "malloc",
+    "connection refused",
+    "text file busy",
+    "D9{Pv1",
+    "_purecall",
+    "??0exception@@QEAA@AEBQEBD@Z",
+    "__wgetmainargs",
+    "TUUUUUU",
+    ".rsrc$01",
+    "u3D9m",
+    "already connected",
+    "Kerberos",
+    "H!D$H",
+    "@USVWATAVAWH",
+    "A_A^A\\_^",
+    "A_A^_^]",
+    "destination_address_required",
+    "</assembly>",
+    "UVWATAUAVAWH",
+    "_exit",
+    "OriginalFilename",
+    "GetTimeFormatW",
+    "%2.2x",
+    ".CRT$XIZ",
+    "A_A^A]A\\]",
+    "no such process",
+    "ProductVersion",
+    "message_size",
+    "@.reloc",
+    "GetClaimDefinitions",
+    "GetConsoleOutputCP",
+    "netutils.dll",
+    "TABLE",
+    "LoadStringW",
+    "string too long",
+    "operation_would_block",
+    "PA^_^",
+    "_cexit",
+    "fprintf",
+    ".text",
+    "GetLengthSid",
+    "Translation",
+    "WideCharToMultiByte",
+    "x UAVAWH",
+    "__dllonexit",
+    "en-US",
+    "<trustInfo xmlns=\"urn:schemas-microsoft-com:asm.v3\">",
+    " Windows",
+    "LcA<E3",
+    "L$0H3",
+    ".text$mn$00",
+    "address_not_available",
+    "s8L9>tCA",
+    "uVD9l$pt"
+   ],
+   "virustotal": {
+    "error": true,
+    "msg": "Unable to complete connection to VirusTotal. Status code: 429"
+   },
+   "executed_tools": [
+    "msi_extract",
+    "overlay",
+    "kixtart_extract",
+    "vbe_extract",
+    "batch_extract",
+    "UnAutoIt_extract",
+    "UPX_unpack",
+    "RarSFX_extract",
+    "Inno_extract",
+    "SevenZip_unpack",
+    "de4dot_deobfuscate",
+    "office_one"
+   ],
+   "cape_type_code": 0,
+   "cape_type": ""
+  }
+ },
+ "CAPE": {
+  "payloads": [],
+  "configs": []
+ },
+ "info": {
+  "version": "2.5",
+  "started": "2026-12-31 09:32:22",
+  "ended": "2026-12-31 09:34:36",
+  "duration": 134,
+  "id": 9,
+  "category": "file",
+  "custom": "",
+  "machine": {
+   "id": 9,
+   "status": "stopping",
+   "name": "cuckoo1",
+   "label": "cuckoo1",
+   "platform": "windows",
+   "manager": "KVM",
+   "started_on": "2026-12-31 09:32:22",
+   "shutdown_on": "2026-12-31 09:34:35"
+  },
+  "package": "exe",
+  "timeout": false,
+  "tlp": null,
+  "parent_sample": null,
+  "options": {},
+  "source_url": null,
+  "route": "none",
+  "user_id": 0,
+  "CAPE_current_commit": "358794afa1c664152fb6ad56650b364f584d3134"
+ },
+ "behavior": {
+  "processes": [
+   {
+    "process_id": 1716,
+    "process_name": "whoami.exe",
+    "parent_id": 4972,
+    "module_path": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\whoami.exe",
+    "first_seen": "2026-12-31 10:33:41,947",
+    "calls": [
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "1884",
+      "caller": "0x7ffc03a76f98",
+      "parentcaller": "0x7ffc03a0e02e",
+      "category": "registry",
+      "api": "NtOpenKey",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "KeyHandle",
+        "value": "0x00000190"
+       },
+       {
+        "name": "DesiredAccess",
+        "value": "0x00000001",
+        "pretty_value": "KEY_QUERY_VALUE"
+       },
+       {
+        "name": "ObjectAttributesHandle",
+        "value": "0x00000000"
+       },
+       {
+        "name": "ObjectAttributesName",
+        "value": "\\Registry\\MACHINE\\System\\CurrentControlSet\\Control\\Session Manager"
+       },
+       {
+        "name": "ObjectAttributes",
+        "value": "HKEY_LOCAL_MACHINE\\System\\CurrentControlSet\\Control\\Session Manager"
+       }
+      ],
+      "repeated": 0,
+      "id": 0
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "1884",
+      "caller": "0x7ffc03a77079",
+      "parentcaller": "0x7ffc03a76fc9",
+      "category": "registry",
+      "api": "NtQueryValueKey",
+      "status": false,
+      "return": "0xffffffffc0000034",
+      "pretty_return": "OBJECT_NAME_NOT_FOUND",
+      "arguments": [
+       {
+        "name": "KeyHandle",
+        "value": "0x00000190"
+       },
+       {
+        "name": "ValueName",
+        "value": "SmtDelaySleepLoopWindowSize"
+       },
+       {
+        "name": "FullName",
+        "value": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySleepLoopWindowSize"
+       }
+      ],
+      "repeated": 0,
+      "id": 1
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "1884",
+      "caller": "0x7ffc03a77079",
+      "parentcaller": "0x7ffc03a76fe1",
+      "category": "registry",
+      "api": "NtQueryValueKey",
+      "status": false,
+      "return": "0xffffffffc0000034",
+      "pretty_return": "OBJECT_NAME_NOT_FOUND",
+      "arguments": [
+       {
+        "name": "KeyHandle",
+        "value": "0x00000190"
+       },
+       {
+        "name": "ValueName",
+        "value": "SmtDelaySpinCountThreshold"
+       },
+       {
+        "name": "FullName",
+        "value": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySpinCountThreshold"
+       }
+      ],
+      "repeated": 0,
+      "id": 2
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "1884",
+      "caller": "0x7ffc03a77079",
+      "parentcaller": "0x7ffc03a76ff9",
+      "category": "registry",
+      "api": "NtQueryValueKey",
+      "status": false,
+      "return": "0xffffffffc0000034",
+      "pretty_return": "OBJECT_NAME_NOT_FOUND",
+      "arguments": [
+       {
+        "name": "KeyHandle",
+        "value": "0x00000190"
+       },
+       {
+        "name": "ValueName",
+        "value": "SmtDelayBaseYield"
+       },
+       {
+        "name": "FullName",
+        "value": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayBaseYield"
+       }
+      ],
+      "repeated": 0,
+      "id": 3
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "1884",
+      "caller": "0x7ffc03a77079",
+      "parentcaller": "0x7ffc03a77011",
+      "category": "registry",
+      "api": "NtQueryValueKey",
+      "status": false,
+      "return": "0xffffffffc0000034",
+      "pretty_return": "OBJECT_NAME_NOT_FOUND",
+      "arguments": [
+       {
+        "name": "KeyHandle",
+        "value": "0x00000190"
+       },
+       {
+        "name": "ValueName",
+        "value": "SmtFactorYield"
+       },
+       {
+        "name": "FullName",
+        "value": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtFactorYield"
+       }
+      ],
+      "repeated": 0,
+      "id": 4
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "1884",
+      "caller": "0x7ffc03a77079",
+      "parentcaller": "0x7ffc03a77029",
+      "category": "registry",
+      "api": "NtQueryValueKey",
+      "status": false,
+      "return": "0xffffffffc0000034",
+      "pretty_return": "OBJECT_NAME_NOT_FOUND",
+      "arguments": [
+       {
+        "name": "KeyHandle",
+        "value": "0x00000190"
+       },
+       {
+        "name": "ValueName",
+        "value": "SmtDelayMaxYield"
+       },
+       {
+        "name": "FullName",
+        "value": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayMaxYield"
+       }
+      ],
+      "repeated": 0,
+      "id": 5
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "1884",
+      "caller": "0x7ffc03a76fab",
+      "parentcaller": "0x7ffc03a0e02e",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x00000190"
+       }
+      ],
+      "repeated": 0,
+      "id": 6
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "1884",
+      "caller": "0x7ffc03a0c04a",
+      "parentcaller": "0x7ffc03a0bee2",
+      "category": "threading",
+      "api": "NtTestAlert",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [],
+      "repeated": 0,
+      "id": 7
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "1884",
+      "caller": "0x00000000",
+      "parentcaller": "0x00000000",
+      "category": "threading",
+      "api": "RtlUserThreadStart",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "StartAddress",
+        "value": "0x7ff6bef51cb0"
+       },
+       {
+        "name": "Parameter",
+        "value": "0xdea6c90000"
+       }
+      ],
+      "repeated": 0,
+      "id": 8
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "2480",
+      "caller": "0x7ffc03a2d599",
+      "parentcaller": "0x7ffc0399081f",
+      "category": "system",
+      "api": "NtWaitForSingleObject",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x0000004c"
+       },
+       {
+        "name": "Milliseconds",
+        "value": "18446744073709551615"
+       },
+       {
+        "name": "Status",
+        "value": "Infinite"
+       }
+      ],
+      "repeated": 3,
+      "id": 9
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "936",
+      "caller": "0x7ffc010ceedc",
+      "parentcaller": "0x7ffc010ce796",
+      "category": "device",
+      "api": "NtDeviceIoControlFile",
+      "status": false,
+      "return": "0xffffffffc00700bb",
+      "arguments": [
+       {
+        "name": "FileHandle",
+        "value": "0x0000005c"
+       },
+       {
+        "name": "HandleName",
+        "value": "\\Device\\ConDrv"
+       },
+       {
+        "name": "IoControlCode",
+        "value": "0x00500016"
+       },
+       {
+        "name": "InputBuffer",
+        "value": "\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x01\\x00\\x00\\x00\n\\x00\\x00\\x00\\x00\\x00\\x00\\x00p\\xf0\\x0f\\xa7\\xde\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x00\\x00\\x00\\x00x\\xf0\\x0f\\xa7\\xde\\x00\\x00\\x00"
+       },
+       {
+        "name": "OutputBuffer",
+        "value": ""
+       }
+      ],
+      "repeated": 0,
+      "id": 10
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "936",
+      "caller": "0x7ffc03a0c04a",
+      "parentcaller": "0x7ffc03a0bee2",
+      "category": "threading",
+      "api": "NtTestAlert",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [],
+      "repeated": 0,
+      "id": 11
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "936",
+      "caller": "0x00000000",
+      "parentcaller": "0x00000000",
+      "category": "threading",
+      "api": "RtlUserThreadStart",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "StartAddress",
+        "value": "0x7ffbb10ec260"
+       },
+       {
+        "name": "Parameter",
+        "value": "0x00000000"
+       }
+      ],
+      "repeated": 0,
+      "id": 12
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "2480",
+      "caller": "0x7ffc010ceedc",
+      "parentcaller": "0x7ffc010ce796",
+      "category": "device",
+      "api": "NtDeviceIoControlFile",
+      "status": false,
+      "return": "0xffffffffc00700bb",
+      "arguments": [
+       {
+        "name": "FileHandle",
+        "value": "0x0000005c"
+       },
+       {
+        "name": "HandleName",
+        "value": "\\Device\\ConDrv"
+       },
+       {
+        "name": "IoControlCode",
+        "value": "0x00500016"
+       },
+       {
+        "name": "InputBuffer",
+        "value": "\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x01\\x00\\x00\\x00\n\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xeb\\x17\\xa7\\xde\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\xeb\\x17\\xa7\\xde\\x00\\x00\\x00"
+       },
+       {
+        "name": "OutputBuffer",
+        "value": ""
+       }
+      ],
+      "repeated": 0,
+      "id": 13
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "2480",
+      "caller": "0x7ffc03a0c04a",
+      "parentcaller": "0x7ffc03a0bee2",
+      "category": "threading",
+      "api": "NtTestAlert",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [],
+      "repeated": 0,
+      "id": 14
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "2480",
+      "caller": "0x00000000",
+      "parentcaller": "0x00000000",
+      "category": "threading",
+      "api": "RtlUserThreadStart",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "StartAddress",
+        "value": "0x7ffbb10ec600"
+       },
+       {
+        "name": "Parameter",
+        "value": "0x00000000"
+       }
+      ],
+      "repeated": 0,
+      "id": 15
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "5796",
+      "caller": "0x7ffc010ceedc",
+      "parentcaller": "0x7ffc010ce796",
+      "category": "device",
+      "api": "NtDeviceIoControlFile",
+      "status": false,
+      "return": "0xffffffffc00700bb",
+      "arguments": [
+       {
+        "name": "FileHandle",
+        "value": "0x0000005c"
+       },
+       {
+        "name": "HandleName",
+        "value": "\\Device\\ConDrv"
+       },
+       {
+        "name": "IoControlCode",
+        "value": "0x00500016"
+       },
+       {
+        "name": "InputBuffer",
+        "value": "\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x01\\x00\\x00\\x00\n\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xc0\\xec\\x1f\\xa7\\xde\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xc8\\xec\\x1f\\xa7\\xde\\x00\\x00\\x00"
+       },
+       {
+        "name": "OutputBuffer",
+        "value": ""
+       }
+      ],
+      "repeated": 0,
+      "id": 16
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "5796",
+      "caller": "0x7ffc03a0c04a",
+      "parentcaller": "0x7ffc03a0bee2",
+      "category": "threading",
+      "api": "NtTestAlert",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [],
+      "repeated": 0,
+      "id": 17
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "5796",
+      "caller": "0x00000000",
+      "parentcaller": "0x00000000",
+      "category": "threading",
+      "api": "RtlUserThreadStart",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "StartAddress",
+        "value": "0x7ffbb10ec320"
+       },
+       {
+        "name": "Parameter",
+        "value": "0x00000000"
+       }
+      ],
+      "repeated": 0,
+      "id": 18
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "4236",
+      "caller": "0x7ffc010ceedc",
+      "parentcaller": "0x7ffc010ce796",
+      "category": "device",
+      "api": "NtDeviceIoControlFile",
+      "status": false,
+      "return": "0xffffffffc00700bb",
+      "arguments": [
+       {
+        "name": "FileHandle",
+        "value": "0x0000005c"
+       },
+       {
+        "name": "HandleName",
+        "value": "\\Device\\ConDrv"
+       },
+       {
+        "name": "IoControlCode",
+        "value": "0x00500016"
+       },
+       {
+        "name": "InputBuffer",
+        "value": "\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x01\\x00\\x00\\x00\n\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xb0\\xeb\\x07\\xa7\\xde\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xb8\\xeb\\x07\\xa7\\xde\\x00\\x00\\x00"
+       },
+       {
+        "name": "OutputBuffer",
+        "value": ""
+       }
+      ],
+      "repeated": 0,
+      "id": 19
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "4236",
+      "caller": "0x7ffc03a0c04a",
+      "parentcaller": "0x7ffc03a0bee2",
+      "category": "threading",
+      "api": "NtTestAlert",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [],
+      "repeated": 0,
+      "id": 20
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,276",
+      "thread_id": "4236",
+      "caller": "0x00000000",
+      "parentcaller": "0x00000000",
+      "category": "threading",
+      "api": "RtlUserThreadStart",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "StartAddress",
+        "value": "0x7ffbb10ebe70"
+       },
+       {
+        "name": "Parameter",
+        "value": "0x00000000"
+       }
+      ],
+      "repeated": 0,
+      "id": 21
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51ff1",
+      "parentcaller": "0x7ff6bef51b95",
+      "category": "hooking",
+      "api": "SetUnhandledExceptionFilter",
+      "status": true,
+      "return": "0x00000001",
+      "arguments": [
+       {
+        "name": "ExceptionFilter",
+        "value": "0x7ff6bef51fa0"
+       }
+      ],
+      "repeated": 0,
+      "id": 22
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef52d0c",
+      "parentcaller": "0x7ff6bef51c34",
+      "category": "device",
+      "api": "NtDeviceIoControlFile",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "FileHandle",
+        "value": "0x0000005c"
+       },
+       {
+        "name": "HandleName",
+        "value": "\\Device\\ConDrv"
+       },
+       {
+        "name": "IoControlCode",
+        "value": "0x00500016"
+       },
+       {
+        "name": "InputBuffer",
+        "value": "\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x10\\x00\\x00\\x00\\x00\\x00\\x00\\x00 \\xf0\\xe7\\xa6\\xde\\x00\\x00\\x00\\x08\\x00\\x00\\x00\\x00\\x00\\x00\\x00(\\xf0\\xe7\\xa6\\xde\\x00\\x00\\x00"
+       },
+       {
+        "name": "OutputBuffer",
+        "value": ""
+       }
+      ],
+      "repeated": 0,
+      "id": 23
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef59343",
+      "parentcaller": "0x7ff6bef5a88c",
+      "category": "device",
+      "api": "NtDeviceIoControlFile",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "FileHandle",
+        "value": "0x0000005c"
+       },
+       {
+        "name": "HandleName",
+        "value": "\\Device\\ConDrv"
+       },
+       {
+        "name": "IoControlCode",
+        "value": "0x00500016"
+       },
+       {
+        "name": "InputBuffer",
+        "value": "\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x10\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xf0\\xe8\\xe7\\xa6\\xde\\x00\\x00\\x00\\x08\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xf8\\xe8\\xe7\\xa6\\xde\\x00\\x00\\x00"
+       },
+       {
+        "name": "OutputBuffer",
+        "value": ""
+       }
+      ],
+      "repeated": 0,
+      "id": 24
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5b68c",
+      "parentcaller": "0x7ff6bef5a89b",
+      "category": "system",
+      "api": "LoadLibraryExW",
+      "status": true,
+      "return": "0x7ff6bef50000",
+      "arguments": [
+       {
+        "name": "lpLibFileName",
+        "value": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\whoami.exe"
+       },
+       {
+        "name": "dwFlags",
+        "value": "0x00000022"
+       }
+      ],
+      "repeated": 0,
+      "id": 25
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5b68c",
+      "parentcaller": "0x7ff6bef5a89b",
+      "category": "filesystem",
+      "api": "NtOpenFile",
+      "status": false,
+      "return": "0xffffffffc000003a",
+      "pretty_return": "OBJECT_PATH_NOT_FOUND",
+      "arguments": [
+       {
+        "name": "FileHandle",
+        "value": "0x00000000"
+       },
+       {
+        "name": "DesiredAccess",
+        "value": "0x00100001",
+        "pretty_value": "FILE_READ_ACCESS|SYNCHRONIZE"
+       },
+       {
+        "name": "FileName",
+        "value": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\en-US\\whoami.exe.mui"
+       },
+       {
+        "name": "ShareAccess",
+        "value": "5",
+        "pretty_value": "FILE_SHARE_READ|FILE_SHARE_DELETE"
+       }
+      ],
+      "repeated": 0,
+      "id": 26
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5b68c",
+      "parentcaller": "0x7ff6bef5a89b",
+      "category": "filesystem",
+      "api": "NtOpenFile",
+      "status": false,
+      "return": "0xffffffffc000003a",
+      "pretty_return": "OBJECT_PATH_NOT_FOUND",
+      "arguments": [
+       {
+        "name": "FileHandle",
+        "value": "0x00000000"
+       },
+       {
+        "name": "DesiredAccess",
+        "value": "0x00100001",
+        "pretty_value": "FILE_READ_ACCESS|SYNCHRONIZE"
+       },
+       {
+        "name": "FileName",
+        "value": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\en\\whoami.exe.mui"
+       },
+       {
+        "name": "ShareAccess",
+        "value": "5",
+        "pretty_value": "FILE_SHARE_READ|FILE_SHARE_DELETE"
+       }
+      ],
+      "repeated": 0,
+      "id": 27
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5b68c",
+      "parentcaller": "0x7ff6bef5a89b",
+      "category": "filesystem",
+      "api": "NtQueryAttributesFile",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "FileName",
+        "value": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\whoami.exe"
+       }
+      ],
+      "repeated": 0,
+      "id": 28
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5b6fa",
+      "parentcaller": "0x7ff6bef5a89b",
+      "category": "system",
+      "api": "LoadLibraryExW",
+      "status": true,
+      "return": "0x7ff6bef50000",
+      "arguments": [
+       {
+        "name": "lpLibFileName",
+        "value": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\whoami.exe"
+       },
+       {
+        "name": "dwFlags",
+        "value": "0x00000022"
+       }
+      ],
+      "repeated": 0,
+      "id": 29
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5b6fa",
+      "parentcaller": "0x7ff6bef5a89b",
+      "category": "filesystem",
+      "api": "NtQueryAttributesFile",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "FileName",
+        "value": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\whoami.exe"
+       }
+      ],
+      "repeated": 0,
+      "id": 30
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5b720",
+      "parentcaller": "0x7ff6bef5a89b",
+      "category": "registry",
+      "api": "NtQueryValueKey",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "KeyHandle",
+        "value": "0x000000b8"
+       },
+       {
+        "name": "ValueName",
+        "value": "000605xx"
+       },
+       {
+        "name": "Type",
+        "value": "1",
+        "pretty_value": "REG_SZ"
+       },
+       {
+        "name": "Information",
+        "value": "kernel32.dll"
+       },
+       {
+        "name": "FullName",
+        "value": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\Sorting\\Versions\\000605xx"
+       }
+      ],
+      "repeated": 0,
+      "id": 31
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5b720",
+      "parentcaller": "0x7ff6bef5a89b",
+      "category": "system",
+      "api": "LdrLoadDll",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Flags",
+        "value": "0x00000000"
+       },
+       {
+        "name": "FileName",
+        "value": "kernel32.dll"
+       },
+       {
+        "name": "BaseAddress",
+        "value": "0x7ffc02e40000"
+       }
+      ],
+      "repeated": 0,
+      "id": 32
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5b720",
+      "parentcaller": "0x7ff6bef5a89b",
+      "category": "system",
+      "api": "LoadLibraryExW",
+      "status": true,
+      "return": "0x7ffc02e40000",
+      "arguments": [
+       {
+        "name": "lpLibFileName",
+        "value": "kernel32.dll"
+       },
+       {
+        "name": "dwFlags",
+        "value": "0x00000000"
+       }
+      ],
+      "repeated": 0,
+      "id": 33
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5b720",
+      "parentcaller": "0x7ff6bef5a89b",
+      "category": "system",
+      "api": "LdrGetProcedureAddressForCaller",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "ModuleName",
+        "value": "KERNEL32.DLL"
+       },
+       {
+        "name": "ModuleHandle",
+        "value": "0x7ffc02e40000"
+       },
+       {
+        "name": "FunctionName",
+        "value": "SortGetHandle"
+       },
+       {
+        "name": "Ordinal",
+        "value": "0"
+       },
+       {
+        "name": "FunctionAddress",
+        "value": "0x7ffc02e67460"
+       }
+      ],
+      "repeated": 0,
+      "id": 34
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5b720",
+      "parentcaller": "0x7ff6bef5a89b",
+      "category": "system",
+      "api": "LdrGetProcedureAddressForCaller",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "ModuleName",
+        "value": "KERNEL32.DLL"
+       },
+       {
+        "name": "ModuleHandle",
+        "value": "0x7ffc02e40000"
+       },
+       {
+        "name": "FunctionName",
+        "value": "SortCloseHandle"
+       },
+       {
+        "name": "Ordinal",
+        "value": "0"
+       },
+       {
+        "name": "FunctionAddress",
+        "value": "0x7ffc02e83b60"
+       }
+      ],
+      "repeated": 0,
+      "id": 35
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5b720",
+      "parentcaller": "0x7ff6bef5a89b",
+      "category": "filesystem",
+      "api": "NtCreateFile",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "FileHandle",
+        "value": "0x00000168"
+       },
+       {
+        "name": "DesiredAccess",
+        "value": "0x80100080",
+        "pretty_value": "GENERIC_READ|FILE_READ_ATTRIBUTES|SYNCHRONIZE"
+       },
+       {
+        "name": "FileName",
+        "value": "C:\\Windows\\Globalization\\Sorting\\sortdefault.nls"
+       },
+       {
+        "name": "CreateDisposition",
+        "value": "1",
+        "pretty_value": "FILE_OPEN"
+       },
+       {
+        "name": "ShareAccess",
+        "value": "1",
+        "pretty_value": "FILE_SHARE_READ"
+       },
+       {
+        "name": "FileAttributes",
+        "value": "0x00000080",
+        "pretty_value": "FILE_ATTRIBUTE_NORMAL"
+       },
+       {
+        "name": "ExistedBefore",
+        "value": "yes"
+       },
+       {
+        "name": "StackPivoted",
+        "value": "no"
+       }
+      ],
+      "repeated": 0,
+      "id": 36
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5b720",
+      "parentcaller": "0x7ff6bef5a89b",
+      "category": "process",
+      "api": "NtCreateSection",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "SectionHandle",
+        "value": "0x00000190"
+       },
+       {
+        "name": "DesiredAccess",
+        "value": "0x000f0005",
+        "pretty_value": "STANDARD_RIGHTS_REQUIRED|SECTION_QUERY|SECTION_MAP_READ"
+       },
+       {
+        "name": "ObjectAttributes",
+        "value": ""
+       },
+       {
+        "name": "FileHandle",
+        "value": "0x00000168"
+       },
+       {
+        "name": "FileName",
+        "value": "C:\\Windows\\Globalization\\Sorting\\SortDefault.nls"
+       }
+      ],
+      "repeated": 0,
+      "id": 37
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5b720",
+      "parentcaller": "0x7ff6bef5a89b",
+      "category": "process",
+      "api": "NtMapViewOfSection",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "SectionHandle",
+        "value": "0x00000190"
+       },
+       {
+        "name": "ProcessHandle",
+        "value": "0xffffffff"
+       },
+       {
+        "name": "BaseAddress",
+        "value": "0x2221f100000"
+       },
+       {
+        "name": "SectionOffset",
+        "value": "0xdea6e7dd90"
+       },
+       {
+        "name": "ViewSize",
+        "value": "0x0033b000"
+       },
+       {
+        "name": "Win32Protect",
+        "value": "0x00000002",
+        "pretty_value": "PAGE_READONLY"
+       },
+       {
+        "name": "StackPivoted",
+        "value": "no"
+       }
+      ],
+      "repeated": 0,
+      "id": 38
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5b720",
+      "parentcaller": "0x7ff6bef5a89b",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x00000190"
+       }
+      ],
+      "repeated": 0,
+      "id": 39
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5b720",
+      "parentcaller": "0x7ff6bef5a89b",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x00000168"
+       }
+      ],
+      "repeated": 0,
+      "id": 40
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5b720",
+      "parentcaller": "0x7ff6bef5a89b",
+      "category": "registry",
+      "api": "NtOpenKey",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "KeyHandle",
+        "value": "0x00000168"
+       },
+       {
+        "name": "DesiredAccess",
+        "value": "0x00020019",
+        "pretty_value": "KEY_READ"
+       },
+       {
+        "name": "ObjectAttributesHandle",
+        "value": "0x00000000"
+       },
+       {
+        "name": "ObjectAttributesName",
+        "value": "\\Registry\\Machine\\System\\CurrentControlSet\\Control\\Nls\\Sorting\\Ids"
+       },
+       {
+        "name": "ObjectAttributes",
+        "value": "HKEY_LOCAL_MACHINE\\System\\CurrentControlSet\\Control\\Nls\\Sorting\\Ids"
+       }
+      ],
+      "repeated": 0,
+      "id": 41
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef59041",
+      "parentcaller": "0x7ff6bef5b956",
+      "category": "filesystem",
+      "api": "NtQueryAttributesFile",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "FileName",
+        "value": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\whoami.exe"
+       }
+      ],
+      "repeated": 0,
+      "id": 42
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5baeb",
+      "parentcaller": "0x7ff6bef5a8b3",
+      "category": "registry",
+      "api": "NtOpenKey",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "KeyHandle",
+        "value": "0x00000190"
+       },
+       {
+        "name": "DesiredAccess",
+        "value": "0x00020019",
+        "pretty_value": "KEY_READ"
+       },
+       {
+        "name": "ObjectAttributesHandle",
+        "value": "0x00000000"
+       },
+       {
+        "name": "ObjectAttributesName",
+        "value": "\\Registry\\Machine\\System\\CurrentControlSet\\Control\\Nls\\CustomLocale"
+       },
+       {
+        "name": "ObjectAttributes",
+        "value": "HKEY_LOCAL_MACHINE\\System\\CurrentControlSet\\Control\\Nls\\CustomLocale"
+       }
+      ],
+      "repeated": 0,
+      "id": 43
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5baeb",
+      "parentcaller": "0x7ff6bef5a8b3",
+      "category": "registry",
+      "api": "NtQueryValueKey",
+      "status": false,
+      "return": "0xffffffffc0000034",
+      "pretty_return": "OBJECT_NAME_NOT_FOUND",
+      "arguments": [
+       {
+        "name": "KeyHandle",
+        "value": "0x00000190"
+       },
+       {
+        "name": "ValueName",
+        "value": "en-US"
+       },
+       {
+        "name": "FullName",
+        "value": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\CustomLocale\\en-US"
+       }
+      ],
+      "repeated": 0,
+      "id": 44
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5baeb",
+      "parentcaller": "0x7ff6bef5a8b3",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x00000190"
+       }
+      ],
+      "repeated": 0,
+      "id": 45
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5baeb",
+      "parentcaller": "0x7ff6bef5a8b3",
+      "category": "registry",
+      "api": "NtOpenKey",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "KeyHandle",
+        "value": "0x00000190"
+       },
+       {
+        "name": "DesiredAccess",
+        "value": "0x00020019",
+        "pretty_value": "KEY_READ"
+       },
+       {
+        "name": "ObjectAttributesHandle",
+        "value": "0x00000000"
+       },
+       {
+        "name": "ObjectAttributesName",
+        "value": "\\Registry\\Machine\\System\\CurrentControlSet\\Control\\Nls\\ExtendedLocale"
+       },
+       {
+        "name": "ObjectAttributes",
+        "value": "HKEY_LOCAL_MACHINE\\System\\CurrentControlSet\\Control\\Nls\\ExtendedLocale"
+       }
+      ],
+      "repeated": 0,
+      "id": 46
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5baeb",
+      "parentcaller": "0x7ff6bef5a8b3",
+      "category": "registry",
+      "api": "NtQueryValueKey",
+      "status": false,
+      "return": "0xffffffffc0000034",
+      "pretty_return": "OBJECT_NAME_NOT_FOUND",
+      "arguments": [
+       {
+        "name": "KeyHandle",
+        "value": "0x00000190"
+       },
+       {
+        "name": "ValueName",
+        "value": "en-US"
+       },
+       {
+        "name": "FullName",
+        "value": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\ExtendedLocale\\en-US"
+       }
+      ],
+      "repeated": 0,
+      "id": 47
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5baeb",
+      "parentcaller": "0x7ff6bef5a8b3",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x00000190"
+       }
+      ],
+      "repeated": 0,
+      "id": 48
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5baeb",
+      "parentcaller": "0x7ff6bef5a8b3",
+      "category": "registry",
+      "api": "NtQueryValueKey",
+      "status": false,
+      "return": "0xffffffffc0000034",
+      "pretty_return": "OBJECT_NAME_NOT_FOUND",
+      "arguments": [
+       {
+        "name": "KeyHandle",
+        "value": "0x00000168"
+       },
+       {
+        "name": "ValueName",
+        "value": "en-US"
+       },
+       {
+        "name": "FullName",
+        "value": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\Sorting\\Ids\\en-US"
+       }
+      ],
+      "repeated": 0,
+      "id": 49
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5baeb",
+      "parentcaller": "0x7ff6bef5a8b3",
+      "category": "registry",
+      "api": "NtQueryValueKey",
+      "status": false,
+      "return": "0xffffffffc0000034",
+      "pretty_return": "OBJECT_NAME_NOT_FOUND",
+      "arguments": [
+       {
+        "name": "KeyHandle",
+        "value": "0x00000168"
+       },
+       {
+        "name": "ValueName",
+        "value": "en"
+       },
+       {
+        "name": "FullName",
+        "value": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\Sorting\\Ids\\en"
+       }
+      ],
+      "repeated": 0,
+      "id": 50
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef583ff",
+      "parentcaller": "0x7ff6bef52f86",
+      "category": "process",
+      "api": "NtOpenProcessToken",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "ProcessHandle",
+        "value": "0xffffffff"
+       },
+       {
+        "name": "DesiredAccess",
+        "value": "0x00000018"
+       },
+       {
+        "name": "TokenHandle",
+        "value": "0x00000190"
+       }
+      ],
+      "repeated": 0,
+      "id": 51
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5645f",
+      "parentcaller": "0x7ff6bef58442",
+      "category": "process",
+      "api": "NtQueryInformationToken",
+      "status": false,
+      "return": "0xffffffffc0000023",
+      "pretty_return": "BUFFER_TOO_SMALL",
+      "arguments": [
+       {
+        "name": "TokenInformationClass",
+        "value": "1"
+       },
+       {
+        "name": "TokenInformation",
+        "value": ""
+       }
+      ],
+      "repeated": 0,
+      "id": 52
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef564b2",
+      "parentcaller": "0x7ff6bef58442",
+      "category": "process",
+      "api": "NtQueryInformationToken",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "TokenInformationClass",
+        "value": "1"
+       },
+       {
+        "name": "TokenInformation",
+        "value": "\\x00j\\x0e\\x1b\"\\x02\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x01\\x05\\x00\\x00\\x00\\x00\\x00\\x05\\x15\\x00\\x00\\x00\\xe1z00e\\xf6\\x15UZ~\\xb5t\\xf4\\x01\\x00\\x00"
+       }
+      ],
+      "repeated": 0,
+      "id": 53
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef56114",
+      "parentcaller": "0x7ff6bef5845a",
+      "category": "process",
+      "api": "NtQueryInformationToken",
+      "status": false,
+      "return": "0xffffffffc0000023",
+      "pretty_return": "BUFFER_TOO_SMALL",
+      "arguments": [
+       {
+        "name": "TokenInformationClass",
+        "value": "2"
+       },
+       {
+        "name": "TokenInformation",
+        "value": ""
+       }
+      ],
+      "repeated": 0,
+      "id": 54
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef56162",
+      "parentcaller": "0x7ff6bef5845a",
+      "category": "process",
+      "api": "NtQueryInformationToken",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "TokenInformationClass",
+        "value": "2"
+       },
+       {
+        "name": "TokenInformation",
+        "value": "\\x0e\\x00\\x00\\x00\\x00\\x00\\x00\\x00X[\\x10\\x1b\"\\x02\\x00\\x00\\x07\\x00\\x00\\x00\\x00\\x00\\x00\\x00t[\\x10\\x1b\"\\x02\\x00\\x00\\x07\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x80[\\x10\\x1b\"\\x02\\x00\\x00\\x07\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x8c[\\x10\\x1b\"\\x02\\x00\\x00\\x0f\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x9c[\\x10\\x1b\"\\x02\\x00\\x00\\x07\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xac[\\x10\\x1b\"\\x02\\x00\\x00\\x07\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xb8[\\x10\\x1b\"\\x02\\x00\\x00\\x07\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xc4[\\x10\\x1b\"\\x02\\x00\\x00\\x07\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xd0[\\x10\\x1b\"\\x02\\x00\\x00\\x07\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xdc[\\x10\\x1b\"\\x02\\x00\\x00\\x07\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe8[\\x10\\x1b\"\\x02\\x00\\x00\\x07\\x00\\x00\\xc0\\x00\\x00\\x00\\x00\\xfc[\\x10\\x1b\"\\x02\\x00\\x00\\x07\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\\\x10\\x1b\"\\x02\\x00\\x00\\x07\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x18\\\\x10\\x1b\"\\x02\\x00\\x00`\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x01\\x05\\x00\\x00\\x00\\x00\\x00\\x05\\x15\\x00\\x00\\x00\\xe1z00e\\xf6\\x15UZ~\\xb5t"
+       }
+      ],
+      "repeated": 0,
+      "id": 55
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef55ea0",
+      "parentcaller": "0x7ff6bef58470",
+      "category": "process",
+      "api": "NtQueryInformationToken",
+      "status": false,
+      "return": "0xffffffffc0000023",
+      "pretty_return": "BUFFER_TOO_SMALL",
+      "arguments": [
+       {
+        "name": "TokenInformationClass",
+        "value": "33"
+       },
+       {
+        "name": "TokenInformation",
+        "value": ""
+       }
+      ],
+      "repeated": 0,
+      "id": 56
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef55eff",
+      "parentcaller": "0x7ff6bef58470",
+      "category": "process",
+      "api": "NtQueryInformationToken",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "TokenInformationClass",
+        "value": "33"
+       },
+       {
+        "name": "TokenInformation",
+        "value": "\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00"
+       }
+      ],
+      "repeated": 0,
+      "id": 57
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef55ea0",
+      "parentcaller": "0x7ff6bef58487",
+      "category": "process",
+      "api": "NtQueryInformationToken",
+      "status": false,
+      "return": "0xffffffffc0000023",
+      "pretty_return": "BUFFER_TOO_SMALL",
+      "arguments": [
+       {
+        "name": "TokenInformationClass",
+        "value": "34"
+       },
+       {
+        "name": "TokenInformation",
+        "value": ""
+       }
+      ],
+      "repeated": 0,
+      "id": 58
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef55eff",
+      "parentcaller": "0x7ff6bef58487",
+      "category": "process",
+      "api": "NtQueryInformationToken",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "TokenInformationClass",
+        "value": "34"
+       },
+       {
+        "name": "TokenInformation",
+        "value": "\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00"
+       }
+      ],
+      "repeated": 0,
+      "id": 59
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef5631d",
+      "parentcaller": "0x7ff6bef5849b",
+      "category": "process",
+      "api": "NtQueryInformationToken",
+      "status": false,
+      "return": "0xffffffffc0000023",
+      "pretty_return": "BUFFER_TOO_SMALL",
+      "arguments": [
+       {
+        "name": "TokenInformationClass",
+        "value": "3"
+       },
+       {
+        "name": "TokenInformation",
+        "value": ""
+       }
+      ],
+      "repeated": 0,
+      "id": 60
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef56378",
+      "parentcaller": "0x7ff6bef5849b",
+      "category": "process",
+      "api": "NtQueryInformationToken",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "TokenInformationClass",
+        "value": "3"
+       },
+       {
+        "name": "TokenInformation",
+        "value": "\\x18\\x00\\x00\\x00\\x05\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\t\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\n\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0c\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\r\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0e\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0f\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x11\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x12\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x13\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x14\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x16\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x17\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x00\\x00\\x00\\x18\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x19\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x1c\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x1d\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x00\\x00\\x00\\x1e\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x00\\x00\\x00!\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00"
+       }
+      ],
+      "repeated": 0,
+      "id": 61
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,291",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef53c47",
+      "parentcaller": "0x7ff6bef53781",
+      "category": "process",
+      "api": "NtOpenProcessToken",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "ProcessHandle",
+        "value": "0xffffffff"
+       },
+       {
+        "name": "DesiredAccess",
+        "value": "0x00000068"
+       },
+       {
+        "name": "TokenHandle",
+        "value": "0x00000194"
+       }
+      ],
+      "repeated": 0,
+      "id": 62
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef53c6c",
+      "parentcaller": "0x7ff6bef53781",
+      "category": "system",
+      "api": "LookupPrivilegeValueW",
+      "status": true,
+      "return": "0x00000001",
+      "arguments": [
+       {
+        "name": "SystemName",
+        "value": ""
+       },
+       {
+        "name": "PrivilegeName",
+        "value": "SeDebugPrivilege"
+       }
+      ],
+      "repeated": 0,
+      "id": 63
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef53cb4",
+      "parentcaller": "0x7ff6bef53781",
+      "category": "process",
+      "api": "NtAdjustPrivilegesToken",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "TokenHandle",
+        "value": "0x00000194"
+       },
+       {
+        "name": "DisableAllPrivileges",
+        "value": "0"
+       },
+       {
+        "name": "PrivilegeCount",
+        "value": "1"
+       },
+       {
+        "name": "Privileges",
+        "value": "SeDebugPrivilege"
+       }
+      ],
+      "repeated": 0,
+      "id": 64
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef53cf0",
+      "parentcaller": "0x7ff6bef53781",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x00000194"
+       }
+      ],
+      "repeated": 0,
+      "id": 65
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef53d2b",
+      "parentcaller": "0x7ff6bef53781",
+      "category": "process",
+      "api": "NtProtectVirtualMemory",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "ProcessHandle",
+        "value": "0xffffffff"
+       },
+       {
+        "name": "BaseAddress",
+        "value": "0x7ffc02fc8000"
+       },
+       {
+        "name": "ModuleName",
+        "value": "ADVAPI32.dll"
+       },
+       {
+        "name": "NumberOfBytesProtected",
+        "value": "0x00001000"
+       },
+       {
+        "name": "MemoryType",
+        "value": "0x00000000"
+       },
+       {
+        "name": "NewAccessProtection",
+        "value": "0x00000004",
+        "pretty_value": "PAGE_READWRITE"
+       },
+       {
+        "name": "OldAccessProtection",
+        "value": "0x00000002",
+        "pretty_value": "PAGE_READONLY"
+       },
+       {
+        "name": "StackPivoted",
+        "value": "no"
+       }
+      ],
+      "repeated": 0,
+      "id": 66
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef53d2b",
+      "parentcaller": "0x7ff6bef53781",
+      "category": "process",
+      "api": "NtProtectVirtualMemory",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "ProcessHandle",
+        "value": "0xffffffff"
+       },
+       {
+        "name": "BaseAddress",
+        "value": "0x7ffc02fc8000"
+       },
+       {
+        "name": "ModuleName",
+        "value": "ADVAPI32.dll"
+       },
+       {
+        "name": "NumberOfBytesProtected",
+        "value": "0x00001000"
+       },
+       {
+        "name": "MemoryType",
+        "value": "0x00000000"
+       },
+       {
+        "name": "NewAccessProtection",
+        "value": "0x00000002",
+        "pretty_value": "PAGE_READONLY"
+       },
+       {
+        "name": "OldAccessProtection",
+        "value": "0x00000004",
+        "pretty_value": "PAGE_READWRITE"
+       },
+       {
+        "name": "StackPivoted",
+        "value": "no"
+       }
+      ],
+      "repeated": 0,
+      "id": 67
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef53d2b",
+      "parentcaller": "0x7ff6bef53781",
+      "category": "process",
+      "api": "NtProtectVirtualMemory",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "ProcessHandle",
+        "value": "0xffffffff"
+       },
+       {
+        "name": "BaseAddress",
+        "value": "0x7ffc02e24000"
+       },
+       {
+        "name": "ModuleName",
+        "value": "sechost.dll"
+       },
+       {
+        "name": "NumberOfBytesProtected",
+        "value": "0x00001000"
+       },
+       {
+        "name": "MemoryType",
+        "value": "0x00000000"
+       },
+       {
+        "name": "NewAccessProtection",
+        "value": "0x00000004",
+        "pretty_value": "PAGE_READWRITE"
+       },
+       {
+        "name": "OldAccessProtection",
+        "value": "0x00000002",
+        "pretty_value": "PAGE_READONLY"
+       },
+       {
+        "name": "StackPivoted",
+        "value": "no"
+       }
+      ],
+      "repeated": 0,
+      "id": 68
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef53d2b",
+      "parentcaller": "0x7ff6bef53781",
+      "category": "process",
+      "api": "NtProtectVirtualMemory",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "ProcessHandle",
+        "value": "0xffffffff"
+       },
+       {
+        "name": "BaseAddress",
+        "value": "0x7ffc02e24000"
+       },
+       {
+        "name": "ModuleName",
+        "value": "sechost.dll"
+       },
+       {
+        "name": "NumberOfBytesProtected",
+        "value": "0x00001000"
+       },
+       {
+        "name": "MemoryType",
+        "value": "0x00000000"
+       },
+       {
+        "name": "NewAccessProtection",
+        "value": "0x00000002",
+        "pretty_value": "PAGE_READONLY"
+       },
+       {
+        "name": "OldAccessProtection",
+        "value": "0x00000004",
+        "pretty_value": "PAGE_READWRITE"
+       },
+       {
+        "name": "StackPivoted",
+        "value": "no"
+       }
+      ],
+      "repeated": 0,
+      "id": 69
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef53d2b",
+      "parentcaller": "0x7ff6bef53781",
+      "category": "process",
+      "api": "NtQueryInformationToken",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "TokenInformationClass",
+        "value": "29"
+       },
+       {
+        "name": "TokenInformation",
+        "value": "\\x00\\x00\\x00\\x00"
+       }
+      ],
+      "repeated": 0,
+      "id": 70
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef59041",
+      "parentcaller": "0x7ff6bef5389a",
+      "category": "filesystem",
+      "api": "NtQueryAttributesFile",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "FileName",
+        "value": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\whoami.exe"
+       }
+      ],
+      "repeated": 2,
+      "id": 71
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef59404",
+      "parentcaller": "0x7ff6bef59dbb",
+      "category": "filesystem",
+      "api": "NtQueryVolumeInformationFile",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "FileHandle",
+        "value": "0x0000006c"
+       },
+       {
+        "name": "FsInformationClass",
+        "value": "4"
+       },
+       {
+        "name": "FsInformation",
+        "value": "P\\x00\\x00\\x00\\x00\\x00\\x02\\x00"
+       }
+      ],
+      "repeated": 1,
+      "id": 72
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef594b7",
+      "parentcaller": "0x7ff6bef5944b",
+      "category": "device",
+      "api": "NtDeviceIoControlFile",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "FileHandle",
+        "value": "0x0000005c"
+       },
+       {
+        "name": "HandleName",
+        "value": "\\Device\\ConDrv"
+       },
+       {
+        "name": "IoControlCode",
+        "value": "0x00500016"
+       },
+       {
+        "name": "InputBuffer",
+        "value": "l\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x0c\\x00\\x00\\x00\\x00\\x00\\x00\\x00 \\xe6\\xe7\\xa6\\xde\\x00\\x00\\x00\\x04\\x00\\x00\\x00\\x00\\x00\\x00\\x00(\\xe6\\xe7\\xa6\\xde\\x00\\x00\\x00"
+       },
+       {
+        "name": "OutputBuffer",
+        "value": ""
+       }
+      ],
+      "repeated": 0,
+      "id": 73
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef59e38",
+      "parentcaller": "0x7ff6bef5365f",
+      "category": "system",
+      "api": "WriteConsoleW",
+      "status": true,
+      "return": "0x00000001",
+      "arguments": [
+       {
+        "name": "ConsoleHandle",
+        "value": "0x0000006c"
+       },
+       {
+        "name": "Buffer",
+        "value": "cape-win11\\administrator"
+       }
+      ],
+      "repeated": 0,
+      "id": 74
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef59404",
+      "parentcaller": "0x7ff6bef59dbb",
+      "category": "filesystem",
+      "api": "NtQueryVolumeInformationFile",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "FileHandle",
+        "value": "0x0000006c"
+       },
+       {
+        "name": "FsInformationClass",
+        "value": "4"
+       },
+       {
+        "name": "FsInformation",
+        "value": "P\\x00\\x00\\x00\\x00\\x00\\x02\\x00"
+       }
+      ],
+      "repeated": 1,
+      "id": 75
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef594b7",
+      "parentcaller": "0x7ff6bef5944b",
+      "category": "device",
+      "api": "NtDeviceIoControlFile",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "FileHandle",
+        "value": "0x0000005c"
+       },
+       {
+        "name": "HandleName",
+        "value": "\\Device\\ConDrv"
+       },
+       {
+        "name": "IoControlCode",
+        "value": "0x00500016"
+       },
+       {
+        "name": "InputBuffer",
+        "value": "l\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x0c\\x00\\x00\\x00\\x00\\x00\\x00\\x00 \\xe6\\xe7\\xa6\\xde\\x00\\x00\\x00\\x04\\x00\\x00\\x00\\x00\\x00\\x00\\x00(\\xe6\\xe7\\xa6\\xde\\x00\\x00\\x00"
+       },
+       {
+        "name": "OutputBuffer",
+        "value": ""
+       }
+      ],
+      "repeated": 0,
+      "id": 76
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef59e38",
+      "parentcaller": "0x7ff6bef53675",
+      "category": "system",
+      "api": "WriteConsoleW",
+      "status": true,
+      "return": "0x00000001",
+      "arguments": [
+       {
+        "name": "ConsoleHandle",
+        "value": "0x0000006c"
+       },
+       {
+        "name": "Buffer",
+        "value": "\n"
+       }
+      ],
+      "repeated": 0,
+      "id": 77
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef55c2c",
+      "parentcaller": "0x7ff6bef532e6",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x00000190"
+       }
+      ],
+      "repeated": 0,
+      "id": 78
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "LdrGetDllHandle",
+      "status": false,
+      "return": "0xffffffffc0000135",
+      "pretty_return": "DLL_NOT_FOUND",
+      "arguments": [
+       {
+        "name": "FileName",
+        "value": "mscoree.dll"
+       },
+       {
+        "name": "ModuleHandle",
+        "value": "0x00000000"
+       }
+      ],
+      "repeated": 0,
+      "id": 79
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,307",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "process",
+      "api": "NtTerminateProcess",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "ProcessHandle",
+        "value": "0x00000000"
+       },
+       {
+        "name": "ExitCode",
+        "value": "0x00000000"
+       }
+      ],
+      "repeated": 0,
+      "id": 80
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,322",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x00000170"
+       }
+      ],
+      "repeated": 0,
+      "id": 81
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,322",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x0000016c"
+       }
+      ],
+      "repeated": 0,
+      "id": 82
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,322",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x00000174"
+       }
+      ],
+      "repeated": 0,
+      "id": 83
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,322",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x2200000023"
+       }
+      ],
+      "repeated": 0,
+      "id": 84
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,322",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x2300000033"
+       }
+      ],
+      "repeated": 0,
+      "id": 85
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,322",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x2400000043"
+       }
+      ],
+      "repeated": 0,
+      "id": 86
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,322",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x2100000013"
+       }
+      ],
+      "repeated": 0,
+      "id": 87
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,322",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x2000000003"
+       }
+      ],
+      "repeated": 0,
+      "id": 88
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,322",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "LdrGetDllHandle",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "FileName",
+        "value": "ntdll.dll"
+       },
+       {
+        "name": "ModuleHandle",
+        "value": "0x7ffc03980000"
+       }
+      ],
+      "repeated": 0,
+      "id": 89
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,322",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "LdrGetProcedureAddressForCaller",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "ModuleName",
+        "value": "ntdll.dll"
+       },
+       {
+        "name": "ModuleHandle",
+        "value": "0x7ffc03980000"
+       },
+       {
+        "name": "FunctionName",
+        "value": "RtlDllShutdownInProgress"
+       },
+       {
+        "name": "Ordinal",
+        "value": "0"
+       },
+       {
+        "name": "FunctionAddress",
+        "value": "0x7ffc03a60740"
+       }
+      ],
+      "repeated": 0,
+      "id": 90
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x00000144"
+       }
+      ],
+      "repeated": 0,
+      "id": 91
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x1c000001a1"
+       }
+      ],
+      "repeated": 0,
+      "id": 92
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x1d000001b1"
+       }
+      ],
+      "repeated": 0,
+      "id": 93
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x1e000001c1"
+       }
+      ],
+      "repeated": 0,
+      "id": 94
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": false,
+      "return": "0x00000006",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x00000000"
+       }
+      ],
+      "repeated": 1,
+      "id": 95
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "LdrGetDllHandle",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "FileName",
+        "value": "ntdll.dll"
+       },
+       {
+        "name": "ModuleHandle",
+        "value": "0x7ffc03980000"
+       }
+      ],
+      "repeated": 0,
+      "id": 96
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "LdrGetProcedureAddressForCaller",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "ModuleName",
+        "value": "ntdll.dll"
+       },
+       {
+        "name": "ModuleHandle",
+        "value": "0x7ffc03980000"
+       },
+       {
+        "name": "FunctionName",
+        "value": "RtlDllShutdownInProgress"
+       },
+       {
+        "name": "Ordinal",
+        "value": "0"
+       },
+       {
+        "name": "FunctionAddress",
+        "value": "0x7ffc03a60740"
+       }
+      ],
+      "repeated": 0,
+      "id": 97
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x1b00000191"
+       }
+      ],
+      "repeated": 0,
+      "id": 98
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x0000011c"
+       }
+      ],
+      "repeated": 0,
+      "id": 99
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x00000120"
+       }
+      ],
+      "repeated": 0,
+      "id": 100
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x00000124"
+       }
+      ],
+      "repeated": 0,
+      "id": 101
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x00000128"
+       }
+      ],
+      "repeated": 0,
+      "id": 102
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x0000012c"
+       }
+      ],
+      "repeated": 0,
+      "id": 103
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x00000130"
+       }
+      ],
+      "repeated": 0,
+      "id": 104
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "LdrGetDllHandle",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "FileName",
+        "value": "ntdll.dll"
+       },
+       {
+        "name": "ModuleHandle",
+        "value": "0x7ffc03980000"
+       }
+      ],
+      "repeated": 0,
+      "id": 105
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "LdrGetProcedureAddressForCaller",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "ModuleName",
+        "value": "ntdll.dll"
+       },
+       {
+        "name": "ModuleHandle",
+        "value": "0x7ffc03980000"
+       },
+       {
+        "name": "FunctionName",
+        "value": "RtlDllShutdownInProgress"
+       },
+       {
+        "name": "Ordinal",
+        "value": "0"
+       },
+       {
+        "name": "FunctionAddress",
+        "value": "0x7ffc03a60740"
+       }
+      ],
+      "repeated": 0,
+      "id": 106
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x000000e0"
+       }
+      ],
+      "repeated": 0,
+      "id": 107
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x000000e4"
+       }
+      ],
+      "repeated": 0,
+      "id": 108
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "LdrGetDllHandle",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "FileName",
+        "value": "ntdll.dll"
+       },
+       {
+        "name": "ModuleHandle",
+        "value": "0x7ffc03980000"
+       }
+      ],
+      "repeated": 0,
+      "id": 109
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "LdrGetProcedureAddressForCaller",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "ModuleName",
+        "value": "ntdll.dll"
+       },
+       {
+        "name": "ModuleHandle",
+        "value": "0x7ffc03980000"
+       },
+       {
+        "name": "FunctionName",
+        "value": "RtlDllShutdownInProgress"
+       },
+       {
+        "name": "Ordinal",
+        "value": "0"
+       },
+       {
+        "name": "FunctionAddress",
+        "value": "0x7ffc03a60740"
+       }
+      ],
+      "repeated": 0,
+      "id": 110
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0xd000000c1"
+       }
+      ],
+      "repeated": 0,
+      "id": 111
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x1100000101"
+       }
+      ],
+      "repeated": 0,
+      "id": 112
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0xc000000b1"
+       }
+      ],
+      "repeated": 0,
+      "id": 113
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0xa00000091"
+       }
+      ],
+      "repeated": 0,
+      "id": 114
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0xb000000a1"
+       }
+      ],
+      "repeated": 0,
+      "id": 115
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "system",
+      "api": "NtClose",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x000000bc"
+       }
+      ],
+      "repeated": 0,
+      "id": 116
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x500000041"
+       }
+      ],
+      "repeated": 0,
+      "id": 117
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x800000071"
+       }
+      ],
+      "repeated": 0,
+      "id": 118
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x900000081"
+       }
+      ],
+      "repeated": 0,
+      "id": 119
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "synchronization",
+      "api": "TpSetTimer",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Timer",
+        "value": "0x2221b0ea680"
+       },
+       {
+        "name": "DueTime",
+        "value": "0x00000000"
+       },
+       {
+        "name": "Period",
+        "value": "0"
+       },
+       {
+        "name": "WindowLength",
+        "value": "0"
+       }
+      ],
+      "repeated": 0,
+      "id": 120
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x700000061"
+       }
+      ],
+      "repeated": 0,
+      "id": 121
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "Trace",
+      "api": "EventUnregister",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "Handle",
+        "value": "0x600000051"
+       }
+      ],
+      "repeated": 0,
+      "id": 122
+     },
+     {
+      "timestamp": "2026-12-31 10:33:42,338",
+      "thread_id": "1884",
+      "caller": "0x7ff6bef51c4b",
+      "parentcaller": "0x00000000",
+      "category": "process",
+      "api": "NtTerminateProcess",
+      "status": true,
+      "return": "0x00000000",
+      "arguments": [
+       {
+        "name": "ProcessHandle",
+        "value": "0xffffffff"
+       },
+       {
+        "name": "ExitCode",
+        "value": "0x00000000"
+       }
+      ],
+      "repeated": 0,
+      "id": 123
+     }
+    ],
+    "threads": [
+     "1884",
+     "2480",
+     "5796",
+     "936",
+     "4236"
+    ],
+    "environ": {
+     "UserName": "Administrator",
+     "ComputerName": "CAPE-WIN11",
+     "WindowsPath": "C:\\WINDOWS",
+     "TempPath": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\",
+     "CommandLine": "\"C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\whoami.exe\" ",
+     "RegisteredOwner": "Aegis",
+     "RegisteredOrganization": "Aegis",
+     "ProductName": "Windows 10 Enterprise Evaluation",
+     "SystemVolumeSerialNumber": "0cce-9441",
+     "SystemVolumeGUID": "ae4ab8d8-bd1a-478e-94ef-18f07c6fc1d6",
+     "MachineGUID": "12b2e9e3-3b6e-498e-8c81-deeb6b41810c",
+     "MainExeBase": "0x7ff6bef50000",
+     "MainExeSize": "0x00018000",
+     "Bitness": "64-bit"
+    },
+    "file_activities": {
+     "read_files": [],
+     "write_files": [],
+     "delete_files": []
+    }
+   }
+  ],
+  "anomaly": [],
+  "processtree": [
+   {
+    "name": "whoami.exe",
+    "pid": 1716,
+    "parent_id": 4972,
+    "module_path": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\whoami.exe",
+    "children": [],
+    "threads": [
+     "1884",
+     "2480",
+     "5796",
+     "936",
+     "4236"
+    ],
+    "environ": {
+     "UserName": "Administrator",
+     "ComputerName": "CAPE-WIN11",
+     "WindowsPath": "C:\\WINDOWS",
+     "TempPath": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\",
+     "CommandLine": "\"C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\whoami.exe\" ",
+     "RegisteredOwner": "Aegis",
+     "RegisteredOrganization": "Aegis",
+     "ProductName": "Windows 10 Enterprise Evaluation",
+     "SystemVolumeSerialNumber": "0cce-9441",
+     "SystemVolumeGUID": "ae4ab8d8-bd1a-478e-94ef-18f07c6fc1d6",
+     "MachineGUID": "12b2e9e3-3b6e-498e-8c81-deeb6b41810c",
+     "MainExeBase": "0x7ff6bef50000",
+     "MainExeSize": "0x00018000",
+     "Bitness": "64-bit"
+    }
+   }
+  ],
+  "summary": {
+   "files": [
+    "C:\\Users\\Administrator\\AppData\\Local\\Temp\\en-US\\whoami.exe.mui",
+    "C:\\Users\\Administrator\\AppData\\Local\\Temp\\en\\whoami.exe.mui",
+    "C:\\Users\\Administrator\\AppData\\Local\\Temp\\whoami.exe",
+    "C:\\Windows\\Globalization\\Sorting\\sortdefault.nls"
+   ],
+   "read_files": [
+    "C:\\Users\\Administrator\\AppData\\Local\\Temp\\en-US\\whoami.exe.mui",
+    "C:\\Users\\Administrator\\AppData\\Local\\Temp\\en\\whoami.exe.mui",
+    "C:\\Windows\\Globalization\\Sorting\\sortdefault.nls"
+   ],
+   "write_files": [],
+   "delete_files": [],
+   "keys": [
+    "HKEY_LOCAL_MACHINE\\System\\CurrentControlSet\\Control\\Session Manager",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySleepLoopWindowSize",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySpinCountThreshold",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayBaseYield",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtFactorYield",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayMaxYield",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\Sorting\\Versions\\000605xx",
+    "HKEY_LOCAL_MACHINE\\System\\CurrentControlSet\\Control\\Nls\\Sorting\\Ids",
+    "HKEY_LOCAL_MACHINE\\System\\CurrentControlSet\\Control\\Nls\\CustomLocale",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\CustomLocale\\en-US",
+    "HKEY_LOCAL_MACHINE\\System\\CurrentControlSet\\Control\\Nls\\ExtendedLocale",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\ExtendedLocale\\en-US",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\Sorting\\Ids\\en-US",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\Sorting\\Ids\\en"
+   ],
+   "read_keys": [
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySleepLoopWindowSize",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySpinCountThreshold",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayBaseYield",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtFactorYield",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayMaxYield",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\Sorting\\Versions\\000605xx",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\CustomLocale\\en-US",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\ExtendedLocale\\en-US",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\Sorting\\Ids\\en-US",
+    "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\Sorting\\Ids\\en"
+   ],
+   "write_keys": [],
+   "delete_keys": [],
+   "executed_commands": [],
+   "resolved_apis": [],
+   "mutexes": [],
+   "created_services": [],
+   "started_services": []
+  },
+  "enhanced": [
+   {
+    "event": "read",
+    "object": "registry",
+    "timestamp": "2026-12-31 10:33:42,276",
+    "eid": 1,
+    "data": {
+     "regkey": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySleepLoopWindowSize",
+     "content": null
+    }
+   },
+   {
+    "event": "read",
+    "object": "registry",
+    "timestamp": "2026-12-31 10:33:42,276",
+    "eid": 2,
+    "data": {
+     "regkey": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySpinCountThreshold",
+     "content": null
+    }
+   },
+   {
+    "event": "read",
+    "object": "registry",
+    "timestamp": "2026-12-31 10:33:42,276",
+    "eid": 3,
+    "data": {
+     "regkey": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayBaseYield",
+     "content": null
+    }
+   },
+   {
+    "event": "read",
+    "object": "registry",
+    "timestamp": "2026-12-31 10:33:42,276",
+    "eid": 4,
+    "data": {
+     "regkey": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtFactorYield",
+     "content": null
+    }
+   },
+   {
+    "event": "read",
+    "object": "registry",
+    "timestamp": "2026-12-31 10:33:42,276",
+    "eid": 5,
+    "data": {
+     "regkey": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayMaxYield",
+     "content": null
+    }
+   },
+   {
+    "event": "load",
+    "object": "library",
+    "timestamp": "2026-12-31 10:33:42,291",
+    "eid": 6,
+    "data": {
+     "file": null,
+     "pathtofile": null,
+     "moduleaddress": null
+    }
+   },
+   {
+    "event": "load",
+    "object": "library",
+    "timestamp": "2026-12-31 10:33:42,291",
+    "eid": 7,
+    "data": {
+     "file": null,
+     "pathtofile": null,
+     "moduleaddress": null
+    }
+   },
+   {
+    "event": "read",
+    "object": "registry",
+    "timestamp": "2026-12-31 10:33:42,291",
+    "eid": 8,
+    "data": {
+     "regkey": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\Sorting\\Versions\\000605xx",
+     "content": "kernel32.dll"
+    }
+   },
+   {
+    "event": "load",
+    "object": "library",
+    "timestamp": "2026-12-31 10:33:42,291",
+    "eid": 9,
+    "data": {
+     "file": "kernel32.dll",
+     "pathtofile": null,
+     "moduleaddress": "0x7ffc02e40000"
+    }
+   },
+   {
+    "event": "load",
+    "object": "library",
+    "timestamp": "2026-12-31 10:33:42,291",
+    "eid": 10,
+    "data": {
+     "file": null,
+     "pathtofile": null,
+     "moduleaddress": null
+    }
+   },
+   {
+    "event": "read",
+    "object": "registry",
+    "timestamp": "2026-12-31 10:33:42,291",
+    "eid": 11,
+    "data": {
+     "regkey": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\CustomLocale\\en-US",
+     "content": null
+    }
+   },
+   {
+    "event": "read",
+    "object": "registry",
+    "timestamp": "2026-12-31 10:33:42,291",
+    "eid": 12,
+    "data": {
+     "regkey": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\ExtendedLocale\\en-US",
+     "content": null
+    }
+   },
+   {
+    "event": "read",
+    "object": "registry",
+    "timestamp": "2026-12-31 10:33:42,291",
+    "eid": 13,
+    "data": {
+     "regkey": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\Sorting\\Ids\\en-US",
+     "content": null
+    }
+   },
+   {
+    "event": "read",
+    "object": "registry",
+    "timestamp": "2026-12-31 10:33:42,291",
+    "eid": 14,
+    "data": {
+     "regkey": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\Sorting\\Ids\\en",
+     "content": null
+    }
+   },
+   {
+    "event": "load",
+    "object": "library",
+    "timestamp": "2026-12-31 10:33:42,307",
+    "eid": 15,
+    "data": {
+     "file": "mscoree.dll",
+     "pathtofile": null,
+     "moduleaddress": null
+    }
+   },
+   {
+    "event": "load",
+    "object": "library",
+    "timestamp": "2026-12-31 10:33:42,322",
+    "eid": 16,
+    "data": {
+     "file": "ntdll.dll",
+     "pathtofile": null,
+     "moduleaddress": null
+    }
+   },
+   {
+    "event": "load",
+    "object": "library",
+    "timestamp": "2026-12-31 10:33:42,338",
+    "eid": 17,
+    "data": {
+     "file": "ntdll.dll",
+     "pathtofile": null,
+     "moduleaddress": null
+    }
+   },
+   {
+    "event": "load",
+    "object": "library",
+    "timestamp": "2026-12-31 10:33:42,338",
+    "eid": 18,
+    "data": {
+     "file": "ntdll.dll",
+     "pathtofile": null,
+     "moduleaddress": null
+    }
+   },
+   {
+    "event": "load",
+    "object": "library",
+    "timestamp": "2026-12-31 10:33:42,338",
+    "eid": 19,
+    "data": {
+     "file": "ntdll.dll",
+     "pathtofile": null,
+     "moduleaddress": null
+    }
+   }
+  ],
+  "encryptedbuffers": [],
+  "network_map": {
+   "endpoint_map": [],
+   "http_host_map": [],
+   "dns_intents": [],
+   "http_requests": [],
+   "winhttp_sessions": [],
+   "com_activations": []
+  }
+ },
+ "debug": {
+  "log": "2026-12-20 14:54:20,113 [root] INFO: Date set to: 20261231T09:32:35, timeout set to: 200\n2026-12-31 09:32:57,560 [root] DEBUG: Starting analyzer from: C:\\dx87omtl\n2026-12-31 09:32:57,674 [root] DEBUG: Storing results at: C:\\tIhkitzeBF\n2026-12-31 09:32:57,942 [root] DEBUG: Pipe server name: \\\\.\\PIPE\\fJBjLnBp\n2026-12-31 09:32:58,039 [root] DEBUG: Python path: C:\\Program Files\\Python314\n2026-12-31 09:32:59,537 [root] INFO: analysis running as an admin\n2026-12-31 09:33:00,350 [root] INFO: analysis package specified: \"exe\"\n2026-12-31 09:33:00,450 [root] DEBUG: importing analysis package module: \"modules.packages.exe\"...\n2026-12-31 09:33:02,017 [root] DEBUG: imported analysis package \"exe\"\n2026-12-31 09:33:02,018 [root] DEBUG: initializing analysis package \"exe\"...\n2026-12-31 09:33:02,043 [lib.common.common] INFO: no wrapping\n2026-12-31 09:33:02,778 [lib.core.compound] INFO: C:\\Users\\ADMINI~1\\AppData\\Local\\Temp already exists, skipping creation\n2026-12-31 09:33:02,949 [root] DEBUG: New location of moved file: C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\whoami.exe\n2026-12-31 09:33:03,043 [root] INFO: Analyzer: Package modules.packages.exe does not specify a dll option\n2026-12-31 09:33:03,140 [root] INFO: Analyzer: Package modules.packages.exe does not specify a dll_64 option\n2026-12-31 09:33:03,141 [root] INFO: Analyzer: Package modules.packages.exe does not specify a loader option\n2026-12-31 09:33:03,163 [root] INFO: Analyzer: Package modules.packages.exe does not specify a loader_64 option\n2026-12-31 09:33:05,880 [root] INFO: Analyzer: capemon.dll sha256 c62736ba0e55fe563df6143a67aa2220b3411458ff18c613bc434420fe709070 (staged as dll\\ozvaEif.dll)\n2026-12-31 09:33:06,760 [root] INFO: Analyzer: capemon_x64.dll sha256 84dec34b4c680beca19d98b80c0f0bc8862e8facf940fd56fed6658bee893a5e (staged as dll\\liTJYp.dll)\n2026-12-31 09:33:06,888 [root] INFO: Analyzer: loader.exe sha256 8cd3cc12e3965772c8e09c3c7388378f74f103b8f91b346215bf22cd496f9ca1 (staged as bin\\DFoeMvu.exe)\n2026-12-31 09:33:07,424 [root] INFO: Analyzer: loader_x64.exe sha256 66e111d644c4de5d658f5dfc082f50a6d4c9f5bce4fdf6f5725e0e0d92b2095b (staged as bin\\ypKiOGNQ.exe)\n2026-12-31 09:33:07,476 [root] DEBUG: Imported auxiliary module \"modules.auxiliary.browser\"\n2026-12-31 09:33:09,850 [root] DEBUG: Imported auxiliary module \"modules.auxiliary.digisig\"\n2026-12-31 09:33:10,273 [root] DEBUG: Imported auxiliary module \"modules.auxiliary.disguise\"\n2026-12-31 09:33:10,415 [root] DEBUG: Imported auxiliary module \"modules.auxiliary.human\"\n2026-12-31 09:33:10,543 [lib.api.screenshot] DEBUG: Importing 'PIL.ImageChops'\n2026-12-31 09:33:10,550 [lib.api.screenshot] ERROR: No module named 'PIL'\n2026-12-31 09:33:10,552 [root] DEBUG: Imported auxiliary module \"modules.auxiliary.screenshots\"\n2026-12-31 09:33:10,576 [root] DEBUG: Imported auxiliary module \"modules.auxiliary.tlsdump\"\n2026-12-31 09:33:10,577 [root] DEBUG: Initialized auxiliary module \"Browser\"\n2026-12-31 09:33:10,580 [root] DEBUG: attempting to configure 'Browser' from data\n2026-12-31 09:33:10,582 [root] DEBUG: module Browser does not support data configuration, ignoring\n2026-12-31 09:33:10,583 [root] DEBUG: Trying to start auxiliary module \"modules.auxiliary.browser\"...\n2026-12-31 09:33:10,592 [root] DEBUG: Started auxiliary module modules.auxiliary.browser\n2026-12-31 09:33:10,592 [root] DEBUG: Initialized auxiliary module \"DigiSig\"\n2026-12-31 09:33:10,593 [root] DEBUG: attempting to configure 'DigiSig' from data\n2026-12-31 09:33:10,594 [root] DEBUG: module DigiSig does not support data configuration, ignoring\n2026-12-31 09:33:10,595 [root] DEBUG: Trying to start auxiliary module \"modules.auxiliary.digisig\"...\n2026-12-31 09:33:10,596 [modules.auxiliary.digisig] DEBUG: Checking for a digital signature\n2026-12-31 09:33:13,219 [modules.auxiliary.digisig] DEBUG: File has an invalid signature\n2026-12-31 09:33:13,220 [modules.auxiliary.digisig] INFO: Uploading signature results to aux/DigiSig.json\n2026-12-31 09:33:13,446 [root] DEBUG: Started auxiliary module modules.auxiliary.digisig\n2026-12-31 09:33:13,448 [root] DEBUG: Initialized auxiliary module \"Disguise\"\n2026-12-31 09:33:13,449 [root] DEBUG: attempting to configure 'Disguise' from data\n2026-12-31 09:33:13,450 [root] DEBUG: module Disguise does not support data configuration, ignoring\n2026-12-31 09:33:13,452 [root] DEBUG: Trying to start auxiliary module \"modules.auxiliary.disguise\"...\n2026-12-31 09:33:13,453 [lib.api.process] DEBUG: Explorer parent pid: 4972\n2026-12-31 09:33:15,869 [modules.auxiliary.disguise] INFO: Launched background process notepad.exe hidden (PID: 4044)\n2026-12-31 09:33:15,873 [modules.auxiliary.disguise] INFO: Disguising GUID to 12b2e9e3-3b6e-498e-8c81-deeb6b41810c\n2026-12-31 09:33:15,875 [root] DEBUG: Started auxiliary module modules.auxiliary.disguise\n2026-12-31 09:33:15,877 [root] DEBUG: Initialized auxiliary module \"Human\"\n2026-12-31 09:33:15,878 [root] DEBUG: attempting to configure 'Human' from data\n2026-12-31 09:33:15,906 [root] DEBUG: module Human does not support data configuration, ignoring\n2026-12-31 09:33:15,909 [root] DEBUG: Trying to start auxiliary module \"modules.auxiliary.human\"...\n2026-12-31 09:33:15,929 [root] DEBUG: Started auxiliary module modules.auxiliary.human\n2026-12-31 09:33:15,931 [root] DEBUG: Initialized auxiliary module \"Screenshots\"\n2026-12-31 09:33:15,933 [root] DEBUG: attempting to configure 'Screenshots' from data\n2026-12-31 09:33:15,935 [root] DEBUG: module Screenshots does not support data configuration, ignoring\n2026-12-31 09:33:15,940 [root] DEBUG: Trying to start auxiliary module \"modules.auxiliary.screenshots\"...\n2026-12-31 09:33:15,942 [modules.auxiliary.screenshots] WARNING: Python Image Library is not installed, screenshots are disabled\n2026-12-31 09:33:15,946 [root] DEBUG: Started auxiliary module modules.auxiliary.screenshots\n2026-12-31 09:33:15,946 [root] DEBUG: Initialized auxiliary module \"TLSDumpMasterSecrets\"\n2026-12-31 09:33:15,948 [root] DEBUG: attempting to configure 'TLSDumpMasterSecrets' from data\n2026-12-31 09:33:15,954 [root] DEBUG: module TLSDumpMasterSecrets does not support data configuration, ignoring\n2026-12-31 09:33:15,961 [root] DEBUG: Trying to start auxiliary module \"modules.auxiliary.tlsdump\"...\n2026-12-31 09:33:15,971 [modules.auxiliary.human] DEBUG: Loaded 5 clickable and 3 ignored Windows MUI dialog labels\n2026-12-31 09:33:15,980 [modules.auxiliary.tlsdump] INFO: lsass.exe found, pid 852\n2026-12-31 09:33:16,120 [lib.api.uia] DEBUG: Initialized native Windows UI Automation client (UIA2=True, cached=True)\n2026-12-31 09:33:18,177 [lib.api.process] INFO: Monitor config for process 852: C:\\dx87omtl\\dll\\852.ini\n2026-12-31 09:33:18,202 [lib.api.process] INFO: Option 'tlsdump' with value '1' sent to monitor\n2026-12-31 09:33:18,247 [lib.api.process] INFO: 64-bit DLL to inject is C:\\dx87omtl\\dll\\liTJYp.dll, loader C:\\dx87omtl\\bin\\ypKiOGNQ.exe\n2026-12-31 09:33:20,538 [root] DEBUG: Loader version \"1737-bd7b751f\" (64-bit): Injecting process 852 with C:\\dx87omtl\\dll\\liTJYp.dll.\n2026-12-31 09:33:20,582 [root] DEBUG: Loader: Copied config file C:\\dx87omtl\\dll\\852.ini to system path C:\\852.ini\n2026-12-31 09:33:20,956 [root] DEBUG: Loader: Unable to open process, launched: PPLinject64.exe 852 C:\\dx87omtl\\dll\\liTJYp.dll\n2026-12-31 09:33:20,970 [root] DEBUG: Successfully injected DLL C:\\dx87omtl\\dll\\liTJYp.dll.\n2026-12-31 09:33:21,041 [lib.api.process] INFO: Injected into 64-bit <Process 852 lsass.exe>\n2026-12-31 09:33:21,106 [root] DEBUG: Started auxiliary module modules.auxiliary.tlsdump\n2026-12-31 09:33:36,041 [root] INFO: Restarting WMI Service\n2026-12-31 09:33:36,434 [root] DEBUG: package modules.packages.exe does not support configure, ignoring\n2026-12-31 09:33:36,437 [root] WARNING: configuration error for package modules.packages.exe: error importing data.packages.exe: No module named 'data.packages'\n2026-12-31 09:33:36,441 [lib.core.compound] INFO: C:\\Users\\ADMINI~1\\AppData\\Local\\Temp already exists, skipping creation\n2026-12-31 09:33:36,443 [lib.api.process] DEBUG: Explorer parent pid: 4972\n2026-12-31 09:33:36,923 [lib.api.process] INFO: Successfully executed process from path \"C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\whoami.exe\" with arguments \"\" with pid 1716\n2026-12-31 09:33:36,925 [lib.api.process] DEBUG: Process 1716 token elevated: True\n2026-12-31 09:33:36,941 [lib.api.process] INFO: Monitor config for process 1716: C:\\dx87omtl\\dll\\1716.ini\n2026-12-31 09:33:36,946 [lib.api.process] INFO: 64-bit DLL to inject is C:\\dx87omtl\\dll\\liTJYp.dll, loader C:\\dx87omtl\\bin\\ypKiOGNQ.exe\n2026-12-31 09:33:37,007 [root] DEBUG: Loader version \"1737-bd7b751f\" (64-bit): Injecting process 1716 (thread 1884) with C:\\dx87omtl\\dll\\liTJYp.dll.\n2026-12-31 09:33:37,009 [root] DEBUG: InjectDllViaIAT: Successfully patched IAT.\n2026-12-31 09:33:37,011 [root] DEBUG: Successfully injected DLL C:\\dx87omtl\\dll\\liTJYp.dll.\n2026-12-31 09:33:37,028 [lib.api.process] INFO: Injected into 64-bit <Process 1716 whoami.exe>\n2026-12-31 09:33:39,049 [lib.api.process] INFO: Successfully resumed process with pid 1716\n2026-12-31 09:33:41,936 [root] DEBUG: 1716: Python path set to 'C:\\Program Files\\Python314'.\n2026-12-31 09:33:41,939 [root] DEBUG: 1716: Disabling sleep skipping.\n2026-12-31 09:33:41,943 [root] DEBUG: 1716: Dropped file limit defaulting to 100.\n2026-12-31 09:33:41,980 [root] DEBUG: 1716: YaraInit: Compiled 45 rule files\n2026-12-31 09:33:41,985 [root] DEBUG: 1716: YaraInit: Compiled rules saved to file C:\\dx87omtl\\data\\yara\\capemon.yac\n2026-12-31 09:33:42,082 [root] DEBUG: 1716: RtlInsertInvertedFunctionTable 0x00007FFC03A240A5, LdrpInvertedFunctionTableSRWLock 0x00007FFC03B4E418\n2026-12-31 09:33:42,115 [root] DEBUG: 1716: YaraInit: LdrProtectMrdata pattern did not match ntdll (0x00007FFC03980000)\n2026-12-31 09:33:42,117 [root] DEBUG: 1716: YaraScan: Scanning 0x00007FF6BEF50000, size 0x19000\n2026-12-31 09:33:42,225 [root] WARNING: b'Unable to create trampoline for LockResource, hook type 2'\n2026-12-31 09:33:42,229 [root] DEBUG: 1716: set_hooks: Unable to hook kernel32::LockResource\n2026-12-31 09:33:42,250 [root] DEBUG: 1716: Hooked 707 out of 708 functions\n2026-12-31 09:33:42,253 [root] DEBUG: 1716: Syscall hook installed, syscall logging level 1\n2026-12-31 09:33:42,255 [root] DEBUG: 1716: RestoreHeaders: Restored original import table.\n2026-12-31 09:33:42,266 [root] DEBUG: 1716: 64-bit monitor loaded in process 1716 at 0x00007FFBB0FD0000, thread 1884, image base 0x00007FF6BEF50000, stack from 0x000000DEA6E72000-0x000000DEA6E80000\n2026-12-31 09:33:42,267 [root] DEBUG: 1716: Monitor version: \"1737-bd7b751f\" (64-bit)\n2026-12-31 09:33:42,268 [root] DEBUG: 1716: Commandline: \"C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\whoami.exe\"\n2026-12-31 09:33:42,269 [root] INFO: Loaded monitor into process with pid 1716\n2026-12-31 09:33:42,272 [root] DEBUG: 1716: YaraScan: Scanning 0x00007FF6BEF50000, size 0x19000\n2026-12-31 09:33:42,280 [root] DEBUG: 1716: ProcessImageBase: Main module image at 0x00007FF6BEF50000 unmodified (entropy change 9.465078e-04)\n2026-12-31 09:33:42,311 [root] DEBUG: 1716: NtTerminateProcess hook: Attempting to dump process 1716\n2026-12-31 09:33:42,315 [root] DEBUG: 1716: DoProcessDump: Skipping process dump as code is identical on disk.\n2026-12-31 09:33:42,334 [root] INFO: Process with pid 1716 has terminated\n2026-12-31 09:33:48,326 [root] INFO: Process list is empty, terminating analysis\n2026-12-31 09:33:49,343 [root] INFO: Created shutdown mutex\n2026-12-31 09:33:50,354 [root] INFO: Shutting down package\n2026-12-31 09:33:50,358 [root] INFO: Stopping auxiliary modules\n2026-12-31 09:33:50,358 [root] INFO: Stopping auxiliary module: Browser\n2026-12-31 09:33:50,359 [root] INFO: Stopping auxiliary module: Human\n2026-12-31 09:33:53,053 [root] INFO: Stopping auxiliary module: Screenshots\n2026-12-31 09:33:53,056 [root] INFO: Finishing auxiliary modules\n2026-12-31 09:33:53,057 [root] INFO: Shutting down pipe server and dumping dropped files\n2026-12-31 09:33:53,058 [root] WARNING: Folder at path \"C:\\tIhkitzeBF\\debugger\" does not exist, skipping\n2026-12-31 09:33:53,059 [root] WARNING: Folder at path \"C:\\tIhkitzeBF\\tlsdump\" does not exist, skipping\n2026-12-31 09:33:53,059 [root] INFO: Analysis completed\n",
+  "errors": []
+ },
+ "network": {},
+ "url_analysis": {},
+ "procmemory": [],
+ "signatures": [
+  {
+   "name": "static_pe_pdbpath",
+   "description": "The PE file contains a PDB path",
+   "categories": [
+    "static"
+   ],
+   "severity": 1,
+   "weight": 1,
+   "confidence": 80,
+   "references": [
+    "https://www.fireeye.com/blog/threat-research/2019/08/definitive-dossier-of-devilish-debug-details-part-one-pdb-paths-malware.html"
+   ],
+   "data": [
+    {
+     "pdbpath": "whoami.pdb"
+    }
+   ],
+   "new_data": [],
+   "alert": false,
+   "families": []
+  },
+  {
+   "name": "antidebug_setunhandledexceptionfilter",
+   "description": "SetUnhandledExceptionFilter detected (possible anti-debug)",
+   "categories": [
+    "anti-debug"
+   ],
+   "severity": 1,
+   "weight": 1,
+   "confidence": 40,
+   "references": [],
+   "data": [
+    {
+     "type": "call",
+     "pid": 1716,
+     "cid": 22
+    }
+   ],
+   "new_data": [],
+   "alert": false,
+   "families": []
+  },
+  {
+   "name": "language_check_registry",
+   "description": "Checks system language via registry key (possible geofencing)",
+   "categories": [
+    "location_discovery",
+    "geofence"
+   ],
+   "severity": 1,
+   "weight": 1,
+   "confidence": 100,
+   "references": [],
+   "data": [
+    {
+     "regkey": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\CustomLocale\\en-US"
+    },
+    {
+     "regkey": "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\ExtendedLocale\\en-US"
+    }
+   ],
+   "new_data": [],
+   "alert": false,
+   "families": []
+  },
+  {
+   "name": "pe_tls_callbacks",
+   "description": "The PE file contains TLS callbacks which execute before the entry point and before debugger attachment, commonly used by packers for anti-analysis or pre-EP decryption",
+   "categories": [
+    "packer",
+    "anti-debug",
+    "static"
+   ],
+   "severity": 2,
+   "weight": 1,
+   "confidence": 50,
+   "references": [],
+   "data": [
+    {
+     "tls_directory_va": "0x10be0",
+     "tls_directory_size": "0x28"
+    }
+   ],
+   "new_data": [],
+   "alert": false,
+   "families": []
+  },
+  {
+   "name": "packer_unknown_pe_section_name",
+   "description": "The binary contains an unknown PE section name indicative of packing",
+   "categories": [
+    "packer"
+   ],
+   "severity": 2,
+   "weight": 1,
+   "confidence": 100,
+   "references": [],
+   "data": [
+    {
+     "unknown section": {
+      "name": "fothk",
+      "raw_address": "0x0000f000",
+      "virtual_address": "0x0000f000",
+      "virtual_size": "0x00001000",
+      "size_of_data": "0x00001000",
+      "characteristics": "IMAGE_SCN_CNT_CODE|IMAGE_SCN_MEM_EXECUTE|IMAGE_SCN_MEM_READ",
+      "characteristics_raw": "0x60000020",
+      "entropy": "0.02"
+     }
+    }
+   ],
+   "new_data": [],
+   "alert": false,
+   "families": []
+  },
+  {
+   "name": "invalid_authenticode_signature",
+   "description": "Authenticode signature is invalid",
+   "categories": [
+    "static"
+   ],
+   "severity": 2,
+   "weight": 1,
+   "confidence": 30,
+   "references": [],
+   "data": [
+    {
+     "authenticode error": "File not found: C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\9\\whoami.exe"
+    }
+   ],
+   "new_data": [],
+   "alert": false,
+   "families": []
+  },
+  {
+   "name": "pe_compile_timestomping",
+   "description": "Binary compilation timestomping detected",
+   "categories": [
+    "generic"
+   ],
+   "severity": 3,
+   "weight": 1,
+   "confidence": 100,
+   "references": [],
+   "data": [
+    {
+     "anomaly": "Compilation timestamp is in the future"
+    }
+   ],
+   "new_data": [],
+   "alert": false,
+   "families": []
+  }
+ ],
+ "malscore": 2.7,
+ "ttps": [
+  {
+   "signature": "antidebug_setunhandledexceptionfilter",
+   "ttps": [
+    "T1106"
+   ],
+   "mbcs": [
+    "OB0001",
+    "B0001",
+    "B0001.030"
+   ]
+  },
+  {
+   "signature": "pe_tls_callbacks",
+   "ttps": [
+    "T1027",
+    "T1055"
+   ],
+   "mbcs": [
+    "OB0013",
+    "B0002"
+   ]
+  },
+  {
+   "signature": "packer_unknown_pe_section_name",
+   "ttps": [
+    "T1027.002",
+    "T1027"
+   ],
+   "mbcs": [
+    "OB0001",
+    "OB0002",
+    "OB0006",
+    "F0001"
+   ]
+  },
+  {
+   "signature": "invalid_authenticode_signature",
+   "ttps": [
+    "T1553.002",
+    "T1036",
+    "T1553"
+   ],
+   "mbcs": []
+  },
+  {
+   "signature": "pe_compile_timestomping",
+   "ttps": [
+    "T1070.006",
+    "T1070"
+   ],
+   "mbcs": [
+    "OB0006",
+    "F0005",
+    "F0005.004"
+   ]
+  }
+ ],
+ "malstatus": "Clean"
+}

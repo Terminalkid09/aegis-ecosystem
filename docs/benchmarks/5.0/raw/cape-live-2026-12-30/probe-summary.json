@@ -1,0 +1,14 @@
+{
+  "sample": "sample-live-test.bat",
+  "sha256": "42a9b86689946e2a3e392b2eb8985245df9476521ddc419bb9f3f5c123dd629c",
+  "size": 62,
+  "cape_url_configured": true,
+  "cape_machine": "cuckoo1",
+  "timeout_s": 420.0,
+  "adapter_status": "completed",
+  "run_id": "5",
+  "verdict": "suspicious",
+  "score": 46,
+  "status_http": 200,
+  "report_http": 200
+}

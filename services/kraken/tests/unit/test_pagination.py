@@ -137,3 +137,57 @@ async def test_ops_lists_declare_pagination_headers(
     assert legacy.status_code == 200
     assert isinstance(legacy.json(), list)
     assert legacy.headers["x-total-count"] == str(len(legacy.json()))
+
+
+@pytest.mark.asyncio
+async def test_analysis_jobs_filter_by_status_and_query_with_matching_total(
+    client, admin_auth_headers, db_session
+):
+    db_session.add_all([
+        AnalysisJob(
+            job_id="filter-job-failed",
+            sha256="f" * 64,
+            filename="invoice-failed.exe",
+            size=4,
+            status="failed",
+            report={},
+            error="timeout",
+        ),
+        AnalysisJob(
+            job_id="filter-job-completed",
+            sha256="c" * 64,
+            filename="report-completed.pdf",
+            size=4,
+            status="completed",
+            report={},
+        ),
+    ])
+    await db_session.commit()
+
+    failed = await client.get(
+        "/api/v1/ops/analysis-jobs?status=failed", headers=admin_auth_headers
+    )
+    assert failed.status_code == 200
+    assert [row["job_id"] for row in failed.json()] == ["filter-job-failed"]
+    assert failed.headers["x-total-count"] == "1"
+
+    by_name = await client.get(
+        "/api/v1/ops/analysis-jobs?q=REPORT-COMPLETED", headers=admin_auth_headers
+    )
+    assert by_name.status_code == 200
+    assert [row["job_id"] for row in by_name.json()] == ["filter-job-completed"]
+    assert by_name.headers["x-total-count"] == "1"
+
+    by_sha = await client.get(
+        "/api/v1/ops/analysis-jobs?q=ffffffff", headers=admin_auth_headers
+    )
+    assert by_sha.status_code == 200
+    assert [row["job_id"] for row in by_sha.json()] == ["filter-job-failed"]
+
+    no_match = await client.get(
+        "/api/v1/ops/analysis-jobs?status=completed&q=invoice",
+        headers=admin_auth_headers,
+    )
+    assert no_match.status_code == 200
+    assert no_match.json() == []
+    assert no_match.headers["x-total-count"] == "0"

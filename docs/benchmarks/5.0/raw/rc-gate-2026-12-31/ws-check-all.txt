@@ -1,0 +1,74 @@
+2026-12-31T17:06:49Z
+command: bash scripts/ws_check.sh all
+env: host AEGIS_* unset; disposable pg 25440 database aegis_test for BOTH DATABASE_URL and TEST_DATABASE_URL (app AsyncSessionLocal tests share test schema), redis 26390 db0/db15, REQUIRE_INTEGRATION=1, compose env dummy (config only)
+---
+
+== w0 ==
+lint             ok
+aegis-tests      ok
+
+== s ==
+sensors          ok
+schema-doc       ok
+
+== g ==
+agent-tests      ok
+
+== r ==
+agent-tests      ok
+flow-guard       ok
+
+== k ==
+kraken-tests     ok
+
+== l ==
+legacy-refs      info: 6 lines in 3 files (target 0)
+link-refs        info: 0 lines in 0 files (target 0)
+lint             ok
+aegis-tests      ok
+
+== u ==
+frontend-lint    ok
+frontend-build   ok
+
+== dt ==
+lint             ok
+aegis-tests      ok
+
+== sa ==
+lint             ok
+aegis-tests      ok
+
+== sk ==
+kraken-tests     ok
+
+== n ==
+lint             ok
+aegis-tests      ok
+
+== h ==
+lint             ok
+aegis-tests      ok
+honeytoken       ok
+
+== p ==
+docs-links       ok
+release-signing-tests ok
+compose          ok
+bash -n scripts/build-deb.sh ok
+bash -n scripts/build-server-deb.sh ok
+bash -n install.sh ok
+
+== d ==
+docs-links       ok
+
+== c ==
+lint             ok
+
+== q ==
+evidence         SKIP (no local check: runs on a host via scripts/soak_7d.py)
+benchmarks-dir   ok
+
+== summary: 31 ok, 0 failed, 1 skipped ==
+WS_CHECK_ALL_EXIT=0
+2026-12-31T18:00:52Z

@@ -1,5 +1,10 @@
 # Wave 7 — Kraken native multi-host lab (schema v2, runtime, API, UI)
 
+> **Storico / superato 2026-12-30.** Il backend e la UI native Lab sono stati
+> rimossi (K4b fuori GA). Le misure e i test di questo file descrivono codice
+> non più presente e non vanno citati come capacità corrente. Per il runtime
+> Deception high-interaction VM vedere `docs/KRAKEN_VM_RUNTIME.md`.
+
 Date: 2026-12-22
 Branch: `5.0/integration-w3-w4` (local, no push/merge/tag)
 ADR: `docs/adr/0001-kraken-lab-backend.md`

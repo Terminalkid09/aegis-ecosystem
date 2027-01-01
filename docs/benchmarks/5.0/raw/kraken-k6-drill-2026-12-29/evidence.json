@@ -1,0 +1,204 @@
+{
+  "started_at": "2026-12-29T16:02:54.584330+00:00",
+  "resources": {
+    "source_host": {
+      "network": "kraken-k6drill-c1c9312f-net",
+      "postgres_container": "kraken-k6drill-c1c9312f-pg",
+      "postgres_host_port": 41935,
+      "minio_container": "kraken-k6drill-c1c9312f-minio",
+      "minio_host_port": 41942
+    },
+    "target_host": {
+      "network": "kraken-k6drill-9797e314-net",
+      "postgres_container": "kraken-k6drill-9797e314-pg",
+      "postgres_host_port": 61305,
+      "minio_container": "kraken-k6drill-9797e314-minio",
+      "minio_host_port": 61315
+    },
+    "images": {
+      "postgres": "postgres:16-alpine",
+      "minio": "elestio/minio:latest",
+      "minio_id": "sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd"
+    }
+  },
+  "backup": {
+    "seconds": 71.318,
+    "archives": [
+      "kraken_backup_20261229_170305.sql.gz.gpg",
+      "kraken_config_20261229_170305.tar.gz.gpg",
+      "kraken_s3_20261229_170305.tar.gz.gpg",
+      "kraken_storage_20261229_170305.tar.gz.gpg"
+    ],
+    "sizes_bytes": {
+      "kraken_backup_20261229_170305.sql.gz.gpg": 4304,
+      "kraken_config_20261229_170305.tar.gz.gpg": 395,
+      "kraken_s3_20261229_170305.tar.gz.gpg": 565,
+      "kraken_storage_20261229_170305.tar.gz.gpg": 270
+    },
+    "database_archive": "kraken_backup_20261229_170305.sql.gz.gpg",
+    "config_archive": "kraken_config_20261229_170305.tar.gz.gpg",
+    "storage_archive": "kraken_storage_20261229_170305.tar.gz.gpg",
+    "s3_archive": "kraken_s3_20261229_170305.tar.gz.gpg",
+    "checksum_sidecars_relative": true,
+    "plaintext_markers_found": false
+  },
+  "transfer": {
+    "files": [
+      "kraken_backup_20261229_170305.sql.gz.gpg",
+      "kraken_backup_20261229_170305.sql.gz.gpg.sha256",
+      "kraken_config_20261229_170305.tar.gz.gpg",
+      "kraken_config_20261229_170305.tar.gz.gpg.sha256",
+      "kraken_s3_20261229_170305.tar.gz.gpg",
+      "kraken_s3_20261229_170305.tar.gz.gpg.sha256",
+      "kraken_storage_20261229_170305.tar.gz.gpg",
+      "kraken_storage_20261229_170305.tar.gz.gpg.sha256"
+    ],
+    "destination_dir": "transferred-backups",
+    "source_host_removed_before_restore": true,
+    "source_local_dirs_removed": true
+  },
+  "cross_host": {
+    "mode": "isolated second Docker stack (new network, volumes, loopback ports, credentials and directories); not a separate physical host",
+    "source_removed_before_restore": true,
+    "distinct_network": true,
+    "distinct_containers": true,
+    "distinct_ports": true,
+    "different_minio_credentials": true,
+    "different_db_password": true,
+    "target_bucket_empty_before_restore": true
+  },
+  "restore": {
+    "seconds": 33.535,
+    "counts_before": {
+      "users": 1,
+      "attack_events": 1,
+      "attack_commands": 1,
+      "analysis_jobs": 2
+    },
+    "counts_after": {
+      "users": 1,
+      "attack_events": 1,
+      "attack_commands": 1,
+      "analysis_jobs": 2
+    },
+    "schema_version_after": "0009",
+    "health_query_ok": true,
+    "restored_command": "id",
+    "restored_malware_sha256_ok": true,
+    "restored_object_sha256_ok": true,
+    "restored_config_ok": true,
+    "restored_s3_object_key": "kraken-samples/k6-s3-job/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "restored_s3_object_bytes": 27,
+    "restored_s3_object_sha256_ok": true,
+    "restored_s3_db_row_ok": true,
+    "s3_objects_after_restore": 1,
+    "stdout_tail": [
+      "Restoring staged files into C:\\Users\\ilysm\\AppData\\Local\\Temp\\kraken-k6drill-qgrhwmry\\host-b\\restored-app...",
+      "Restoring S3 objects...",
+      "{\"action\": \"import\", \"bucket\": \"kraken-samples\", \"bytes\": 27, \"objects\": 1, \"prefix\": \"kraken-samples\"}",
+      "=== Restore complete ==="
+    ]
+  },
+  "rto_seconds_measured": 33.535,
+  "rpo_seconds": null,
+  "rpo_target_seconds": 86400,
+  "rpo_definition": {
+    "target_seconds": 86400,
+    "schedule": "daily at 02:00 in Dockerfile.backup crontab (backup container)",
+    "measured": false,
+    "observable_backup_status": true,
+    "note": "RPO is policy: with one successful daily backup the maximum data loss is the backup interval (up to 24 h) plus time to detect and repair a failed run. backup.sh records last valid backup, age, coverage, checksums and failures in backup_status.json; backup_status.py and GET /api/v1/ops/backup-status expose the age and an explicit alert when the target is exceeded or a backup fails. The drill verifies status/archives and measures backup window and RTO, not production RPO over time."
+  },
+  "backup_status": {
+    "state": "ok",
+    "alert": false,
+    "rpo_target_seconds": 86400,
+    "rpo_exceeded": false,
+    "checksums_verified": true,
+    "verified_archives": [
+      "config",
+      "database",
+      "s3",
+      "storage"
+    ],
+    "coverage": {
+      "config": {
+        "file": "kraken_config_20261229_170305.tar.gz.gpg",
+        "included": true
+      },
+      "database": {
+        "file": "kraken_backup_20261229_170305.sql.gz.gpg",
+        "included": true
+      },
+      "s3": {
+        "expected": true,
+        "file": "kraken_s3_20261229_170305.tar.gz.gpg",
+        "included": true,
+        "mode": "included"
+      },
+      "storage_local": {
+        "file": "kraken_storage_20261229_170305.tar.gz.gpg",
+        "included": true,
+        "mode": "archive_and_in_config"
+      }
+    }
+  },
+  "failure_modes": {
+    "checksum_mismatch": {
+      "exit_code": 1,
+      "rejected_before_db_change": true,
+      "rows_preserved": true,
+      "schema_version_preserved": true
+    },
+    "database_unavailable": {
+      "exit_code": 1,
+      "rows_preserved": true,
+      "schema_version_preserved": true
+    },
+    "interrupted_sql_rollback": {
+      "exit_code": 1,
+      "partial_table_rolled_back": true,
+      "rows_preserved": true,
+      "schema_version_preserved": true,
+      "secrets_in_logs": false
+    },
+    "s3_unavailable_then_retry": {
+      "first_exit_code": 1,
+      "retry_exit_code": 0,
+      "s3_objects_after_failure": 0,
+      "rows_and_schema_preserved_after_retry": true,
+      "restored_s3_object_sha256_ok": true,
+      "secrets_in_logs": false
+    }
+  },
+  "rpo_note": "RPO declared (daily 02:00 schedule in Dockerfile.backup -> target <=24 h); backup status now measures age of last valid backup and alerts on failure/exceeded target. Production RPO over time is not measured by this drill.",
+  "backup_stdout_tail": [
+    "kraken_backup_20261229_170305.sql.gz.gpg: OK",
+    "kraken_config_20261229_170305.tar.gz.gpg: OK",
+    "kraken_s3_20261229_170305.tar.gz.gpg: OK",
+    "kraken_storage_20261229_170305.tar.gz.gpg: OK",
+    "=== Backup complete ==="
+  ],
+  "secrets_in_logs": false,
+  "shared_stack": {
+    "before": 25,
+    "after": 22,
+    "unchanged": false,
+    "added_outside": [],
+    "removed_outside": [
+      "aegis-par-agents-network-aegis-brain-1",
+      "aegis-par-agents-network-postgres-1",
+      "aegis-par-agents-network-redis-1"
+    ]
+  },
+  "cleanup": {
+    "leftovers": {
+      "containers": [],
+      "volumes": [],
+      "networks": []
+    },
+    "own_running": [],
+    "clean": true
+  },
+  "finished_at": "2026-12-29T16:07:22.044780+00:00"
+}

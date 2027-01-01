@@ -13,11 +13,11 @@ fi
 # Offline variant: verify and load the embedded OCI archive, never build from
 # source or contact a registry. Fail closed if the checksum or manifest is bad.
 if [ -f /opt/aegis/server/offline/images.tar.gz ]; then
-    if [ -r /usr/local/lib/aegis/offline-runtime.sh ]; then
+    if [ -r /usr/local/lib/aegis/aegis-offline-runtime.sh ]; then
         # shellcheck disable=SC1091
-        . /usr/local/lib/aegis/offline-runtime.sh
+        . /usr/local/lib/aegis/aegis-offline-runtime.sh
     else
-        echo "offline images present but /usr/local/lib/aegis/offline-runtime.sh is missing" >&2
+        echo "offline images present but /usr/local/lib/aegis/aegis-offline-runtime.sh is missing" >&2
         exit 1
     fi
     offline_prepare /opt/aegis/server/offline /var/lib/aegis/server || {

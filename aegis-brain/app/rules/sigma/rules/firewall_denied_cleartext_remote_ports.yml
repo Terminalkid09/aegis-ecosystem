@@ -1,0 +1,36 @@
+title: Firewall Denied Connection To Cleartext Remote Administration Protocol
+id: b7e2c491-5a3f-4d86-9c10-7e4a2f8b6d31
+status: experimental
+description: |
+  Un firewall che nega una connessione verso FTP, Telnet, TFTP o remotecmd
+  indica un tentativo di usare un protocollo in chiaro per amministrazione o
+  trasferimento file. La regola scatta solo su connessioni negate.
+references:
+  - https://attack.mitre.org/techniques/T1078/
+  - https://attack.mitre.org/techniques/T1048/
+author: Aegis Sigma bundle
+date: 2026/12/30
+logsource:
+  product: firewall
+detection:
+  selection_event:
+    event_type: 'network_denied'
+  selection_ports:
+    dst_port:
+      - 21
+      - 23
+      - 69
+      - 512
+      - 513
+      - 514
+  condition: selection_event and selection_ports
+fields:
+  - src_ip
+  - dst_ip
+  - dst_port
+falsepositives:
+  - Dispositivi legacy o di laboratorio che usano Telnet/FTP in rete interna
+level: medium
+tags:
+  - attack.lateral_movement
+  - attack.t1078

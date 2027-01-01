@@ -1,0 +1,64 @@
+{
+  "flow": {
+    "agent_hostname": "apn-flow-e2e-host",
+    "agent_id": "214f9f95-c65f-42ca-9d3c-17737597e275",
+    "direction": "unknown",
+    "dns_qname": null,
+    "dst_ip": "127.0.0.1",
+    "dst_port": 43681,
+    "exporter": null,
+    "flow_bytes": 426,
+    "flow_id": "b165bda236a0b80b",
+    "flow_packets": 7,
+    "flow_proto": "tcp",
+    "flow_sensor": "conntrack",
+    "flow_state": "closed",
+    "flow_truncated": false,
+    "id": 1,
+    "owner_process": "python",
+    "src_ip": "127.0.0.1",
+    "src_port": 57926,
+    "timestamp": "2026-12-29T17:38:11.016935+00:00"
+  },
+  "pagination_contract": {
+    "count": 1,
+    "has_next": false,
+    "has_offset": false,
+    "has_total": false,
+    "keys": [
+      "count",
+      "flows"
+    ],
+    "returned": 1
+  },
+  "response": {
+    "count": 1,
+    "flows": [
+      {
+        "agent_hostname": "apn-flow-e2e-host",
+        "agent_id": "214f9f95-c65f-42ca-9d3c-17737597e275",
+        "direction": "unknown",
+        "dns_qname": null,
+        "dst_ip": "127.0.0.1",
+        "dst_port": 43681,
+        "exporter": null,
+        "flow_bytes": 426,
+        "flow_id": "b165bda236a0b80b",
+        "flow_packets": 7,
+        "flow_proto": "tcp",
+        "flow_sensor": "conntrack",
+        "flow_state": "closed",
+        "flow_truncated": false,
+        "id": 1,
+        "owner_process": "python",
+        "src_ip": "127.0.0.1",
+        "src_port": 57926,
+        "timestamp": "2026-12-29T17:38:11.016935+00:00"
+      }
+    ]
+  },
+  "response_keys": [
+    "count",
+    "flows"
+  ]
+}

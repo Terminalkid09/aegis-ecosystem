@@ -1,0 +1,12 @@
+...................                                                      [100%]
+=============================== warnings summary ===============================
+../../usr/local/lib/python3.15/site-packages/fastapi/telemetry/_api.py:10
+  /usr/local/lib/python3.15/site-packages/fastapi/telemetry/_api.py:10: DeprecationWarning: The opentelemetry._logs module is deprecated since version 1.46.0 and will be removed in a future release. Use opentelemetry.logs instead.
+    from opentelemetry._logs import Logger, LoggerProvider, SeverityNumber
+
+../../usr/local/lib/python3.15/site-packages/slowapi/extension.py:720: 20 warnings
+  /usr/local/lib/python3.15/site-packages/slowapi/extension.py:720: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead
+    if asyncio.iscoroutinefunction(func):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+19 passed, 21 warnings in 6.86s

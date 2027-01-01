@@ -1,0 +1,93 @@
+=== isolated 20 runs ===
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.17s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.38s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.15s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.15s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.14s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.14s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.81s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.14s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.14s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.48s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.14s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.36s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (1.02s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.14s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.56s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.37s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.16s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.45s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.26s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.14s)
+PASS
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/agent	6.775s
+ISOLATED_EXIT=0
+=== contention: 4 parallel go build -a + 20 runs ===
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (4.83s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (3.65s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (10.70s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (5.18s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (3.81s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (2.75s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (5.40s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (3.19s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (4.46s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.91s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (1.36s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (1.69s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.80s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.95s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.67s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.84s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (1.41s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (1.24s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.58s)
+=== RUN   TestStreamEBPFStopsCollectorWhenScannerFails
+--- PASS: TestStreamEBPFStopsCollectorWhenScannerFails (0.84s)
+PASS
+ok  	github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/agent	57.773s
+CONTENTION_TEST_EXIT=0
+BUILD_1_EXIT=0
+BUILD_2_EXIT=0
+BUILD_3_EXIT=0
+BUILD_4_EXIT=0
+DONE

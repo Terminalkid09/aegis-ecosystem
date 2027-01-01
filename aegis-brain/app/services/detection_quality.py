@@ -144,6 +144,101 @@ def flow_detection_skip_reason(data: Any) -> str | None:
     return None
 
 
+def missing_evidence_fields(source: Any) -> list[str]:
+    """Campi di contesto assenti che indeboliscono l'attribuzione.
+
+    Non e' un giudizio di colpevolezza: serve solo a limitare severita' e
+    confidenza quando il sensore non ha fornito PID/path/utente/rete.
+    """
+    missing: list[str] = []
+    event_type = _text(_field(source, "event_type", "eventType")).upper()
+    if event_type == "PROCESS_CREATED":
+        pid = _field(source, "pid")
+        if pid in (None, "", 0, "0"):
+            missing.append("missing_pid")
+        if not _text(_field(source, "process_path", "processPath")):
+            missing.append("missing_path")
+        if not _text(_field(source, "user")):
+            missing.append("missing_user")
+    elif event_type in {"NETWORK_FLOW", "CONNECTION_ESTABLISHED"}:
+        if not _text(_field(source, "src_ip", "srcIp")) and not _text(
+            _field(source, "dst_ip", "dstIp")
+        ):
+            missing.append("missing_network")
+    return missing
+
+
+def assess_event_evidence(source: Any) -> dict[str, Any]:
+    """Raccoglie qualita', provenienza e campi mancanti di un evento."""
+    issues: list[str] = []
+    quality_issue = event_quality_issue(source)
+    if quality_issue:
+        issues.append(quality_issue)
+    quality = _text(_field(source, "quality")).lower()
+    if "degraded" in quality and quality_issue != "event_quality_degraded":
+        issues.append("event_quality_degraded")
+    if "parent-chain-incomplete" in quality:
+        issues.append("parent_chain_incomplete")
+    provenance = _text(_field(source, "provenance")).lower()
+    if provenance == "polling":
+        issues.append("provenance_polling")
+    issues.extend(missing_evidence_fields(source))
+    # Deduplica preservando l'ordine.
+    unique = list(dict.fromkeys(issues))
+    return {
+        "issues": unique,
+        "missing": [item for item in unique if item.startswith("missing_")],
+        "degraded": bool(unique),
+        "provenance": provenance or None,
+        "quality": quality or None,
+    }
+
+
+def apply_evidence_penalty(
+    severity: Any,
+    confidence: Any,
+    assessment: dict[str, Any] | None,
+) -> tuple[Any, str, list[str]]:
+    """Cap di severita' e confidenza per evidenza debole/degradata.
+
+    - qualita' degradata o provenienza polling: severita' massima MEDIUM;
+    - 2+ campi mancanti senza degrado esplicito: HIGH/CRITICAL -> MEDIUM;
+    - un solo campo mancante: solo confidenza ridotta di un livello.
+    Non alza mai severita' o confidenza.
+    """
+    from app.core.severity import normalize as normalize_severity
+
+    impact: list[str] = []
+    if not assessment or not assessment.get("degraded"):
+        return severity, str(confidence or "medium").lower(), impact
+    issues = list(assessment.get("issues") or [])
+    missing = list(assessment.get("missing") or [])
+    quality_degraded = any(
+        issue in {
+            "event_quality_degraded", "event_quality_sampled", "event_sampled",
+            "event_drop_reason", "provenance_polling", "parent_chain_incomplete",
+        }
+        for issue in issues
+    )
+    sev = normalize_severity(severity)
+    rank = {"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
+    cap_to_medium = quality_degraded or len(missing) >= 2
+    if cap_to_medium and rank.get(sev, 2) > rank["MEDIUM"]:
+        impact.append(f"severity_capped:{sev}->MEDIUM")
+        sev = "MEDIUM"
+    conf = str(confidence or "medium").lower()
+    if conf not in {"low", "medium", "high"}:
+        conf = "medium"
+    if quality_degraded or len(missing) >= 2:
+        if conf != "low":
+            impact.append(f"confidence_capped:{conf}->low")
+        conf = "low"
+    elif conf == "high":
+        impact.append("confidence_capped:high->medium")
+        conf = "medium"
+    return sev, conf, impact
+
+
 def ueba_flow_skip_reason(event: Any) -> str | None:
     """Reason to exclude a flow from the UEBA rate baseline, or None."""
     issue = event_quality_issue(event)

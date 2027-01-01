@@ -8,7 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MALLOC_ARENA_MAX=2
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc libpq-dev curl \
+    gcc libpq-dev curl qemu-system-x86 qemu-utils \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
@@ -20,7 +20,8 @@ RUN mkdir -p /app/data /app/app/static /app/data/malware /app/data/logs
 
 # Run as non-root user; the app never needs the Docker socket.
 RUN adduser --disabled-password --gecos "" --home /app kraken && \
-    chown -R kraken:kraken /app/data /app/app/static
+    mkdir -p /var/lib/kraken/native-vm && \
+    chown -R kraken:kraken /app/data /app/app/static /var/lib/kraken
 USER kraken
 
 EXPOSE 8000

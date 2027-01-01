@@ -180,7 +180,11 @@ check_flow_capture() {
         printf '%-16s info: missing, WS-R R2 creates %s\n' flow-guard "$pkg"
         return
     fi
-    out="$(grep -rniE 'payload|raw_bytes|pcap_data|decrypted' --include='*.go' "$pkg" 2>/dev/null \
+    # The decision-6 boundary applies to shipped flow code. Test helpers
+    # synthesize loopback traffic and payload byte counters on purpose, so
+    # they are not part of the guard (production hits remain a hard fail).
+    out="$(grep -rniE 'payload|raw_bytes|pcap_data|decrypted' --include='*.go' \
+        --exclude='*_test.go' "$pkg" 2>/dev/null \
         | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true)"
     count="$(printf '%s' "$out" | grep -c . || true)"
     if [ "$count" -eq 0 ]; then

@@ -10,7 +10,7 @@ from loguru import logger
 class Settings(BaseSettings):
     # App
     APP_NAME: str = "Kraken"
-    APP_VERSION: str = "1.0.0"
+    APP_VERSION: str = "2.0.0"
     DEBUG: bool = False
     SECRET_KEY: str = ""
     INTERNAL_API_KEY: str = ""
@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     FILE_ANALYSIS_MAX_TOTAL_BYTES: int = 5 * 1024 * 1024 * 1024
     FILE_ANALYSIS_UPLOAD_STALE_HOURS: int = 24
     REPORT_RETENTION_DAYS: int = 90
+    # Audit trail age retention; tamper-evident external export/WORM remains
+    # an operator responsibility because the DB owner can rewrite rows.
+    AUDIT_RETENTION_DAYS: int = 365
     # Backup observability (K6): status file written by scripts/backup.sh.
     # The API container needs read access to the file (for example a read-only
     # mount of the backup volume); a missing file is reported as never_run.
@@ -86,6 +89,9 @@ class Settings(BaseSettings):
     AEGIS_INGEST_KEY: str = ""
     AEGIS_INGEST_SECRET: str = ""
     AEGIS_INGEST_TIMEOUT_S: float = 5.0
+    # Opt-in additive field raw.analysis_summary (schema kraken.analysis_summary.v1).
+    # Default false keeps the existing outbox payload contract unchanged.
+    AEGIS_INGEST_ANALYSIS_SUMMARY_ENABLED: bool = False
     # Optional deep-static engine: Kraken uploads the sample to the Brain's
     # internal Total engine with the shared service key (never executes it).
     AEGIS_TOTAL_URL: str = ""
@@ -111,11 +117,14 @@ class Settings(BaseSettings):
     TELNET_SENSOR_PORT: int = 2323
     SMB_SENSOR_PORT: int = 445
     RDP_SENSOR_PORT: int = 3389
+    SMTP_SENSOR_PORT: int = 2525
+    MYSQL_SENSOR_PORT: int = 3306
+    REDIS_SENSOR_PORT: int = 6379
     # impacket gives real SMB2 share interaction (read/list/write) and still
     # captures NetNTLMv2 material. raw keeps the legacy negotiation-only probe.
     SMB_SENSOR_ENGINE: str = "impacket"
-    SMB_SHARE_NAME: str = "Finance$"
-    SMB_SERVER_NAME: str = "FILESERVER01"
+    SMB_SHARE_NAME: str = "auto"
+    SMB_SERVER_NAME: str = "auto"
     # Profile-only listeners (K2): the profile file declares services, ports
     # and protocol settings; SENSOR_PROTOCOLS is legacy and no longer read by
     # the sensor runner.
@@ -153,14 +162,33 @@ class Settings(BaseSettings):
     OBJECT_STORE_S3_REGION: str = ""
     OBJECT_STORE_S3_USE_SSL: bool = True
     DETONATION_ENABLED: bool = False
-    DETONATION_PROVIDER: str = "http"  # http (generic worker/bridge) or cape (self-hosted CAPEv2)
+    # native: Kraken-owned managed QEMU/KVM runtime (default)
+    # http/cape: optional legacy external providers kept opt-in for compatibility
+    DETONATION_PROVIDER: str = "native"
     DETONATION_URL: str = ""
     DETONATION_TOKEN: str = ""
     DETONATION_TIMEOUT_S: float = 120.0
+    DETONATION_POLL_INTERVAL_S: float = 1.0
     CAPE_URL: str = ""
     CAPE_API_TOKEN: str = ""
     CAPE_MACHINE: str = ""
     CAPE_POLL_INTERVAL_S: float = 5.0
+
+    # Deception high-interaction VM runtime (K3b, Deception lane only).
+    # Disabled by default: KVM readiness never starts a VM by itself.  The
+    # operator supplies a qcow2 cloud image (never stored in the repo) and an
+    # optional cloud-init NoCloud seed ISO.  Analysis dynamic_analysis remains
+    # unavailable and is not controlled by these settings.
+    DECEPTION_VM_ENABLED: bool = False
+    DECEPTION_VM_BASE_IMAGE: str = ""
+    DECEPTION_VM_SEED_ISO: str = ""
+    DECEPTION_VM_WORK_DIR: str = ""
+    DECEPTION_VM_BIND_HOST: str = "127.0.0.1"
+    DECEPTION_VM_GUEST_PORT: int = 22
+    DECEPTION_VM_EXTRA_PORTS: str = ""
+    DECEPTION_VM_MEMORY_MB: int = 2048
+    DECEPTION_VM_CPUS: int = 1
+    DECEPTION_VM_TTL_SECONDS: int = 900
 
     # Rate limiting
     RATE_LIMIT_LOGIN: str = "10/minute"
@@ -192,9 +220,9 @@ class Settings(BaseSettings):
         if (self.OBJECT_STORE_BACKEND or "local").lower() == "s3" and not self.OBJECT_STORE_S3_BUCKET:
             print("❌ OBJECT_STORE_S3_BUCKET is required when OBJECT_STORE_BACKEND=s3.")
             sys.exit(1)
-        provider = (self.DETONATION_PROVIDER or "http").strip().lower()
-        if provider not in ("http", "cape"):
-            print("❌ DETONATION_PROVIDER must be http or cape.")
+        provider = (self.DETONATION_PROVIDER or "native").strip().lower()
+        if provider not in ("http", "cape", "native"):
+            print("❌ DETONATION_PROVIDER must be http, cape or native.")
             sys.exit(1)
         if self.DETONATION_ENABLED and provider == "http" and not self.DETONATION_URL:
             print("❌ DETONATION_URL is required when DETONATION_ENABLED=true and DETONATION_PROVIDER=http.")
@@ -239,16 +267,41 @@ class Settings(BaseSettings):
     def aegis_total_configured(self) -> bool:
         return bool((self.AEGIS_TOTAL_URL or "").strip() and (self.AEGIS_TOTAL_KEY or "").strip())
 
+    def detonation_provider(self) -> str:
+        return (self.DETONATION_PROVIDER or "native").strip().lower()
+
+    def _native_runtime_ready(self) -> bool:
+        try:
+            from app.services.vm_preflight import run_vm_preflight
+
+            vm = run_vm_preflight()
+        except Exception:
+            return False
+        if not isinstance(vm, dict):
+            return False
+        if vm.get("runtime_implemented") is not True or vm.get("available") is not True:
+            return False
+        profiles = vm.get("profiles") if isinstance(vm.get("profiles"), dict) else {}
+        dynamic = profiles.get("dynamic_analysis") if isinstance(profiles.get("dynamic_analysis"), dict) else {}
+        if str(dynamic.get("status") or "").strip().lower() != "available":
+            return False
+        egress = vm.get("egress_policy")
+        return isinstance(egress, dict) and egress.get("verified") is True
+
     def detonation_configured(self) -> bool:
         if not self.DETONATION_ENABLED:
             return False
-        provider = (self.DETONATION_PROVIDER or "http").strip().lower()
+        provider = self.detonation_provider()
+        if provider == "native":
+            return self._native_runtime_ready()
         if provider == "cape":
             return bool((self.CAPE_URL or "").strip())
         return bool((self.DETONATION_URL or "").strip())
 
     def detonation_label(self) -> str:
-        provider = (self.DETONATION_PROVIDER or "http").strip().lower()
+        provider = self.detonation_provider()
+        if provider == "native":
+            return "Kraken dynamic (native)"
         if provider == "cape":
             return "CAPEv2 dynamic"
         if provider == "http":

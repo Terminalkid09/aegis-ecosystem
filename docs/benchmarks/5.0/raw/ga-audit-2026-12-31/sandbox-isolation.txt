@@ -1,0 +1,2 @@
+sandbox isolation PASS (read-only, no network, bounded, kill switch)
+SANDBOX_EXIT=0

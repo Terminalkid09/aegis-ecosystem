@@ -11,7 +11,8 @@ import pytest
 
 from app.core.config import settings
 from app.services.policy import service
-from app.services.policy.aegis_agent import expected_ruleset_hash
+from app.services.policy.aegis_agent import build_c11_request, expected_ruleset_hash
+from app.services.policy.constants import PolicyError
 from app.services.policy.providers import (
     DnsSinkholeProvider, NftablesProvider, PfsenseProvider, RuleView, AwsSgProvider, nft_script_for,
 )
@@ -70,6 +71,31 @@ def test_dns_block_renders_local_nxdomain_and_sinkhole_keeps_address():
         "provider": "dns_sinkhole", "nonce": "n",
     })
     assert "address=/blocked.example/0.0.0.0" in DnsSinkholeProvider().render(sink_view)
+
+
+def test_empty_match_rules_are_refused_by_firewall_providers():
+    asn_view = RuleView.from_any({
+        "id": "pol_asn", "action": "block", "selector": "asn", "value": "AS13335",
+        "match": {}, "ttl_s": 300, "scope": "ingress", "provider": "nftables", "nonce": "n",
+    })
+    with pytest.raises(PolicyError, match="no match fields"):
+        nft_script_for(asn_view)
+    with pytest.raises(PolicyError, match="no source or destination"):
+        PfsenseProvider().payload(asn_view)
+    with pytest.raises(PolicyError, match="no src_cidr or dst_cidr"):
+        build_c11_request(asn_view, op="apply", dry_run=False)
+
+
+def test_aws_sg_ipv6_uses_ipv6_ranges_and_icmpv6():
+    view = RuleView.from_any({
+        "id": "pol_aws6", "action": "allow", "selector": "cidr", "value": "2001:db8::/32",
+        "match": {"proto": "icmp"}, "ttl_s": 300, "scope": "ingress",
+        "provider": "aws_sg", "nonce": "n",
+    })
+    params = dict(AwsSgProvider()._params(view, "AuthorizeSecurityGroupIngress"))
+    assert params["IpPermissions.1.IpProtocol"] == "icmpv6"
+    assert params["IpPermissions.1.Ipv6Ranges.1.CidrIpv6"] == "2001:db8::/32"
+    assert "IpPermissions.1.IpRanges.1.CidrIp" not in params
 
 
 def test_expected_hash_matches_agent_builders():

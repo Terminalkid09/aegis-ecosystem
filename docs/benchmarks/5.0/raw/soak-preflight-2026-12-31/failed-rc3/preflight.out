@@ -1,0 +1,8 @@
+{
+  "passed": false,
+  "report": "/opt/aegis/soak-7d/soak-2026-12-31-preflight-rc3.json",
+  "failures": [
+    "HTTP errors: 15",
+    "readiness failures: 1"
+  ]
+}

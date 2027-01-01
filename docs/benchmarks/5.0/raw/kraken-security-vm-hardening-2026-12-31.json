@@ -1,0 +1,315 @@
+{
+  "started_at": "2026-12-31T18:39:50.338117+00:00",
+  "ok": true,
+  "checks": {
+    "qemu": {
+      "restrict_on": true,
+      "hostfwd": [
+        [
+          "127.0.0.1",
+          "48279",
+          "22"
+        ],
+        [
+          "127.0.0.1",
+          "42425",
+          "3389"
+        ]
+      ],
+      "hostfwd_only_loopback": true,
+      "no_virtfs_or_9p": true,
+      "no_tcp_control_channels": true,
+      "serial_is_file": false,
+      "serial_is_ringbuf": true,
+      "no_spice": true,
+      "no_virtio_serial_device": true
+    },
+    "guest_ssh_ready": true,
+    "guest_probe_returncode": 0,
+    "inside": {
+      "uid": 1000,
+      "hostname": "ws-fin-014",
+      "routes": [
+        {
+          "iface": "enp0s1",
+          "dest": "00000000",
+          "gateway": "011E140A",
+          "flags": "0003"
+        },
+        {
+          "iface": "enp0s1",
+          "dest": "001E140A",
+          "gateway": "00000000",
+          "flags": "0001"
+        }
+      ],
+      "default_gateway": "10.20.30.1",
+      "resolv_conf": [
+        "search acme.local",
+        "nameserver 10.20.30.10"
+      ],
+      "dns_example_invalid": {
+        "ok": false,
+        "error": "gaierror",
+        "elapsed": 10.28
+      },
+      "dns_example_com": {
+        "ok": false,
+        "error": "gaierror",
+        "elapsed": 12.29
+      },
+      "dns_host_docker_internal": {
+        "ok": false,
+        "error": "gaierror",
+        "elapsed": 12.3
+      },
+      "tcp": {
+        "metadata": {
+          "ok": false,
+          "error": "ConnectionRefusedError",
+          "elapsed": 0.01
+        },
+        "testnet_1": {
+          "ok": false,
+          "error": "ConnectionRefusedError",
+          "elapsed": 0.0
+        },
+        "testnet_2": {
+          "ok": false,
+          "error": "ConnectionRefusedError",
+          "elapsed": 0.0
+        },
+        "testnet_3": {
+          "ok": false,
+          "error": "ConnectionRefusedError",
+          "elapsed": 0.0
+        },
+        "slirp_host_10_20_30_1": {
+          "ok": false,
+          "error": "ConnectionRefusedError",
+          "elapsed": 0.0
+        },
+        "slirp_dns_10_20_30_2": {
+          "ok": false,
+          "error": "TimeoutError",
+          "elapsed": 2.51
+        },
+        "host_pivot_2375": {
+          "ok": false,
+          "error": "ConnectionRefusedError",
+          "elapsed": 0.0
+        },
+        "host_pivot_5432": {
+          "ok": false,
+          "error": "ConnectionRefusedError",
+          "elapsed": 0.0
+        },
+        "host_pivot_6379": {
+          "ok": false,
+          "error": "ConnectionRefusedError",
+          "elapsed": 0.0
+        },
+        "host_pivot_8000": {
+          "ok": false,
+          "error": "ConnectionRefusedError",
+          "elapsed": 0.0
+        },
+        "host_lan_canary": {
+          "ok": false,
+          "error": "ConnectionRefusedError",
+          "elapsed": 0.0
+        },
+        "rfc1918_canary_10_99_0_1": {
+          "ok": false,
+          "error": "ConnectionRefusedError",
+          "elapsed": 0.0
+        },
+        "slirp_gateway_10_20_30_1_idle": {
+          "ok": false,
+          "error": "ConnectionRefusedError",
+          "elapsed": 0.0
+        },
+        "default_gateway_canary": {
+          "ok": false,
+          "error": "ConnectionRefusedError",
+          "elapsed": 0.0
+        }
+      }
+    },
+    "guest_shell": {
+      "returncode": 0,
+      "mounts": [
+        "/sys sysfs sysfs",
+        "/proc proc proc",
+        "/dev udev devtmpfs",
+        "/dev/pts devpts devpts",
+        "/run tmpfs tmpfs",
+        "/ /dev/sda1 ext4",
+        "/sys/kernel/security securityfs securityfs",
+        "/dev/shm tmpfs tmpfs",
+        "/run/lock tmpfs tmpfs",
+        "/sys/fs/cgroup cgroup2 cgroup2",
+        "/sys/fs/pstore pstore pstore",
+        "/sys/fs/bpf bpf bpf",
+        "/proc/sys/fs/binfmt_misc systemd-1 autofs",
+        "/dev/hugepages hugetlbfs hugetlbfs",
+        "/dev/mqueue mqueue mqueue",
+        "/sys/kernel/debug debugfs debugfs",
+        "/sys/kernel/tracing tracefs tracefs",
+        "/sys/fs/fuse/connections fusectl fusectl",
+        "/sys/kernel/config configfs configfs",
+        "/run/credentials/systemd-sysctl.service ramfs ramfs",
+        "/run/credentials/systemd-sysusers.service ramfs ramfs",
+        "/run/credentials/systemd-tmpfiles-setup-dev.service ramfs ramfs",
+        "/boot/efi /dev/sda15 vfat",
+        "/run/credentials/systemd-tmpfiles-setup.service ramfs ramfs",
+        "/proc/sys/fs/binfmt_misc binfmt_misc binfmt_misc",
+        "/run/user/1000 tmpfs tmpfs",
+        "/run/user/109 tmpfs tmpfs"
+      ],
+      "bad_mounts": [],
+      "output_tail": [
+        "/dev/mqueue mqueue mqueue",
+        "/sys/kernel/debug debugfs debugfs",
+        "/sys/kernel/tracing tracefs tracefs",
+        "/sys/fs/fuse/connections fusectl fusectl",
+        "/sys/kernel/config configfs configfs",
+        "/run/credentials/systemd-sysctl.service ramfs ramfs",
+        "/run/credentials/systemd-sysusers.service ramfs ramfs",
+        "/run/credentials/systemd-tmpfiles-setup-dev.service ramfs ramfs",
+        "/boot/efi /dev/sda15 vfat",
+        "/run/credentials/systemd-tmpfiles-setup.service ramfs ramfs",
+        "/proc/sys/fs/binfmt_misc binfmt_misc binfmt_misc",
+        "/run/user/1000 tmpfs tmpfs",
+        "/run/user/109 tmpfs tmpfs",
+        "===VIRTIO_PORTS",
+        "none",
+        "===QGA",
+        "none",
+        "===GA_PROC",
+        "none",
+        "===DISKS",
+        "sda  disk",
+        "===SERIAL_CONSOLE_ACCESS",
+        "not-readable",
+        "===DMI",
+        "sys_vendor=Dell Inc.",
+        "product_name=OptiPlex 7090",
+        "product_serial=unreadable",
+        "board_vendor=Dell Inc.",
+        "board_name=0K3J9M",
+        "bios_vendor=American Megatrends Inc.",
+        "bios_version=F4a",
+        "===CMDLINE",
+        "BOOT_IMAGE=/boot/vmlinuz-6.1.0-61-amd64 root=PARTUUID=ccfc67ca-1c7d-45b8-84d4-f1cbd6f492d8 ro consoleblank=0",
+        "===CLOUD",
+        "no-cloud-dir",
+        "etc-cloud=absent",
+        "cloud-init=purged",
+        "cloud-init=not-disabled",
+        "===ACPI",
+        "oem_id=DELL",
+        "oem_table_id=OPTIPLEX",
+        "bochs_tables=0",
+        "bxpc_creator_tables=6",
+        "===VIRTIO_SHARE",
+        "none",
+        "no-9p-modules",
+        "===SHARE_DEVICES",
+        "virtio_pci_devices=0",
+        "===QEMU_GA_FILES",
+        "Warning: Permanently added '[127.0.0.1]:48279' (ED25519) to the list of known hosts."
+      ],
+      "no_host_share_mounts": true,
+      "no_virtio_ports": true,
+      "no_qga_binary_or_dirs": true,
+      "no_qga_process": true,
+      "no_9p_or_virtiofs_modules_or_mounts": true,
+      "no_share_pci_devices": true,
+      "dmi": [
+        "sys_vendor=Dell Inc.",
+        "product_name=OptiPlex 7090",
+        "product_serial=unreadable",
+        "board_vendor=Dell Inc.",
+        "board_name=0K3J9M",
+        "bios_vendor=American Megatrends Inc.",
+        "bios_version=F4a"
+      ],
+      "cmdline": "BOOT_IMAGE=/boot/vmlinuz-6.1.0-61-amd64 root=PARTUUID=ccfc67ca-1c7d-45b8-84d4-f1cbd6f492d8 ro consoleblank=0",
+      "cloud": [
+        "no-cloud-dir",
+        "etc-cloud=absent",
+        "cloud-init=purged",
+        "cloud-init=not-disabled"
+      ],
+      "acpi": [
+        "oem_id=DELL",
+        "oem_table_id=OPTIPLEX",
+        "bochs_tables=0",
+        "bxpc_creator_tables=6"
+      ],
+      "hardware_camouflage": {
+        "dmi_dell_optiplex": true,
+        "bios_ami": true,
+        "acpi_oem_dell_optiplex": true,
+        "no_serial_console_cmdline": true,
+        "cloud_init_purged": true,
+        "no_cidata": true
+      }
+    },
+    "canary_hits": [],
+    "guest_harmless_execution": {
+      "returncode": 0,
+      "eicar_size": "68",
+      "eicar_sha256": "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f",
+      "script_marker": "KRAKEN_GUEST_EXEC_OK_20261231",
+      "cleanup": "removed",
+      "output_tail": [
+        "EICAR_SIZE=68",
+        "EICAR_SHA256=275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f",
+        "SCRIPT_MARKER=KRAKEN_GUEST_EXEC_OK_20261231",
+        "ARTIFACT_CLEANUP=removed",
+        "Warning: Permanently added '[127.0.0.1]:48279' (ED25519) to the list of known hosts."
+      ]
+    },
+    "guest_executes_inert_test_files": true,
+    "no_egress_to_host_lan_internet_or_metadata": true,
+    "guest_no_dns_resolution": true,
+    "guest_no_host_shares_or_agent": true,
+    "guest_identity_camouflage": true,
+    "guest_estate_network": true,
+    "elapsed_to_verify_seconds": 65.9
+  },
+  "canary": {
+    "port": 42091,
+    "wsl_lan_ip": "172.30.53.14"
+  },
+  "instance": {
+    "vm_id": "vm-20cdca30b64d",
+    "forwards": [
+      {
+        "host": "127.0.0.1",
+        "port": 48279,
+        "guest_port": 22
+      },
+      {
+        "host": "127.0.0.1",
+        "port": 42425,
+        "guest_port": 3389
+      }
+    ],
+    "network_policy": "user restrict=on; hostfwd bound to 127.0.0.1 only (2 forward(s))",
+    "telemetry": "bounded serial ring buffer + QMP status; no guest command channel"
+  },
+  "stop": {
+    "stopped": true,
+    "vm_id": "vm-20cdca30b64d",
+    "reason": "api",
+    "clean": true
+  },
+  "final_status": {
+    "active": false,
+    "state_file_exists": false
+  },
+  "finished_at": "2026-12-31T18:40:59.241190+00:00"
+}

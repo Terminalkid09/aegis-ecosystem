@@ -17,12 +17,13 @@ prossimo sync sovrascriverebbe la modifica silenziosamente.
 from __future__ import annotations
 
 import hashlib
+import re
 import uuid
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import log_audit
@@ -31,7 +32,7 @@ from app.core.deps import get_current_user, require_perm
 from app.core.logging import get_logger
 from app.database.connection import get_db
 from app.database.models import Agent, YaraFeedState, YaraRule
-from app.services import yara_feed
+from app.services import yara_engine, yara_feed
 from app.services.telemetry_service import send_command_to_agent
 
 logger = get_logger(__name__)
@@ -69,13 +70,29 @@ class ScanRequest(BaseModel):
 
 
 def _validate_rule_content(content: str) -> None:
-    """Validazione minima: il contenuto deve sembrare una regola YARA.
-    La validità sintattica completa la dice il compilatore (brain: regola
-    scartata con errore; agente: yara exit>=2, errore nell'ack)."""
+    """Static checks plus native compilation when yara-python is available.
+
+    Native compilation is authoritative when present (same fail-closed rule as
+    the signed feed); without it the API rejects structurally broken rules
+    instead of accepting an unchecked source that would fail on the agent.
+    """
     stripped = content.strip()
     if not any(k in stripped for k in ("rule ", "import ", "private rule", "global rule")):
         raise HTTPException(status_code=422,
                             detail="Content does not look like a YARA rule (missing 'rule ...')")
+    if stripped.count("{") != stripped.count("}") or stripped.count("{") == 0:
+        raise HTTPException(status_code=422,
+                            detail="Invalid YARA rule: unbalanced braces")
+    if not re.search(r"(?:^|\s)(?:private\s+|global\s+)?rule\s+[A-Za-z_][A-Za-z0-9_]*", stripped):
+        raise HTTPException(status_code=422,
+                            detail="Invalid YARA rule: missing rule name")
+    if not re.search(r"\bcondition\s*:\s*[^}\s]", stripped, re.DOTALL):
+        raise HTTPException(status_code=422,
+                            detail="Invalid YARA rule: missing or empty condition")
+    native_error = yara_engine.validate_rule_source(stripped)
+    if native_error:
+        raise HTTPException(status_code=422,
+                            detail=f"Invalid YARA rule syntax: {native_error}")
 
 
 def _clean_tags(tags: Optional[List[str]]) -> Optional[List[str]]:
@@ -294,16 +311,37 @@ async def scan_agent(agent_id: str, payload: ScanRequest, request: Request,
     """Lancia YARA sull'agente con le regole attive (o quelle scelte)."""
     agent = await _get_agent(db, agent_id)
 
+    total_active = (await db.execute(
+        select(func.count()).select_from(YaraRule).where(YaraRule.is_active == True)  # noqa: E712
+    )).scalar_one()
     query = select(YaraRule).where(YaraRule.is_active == True)  # noqa: E712
     if payload.rule_ids:
         query = query.where(YaraRule.id.in_(payload.rule_ids))
+    query = query.order_by(YaraRule.id.asc())
     result = await db.execute(query)
     rules = result.scalars().all()
     if not rules:
         raise HTTPException(status_code=422, detail="No active YARA rule")
+    if payload.rule_ids:
+        requested = set(payload.rule_ids)
+        found = {r.id for r in rules}
+        missing = sorted(requested - found)
+        if missing:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Requested YARA rules are missing or inactive: {missing}",
+            )
+    elif len(rules) > MAX_RULES_PER_SCAN:
+        # Fail closed instead of silently dropping rules: the analyst must
+        # select an explicit rule_ids subset within the payload cap.
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"{len(rules)} active YARA rules exceed the per-scan limit of "
+                f"{MAX_RULES_PER_SCAN}; select rule_ids explicitly"
+            ),
+        )
 
-    # Il tetto resta: un feed grande non deve trasformare un singolo comando
-    # in un payload arbitrario. L'analista può selezionare rule_ids.
     selected = rules[:MAX_RULES_PER_SCAN]
     rules_yara = "\n\n".join(r.content for r in selected)
     try:
@@ -324,4 +362,8 @@ async def scan_agent(agent_id: str, payload: ScanRequest, request: Request,
     await db.commit()
     return {"queued": True, "agent_id": str(agent.agent_id),
             "rules_sent": len(selected),
+            "rules_available": int(total_active),
+            "rule_ids": [r.id for r in selected],
+            "truncated": False,
+            "syntax_validated_by_compiler": yara_engine.YARA_AVAILABLE,
             "note": "Matches will arrive as 'yara_match' alerts and are searchable in Log Search"}

@@ -22,7 +22,7 @@
       },
       "expect": {
         "context_gate_suppressed": true,
-        "script_interpreter_triggered": true,
+        "script_interpreter_triggered": false,
         "encoded_triggered": false,
         "lolbin_triggered": false
       }

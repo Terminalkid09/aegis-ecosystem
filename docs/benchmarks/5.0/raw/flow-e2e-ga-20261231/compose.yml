@@ -1,0 +1,142 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+      POSTGRES_DB: aegis
+    command: ["postgres", "-c", "max_connections=100"]
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d aegis"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks:
+      - aegis-internal
+
+  redis:
+    image: redis:7-alpine
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD}"
+    command: ["sh", "-c", "exec redis-server --save '' --appendonly no --requirepass \"$${REDIS_PASSWORD}\""]
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep PONG"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks:
+      - aegis-internal
+
+  aegis-brain:
+    image: ga-20261231-brain:latest
+    user: "0:0"
+    environment:
+      DEBUG: "false"
+      ALLOW_OPEN_REGISTRATION: "false"
+      COOKIE_SECURE: "false"
+      JWT_EXPIRE_MINUTES: "60"
+      JWT_ALGORITHM: "HS256"
+      DATABASE_URL: "postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@postgres:5432/aegis"
+      REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: "${REDIS_PASSWORD}"
+      AEGIS_API_KEY: "${AEGIS_API_KEY}"
+      AGENT_ENROLL_KEY: "${AGENT_ENROLL_KEY}"
+      JWT_SECRET: "${JWT_SECRET}"
+      MASTER_KEY_B64: "${MASTER_KEY_B64}"
+      ENROLL_RATE_LIMIT: "10/minute"
+      ALLOWED_ORIGINS: "http://aegis-frontend:3000,http://localhost:3000"
+      PUBLIC_BASE_URL: "http://aegis-frontend:3000"
+      PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
+      MALLOC_ARENA_MAX: "2"
+      PKI_DIR: /app/pki
+      ARTIFACT_DIR: /app/artifacts
+      MTLS_MODE: off
+      SYSLOG_ENABLED: "false"
+      OLLAMA_URL: "http://127.0.0.1:9/api/generate"
+      AI_PROVIDER: auto
+      AI_AUTOMATIC_ENRICH: "false"
+      GEMINI_API_KEY: ""
+      OPENAI_API_KEY: ""
+      SHODAN_API_KEY: ""
+      ABUSEIPDB_API_KEY: ""
+      APP_EVENTS_PER_MIN: "10000"
+    volumes:
+      - pki_data:/app/pki
+      - artifact_data:/app/artifacts
+      - dnsmasq_policy:/app/dnsmasq-policy
+      - ./flow_e2e_probe.py:/probe/probe.py:ro
+      - ./probe-secrets.json:/probe/secrets.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:39100:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8000/health/live >/dev/null"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+      start_period: 10s
+    networks:
+      aegis-internal:
+        aliases:
+          - aegis-brain
+
+  aegis-frontend:
+    image: ga-20261231-frontend:latest
+    depends_on:
+      aegis-brain:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:39101:3000"
+    networks:
+      - aegis-internal
+
+  aegis-agent:
+    image: python:3.12-slim
+    user: "0:0"
+    privileged: true
+    working_dir: /state
+    environment:
+      AEGIS_AGENT_VERSION: "5.0.0-flow-e2e"
+      AEGIS_DEVICE_NAME: "apn-flow-e2e-host"
+      AEGIS_ENROLL_TOKEN_FILE: /state/enroll.token
+      AEGIS_TOKEN_FILE: /state/token.json
+      AEGIS_EBPF: "false"
+      AEGIS_AUDITD: "false"
+      AEGIS_RESOLVER_LOG: "/state/dnsmasq.log"
+      AEGIS_FLOW_OPEN_EMIT_SECONDS: "2"
+      AEGIS_FLOW_UPDATE_SECONDS: "2"
+      AEGIS_CAPTURE_CONTINUOUS: "true"
+      AEGIS_CAPTURE_IFACE: "lo"
+      AEGIS_CAPTURE_SEGMENT_SECONDS: "2"
+      AEGIS_CAPTURE_SEGMENT_MB: "1"
+      AEGIS_CAPTURE_TOTAL_MB: "2"
+      AEGIS_CAPTURE_KEEP_SEGMENTS: "3"
+    volumes:
+      - ./state:/state
+      - ./aegis-agent:/runtime/aegis-agent:ro
+      - ./agent-entrypoint.sh:/agent-entrypoint.sh:ro
+      - ./traffic.py:/runtime/traffic.py:ro
+    entrypoint: ["/bin/sh", "/agent-entrypoint.sh"]
+    depends_on:
+      aegis-brain:
+        condition: service_healthy
+    networks:
+      - aegis-internal
+
+volumes:
+  pki_data:
+  artifact_data:
+  dnsmasq_policy:
+
+networks:
+  aegis-internal:

@@ -222,7 +222,7 @@ ALLOWED_COUNTRIES = frozenset(
     "UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW".split()
 )
 ALLOWED_SENSOR_TYPES = frozenset(
-    {"ssh", "http", "ftp", "telnet", "smtp", "rdp", "smb"}
+    {"ssh", "http", "ftp", "telnet", "smtp", "rdp", "smb", "mysql", "redis"}
 )
 UNKNOWN_LABEL = "unknown"
 
@@ -308,7 +308,9 @@ class MetricsMiddleware:
         await self.app(scope, receive, send_wrapper)
 
 # K3: sensor runner telemetry (labels from the closed sensor set only).
-SENSOR_TELEMETRY_LABELS = frozenset({"ssh", "http", "ftp", "telnet", "smb", "rdp", "unknown"})
+SENSOR_TELEMETRY_LABELS = frozenset({
+    "ssh", "http", "ftp", "telnet", "smb", "rdp", "smtp", "mysql", "redis", "unknown",
+})
 
 sensor_listener_up = Gauge(
     "kraken_sensor_listener_up",

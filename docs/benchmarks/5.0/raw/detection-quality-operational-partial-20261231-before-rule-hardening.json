@@ -1,0 +1,2402 @@
+{
+  "schema": "aegis-detection-quality-corpus-v1",
+  "samples": 19600,
+  "metrics": {
+    "tp": 3,
+    "fn": 0,
+    "fp": 437,
+    "tn": 19160,
+    "recall": 1.0,
+    "false_negative_rate": 0.0,
+    "false_positive_rate": 0.0223,
+    "precision": 0.0068,
+    "specificity": 0.9777,
+    "f1": 0.0135,
+    "mcc": 0.0816,
+    "benign_host_days": 2,
+    "false_positives_per_host_day": 218.5,
+    "false_negatives_per_host_day": 0.0,
+    "scenarios_total": 4,
+    "malicious_scenarios": 3,
+    "benign_scenarios": 1,
+    "scenarios_detected": 3,
+    "scenario_detection_rate": 1.0
+  },
+  "severity_breakdown": {
+    "CRITICAL": {
+      "tp": 1,
+      "fp": 0
+    },
+    "HIGH": {
+      "tp": 1,
+      "fp": 172
+    },
+    "MEDIUM": {
+      "tp": 1,
+      "fp": 265
+    }
+  },
+  "dimensions": {
+    "os": {
+      "windows": {
+        "samples": 19600,
+        "tp": 3,
+        "fn": 0,
+        "fp": 437,
+        "tn": 19160,
+        "recall": 1.0,
+        "precision": 0.0068,
+        "false_positive_rate": 0.0223
+      }
+    },
+    "sensor_family": {
+      "windows": {
+        "samples": 19600,
+        "tp": 3,
+        "fn": 0,
+        "fp": 437,
+        "tn": 19160,
+        "recall": 1.0,
+        "precision": 0.0068,
+        "false_positive_rate": 0.0223
+      }
+    },
+    "sensor_quality": {
+      "etw-no-command-line": {
+        "samples": 19556,
+        "tp": 0,
+        "fn": 0,
+        "fp": 433,
+        "tn": 19123,
+        "recall": 0.0,
+        "precision": 0.0,
+        "false_positive_rate": 0.0221
+      },
+      "ok": {
+        "samples": 44,
+        "tp": 3,
+        "fn": 0,
+        "fp": 4,
+        "tn": 37,
+        "recall": 1.0,
+        "precision": 0.4286,
+        "false_positive_rate": 0.0976
+      }
+    }
+  },
+  "per_rule": {
+    "AEGIS-S004": {
+      "malicious_fired": 0,
+      "benign_fired": 99,
+      "precision": 0.0,
+      "true_positive_share": 0.0,
+      "false_positive_rate_on_benign": 0.0051
+    },
+    "AEGIS-S007": {
+      "malicious_fired": 0,
+      "benign_fired": 4,
+      "precision": 0.0,
+      "true_positive_share": 0.0,
+      "false_positive_rate_on_benign": 0.0002
+    },
+    "AEGIS-S009": {
+      "malicious_fired": 0,
+      "benign_fired": 366,
+      "precision": 0.0,
+      "true_positive_share": 0.0,
+      "false_positive_rate_on_benign": 0.0187
+    },
+    "AEGIS-S012": {
+      "malicious_fired": 0,
+      "benign_fired": 73,
+      "precision": 0.0,
+      "true_positive_share": 0.0,
+      "false_positive_rate_on_benign": 0.0037
+    },
+    "AEGIS-S016": {
+      "malicious_fired": 1,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.3333,
+      "false_positive_rate_on_benign": 0.0
+    },
+    "AEGIS-S017": {
+      "malicious_fired": 1,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.3333,
+      "false_positive_rate_on_benign": 0.0
+    },
+    "AEGIS-S018": {
+      "malicious_fired": 1,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.3333,
+      "false_positive_rate_on_benign": 0.0
+    }
+  },
+  "per_rule_family": {
+    "static": {
+      "malicious_triggered": 3,
+      "benign_triggered": 542,
+      "precision": 0.0055
+    }
+  },
+  "scenarios": {
+    "opcap_benign_local_activity": {
+      "label": "benign",
+      "rows": 1,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "opcap_s016_autorun": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S016"
+      ]
+    },
+    "opcap_s017_scheduled_task": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S017"
+      ]
+    },
+    "opcap_s018_discovery": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S018"
+      ]
+    }
+  },
+  "host_day": {
+    "opcap-host/2026-12-30": {
+      "tp": 3,
+      "fn": 0,
+      "fp": 336,
+      "tn": 15008
+    },
+    "opcap-host/2026-12-31": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 101,
+      "tn": 4152
+    }
+  },
+  "corpus": ".tmp\\operational-corpus\\build-partial-20261231",
+  "corpus_sha256": "a6641ea78c39fe2fd16d16fd354427f80dafd74b310176b1676e71981519833a",
+  "corpus_files": {
+    "benign.jsonl": {
+      "lines": 19597,
+      "sha256": "d4a5c8a5872428855b76c079762244eb8f6cfdb7ca54cf27320a09776dae9e02",
+      "bytes": 6789901
+    },
+    "suspicious.jsonl": {
+      "lines": 3,
+      "sha256": "8486f4ced9b8e09c6b44b6b09855068102cf69145a6ac4e2f1a4a74def2957fd",
+      "bytes": 1713
+    }
+  },
+  "lab_only": false,
+  "production_claim": true,
+  "provenance": {
+    "label_source": "local operator Windows laptop capture (redacted)",
+    "label_rule": "simulation-labels.json PID-chain descendant labels; harness launcher benign; ETW simulation window excluded"
+  },
+  "thresholds": {
+    "min_recall": 0.95,
+    "max_fpr": 0.05
+  },
+  "misses": [
+    {
+      "index": 79,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 104,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 183,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 189,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 207,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 321,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 509,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 518,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 704,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 707,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 721,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 744,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 813,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 1065,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 1066,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 1068,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 1339,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 1371,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 1388,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 1603,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 1674,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 1684,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 1750,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 1929,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 2243,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 2330,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 2451,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 2460,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 2477,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 2603,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 2660,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 2694,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 2712,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 2729,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 2947,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 2948,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 2949,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 2970,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 2971,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 2991,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 2992,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 3004,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 3005,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 3017,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 3055,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 3056,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 3071,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 3072,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 3233,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 3317,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 3325,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 3758,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 3768,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 4142,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 4150,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 4503,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 4511,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 4859,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 4869,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 6326,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 6346,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 8424,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 8548,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 8556,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9003,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9010,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9212,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9213,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9238,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9239,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9243,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9305,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9306,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9477,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9478,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9479,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9481,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9505,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9506,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9509,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9570,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9571,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9606,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9607,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9621,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9630,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9635,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9637,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9642,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9645,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9647,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9663,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9665,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9666,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9668,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9669,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9671,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9680,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9681,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9683,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9697,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9700,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9740,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9741,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9743,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9773,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 9774,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10176,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10184,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10231,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10232,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10271,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10272,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10275,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10311,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10312,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10670,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10671,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10673,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10676,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10680,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10684,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10685,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10687,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10688,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10689,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10690,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10693,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10694,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10695,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10696,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10697,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10698,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10699,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10700,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10701,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10702,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10703,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10705,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10707,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10708,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10709,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10710,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10711,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10712,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10713,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10714,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10715,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10718,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10720,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10721,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10722,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10724,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10725,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10728,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10761,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10762,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10764,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10815,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10816,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10862,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10863,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10888,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10889,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10897,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10899,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10903,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10904,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10907,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10915,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10917,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10918,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10920,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10921,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10923,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10932,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10933,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10936,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10953,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10955,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10960,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10961,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10963,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10968,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10969,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10971,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10972,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10975,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10986,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10988,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 10990,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11131,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11141,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11194,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11385,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11386,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11389,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11392,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11394,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11399,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11400,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11402,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11403,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11406,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11416,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11418,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11421,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11735,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11755,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11756,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11784,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11791,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11905,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11940,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11942,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 11988,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12004,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12033,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12049,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12067,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12126,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12598,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12599,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12604,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12607,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12609,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12615,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12616,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12618,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12620,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12622,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12623,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12625,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12626,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12627,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12628,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12629,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12630,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12632,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12633,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12634,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12635,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12636,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12637,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12639,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12641,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12643,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12645,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12651,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12652,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12653,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12654,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12655,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12656,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12660,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12661,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12665,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12666,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12683,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12684,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12686,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12687,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12689,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12691,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12694,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12723,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12788,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12789,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12791,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12976,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12977,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 12979,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13028,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13060,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13061,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13063,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13064,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13068,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13072,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13073,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13075,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13076,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13077,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13094,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13099,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13101,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13157,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13193,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13241,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13242,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13244,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13247,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13249,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13273,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13274,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13278,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13279,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13281,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13284,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13286,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13290,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13291,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13292,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13302,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13305,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13308,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13340,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13349,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 13995,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14003,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14434,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14435,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14482,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14483,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14542,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14543,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14549,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14551,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14553,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14555,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14556,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14558,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14571,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14572,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14575,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14588,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14590,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14611,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14612,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14621,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14633,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14634,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14747,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 14754,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 15303,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 15311,
+      "host_day": "opcap-host/2026-12-30",
+      "label": "benign"
+    },
+    {
+      "index": 15439,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15443,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15532,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15536,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15623,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15629,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15717,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15718,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15745,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15747,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15749,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15751,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15752,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15755,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15771,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15774,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15775,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15790,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15793,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 15856,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 16058,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 16251,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 16256,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 16653,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 16660,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17170,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17213,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17411,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17412,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17472,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17480,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17496,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17497,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17577,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17578,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17631,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17654,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17655,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17656,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17696,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17697,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17729,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17730,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17755,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17756,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17819,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 17839,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18077,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18078,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18079,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18089,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18090,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18137,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18138,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18177,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18178,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18228,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18229,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18284,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18308,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18561,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18575,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18691,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18701,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18897,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 18938,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19064,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19093,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19106,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19107,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19129,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19130,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19162,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19163,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19203,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19204,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19218,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19225,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19238,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19239,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19245,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19246,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19257,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19266,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19302,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19303,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19336,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19337,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19359,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19378,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19401,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19413,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19416,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19466,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19478,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19547,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19548,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19554,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19556,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19590,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    },
+    {
+      "index": 19591,
+      "host_day": "opcap-host/2026-12-31",
+      "label": "benign"
+    }
+  ]
+}

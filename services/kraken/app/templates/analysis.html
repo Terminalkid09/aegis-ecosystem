@@ -52,13 +52,14 @@
                         <span id="engine-detonation-label">Dynamic sandbox</span>
                         <span class="badge badge-muted">Optional</span>
                     </label>
-                    <p class="engine-desc">Runs the sample in the configured isolated sandbox and imports process tree, DNS history, behaviour and ATT&amp;CK techniques.</p>
+                    <p class="engine-desc">Runs the sample in Kraken native QEMU/KVM (isolated disposable golden-image guest, no network device) or in an explicitly configured external sandbox, and imports process tree, DNS history, behaviour and ATT&amp;CK techniques. The sample never runs in the web process.</p>
                     <p id="engine-detonation-state" class="engine-state">Checking availability…</p>
                 </div>
             </fieldset>
 
             <div class="analysis-actions">
                 <button type="submit" id="analysis-submit" class="btn-primary">Upload and analyse</button>
+                <button type="button" id="analysis-capabilities-retry" class="btn-secondary btn-sm hidden">Retry engine availability</button>
                 <span id="analysis-upload-msg" class="notice hidden" role="status"></span>
             </div>
         </form>
@@ -70,10 +71,49 @@
                 <h2>Analysis jobs</h2>
                 <span id="analysis-count" class="badge badge-muted">0</span>
             </div>
-            <button id="analysis-refresh" type="button" class="btn-secondary btn-sm">Refresh</button>
+            <div class="flex items-center gap-2" style="flex-wrap:wrap;">
+                <button id="analysis-compare-btn" type="button" class="btn-secondary btn-sm" disabled>Compare selected (0/2)</button>
+                <button id="analysis-bundle-btn" type="button" class="btn-secondary btn-sm" disabled>Export bundle (0/10)</button>
+                <button id="analysis-jobs-retry" type="button" class="btn-secondary btn-sm hidden">Retry jobs</button>
+                <button id="analysis-refresh" type="button" class="btn-secondary btn-sm">Refresh</button>
+            </div>
         </div>
+        <form id="analysis-filter-form" class="filter-row" style="margin:0;padding:.8rem 1rem;border-bottom:1px solid var(--k-border);">
+            <input id="analysis-search" type="search" maxlength="128" placeholder="Search filename, SHA-256 or job ID" aria-label="Search analysis jobs" class="input wide" />
+            <select id="analysis-status-filter" aria-label="Filter jobs by status" class="input">
+                <option value="">All statuses</option>
+                <option value="completed">Completed</option>
+                <option value="failed">Failed</option>
+                <option value="queued">Queued</option>
+                <option value="running">Running</option>
+                <option value="deleted">Deleted</option>
+            </select>
+            <select id="analysis-verdict-filter" aria-label="Filter jobs by verdict" class="input">
+                <option value="">All verdicts</option>
+                <option value="indicators_observed">Indicators observed</option>
+                <option value="no_indicators_in_declared_checks">No indicators in declared checks</option>
+                <option value="inconclusive">Inconclusive</option>
+                <option value="malicious">Malicious</option>
+                <option value="suspicious">Suspicious</option>
+                <option value="benign">Benign (not a safety verdict)</option>
+                <option value="clean">Clean (legacy, not a safety verdict)</option>
+                <option value="unknown">Unknown / not assessed</option>
+            </select>
+            <select id="analysis-expiry-filter" aria-label="Filter jobs by expiry" class="input">
+                <option value="">All expiries</option>
+                <option value="active">Unexpired</option>
+                <option value="soon">Expiring within 7 days</option>
+                <option value="expired">Expired</option>
+            </select>
+            <button type="submit" id="analysis-filter-apply" class="btn-primary btn-sm">Filter</button>
+            <button type="button" id="analysis-filter-clear" class="btn-secondary btn-sm">Clear</button>
+        </form>
+        <p id="analysis-bundle-msg" class="field-hint hidden" role="status" style="margin:0 1rem .5rem;"></p>
         <div id="analysis-error" class="notice error hidden" style="margin:.75rem 1rem 0;" role="alert"></div>
-        <div id="analysis-retention" class="notice hidden" style="margin:.75rem 1rem 0;" role="status"></div>
+        <div class="flex items-center gap-2" style="margin:.75rem 1rem 0;">
+            <div id="analysis-retention" class="notice hidden" style="flex:1;margin:0;" role="status"></div>
+            <button type="button" id="analysis-retention-retry" class="btn-secondary btn-sm hidden">Retry retention</button>
+        </div>
         <div class="table-wrap">
             <table class="k-table">
                 <thead>
@@ -91,18 +131,45 @@
                 </tbody>
             </table>
         </div>
+        <nav id="analysis-pagination" aria-label="Analysis jobs pagination" class="flex items-center gap-2" style="justify-content:flex-end;padding:.65rem 1rem;">
+            <span id="analysis-page-info" class="text-xs muted" role="status">Page 1 of 1</span>
+            <button type="button" id="analysis-prev-page" class="btn-secondary btn-sm" disabled>Previous</button>
+            <button type="button" id="analysis-next-page" class="btn-secondary btn-sm" disabled>Next</button>
+        </nav>
     </section>
 </div>
 
-<dialog id="analysis-report-dialog" class="k-dialog" aria-labelledby="analysis-report-title" aria-describedby="analysis-report-subtitle">
+<dialog id="analysis-report-dialog" class="k-dialog" tabindex="-1" aria-labelledby="analysis-report-title" aria-describedby="analysis-report-subtitle">
     <div class="report-head">
         <div>
             <h3 id="analysis-report-title">Report</h3>
             <p id="analysis-report-subtitle" class="text-xs muted mono" style="margin:.2rem 0 0;"></p>
         </div>
+        <div class="flex items-center gap-2" style="flex-wrap:wrap;">
+            <button type="button" id="analysis-export-json" class="btn-secondary btn-sm">Export JSON</button>
+            <button type="button" id="analysis-export-md" class="btn-secondary btn-sm">Export Markdown</button>
+            <button type="button" id="analysis-export-ioc-csv" class="btn-secondary btn-sm">Export IOC CSV</button>
+            <button type="button" id="analysis-export-stix" class="btn-secondary btn-sm">Export STIX 2.1</button>
+            <form method="dialog"><button class="btn-secondary btn-sm">Close</button></form>
+        </div>
+    </div>
+    <div id="analysis-report-integrity" class="kv-row" style="margin:0 1rem .4rem;" role="status">
+        <span>Report digest (canonical JSON SHA-256): <code id="analysis-report-digest" class="mono" style="word-break:break-all;">Loading…</code></span>
+        <button type="button" id="analysis-copy-digest" class="btn-secondary btn-sm" disabled>Copy digest</button>
+    </div>
+    <p id="analysis-export-msg" class="field-hint" role="status" style="margin:0 1rem .5rem;"></p>
+    <div id="analysis-report-body" class="report-body"></div>
+</dialog>
+
+<dialog id="analysis-compare-dialog" class="k-dialog" tabindex="-1" aria-labelledby="analysis-compare-title" aria-describedby="analysis-compare-subtitle">
+    <div class="report-head">
+        <div>
+            <h3 id="analysis-compare-title">Compare analyses</h3>
+            <p id="analysis-compare-subtitle" class="text-xs muted mono" style="margin:.2rem 0 0;"></p>
+        </div>
         <form method="dialog"><button class="btn-secondary btn-sm">Close</button></form>
     </div>
-    <div id="analysis-report-body" class="report-body"></div>
+    <div id="analysis-compare-body" class="report-body"></div>
 </dialog>
 {% endblock %}
 

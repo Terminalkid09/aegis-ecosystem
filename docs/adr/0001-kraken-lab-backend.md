@@ -1,6 +1,13 @@
 # ADR 0001 — Kraken lab backend: native lightweight simulation by default
 
-- Status: accepted
+> **Storico / superseded 2026-12-30.** Il backend native Lab descritto qui è
+> stato rimosso (`/api/v1/lab/*` → 404, `lab_runtime.py`/`lab_topology.py`/
+> `lab.py` cancellati; K4b fuori GA). Restano solo record storici
+> `/ops/lab-runs`. Il runtime Deception high-interaction ora è VM QEMU/KVM
+> opt-in (`docs/KRAKEN_VM_RUNTIME.md`); non è un ritorno del Lab. Questa ADR
+> si conserva per storia delle decisioni 2026-12-22.
+
+- Status: superseded (2026-12-30)
 - Date: 2026-12-22
 - Scope: Wave 7 K0–K5 (Kraken ultra-configurable honeypot and lab)
 

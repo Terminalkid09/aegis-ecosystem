@@ -21,6 +21,16 @@ if [ "$1" = "configure" ]; then
     fi
     ln -sfn /etc/aegis/kraken.env /opt/aegis/kraken/.env
 
+    # Backup passphrase stays outside the backup bundle (0400, root-only).
+    # Preserve an existing passphrase on upgrade; never regenerate silently.
+    install -d -m 0700 /opt/aegis/kraken/secrets
+    if [ ! -s /opt/aegis/kraken/secrets/backup_passphrase ]; then
+        (umask 077; od -An -N32 -tx1 /dev/urandom | tr -d ' \n' \
+            > /opt/aegis/kraken/secrets/backup_passphrase)
+        chmod 0400 /opt/aegis/kraken/secrets/backup_passphrase
+        chown root:root /opt/aegis/kraken/secrets/backup_passphrase
+    fi
+
     # Wire an existing Aegis install (separate packages, not only the suite).
     # The helpers are identical and idempotent; each exits 0 until both envs exist.
     for wire in /usr/local/lib/aegis/suite-wire.sh \

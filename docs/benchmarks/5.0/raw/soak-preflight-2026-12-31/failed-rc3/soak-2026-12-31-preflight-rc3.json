@@ -1,0 +1,67 @@
+{
+  "schema": "aegis-soak-v1",
+  "tag": "2026-12-31-preflight-rc3",
+  "base": "http://127.0.0.1:8000",
+  "started_at": "2026-12-31T17:56:04.948461+00:00",
+  "finished_at": "2026-12-31T18:56:07.171966+00:00",
+  "requested_duration_s": 3600,
+  "sample_interval_s": 300.0,
+  "elapsed_s": 3602.2,
+  "monotonic_elapsed_s": 3602.2,
+  "sleep_guard": false,
+  "require_continuous": true,
+  "continuity_gaps_s": [],
+  "max_gap_s": 0.0,
+  "agents": 20,
+  "samples": 12,
+  "samples_path": "/opt/aegis/soak-7d/soak-2026-12-31-preflight-rc3.jsonl",
+  "docker_available": true,
+  "containers": [
+    "aegis-brain",
+    "aegis-postgres",
+    "aegis-redis",
+    "aegis-caddy",
+    "aegis-frontend",
+    "aegis-dnsmasq"
+  ],
+  "lost_before": 0,
+  "lost_after": 0,
+  "lost_delta": 0,
+  "health_failures": 1,
+  "rss_first_bytes": {
+    "aegis-brain": 299158732,
+    "aegis-postgres": 85490401,
+    "aegis-redis": 4030726,
+    "aegis-caddy": 17469276,
+    "aegis-frontend": 5922357,
+    "aegis-dnsmasq": 749568
+  },
+  "rss_max_bytes": {
+    "aegis-brain": 330616012,
+    "aegis-postgres": 118069657,
+    "aegis-redis": 8233418,
+    "aegis-caddy": 17469276,
+    "aegis-frontend": 5922357,
+    "aegis-dnsmasq": 790528
+  },
+  "rss_growth_mb": {
+    "aegis-brain": 30.0,
+    "aegis-postgres": 31.07,
+    "aegis-redis": 4.01,
+    "aegis-caddy": 0.0,
+    "aegis-frontend": 0.0,
+    "aegis-dnsmasq": 0.04
+  },
+  "enroll_fail": 0,
+  "heartbeat": 24767,
+  "reports": 24767,
+  "accepted": 24763,
+  "duplicates": 0,
+  "errors": 15,
+  "max_rss_growth_mb": 128.0,
+  "failures": [
+    "HTTP errors: 15",
+    "readiness failures: 1"
+  ],
+  "passed": false
+}
