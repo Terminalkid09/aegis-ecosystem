@@ -24,6 +24,7 @@ export type Page =
   | 'suppressions'
   | 'honeytoken'
   | 'kraken'
+  | 'workbench'
   | 'ocsf'
   | 'firewall'
   | 'dns'

@@ -59,6 +59,7 @@ const TimeMachine    = lazy(() => import('@/components/pages/TimeMachine'))
 const AttackCoverage = lazy(() => import('@/components/pages/AttackCoverage'))
 const Suppressions   = lazy(() => import('@/components/pages/Suppressions'))
 const Kraken         = lazy(() => import('@/components/pages/Kraken'))
+const SocWorkbench   = lazy(() => import('@/components/pages/SocWorkbench'))
 const Honeytokens    = lazy(() => import('@/components/pages/Honeytokens'))
 const CaptureSessions = lazy(() => import('@/components/pages/CaptureSessions'))
 const OcsfExport     = lazy(() => import('@/components/pages/OcsfExport'))
@@ -536,6 +537,7 @@ function AppShell() {
     dns:        <DnsPolicy />,
     capture:    <CaptureSessions />,
     kraken:     <Kraken />,
+    workbench:  <SocWorkbench />,
     ocsf:       <OcsfExport />,
     yara:       <YaraManager />,
     settings:   <SettingsPage />,

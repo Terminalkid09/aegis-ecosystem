@@ -10,6 +10,7 @@ import { severityClass } from '@/lib/design-tokens'
 import { useRovingList } from '@/hooks/useRovingList'
 import { formatTimestampFull } from '@/lib/alertQuality'
 import { ErrorState, LoadingState } from '@/components/common/PageState'
+import { SocIngestHealthPanel } from '@/components/pages/SocIngestHealthPanel'
 
 interface SourceRow {
   id: number
@@ -332,6 +333,8 @@ export default function LogSources() {
             </table>
           </div>
         )}
+
+      <SocIngestHealthPanel />
 
       {/* Parser catalog and source form */}
       <div className="grid lg:grid-cols-2 gap-4">

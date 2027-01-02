@@ -1017,4 +1017,285 @@ export const ocsfAPI = {
     apiClient.get('/ocsf/alerts', { params: { ...params, download: true }, responseType: 'blob' }),
 }
 
+// ─── SOC Workbench (API 0036–0039) and Ingest Health (0039) ─────────────────
+export interface SocIngestSlo {
+  id?: number
+  source_id?: number
+  source_name?: string
+  enabled?: boolean
+  stale_after_seconds?: number
+  min_recent_events?: number
+  max_invalid_ratio?: number | null
+  updated_by?: number | null
+  updated_at?: string | null
+}
+
+export interface SocIngestHealthItem {
+  id: number
+  name: string
+  source_type: string
+  parser: string
+  description?: string | null
+  enabled: boolean
+  state: 'healthy' | 'stale' | 'degraded' | 'no_data' | 'disabled' | string
+  last_event_at?: string | null
+  age_seconds?: number | null
+  lag_seconds?: number | null
+  recent_events?: number
+  events_total?: number
+  events_invalid?: number
+  events_dropped?: number
+  dropped_semantics?: string
+  invalid_ratio?: number
+  last_error?: string | null
+  slo?: SocIngestSlo | null
+  slo_status?: 'not_configured' | 'disabled' | 'ok' | 'breach' | string
+  slo_compliant?: boolean | null
+  slo_breaches?: string[]
+}
+
+export interface SocIngestHealthResponse {
+  generated_at?: string
+  overall?: string
+  stale_after_seconds?: number
+  lookback_seconds?: number
+  summary?: {
+    registered?: number
+    enabled?: number
+    by_state?: Record<string, number>
+    unregistered_recent?: number
+    slo?: Record<string, number>
+  }
+  items: SocIngestHealthItem[]
+  unregistered_recent?: Array<{ source?: string; count?: number; last_seen_at?: string | null }> | unknown[]
+  dropped_semantics?: string
+  note?: string
+}
+
+export interface SocIngestSnapshot {
+  id: number
+  source_id?: number
+  source_name?: string
+  captured_at?: string
+  state?: string
+  age_seconds?: number | null
+  lag_seconds?: number | null
+  recent_events?: number
+  events_total?: number
+  events_invalid?: number
+  events_dropped?: number
+  invalid_ratio?: number
+  slo_status?: string
+  compliant?: boolean | null
+  breaches?: string[]
+  slo_config?: Record<string, unknown> | null
+}
+
+export interface SocCorrelationRule {
+  id: number
+  name: string
+  version: number
+  description?: string | null
+  severity?: string
+  enabled: boolean
+  window_seconds: number
+  entity_type: string
+  stages?: unknown[]
+  mitre_technique_id?: string | null
+  created_by?: number | null
+  created_at?: string | null
+  updated_at?: string | null
+  immutable_definition?: boolean
+}
+
+export interface SocCorrelationMatch {
+  id: number
+  rule_id?: number
+  rule_name?: string
+  rule_version?: number
+  entity_type?: string
+  entity_value?: string
+  severity?: string
+  matched_at?: string
+  dedupe_key?: string
+  alert_id?: number | null
+  emitted?: boolean
+  already_emitted?: boolean
+  truncated?: boolean
+  [key: string]: unknown
+}
+
+export interface SocCorrelationEvaluation {
+  generated_at?: string
+  dry_run: boolean
+  rules_scanned: number
+  rules_skipped: number
+  events_scanned: number
+  events_truncated: boolean
+  matches: SocCorrelationMatch[]
+  match_count: number
+  emitted_alert_count: number
+  emitted_alerts?: Array<Record<string, unknown>>
+  limits?: Record<string, number>
+  automatic_actions?: boolean
+  note?: string
+}
+
+export interface SocSavedQuery {
+  id: number
+  user_id?: number
+  name: string
+  description?: string | null
+  kind: string
+  params?: Record<string, unknown>
+  is_shared?: boolean
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface SocHuntingCase {
+  id: number
+  title: string
+  description?: string | null
+  status: string
+  alert_id?: number | null
+  incident_id?: number | null
+  hostname?: string | null
+  created_by?: number | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface SocHuntSchedule {
+  id: number
+  case_id: number
+  saved_query_id: number
+  name?: string | null
+  interval_seconds: number
+  enabled: boolean
+  next_run_at?: string | null
+  last_run_at?: string | null
+  last_result_hash?: string | null
+  last_result_count?: number | null
+  created_by?: number | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface SocHuntScheduleRun {
+  id: number
+  schedule_id: number
+  run_id?: number | null
+  saved_query_id?: number | null
+  result_hash?: string | null
+  result_count?: number | null
+  previous_hash?: string | null
+  previous_count?: number | null
+  outcome?: string
+  change_detected?: boolean
+  evidence_id?: number | null
+  error?: string | null
+  created_at?: string | null
+}
+
+export interface SocHuntRunNowResponse {
+  schedule: SocHuntSchedule
+  schedule_run: SocHuntScheduleRun
+  run: Record<string, unknown>
+  evidence?: Record<string, unknown> | null
+  automatic_suppression?: boolean
+  automatic_actions?: boolean
+}
+
+export interface SocDetectionProposal {
+  id: number
+  case_id: number
+  hypothesis_version_id?: number | null
+  alert_id?: number | null
+  title: string
+  description?: string | null
+  severity?: string | null
+  target_field: string
+  pattern?: string | null
+  conditions?: unknown[]
+  status: 'draft' | 'reviewed' | 'approved' | 'inactive' | string
+  created_by?: number | null
+  created_at?: string | null
+  updated_at?: string | null
+  rule_created?: boolean
+  rule_activated?: boolean
+}
+
+export interface SocProposalTransition {
+  id: number
+  proposal_id: number
+  from_status: string
+  to_status: string
+  actor_id?: number | null
+  note?: string | null
+  backtest_report?: Record<string, unknown> | null
+  rule_diff?: Record<string, unknown> | null
+  created_at?: string | null
+}
+
+export interface SocProposalTransitionsResponse {
+  items: SocProposalTransition[]
+  total: number
+  current_status: string
+  allowed_next: string[]
+}
+
+export const socAPI = {
+  ingestHealth: (params: { stale_after_seconds?: number; lookback_seconds?: number } = {}) =>
+    apiClient.get<SocIngestHealthResponse>('/soc/ingest-health', { params }),
+  ingestHealthHistory: (params: { source?: string; hours?: number; limit?: number } = {}) =>
+    apiClient.get<{ items: SocIngestSnapshot[]; total: number; source?: string | null; hours?: number; limit?: number; note?: string }>('/soc/ingest-health/history', { params }),
+  ingestSlo: () =>
+    apiClient.get<{ items: SocIngestSlo[]; total: number }>('/soc/ingest-health/slo'),
+  putIngestSlo: (sourceName: string, payload: { enabled: boolean; stale_after_seconds?: number; min_recent_events?: number; max_invalid_ratio?: number | null }) =>
+    apiClient.put<SocIngestSlo>(`/soc/ingest-health/slo/${encodeURIComponent(sourceName)}`, payload),
+  deleteIngestSlo: (sourceName: string) =>
+    apiClient.delete(`/soc/ingest-health/slo/${encodeURIComponent(sourceName)}`),
+  captureIngestSnapshot: (payload: { stale_after_seconds?: number; lookback_seconds?: number } = {}) =>
+    apiClient.post('/soc/ingest-health/snapshot', payload),
+  correlationRules: (params: { name?: string; enabled?: boolean } = {}) =>
+    apiClient.get<{ items: SocCorrelationRule[]; total: number; note?: string }>('/soc/correlation/rules', { params }),
+  createCorrelationRule: (payload: Record<string, unknown>) =>
+    apiClient.post<SocCorrelationRule>('/soc/correlation/rules', payload),
+  patchCorrelationRule: (ruleId: number, payload: { enabled?: boolean; description?: string }) =>
+    apiClient.patch<{ rule: SocCorrelationRule; disabled_other_versions?: number }>(`/soc/correlation/rules/${ruleId}`, payload),
+  evaluateCorrelation: (payload: { dry_run: boolean; limit_rules?: number; max_events?: number }) =>
+    apiClient.post<SocCorrelationEvaluation>('/soc/correlation/evaluate', payload),
+  correlationMatches: (params: { rule_id?: number; limit?: number } = {}) =>
+    apiClient.get<{ items: SocCorrelationMatch[]; total: number }>('/soc/correlation/matches', { params }),
+  savedQueries: (params: { include_shared?: boolean; kind?: string } = {}) =>
+    apiClient.get<{ items: SocSavedQuery[]; total?: number }>('/soc/saved-queries', { params }),
+  createSavedQuery: (payload: { name: string; description?: string; kind: string; params: Record<string, unknown>; is_shared?: boolean }) =>
+    apiClient.post<SocSavedQuery>('/soc/saved-queries', payload),
+  huntingCases: (params: { status?: string; alert_id?: number; limit?: number } = {}) =>
+    apiClient.get<{ items: SocHuntingCase[]; total: number; statuses?: string[] }>('/soc/hunting/cases', { params }),
+  createHuntingCase: (payload: { title: string; description?: string; status?: string; alert_id?: number; hostname?: string }) =>
+    apiClient.post<SocHuntingCase>('/soc/hunting/cases', payload),
+  huntSchedules: (caseId: number) =>
+    apiClient.get<{ items: SocHuntSchedule[]; total: number; note?: string }>(`/soc/hunting/cases/${caseId}/schedules`),
+  createHuntSchedule: (caseId: number, payload: { saved_query_id: number; name?: string; interval_seconds: number; enabled: boolean }) =>
+    apiClient.post<SocHuntSchedule>(`/soc/hunting/cases/${caseId}/schedules`, payload),
+  patchHuntSchedule: (scheduleId: number, payload: { name?: string; interval_seconds?: number; enabled?: boolean }) =>
+    apiClient.patch<SocHuntSchedule>(`/soc/hunting/schedules/${scheduleId}`, payload),
+  runHuntSchedule: (scheduleId: number) =>
+    apiClient.post<SocHuntRunNowResponse>(`/soc/hunting/schedules/${scheduleId}/run`),
+  huntScheduleRuns: (scheduleId: number, params: { limit?: number } = {}) =>
+    apiClient.get<{ items: SocHuntScheduleRun[]; total: number }>(`/soc/hunting/schedules/${scheduleId}/runs`, { params }),
+  runDueHuntSchedules: (payload: { limit: number } = { limit: 20 }) =>
+    apiClient.post('/soc/hunting/schedules/run-due', payload),
+  proposals: (caseId: number) =>
+    apiClient.get<{ items: SocDetectionProposal[]; total: number; statuses?: string[]; note?: string }>(`/soc/hunting/cases/${caseId}/proposals`),
+  createProposal: (caseId: number, payload: Record<string, unknown>) =>
+    apiClient.post<SocDetectionProposal>(`/soc/hunting/cases/${caseId}/proposals`, payload),
+  transitionProposal: (caseId: number, proposalId: number, payload: { to_status: string; note?: string; backtest_report?: Record<string, unknown> }) =>
+    apiClient.post<{ proposal: SocDetectionProposal; transition: SocProposalTransition }>(`/soc/hunting/cases/${caseId}/proposals/${proposalId}/transition`, payload),
+  proposalTransitions: (caseId: number, proposalId: number) =>
+    apiClient.get<SocProposalTransitionsResponse>(`/soc/hunting/cases/${caseId}/proposals/${proposalId}/transitions`),
+}
+
 export default apiClient

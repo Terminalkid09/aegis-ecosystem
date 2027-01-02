@@ -1,4 +1,5 @@
 import {
+  Activity,
   AlertTriangle,
   Binary,
   BookMarked,
@@ -47,6 +48,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'alerts', label: 'Alerts', icon: AlertTriangle, area: 'triage', description: 'Triage detections and inspect structured evidence' },
   { id: 'incidents', label: 'Incidents', icon: Zap, area: 'triage', description: 'Group, assign and track incident investigations' },
   { id: 'kraken', label: 'Kraken', icon: Bug, area: 'triage', description: 'Deception events, alerts and Kraken console access' },
+  { id: 'workbench', label: 'SOC Workbench', icon: Activity, area: 'triage', description: 'Correlation rules, scheduled hunts and detection proposals' },
   { id: 'honeytoken', label: 'Honeytokens', icon: KeyRound, area: 'triage', description: 'Decoy files, access alerts and inventory' },
 
   // Investigate

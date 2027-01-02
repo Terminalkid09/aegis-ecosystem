@@ -36,6 +36,7 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
   { id: 'page-incidents', label: 'Incidents', group: 'Triage', description: 'Open incident cases', defaultBinding: 'g c', kind: 'page', target: 'incidents' },
   { id: 'page-kraken', label: 'Kraken', group: 'Triage', description: 'Open Kraken deception view', defaultBinding: 'g k', kind: 'page', target: 'kraken' },
   { id: 'page-honeytoken', label: 'Honeytokens', group: 'Triage', description: 'Open honeytoken inventory', defaultBinding: 'g h', kind: 'page', target: 'honeytoken' },
+  { id: 'page-workbench', label: 'SOC Workbench', group: 'Triage', description: 'Open correlation rules, scheduled hunts and detection proposals', defaultBinding: 'g i', kind: 'page', target: 'workbench' },
   // Investigate
   { id: 'page-sentinel', label: 'SentinelX', group: 'Investigate', description: 'Open SentinelX detection console', defaultBinding: 'g x', kind: 'page', target: 'sentinel' },
   { id: 'page-search', label: 'Log Search', group: 'Investigate', description: 'Open normalized event search', defaultBinding: 'g l', kind: 'page', target: 'search' },
