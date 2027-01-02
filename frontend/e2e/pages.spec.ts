@@ -40,6 +40,7 @@ const PAGES: { id: string; label: string }[] = [
   { id: 'dns', label: 'DNS' },
   { id: 'capture', label: 'Packet Capture' },
   { id: 'kraken', label: 'Kraken' },
+  { id: 'workbench', label: 'SOC Workbench' },
   { id: 'yara', label: 'YARA & FIM' },
   { id: 'settings', label: 'Settings' },
   { id: 'users', label: 'Users & Roles' },

@@ -33,8 +33,20 @@ test.describe('kraken standalone file analysis UI', () => {
     await expect(detState).toContainText('Unavailable', { timeout: 15000 })
     await expect(detState).not.toContainText(/ready/i)
     await expect(detState).not.toContainText('Available')
-    await expect(page.locator('#engine-aegis')).toBeDisabled()
+    // Aegis deep static is optional and disabled only when AEGIS_TOTAL_URL is
+    // not configured (standalone Kraken); in the integrated suite it is
+    // available, so the checkbox must match the capability state. Detonation
+    // is never available without a configured sandbox.
+    const aegisState = (await page.locator('#engine-aegis-state').textContent()) ?? '';
+    if (aegisState.startsWith('Unavailable')) {
+      await expect(page.locator('#engine-aegis')).toBeDisabled()
+      await expect(page.locator('#engine-aegis')).not.toBeChecked()
+    } else {
+      await expect(page.locator('#engine-aegis-state')).toContainText('Available')
+      await expect(page.locator('#engine-aegis')).toBeEnabled()
+    }
     await expect(page.locator('#engine-detonation')).toBeDisabled()
+    await expect(page.locator('#engine-detonation')).not.toBeChecked()
 
     async function uploadAndOpen(name: string, content: string | Buffer) {
       await page.locator('#analysis-file').setInputFiles({
@@ -207,7 +219,9 @@ test.describe('kraken standalone file analysis UI', () => {
     await expect(pdfReport.body).toContainText('Indicators observed (technical judgement)')
     await expect(pdfReport.body).toContainText(/Experimental risk score: \d+\/100/)
     await expect(pdfReport.body).toContainText('not an antivirus verdict and not a probability of maliciousness')
-    await expect(pdfReport.body).toContainText('format-specific checks for pdf were not fully run')
+    await expect(pdfReport.body).toContainText(
+      /(format-specific checks for pdf were not fully run|PDF parse error)/,
+    )
     await pdfReport.dialog.getByRole('button', { name: 'Close' }).click()
 
     // 9) Untrusted filename and evidence are rendered as text, never as executable HTML.

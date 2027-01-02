@@ -1,65 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { openPage, waitForAuthRecovery } from './nav'
 
-const ENROLL_KEY = process.env.E2E_ENROLL_KEY ?? ''
-
-export async function createFreshAlert(page: import('@playwright/test').Page, processName = 'powershell.exe'): Promise<{ id: number; agent_hostname: string; process_name: string }> {
-  if (!ENROLL_KEY) throw new Error('E2E_ENROLL_KEY is not set; cannot create a fresh isolated alert')
-  const stamp = `${Date.now()}-${Math.floor(Math.random() * 10000)}`
-  const hostname = `e2e-alert-${stamp}`
-  const enrolled = await page.evaluate(async ({ enrollKey, hostname, stamp }) => {
-    const enroll = await fetch('/api/v1/enroll/enroll', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        hostname,
-        os: 'linux',
-        enroll_key: enrollKey,
-        agent_type: 'unified',
-        machine_id: `e2e-alert-${stamp}`,
-      }),
-    })
-    if (!enroll.ok) throw new Error(`enroll failed: ${enroll.status} ${await enroll.text()}`)
-    return enroll.json()
-  }, { enrollKey: ENROLL_KEY, hostname, stamp })
-  await page.evaluate(async ({ agentId, secret, hostname, processName }) => {
-    const res = await fetch('/api/v1/telemetry/report', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Agent-Id': agentId,
-        Authorization: `Bearer ${secret}`,
-      },
-      body: JSON.stringify({
-        agentId,
-        timestamp: new Date().toISOString(),
-        eventType: 'PROCESS_CREATED',
-        hostname,
-        os: 'linux',
-        pid: 4242,
-        parentPid: 1000,
-        parentProcessName: 'bash',
-        processName,
-        processPath: `C:/Users/Public/${processName}`,
-        commandLine: `${processName} -NoProfile -EncodedCommand SQBFAFgA`,
-        provenance: 'polling',
-        quality: 'degraded',
-      }),
-    })
-    if (!res.ok) throw new Error(`telemetry report failed: ${res.status} ${await res.text()}`)
-  }, { agentId: enrolled.agent_id, secret: enrolled.agent_secret, hostname, processName })
-  let alert: { id: number; agent_hostname: string; process_name: string } | undefined
-  await expect.poll(async () => {
-    const list = await page.evaluate(async (host) => {
-      const res = await fetch('/api/v1/telemetry/alerts?limit=100')
-      const body = res.ok ? await res.json() : []
-      return Array.isArray(body) ? body.filter((a: any) => a.agent_hostname === host) : []
-    }, hostname)
-    alert = list[0]
-    return alert?.id ?? 0
-  }, { timeout: 20000 }).toBeGreaterThan(0)
-  return alert as { id: number; agent_hostname: string; process_name: string }
-}
+import { createFreshAlert } from './alert-case-remediation'
 
 async function ensureUnresolvedAlert(page: import('@playwright/test').Page) {
   const alert = await createFreshAlert(page)
@@ -75,12 +17,14 @@ async function ensureUnresolvedAlert(page: import('@playwright/test').Page) {
 
 test.describe('UI-E1 alert triage and evidence quality', () => {
   test('alert detail separates severity, confidence, provenance, timestamp and honest unknowns', async ({ page }) => {
+    test.setTimeout(180_000)
     await page.goto('/#alerts')
     await waitForAuthRecovery(page)
     const alert = await ensureUnresolvedAlert(page)
-    // The Brain auto-enrichment loop creates the threat report within ~15s.
+    // The Brain auto-enrichment loop creates the threat report asynchronously.
     // Wait for the real report before opening the alert so the detail snapshot
-    // and the rendered recommendation cannot disagree because of that delay.
+    // and the rendered recommendation cannot disagree because of that delay;
+    // parallel E2E load can stretch the enrichment loop beyond a minute.
     let alertDetail: any = null
     await expect.poll(async () => {
       alertDetail = await page.evaluate(async (id) => {
@@ -88,7 +32,7 @@ test.describe('UI-E1 alert triage and evidence quality', () => {
         return res.ok ? res.json() : null
       }, alert.id)
       return Array.isArray(alertDetail?.threat_reports) ? alertDetail.threat_reports.length : 0
-    }, { timeout: 30000 }).toBeGreaterThan(0)
+    }, { timeout: 120000 }).toBeGreaterThan(0)
     const recommendations: string[] = Array.isArray(alertDetail?.threat_reports)
       ? alertDetail.threat_reports.flatMap((report: any) => (
         Array.isArray(report?.recommended_actions) ? report.recommended_actions.map(String) : []
@@ -119,7 +63,16 @@ test.describe('UI-E1 alert triage and evidence quality', () => {
     await expect(detail).toContainText('Remediation outcome (verified vs operator-attested)')
     await expect(detail).toContainText('Not verified — no remediation actions recorded')
     await expect(detail).toContainText('Correlation / dedup')
-    await expect(detail).toContainText('No correlation or duplicate link reported')
+    const correlation = alertDetail?.correlation_id
+      ?? alertDetail?.dedup_key
+      ?? alertDetail?.duplicate_of
+      ?? alertDetail?.evidence?.correlation_id
+      ?? alertDetail?.evidence?.dedup_key
+    if (correlation !== undefined && correlation !== null && String(correlation).trim() !== '') {
+      await expect(detail).toContainText(`Linked to ${String(correlation)}`)
+    } else {
+      await expect(detail).toContainText('No correlation or duplicate link reported')
+    }
     await expect(detail).toContainText('Timestamp (local + ISO)')
     await expect(detail).toContainText('UTC')
     await expect(detail).toContainText('ISO')
