@@ -71,15 +71,15 @@ LINUX_PROTECTED = frozenset({
 LINUX_ROOT_ONLY = frozenset({"systemd", "init", "kthreadd"})
 
 _SUSPICIOUS_PATH_PARTS = (
-    "/temp/", "/tmp/", "/appdata/", "/downloads/", "/public/",
-    "/programdata/", "/users/", "/home/", "/var/tmp/", "/dev/shm/",
+    "/temp/", "/tmp/", "/appdata/", "/downloads/", "/public/",  # nosec B108
+    "/programdata/", "/users/", "/home/", "/var/tmp/", "/dev/shm/",  # nosec B108
 )
 _SUSPICIOUS_COMMAND_MARKERS = (
     "mimikatz", "sekurlsa", "powershell", "pwsh", "cmd.exe", "cmd /c",
     "wscript", "mshta", "schtasks", "reg add", "sc create", "sc config",
     "net user", "vssadmin", "bcdedit", "certutil", "bitsadmin", "curl ",
     "wget ", "invoke-", "downloadstring", "downloadfile", "frombase64",
-    "currentversion\\run", "currentversion/run", "/tmp/", "\\temp\\",
+    "currentversion\\run", "currentversion/run", "/tmp/", "\\temp\\",  # nosec B108
 )
 _TRUSTED_SIGNATURES = {"authenticode-trusted", "trusted", "valid", "signed"}
 _SYSTEM_USERS = {
@@ -327,7 +327,7 @@ def _evidence_has_threat(evidence: Dict[str, Any]) -> bool:
         for module in modules:
             normalized = _normal_path(module)
             if normalized and any(
-                part in normalized for part in ("/temp/", "/tmp/", "/appdata/", "/downloads/")
+                part in normalized for part in ("/temp/", "/tmp/", "/appdata/", "/downloads/")  # nosec B108
             ):
                 return True
     blob = json.dumps(evidence, default=str, ensure_ascii=False).lower()

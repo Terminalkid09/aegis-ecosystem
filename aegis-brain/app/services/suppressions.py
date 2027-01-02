@@ -35,7 +35,7 @@ _WILDCARD_CHARS = set("*?%[]")
 _BROAD_PATH_ROOTS = frozenset({
     "c:/users", "c:/windows", "c:/program files", "c:/program files (x86)",
     "c:/programdata", "/users", "/home", "/etc", "/usr", "/var", "/bin",
-    "/tmp", "/opt", "/root",
+    "/tmp", "/opt", "/root",  # nosec B108
 })
 _HASH_RE = re.compile(r"^(?:[a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$")
 _PATH_KEYS = frozenset({"process_path"})

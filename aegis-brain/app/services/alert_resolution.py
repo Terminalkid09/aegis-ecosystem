@@ -295,7 +295,7 @@ def _malware_assessment(
     if cmd and any(marker in cmd for marker in (
         "powershell", "cmd.exe", "wscript", "mshta", "certutil", "bitsadmin",
         "schtasks", "reg add", "sc create", "curl ", "wget ", "frombase64",
-        "/tmp/", "\\temp\\", "appdata", "currentversion\\run",
+        "/tmp/", "\\temp\\", "appdata", "currentversion\\run",  # nosec B108
     )):
         execution.append("suspicious_command_line")
     if ev.get("file_hash") and (execution or persistence):

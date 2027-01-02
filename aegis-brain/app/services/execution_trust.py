@@ -192,8 +192,8 @@ DEV_RUNTIME_PARENTS = DEV_HOST_PARENTS | frozenset({
     "workerd.exe", "workerd", "esbuild.exe", "esbuild",
 })
 _DEV_RUNTIME_TEMP_MARKERS = (
-    "/appdata/local/temp/", "/windows/temp/", "/temp/", "/tmp/",
-    "/var/tmp/", "/dev/shm/",
+    "/appdata/local/temp/", "/windows/temp/", "/temp/", "/tmp/",  # nosec B108
+    "/var/tmp/", "/dev/shm/",  # nosec B108
 )
 
 

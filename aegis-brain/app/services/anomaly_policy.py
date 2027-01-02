@@ -39,7 +39,7 @@ SUSPICIOUS_COMMAND_MARKERS = (
     "comsvcs.dll", "lsass.exe minidump", "/dev/tcp/", "curl http", "wget http",
 )
 TEMP_PATH_MARKERS = (
-    "/temp/", "\\temp\\", "/tmp/", "\\tmp\\", "/appdata/local/temp/",
+    "/temp/", "\\temp\\", "/tmp/", "\\tmp\\", "/appdata/local/temp/",  # nosec B108
     "\\appdata\\local\\temp\\", "/windows/temp/", "\\windows\\temp\\",
 )
 DEV_RUNTIME_NAMES = frozenset({"workerd", "workerd.exe", "esbuild", "esbuild.exe"})

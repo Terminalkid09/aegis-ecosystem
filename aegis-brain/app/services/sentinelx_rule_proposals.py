@@ -81,8 +81,8 @@ _SUSPICIOUS_PATH_PATTERNS = (
     ("appdata", re.compile(r"[\\/]appdata[\\/]", re.IGNORECASE)),
     ("downloads", re.compile(r"[\\/]downloads[\\/]", re.IGNORECASE)),
     ("public", re.compile(r"[\\/]public[\\/]", re.IGNORECASE)),
-    ("dev_shm", re.compile(r"/dev/shm/", re.IGNORECASE)),
-    ("var_tmp", re.compile(r"/var/tmp/", re.IGNORECASE)),
+    ("dev_shm", re.compile(r"/dev/shm/", re.IGNORECASE)),  # nosec B108
+    ("var_tmp", re.compile(r"/var/tmp/", re.IGNORECASE)),  # nosec B108
 )
 _SUSPICIOUS_PATH_REGEX = (
     r"(?:[\\/]temp[\\/]|[\\/]appdata[\\/]|[\\/]downloads[\\/]|"
@@ -586,7 +586,7 @@ def generate_rule_proposals(
 
         digest = hashlib.sha1(json.dumps(
             {"conditions": signature}, sort_keys=True, default=str,
-        ).encode("utf-8")).hexdigest()[:12]
+        ).encode("utf-8"), usedforsecurity=False).hexdigest()[:12]
         proposal_id = f"sx-rule-{digest}"
         severity = max(
             (str(ev.get("severity") or "MEDIUM").upper() for ev in group),
