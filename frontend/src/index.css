@@ -70,6 +70,15 @@
   :root {
     color-scheme: dark;
 
+    /* Fixed brand mark palette (identical in dark and light themes). */
+    --brand-ice: 200 95% 74%;
+    --brand-sky: 198 93% 60%;
+    --brand-indigo: 243 75% 59%;
+    --brand-ice-soft: 204 94% 86%;
+    --brand-indigo-soft: 239 84% 67%;
+    --brand-navy: 220 47% 9%;
+    --brand-glow: 204 94% 94%;
+
     --background: 220 12% 7%;
     --foreground: 210 18% 95%;
     --card: 220 11% 10%;
