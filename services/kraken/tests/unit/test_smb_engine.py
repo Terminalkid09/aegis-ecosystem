@@ -7,7 +7,6 @@ pytest.importorskip("impacket")
 
 from impacket.smbconnection import SMBConnection
 
-from app.core.config import settings
 from honeypot.sensors import smb_sensor
 from honeypot.sensors.smb_sensor import SMBSensor
 
@@ -40,11 +39,15 @@ async def test_real_smb2_share_lists_files_and_captures_ntlm(monkeypatch):
             sess_port=sensor.port,
             timeout=5,
         )
-        conn.login("alice", "s3cret")
-        names = [entry.get_longname() for entry in conn.listPath(settings.SMB_SHARE_NAME, "*")]
-        conn.logoff()
-        conn.close()
-        return names
+        try:
+            conn.login("alice", "s3cret")
+            return [
+                entry.get_longname()
+                for entry in conn.listPath(smb_sensor._share_name(), "*")
+            ]
+        finally:
+            conn.logoff()
+            conn.close()
 
     names = await asyncio.to_thread(client)
     assert "README.txt" in names

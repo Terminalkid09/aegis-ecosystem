@@ -46,7 +46,7 @@ def _root() -> Path:
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.exists():
-            path.write_text(str(content), encoding="utf-8")
+            path.write_text(str(content), encoding="utf-8", newline="\r\n")
     return root
 
 
