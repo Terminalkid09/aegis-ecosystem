@@ -427,18 +427,4 @@ document.getElementById('topology-form').addEventListener('submit', async (event
   } catch (error) { showError(errorMessage(error)); }
 });
 
-document.getElementById('lab-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const form = new FormData(event.currentTarget);
-  try {
-    await opsApi('/lab-runs', { method: 'POST', body: JSON.stringify({
-      scenario_id: form.get('scenario_id'),
-      topology_id: form.get('topology_id') ? Number(form.get('topology_id')) : null,
-      mode: 'shadow',
-    }) });
-    event.currentTarget.reset();
-    await runPanel('lab');
-  } catch (error) { showError(errorMessage(error)); }
-});
-
 loadAll();

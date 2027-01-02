@@ -155,25 +155,25 @@ function applyCapabilities(data) {
     const activeProfile = profile || null;
     const deceptionProfile = profiles.high_interaction || null;
     const deceptionActive = Boolean(deceptionProfile && deceptionProfile.status === 'available');
-    if (activeProfile && activeProfile.status !== 'available') {
-      const reason = activeProfile.reason || (managed && managed.runtime_implemented
+    if (profile && profile.status !== 'available') {
+      const reason = profile.reason || (managed && managed.runtime_implemented
         ? 'dynamic analysis profile is not available'
         : 'VM runtime not implemented');
       const separation = deceptionActive
         ? ' The two managed VM profiles are separate: Deception does not enable sample detonation.'
         : '';
       managedVmEl.textContent = `Managed VM profiles are unavailable on this host: ${reason}.${separation} Static analysis remains available; the retired lab is not a VM sandbox and is not used as fallback; no in-process sandbox fallback is used.`;
-    } else if (activeProfile && activeProfile.status === 'available') {
+    } else if (profile && profile.status === 'available') {
       managedVmEl.textContent = '';
       managedVmEl.textContent = '';
     } else if (managed && (managed.status === 'blocked' || (managed.egress_policy && managed.egress_policy.verified === false))) {
       const reason = (profile && profile.reason) || (managed.egress_policy && managed.egress_policy.reason) || 'egress deny-by-default is not verified';
-      managedVmEl.textContent = `Managed VM profiles are blocked: ${reason}. Static analysis remains available; the native lab is an in-process simulation, not a VM sandbox.`;
+      managedVmEl.textContent = `Managed VM profiles are blocked: ${reason}. Static analysis remains available; the retired lab is an in-process simulation, not a VM sandbox.`;
     } else if (managed) {
       const reason = (profile && profile.reason) || (Array.isArray(managed.reasons) && managed.reasons[0]) || 'approved golden image or KVM host is not ready';
-      managedVmEl.textContent = `Managed VM profiles are unavailable on this host: ${reason}. Static analysis remains available; the native lab is an in-process simulation, not a VM sandbox.`;
+      managedVmEl.textContent = `Managed VM profiles are unavailable on this host: ${reason}. Static analysis remains available; the retired lab is an in-process simulation, not a VM sandbox.`;
     } else {
-      managedVmEl.textContent = 'Managed VM profile status is unknown; no VM or native-lab fallback is used.';
+      managedVmEl.textContent = 'Managed VM profile status is unknown; no VM or retired-lab fallback is used.';
     }
   }
 
