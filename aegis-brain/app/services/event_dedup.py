@@ -130,6 +130,13 @@ _FINGERPRINT_FIELDS = (
     "pid", "proc_start_ns", "process_name", "process_path", "file_hash",
     "cpu_usage", "ram_usage", "disk_free", "disk_total",
     "network_sent", "network_received", "command_line",
+    # Flow identity: distinct NETWORK_FLOW observations can share a
+    # timestamp and carry no event_id; without these fields the fallback
+    # fingerprint considered them replays and dropped real flows.
+    "flow_id", "src_ip", "src_port", "dst_ip", "dst_port", "flow_proto",
+    "direction", "flow_state", "flow_bytes", "flow_packets",
+    "owner_process", "dns_qname", "flow_sensor", "flow_exporter",
+    "flow_truncated",
 )
 
 
