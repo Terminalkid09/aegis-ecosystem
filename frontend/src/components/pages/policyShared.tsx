@@ -527,11 +527,11 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
               </tr>
             </thead>
             <tbody className="divide-y divide-[hsl(var(--border))]">
-              {visible.map(flow => {
+              {visible.map((flow, index) => {
                 const loopback = isLoopbackIp(flow.src_ip) || isLoopbackIp(flow.dst_ip)
                 const zero = isZeroTraffic(flow)
                 return (
-                <tr key={`${flow.agent_id}-${flow.flow_id ?? flow.id}-${flow.timestamp}`}>
+                <tr key={`${flow.id ?? ''}-${flow.agent_id}-${flow.flow_id ?? 'flow'}-${flow.timestamp ?? ''}-${index}`}>
                   <td className="p-3 text-muted-foreground" title={flow.timestamp ?? undefined}>
                     {flow.timestamp ? new Date(flow.timestamp).toLocaleString() : 'unknown time'}
                   </td>
