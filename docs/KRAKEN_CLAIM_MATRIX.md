@@ -792,3 +792,10 @@ riconciliazione Frontend). **Kraken non è GA-ready.**
 | Servizi/banner coerenti con l'estate | 8 sensori su 9 (RDP resta negoziazione X.224 senza banner) leggono hostname/banner/versione/file/database dal medesimo estate; SMB `auto` nei profili; VM/hardware/SMBIOS/ACPI/MAC/IP e desktop/seed ISO legati a `estate_id` | `verified` unit sensori/VM/builder/probe syntax + suite mirata; nessun rebuild live immagine desktop/QEMU |
 | Credenziali esca randomiche e redazione | Password desktop e Redis AUTH generate per istanza; `vm.password`/`redis.requirepass`/`redis.masterauth` esclusi da `/operator-view`, viste, export e log; endpoint `/estate` interno restituisce l'estate completa solo all'interno del canale autenticato | `verified` test API client (`test_k3_actions_camouflage.py`, `test_estate_randomization.py`) e test export esistenti; nessuno scan live dei log |
 | Operator view onesta | `GET /api/v1/ops/deception/operator-view` (`ops:read`) con check single-source, legacy defaults, redazione, credenziali randomiche, persistenza e `fingerprint_parity=partial`; UI dashboard pannello check/host/preview e pagina eventi con riepilogo credenziali/export | `verified` API test client e marker statici UI; UI/browser non osservata, nessuno screenshot |
+
+## Aggiornamento 2027-01-02 — fix UI Kraken e test
+
+| Claim | Implementazione/test/evidenza | Stato 2027-01-02 |
+|---|---|---|
+| Token semantici UI Kraken e wording retired-lab | Template `base`/`login`/`sso` e `theme-color` usano variabili CSS semantiche; `analysis.js`/`operations.js` usano "in-process simulation" del lab ritirato e rimuovono l'handler `lab-form`; `node --check app/static/js/*.js` exit 0 | `verified` static/JS syntax; nessun browser standalone in questa passata |
+| Test sensori FTP/SMB | `honeypot/sensors/ftp_sensor.py` scrive i file esca con CRLF; `tests/unit/test_smb_engine.py` usa `smb_sensor._share_name()` e chiude la connessione in `finally`; suite Kraken completa **893 passed, 1 skipped**, `ruff` pulito | `verified` locale; nessun sensore container/live |

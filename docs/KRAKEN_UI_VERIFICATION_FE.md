@@ -340,3 +340,9 @@ Evidenze:
 - workflow: `POST /telemetry/alerts/resolve-workflow` 200 `dry_run=true` (`200` valutati, `82` eleggibili, `0` risolti), preview e modale `Apply workflow` annullata; Resolve All e Delete all (guardia `DELETE`) verificati; rischio attivo #1360: 409 → modale con motivo obbligatorio → annullata, alert ancora aperto;
 - E2E mirati: 61 passati, 4 saltati, 0 falliti dopo rilancio del test colpito dal rate limit `enroll`; `npx tsc -b`, `npm run build`, `npm run lint`, `node scripts/check-contrast.mjs` exit 0; `npx playwright test --list` 90 test in 29 file;
 - limiti: suite completa 90 test non eseguita (Kraken e servizi esterni non presenti nello stack isolato); lo stack `13000` e gli altri worktree non sono stati modificati.
+
+## Integrazione 5.0 — aggiornamento UI Kraken (2027-01-02)
+
+- Brand e pagine auth Kraken (`base.html`, `login.html`, `sso.html`) e `AegisMark` usano token CSS semantici al posto di colori hex hard-coded; `analysis.js`/`operations.js` non citano più il native lab (wording "in-process simulation") e rimuovono il vecchio handler `lab-form`.
+- `node --check app/static/js/*.js` exit 0; `ruff check app tests` pulito; suite Kraken completa **893 passed, 1 skipped** (2027-01-02, PostgreSQL/Redis disposable); `pip-audit` senza vulnerabilità; `test_sandbox_isolation.py` PASS.
+- Limiti di questa passata: nessun browser/screenshot standalone Kraken né verifica VM/soak; i gate esterni restano invariati (`docs/KRAKEN_GA_REVIEW_PACK.md`). La verifica UI isolata precedente (2027-01-01) resta valida per il perimetro documentato sopra.

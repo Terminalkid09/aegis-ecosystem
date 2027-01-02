@@ -1,6 +1,6 @@
 # SIEM capability gaps and proposals (post SOC workbench)
 
-Status: 2026-12-31. This list separates delivered backend increments from
+Status: 2027-01-02. This list separates delivered backend increments from
 remaining gaps; it follows the SOC investigation/hunting workbench
 (`docs/SOC_INVESTIGATION_HUNTING.md`) and reuses the existing Brain, SIEM,
 alert, incident, timeline, flow and audit stores. No automatic firewall, DNS,
@@ -21,8 +21,10 @@ alert or rule mutation is proposed; any action remains approval-gated.
 - Backend priority-2 SIEM slices (2026-12-31): versioned correlation rules with
   bounded evaluation and deduplicated alerts, detection proposal lifecycle
   with mandatory backtest and rule diff, opt-in scheduled hunts with hash/count
-  change notes, and ingest SLO config plus explicit snapshot history. No UI
-  badges, background scheduler/worker daemon or pipeline drop/retention trend
+  change notes, and ingest SLO config plus explicit snapshot history. The SOC
+  Workbench and Log Sources now expose correlation rules/matches, scheduled
+  hunts, proposal lifecycle/backtest and ingest health/SLO badges/history. No
+  background scheduler/worker daemon, pipeline drop trend or retention status
   yet.
 - Alert disposition audit, incident workflow, containment approval and
   remediation truth checks.
@@ -32,10 +34,10 @@ alert or rule mutation is proposed; any action remains approval-gated.
 
 | Priority | Capability | Gap today | Smallest useful increment | Dependencies / limits |
 |---|---|---|---|---|
-| P0 (backend delivered 2026-12-31) | Correlation rule engine (stateful sequences) | Versioned rules, allowlisted stages/operators, bounded evaluation with dry-run, deduplicated `CORRELATION_RULE` alerts and match ledger exist; missing background worker/scheduler, explicit replay/backpressure semantics, UI and false-positive calibration corpus | Add a bounded scheduled evaluator and UI with explicit replay and dead-letter limits; keep response manual | Durable state is in PostgreSQL match/alert rows; pipeline throughput and backpressure are not yet tested under load |
-| P0 (backend delivered 2026-12-31) | Hunt-to-detection lifecycle | Strict `draft -> reviewed -> approved -> inactive` transitions, admin-only approval, validated backtest report, rule diff snapshot and transition audit exist; missing UI and actual `CustomRule` activation flow | Add reviewed activation UX and explicit CustomRule rollout as a separate approved change | No auto-activation; activation still requires a separate admin/change path |
-| P0 (backend delivered 2026-12-31) | Scheduled hunts and saved-query change detection | Opt-in schedules, manual run and bounded run-due batches compare count/SHA-256 and add baseline/change case notes; no background scheduler daemon, alert creation, suppression or UI | Add a bounded scheduler loop/worker with ownership and operational metrics; keep no-suppression default | Scheduler daemon and UI not built; run-due is invoke-only; saved-query ownership enforced |
-| P0 (backend delivered 2026-12-31) | Log-source health and ingest SLOs | Health API includes freshness, event-age/lag, invalid/ratio, rejected-line drop counters, unregistered sources; per-source SLO configuration, evaluation and explicit snapshot history exist; missing UI badges, retention status, pipeline drop metrics and scheduled capture | Add UI badges, retention visibility and bounded background snapshot capture; keep read-only health semantics | Sensor/pipeline metrics and UI are separate; `events_dropped` means rejected invalid lines, not storage-pipeline loss |
+| P0 (backend + UI delivered 2026-12-31/2027-01-02) | Correlation rule engine (stateful sequences) | Versioned rules, allowlisted stages/operators, bounded evaluation with dry-run, deduplicated `CORRELATION_RULE` alerts and match ledger exist; SOC Workbench UI exposes rules/matches with dry-run/run and enable/disable; missing background worker/scheduler, explicit replay/backpressure semantics and false-positive calibration corpus | Add a bounded scheduled evaluator with explicit replay and dead-letter limits; keep response manual | Durable state is in PostgreSQL match/alert rows; pipeline throughput and backpressure are not yet tested under load |
+| P0 (backend + UI delivered 2026-12-31/2027-01-02) | Hunt-to-detection lifecycle | Strict `draft -> reviewed -> approved -> inactive` transitions, admin-only approval, validated backtest report, rule diff snapshot and transition audit exist; SOC Workbench exposes proposal transitions with required backtest fields; actual `CustomRule` activation flow remains separate | Add reviewed activation UX and explicit CustomRule rollout as a separate approved change | No auto-activation; activation still requires a separate admin/change path |
+| P0 (backend + UI delivered 2026-12-31/2027-01-02) | Scheduled hunts and saved-query change detection | Opt-in schedules, manual run and bounded run-due batches compare count/SHA-256 and add baseline/change case notes; SOC Workbench exposes schedule controls, manual/run-due and run history; no background scheduler daemon, alert creation, suppression | Add a bounded scheduler loop/worker with ownership and operational metrics; keep no-suppression default | Scheduler daemon not built; run-due is invoke-only (UI calls explicitly); saved-query ownership enforced |
+| P0 (backend + UI delivered 2026-12-31/2027-01-02) | Log-source health and ingest SLOs | Health API includes freshness, event-age/lag, invalid/ratio, rejected-line drop counters, unregistered sources; per-source SLO configuration, evaluation and explicit snapshot history exist; Log Sources panel exposes SLO badges/config, snapshots and 24h history; missing retention status, pipeline drop metrics and scheduled capture | Add retention visibility and bounded background snapshot capture; keep read-only health semantics | Sensor/pipeline metrics are separate; `events_dropped` means rejected invalid lines, not storage-pipeline loss; snapshot remains explicit |
 | P1 | Query language and search UX | L2 exposes parameterized entity/search APIs, but no analyst query language with field filters, boolean logic and time ranges | Versioned query AST with limits and allowlisted fields; parser tests; translate to store queries; saved-query compatibility | Must preserve tenant/RBAC scoping and query cost limits |
 | P1 | Identity and asset context graph | Entities are normalized per event; AD/LDAP/Entra identities, asset ownership and criticality are not linked | Local CSV/API import of users, hosts, owners and criticality with provenance/TTL; join into entity pivot and investigation; show conflicts as unknown, not guessed | No external provider credentials; data minimization |
 | P1 | IOC/threat-intel store with provenance | SentinelX queries external providers; there is no local, versioned IOC set with TTL and source confidence | Add IOC sets (`ip`, `domain`, `hash`, `url`) with source, first/last seen, TTL and confidence; match in SIEM/search with hit evidence; never turn missing data into `clean` | Provider credentials remain optional; avoid personal data in external lookups |
@@ -48,11 +50,7 @@ alert or rule mutation is proposed; any action remains approval-gated.
 
 ## Suggested next slices
 
-1. **Operator surface for delivered backend slices** (P0 residual): add SOC
-   UI views for correlation rules/matches, proposal lifecycle/backtest,
-   schedules/change notes and ingest SLO badges/history; wire the existing
-   bounded `run-due` and snapshot endpoints to an explicit scheduler only
-   after loading and failure behaviour is defined.
+1. **Operator surface for delivered backend slices** (delivered UI 2027-01-02): SOC Workbench exposes correlation rules/matches, proposal lifecycle/backtest and schedules/change notes; Log Sources exposes ingest health, SLO badges/config and explicit snapshot history. Wire the existing bounded `run-due` and snapshot endpoints to an explicit scheduler only after loading and failure behaviour is defined.
 2. **Scheduler/worker hardening** (P0 residual): bounded background execution
    for correlation evaluation, scheduled hunts and ingest snapshots with
    backpressure, retry/dead-letter and audit; keep no automatic response.

@@ -135,7 +135,9 @@ Errori: `404` alert inesistente; `422` valore/evidenza non validi;
 `disposition` (ultimo record o `null`, additivo C1) e `agent_hostname`.
 `GET /api/v1/telemetry/alerts/{id}` include `disposition`, `remediations[]`
 (con `id`, `action`, `target`, `status`, `executed_at`, `details`) e gli altri
-campi esistenti.
+campi esistenti. Gli alert espongono inoltre i campi additivi di aggregazione
+`seen_count`, `dedup_key`, `first_seen` e `last_seen`: descrivono gli eventi
+accorpati nell'alert e non la prevalenza di flotta (`evidence.prevalence`).
 
 **Contratto paginazione/ricerca (AUD-29-04, additivo C1).** La risposta del
 vecchio `GET /api/v1/telemetry/alerts` resta un array `List[AlertResponse]`.
@@ -525,6 +527,16 @@ La purge schedulata automatica senza backup verificato e' fail-closed: se
 `BACKUP_DIR` manca, non contiene backup recenti o non e' leggibile, la purge
 non cancella dati e l'esito resta `dry_run=True` con `error` (metrica
 `aegis_retention_runs_total{outcome="skipped"}`).
+
+### 4.2 SOC workbench e ingest health (UI 2027-01-02)
+
+La pagina **SOC Workbench** usa gli endpoint esistenti `/api/v1/soc/...`:
+
+- correlazione: `GET/POST /soc/correlation/rules`, `GET/PATCH /soc/correlation/rules/{id}`, `POST /soc/correlation/evaluate` (`dry_run` per l'anteprima, run reale bounded), `GET /soc/correlation/matches`;
+- hunting: `GET/POST /soc/hunting/cases`, `GET/POST /soc/hunting/cases/{case_id}/schedules`, `PATCH /soc/hunting/schedules/{schedule_id}`, `POST /soc/hunting/schedules/{schedule_id}/run`, `GET /soc/hunting/schedules/{schedule_id}/runs`, `POST /soc/hunting/schedules/run-due`, `GET/POST /soc/hunting/cases/{case_id}/proposals`, `POST /soc/hunting/cases/{case_id}/proposals/{proposal_id}/transition` (backtest obbligatorio per `approved`), `GET /soc/hunting/cases/{case_id}/proposals/{proposal_id}/transitions`;
+- Log Sources: `GET /soc/ingest-health`, `GET /soc/ingest-health/history`, `GET /soc/ingest-health/slo`, `PUT/DELETE /soc/ingest-health/slo/{source_name}`, `POST /soc/ingest-health/snapshot`.
+
+L'approvazione di una proposta non crea né attiva `CustomRule`; `run-due` e lo snapshot restano invocati solo su richiesta (nessun worker in background). I campi di aggregazione degli alert (`seen_count`, `dedup_key`, `first_seen`, `last_seen`) sono mostrati separatamente dalla prevalenza di flotta.
 
 ## 5. SentinelX e OSINT
 

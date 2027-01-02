@@ -1,10 +1,12 @@
 # SOC investigation and hunting workspace
 
-Status: 2026-12-31. Backend/API/test implementation for the SOC L2 analyst loop.
-The UI is intentionally not changed in this lane. Priority-2 SIEM slices
-(correlation rules, detection lifecycle/backtest, scheduled hunts, ingest
-SLO/history) are additive backend extensions documented below; UI badges and
-background worker scheduling remain separate follow-up work.
+Status: 2027-01-02. Backend/API/test implementation for the SOC L2 analyst loop
+and UI integration in the SOC Workbench page and Log Sources. Priority-2 SIEM
+slices (correlation rules, detection lifecycle/backtest, scheduled hunts, ingest
+SLO/history) are documented below. The UI exposes correlation rules/matches,
+scheduled hunts, detection proposals and ingest-health/SLO/history; background
+worker/scheduler daemon, automatic snapshot capture and retention trend remain
+separate follow-up work.
 
 ## What it covers
 
@@ -109,8 +111,10 @@ changing `LogSource` counters or `SiemEvent` rows (`soc_ingest_health_snapshot`
 audit). `GET /api/v1/soc/ingest-health/history` returns bounded history for an
 optional `source_name`, `hours` 1..168 and `limit` 1..500 (newest first).
 Snapshots are captured only on explicit calls; there is no background capture
-job, retention status or UI badge yet. Deleting an SLO removes the config but
-keeps existing snapshot rows (source FK is `SET NULL`, source name is stored).
+job or retention status yet. The Log Sources panel exposes freshness/lag, SLO
+badges/configuration, explicit snapshot capture and 24h history. Deleting an SLO
+removes the config but keeps existing snapshot rows (source FK is `SET NULL`,
+source name is stored).
 
 ### C. Hunting workspace
 
@@ -151,7 +155,8 @@ Under `/api/v1/soc/correlation`:
   with `event_type = CORRELATION_RULE` and a `SocCorrelationMatch` row via a
   synthetic `correlation-rules` logsource agent; the dedupe key is SHA-256 of
   rule id/version, entity and chain event rows. No playbook, response or rule
-  mutation is called. There is no background worker or UI yet.
+  mutation is called. There is no background worker yet; the SOC Workbench
+  exposes bounded dry-run/run evaluation and enable/disable controls.
 
 ### E. Detection proposal lifecycle and backtest
 
@@ -184,7 +189,7 @@ Under `/api/v1/soc/correlation`:
   `scheduled_hunt_change`) with run ID, hashes and counts; unchanged runs add
   no note. No Alert, suppression, playbook or `CustomRule` mutation is created.
   The endpoint runs due schedules only when called; there is no background
-  scheduler daemon or UI yet.
+  scheduler daemon. The SOC Workbench exposes manual run and explicit run-due.
 
 ## Permissions and audit
 
@@ -234,3 +239,11 @@ SLO/history) on disposable PostgreSQL/Redis; migration round trip
 background scheduler/worker daemon was run for these backend slices; the full
 Brain suite was last green before these additive slices and was not rerun in
 this slice cycle.
+
+## UI integration (2027-01-02)
+
+- **SOC Workbench** (`frontend/src/components/pages/SocWorkbench.tsx`) is reachable from navigation and shortcut `g i` and has three tabs: Correlation (rules, enable/disable, dry-run/run evaluation, matches), Scheduled Hunts (saved-query schedules, manual run, run-due, run history/change notes) and Detection Proposals (case selector, transition `draft -> reviewed -> approved -> inactive`, mandatory backtest fields for approval, transition history).
+- **Log Sources** includes `SocIngestHealthPanel`: per-source freshness/lag/volume, SLO status/configuration, explicit snapshot capture and 24h snapshot history; no mutation of ingest data or alert/rule/firewall state.
+- Alert list/detail shows aggregation `seen_count`, `dedup_key`, `first_seen` and `last_seen` separately from fleet prevalence.
+- Verification: `frontend/e2e/soc-workbench.spec.ts` 3 passed inside the full real-backend Playwright run **69 passed, 9 skipped, 0 failed** (2027-01-02, 1.7m). The 9 skips are env/condition-gated existing tests (`E2E_KRAKEN_DOWN`, `E2E_LIVE_POLICY`, `E2E_LIVE_SENTINELX`, `E2E_SSO`, standalone navigation with `E2E_KRAKEN=1`, and the empty SentinelX verdict condition); no new or masked skips.
+- Limits: no background scheduler/worker daemon, automatic snapshot capture or retention trend; no manual visual/screen-reader review in this wave; approval does not activate `CustomRule`.

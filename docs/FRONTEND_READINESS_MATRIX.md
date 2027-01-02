@@ -2,6 +2,8 @@
 
 > Nota 2026-12-31 (corsia Agents/Network): questo documento fotografa la wave frontend del 2026-12-28. Dopo tale data R6 è stato ricertificato **PASS** su WSL Ubuntu nativo 2 vCPU dedicato (1x 3.30%, 2x 4.45%, 10k 4.07%; `docs/benchmarks/5.0/raw/apn-r6-2026-12-31-wsl-final/`) e la paginazione flow è stata verificata in E2E live 78/78 (`raw/flow-e2e-pagination-20261231/`). Le righe "R6 gate remains FAIL / Network R6 remains FAIL / Network/Sensors GA gate FAIL" restano il verdetto di quella wave; il soak 7g resta sospeso e GA piena non dichiarata. Dettagli in `docs/PLAN_5.0/STATUS.md` (blocco 2026-12-31).
 
+> Nota 2027-01-02 (integrazione 5.0): aggiunta la pagina **SOC Workbench** (Correlation, Scheduled Hunts, Detection Proposals) e il pannello ingest health/SLO/history in **Log Sources**; alert list/detail mostra dedup (`seen_count`/`dedup_key`) separato dalla prevalenza; chiavi React delle righe flusso senza collisioni; Kraken UI tokenizzata e wording retired-lab. Suite Playwright reale completa **69 passed, 9 skipped, 0 failed** (1.7m), inclusi `soc-workbench.spec.ts` (3 passed), `live-kraken-pages` e `live-network-coverage`; i 9 skip sono condizioni/env esistenti e documentati in `docs/PLAN_5.0/STATUS.md` (2027-01-02), nessuno skip mascherato. Nessuna revisione visiva manuale né screen reader in questa passata.
+
 ## Current wave — fresh evidence on 2026-12-28
 
 Scope: UI frontend Aegis/Kraken, API client, browser tests and owned UI docs.
@@ -148,7 +150,8 @@ certified here.
 | View | Verdict | Evidence / owner |
 |---|---|---|
 | Firewall / DNS flows + guided filters | PASS | §2.1–2.2 |
-| Alerts (detail, evidence, timestamps) | PASS | `alertQuality` helpers: evidence quality, event/received separation, dispositions; states verified in earlier UI work (not re-run here — no regression suspected) |
+| Alerts (detail, evidence, timestamps) | PASS | `alertQuality` helpers: evidence quality, event/received separation, dispositions; dedup aggregation panel and list badge separated from fleet prevalence; full Playwright 2027-01-02 includes `keyboard` alerts dedup path |
+| SOC Workbench + Log Sources ingest health | PASS (UI/E2E) | `soc-workbench.spec.ts` 3 passed (correlation dry-run/toggle, scheduled hunt change note, proposal lifecycle with backtest and no live rule mutation); `SocIngestHealthPanel` loaded in Log Sources; no manual visual/screen-reader pass |
 | Incidents | PASS | loading/error/empty/stale states via `PageState`, retry (earlier work; not re-run) |
 | Timeline | PASS | loading/error/empty/stale + virtualised list, keyboard (earlier work; not re-run) |
 | Dashboard (CPU/RAM mapping, chart honesty, missing-data honesty) | PASS | `e2e/missing-data-honesty.spec.ts`: posture `Not available` and `—` counters while alert counts are missing (isolated stack `fga`, 2026-12-27) |

@@ -1131,3 +1131,10 @@ Evidenze live (script Playwright di audit con login reale su dati clonati; nessu
 - desktop 1440×900 e mobile 390×844: 0 overflow orizzontale, 0 errori console/pagina (1 log 409 atteso per la prova di rischio attivo), nessun `contract pending`/`[object Object]`/`undefined`.
 
 Test E2E eseguiti sullo stack isolato: 13 spec (Alert, Brain contract/approval, detection profile, keyboard, missing data honesty, smoke, a11y, pages, session, ui-states) → 61 passati, 4 saltati, 0 falliti; il test `roles: admin-required` ha richiesto un rilancio dopo il rate limit `enroll` (10/minuto) e è passato. Non eseguita la suite completa dei 90 test (inclusi spec Kraken/servizi esterni non presenti nello stack isolato).
+
+## Integrazione 5.0 — verifica 2027-01-02
+
+- **Nuove superfici**: pagina SOC Workbench (tab Correlation con regole/matches, dry-run/run e toggle; Scheduled Hunts con run manuale e run-due; Detection Proposals con transizioni lifecycle e backtest obbligatorio, nessuna attivazione `CustomRule`); pannello ingest health/SLO/history in Log Sources; dettaglio e badge dedup alert (`seen_count`, `dedup_key`) distinti dalla prevalenza di flotta.
+- **Fix UI**: chiave React delle righe flussi resa univoca con `flow.id`/agent/flow/timestamp/indice (nessun DOM residuo dopo i filtri); navigazione/shortcut `g i` per Workbench; brand `AegisMark` e template Kraken con token semantici, wording retired-lab sostituito con in-process simulation.
+- **E2E reale**: suite Playwright completa `69 passed, 9 skipped, 0 failed` (1.7m), inclusi `soc-workbench` (3), `flow-filters` (2), `keyboard`/`brain-contracts`/`brain-approval-gate` mirati (16 passed, 1 skipped). I 9 skip sono condizioni/env esistenti (`E2E_KRAKEN_DOWN`, `E2E_LIVE_POLICY`, `E2E_LIVE_SENTINELX`, `E2E_SSO`, standalone navigation con `E2E_KRAKEN=1`, SentinelX verdict vuoto), senza mock prodotto né `waitForTimeout` di sincronizzazione.
+- **Limiti**: nessuna revisione visiva manuale né screen reader reale in questa passata; stack standalone Aegis/Kraken non eseguiti; packaging locale non eseguito (toolchain non completa nel PATH host). I gate GA esterni restano aperti.

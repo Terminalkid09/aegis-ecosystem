@@ -16,6 +16,7 @@ the tag audit and the release policy.
 
 ### Added
 
+- The console now has a **SOC Workbench** page (Correlation rules, matches and bounded dry-run/run; scheduled hunts with manual and run-due execution; detection proposals with governed `draft -> reviewed -> approved -> inactive` transitions and required backtest fields, without activating `CustomRule`s) and a **Log Sources** ingest-health panel (freshness, lag, SLO badges/config, explicit snapshots and 24h history). Alert list/detail now shows aggregation `seen_count`/`dedup_key` separately from fleet prevalence. The page and panel use the existing `/api/v1/soc/...` APIs and real-backend E2E `soc-workbench.spec.ts`.
 - Network Flow capture now supports on-demand upload of the newest bounded
   continuous pcap ring segment (`source=ring`): the agent uploads the latest
   segment through the existing upload endpoint without deleting the local ring
@@ -119,6 +120,7 @@ the tag audit and the release policy.
 
 ### Changed
 
+- Kraken UI templates and `AegisMark` now use semantic CSS tokens instead of hard-coded hex colors; Kraken analysis/operations wording calls the retired lab an in-process simulation and removes the obsolete `lab-form` submit handler.
 - The Brain runs one worker by default and the anomaly detector uses
   pure-Python statistics instead of numpy. On the lab host the idle stack
   dropped from 536.59 to 373.58 MiB and from 3.624% to 2.682% of one CPU core.
@@ -138,6 +140,9 @@ the tag audit and the release policy.
 
 ### Fixed
 
+- Brain event deduplication now includes flow identity fields (`flow_id`, endpoints/ports, protocol, direction, state, counters, owner, DNS, sensor, exporter, truncation) in the fallback fingerprint, so distinct `NETWORK_FLOW` observations sharing a timestamp without `event_id` are not dropped as replays.
+- Flow tables use collision-free React row keys (flow id plus agent/flow/timestamp/index), eliminating stale rows after filtering; E2E trigger processes are unique per test and alert enrichment polling allows 120 s; the Brain SIEM corpus test resolves `windows_security.jsonl` relative to the test file.
+- Kraken FTP decoy files use CRLF consistently and `test_smb_engine.py` reads the configured share with guaranteed connection cleanup; Bandit false-positive path literals in Brain services are annotated `# nosec B108` and the SHA-1 proposal digest is marked `usedforsecurity=False`.
 - The ETW live UAC launcher now quotes paths with spaces in `Start-Process`,
   avoiding a silent exit 1 without `result.json` when Go is under
   `Program Files`; Packet Capture state comparison in the UI is case-insensitive

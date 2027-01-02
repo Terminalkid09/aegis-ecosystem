@@ -51,6 +51,7 @@ The design goal is **honest operation**: deterministic detections, explicit degr
 | **Kernel telemetry** | eBPF on Linux (`sched_process_exec`, `do_exit`, TCP state) and ETW kernel providers on Windows; no kernel driver and no Windows driver signing. |
 | **SIEM** | Syslog, Windows Event Log, Zeek, Suricata, nginx/Squid, pfSense/iptables; normalised events and source-health visibility. |
 | **Detection** | Static rules, custom AND/OR rules, Sigma with fail-loud exclusions, threshold/sequence correlation and MITRE ATT&CK mapping. |
+| **SOC Workbench** | Correlation rules and matches with bounded dry-run/run, scheduled hunts with manual/run-due execution, detection proposals with governed lifecycle/backtest transitions (no `CustomRule` auto-activation) and log-source ingest health, SLOs and explicit history in Log Sources. |
 | **SOAR** | Playbook triggers, 12 action types, bounded command queue with ack, visibility timeout and DLQ. |
 | **Analysis** | Kraken File Analysis with three selectable engines: Kraken static (always on), Aegis deep static (Brain parsers, YARA and disassembly, static only) and CAPEv2/HTTP sandbox detonation when configured. |
 | **Deception** | Optional Kraken profile: deception sensors, campaigns, Lab, read-only Aegis view and delegated SSO. The base profile keeps sensors internal; the honeypot overlay is an explicit lab-only exposure. |

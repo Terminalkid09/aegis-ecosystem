@@ -321,3 +321,15 @@ SK-30 (Low, timeout non finiti nel runtime QEMU/KVM e nel provider nativo)
 è chiuso con 3 test di regressione (36 test mirati qemu/nativo passed).
 72 test mirati assessment/CAPE passed e ruff pulito. I gate esterni elencati
 sopra restano aperti e **GA NOT REACHED**.
+
+## Aggiornamento verifiche di integrazione 2027-01-02
+
+Branch `ci/5.0-dev-integration-20270101` (base `913a78b` + commit atomici 2027-01-02). Verifiche locali eseguite prima del push della PR:
+
+- Brain completo **1519 passed, 5 skipped** (PostgreSQL 16 + Redis 7 disposable); `flake8` critical exit 0; `bandit -ll` exit 0; `pip-audit` exit 0; `replay_report.py --all` exit 0; contratto eBPF ALL PASS; `compileall` exit 0.
+- Kraken completo **893 passed, 1 skipped**; `ruff` pulito; `pip-audit` senza vulnerabilità; `node --check` JS exit 0; sandbox isolation PASS.
+- Agente Go: `go vet ./...` e `go test ./... -count=1` exit 0.
+- Playwright reale completo **69 passed, 9 skipped, 0 failed** (1.7m), inclusi `soc-workbench` (3), `flow-filters` (2), `live-kraken-pages`, `live-network-coverage`; mirati 16 passed, 1 skipped. Skip solo env/condizione esistenti, nessun mock prodotto né `waitForTimeout`.
+- Check statici Compose/packaging: `check_compose_limits.py`, `check_compose_overlays.py`, `release-bundle-selftest.py` exit 0; pytest packaging **26 passed**.
+
+Limiti: build packaging locale non eseguita (toolchain packaging non completa nel PATH host); stack standalone Aegis/Kraken, Keycloak SSO reale, soak 7 giorni, guest Windows e firma/tag non eseguiti. Gli esiti CI della PR e i gate esterni restano da verificare; nessuna dichiarazione GA piena.
