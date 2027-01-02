@@ -23,7 +23,7 @@ const (
 	ProfileUnified  Profile = "unified"
 	ProfileRouter   Profile = "router"
 
-	DefaultVersion = "4.3.0"
+	DefaultVersion = "5.0.0"
 )
 
 func (p Profile) Valid() bool {
@@ -69,21 +69,30 @@ func modeForProfile(p Profile) Mode {
 // fileConfig mirrors the legacy unified agent config.json. The new agent accepts
 // it unchanged so a unified agent host can be migrated without rewriting config.
 type fileConfig struct {
-	ServerURL         string `json:"server_url"`
-	DeviceName        string `json:"device_name"`
-	RegisterURL       string `json:"register_url"`
-	UpdateURL         string `json:"update_url"`
-	HeartbeatURL      string `json:"heartbeat_url"`
-	HeartbeatInterval int    `json:"heartbeat_interval"`
-	TelemetryInterval int    `json:"telemetry_interval"`
-	RetryMaxAttempts  int    `json:"retry_max_attempts"`
-	RetryBaseDelay    int    `json:"retry_base_delay"`
-	EBPFEnabled       bool   `json:"ebpf_enabled"`
-	EBPFCollector     string `json:"ebpf_collector"`
-	EBPFObj           string `json:"ebpf_obj"`
-	AuditdEnabled     bool   `json:"auditd_enabled"`
-	AuditLog          string `json:"audit_log"`
-	Mode              string `json:"mode"`
+	ServerURL             string `json:"server_url"`
+	DeviceName            string `json:"device_name"`
+	RegisterURL           string `json:"register_url"`
+	UpdateURL             string `json:"update_url"`
+	HeartbeatURL          string `json:"heartbeat_url"`
+	HeartbeatInterval     int    `json:"heartbeat_interval"`
+	TelemetryInterval     int    `json:"telemetry_interval"`
+	RetryMaxAttempts      int    `json:"retry_max_attempts"`
+	RetryBaseDelay        int    `json:"retry_base_delay"`
+	EBPFEnabled           bool   `json:"ebpf_enabled"`
+	EBPFCollector         string `json:"ebpf_collector"`
+	EBPFObj               string `json:"ebpf_obj"`
+	AuditdEnabled         bool   `json:"auditd_enabled"`
+	AuditLog              string `json:"audit_log"`
+	ResolverLog           string `json:"resolver_log"`
+	FlowOpenEmitSeconds   int    `json:"flow_open_emit_seconds"`
+	FlowUpdateSeconds     int    `json:"flow_update_seconds"`
+	CaptureContinuous     bool   `json:"capture_continuous"`
+	CaptureIface          string `json:"capture_iface"`
+	CaptureSegmentSeconds int    `json:"capture_segment_seconds"`
+	CaptureSegmentMB      int    `json:"capture_segment_mb"`
+	CaptureTotalMB        int    `json:"capture_total_mb"`
+	CaptureKeepSegments   int    `json:"capture_keep_segments"`
+	Mode                  string `json:"mode"`
 }
 
 // Options are explicit overrides from the command line. Environment variables
@@ -125,14 +134,23 @@ type Config struct {
 	RetryMaxAttempts  int
 	RetryBaseDelay    time.Duration
 
-	CACertFile      string
-	EnrollTokenFile string
-	EnrollKey       string
-	TokenFile       string
-	SecretFile      string
-	IdentityDir     string
-	ManifestPubKey  string
-	AuditLog        string
+	CACertFile             string
+	EnrollTokenFile        string
+	EnrollKey              string
+	TokenFile              string
+	SecretFile             string
+	IdentityDir            string
+	ManifestPubKey         string
+	AuditLog               string
+	ResolverLog            string
+	FlowOpenEmitAfter      time.Duration
+	FlowUpdateInterval     time.Duration
+	CaptureContinuous      bool
+	CaptureIface           string
+	CaptureSegmentDuration time.Duration
+	CaptureSegmentBytes    int64
+	CaptureMaxBytes        int64
+	CaptureKeepSegments    int
 
 	EBPFEnabled   bool
 	EBPFCollector string
@@ -161,18 +179,25 @@ func Load(opts Options) (Config, error) {
 	}
 
 	cfg := Config{
-		Profile:           ProfileSensor,
-		Mode:              ModeSensor,
-		Version:           DefaultVersion,
-		AgentHome:         home,
-		HeartbeatInterval: 10 * time.Second,
-		TelemetryInterval: 10 * time.Second,
-		RequestTimeout:    20 * time.Second,
-		RetryMaxAttempts:  5,
-		RetryBaseDelay:    time.Second,
-		ScanInterval:      time.Second,
-		NetstatInterval:   5 * time.Second,
-		SpoolMaxBytes:     50 * 1024 * 1024,
+		Profile:                ProfileSensor,
+		Mode:                   ModeSensor,
+		Version:                DefaultVersion,
+		AgentHome:              home,
+		HeartbeatInterval:      10 * time.Second,
+		TelemetryInterval:      10 * time.Second,
+		RequestTimeout:         20 * time.Second,
+		RetryMaxAttempts:       5,
+		RetryBaseDelay:         time.Second,
+		ScanInterval:           time.Second,
+		NetstatInterval:        5 * time.Second,
+		SpoolMaxBytes:          50 * 1024 * 1024,
+		ResolverLog:            defaultResolverLog(),
+		FlowOpenEmitAfter:      5 * time.Second,
+		FlowUpdateInterval:     30 * time.Second,
+		CaptureSegmentDuration: 60 * time.Second,
+		CaptureSegmentBytes:    16 << 20,
+		CaptureMaxBytes:        128 << 20,
+		CaptureKeepSegments:    8,
 	}
 
 	if opts.Profile != "" {
@@ -236,6 +261,29 @@ func Load(opts Options) (Config, error) {
 	cfg.EBPFObj = fc.EBPFObj
 	cfg.AuditdEnabled = fc.AuditdEnabled
 	cfg.AuditLog = fc.AuditLog
+	if strings.TrimSpace(fc.ResolverLog) != "" {
+		cfg.ResolverLog = strings.TrimSpace(fc.ResolverLog)
+	}
+	if fc.FlowOpenEmitSeconds != 0 {
+		cfg.FlowOpenEmitAfter = time.Duration(fc.FlowOpenEmitSeconds) * time.Second
+	}
+	if fc.FlowUpdateSeconds != 0 {
+		cfg.FlowUpdateInterval = time.Duration(fc.FlowUpdateSeconds) * time.Second
+	}
+	cfg.CaptureContinuous = fc.CaptureContinuous
+	cfg.CaptureIface = strings.TrimSpace(fc.CaptureIface)
+	if fc.CaptureSegmentSeconds > 0 {
+		cfg.CaptureSegmentDuration = time.Duration(fc.CaptureSegmentSeconds) * time.Second
+	}
+	if fc.CaptureSegmentMB > 0 {
+		cfg.CaptureSegmentBytes = int64(fc.CaptureSegmentMB) << 20
+	}
+	if fc.CaptureTotalMB > 0 {
+		cfg.CaptureMaxBytes = int64(fc.CaptureTotalMB) << 20
+	}
+	if fc.CaptureKeepSegments > 0 {
+		cfg.CaptureKeepSegments = fc.CaptureKeepSegments
+	}
 
 	applyEnv(&cfg)
 	if err := resolveMode(&cfg, opts.Mode, fc.Mode); err != nil {
@@ -424,6 +472,45 @@ func applyEnv(cfg *Config) {
 	if v := os.Getenv("AEGIS_AUDIT_LOG"); v != "" {
 		cfg.AuditLog = v
 	}
+	if v := os.Getenv("AEGIS_RESOLVER_LOG"); strings.TrimSpace(v) != "" {
+		cfg.ResolverLog = strings.TrimSpace(v)
+	}
+	if v := os.Getenv("AEGIS_FLOW_OPEN_EMIT_SECONDS"); strings.TrimSpace(v) != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			cfg.FlowOpenEmitAfter = time.Duration(n) * time.Second
+		}
+	}
+	if v := os.Getenv("AEGIS_FLOW_UPDATE_SECONDS"); strings.TrimSpace(v) != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			cfg.FlowUpdateInterval = time.Duration(n) * time.Second
+		}
+	}
+	if v, ok := envBool("AEGIS_CAPTURE_CONTINUOUS"); ok {
+		cfg.CaptureContinuous = v
+	}
+	if v := os.Getenv("AEGIS_CAPTURE_IFACE"); strings.TrimSpace(v) != "" {
+		cfg.CaptureIface = strings.TrimSpace(v)
+	}
+	if v := os.Getenv("AEGIS_CAPTURE_SEGMENT_SECONDS"); strings.TrimSpace(v) != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 {
+			cfg.CaptureSegmentDuration = time.Duration(n) * time.Second
+		}
+	}
+	if v := os.Getenv("AEGIS_CAPTURE_SEGMENT_MB"); strings.TrimSpace(v) != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 {
+			cfg.CaptureSegmentBytes = int64(n) << 20
+		}
+	}
+	if v := os.Getenv("AEGIS_CAPTURE_TOTAL_MB"); strings.TrimSpace(v) != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 {
+			cfg.CaptureMaxBytes = int64(n) << 20
+		}
+	}
+	if v := os.Getenv("AEGIS_CAPTURE_KEEP_SEGMENTS"); strings.TrimSpace(v) != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 {
+			cfg.CaptureKeepSegments = n
+		}
+	}
 	if v, ok := envBool("AEGIS_EBPF"); ok {
 		cfg.EBPFEnabled = v
 	}
@@ -469,6 +556,20 @@ func applyEnv(cfg *Config) {
 	if v := os.Getenv("AEGIS_YARA_PATH"); v != "" {
 		cfg.YaraPath = v
 	}
+}
+
+// defaultResolverLogForOS selects the managed resolver query log per platform.
+// Linux routers commonly run dnsmasq; other platforms have no managed log and
+// keep DNS correlation off until an operator sets resolver_log explicitly.
+func defaultResolverLogForOS(goos string) string {
+	if goos == "linux" {
+		return "/var/log/dnsmasq.log"
+	}
+	return ""
+}
+
+func defaultResolverLog() string {
+	return defaultResolverLogForOS(runtime.GOOS)
 }
 
 func defaultHostsFile() string {

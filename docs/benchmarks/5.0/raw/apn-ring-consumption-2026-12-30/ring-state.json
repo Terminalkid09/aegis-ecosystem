@@ -1,0 +1,33 @@
+{
+  "capabilities": {
+    "capture_continuous": true,
+    "capture_continuous_bytes": 993012,
+    "capture_continuous_dropped": 0,
+    "capture_continuous_packets": 23084,
+    "capture_continuous_reason": "",
+    "capture_continuous_segments": 3,
+    "capture_continuous_state": "running"
+  },
+  "files": {
+    "count": 3,
+    "dir": "/state/capture/continuous",
+    "files": [
+      {
+        "magic": "d4c3b2a1",
+        "name": "ring-20261230T104801.084601674Z-000033.pcap",
+        "size": 456594
+      },
+      {
+        "magic": "d4c3b2a1",
+        "name": "ring-20261230T104803.084996143Z-000034.pcap",
+        "size": 456024
+      },
+      {
+        "magic": "d4c3b2a1",
+        "name": "ring-20261230T104805.085114678Z-000035.pcap",
+        "size": 445194
+      }
+    ],
+    "total_bytes": 1357812
+  }
+}

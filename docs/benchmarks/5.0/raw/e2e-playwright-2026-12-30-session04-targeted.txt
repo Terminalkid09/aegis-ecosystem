@@ -1,0 +1,18 @@
+
+Running 13 tests using 1 worker
+
+[1/13] [setup] › e2e\global.setup.ts:18:1 › authenticate once and store the session
+[2/13] [chromium] › e2e\alert-case-remediation.spec.ts:77:3 › UI-E1 alert triage and evidence quality › alert detail separates severity, confidence, provenance, timestamp and honest unknowns
+[3/13] [chromium] › e2e\alert-case-remediation.spec.ts:156:3 › UI-E1 alert triage and evidence quality › resolve is reversible with Undo and the sensor quality badge stays visible
+[4/13] [chromium] › e2e\brain-contracts.spec.ts:94:3 › Brain 5.0 alert contracts › disposition is triage classification only, audited, and does not resolve the alert
+[5/13] [chromium] › e2e\brain-contracts.spec.ts:240:3 › Brain 5.0 alert contracts › execution ACK requires operator attestation before resolve; operator_attested (not verified) allows resolve
+[6/13] [chromium] › e2e\brain-contracts.spec.ts:432:3 › Brain 5.0 alert contracts › unverified remediation is shown Not verified and blocks resolve with the real 409 detail
+[7/13] [chromium] › e2e\brain-contracts.spec.ts:498:3 › Brain 5.0 SentinelX/OSINT real responses › OSINT lookup shows provider_status, cache state and unavailable sources honestly
+[8/13] [chromium] › e2e\brain-contracts.spec.ts:543:3 › Brain 5.0 SentinelX/OSINT real responses › SentinelX verdict renders real nested provenance/coverage/freshness and alert evidence
+[9/13] [chromium] › e2e\brain-contracts.spec.ts:602:3 › Brain 5.0 /auth/me rate limit contract › 429 is transient: shows Retry-After, keeps the session and recovers without login
+[10/13] [chromium] › e2e\ui-states.spec.ts:15:3 › UI-E2 SOC states: loading, empty, error, stale and permission boundaries › empty states are described as empty and never as an outage
+[11/13] [chromium] › e2e\ui-states.spec.ts:46:3 › UI-E2 SOC states: loading, empty, error, stale and permission boundaries › sentinel verdicts/proposals show empty states, not loading forever
+[12/13] [chromium] › e2e\ui-states.spec.ts:69:3 › UI-E2 SOC states: loading, empty, error, stale and permission boundaries › unauthenticated visit is a real 401/login boundary, not an empty SOC view
+[13/13] [chromium] › e2e\ui-states.spec.ts:78:3 › UI-E2 SOC states: loading, empty, error, stale and permission boundaries › viewer gets a permission-denied state on mutations without hiding read data
+  1 skipped
+  12 passed (1.8m)

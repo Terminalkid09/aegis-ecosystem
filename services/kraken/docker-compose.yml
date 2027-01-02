@@ -47,6 +47,40 @@ services:
     cpu_quota: 25000
     init: true
 
+  kraken_socket_proxy:
+    build:
+      context: .
+      dockerfile: Dockerfile.socket-proxy
+    image: aegis-kraken-socket-proxy:local
+    container_name: kraken_socket_proxy
+    restart: unless-stopped
+    mem_limit: ${KRAKEN_PROXY_MEM_LIMIT:-64m}
+    cpus: "${KRAKEN_PROXY_CPUS:-0.10}"
+    pids_limit: ${KRAKEN_PROXY_PIDS:-64}
+    group_add:
+      - "${DOCKER_GID:-0}"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      - DOCKER_SOCKET=/var/run/docker.sock
+      - SANDBOX_IMAGES=${KRAKEN_SANDBOX_IMAGE:-kraken_sandbox}
+      - ACTIVATION_CONTAINERS=${KRAKEN_SENSORS_CONTAINER:-kraken_sensors},${KRAKEN_RDP_CONTAINER:-aegis-kraken-rdp},${KRAKEN_BROKER_CONTAINER:-kraken_sandbox_broker}
+      - LISTEN_HOST=0.0.0.0
+      - LISTEN_PORT=2375
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - kraken_docker_proxy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:2375/_ping', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
   kraken_sandbox_broker:
     build:
       context: .
@@ -56,14 +90,13 @@ services:
     mem_limit: ${KRAKEN_BROKER_MEM_LIMIT:-512m}
     cpus: "${KRAKEN_BROKER_CPUS:-0.50}"
     pids_limit: ${KRAKEN_BROKER_PIDS:-200}
-    group_add:
-      - "${DOCKER_GID:-0}"
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
     environment:
       - SANDBOX_BROKER_TOKEN=${SANDBOX_BROKER_TOKEN:?SANDBOX_BROKER_TOKEN must be set}
+      - DOCKER_HOST=tcp://kraken_socket_proxy:2375
       - SANDBOX_IMAGE=kraken_sandbox
       - MALWARE_DIR=/app/data/malware
       - MALWARE_MAX_FILE_BYTES=${MALWARE_MAX_FILE_BYTES:-67108864}
@@ -71,10 +104,13 @@ services:
       - MALWARE_RETENTION_DAYS=${MALWARE_RETENTION_DAYS:-30}
       - MALWARE_MAX_TOTAL_BYTES=${MALWARE_MAX_TOTAL_BYTES:-5368709120}
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
       - ./data:/app/data
+    depends_on:
+      kraken_socket_proxy:
+        condition: service_healthy
     networks:
       - kraken_internal
+      - kraken_docker_proxy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/health')"]
       interval: 30s
@@ -122,15 +158,33 @@ services:
       - OBJECT_STORE_S3_REGION=${OBJECT_STORE_S3_REGION:-}
       - OBJECT_STORE_S3_USE_SSL=${OBJECT_STORE_S3_USE_SSL:-true}
       - DETONATION_ENABLED=${DETONATION_ENABLED:-false}
+      - DETONATION_PROVIDER=${DETONATION_PROVIDER:-native}
       - DETONATION_URL=${DETONATION_URL:-}
       - DETONATION_TOKEN=${DETONATION_TOKEN:-}
       - DETONATION_TIMEOUT_S=${DETONATION_TIMEOUT_S:-120}
+      - CAPE_URL=${CAPE_URL:-}
+      - CAPE_API_TOKEN=${CAPE_API_TOKEN:-}
+      - CAPE_MACHINE=${CAPE_MACHINE:-}
+      - CAPE_POLL_INTERVAL_S=${CAPE_POLL_INTERVAL_S:-5}
+      - KRAKEN_NATIVE_VM_WORK_DIR=${KRAKEN_NATIVE_VM_WORK_DIR:-/var/lib/kraken/native-vm}
+      - KRAKEN_NATIVE_VM_BASE_IMAGE=${KRAKEN_NATIVE_VM_BASE_IMAGE:-}
+      - KRAKEN_NATIVE_VM_MANIFEST=${KRAKEN_NATIVE_VM_MANIFEST:-}
+      - KRAKEN_NATIVE_VM_TIMEOUT_S=${KRAKEN_NATIVE_VM_TIMEOUT_S:-300}
+      - KRAKEN_NATIVE_VM_TTL_S=${KRAKEN_NATIVE_VM_TTL_S:-900}
+      - KRAKEN_NATIVE_VM_MAX_CONCURRENT=${KRAKEN_NATIVE_VM_MAX_CONCURRENT:-1}
+      - KRAKEN_NATIVE_VM_MEMORY_MB=${KRAKEN_NATIVE_VM_MEMORY_MB:-1024}
+      - KRAKEN_NATIVE_VM_CPUS=${KRAKEN_NATIVE_VM_CPUS:-2}
+      - KRAKEN_NATIVE_VM_MAX_SAMPLE_BYTES=${KRAKEN_NATIVE_VM_MAX_SAMPLE_BYTES:-67108864}
+      - KRAKEN_NATIVE_VM_MAX_OVERLAY_MB=${KRAKEN_NATIVE_VM_MAX_OVERLAY_MB:-1024}
+      - KRAKEN_NATIVE_VM_SAMPLE_MAX_PIDS=${KRAKEN_NATIVE_VM_SAMPLE_MAX_PIDS:-64}
+      - KRAKEN_NATIVE_VM_SAMPLE_MAX_FILE_MB=${KRAKEN_NATIVE_VM_SAMPLE_MAX_FILE_MB:-64}
       - MALWARE_RETENTION_DAYS=${MALWARE_RETENTION_DAYS:-30}
       - MALWARE_MAX_TOTAL_BYTES=${MALWARE_MAX_TOTAL_BYTES:-5368709120}
       - FILE_ANALYSIS_RETENTION_DAYS=${FILE_ANALYSIS_RETENTION_DAYS:-90}
       - FILE_ANALYSIS_MAX_TOTAL_BYTES=${FILE_ANALYSIS_MAX_TOTAL_BYTES:-5368709120}
       - FILE_ANALYSIS_UPLOAD_STALE_HOURS=${FILE_ANALYSIS_UPLOAD_STALE_HOURS:-24}
       - REPORT_RETENTION_DAYS=${REPORT_RETENTION_DAYS:-90}
+      - AUDIT_RETENTION_DAYS=${AUDIT_RETENTION_DAYS:-365}
       - DEBUG=false
       - GEOIP_DB_PATH=/app/data/GeoLite2-City.mmdb
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
@@ -141,16 +195,20 @@ services:
       - AEGIS_INGEST_KEY=${AEGIS_INGEST_KEY:-}
       - AEGIS_INGEST_SECRET=${AEGIS_INGEST_SECRET:-}
       - AEGIS_INGEST_TIMEOUT_S=${AEGIS_INGEST_TIMEOUT_S:-5}
+      - AEGIS_INGEST_ANALYSIS_SUMMARY_ENABLED=${AEGIS_INGEST_ANALYSIS_SUMMARY_ENABLED:-false}
       - AEGIS_OUTBOX_POLL_INTERVAL_S=${AEGIS_OUTBOX_POLL_INTERVAL_S:-2}
       - AEGIS_OUTBOX_BATCH_SIZE=${AEGIS_OUTBOX_BATCH_SIZE:-500}
       - AEGIS_OUTBOX_MAX_ATTEMPTS=${AEGIS_OUTBOX_MAX_ATTEMPTS:-8}
       - AEGIS_OUTBOX_BACKOFF_BASE_S=${AEGIS_OUTBOX_BACKOFF_BASE_S:-2}
       - AEGIS_OUTBOX_BACKOFF_MAX_S=${AEGIS_OUTBOX_BACKOFF_MAX_S:-300}
       - AEGIS_OUTBOX_STALE_AFTER_S=${AEGIS_OUTBOX_STALE_AFTER_S:-300}
+      - BACKUP_STATUS_FILE=${BACKUP_STATUS_FILE:-/backups/kraken_backup_status.json}
+      - BACKUP_RPO_SECONDS=${BACKUP_RPO_SECONDS:-86400}
     volumes:
       - ./data:/app/data
       - ./data/malware:/app/data/malware
       - ./data/logs:/app/data/logs
+      - backup_data:/backups:ro
       - ../../frontend/src/lib/design-tokens.json:/app/design-tokens.json:ro
     depends_on:
       kraken_db:
@@ -161,6 +219,7 @@ services:
         condition: service_healthy
     networks:
       - kraken_internal
+      - kraken_honeypot
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
       interval: 30s
@@ -175,16 +234,16 @@ services:
     container_name: kraken_sensors
     restart: unless-stopped
     command: python honeypot/runner.py
-    ports:
-      # Loopback by default: a dev/lab stack must not expose decoys on every
-      # host interface. Set KRAKEN_SENSOR_PUBLISH_IP=0.0.0.0 explicitly only
-      # for an isolated lab network.
-      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:2222:2222"
-      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:8080:8080"
-      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:2121:2121"
-      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:2323:2323"
-      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:445:445"
-      - "${KRAKEN_SENSOR_PUBLISH_IP:-127.0.0.1}:3389:3389"
+    mem_limit: ${KRAKEN_SENSORS_MEM_LIMIT:-512m}
+    cpus: "${KRAKEN_SENSORS_CPUS:-0.50}"
+    pids_limit: ${KRAKEN_SENSORS_PIDS:-200}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # Internal-only: no gateway/egress and no host port bindings. Docker does
+    # not activate published ports on internal networks; exposure needs an
+    # operator-side forwarder outside the sensor container.
     environment:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY must be set}
       - SSH_SENSOR_PORT=2222
@@ -193,19 +252,25 @@ services:
       - TELNET_SENSOR_PORT=2323
       - SMB_SENSOR_PORT=445
       - RDP_SENSOR_PORT=3389
+      - SMTP_SENSOR_PORT=2525
+      - MYSQL_SENSOR_PORT=3306
+      - REDIS_SENSOR_PORT=6379
       - SENSOR_PROFILE=${SENSOR_PROFILE:-web-api}
       - SENSOR_CONFIG_SIGNING_KEY=${SENSOR_CONFIG_SIGNING_KEY:-}
+      - SENSOR_HEALTH_PORT=8000
     depends_on:
       kraken_app:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://kraken_app:8000/api/v1/health"]
+      # Ping the runner's own localhost health listener, not the API app: a
+      # crashed sensor runner must not look healthy because kraken_app is up.
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 20s
     networks:
-      - kraken_internal
+      - kraken_honeypot
 
   kraken_db:
     image: postgres:15-alpine
@@ -322,6 +387,10 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
       - DB_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
       - BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS:-30}
+      - BACKUP_RPO_SECONDS=${BACKUP_RPO_SECONDS:-86400}
+      - BACKUP_STATUS_FILE=${BACKUP_STATUS_FILE:-/backups/kraken_backup_status.json}
+      - BACKUP_STATUS_FILE_MODE=0640
+      - BACKUP_STATUS_GROUP_GID=${AEGIS_KRAKEN_UID:-1000}
       - BACKUP_PASSPHRASE_FILE=/run/secrets/backup_passphrase
       - POSTGRES_HOST=kraken_db
       - DB_HOST=kraken_db
@@ -354,6 +423,15 @@ volumes:
 networks:
   kraken_internal:
     driver: bridge
+  # Sensors and the RDP decoy are isolated here: no gateway, no egress, and
+  # no reachability to DB, Redis or the broker. The app joins it for ingest.
+  kraken_honeypot:
+    driver: bridge
+    internal: true
+  # Docker socket proxy and its single client (sandbox broker).
+  kraken_docker_proxy:
+    driver: bridge
+    internal: true
   kraken_sandbox_net:
     driver: bridge
     internal: true

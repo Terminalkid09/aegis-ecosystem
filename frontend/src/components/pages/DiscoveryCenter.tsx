@@ -166,7 +166,7 @@ export default function DiscoveryCenter() {
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">Network discovery, agent enrollment, and reputation.</p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => syncStatusMut.mutate()} disabled={syncStatusMut.isPending} className="btn btn-ghost text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/10">
+          <button onClick={() => syncStatusMut.mutate()} disabled={syncStatusMut.isPending} className="btn btn-ghost">
             <ShieldCheck size={14} /> Sync Agents
           </button>
           <button onClick={() => qc.invalidateQueries()} className="btn btn-ghost border border-[hsl(var(--border))]">
@@ -180,33 +180,36 @@ export default function DiscoveryCenter() {
       <div data-testid="discovery-summary" className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="card p-3"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Discovered hosts</p><p className="text-xl font-bold text-foreground mt-1">{hostList.length}</p></div>
         <div className="card p-3"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Reachable</p><p className="text-xl font-bold text-emerald-400 mt-1">{hostList.filter(h => h.status === 'reachable').length}</p></div>
-        <div className="card p-3"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Active agents</p><p className="text-xl font-bold text-cyan-400 mt-1">{agents.length}</p></div>
-        <div className="card p-3"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Selected for deploy</p><p className="text-xl font-bold text-purple-400 mt-1">{selectedHosts.size}</p></div>
+        <div className="card p-3"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Active agents</p><p className="text-xl font-bold text-[hsl(var(--primary))] mt-1">{agents.length}</p></div>
+        <div className="card p-3"><p className="text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Selected for deploy</p><p className="text-xl font-bold text-[hsl(var(--primary))] mt-1">{selectedHosts.size}</p></div>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         {/* Scan Panel */}
         <div className="card p-5 space-y-4">
           <h3 className="text-xs font-bold uppercase tracking-widest text-[hsl(var(--muted-foreground))] flex items-center gap-2"><Search size={14}/> Discovery Scan</h3>
-          <input value={cidr} onChange={e => setCidr(e.target.value)} className="input font-mono" placeholder="192.168.1.0/24" />
-          <button onClick={() => scanMut.mutate()} disabled={scanMut.isPending} className="btn btn-primary w-full bg-cyan-600 hover:bg-cyan-500 border-cyan-500 shadow-cyan-500/20 text-foreground">
+          <label className="block">
+            <span className="field-label">Target network (CIDR)</span>
+            <input value={cidr} onChange={e => setCidr(e.target.value)} className="input font-mono" aria-label="Target network CIDR" placeholder="192.168.1.0/24" />
+          </label>
+          <button onClick={() => scanMut.mutate()} disabled={scanMut.isPending} className="btn btn-primary w-full">
             <Search size={16}/> {scanMut.isPending ? 'Scanning...' : 'Scan Network (Docker)'}
           </button>
           
           <div className="border-t border-[hsl(var(--border))] pt-3 space-y-2">
             <p className="text-[10px] uppercase font-semibold text-[hsl(var(--muted-foreground))]">Scan via agent (from host network):</p>
             <div className="flex gap-2">
-              <select value={effectiveAgentId} onChange={e => setSelectedAgentId(e.target.value)} className="input font-mono text-xs flex-1">
+              <select value={effectiveAgentId} onChange={e => setSelectedAgentId(e.target.value)} className="input font-mono text-xs flex-1" aria-label="Active agent for host-network scan">
                 <option value="">Select active agent...</option>
                 {agents.map((a: any) => <option key={a.agent_id} value={a.agent_id}>{a.hostname || a.agent_id.slice(0,12)}</option>)}
               </select>
-              <button disabled={scanViaAgentMut.isPending || !effectiveAgentId} onClick={() => scanViaAgentMut.mutate()} className="btn btn-primary bg-purple-600 hover:bg-purple-500 border-purple-500 px-3">
+              <button disabled={scanViaAgentMut.isPending || !effectiveAgentId} onClick={() => scanViaAgentMut.mutate()} className="btn btn-primary px-3" aria-label="Scan network with selected agent" title="Scan network with selected agent">
                 <Search size={14}/>
               </button>
             </div>
             <div className="flex items-center gap-2">
               <span className="text-[10px] text-[hsl(var(--muted-foreground))]">ARP probe:</span>
-              <input type="range" min="0.05" max="0.5" step="0.05" value={probeTimeout} onChange={e => setProbeTimeout(parseFloat(e.target.value))} className="flex-1 h-1 accent-purple-500" />
+              <input type="range" min="0.05" max="0.5" step="0.05" value={probeTimeout} onChange={e => setProbeTimeout(parseFloat(e.target.value))} className="flex-1 accent-[hsl(var(--primary))]" aria-label="ARP probe timeout in seconds" />
               <span className="text-[10px] font-mono text-purple-400 w-8 text-right">{probeTimeout.toFixed(2)}s</span>
             </div>
           </div>
@@ -214,16 +217,16 @@ export default function DiscoveryCenter() {
           <div className="border-t border-[hsl(var(--border))] pt-3">
             <p className="text-[10px] uppercase font-semibold text-[hsl(var(--muted-foreground))] mb-2">Add host manually:</p>
             <div className="flex gap-2">
-              <input value={manualIp} onChange={e => setManualIp(e.target.value)} placeholder="192.168.1.100" className="input font-mono flex-1" />
-              <button onClick={() => addManualHostMut.mutate()} disabled={!manualIp || addManualHostMut.isPending} className="btn btn-ghost bg-[hsl(var(--secondary))]"><Search size={14}/></button>
+              <input value={manualIp} onChange={e => setManualIp(e.target.value)} placeholder="192.168.1.100" className="input font-mono flex-1" aria-label="Host IP address to add manually" />
+              <button onClick={() => addManualHostMut.mutate()} disabled={!manualIp || addManualHostMut.isPending} className="btn btn-ghost bg-[hsl(var(--secondary))]" aria-label="Add host manually" title="Add host manually"><Search size={14}/></button>
             </div>
           </div>
           
           <div className="border-t border-[hsl(var(--border))] pt-3 space-y-2">
-            <button onClick={() => startDemoMut.mutate()} disabled={startDemoMut.isPending} className="btn btn-primary w-full bg-purple-600 hover:bg-purple-500 border-purple-500">
+            <button onClick={() => startDemoMut.mutate()} disabled={startDemoMut.isPending} className="btn btn-primary w-full">
               <Play size={16}/> Start Demo Mode
             </button>
-            <button onClick={() => demoHeartbeatMut.mutate()} disabled={demoHeartbeatMut.isPending} className="btn btn-ghost w-full border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10">
+            <button onClick={() => demoHeartbeatMut.mutate()} disabled={demoHeartbeatMut.isPending} className="btn btn-ghost w-full">
               <ShieldCheck size={16}/> Refresh Demo Heartbeat
             </button>
           </div>
@@ -235,7 +238,7 @@ export default function DiscoveryCenter() {
             <h3 className="text-xs font-bold uppercase tracking-widest text-[hsl(var(--muted-foreground))] flex items-center gap-2">
               <ShieldCheck size={14}/> IP Reputation
             </h3>
-            <button onClick={() => setShowRepHelp(!showRepHelp)} className="text-[hsl(var(--muted-foreground))] hover:text-foreground"><Info size={14}/></button>
+            <button onClick={() => setShowRepHelp(!showRepHelp)} className="text-[hsl(var(--muted-foreground))] hover:text-foreground" aria-label="About IP reputation labels" aria-expanded={showRepHelp}><Info size={14}/></button>
           </div>
           
           {showRepHelp && (
@@ -245,14 +248,14 @@ export default function DiscoveryCenter() {
             </div>
           )}
           
-          <input value={selectedIp} onChange={e => setSelectedIp(e.target.value)} placeholder="IP Address (e.g. 192.168.1.20)" className="input font-mono" />
-          <select value={repLabel} onChange={e => setRepLabel(e.target.value)} className="input">
+          <input value={selectedIp} onChange={e => setSelectedIp(e.target.value)} placeholder="IP Address (e.g. 192.168.1.20)" className="input font-mono" aria-label="IP address for reputation" />
+          <select value={repLabel} onChange={e => setRepLabel(e.target.value)} className="input" aria-label="Reputation label">
             <option value="known">known — trusted host</option>
             <option value="suspicious">suspicious — anomalous behavior</option>
             <option value="malicious">malicious — active threat</option>
             <option value="unknown">unknown — no info</option>
           </select>
-          <button onClick={() => saveReputationMut.mutate()} disabled={!selectedIp || saveReputationMut.isPending} className="btn btn-primary w-full bg-emerald-600 hover:bg-emerald-500 border-emerald-500 shadow-emerald-500/20 text-foreground">Save Reputation</button>
+          <button onClick={() => saveReputationMut.mutate()} disabled={!selectedIp || saveReputationMut.isPending} className="btn btn-primary w-full">Save Reputation</button>
           
           <div className="space-y-2 max-h-48 overflow-y-auto pt-2">
             {reputation.map((item: any) => (
@@ -298,7 +301,7 @@ export default function DiscoveryCenter() {
           <button
             disabled={selectedHosts.size === 0}
             onClick={handleMassDeploy}
-            className="btn btn-primary bg-purple-600 hover:bg-purple-500 border-purple-500 py-1.5 px-3 text-xs shadow-purple-500/20"
+            className="btn btn-primary py-1.5 px-3 text-xs"
           >
             <Upload size={12} /> Mass Deploy
           </button>
@@ -309,7 +312,7 @@ export default function DiscoveryCenter() {
           <table className="w-full text-left text-sm" data-testid="discovery-hosts">
             <thead className="bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider">
               <tr>
-                <th className="p-3 w-10"><input type="checkbox" className="rounded border-[hsl(var(--border))] bg-transparent" checked={hosts.length > 0 && selectedHosts.size === hosts.length} onChange={toggleAll} /></th>
+                <th className="p-3 w-10"><label className="check-hit"><input type="checkbox" className="h-4 w-4 rounded border-[hsl(var(--border))] bg-transparent" checked={hosts.length > 0 && selectedHosts.size === hosts.length} onChange={toggleAll} aria-label="Select all hosts" /></label></th>
                 <th className="p-3 font-medium">Host</th>
                 <th className="p-3 font-medium">Hardware</th>
                 <th className="p-3 font-medium">Status</th>
@@ -338,7 +341,7 @@ export default function DiscoveryCenter() {
                       aria-selected={isPlanned}
                       className={cn('hover:bg-[hsl(var(--secondary)/50)] transition-colors', selectedHosts.has(host.ip_address) && 'bg-[hsl(var(--primary)/0.05)]', isPlanned && 'bg-[hsl(var(--primary)/0.08)]')}
                     >
-                      <td className="p-3"><input type="checkbox" className="rounded border-[hsl(var(--border))] bg-transparent" checked={selectedHosts.has(host.ip_address)} onChange={() => toggleSelect(host.ip_address)} /></td>
+                      <td className="p-3"><label className="check-hit"><input type="checkbox" className="h-4 w-4 rounded border-[hsl(var(--border))] bg-transparent" checked={selectedHosts.has(host.ip_address)} onChange={() => toggleSelect(host.ip_address)} aria-label={`Select ${host.ip_address}`} /></label></td>
                       <td className="p-3">
                         <div className="font-mono text-cyan-400 font-semibold">{host.ip_address}</div>
                         <div className="text-[10px] text-[hsl(var(--muted-foreground))] flex items-center gap-1 mt-0.5"><OSIcon size={10}/> {host.hostname || 'unresolved'}</div>
@@ -367,7 +370,7 @@ export default function DiscoveryCenter() {
                       <td className="p-3 text-right">
                         <div className="flex items-center justify-end gap-2">
                           <button onClick={() => planMut.mutate(host)} className="btn btn-ghost py-1 px-2 text-xs border border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:text-foreground" title="Show command"><Terminal size={12}/> Cmd</button>
-                          <button onClick={() => { setDeployModal(host); setPlan(null) }} className="btn btn-primary py-1 px-2 text-xs bg-cyan-600/20 text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/30" title="Deploy agent"><Upload size={12}/> Deploy</button>
+                          <button onClick={() => { setDeployModal(host); setPlan(null) }} className="btn btn-ghost py-1 px-2 text-xs" title="Deploy agent"><Upload size={12}/> Deploy</button>
                         </div>
                       </td>
                     </tr>
@@ -385,32 +388,32 @@ export default function DiscoveryCenter() {
           <div className="w-full max-w-lg bg-[hsl(var(--background))] border border-[hsl(var(--border))] rounded-xl shadow-2xl overflow-hidden" onClick={e => e.stopPropagation()}>
             <div className="px-5 py-4 border-b border-[hsl(var(--border))] flex items-center justify-between bg-[hsl(var(--card))]">
               <h2 className="text-lg font-bold text-foreground flex items-center gap-2"><Upload className="text-cyan-400" size={18} /> Deploy to {deployModal.ip_address}</h2>
-              <button onClick={() => setDeployModal(null)} className="p-1 rounded hover:bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))]"><X size={18}/></button>
+              <button onClick={() => setDeployModal(null)} className="p-1 rounded hover:bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))]" aria-label="Close deployment dialog"><X size={18}/></button>
             </div>
             
             <div className="p-6 space-y-5 bg-[hsl(var(--background))]">
               <div>
-                <label className="text-[10px] uppercase font-bold tracking-widest text-[hsl(var(--muted-foreground))] mb-1.5 block">Select Agent Type</label>
-                <select value={deployAgentType} onChange={e => setDeployAgentType(e.target.value)} className="input">
+                <label className="text-[10px] uppercase font-bold tracking-widest text-[hsl(var(--muted-foreground))] mb-1.5 block" htmlFor="discovery-agent-type">Select Agent Type</label>
+                <select id="discovery-agent-type" value={deployAgentType} onChange={e => setDeployAgentType(e.target.value)} className="input">
                   <option value="unified">AegisAgent (Go unified)</option>
                 </select>
               </div>
 
-              <div className="p-3 rounded-lg border border-purple-500/20 bg-purple-500/10 text-xs text-purple-200">
+              <div className="p-3 rounded-lg border border-[hsl(var(--primary)/0.25)] bg-[hsl(var(--primary)/0.06)] text-xs text-foreground">
                 <p className="font-semibold mb-1">Recommended: Mass Deploy</p>
                 <p className="opacity-80 mb-3">Use the Deployment Manager to generate a short-lived token and copy its one-liner to the target. No SSH/WinRM credential is used.</p>
                 <button onClick={() => {
                   localStorage.setItem('aegis-deploy-targets', JSON.stringify([deployModal.ip_address]))
                   setDeployModal(null)
                   setCurrentPage('deploy')
-                }} className="btn btn-primary bg-purple-600 hover:bg-purple-500 w-full text-xs py-1.5"><Upload size={14} /> Open in Deployment Manager</button>
+                }} className="btn btn-primary w-full text-xs py-1.5"><Upload size={14} /> Open in Deployment Manager</button>
               </div>
 
               <div className="flex items-center gap-3 before:h-px before:flex-1 before:bg-[hsl(var(--border))] after:h-px after:flex-1 after:bg-[hsl(var(--border))] text-[10px] uppercase font-bold tracking-widest text-[hsl(var(--muted-foreground))]">
                 OR
               </div>
 
-              <button onClick={() => planMut.mutate(deployModal)} disabled={planMut.isPending} className="btn btn-ghost w-full border border-cyan-500/30 text-cyan-400 hover:bg-cyan-500/10 text-xs">
+              <button onClick={() => planMut.mutate(deployModal)} disabled={planMut.isPending} className="btn btn-ghost w-full text-xs">
                 <Terminal size={14}/> {planMut.isPending ? 'Generating...' : 'Show Manual Installation Command'}
               </button>
 

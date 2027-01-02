@@ -1,5 +1,12 @@
 import types
-from app.services.detection_context import is_trusted_signed, user_role, build_evidence
+from app.services.detection_context import (
+    build_evidence,
+    evidence_gaps,
+    is_trusted_signed,
+    signature_trust_state,
+    trusted_signed_label,
+    user_role,
+)
 
 def _ev(**kw):
     return types.SimpleNamespace(
@@ -82,3 +89,46 @@ def test_file_hash_is_not_trust():
     # Audit: l'hash identifica, non certifica (niente fallback).
     assert is_trusted_signed(_ev(signature=None, file_hash="abc123",
                                  publisher="Microsoft Corporation")) is False
+
+
+def test_missing_fields_are_explicit_with_reason_and_impact():
+    ev = _ev(pid=None, parent_pid=None, command_line=None, quality=None,
+             signature=None, publisher=None, file_hash=None)
+    gaps = {gap["field"]: gap for gap in evidence_gaps(ev)}
+    assert "process.pid" in gaps
+    assert gaps["process.pid"]["reason"] == "not reported by sensor"
+    assert "cannot be confirmed" in gaps["process.pid"]["impact"]
+    assert gaps["process.parent_pid"]["reason"] == "not reported by sensor"
+    assert "identity.signature" in gaps
+    assert "not verified" in gaps["identity.signature"]["reason"]
+    assert "event.quality" in gaps
+
+    rule = types.SimpleNamespace(
+        rule_id="AEGIS-S009", version="1.0", severity="MEDIUM",
+        confidence="low", description="x", mitre_technique_id=None,
+    )
+    evd = build_evidence(ev, [rule], {})
+    missing = {item["field"] for item in evd["missing_fields"]}
+    assert {"process.pid", "process.parent_pid", "identity.signature"} <= missing
+    assert evd["identity"]["trust_state"] == "not_reported"
+    # Compatibility: trusted stays False for existing consumers, never None.
+    assert evd["identity"]["trusted"] is False
+
+
+def test_signature_trust_state_is_three_state():
+    assert signature_trust_state(_ev(signature=None)) == "not_reported"
+    assert trusted_signed_label(_ev(signature=None)) == "unknown"
+    assert signature_trust_state(_ev(signature="unsigned:0x800b0100")) == "unsigned_or_invalid"
+    assert trusted_signed_label(_ev(signature="unsigned:0x800b0100")) == "False"
+    assert signature_trust_state(
+        _ev(signature="authenticode-trusted", publisher="Microsoft Corporation")
+    ) == "trusted"
+    assert trusted_signed_label(
+        _ev(signature="authenticode-trusted", publisher="Microsoft Corporation")
+    ) == "True"
+    assert signature_trust_state(
+        _ev(signature="authenticode-trusted", publisher="Evil Corp")
+    ) == "signed_untrusted_publisher"
+    assert signature_trust_state(
+        _ev(signature="authenticode-trusted", publisher=None)
+    ) == "signed_publisher_not_reported"

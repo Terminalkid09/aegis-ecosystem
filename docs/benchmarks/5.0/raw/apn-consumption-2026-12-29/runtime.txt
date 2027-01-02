@@ -1,0 +1,13 @@
+checked_at_utc=2026-12-29T16:37:44.624334+00:00
+commit=7383012b03d2890a0c34bf481402e1e21ed5d8aa
+branch=5.0/par-agents-network
+host_platform=Windows-11-10.0.26300-SP0
+docker_server=29.10.2 linux/amd64
+docker_kernel=6.6.87.2-microsoft-standard-WSL2 | Docker Desktop
+docker_info=NCPU=14 MemTotal=12541685760
+warmup_seconds=15
+baseline_seconds=30
+load_seconds=60
+agents=1 flows=500 rate=10.0 hold=6.0
+command=python scripts/agent_consumption_bench.py --output C:\Users\ilysm\Desktop\GitHub\aegis-wt-agents-network\docs\benchmarks\5.0\raw\apn-consumption-2026-12-29
+passed=True cleanup_ok=True failure=None

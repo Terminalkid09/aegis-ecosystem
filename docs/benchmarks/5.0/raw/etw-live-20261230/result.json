@@ -1,0 +1,52 @@
+﻿{
+    "elevated_run":  true,
+    "is_admin":  true,
+    "started_at_utc":  "2026-12-30T10:51:25.9585909Z",
+    "host":  {
+                 "computer":  "MSI",
+                 "user":  "MSI\\ilysm",
+                 "os":  "Microsoft Windows NT 10.0.26300.0",
+                 "ps_version":  "5.1.26100.10248"
+             },
+    "helper":  {
+                   "path":  "C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-wt-agents-network\\.tmp\\etw-live-20261230\\aegis-etw.exe",
+                   "session":  "AegisFlowLive20261230105125",
+                   "sha256":  "17b2bdee575b64d4e66834ad989d4ee23e4bd22feb064cd283cbdbd669e1e8d8",
+                   "bytes":  77306,
+                   "stderr_tail":  "aegis-etw: listening (session=AegisFlowLive20261230105125)\r\n"
+               },
+    "toolchain":  {
+                      "go":  "go version go1.27.4 windows/amd64",
+                      "python":  "Python 3.15.2",
+                      "helper_build":  "MinGW gcc -O2 -Wall -Wextra"
+                  },
+    "traffic":  {
+                    "elapsed_ms":  37.967,
+                    "tcp4_events":  120,
+                    "tcp6_events":  120,
+                    "udp4_events":  160,
+                    "udp6_events":  160
+                },
+    "helper_capture":  {
+                           "jsonl_bytes":  412160,
+                           "total_lines":  1937,
+                           "network_data_lines":  1905,
+                           "etw_id_counts":  {
+                                                 "59":  103,
+                                                 "26":  120,
+                                                 "42":  161,
+                                                 "58":  104,
+                                                 "11":  822,
+                                                 "10":  314,
+                                                 "27":  120,
+                                                 "43":  161
+                                             }
+                       },
+    "go_test":  {
+                    "command":  "AEGIS_ETW_LIVE_FILE=C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-wt-agents-network\\docs\\benchmarks\\5.0\\raw\\etw-live-20261230\\etw-live.jsonl go test ./internal/flow -run \u0027^TestETWLiveHelperFileMapping$\u0027 -count=1 -v",
+                    "exit_code":  0,
+                    "output_tail":  "=== RUN   TestETWLiveHelperFileMapping\r\n    etw_live_test.go:117: ETW_LIVE lines=1937 mapped=1905 rejected=32 loopback_id_counts=map[10:311 11:345 26:120 27:120 42:160 43:160 58:104 59:103] loopback=map[v4:976 v6:447] active_before_tick=33 expired=33\r\n--- PASS: TestETWLiveHelperFileMapping (0.07s)\r\nPASS\r\nok  \tgithub.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/flow\t0.468s\r\n"
+                },
+    "finished_at_utc":  "2026-12-30T10:51:33.2915499Z",
+    "exit_code":  0
+}

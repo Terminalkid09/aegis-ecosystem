@@ -1,0 +1,5 @@
+== pip-audit services/kraken/requirements-broker.txt ==
+No known vulnerabilities found
+
+== pip-audit aegis-brain/requirements.txt ==
+No known vulnerabilities found

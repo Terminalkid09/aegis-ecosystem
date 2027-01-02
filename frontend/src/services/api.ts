@@ -257,8 +257,99 @@ export interface RemediationVerificationResult extends AlertRemediationRecord {
   idempotent?: boolean
 }
 
+export interface AlertResolutionPlan {
+  schema?: string
+  alert_id?: number
+  recommendation?: string
+  reasons?: string[]
+  requires_confirmation?: boolean
+  proposed_actions?: Array<{ action?: string; label?: string; requires_approval?: boolean; reason?: string }>
+  remediation_blockers?: unknown[]
+  active_signals?: string[]
+  open_incidents?: unknown[]
+  auto_remediation_attempted?: boolean
+  triage_muted_seconds?: number
+  system_process?: { protected?: boolean; name?: string; reason?: string }
+  malware?: {
+    suspected_malware?: boolean
+    has_persistence?: boolean
+    malware_indicators?: string[]
+    persistence_indicators?: string[]
+  }
+  containment?: {
+    eligible?: boolean
+    blocked_reason?: string | null
+    actions?: Array<{ action?: string; label?: string; requires_approval?: boolean }>
+  }
+}
+
+export interface ContainmentRequestResult {
+  alert_id?: number
+  status?: string
+  actions?: string[]
+  remediation_ids?: number[]
+  no_command_sent?: boolean
+  detail?: string
+}
+
+export interface ResolveWorkflowPayload {
+  dry_run?: boolean
+  scope?: 'safe' | 'stale' | 'duplicates' | 'spikes'
+  older_than_hours?: number
+  duplicate_window_hours?: number
+  limit?: number
+  reason?: string
+}
+
+export interface ResolveWorkflowResult {
+  dry_run?: boolean
+  scope?: string
+  evaluated?: number
+  eligible?: number
+  resolved?: number
+  skipped?: number
+  eligible_sample?: Array<{ alert_id?: number; recommendation?: string; reasons?: string[] }>
+  detail?: string
+  triage_muted?: number
+  auto_remediation_attempted?: boolean
+}
+
+export type AlertPageWindow<T = any> = {
+  items: T[]
+  total: number | null
+  skip: number
+  limit: number
+}
+
 export const alertsAPI = {
   getAlerts: (params = {}) => apiClient.get('/telemetry/alerts', { params }),
+  // Exact server-side total and search via /alerts/page. Older Brain builds
+  // without that route fall back to the legacy list + X-Total-Count header
+  // instead of breaking the triage screen.
+  getAlertsPage: async (params: { severity?: string; is_resolved?: boolean; skip?: number; limit?: number; q?: string } = {}): Promise<AlertPageWindow> => {
+    try {
+      const res = await apiClient.get('/telemetry/alerts/page', { params })
+      const data = res.data || {}
+      return {
+        items: Array.isArray(data.items) ? data.items : [],
+        total: typeof data.total === 'number' ? data.total : null,
+        skip: typeof data.skip === 'number' ? data.skip : (params.skip ?? 0),
+        limit: typeof data.limit === 'number' ? data.limit : (params.limit ?? 50),
+      }
+    } catch (error) {
+      const status = (error as { response?: { status?: number } })?.response?.status
+      if (status !== 404 && status !== 405 && status !== 422) throw error
+      const res = await apiClient.get('/telemetry/alerts', { params })
+      const header = res.headers?.['x-total-count']
+      const parsed = header !== undefined && header !== null && String(header).trim() !== '' ? Number(header) : NaN
+      return {
+        items: Array.isArray(res.data) ? res.data : (Array.isArray(res.data?.items) ? res.data.items : []),
+        total: Number.isFinite(parsed) ? parsed : null,
+        skip: params.skip ?? 0,
+        limit: params.limit ?? 50,
+      }
+    }
+  },
   getAlert: (id: number) => apiClient.get<any>(`/telemetry/alerts/${id}`),
   getDisposition: (id: number) => apiClient.get<AlertDispositionRecord>(`/telemetry/alerts/${id}/disposition`),
   setDisposition: (id: number, payload: AlertDispositionPayload) =>
@@ -269,8 +360,18 @@ export const alertsAPI = {
     apiClient.post<AlertRemediationRecord>(`/telemetry/remediations/${remediationId}/approval`, payload),
   verifyRemediation: (remediationId: number, payload: RemediationVerificationPayload) =>
     apiClient.post<RemediationVerificationResult>(`/telemetry/remediations/${remediationId}/verify`, payload),
-  resolveAlert: (id: number, resolved = true) => apiClient.patch(`/telemetry/alerts/${id}/resolve`, { resolved }),
+  resolveAlert: (id: number, resolved = true, options?: { confirm_risk?: boolean; reason?: string }) =>
+    apiClient.patch(`/telemetry/alerts/${id}/resolve`, {
+      resolved,
+      ...(options?.confirm_risk ? { confirm_risk: true } : {}),
+      ...(options?.reason ? { reason: options.reason } : {}),
+    }),
   resolveAll: () => apiClient.post('/telemetry/alerts/resolve-all'),
+  getResolutionPlan: (id: number) => apiClient.get<AlertResolutionPlan>(`/telemetry/alerts/${id}/resolution-plan`),
+  resolveWorkflow: (payload: ResolveWorkflowPayload) =>
+    apiClient.post<ResolveWorkflowResult>('/telemetry/alerts/resolve-workflow', payload),
+  requestContainment: (id: number, payload: { confirm: boolean; reason?: string }) =>
+    apiClient.post<ContainmentRequestResult>(`/telemetry/alerts/${id}/containment-request`, payload),
   deleteAll: () => apiClient.delete('/telemetry/alerts'),
 }
 
@@ -322,9 +423,35 @@ export interface SentinelXRule {
   dns_action?: string
 }
 
+export interface SentinelXProviderHealth {
+  provider: string
+  configured: boolean
+  requires_key: boolean
+  status: string
+  badge: 'ok' | 'blocked' | 'unverified' | 'degraded' | string
+  degraded: boolean
+  note: string
+  last_checked_at?: string | null
+  last_success_at?: string | null
+  last_error?: string | null
+  timeout_s?: number
+}
+
+export interface SentinelXOsintStatus {
+  mode: 'lab-only' | 'degraded' | 'live' | string
+  badge: 'LAB-ONLY' | 'DEGRADED' | 'OK' | string
+  degraded: boolean
+  blocked: string[]
+  degraded_providers: string[]
+  unverified: string[]
+  note: string
+}
+
 export interface SentinelXRulesResponse {
   rules: SentinelXRule[]
   providers: Record<string, boolean>
+  provider_health?: Record<string, SentinelXProviderHealth>
+  osint_status?: SentinelXOsintStatus
 }
 
 export interface SentinelXVerdict {
@@ -363,8 +490,47 @@ export interface SentinelXProposal {
   last_error?: string | null
 }
 
+export interface SentinelXRuleProposal {
+  id: string
+  status: string
+  title: string
+  description?: string
+  severity?: string
+  target_field?: string
+  pattern?: string
+  conditions?: { logic?: string; conditions?: Array<{ target_field: string; pattern: string; operator: string }> }
+  support?: { events?: number; distinct_agents?: number; distinct_days?: number }
+  validation?: {
+    broad_applicability?: boolean
+    gate?: string
+    positive_events?: number
+    positive_matched?: number
+    distinct_agents?: number
+    distinct_days?: number
+    negative_controls?: number
+    negative_matches?: number
+    explanation?: string
+  }
+  review?: { required?: boolean; approved_by?: string | null; approved_at?: string | null; rule_id?: number | null; reason?: string | null }
+  created_at?: string | null
+}
+
+interface SentinelXRuleProposalsResponse {
+  items: SentinelXRuleProposal[]
+  stats?: Record<string, unknown>
+  rejections?: Array<{ process_name?: string; reason?: string; support?: number }>
+}
+
 export const sentinelxAPI = {
   getRules: () => apiClient.get<SentinelXRulesResponse>('/sentinelx/rules'),
+  getRuleProposals: (params: { status?: string } = {}) =>
+    apiClient.get<SentinelXRuleProposalsResponse>('/sentinelx/rule-proposals', { params }),
+  scanRuleProposals: () =>
+    apiClient.post<SentinelXRuleProposalsResponse>('/sentinelx/rule-proposals/scan'),
+  approveRuleProposal: (id: string, payload: { reason?: string; activate?: boolean } = {}) =>
+    apiClient.post<{ created: boolean; rule?: { id: number; name: string; is_active: boolean } }>(
+      `/sentinelx/rule-proposals/${encodeURIComponent(id)}/approve`, payload,
+    ),
   updateRule: (id: string, changes: Partial<Pick<SentinelXRule, 'enabled' | 'auto_propose' | 'min_confidence' | 'severity' | 'ttl_s' | 'dns_action'>>) =>
     apiClient.patch<SentinelXRule>(`/sentinelx/rules/${encodeURIComponent(id)}`, changes),
   getVerdicts: (params: { limit?: number } = {}) =>
@@ -688,6 +854,7 @@ export interface FlowRecord {
 export interface CaptureSession {
   id: string
   agent_id: string
+  source?: 'live' | 'ring' | string
   iface: string
   actor: string
   reason: string
@@ -776,7 +943,7 @@ export const captureAPI = {
   list: (params: { agent_id?: string; state?: string; limit?: number } = {}) =>
     apiClient.get<CaptureSession[]>('/capture/sessions', { params }),
   create: (payload: {
-    agent_id: string; iface: string; reason: string; duration_s: number; max_bytes: number; max_packets: number
+    agent_id: string; source?: 'live' | 'ring'; iface: string; reason: string; duration_s: number; max_bytes: number; max_packets: number
   }) => apiClient.post<CaptureSession>('/capture/sessions', payload),
   stop: (id: string) =>
     apiClient.post<CaptureSession>(`/capture/sessions/${encodeURIComponent(id)}/stop`),
@@ -790,14 +957,25 @@ export const policyAPI = {
   listCaptures: (params: { agent_id?: string; state?: string; limit?: number } = {}) =>
     captureAPI.list(params),
   createCapture: (payload: {
-    agent_id: string; iface: string; reason: string; duration_s: number; max_bytes: number; max_packets: number
+    agent_id: string; source?: 'live' | 'ring'; iface: string; reason: string; duration_s: number; max_bytes: number; max_packets: number
   }) => captureAPI.create(payload),
   stopCapture: (id: string) => captureAPI.stop(id),
 }
 
+export interface FlowListResponse {
+  count: number
+  total?: number
+  offset?: number
+  limit?: number
+  flows: FlowRecord[]
+}
+
 export const flowsAPI = {
-  list: (params: { hours?: number; limit?: number; src_ip?: string; dst_ip?: string; flow_sensor?: string } = {}) =>
-    apiClient.get('/flows', { params }),
+  list: (params: {
+    hours?: number; limit?: number; offset?: number
+    src_ip?: string; dst_ip?: string; exporter?: string; flow_sensor?: string
+  } = {}) =>
+    apiClient.get<FlowListResponse>('/flows', { params }),
 }
 
 // ─── Honeytokens (decoys, distribution, incidents) ──────────────────────────
@@ -837,6 +1015,287 @@ export const ocsfAPI = {
     apiClient.get<{ ocsf_version?: string; count?: number; events?: OcsfEvent[] }>('/ocsf/alerts', { params }),
   downloadAlerts: (params: { limit?: number; severity?: string; unresolved_only?: boolean } = {}) =>
     apiClient.get('/ocsf/alerts', { params: { ...params, download: true }, responseType: 'blob' }),
+}
+
+// ─── SOC Workbench (API 0036–0039) and Ingest Health (0039) ─────────────────
+export interface SocIngestSlo {
+  id?: number
+  source_id?: number
+  source_name?: string
+  enabled?: boolean
+  stale_after_seconds?: number
+  min_recent_events?: number
+  max_invalid_ratio?: number | null
+  updated_by?: number | null
+  updated_at?: string | null
+}
+
+export interface SocIngestHealthItem {
+  id: number
+  name: string
+  source_type: string
+  parser: string
+  description?: string | null
+  enabled: boolean
+  state: 'healthy' | 'stale' | 'degraded' | 'no_data' | 'disabled' | string
+  last_event_at?: string | null
+  age_seconds?: number | null
+  lag_seconds?: number | null
+  recent_events?: number
+  events_total?: number
+  events_invalid?: number
+  events_dropped?: number
+  dropped_semantics?: string
+  invalid_ratio?: number
+  last_error?: string | null
+  slo?: SocIngestSlo | null
+  slo_status?: 'not_configured' | 'disabled' | 'ok' | 'breach' | string
+  slo_compliant?: boolean | null
+  slo_breaches?: string[]
+}
+
+export interface SocIngestHealthResponse {
+  generated_at?: string
+  overall?: string
+  stale_after_seconds?: number
+  lookback_seconds?: number
+  summary?: {
+    registered?: number
+    enabled?: number
+    by_state?: Record<string, number>
+    unregistered_recent?: number
+    slo?: Record<string, number>
+  }
+  items: SocIngestHealthItem[]
+  unregistered_recent?: Array<{ source?: string; count?: number; last_seen_at?: string | null }> | unknown[]
+  dropped_semantics?: string
+  note?: string
+}
+
+export interface SocIngestSnapshot {
+  id: number
+  source_id?: number
+  source_name?: string
+  captured_at?: string
+  state?: string
+  age_seconds?: number | null
+  lag_seconds?: number | null
+  recent_events?: number
+  events_total?: number
+  events_invalid?: number
+  events_dropped?: number
+  invalid_ratio?: number
+  slo_status?: string
+  compliant?: boolean | null
+  breaches?: string[]
+  slo_config?: Record<string, unknown> | null
+}
+
+export interface SocCorrelationRule {
+  id: number
+  name: string
+  version: number
+  description?: string | null
+  severity?: string
+  enabled: boolean
+  window_seconds: number
+  entity_type: string
+  stages?: unknown[]
+  mitre_technique_id?: string | null
+  created_by?: number | null
+  created_at?: string | null
+  updated_at?: string | null
+  immutable_definition?: boolean
+}
+
+export interface SocCorrelationMatch {
+  id: number
+  rule_id?: number
+  rule_name?: string
+  rule_version?: number
+  entity_type?: string
+  entity_value?: string
+  severity?: string
+  matched_at?: string
+  dedupe_key?: string
+  alert_id?: number | null
+  emitted?: boolean
+  already_emitted?: boolean
+  truncated?: boolean
+  [key: string]: unknown
+}
+
+export interface SocCorrelationEvaluation {
+  generated_at?: string
+  dry_run: boolean
+  rules_scanned: number
+  rules_skipped: number
+  events_scanned: number
+  events_truncated: boolean
+  matches: SocCorrelationMatch[]
+  match_count: number
+  emitted_alert_count: number
+  emitted_alerts?: Array<Record<string, unknown>>
+  limits?: Record<string, number>
+  automatic_actions?: boolean
+  note?: string
+}
+
+export interface SocSavedQuery {
+  id: number
+  user_id?: number
+  name: string
+  description?: string | null
+  kind: string
+  params?: Record<string, unknown>
+  is_shared?: boolean
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface SocHuntingCase {
+  id: number
+  title: string
+  description?: string | null
+  status: string
+  alert_id?: number | null
+  incident_id?: number | null
+  hostname?: string | null
+  created_by?: number | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface SocHuntSchedule {
+  id: number
+  case_id: number
+  saved_query_id: number
+  name?: string | null
+  interval_seconds: number
+  enabled: boolean
+  next_run_at?: string | null
+  last_run_at?: string | null
+  last_result_hash?: string | null
+  last_result_count?: number | null
+  created_by?: number | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface SocHuntScheduleRun {
+  id: number
+  schedule_id: number
+  run_id?: number | null
+  saved_query_id?: number | null
+  result_hash?: string | null
+  result_count?: number | null
+  previous_hash?: string | null
+  previous_count?: number | null
+  outcome?: string
+  change_detected?: boolean
+  evidence_id?: number | null
+  error?: string | null
+  created_at?: string | null
+}
+
+export interface SocHuntRunNowResponse {
+  schedule: SocHuntSchedule
+  schedule_run: SocHuntScheduleRun
+  run: Record<string, unknown>
+  evidence?: Record<string, unknown> | null
+  automatic_suppression?: boolean
+  automatic_actions?: boolean
+}
+
+export interface SocDetectionProposal {
+  id: number
+  case_id: number
+  hypothesis_version_id?: number | null
+  alert_id?: number | null
+  title: string
+  description?: string | null
+  severity?: string | null
+  target_field: string
+  pattern?: string | null
+  conditions?: unknown[]
+  status: 'draft' | 'reviewed' | 'approved' | 'inactive' | string
+  created_by?: number | null
+  created_at?: string | null
+  updated_at?: string | null
+  rule_created?: boolean
+  rule_activated?: boolean
+}
+
+export interface SocProposalTransition {
+  id: number
+  proposal_id: number
+  from_status: string
+  to_status: string
+  actor_id?: number | null
+  note?: string | null
+  backtest_report?: Record<string, unknown> | null
+  rule_diff?: Record<string, unknown> | null
+  created_at?: string | null
+}
+
+export interface SocProposalTransitionsResponse {
+  items: SocProposalTransition[]
+  total: number
+  current_status: string
+  allowed_next: string[]
+}
+
+export const socAPI = {
+  ingestHealth: (params: { stale_after_seconds?: number; lookback_seconds?: number } = {}) =>
+    apiClient.get<SocIngestHealthResponse>('/soc/ingest-health', { params }),
+  ingestHealthHistory: (params: { source?: string; hours?: number; limit?: number } = {}) =>
+    apiClient.get<{ items: SocIngestSnapshot[]; total: number; source?: string | null; hours?: number; limit?: number; note?: string }>('/soc/ingest-health/history', { params }),
+  ingestSlo: () =>
+    apiClient.get<{ items: SocIngestSlo[]; total: number }>('/soc/ingest-health/slo'),
+  putIngestSlo: (sourceName: string, payload: { enabled: boolean; stale_after_seconds?: number; min_recent_events?: number; max_invalid_ratio?: number | null }) =>
+    apiClient.put<SocIngestSlo>(`/soc/ingest-health/slo/${encodeURIComponent(sourceName)}`, payload),
+  deleteIngestSlo: (sourceName: string) =>
+    apiClient.delete(`/soc/ingest-health/slo/${encodeURIComponent(sourceName)}`),
+  captureIngestSnapshot: (payload: { stale_after_seconds?: number; lookback_seconds?: number } = {}) =>
+    apiClient.post('/soc/ingest-health/snapshot', payload),
+  correlationRules: (params: { name?: string; enabled?: boolean } = {}) =>
+    apiClient.get<{ items: SocCorrelationRule[]; total: number; note?: string }>('/soc/correlation/rules', { params }),
+  createCorrelationRule: (payload: Record<string, unknown>) =>
+    apiClient.post<SocCorrelationRule>('/soc/correlation/rules', payload),
+  patchCorrelationRule: (ruleId: number, payload: { enabled?: boolean; description?: string }) =>
+    apiClient.patch<{ rule: SocCorrelationRule; disabled_other_versions?: number }>(`/soc/correlation/rules/${ruleId}`, payload),
+  evaluateCorrelation: (payload: { dry_run: boolean; limit_rules?: number; max_events?: number }) =>
+    apiClient.post<SocCorrelationEvaluation>('/soc/correlation/evaluate', payload),
+  correlationMatches: (params: { rule_id?: number; limit?: number } = {}) =>
+    apiClient.get<{ items: SocCorrelationMatch[]; total: number }>('/soc/correlation/matches', { params }),
+  savedQueries: (params: { include_shared?: boolean; kind?: string } = {}) =>
+    apiClient.get<{ items: SocSavedQuery[]; total?: number }>('/soc/saved-queries', { params }),
+  createSavedQuery: (payload: { name: string; description?: string; kind: string; params: Record<string, unknown>; is_shared?: boolean }) =>
+    apiClient.post<SocSavedQuery>('/soc/saved-queries', payload),
+  huntingCases: (params: { status?: string; alert_id?: number; limit?: number } = {}) =>
+    apiClient.get<{ items: SocHuntingCase[]; total: number; statuses?: string[] }>('/soc/hunting/cases', { params }),
+  createHuntingCase: (payload: { title: string; description?: string; status?: string; alert_id?: number; hostname?: string }) =>
+    apiClient.post<SocHuntingCase>('/soc/hunting/cases', payload),
+  huntSchedules: (caseId: number) =>
+    apiClient.get<{ items: SocHuntSchedule[]; total: number; note?: string }>(`/soc/hunting/cases/${caseId}/schedules`),
+  createHuntSchedule: (caseId: number, payload: { saved_query_id: number; name?: string; interval_seconds: number; enabled: boolean }) =>
+    apiClient.post<SocHuntSchedule>(`/soc/hunting/cases/${caseId}/schedules`, payload),
+  patchHuntSchedule: (scheduleId: number, payload: { name?: string; interval_seconds?: number; enabled?: boolean }) =>
+    apiClient.patch<SocHuntSchedule>(`/soc/hunting/schedules/${scheduleId}`, payload),
+  runHuntSchedule: (scheduleId: number) =>
+    apiClient.post<SocHuntRunNowResponse>(`/soc/hunting/schedules/${scheduleId}/run`),
+  huntScheduleRuns: (scheduleId: number, params: { limit?: number } = {}) =>
+    apiClient.get<{ items: SocHuntScheduleRun[]; total: number }>(`/soc/hunting/schedules/${scheduleId}/runs`, { params }),
+  runDueHuntSchedules: (payload: { limit: number } = { limit: 20 }) =>
+    apiClient.post('/soc/hunting/schedules/run-due', payload),
+  proposals: (caseId: number) =>
+    apiClient.get<{ items: SocDetectionProposal[]; total: number; statuses?: string[]; note?: string }>(`/soc/hunting/cases/${caseId}/proposals`),
+  createProposal: (caseId: number, payload: Record<string, unknown>) =>
+    apiClient.post<SocDetectionProposal>(`/soc/hunting/cases/${caseId}/proposals`, payload),
+  transitionProposal: (caseId: number, proposalId: number, payload: { to_status: string; note?: string; backtest_report?: Record<string, unknown> }) =>
+    apiClient.post<{ proposal: SocDetectionProposal; transition: SocProposalTransition }>(`/soc/hunting/cases/${caseId}/proposals/${proposalId}/transition`, payload),
+  proposalTransitions: (caseId: number, proposalId: number) =>
+    apiClient.get<SocProposalTransitionsResponse>(`/soc/hunting/cases/${caseId}/proposals/${proposalId}/transitions`),
 }
 
 export default apiClient

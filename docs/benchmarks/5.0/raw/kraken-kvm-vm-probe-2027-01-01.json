@@ -1,0 +1,140 @@
+{
+  "probe": "kvm_vm_disposable",
+  "checks": [
+    {
+      "name": "preflight_enabled_and_available",
+      "ok": true
+    },
+    {
+      "name": "public_instance_hides_host_paths",
+      "ok": true
+    },
+    {
+      "name": "qemu_security_flags_live",
+      "ok": true
+    },
+    {
+      "name": "telemetry_active_serial_readable",
+      "ok": true
+    },
+    {
+      "name": "candidate_correlation_with_live_vm",
+      "ok": true
+    },
+    {
+      "name": "non_matching_port_and_window_do_not_attach_serial",
+      "ok": true
+    },
+    {
+      "name": "console_redaction_strips_ansi_and_secrets",
+      "ok": true
+    },
+    {
+      "name": "stop_cleans_instance_and_state",
+      "ok": true
+    },
+    {
+      "name": "cleanup_removes_workdir_and_leaves_base_unchanged",
+      "ok": true
+    }
+  ],
+  "passed": true,
+  "preflight": {
+    "available": true,
+    "status": "available",
+    "reasons": []
+  },
+  "instance": {
+    "vm_id": "vm-33b670e80bc4",
+    "host": "127.0.0.1",
+    "port": 53343,
+    "guest_port": 22,
+    "forwards": [
+      {
+        "host": "127.0.0.1",
+        "port": 53343,
+        "guest_port": 22
+      },
+      {
+        "host": "127.0.0.1",
+        "port": 48593,
+        "guest_port": 3389
+      }
+    ],
+    "started_at": "2027-01-01T09:55:08.301457+00:00",
+    "expires_at": "2027-01-01T09:57:08.301457+00:00",
+    "public_keys": [
+      "cpus",
+      "expires_at",
+      "forwards",
+      "generation",
+      "guest_port",
+      "host",
+      "memory_mb",
+      "network_policy",
+      "port",
+      "profile",
+      "serial_backend",
+      "serial_log_bytes",
+      "serial_ring_bytes",
+      "started_at",
+      "status",
+      "telemetry",
+      "ttl_seconds",
+      "vm_id"
+    ]
+  },
+  "qemu_flags": {
+    "restrict_on": true,
+    "loopback_hostfwd": true,
+    "no_wildcard_bind": true,
+    "no_user_config": true,
+    "sandbox_on": true,
+    "no_virtfs_or_9p": true,
+    "no_guest_agent": true
+  },
+  "qemu_stderr_excerpt": "",
+  "live": {
+    "active": true,
+    "available": true,
+    "qemu_status": "running",
+    "serial_available": true,
+    "serial_bytes": 47,
+    "serial_returned_bytes": 47,
+    "serial_redacted": false,
+    "serial_excerpt": "done.\r\nBegin: Running /scripts/init-bottom ... "
+  },
+  "correlation": {
+    "candidate_status": "candidate",
+    "candidate_correlated": true,
+    "candidate_confidence": "candidate",
+    "candidate_match_basis": [
+      "time_window_overlap",
+      "guest_port_match"
+    ],
+    "candidate_serial_available": true,
+    "candidate_matched_guest_ports": [
+      3389
+    ],
+    "wrong_port_status": "time_window_only",
+    "wrong_port_serial_attached": false,
+    "outside_status": "not_correlated",
+    "outside_serial_attached": false
+  },
+  "redaction": {
+    "masked": true,
+    "no_ansi": true,
+    "has_marker": true
+  },
+  "stop": {
+    "stopped": true,
+    "vm_id": "vm-33b670e80bc4",
+    "reason": "probe",
+    "clean": true
+  },
+  "cleanup": {
+    "work_dir_removed": true,
+    "base_sha256_unchanged": true,
+    "base_sha256": "14e3df1bf0f968b9f504de8a9baa993db31af828654d512a10d4bdbe5be459e8"
+  }
+}

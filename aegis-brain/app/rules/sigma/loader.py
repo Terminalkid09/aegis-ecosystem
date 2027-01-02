@@ -65,6 +65,7 @@ def load_rules(directory: Optional[str] = None) -> List[SigmaRule]:
     interrompe la scansione: una regola rotta non deve impedire l'avvio.
     """
     rules: List[SigmaRule] = []
+    seen_ids: set[str] = set()
     base = directory or DEFAULT_RULES_DIR
     if not os.path.isdir(base):
         return rules
@@ -83,6 +84,8 @@ def load_rules(directory: Optional[str] = None) -> List[SigmaRule]:
             items = doc if isinstance(doc, list) else [doc]
             for item in items:
                 rule = build_rule(item, full)
-                if rule is not None:
-                    rules.append(rule)
+                if rule is None or rule.id in seen_ids:
+                    continue
+                seen_ids.add(rule.id)
+                rules.append(rule)
     return rules

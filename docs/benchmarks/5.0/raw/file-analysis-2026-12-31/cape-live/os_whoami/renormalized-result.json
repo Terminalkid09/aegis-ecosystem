@@ -1,0 +1,422 @@
+{
+  "status": "completed",
+  "detonation_type": "capev2",
+  "sha256": "23240ef9f8b0a9a324110b1c2331de31dc1b0e08f5359cb707e51a939af56cd3",
+  "process_tree": [
+    {
+      "pid": 1716,
+      "ppid": 4972,
+      "name": "whoami.exe",
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\whoami.exe",
+      "first_seen": "2026-12-31 10:33:41,947",
+      "api_calls_count": 124
+    }
+  ],
+  "dns_history": [],
+  "iocs": {
+    "ips": [],
+    "domains": [],
+    "urls": [],
+    "sha256": [
+      "23240ef9f8b0a9a324110b1c2331de31dc1b0e08f5359cb707e51a939af56cd3"
+    ],
+    "emails": []
+  },
+  "mitre": [
+    {
+      "technique": "T1106",
+      "name": "antidebug_setunhandledexceptionfilter"
+    },
+    {
+      "technique": "T1027",
+      "name": "pe_tls_callbacks"
+    },
+    {
+      "technique": "T1055",
+      "name": "pe_tls_callbacks"
+    },
+    {
+      "technique": "T1027.002",
+      "name": "packer_unknown_pe_section_name"
+    },
+    {
+      "technique": "T1553.002",
+      "name": "invalid_authenticode_signature"
+    },
+    {
+      "technique": "T1036",
+      "name": "invalid_authenticode_signature"
+    },
+    {
+      "technique": "T1553",
+      "name": "invalid_authenticode_signature"
+    },
+    {
+      "technique": "T1070.006",
+      "name": "pe_compile_timestomping"
+    },
+    {
+      "technique": "T1070",
+      "name": "pe_compile_timestomping"
+    }
+  ],
+  "behavior": [
+    {
+      "action": "static_pe_pdbpath",
+      "description": "The PE file contains a PDB path",
+      "severity": 1,
+      "confidence": 80,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "static"
+      ],
+      "references": [
+        "https://www.fireeye.com/blog/threat-research/2019/08/definitive-dossier-of-devilish-debug-details-part-one-pdb-paths-malware.html"
+      ],
+      "artifact_only": true
+    },
+    {
+      "action": "antidebug_setunhandledexceptionfilter",
+      "description": "SetUnhandledExceptionFilter detected (possible anti-debug)",
+      "severity": 1,
+      "confidence": 40,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "anti-debug"
+      ],
+      "artifact_only": false,
+      "techniques": [
+        "T1106"
+      ]
+    },
+    {
+      "action": "language_check_registry",
+      "description": "Checks system language via registry key (possible geofencing)",
+      "severity": 1,
+      "confidence": 100,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "location_discovery",
+        "geofence"
+      ],
+      "artifact_only": false
+    },
+    {
+      "action": "pe_tls_callbacks",
+      "description": "The PE file contains TLS callbacks which execute before the entry point and before debugger attachment, commonly used by packers for anti-analysis or pre-EP decryption",
+      "severity": 2,
+      "confidence": 50,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "packer",
+        "anti-debug",
+        "static"
+      ],
+      "artifact_only": true,
+      "techniques": [
+        "T1027",
+        "T1055"
+      ]
+    },
+    {
+      "action": "packer_unknown_pe_section_name",
+      "description": "The binary contains an unknown PE section name indicative of packing",
+      "severity": 2,
+      "confidence": 100,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "packer"
+      ],
+      "artifact_only": true,
+      "techniques": [
+        "T1027.002",
+        "T1027"
+      ]
+    },
+    {
+      "action": "invalid_authenticode_signature",
+      "description": "Authenticode signature is invalid",
+      "severity": 2,
+      "confidence": 30,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "static"
+      ],
+      "artifact_only": true,
+      "techniques": [
+        "T1553.002",
+        "T1036",
+        "T1553"
+      ]
+    },
+    {
+      "action": "pe_compile_timestomping",
+      "description": "Binary compilation timestomping detected",
+      "severity": 3,
+      "confidence": 100,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "generic"
+      ],
+      "artifact_only": true,
+      "techniques": [
+        "T1070.006",
+        "T1070"
+      ]
+    }
+  ],
+  "signature_names": [
+    "static_pe_pdbpath",
+    "antidebug_setunhandledexceptionfilter",
+    "language_check_registry",
+    "pe_tls_callbacks",
+    "packer_unknown_pe_section_name",
+    "invalid_authenticode_signature",
+    "pe_compile_timestomping"
+  ],
+  "signature_count": 7,
+  "signature_categories": {
+    "anti-debug": 2,
+    "generic": 1,
+    "geofence": 1,
+    "location_discovery": 1,
+    "packer": 2,
+    "static": 3
+  },
+  "verdict": "benign",
+  "raw_verdict": "unknown",
+  "score": 27,
+  "score_available": true,
+  "malscore": 2.7,
+  "confidence": "medium",
+  "confidence_score": 55,
+  "score_scale": "0-100 mapped from CAPEv2 malscore 0-10 (multiplied by 10)",
+  "score_methodology": {
+    "source": "capev2_malscore",
+    "malscore_scale": "0-10",
+    "conversion": "round(clamp(malscore, 0, 10) * 10)",
+    "thresholds": {
+      "malicious": 7.0,
+      "suspicious": 3.0,
+      "unknown_above": 0.0,
+      "benign": 0.0
+    },
+    "derived_by_kraken": true,
+    "not_antivirus_verdict": true
+  },
+  "assessment": {
+    "methodology": {
+      "id": "kraken-dynamic-assessment-v1",
+      "version": "1.0",
+      "source": "capev2",
+      "not_antivirus_verdict": true,
+      "adjustment": "unknown->benign"
+    },
+    "verdict": "benign",
+    "raw_verdict": "unknown",
+    "adjusted": "unknown->benign",
+    "score": 27,
+    "raw_malscore": 2.7,
+    "score_available": true,
+    "confidence": "medium",
+    "confidence_score": 55,
+    "confidence_reasons": [
+      "numeric provider score available (+10)",
+      "1 process(es) observed in the guest (+20)",
+      "guest machine not reported failed (+10)",
+      "2 low-severity behavioral signature(s) (+5)",
+      "5 static-artifact signature(s) kept as evidence, not behavioral proof",
+      "124 API call(s) recorded (+5)",
+      "9 ATT&CK technique(s) mapped (+5)"
+    ],
+    "execution": {
+      "observed": true,
+      "process_count": 1,
+      "machine_status": "stopping",
+      "machine_failed": false
+    },
+    "signatures": {
+      "total": 7,
+      "behavioral": 2,
+      "behavioral_medium": 0,
+      "behavioral_high": 0,
+      "artifact_only": 5,
+      "categories": {
+        "anti-debug": 2,
+        "generic": 1,
+        "geofence": 1,
+        "location_discovery": 1,
+        "packer": 2,
+        "static": 3
+      }
+    },
+    "behavior": {
+      "counts": {
+        "files_accessed": 4,
+        "files_written": 0,
+        "files_deleted": 0,
+        "registry_keys_accessed": 14,
+        "registry_keys_written": 0,
+        "registry_keys_deleted": 0,
+        "mutexes": 0,
+        "resolved_apis": 0,
+        "services_started": 0,
+        "services_created": 0,
+        "executed_commands": 0
+      },
+      "commands": 0,
+      "dns_records": 0,
+      "network_items": 0,
+      "mitre_techniques": 9,
+      "api_calls": 124
+    },
+    "explanation": [
+      "Kraken assessment adjusted the verdict from unknown to benign: a process was observed, the guest did not report a failed state, and no medium/high-severity behavioral signature was recorded; the raw score came from static-artifact or low-severity signatures.",
+      "Signature split: 2 behavioral (0 medium, 0 high/or alert) and 5 static-artifact-only."
+    ],
+    "limits": [
+      "Kraken dynamic assessment is derived from provider evidence and explicit rules; it is not an antivirus or safety verdict",
+      "static-artifact signatures (PE metadata, packer, Authenticode) are kept as evidence but are not treated as behavioral execution proof",
+      "one guest run only; sandbox-aware samples can hide behaviour and no guest Aegis telemetry is connected"
+    ],
+    "not_safety_verdict": true
+  },
+  "verdict_reason": "CAPEv2 malscore 2.7/10 maps to score 27/100 (unknown; thresholds: malicious>=7.0, suspicious>=3.0, unknown>0, benign=0); 7 signature(s), 1 process(es), 0 DNS record(s), 9 MITRE technique(s); Kraken dynamic assessment adjusted the verdict from unknown to benign: process execution was observed and no medium/high-severity behavioral signature was recorded (raw score came from static-artifact or low-severity signatures)",
+  "explanation": [
+    "Dynamic evidence comes from the CAPEv2 guest report for task 9; Kraken did not execute the sample.",
+    "CAPEv2 score is its own malscore 0-10 mapped to 0-100; this is a lab detonation signal, not a Kraken antivirus verdict.",
+    "Kraken assessment adjusted the verdict from unknown to benign: a process was observed, the guest did not report a failed state, and no medium/high-severity behavioral signature was recorded; the raw score came from static-artifact or low-severity signatures.",
+    "Signature split: 2 behavioral (0 medium, 0 high/or alert) and 5 static-artifact-only."
+  ],
+  "limits": [
+    "CAPEv2 verdict is derived by Kraken thresholds (malicious>=7.0, suspicious>=3.0, unknown>0, benign=0), not a Kraken antivirus verdict",
+    "a single guest run can be affected by sandbox awareness, a missing runtime or a CAPE machine timeout; absence of activity is not a safe verdict",
+    "Kraken dynamic assessment is derived from provider evidence and explicit rules; it is not an antivirus or safety verdict",
+    "static-artifact signatures (PE metadata, packer, Authenticode) are kept as evidence but are not treated as behavioral execution proof",
+    "one guest run only; sandbox-aware samples can hide behaviour and no guest Aegis telemetry is connected"
+  ],
+  "evidence_counts": {
+    "processes": 1,
+    "dns_records": 0,
+    "signatures": 7,
+    "mitre": 9,
+    "urls": 0,
+    "hosts": 0,
+    "commands": 0,
+    "files_accessed": 4,
+    "files_written": 0,
+    "registry_keys_accessed": 14,
+    "registry_keys_written": 0,
+    "mutexes": 0,
+    "services_started": 0,
+    "api_calls": 124,
+    "behavioral_signatures": 2,
+    "artifact_signatures": 5,
+    "dropped_files": 0,
+    "tcp_connections": 0,
+    "udp_connections": 0
+  },
+  "machine_status": "stopping",
+  "machine_name": "cuckoo1",
+  "duration_s": 134.0,
+  "cape_timeout_s": null,
+  "commands": [],
+  "behavior_summary": {
+    "files_accessed": 4,
+    "files_written": 0,
+    "files_deleted": 0,
+    "registry_keys_accessed": 14,
+    "registry_keys_written": 0,
+    "registry_keys_deleted": 0,
+    "mutexes": 0,
+    "resolved_apis": 0,
+    "services_started": 0,
+    "services_created": 0,
+    "executed_commands": 0,
+    "sample_files_accessed": [
+      "C:\\Users\\Administrator\\AppData\\Local\\Temp\\en-US\\whoami.exe.mui",
+      "C:\\Users\\Administrator\\AppData\\Local\\Temp\\en\\whoami.exe.mui",
+      "C:\\Users\\Administrator\\AppData\\Local\\Temp\\whoami.exe",
+      "C:\\Windows\\Globalization\\Sorting\\sortdefault.nls"
+    ],
+    "sample_files_written": [],
+    "sample_registry_keys_accessed": [
+      "HKEY_LOCAL_MACHINE\\System\\CurrentControlSet\\Control\\Session Manager",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySleepLoopWindowSize",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySpinCountThreshold",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayBaseYield",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtFactorYield",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayMaxYield",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\Sorting\\Versions\\000605xx",
+      "HKEY_LOCAL_MACHINE\\System\\CurrentControlSet\\Control\\Nls\\Sorting\\Ids",
+      "HKEY_LOCAL_MACHINE\\System\\CurrentControlSet\\Control\\Nls\\CustomLocale",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\CustomLocale\\en-US"
+    ],
+    "sample_registry_keys_written": [],
+    "sample_mutexes": [],
+    "sample_services_started": [],
+    "sample_resolved_apis": []
+  },
+  "api_call_count": 124,
+  "api_categories": {
+    "device": 8,
+    "filesystem": 9,
+    "hooking": 1,
+    "process": 22,
+    "registry": 14,
+    "synchronization": 1,
+    "system": 39,
+    "threading": 10,
+    "trace": 20
+  },
+  "high_signal_apis": [],
+  "dropped_files": [],
+  "not_safety_verdict": true,
+  "provenance": "detonation:cape:9",
+  "hybrid_assessment": {
+    "methodology": {
+      "id": "kraken-hybrid-assessment-v1",
+      "version": "1.0",
+      "not_antivirus_verdict": true
+    },
+    "verdict": "benign",
+    "confidence": "medium",
+    "confidence_score": 55,
+    "static": {
+      "verdict": "no_indicators_in_declared_checks",
+      "score": null,
+      "band": null
+    },
+    "dynamic": {
+      "status": "completed",
+      "verdict": "benign",
+      "raw_verdict": "unknown",
+      "confidence": "medium",
+      "score": 27,
+      "execution_observed": true,
+      "adjusted": "unknown->benign"
+    },
+    "signals": [
+      "static checks were clean and the guest observed process execution without medium/high behavioral signals"
+    ],
+    "explanation": [
+      "static checks were clean and the guest observed process execution without medium/high behavioral signals",
+      "Static source: verdict=no_indicators_in_declared_checks, score=not scored, band=not_assessed.",
+      "Dynamic source: status=completed, verdict=benign, confidence=medium, execution_observed=true, score=27."
+    ],
+    "limits": [
+      "benign here means no threat indicator in this run; it is not a guarantee of safety"
+    ],
+    "not_safety_verdict": true
+  },
+  "captured_adapter_verdict": "unknown",
+  "captured_adapter_score": 27,
+  "captured_machine_status": "stopping"
+}

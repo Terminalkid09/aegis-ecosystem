@@ -70,6 +70,15 @@
   :root {
     color-scheme: dark;
 
+    /* Fixed brand mark palette (identical in dark and light themes). */
+    --brand-ice: 200 95% 74%;
+    --brand-sky: 198 93% 60%;
+    --brand-indigo: 243 75% 59%;
+    --brand-ice-soft: 204 94% 86%;
+    --brand-indigo-soft: 239 84% 67%;
+    --brand-navy: 220 47% 9%;
+    --brand-glow: 204 94% 94%;
+
     --background: 220 12% 7%;
     --foreground: 210 18% 95%;
     --card: 220 11% 10%;
@@ -791,3 +800,24 @@ main h1 {
 .text-slate-400, .text-slate-500, .text-slate-600 { color: hsl(var(--muted-foreground)) !important; }
 .bg-cyan-400 { background-color: hsl(var(--primary)) !important; }
 .bg-purple-400 { background-color: hsl(var(--chart-ram)) !important; }
+
+/* Graphite & ice: one accent in page titles, and a 24px hit area for table
+   selection checkboxes without enlarging the visual control. */
+main h1 > svg { color: hsl(var(--primary)) !important; }
+.check-hit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  cursor: pointer;
+}
+.empty-panel {
+  border: 1px dashed hsl(var(--border));
+  border-radius: var(--token-radius-lg);
+  background: hsl(var(--surface-1) / 0.45);
+  padding: 2rem 1rem;
+  text-align: center;
+}
+.empty-panel-title { margin: 0; font-weight: 600; color: hsl(var(--foreground)); }
+.empty-panel-hint { margin: 0.3rem 0 0; font-size: 0.75rem; color: hsl(var(--muted-foreground)); }

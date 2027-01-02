@@ -22,6 +22,10 @@ os.environ["DATA_DIR"] = _TEST_DATA_ROOT
 os.environ["MALWARE_DIR"] = os.path.join(_TEST_DATA_ROOT, "malware")
 os.environ["LOGS_DIR"] = os.path.join(_TEST_DATA_ROOT, "logs")
 os.environ["SIEM_LOG_FILE"] = os.path.join(_TEST_DATA_ROOT, "logs", "siem.jsonl")
+# Tests do not run a separate sensor container against the API; use the local estate.
+os.environ.setdefault("KRAKEN_ESTATE_LOCAL_ONLY", "1")
+
+from sqlalchemy import delete
 
 from app.main import app
 from app.db.session import get_db, Base
@@ -64,6 +68,20 @@ async def setup_database():
     except OSError:
         pass
     shutil.rmtree(_TEST_DATA_ROOT, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+async def clean_database(setup_database):
+    """Give every test a clean shared SQLite database.
+
+    Unit and integration modules share one test database; rows committed by a
+    previous test must not leak into the next one when the whole suite runs in
+    one invocation.
+    """
+    async with test_engine.begin() as conn:
+        for table in reversed(Base.metadata.sorted_tables):
+            await conn.execute(delete(table))
+    yield
 
 
 @pytest.fixture

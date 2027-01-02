@@ -1,0 +1,480 @@
+{
+  "agent": {
+    "agent_id": "cf41467f-edb8-4792-8f35-08716d8a9345",
+    "agent_type": "unified",
+    "agent_version": "5.0.0-flow-e2e",
+    "capabilities": {
+      "agent_type": "unified",
+      "auditd": false,
+      "capture_continuous": true,
+      "capture_continuous_bytes": 0,
+      "capture_continuous_dropped": 0,
+      "capture_continuous_packets": 0,
+      "capture_continuous_reason": "",
+      "capture_continuous_segments": 0,
+      "capture_continuous_state": "running",
+      "ebpf": false,
+      "flow_counters": "conntrack_dump_refresh",
+      "flow_sensor": "conntrack",
+      "flow_source_dropped": 0,
+      "flow_source_fallback": "",
+      "flow_source_health": "ok",
+      "flow_source_reason": "",
+      "honeytoken": "<redacted>",
+      "kernel_profile": "full",
+      "kernel_reason": "",
+      "mode": "sensor",
+      "network_scan": true,
+      "profile": "sensor",
+      "sensor_mode": "fallback",
+      "telemetry": true,
+      "update": false,
+      "update_apply": false
+    },
+    "detection_profile": {
+      "authorized_by": null,
+      "profile": "standard",
+      "reason": "",
+      "updated_at": null,
+      "user_id": null
+    },
+    "hostname": "apn-flow-e2e-host",
+    "ip_address": "172.19.0.6",
+    "is_demo": false,
+    "isolated": false,
+    "last_event_at": "2026-12-30T10:46:23.418486Z",
+    "last_event_type": "METRICS_REPORT",
+    "last_seen": "2026-12-30T10:46:23.423077Z",
+    "os_type": "Linux",
+    "revoked": false,
+    "site": "default",
+    "status": "online"
+  },
+  "agent_binary": {
+    "build_version": "5.0.0-flow-e2e",
+    "goarch": "amd64",
+    "goos": "linux",
+    "sha256": "99b8e0a0bf976264e1fa5b29a8f917e70e917bce5316c2977fc34478ac725f40",
+    "size_bytes": 13690399
+  },
+  "agent_process": {
+    "baseline": {
+      "clk_tck": 100,
+      "cpu_host_relative_percent": 0.0321,
+      "cpu_one_core_percent": 0.45,
+      "cpu_ticks_delta": 9,
+      "memory_hwm_end_kib": 19988,
+      "memory_hwm_end_mib": 19.52,
+      "memory_rss_end_kib": 19988,
+      "memory_rss_end_mib": 19.52,
+      "memory_rss_peak_sampled_kib": 19988,
+      "memory_rss_peak_sampled_mib": 19.52,
+      "memory_rss_start_kib": 16948,
+      "memory_rss_start_mib": 16.551,
+      "threads_end": 14,
+      "threads_peak": 14,
+      "threads_start": 13
+    },
+    "baseline_pid1_rss_end_mib": 19.52,
+    "load": {
+      "clk_tck": 100,
+      "cpu_host_relative_percent": 0.3578,
+      "cpu_one_core_percent": 5.0087,
+      "cpu_ticks_delta": 306,
+      "memory_hwm_end_kib": 20244,
+      "memory_hwm_end_mib": 19.77,
+      "memory_rss_end_kib": 18396,
+      "memory_rss_end_mib": 17.965,
+      "memory_rss_peak_sampled_kib": 19640,
+      "memory_rss_peak_sampled_mib": 19.18,
+      "memory_rss_start_kib": 19128,
+      "memory_rss_start_mib": 18.68,
+      "threads_end": 15,
+      "threads_peak": 15,
+      "threads_start": 14
+    },
+    "load_peak_growth_mib": -0.34,
+    "load_pid1_rss_peak_mib": 19.18
+  },
+  "baseline": {
+    "after": {
+      "cpu_usage_usec": 3293297,
+      "eth0_rx_bytes": 19648233,
+      "eth0_tx_bytes": 943104,
+      "io": {
+        "rbytes": 45056,
+        "rios": 2,
+        "wbytes": 52588544,
+        "wios": 386
+      },
+      "io_available": true,
+      "io_raw": "8:64 rbytes=45056 wbytes=52588544 rios=2 wios=386 dbytes=0 dios=0;",
+      "lo_rx_bytes": 72493,
+      "lo_tx_bytes": 72493,
+      "memory_current_bytes": 60538880,
+      "memory_max": "max",
+      "pid1_clk_tck": 100,
+      "pid1_cpu_ticks": 31,
+      "pid1_hwm_kib": 19988,
+      "pid1_rss_kib": 19988,
+      "pid1_threads": 14
+    },
+    "before": {
+      "cpu_usage_usec": 3157499,
+      "eth0_rx_bytes": 19637832,
+      "eth0_tx_bytes": 890000,
+      "io": {
+        "rbytes": 0,
+        "rios": 0,
+        "wbytes": 52523008,
+        "wios": 381
+      },
+      "io_available": true,
+      "io_raw": "8:64 rbytes=0 wbytes=52523008 rios=0 wios=381 dbytes=0 dios=0;",
+      "lo_rx_bytes": 72493,
+      "lo_tx_bytes": 72493,
+      "memory_current_bytes": 56672256,
+      "memory_max": "max",
+      "pid1_clk_tck": 100,
+      "pid1_cpu_ticks": 22,
+      "pid1_hwm_kib": 16948,
+      "pid1_rss_kib": 16948,
+      "pid1_threads": 13
+    },
+    "container": {
+      "cpu_host_relative_percent": 0.0485,
+      "cpu_one_core_percent": 0.679,
+      "cpu_usage_usec_delta": 135798,
+      "elapsed_s": 20.0,
+      "io": {
+        "rbytes": 45056,
+        "rios": 2,
+        "wbytes": 65536,
+        "wios": 5
+      },
+      "io_available": true,
+      "memory_delta_bytes": 3866624,
+      "memory_end_bytes": 60538880,
+      "memory_end_mib": 57.734,
+      "memory_max": "max",
+      "memory_peak_sampled_bytes": 60538880,
+      "memory_peak_sampled_mib": 57.734,
+      "memory_start_bytes": 56672256,
+      "memory_start_mib": 54.047,
+      "network": {
+        "eth0_rx_bytes": 10401,
+        "eth0_tx_bytes": 53104,
+        "lo_rx_bytes": 0,
+        "lo_tx_bytes": 0
+      },
+      "pid1": {
+        "clk_tck": 100,
+        "cpu_host_relative_percent": 0.0321,
+        "cpu_one_core_percent": 0.45,
+        "cpu_ticks_delta": 9,
+        "memory_hwm_end_kib": 19988,
+        "memory_hwm_end_mib": 19.52,
+        "memory_rss_end_kib": 19988,
+        "memory_rss_end_mib": 19.52,
+        "memory_rss_peak_sampled_kib": 19988,
+        "memory_rss_peak_sampled_mib": 19.52,
+        "memory_rss_start_kib": 16948,
+        "memory_rss_start_mib": 16.551,
+        "threads_end": 14,
+        "threads_peak": 14,
+        "threads_start": 13
+      },
+      "samples": 11
+    },
+    "elapsed_s": 20.0,
+    "name": "baseline",
+    "target_duration_s": 20
+  },
+  "baseline_ring_idle": {
+    "count": 3,
+    "dir": "/state/capture/continuous",
+    "files": [
+      {
+        "magic": "d4c3b2a1",
+        "name": "ring-20261230T104629.756505612Z-000003.pcap",
+        "size": 31424
+      },
+      {
+        "magic": "d4c3b2a1",
+        "name": "ring-20261230T104633.430419017Z-000004.pcap",
+        "size": 818
+      },
+      {
+        "magic": "d4c3b2a1",
+        "name": "ring-20261230T104703.430476969Z-000005.pcap",
+        "size": 818
+      }
+    ],
+    "total_bytes": 33060
+  },
+  "branch": "5.0/par-agents-network",
+  "checked_at_utc": "2026-12-30T10:45:55.820655+00:00",
+  "checks": {
+    "baseline_agent_cpu_measured": true,
+    "load_agent_memory_growth_within_target": true,
+    "load_traffic_completed": true,
+    "no_secrets_in_logs": true,
+    "ring_files_bounded": true,
+    "ring_files_present_and_magic_valid": true,
+    "ring_packets_captured": true,
+    "ring_state_running_after_load": true,
+    "warmup_traffic_completed": true
+  },
+  "cleanup": {
+    "compose_down_exit": 0,
+    "ports_released": true,
+    "residual_containers": [],
+    "residual_load_containers": [],
+    "residual_networks": [],
+    "residual_volumes": []
+  },
+  "cleanup_ok": true,
+  "command": "python scripts/ring_consumption_bench.py --output C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-wt-agents-network\\docs\\benchmarks\\5.0\\raw\\apn-ring-consumption-2026-12-30",
+  "commit": "76137cf774d369b5a22f0cf68b712ee827427619",
+  "container_id": "4bcd12925e70774884bfa71dc046a8cd8852b0b37dd993efbea58549a053f7f4",
+  "does_not_prove": [
+    "Not a dedicated quiet-host measurement: Windows 11 dev laptop + Docker Desktop/WSL2, other host processes and the pre-existing live stack may affect scheduling.",
+    "Single 60 s loopback UDP load with one agent; not the R6 2000 flows/s ceiling, not a 7-day soak, not RSS-flat over hours, not a production capacity claim.",
+    "The load phase includes normal agent work (heartbeat, flow producer, conntrack) plus ring capture; only the idle baseline exposes the ring-running baseline on this stack.",
+    "The UDP generator sidecar shares the network namespace but not the agent cgroup; ring writes still consume container overlay filesystem I/O.",
+    "Not Windows ETW/polling, OpenWrt/router, Kubernetes/HA, multi-agent or battery drain."
+  ],
+  "failure": null,
+  "host": {
+    "cpu_count_host_python": 16,
+    "dirty_worktree": true,
+    "docker_info": "NCPU=14 MemTotal=12541685760",
+    "docker_kernel": "6.6.87.2-microsoft-standard-WSL2 | Docker Desktop",
+    "docker_server": "29.10.2 linux/amd64",
+    "git_status_short": "M scripts/ring_consumption_bench.py\n?? docs/benchmarks/5.0/raw/apn-load-probe-20261230/\n?? docs/benchmarks/5.0/raw/flow-e2e-capture-2026-12-30/",
+    "ncpu_docker": 14,
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.15.2"
+  },
+  "images": {
+    "brain": {
+      "created": "2026-12-30T10:29:04.905714433Z",
+      "id": "sha256:bde5df0f9cc07234a8ccfce28d5009a21cbaacc838853e3890743507a68c3a4f",
+      "tag": "apn-aegis-brain:latest"
+    },
+    "frontend": {
+      "created": "2026-12-30T10:30:24.194012348Z",
+      "id": "sha256:4ce34746a0267f765e580d04814f2b7729819a6dbc418a7354c7ce2ea8d428d4",
+      "tag": "apn-aegis-frontend:latest"
+    }
+  },
+  "kind": "ring-consumption-bench",
+  "load": {
+    "after": {
+      "cpu_usage_usec": 6487159,
+      "eth0_rx_bytes": 19686178,
+      "eth0_tx_bytes": 1107671,
+      "io": {
+        "rbytes": 45056,
+        "rios": 2,
+        "wbytes": 52588544,
+        "wios": 386
+      },
+      "io_available": true,
+      "io_raw": "8:64 rbytes=45056 wbytes=52588544 rios=2 wios=386 dbytes=0 dios=0;",
+      "lo_rx_bytes": 6553047,
+      "lo_tx_bytes": 6553047,
+      "memory_current_bytes": 60628992,
+      "memory_max": "max",
+      "pid1_clk_tck": 100,
+      "pid1_cpu_ticks": 341,
+      "pid1_hwm_kib": 20244,
+      "pid1_rss_kib": 18396,
+      "pid1_threads": 15
+    },
+    "before": {
+      "cpu_usage_usec": 3367172,
+      "eth0_rx_bytes": 19651324,
+      "eth0_tx_bytes": 954532,
+      "io": {
+        "rbytes": 45056,
+        "rios": 2,
+        "wbytes": 52588544,
+        "wios": 386
+      },
+      "io_available": true,
+      "io_raw": "8:64 rbytes=45056 wbytes=52588544 rios=2 wios=386 dbytes=0 dios=0;",
+      "lo_rx_bytes": 72770,
+      "lo_tx_bytes": 72770,
+      "memory_current_bytes": 59240448,
+      "memory_max": "max",
+      "pid1_clk_tck": 100,
+      "pid1_cpu_ticks": 35,
+      "pid1_hwm_kib": 20244,
+      "pid1_rss_kib": 19128,
+      "pid1_threads": 14
+    },
+    "container": {
+      "cpu_host_relative_percent": 0.3648,
+      "cpu_one_core_percent": 5.1069,
+      "cpu_usage_usec_delta": 3119987,
+      "elapsed_s": 61.093,
+      "io": {
+        "rbytes": 0,
+        "rios": 0,
+        "wbytes": 0,
+        "wios": 0
+      },
+      "io_available": true,
+      "memory_delta_bytes": 1388544,
+      "memory_end_bytes": 60628992,
+      "memory_end_mib": 57.82,
+      "memory_max": "max",
+      "memory_peak_sampled_bytes": 60628992,
+      "memory_peak_sampled_mib": 57.82,
+      "memory_start_bytes": 59240448,
+      "memory_start_mib": 56.496,
+      "network": {
+        "eth0_rx_bytes": 34854,
+        "eth0_tx_bytes": 153139,
+        "lo_rx_bytes": 6480277,
+        "lo_tx_bytes": 6480277
+      },
+      "pid1": {
+        "clk_tck": 100,
+        "cpu_host_relative_percent": 0.3578,
+        "cpu_one_core_percent": 5.0087,
+        "cpu_ticks_delta": 306,
+        "memory_hwm_end_kib": 20244,
+        "memory_hwm_end_mib": 19.77,
+        "memory_rss_end_kib": 18396,
+        "memory_rss_end_mib": 17.965,
+        "memory_rss_peak_sampled_kib": 19640,
+        "memory_rss_peak_sampled_mib": 19.18,
+        "memory_rss_start_kib": 19128,
+        "memory_rss_start_mib": 18.68,
+        "threads_end": 15,
+        "threads_peak": 15,
+        "threads_start": 14
+      },
+      "samples": 31
+    },
+    "elapsed_s": 61.093,
+    "name": "load",
+    "target_duration_s": 60
+  },
+  "load_traffic": {
+    "datagrams_received": 12000,
+    "datagrams_sent": 12000,
+    "dst_port": 42101,
+    "duration_s": 60.196,
+    "errors": [],
+    "rate_per_s": 200.0,
+    "size_bytes": 512
+  },
+  "log_scan": {
+    "secret_values_in_logs": []
+  },
+  "passed": true,
+  "project": "aegis-par-agents-network",
+  "protocol": {
+    "agent_config": {
+      "heartbeat_interval_s": 10,
+      "telemetry_interval_s": 10
+    },
+    "agent_os": "linux/amd64 container",
+    "agent_profile": "sensor",
+    "agents": 1,
+    "baseline_seconds": 20,
+    "load_datagram_size_bytes": 512,
+    "load_datagrams_per_s": 200.0,
+    "load_generator_placement": "ephemeral python:3.12-slim sidecar sharing the agent network namespace; outside the agent cgroup",
+    "load_seconds": 60,
+    "load_shape": "real loopback UDP datagrams on 127.0.0.1, captured by the AF_PACKET ring tap",
+    "measured_service": "aegis-agent",
+    "ring_settings": {
+      "AEGIS_CAPTURE_CONTINUOUS": "true",
+      "AEGIS_CAPTURE_IFACE": "lo",
+      "AEGIS_CAPTURE_KEEP_SEGMENTS": "3",
+      "AEGIS_CAPTURE_SEGMENT_MB": "1",
+      "AEGIS_CAPTURE_SEGMENT_SECONDS": "2",
+      "AEGIS_CAPTURE_TOTAL_MB": "2"
+    },
+    "sampling": "cgroup v2 cpu.stat usage_usec and memory.current every 2 s; PID 1 /proc stat/status; /sys/class/net; io.stat; ring files inspected on the agent filesystem",
+    "stack_containers": [
+      "postgres",
+      "redis",
+      "aegis-brain",
+      "aegis-frontend (not measured)",
+      "aegis-agent"
+    ],
+    "warmup_seconds": 10
+  },
+  "ring_capabilities": {
+    "capture_continuous": true,
+    "capture_continuous_bytes": 993012,
+    "capture_continuous_dropped": 0,
+    "capture_continuous_packets": 23084,
+    "capture_continuous_reason": "",
+    "capture_continuous_segments": 3,
+    "capture_continuous_state": "running"
+  },
+  "ring_files_after_load": {
+    "count": 3,
+    "dir": "/state/capture/continuous",
+    "files": [
+      {
+        "magic": "d4c3b2a1",
+        "name": "ring-20261230T104801.084601674Z-000033.pcap",
+        "size": 456594
+      },
+      {
+        "magic": "d4c3b2a1",
+        "name": "ring-20261230T104803.084996143Z-000034.pcap",
+        "size": 456024
+      },
+      {
+        "magic": "d4c3b2a1",
+        "name": "ring-20261230T104805.085114678Z-000035.pcap",
+        "size": 445194
+      }
+    ],
+    "total_bytes": 1357812
+  },
+  "thresholds": {
+    "load_agent_memory_growth_max_mib": 20.0,
+    "ring_files_max_count": 3,
+    "ring_total_bytes_max": 2097152
+  },
+  "warmup_ring_before_idle": {
+    "count": 3,
+    "dir": "/state/capture/continuous",
+    "files": [
+      {
+        "magic": "d4c3b2a1",
+        "name": "ring-20261230T104625.756422123Z-000001.pcap",
+        "size": 62824
+      },
+      {
+        "magic": "d4c3b2a1",
+        "name": "ring-20261230T104627.756488997Z-000002.pcap",
+        "size": 62824
+      },
+      {
+        "magic": "d4c3b2a1",
+        "name": "ring-20261230T104629.756505612Z-000003.pcap",
+        "size": 31424
+      }
+    ],
+    "total_bytes": 157072
+  },
+  "warmup_traffic": {
+    "datagrams_received": 250,
+    "datagrams_sent": 250,
+    "dst_port": 60430,
+    "duration_s": 5.181,
+    "errors": [],
+    "rate_per_s": 50.0,
+    "size_bytes": 256
+  }
+}

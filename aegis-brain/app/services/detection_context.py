@@ -32,6 +32,74 @@ PRIVILEGED_USERS = {
 # il match per sottostringa scambiava "untrusted"/"distrusted" per trusted (audit).
 TRUSTED_SIGNATURE_STATES = frozenset({"authenticode-trusted"})
 
+# Campi che spiegano l'identita' di processo e binario. Se mancano non si
+# inventa un valore: l'evidenza li elenca in `missing_fields` con il motivo.
+_MISSING_FIELD_SPECS = (
+    ("event.type", "event_type", "not reported by sensor", "alert subject event type unknown"),
+    ("event.timestamp", "timestamp", "not reported by sensor", "event time unknown"),
+    ("event.agent_id", "agent_id", "not reported by sensor", "responsible host unknown"),
+    ("event.hostname", "hostname", "not reported by sensor; host identity unknown", "alert cannot be mapped to a hostname"),
+    ("process.name", "process_name", "not reported by sensor", "process identity unknown"),
+    ("process.path", "process_path", "not reported by sensor", "executable path and trust context unknown"),
+    ("process.pid", "pid", "not reported by sensor", "process identity cannot be confirmed"),
+    ("process.parent_name", "parent_process_name", "not reported by sensor", "process lineage incomplete"),
+    ("process.parent_pid", "parent_pid", "not reported by sensor", "parent process identity cannot be confirmed"),
+    ("process.user", "user", "not reported by sensor", "user role and privilege context unknown"),
+    ("process.command_line", "command_line", "not reported by sensor", "execution arguments unknown"),
+    ("identity.signature", "signature", "not reported by sensor; signature trust not verified", "binary signature cannot be verified"),
+    ("identity.publisher", "publisher", "not reported by sensor", "publisher identity unknown"),
+    ("identity.file_hash", "file_hash", "not reported by sensor", "binary identity cannot be correlated"),
+    ("event.quality", "quality", "sensor quality not reported", "sensor reliability unknown"),
+    ("event.provenance", "provenance", "not reported by sensor", "telemetry source cannot be confirmed"),
+    ("event.sampling", "sampling", "not reported by sensor", "sampling state unknown"),
+)
+
+
+def _has_value(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    return True
+
+
+def evidence_gaps(event: Any) -> list[dict[str, str]]:
+    """Elenca i campi mancanti con motivo e impatto, senza inventare valori."""
+    gaps: list[dict[str, str]] = []
+    for label, attr, reason, impact in _MISSING_FIELD_SPECS:
+        if not _has_value(getattr(event, attr, None)):
+            gaps.append({"field": label, "reason": reason, "impact": impact})
+    return gaps
+
+
+def signature_trust_state(event: Any) -> str:
+    """Stato esplicito della firma: mai False quando il campo e' assente."""
+    signature = getattr(event, "signature", None)
+    publisher = getattr(event, "publisher", None)
+    if not _has_value(signature):
+        return "not_reported"
+    if is_trusted_signed(event):
+        return "trusted"
+    if is_signed_verified(event):
+        if not _has_value(publisher):
+            return "signed_publisher_not_reported"
+        return "signed_untrusted_publisher"
+    raw = str(signature).strip().lower()
+    if raw.startswith("unsigned") or raw in {"untrusted", "distrusted", "not-trusted", "invalid"}:
+        return "unsigned_or_invalid"
+    return "unverified"
+
+
+def trusted_signed_label(event: Any) -> str:
+    """Valore leggibile a tre stati per i summary degli alert."""
+    state = signature_trust_state(event)
+    if state == "trusted":
+        return "True"
+    if state == "not_reported":
+        return "unknown"
+    return "False"
+
+
 def is_signed_verified(event: Any) -> bool:
     """True se il binario ha firma Authenticode VALIDA (editore qualsiasi).
 
@@ -66,6 +134,8 @@ def user_role(event: Any) -> str:
 def build_evidence(event: Any, triggered: list, ctx: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Evidenza strutturata per ogni detection (evidence first, no marker)."""
     ctx = ctx or {}
+    cmdline = getattr(event, "command_line", None)
+    user = getattr(event, "user", None)
     ev = {
         "process": {
             "name": getattr(event, "process_name", None),
@@ -73,14 +143,15 @@ def build_evidence(event: Any, triggered: list, ctx: Optional[Dict[str, Any]] = 
             "pid": getattr(event, "pid", None),
             "parent": getattr(event, "parent_process_name", None),
             "parent_pid": getattr(event, "parent_pid", None),
-            "user": getattr(event, "user", None),
-            "role": user_role(event),
-            "cmdline": getattr(event, "command_line", None) or getattr(event, "process_path", None),
+            "user": user,
+            "role": user_role(event) if _has_value(user) else None,
+            "cmdline": cmdline if _has_value(cmdline) else None,
         },
         "identity": {
             "signature": getattr(event, "signature", None),
             "publisher": getattr(event, "publisher", None),
             "trusted": is_trusted_signed(event),
+            "trust_state": signature_trust_state(event),
             "hash": getattr(event, "file_hash", None),
         },
         "network": {
@@ -92,7 +163,9 @@ def build_evidence(event: Any, triggered: list, ctx: Optional[Dict[str, Any]] = 
             "provenance": getattr(event, "provenance", None),
             "quality": getattr(event, "quality", None),
             "sampling": getattr(event, "sampling", None),
+            "drop_reason": getattr(event, "drop_reason", None),
         },
+        "missing_fields": evidence_gaps(event),
         "rules": [
             {
                 "id": getattr(r, "rule_id", "unknown"),

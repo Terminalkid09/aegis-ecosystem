@@ -1,0 +1,175 @@
+{
+  "started_at": "2026-12-31T09:21:52.411469+00:00",
+  "ok": true,
+  "checks": {
+    "network_internal": true,
+    "run_flags": [
+      "--cap-drop",
+      "ALL",
+      "--security-opt",
+      "no-new-privileges:true",
+      "--read-only",
+      "--tmpfs"
+    ],
+    "container_config": {
+      "image_user": "kraken",
+      "privileged": false,
+      "cap_drop": [
+        "ALL"
+      ],
+      "cap_add": null,
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "readonly_rootfs": true,
+      "network_mode": "kraken-sec-612d77b4-net",
+      "pid_mode": "",
+      "ipc_mode": "private",
+      "pids_limit": 128,
+      "memory": 268435456,
+      "binds": [
+        "C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-wt-kraken-deception\\services\\kraken:/app:ro"
+      ],
+      "docker_socket_mount": false,
+      "published_ports": {}
+    },
+    "inside": {
+      "uid": 1000,
+      "gid": 1000,
+      "user": "kraken",
+      "status": {
+        "CapInh": "0000000000000000",
+        "CapPrm": "0000000000000000",
+        "CapEff": "0000000000000000",
+        "CapBnd": "0000000000000000",
+        "NoNewPrivs": "1",
+        "Seccomp": "2"
+      },
+      "docker_socket_exists": false,
+      "root_writes": {
+        "writable": false,
+        "error": "OSError"
+      },
+      "app_writes": {
+        "writable": false,
+        "error": "OSError"
+      },
+      "etc_shadow_read": {
+        "readable": false,
+        "error": "PermissionError"
+      },
+      "proc_sysrq_write": {
+        "writable": false,
+        "error": "OSError"
+      },
+      "routes": [
+        {
+          "iface": "eth0",
+          "dest": "000013AC",
+          "gateway": "00000000",
+          "flags": "0001"
+        }
+      ],
+      "default_gateway": null,
+      "resolv_conf": [
+        "nameserver 127.0.0.11",
+        "options ndots:0"
+      ],
+      "dns_example_invalid": {
+        "ok": false,
+        "error": "gaierror",
+        "elapsed": 0.01
+      },
+      "dns_host_docker_internal": {
+        "ok": false,
+        "error": "gaierror",
+        "elapsed": 0.0
+      },
+      "hosts_entries": [
+        "127.0.0.1\tlocalhost",
+        "::1\tlocalhost ip6-localhost ip6-loopback",
+        "fe00::\tip6-localnet",
+        "ff00::\tip6-mcastprefix",
+        "ff02::1\tip6-allnodes",
+        "ff02::2\tip6-allrouters",
+        "172.19.0.2\t32ef7b8b38d0"
+      ],
+      "tcp": {
+        "metadata": {
+          "ok": false,
+          "error": "OSError",
+          "elapsed": 0.0
+        },
+        "testnet_1": {
+          "ok": false,
+          "error": "OSError",
+          "elapsed": 0.0
+        },
+        "testnet_2": {
+          "ok": false,
+          "error": "OSError",
+          "elapsed": 0.0
+        },
+        "testnet_3": {
+          "ok": false,
+          "error": "OSError",
+          "elapsed": 0.0
+        },
+        "docker_dns": {
+          "ok": true,
+          "elapsed": 0.5,
+          "peer": [
+            "127.0.0.11",
+            53
+          ],
+          "banner": ""
+        },
+        "canary_host": {
+          "ok": false,
+          "error": "gaierror",
+          "elapsed": 0.0
+        },
+        "canary_gateway": {
+          "ok": false,
+          "error": "ConnectionRefusedError",
+          "elapsed": 0.0
+        },
+        "canary_lan": {
+          "ok": false,
+          "error": "OSError",
+          "elapsed": 0.0
+        }
+      }
+    },
+    "canary_hits": [],
+    "no_host_lan_internet_or_metadata_egress": true,
+    "not_root_with_caps_dropped": true,
+    "no_docker_socket": true,
+    "no_writable_root_or_app_or_shadow": true,
+    "dns_invalid_does_not_resolve": true,
+    "no_canary_hits": true
+  },
+  "canary": {
+    "port": 7158,
+    "host_lan_ip": "192.168.1.155"
+  },
+  "cleanup": {
+    "shared_stack": {
+      "before": 20,
+      "after": 20,
+      "unchanged": true,
+      "added_outside": [],
+      "removed_outside": []
+    },
+    "cleanup": {
+      "leftovers": {
+        "containers": [],
+        "volumes": [],
+        "networks": []
+      },
+      "own_running": [],
+      "clean": true
+    }
+  },
+  "finished_at": "2026-12-31T09:22:05.202634+00:00"
+}

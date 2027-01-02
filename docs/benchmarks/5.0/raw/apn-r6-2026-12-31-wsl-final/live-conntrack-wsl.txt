@@ -1,0 +1,31 @@
+== UNIT FILTER ==
+=== RUN   TestConntrackEventFilterTemplates
+--- PASS: TestConntrackEventFilterTemplates (0.00s)
+=== RUN   TestConntrackFastFixtures
+--- PASS: TestConntrackFastFixtures (0.00s)
+=== RUN   TestConntrackGetRequestShape
+--- PASS: TestConntrackGetRequestShape (0.00s)
+=== RUN   TestConntrackGetV4BatchMatchesSingle
+--- PASS: TestConntrackGetV4BatchMatchesSingle (0.00s)
+PASS
+== LIVE CONNTRACK ==
+=== RUN   TestLinuxConntrackLiveLoopback
+--- PASS: TestLinuxConntrackLiveLoopback (8.71s)
+=== RUN   TestLinuxConntrackLiveNoAccounting
+    source_linux_test.go:349: requires nf_conntrack_acct=0 (run in a separate test container)
+--- SKIP: TestLinuxConntrackLiveNoAccounting (0.00s)
+=== RUN   TestLinuxConntrackLivenessFallback
+    source_linux_test.go:455: conntrack hooks are active in this netns; run in a clean netns without an iptables/nft conntrack rule
+--- SKIP: TestLinuxConntrackLivenessFallback (0.25s)
+=== RUN   TestLinuxConntrackLiveShortFlowBeforeRefresh
+--- PASS: TestLinuxConntrackLiveShortFlowBeforeRefresh (0.26s)
+PASS
+== COST ==
+=== RUN   TestLinuxFlowCostProbe
+    source_linux_cost_test.go:247: PROBE config: netns_hooks=true nf_conntrack_acct="1" gomaxprocs=2 numcpu=2 env=AEGIS_FLOW_COST_PROBE
+    source_linux_cost_test.go:258: PROBE conntrack_short: acct=1 flows=12 new_visibility[n=12 avg=0.261ms min=0.026ms p95=1.161ms max=1.161ms] close_latency[n=12 avg=0.028ms min=0.014ms p95=0.066ms max=0.066ms] wall_ms=8.244 cpu_ms=4.000 cpu_pct=48.52 rss_bytes=9351168 hwm_bytes=9351168 short_emitted=12 counters_absent=12 sampled=0 dropped=0 bad=0 source_health=ok
+    source_linux_cost_test.go:258: PROBE conntrack_update: acct=1 held_flows=32 updates=32 update_wall_ms=250.748 cpu_ms=200.000 cpu_pct=79.76 rss_delta_bytes=0 source_health=ok
+    source_linux_cost_test.go:258: PROBE conntrack_refresh: acct=1 held_flows=32 refresh_wait_ms=5672.780 window_ms=5422.032 window_cpu_ms=1348.000 window_cpu_pct=24.86 total_phase_cpu_ms=1548.000 total_phase_cpu_pct=27.29 cpu_source=cgroup-v2:usage_usec rss_delta_bytes=131072 rss_bytes=11595776 hwm_bytes=11595776 refresh_interval=5s counters_mode=conntrack_dump_refresh kernel_conntrack_count=45
+    source_linux_cost_test.go:258: PROBE conntrack_close: acct=1 flows=32 close_latency[n=32 avg=0.041ms min=0.016ms p95=0.107ms max=0.132ms] close_loop_wall_ms=1.880 close_loop_cpu_ms=0.000 close_loop_cpu_pct=0.00 drain_cpu_ms=52.000 counters_present=32 counters_absent=0 duplicates=0 final_active=0 final_emitted=44 source_health=ok total_cpu_ms=1608.000
+--- PASS: TestLinuxFlowCostProbe (6.37s)
+PASS

@@ -3,6 +3,21 @@
 Documento del perimetro Kraken. Descrive la policy implementata in K2, i
 comandi di verifica e i limiti non coperti dai test.
 
+## Aggiornamento verifica 2026-12-29 (worktree `5.0/par-kraken-analysis`, base `7383012`)
+
+- Policy e limiti invariati; nessuna modifica a schema/migrazioni.
+- UI allineata al contratto K2: la pagina File Analysis mostra la colonna
+  `Expires` (da `expires_at`), un banner con policy/uso/quota/ultimo ciclo da
+  `GET /api/v1/ops/storage` e la conferma esplicita di cancellazione
+  verificata (`verified=true`); la pagina Report mostra banner e conferma
+  verificate. Se lo stato retention non e' leggibile la UI mostra un avviso,
+  non zeri o valori inventati.
+- Test mirati del 2026-12-29: `test_retention_k2.py` 18,
+  `test_retention_job.py` 4, `test_retention.py` 3 verdi (25 passed). Non
+  rieseguiti qui i probe reali MinIO/Postgres gia' documentati sotto; il drill
+  K6 del 2026-12-29 (sezione in `docs/KRAKEN_BACKUP_RESTORE.md`) copre
+  backup/restore DB+file+S3 con MinIO reale.
+
 ## Policy
 
 | Area | Dato | Età | Quota | Parametri |

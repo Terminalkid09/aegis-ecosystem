@@ -1,0 +1,237 @@
+{
+  "started_at": "2026-12-31T19:24:13.652516+00:00",
+  "browser": {
+    "engine": "Microsoft Edge headless via Playwright",
+    "edge_path": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "edge_version": "Microsoft Edge 159.0.4402.78",
+    "node_exit": 0,
+    "stderr_tail": []
+  },
+  "ui": {
+    "checks": [
+      {
+        "name": "dashboard",
+        "ok": true,
+        "error_visible": false,
+        "canvas_aria": "Attacks over time chart",
+        "table_excerpts": [
+          "Attacks over time\nDAY\tATTACKS\n2026-12-31\t1",
+          "Top countries by attack count: no data in this window.",
+          "Sensor distribution\nSENSOR\tEVENTS\nSSH\t1"
+        ]
+      },
+      {
+        "name": "dashboard_actions_consumption_camouflage",
+        "ok": true,
+        "flags": {
+          "has_chart": true,
+          "chart_instance_alive": true,
+          "has_seeded_action": true,
+          "no_action_error": true,
+          "consumption_vm": true,
+          "consumption_sensors": true,
+          "consumption_container_not_vm": true,
+          "camouflage_honest": true,
+          "camouflage_new_sensors": true,
+          "camouflage_rdp_banner": true,
+          "no_panel_errors": true
+        },
+        "actions_excerpt": "TIME (UTC)\tATTACKER\tSENSOR\tKIND\tACTION\n2026-12-31 19:24:30\t203.0.113.77\tSSH\tCOMMAND\tresponse[simulated] protocol=\"ssh\" output=\"uid=0(root)\" executed=false\n2026-12-31 19:24:30\t203.0",
+        "consumption_excerpt": "DISPOSABLE VM\nIDLE\nnot available \u00b7 inactive\nCONTAINER SENSORS\n0\n0 node(s) \u00b7 0 listening \u00b7 0 down/stale \u00b7 0 disabled\nSENSOR TRAFFIC\n0\n0 connections \u00b7 0 dropped\n\nVM (KVM): Disabled by default; no VM is created or started.\n"
+      },
+      {
+        "name": "dashboard_attacker_view",
+        "ok": true,
+        "flags": {
+          "has_hosts": true,
+          "has_why": true,
+          "has_mitre": true,
+          "has_seeded_action": true,
+          "has_explanation": true,
+          "no_error": true
+        },
+        "excerpt": "Spiegazioni derivate dalle azioni registrate e dal profilo statico dei decoy. Le etichette MITRE sono un'interpretazione, non una verifica automatica del comportamento dell'attaccante. Nessun comando viene eseguito.\n\nCosa vede un attaccante"
+      },
+      {
+        "name": "dashboard_vm_telemetry",
+        "ok": true,
+        "flags": {
+          "has_state": true,
+          "has_profile": true,
+          "serial_honest": true,
+          "no_guest_agent": true,
+          "correlation_not_linked": true,
+          "provenance_present": true,
+          "no_error": true
+        },
+        "excerpt": "UNAVAILABLE ON THIS HOST profile high_interaction \u00b7 status not available \u00b7 runtime implemented: no\n\nInstance: high-interaction VM not available on this host\n\nSerial excerpt: not available \u2014 high-interaction VM not available on this host\n\none-way guest serial console in a bounded QMP ring buffer plus read-only QMP hypervisor state; no guest agent or host-to-guest command channel\n\nCorrelation: not l"
+      },
+      {
+        "name": "events_timeline",
+        "ok": true,
+        "flags": {
+          "has_masked_token": true,
+          "has_password_presence": true,
+          "no_token_secret": true,
+          "no_plain_password": true,
+          "has_sensor_source": true,
+          "has_observed_badge": true,
+          "has_simulated_badge": true
+        },
+        "dialog_labelled_by_title": true,
+        "excerpt": "Ordering: sequence ascending: session, then timestamp, then kind (credential, command, artifact), then row id. Source: sensor. per-action timestamps are row insert times; sensors do not yet send a per-command capture timestamp literal secret values in commands are masked with ***; stored passwords are keyed hashes and NTLM material is stored only as presence in this view\n\nProvenance badges: observed = captured input; simulated / decoy-engine / broker-sandbox = generated response or output, not host execution; missing = evidence absent (not activity).\n\n#\tKIND\tTIMESTAMP (UTC)\tDETAIL\n0\tsession\t2026-12-31T19:24:30.847479+00:00\tssh \u00b7 203.0.113.77:45555 \u00b7 context SENSOR\n1\tcredential\t2026-12-31T19:24:30.847479+00:00\tuser root \u00b7 password present: yes \u00b7 NTLM hash present: no\n2\tcommand\t2026-12-31T19:24:30.847479+00:00\tid\n3\tcommand\t2026-12-31T19:24:30.847479+00:00\texport API_TOKEN=***\n4\tcommand\t2026-12-31T19:24:30.847479+00:00\tcurl -u admin:*** http://198.51.100.20/x\n5\tcommand\t2026-12-31T19:24:30.847479+00:00\tCONTEXT[OBSERVED] observed input from the sensor\nprotocol=\"ssh\" profile=\"office-appliance\" mode=\"emulated\" interaction=\"emulated\"\n\n6\tcommand\t2026-12-31T19:24:30.847479+00:00\tINPUT[OBSERVED] observed input from the sensor\nprotocol=\"ssh\" command=\"id\"\n\n7\tcommand\t2026-12-31T19:24:30.847479+00:00\tRESPONSE[SIMULATED] simulated response/output \u2014 not execution evidence\nprotocol=\"ssh\" output=\"uid=0(root)\" executed=false\n\n8\tartifact\t2026-12-31T19:24:30.917173+00:00\tsmoke-artifact.bin \u00b7 aaaaa"
+      },
+      {
+        "name": "events_timeline_keyboard_close",
+        "ok": true,
+        "escape_closed": true,
+        "focus_returned_to_opener": true
+      },
+      {
+        "name": "events_detail_dialog",
+        "ok": true,
+        "flags": {
+          "has_password_presence": true,
+          "has_ntlm_presence": true,
+          "has_redacted_command": true,
+          "has_context": true,
+          "has_artifacts_section": true,
+          "has_artifact_metadata": true,
+          "has_redaction_note": true,
+          "has_observed_badge": true,
+          "has_simulated_badge": true,
+          "no_token_secret": true,
+          "no_plain_password": true,
+          "no_artifact_path": true
+        },
+        "api_probe": {
+          "status": 200,
+          "has_artifact_metadata": true,
+          "path_leaked": false,
+          "has_context_field": true,
+          "no_token_secret": true
+        },
+        "dialog_labelled_by_title": true,
+        "excerpt": "Redacted operator view. Passwords are stored as keyed hashes: only presence is shown. Commands are redacted at ingest and sample paths are never exposed.\n\nSENSOR\nSSH\nport 22\nATTACKER\n203.0.113.77\nport 45555\nCONTEXT\nSENSOR\n\u2014\nWINDOW (UTC)\n2026-12-31 19:24:30\nended \u2014\n\nSession smoke-session-01 \u00b7 geo \u2014 / \u2014 \u00b7 known threat: no\n\nCredentials (presence only)\nUSERNAME\tOUTCOME\tPASSWORD\tNTLM\nroot\tNOT ACCEPTED\tpassword present: yes\tNTLM hash present: no\nCommands (redacted)\n\nProvenance badges: observed = captured input; simulated / decoy-engine / broker-sandbox = generated response or output, not host execution; missing = evidence absent (not activity).\n\nid\nexport API_TOKEN=***\ncurl -u admin:*** http://198.51.100.20/x\nCONTEXT[OBSERVED] observed input from the sensor\nprotocol=\"ssh\" profile=\"office-appliance\" mode=\"emulated\" interaction=\"emulated\"\nINPUT[OBSERVED] observed input from the sensor\nprotocol=\"ssh\" command=\"id\"\nRESPONSE[SIMULATED] simulated response/output \u2014 not execution evidence\nprotocol=\"ssh\" output=\"uid=0(root)\" executed=false\nArtifacts (metadata only)\nFILENAME\tSHA-256\tSIZE\nsmoke-artifact.bin\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\t42 bytes"
+      },
+      {
+        "name": "events_context_filter",
+        "ok": true,
+        "checked": "context=lab returns no sensor fixture rows; reset restores the seeded sensor event"
+      },
+      {
+        "name": "analysis_report",
+        "ok": true,
+        "flags": {
+          "has_analysis_status": true,
+          "has_verdict": true,
+          "has_source_cpp": true,
+          "has_complete": true,
+          "has_checks": true,
+          "has_no_indicator_text": true,
+          "no_clean_word": true,
+          "explicit_verdict": true
+        },
+        "dialog_labelled_by_title": true,
+        "excerpt": "VERDICT\nNo indicators in declared checks \u2014 not a benign verdict\nANALYSIS STATUS\nCOMPLETE\nRISK SCORE (EXPERIMENTAL)\nNot assessed (score=null, not zero)\nCONFIDENCE\nmedium\nENGINES\nKraken static\nPROVENANCE\nstatic-only; no execution, network or sandbox detonation\nANALYSED\n31/12/2026, 20:24:48\nStatic triage (Kraken static)\nCOMPLETE\nAnalysis status: COMPLETE\nTechnical judgement: No indicators in declared checks \u2014 not a benign verdict\ndeclared static checks found no suspicious API, literal or network indicator; this is not a benign verdict\nConfidence: medium\nbounded source checks completed; no dynamic behaviour observed\nParser kind: specific\nRISK (EXPERIMENTAL \u2014 NOT AN ANTIVIRUS VERDICT)\n\nRisk: not_assessed \u2014 score=null (not assessed, not zero, not safe)\n\nexperimental=true; labeled_corpus=false; not_antivirus_verdict=true\n\nno risk score computed: zero indicators observed in declared checks (format_detection, c_structure_scan, risky_api_scan, string_literal_scan); absence of indicators is not evidence of safety\n\nCOVERAGE AND CHECKS\nFormats:\nsource_cpp\nParser: kind=specific \u00b7 language=cpp \u00b7 name=kraken-c-lexical \u00b7 version=k4.2-bounded\nbounded C/C++ lexical scan; no preprocessor, compilation or execution\nCHECKS (7: 4 RAN \u00b7 0 LIMITED \u00b7 3 SKIPPED)\nformat_detection [ran] extension plus magic/content check\nc_structure_scan [ran] bounded lexical scan of includes, functions and classes\nrisky_api_scan [ran] fixed API pattern list over code with comments/literals masked\nstring_literal_scan [ran"
+      },
+      {
+        "name": "skip_link",
+        "ok": true,
+        "skip_link": {
+          "focused": true,
+          "top": 12,
+          "text": "Skip to main content"
+        },
+        "target": {
+          "active_id": "main-content",
+          "hash": "#main-content"
+        }
+      },
+      {
+        "name": "operations_tabs_keyboard",
+        "ok": true,
+        "semantics": {
+          "ok": true,
+          "count": 5,
+          "error_boxes": 5,
+          "errors_hidden": true
+        },
+        "after_arrow_right": {
+          "active": "ops-tab-sensors",
+          "selected": "ops-tab-sensors",
+          "sensors_selected": "true",
+          "sensors_tabindex": "0",
+          "sensors_hidden": false,
+          "campaigns_hidden": true
+        },
+        "active_after_arrow_right": "ops-tab-topologies",
+        "active_after_end": "ops-tab-samples",
+        "active_after_home": "ops-tab-campaigns",
+        "active_after_wrap_left": "ops-tab-samples"
+      },
+      {
+        "name": "operations_telemetry_panel",
+        "ok": true,
+        "status": "0 NODES",
+        "excerpt": "No runner telemetry reported yet. Start a sensor profile with a reachable API endpoint."
+      },
+      {
+        "name": "viewer_role",
+        "ok": true,
+        "upload_endpoint_status": 403,
+        "timeline_endpoint_status": 403,
+        "vm_telemetry_endpoint_status": 403,
+        "vm_telemetry_notice": "High-interaction VM console telemetry requires the analyst role (data:read). Runtime status remains visible in the Consumption panel.",
+        "analysis_error_text": "Could not load analysis jobs: Insufficient permissions.",
+        "analysis_page_has_permission_error": true,
+        "report_escape_focus_returned": true
+      },
+      {
+        "name": "analysis_report_keyboard_close",
+        "ok": true,
+        "focus_returned_to_opener": true
+      }
+    ],
+    "console_errors": [],
+    "page_errors": [],
+    "artifacts": {
+      "dashboard.png": 69945,
+      "dashboard_actions.png": 99610,
+      "dashboard_camouflage.png": 167707,
+      "dashboard_attacker_view.png": 201140,
+      "dashboard_vm_telemetry.png": 128881,
+      "timeline.png": 102668,
+      "events_detail.png": 91759,
+      "analysis_report.png": 107102,
+      "operations_sensors.png": 58864
+    },
+    "ok": true
+  },
+  "artifact_dir": "C:\\Users\\ilysm\\Desktop\\GitHub\\aegis-wt-kraken-deception\\docs\\benchmarks\\5.0\\raw\\ui-2026-12-31-operator",
+  "api_start_s": 5.293,
+  "resources": {
+    "network": "kraken-k5ui-775ecfe8-net",
+    "postgres": "kraken-k5ui-775ecfe8-pg",
+    "redis": "kraken-k5ui-775ecfe8-redis",
+    "image_postgres": "postgres:16-alpine",
+    "image_redis": "redis:7-alpine"
+  },
+  "shared_stack": {
+    "before": 20,
+    "after": 20,
+    "unchanged": true,
+    "added_outside": [],
+    "removed_outside": []
+  },
+  "cleanup": {
+    "leftovers": {
+      "containers": [],
+      "volumes": [],
+      "networks": []
+    },
+    "own_running": [],
+    "clean": true
+  },
+  "finished_at": "2026-12-31T19:25:16.086005+00:00"
+}

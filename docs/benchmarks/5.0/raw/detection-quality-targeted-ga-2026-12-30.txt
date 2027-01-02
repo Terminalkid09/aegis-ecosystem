@@ -1,0 +1,10 @@
+........................................................................ [ 33%]
+........................................................................ [ 66%]
+.......................................................................  [100%]
+============================== warnings summary ===============================
+..\..\aegis-ecosystem\.venv315\Lib\site-packages\slowapi\extension.py:720: 20 warnings
+  C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\.venv315\Lib\site-packages\slowapi\extension.py:720: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead
+    if asyncio.iscoroutinefunction(func):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+215 passed, 20 warnings in 2.95s

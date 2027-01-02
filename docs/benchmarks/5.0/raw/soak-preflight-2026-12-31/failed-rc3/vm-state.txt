@@ -1,0 +1,106 @@
+2026-12-31T18:58:52Z
+===INSPECT===
+OOMKilled=false ExitCode=0 Restarts=0 Started=2026-12-31T17:55:06.689436399Z Finished=0001-01-01T00:00:00Z
+===PS===
+aegis-brain Up About an hour (healthy)
+aegis-caddy Up About an hour (healthy)
+aegis-dnsmasq Up About an hour
+aegis-frontend Up About an hour
+aegis-postgres Up About an hour (healthy)
+aegis-redis Up About an hour (healthy)
+===STATS===
+aegis-caddy 0.00% 15.04MiB / 256MiB 8
+aegis-frontend 0.00% 5.648MiB / 256MiB 7
+aegis-brain 6.09% 316.9MiB / 1GiB 11
+aegis-postgres 0.16% 110MiB / 3.823GiB 34
+aegis-redis 3.70% 8.098MiB / 3.823GiB 6
+aegis-dnsmasq 0.00% 764KiB / 3.823GiB 3
+===HEALTH===
+{"status":"ready","checks":{"database":{"status":"healthy"},"redis":{"status":"healthy"},"ollama":{"status":"unhealthy"},"pipeline":{"status":"healthy"},"pki":{"status":"healthy"},"mtls":{"status":"healthy"}}}
+HTTP=200 TIME=0.121508
+===DMESG TAIL===
+[Thu Dec 31 17:55:37 2026] br-27d7625793b0: port 5(vethe5591c9) entered disabled state
+[Thu Dec 31 17:55:37 2026] vethe5591c9: entered allmulticast mode
+[Thu Dec 31 17:55:37 2026] vethe5591c9: entered promiscuous mode
+[Thu Dec 31 17:55:37 2026] eth0: renamed from veth7fcb9cf
+[Thu Dec 31 17:55:37 2026] br-27d7625793b0: port 5(vethe5591c9) entered blocking state
+[Thu Dec 31 17:55:37 2026] br-27d7625793b0: port 5(vethe5591c9) entered forwarding state
+[Thu Dec 31 17:55:38 2026] br-a7e3abb0ab3e: port 3(vetha6140ee) entered blocking state
+[Thu Dec 31 17:55:38 2026] br-a7e3abb0ab3e: port 3(vetha6140ee) entered disabled state
+[Thu Dec 31 17:55:38 2026] vetha6140ee: entered allmulticast mode
+[Thu Dec 31 17:55:38 2026] vetha6140ee: entered promiscuous mode
+[Thu Dec 31 17:55:38 2026] eth0: renamed from vethb8b31be
+[Thu Dec 31 17:55:38 2026] br-a7e3abb0ab3e: port 3(vetha6140ee) entered blocking state
+[Thu Dec 31 17:55:38 2026] br-a7e3abb0ab3e: port 3(vetha6140ee) entered forwarding state
+[Thu Dec 31 17:55:38 2026] br-27d7625793b0: port 6(vethe3e78f8) entered blocking state
+[Thu Dec 31 17:55:38 2026] br-27d7625793b0: port 6(vethe3e78f8) entered disabled state
+[Thu Dec 31 17:55:38 2026] vethe3e78f8: entered allmulticast mode
+[Thu Dec 31 17:55:38 2026] vethe3e78f8: entered promiscuous mode
+[Thu Dec 31 17:55:38 2026] eth1: renamed from veth62fa1d8
+[Thu Dec 31 17:55:38 2026] br-27d7625793b0: port 6(vethe3e78f8) entered blocking state
+[Thu Dec 31 17:55:38 2026] br-27d7625793b0: port 6(vethe3e78f8) entered forwarding state
+[Thu Dec 31 18:09:15 2026] workqueue: wait_rcu_exp_gp hogged CPU for >10000us 4 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:09:47 2026] workqueue: wait_rcu_exp_gp hogged CPU for >10000us 8 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:10:20 2026] workqueue: wait_rcu_exp_gp hogged CPU for >10000us 16 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:11:32 2026] workqueue: vmstat_shepherd hogged CPU for >10000us 4 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:12:02 2026] workqueue: wait_rcu_exp_gp hogged CPU for >10000us 32 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:12:20 2026] workqueue: psi_avgs_work hogged CPU for >10000us 4 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:12:35 2026] workqueue: blk_mq_requeue_work hogged CPU for >10000us 4 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:13:51 2026] workqueue: delayed_vfree_work hogged CPU for >10000us 4 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:14:20 2026] workqueue: ata_sff_pio_task hogged CPU for >10000us 4 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:14:22 2026] workqueue: wait_rcu_exp_gp hogged CPU for >10000us 64 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:15:31 2026] workqueue: psi_avgs_work hogged CPU for >10000us 8 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:15:36 2026] workqueue: blk_mq_requeue_work hogged CPU for >10000us 8 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:15:49 2026] workqueue: vmstat_update hogged CPU for >10000us 4 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:21:42 2026] workqueue: wait_rcu_exp_gp hogged CPU for >10000us 128 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:22:01 2026] workqueue: delayed_vfree_work hogged CPU for >10000us 8 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:22:39 2026] workqueue: psi_avgs_work hogged CPU for >10000us 16 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:23:03 2026] workqueue: blk_mq_requeue_work hogged CPU for >10000us 16 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:23:59 2026] workqueue: vmstat_shepherd hogged CPU for >10000us 8 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:24:00 2026] workqueue: ata_sff_pio_task hogged CPU for >10000us 8 times, consider switching to WQ_UNBOUND
+[Thu Dec 31 18:24:10 2026] workqueue: vmstat_update hogged CPU for >10000us 8 times, consider switching to WQ_UNBOUND
+===BRAIN NON-200 17:56-18:56===
+{"timestamp": "2026-12-31T17:56:05.125+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "3b03e064", "message": "New agent enrolled: 288516b9-0661-46a1-a7e9-436d7046ae56 (soak-2026-12-31-preflight-rc3-0)", "service": "aegis-brain"}
+INFO:     172.19.0.1:33418 - "POST /api/v1/enroll/enroll HTTP/1.1" 429 Too Many Requests
+INFO:     172.19.0.1:33432 - "POST /api/v1/enroll/enroll HTTP/1.1" 429 Too Many Requests
+INFO:     172.19.0.1:33442 - "POST /api/v1/enroll/enroll HTTP/1.1" 429 Too Many Requests
+INFO:     172.19.0.1:33464 - "POST /api/v1/enroll/enroll HTTP/1.1" 429 Too Many Requests
+INFO:     172.19.0.1:33472 - "POST /api/v1/enroll/enroll HTTP/1.1" 429 Too Many Requests
+INFO:     172.19.0.1:33450 - "POST /api/v1/enroll/enroll HTTP/1.1" 429 Too Many Requests
+INFO:     172.19.0.1:33492 - "POST /api/v1/enroll/enroll HTTP/1.1" 429 Too Many Requests
+INFO:     172.19.0.1:33476 - "POST /api/v1/enroll/enroll HTTP/1.1" 429 Too Many Requests
+INFO:     172.19.0.1:33502 - "POST /api/v1/enroll/enroll HTTP/1.1" 429 Too Many Requests
+INFO:     172.19.0.1:33524 - "POST /api/v1/enroll/enroll HTTP/1.1" 429 Too Many Requests
+{"timestamp": "2026-12-31T17:56:05.658+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "31656448", "message": "New agent enrolled: 73d9b8d3-837a-4c8a-b519-677e3ff3310d (soak-2026-12-31-preflight-rc3-5)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:56:05.669+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "0bde4f1e", "message": "New agent enrolled: 1013a3c5-7312-4c96-b969-529fe2abb3ee (soak-2026-12-31-preflight-rc3-3)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:56:05.673+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "412d9f1f", "message": "New agent enrolled: 346313d5-16c4-436d-9b6f-93297f55c834 (soak-2026-12-31-preflight-rc3-2)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:56:05.689+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "e49940c5", "message": "New agent enrolled: 596a3077-4f9f-4b8e-a634-015a12b87752 (soak-2026-12-31-preflight-rc3-4)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:56:05.693+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "e65c8735", "message": "New agent enrolled: 4a71f13e-c85f-4679-ab5f-4583bac0646b (soak-2026-12-31-preflight-rc3-1)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:56:05.693+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "cfad72cd", "message": "New agent enrolled: 2fc912ac-6b6f-4af3-b1ce-e725e109ec67 (soak-2026-12-31-preflight-rc3-9)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:56:05.695+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "2d84c924", "message": "New agent enrolled: a4c53387-9660-4a0f-92dd-ffcd954e5602 (soak-2026-12-31-preflight-rc3-8)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:56:05.696+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "04579e18", "message": "New agent enrolled: 0c359b33-d7bc-4537-b869-804d7734d6ef (soak-2026-12-31-preflight-rc3-6)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:56:05.696+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "a9f051cf", "message": "New agent enrolled: 191500db-22d1-4030-aaea-14cbee318218 (soak-2026-12-31-preflight-rc3-7)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:57:07.681+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "d31fdb24", "message": "New agent enrolled: 9316177c-6a88-4518-a3a2-844ed0d504b9 (soak-2026-12-31-preflight-rc3-12)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:57:08.217+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "47fd2a88", "message": "New agent enrolled: e21be598-874f-43ea-8bbe-5f5dcc7f0bb5 (soak-2026-12-31-preflight-rc3-11)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:57:08.253+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "d0a57646", "message": "New agent enrolled: 16d573ea-1471-40bc-af0e-5dd39ef08cfe (soak-2026-12-31-preflight-rc3-10)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:57:08.293+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "6af87869", "message": "New agent enrolled: 66fa6ea2-99b9-42a1-aa80-1634fe516e31 (soak-2026-12-31-preflight-rc3-14)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:57:08.298+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "70b59add", "message": "New agent enrolled: 1469439e-737c-43da-9d5a-2ba410ab77cd (soak-2026-12-31-preflight-rc3-16)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:57:08.300+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "354f20e4", "message": "New agent enrolled: 1444846f-94e5-4e2f-aa1d-2214cd0a5f62 (soak-2026-12-31-preflight-rc3-13)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:57:08.300+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "ac587452", "message": "New agent enrolled: 507c4e64-1940-445e-b057-690351da5104 (soak-2026-12-31-preflight-rc3-19)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:57:08.322+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "76361f74", "message": "New agent enrolled: 862ac7fe-e23a-405d-8f90-92130f9a88a8 (soak-2026-12-31-preflight-rc3-15)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:57:08.326+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "3b7970ba", "message": "New agent enrolled: b3de2a36-ba0f-4a32-a983-c9d57a6eb1c0 (soak-2026-12-31-preflight-rc3-17)", "service": "aegis-brain"}
+{"timestamp": "2026-12-31T17:57:08.326+00:00", "level": "INFO", "logger": "app.api.v1.enroll", "correlation_id": "", "request_id": "fa5cf89d", "message": "New agent enrolled: e88a7a1f-ed4d-4f04-b441-b9bcfb00c98d (soak-2026-12-31-preflight-rc3-18)", "service": "aegis-brain"}
+===BRAIN HEALTH LINES===
+INFO:     172.19.0.1:33512 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     172.19.0.1:47638 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     172.19.0.1:43778 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     172.19.0.1:37782 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     172.19.0.1:44058 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     172.19.0.1:44790 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     172.19.0.1:57454 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     172.19.0.1:44992 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     172.19.0.1:40056 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     172.19.0.1:43466 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     172.19.0.1:42222 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     172.19.0.1:60082 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     172.19.0.1:56516 - "GET /health/ready HTTP/1.1" 200 OK

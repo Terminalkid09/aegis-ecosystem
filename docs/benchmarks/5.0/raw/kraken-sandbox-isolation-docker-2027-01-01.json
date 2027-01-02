@@ -1,0 +1,27 @@
+{
+  "probe": "sandbox_isolation_docker",
+  "started_at": "2027-01-01T10:03:06.713793+00:00",
+  "image": "kraken-sandbox-isolation:k5-20270101",
+  "dockerfile": "services/kraken/Dockerfile.sandbox",
+  "checks": {
+    "image_build": true,
+    "sample_read_only_mount": true,
+    "runs_as_sandbox_user": true,
+    "rootfs_read_only": true,
+    "network_none_blocks_egress": true,
+    "timeout_enforced_in_image": true,
+    "kill_switch": true
+  },
+  "docker_server_version": "29.10.2",
+  "running_containers_before": 20,
+  "timeout_probe": {
+    "exit_code": 124,
+    "elapsed_s": 1.91
+  },
+  "running_containers_after": 20,
+  "shared_stack_unchanged": true,
+  "added_outside": [],
+  "removed_outside": [],
+  "finished_at": "2027-01-01T10:03:22.136754+00:00",
+  "passed": true
+}

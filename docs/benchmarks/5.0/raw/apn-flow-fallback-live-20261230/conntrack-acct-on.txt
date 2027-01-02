@@ -1,0 +1,5 @@
+=== RUN   TestLinuxConntrackLiveLoopback
+--- PASS: TestLinuxConntrackLiveLoopback (8.71s)
+=== RUN   TestLinuxConntrackLiveShortFlowBeforeRefresh
+--- PASS: TestLinuxConntrackLiveShortFlowBeforeRefresh (0.26s)
+PASS

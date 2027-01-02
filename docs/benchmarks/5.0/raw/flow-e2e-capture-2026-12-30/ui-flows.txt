@@ -1,0 +1,1151 @@
+TIME	ENDPOINT / SENSOR	SOURCE → DESTINATION	PROTO / STATE	BYTES / PACKETS	PROCESS / DNS OBSERVATION	ACTIONS
+12/30/2026, 10:41:54 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	489.3 KB / 719 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:52 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	489.3 KB / 719 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:49 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	476.2 KB / 692 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:46 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	476.2 KB / 692 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:44 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	466.2 KB / 670 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:41 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	466.2 KB / 670 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:39 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	453.1 KB / 642 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:36 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	453.1 KB / 642 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:34 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	443.1 KB / 620 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:31 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	443.1 KB / 620 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:29 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	428.6 KB / 588 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:26 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	428.6 KB / 588 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:25 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:52856 → 127.0.0.1:45999
+LOOPBACK
+	udp · closed	26.5 KB / 591 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:23 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	416.4 KB / 565 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:21 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	416.4 KB / 565 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:21 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:50157 → 127.0.0.11:53
+LOOPBACK
+	udp · expired	unknown	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:18 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	398.2 KB / 536 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:18 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:44985 → 127.0.0.11:53
+LOOPBACK
+	udp · established	152 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:16 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	398.2 KB / 536 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:16 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:46237 → 127.0.0.11:53
+LOOPBACK
+	udp · expired	unknown	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:14 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	382.2 KB / 512 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:14 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:35245 → 127.0.0.11:53
+LOOPBACK
+	udp · established	unknown	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:12 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	382.2 KB / 512 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:12 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:47919 → 127.0.0.11:53
+LOOPBACK
+	udp · established	125 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:09 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	325.5 KB / 466 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:09 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:46237 → 127.0.0.11:53
+LOOPBACK
+	udp · established	unknown	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:07 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	325.5 KB / 466 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:07 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:44985 → 127.0.0.11:53
+LOOPBACK
+	udp · established	152 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:04 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:47919 → 127.0.0.11:53
+LOOPBACK
+	udp · established	125 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:04 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	309.5 KB / 442 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:02 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:44985 → 127.0.0.11:53
+LOOPBACK
+	udp · established	152 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:41:02 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	309.5 KB / 442 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:59 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:50157 → 127.0.0.11:53
+LOOPBACK
+	udp · established	unknown	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:59 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	289.0 KB / 409 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:56 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:47939 → 127.0.0.11:53
+LOOPBACK
+	udp · established	255 B / 4 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:56 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	289.0 KB / 409 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:55 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:56824 → 127.0.0.11:53
+LOOPBACK
+	udp · closed	255 B / 4 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:53 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	270.1 KB / 379 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:53 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:56824 → 127.0.0.11:53
+LOOPBACK
+	udp · established	255 B / 4 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:50 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:39246 → 127.0.0.11:53
+LOOPBACK
+	udp · closed	141 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:50 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	253.9 KB / 349 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:50 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:56824 → 127.0.0.11:53
+LOOPBACK
+	udp · established	255 B / 4 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:47 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	253.9 KB / 349 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:47 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:39246 → 127.0.0.11:53
+LOOPBACK
+	udp · established	141 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:45 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	181.0 KB / 304 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:45 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:39246 → 127.0.0.11:53
+LOOPBACK
+	udp · established	141 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:43 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:47939 → 127.0.0.11:53
+LOOPBACK
+	udp · established	255 B / 4 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:43 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	181.0 KB / 304 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:40 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:35245 → 127.0.0.11:53
+LOOPBACK
+	udp · established	unknown	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:40 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	153.4 KB / 266 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:38 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:44985 → 127.0.0.11:53
+LOOPBACK
+	udp · established	152 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:38 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	153.4 KB / 266 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:36 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:39246 → 127.0.0.11:53
+LOOPBACK
+	udp · established	141 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:36 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	153.4 KB / 266 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:35 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:40512 → 127.0.0.11:53
+LOOPBACK
+	udp · closed	152 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:35 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:59976 → 127.0.0.11:53
+LOOPBACK
+	udp · closed	125 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:33 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	132.6 KB / 233 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:33 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:44985 → 127.0.0.11:53
+LOOPBACK
+	udp · established	152 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:30 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	112.1 KB / 196 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:30 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:44985 → 127.0.0.11:53
+LOOPBACK
+	udp · established	152 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:28 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	112.1 KB / 196 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:28 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:47939 → 127.0.0.11:53
+LOOPBACK
+	udp · established	255 B / 4 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:28 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:40530 → 172.19.0.4:8000
+	tcp · closed	983 B / 11 pkts	
+python
+flow-e2e-dns.exampleDNS observation (heuristic)
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:26 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:56824 → 127.0.0.11:53
+LOOPBACK
+	udp · established	255 B / 4 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:26 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:40530 → 172.19.0.4:8000
+	tcp · established	983 B / 11 pkts	
+python
+flow-e2e-dns.exampleDNS observation (heuristic)
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:25 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	90.0 KB / 164 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:25 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:40512 → 127.0.0.11:53
+LOOPBACK
+	udp · established	152 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:23 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	90.0 KB / 164 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:23 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:40512 → 127.0.0.11:53
+LOOPBACK
+	udp · established	152 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:22 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:50157 → 127.0.0.11:53
+LOOPBACK
+	udp · established	unknown	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:21 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	90.0 KB / 164 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:21 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:40512 → 127.0.0.11:53
+LOOPBACK
+	udp · established	152 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:19 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:46237 → 127.0.0.11:53
+LOOPBACK
+	udp · established	unknown	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:18 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:40512 → 127.0.0.11:53
+LOOPBACK
+	udp · established	152 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:18 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	68.5 KB / 127 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:17 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:47919 → 127.0.0.11:53
+LOOPBACK
+	udp · established	125 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:15 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:40512 → 127.0.0.11:53
+LOOPBACK
+	udp · established	152 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:15 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	47.1 KB / 89 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:14 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:44985 → 127.0.0.11:53
+LOOPBACK
+	udp · established	152 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:13 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	47.1 KB / 89 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:13 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:40512 → 127.0.0.11:53
+LOOPBACK
+	udp · established	152 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:11 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:46237 → 127.0.0.11:53
+LOOPBACK
+	udp · established	unknown	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:10 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:53316 → 172.19.0.4:8000
+	tcp · closed	24.1 KB / 47 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:10 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	21.1 KB / 43 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:10 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:40512 → 127.0.0.11:53
+LOOPBACK
+	udp · established	152 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:09 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:53316 → 172.19.0.4:8000
+	tcp · established	23.9 KB / 44 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:09 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:46237 → 127.0.0.11:53
+LOOPBACK
+	udp · established	unknown	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:09 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:55866 → 127.0.0.1:38759
+LOOPBACK
+	tcp · closed	426 B / 7 pkts	
+python
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:07 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	21.1 KB / 43 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:07 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:40512 → 127.0.0.11:53
+LOOPBACK
+	udp · established	152 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:06 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:53316 → 172.19.0.4:8000
+	tcp · established	23.9 KB / 44 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:06 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:55866 → 127.0.0.1:38759
+LOOPBACK
+	tcp · established	426 B / 7 pkts	
+python
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:06 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:50157 → 127.0.0.11:53
+LOOPBACK
+	udp · established	unknown	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:05 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:40512 → 127.0.0.11:53
+LOOPBACK
+	udp · established	unknown	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:05 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	unknown	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:04 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:44985 → 127.0.0.11:53
+LOOPBACK
+	udp · established	152 B / 2 pkts	
+unknown
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:04 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:55866 → 127.0.0.1:38759
+LOOPBACK
+	tcp · established	unknown	
+python
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:04 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:53316 → 172.19.0.4:8000
+	tcp · established	23.4 KB / 41 pkts	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:03 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: outbound
+	172.19.0.6:44396 → 172.19.0.4:8000
+	tcp · established	unknown	
+aegis-agent
+	
+Dst
+Src
+Capture
+
+12/30/2026, 10:40:03 AM	
+apn-flow-e2e-host
+sensor: conntrack · direction: unknown (ambiguous or not reported — not a certainty)
+	127.0.0.1:40512 → 127.0.0.11:53
+LOOPBACK
+	udp · established	unknown	
+unknown
+	
+Dst
+Src
+Capture

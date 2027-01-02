@@ -8,6 +8,7 @@ export const PAGE_AREA: Record<string, AreaId> = {
   alerts: 'triage',
   incidents: 'triage',
   kraken: 'triage',
+  workbench: 'triage',
   honeytoken: 'triage',
   sentinel: 'investigate',
   search: 'investigate',
@@ -42,17 +43,8 @@ export const PAGE_AREA: Record<string, AreaId> = {
 export async function waitForAuthRecovery(page: Page, timeout = 90000) {
   const sidebar = page.locator('#nav-dashboard')
   const loginForm = page.getByTestId('login-email')
-  const deadline = Date.now() + timeout
-  while (Date.now() < deadline) {
-    if ((await sidebar.count()) > 0) {
-      await sidebar.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {})
-      if (await sidebar.isVisible().catch(() => false)) return 'sidebar'
-    }
-    if ((await loginForm.count()) > 0 && (await loginForm.isVisible().catch(() => false))) return 'login'
-    await page.waitForTimeout(500)
-  }
-  await expect(sidebar.or(loginForm).first()).toBeVisible({ timeout: 5000 })
-  return 'sidebar'
+  await expect(sidebar.or(loginForm).first()).toBeVisible({ timeout })
+  return (await sidebar.isVisible().catch(() => false)) ? 'sidebar' : 'login'
 }
 
 async function activate(page: Page, selector: string, keyboard: boolean) {

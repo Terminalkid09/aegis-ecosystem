@@ -1,0 +1,20 @@
+== release-bundle-selftest ==
+[OK] release bundle contract: manifest, checksums and smoke test agree
+exit=0
+== check_compose_limits ==
+compose limits check PASS (env overrides + RDP overlay port)
+exit=0
+== docs-links ==
+ok: 160 documents
+exit=0
+== brain ruff ==
+All checks passed!
+exit=0
+== flow-guard (production .go, tests excluded) ==
+shipped_hits=0
+== bash -n ==
+scripts/build-deb.sh exit=0
+scripts/build-server-deb.sh exit=0
+install.sh exit=0
+== gofmt committed blobs ==
+files=189 unformatted=0

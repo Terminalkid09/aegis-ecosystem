@@ -80,10 +80,9 @@ export function StaleBanner({ detail, onRetry }: { detail: string; onRetry?: () 
 }
 
 /**
- * Honest server-side pager for lists whose API supports skip/limit but
- * returns a plain array with no total: we never invent a total. "Next" is
- * disabled when the current page is short, which is the only end-of-list
- * signal the contract gives us.
+ * Honest server-side pager for lists whose API supports skip/limit. When the
+ * API returns an exact total we show it and enable Next from it; without a
+ * total we never invent one and rely on the short-page signal.
  */
 export function Pager({
   page,
@@ -91,18 +90,23 @@ export function Pager({
   itemCount,
   onPage,
   testId = 'pager',
+  total,
 }: {
   page: number
   pageSize: number
   itemCount: number
   onPage: (page: number) => void
   testId?: string
+  total?: number
 }) {
-  const hasNext = itemCount >= pageSize
+  const totalPages = typeof total === 'number' ? Math.max(1, Math.ceil(total / pageSize)) : null
+  const hasNext = totalPages !== null ? page < totalPages - 1 : itemCount >= pageSize
   return (
     <div data-testid={testId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs">
       <span className="text-muted-foreground">
-        Page {page + 1} · {itemCount} records on this page (API has no total — contract pending)
+        {typeof total === 'number' && totalPages !== null
+          ? `Page ${page + 1} of ${totalPages} · ${total.toLocaleString()} records total`
+          : `Page ${page + 1} · ${itemCount} records on this page (server does not report a total)`}
       </span>
       <span className="flex items-center gap-2">
         <button

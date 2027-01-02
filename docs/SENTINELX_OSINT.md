@@ -172,3 +172,74 @@ malformato non diventano `clean`/`known`. Il gate provider-live e
 Telegram-bot restano **BLOCKED** (nessuna credenziale/quota autorizzata) e
 il corpus operativo etichettato resta **BLOCKED**; nessuna chiamata live e'
 stata simulata come prova di produzione.
+
+
+## 9. Verifica 2026-12-29 (Sessione 04)
+
+Nessuna modifica di codice SentinelX/OSINT in questa data: il contratto e'
+stato verificato contro i test offline/mock deterministici
+(`test_sentinelx_osint_provenance.py`, `test_sentinelx_provider_health.py`,
+`test_sentinelx.py`, `test_osint.py`) e la suite Brain completa su
+PostgreSQL 16/Redis 7 disposable (esito nel blocco `STATUS.md` del branch
+`5.0/par-brain-detection`). Confermati senza modifiche:
+
+- provider mancante, non configurato, rate-limited, timeout, errore o payload
+  malformato -> `unknown`/`degraded`, mai `clean`/`known`;
+- dati stale/scaduti o copertura parziale non diventano verdetto pulito;
+- provenance/freshness/coverage/conflicts restano nell'evidenza, TTL corto per
+  copertura parziale/fallita, reputazione `known bad` non cancellata da
+  osservazioni parziali;
+- le proposte di regole SentinelX restano bozze (`proposed`, review admin
+  richiesta) e non applicate automaticamente;
+- nessun segreto/chiave API nei messaggi d'errore o nelle risposte.
+
+Restano **BLOCKED** i provider reali (VirusTotal/AbuseIPDB/Shodan) per
+assenza di credenziali/quota autorizzate e la qualita' dei dati live; il
+corpus operativo etichettato resta **BLOCKED**. La UI deve continuare a
+mostrare degradazione/non disponibilita' senza verde fuorviante (handoff 06
+invariato, sez. 7.3 di `brain-ember-integration-response.md`).
+
+
+## 10. Hardening 2026-12-30 (Sessione 04 follow-up): multi-field extraction, notify and badges
+
+This section extends the offline/mock SENTINELX behavior; real providers and
+Telegram delivery stay BLOCKED.
+
+Extraction and propagation:
+- `app/services/sentinelx.py` adds `extract_alert_indicators_detailed(alert)`:
+  scans `description`, `process_name`, `process_path`, `event_type` and nested
+  `evidence` (depth 6) for public IPs (via `is_global`), domains (including URL
+  hosts), HTTP(S) URLs and sha256-style hashes. It returns `ips`, `domains`,
+  `urls`, `hashes`, `field_sources`, `indicator_fields`,
+  `source_command_line` and `fields_scanned`. `extract_alert_indicators` stays
+  as a compatibility wrapper returning `(ips, domains)`.
+- Flow extraction additionally reads `dns_answers`, `dns_queries`, `http_host`,
+  `sni` and `url`; private/internal hosts stay excluded from domain reputation.
+- `alert_enrichment.py` uses the detailed extractor, propagates
+  `matched_fields` -> `indicator_fields`, related `source_urls` and
+  `source_command_line` into the SentinelX context, stores `_extraction` in the
+  threat report, and after commit publishes the alert on the bus and calls
+  `telegram_notifier.notify_alert(db, item)` for each created alert (separate
+  try/except boundaries so one channel cannot block the other).
+
+Badges and notes:
+- `provider_health` adds `badge` (`blocked`, `unverified`, `ok`, `degraded`),
+  `degraded` and `note`; missing/unknown configuration is `blocked`/`LAB-ONLY`,
+  a provider error or stale state is `unverified`/`DEGRADED`, never green.
+- `/api/v1/sentinelx/rules` adds `osint_status`: `mode` (`lab-only`,
+  `degraded`, `live`), `badge` (`LAB-ONLY`, `DEGRADED`, `OK`), `degraded`,
+  `blocked`, `degraded_providers`, `unverified` and `note`.
+- `/api/v1/detections/coverage` and `/network-coverage` add additive
+  `validation` (`badge=BLOCKED`, `gate=AUD-29-13`, `scope=lab-only`).
+- Frontend `SentinelX` displays the OSINT status badge/note and per-provider
+  health badge/note. `npm run build` passed; no browser visual check was done.
+
+Evidence: full Brain suite on disposable PostgreSQL 16/Redis 7 (2026-12-30):
+1365 passed, 8 skipped, exit 0
+(`docs/benchmarks/5.0/raw/brain-full-suite-2026-12-30-session04-followup.txt`);
+focused tests `test_sentinelx*.py`, `test_osint.py`, `test_detection_context.py`,
+`test_alert_explanation.py`, `test_alert_policy.py`,
+`test_heuristic_engine.py`, `test_network_coverage.py`. Existing mock/offline
+limits stay: real VirusTotal/AbuseIPDB/Shodan calls, live quality and real
+Telegram delivery are BLOCKED (no credentials/quota). The client does not
+support native sound; no workaround was simulated.

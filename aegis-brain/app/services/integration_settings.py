@@ -57,6 +57,18 @@ PROVIDERS: Dict[str, ProviderSpec] = {
             docs_url="https://www.virustotal.com/gui/my-apikey",
         ),
         ProviderSpec(
+            key="urlscan", label="URLScan.io (opzionale)", env_var="URLSCAN_API_KEY",
+            help_text=("Extended OSINT: URLScan search results for IP/domain. Optional: "
+                       "local feeds and the legacy providers still work without this key."),
+            docs_url="https://urlscan.io/user/apikey/",
+        ),
+        ProviderSpec(
+            key="otx", label="AlienVault OTX (opzionale)", env_var="OTX_API_KEY",
+            help_text=("Extended OSINT: AlienVault OTX pulse count for IP/domain. Optional: "
+                       "no call is made until a key is configured."),
+            docs_url="https://otx.alienvault.com/api/",
+        ),
+        ProviderSpec(
             key="gemini", label="Google Gemini (AI)", env_var="GEMINI_API_KEY",
             help_text=("AI API key (free tier): alert summaries and analysis WITHOUT a local "
                        "LLM container. Anonymized data leaves the network only when you ask "

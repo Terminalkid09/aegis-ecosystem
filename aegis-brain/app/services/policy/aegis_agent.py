@@ -9,6 +9,7 @@ the reported ``ruleset_hash`` with the hash computed from the C11 request.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -39,11 +40,14 @@ def _match_payload(rule: RuleView) -> Dict[str, Any]:
 
 def build_c11_request(rule: RuleView, *, op: str = "apply", dry_run: bool = False) -> Dict[str, Any]:
     nonce = rule.nonce if op == "apply" else f"{rule.nonce}-rollback"
+    match_payload = _match_payload(rule) if op == "apply" else {}
+    if op == "apply" and not match_payload.get("src_cidr") and not match_payload.get("dst_cidr"):
+        raise PolicyError("C11 apply request has no src_cidr or dst_cidr; refusing an empty-match rule")
     req: Dict[str, Any] = {
         "op": op,
         "policy_id": rule.id,
         "action": rule.action,
-        "match": _match_payload(rule) if op == "apply" else {},
+        "match": match_payload,
         "ttl_s": rule.ttl_s,
         "dry_run": bool(dry_run),
         "nonce": nonce,
@@ -118,14 +122,35 @@ def _windows_args(req: Dict[str, Any]) -> List[str]:
     return args
 
 
+def _match_has_ipv6(req: Dict[str, Any]) -> bool:
+    match = req.get("match") or {}
+    for key in ("src_cidr", "dst_cidr"):
+        raw = match.get(key)
+        if not raw:
+            continue
+        try:
+            if ipaddress.ip_network(str(raw), strict=False).version == 6:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def expected_ruleset_hash(rule: RuleView, os_type: Optional[str]) -> Optional[str]:
     """Compute the hash the device must report for the C11 apply request."""
-    req = build_c11_request(rule, op="apply", dry_run=False)
+    try:
+        req = build_c11_request(rule, op="apply", dry_run=False)
+    except PolicyError:
+        return None
     os_name = (os_type or "").lower()
     try:
         if "win" in os_name:
             canonical = " ".join(_windows_args(req))
-        elif os_name:
+        elif "linux" in os_name:
+            if _match_has_ipv6(req):
+                # The device applier builds IPv4-only nft rules ("ip saddr").
+                # Do not claim a hash for a rule the device cannot apply.
+                return None
             canonical = _linux_script(req)
         else:
             return None
@@ -174,10 +199,18 @@ class AegisAgentProvider:
         command = {"command": "POLICY_APPLY", "policy": req}
         rows: List[Dict[str, Any]] = []
         for device_id, os_type in devices:
-            if (os_type or "").lower().startswith("win") and rule.scope == "egress":
+            os_name = (os_type or "").lower()
+            if os_name.startswith("win") and rule.scope == "egress":
                 rows.append({
                     "device_id": device_id, "status": "failed",
                     "detail": "Windows advfirewall provider applies inbound rules only; use scope ingress",
+                    "command": "POLICY_APPLY", "nonce": req["nonce"],
+                })
+                continue
+            if os_name.startswith("linux") and _match_has_ipv6(req):
+                rows.append({
+                    "device_id": device_id, "status": "failed",
+                    "detail": "Linux policyapplier supports IPv4 only; IPv6 CIDR is unsupported",
                     "command": "POLICY_APPLY", "nonce": req["nonce"],
                 })
                 continue

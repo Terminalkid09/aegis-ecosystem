@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import * as Dialog from '@radix-ui/react-dialog'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Trash2, RefreshCw, ChevronDown, ChevronUp, Search } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronUp, Copy, Info, RefreshCw, Search, Server, ShieldAlert, ShieldCheck, Trash2, User, X } from 'lucide-react'
 import { alertsAPI, type AlertDispositionPayload } from '@/services/api'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { EmptyState, ErrorState, LoadingState, Pager, PermissionDeniedState, StaleBanner } from '@/components/common/PageState'
-import { analystDisposition, canDecideApproval, canVerifyRemediation, correlationInfo, dispositionLabel, dispositionOf, evidenceQuality, formatTimestampFull, rawEvidenceInfo, recommendationInfo, remediationOutcome, remediationRequiredApprover, remediationStatusInfo, remediationVerificationFields, sensorHealth, sentinelVerdictInfo, sentinelVerdictLines, staleDetail, timestampSeparationInfo } from '@/lib/alertQuality'
+import { alertHost, alertMitreTag, alertUser, analystDisposition, anomalyInfo, canDecideApproval, canVerifyRemediation, correlationInfo, dedupInfo, dispositionLabel, dispositionOf, evidenceQuality, fieldAvailability, formatTimestampFull, isStatisticalAnomaly, prevalenceInfo, rawEvidenceInfo, recommendationInfo, remediationOutcome, remediationRequiredApprover, remediationStatusInfo, remediationVerificationFields, sensorHealth, sentinelVerdictInfo, sentinelVerdictLines, signatureState, staleDetail, timestampSeparationInfo } from '@/lib/alertQuality'
 import { apiErrorMessage } from '@/lib/apiError'
 import { hasAnyPerm } from '@/lib/permissions'
 import { cn, severityBadge, timeAgo } from '@/lib/utils'
@@ -42,17 +43,31 @@ function apiDetail(error: unknown): string {
   return ''
 }
 
+const ACTIVE_RISK_DETAIL_PREFIX = 'Cannot resolve alert with active risk:'
+
+function parseActiveRiskDetail(detail: string): string[] | null {
+  if (!detail.startsWith(ACTIVE_RISK_DETAIL_PREFIX)) return null
+  const rest = detail.slice(ACTIVE_RISK_DETAIL_PREFIX.length).trim()
+  const head = rest.split('.')[0] || ''
+  return head.split(',').map(signal => signal.trim()).filter(Boolean)
+}
+
 function alertDisplayDescription(alert: any): string {
   const raw = String(alert?.description || '')
-  // Alert storici (pre-fix) contengono `| Reason: <descrizione> | ... Prevalence={dict}`.
-  // La UI mostra la descrizione pulita dalla regola; i dettagli sono in Evidence.
-  if (!raw.includes(' | Reason:')) return raw
+  // Alert storici (pre-fix) appendono metadati al testo (` | Reason:`, ` | Confidence=`, ` | Prevalence`).
+  // La UI mostra la descrizione pulita dalla regola; i dettagli sono nei campi strutturati.
   const rules = Array.isArray(alert?.evidence?.rules)
     ? alert.evidence.rules.filter(isObject)
     : []
   const fromRules = rules.map((r: any) => scalarText(r.description)).filter(Boolean)
   if (fromRules.length) return fromRules.join(' | ')
-  return raw.split(' | Reason:', 1)[0]
+  const markers = [' | Reason:', ' | Confidence=', ' | Rule=', ' | TrustedSigned=', ' | Prevalence', ' | Lineage=']
+  let clean = raw
+  for (const marker of markers) {
+    const idx = clean.indexOf(marker)
+    if (idx > 0) clean = clean.slice(0, idx)
+  }
+  return clean.trim()
 }
 
 function alertRuleInfo(alert: any): { ruleId: string; confidence: string; severityRationale: string; confidenceRationale: string } {
@@ -137,45 +152,17 @@ function buildEvidenceRows(alert: any): EvidenceRow[] {
   }
 
   const proc = isObject(ev.process) ? ev.process : null
-  const identity = isObject(ev.identity) ? ev.identity : null
   const network = isObject(ev.network) ? ev.network : null
   const provenance = isObject(ev.provenance) ? ev.provenance : null
   const prevalence = isObject(ev.prevalence) ? ev.prevalence : null
   const sxContext = isObject(ev.context) ? ev.context : null
 
-  // Processo: dall'evidenza strutturata (o forma legacy con process stringa).
-  const processName = proc?.name ?? (typeof ev.process === 'string' ? ev.process : null) ?? alert.process_name
-  const processPath = proc?.path ?? ev.process_path ?? alert.process_path
-  const pid = proc?.pid ?? ev.pid
-  const parent = proc?.parent ?? ev.parent_process_name
-  const parentPid = proc?.parent_pid ?? ev.parent_pid
-  const user = proc?.user ?? ev.user
-  const role = proc?.role
-  const cmd = proc?.cmdline ?? ev.command_line ?? ev.cmdline
+  // Processo, path, utente, comando, firma e hash sono nel Summary Header e nel
+  // lineage della tab Investigation: l'Evidence (observations) resta dedicata
+  // ai segnali non gia' mostrati, senza duplicazioni.
   const hasProcessEvidence = Boolean(
     proc || typeof ev.process === 'string' || ev.command_line || ev.user || ev.pid != null
   )
-  if (hasProcessEvidence) {
-    if (processName) add('Process', processName)
-    if (pid != null) add('Process PID', pid)
-    if (parent) add('Parent process', `${parent}${parentPid != null ? ` (PID ${parentPid})` : ''}`)
-    if (processPath) add('Process path', processPath)
-    add('User', user ? `${user}${role ? ` (${role})` : ''}` : 'Not collected')
-    add('Command line', cmd || 'Not collected')
-  }
-
-  if (identity || ev.signature || ev.publisher || ev.file_hash) {
-    const sig = identity?.signature ?? ev.signature
-    const pub = identity?.publisher ?? ev.publisher
-    const trusted = identity?.trusted
-    if (sig) {
-      add('Signature', `${sig}${pub ? ` · ${pub}` : ''}${trusted === true ? ' · trusted' : trusted === false ? ' · not trusted' : ''}`)
-    } else if (pub || trusted !== undefined) {
-      add('Signature', `${pub || 'publisher unknown'}${trusted === true ? ' · trusted' : trusted === false ? ' · not trusted' : ''}`)
-    }
-    const hash = identity?.hash ?? ev.file_hash
-    if (hash) add('File hash', hash)
-  }
 
   if (provenance) {
     const parts = [
@@ -249,7 +236,6 @@ function buildEvidenceRows(alert: any): EvidenceRow[] {
       ev.cpu_percent != null ? `CPU ${ev.cpu_percent}%` : '',
     ].filter(Boolean).join(' · '))
   }
-  if (ev.user && !seen.has('User')) add('User', ev.user)
   if (ev.detail) add('Detail', ev.detail)
 
   if (sxContext) {
@@ -272,6 +258,190 @@ function buildEvidenceRows(alert: any): EvidenceRow[] {
   }
 
   return rows
+}
+
+function CopyButton({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false)
+  async function copy() {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value)
+      } else {
+        const area = document.createElement('textarea')
+        area.value = value
+        area.style.position = 'fixed'
+        area.style.opacity = '0'
+        document.body.appendChild(area)
+        area.select()
+        document.execCommand('copy')
+        area.remove()
+      }
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1500)
+    } catch {
+      setCopied(false)
+    }
+  }
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      aria-label={copied ? `${label} copied` : `Copy ${label}`}
+      title={copied ? 'Copied' : `Copy ${label}`}
+      data-testid={`copy-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+      className="inline-flex shrink-0 items-center justify-center rounded p-1 text-muted-foreground hover:bg-[hsl(var(--card))] hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
+    >
+      {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+      <span className="sr-only" role="status">{copied ? `${label} copied to clipboard` : ''}</span>
+    </button>
+  )
+}
+
+function LongValue({ text, label, copyable = true, className }: { text: string; label: string; copyable?: boolean; className?: string }) {
+  return (
+    <span className={cn('flex min-w-0 items-start gap-1', className)}>
+      <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] font-mono text-foreground" title={text}>{text}</span>
+      {copyable && text && text !== '—' && !/^(N\/A|Not collected|Not reported|Not applicable)/i.test(text) && (
+        <CopyButton value={text} label={label} />
+      )}
+    </span>
+  )
+}
+
+function Hint({ text, label = 'More information' }: { text: string; label?: string }) {
+  return (
+    <span className="group/hint relative inline-flex align-middle" tabIndex={0} aria-label={`${label}: ${text}`}>
+      <Info size={12} aria-hidden="true" className="text-muted-foreground" />
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute left-1/2 top-full z-40 mt-1 hidden w-60 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--popover))] p-2 text-[11px] font-normal normal-case tracking-normal text-foreground shadow-lg group-hover/hint:block group-focus-visible/hint:block"
+      >
+        {text}
+      </span>
+    </span>
+  )
+}
+
+function ConfirmDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  children,
+  confirmLabel,
+  tone = 'primary',
+  busy = false,
+  requireText,
+  reasonRequired = false,
+  reasonLabel = 'Reason (required)',
+  reasonPlaceholder = 'Explain why this action is justified',
+  onConfirm,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  title: string
+  description: React.ReactNode
+  children?: React.ReactNode
+  confirmLabel: string
+  tone?: 'primary' | 'danger'
+  busy?: boolean
+  requireText?: string
+  reasonRequired?: boolean
+  reasonLabel?: string
+  reasonPlaceholder?: string
+  onConfirm: (reason?: string) => void
+}) {
+  const [typed, setTyped] = useState('')
+  const [reason, setReason] = useState('')
+  useEffect(() => {
+    if (open) {
+      setTyped('')
+      setReason('')
+    }
+  }, [open])
+  const blocked = (Boolean(requireText) && typed.trim() !== requireText)
+    || (reasonRequired && reason.trim().length < 3)
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="command-overlay" />
+        <Dialog.Content
+          data-testid="confirm-dialog"
+          className="fixed left-1/2 top-1/2 z-[80] w-[min(34rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--popover))] p-4 shadow-2xl focus:outline-none animate-fade-in"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <Dialog.Title className="text-sm font-semibold text-foreground">{title}</Dialog.Title>
+            <Dialog.Close asChild>
+              <button type="button" aria-label="Close dialog" className="text-muted-foreground hover:text-foreground">
+                <X size={14} aria-hidden="true" />
+              </button>
+            </Dialog.Close>
+          </div>
+          <Dialog.Description asChild>
+            <div className="mt-2 space-y-2 text-xs text-muted-foreground">
+              {description}
+              {children}
+            </div>
+          </Dialog.Description>
+          {requireText && (
+            <label className="mt-3 block text-[10px] uppercase tracking-wider text-muted-foreground">
+              Type <span className="font-mono text-foreground">{requireText}</span> to confirm
+              <input
+                aria-label={`Type ${requireText} to confirm`}
+                value={typed}
+                onChange={e => setTyped(e.target.value)}
+                autoComplete="off"
+                className="input mt-1"
+              />
+            </label>
+          )}
+          {reasonRequired && (
+            <label className="mt-3 block text-[10px] uppercase tracking-wider text-muted-foreground">
+              {reasonLabel}
+              <input
+                data-testid="confirm-dialog-reason"
+                aria-label={reasonLabel}
+                value={reason}
+                onChange={e => setReason(e.target.value)}
+                placeholder={reasonPlaceholder}
+                autoComplete="off"
+                minLength={3}
+                required
+                className="input mt-1 normal-case tracking-normal"
+              />
+              <span className="mt-1 block text-[11px] normal-case tracking-normal text-muted-foreground">
+                Minimum 3 characters. The reason is stored in the audit log.
+              </span>
+            </label>
+          )}
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <Dialog.Close asChild>
+              <button type="button" className="btn btn-ghost">Cancel</button>
+            </Dialog.Close>
+            <button
+              type="button"
+              data-testid="confirm-dialog-confirm"
+              disabled={busy || blocked}
+              onClick={() => onConfirm(reasonRequired ? reason.trim() : undefined)}
+              className={cn('btn disabled:opacity-50', tone === 'danger' ? 'btn-danger' : 'btn-primary')}
+            >
+              {busy ? 'Working…' : confirmLabel}
+            </button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+function remediationSummaryState(alert: any): { label: string; tone: 'ok' | 'info' | 'warn' | 'neutral' } {
+  const rows = Array.isArray(alert?.remediations) ? alert.remediations : null
+  if (rows === null) return { label: 'Remediation not loaded', tone: 'neutral' }
+  if (rows.length === 0) return { label: 'No remediation actions', tone: 'neutral' }
+  const flags = rows.map((r: any) => remediationVerificationFields(r))
+  if (flags.every((f: any) => f.verified)) return { label: 'Remediation technically verified', tone: 'ok' }
+  if (flags.every((f: any) => f.verified || f.attested)) return { label: flags.some((f: any) => f.attested) ? 'Remediation operator-attested' : 'Remediation technically verified', tone: 'info' }
+  return { label: 'Remediation not verified', tone: 'warn' }
 }
 
 function DispositionPanel({ alert, canTriage }: { alert: any; canTriage: boolean }) {
@@ -567,7 +737,10 @@ function RemediationPanel({ alert, role }: { alert: any; role?: string }) {
 
   return (
     <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]" data-testid="alert-remediation">
-      <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Remediation actions — technical verification and operator attestation are shown separately (verified vs attested)</p>
+      <p className="flex items-center gap-1.5 text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">
+        Remediation actions
+        <Hint text="Technical verification (verified=true) and operator attestation (attested=true) are shown separately. Resolve requires resolution_satisfied=true; an execution ACK only proves execution." label="Remediation verification" />
+      </p>
       {remediations === null ? (
         <p className="text-xs text-muted-foreground">Remediation detail not loaded — outcome stays not verified.</p>
       ) : remediations.length === 0 ? (
@@ -807,9 +980,529 @@ function RemediationPanel({ alert, role }: { alert: any; role?: string }) {
       )}
       {notice && <p role="status" data-testid="remediation-approval-notice" className="mt-2 text-xs text-[hsl(var(--severity-ok))]">{notice}</p>}
       {error && <p role="alert" data-testid="remediation-approval-error" className="mt-2 text-xs text-red-300">{error}</p>}
-      <p className="mt-2 text-[11px] text-[hsl(var(--muted-foreground))]">
-        Remediation approval required role is derived from the canonical action classification because the remediation object exposes no required_approver field; the audit entry records required_approver. Approval queues a command. An agent execution ACK proves execution only; resolve is accepted only when every remediation has resolution_satisfied=true (technical verification: verified=true, or operator attestation: attested=true). Operator attestation is human evidence bound to the remediation target, not a device-side verification; the alert detail shows verified, attested, resolution_satisfied and verification_basis from the API.
+      <details className="mt-2 text-[11px] text-[hsl(var(--muted-foreground))]">
+        <summary className="cursor-pointer text-foreground/80 hover:text-foreground">How approval and verification work</summary>
+        <p className="mt-1">
+          Approval queues a command; the required approver role comes from the canonical action classification (the audit entry records required_approver). An agent execution ACK proves execution only. Resolve is accepted only when every remediation has resolution_satisfied=true: technical verification (verified=true) or operator attestation (attested=true). Attestation is human evidence bound to the remediation target, not a device-side verification.
+        </p>
+      </details>
+    </div>
+  )
+}
+
+function AlertDetailBody({
+  alert: viewAlert,
+  detailLoading,
+  planLoading,
+  planError,
+  resolutionPlan,
+  hasTriagePermission,
+  userRole,
+  onResolveRequest,
+  containmentMut,
+  onRequestContainment,
+  tab,
+  setTab,
+}: {
+  alert: any
+  detailLoading: boolean
+  planLoading: boolean
+  planError: boolean
+  resolutionPlan: any
+  hasTriagePermission: boolean
+  userRole?: string
+  onResolveRequest: (alert: { id: number; is_resolved?: boolean }) => void
+  containmentMut: { isPending: boolean }
+  onRequestContainment: (id: number) => void
+  tab: 'investigation' | 'technical'
+  setTab: (tab: 'investigation' | 'technical') => void
+}) {
+  const ev = isObject(viewAlert.evidence) ? viewAlert.evidence : {}
+  const proc = isObject(ev.process) ? ev.process : {}
+  const identity = isObject(ev.identity) ? ev.identity : {}
+  const rule = alertRuleInfo(viewAlert)
+  const sig = signatureState(viewAlert)
+  const host = alertHost(viewAlert)
+  const user = alertUser(viewAlert)
+  const processName = String(proc.name ?? viewAlert.process_name ?? 'Not reported')
+  const processPathRaw = proc.path ?? viewAlert.process_path ?? ev.process_path
+  const processPath = processPathRaw ? String(processPathRaw) : ''
+  const pidRaw = viewAlert.pid ?? proc.pid ?? ev.pid
+  const parentPidRaw = viewAlert.parent_pid ?? proc.parent_pid ?? ev.parent_pid
+  const parentNameRaw = viewAlert.parent_process_name || proc.parent || ev.parent_process_name || ''
+  const cmdRaw = proc.cmdline ?? ev.command_line ?? ev.cmdline
+  const fileHashRaw = identity.hash ?? ev.file_hash
+  const availability = fieldAvailability(viewAlert, 'process')
+  const anomaly = anomalyInfo(viewAlert)
+  const isAnomaly = isStatisticalAnomaly(viewAlert)
+  const profile = profileAdjustmentInfo(viewAlert)
+  const quality = evidenceQuality(viewAlert)
+  const remSummary = remediationSummaryState(viewAlert)
+  const disposition = dispositionOf(viewAlert)
+  const explanation = explanationLines(viewAlert)
+  const evidenceRows = buildEvidenceRows(viewAlert)
+  const dedup = dedupInfo(viewAlert)
+  const firstSeen = ev.first_seen
+  const lastSeen = ev.last_seen
+  const sensor = sensorHealth({
+    sensor_mode: viewAlert.sensor_mode ?? viewAlert.capabilities?.sensor_mode ?? ev.provenance?.sensor_mode,
+    provenance: viewAlert.provenance ?? ev.provenance?.provenance,
+    quality: viewAlert.quality ?? ev.provenance?.quality,
+    status: viewAlert.agent_status,
+  })
+
+  const summaryFields: Array<{ label: string; value: React.ReactNode; span?: boolean }> = [
+    { label: 'Severity (impact)', value: <span className={cn('badge', severityBadge(viewAlert.severity))}>{String(viewAlert.severity ?? 'Not reported')}</span> },
+    { label: 'Confidence (certainty)', value: String(rule.confidence).replace(/^./, (ch) => ch.toUpperCase()) },
+    { label: 'Rule', value: <LongValue text={String(rule.ruleId)} label="Rule" copyable={Boolean(rule.ruleId && rule.ruleId !== 'N/A')} /> },
+    { label: 'Host', value: host },
+    { label: 'Agent ID', value: viewAlert.agent_id ? <LongValue text={String(viewAlert.agent_id)} label="Agent ID" /> : 'Not reported' },
+    { label: 'User', value: user },
+    { label: 'Process', value: processName },
+    { label: 'Process Path', value: processPath ? <LongValue text={processPath} label="Process Path" /> : availability },
+    { label: 'PID', value: pidRaw !== null && pidRaw !== undefined ? String(pidRaw) : availability },
+    { label: 'Parent PID', value: parentPidRaw !== null && parentPidRaw !== undefined ? String(parentPidRaw) : availability },
+    { label: 'Parent Process', value: parentNameRaw || availability },
+    { label: 'Signature', value: <span title={sig.note}>{sig.label}</span> },
+    { label: 'MITRE Tactic', value: `${viewAlert.mitre_tactic_id ?? ''} ${viewAlert.mitre_tactic_name ?? ''}`.trim() || 'Not reported' },
+    { label: 'MITRE Technique', value: `${viewAlert.mitre_technique_id ?? ''} ${viewAlert.mitre_technique_name ?? ''}`.trim() || 'Not reported' },
+    { label: 'Timestamp (local + ISO)', value: formatTimestampFull(viewAlert.timestamp) },
+    { label: 'Triage status', value: viewAlert.is_resolved ? 'Resolved (triage only)' : 'Unresolved' },
+    { label: 'Analyst disposition', value: analystDisposition(viewAlert) },
+    { label: 'Recommendation (API)', value: recommendationInfo(viewAlert) },
+    { label: 'Remediation outcome (verified vs operator-attested)', value: remediationOutcome(viewAlert), span: true },
+    ...(profile ? [
+      { label: 'Detection profile (server-reported)', value: profile.profile },
+      { label: 'Profile adjustment applied', value: profile.applied },
+      { label: 'Original severity (before profile adjustment)', value: profile.original },
+      { label: 'Profile reason', value: profile.reason },
+    ] : []),
+  ]
+
+  const rawJson = (() => {
+    try {
+      return JSON.stringify(viewAlert, null, 2)
+    } catch {
+      return 'Raw alert JSON unavailable'
+    }
+  })()
+
+  return (
+    <div className="pt-3 space-y-3">
+      {/* Summary Header: always visible, essential triage facts only. */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-base font-semibold text-foreground break-words [overflow-wrap:anywhere]">{processName}</h3>
+            <span className="text-[11px] text-muted-foreground font-mono">#{viewAlert.id}</span>
+            {viewAlert.event_type && (
+              <span className="badge severity-badge-low font-mono">{String(viewAlert.event_type)}</span>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground break-words [overflow-wrap:anywhere]">{alertDisplayDescription(viewAlert)}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className={cn('badge', viewAlert.is_resolved ? 'badge-ok' : 'severity-badge-medium')}>
+              {viewAlert.is_resolved ? 'Resolved · triage only' : 'Unresolved'}
+            </span>
+            <span className="badge badge-info" title="Analyst triage classification only; no suppression or rule change">
+              Disposition: {disposition?.disposition ? dispositionLabel(disposition.disposition) : 'Not classified'}
+            </span>
+            <span className={cn('badge', remSummary.tone === 'ok' ? 'badge-ok' : remSummary.tone === 'info' ? 'badge-info' : 'severity-badge-medium')}>
+              {remSummary.label}
+            </span>
+            <span className="badge severity-badge-low" title={sig.note}>Signature: {sig.label}</span>
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <PermissionGate perms={['triage']} mode="disable">
+            <button
+              type="button"
+              onClick={() => onResolveRequest(viewAlert)}
+              aria-label={viewAlert.is_resolved ? `Reopen alert ${viewAlert.id} from details` : `Mark alert ${viewAlert.id} resolved`}
+              className="btn btn-ghost py-1 px-2 text-xs"
+            >
+              {viewAlert.is_resolved ? 'Reopen alert' : 'Mark resolved'}
+            </button>
+          </PermissionGate>
+        </div>
+      </div>
+
+      {detailLoading && (
+        <p role="status" data-testid="alert-detail-loading" className="text-[11px] text-muted-foreground">
+          Loading alert detail (disposition, remediation, threat report)…
+        </p>
+      )}
+      {quality.warning && (
+        <div role="status" data-testid="alert-incomplete-evidence" className="rounded-md border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs text-amber-200">
+          {quality.warning}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3 text-xs" data-testid="alert-summary-grid">
+        {summaryFields.map(field => (
+          <div key={field.label} className={cn('min-w-0', field.span && 'sm:col-span-2 lg:col-span-4')}>
+            <p className="text-[10px] uppercase tracking-wider text-[hsl(var(--muted-foreground))] mb-0.5">{field.label}</p>
+            <div className="text-foreground break-words [overflow-wrap:anywhere]">{field.value}</div>
+          </div>
+        ))}
+      </div>
+
+      <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
+        Severity describes impact if true. Confidence describes certainty. Resolved is a triage state, not proof that remediation succeeded. Disposition is triage classification only; resolve requires every remediation to have resolution_satisfied=true (verified or attested).
       </p>
+
+      {/* Tabs: Investigation is the analyst default; Technical / raw evidence is on demand. */}
+      <div role="tablist" aria-label="Alert detail sections" className="flex gap-1 border-b border-[hsl(var(--border))]">
+        <button
+          type="button"
+          role="tab"
+          id={`alert-tab-investigation-${viewAlert.id}`}
+          aria-selected={tab === 'investigation'}
+          aria-controls={`alert-panel-investigation-${viewAlert.id}`}
+          tabIndex={tab === 'investigation' ? 0 : -1}
+          data-testid="alert-tab-investigation"
+          onClick={() => setTab('investigation')}
+          className={cn(
+            'px-3 py-2 -mb-px border-b-2 text-xs font-semibold transition-colors',
+            tab === 'investigation'
+              ? 'border-cyan-400 text-foreground'
+              : 'border-transparent text-muted-foreground hover:text-foreground'
+          )}
+        >
+          Investigation
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id={`alert-tab-technical-${viewAlert.id}`}
+          aria-selected={tab === 'technical'}
+          aria-controls={`alert-panel-technical-${viewAlert.id}`}
+          tabIndex={tab === 'technical' ? 0 : -1}
+          data-testid="alert-tab-technical"
+          onClick={() => setTab('technical')}
+          className={cn(
+            'px-3 py-2 -mb-px border-b-2 text-xs font-semibold transition-colors',
+            tab === 'technical'
+              ? 'border-cyan-400 text-foreground'
+              : 'border-transparent text-muted-foreground hover:text-foreground'
+          )}
+        >
+          Technical / raw evidence
+        </button>
+      </div>
+
+      {tab === 'investigation' ? (
+        <div
+          role="tabpanel"
+          id={`alert-panel-investigation-${viewAlert.id}`}
+          aria-labelledby={`alert-tab-investigation-${viewAlert.id}`}
+          data-testid="alert-panel-investigation"
+          className="space-y-4"
+        >
+          {anomaly ? (
+            <div data-testid="alert-anomaly-panel" className="rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-3">
+              <p className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-muted-foreground">
+                Statistical anomaly snapshot
+                <Hint
+                  text="The engine reports a robust z-score from the baseline median and scale (normally 1.4826 × MAD; when MAD is 0 the engine falls back to std). Mean/std are shown for reference only."
+                  label="Robust z-score"
+                />
+              </p>
+              <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+                {[
+                  ['Metric', anomaly.metricLabel],
+                  ['Current value', anomaly.current],
+                  ['Robust z-score', anomaly.zScore],
+                  ['Threshold', anomaly.threshold],
+                  ['Persistence', anomaly.persistenceMin !== 'Not reported' ? `${anomaly.persistence} sample(s) · HIGH gate ${anomaly.persistenceMin}` : anomaly.persistence],
+                  ['Absolute threshold', anomaly.absoluteThreshold === 'Not reported' ? 'Not reported' : `${anomaly.absoluteThreshold}${anomaly.valueUnit} · met: ${anomaly.meetsAbsoluteThreshold}`],
+                ].map(([label, value]) => (
+                  <div key={String(label)} className="min-w-0">
+                    <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p>
+                    <p className="font-mono text-foreground break-words [overflow-wrap:anywhere]">{String(value)}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
+                <p>Baseline median: <span className="font-mono text-foreground">{anomaly.baselineMedian}</span></p>
+                <p>MAD: <span className="font-mono text-foreground">{anomaly.baselineMad}</span></p>
+                <p>Scale ({anomaly.scaleSource}): <span className="font-mono text-foreground">{anomaly.baselineScale}</span></p>
+                <p>Samples / window: <span className="font-mono text-foreground">{anomaly.samples} / {anomaly.windowSize}</span></p>
+                <p>Baseline mean / std (reference): <span className="font-mono text-foreground">{anomaly.baselineMean} / {anomaly.baselineStd}</span></p>
+                <p>Confidence / corroborated: <span className="font-mono text-foreground">{anomaly.confidence} / {anomaly.corroborated}</span></p>
+                <p>Context: <span className="font-mono text-foreground">{anomaly.context}</span></p>
+                <p>Sampling: <span className="font-mono text-foreground">{anomaly.samplingStatus}</span></p>
+              </div>
+              {anomaly.contributors.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Engine contributors</span>
+                  {anomaly.contributors.map(c => (
+                    <span key={c} className="badge severity-badge-low font-mono">{c}</span>
+                  ))}
+                </div>
+              )}
+              {anomaly.inferences.length > 0 && (
+                <div className="mt-3">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Why it was flagged</p>
+                  <ul className="mt-1 list-disc pl-4 space-y-0.5 text-xs text-foreground">
+                    {anomaly.inferences.map((line, i) => (
+                      <li key={i} className="break-words [overflow-wrap:anywhere]">{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div data-testid="alert-lineage" className="rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-3">
+              <p className="text-[11px] uppercase tracking-wider text-muted-foreground">Process lineage</p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                <span className="rounded bg-[hsl(var(--card))] px-2 py-1 font-mono text-muted-foreground [overflow-wrap:anywhere]">
+                  {parentNameRaw
+                    ? `${parentNameRaw}${parentPidRaw !== null && parentPidRaw !== undefined ? ` (PID ${parentPidRaw})` : ''}`
+                    : 'Parent process not collected'}
+                </span>
+                <ArrowRight size={12} className="text-muted-foreground shrink-0" aria-hidden="true" />
+                <span className="rounded bg-[hsl(var(--card))] px-2 py-1 font-mono text-foreground [overflow-wrap:anywhere]">
+                  {processName}{pidRaw !== null && pidRaw !== undefined ? ` (PID ${pidRaw})` : ''}
+                </span>
+              </div>
+              <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="min-w-0">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-0.5">Command line</p>
+                  {cmdRaw ? <LongValue text={String(cmdRaw)} label="Command line" /> : <p className="text-muted-foreground">{availability}</p>}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-0.5">File hash</p>
+                  {fileHashRaw ? <LongValue text={String(fileHashRaw)} label="File hash" /> : <p className="text-muted-foreground">{isAnomaly ? 'Not applicable for statistical anomaly' : 'Not collected'}</p>}
+                </div>
+              </div>
+              {(firstSeen || lastSeen) && (
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+                  {firstSeen && <span>First seen: <span className="font-mono text-foreground">{formatTimestampFull(firstSeen)}</span></span>}
+                  {lastSeen && <span>Last seen: <span className="font-mono text-foreground">{formatTimestampFull(lastSeen)}</span></span>}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <div className="min-w-0">
+              <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-0.5">Correlation / dedup</p>
+              <p className="text-foreground break-words">{correlationInfo(viewAlert)}</p>
+            </div>
+            <div className="min-w-0">
+              <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-0.5">Collection quality</p>
+              <p className="text-foreground break-words">{sensor.label} — {sensor.note}</p>
+            </div>
+          </div>
+
+          <div data-testid="alert-dedup-detail" className="rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Alert deduplication (aggregation window)</p>
+              <span className="badge severity-badge-low font-mono" title={dedup.note}>{dedup.label}</span>
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Counts how many matching events were grouped into this alert. This is separate from fleet prevalence (evidence.prevalence).
+            </p>
+            <dl className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="min-w-0">
+                <dt className="text-[10px] uppercase tracking-wider text-muted-foreground">Seen count (aggregated)</dt>
+                <dd className="font-mono text-foreground">{dedup.seenCount === undefined ? 'Not reported' : dedup.seenCount.toLocaleString()}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[10px] uppercase tracking-wider text-muted-foreground">Deduplication key</dt>
+                <dd className="font-mono text-foreground break-all [overflow-wrap:anywhere]">{dedup.key ?? 'Not reported'}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[10px] uppercase tracking-wider text-muted-foreground">First seen (aggregation)</dt>
+                <dd className="font-mono text-foreground">{dedup.firstSeen ? formatTimestampFull(dedup.firstSeen) : 'Not reported'}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[10px] uppercase tracking-wider text-muted-foreground">Last seen (aggregation)</dt>
+                <dd className="font-mono text-foreground">{dedup.lastSeen ? formatTimestampFull(dedup.lastSeen) : 'Not reported'}</dd>
+              </div>
+            </dl>
+          </div>
+
+          <DispositionPanel alert={viewAlert} canTriage={hasTriagePermission} />
+          <RemediationPanel alert={viewAlert} role={userRole} />
+
+          <div data-testid="alert-resolution-plan" className="mt-3 pt-3 border-t border-[hsl(var(--border))]">
+            <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Resolution diagnosis (read-only proposal)</p>
+            {planLoading ? (
+              <p role="status" className="text-xs text-muted-foreground">Loading resolution diagnosis…</p>
+            ) : planError ? (
+              <p className="text-xs text-muted-foreground">Resolution diagnosis not available from the API.</p>
+            ) : resolutionPlan ? (
+              <div className="space-y-1 text-xs">
+                <p className="text-foreground">Recommendation: <span className="font-mono">{resolutionPlan.recommendation || 'unknown'}</span></p>
+                <p className="text-muted-foreground">Reasons: <span className="font-mono text-foreground">{(resolutionPlan.reasons || []).join(', ') || 'none'}</span></p>
+                {(resolutionPlan.proposed_actions || []).length > 0 && (
+                  <ul className="list-disc pl-4 space-y-0.5 text-foreground">
+                    {(resolutionPlan.proposed_actions || []).map((action: any, index: number) => (
+                      <li key={`${action.action || 'action'}-${index}`}>
+                        {action.label || action.action || 'Proposed action'}{action.requires_approval ? ' — requires approval' : ''}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {resolutionPlan.system_process?.protected && (
+                  <p data-testid="alert-protected-process" className="text-emerald-300">
+                    Verified system process ({resolutionPlan.system_process.name || 'system'}): destructive actions are blocked.
+                  </p>
+                )}
+                {resolutionPlan.malware?.suspected_malware && (
+                  <p data-testid="alert-malware-diagnosis" className="text-red-300">
+                    Suspected malware{resolutionPlan.malware.has_persistence ? ' with persistence' : ''}: {(resolutionPlan.malware.malware_indicators || []).join(', ') || 'indicators present'}.
+                  </p>
+                )}
+                {resolutionPlan.containment?.eligible && (
+                  <div className="pt-1 space-y-1">
+                    <p className="text-muted-foreground">Proposed containment: {(resolutionPlan.containment.actions || []).map((a: any) => a.label || a.action).join(', ') || 'none'}.</p>
+                    <button
+                      type="button"
+                      data-testid="alert-request-containment"
+                      disabled={containmentMut.isPending}
+                      onClick={() => onRequestContainment(viewAlert.id)}
+                      className="btn btn-ghost py-1 px-2 text-xs border border-red-500/30 text-red-300"
+                    >
+                      {containmentMut.isPending ? 'Requesting containment…' : 'Request containment (approval required)'}
+                    </button>
+                  </div>
+                )}
+                {resolutionPlan.requires_confirmation && (
+                  <p className="text-amber-300">Active risk signals require explicit confirmation and a reason before closing.</p>
+                )}
+                <p className="text-muted-foreground">Blocker remediation: {(resolutionPlan.remediation_blockers || []).length}. Automatic remediation attempted: {resolutionPlan.auto_remediation_attempted ? 'yes' : 'no'}. No suppression or rule change is applied by this diagnosis.</p>
+              </div>
+            ) : null}
+          </div>
+
+          {evidenceRows.length > 0 && (
+            <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]">
+              <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Evidence (observations)</p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {evidenceRows.map(([k, v]) => (
+                  <div key={k} className="bg-[hsl(var(--background))] rounded p-2 min-w-0">
+                    <p className="text-[hsl(var(--muted-foreground))] text-[10px] uppercase tracking-wider mb-0.5">{k}</p>
+                    <p className="text-foreground font-mono text-xs break-words [overflow-wrap:anywhere]">{v}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]">
+            <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Rule inference (description)</p>
+            <p className="text-foreground text-xs break-words [overflow-wrap:anywhere]">{alertDisplayDescription(viewAlert)}</p>
+          </div>
+        </div>
+      ) : (
+        <div
+          role="tabpanel"
+          id={`alert-panel-technical-${viewAlert.id}`}
+          aria-labelledby={`alert-tab-technical-${viewAlert.id}`}
+          data-testid="alert-panel-technical"
+          className="space-y-4"
+        >
+          {!explanation ? (
+            <div>
+              <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Explanation (facts / inferences / unknowns)</p>
+              <p data-testid="alert-explanation-missing" className="text-xs text-muted-foreground">
+                evidence.explanation not returned by the API — facts, inferences and unknowns are not available.
+              </p>
+            </div>
+          ) : (
+            <div data-testid="alert-explanation" className="space-y-2">
+              <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider">Explanation (evidence.explanation) — facts, inferences, unknowns</p>
+              {(rule.severityRationale || rule.confidenceRationale) && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                  {rule.severityRationale && (
+                    <div data-testid="alert-severity-rationale" className="bg-[hsl(var(--background))] rounded p-2 min-w-0">
+                      <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Severity rationale → {String(viewAlert.severity ?? 'unknown')}</p>
+                      <p className="text-foreground break-words [overflow-wrap:anywhere]">{rule.severityRationale}</p>
+                    </div>
+                  )}
+                  {rule.confidenceRationale && (
+                    <div data-testid="alert-confidence-rationale" className="bg-[hsl(var(--background))] rounded p-2 min-w-0">
+                      <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Confidence rationale → {rule.confidence}</p>
+                      <p className="text-foreground break-words [overflow-wrap:anywhere]">{rule.confidenceRationale}</p>
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
+                <div data-testid="alert-explanation-facts" className="bg-[hsl(var(--background))] rounded p-2 min-w-0">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Facts ({explanation.facts.length})</p>
+                  {explanation.facts.length === 0 ? <p className="text-muted-foreground">No facts reported.</p> : (
+                    <ul className="list-disc pl-4 space-y-1">{explanation.facts.map((line, i) => <li key={i} className="font-mono break-words [overflow-wrap:anywhere]">{line}</li>)}</ul>
+                  )}
+                </div>
+                <div data-testid="alert-explanation-inferences" className="bg-[hsl(var(--background))] rounded p-2 min-w-0">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Inferences ({explanation.inferences.length})</p>
+                  {explanation.inferences.length === 0 ? <p className="text-muted-foreground">No inferences reported.</p> : (
+                    <ul className="list-disc pl-4 space-y-1">{explanation.inferences.map((line, i) => <li key={i} className="break-words [overflow-wrap:anywhere]">{line}</li>)}</ul>
+                  )}
+                </div>
+                <div data-testid="alert-explanation-unknowns" className="bg-[hsl(var(--background))] rounded p-2 min-w-0">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Unknowns ({explanation.unknowns.length})</p>
+                  {explanation.unknowns.length === 0 ? <p className="text-muted-foreground">No unknowns reported.</p> : (
+                    <ul className="list-disc pl-4 space-y-1">{explanation.unknowns.map((line, i) => <li key={i} className="font-mono break-words [overflow-wrap:anywhere]">{line}</li>)}</ul>
+                  )}
+                </div>
+              </div>
+              {explanation.contributors.length > 0 && (
+                <div data-testid="alert-explanation-contributors" className="bg-[hsl(var(--background))] rounded p-2 text-xs min-w-0">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Contributors ({explanation.contributors.length})</p>
+                  <ul className="list-disc pl-4 space-y-1">{explanation.contributors.map((line, i) => <li key={i} className="font-mono break-words [overflow-wrap:anywhere]">{line}</li>)}</ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div>
+            <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-2">Technical metadata</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+              {[
+                ['Alert ID', String(viewAlert.id)],
+                ['Event Type', String(viewAlert.event_type || 'Not reported')],
+                ['MITRE Tactic', `${viewAlert.mitre_tactic_id ?? ''} ${viewAlert.mitre_tactic_name ?? ''}`.trim() || 'Not reported'],
+              ].map(([k, v]) => (
+                <div key={k} className="min-w-0">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-0.5">{k}</p>
+                  <p className="text-foreground font-mono break-words [overflow-wrap:anywhere]">{v}</p>
+                </div>
+              ))}
+              <div className="min-w-0">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-0.5">Agent ID</p>
+                {viewAlert.agent_id ? <LongValue text={String(viewAlert.agent_id)} label="Agent ID" /> : <p className="text-muted-foreground">Not reported</p>}
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-0.5">Event / received timestamp</p>
+                <p className="text-foreground font-mono break-words [overflow-wrap:anywhere]">{timestampSeparationInfo(viewAlert)}</p>
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-0.5">Raw evidence link / hash</p>
+                <p className="text-foreground font-mono break-words [overflow-wrap:anywhere]">{rawEvidenceInfo(viewAlert)}</p>
+              </div>
+            </div>
+          </div>
+
+          <details data-testid="alert-raw-json" className="rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-3">
+            <summary className="flex items-center justify-between gap-2 cursor-pointer text-xs font-semibold text-foreground">
+              <span>Raw alert JSON</span>
+              <CopyButton value={rawJson} label="Raw JSON" />
+            </summary>
+            <pre className="mt-2 max-h-80 overflow-auto rounded bg-[hsl(var(--card))] p-2 text-[11px] font-mono text-foreground whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{rawJson}</pre>
+          </details>
+
+          {!isAnomaly && !explanation && (
+            <p className="text-[11px] text-muted-foreground">
+              Missing values are labeled N/A (not applicable), Not collected by sensor, or Not reported; technical API notes stay in this tab.
+            </p>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -817,29 +1510,53 @@ function RemediationPanel({ alert, role }: { alert: any; role?: string }) {
 export default function AlertsTable() {
   const qc = useQueryClient()
   const userRole = useAppStore(state => state.user?.role)
+  const liveStats = useAppStore(state => state.liveStats)
   const hasTriagePermission = hasAnyPerm(userRole, 'triage')
   const [expandedId, setExpandedId] = useState<number | null>(null)
+  const [detailTab, setDetailTab] = useState<'investigation' | 'technical'>('investigation')
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [filterSeverity, setFilterSeverity] = useState<string>('ALL')
   const [filterResolved, setFilterResolved] = useState<string>('UNRESOLVED')
   const [resolveFeedback, setResolveFeedback] = useState<string | null>(null)
   const [focusedId, setFocusedId] = useState<number | null>(null)
   const [lastResolved, setLastResolved] = useState<{ id: number; resolved: boolean } | null>(null)
   const [resolveError, setResolveError] = useState<string | null>(null)
+  const [showWorkflow, setShowWorkflow] = useState(false)
+  const [workflowScope, setWorkflowScope] = useState<'safe' | 'stale' | 'duplicates' | 'spikes'>('safe')
+  const [workflowPreview, setWorkflowPreview] = useState<{ eligible?: number; evaluated?: number; scope?: string } | null>(null)
   const [page, setPage] = useState(0)
+  const [confirmAction, setConfirmAction] = useState<
+    | { kind: 'resolveAll' }
+    | { kind: 'deleteAll' }
+    | { kind: 'workflow'; eligible: number; scope: string }
+    | { kind: 'containment'; alertId: number }
+    | { kind: 'resolveRisk'; alertId: number; signals: string[] }
+    | null
+  >(null)
   const rowRefs = useRef<Map<number, HTMLButtonElement>>(new Map())
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250)
+    return () => window.clearTimeout(timer)
+  }, [search])
+
   const ALERTS_PAGE_SIZE = 50
-  const { data: alerts = [], isLoading, isFetching, isError, refetch, dataUpdatedAt } = useQuery({
-    queryKey: ['alerts', filterSeverity, filterResolved, page],
-    queryFn: () => alertsAPI.getAlerts({
+  const skip = page * ALERTS_PAGE_SIZE
+  const { data: pageData, isLoading, isFetching, isError, refetch, dataUpdatedAt } = useQuery({
+    queryKey: ['alerts', filterSeverity, filterResolved, debouncedSearch, page],
+    queryFn: () => alertsAPI.getAlertsPage({
       severity: filterSeverity !== 'ALL' ? filterSeverity : undefined,
       is_resolved: filterResolved === 'RESOLVED' ? true : filterResolved === 'UNRESOLVED' ? false : undefined,
-      skip: page * ALERTS_PAGE_SIZE,
+      q: debouncedSearch || undefined,
+      skip,
       limit: ALERTS_PAGE_SIZE,
-    }).then(r => r.data?.items ?? r.data ?? []),
+    }),
+    placeholderData: previous => previous,
     refetchInterval: 20000,
   })
+  const alerts = (pageData?.items ?? []) as any[]
+  const totalMatching: number | null = typeof pageData?.total === 'number' ? pageData.total : null
 
   const { data: activeAlert = null, isLoading: detailLoading } = useQuery({
     queryKey: ['alert-detail', expandedId],
@@ -848,16 +1565,24 @@ export default function AlertsTable() {
     refetchInterval: expandedId !== null ? 15000 : false,
   })
 
+  const { data: resolutionPlan = null, isLoading: planLoading, isError: planError } = useQuery({
+    queryKey: ['alert-resolution-plan', expandedId],
+    queryFn: () => alertsAPI.getResolutionPlan(expandedId as number).then(r => r.data),
+    enabled: expandedId !== null,
+    refetchInterval: false,
+  })
+
   // Resolve/open is confirmed by the backend only: no optimistic row removal or
   // counter change, so the UI never shows "resolved" before Brain accepts it.
   const resolveMut = useMutation({
-    mutationFn: ({ id, resolved }: { id: number; resolved: boolean }) =>
-      alertsAPI.resolveAlert(id, resolved),
+    mutationFn: ({ id, resolved, confirm_risk, reason }: { id: number; resolved: boolean; confirm_risk?: boolean; reason?: string }) =>
+      alertsAPI.resolveAlert(id, resolved, { confirm_risk, reason }),
     onMutate: () => {
       setResolveError(null)
     },
-    onSuccess: (res, { id, resolved }) => {
+    onSuccess: (res, { id, resolved, confirm_risk }) => {
       const data = res?.data
+      setConfirmAction(null)
       setLastResolved({ id, resolved })
       if (!resolved) {
         setResolveFeedback('Alert re-opened — similar detections can appear again.')
@@ -868,13 +1593,23 @@ export default function AlertsTable() {
         : 0
       const killed = data?.process_killed
       const parts = ['Marked resolved. Triage state only — resolve is not a remediation outcome.']
+      if (confirm_risk) parts.push('Active risk confirmed with a reason and recorded in the audit log.')
       if (days > 0) parts.push(`Similar alerts muted ~${days} days on this host.`)
       if (killed) parts.push('Legacy process_killed flag is set — not verified remediation.')
 
       setResolveFeedback(parts.join(' '))
     },
-    onError: (error: unknown) => {
-      setResolveError(apiDetail(error) || 'Resolve was not accepted by the backend; the alert remains unresolved. Reload and retry.')
+    onError: (error: unknown, variables) => {
+      const detail = apiDetail(error)
+      if (variables.resolved) {
+        const signals = parseActiveRiskDetail(detail)
+        if (signals !== null) {
+          setConfirmAction({ kind: 'resolveRisk', alertId: variables.id, signals })
+          return
+        }
+      }
+      setConfirmAction(null)
+      setResolveError(detail || 'Resolve was not accepted by the backend; the alert remains unresolved. Reload and retry.')
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['alerts'] })
@@ -888,9 +1623,11 @@ export default function AlertsTable() {
       setResolveError(null)
     },
     onError: (error: unknown) => {
+      setConfirmAction(null)
       setResolveError(apiDetail(error) || 'Bulk resolve was not accepted by the backend.')
     },
     onSuccess: (res) => {
+      setConfirmAction(null)
       const n = res?.data?.resolved
       const detail = res?.data?.detail
       setResolveFeedback(
@@ -907,23 +1644,78 @@ export default function AlertsTable() {
     },
   })
 
-  const deleteAllMut = useMutation({
-    mutationFn: () => alertsAPI.deleteAll(),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['alerts'] }),
+  const workflowMut = useMutation({
+    mutationFn: (payload: { dry_run: boolean; scope: 'safe' | 'stale' | 'duplicates' | 'spikes' }) =>
+      alertsAPI.resolveWorkflow(payload),
+    onMutate: () => setResolveError(null),
+    onSuccess: (res, payload) => {
+      const data = res?.data
+      if (payload.dry_run) {
+        setWorkflowPreview(data ?? null)
+        setResolveFeedback(data?.detail || 'Preview only: no alert state changed.')
+        return
+      }
+      setConfirmAction(null)
+      setWorkflowPreview(null)
+      setResolveFeedback(data?.detail || `Resolved ${data?.resolved ?? 0} alerts with diagnosis evidence.`)
+    },
+    onError: (error: unknown) => {
+      setConfirmAction(null)
+      setResolveError(apiDetail(error) || 'Resolve workflow was not accepted by the backend; no alert changed.')
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['alerts'] })
+      qc.invalidateQueries({ queryKey: ['stats'] })
+      qc.invalidateQueries({ queryKey: ['alert-resolution-plan'] })
+    },
   })
 
-  const filtered = (alerts as any[]).filter(a => {
-    if (!search) return true
-    const q = search.toLowerCase()
-    return (
-      (a.process_name ?? '').toLowerCase().includes(q) ||
-      (a.description ?? '').toLowerCase().includes(q) ||
-      (a.mitre_tactic_name ?? '').toLowerCase().includes(q)
-    )
+  const containmentMut = useMutation({
+    mutationFn: (args: { id: number; reason: string }) =>
+      alertsAPI.requestContainment(args.id, { confirm: true, reason: args.reason }),
+    onMutate: () => setResolveError(null),
+    onSuccess: (res) => {
+      const data = res?.data
+      const count = (data?.actions || []).length
+      setConfirmAction(null)
+      setResolveFeedback(
+        `Containment requested: ${count} action(s) pending approval. No command is sent until an approver accepts each action.`
+      )
+      qc.invalidateQueries({ queryKey: ['alerts'] })
+      qc.invalidateQueries({ queryKey: ['alert-resolution-plan'] })
+      qc.invalidateQueries({ queryKey: ['remediations'] })
+    },
+    onError: (error: unknown) => {
+      setConfirmAction(null)
+      setResolveError(apiDetail(error) || 'Containment request was refused; no action was created.')
+    },
   })
-  const activeId = focusedId !== null && filtered.some(a => a.id === focusedId)
+
+  const deleteAllMut = useMutation({
+    mutationFn: () => alertsAPI.deleteAll(),
+    onSuccess: () => {
+      setConfirmAction(null)
+      setResolveFeedback('All alerts deleted. This action is irreversible.')
+      qc.invalidateQueries({ queryKey: ['alerts'] })
+      qc.invalidateQueries({ queryKey: ['stats'] })
+    },
+    onError: (error: unknown) => {
+      setConfirmAction(null)
+      setResolveError(apiDetail(error) || 'Delete all was not accepted by the backend; no alert was deleted.')
+    },
+  })
+
+  const handleResolveRequest = (alert: { id: number; is_resolved?: boolean }) => {
+    if (alert.is_resolved) {
+      resolveMut.mutate({ id: alert.id, resolved: false })
+      return
+    }
+    resolveMut.mutate({ id: alert.id, resolved: true })
+  }
+
+  const activeId = focusedId !== null && alerts.some(a => a.id === focusedId)
     ? focusedId
-    : filtered[0]?.id ?? null
+    : alerts[0]?.id ?? null
 
   const SEVERITIES = ['ALL', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
   const RESOLVED_FILTERS = [
@@ -935,14 +1727,30 @@ export default function AlertsTable() {
   return (
     <div className="space-y-5 animate-slide-in">
       {/* Header */}
-      <div className="flex items-end justify-between">
-        <div>
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <AlertTriangle size={20} className="text-red-400" /> Alerts
           </h1>
-          <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">{filtered.length} matching alerts</p>
+          <p data-testid="alerts-count-summary" className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">
+            {totalMatching !== null
+              ? (alerts.length > 0
+                ? `Showing ${skip + 1}–${skip + alerts.length} of ${totalMatching.toLocaleString()} matching alerts`
+                : `0 of ${totalMatching.toLocaleString()} matching alerts`)
+              : `Showing ${alerts.length} alert${alerts.length === 1 ? '' : 's'} on this page`}
+            <span className="text-muted-foreground/80">
+              {' · '}{filterResolved === 'UNRESOLVED' ? 'Unresolved' : filterResolved === 'RESOLVED' ? 'Resolved' : 'All statuses'}
+              {' · '}{filterSeverity === 'ALL' ? 'All severities' : filterSeverity}
+              {debouncedSearch ? ` · Search “${debouncedSearch}”` : ''}
+            </span>
+          </p>
+          {liveStats && (
+            <p data-testid="alerts-queue-totals" className="mt-0.5 text-[11px] text-muted-foreground">
+              Queue totals (all filters): <span className="font-semibold text-foreground">{(liveStats.unresolved_alerts ?? 0).toLocaleString()}</span> open · <span className="font-semibold text-red-300">{(liveStats.current_critical_alerts ?? 0).toLocaleString()}</span> critical open. Sidebar badge shows critical open alerts; page size is {ALERTS_PAGE_SIZE}.
+            </p>
+          )}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => refetch()}
             disabled={isFetching}
@@ -954,20 +1762,30 @@ export default function AlertsTable() {
           </button>
           <PermissionGate perms={['triage', 'rules']} mode="hide">
             <button
-              onClick={() => { if (confirm('Resolve all unresolved alerts?')) resolveAllMut.mutate() }}
+              onClick={() => setShowWorkflow(v => !v)}
+              aria-expanded={showWorkflow}
+              className="btn btn-ghost"
+            >
+              Resolve workflow
+            </button>
+            <button
+              onClick={() => setConfirmAction({ kind: 'resolveAll' })}
               disabled={resolveAllMut.isPending}
               className="btn btn-ghost disabled:opacity-50"
+              aria-label="Resolve all open alerts"
             >
               <CheckCircle2 size={14} className={resolveAllMut.isPending ? 'animate-pulse' : undefined} />
               {resolveAllMut.isPending ? 'Resolving…' : 'Resolve All'}
             </button>
           </PermissionGate>
           <PermissionGate perms={['manage']} mode="hide">
+            <span className="hidden sm:inline-block h-5 w-px bg-[hsl(var(--border))] mx-1" aria-hidden="true" />
             <button
-              onClick={() => { if (confirm('Delete ALL alerts? This is irreversible.')) deleteAllMut.mutate() }}
+              onClick={() => setConfirmAction({ kind: 'deleteAll' })}
+              aria-label="Delete all alerts"
               className="btn btn-danger"
             >
-              <Trash2 size={14} /> Clear
+              <Trash2 size={14} aria-hidden="true" /> Delete all
             </button>
           </PermissionGate>
         </div>
@@ -979,9 +1797,9 @@ export default function AlertsTable() {
         <ErrorState message="Alerts could not be loaded. Showing the last known data if available." onRetry={() => refetch()} />
       ) : null}
       {!hasTriagePermission && <PermissionDeniedState required="triage (analyst or admin)" />}
-      {(resolveMut.isError || resolveAllMut.isError) && (
-        <div className="rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-xs text-red-300">
-          {resolveError || 'The change could not be saved. The alert state was restored.'}
+      {resolveError && (
+        <div role="alert" className="rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-xs text-red-300">
+          {resolveError}
         </div>
       )}
       {resolveFeedback && (
@@ -1004,6 +1822,50 @@ export default function AlertsTable() {
         </div>
       )}
 
+      {showWorkflow && (
+        <div data-testid="resolve-workflow-panel" className="card p-4 space-y-3 text-xs">
+          <div>
+            <p className="font-semibold text-foreground">Evidence-based resolve workflow</p>
+            <p className="text-muted-foreground">Preview is read-only. Only alerts diagnosed close_safe are closed; active risk and unverified remediation stay open. No automatic suppression or remediation is applied.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="resolve-workflow-scope" className="text-muted-foreground">Scope</label>
+            <select
+              id="resolve-workflow-scope"
+              className="input w-auto"
+              value={workflowScope}
+              onChange={e => { setWorkflowScope(e.target.value as typeof workflowScope); setWorkflowPreview(null) }}
+            >
+              <option value="safe">safe — all close_safe diagnoses</option>
+              <option value="stale">stale — old alerts with no recurrence</option>
+              <option value="duplicates">duplicates — duplicate alerts</option>
+              <option value="spikes">spikes — recovered telemetry spikes</option>
+            </select>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={workflowMut.isPending}
+              onClick={() => workflowMut.mutate({ dry_run: true, scope: workflowScope })}
+            >
+              {workflowMut.isPending ? 'Checking…' : 'Preview workflow'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={workflowMut.isPending || !workflowPreview || !workflowPreview.eligible}
+              onClick={() => setConfirmAction({ kind: 'workflow', eligible: workflowPreview?.eligible ?? 0, scope: workflowScope })}
+            >
+              Apply workflow
+            </button>
+          </div>
+          {workflowPreview && (
+            <p role="status" data-testid="resolve-workflow-preview" className="text-foreground">
+              {workflowPreview.eligible ?? 0} of {workflowPreview.evaluated ?? 0} unresolved alerts are eligible (scope {workflowPreview.scope}). Preview only: no state changed.
+            </p>
+          )}
+        </div>
+      )}
+
       <p className="text-xs text-muted-foreground">
         Keyboard triage: ↑/↓ select a row · Enter reads the evidence · R resolves/reopens · U undoes the last resolve.
       </p>
@@ -1015,8 +1877,9 @@ export default function AlertsTable() {
           <input
             className="input pl-9"
             placeholder="Search by process, description, MITRE…"
+            aria-label="Search alerts by process, description or MITRE"
             value={search}
-            onChange={e => { setSearch(e.target.value); setPage(0) }}
+            onChange={e => { setSearch(e.target.value); setPage(0); setExpandedId(null) }}
           />
         </div>
 
@@ -1026,7 +1889,7 @@ export default function AlertsTable() {
               key={s}
               type="button"
               aria-pressed={filterSeverity === s}
-              onClick={() => { setFilterSeverity(s); setPage(0) }}
+              onClick={() => { setFilterSeverity(s); setPage(0); setExpandedId(null) }}
               className={cn(
                 'px-3 py-1 rounded text-xs font-semibold uppercase border transition-all',
                 filterSeverity === s
@@ -1045,7 +1908,7 @@ export default function AlertsTable() {
               key={f.value}
               type="button"
               aria-pressed={filterResolved === f.value}
-              onClick={() => { setFilterResolved(f.value); setPage(0) }}
+              onClick={() => { setFilterResolved(f.value); setPage(0); setExpandedId(null) }}
               className={cn(
                 'px-3 py-1 rounded text-xs font-medium border transition-all',
                 filterResolved === f.value
@@ -1063,15 +1926,15 @@ export default function AlertsTable() {
       <div className="card overflow-hidden">
         {isLoading ? (
           <LoadingState label="Loading alerts…" />
-        ) : isError && filtered.length === 0 ? (
+        ) : isError && alerts.length === 0 ? (
           <div className="p-6">
             <ErrorState message="Alerts could not be loaded. This is an error, not an empty queue." onRetry={() => refetch()} />
           </div>
-        ) : filtered.length === 0 ? (
+        ) : alerts.length === 0 ? (
           <EmptyState title="No alerts matching current filters." hint="Change the severity/resolution filter or clear the search." />
         ) : (
           <div className="divide-y divide-border">
-            {filtered.map((alert: any, rowIndex: number) => {
+            {alerts.map((alert: any, rowIndex: number) => {
               const viewAlert = expandedId === alert.id && activeAlert && activeAlert.id === alert.id
                 ? { ...alert, ...activeAlert }
                 : alert
@@ -1095,31 +1958,36 @@ export default function AlertsTable() {
                     tabIndex={activeId === alert.id ? 0 : -1}
                     onClick={() => {
                       setFocusedId(alert.id)
-                      setExpandedId(expandedId === alert.id ? null : alert.id)
+                      if (expandedId === alert.id) {
+                        setExpandedId(null)
+                      } else {
+                        setExpandedId(alert.id)
+                        setDetailTab('investigation')
+                      }
                     }}
                     onFocus={() => setFocusedId(alert.id)}
                     onKeyDown={(event) => {
                       if (event.key === 'ArrowDown') {
                         event.preventDefault()
-                        const next = filtered[rowIndex + 1]
+                        const next = alerts[rowIndex + 1]
                         if (next) { setFocusedId(next.id); rowRefs.current.get(next.id)?.focus() }
                       } else if (event.key === 'ArrowUp') {
                         event.preventDefault()
-                        const prev = filtered[rowIndex - 1]
+                        const prev = alerts[rowIndex - 1]
                         if (prev) { setFocusedId(prev.id); rowRefs.current.get(prev.id)?.focus() }
                       } else if (event.key === 'Home') {
                         event.preventDefault()
-                        const first = filtered[0]
+                        const first = alerts[0]
                         if (first) { setFocusedId(first.id); rowRefs.current.get(first.id)?.focus() }
                       } else if (event.key === 'End') {
                         event.preventDefault()
-                        const last = filtered[filtered.length - 1]
+                        const last = alerts[alerts.length - 1]
                         if (last) { setFocusedId(last.id); rowRefs.current.get(last.id)?.focus() }
                       } else if (event.key === 'Escape') {
                         setExpandedId(null)
                       } else if (event.key.toLowerCase() === 'r') {
                         event.preventDefault()
-                        resolveMut.mutate({ id: alert.id, resolved: !alert.is_resolved })
+                        handleResolveRequest(alert)
                       } else if (event.key.toLowerCase() === 'u' && lastResolved?.resolved) {
                         event.preventDefault()
                         resolveMut.mutate({ id: lastResolved.id, resolved: false })
@@ -1132,24 +2000,77 @@ export default function AlertsTable() {
                       {alert.severity}
                     </span>
 
-                    {/* Process + description */}
+                    {/* Process + description + host/user at a glance */}
                     <span className="flex-1 min-w-0">
-                      <span className="block text-sm font-semibold text-foreground truncate">
-                        {alert.process_name || 'Unknown process'}
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span className="truncate text-sm font-semibold text-foreground">
+                          {alert.process_name || 'Unknown process'}
+                        </span>
+                        <span className="hidden sm:inline-flex items-center gap-1 min-w-0 text-[11px] text-muted-foreground" title={`Host: ${alertHost(alert)}`}>
+                          <Server size={11} aria-hidden="true" className="shrink-0" />
+                          <span className="truncate max-w-[10rem]">{alertHost(alert)}</span>
+                        </span>
+                        <span className="hidden lg:inline-flex items-center gap-1 min-w-0 text-[11px] text-muted-foreground" title={`User: ${alertUser(alert)}`}>
+                          <User size={11} aria-hidden="true" className="shrink-0" />
+                          <span className="truncate max-w-[9rem]">{alertUser(alert)}</span>
+                        </span>
                       </span>
-                      <span className="block text-xs text-muted-foreground truncate">
+                      <span className="block text-xs text-muted-foreground truncate" title={alertDisplayDescription(alert)}>
                         {alertDisplayDescription(alert)}
                       </span>
                     </span>
 
+                    {/* Signature state */}
+                    {(() => {
+                      const sig = signatureState(alert)
+                      return (
+                        <span
+                          className={cn(
+                            'badge shrink-0 hidden md:inline-flex',
+                            sig.tone === 'ok' ? 'badge-ok' : sig.tone === 'warn' ? 'severity-badge-medium' : sig.tone === 'bad' ? 'badge-critical' : 'severity-badge-low'
+                          )}
+                          title={sig.note}
+                          data-testid={`alert-signature-${alert.id}`}
+                        >
+                          {sig.short}
+                        </span>
+                      )
+                    })()}
+
                     {/* MITRE */}
-                    {alert.mitre_technique_id && (
-                      <span className="badge badge-info shrink-0 hidden lg:inline-flex">
-                        {alert.mitre_technique_id}
+                    {alertMitreTag(alert) && (
+                      <span className="badge badge-info shrink-0 hidden lg:inline-flex font-mono" title={`MITRE technique ${alertMitreTag(alert)}`}>
+                        {alertMitreTag(alert)}
                       </span>
                     )}
 
-                    {/* Collection quality: degraded sensors must be visible in triage, not assumed healthy. */}
+                    {/* Prevalence count (fleet baseline, not a dedup count) */}
+                    {(() => {
+                      const prevalence = prevalenceInfo(alert)
+                      if (prevalence.count === undefined) return null
+                      return (
+                        <span className="badge shrink-0 hidden xl:inline-flex severity-badge-low font-mono" title={prevalence.note}>
+                          {prevalence.label}
+                        </span>
+                      )
+                    })()}
+
+                    {/* Dedup aggregation count (API 0040) — clearly distinct from prevalence */}
+                    {(() => {
+                      const dedup = dedupInfo(alert)
+                      if (dedup.seenCount === undefined) return null
+                      return (
+                        <span
+                          className="badge shrink-0 hidden lg:inline-flex badge-info font-mono"
+                          title={dedup.note}
+                          data-testid={`alert-dedup-${alert.id}`}
+                        >
+                          {dedup.label}
+                        </span>
+                      )
+                    })()}
+
+                    {/* Collection quality: compact icon, degraded sensors stay visible in triage. */}
                     {(() => {
                       const sensor = sensorHealth({
                         sensor_mode: alert.sensor_mode ?? alert.capabilities?.sensor_mode ?? alert.evidence?.provenance?.sensor_mode,
@@ -1159,17 +2080,22 @@ export default function AlertsTable() {
                       })
                       return (
                         <span
-                          className={cn('badge shrink-0 hidden md:inline-flex', sensor.badgeClass)}
-                          title={sensor.note}
+                          className={cn(
+                            'shrink-0 items-center justify-center rounded p-1 hidden md:inline-flex',
+                            sensor.isDegraded ? 'text-amber-300' : 'text-emerald-400'
+                          )}
+                          title={`Collection: ${sensor.label}. ${sensor.note}`}
                           data-testid={`alert-sensor-${alert.id}`}
+                          aria-label={`Collection quality: ${sensor.label}`}
                         >
-                          {sensor.label}
+                          {sensor.isDegraded ? <ShieldAlert size={14} aria-hidden="true" /> : <ShieldCheck size={14} aria-hidden="true" />}
+                          <span className="sr-only">{sensor.label}</span>
                         </span>
                       )
                     })()}
 
                     {/* Time */}
-                    <span className="text-xs text-muted-foreground shrink-0" title={formatTimestampFull(alert.timestamp)}>
+                    <span className="text-xs text-muted-foreground shrink-0 tabular-nums" title={formatTimestampFull(alert.timestamp)}>
                       {timeAgo(alert.timestamp)}
                     </span>
                   </button>
@@ -1179,7 +2105,7 @@ export default function AlertsTable() {
                     <PermissionGate perms={['triage']} mode="disable">
                       <button
                         type="button"
-                        onClick={() => resolveMut.mutate({ id: alert.id, resolved: !alert.is_resolved })}
+                        onClick={() => handleResolveRequest(alert)}
                         className={cn(
                           'p-1.5 rounded text-xs transition-colors border border-transparent',
                           alert.is_resolved
@@ -1204,149 +2130,20 @@ export default function AlertsTable() {
                     aria-label={`Alert ${alert.id} details`}
                     className="px-4 pb-4 bg-secondary border-t border-border animate-fade-in"
                   >
-                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 pt-3 text-xs">
-                      {[
-                        ['Alert ID', viewAlert.id],
-                        ['Host', viewAlert.agent_hostname || viewAlert.hostname || 'Unknown (not in API)'],
-                        ['Agent ID', viewAlert.agent_id],
-                        ['PID', viewAlert.pid ?? 'Not collected'],
-                        ['Parent PID', viewAlert.parent_pid ?? 'Not collected'],
-                        ['Parent Process', viewAlert.parent_process_name || 'Not collected'],
-                        ['Process Path', viewAlert.process_path || 'Not collected'],
-                        ['Event Type', viewAlert.event_type || 'Not collected'],
-                        ['Rule', alertRuleInfo(viewAlert).ruleId],
-                        ['Severity (impact)', viewAlert.severity],
-                        ...(profileAdjustmentInfo(viewAlert) ? [
-                          ['Detection profile (server-reported)', profileAdjustmentInfo(viewAlert)!.profile],
-                          ['Profile adjustment applied', profileAdjustmentInfo(viewAlert)!.applied],
-                          ['Original severity (before profile adjustment)', profileAdjustmentInfo(viewAlert)!.original],
-                          ['Profile reason', profileAdjustmentInfo(viewAlert)!.reason],
-                        ] : []),
-                        ['Confidence (certainty)', alertRuleInfo(viewAlert).confidence],
-                        ...(alertRuleInfo(viewAlert).severityRationale ? [['Severity rationale (evidence.explanation)', alertRuleInfo(viewAlert).severityRationale]] : []),
-                        ...(alertRuleInfo(viewAlert).confidenceRationale ? [['Confidence rationale (evidence.explanation)', alertRuleInfo(viewAlert).confidenceRationale]] : []),
-                        ['Analyst disposition', analystDisposition(viewAlert)],
-                        ['Recommendation (API)', recommendationInfo(viewAlert)],
-                        ['Remediation outcome (verified vs operator-attested)', remediationOutcome(viewAlert)],
-                        ['Correlation / dedup', correlationInfo(viewAlert)],
-                        ['MITRE Tactic', `${viewAlert.mitre_tactic_id ?? ''} ${viewAlert.mitre_tactic_name ?? ''}`.trim() || 'Not collected'],
-                        ['MITRE Technique', `${viewAlert.mitre_technique_id ?? ''} ${viewAlert.mitre_technique_name ?? ''}`.trim() || 'Not collected'],
-                        ['Timestamp (local + ISO)', formatTimestampFull(viewAlert.timestamp)],
-                        ['Event / received timestamp', timestampSeparationInfo(viewAlert)],
-                        ['Raw evidence link / hash', rawEvidenceInfo(viewAlert)],
-                        ['Triage status', viewAlert.is_resolved ? 'Resolved (triage only)' : 'Unresolved'],
-                      ].map(([k, v]) => (
-                        <div key={String(k)} className="min-w-0">
-                          <p className="text-[hsl(var(--muted-foreground))] uppercase tracking-wider mb-0.5">{k}</p>
-                          <p className="text-foreground font-mono break-words">{String(v)}</p>
-                        </div>
-                      ))}
-                    </div>
-                    {detailLoading && expandedId === alert.id && (
-                      <p role="status" data-testid="alert-detail-loading" className="mt-2 text-[11px] text-muted-foreground">
-                        Loading alert detail (disposition, remediation, threat report)…
-                      </p>
-                    )}
-                    {(() => {
-                      const explanation = explanationLines(viewAlert)
-                      if (!explanation) {
-                        return (
-                          <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]">
-                            <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Explanation (facts / inferences / unknowns)</p>
-                            <p data-testid="alert-explanation-missing" className="text-xs text-muted-foreground">
-                              evidence.explanation not returned by the API — facts, inferences and unknowns are not available.
-                            </p>
-                          </div>
-                        )
-                      }
-                      const rationale = alertRuleInfo(viewAlert)
-                      return (
-                        <div data-testid="alert-explanation" className="mt-3 pt-3 border-t border-[hsl(var(--border))] space-y-2">
-                          <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider">Explanation (evidence.explanation) — facts, inferences, unknowns</p>
-                          {(rationale.severityRationale || rationale.confidenceRationale) && (
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
-                              {rationale.severityRationale && (
-                                <div data-testid="alert-severity-rationale" className="bg-[hsl(var(--background))] rounded p-2">
-                                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Severity rationale → {String(viewAlert.severity ?? 'unknown')}</p>
-                                  <p className="text-foreground">{rationale.severityRationale}</p>
-                                </div>
-                              )}
-                              {rationale.confidenceRationale && (
-                                <div data-testid="alert-confidence-rationale" className="bg-[hsl(var(--background))] rounded p-2">
-                                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Confidence rationale → {rationale.confidence}</p>
-                                  <p className="text-foreground">{rationale.confidenceRationale}</p>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
-                            <div data-testid="alert-explanation-facts" className="bg-[hsl(var(--background))] rounded p-2">
-                              <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Facts ({explanation.facts.length})</p>
-                              {explanation.facts.length === 0 ? <p className="text-muted-foreground">No facts reported.</p> : (
-                                <ul className="list-disc pl-4 space-y-1">{explanation.facts.map((line, i) => <li key={i} className="font-mono break-words">{line}</li>)}</ul>
-                              )}
-                            </div>
-                            <div data-testid="alert-explanation-inferences" className="bg-[hsl(var(--background))] rounded p-2">
-                              <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Inferences ({explanation.inferences.length})</p>
-                              {explanation.inferences.length === 0 ? <p className="text-muted-foreground">No inferences reported.</p> : (
-                                <ul className="list-disc pl-4 space-y-1">{explanation.inferences.map((line, i) => <li key={i} className="break-words">{line}</li>)}</ul>
-                              )}
-                            </div>
-                            <div data-testid="alert-explanation-unknowns" className="bg-[hsl(var(--background))] rounded p-2">
-                              <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Unknowns ({explanation.unknowns.length})</p>
-                              {explanation.unknowns.length === 0 ? <p className="text-muted-foreground">No unknowns reported.</p> : (
-                                <ul className="list-disc pl-4 space-y-1">{explanation.unknowns.map((line, i) => <li key={i} className="font-mono break-words">{line}</li>)}</ul>
-                              )}
-                            </div>
-                          </div>
-                          {explanation.contributors.length > 0 && (
-                            <div data-testid="alert-explanation-contributors" className="bg-[hsl(var(--background))] rounded p-2 text-xs">
-                              <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Contributors ({explanation.contributors.length})</p>
-                              <ul className="list-disc pl-4 space-y-1">{explanation.contributors.map((line, i) => <li key={i} className="font-mono break-words">{line}</li>)}</ul>
-                            </div>
-                          )}
-                        </div>
-                      )
-                    })()}
-                    <DispositionPanel alert={viewAlert} canTriage={hasTriagePermission} />
-                    <RemediationPanel alert={viewAlert} role={userRole} />
-                    <p className="mt-2 text-[11px] text-[hsl(var(--muted-foreground))]">
-                      Severity describes impact if true. Confidence describes certainty. They are not the same field.
-                      Resolved is a triage state, not proof that remediation succeeded. Disposition is triage classification only.
-                      Real resolve criterion: every remediation must have resolution_satisfied=true (technical verification verified=true, or operator attestation attested=true); execution ACK, queued, rejected, failed or pending actions block resolve.
-                    </p>
-                    {(() => {
-                      const quality = evidenceQuality(viewAlert)
-                      return quality.warning ? (
-                        <div role="status" data-testid="alert-incomplete-evidence" className="mt-2 rounded-md border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs text-amber-200">
-                          {quality.warning}
-                        </div>
-                      ) : null
-                    })()}
-                    {/* Evidenza strutturata: process, identity, network, rules,
-                        provenance e prevalence sono resi come testo leggibile.
-                        Mai String(oggetto) => [object Object]. */}
-                    {(() => {
-                      const rows = buildEvidenceRows(viewAlert)
-                      if (!rows.length) return null
-                      return (
-                        <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]">
-                          <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Evidence (observations)</p>
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                            {rows.map(([k, v]) => (
-                              <div key={k} className="bg-[hsl(var(--background))] rounded p-2">
-                                <p className="text-[hsl(var(--muted-foreground))] text-[10px] uppercase tracking-wider mb-0.5">{k}</p>
-                                <p className="text-foreground font-mono text-xs break-words">{v}</p>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )
-                    })()}
-                    <div className="mt-3 pt-3 border-t border-[hsl(var(--border))]">
-                      <p className="text-[hsl(var(--muted-foreground))] text-xs uppercase tracking-wider mb-1">Rule inference (description)</p>
-                      <p className="text-foreground text-xs">{alertDisplayDescription(viewAlert)}</p>
-                    </div>
+                    <AlertDetailBody
+                      alert={viewAlert}
+                      detailLoading={detailLoading}
+                      planLoading={planLoading}
+                      planError={planError}
+                      resolutionPlan={resolutionPlan}
+                      hasTriagePermission={hasTriagePermission}
+                      userRole={userRole}
+                      onResolveRequest={handleResolveRequest}
+                      containmentMut={containmentMut}
+                      onRequestContainment={(alertId) => setConfirmAction({ kind: 'containment', alertId })}
+                      tab={detailTab}
+                      setTab={setDetailTab}
+                    />
                   </div>
                 )}
               </div>
@@ -1355,10 +2152,87 @@ export default function AlertsTable() {
         )}
         {!isLoading && !isError && (
           <div className="border-t border-[hsl(var(--border))]">
-            <Pager page={page} pageSize={ALERTS_PAGE_SIZE} itemCount={filtered.length} onPage={setPage} testId="alerts-pager" />
+            <Pager page={page} pageSize={ALERTS_PAGE_SIZE} itemCount={alerts.length} total={totalMatching ?? undefined} onPage={(next) => { setPage(next); setExpandedId(null) }} testId="alerts-pager" />
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmAction !== null}
+        onOpenChange={(open) => { if (!open && !resolveMut.isPending && !resolveAllMut.isPending && !deleteAllMut.isPending && !workflowMut.isPending && !containmentMut.isPending) setConfirmAction(null) }}
+        title={
+          confirmAction?.kind === 'resolveAll' ? 'Resolve all unresolved alerts?'
+            : confirmAction?.kind === 'deleteAll' ? 'Delete all alerts permanently?'
+            : confirmAction?.kind === 'workflow' ? `Apply resolve workflow — scope “${confirmAction.scope}”?`
+            : confirmAction?.kind === 'containment' ? 'Request containment for this alert?'
+            : confirmAction?.kind === 'resolveRisk' ? `Confirm resolving active-risk alert #${confirmAction.alertId}?`
+            : ''
+        }
+        description={
+          confirmAction?.kind === 'resolveAll' ? (
+            <>
+              <p>
+                This resolves <strong className="text-foreground">{liveStats ? liveStats.unresolved_alerts.toLocaleString() : 'all unresolved'}</strong> open alerts in the queue, regardless of the current search, severity filter or page.
+              </p>
+              <p>Alerts with unverified remediation stay open. Resolve is a triage state only: no remediation is applied and no rule or suppression changes.</p>
+            </>
+          ) : confirmAction?.kind === 'deleteAll' ? (
+            <>
+              <p>
+                This deletes <strong className="text-foreground">every alert in the database</strong> ({liveStats ? liveStats.total_alerts.toLocaleString() : 'all records'}), not only the current filter or page. The action cannot be undone.
+              </p>
+              <p>Alert records are removed; audit records and remediation history may remain.</p>
+            </>
+          ) : confirmAction?.kind === 'workflow' ? (
+            <>
+              <p>
+                This closes <strong className="text-foreground">{confirmAction.eligible.toLocaleString()}</strong> alerts diagnosed close_safe with scope <strong className="text-foreground">{confirmAction.scope}</strong>.
+              </p>
+              <p>Active risk and alerts with unverified remediation remain open. Preview value: {workflowPreview?.evaluated ?? 0} evaluated.</p>
+            </>
+          ) : confirmAction?.kind === 'containment' ? (
+            <>
+              <p>Creates approval-gated containment actions for alert #{confirmAction.alertId}. No command is sent until an approver accepts each action.</p>
+              <p>This is a containment request, not an automatic remediation or a verified outcome.</p>
+            </>
+          ) : confirmAction?.kind === 'resolveRisk' ? (
+            <>
+              <p>
+                Brain refused a plain resolve because this alert has active risk signals:{' '}
+                <strong className="text-foreground">{confirmAction.signals.length ? confirmAction.signals.join(', ') : 'active risk reported by the backend'}</strong>.
+              </p>
+              <p>Confirming records confirm_risk=true and your reason in the audit log. Resolve remains a triage state only: no remediation is applied and no rule or suppression changes.</p>
+            </>
+          ) : ''
+        }
+        confirmLabel={
+          confirmAction?.kind === 'resolveAll' ? 'Resolve all'
+            : confirmAction?.kind === 'deleteAll' ? 'Delete all alerts'
+            : confirmAction?.kind === 'workflow' ? 'Apply workflow'
+            : confirmAction?.kind === 'resolveRisk' ? 'Confirm resolve'
+            : 'Request containment'
+        }
+        tone={confirmAction?.kind === 'deleteAll' || confirmAction?.kind === 'containment' ? 'danger' : 'primary'}
+        busy={
+          resolveAllMut.isPending
+          || deleteAllMut.isPending
+          || (workflowMut.isPending && confirmAction?.kind === 'workflow')
+          || (resolveMut.isPending && confirmAction?.kind === 'resolveRisk')
+          || containmentMut.isPending
+        }
+        requireText={confirmAction?.kind === 'deleteAll' ? 'DELETE' : undefined}
+        reasonRequired={confirmAction?.kind === 'resolveRisk'}
+        reasonLabel="Reason for resolving active-risk alert (required)"
+        reasonPlaceholder="Explain why this alert can be closed despite active risk"
+        onConfirm={(reason) => {
+          if (!confirmAction) return
+          if (confirmAction.kind === 'resolveAll') resolveAllMut.mutate()
+          else if (confirmAction.kind === 'deleteAll') deleteAllMut.mutate()
+          else if (confirmAction.kind === 'workflow') workflowMut.mutate({ dry_run: false, scope: confirmAction.scope as typeof workflowScope })
+          else if (confirmAction.kind === 'resolveRisk') resolveMut.mutate({ id: confirmAction.alertId, resolved: true, confirm_risk: true, reason })
+          else if (confirmAction.kind === 'containment') containmentMut.mutate({ id: confirmAction.alertId, reason: 'analyst confirmed containment from alert diagnosis' })
+        }}
+      />
     </div>
   )
 }

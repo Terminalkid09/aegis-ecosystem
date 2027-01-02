@@ -9,3 +9,6 @@ Dockerfile* text eol=lf
 # Corpus detection: manifest sha256 calcolati su LF; checkout sempre LF
 # altrimenti ogni verifica hash fallisce su Windows (CRLF).
 aegis-brain/tests/corpus/** text eol=lf
+
+# Corpus operativo locale: manifest SHA-256 calcolati su LF; checkout sempre LF.
+docs/benchmarks/5.0/corpus/operational/** text eol=lf

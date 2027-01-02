@@ -1,0 +1,7 @@
+brain_a_ready={"status":"ready","checks":{"database":{"status":"healthy"},"redis":{"status":"healthy"},"ollama":{"status":"degraded"},"pipeline":{"status":"healthy"},"pki":{"status":"healthy"},"mtls":{"status":"healthy"}}}
+brain_b_ready={"status":"ready","checks":{"database":{"status":"healthy"},"redis":{"status":"healthy"},"ollama":{"status":"degraded"},"pipeline":{"status":"healthy"},"pki":{"status":"healthy"},"mtls":{"status":"healthy"}}}
+pg_before=primary
+pg_before_standby=replica
+redis_before=172.28.10.11:6379
+brain_a_lost=0
+brain_b_lost=0

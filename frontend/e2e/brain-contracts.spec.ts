@@ -242,6 +242,7 @@ test.describe('Brain 5.0 alert contracts', () => {
     await waitForAuthRecovery(page)
     await cleanupContractPlaybooks(page)
     const name = `e2e-contract-verify-${Date.now()}`
+    const triggerProcess = `e2e-contract-ack-${Date.now()}.exe`
     let playbookId: number | null = null
     let alert: { id: number; process_name: string }
     try {
@@ -252,13 +253,13 @@ test.describe('Brain 5.0 alert contracts', () => {
           description: 'temporary isolated playbook: webhook execution ACK then operator attestation',
           is_active: true,
           trigger_event_type: 'PROCESS_CREATED',
-          trigger_process_name: 'powershell.exe',
+          trigger_process_name: triggerProcess,
           actions: [{ action_type: 'webhook', target: 'http://127.0.0.1:8000/api/v1/auth/logout', params: {}, order: 0, autonomy: 'auto' }],
         },
       })
       expect(created.status).toBe(200)
       playbookId = created.body.id
-      alert = await createFreshAlert(page)
+      alert = await createFreshAlert(page, triggerProcess)
       await expect.poll(async () => {
         const detail = await apiCall(page, `/telemetry/alerts/${alert.id}`)
         return Array.isArray(detail.body?.remediations) ? detail.body.remediations.length : 0
@@ -274,7 +275,7 @@ test.describe('Brain 5.0 alert contracts', () => {
 
     await openPage(page, 'alerts')
     await page.getByRole('button', { name: 'Unresolved' }).click()
-    const row = page.getByRole('button', { name: `powershell.exe alert ${alert!.id}` })
+    const row = page.getByRole('button', { name: `${alert!.process_name} alert ${alert!.id}` })
     await expect(row).toBeVisible({ timeout: 15000 })
     await row.click()
     const detail = page.getByRole('region', { name: `Alert ${alert!.id} details` })
@@ -353,11 +354,27 @@ test.describe('Brain 5.0 alert contracts', () => {
     await expect(remPanel).not.toContainText('Verified outcome — analyst attestation recorded')
     await expect(controls).toHaveCount(0)
 
-    const resolveResponse = page.waitForResponse(r => (
+    // Active-risk alerts require an explicit confirm_risk=true and a reason.
+    const riskCheck = page.waitForResponse(r => (
       r.url().includes(`/api/v1/telemetry/alerts/${alert!.id}/resolve`) && r.request().method() === 'PATCH'
     ))
     await page.getByRole('button', { name: `Resolve alert ${alert!.id}` }).click()
-    expect((await resolveResponse).status()).toBe(200)
+    expect((await riskCheck).status()).toBe(409)
+    const riskDialog = page.getByTestId('confirm-dialog')
+    await expect(riskDialog).toBeVisible()
+    await expect(riskDialog).toContainText('active risk signals')
+    await riskDialog.getByLabel('Reason for resolving active-risk alert (required)').fill('Operator-attested remediation confirmed; active risk accepted for isolated E2E alert')
+    const resolveResponse = page.waitForResponse(r => (
+      r.url().includes(`/api/v1/telemetry/alerts/${alert!.id}/resolve`) && r.request().method() === 'PATCH'
+    ))
+    await riskDialog.getByTestId('confirm-dialog-confirm').click()
+    const resolveRes = await resolveResponse
+    expect(resolveRes.status()).toBe(200)
+    expect(resolveRes.request().postDataJSON()).toMatchObject({
+      resolved: true,
+      confirm_risk: true,
+      reason: expect.stringContaining('Operator-attested remediation confirmed'),
+    })
     const feedback = page.getByRole('status').filter({ hasText: 'Marked resolved' })
     await expect(feedback).toBeVisible({ timeout: 10000 })
     await expect(feedback).toContainText('Triage state only — resolve is not a remediation outcome.')
@@ -365,6 +382,7 @@ test.describe('Brain 5.0 alert contracts', () => {
     expect(after.body.is_resolved).toBe(true)
 
     // Failed attestation is recorded as failed, never satisfied, and keeps resolve blocked.
+    const failedProcess = `e2e-contract-failed-${Date.now()}.exe`
     const failedPlaybook = await apiCall(page, '/soar/playbooks', {
       method: 'POST',
       body: {
@@ -372,7 +390,7 @@ test.describe('Brain 5.0 alert contracts', () => {
         description: 'temporary isolated playbook: webhook execution ACK then failed outcome',
         is_active: true,
         trigger_event_type: 'PROCESS_CREATED',
-        trigger_process_name: 'powershell.exe',
+        trigger_process_name: failedProcess,
         actions: [{ action_type: 'webhook', target: 'http://127.0.0.1:8000/api/v1/auth/logout', params: {}, order: 0, autonomy: 'auto' }],
       },
     })
@@ -380,7 +398,7 @@ test.describe('Brain 5.0 alert contracts', () => {
     const failedPlaybookId = failedPlaybook.body.id
     let failedAlert!: { id: number; process_name: string }
     try {
-      failedAlert = await createFreshAlert(page)
+      failedAlert = await createFreshAlert(page, failedProcess)
       await expect.poll(async () => {
         const d = await apiCall(page, `/telemetry/alerts/${failedAlert.id}`)
         const rows = Array.isArray(d.body?.remediations) ? d.body.remediations : []
@@ -393,7 +411,8 @@ test.describe('Brain 5.0 alert contracts', () => {
     const failedRem = failedDetail.body.remediations[0]
     await openPage(page, 'alerts')
     await page.getByRole('button', { name: 'Unresolved' }).click()
-    const failedRow = page.getByRole('button', { name: `powershell.exe alert ${failedAlert.id}` })
+    await page.getByRole('button', { name: 'Refresh alerts' }).click()
+    const failedRow = page.getByRole('button', { name: `${failedAlert.process_name} alert ${failedAlert.id}` })
     await expect(failedRow).toBeVisible({ timeout: 15000 })
     await failedRow.click()
     const failedRegion = page.getByRole('region', { name: `Alert ${failedAlert.id} details` })
@@ -433,6 +452,7 @@ test.describe('Brain 5.0 alert contracts', () => {
     await waitForAuthRecovery(page)
     await cleanupContractPlaybooks(page)
     const name = `e2e-contract-kill-${Date.now()}`
+    const triggerProcess = `e2e-contract-kill-${Date.now()}.exe`
     let playbookId: number | null = null
     let alert: { id: number; process_name: string }
     try {
@@ -443,13 +463,13 @@ test.describe('Brain 5.0 alert contracts', () => {
           description: 'temporary isolated playbook: auto-eligible queued quarantine outcome',
           is_active: true,
           trigger_event_type: 'PROCESS_CREATED',
-          trigger_process_name: 'powershell.exe',
+          trigger_process_name: triggerProcess,
           actions: [{ action_type: 'quarantine_binary', target: 'all', params: {}, order: 0, autonomy: 'auto' }],
         },
       })
       expect(created.status).toBe(200)
       playbookId = created.body.id
-      alert = await createFreshAlert(page)
+      alert = await createFreshAlert(page, triggerProcess)
       await expect.poll(async () => {
         const detail = await apiCall(page, `/telemetry/alerts/${alert.id}`)
         const rows = Array.isArray(detail.body?.remediations) ? detail.body.remediations : []
@@ -466,7 +486,7 @@ test.describe('Brain 5.0 alert contracts', () => {
 
     await openPage(page, 'alerts')
     await page.getByRole('button', { name: 'Unresolved' }).click()
-    const row = page.getByRole('button', { name: `powershell.exe alert ${alert!.id}` })
+    const row = page.getByRole('button', { name: `${alert!.process_name} alert ${alert!.id}` })
     await expect(row).toBeVisible({ timeout: 15000 })
     await row.click()
     const detail = page.getByRole('region', { name: `Alert ${alert!.id} details` })
@@ -635,6 +655,9 @@ test.describe('Brain 5.0 /auth/me rate limit contract', () => {
     await expect(alert).toContainText('The session was not cleared')
     await expect(alert).toContainText(`Retry-After ${retryAfter}s.`)
     await expect(alert).toContainText('Retrying automatically in')
+    const countdown = page.getByTestId('session-probe-countdown')
+    const firstCountdown = await countdown.innerText()
+    await expect(countdown).not.toHaveText(firstCountdown, { timeout: 4000 })
     await expect(page.getByRole('button', { name: 'Sign in instead' })).toBeHidden()
     await expect(page.getByTestId('login-email')).toHaveCount(0)
 

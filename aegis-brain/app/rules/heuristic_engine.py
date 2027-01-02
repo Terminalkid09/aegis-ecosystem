@@ -46,6 +46,7 @@ class AnalysisResult:
         self.severity: str = SEV_LOW
         self.description: str = ""
         self.rule_count: int = 0
+        self.evidence_quality: Optional[dict] = None
         self.mitre_tactic: Optional[str] = None
         self.mitre_technique: Optional[str] = None
         self.mitre_technique_id: Optional[str] = None
@@ -66,13 +67,47 @@ def _check_whitelist(rule: CustomRule, hostname: Optional[str], ip: Optional[str
             return False
     return True
 
+
+def custom_rule_matches(crule: Any, event: Any) -> bool:
+    """Evaluate a custom rule against an event object or plain dict.
+
+    Shared by the Redis engine and the HTTP telemetry path so that a rule
+    with multi-field ``conditions`` behaves the same on both.
+    """
+    hostname = _match_event_field(event, "hostname")
+    ip = _match_event_field(event, "ip_address") or _match_event_field(event, "ipAddress")
+    if not _check_whitelist(crule, hostname, ip):
+        return False
+    conditions = getattr(crule, "conditions", None)
+    if conditions and isinstance(conditions, dict):
+        logic = conditions.get("logic", "and")
+        items = conditions.get("conditions", [])
+        if not isinstance(items, list) or not items:
+            return False
+        if logic == "or":
+            return any(_eval_condition(event, c) for c in items if isinstance(c, dict))
+        return all(_eval_condition(event, c) for c in items if isinstance(c, dict))
+    field_val = _match_event_field(event, getattr(crule, "target_field", ""))
+    if not field_val or not isinstance(field_val, str):
+        return False
+    try:
+        return bool(re.search(crule.pattern, field_val, re.IGNORECASE))
+    except re.error:
+        return False
+
 def _match_event_field(event: Any, field: str) -> Optional[str]:
     """Risoluzione campo con alias camelCase/snake_case (audit: "commandLine"
     non matchava mai perche' `field.lower()` produce "commandline")."""
+    snake = re.sub(r"(?<!^)(?=[A-Z])", "_", field).lower()
+    if isinstance(event, dict):
+        for key in (field, snake, field.lower()):
+            value = event.get(key)
+            if isinstance(value, str):
+                return value
+        return None
     value = getattr(event, field, None)
     if isinstance(value, str):
         return value
-    snake = re.sub(r"(?<!^)(?=[A-Z])", "_", field).lower()
     value = getattr(event, snake, None)
     if isinstance(value, str):
         return value
@@ -166,14 +201,55 @@ class HeuristicEngine:
         # (il solo nome e' aggirabile rinominando il malware).
         if _allowlisted_and_safe(event):
             return result
+        from app.services.system_processes import is_protected_event
+        if is_protected_event(event):
+            return result
 
         # 1. Evaluate Static Definitions
+        from app.rules.rule_definitions import is_canary_rule
+        from app.services.alert_policy import (
+            TRUSTED_SUPPRESS_RULE_IDS,
+            apply_rule_evidence_caps,
+            should_skip_known_signed_app_path,
+            should_skip_trusted_noisy_rule,
+        )
+        from app.services.detection_context import is_signed_verified
+        from app.services.detection_quality import (
+            apply_evidence_penalty,
+            assess_event_evidence,
+        )
+        from app.services.execution_trust import (
+            should_skip_agent_helper,
+            should_skip_dev_host_activity,
+            should_skip_dev_runtime,
+        )
+        trusted_signed = is_signed_verified(event)
         for rule_fn in ALL_RULES:
             try:
                 rule_result = rule_fn(event)
                 if rule_result.triggered:
                     stamp_result(rule_fn, rule_result)
-                    triggered_rules.append(rule_result)
+                    rule_id = getattr(rule_result, "rule_id", "")
+                    if trusted_signed and rule_id in TRUSTED_SUPPRESS_RULE_IDS:
+                        rule_result.confidence = "low"
+                    if is_canary_rule(rule_id):
+                        logger.warning(
+                            "CANARY %s v%s would alert on %s",
+                            rule_id, getattr(rule_result, "version", "?"),
+                            getattr(event, "process_name", None),
+                        )
+                    elif should_skip_known_signed_app_path(event, rule_id):
+                        logger.info("Known-app suppressed %s on %s (signed)", rule_id, getattr(event, "process_name", None))
+                    elif should_skip_trusted_noisy_rule(rule_id, rule_result, event):
+                        logger.info("Trusted-suppressed %s on %s (signed)", rule_id, getattr(event, "process_name", None))
+                    elif should_skip_agent_helper(rule_id, event):
+                        logger.debug("Agent-helper suppressed %s on %s", rule_id, getattr(event, "process_name", None))
+                    elif should_skip_dev_host_activity(rule_id, event):
+                        logger.debug("Dev-host suppressed %s on %s", rule_id, getattr(event, "process_name", None))
+                    elif should_skip_dev_runtime(rule_id, event):
+                        logger.debug("Dev-runtime suppressed %s on %s", rule_id, getattr(event, "process_name", None))
+                    else:
+                        triggered_rules.append(rule_result)
             except Exception as e:
                 try:
                     from app.core.metrics import inc, fmt_labels
@@ -191,50 +267,32 @@ class HeuristicEngine:
 
                 for crule in custom_rules:
                     try:
-                        if not _check_whitelist(crule, getattr(event, "hostname", None), getattr(event, "ip_address", None)):
+                        if not custom_rule_matches(crule, event):
                             continue
+                        triggered_rules.append(RuleResult(
+                            triggered=True,
+                            severity=crule.severity,
+                            description=f"[CUSTOM RULE: {crule.name}] Match on {crule.target_field}='{getattr(event, crule.target_field, '')}'",
+                            mitre_tactic=crule.mitre_tactic,
+                            mitre_technique=crule.mitre_technique,
+                            mitre_technique_id=crule.mitre_technique_id,
+                        ))
 
-                        matched = False
-                        conditions = crule.conditions
+                        # Update counter
+                        now = datetime.now(timezone.utc)
+                        await db.execute(
+                            update(CustomRule)
+                            .where(CustomRule.id == crule.id)
+                            .values(trigger_count=CustomRule.trigger_count + 1, last_triggered=now)
+                        )
 
-                        if conditions and isinstance(conditions, dict):
-                            logic = conditions.get("logic", "and")
-                            items = conditions.get("conditions", [])
-                            if logic == "or":
-                                matched = any(_eval_condition(event, c) for c in items)
+                        if crule.auto_remediation:
+                            if dev_profile:
+                                # Dev profile keeps the alert, never authorizes
+                                # automatic remediation.
+                                result.auto_remediation_blocked_by_profile = True
                             else:
-                                matched = all(_eval_condition(event, c) for c in items)
-                        else:
-                            # Single-field fallback (con risoluzione alias)
-                            field_val = _match_event_field(event, crule.target_field)
-                            if field_val and isinstance(field_val, str):
-                                matched = bool(re.search(crule.pattern, field_val, re.IGNORECASE))
-
-                        if matched:
-                            triggered_rules.append(RuleResult(
-                                triggered=True,
-                                severity=crule.severity,
-                                description=f"[CUSTOM RULE: {crule.name}] Match on {crule.target_field}='{getattr(event, crule.target_field, '')}'",
-                                mitre_tactic=crule.mitre_tactic,
-                                mitre_technique=crule.mitre_technique,
-                                mitre_technique_id=crule.mitre_technique_id,
-                            ))
-
-                            # Update counter
-                            now = datetime.now(timezone.utc)
-                            await db.execute(
-                                update(CustomRule)
-                                .where(CustomRule.id == crule.id)
-                                .values(trigger_count=CustomRule.trigger_count + 1, last_triggered=now)
-                            )
-
-                            if crule.auto_remediation:
-                                if dev_profile:
-                                    # Dev profile keeps the alert, never authorizes
-                                    # automatic remediation.
-                                    result.auto_remediation_blocked_by_profile = True
-                                else:
-                                    auto_remediation = crule.auto_remediation
+                                auto_remediation = crule.auto_remediation
 
                     except Exception as e:
                         logger.error("Error evaluating custom rule '%s': %s", crule.name, str(e))
@@ -245,7 +303,25 @@ class HeuristicEngine:
         if not triggered_rules:
             return result
 
+        apply_rule_evidence_caps(triggered_rules)
+        # Qualita' esplicita (degraded/polling): cap prudente su severita' e
+        # confidenza. I campi mancanti sono gia' gestiti nel percorso di ingest.
+        assessment = assess_event_evidence(event)
+        explicit_issues = [
+            item for item in assessment.get("issues", [])
+            if not str(item).startswith("missing_")
+        ]
         worst = max(triggered_rules, key=lambda r: SEVERITY_WEIGHT.get(r.severity, 0))
+        if explicit_issues:
+            capped, capped_conf, _ = apply_evidence_penalty(
+                worst.severity, worst.confidence,
+                {"degraded": True, "issues": explicit_issues, "missing": []},
+            )
+            worst.severity = capped
+            worst.confidence = capped_conf
+            result.evidence_quality = {
+                "issues": explicit_issues, "degraded": True,
+            }
         result.is_threat = True
         result.severity = worst.severity
         result.description = worst.description

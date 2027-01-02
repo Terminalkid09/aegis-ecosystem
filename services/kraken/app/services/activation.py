@@ -46,9 +46,33 @@ async def _call(method: str, path: str, json: dict | None = None) -> dict[str, A
     return data
 
 
+def _normalize_status(data: dict[str, Any]) -> dict[str, Any]:
+    """Never let an unreachable Docker daemon look like an available controller.
+
+    The controller reports ``available=true`` as long as it can answer, even
+    when every container state is ``unknown`` because the daemon or proxy is
+    unreachable.  Present that condition as unavailable with an explicit error.
+    """
+    services = data.get("services")
+    if not isinstance(services, list) or not services:
+        return data
+    states = [
+        item.get("state") for item in services if isinstance(item, dict)
+    ]
+    if states and all(state == "unknown" for state in states):
+        normalized = dict(data)
+        normalized["available"] = False
+        normalized["mode"] = "unknown"
+        normalized.setdefault(
+            "error", "Activation controller cannot reach the Docker daemon."
+        )
+        return normalized
+    return data
+
+
 async def get_activation_status() -> dict[str, Any]:
     try:
-        return await _call("GET", "/status")
+        return _normalize_status(await _call("GET", "/status"))
     except ActivationUnavailable as exc:
         return {
             "available": False,

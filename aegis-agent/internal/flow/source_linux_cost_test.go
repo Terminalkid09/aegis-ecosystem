@@ -26,14 +26,14 @@ import (
 // the production 5 s refresh cadence. It is not a saturation test and no
 // result is a production capacity claim.
 const (
-	costProbeEnv           = "AEGIS_FLOW_COST_PROBE"
-	costProcConns          = 8
-	costProcPolls          = 50
-	costAFPacketFlows      = 8
-	costAFPacketDatagrams  = 15
-	costShortFlows         = 12
-	costHoldFlows          = 32
-	costAFPacketPayloadLen = 128
+	costProbeEnv          = "AEGIS_FLOW_COST_PROBE"
+	costProcConns         = 8
+	costProcPolls         = 50
+	costAFPacketFlows     = 8
+	costAFPacketDatagrams = 15
+	costShortFlows        = 12
+	costHoldFlows         = 32
+	costAFPacketFrameLen  = 128
 )
 
 type costSnapshot struct {
@@ -391,7 +391,7 @@ func runCostAFPacketProbe(t *testing.T) {
 		clients = append(clients, cli)
 	}
 
-	payload := bytes.Repeat([]byte("a"), costAFPacketPayloadLen)
+	frame := bytes.Repeat([]byte("a"), costAFPacketFrameLen)
 	sendStartSnap := takeCostSnapshot()
 	sendStart := time.Now()
 	perClientSent := make([]int, costAFPacketFlows)
@@ -399,7 +399,7 @@ func runCostAFPacketProbe(t *testing.T) {
 	var visibleAt time.Time
 	for round := 0; round < costAFPacketDatagrams && visibleAt.IsZero(); round++ {
 		for i, cli := range clients {
-			if _, err := cli.Write(payload); err != nil {
+			if _, err := cli.Write(frame); err != nil {
 				t.Fatalf("UDP write round %d: %v", round, err)
 			}
 			perClientSent[i]++
@@ -433,7 +433,7 @@ func runCostAFPacketProbe(t *testing.T) {
 			if perClientSent[i] >= costAFPacketDatagrams {
 				continue
 			}
-			if _, err := cli.Write(payload); err != nil {
+			if _, err := cli.Write(frame); err != nil {
 				t.Fatalf("UDP write fill: %v", err)
 			}
 			perClientSent[i]++
@@ -497,9 +497,9 @@ func runCostAFPacketProbe(t *testing.T) {
 	}
 	wall := endSnap.at.Sub(sendStartSnap.at)
 	cpuMS := endSnap.deltaCPUms(sendStartSnap)
-	payloadBytesSent := sent * costAFPacketPayloadLen
-	t.Logf("PROBE af_packet: flows=%d active=%d sent_packets=%d captured_packets=%d missed_packets=%d payload_bytes_sent=%d captured_ip_bytes=%d flows_visible_latency=%.3fms send_wall_ms=%.3f total_wall_ms=%.3f cpu_ms=%.3f cpu_pct=%.2f cpu_source=%s rss_bytes=%d hwm_bytes=%d sampled=%d dropped=%d bad=%d source_health=%s counters=%s",
-		costAFPacketFlows, st.Active, sent, capturedPackets, missed, payloadBytesSent, capturedBytes,
+	frameBytesSent := sent * costAFPacketFrameLen
+	t.Logf("PROBE af_packet: flows=%d active=%d sent_packets=%d captured_packets=%d missed_packets=%d frame_bytes_sent=%d captured_ip_bytes=%d flows_visible_latency=%.3fms send_wall_ms=%.3f total_wall_ms=%.3f cpu_ms=%.3f cpu_pct=%.2f cpu_source=%s rss_bytes=%d hwm_bytes=%d sampled=%d dropped=%d bad=%d source_health=%s counters=%s",
+		costAFPacketFlows, st.Active, sent, capturedPackets, missed, frameBytesSent, capturedBytes,
 		float64(visibleLatency)/float64(time.Millisecond), float64(sendWall)/float64(time.Millisecond),
 		float64(wall)/float64(time.Millisecond), cpuMS, costCPUPercent(cpuMS, wall), endSnap.cpuSource,
 		endSnap.rssBytes, endSnap.hwmBytes, st.Sampled, st.Dropped, st.BadRecord, st.SourceHealth, st.Counters)

@@ -1,8 +1,8 @@
 # Kraken 5.0 — runbook operativo (K6)
 
 Procedure brevi per operazioni Kraken. Stato e limiti aggiornati al
-2026-12-26. Per backup/restore dettagliato vedi
-`docs/KRAKEN_BACKUP_RESTORE.md`.
+2026-12-29 (worktree `5.0/par-kraken-analysis`, base `7383012`). Per
+backup/restore dettagliato vedi `docs/KRAKEN_BACKUP_RESTORE.md`.
 
 ## Capacità e workload tier Kraken
 
@@ -83,11 +83,20 @@ distrutto lo stack sorgente A prima del restore su uno stack B separato
 (nuova rete/volumi/porte/credenziali/directory), ma sullo stesso demone
 Docker: non è un host fisico separato né un RTO di produzione.
 
+**Riesecuzione 2026-12-29** (base `7383012`, `elestio/minio:latest`):
+`python scripts/k6_backup_restore_drill.py` exit 0; backup 71,3 s, restore
+33,5 s, 4 archivi cifrati, conteggi/schema `0009`/config/storage/S3
+verificati, failure modes (checksum, DB down, SQL rollback, S3 down+retry)
+verificati, cleanup del drill pulito. Dettagli ed evidenza in
+`docs/KRAKEN_BACKUP_RESTORE.md` e
+`docs/benchmarks/5.0/raw/kraken-k6-drill-2026-12-29/evidence.json`.
+
 **Backup e restore fail-closed**: `backup.sh` scrive in staging sotto
 `BACKUP_DIR`, verifica i checksum prima di pubblicare archivi e sidecar
 e registra lo stato in `BACKUP_STATUS_FILE` (default
 `${BACKUP_DIR}/kraken_backup_status.json`, formato
-`kraken-backup-status-v1`, `0600`, senza segreti). `restore.sh` fa il
+`kraken-backup-status-v1`, `0600` di default e `0640` con gruppo API tramite
+`BACKUP_STATUS_FILE_MODE`/`BACKUP_STATUS_GROUP_GID` nel pacchetto, senza segreti). `restore.sh` fa il
 pre-stage/decrittografia di tutti gli archivi (inclusi file e S3) e
 `object_store_backup.py validate` prima di toccare DB o file; il DB viene
 ripristinato in una singola transazione (`psql --single-transaction`), poi i
@@ -120,9 +129,10 @@ intervento (controllare log, `last_attempt.error`, spazio disco, DB/S3,
 checksum/archivi e retention). L'endpoint e la CLI sono il segnale di
 allarme: non c'è invio automatico email/pager; configurare un consumer di
 monitoring che interroghi uno dei due. Se lo stato manca o è illeggibile
-l'API/CLI segnala `never_run`/`invalid`, non `ok`. Nel compose confezionato
-il mount leggibile dello status file verso il container API e il pass-through
-S3 al backup sono handoff all'owner Packaging (SK-14).
+l'API/CLI segnala `never_run`/`invalid`, non `ok`. Il compose confezionato
+include `aegis-kraken-backup`, il pass-through S3 e il mount read-only del
+volume backup in API (`0640`/GID); restano esterni clean install/upgrade,
+round-trip S3 sul pacchetto e RPO produttivo misurato.
 
 **Prova**: il drill K6 2026-12-26 (`a2ab8a7`/`91feab6`) ha verificato
 `state=ok`, `alert=false`, checksum e copertura su stack A, failure-mode su
@@ -211,6 +221,10 @@ modifica dall'owner Packaging/CI (`docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`).
 - Verifica salute: eventi `sensor_type=rdp` in timeline/API; una connessione
   TCP genera solo l'evento connessione, un login errato genera `RDP
   authentication failed`, un login riuscito genera `RDP session success`.
+- Nella timeline della console il dettaglio comandi distingue
+  `mode="emulated-banner"` (banner RDP emulato, non una sessione reale) da
+  `mode="real-xrdp-container"` (container xrdp reale,
+  `high_interaction=false`, `vm_isolation=false`).
 - Se non arrivano eventi: controlla `KRAKEN_RDP_INGEST_ENABLED`,
   `KRAKEN_RDP_INGEST_URL`, `INTERNAL_API_KEY`, i log xrdp nel container e che
   l'immagine includa `xorgxrdp`, `dbus` e lo shipper corrente. Il container
@@ -231,23 +245,39 @@ il proprio prefisso (`own_running`); registra `shared_stack.added_outside` e
 `removed_outside` senza fallire per variazioni esterne dello stack condiviso.
 Il probe RDP include `images_removed` nel risultato `cleanup`.
 
-## CAPE / analisi dinamica non disponibile
+## Analisi dinamica nativa (QEMU/KVM) e provider legacy
 
-- Se `CAPE_URL`/`DETONATION_ENABLED` non sono configurati o il worker non
-  risponde, il profilo dinamico resta `not available`/errore esplicito; il
-  triage statico Kraken resta disponibile e non diventa mai `clean`.
-- Controlla `GET /api/v1/ops/analysis-capabilities` per la disponibilità
-  motori; non impostare URL verso servizi non isolati.
-- Il preflight VM `GET /api/v1/ops/runtime/vm-preflight` riporta i requisiti
-  mancanti per i profili high-interaction/dinamici (vedi
-  `docs/KRAKEN_VM_RUNTIME.md`).
+- Il provider predefinito è `DETONATION_PROVIDER=native`. Su host Linux/KVM
+  con golden image/manifest approvato e QEMU disponibile nel contesto del
+  worker, il preflight reale può risultare `available`; l'immagine
+  `aegis-kraken` include QEMU e il gate provider in container è PASS, ma il
+  Compose di default non monta `/dev/kvm` né golden image. Su
+  Windows/Docker Desktop, senza `/dev/kvm`, senza golden image/manifest o senza
+  l'overlay dedicato resta `blocked`/`not_available`. Il triage statico Kraken
+  resta disponibile e non diventa mai `clean`.
+- Controlla `GET /api/v1/ops/runtime/vm-preflight` e
+  `GET /api/v1/ops/analysis-capabilities` prima di dichiarare disponibile
+  l'engine detonation. Un job non eseguito o bloccato riporta uno stato
+  esplicito (`not_available`/`blocked`/`error`) senza verdict/score; un
+  provider CAPE/HTTP opt-in irraggiungibile produce
+  `detonation.status=error` con `provenance` static-only.
+- La configurazione Compose richiede di montare `/dev/kvm`, golden image e
+  manifest read-only e una work dir scrivibile; overlay
+  `docker-compose.native-vm.yml` e immagine con QEMU inclusa. Schema e limiti
+  in `docs/KRAKEN_VM_RUNTIME.md` §6. I gate reali 2026-12-30 sono PASS su host
+  WSL2/KVM (runtime v2, boundary 35/35, provider in container con `/dev/kvm`);
+  guest Windows, `high_interaction`, escape/stress su host fisico e
+  `docker compose run` del gate restano aperti/non provati. Dettagli in
+  `docs/KRAKEN_DETONATION.md`, `docs/KRAKEN_VM_RUNTIME.md` e
+  `docs/KRAKEN_CLAIM_MATRIX.md`.
 
 ## Profili VM/high-interaction non disponibili
 
 Non simulare il superamento del gate: se il preflight riporta
-`available=false` o manca un host KVM provato, i profili ad alta interazione
-e la detonazione dinamica restano disabilitati/non supportati. Usa deception
-simulata/container a rischio basso e triage statico.
+`available=false` o manca un host KVM/golden image approvata, la detonazione
+nativa resta disabilitata/non supportata e `high_interaction` resta sempre
+`not available` (non implementato). Usa deception simulata/container a rischio
+basso e triage statico; non presentare il native lab come VM sandbox.
 
 ## Log, salute e metriche
 

@@ -1,0 +1,55 @@
+
+> frontend-v2@4.3.0 lint
+> oxlint
+
+
+  ! react(set-state-in-effect): Calling setState synchronously within an effect can trigger cascading renders
+     ,-[src/components/pages/SettingsPage.tsx:106:21]
+ 105 | 
+ 106 |   useEffect(() => { load() }, [])
+     :   ^^^^|^^^^         ^^|^
+     :       |               `-- Avoid calling setState() directly within an effect
+     :       `-- This is the containing effect
+ 107 | 
+     `----
+  help: Effects should synchronize React with external systems. Calling setState synchronously inside an effect starts another render and is usually unnecessary. Derive the value during render, initialize state directly, or update it from the event that caused the change. Use an effect only when synchronizing with an external system.
+  note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect
+
+  ! react(set-state-in-effect): Calling setState synchronously within an effect can trigger cascading renders
+     ,-[src/components/pages/SettingsPage.tsx:250:21]
+ 249 | 
+ 250 |   useEffect(() => { load() }, [])
+     :   ^^^^|^^^^         ^^|^
+     :       |               `-- Avoid calling setState() directly within an effect
+     :       `-- This is the containing effect
+ 251 | 
+     `----
+  help: Effects should synchronize React with external systems. Calling setState synchronously inside an effect starts another render and is usually unnecessary. Derive the value during render, initialize state directly, or update it from the event that caused the change. Use an effect only when synchronizing with an external system.
+  note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect
+
+  ! react(set-state-in-effect): Calling setState synchronously within an effect can trigger cascading renders
+     ,-[src/components/pages/SettingsPage.tsx:395:21]
+ 394 | 
+ 395 |   useEffect(() => { load() }, [])
+     :   ^^^^|^^^^         ^^|^
+     :       |               `-- Avoid calling setState() directly within an effect
+     :       `-- This is the containing effect
+ 396 | 
+     `----
+  help: Effects should synchronize React with external systems. Calling setState synchronously inside an effect starts another render and is usually unnecessary. Derive the value during render, initialize state directly, or update it from the event that caused the change. Use an effect only when synchronizing with an external system.
+  note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect
+
+  ! react(set-state-in-effect): Calling setState synchronously within an effect can trigger cascading renders
+     ,-[src/components/pages/SettingsPage.tsx:565:21]
+ 564 | 
+ 565 |   useEffect(() => { load() }, [])
+     :   ^^^^|^^^^         ^^|^
+     :       |               `-- Avoid calling setState() directly within an effect
+     :       `-- This is the containing effect
+ 566 | 
+     `----
+  help: Effects should synchronize React with external systems. Calling setState synchronously inside an effect starts another render and is usually unnecessary. Derive the value during render, initialize state directly, or update it from the event that caused the change. Use an effect only when synchronizing with an external system.
+  note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect
+
+Found 4 warnings and 0 errors.
+Finished in 272ms on 97 files with 116 rules using 16 threads.

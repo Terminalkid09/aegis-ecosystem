@@ -8,6 +8,36 @@ destinazione, con stato/RPO osservabile e failure-mode restore). Script:
 `services/kraken/scripts/object_store_backup.py`, harness
 `services/kraken/scripts/k6_backup_restore_drill.py`.
 
+## Verifica 2026-12-29 (worktree `5.0/par-kraken-analysis`, base `7383012`)
+
+Drill rieseguito in ambiente disposable con immagine `elestio/minio:latest`
+pullata (digest `sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd`)
+e Docker 29.10.2:
+`python scripts/k6_backup_restore_drill.py` -> exit 0 (started
+`2026-12-29T16:02:54Z`, finished `16:07:22Z`, durata ~268 s):
+
+- backup GPG DB+config+storage+S3 71,3 s, restore 33,5 s; 4 archivi cifrati
+  (`kraken_backup_...sql.gz.gpg`, `kraken_config_...tar.gz.gpg`,
+  `kraken_storage_...tar.gz.gpg`, `kraken_s3_...tar.gz.gpg`), sidecar
+  `.sha256` relativi, `plaintext_markers_found=false`;
+- conteggi DB prima/dopo `analysis_jobs=2`, `attack_events=1`,
+  `attack_commands=1`, `users=1`; schema `0009`; health query ok; config,
+  malware, oggetto locale e oggetto S3 (27 B, SHA-256) ripristinati;
+- failure modes verificati: checksum mismatch rifiutato prima di modificare
+  il DB, DB non disponibile, SQL interrotto con rollback, S3 non disponibile
+  poi retry exit 0; `secrets_in_logs=false`;
+- cross-host: secondo stack Docker isolato (nuova rete/volumi/porte/
+  credenziali/directory) dopo la distruzione del primo; non e' un host fisico
+  separato;
+- cleanup del drill: `clean=true`, `leftovers`/`own_running` vuoti. Nota: nel
+  corso del run lo stack condiviso e' passato da 25 a 22 container per la
+  rimozione esterna di 3 container `aegis-par-agents-network-*` non
+  appartenenti al drill (`added_outside=[]`); il drill non li ha toccati.
+  Evidenza JSON: `docs/benchmarks/5.0/raw/kraken-k6-drill-2026-12-29/evidence.json`.
+- Limiti invariati: RPO produttivo non misurato (`rpo_seconds=null`, target
+  86400 s, `backup_status.state=ok`), nessun test su volumi grandi, host
+  fisico separato o versioning/object lock.
+
 ## Cosa entra nel backup
 
 1. **Database PostgreSQL** (`pg_dump --no-owner --no-acl | gzip`) cifrato con
@@ -155,7 +185,17 @@ un secondo host fisico. Dettaglio in `docs/KRAKEN_REAL_INTEGRATION.md`.
   copertura DB/config/storage/S3 (`storage_local.mode=archive_and_in_config`,
   `s3.mode=included`), nessun segreto nello stato o nei log; endpoint
   `GET /api/v1/ops/backup-status` coperto dai test unitari/API (richiede
-  `ops:read`, 401 senza auth, `alert=true` su stato mancante/scaduto/fallito);
+  `ops:read`, 401 senza auth, `alert=true` su stato mancante/scaduto/fallito).
+  La pagina Operations (console Kraken standalone) mostra il banner
+  `#ops-backup-status` caricato in modo indipendente dal resto dei pannelli:
+  stato, motivi, target RPO, ultimo successo, età, RPO superato, ultimo
+  tentativo fallito (stage/codice e fallimenti consecutivi), errori di
+  validazione e schedule. Solo `state=ok` con `alert=false` e
+  `status_file_present=true` usa il tono `ok`; qualunque altro payload o
+  errore di caricamento resta in allarme e dichiara lo stato come non noto
+  (nessun falso verde). Il banner non mostra `error_message` e usa solo
+  `textContent`; coperto da `test_ui_k5.py` anche con verifica Node delle
+  funzioni di presentazione, non ancora da browser E2E;
 - trasferimento: solo i 4 `.gpg` e i 4 `.sha256` copiati in una directory
   distinta (`transferred-backups`); passphrase copiata a parte in un file
   `0400` separato; **prima del restore** stack A distrutto (container, volumi,
@@ -222,8 +262,9 @@ L'immagine del servizio backup contiene quindi uno scheduler giornaliero alle
 rispettato**: l'RPO si misura dall'età dell'ultimo backup valido e da un
 fallimento rilevato. `backup.sh` ora registra lo stato in
 `BACKUP_STATUS_FILE` (default `${BACKUP_DIR}/kraken_backup_status.json`,
-formato `kraken-backup-status-v1`, permessi `0600`, scritto con rename
-atomico, senza segreti):
+formato `kraken-backup-status-v1`, permessi `0600` di default, `0640` solo con
+`BACKUP_STATUS_FILE_MODE=0640` e `BACKUP_STATUS_GROUP_GID` (fallback `0600` per
+qualsiasi altro valore), scritto con rename atomico, senza segreti):
 
 - `last_attempt`: timestamp inizio/fine, durata, esito, `attempt`, stage/codice
   errore redatto;
@@ -260,9 +301,14 @@ invio di notifiche: l'integrazione con un consumer di monitoring/pager
 (lettura periodica dell'endpoint o `backup_status.py check` con exit code)
 resta a carico dell'operatore/owner monitoring. L'endpoint legge
 `BACKUP_STATUS_FILE` (default `/backups/kraken_backup_status.json` nel
-container API); nel compose confezionato il mount leggibile del volume/status
-file verso il container API è un handoff all'owner Packaging
-(`docs/KRAKEN_PACKAGING_CHANGE_REQUEST.md`), non ancora applicato.
+container API). Nel compose confezionato il servizio `aegis-kraken-backup`
+monta il volume `kraken_backup_data` in scrittura e l'API lo monta read-only a
+`/backups`; lo status è scritto `0640` con gruppo `AEGIS_KRAKEN_UID` (default
+`1000`), quindi l'API lo legge senza permessi world-readable. La passphrase è
+creata una tantum da `postinst` in
+`/opt/aegis/kraken/secrets/backup_passphrase` (root `0400`) o da
+`configure-server.ps1` su Windows; prova reale: file `640 0:1000` letto
+dall'UID `1000` (`docs/benchmarks/5.0/raw/kraken-backup-status-permissions-2026-12-30.txt`).
 
 - **Target RPO: ≤ 24 h** con un backup giornaliero riuscito. L'RPO effettivo
   è l'età dall'ultimo backup valido (fino a 24 h con schedule 02:00) più il
@@ -301,9 +347,12 @@ file verso il container API è un handoff all'owner Packaging
   sopra). Non sono provati volumi grandi, interruzioni a metà upload S3,
   versioning/object lock né restore su host fisico separato/Windows pulito.
 - Stato e API backup contengono nomi archivi, SHA-256, timestamp, stage/codice
-  errore e copertura, non segreti; lo stato è `0600` sul filesystem del
-  container backup. Se il file viene montato nell'API per l'endpoint, il suo
-  accesso dipende dai permessi del mount (handoff Packaging).
+  errore e copertura, non segreti; lo stato è `0600` di default e `0640` con
+  gruppo API (`BACKUP_STATUS_FILE_MODE`/`BACKUP_STATUS_GROUP_GID`) sul
+  filesystem del container backup. Nel compose confezionato il volume
+  `kraken_backup_data` è montato read-only in API e la prova container reale
+  ha verificato file `640 0:1000` leggibile dall'UID `1000`
+  (`docs/benchmarks/5.0/raw/kraken-backup-status-permissions-2026-12-30.txt`).
 - Il backup S3 copre solo gli oggetti sotto `OBJECT_STORE_S3_PREFIX`
   (prefisso vuoto rifiutato); versioning, delete marker, object lock e
   lifecycle del bucket restano dell'operatore. Non è un backup incrementale:

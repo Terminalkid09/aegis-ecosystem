@@ -1,0 +1,43 @@
+=== RUN   TestLinuxFlowCostProbe
+    source_linux_cost_test.go:237: set AEGIS_FLOW_COST_PROBE=1 inside a disposable isolated container
+--- SKIP: TestLinuxFlowCostProbe (0.00s)
+=== RUN   TestLinuxFlowLoadGeneratorHelper
+    source_linux_load_test.go:149: helper process only
+--- SKIP: TestLinuxFlowLoadGeneratorHelper (0.00s)
+=== RUN   TestLinuxFlowLoadProbe
+    source_linux_load_test.go:460: set AEGIS_FLOW_LOAD_PROBE=1 inside a disposable isolated container
+--- SKIP: TestLinuxFlowLoadProbe (0.00s)
+=== RUN   TestLinuxAFPacketFilterAttach
+--- PASS: TestLinuxAFPacketFilterAttach (0.02s)
+=== RUN   TestLinuxProcNetLiveLoopback
+--- PASS: TestLinuxProcNetLiveLoopback (0.01s)
+=== RUN   TestLinuxConntrackLiveLoopback
+--- PASS: TestLinuxConntrackLiveLoopback (8.71s)
+=== RUN   TestLinuxAFPacketLiveAllInterfaces
+    source_linux_test.go:252: no non-loopback IPv4 interface in this environment
+--- SKIP: TestLinuxAFPacketLiveAllInterfaces (0.22s)
+=== RUN   TestLinuxConntrackLiveNoAccounting
+    source_linux_test.go:349: requires nf_conntrack_acct=0 (run in a separate test container)
+--- SKIP: TestLinuxConntrackLiveNoAccounting (0.00s)
+=== RUN   TestLinuxConntrackLivenessFallback
+    source_linux_test.go:455: conntrack hooks are active in this netns; run in a clean netns without an iptables/nft conntrack rule
+--- SKIP: TestLinuxConntrackLivenessFallback (0.25s)
+=== RUN   TestLinuxSourceStopReleasesWorkers
+=== RUN   TestLinuxSourceStopReleasesWorkers/af_packet
+    source_linux_test.go:642: TIMING af_packet cycle=0 start_wait=188.564µs stop=538.541847ms threshold=1500ms
+    source_linux_test.go:642: TIMING af_packet cycle=1 start_wait=332.168µs stop=559.407958ms threshold=1500ms
+    source_linux_test.go:642: TIMING af_packet cycle=2 start_wait=528.069µs stop=529.908042ms threshold=1500ms
+=== RUN   TestLinuxSourceStopReleasesWorkers/conntrack
+    source_linux_test.go:679: TIMING conntrack start_wait=624.777µs stop=518.341398ms threshold=1500ms
+--- PASS: TestLinuxSourceStopReleasesWorkers (2.71s)
+    --- PASS: TestLinuxSourceStopReleasesWorkers/af_packet (2.18s)
+    --- PASS: TestLinuxSourceStopReleasesWorkers/conntrack (0.52s)
+=== RUN   TestLinuxAFPacketLiveDNSCorrelation
+    source_linux_test.go:705: no non-loopback IPv4 interface in this environment
+--- SKIP: TestLinuxAFPacketLiveDNSCorrelation (0.00s)
+=== RUN   TestLinuxConntrackLiveShortFlowBeforeRefresh
+--- PASS: TestLinuxConntrackLiveShortFlowBeforeRefresh (0.26s)
+=== RUN   TestLinuxStartSourcesStartupProcFallbackStatus
+    source_linux_test.go:870: push source available (conntrack); startup proc fallback branch not exercised
+--- SKIP: TestLinuxStartSourcesStartupProcFallbackStatus (0.00s)
+PASS

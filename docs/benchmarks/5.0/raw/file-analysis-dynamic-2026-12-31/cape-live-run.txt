@@ -1,0 +1,120 @@
+{
+  "static_summary": {
+    "samples": 28,
+    "elapsed_ms": {
+      "total": 169.334,
+      "mean": 6.048,
+      "median": 0.258,
+      "p95": 4.227,
+      "max": 145.501
+    },
+    "verdicts": {
+      "no_indicators_in_declared_checks": 9,
+      "indicators_observed": 16,
+      "inconclusive": 3
+    },
+    "risk_bands": {
+      "not_assessed": 12,
+      "critical": 5,
+      "moderate": 4,
+      "high": 5,
+      "low": 2
+    },
+    "checks_run_union": [
+      "7z_header_verify",
+      "archive_safety_checks",
+      "container_structure_scan",
+      "eicar_test_string_scan",
+      "elf_dynamic_scan",
+      "elf_header_parse",
+      "elf_section_scan",
+      "elf_segment_scan",
+      "format_detection",
+      "format_parse",
+      "language_detection",
+      "language_structure_scan",
+      "macho_header_parse",
+      "macho_load_command_scan",
+      "macho_segment_scan",
+      "member_format_triage",
+      "pdf_keyword_scan",
+      "pdf_object_scan",
+      "pdf_structure_parse",
+      "pe_header_parse",
+      "pe_import_scan",
+      "pe_section_scan",
+      "risky_api_scan",
+      "string_literal_scan",
+      "strings_ioc_extract",
+      "structured_rule_scan"
+    ],
+    "samples_with_checks_run": 28,
+    "labeled_counts": {
+      "suspicious": 14,
+      "benign": 9,
+      "artifact": 1
+    },
+    "confusion_self_labeled": {
+      "tp": 14,
+      "fn": 0,
+      "fp": 0,
+      "tn": 9
+    },
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "eicar_detected": true,
+    "findings_from_code": 30,
+    "samples_with_code_findings": 7,
+    "samples_with_any_findings": 15,
+    "samples_with_risk_score": 16,
+    "samples_with_explanations": 28,
+    "folder_tree_samples": 7,
+    "deep_scanned_members": 10,
+    "hash_lookup_performed": false,
+    "not_production_claim": true
+  }
+}
+[cape-live] benign_batch_run: status=completed run_id=10 verdict=suspicious score=44 elapsed_s=341.601
+[cape-live] network_probe_batch: status=completed run_id=11 verdict=suspicious score=61 elapsed_s=336.556
+[cape-live] persistence_batch: status=completed run_id=12 verdict=malicious score=100 elapsed_s=341.418
+{
+  "cape_summary": {
+    "requested": 3,
+    "completed": 3,
+    "statuses": {
+      "completed": 3
+    },
+    "elapsed_s_total": 1019.575,
+    "score_available": 3,
+    "machine_statuses": {
+      "stopping": 3
+    },
+    "verdicts": {
+      "suspicious": 2,
+      "malicious": 1
+    },
+    "confidences": {
+      "high": 3
+    },
+    "adjusted_count": 0,
+    "hybrid_verdicts": {
+      "suspicious": 2,
+      "malicious": 1
+    },
+    "hybrid_confidences": {
+      "medium": 2,
+      "high": 1
+    },
+    "signature_count_total": 32,
+    "process_tree_total": 17,
+    "dns_history_total": 0,
+    "behavior_total": 32,
+    "mitre_total": 18,
+    "verdict_reason_present": 3,
+    "explanation_present": 3,
+    "limits_present": 3,
+    "lifecycle_retries": 0,
+    "not_production_claim": true
+  }
+}

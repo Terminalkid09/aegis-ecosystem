@@ -19,11 +19,16 @@ through VIPs: external trigger, role/master change, both Brains JSON-ready,
 writes on the new primaries, zero lost events and zero probe loss; see
 [`benchmarks/5.0/wsl-multihost.md`](benchmarks/5.0/wsl-multihost.md) and
 [`raw/w3-multihost-2026-12-23/`](benchmarks/5.0/raw/w3-multihost-2026-12-23/README.md).
+On 2026-12-31 the WSL two-namespace drill was rerun cleanly on branch
+`5.0/par-agents-network` with the same PASS and all `restore-check.json`
+booleans true (`benchmarks/5.0/raw/w3-multihost-20261231/`), and a 3-node kind
+HA demo passed (`benchmarks/5.0/raw/k8s-ha-kind-20261231/`: `K8S_EXIT=0`,
+PDB `minAvailable: 2`, drain rollout, health `alive` before and after).
 What is **not** proven: independent physical hosts, managed PostgreSQL/Redis,
-production TLS/credentials, Patroni-style automatic promotion, or HA beyond
-this drilled topology (the WSL namespaces share one kernel). The 2026-12-13
-WS-A pass did not re-run the full two-replica kill drill; that limit is stated
-again under "Failure drill".
+production TLS/credentials, Patroni-style automatic promotion, shared RWX
+volumes, or HA beyond this drilled topology (the WSL namespaces share one
+kernel). The 2026-12-13 WS-A pass did not re-run the full two-replica kill
+drill; that limit is stated again under "Failure drill".
 
 ## Component state: shared or per-process
 
@@ -145,6 +150,15 @@ The product drill now also requires `/health/ready` JSON `status=ready`
 proves the failover sequence on two network stacks sharing one WSL2 kernel;
 it does not prove independent physical hosts, managed services, node power
 failure, network partition or production TLS/mTLS.
+
+Rerun on 2026-12-31 on branch `5.0/par-agents-network` after deleting a
+concurrent kind cluster: `W3_EXIT=0`, `multihost-failover.json` `passed=true`
+(PG `primary replica` -> `unknown primary`, Redis master
+`172.28.10.11:6379` -> `172.28.10.12:6379`, lost events 0 -> 0), and
+`restore-check.json` all true. Evidence:
+[`benchmarks/5.0/raw/w3-multihost-20261231/`](benchmarks/5.0/raw/w3-multihost-20261231/).
+The 3-node kind control-plane demo is recorded in
+`benchmarks/5.0/raw/k8s-ha-kind-20261231/`.
 
 ## Non-HA by decision (documented)
 

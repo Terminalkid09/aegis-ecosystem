@@ -35,7 +35,8 @@ async def test_rule_suspicious_path(engine):
     )
     result = await engine.analyze(event)
     assert result.is_threat is True
-    assert result.severity == "HIGH"
+    # Match solo sul path (S004): cap a MEDIUM senza conferme comportamentali.
+    assert result.severity == "MEDIUM"
     assert "suspicious path" in result.description
 
 @pytest.mark.asyncio
@@ -66,3 +67,38 @@ async def test_benign_event(engine):
     )
     result = await engine.analyze(event)
     assert result.is_threat is False
+
+
+@pytest.mark.asyncio
+async def test_legacy_consumer_path_suppresses_signed_known_app_noise(engine):
+    from datetime import timezone
+    signed = EventSchema(
+        agent_id="test-agent",
+        pid=321,
+        process_name="Code.exe",
+        process_path=r"C:\Users\vic\Downloads\VSCode\Code.exe",
+        signature="authenticode-trusted",
+        publisher="Microsoft Corporation",
+        parent_process_name="explorer.exe",
+        user="vic",
+        os="Windows",
+        event_type="PROCESS_CREATED",
+        timestamp=datetime.now(timezone.utc),
+    )
+    result = await engine.analyze(signed)
+    assert result.is_threat is False
+
+    unsigned = EventSchema(
+        agent_id="test-agent",
+        pid=322,
+        process_name="legit.exe",
+        process_path=r"C:\Users\vic\Downloads\legit.exe",
+        signature="unsigned:0x800b0100",
+        parent_process_name="explorer.exe",
+        user="vic",
+        os="Windows",
+        event_type="PROCESS_CREATED",
+        timestamp=datetime.now(timezone.utc),
+    )
+    result_unsigned = await engine.analyze(unsigned)
+    assert result_unsigned.is_threat is True

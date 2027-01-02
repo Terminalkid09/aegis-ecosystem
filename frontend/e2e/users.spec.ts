@@ -82,10 +82,31 @@ test.describe('users and roles', () => {
     await expect(row.getByText('Active')).toBeVisible({ timeout: 15000 })
 
     // The last active admin cannot disable or demote itself through the API.
+    // A restored database can contain more than one admin: temporarily park
+    // the other active admins so the guard is exercised against the real
+    // server rule, then restore them exactly as they were.
     const me = await api<{ id: number }>(page, 'GET', '/auth/me')
     expect(me.status).toBe(200)
-    const blocked = await api(page, 'PATCH', `/users/${me.body.id}`, { active: false })
-    expect(blocked.status, 'last admin guard must be enforced server-side').toBe(409)
+    const allUsers = await api<{ users: Array<{ id: number; role: string; active: boolean }> }>(
+      page, 'GET', '/users',
+    )
+    expect(allUsers.status).toBe(200)
+    const otherAdmins = allUsers.body.users.filter(
+      (u) => u.role === 'admin' && u.active && u.id !== me.body.id,
+    )
+    for (const other of otherAdmins) {
+      const parked = await api(page, 'PATCH', `/users/${other.id}`, { active: false })
+      expect(parked.status).toBe(200)
+    }
+    try {
+      const blocked = await api(page, 'PATCH', `/users/${me.body.id}`, { active: false })
+      expect(blocked.status, 'last admin guard must be enforced server-side').toBe(409)
+    } finally {
+      for (const other of otherAdmins) {
+        const restored = await api(page, 'PATCH', `/users/${other.id}`, { active: true })
+        expect(restored.status).toBe(200)
+      }
+    }
   })
 
   test('a non-admin cannot see Users & Roles or call the admin API', async ({ browser, page }) => {

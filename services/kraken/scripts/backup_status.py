@@ -189,8 +189,24 @@ def verify_archive(archive: Path, *, expected_sha256: Optional[str] = None,
     return {"sha256": sidecar_hash, "size_bytes": size}
 
 
+def _status_file_permissions() -> tuple[int, Optional[int]]:
+    """Return ``(mode, gid)`` for the status file; only 0600/0640 are allowed.
+
+    The packaged stack mounts the status file read-only into the API container
+    (different UID) and sets ``BACKUP_STATUS_FILE_MODE=0640`` plus
+    ``BACKUP_STATUS_GROUP_GID=1000``. Any other value falls back to 0600 so
+    the file never becomes world-readable.
+    """
+    raw_mode = os.environ.get("BACKUP_STATUS_FILE_MODE", "0600").strip()
+    mode = 0o640 if raw_mode == "0640" else 0o600
+    raw_gid = os.environ.get("BACKUP_STATUS_GROUP_GID", "").strip()
+    gid: Optional[int] = int(raw_gid) if raw_gid.isdigit() else None
+    return mode, gid
+
+
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    mode, gid = _status_file_permissions()
     descriptor, temp_name = tempfile.mkstemp(prefix=".backup-status.", suffix=".tmp", dir=str(path.parent))
     temp_path = Path(temp_name)
     try:
@@ -200,7 +216,9 @@ def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         try:
-            os.chmod(temp_path, 0o600)
+            os.chmod(temp_path, mode)
+            if gid is not None and hasattr(os, "chown") and getattr(os, "geteuid", lambda: 1)() == 0:
+                os.chown(temp_path, -1, gid)
         except OSError:
             pass
         os.replace(temp_path, path)

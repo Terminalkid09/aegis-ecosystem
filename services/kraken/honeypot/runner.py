@@ -13,7 +13,7 @@ from app.services.profiles import (
     load_profile,
 )
 from app.services.scenario import build_sensor
-from honeypot import telemetry
+from honeypot import identity, telemetry
 from honeypot.sensors.ssh_sensor import _API_BASE, _api_headers
 
 
@@ -58,19 +58,49 @@ async def _serve_health() -> None:
         await server.serve_forever()
 
 
-async def _supervise_listener(name: str, profile, host: str) -> None:
-    """Run one sensor listener and keep its state/failure visible (K3)."""
+async def _supervise_listener(
+    name: str,
+    profile,
+    host: str,
+    *,
+    stop_event: asyncio.Event | None = None,
+    restart_delay: float = 1.0,
+    max_restart_delay: float = 30.0,
+) -> None:
+    """Run one sensor listener and keep its state/failure visible (K3).
+
+    A crashed listener is restarted with bounded exponential backoff when the
+    runner passes a ``stop_event``.  Without one the function stays single-shot
+    (useful for direct tests and one-off runs): the failure stays visible in
+    telemetry instead of silently returning.
+    """
     telemetry.register_sensor(name)
-    try:
-        sensor = build_sensor(profile, name, host=host)
-        sensor.profile_name = profile.name
-        await sensor.start()
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:
-        reason = f"{type(exc).__name__}: {exc}"[:200]
-        telemetry.listener_failed(name, reason)
-        logger.error(f"Sensor listener {name} stopped: {reason}")
+    delay = max(0.01, float(restart_delay))
+    while True:
+        try:
+            sensor = build_sensor(profile, name, host=host)
+            sensor.profile_name = profile.name
+            await sensor.start()
+            if stop_event is None:
+                return
+            telemetry.listener_stopped(name)
+            logger.warning(f"Sensor listener {name} exited unexpectedly; restarting")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            reason = f"{type(exc).__name__}: {exc}"[:200]
+            telemetry.listener_failed(name, reason)
+            logger.error(f"Sensor listener {name} stopped: {reason}")
+            if stop_event is None:
+                return
+        if stop_event.is_set():
+            return
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=delay)
+            return
+        except asyncio.TimeoutError:
+            pass
+        delay = min(max_restart_delay, delay * 2)
 
 
 def _telemetry_payload(profile_name: str, enabled: list[str]) -> dict:
@@ -88,7 +118,7 @@ def _unsupported_profile_payload(profile_name: str, reason: str) -> dict:
 
     The closed telemetry schema has no profile-error field; the existing
     ``unknown`` bucket with ``listener_reason`` reports it without a contract
-    change, while the six known sensors stay explicitly ``not in profile``.
+    change, while the known sensors stay explicitly ``not in profile``.
     """
     return {
         "node_id": os.getenv("SENSOR_NODE_ID", "") or None,
@@ -235,6 +265,12 @@ async def main():
         await _report_profile_failure(profile_name, str(exc))
         raise SystemExit(2)
     apply_profile_settings(profile)
+    if not identity.local_only():
+        try:
+            await identity.sync_from_api(_API_BASE, _api_headers())
+        except identity.EstateError as exc:
+            logger.error(f"Decoy estate sync failed: {exc}")
+            raise SystemExit(3)
     bind_host = os.getenv("SENSOR_BIND_HOST", settings.SENSOR_BIND_HOST)
     logger.info(
         "Sensor profile {!r}: {}".format(
@@ -254,7 +290,7 @@ async def main():
         telemetry.register_sensor(name)
     stop_event = asyncio.Event()
     sensors = [
-        _supervise_listener(name, profile, bind_host)
+        _supervise_listener(name, profile, bind_host, stop_event=stop_event)
         for name in enabled
     ]
     heartbeat = _heartbeat_loop(profile.name, enabled, stop_event)

@@ -1,0 +1,14 @@
+Dec 30 15:16:45 MSI cape[484]: 2026-12-30 15:16:45,818 [lib.cuckoo.core.machinery_manager] INFO: Task #5: found useable machine cuckoo1 (arch=x64, platform=windows)
+Dec 30 15:16:45 MSI cape[484]: 2026-12-30 15:16:45,819 [lib.cuckoo.core.scheduler] INFO: Task #5: Processing task
+Dec 30 15:16:45 MSI cape[484]: 2026-12-30 15:16:45,875 [lib.cuckoo.core.analysis_manager] INFO: Task #5: File already exists at '/opt/CAPEv2/storage/binaries/42a9b86689946e2a3e392b2eb8985245df9476521ddc419bb9f3f5c123dd629c'
+Dec 30 15:16:45 MSI cape[484]: 2026-12-30 15:16:45,876 [lib.cuckoo.core.analysis_manager] INFO: Task #5: Starting analysis of FILE '/tmp/cuckoo-tmp/upload_26u0yp4m/sample-live-test.bat'
+Dec 30 15:17:06 MSI cape[484]: 2026-12-30 15:17:06,035 [lib.cuckoo.core.analysis_manager] INFO: Task #5: Enabled route 'none'.
+Dec 30 15:17:06 MSI cape[484]: 2026-12-30 15:17:06,275 [lib.cuckoo.core.guest] INFO: Task #5: Starting analysis on guest (id=cuckoo1, ip=192.168.122.105)
+Dec 30 15:17:06 MSI cape[484]: 2026-12-30 15:17:06,434 [lib.cuckoo.core.guest] INFO: Task #5: Guest is running CAPE Agent 0.27 (id=cuckoo1, ip=192.168.122.105)
+Dec 30 15:17:28 MSI cape[484]: 2026-12-30 15:17:28,871 [lib.cuckoo.core.guest] INFO: Task #5: Uploading script files to guest (id=cuckoo1, ip=192.168.122.105)
+Dec 30 15:19:55 MSI cape[484]: 2026-12-30 15:19:55,566 [lib.cuckoo.core.resultserver] INFO: Task #5: Process 8832 (parent 4972): cmd.exe, path C:\Windows\System32\cmd.exe
+Dec 30 15:19:58 MSI cape[484]: 2026-12-30 15:19:58,135 [lib.cuckoo.core.resultserver] INFO: Task #5: Process 6740 (parent 8832): cmd.exe, path C:\Windows\System32\cmd.exe
+Dec 30 15:19:59 MSI cape[484]: 2026-12-30 15:19:59,395 [lib.cuckoo.core.resultserver] INFO: Task #5: Process 2840 (parent 6740): HOSTNAME.EXE, path C:\Windows\System32\HOSTNAME.EXE
+Dec 30 15:23:03 MSI cape[484]: 2026-12-30 15:23:03,310 [lib.cuckoo.core.guest] ERROR: Task #5: Hard Timeout reached! (Running for 320s, Limit 320s). Agent is likely unresponsive.
+Dec 30 15:23:04 MSI cape[484]: 2026-12-30 15:23:04,494 [lib.cuckoo.core.analysis_manager] INFO: Task #5: Completed analysis unsuccessfully.
+Dec 30 15:23:04 MSI cape[484]: 2026-12-30 15:23:04,495 [lib.cuckoo.core.analysis_manager] INFO: Task #5: analysis procedure completed

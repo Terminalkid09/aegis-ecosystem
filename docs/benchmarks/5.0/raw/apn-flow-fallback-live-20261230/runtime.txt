@@ -1,0 +1,7 @@
+checked_at_utc=2026-12-30T10:49:26Z
+commit=76137cf774d369b5a22f0cf68b712ee827427619
+branch=5.0/par-agents-network
+image=sha256:bde5df0f9cc07234a8ccfce28d5009a21cbaacc838853e3890743507a68c3a4f
+docker_server=29.10.2 linux/amd64
+docker_kernel=6.6.87.2-microsoft-standard-WSL2 | Docker Desktop
+test_binary_sha256=7e1f7646d0096eef4745eacbb792749aabd72925307bf0e338d44f658134b8d8

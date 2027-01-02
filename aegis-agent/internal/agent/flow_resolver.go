@@ -3,6 +3,7 @@ package agent
 import (
 	"errors"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/flow"
@@ -18,14 +19,30 @@ func (a *Agent) pollFlows(now time.Time, pushStarted bool) {
 	a.pollResolverLog(now)
 }
 
+// resolverLogFile returns the configured resolver query log path. An explicit
+// config value wins over the platform default; off/none/disabled (and an
+// empty platform default) disable DNS log correlation.
+func (a *Agent) resolverLogFile() string {
+	path := strings.TrimSpace(resolverLogPath)
+	if v := strings.TrimSpace(a.cfg.ResolverLog); v != "" {
+		path = v
+	}
+	switch strings.ToLower(path) {
+	case "", "off", "none", "disabled":
+		return ""
+	}
+	return path
+}
+
 // pollResolverLog tails the managed resolver query log through the inode-bound
 // flow tailer and hands new client/qname pairs to the flow table. Platforms
 // without a managed resolver log leave resolverLogPath empty.
 func (a *Agent) pollResolverLog(now time.Time) {
-	if resolverLogPath == "" {
+	path := a.resolverLogFile()
+	if path == "" {
 		return
 	}
-	queries, skipped, err := flow.TailResolverLog(resolverLogPath, &a.flowDNSState)
+	queries, skipped, err := flow.TailResolverLog(path, &a.flowDNSState)
 	if skipped > 0 && a.log != nil {
 		a.log.Debug("resolver log: linee troppo lunghe ignorate", "skipped", skipped)
 	}

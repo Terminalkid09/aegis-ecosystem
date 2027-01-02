@@ -1,0 +1,36 @@
+== whoami ==
+Warning: Permanently added '[127.0.0.1]:2223' (ED25519) to the list of known hosts.
+Everyone                                                      Well-known group S-1-1-0      Mandatory group, Enabled by default, Enabled group             
+NT AUTHORITY\Local account and member of Administrators group Well-known group S-1-5-114    Mandatory group, Enabled by default, Enabled group             
+BUILTIN\Administrators                                        Alias            S-1-5-32-544 Mandatory group, Enabled by default, Enabled group, Group owner
+BUILTIN\Users                                                 Alias            S-1-5-32-545 Mandatory group, Enabled by default, Enabled group             
+NT AUTHORITY\NETWORK                                          Well-known group S-1-5-2      Mandatory group, Enabled by default, Enabled group             
+NT AUTHORITY\Authenticated Users                              Well-known group S-1-5-11     Mandatory group, Enabled by default, Enabled group             
+NT AUTHORITY\This Organization                                Well-known group S-1-5-15     Mandatory group, Enabled by default, Enabled group             
+NT AUTHORITY\Local account                                    Well-known group S-1-5-113    Mandatory group, Enabled by default, Enabled group             
+NT AUTHORITY\NTLM Authentication                              Well-known group S-1-5-64-10  Mandatory group, Enabled by default, Enabled group             
+Mandatory Label\High Mandatory Level                          Label            S-1-16-12288                                                                
+== flow-win live tests ==
+Warning: Permanently added '[127.0.0.1]:2223' (ED25519) to the list of known hosts.
+=== RUN   TestWindowsTCPTableSeesLiveConnection
+--- PASS: TestWindowsTCPTableSeesLiveConnection (3.52s)
+=== RUN   TestWindowsUDPOwnerTableHasNoRemoteEndpoint
+=== RUN   TestWindowsUDPOwnerTableHasNoRemoteEndpoint/ipv4
+=== RUN   TestWindowsUDPOwnerTableHasNoRemoteEndpoint/ipv6
+--- PASS: TestWindowsUDPOwnerTableHasNoRemoteEndpoint (1.01s)
+    --- PASS: TestWindowsUDPOwnerTableHasNoRemoteEndpoint/ipv4 (0.95s)
+    --- PASS: TestWindowsUDPOwnerTableHasNoRemoteEndpoint/ipv6 (0.03s)
+PASS
+FLOW_TEST_EXIT=0
+== policyapply live R8 ==
+Warning: Permanently added '[127.0.0.1]:2223' (ED25519) to the list of known hosts.
+=== RUN   TestWindowsLiveApplyRollback
+--- PASS: TestWindowsLiveApplyRollback (8.96s)
+PASS
+POLICY_TEST_EXIT=0
+== netsh rule absent after test ==
+Warning: Permanently added '[127.0.0.1]:2223' (ED25519) to the list of known hosts.
+
+No rules match the specified criteria.
+
+NETSH_EXIT=1

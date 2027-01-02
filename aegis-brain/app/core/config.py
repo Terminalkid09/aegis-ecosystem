@@ -60,13 +60,20 @@ class Settings(BaseSettings):
     SHODAN_API_KEY: Optional[str] = None
     ABUSEIPDB_API_KEY: Optional[str] = None
     VIRUSTOTAL_API_KEY: Optional[str] = None
+    # Extended OSINT (optional, local-first): keyed adapters stay disabled
+    # until a key is configured; local feeds remove the external dependency.
+    URLSCAN_API_KEY: Optional[str] = None
+    OTX_API_KEY: Optional[str] = None
+    OSINT_LOCAL_FEED_DIR: str = ""
+    OSINT_SPAMHAUS_DNSBL_ENABLED: bool = False
+    OSINT_NVD_ONLINE_ENABLED: bool = False
     OSINT_CACHE_TTL: int = 86400  # 24 hours
 
     # AI Config
     # Versione della piattaforma: una sola fonte per OpenAPI, endpoint root e
     # dashboard (prima era scritta a mano in due punti e la UI mostrava una
     # versione diversa da quella vera). Si alza qui, in un posto solo.
-    APP_VERSION: str = "4.3.0"
+    APP_VERSION: str = "5.0.0"
     OLLAMA_URL: Optional[str] = None
     OLLAMA_DEFAULT_MODEL: str = "aegis-default"
     # Audit: allowlist modelli caricabili via API (niente pull arbitrari).

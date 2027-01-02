@@ -2,6 +2,7 @@ import hmac
 import io
 import os
 import re
+import shlex
 import tarfile
 
 import docker
@@ -22,7 +23,12 @@ MAX_SESSION_BYTES = int(os.getenv("MALWARE_MAX_SESSION_BYTES", str(256 * 1024 * 
 RETENTION_DAYS = int(os.getenv("MALWARE_RETENTION_DAYS", "30"))
 MAX_TOTAL_BYTES = int(os.getenv("MALWARE_MAX_TOTAL_BYTES", str(5 * 1024 * 1024 * 1024)))
 MAX_EXEC_OUTPUT = 1 * 1024 * 1024
+EXEC_TIMEOUT_S = max(1, min(int(os.getenv("SANDBOX_EXEC_TIMEOUT_S", "10")), 60))
 SESSION_RE = re.compile(r"^[\w\-]{8,64}$")
+# Files in the sandbox tmpfs mounts are invisible to container.diff() and
+# get_archive(); capture them through an allowlisted, time-bounded exec.
+TMPFS_CAPTURE_DIRS = ("/tmp", "/home/sandbox")
+TMPFS_CAPTURE_TIMEOUT_S = 10
 
 _client = None
 
@@ -63,6 +69,58 @@ def _managed_container(container_id: str):
     return container
 
 
+def _tmpfs_capture_command(directory: str) -> str:
+    return (
+        f"timeout {TMPFS_CAPTURE_TIMEOUT_S} tar -cf - -C {directory} . "
+        "2>/dev/null"
+    )
+
+
+def _capture_tmpfs(container) -> list[dict]:
+    """Capture regular files from the sandbox tmpfs mounts with a byte cap."""
+    samples: list[dict] = []
+    for directory in TMPFS_CAPTURE_DIRS:
+        command = _tmpfs_capture_command(directory)
+        try:
+            result = container.exec_run(
+                ["sh", "-c", command], stream=True, demux=True
+            )
+            stream = result.output
+            if stream is None:
+                continue
+            buffer = bytearray()
+            try:
+                for stdout, _stderr in stream:
+                    chunk = stdout or b""
+                    if not chunk:
+                        continue
+                    if len(buffer) + len(chunk) > MAX_SESSION_BYTES:
+                        logger.warning(
+                            f"Skipping oversized tmpfs archive {directory}"
+                        )
+                        buffer.clear()
+                        break
+                    buffer.extend(chunk)
+            finally:
+                close = getattr(stream, "close", None)
+                if callable(close):
+                    close()
+            if not buffer:
+                continue
+            with tarfile.open(fileobj=io.BytesIO(buffer)) as tar:
+                samples.extend(
+                    safe_extract(
+                        tar,
+                        MALWARE_DIR,
+                        max_file_bytes=MAX_FILE_BYTES,
+                        max_total_bytes=MAX_SESSION_BYTES,
+                    )
+                )
+        except Exception as e:
+            logger.warning(f"Failed to capture tmpfs {directory}: {e}")
+    return samples
+
+
 def _capture(container) -> list[dict]:
     os.makedirs(MALWARE_DIR, exist_ok=True)
     samples: list[dict] = []
@@ -70,7 +128,7 @@ def _capture(container) -> list[dict]:
         diff = container.diff() or []
     except Exception as e:
         logger.error(f"diff failed: {e}")
-        return samples
+        diff = []
     allowed_prefixes = ("/tmp/", "/var/tmp/", "/root/", "/home/sandbox/")
     for item in diff:
         if item.get("Kind") not in (0, 1):
@@ -104,8 +162,18 @@ def _capture(container) -> list[dict]:
                 )
         except Exception as e:
             logger.warning(f"Failed to extract {path}: {e}")
+    samples.extend(_capture_tmpfs(container))
+    unique: list[dict] = []
+    seen: set[str] = set()
+    for sample in samples:
+        sha256_hash = sample.get("sha256")
+        if sha256_hash in seen:
+            continue
+        if sha256_hash:
+            seen.add(sha256_hash)
+        unique.append(sample)
     prune_malware(MALWARE_DIR, RETENTION_DAYS, MAX_TOTAL_BYTES)
-    return samples
+    return unique
 
 
 @app.get("/health")
@@ -171,12 +239,23 @@ def create_sandbox(payload: SandboxRequest):
 @app.post("/v1/sandboxes/{container_id}/exec", dependencies=[Depends(authorize)])
 def exec_command(container_id: str, payload: ExecRequest):
     container = _managed_container(container_id)
+    # The socket proxy accepts only the fixed ["sh", "-c", script] wrapper and
+    # rejects custom User/WorkingDir, so the timeout is enforced inside the
+    # sandbox shell (the image already runs as non-root user sandbox in
+    # /home/sandbox). A hung guest command cannot pin the broker indefinitely.
+    wrapped = f"timeout {EXEC_TIMEOUT_S} sh -c {shlex.quote(payload.cmd)}"
     try:
-        result = container.exec_run(["sh", "-c", payload.cmd])
+        result = container.exec_run(["sh", "-c", wrapped])
         output = result.output or b""
         if isinstance(output, bytes):
             output = output.decode(errors="ignore")
-        return {"output": output[:MAX_EXEC_OUTPUT]}
+        exit_code = getattr(result, "exit_code", None)
+        return {
+            "output": output[:MAX_EXEC_OUTPUT],
+            "exit_code": exit_code,
+            "timed_out": exit_code == 124,
+            "timeout_s": EXEC_TIMEOUT_S,
+        }
     except Exception as e:
         logger.error(f"exec failed: {e}")
         raise HTTPException(status_code=503, detail="Sandbox exec failed.")

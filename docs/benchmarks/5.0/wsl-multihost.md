@@ -41,6 +41,27 @@ Brain logs record the expected transient errors during the 3 s switchover
 lost), then recovery to healthy database/Redis checks without a lost-event
 counter increase.
 
+## Rerun 2026-12-31 (branch `5.0/par-agents-network`)
+
+The same drill was rerun cleanly after the concurrent kind cluster that had
+changed WSL bridge/routes during the first attempt was deleted. Result:
+`W3_EXIT=0`, `W3_WSL_MULTIHOST_DRILL_PASS`; evidence in
+[`raw/w3-multihost-20261231/`](raw/w3-multihost-20261231/):
+
+- `multihost-failover.json`: `passed=true`, `triggered_by=external_operator`,
+  `brain_urls=2`, `pg_members_configured=true`,
+  `redis_sentinels_configured=true`, `pg_before=primary replica` ->
+  `pg_after=unknown primary`, Redis master `172.28.10.11:6379` ->
+  `172.28.10.12:6379`, `lost_before=0`, `lost_after=0`.
+- `restore-check.json`: `addresses_restored`, `routes_restored`,
+  `etc_files_restored`, `wslconfig_restored`, `namespaces_removed` and
+  `temp_links_removed` are all `true`.
+
+The first attempt against the same tree (while a kind cluster was changing
+the WSL bridge/routes) failed the restore check and was discarded; this clean
+run was done with the kind cluster deleted and no other network mutation in
+parallel. Limits remain those in "Does not prove".
+
 ## Changes
 
 - Added `scripts/tests/wsl_multihost_failover_drill.sh`: builds the two

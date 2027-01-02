@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${VERSION:-4.3.0}"
+VERSION="${VERSION:-5.0.0}"
 OUT_DIR="${OUT_DIR:-$ROOT/dist}"
 # Target architecture (G7/B1 matrix): GOARCH=amd64 (x86_64), GOARCH=arm64
 # (aarch64) and GOARCH=arm GOARM=7 (armv7) are the supported router builds;

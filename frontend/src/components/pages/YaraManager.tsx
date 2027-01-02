@@ -170,7 +170,7 @@ export default function YaraManager() {
             <button
               onClick={() => syncFeedsMut.mutate()}
               disabled={!feedStatus?.enabled || syncFeedsMut.isPending}
-              className="btn btn-primary bg-cyan-600 hover:bg-cyan-500 border-cyan-500 disabled:opacity-40"
+              className="btn btn-primary disabled:opacity-40"
             >
               {syncFeedsMut.isPending ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
               Sync now
@@ -256,16 +256,16 @@ export default function YaraManager() {
         <div className="card p-5">
           <h3 className="font-bold mb-4 flex items-center gap-2 text-foreground"><Plus size={16} className="text-emerald-400" /> New rule</h3>
           <PermissionGate perms={['rules']}>
-            <input className="input mb-2" placeholder="Rule name (e.g. Maze_Ransomware_Note)" value={newName} onChange={e => setNewName(e.target.value)} />
-            <select className="input mb-2" value={newSeverity} onChange={e => setNewSeverity(e.target.value)}>
+            <input className="input mb-2" placeholder="Rule name (e.g. Maze_Ransomware_Note)" value={newName} onChange={e => setNewName(e.target.value)} aria-label="YARA rule name" />
+            <select className="input mb-2" value={newSeverity} onChange={e => setNewSeverity(e.target.value)} aria-label="YARA rule severity">
               <option value="low">Low — context only (10)</option>
               <option value="medium">Medium — suspicious (25)</option>
               <option value="high">High — significant (40)</option>
               <option value="critical">Critical — direct evidence (60)</option>
             </select>
-            <textarea className="input h-[220px] font-mono text-[11px] text-emerald-400 resize-none bg-[hsl(var(--background))]" value={newContent} onChange={e => setNewContent(e.target.value)} />
+            <textarea className="input h-[220px] font-mono text-[11px] text-emerald-400 resize-none bg-[hsl(var(--background))]" value={newContent} onChange={e => setNewContent(e.target.value)} aria-label="YARA rule source" />
             <button onClick={() => createMut.mutate()} disabled={!newName || createMut.isPending}
-              className="btn btn-primary w-full mt-3 bg-cyan-600 hover:bg-cyan-500 border-cyan-500">
+              className="btn btn-primary w-full mt-3">
               {createMut.isPending ? <Loader2 size={16} className="animate-spin" /> : 'Save rule'}
             </button>
           </PermissionGate>
@@ -284,7 +284,7 @@ export default function YaraManager() {
               <div className="flex items-center gap-2 mt-1">
                 <Server size={14} className="text-[hsl(var(--muted-foreground))]" />
                 <select className="input" value={selectedAgent} onChange={e => setSelectedAgent(e.target.value)}
-                  disabled={agentsLoading}>
+                  disabled={agentsLoading} aria-label="Endpoint for FIM watchlist">
                   <option value="">
                     {agentsLoading ? 'Loading endpoints…' : agentsError ? 'Endpoints unavailable' : selectableAgents.length === 0 ? 'No endpoints enrolled' : 'Select an endpoint…'}
                   </option>
@@ -295,12 +295,12 @@ export default function YaraManager() {
               </div>
             </div>
             <PermissionGate perms={['manage']}>
-              <div className="flex items-center gap-2 text-sm text-[hsl(var(--muted-foreground))]">
-                <input type="checkbox" checked={recursive} onChange={e => setRecursive(e.target.checked)} className="accent-orange-500" />
+              <label className="flex items-center gap-2 text-sm text-[hsl(var(--muted-foreground))] cursor-pointer">
+                <input type="checkbox" checked={recursive} onChange={e => setRecursive(e.target.checked)} className="accent-[hsl(var(--primary))]" />
                 Monitor subfolders recursively
-              </div>
+              </label>
               <button onClick={() => watchMut.mutate()} disabled={!selectedAgent || watchMut.isPending}
-                className="btn btn-primary w-full bg-orange-600 hover:bg-orange-500 border-orange-500">
+                className="btn btn-primary w-full">
                 {watchMut.isPending ? <Loader2 size={16} className="animate-spin" /> : 'Apply watchlist'}
               </button>
             </PermissionGate>
@@ -316,7 +316,7 @@ export default function YaraManager() {
             </label>
             <textarea className="input h-[190px] font-mono text-[11px] resize-none bg-[hsl(var(--background))]"
               placeholder={'C:\\Windows\\System32\\drivers\\etc\\hosts\nC:\\Windows\\System32\\Tasks\n/etc/cron.d'}
-              value={pathsText} onChange={e => setPathsText(e.target.value)} disabled={!selectedAgent} />
+              value={pathsText} onChange={e => setPathsText(e.target.value)} disabled={!selectedAgent} aria-label="File paths to monitor, one per line" />
             <div className="flex flex-wrap gap-1.5">
               {(watchlist?.suggested || []).map((s: string) => (
                 <button key={s} onClick={() => setPathsText(t => (t ? t + '\n' : '') + s)}

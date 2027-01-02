@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status, BackgroundTasks
 from app.core.deps import get_current_user
 from app.services import osint_service
+from app.services import osint_extended
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.database.connection import get_db
@@ -96,6 +97,43 @@ async def auto_enrich(ip: str = Query(...), background_tasks: BackgroundTasks = 
     else:
         await _enrich(ip)
         return {"status": "enriched", "ip": ip}
+
+@router.get("/feeds/status")
+async def osint_feed_status(db: AsyncSession = Depends(get_db), _user = Depends(get_current_user)):
+    """Configured OSINT/feed capabilities without exposing any key value."""
+    configured = {}
+    for name in ("virustotal", "abuseipdb", "shodan", "urlscan", "otx"):
+        try:
+            configured[name] = bool(await osint_service._provider_key(db, name))
+        except Exception:
+            configured[name] = False
+    flags = osint_extended.extended_provider_flags(configured)
+    return {
+        "providers": {
+            name: configured.get(name, False)
+            for name in ("virustotal", "abuseipdb", "shodan", "urlscan", "otx")
+        },
+        "extended": flags,
+        "local_first": True,
+    }
+
+
+@router.get("/cve/{cve_id}")
+async def cve_lookup(cve_id: str, db: AsyncSession = Depends(get_db), _user = Depends(get_current_user)):
+    """Local NVD feed first; optional online NVD only when explicitly enabled."""
+    cve = cve_id.strip().upper()
+    if not re.fullmatch(r"CVE-\d{4}-\d{4,7}", cve):
+        raise HTTPException(status_code=400, detail="Invalid CVE id")
+    local = osint_extended.lookup_local_cve(cve)
+    if local.get("found"):
+        return local
+    if bool(getattr(osint_extended.settings, "OSINT_NVD_ONLINE_ENABLED", False)):
+        online = await osint_extended.nvd_online_lookup(cve)
+        if online.get("found"):
+            return online
+        local["online_error"] = online.get("error")
+    return local
+
 
 @router.get("/history")
 async def osint_history(limit: int = Query(10, ge=1, le=100), db: AsyncSession = Depends(get_db), _user = Depends(get_current_user)):

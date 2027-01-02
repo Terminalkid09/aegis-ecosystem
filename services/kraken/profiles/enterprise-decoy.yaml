@@ -1,0 +1,29 @@
+name: enterprise-decoy
+description: Multi-protocol decoy exposing web, remote administration, mail, database and cache services.
+services:
+  - name: ssh
+    port: 2222
+  - name: http
+    port: 8080
+  - name: ftp
+    port: 2121
+    settings:
+      pasv_min_port: 31100
+      pasv_max_port: 31109
+      pasv_advertise_host: ""
+  - name: telnet
+    port: 2323
+  - name: smb
+    port: 4445
+    settings:
+      engine: impacket
+      share_name: auto
+      server_name: auto
+  - name: rdp
+    port: 33890
+  - name: smtp
+    port: 2525
+  - name: mysql
+    port: 3306
+  - name: redis
+    port: 6379

@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${VERSION:-4.3.0}"
+VERSION="${VERSION:-5.0.0}"
 OUT_DIR="${OUT_DIR:-$ROOT/dist}"
 AGENT_BIN="${AGENT_BIN:-$ROOT/.tmp/packaging/aegis-agent-linux}"
 SKIP_SIGN="${SKIP_SIGN:-0}"

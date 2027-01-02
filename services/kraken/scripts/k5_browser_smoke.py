@@ -20,7 +20,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -34,6 +33,8 @@ from isolated_docker import IsolatedEnv, cleanup_evidence, docker_available, fre
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
+SUSPICIOUS_JSON = '{"endpoint": "https://json.example.net/x", "callback": "203.0.113.44", "command": "powershell -enc SQBFAFgA"}\n'
 
 CALCULATOR_CPP = """\
 #include <iostream>
@@ -117,6 +118,8 @@ async def _main() -> dict:
     tmp_root = Path(tempfile.mkdtemp(prefix="kraken-k5ui-"))
     sample_path = tmp_root / "calculator.cpp"
     sample_path.write_bytes(CALCULATOR_CPP.encode("utf-8"))
+    suspicious_path = tmp_root / "suspicious.json"
+    suspicious_path.write_bytes(SUSPICIOUS_JSON.encode("utf-8"))
     shots_dir = tmp_root / "shots"
     api_log = tmp_root / "api.log"
     api_proc = None
@@ -195,11 +198,31 @@ async def _main() -> dict:
                         "id",
                         "export API_TOKEN=smoke-secret-value",
                         "curl -u admin:smoke-password http://198.51.100.20/x",
+                        'context[observed] protocol="ssh" profile="office-appliance" mode="emulated" interaction="emulated"',
+                        'input[observed] protocol="ssh" command="id"',
+                        'response[simulated] protocol="ssh" output="uid=0(root)" executed=false',
                     ],
                 },
             )
             if ingest.status_code != 201:
                 raise RuntimeError(f"fixture ingest failed: {ingest.status_code} {ingest.text}")
+
+        # Fixture artifact metadata with a private host path that must not reach the UI/API.
+        conn = await asyncpg.connect(
+            user="kraken", password="kraken_it_pass", host="127.0.0.1",
+            port=pg_port, database="krakendb",
+        )
+        try:
+            inserted = await conn.fetchval(
+                "INSERT INTO malware_samples (event_id, filename, sha256, path, size) "
+                "SELECT id, 'smoke-artifact.bin', $1, '/srv/kraken/private/smoke-artifact.bin', 42 "
+                "FROM attack_events WHERE session_id='smoke-session-01' RETURNING id",
+                "a" * 64,
+            )
+            if not inserted:
+                raise RuntimeError("fixture artifact insert failed")
+        finally:
+            await conn.close()
 
         script = ROOT / "scripts" / "k5_browser_smoke.cjs"
         node_env = os.environ.copy()
@@ -207,7 +230,7 @@ async def _main() -> dict:
         node_env["EDGE_PATH"] = edge
         proc = await asyncio.to_thread(
             subprocess.run,
-            [node, str(script), base_url, str(sample_path), "smoke-admin", "SmokePass123!",
+            [node, str(script), base_url, str(sample_path), str(suspicious_path), "smoke-admin", "SmokePass123!",
              "smoke-viewer", "ViewerPass123!", str(shots_dir)],
             env=node_env, text=True, capture_output=True, timeout=180,
         )
@@ -225,6 +248,13 @@ async def _main() -> dict:
             "stderr_tail": proc.stderr.splitlines()[-5:],
         }
         evidence["ui"] = payload
+        artifact_dir = os.getenv("K5_SMOKE_ARTIFACT_DIR", "").strip()
+        if artifact_dir and shots_dir.exists():
+            target = Path(artifact_dir)
+            target.mkdir(parents=True, exist_ok=True)
+            for shot in shots_dir.glob("*.png"):
+                shutil.copy2(shot, target / shot.name)
+            evidence["artifact_dir"] = str(target)
         evidence["api_start_s"] = round(api_start_s, 3)
         evidence["resources"] = {
             "network": env_res.network,
@@ -234,7 +264,7 @@ async def _main() -> dict:
         if payload is None or proc.returncode != 0:
             evidence["api_tail"] = api_log.read_text(encoding="utf-8", errors="replace").splitlines()[-15:]
             raise RuntimeError(
-                f"browser smoke failed (exit {proc.returncode}): {payload or proc.stdout[-800:]} | stderr: {proc.stderr[-1500:]}"
+                f"browser smoke failed (exit {proc.returncode}): {payload or proc.stdout[-800:]} | stderr: {proc.stderr[-1500:]} | api: {api_log.read_text(encoding='utf-8', errors='replace')[-5000:]}"
             )
     finally:
         if api_proc is not None:

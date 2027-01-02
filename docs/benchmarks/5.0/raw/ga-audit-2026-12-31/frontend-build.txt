@@ -1,0 +1,80 @@
+
+> frontend-v2@4.3.0 build
+> tsc -b && vite build
+
+[33m(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - `__dirname` (vite.config.ts:11:25). Use `import.meta.dirname` instead
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.[39m
+[36mvite v8.3.8 [32mbuilding client environment for production...[36m[39m
+transforming...
+✓ 2625 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                              0.76 kB │ gzip:   0.45 kB
+dist/assets/index-Cx0bs3dw.css              81.95 kB │ gzip:  14.74 kB
+dist/assets/check-BuDhhdvE.js                0.11 kB │ gzip:   0.12 kB
+dist/assets/chevron-down-BFGkUivh.js         0.11 kB │ gzip:   0.12 kB
+dist/assets/loader-circle-DXNqPtVG.js        0.13 kB │ gzip:   0.14 kB
+dist/assets/plus-Cx9_CxQ3.js                 0.14 kB │ gzip:   0.13 kB
+dist/assets/clock-HvJ1lgYq.js                0.15 kB │ gzip:   0.15 kB
+dist/assets/ban-BJqXZ7BX.js                  0.16 kB │ gzip:   0.16 kB
+dist/assets/circle-check-BJFcsHsS.js         0.17 kB │ gzip:   0.16 kB
+dist/assets/play-8OHxly7f.js                 0.17 kB │ gzip:   0.16 kB
+dist/assets/rotate-ccw-DSsFKn50.js           0.18 kB │ gzip:   0.17 kB
+dist/assets/circle-x-DdvfWEMW.js             0.19 kB │ gzip:   0.16 kB
+dist/assets/download-fZtTiqMX.js             0.21 kB │ gzip:   0.18 kB
+dist/assets/activity-DrJxPfS-.js             0.22 kB │ gzip:   0.18 kB
+dist/assets/circle-alert-Den5Tg58.js         0.23 kB │ gzip:   0.17 kB
+dist/assets/external-link-DGaGB_0w.js        0.23 kB │ gzip:   0.18 kB
+dist/assets/funnel-BxugGhQS.js               0.24 kB │ gzip:   0.20 kB
+dist/assets/send-DGUadTFB.js                 0.27 kB │ gzip:   0.22 kB
+dist/assets/refresh-ccw-BtbKVCDM.js          0.30 kB │ gzip:   0.21 kB
+dist/assets/refresh-cw-DTtJ-igk.js           0.30 kB │ gzip:   0.21 kB
+dist/assets/trash-CnR-ICjN.js                0.31 kB │ gzip:   0.20 kB
+dist/assets/server-BNF93Nwk.js               0.32 kB │ gzip:   0.20 kB
+dist/assets/calendar-clock-CEKlKWst.js       0.36 kB │ gzip:   0.24 kB
+dist/assets/clipboard-list-DSBzTRXH.js       0.39 kB │ gzip:   0.25 kB
+dist/assets/fleetGroup-BE-H7u6W.js           0.40 kB │ gzip:   0.23 kB
+dist/assets/permissions-Cvn1Slye.js          0.59 kB │ gzip:   0.29 kB
+dist/assets/PermissionGate-BGO7Qftz.js       0.60 kB │ gzip:   0.38 kB
+dist/assets/eye-BRNFbR75.js                  0.62 kB │ gzip:   0.33 kB
+dist/assets/sparkles-CULY0B1x.js             0.63 kB │ gzip:   0.35 kB
+dist/assets/apiError-aOZIhMaB.js             0.73 kB │ gzip:   0.37 kB
+dist/assets/useRovingList-BTxdDKxL.js        0.99 kB │ gzip:   0.58 kB
+dist/assets/useMutation-B6dAvSQO.js          2.33 kB │ gzip:   0.97 kB
+dist/assets/PageState-BKaBMWF2.js            2.76 kB │ gzip:   0.96 kB
+dist/assets/SyslogViewer-BwSsjjTU.js         6.13 kB │ gzip:   2.32 kB
+dist/assets/Suppressions-B6GjsWxr.js         6.33 kB │ gzip:   2.19 kB
+dist/assets/AuditLogViewer-DWlOlfGs.js       7.55 kB │ gzip:   2.57 kB
+dist/assets/DnsPolicy-4iU_8kwd.js            7.55 kB │ gzip:   2.55 kB
+dist/assets/AttackCoverage-CfK9v8qA.js       7.57 kB │ gzip:   2.42 kB
+dist/assets/useQuery-sgaNbi_7.js             8.04 kB │ gzip:   2.96 kB
+dist/assets/Timeline-BHbxSU3Q.js             9.37 kB │ gzip:   3.25 kB
+dist/assets/Search-CknNSWgj.js               9.55 kB │ gzip:   3.22 kB
+dist/assets/TimeMachine-EizyPcot.js         11.84 kB │ gzip:   3.45 kB
+dist/assets/OcsfExport-Ct2Ek_dm.js          12.45 kB │ gzip:   3.59 kB
+dist/assets/alertQuality-BiUqLW1X.js        12.94 kB │ gzip:   4.09 kB
+dist/assets/Kraken-D3sIDf9n.js              13.26 kB │ gzip:   3.88 kB
+dist/assets/AIChat-hKTLub1D.js              13.41 kB │ gzip:   4.44 kB
+dist/assets/YaraManager-CS_ZMSfZ.js         13.50 kB │ gzip:   4.38 kB
+dist/assets/Incidents-1dZ-ZJqm.js           13.75 kB │ gzip:   4.12 kB
+dist/assets/FirewallPolicy-BqCON4hC.js      14.44 kB │ gzip:   4.13 kB
+dist/assets/CaptureSessions-VewBVYij.js     14.75 kB │ gzip:   4.23 kB
+dist/assets/LogSources-BXnQZAkX.js          15.38 kB │ gzip:   4.33 kB
+dist/assets/UsersPage-Cns1JbHl.js           16.16 kB │ gzip:   4.54 kB
+dist/assets/AgentsList-BQBZfG2u.js          16.98 kB │ gzip:   5.43 kB
+dist/assets/LoginModal-C_ua6HGs.js          17.40 kB │ gzip:   4.49 kB
+dist/assets/Honeytokens-D_5zxMC3.js         18.56 kB │ gzip:   4.65 kB
+dist/assets/DeployManager-DND64dZP.js       19.33 kB │ gzip:   5.59 kB
+dist/assets/DiscoveryCenter-HGAS1VX8.js     22.74 kB │ gzip:   5.52 kB
+dist/assets/RulesManager-cy3qXpZI.js        24.06 kB │ gzip:   5.85 kB
+dist/assets/PlaybookManager-BF7iY9Lg.js     28.99 kB │ gzip:   7.01 kB
+dist/assets/policyShared-DCT0HQ9A.js        29.42 kB │ gzip:   7.37 kB
+dist/assets/SettingsPage-B_J9D_yp.js        31.28 kB │ gzip:   8.47 kB
+dist/assets/SentinelX-CS8iUsj2.js           32.35 kB │ gzip:   6.86 kB
+dist/assets/AlertsTable-BumDJFQw.js         45.88 kB │ gzip:  12.20 kB
+dist/assets/api-BFrJIIym.js                 82.81 kB │ gzip:  29.22 kB
+dist/assets/index-CjB-HFW1.js              322.20 kB │ gzip: 101.78 kB
+dist/assets/DashboardOverview-HfPyl-1f.js  376.71 kB │ gzip: 108.70 kB
+
+[32m✓ built in 3.04s[39m

@@ -1,0 +1,132 @@
+{
+  "started_at": "2027-01-01T10:04:39.433Z",
+  "base_url": "http://127.0.0.1:5200",
+  "viewport": {
+    "width": 1440,
+    "height": 1800
+  },
+  "mocked_api": true,
+  "repro": "cd frontend && VITE_API_URL=http://127.0.0.1:5200/api/v1 npx vite --host 127.0.0.1 --port 5200 --strictPort ; node scripts/kraken-attacker-view-e2e.cjs",
+  "note": "Frontend Vite dev server on isolated port with Playwright route mocks; no shared Aegis/Brain stack touched. Requires Microsoft Edge (Playwright executablePath) and a free port 5200.",
+  "script": "frontend/scripts/kraken-attacker-view-e2e.cjs",
+  "checks": [
+    {
+      "name": "heading_kraken",
+      "ok": true,
+      "detail": "Kraken Deception page heading visible"
+    },
+    {
+      "name": "panel_visible",
+      "ok": true,
+      "detail": "data-testid=kraken-attacker-view-panel visible"
+    },
+    {
+      "name": "panel_title",
+      "ok": true,
+      "detail": "Attacker view heading present"
+    },
+    {
+      "name": "host_srv-app01.acme.local",
+      "ok": true,
+      "detail": "profile host srv-app01.acme.local rendered"
+    },
+    {
+      "name": "host_cache01.acme.local",
+      "ok": true,
+      "detail": "profile host cache01.acme.local rendered"
+    },
+    {
+      "name": "host_FILESERVER01",
+      "ok": true,
+      "detail": "profile host FILESERVER01 rendered"
+    },
+    {
+      "name": "host_ws-fin-014.acme.local",
+      "ok": true,
+      "detail": "profile host ws-fin-014.acme.local rendered"
+    },
+    {
+      "name": "nine_profiles",
+      "ok": true,
+      "detail": "9 sensor profiles present"
+    },
+    {
+      "name": "why_targeted",
+      "ok": true,
+      "detail": "explanation labels rendered"
+    },
+    {
+      "name": "action_scan",
+      "ok": true,
+      "detail": "nmap event interpreted as Active scanning T1595"
+    },
+    {
+      "name": "action_discovery",
+      "ok": true,
+      "detail": "whoami/uname event interpreted as System discovery T1033"
+    },
+    {
+      "name": "action_redacted_source",
+      "ok": true,
+      "detail": "seeded event source rendered"
+    },
+    {
+      "name": "sensor_chart_uses_kraken_sensor",
+      "ok": true,
+      "detail": "sensor chart derives sensor from extra.kraken.sensor / protocol, not process_name"
+    },
+    {
+      "name": "table_sensor_labels",
+      "ok": true,
+      "detail": "event table shows SSH, HTTP and FTP sensor labels"
+    },
+    {
+      "name": "context_badges_sensor_lab_unknown",
+      "ok": true,
+      "detail": "context badges SENSOR, LAB and UNKNOWN rendered"
+    },
+    {
+      "name": "context_hint_rendered",
+      "ok": true,
+      "detail": "context legend explains SENSOR, LAB and UNKNOWN"
+    },
+    {
+      "name": "kraken_ui_handoff_note",
+      "ok": true,
+      "detail": "page states that unified timelines and candidate VM serial correlation stay in the Kraken UI"
+    },
+    {
+      "name": "detail_sensor_context_from_extra",
+      "ok": true,
+      "detail": "selected event detail shows Sensor: HTTP and Context: LAB from extra.kraken"
+    },
+    {
+      "name": "detail_no_credentials",
+      "ok": true,
+      "detail": "Aegis selected-event detail exposes no credentials"
+    },
+    {
+      "name": "no_page_error",
+      "ok": true,
+      "detail": "page errors: 0"
+    },
+    {
+      "name": "no_console_error",
+      "ok": true,
+      "detail": "console errors: 0"
+    }
+  ],
+  "console_errors": [],
+  "page_errors": [],
+  "api_calls": [
+    "GET /api/v1/auth/me",
+    "GET /api/v1/deception/overview",
+    "GET /kraken/api/v1/health"
+  ],
+  "ok": true,
+  "browser_version": "159.0.4402.78",
+  "screenshot": "docs/benchmarks/5.0/raw/ui-2027-01-01/frontend_kraken_attacker_view.png",
+  "panel_text_excerpt": "Attacker view: what the attacker sees\nFROM INGESTED EVENTS · HEURISTIC MITRE LABELS\n\nEach decoy presents a plausible host name, role and exposure so recon finds a reason to probe it. Explanations describe the attacker's likely goal; they are not a verified model of every attacker.\n\nContext badge: SENSOR = captured by a decoy sensor; LAB = historical lab/simulated context; UNKNOWN = context not reported.\n\nSSH\nsrv-app01.acme.local\nTCP/22\n\nWhy targeted: Remote access is the first target for reuse of leaked credentials or brute force.\n\nWhat it sees: OpenSSH 8.9p1 banner, Ubuntu 22.04 welcome, shell and canned filesystem.\n\nHTTP\nintranet.acme.local\nTCP/80\n\nWhy targeted: Web recon finds login forms, backup paths and vhosts to attack.\n\nWhat it sees: Apache 2.4.52 headers, intranet login, robots.txt, realistic 401/403/404 and cookies.\n\nFTP\nsrv-files01.acme.local\nTCP/21 + PASV\n\nWhy targeted: FTP p",
+  "debug_chart_svg_text": "SSHHTTPFTP01234",
+  "finished_at": "2027-01-01T10:04:42.685Z"
+}

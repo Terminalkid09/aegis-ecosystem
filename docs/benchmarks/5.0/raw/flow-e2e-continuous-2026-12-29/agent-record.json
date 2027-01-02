@@ -1,0 +1,80 @@
+{
+  "api": {
+    "agent": {
+      "agent_id": "7b1b05a1-86c3-45a1-b1be-dbe48c2df551",
+      "agent_type": "unified",
+      "agent_version": "5.0.0-flow-e2e",
+      "capabilities": {
+        "agent_type": "unified",
+        "auditd": false,
+        "capture_continuous": true,
+        "capture_continuous_bytes": 0,
+        "capture_continuous_dropped": 0,
+        "capture_continuous_packets": 0,
+        "capture_continuous_reason": "",
+        "capture_continuous_segments": 0,
+        "capture_continuous_state": "running",
+        "ebpf": false,
+        "honeytoken": "<redacted>",
+        "kernel_profile": "full",
+        "kernel_reason": "",
+        "mode": "sensor",
+        "network_scan": true,
+        "profile": "sensor",
+        "sensor_mode": "fallback",
+        "telemetry": true,
+        "update": false,
+        "update_apply": false
+      },
+      "detection_profile": {
+        "authorized_by": null,
+        "profile": "standard",
+        "reason": "",
+        "updated_at": null,
+        "user_id": null
+      },
+      "hostname": "apn-flow-e2e-host",
+      "ip_address": "172.22.0.6",
+      "is_demo": false,
+      "isolated": false,
+      "last_event_at": "2026-12-29T18:10:23.573393Z",
+      "last_event_type": "METRICS_REPORT",
+      "last_seen": "2026-12-29T18:10:23.578117Z",
+      "os_type": "Linux",
+      "revoked": false,
+      "site": "default",
+      "status": "online"
+    },
+    "listed_agents": 1
+  },
+  "db": {
+    "agent_id": "7b1b05a1-86c3-45a1-b1be-dbe48c2df551",
+    "agent_type": "unified",
+    "agent_version": "5.0.0-flow-e2e",
+    "capabilities": {
+      "agent_type": "unified",
+      "auditd": false,
+      "capture_continuous": true,
+      "capture_continuous_bytes": 0,
+      "capture_continuous_dropped": 0,
+      "capture_continuous_packets": 0,
+      "capture_continuous_reason": "",
+      "capture_continuous_segments": 0,
+      "capture_continuous_state": "running",
+      "ebpf": false,
+      "honeytoken": "<redacted>",
+      "kernel_profile": "full",
+      "kernel_reason": "",
+      "mode": "sensor",
+      "network_scan": true,
+      "profile": "sensor",
+      "sensor_mode": "fallback",
+      "telemetry": true,
+      "update": false,
+      "update_apply": false
+    },
+    "hostname": "apn-flow-e2e-host",
+    "last_seen": "2026-12-29T18:10:23.578117+00:00",
+    "os_type": "Linux"
+  }
+}

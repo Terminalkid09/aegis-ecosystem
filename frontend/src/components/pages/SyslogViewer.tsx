@@ -35,15 +35,25 @@ function syslogSeverityLabel(severity?: number | null): string {
   return SEVERITY_LABELS[severity] ?? String(severity)
 }
 
+const PAGE_SIZES = [100, 200, 500]
+const SEVERITY_FILTERS = Object.entries(SEVERITY_LABELS).map(([value, label]) => ({ value: Number(value), label }))
+
 export default function SyslogViewer() {
   const qc = useQueryClient()
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [page, setPage] = useState(0)
+  const [pageSize, setPageSize] = useState(100)
+  const [hostnameFilter, setHostnameFilter] = useState('')
+  const [severityFilter, setSeverityFilter] = useState('')
 
-  const SYSLOG_PAGE_SIZE = 100
   const { data: events = [], isLoading, isError, refetch, dataUpdatedAt } = useQuery<SyslogEvent[]>({
-    queryKey: ['syslog-events', page],
-    queryFn: () => syslogAPI.getEvents({ limit: SYSLOG_PAGE_SIZE, skip: page * SYSLOG_PAGE_SIZE }).then(r => (Array.isArray(r.data) ? r.data as SyslogEvent[] : [])),
+    queryKey: ['syslog-events', page, pageSize, hostnameFilter, severityFilter],
+    queryFn: () => syslogAPI.getEvents({
+      limit: pageSize,
+      skip: page * pageSize,
+      ...(hostnameFilter.trim() ? { hostname: hostnameFilter.trim() } : {}),
+      ...(severityFilter !== '' ? { severity: Number(severityFilter) } : {}),
+    }).then(r => (Array.isArray(r.data) ? r.data as SyslogEvent[] : [])),
     refetchInterval: 15000,
   })
 
@@ -82,6 +92,61 @@ export default function SyslogViewer() {
           {isLoading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCcw size={14} />}
           Refresh
         </button>
+      </div>
+
+      <div className="card p-4" role="search" aria-label="Filter syslog events">
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-[10px] font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+            Severity
+            <select
+              data-testid="syslog-severity"
+              aria-label="Filter syslog by severity"
+              className="input mt-1 w-full min-w-40 normal-case tracking-normal font-normal text-xs"
+              value={severityFilter}
+              onChange={event => { setSeverityFilter(event.target.value); setPage(0) }}
+            >
+              <option value="">Any severity</option>
+              {SEVERITY_FILTERS.map(option => (
+                <option key={option.value} value={option.value}>{option.value} · {option.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex-1 min-w-54 text-[10px] font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+            Hostname
+            <input
+              data-testid="syslog-hostname"
+              aria-label="Filter syslog by hostname"
+              className="input mt-1 w-full normal-case tracking-normal font-normal text-xs"
+              placeholder="Hostname contains… (server-side match)"
+              value={hostnameFilter}
+              onChange={event => { setHostnameFilter(event.target.value); setPage(0) }}
+            />
+          </label>
+          <label className="text-[10px] font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+            Page size
+            <select
+              data-testid="syslog-page-size"
+              aria-label="Rows per page"
+              className="input mt-1 w-full min-w-28 normal-case tracking-normal font-normal text-xs"
+              value={pageSize}
+              onChange={event => { setPageSize(Number(event.target.value)); setPage(0) }}
+            >
+              {PAGE_SIZES.map(size => <option key={size} value={size}>{size} rows</option>)}
+            </select>
+          </label>
+          {(severityFilter !== '' || hostnameFilter.trim()) && (
+            <button
+              type="button"
+              className="btn btn-ghost py-1.5 px-3 text-xs border border-[hsl(var(--border))]"
+              onClick={() => { setSeverityFilter(''); setHostnameFilter(''); setPage(0) }}
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
+        <p className="mt-2 text-[11px] text-[hsl(var(--muted-foreground))]">
+          Severity and hostname are filtered by the backend before paging; an empty result is not proof that no syslog was ever received.
+        </p>
       </div>
 
       {isError && events.length > 0 && (
@@ -170,7 +235,7 @@ export default function SyslogViewer() {
         )}
         {!isLoading && !isError && events.length > 0 && (
           <div className="border-t border-[hsl(var(--border))]">
-            <Pager page={page} pageSize={SYSLOG_PAGE_SIZE} itemCount={events.length} onPage={setPage} testId="syslog-pager" />
+            <Pager page={page} pageSize={pageSize} itemCount={events.length} onPage={setPage} testId="syslog-pager" />
           </div>
         )}
       </div>

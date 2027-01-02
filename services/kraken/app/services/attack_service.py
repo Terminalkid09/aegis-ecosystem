@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, distinct, desc
+from sqlalchemy import select, func, distinct, desc, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from datetime import datetime, timezone
@@ -11,7 +11,7 @@ from app.services.geoip import geoip_service
 from app.services.aegis_ingest import enqueue_attack_event
 from app.services.telegram import telegram_service
 from app.core.security import hash_credential
-from app.core.redaction import redact_command, redact_commands
+from app.core.redaction import CONSOLE_REDACTION_NOTE, redact_command, redact_commands
 from loguru import logger
 
 
@@ -134,12 +134,26 @@ async def record_malware_sample(db: AsyncSession, event_id: int, filename: str, 
     await db.commit()
 
 
+def attack_context_condition(context: Optional[str]):
+    """SQL condition for the additive sensor|lab context filter.
+
+    ``lab`` means native/container lab traffic recorded as threat_tags='lab';
+    ``sensor`` is every other captured session (including legacy NULL tags).
+    """
+    if context == "lab":
+        return AttackEvent.threat_tags == "lab"
+    if context == "sensor":
+        return or_(AttackEvent.threat_tags.is_(None), AttackEvent.threat_tags != "lab")
+    return None
+
+
 async def get_events(
     db: AsyncSession,
     skip: int = 0,
     limit: int = 50,
     sensor_type: Optional[str] = None,
     attacker_ip: Optional[str] = None,
+    context: Optional[str] = None,
 ) -> List[AttackEvent]:
     q = (
         select(AttackEvent)
@@ -154,6 +168,9 @@ async def get_events(
         q = q.where(AttackEvent.sensor_type == sensor_type)
     if attacker_ip:
         q = q.where(AttackEvent.attacker_ip == attacker_ip)
+    condition = attack_context_condition(context)
+    if condition is not None:
+        q = q.where(condition)
     q = q.offset(skip).limit(limit)
     result = await db.execute(q)
     return list(result.scalars().all())
@@ -204,6 +221,7 @@ async def get_session_timeline(db: AsyncSession, session_id: str) -> Optional[di
                 "timestamp": _ts(cred.timestamp),
                 "data": {
                     "username": cred.username,
+                    "success": bool(cred.success),
                     "password_present": bool(cred.password),
                     "password_hash_present": bool(cred.password),
                     "ntlm_hash_present": bool(cred.ntlm_hash),
@@ -255,7 +273,7 @@ async def get_session_timeline(db: AsyncSession, session_id: str) -> Optional[di
     }]
     for sequence, (_sort, item) in enumerate(rows, start=1):
         items.append({"sequence": sequence, **item})
-    return {
+    timeline = {
         "session_id": event.session_id,
         "started_at": _ts(event.timestamp_start),
         "ended_at": _ts(event.timestamp_end),
@@ -283,11 +301,48 @@ async def get_session_timeline(db: AsyncSession, session_id: str) -> Optional[di
             "not_observed": [
                 "per-command sensor capture timestamps",
                 "sensor-side packet order independent of ingest arrival order",
-                "high-interaction guest telemetry",
+                "high-interaction guest telemetry merged into session items (see vm_telemetry for a candidate-only correlation)",
             ],
         },
+        "vm_telemetry": None,
         "items": items,
     }
+    try:
+        from app.services import deception_vm
+
+        timeline["vm_telemetry"] = deception_vm.correlate_session_with_vm(
+            started_at=timeline["started_at"],
+            ended_at=timeline["ended_at"],
+            sensor_type=event.sensor_type,
+            sensor_port=event.sensor_port,
+        )
+    except Exception:
+        # VM correlation is additive: a broken VM runtime must not break the
+        # captured session timeline.
+        timeline["vm_telemetry"] = {
+            "status": "unavailable",
+            "correlated": False,
+            "confidence": "none",
+            "match_basis": [],
+            "reason": "VM correlation unavailable",
+            "note": "VM correlation could not be computed for this session",
+            "serial": {
+                "available": False,
+                "bytes": 0,
+                "returned_bytes": 0,
+                "tail": "",
+                "redacted": False,
+                "reason": "VM correlation unavailable",
+            },
+            "provenance": {
+                "source": "deception-vm-session-correlation",
+                "observed": [],
+                "inferred": [],
+                "not_observed": ["high-interaction VM correlation"],
+                "redaction": CONSOLE_REDACTION_NOTE,
+            },
+        }
+    return timeline
 
 
 async def get_dashboard_stats(db: AsyncSession) -> dict:

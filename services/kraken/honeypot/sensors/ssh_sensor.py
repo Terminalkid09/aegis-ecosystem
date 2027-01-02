@@ -9,11 +9,18 @@ import httpx
 from loguru import logger
 
 from app.core.config import settings
-from honeypot import evidence, telemetry
+from honeypot import evidence, identity, telemetry
 from honeypot.shell import FakeShell
 
 _http_client: httpx.AsyncClient = None
 _API_BASE = settings.SANDBOX_API_URL.rsplit("/containers", 1)[0]
+INGEST_RETRY_DELAYS = (0.5, 1.0)
+MAX_LINE_BYTES = 4096
+MAX_COMMANDS = 120
+SESSION_TIMEOUT = 120.0
+READ_TIMEOUT = 30.0
+MAX_BACKGROUND_TASKS = 256
+_background_tasks: set[asyncio.Task] = set()
 
 
 async def _get_http_client() -> httpx.AsyncClient:
@@ -27,10 +34,17 @@ def _api_headers() -> dict:
     return {"X-Internal-API-Key": settings.INTERNAL_API_KEY}
 
 
-async def _post_ingest(payload: dict) -> bool:
-    """POST one sensor event and record the outcome for K3 telemetry.
+def _is_transient_status(status: int) -> bool:
+    return status == 429 or 500 <= status < 600
 
-    A non-2xx response is a drop, not a silent success: it increments the
+
+async def _post_ingest(payload: dict) -> bool:
+    """POST one sensor event with bounded retries and record K3 telemetry.
+
+    Transient failures (network errors, 429 and 5xx) are retried with short
+    backoff; 4xx validation/auth failures are not retried.  Telemetry records
+    one outcome per event, not one per retry, so drop counters stay accurate.
+    A non-2xx final response is a drop, not a silent success: it increments the
     sensor drop counter and keeps the short error label (status code or
     exception type) for the runner heartbeat.
     """
@@ -38,23 +52,56 @@ async def _post_ingest(payload: dict) -> bool:
     sensor = str(payload.get("sensor_type") or "unknown")
     ok = False
     error = None
-    try:
-        client = await _get_http_client()
-        resp = await client.post(
-            f"{_API_BASE}/events/ingest",
-            json=payload,
-            headers=_api_headers(),
-        )
-        ok = 200 <= int(resp.status_code) < 300
-        if not ok:
-            error = f"http_{resp.status_code}"
-            logger.warning(f"Ingest rejected for {sensor}: HTTP {resp.status_code}")
-    except Exception as e:
-        error = type(e).__name__
-        logger.error(f"Ingest report failed: {e}")
+    attempts = len(INGEST_RETRY_DELAYS) + 1
+    for attempt in range(attempts):
+        status: int | None = None
+        try:
+            client = await _get_http_client()
+            resp = await client.post(
+                f"{_API_BASE}/events/ingest",
+                json=payload,
+                headers=_api_headers(),
+            )
+            status = int(resp.status_code)
+            ok = 200 <= status < 300
+            if not ok:
+                error = f"http_{resp.status_code}"
+                logger.warning(f"Ingest rejected for {sensor}: HTTP {resp.status_code}")
+        except Exception as e:
+            error = type(e).__name__
+            logger.error(f"Ingest report failed: {e}")
+        if ok:
+            error = None
+            break
+        transient = status is None or _is_transient_status(status)
+        if not transient or attempt >= attempts - 1:
+            break
+        delay = INGEST_RETRY_DELAYS[attempt]
+        logger.info(f"Retrying ingest for {sensor} in {delay}s after {error}")
+        await asyncio.sleep(delay)
     latency = max(0.0, time.monotonic() - started)
     telemetry.record_ingest(sensor, ok, latency, error)
     return ok
+
+
+def _schedule_ingest(payload: dict) -> asyncio.Task | None:
+    """Keep a strong reference to a background ingest task until done."""
+    if len(_background_tasks) >= MAX_BACKGROUND_TASKS:
+        telemetry.record_drop(str(payload.get("sensor_type") or "ssh"), "ingest_backlog_full")
+        return None
+    task = asyncio.create_task(_post_ingest(payload))
+    _background_tasks.add(task)
+
+    def _on_done(done: asyncio.Task) -> None:
+        _background_tasks.discard(done)
+        if done.cancelled():
+            return
+        exc = done.exception()
+        if exc is not None:
+            logger.error(f"Background ingest task failed: {type(exc).__name__}")
+
+    task.add_done_callback(_on_done)
+    return task
 
 
 async def _sandbox_create(session_id: str) -> dict:
@@ -158,7 +205,7 @@ class KrakenSSHServer(asyncssh.SSHServer):
             self.commands.add(
                 evidence.input_missing("no_commands_or_auth_observed", protocol="ssh")
             )
-        asyncio.create_task(_post_ingest({
+        _schedule_ingest({
             "sensor_type": "ssh",
             "attacker_ip": self.ip,
             "attacker_port": self.port,
@@ -167,7 +214,7 @@ class KrakenSSHServer(asyncssh.SSHServer):
             "username": self.username,
             "password": self.password,
             "commands": self.commands.build(context),
-        }))
+        })
 
     def begin_auth(self, username):
         self.username = username
@@ -200,23 +247,51 @@ async def handle_client(process):
     session_id = server.session_id
     log = server.commands
 
+    ssh_estate = identity.current()["ssh"]
+    welcome = str(ssh_estate["welcome"])
     log.add(
         evidence.response_simulated(
             protocol="ssh",
-            banner="Welcome to Ubuntu 22.04.3 LTS (GNU/Linux 5.15.0-generic x86_64)",
+            banner=welcome,
+            host=ssh_estate["hostname"],
             mode="emulated",
         )
     )
-    process.stdout.write("Welcome to Ubuntu 22.04.3 LTS (GNU/Linux 5.15.0-generic x86_64)\n\n")
+    process.stdout.write(welcome + "\n\n")
 
     sandbox = await _sandbox_create(session_id)
-    shell = None if sandbox else FakeShell()
+    guest_user = server.username or "root"
+    shell = None if sandbox else FakeShell(
+        hostname=identity.short_hostname("ssh"), user=guest_user
+    )
+    loop = asyncio.get_running_loop()
+    session_deadline = loop.time() + SESSION_TIMEOUT
+    command_count = 0
 
     try:
         while True:
             try:
-                process.stdout.write(shell.prompt() if shell else "root@ubuntu:~# ")
-                line = await process.stdin.readline()
+                if command_count >= MAX_COMMANDS:
+                    log.add(
+                        evidence.input_missing("max_commands_reached", protocol="ssh")
+                    )
+                    break
+                process.stdout.write(
+                    shell.prompt() if shell
+                    else f"{guest_user}@{identity.short_hostname('ssh')}:~$ "
+                )
+                remaining = session_deadline - loop.time()
+                if remaining <= 0:
+                    raise asyncio.TimeoutError
+                try:
+                    line = await asyncio.wait_for(
+                        process.stdin.readline(), timeout=min(READ_TIMEOUT, remaining)
+                    )
+                except ValueError:
+                    log.add(
+                        evidence.input_missing("command_too_long", protocol="ssh")
+                    )
+                    break
                 if not line:
                     log.add(
                         evidence.input_missing(
@@ -224,9 +299,15 @@ async def handle_client(process):
                         )
                     )
                     break
+                if len(line.encode(errors="ignore")) > MAX_LINE_BYTES:
+                    log.add(
+                        evidence.input_missing("command_too_long", protocol="ssh")
+                    )
+                    break
                 cmd = line.strip()
                 if not cmd:
                     continue
+                command_count += 1
 
                 log.add(evidence.input_observed(protocol="ssh", command=cmd))
 
@@ -273,6 +354,9 @@ async def handle_client(process):
 
             except asyncssh.BreakReceived:
                 log.add(evidence.input_missing("client_break", protocol="ssh"))
+                break
+            except asyncio.TimeoutError:
+                log.add(evidence.input_missing("shell_timeout", protocol="ssh"))
                 break
             except Exception as e:
                 logger.error(f"SSH process error: {e}")
@@ -324,7 +408,7 @@ class SSHSensor:
             self.host,
             self.port,
             server_host_keys=[key_path],
-            server_version="OpenSSH_8.9p1 Ubuntu-3ubuntu0.10",
+            server_version=str(identity.current()["os"]["ssh"]),
             process_factory=handle_client,
         )
         try:

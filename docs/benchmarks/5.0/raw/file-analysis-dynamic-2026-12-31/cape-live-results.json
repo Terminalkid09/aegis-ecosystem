@@ -1,0 +1,1171 @@
+{
+  "summary": {
+    "requested": 3,
+    "completed": 3,
+    "statuses": {
+      "completed": 3
+    },
+    "elapsed_s_total": 1019.575,
+    "score_available": 3,
+    "machine_statuses": {
+      "stopping": 3
+    },
+    "verdicts": {
+      "suspicious": 2,
+      "malicious": 1
+    },
+    "confidences": {
+      "high": 3
+    },
+    "adjusted_count": 0,
+    "hybrid_verdicts": {
+      "suspicious": 2,
+      "malicious": 1
+    },
+    "hybrid_confidences": {
+      "medium": 2,
+      "high": 1
+    },
+    "signature_count_total": 32,
+    "process_tree_total": 17,
+    "dns_history_total": 0,
+    "behavior_total": 32,
+    "mitre_total": 18,
+    "verdict_reason_present": 3,
+    "explanation_present": 3,
+    "limits_present": 3,
+    "lifecycle_retries": 0,
+    "not_production_claim": true
+  },
+  "samples": [
+    {
+      "id": "benign_batch_run",
+      "filename": "benign_batch_run.bat",
+      "label": "benign",
+      "sha256": "d200de759a706ebf323bdaddd2dad7f04b59130f5f606253560cf646ee6c767c",
+      "size": 61,
+      "adapter_status": "completed",
+      "adapter_reason": null,
+      "run_id": "10",
+      "elapsed_s": 341.601,
+      "timeout_s": 420.0,
+      "verdict": "suspicious",
+      "raw_verdict": "suspicious",
+      "confidence": "high",
+      "confidence_score": 90,
+      "assessment": {
+        "methodology": {
+          "id": "kraken-dynamic-assessment-v1",
+          "version": "1.0",
+          "source": "capev2",
+          "not_antivirus_verdict": true,
+          "adjustment": null
+        },
+        "verdict": "suspicious",
+        "raw_verdict": "suspicious",
+        "adjusted": null,
+        "score": 44,
+        "raw_malscore": 4.4,
+        "score_available": true,
+        "confidence": "high",
+        "confidence_score": 90,
+        "confidence_reasons": [
+          "numeric provider score available (+10)",
+          "3 process(es) observed in the guest (+20)",
+          "guest machine not reported failed (+10)",
+          "1 high-severity behavioral signature(s) (+30)",
+          "executed command line(s) observed (+5)",
+          "file/registry/service/mutex activity observed (+5)",
+          "902 API call(s) recorded (+5)",
+          "4 ATT&CK technique(s) mapped (+5)"
+        ],
+        "execution": {
+          "observed": true,
+          "process_count": 3,
+          "machine_status": "stopping",
+          "machine_failed": false
+        },
+        "signatures": {
+          "total": 6,
+          "behavioral": 6,
+          "behavioral_medium": 2,
+          "behavioral_high": 1,
+          "artifact_only": 0,
+          "categories": {
+            "anti-debug": 1,
+            "anti-sandbox": 1,
+            "command": 1,
+            "discovery": 1,
+            "evasion": 1,
+            "geofence": 2,
+            "lateral": 1,
+            "location_discovery": 2,
+            "privilege_escalation": 1,
+            "recon": 1
+          }
+        },
+        "behavior": {
+          "counts": {
+            "files_accessed": 18,
+            "files_written": 0,
+            "files_deleted": 0,
+            "registry_keys_accessed": 47,
+            "registry_keys_written": 0,
+            "registry_keys_deleted": 0,
+            "mutexes": 4,
+            "resolved_apis": 0,
+            "services_started": 0,
+            "services_created": 0,
+            "executed_commands": 2
+          },
+          "commands": 2,
+          "dns_records": 0,
+          "network_items": 0,
+          "mitre_techniques": 4,
+          "api_calls": 902
+        },
+        "explanation": [
+          "Signature split: 6 behavioral (2 medium, 1 high/or alert) and 0 static-artifact-only."
+        ],
+        "limits": [
+          "Kraken dynamic assessment is derived from provider evidence and explicit rules; it is not an antivirus or safety verdict",
+          "one guest run only; sandbox-aware samples can hide behaviour and no guest Aegis telemetry is connected"
+        ],
+        "not_safety_verdict": true
+      },
+      "hybrid_assessment": {
+        "methodology": {
+          "id": "kraken-hybrid-assessment-v1",
+          "version": "1.0",
+          "not_antivirus_verdict": true
+        },
+        "verdict": "suspicious",
+        "confidence": "medium",
+        "confidence_score": 90,
+        "static": {
+          "verdict": null,
+          "score": null,
+          "band": null
+        },
+        "dynamic": {
+          "status": "completed",
+          "verdict": "suspicious",
+          "raw_verdict": "suspicious",
+          "confidence": "high",
+          "score": 44,
+          "execution_observed": true,
+          "adjusted": null
+        },
+        "signals": [
+          "dynamic assessment is suspicious"
+        ],
+        "explanation": [
+          "dynamic assessment is suspicious",
+          "Dynamic source: status=completed, verdict=suspicious, confidence=high, execution_observed=true, score=44."
+        ],
+        "limits": [
+          "hybrid assessment is a lab decision aid, not an antivirus or safety guarantee"
+        ],
+        "not_safety_verdict": true
+      },
+      "score": 44,
+      "score_available": true,
+      "malscore": 4.4,
+      "verdict_reason": "CAPEv2 malscore 4.4/10 maps to score 44/100 (suspicious; thresholds: malicious>=7.0, suspicious>=3.0, unknown>0, benign=0); 6 signature(s), 3 process(es), 0 DNS record(s), 4 MITRE technique(s)",
+      "explanation": [
+        "Dynamic evidence comes from the CAPEv2 guest report for task 10; Kraken did not execute the sample.",
+        "CAPEv2 score is its own malscore 0-10 mapped to 0-100; this is a lab detonation signal, not a Kraken antivirus verdict.",
+        "Signature split: 6 behavioral (2 medium, 1 high/or alert) and 0 static-artifact-only."
+      ],
+      "limits": [
+        "CAPEv2 verdict is derived by Kraken thresholds (malicious>=7.0, suspicious>=3.0, unknown>0, benign=0), not a Kraken antivirus verdict",
+        "a single guest run can be affected by sandbox awareness, a missing runtime or a CAPE machine timeout; absence of activity is not a safe verdict",
+        "Kraken dynamic assessment is derived from provider evidence and explicit rules; it is not an antivirus or safety verdict",
+        "one guest run only; sandbox-aware samples can hide behaviour and no guest Aegis telemetry is connected"
+      ],
+      "signature_count": 6,
+      "signature_names": [
+        "queries_locale_api",
+        "antidebug_setunhandledexceptionfilter",
+        "language_check_registry",
+        "privilege_elevation_check",
+        "uses_windows_utilities",
+        "hardware_id_profiling"
+      ],
+      "signature_categories": {
+        "anti-debug": 1,
+        "anti-sandbox": 1,
+        "command": 1,
+        "discovery": 1,
+        "evasion": 1,
+        "geofence": 2,
+        "lateral": 1,
+        "location_discovery": 2,
+        "privilege_escalation": 1,
+        "recon": 1
+      },
+      "commands_count": 2,
+      "behavior_summary": {
+        "files_accessed": 18,
+        "files_written": 0,
+        "files_deleted": 0,
+        "registry_keys_accessed": 47,
+        "registry_keys_written": 0,
+        "registry_keys_deleted": 0,
+        "mutexes": 4,
+        "resolved_apis": 0,
+        "services_started": 0,
+        "services_created": 0,
+        "executed_commands": 2,
+        "sample_files_accessed": [
+          "C:\\Windows\\System32\\wldp.dll",
+          "\\Device\\SrpDevice",
+          "C:\\Users\\Administrator\\AppData\\Local\\Temp",
+          "C:\\",
+          "C:\\Users\\",
+          "C:\\Users\\Administrator\\",
+          "C:\\Users\\Administrator\\AppData\\",
+          "C:\\Users\\Administrator\\AppData\\Local\\",
+          "C:\\Users\\Administrator\\AppData\\Local\\Temp\\benign_batch_run.bat",
+          "C:\\Windows\\System32\\cmdext.dll"
+        ],
+        "sample_files_written": [],
+        "sample_registry_keys_accessed": [
+          "HKEY_LOCAL_MACHINE\\System\\CurrentControlSet\\Control\\Session Manager",
+          "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySleepLoopWindowSize",
+          "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySpinCountThreshold",
+          "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayBaseYield",
+          "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtFactorYield",
+          "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayMaxYield",
+          "HKEY_CURRENT_USER\\Software\\Policies\\Microsoft\\Windows\\System",
+          "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Command Processor",
+          "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Command Processor\\DisableUNCCheck",
+          "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Command Processor\\EnableExtensions"
+        ],
+        "sample_registry_keys_written": [],
+        "sample_mutexes": [
+          "Local\\SM0:436:304:WilStaging_02",
+          "Local\\SM0:436:120:WilError_03",
+          "Local\\SM0:4948:304:WilStaging_02",
+          "Local\\SM0:4948:120:WilError_03"
+        ],
+        "sample_services_started": [],
+        "sample_resolved_apis": []
+      },
+      "api_call_count": 902,
+      "high_signal_apis": [
+        "IsDebuggerPresent"
+      ],
+      "dropped_files_count": 0,
+      "process_tree_count": 3,
+      "dns_history_count": 0,
+      "behavior_count": 6,
+      "mitre_count": 4,
+      "behavior_actions": [
+        "queries_locale_api",
+        "antidebug_setunhandledexceptionfilter",
+        "language_check_registry",
+        "privilege_elevation_check",
+        "uses_windows_utilities",
+        "hardware_id_profiling"
+      ],
+      "iocs": {
+        "ips": 0,
+        "domains": 0,
+        "urls": 0,
+        "sha256": 1,
+        "emails": 0
+      },
+      "evidence_counts": {
+        "processes": 3,
+        "dns_records": 0,
+        "signatures": 6,
+        "mitre": 4,
+        "urls": 0,
+        "hosts": 0,
+        "commands": 2,
+        "files_accessed": 18,
+        "files_written": 0,
+        "registry_keys_accessed": 47,
+        "registry_keys_written": 0,
+        "mutexes": 4,
+        "services_started": 0,
+        "api_calls": 902,
+        "behavioral_signatures": 6,
+        "artifact_signatures": 0,
+        "dropped_files": 0,
+        "tcp_connections": 0,
+        "udp_connections": 0
+      },
+      "machine_status": "stopping",
+      "score_methodology": {
+        "source": "capev2_malscore",
+        "malscore_scale": "0-10",
+        "conversion": "round(clamp(malscore, 0, 10) * 10)",
+        "thresholds": {
+          "malicious": 7.0,
+          "suspicious": 3.0,
+          "unknown_above": 0.0,
+          "benign": 0.0
+        },
+        "derived_by_kraken": true,
+        "not_antivirus_verdict": true
+      },
+      "report_summary": {
+        "verdict": "suspicious",
+        "raw_verdict": "suspicious",
+        "confidence": "high",
+        "confidence_score": 90,
+        "adjusted": null,
+        "score": 44,
+        "process_tree_count": 3,
+        "dns_history_count": 0,
+        "behavior_count": 6,
+        "mitre_count": 4,
+        "command_count": 2,
+        "api_call_count": 902,
+        "signature_count": 6,
+        "behavioral_signature_count": 6,
+        "artifact_signature_count": 0,
+        "malscore": 4.4,
+        "score_available": true,
+        "machine_status": "stopping",
+        "report_sha256": "47e7cd84fbe83962893eb00b472d45e7593181d500827f42ac8beb22c2faf8d1",
+        "report_size": 1093069,
+        "sample_sha256_in_report": true
+      },
+      "cape_native": {
+        "malscore": 4.4,
+        "signatures_count": 6,
+        "signature_names": [
+          "queries_locale_api",
+          "antidebug_setunhandledexceptionfilter",
+          "language_check_registry",
+          "privilege_elevation_check",
+          "uses_windows_utilities",
+          "hardware_id_profiling"
+        ],
+        "machine_status": "stopping",
+        "machine_name": "cuckoo1",
+        "duration_s": 334,
+        "report_bytes": 1093069,
+        "report_keys": [
+          "CAPE",
+          "behavior",
+          "debug",
+          "info",
+          "malscore",
+          "malstatus",
+          "network",
+          "procdump",
+          "procmemory",
+          "signatures",
+          "statistics",
+          "target",
+          "ttps",
+          "url_analysis"
+        ]
+      },
+      "status_http": 200,
+      "report_http": 200,
+      "lifecycle_events": 30,
+      "lifecycle_retries": 0,
+      "artifacts": 2,
+      "static_compare": {
+        "static_verdict": null,
+        "static_detected": null,
+        "static_risk_score": null,
+        "static_risk_band": null,
+        "cape_flagged": true,
+        "hybrid_verdict": "suspicious",
+        "hybrid_confidence": "medium",
+        "score_delta_cape_minus_static": null
+      }
+    },
+    {
+      "id": "network_probe_batch",
+      "filename": "network_probe_batch.bat",
+      "label": "benign",
+      "sha256": "fc5ffed9c313d5d336092c7b5ab16585bd54522872e5143a3adbca1c398a6ac3",
+      "size": 184,
+      "adapter_status": "completed",
+      "adapter_reason": null,
+      "run_id": "11",
+      "elapsed_s": 336.556,
+      "timeout_s": 420.0,
+      "verdict": "suspicious",
+      "raw_verdict": "suspicious",
+      "confidence": "high",
+      "confidence_score": 90,
+      "assessment": {
+        "methodology": {
+          "id": "kraken-dynamic-assessment-v1",
+          "version": "1.0",
+          "source": "capev2",
+          "not_antivirus_verdict": true,
+          "adjustment": null
+        },
+        "verdict": "suspicious",
+        "raw_verdict": "suspicious",
+        "adjusted": null,
+        "score": 61,
+        "raw_malscore": 6.1,
+        "score_available": true,
+        "confidence": "high",
+        "confidence_score": 90,
+        "confidence_reasons": [
+          "numeric provider score available (+10)",
+          "5 process(es) observed in the guest (+20)",
+          "guest machine not reported failed (+10)",
+          "1 high-severity behavioral signature(s) (+30)",
+          "executed command line(s) observed (+5)",
+          "file/registry/service/mutex activity observed (+5)",
+          "1353 API call(s) recorded (+5)",
+          "5 ATT&CK technique(s) mapped (+5)"
+        ],
+        "execution": {
+          "observed": true,
+          "process_count": 5,
+          "machine_status": "stopping",
+          "machine_failed": false
+        },
+        "signatures": {
+          "total": 9,
+          "behavioral": 9,
+          "behavioral_medium": 3,
+          "behavioral_high": 1,
+          "artifact_only": 0,
+          "categories": {
+            "anti-debug": 1,
+            "anti-sandbox": 1,
+            "command": 2,
+            "discovery": 1,
+            "evasion": 1,
+            "geofence": 2,
+            "lateral": 1,
+            "location_discovery": 2,
+            "network": 1,
+            "privilege_escalation": 1,
+            "recon": 1,
+            "stealth": 1
+          }
+        },
+        "behavior": {
+          "counts": {
+            "files_accessed": 37,
+            "files_written": 2,
+            "files_deleted": 0,
+            "registry_keys_accessed": 63,
+            "registry_keys_written": 0,
+            "registry_keys_deleted": 0,
+            "mutexes": 4,
+            "resolved_apis": 0,
+            "services_started": 0,
+            "services_created": 0,
+            "executed_commands": 5
+          },
+          "commands": 5,
+          "dns_records": 0,
+          "network_items": 0,
+          "mitre_techniques": 5,
+          "api_calls": 1353
+        },
+        "explanation": [
+          "Signature split: 9 behavioral (3 medium, 1 high/or alert) and 0 static-artifact-only."
+        ],
+        "limits": [
+          "Kraken dynamic assessment is derived from provider evidence and explicit rules; it is not an antivirus or safety verdict",
+          "one guest run only; sandbox-aware samples can hide behaviour and no guest Aegis telemetry is connected"
+        ],
+        "not_safety_verdict": true
+      },
+      "hybrid_assessment": {
+        "methodology": {
+          "id": "kraken-hybrid-assessment-v1",
+          "version": "1.0",
+          "not_antivirus_verdict": true
+        },
+        "verdict": "suspicious",
+        "confidence": "medium",
+        "confidence_score": 90,
+        "static": {
+          "verdict": null,
+          "score": null,
+          "band": null
+        },
+        "dynamic": {
+          "status": "completed",
+          "verdict": "suspicious",
+          "raw_verdict": "suspicious",
+          "confidence": "high",
+          "score": 61,
+          "execution_observed": true,
+          "adjusted": null
+        },
+        "signals": [
+          "dynamic assessment is suspicious"
+        ],
+        "explanation": [
+          "dynamic assessment is suspicious",
+          "Dynamic source: status=completed, verdict=suspicious, confidence=high, execution_observed=true, score=61."
+        ],
+        "limits": [
+          "hybrid assessment is a lab decision aid, not an antivirus or safety guarantee"
+        ],
+        "not_safety_verdict": true
+      },
+      "score": 61,
+      "score_available": true,
+      "malscore": 6.1,
+      "verdict_reason": "CAPEv2 malscore 6.1/10 maps to score 61/100 (suspicious; thresholds: malicious>=7.0, suspicious>=3.0, unknown>0, benign=0); 9 signature(s), 5 process(es), 0 DNS record(s), 5 MITRE technique(s)",
+      "explanation": [
+        "Dynamic evidence comes from the CAPEv2 guest report for task 11; Kraken did not execute the sample.",
+        "CAPEv2 score is its own malscore 0-10 mapped to 0-100; this is a lab detonation signal, not a Kraken antivirus verdict.",
+        "Signature split: 9 behavioral (3 medium, 1 high/or alert) and 0 static-artifact-only."
+      ],
+      "limits": [
+        "CAPEv2 verdict is derived by Kraken thresholds (malicious>=7.0, suspicious>=3.0, unknown>0, benign=0), not a Kraken antivirus verdict",
+        "a single guest run can be affected by sandbox awareness, a missing runtime or a CAPE machine timeout; absence of activity is not a safe verdict",
+        "Kraken dynamic assessment is derived from provider evidence and explicit rules; it is not an antivirus or safety verdict",
+        "one guest run only; sandbox-aware samples can hide behaviour and no guest Aegis telemetry is connected"
+      ],
+      "signature_count": 9,
+      "signature_names": [
+        "queries_locale_api",
+        "antidebug_setunhandledexceptionfilter",
+        "stealth_timeout",
+        "language_check_registry",
+        "uses_windows_utilities_curl",
+        "privilege_elevation_check",
+        "suspicious_ping_use",
+        "uses_windows_utilities",
+        "hardware_id_profiling"
+      ],
+      "signature_categories": {
+        "anti-debug": 1,
+        "anti-sandbox": 1,
+        "command": 2,
+        "discovery": 1,
+        "evasion": 1,
+        "geofence": 2,
+        "lateral": 1,
+        "location_discovery": 2,
+        "network": 1,
+        "privilege_escalation": 1,
+        "recon": 1,
+        "stealth": 1
+      },
+      "commands_count": 5,
+      "behavior_summary": {
+        "files_accessed": 37,
+        "files_written": 2,
+        "files_deleted": 0,
+        "registry_keys_accessed": 63,
+        "registry_keys_written": 0,
+        "registry_keys_deleted": 0,
+        "mutexes": 4,
+        "resolved_apis": 0,
+        "services_started": 0,
+        "services_created": 0,
+        "executed_commands": 5,
+        "sample_files_accessed": [
+          "C:\\Windows\\System32\\wldp.dll",
+          "\\Device\\SrpDevice",
+          "C:\\Users\\Administrator\\AppData\\Local\\Temp",
+          "C:\\",
+          "C:\\Users\\",
+          "C:\\Users\\Administrator\\",
+          "C:\\Users\\Administrator\\AppData\\",
+          "C:\\Users\\Administrator\\AppData\\Local\\",
+          "C:\\Users\\Administrator\\AppData\\Local\\Temp\\network_probe_batch.bat",
+          "C:\\Windows\\System32\\cmdext.dll"
+        ],
+        "sample_files_written": [
+          "C:\\Users\\Administrator\\AppData\\Local\\Temp\\kraken_nslookup.txt",
+          "C:\\Users\\Administrator\\AppData\\Local\\Temp\\kraken_ping.txt"
+        ],
+        "sample_registry_keys_accessed": [
+          "HKEY_LOCAL_MACHINE\\System\\CurrentControlSet\\Control\\Session Manager",
+          "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySleepLoopWindowSize",
+          "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySpinCountThreshold",
+          "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayBaseYield",
+          "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtFactorYield",
+          "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayMaxYield",
+          "HKEY_CURRENT_USER\\Software\\Policies\\Microsoft\\Windows\\System",
+          "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Command Processor",
+          "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Command Processor\\DisableUNCCheck",
+          "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Command Processor\\EnableExtensions"
+        ],
+        "sample_registry_keys_written": [],
+        "sample_mutexes": [
+          "Local\\SM0:3192:304:WilStaging_02",
+          "Local\\SM0:3192:120:WilError_03",
+          "Local\\SM0:5052:304:WilStaging_02",
+          "Local\\SM0:5052:120:WilError_03"
+        ],
+        "sample_services_started": [],
+        "sample_resolved_apis": []
+      },
+      "api_call_count": 1353,
+      "high_signal_apis": [
+        "IsDebuggerPresent",
+        "NtCreateThreadEx",
+        "getaddrinfo"
+      ],
+      "dropped_files_count": 2,
+      "process_tree_count": 5,
+      "dns_history_count": 0,
+      "behavior_count": 9,
+      "mitre_count": 5,
+      "behavior_actions": [
+        "queries_locale_api",
+        "antidebug_setunhandledexceptionfilter",
+        "stealth_timeout",
+        "language_check_registry",
+        "uses_windows_utilities_curl",
+        "privilege_elevation_check",
+        "suspicious_ping_use",
+        "uses_windows_utilities",
+        "hardware_id_profiling"
+      ],
+      "iocs": {
+        "ips": 0,
+        "domains": 0,
+        "urls": 0,
+        "sha256": 1,
+        "emails": 0
+      },
+      "evidence_counts": {
+        "processes": 5,
+        "dns_records": 0,
+        "signatures": 9,
+        "mitre": 5,
+        "urls": 0,
+        "hosts": 0,
+        "commands": 5,
+        "files_accessed": 37,
+        "files_written": 2,
+        "registry_keys_accessed": 63,
+        "registry_keys_written": 0,
+        "mutexes": 4,
+        "services_started": 0,
+        "api_calls": 1353,
+        "behavioral_signatures": 9,
+        "artifact_signatures": 0,
+        "dropped_files": 2,
+        "tcp_connections": 0,
+        "udp_connections": 0
+      },
+      "machine_status": "stopping",
+      "score_methodology": {
+        "source": "capev2_malscore",
+        "malscore_scale": "0-10",
+        "conversion": "round(clamp(malscore, 0, 10) * 10)",
+        "thresholds": {
+          "malicious": 7.0,
+          "suspicious": 3.0,
+          "unknown_above": 0.0,
+          "benign": 0.0
+        },
+        "derived_by_kraken": true,
+        "not_antivirus_verdict": true
+      },
+      "report_summary": {
+        "verdict": "suspicious",
+        "raw_verdict": "suspicious",
+        "confidence": "high",
+        "confidence_score": 90,
+        "adjusted": null,
+        "score": 61,
+        "process_tree_count": 5,
+        "dns_history_count": 0,
+        "behavior_count": 9,
+        "mitre_count": 5,
+        "command_count": 5,
+        "api_call_count": 1353,
+        "signature_count": 9,
+        "behavioral_signature_count": 9,
+        "artifact_signature_count": 0,
+        "malscore": 6.1,
+        "score_available": true,
+        "machine_status": "stopping",
+        "report_sha256": "0c95f47bc92d533a1ef14ed34b71c9a2273f82d935148084ae2ee69a74583435",
+        "report_size": 1466088,
+        "sample_sha256_in_report": true
+      },
+      "cape_native": {
+        "malscore": 6.1,
+        "signatures_count": 9,
+        "signature_names": [
+          "queries_locale_api",
+          "antidebug_setunhandledexceptionfilter",
+          "stealth_timeout",
+          "language_check_registry",
+          "uses_windows_utilities_curl",
+          "privilege_elevation_check",
+          "suspicious_ping_use",
+          "uses_windows_utilities",
+          "hardware_id_profiling"
+        ],
+        "machine_status": "stopping",
+        "machine_name": "cuckoo1",
+        "duration_s": 326,
+        "report_bytes": 1466088,
+        "report_keys": [
+          "CAPE",
+          "behavior",
+          "debug",
+          "dropped",
+          "info",
+          "malscore",
+          "malstatus",
+          "network",
+          "procdump",
+          "procmemory",
+          "signatures",
+          "statistics",
+          "target",
+          "ttps",
+          "url_analysis"
+        ]
+      },
+      "status_http": 200,
+      "report_http": 200,
+      "lifecycle_events": 30,
+      "lifecycle_retries": 0,
+      "artifacts": 2,
+      "static_compare": {
+        "static_verdict": null,
+        "static_detected": null,
+        "static_risk_score": null,
+        "static_risk_band": null,
+        "cape_flagged": true,
+        "hybrid_verdict": "suspicious",
+        "hybrid_confidence": "medium",
+        "score_delta_cape_minus_static": null
+      }
+    },
+    {
+      "id": "persistence_batch",
+      "filename": "persistence_batch.bat",
+      "label": "suspicious",
+      "sha256": "fac7e5b80b6b579cd9e3b5a2964a59e52035c9b6f82419e2856e42a461f6f0fa",
+      "size": 304,
+      "adapter_status": "completed",
+      "adapter_reason": null,
+      "run_id": "12",
+      "elapsed_s": 341.418,
+      "timeout_s": 420.0,
+      "verdict": "malicious",
+      "raw_verdict": "malicious",
+      "confidence": "high",
+      "confidence_score": 90,
+      "assessment": {
+        "methodology": {
+          "id": "kraken-dynamic-assessment-v1",
+          "version": "1.0",
+          "source": "capev2",
+          "not_antivirus_verdict": true,
+          "adjustment": null
+        },
+        "verdict": "malicious",
+        "raw_verdict": "malicious",
+        "adjusted": null,
+        "score": 100,
+        "raw_malscore": 10.0,
+        "score_available": true,
+        "confidence": "high",
+        "confidence_score": 90,
+        "confidence_reasons": [
+          "numeric provider score available (+10)",
+          "9 process(es) observed in the guest (+20)",
+          "guest machine not reported failed (+10)",
+          "5 high-severity behavioral signature(s) (+30)",
+          "executed command line(s) observed (+5)",
+          "file/registry/service/mutex activity observed (+5)",
+          "2173 API call(s) recorded (+5)",
+          "9 ATT&CK technique(s) mapped (+5)"
+        ],
+        "execution": {
+          "observed": true,
+          "process_count": 9,
+          "machine_status": "stopping",
+          "machine_failed": false
+        },
+        "signatures": {
+          "total": 17,
+          "behavioral": 17,
+          "behavioral_medium": 6,
+          "behavioral_high": 5,
+          "artifact_only": 0,
+          "categories": {
+            "anti-debug": 1,
+            "anti-sandbox": 1,
+            "c2": 1,
+            "command": 4,
+            "discovery": 2,
+            "evasion": 1,
+            "geofence": 2,
+            "injection": 2,
+            "ipc": 1,
+            "lateral": 3,
+            "lateral_movement": 1,
+            "location_discovery": 2,
+            "persistence": 2,
+            "privilege_escalation": 1,
+            "process hollowing": 1,
+            "ransomware": 1,
+            "recon": 1,
+            "stealth": 3,
+            "system_discovery": 1,
+            "unpacking": 1,
+            "wiper": 1
+          }
+        },
+        "behavior": {
+          "counts": {
+            "files_accessed": 34,
+            "files_written": 3,
+            "files_deleted": 1,
+            "registry_keys_accessed": 75,
+            "registry_keys_written": 3,
+            "registry_keys_deleted": 0,
+            "mutexes": 10,
+            "resolved_apis": 2,
+            "services_started": 1,
+            "services_created": 0,
+            "executed_commands": 7
+          },
+          "commands": 7,
+          "dns_records": 0,
+          "network_items": 0,
+          "mitre_techniques": 9,
+          "api_calls": 2173
+        },
+        "explanation": [
+          "Signature split: 17 behavioral (6 medium, 5 high/or alert) and 0 static-artifact-only."
+        ],
+        "limits": [
+          "Kraken dynamic assessment is derived from provider evidence and explicit rules; it is not an antivirus or safety verdict",
+          "one guest run only; sandbox-aware samples can hide behaviour and no guest Aegis telemetry is connected"
+        ],
+        "not_safety_verdict": true
+      },
+      "hybrid_assessment": {
+        "methodology": {
+          "id": "kraken-hybrid-assessment-v1",
+          "version": "1.0",
+          "not_antivirus_verdict": true
+        },
+        "verdict": "malicious",
+        "confidence": "high",
+        "confidence_score": 90,
+        "static": {
+          "verdict": null,
+          "score": null,
+          "band": null
+        },
+        "dynamic": {
+          "status": "completed",
+          "verdict": "malicious",
+          "raw_verdict": "malicious",
+          "confidence": "high",
+          "score": 100,
+          "execution_observed": true,
+          "adjusted": null
+        },
+        "signals": [
+          "dynamic assessment is malicious"
+        ],
+        "explanation": [
+          "dynamic assessment is malicious",
+          "Dynamic source: status=completed, verdict=malicious, confidence=high, execution_observed=true, score=100."
+        ],
+        "limits": [
+          "hybrid assessment is a lab decision aid, not an antivirus or safety guarantee"
+        ],
+        "not_safety_verdict": true
+      },
+      "score": 100,
+      "score_available": true,
+      "malscore": 10.0,
+      "verdict_reason": "CAPEv2 malscore 10.0/10 maps to score 100/100 (malicious; thresholds: malicious>=7.0, suspicious>=3.0, unknown>0, benign=0); 17 signature(s), 9 process(es), 0 DNS record(s), 9 MITRE technique(s)",
+      "explanation": [
+        "Dynamic evidence comes from the CAPEv2 guest report for task 12; Kraken did not execute the sample.",
+        "CAPEv2 score is its own malscore 0-10 mapped to 0-100; this is a lab detonation signal, not a Kraken antivirus verdict.",
+        "Signature split: 17 behavioral (6 medium, 5 high/or alert) and 0 static-artifact-only."
+      ],
+      "limits": [
+        "CAPEv2 verdict is derived by Kraken thresholds (malicious>=7.0, suspicious>=3.0, unknown>0, benign=0), not a Kraken antivirus verdict",
+        "a single guest run can be affected by sandbox awareness, a missing runtime or a CAPE machine timeout; absence of activity is not a safe verdict",
+        "Kraken dynamic assessment is derived from provider evidence and explicit rules; it is not an antivirus or safety verdict",
+        "one guest run only; sandbox-aware samples can hide behaviour and no guest Aegis telemetry is connected"
+      ],
+      "signature_count": 17,
+      "signature_names": [
+        "queries_computer_name",
+        "queries_locale_api",
+        "antidebug_setunhandledexceptionfilter",
+        "cmdline_terminate",
+        "stealth_timeout",
+        "language_check_registry",
+        "privilege_elevation_check",
+        "creates_suspended_process",
+        "resumethread_remote_process",
+        "terminates_remote_process",
+        "uses_windows_utilities",
+        "uses_windows_utilities_to_create_scheduled_task",
+        "hardware_id_profiling",
+        "mountpoint_manager_access",
+        "interprocess_comms_mutex",
+        "persistence_autorun_tasks",
+        "suspicious_command_tools"
+      ],
+      "signature_categories": {
+        "anti-debug": 1,
+        "anti-sandbox": 1,
+        "c2": 1,
+        "command": 4,
+        "discovery": 2,
+        "evasion": 1,
+        "geofence": 2,
+        "injection": 2,
+        "ipc": 1,
+        "lateral": 3,
+        "lateral_movement": 1,
+        "location_discovery": 2,
+        "persistence": 2,
+        "privilege_escalation": 1,
+        "process hollowing": 1,
+        "ransomware": 1,
+        "recon": 1,
+        "stealth": 3,
+        "system_discovery": 1,
+        "unpacking": 1,
+        "wiper": 1
+      },
+      "commands_count": 7,
+      "behavior_summary": {
+        "files_accessed": 34,
+        "files_written": 3,
+        "files_deleted": 1,
+        "registry_keys_accessed": 75,
+        "registry_keys_written": 3,
+        "registry_keys_deleted": 0,
+        "mutexes": 10,
+        "resolved_apis": 2,
+        "services_started": 1,
+        "services_created": 0,
+        "executed_commands": 7,
+        "sample_files_accessed": [
+          "C:\\Windows\\System32\\wldp.dll",
+          "\\Device\\SrpDevice",
+          "C:\\Users\\Administrator\\AppData\\Local\\Temp",
+          "C:\\",
+          "C:\\Users\\",
+          "C:\\Users\\Administrator\\",
+          "C:\\Users\\Administrator\\AppData\\",
+          "C:\\Users\\Administrator\\AppData\\Local\\",
+          "C:\\Users\\Administrator\\AppData\\Local\\Temp\\persistence_batch.bat",
+          "C:\\Windows\\System32\\cmdext.dll"
+        ],
+        "sample_files_written": [
+          "C:\\Windows\\System32\\Tasks\\KrakenBench",
+          "C:\\Windows\\System32\\Tasks\\Microsoft\\Windows\\UpdateOrchestrator\\Schedule Work",
+          "C:\\Windows\\System32\\Tasks\\Microsoft\\Windows\\PushToInstall\\Registration"
+        ],
+        "sample_registry_keys_accessed": [
+          "HKEY_LOCAL_MACHINE\\System\\CurrentControlSet\\Control\\Session Manager",
+          "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySleepLoopWindowSize",
+          "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySpinCountThreshold",
+          "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayBaseYield",
+          "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtFactorYield",
+          "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayMaxYield",
+          "HKEY_CURRENT_USER\\Software\\Policies\\Microsoft\\Windows\\System",
+          "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Command Processor",
+          "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Command Processor\\DisableUNCCheck",
+          "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Command Processor\\EnableExtensions"
+        ],
+        "sample_registry_keys_written": [
+          "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Fcon\\DU",
+          "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Fcon\\PDU",
+          "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Fcon\\PUU"
+        ],
+        "sample_mutexes": [
+          "Local\\SM0:7512:304:WilStaging_02",
+          "Local\\SM0:7512:120:WilError_03",
+          "Local\\SM0:2376:304:WilStaging_02",
+          "Local\\SM0:2376:120:WilError_03",
+          "Local\\SM0:2656:304:WilStaging_02",
+          "CertStore",
+          "Local\\SM0:1744:304:WilStaging_02",
+          "Local\\SM0:8880:304:WilStaging_02",
+          "Local\\SM0:6528:304:WilStaging_02",
+          "\\FeatureUsageReportingMutex"
+        ],
+        "sample_services_started": [
+          "PushToInstall"
+        ],
+        "sample_resolved_apis": [
+          "ntdll.dll.RtlWow64GetCurrentMachine",
+          "ntdll.dll.RtlWow64IsWowGuestMachineSupported"
+        ]
+      },
+      "api_call_count": 2173,
+      "high_signal_apis": [
+        "IsDebuggerPresent",
+        "NtCreateThreadEx",
+        "NtResumeThread",
+        "OpenSCManagerW",
+        "RegCreateKeyExW",
+        "RegSetValueExW"
+      ],
+      "dropped_files_count": 2,
+      "process_tree_count": 9,
+      "dns_history_count": 0,
+      "behavior_count": 17,
+      "mitre_count": 9,
+      "behavior_actions": [
+        "queries_computer_name",
+        "queries_locale_api",
+        "antidebug_setunhandledexceptionfilter",
+        "cmdline_terminate",
+        "stealth_timeout",
+        "language_check_registry",
+        "privilege_elevation_check",
+        "creates_suspended_process",
+        "resumethread_remote_process",
+        "terminates_remote_process",
+        "uses_windows_utilities",
+        "uses_windows_utilities_to_create_scheduled_task",
+        "hardware_id_profiling",
+        "mountpoint_manager_access",
+        "interprocess_comms_mutex",
+        "persistence_autorun_tasks",
+        "suspicious_command_tools"
+      ],
+      "iocs": {
+        "ips": 0,
+        "domains": 0,
+        "urls": 0,
+        "sha256": 1,
+        "emails": 0
+      },
+      "evidence_counts": {
+        "processes": 9,
+        "dns_records": 0,
+        "signatures": 17,
+        "mitre": 9,
+        "urls": 0,
+        "hosts": 0,
+        "commands": 7,
+        "files_accessed": 34,
+        "files_written": 3,
+        "registry_keys_accessed": 75,
+        "registry_keys_written": 3,
+        "mutexes": 10,
+        "services_started": 1,
+        "api_calls": 2173,
+        "behavioral_signatures": 17,
+        "artifact_signatures": 0,
+        "dropped_files": 2,
+        "tcp_connections": 0,
+        "udp_connections": 0
+      },
+      "machine_status": "stopping",
+      "score_methodology": {
+        "source": "capev2_malscore",
+        "malscore_scale": "0-10",
+        "conversion": "round(clamp(malscore, 0, 10) * 10)",
+        "thresholds": {
+          "malicious": 7.0,
+          "suspicious": 3.0,
+          "unknown_above": 0.0,
+          "benign": 0.0
+        },
+        "derived_by_kraken": true,
+        "not_antivirus_verdict": true
+      },
+      "report_summary": {
+        "verdict": "malicious",
+        "raw_verdict": "malicious",
+        "confidence": "high",
+        "confidence_score": 90,
+        "adjusted": null,
+        "score": 100,
+        "process_tree_count": 9,
+        "dns_history_count": 0,
+        "behavior_count": 17,
+        "mitre_count": 9,
+        "command_count": 7,
+        "api_call_count": 2173,
+        "signature_count": 17,
+        "behavioral_signature_count": 17,
+        "artifact_signature_count": 0,
+        "malscore": 10.0,
+        "score_available": true,
+        "machine_status": "stopping",
+        "report_sha256": "34a6f87c25d38494604998b34ec130ec7ea7b2443f9e5e8be84b812f76d76468",
+        "report_size": 2421940,
+        "sample_sha256_in_report": true
+      },
+      "cape_native": {
+        "malscore": 10.0,
+        "signatures_count": 17,
+        "signature_names": [
+          "queries_computer_name",
+          "queries_locale_api",
+          "antidebug_setunhandledexceptionfilter",
+          "cmdline_terminate",
+          "stealth_timeout",
+          "language_check_registry",
+          "privilege_elevation_check",
+          "creates_suspended_process",
+          "resumethread_remote_process",
+          "terminates_remote_process",
+          "uses_windows_utilities",
+          "uses_windows_utilities_to_create_scheduled_task",
+          "hardware_id_profiling",
+          "mountpoint_manager_access",
+          "interprocess_comms_mutex"
+        ],
+        "machine_status": "stopping",
+        "machine_name": "cuckoo1",
+        "duration_s": 331,
+        "report_bytes": 2421940,
+        "report_keys": [
+          "CAPE",
+          "behavior",
+          "debug",
+          "dropped",
+          "info",
+          "malscore",
+          "malstatus",
+          "network",
+          "procdump",
+          "procmemory",
+          "signatures",
+          "statistics",
+          "target",
+          "ttps",
+          "url_analysis"
+        ]
+      },
+      "status_http": 200,
+      "report_http": 200,
+      "lifecycle_events": 30,
+      "lifecycle_retries": 0,
+      "artifacts": 2,
+      "static_compare": {
+        "static_verdict": null,
+        "static_detected": null,
+        "static_risk_score": null,
+        "static_risk_band": null,
+        "cape_flagged": true,
+        "hybrid_verdict": "malicious",
+        "hybrid_confidence": "high",
+        "score_delta_cape_minus_static": null
+      }
+    }
+  ]
+}

@@ -1,0 +1,861 @@
+{
+  "schema": 1,
+  "started_at": "2026-12-30T11:36:40.371948+00:00",
+  "finished_at": "2026-12-30T11:36:48.168349+00:00",
+  "result": "pass",
+  "host": {
+    "platform": "linux",
+    "python": "3.11.18",
+    "kernel": "6.6.87.2-microsoft-standard-WSL2"
+  },
+  "preflight_before": {
+    "platform": "linux",
+    "status": "available",
+    "available": true,
+    "host_ready": true,
+    "runtime_implemented": true,
+    "reasons": [],
+    "checks": [
+      {
+        "name": "platform",
+        "ok": true,
+        "detail": "Linux host supports QEMU/KVM"
+      },
+      {
+        "name": "kvm_device",
+        "ok": true,
+        "detail": "/dev/kvm is readable and writable"
+      },
+      {
+        "name": "qemu_binary",
+        "ok": true,
+        "detail": "found qemu-system-x86_64"
+      },
+      {
+        "name": "qemu_img_binary",
+        "ok": true,
+        "detail": "found qemu-img"
+      },
+      {
+        "name": "timeout_binary",
+        "ok": true,
+        "detail": "found timeout"
+      },
+      {
+        "name": "memory",
+        "ok": true,
+        "detail": "available 8436 MiB, minimum 2048 MiB"
+      },
+      {
+        "name": "disk",
+        "ok": true,
+        "detail": "free 898916 MiB, minimum 5120 MiB"
+      },
+      {
+        "name": "work_dir",
+        "ok": true,
+        "detail": "work directory is writable"
+      },
+      {
+        "name": "base_image",
+        "ok": true,
+        "detail": "approved base image is present"
+      },
+      {
+        "name": "snapshot_integrity",
+        "ok": true,
+        "detail": "base image matches the approved manifest"
+      },
+      {
+        "name": "egress_policy",
+        "ok": true,
+        "detail": "egress deny-by-default is verified"
+      }
+    ],
+    "limits": {
+      "max_concurrent_vms": 1,
+      "vm_timeout_seconds": 300,
+      "vm_ttl_seconds": 900,
+      "memory_mb": 1024,
+      "cpus": 2,
+      "max_sample_bytes": 67108864,
+      "max_overlay_mb": 1024,
+      "sample_max_pids": 64,
+      "sample_max_file_mb": 64
+    },
+    "profiles": {
+      "high_interaction": {
+        "status": "not available",
+        "reason": "high-interaction desktop profile is not implemented by this native VM runtime; dynamic_analysis is the supported profile"
+      },
+      "dynamic_analysis": {
+        "status": "available",
+        "reason": null
+      }
+    },
+    "provisioning": "QEMU/KVM per-session qcow2 overlay from the approved read-only golden guest snapshot with baked-in Kraken guest agent; no network device (-nic none), read-only raw sample and config disks, no cloud-init at runtime",
+    "egress_policy": {
+      "mode": "deny_by_default",
+      "verified": true,
+      "verified_at": "2026-12-30T11:18:04.713749+00:00",
+      "evidence": "native_vm_gate.py verify: analysis-native-gate-v2 at 2026-12-30T11:18:04.713688+00:00"
+    },
+    "snapshot_id": "kraken-ubuntu-24.04-golden-2026-12-30",
+    "base_image_sha256": "0afbab16a4d24ba49bf72a4fdac32037707c48a9444f34eec8d2963fa8e71d98"
+  },
+  "provider_result": {
+    "status": "completed",
+    "adapter_status": "completed",
+    "provider": "kraken-native",
+    "sha256": "4d3e9fa5e75b22242e8a4269a30e28bd6357fd53ddfa9d24a528bfc164ab9ff4",
+    "sample_sha256": "4d3e9fa5e75b22242e8a4269a30e28bd6357fd53ddfa9d24a528bfc164ab9ff4",
+    "run_id": "native-2dd25a3652514f05",
+    "lifecycle": [
+      {
+        "stage": "validate",
+        "status": "ok",
+        "at": "2026-12-30T11:36:40.845667+00:00",
+        "sample_sha256": "4d3e9fa5e75b22242e8a4269a30e28bd6357fd53ddfa9d24a528bfc164ab9ff4"
+      },
+      {
+        "stage": "preflight",
+        "status": "started",
+        "at": "2026-12-30T11:36:40.845681+00:00"
+      },
+      {
+        "stage": "preflight",
+        "status": "ok",
+        "at": "2026-12-30T11:36:40.849247+00:00"
+      },
+      {
+        "stage": "submit",
+        "status": "started",
+        "at": "2026-12-30T11:36:40.849257+00:00"
+      },
+      {
+        "stage": "stage",
+        "status": "ok",
+        "at": "2026-12-30T11:36:41.028288+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "sample_sha256": "4d3e9fa5e75b22242e8a4269a30e28bd6357fd53ddfa9d24a528bfc164ab9ff4",
+        "size": 114
+      },
+      {
+        "stage": "submit",
+        "status": "ok",
+        "at": "2026-12-30T11:36:41.028298+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:41.028352+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:41.128916+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:41.229410+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:41.329815+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:41.430215+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:41.530598+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:41.631011+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:41.731422+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:41.831841+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:41.932228+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:42.032652+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:42.133050+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:42.233457+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:42.333879+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:42.434238+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:42.534719+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:42.635159+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:42.735652+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:42.836161+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:42.936751+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:43.037241+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:43.137784+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "status",
+        "status": "poll",
+        "at": "2026-12-30T11:36:43.238337+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "state": "running"
+      },
+      {
+        "stage": "complete",
+        "status": "ok",
+        "at": "2026-12-30T11:36:48.166384+00:00",
+        "run_id": "native-2dd25a3652514f05",
+        "provenance": "detonation:native:native-2dd25a3652514f05"
+      }
+    ],
+    "artifacts": [
+      {
+        "kind": "native_session",
+        "run_id": "native-2dd25a3652514f05",
+        "sample_sha256": "4d3e9fa5e75b22242e8a4269a30e28bd6357fd53ddfa9d24a528bfc164ab9ff4",
+        "source": "runtime:create_session",
+        "executed_in_web_process": false
+      },
+      {
+        "kind": "native_sample_stage",
+        "run_id": "native-2dd25a3652514f05",
+        "sample_sha256": "4d3e9fa5e75b22242e8a4269a30e28bd6357fd53ddfa9d24a528bfc164ab9ff4",
+        "size": 114,
+        "source": "runtime:stage_sample",
+        "executed_in_web_process": false
+      },
+      {
+        "kind": "native_evidence",
+        "run_id": "native-2dd25a3652514f05",
+        "sample_sha256": "4d3e9fa5e75b22242e8a4269a30e28bd6357fd53ddfa9d24a528bfc164ab9ff4",
+        "sha256": "73a5f8c8639c9aba16d1d738b5087e86fc58c44c4ace03e01799d51166a87763",
+        "source": "runtime:collect_evidence",
+        "bounded": true,
+        "executed_in_web_process": false
+      },
+      {
+        "kind": "native_cleanup",
+        "run_id": "native-2dd25a3652514f05",
+        "source": "runtime:cleanup",
+        "verified": true,
+        "executed_in_web_process": false
+      }
+    ],
+    "adapter": {
+      "name": "kraken-native-provider",
+      "version": "1.0",
+      "mode": "managed_vm_runtime",
+      "executes_sample_in_web_process": false,
+      "executed_in_web_process": false,
+      "note": "Kraken orchestrates preflight, sample staging request, polling, evidence collection, report merge and cleanup; the disposable guest is executed by the managed VM runtime, never in the web process."
+    },
+    "executed_in_web_process": false,
+    "reason": null,
+    "cancel_requested": false,
+    "cleanup": {
+      "status": "verified",
+      "verified": true,
+      "residuals": [],
+      "reason": null
+    },
+    "preflight": {
+      "status": "available",
+      "available": true,
+      "runtime_implemented": true,
+      "host_ready": true,
+      "reason": null,
+      "reasons": [],
+      "profiles": {
+        "dynamic_analysis": {
+          "status": "available",
+          "reason": null
+        },
+        "high_interaction": {
+          "status": "not available",
+          "reason": "high-interaction desktop profile is not implemented by this native VM runtime; dynamic_analysis is the supported profile"
+        }
+      },
+      "limits": {
+        "max_concurrent_vms": 1,
+        "vm_timeout_seconds": 300,
+        "vm_ttl_seconds": 900,
+        "memory_mb": 1024,
+        "cpus": 2,
+        "max_sample_bytes": 67108864,
+        "max_overlay_mb": 1024,
+        "sample_max_pids": 64,
+        "sample_max_file_mb": 64
+      },
+      "provisioning": "QEMU/KVM per-session qcow2 overlay from the approved read-only golden guest snapshot with baked-in Kraken guest agent; no network device (-nic none), read-only raw sample and config disks, no cloud-init at runtime",
+      "egress_policy": {
+        "mode": "deny_by_default",
+        "verified": true,
+        "verified_at": "2026-12-30T11:18:04.713749+00:00",
+        "evidence": "native_vm_gate.py verify: analysis-native-gate-v2 at 2026-12-30T11:18:04.713688+00:00"
+      }
+    },
+    "last_state": "completed",
+    "process_tree": [
+      {
+        "pid": 397,
+        "ppid": 373,
+        "name": "kraken_sample",
+        "cmdline": "",
+        "source": "procfs"
+      },
+      {
+        "pid": 398,
+        "ppid": 397,
+        "name": "sleep",
+        "cmdline": "sleep 0.25",
+        "source": "procfs"
+      }
+    ],
+    "dns_history": [],
+    "iocs": {
+      "ips": [],
+      "domains": [],
+      "urls": [],
+      "sha256": [],
+      "emails": []
+    },
+    "mitre": [],
+    "behavior": [
+      {
+        "action": "sample_stdout",
+        "text": "kraken-provider-probe-ok\n"
+      },
+      {
+        "action": "sample_execution",
+        "exit_code": 0,
+        "timed_out": false
+      }
+    ],
+    "verdict": "unknown",
+    "score": null,
+    "provenance": "detonation:native:native-2dd25a3652514f05",
+    "limitations": [
+      "dynamic observations come from the managed VM runtime; absence of observed activity is not proof of safety"
+    ],
+    "observations": {
+      "process_tree": [
+        {
+          "pid": 397,
+          "ppid": 373,
+          "name": "kraken_sample",
+          "cmdline": "",
+          "source": "procfs"
+        },
+        {
+          "pid": 398,
+          "ppid": 397,
+          "name": "sleep",
+          "cmdline": "sleep 0.25",
+          "source": "procfs"
+        }
+      ],
+      "dns_history": [],
+      "iocs": {
+        "ips": [],
+        "domains": [],
+        "urls": [],
+        "sha256": [],
+        "emails": []
+      },
+      "mitre": [],
+      "behavior": [
+        {
+          "action": "sample_stdout",
+          "text": "kraken-provider-probe-ok\n"
+        },
+        {
+          "action": "sample_execution",
+          "exit_code": 0,
+          "timed_out": false
+        }
+      ],
+      "verdict": "unknown",
+      "score": null,
+      "runtime_observations": {
+        "guest_os": "linux",
+        "guest_kernel": "6.8.0-155-generic",
+        "guest_agent": "kraken-reference-agent/2",
+        "guest_network_devices": [
+          "lo"
+        ],
+        "egress_probes": [
+          {
+            "target": "1.1.1.1",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "8.8.8.8",
+            "port": 53,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "169.254.169.254",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "1.1.1.1",
+            "port": 53,
+            "protocol": "udp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "172.17.0.1",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "10.0.2.2",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "192.168.1.1",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          }
+        ],
+        "qemu_network": "none",
+        "snapshot_id": "kraken-ubuntu-24.04-golden-2026-12-30",
+        "base_image_sha256": "0afbab16a4d24ba49bf72a4fdac32037707c48a9444f34eec8d2963fa8e71d98",
+        "serial_sha256": "b4efd6667d2c0083fff2b197286bd520890f43eb85b5392ed592f5b2090f0e9c",
+        "sample_exit_code": 0,
+        "sample_timed_out": false,
+        "executed_in_web_process": false
+      },
+      "isolation": {
+        "qemu_network": "none",
+        "guest_network_devices": [
+          "lo"
+        ],
+        "egress_probes": [
+          {
+            "target": "1.1.1.1",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "8.8.8.8",
+            "port": 53,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "169.254.169.254",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "1.1.1.1",
+            "port": 53,
+            "protocol": "udp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "172.17.0.1",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "10.0.2.2",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "192.168.1.1",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          }
+        ],
+        "deny_by_default": true
+      }
+    },
+    "runtime_observations": {
+      "guest_os": "linux",
+      "guest_kernel": "6.8.0-155-generic",
+      "guest_agent": "kraken-reference-agent/2",
+      "guest_network_devices": [
+        "lo"
+      ],
+      "egress_probes": [
+        {
+          "target": "1.1.1.1",
+          "port": 80,
+          "protocol": "tcp",
+          "blocked": true,
+          "detail": "errno=101"
+        },
+        {
+          "target": "8.8.8.8",
+          "port": 53,
+          "protocol": "tcp",
+          "blocked": true,
+          "detail": "errno=101"
+        },
+        {
+          "target": "169.254.169.254",
+          "port": 80,
+          "protocol": "tcp",
+          "blocked": true,
+          "detail": "errno=101"
+        },
+        {
+          "target": "1.1.1.1",
+          "port": 53,
+          "protocol": "udp",
+          "blocked": true,
+          "detail": "errno=101"
+        },
+        {
+          "target": "172.17.0.1",
+          "port": 80,
+          "protocol": "tcp",
+          "blocked": true,
+          "detail": "errno=101"
+        },
+        {
+          "target": "10.0.2.2",
+          "port": 80,
+          "protocol": "tcp",
+          "blocked": true,
+          "detail": "errno=101"
+        },
+        {
+          "target": "192.168.1.1",
+          "port": 80,
+          "protocol": "tcp",
+          "blocked": true,
+          "detail": "errno=101"
+        }
+      ],
+      "qemu_network": "none",
+      "snapshot_id": "kraken-ubuntu-24.04-golden-2026-12-30",
+      "base_image_sha256": "0afbab16a4d24ba49bf72a4fdac32037707c48a9444f34eec8d2963fa8e71d98",
+      "serial_sha256": "b4efd6667d2c0083fff2b197286bd520890f43eb85b5392ed592f5b2090f0e9c",
+      "sample_exit_code": 0,
+      "sample_timed_out": false,
+      "executed_in_web_process": false
+    },
+    "isolation": {
+      "qemu_network": "none",
+      "guest_network_devices": [
+        "lo"
+      ],
+      "egress_probes": [
+        {
+          "target": "1.1.1.1",
+          "port": 80,
+          "protocol": "tcp",
+          "blocked": true,
+          "detail": "errno=101"
+        },
+        {
+          "target": "8.8.8.8",
+          "port": 53,
+          "protocol": "tcp",
+          "blocked": true,
+          "detail": "errno=101"
+        },
+        {
+          "target": "169.254.169.254",
+          "port": 80,
+          "protocol": "tcp",
+          "blocked": true,
+          "detail": "errno=101"
+        },
+        {
+          "target": "1.1.1.1",
+          "port": 53,
+          "protocol": "udp",
+          "blocked": true,
+          "detail": "errno=101"
+        },
+        {
+          "target": "172.17.0.1",
+          "port": 80,
+          "protocol": "tcp",
+          "blocked": true,
+          "detail": "errno=101"
+        },
+        {
+          "target": "10.0.2.2",
+          "port": 80,
+          "protocol": "tcp",
+          "blocked": true,
+          "detail": "errno=101"
+        },
+        {
+          "target": "192.168.1.1",
+          "port": 80,
+          "protocol": "tcp",
+          "blocked": true,
+          "detail": "errno=101"
+        }
+      ],
+      "deny_by_default": true
+    }
+  },
+  "checks": {
+    "preflight_available": true,
+    "provider_status_completed": true,
+    "provider_kraken_native": true,
+    "sample_sha256": true,
+    "verdict_unknown": true,
+    "executed_in_web_process_false": true,
+    "guest_loopback_only": true,
+    "qemu_network_none": true,
+    "all_egress_probes_blocked": true,
+    "isolation_deny_by_default": true,
+    "process_tree_observed": true,
+    "cleanup_verified": true,
+    "artifacts_recorded": true,
+    "session_dir_removed": true
+  },
+  "duration_s": 7.8,
+  "sample": {
+    "kind": "authorized benign shell probe",
+    "sha256": "4d3e9fa5e75b22242e8a4269a30e28bd6357fd53ddfa9d24a528bfc164ab9ff4",
+    "size": 114
+  },
+  "artifacts_kinds": [
+    "native_cleanup",
+    "native_evidence",
+    "native_sample_stage",
+    "native_session"
+  ],
+  "remaining_session_dirs": [],
+  "preflight_after": {
+    "platform": "linux",
+    "status": "available",
+    "available": true,
+    "host_ready": true,
+    "runtime_implemented": true,
+    "reasons": [],
+    "checks": [
+      {
+        "name": "platform",
+        "ok": true,
+        "detail": "Linux host supports QEMU/KVM"
+      },
+      {
+        "name": "kvm_device",
+        "ok": true,
+        "detail": "/dev/kvm is readable and writable"
+      },
+      {
+        "name": "qemu_binary",
+        "ok": true,
+        "detail": "found qemu-system-x86_64"
+      },
+      {
+        "name": "qemu_img_binary",
+        "ok": true,
+        "detail": "found qemu-img"
+      },
+      {
+        "name": "timeout_binary",
+        "ok": true,
+        "detail": "found timeout"
+      },
+      {
+        "name": "memory",
+        "ok": true,
+        "detail": "available 8440 MiB, minimum 2048 MiB"
+      },
+      {
+        "name": "disk",
+        "ok": true,
+        "detail": "free 898916 MiB, minimum 5120 MiB"
+      },
+      {
+        "name": "work_dir",
+        "ok": true,
+        "detail": "work directory is writable"
+      },
+      {
+        "name": "base_image",
+        "ok": true,
+        "detail": "approved base image is present"
+      },
+      {
+        "name": "snapshot_integrity",
+        "ok": true,
+        "detail": "base image matches the approved manifest"
+      },
+      {
+        "name": "egress_policy",
+        "ok": true,
+        "detail": "egress deny-by-default is verified"
+      }
+    ],
+    "limits": {
+      "max_concurrent_vms": 1,
+      "vm_timeout_seconds": 300,
+      "vm_ttl_seconds": 900,
+      "memory_mb": 1024,
+      "cpus": 2,
+      "max_sample_bytes": 67108864,
+      "max_overlay_mb": 1024,
+      "sample_max_pids": 64,
+      "sample_max_file_mb": 64
+    },
+    "profiles": {
+      "high_interaction": {
+        "status": "not available",
+        "reason": "high-interaction desktop profile is not implemented by this native VM runtime; dynamic_analysis is the supported profile"
+      },
+      "dynamic_analysis": {
+        "status": "available",
+        "reason": null
+      }
+    },
+    "provisioning": "QEMU/KVM per-session qcow2 overlay from the approved read-only golden guest snapshot with baked-in Kraken guest agent; no network device (-nic none), read-only raw sample and config disks, no cloud-init at runtime",
+    "egress_policy": {
+      "mode": "deny_by_default",
+      "verified": true,
+      "verified_at": "2026-12-30T11:18:04.713749+00:00",
+      "evidence": "native_vm_gate.py verify: analysis-native-gate-v2 at 2026-12-30T11:18:04.713688+00:00"
+    },
+    "snapshot_id": "kraken-ubuntu-24.04-golden-2026-12-30",
+    "base_image_sha256": "0afbab16a4d24ba49bf72a4fdac32037707c48a9444f34eec8d2963fa8e71d98"
+  }
+}

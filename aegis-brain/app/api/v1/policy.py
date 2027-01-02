@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Path as ApiPath, Query, Request, Response, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +23,7 @@ from app.database.models import Agent
 from app.models.policy import PolicyCaptureSession, PolicyRule
 from app.services.policy import service
 from app.services.policy.constants import PolicyError, PolicyStateError
+from app.services.policy.support import support_matrix
 
 router = APIRouter(tags=["Network Policy"])
 firewall_router = APIRouter(tags=["Firewall Policy"])
@@ -30,6 +31,17 @@ dns_router = APIRouter(tags=["DNS Policy"])
 capture_router = APIRouter(tags=["Packet Capture"])
 
 _DNS_PROVIDER = "dns_sinkhole"
+_CAPTURE_ID_PATTERN = r"^[A-Za-z0-9._-]{1,64}$"
+_FILTER_PATTERN = r"^[^\x00-\x1f\x7f]*$"
+
+
+def _has_control(value: str) -> bool:
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in value)
+
+
+def _reject_control(name: str, value: Optional[str]) -> None:
+    if value and _has_control(value):
+        raise HTTPException(status_code=422, detail=f"{name} contains invalid control characters")
 
 
 class PolicyRuleCreate(BaseModel):
@@ -50,6 +62,7 @@ class PolicyRuleCreate(BaseModel):
 
 class CaptureCreate(BaseModel):
     agent_id: str
+    source: str = "live"
     iface: str = "any"
     reason: str = ""
     duration_s: int = 60
@@ -82,7 +95,8 @@ def _rule_out(rule: PolicyRule) -> Dict[str, Any]:
 
 def _capture_out(s: PolicyCaptureSession) -> Dict[str, Any]:
     return {
-        "id": s.id, "agent_id": s.agent_id, "iface": s.iface, "actor": s.actor,
+        "id": s.id, "agent_id": s.agent_id,
+        "source": "ring" if s.iface == "ring" else "live", "iface": s.iface, "actor": s.actor,
         "reason": s.reason, "duration_s": s.duration_s, "max_bytes": s.max_bytes,
         "max_packets": s.max_packets, "state": s.state, "detail": s.detail,
         "file_sha256": s.file_sha256, "file_bytes": s.file_bytes,
@@ -132,6 +146,8 @@ async def _with_target_labels(db: AsyncSession, rows: List[Dict[str, Any]]) -> L
 async def _list_rules(
     db: AsyncSession, state: Optional[str], provider: Optional[str], family: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
+    _reject_control("state", state)
+    _reject_control("provider", provider)
     q = select(PolicyRule).order_by(PolicyRule.created_at.desc())
     if family == "dns":
         q = q.where(PolicyRule.provider == _DNS_PROVIDER)
@@ -165,6 +181,8 @@ async def _create_rule(
 
 
 async def _get_rule_or_404(db: AsyncSession, rule_id: str, family: Optional[str] = None) -> PolicyRule:
+    if not rule_id or len(rule_id) > 128 or _has_control(rule_id):
+        raise HTTPException(status_code=422, detail="invalid policy rule id")
     rule = await db.get(PolicyRule, rule_id)
     if rule is None or not _family_ok(rule, family):
         raise HTTPException(status_code=404, detail=f"policy rule not found: {rule_id}")
@@ -235,6 +253,12 @@ async def _rule_devices(db: AsyncSession, rule_id: str, family: Optional[str] = 
 
 
 # ── legacy /policy aliases ───────────────────────────────────────────────────
+
+
+@router.get("/providers/support")
+async def get_provider_support(_user=Depends(get_current_user)):
+    """Static, honest provider/OS/action support matrix (no live probe)."""
+    return support_matrix()
 
 
 @router.get("/rules")
@@ -468,20 +492,40 @@ async def dns_rule_devices(
 @router.post("/capture/sessions", status_code=201)
 @capture_router.post("/sessions", status_code=201)
 async def create_capture(
-    payload: CaptureCreate, db: AsyncSession = Depends(get_db),
+    payload: CaptureCreate, request: Request, db: AsyncSession = Depends(get_db),
     user=Depends(require_perm("triage")),
 ):
     try:
         session = await service.create_capture_session(db, payload.model_dump(), user.username)
     except (PolicyError, PolicyStateError) as exc:
         raise _http_error(exc)
+    await log_audit(
+        db,
+        action="capture.request",
+        resource="policy_capture_session",
+        resource_id=session.id,
+        details={
+            "agent_id": session.agent_id,
+            "source": "ring" if session.iface == "ring" else "live",
+            "iface": session.iface,
+            "duration_s": session.duration_s,
+            "max_bytes": session.max_bytes,
+            "max_packets": session.max_packets,
+            "reason": session.reason,
+        },
+        user_id=getattr(user, "id", None),
+        username=getattr(user, "username", None),
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+    )
+    await db.commit()
     return _capture_out(session)
 
 
 @router.post("/capture/sessions/{session_id}/stop")
 @capture_router.post("/sessions/{session_id}/stop")
 async def stop_capture(
-    session_id: str, db: AsyncSession = Depends(get_db),
+    session_id: Annotated[str, ApiPath(pattern=_CAPTURE_ID_PATTERN)], db: AsyncSession = Depends(get_db),
     user=Depends(require_perm("triage")),
 ):
     try:
@@ -494,8 +538,8 @@ async def stop_capture(
 @router.get("/capture/sessions")
 @capture_router.get("/sessions")
 async def list_captures(
-    agent_id: Optional[str] = Query(None),
-    state: Optional[str] = Query(None),
+    agent_id: Optional[str] = Query(None, max_length=64, pattern=_FILTER_PATTERN),
+    state: Optional[str] = Query(None, max_length=32, pattern=_FILTER_PATTERN),
     limit: int = Query(100, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
     _user=Depends(get_current_user),
@@ -516,7 +560,7 @@ async def list_captures(
 @router.get("/capture/sessions/{session_id}")
 @capture_router.get("/sessions/{session_id}")
 async def get_capture(
-    session_id: str, db: AsyncSession = Depends(get_db), _user=Depends(get_current_user),
+    session_id: Annotated[str, ApiPath(pattern=_CAPTURE_ID_PATTERN)], db: AsyncSession = Depends(get_db), _user=Depends(get_current_user),
 ):
     session = await db.get(PolicyCaptureSession, session_id)
     if session is None:
@@ -527,7 +571,7 @@ async def get_capture(
 @router.post("/capture/sessions/{session_id}/upload")
 @capture_router.post("/sessions/{session_id}/upload")
 async def upload_capture(
-    session_id: str,
+    session_id: Annotated[str, ApiPath(pattern=_CAPTURE_ID_PATTERN)], request: Request,
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
     agent=Depends(get_current_agent),
@@ -542,6 +586,22 @@ async def upload_capture(
         )
     except (PolicyError, PolicyStateError) as exc:
         raise _http_error(exc)
+    await log_audit(
+        db,
+        action="capture.upload",
+        resource="policy_capture_session",
+        resource_id=session.id,
+        details={
+            "agent_id": str(agent.agent_id),
+            "source": "ring" if session.iface == "ring" else "live",
+            "file_bytes": session.file_bytes,
+            "file_sha256": session.file_sha256,
+        },
+        username=f"agent:{agent.agent_id}",
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+    )
+    await db.commit()
     return _capture_out(session)
 
 
@@ -582,6 +642,7 @@ async def _download_capture(
         resource_id=session.id,
         details={
             "agent_id": session.agent_id,
+            "source": "ring" if session.iface == "ring" else "live",
             "file_sha256": session.file_sha256,
             "file_bytes": session.file_bytes,
         },
@@ -597,7 +658,7 @@ async def _download_capture(
 @router.get("/capture/sessions/{session_id}/download")
 @capture_router.get("/sessions/{session_id}/download")
 async def download_capture(
-    session_id: str, request: Request,
+    session_id: Annotated[str, ApiPath(pattern=_CAPTURE_ID_PATTERN)], request: Request,
     db: AsyncSession = Depends(get_db),
     user=Depends(require_perm("triage")),
 ):

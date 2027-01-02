@@ -204,6 +204,7 @@ export default function UsersPage() {
           value={query}
           onChange={e => setQuery(e.target.value)}
           placeholder="Search by username, email or role…"
+          aria-label="Search users by username, email or role"
           className="input w-full bg-[hsl(var(--background))]"
         />
         <span className="text-xs text-[hsl(var(--muted-foreground))] whitespace-nowrap">
@@ -243,6 +244,7 @@ export default function UsersPage() {
                         onChange={e => update(u.id, { role: e.target.value })}
                         className="input bg-[hsl(var(--background))] text-xs py-1.5 min-w-[130px]"
                         title={ROLES.find(r => r.value === u.role)?.help}
+                        aria-label={`Role for ${u.username}`}
                       >
                         {ROLES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
                       </select>
@@ -352,18 +354,18 @@ export default function UsersPage() {
               <label className="text-[10px] font-bold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Username</label>
               <input data-testid="user-username" required minLength={3} maxLength={150} pattern="[A-Za-z0-9._\-]+"
                 value={form.username} onChange={e => setForm({ ...form, username: e.target.value })}
-                className="input w-full bg-[hsl(var(--background))] mt-1" placeholder="jdoe" />
+                className="input w-full bg-[hsl(var(--background))] mt-1" placeholder="jdoe" aria-label="Username" />
             </div>
             <div>
               <label className="text-[10px] font-bold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Email</label>
               <input data-testid="user-email" required type="email" value={form.email}
                 onChange={e => setForm({ ...form, email: e.target.value })}
-                className="input w-full bg-[hsl(var(--background))] mt-1" placeholder="jdoe@company.local" />
+                className="input w-full bg-[hsl(var(--background))] mt-1" placeholder="jdoe@company.local" aria-label="Email" />
             </div>
             <div>
               <label className="text-[10px] font-bold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">Role</label>
               <select data-testid="user-role" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}
-                className="input w-full bg-[hsl(var(--background))] mt-1">
+                className="input w-full bg-[hsl(var(--background))] mt-1" aria-label="Role">
                 {ROLES.map(r => <option key={r.value} value={r.value}>{r.label} — {r.help}</option>)}
               </select>
             </div>
@@ -375,7 +377,7 @@ export default function UsersPage() {
               </div>
               <input data-testid="user-password" required minLength={12} value={form.password}
                 onChange={e => setForm({ ...form, password: e.target.value })}
-                className="input w-full bg-[hsl(var(--background))] mt-1 font-mono text-sm" />
+                className="input w-full bg-[hsl(var(--background))] mt-1 font-mono text-sm" aria-label="Temporary password" />
               <p className="text-[10px] text-[hsl(var(--muted-foreground))] mt-1">
                 Shown only after creation. The user should change it after the first login.
               </p>

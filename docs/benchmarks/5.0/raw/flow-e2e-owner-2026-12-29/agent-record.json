@@ -1,0 +1,66 @@
+{
+  "api": {
+    "agent": {
+      "agent_id": "0d9db3a7-d1bd-4dcc-8e43-74b632fad832",
+      "agent_type": "unified",
+      "agent_version": "5.0.0-flow-e2e",
+      "capabilities": {
+        "agent_type": "unified",
+        "auditd": false,
+        "ebpf": false,
+        "honeytoken": "none",
+        "kernel_profile": "full",
+        "kernel_reason": "",
+        "mode": "sensor",
+        "network_scan": true,
+        "profile": "sensor",
+        "sensor_mode": "fallback",
+        "telemetry": true,
+        "update": false,
+        "update_apply": false
+      },
+      "detection_profile": {
+        "authorized_by": null,
+        "profile": "standard",
+        "reason": "",
+        "updated_at": null,
+        "user_id": null
+      },
+      "hostname": "apn-flow-e2e-host",
+      "ip_address": "172.22.0.6",
+      "is_demo": false,
+      "isolated": false,
+      "last_event_at": "2026-12-29T17:27:35.393287Z",
+      "last_event_type": "METRICS_REPORT",
+      "last_seen": "2026-12-29T17:27:37.400875Z",
+      "os_type": "Linux",
+      "revoked": false,
+      "site": "default",
+      "status": "online"
+    },
+    "listed_agents": 1
+  },
+  "db": {
+    "agent_id": "0d9db3a7-d1bd-4dcc-8e43-74b632fad832",
+    "agent_type": "unified",
+    "agent_version": "5.0.0-flow-e2e",
+    "capabilities": {
+      "agent_type": "unified",
+      "auditd": false,
+      "ebpf": false,
+      "honeytoken": "none",
+      "kernel_profile": "full",
+      "kernel_reason": "",
+      "mode": "sensor",
+      "network_scan": true,
+      "profile": "sensor",
+      "sensor_mode": "fallback",
+      "telemetry": true,
+      "update": false,
+      "update_apply": false
+    },
+    "hostname": "apn-flow-e2e-host",
+    "last_seen": "2026-12-29T17:27:39.399427+00:00",
+    "os_type": "Linux"
+  }
+}

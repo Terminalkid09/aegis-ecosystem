@@ -1,8 +1,25 @@
 # Kraken 5.0 — ruoli, RBAC, SSO e audit (Fase K1)
 
-Data: 2026-12-25. Branch: `feat/kraken`. Ambito: solo prodotto Kraken.
+Data: 2026-12-25; aggiornato 2026-12-30. Branch: `feat/kraken` / `5.0/par-kraken-deception`. Ambito: solo prodotto Kraken.
 Riferimenti: piano operativo Kraken 5.0, `docs/KRAKEN_CLAIM_MATRIX.md`,
 `services/kraken/README.md`.
+
+Aggiornamento 2026-12-30: rimosso il backend native Lab (`/api/v1/lab/*` →
+404), rimosso `lab:validate`; lo storico `LabRun` resta su `/ops/lab-runs`
+(GET `data:read`, POST/finish admin `lab:control`). Aggiunte le route Deception
+VM high-interaction:
+
+| Endpoint | viewer | analyst | admin |
+|---|---|---|---|
+| `GET /ops/deception/vm` | 200 (`ops:read`) | 200 | 200 |
+| `GET /ops/deception/vm/{id}/serial` | 403 | 403 | 200 (log seriale one-way, tail bounded 8 KiB) |
+| `POST /ops/deception/vm`, `POST /ops/deception/vm/{id}/reset`, `DELETE /ops/deception/vm/{id}` | 403 | 403 | 200/404/409/422/503; audit `deception.vm.start`, `deception.vm.reset`, `deception.vm.stop` |
+
+Evidenza: `tests/unit/test_rbac.py::test_retired_lab_routes_are_gone_and_lab_run_history_stays`
+(404 sulle route `/lab/*` e storico `/ops/lab-runs` 200),
+`tests/unit/test_deception_vm.py` (RBAC/audit/status/serial admin-only).
+Le azioni `lab.start`/`lab.stop` restano solo come storico nei record audit
+passati; il backend che le emetteva non esiste più.
 
 Kraken è single-tenant: un deployment, utenti propri. Non esiste un modello
 multi-organizzazione né un proprietario per singolo oggetto. L'autorizzazione
@@ -15,22 +32,21 @@ Sorgente unica: `services/kraken/app/core/rbac.py`.
 | Ruolo | Permessi |
 |---|---|
 | `viewer` | `ops:read` |
-| `analyst` | `ops:read`, `data:read`, `events:export`, `lab:validate` |
+| `analyst` | `ops:read`, `data:read`, `events:export` |
 | `admin` | tutti i permessi |
 
 | Permesso | Significato |
 |---|---|
-| `ops:read` | stato, riepilogo, inventario (campagne, sensori, topologie, template, stato lab, capability, statistiche, stato attivazione) |
-| `data:read` | eventi, job di analisi, report, campioni, run lab, evidenza lab, container attivi |
+| `ops:read` | stato, riepilogo, inventario (campagne, sensori, topologie, capability, statistiche, stato attivazione, stato runtime Deception VM) |
+| `data:read` | eventi, job di analisi, report, campioni, run lab storici, container attivi |
 | `events:export` | export CSV/JSON/PDF |
-| `lab:validate` | validazione della topologia lab senza effetti collaterali |
 | `samples:upload` | upload e avvio di un job di analisi |
 | `samples:delete` | eliminazione di un job e del campione |
 | `ops:manage` | creazione campagne, sensori e topologie; revoca sensori |
 | `reports:manage` | generazione ed eliminazione report |
 | `plugins:manage` | elenco, configurazione, abilita/disabilita, installazione plugin |
 | `activation:manage` | cambio modalità di attivazione |
-| `lab:control` | avvio/stop lab nativo, creazione/chiusura run shadow |
+| `lab:control` | solo mutazioni admin sullo storico `/ops/lab-runs` (creazione/chiusura record legacy; il backend native Lab è rimosso) |
 | `users:manage` | elenco e modifica utenti |
 | `audit:read` | lettura audit |
 | `sandbox:manage` | sandbox broker e chiave interna |
@@ -44,14 +60,15 @@ Valori sconosciuti o mancanti ricadono su `viewer` (fail closed).
 | Endpoint | viewer | analyst | admin |
 |---|---|---|---|
 | `GET /ops/summary`, `/ops/analysis-capabilities`, `/events/stats` | 200 | 200 | 200 |
-| `GET /ops/campaigns`, `/ops/sensors`, `/ops/topologies`, `/lab/templates*`, `/lab/status`, `/activation` | 200 | 200 | 200 |
-| `GET /events/`, `/events/{id}`, `/ops/analysis-jobs*`, `/ops/lab-runs`, `/ops/samples`, `/reports/`, `/reports/templates`, `/reports/{id}/html|pdf`, `/lab/events|evidence|history`, `/containers/active` | 403 | 200 | 200 |
+| `GET /ops/campaigns`, `/ops/sensors`, `/ops/topologies`, `/ops/deception/vm`, `/activation` | 200 | 200 | 200 |
+| `GET /events/`, `/events/{id}`, `/ops/analysis-jobs*`, `/ops/lab-runs`, `/ops/samples`, `/reports/`, `/reports/templates`, `/reports/{id}/html|pdf`, `/containers/active` | 403 | 200 | 200 |
 | `GET /export/csv|json|pdf` | 403 | 200 | 200 |
-| `POST /lab/validate` | 403 | 200/422 | 200/422 |
 | `POST /ops/analysis-jobs`, `DELETE /ops/analysis-jobs/{id}` | 403 | 403 | 201/200 |
 | `POST /ops/campaigns`, `/ops/sensors`, `/ops/topologies`, `/ops/sensors/{id}/revoke`, `/ops/lab-runs`, `/ops/lab-runs/{id}/finish` | 403 | 403 | 201/200 |
 | `POST /reports/generate`, `DELETE /reports/{id}` | 403 | 403 | 200 |
-| `POST /lab/start`, `/lab/stop`, `/activation` | 403 | 403 | 200 |
+| `POST /activation`, `/ops/deception/vm`, `/ops/deception/vm/{id}/reset`, `DELETE /ops/deception/vm/{id}` | 403 | 403 | 200/4xx |
+| `GET /ops/deception/vm/{id}/serial` | 403 | 403 | 200 |
+| `/lab/*` (ritirate: templates, status, events, evidence, history, validate, start, stop) | 404 | 404 | 404 |
 | `/plugins/*` | 403 | 403 | 200 |
 | `/containers/create|exec`, `DELETE /containers/{id}` | 403 | 403 | 200 (o chiave interna) |
 | `GET/PATCH /auth/users[/{username}]`, `GET /ops/audit` | 403 | 403 | 200 |
@@ -115,9 +132,12 @@ Azioni registrate (K1): `auth.login`, `auth.change_password`,
 `user.update`, `user.role.sso_sync`, `analysis_job.create`,
 `analysis_job.delete`, `report.generate`, `report.delete`, `campaign.create`,
 `sensor.create`, `sensor.revoke`, `topology.create`, `lab_run.create`,
-`lab_run.finish`, `lab.start`, `lab.stop`, `activation.set`,
+`lab_run.finish` (storico legacy), `activation.set`, `deception.vm.start`,
+`deception.vm.reset`, `deception.vm.stop`,
 `plugin.enable`, `plugin.disable`, `plugin.config`, `plugin.install`,
 `plugin.uninstall`, `container.create`, `container.exec`, `container.destroy`.
+`lab.start`/`lab.stop` restano solo in righe audit storiche: le route che le
+producevano sono state rimosse il 2026-12-30.
 
 ## 6. Evidenza e limiti
 

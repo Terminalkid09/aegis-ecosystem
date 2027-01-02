@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -135,6 +136,9 @@ type Record struct {
 	// existing entry but never create one (a TIME_WAIT close already
 	// emitted the flow; the later conntrack destroy is a duplicate).
 	closeOnly bool
+	// validated is set by the trusted conntrack parser after its own
+	// Record.Valid check so Observe does not validate the same tuple twice.
+	validated bool
 
 	seenAt      time.Time
 	firstSeenAt time.Time
@@ -213,7 +217,52 @@ func (r Record) Valid() bool {
 	}
 }
 
+// parseIPv4Fast accepts canonical dotted-quad IPv4 without allocations.
+// Leading zeros, non-digits, wrong field counts and values >255 fail, so
+// validIP keeps the same strictness as netip.ParseAddr for IPv4 literals.
+func parseIPv4Fast(s string) (uint32, bool) {
+	if len(s) < 7 || len(s) > 15 {
+		return 0, false
+	}
+	var octets [4]uint8
+	idx := 0
+	val := 0
+	digits := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '.' {
+			if digits == 0 || idx >= 3 {
+				return 0, false
+			}
+			octets[idx] = uint8(val)
+			idx++
+			val = 0
+			digits = 0
+			continue
+		}
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		if digits > 0 && val == 0 {
+			return 0, false
+		}
+		val = val*10 + int(c-'0')
+		if val > 255 {
+			return 0, false
+		}
+		digits++
+	}
+	if digits == 0 || idx != 3 {
+		return 0, false
+	}
+	octets[3] = uint8(val)
+	return uint32(octets[0])<<24 | uint32(octets[1])<<16 | uint32(octets[2])<<8 | uint32(octets[3]), true
+}
+
 func validIP(s string) bool {
+	if _, ok := parseIPv4Fast(s); ok {
+		return true
+	}
 	addr, err := netip.ParseAddr(s)
 	return err == nil && addr.Zone() == ""
 }
@@ -274,6 +323,7 @@ func canCarryDNSQname(direction string) bool {
 // exposition maps them to the aegis_flow_* series).
 type Stats struct {
 	Emitted        int64
+	Admitted       int64
 	Evicted        int64
 	Sampled        int64
 	Dropped        int64
@@ -282,6 +332,9 @@ type Stats struct {
 	DNSSampled     int64
 	DNSCorrelated  int64
 	DNSAmbiguous   int64
+	OwnerEnriched  int64
+	OpenEmitted    int64
+	UpdateEmitted  int64
 	Active         int
 	Sensor         string
 	SampleFactor   int
@@ -302,14 +355,18 @@ type entry struct {
 	lastEmit    time.Time
 	emitBytes   int64
 	emitPackets int64
+	openEmitted bool
 	finForward  bool
 	finReverse  bool
 	// Intrusive LRU links: live entries are ordered from least-recently
 	// seen (head) to most-recently seen (tail). Eviction and update stay
 	// O(1) without a map scan or a second allocation per flow.
-	mapKey flowKey
-	prev   *entry
-	next   *entry
+	// mapKey is the canonical pair key used by the table map; origKey is
+	// the orientation of the first observation for FIN direction checks.
+	mapKey  flowKey
+	origKey flowKey
+	prev    *entry
+	next    *entry
 }
 
 // Table is a bounded flow table. Expiry and eviction emit records
@@ -331,6 +388,13 @@ type Table struct {
 	transit     bool
 	recentClose map[flowKey]time.Time
 	sampledOut  map[flowKey]time.Time
+	realtime    RealtimeOptions
+	entryFree   []*entry
+	// A receive batch holds the table lock once and collects emissions,
+	// then delivers them after unlocking so consumer wakeups and lock
+	// hold time are not paid once per flow.
+	batchedEmit bool
+	pendingEmit []Record
 }
 
 // pendingDNS is one adopted qname waiting for its flow (R4). The
@@ -426,8 +490,31 @@ func (t *Table) takeDNSLocked(clientIP string, now time.Time, attribute bool) st
 	return name
 }
 
+func samplingLabel(factor int) string {
+	switch factor {
+	case 2:
+		return "sampled:1-in-2"
+	case 4:
+		return "sampled:1-in-4"
+	case 8:
+		return "sampled:1-in-8"
+	case 16:
+		return "sampled:1-in-16"
+	case 32:
+		return "sampled:1-in-32"
+	case 64:
+		return "sampled:1-in-64"
+	default:
+		return "sampled:1-in-" + strconv.Itoa(factor)
+	}
+}
+
 func (t *Table) emitLocked(rec Record) {
 	t.stats.Emitted++
+	if t.batchedEmit {
+		t.pendingEmit = append(t.pendingEmit, rec)
+		return
+	}
 	t.emit(rec)
 }
 
@@ -473,6 +560,22 @@ func (t *Table) removeEntryLocked(ent *entry) {
 		delete(t.entries, ent.mapKey)
 	}
 	t.lruRemoveLocked(ent)
+	// The entry is cleared on allocation; retaining a bounded free list
+	// avoids the sync.Pool per-P atomics on every short flow.
+	if len(t.entryFree) < 1024 {
+		t.entryFree = append(t.entryFree, ent)
+	}
+}
+
+func (t *Table) allocEntryLocked() *entry {
+	if n := len(t.entryFree); n > 0 {
+		ent := t.entryFree[n-1]
+		t.entryFree[n-1] = nil
+		t.entryFree = t.entryFree[:n-1]
+		*ent = entry{}
+		return ent
+	}
+	return &entry{}
 }
 
 func flowPairKey(rec Record) flowKey {
@@ -558,7 +661,7 @@ func (t *Table) pruneSampledOutLocked(now time.Time) {
 // the same tuple from both legs; the reverse leg updates counters of
 // the original entry instead of creating a second flow.
 func (t *Table) Observe(rec Record, now time.Time) {
-	if !rec.Valid() {
+	if !rec.validated && !rec.Valid() {
 		t.mu.Lock()
 		t.stats.BadRecord++
 		t.stats.Dropped++
@@ -574,29 +677,66 @@ func (t *Table) Observe(rec Record, now time.Time) {
 	rec.seenAt = now
 
 	t.mu.Lock()
-	defer t.mu.Unlock()
+	t.observeLocked(&rec, now)
+	t.mu.Unlock()
+}
+
+// ObserveBatch folds already-parsed records under one table lock and
+// delivers their emissions after unlocking. It preserves the exact
+// per-record Observe semantics and ordering for the conntrack receiver,
+// which parses a whole receive batch before folding it.
+func (t *Table) ObserveBatch(records []Record, now time.Time) {
+	if len(records) == 0 {
+		return
+	}
+	t.mu.Lock()
+	t.batchedEmit = true
+	t.pendingEmit = t.pendingEmit[:0]
+	for i := range records {
+		rec := &records[i]
+		if !rec.validated && !rec.Valid() {
+			t.stats.BadRecord++
+			t.stats.Dropped++
+			continue
+		}
+		if rec.Direction == "" {
+			rec.Direction = DirUnknown
+		}
+		if rec.Sensor == "" {
+			rec.Sensor = SensorUnknown
+		}
+		rec.seenAt = now
+		t.observeLocked(rec, now)
+	}
+	t.batchedEmit = false
+	pending := t.pendingEmit
+	t.mu.Unlock()
+	for i := range pending {
+		t.emit(pending[i])
+	}
+}
+
+// observeLocked implements Observe with the table lock already held and
+// the record validated, normalised and timestamped by the caller.
+func (t *Table) observeLocked(rec *Record, now time.Time) {
 	if rec.Direction == DirUnknown {
 		rec.Direction = t.classifyDirectionLocked(rec.SrcIP, rec.DstIP)
 	}
 	key := rec.key()
 	revKey := rec.reverseKey()
 	pairKey := flowPairKeyOf(key, revKey)
-	ent, ok := t.entries[key]
-	existing := ok
-	if !ok {
-		if rev, rok := t.entries[revKey]; rok {
-			ent, ok = rev, true
-			key = revKey
-		}
-	}
-	if !ok {
+	ent, existing := t.entries[pairKey]
+	if !existing {
 		if rec.closeOnly {
-			delete(t.sampledOut, pairKey)
+			if len(t.sampledOut) > 0 {
+				delete(t.sampledOut, pairKey)
+			}
 			return
 		}
-		if t.postCloseSuppressedLocked(pairKey, rec, now) {
+		if t.postCloseSuppressedLocked(pairKey, *rec, now) {
 			return
 		}
+		factor := 1
 		if t.sampler != nil {
 			// Repeated updates or the reverse leg of a tuple rejected earlier
 			// must not re-enter the sampler: one flow is sampled once, and
@@ -609,41 +749,43 @@ func (t *Table) Observe(rec Record, now time.Time) {
 				}
 				delete(t.sampledOut, pairKey)
 			}
-			if !t.sampler.Allow(now) {
-				if rec.DNSQname == "" && canCarryDNSQname(rec.Direction) && !isDNSTraffic(rec) {
+			allowed, currentFactor := t.sampler.AllowFactor(now)
+			if !allowed {
+				if rec.DNSQname == "" && canCarryDNSQname(rec.Direction) && !isDNSTraffic(*rec) {
 					_ = t.takeDNSLocked(rec.SrcIP, now, false)
 				}
 				t.stats.Sampled++
 				t.rememberSampledOutLocked(pairKey, now)
 				return
 			}
-		}
-		factor := 1
-		if t.sampler != nil {
-			factor = t.sampler.Factor()
+			factor = currentFactor
 		}
 		if len(t.entries) >= t.cap {
 			t.evictOldestLocked(now)
 		}
-		cp := rec
-		cp.firstSeenAt = now
-		if cp.State == "" {
-			cp.State = StateNew
+		ent = t.allocEntryLocked()
+		ent.rec = *rec
+		ent.rec.firstSeenAt = now
+		if ent.rec.State == "" {
+			ent.rec.State = StateNew
 		}
-		if cp.Sampling == "" && factor > 1 {
-			cp.Sampling = fmt.Sprintf("sampled:1-in-%d", factor)
+		if ent.rec.Sampling == "" && factor > 1 {
+			ent.rec.Sampling = samplingLabel(factor)
 		}
-		if cp.DNSQname == "" && canCarryDNSQname(cp.Direction) && !isDNSTraffic(cp) {
-			cp.DNSQname = t.takeDNSLocked(cp.SrcIP, now, true)
+		if ent.rec.DNSQname == "" && canCarryDNSQname(ent.rec.Direction) && !isDNSTraffic(ent.rec) {
+			ent.rec.DNSQname = t.takeDNSLocked(ent.rec.SrcIP, now, true)
 		}
-		ent = &entry{rec: cp, firstSeen: now, lastSeen: now, mapKey: key}
+		ent.firstSeen = now
+		ent.lastSeen = now
+		ent.mapKey = pairKey
+		ent.origKey = key
+		t.stats.Admitted++
 		if rec.FinSeen {
 			ent.finForward = true
 		}
-		t.entries[key] = ent
+		t.entries[pairKey] = ent
 		t.lruPushBackLocked(ent)
 	} else {
-		existing = true
 		// Merge counters: cumulative sources replace, push sources add.
 		if rec.Incremental {
 			ent.rec.Bytes += rec.Bytes
@@ -656,7 +798,7 @@ func (t *Table) Observe(rec Record, now time.Time) {
 				ent.rec.Packets = rec.Packets
 			}
 		}
-		mergeOwnerIdentity(&ent.rec, rec)
+		mergeOwnerIdentity(&ent.rec, *rec)
 		if rec.DNSQname != "" && ent.rec.DNSQname == "" {
 			ent.rec.DNSQname = rec.DNSQname
 		}
@@ -667,7 +809,7 @@ func (t *Table) Observe(rec Record, now time.Time) {
 			ent.rec.Direction = rec.Direction
 		}
 		if rec.FinSeen {
-			if rec.key() == key {
+			if key == ent.origKey {
 				ent.finForward = true
 			} else {
 				ent.finReverse = true
@@ -682,8 +824,8 @@ func (t *Table) Observe(rec Record, now time.Time) {
 		recOut := ent.rec
 		recOut.State = StateClosed
 		recOut.seenAt = now
+		t.rememberClosedLocked(pairKey, recOut, now)
 		t.removeEntryLocked(ent)
-		t.rememberClosedLocked(pairKey, ent.rec, now)
 		t.emitLocked(recOut)
 		return
 	}
@@ -698,8 +840,7 @@ func (t *Table) Observe(rec Record, now time.Time) {
 func (t *Table) ObserveSnapshot(records []Record, now time.Time, pollInterval time.Duration) {
 	seen := make(map[flowKey]struct{}, len(records))
 	for _, rec := range records {
-		seen[rec.key()] = struct{}{}
-		seen[rec.reverseKey()] = struct{}{}
+		seen[flowPairKey(rec)] = struct{}{}
 		t.Observe(rec, now)
 	}
 	t.mu.Lock()
@@ -751,16 +892,36 @@ func (t *Table) Tick(now time.Time) {
 			t.emitLocked(out)
 			continue
 		}
-		due := ent.lastEmit.IsZero() && now.Sub(ent.firstSeen) >= PeriodicInterval
-		if !ent.lastEmit.IsZero() {
-			due = now.Sub(ent.lastEmit) >= PeriodicInterval ||
+		if ent.rec.State != StateEstablished {
+			continue
+		}
+		interval := PeriodicInterval
+		if t.realtime.UpdateEvery > 0 {
+			interval = t.realtime.UpdateEvery
+		}
+		due := false
+		isOpen := false
+		if t.realtime.OpenAfter > 0 && !ent.openEmitted && ent.lastEmit.IsZero() &&
+			now.Sub(ent.firstSeen) >= t.realtime.OpenAfter {
+			due = true
+			isOpen = true
+		} else if ent.lastEmit.IsZero() {
+			due = now.Sub(ent.firstSeen) >= interval
+		} else {
+			due = now.Sub(ent.lastEmit) >= interval ||
 				ent.rec.Bytes-ent.emitBytes >= PeriodicBytesDelta ||
 				ent.rec.Packets-ent.emitPackets >= PeriodicPacketsDelta
 		}
-		if due && ent.rec.State == StateEstablished {
+		if due {
 			ent.lastEmit = now
 			ent.emitBytes = ent.rec.Bytes
 			ent.emitPackets = ent.rec.Packets
+			if isOpen {
+				ent.openEmitted = true
+				t.stats.OpenEmitted++
+			} else {
+				t.stats.UpdateEmitted++
+			}
 			out := ent.rec
 			out.seenAt = now
 			t.emitLocked(out)
@@ -858,6 +1019,19 @@ func mergeOwnerIdentity(dst *Record, src Record) {
 	if src.OwnerPID == dst.OwnerPID && dst.OwnerProcess == "" && src.OwnerProcess != "" {
 		dst.OwnerProcess = src.OwnerProcess
 	}
+}
+
+// ConntrackActiveTuples returns the original tuple of each live
+// conntrack entry for targeted counter refresh queries.
+func (t *Table) ConntrackActiveTuples(dst []flowKey) []flowKey {
+	t.mu.Lock()
+	for _, ent := range t.entries {
+		if ent.rec.Sensor == SensorConntrack {
+			dst = append(dst, ent.rec.key())
+		}
+	}
+	t.mu.Unlock()
+	return dst
 }
 
 func (t *Table) Stats() Stats {
@@ -982,6 +1156,19 @@ func NewSampler(ceilingPerSecond int) *Sampler {
 func (s *Sampler) Allow(now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	allowed, _ := s.allowLocked(now)
+	return allowed
+}
+
+// AllowFactor performs the same admission decision and returns the current
+// factor under one lock so the table does not take the sampler mutex twice.
+func (s *Sampler) AllowFactor(now time.Time) (bool, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.allowLocked(now)
+}
+
+func (s *Sampler) allowLocked(now time.Time) (bool, int) {
 	backward := !s.window.IsZero() && now.Before(s.window)
 	if s.window.IsZero() || backward || now.Sub(s.window) >= time.Second {
 		if !s.window.IsZero() && !backward && s.count <= s.ceiling && s.factor > 1 {
@@ -996,8 +1183,12 @@ func (s *Sampler) Allow(now time.Time) bool {
 	}
 	s.count++
 	allowed := false
+	effectiveFactor := 1
 	switch {
 	case s.count <= s.ceiling:
+		// Within the ceiling the flow is admitted whole. A drained
+		// factor from an earlier overload window must not label it as
+		// sampled: 1-in-N when no sampling decision was applied.
 		allowed = true
 	default:
 		if s.factor < 2 {
@@ -1005,6 +1196,7 @@ func (s *Sampler) Allow(now time.Time) bool {
 		}
 		if s.count%s.factor == 0 {
 			allowed = true
+			effectiveFactor = s.factor
 		}
 		if s.count > s.ceiling*s.factor && s.factor < 64 {
 			s.factor *= 2
@@ -1015,7 +1207,7 @@ func (s *Sampler) Allow(now time.Time) bool {
 	} else {
 		s.Sampled++
 	}
-	return allowed
+	return allowed, effectiveFactor
 }
 
 // Factor is the current sampling factor (1 = no sampling).

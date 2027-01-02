@@ -1087,3 +1087,54 @@ historical outage drill not rerun; Kraken Deception runtime probes and
 CAPE/KVM remain blocked; Network R6 remains FAIL. **UI PASS is not
 Brain/Kraken/Aegis GA.**
 
+
+
+## Audit Triage/Alerts 2027-01-01 — lista compatta, dettaglio a 3 livelli, conferme
+
+Problemi osservati nella UI precedente (audit Gemini + verifica live):
+
+- badge sensore testuali (`UNKNOWN — NO MODE IN API`, `UNKNOWN (DEGRADED:...)`) invasivi e con note di contratto nella vista analista;
+- riga lista senza host, utente, firma digitale, MITRE/prevalenza e conteggio coerente; contatori sidebar/header/sotto-header non spiegati;
+- azioni bulk distruttive (`Resolve All`, `Clear/Delete all`) senza modale di conferma;
+- dettaglio piatto con rationale duplicato, meta-testo API/governance mescolato ai dati evento, `FACTS/INFERENCES/UNKNOWNS` e JSON grezzo sempre aperti;
+- testo statistico ambiguo (z-score robusto MAD vs mean/std), nessuna distinzione tra `N/A`, `Not collected`, `Not reported`;
+- stringhe `contract pending`/`NO MODE IN API` visibili all'analista, valori lunghi senza copy/wrap.
+
+Modifiche implementate:
+
+- Lista compatta: severità, processo, descrizione pulita (marker legacy rimossi), host/utente con icona e tooltip, firma compatta, MITRE, prevalenza `×N` (tooltip: prevalence, not a deduplication count), sensore come icona compatta con `sr-only` + tooltip, tempo relativo.
+- Contatori espliciti: `Showing X–Y of N matching alerts` da `/telemetry/alerts/page` e `Queue totals (all filters)` con spiegazione badge sidebar/pagina; fallback `/telemetry/alerts` con `X-Total-Count`; se assenti il pager dice `server does not report a total`.
+- Conferme Radix Dialog per Resolve All (numero esatto unresolved), Delete all (digitare `DELETE`), Apply workflow (eligible/scope + preview), containment (alert id, approvazione).
+- Dettaglio a 3 livelli: Summary Header sempre visibile (severità, confidenza, regola, host, agent ID, utente, processo/path/PID/parent, firma, MITRE, timestamp, triage, disposition, recommendation, remediation outcome, profilo detection; copy su rule/agent/path/command/hash); tab `Investigation` default (anomalia statistica con z-score robusto, median/MAD/scale/source, mean/std di riferimento, persistence/threshold/contributors/inferences; lineage parent→child; command line; correlation; collection quality; disposition; remediation; resolution diagnosis; evidence observations; rule inference); tab `Technical / raw evidence` (rationale, facts/inferences/unknowns, metadati tecnici, raw JSON + copy).
+- Stati puliti: `N/A`, `Not applicable for statistical anomaly`, `Not collected by sensor`, `Not reported`; rimossi `contract pending` e note di contratto dalla vista analista; tooltip CSS con named group, nessun overflow.
+- Test aggiornati: `alert-case-remediation.spec.ts` (tab Technical), `stale-pagination.spec.ts` (nuove diciture), `keyboard.spec.ts` (mock `/telemetry/alerts/page`).
+
+Verifiche: `npx tsc -b` exit 0; `npm run lint` 0 errori (7 warning preesistenti); `npm run build` exit 0; `node scripts/check-contrast.mjs` exit 0; `tests/integration/test_ui_mount.py` 5 passed; `node --check` JS Kraken exit 0; `npx playwright test --list` 90 test in 29 file exit 0. Verifica live Playwright su `http://127.0.0.1:13000` (sessione JWT admin locale, read-only) desktop 1440x900 e mobile 390x844 su `freebuff.exe` #1360: overflow 0, errori console/page 0, nessun `contract pending`/`[object Object]`/`undefined`; modali Resolve All/Delete all (guardia `DELETE`) e tooltip z-score verificati senza confermare azioni distruttive. Limiti: suite Playwright completa non eseguita (credenziali `E2E_EMAIL`/`E2E_PASSWORD` assenti); Brain live vecchio senza `/alerts/page` (422) e `resolve-workflow` (405), il workflow mostra l'errore nel banner; l'integrazione della corsia Brain detection resta esterna a questo branch.
+
+
+### Verifica live isolata su porta 13100 — 2027-01-01
+
+Lo stack live `13000` non è stato modificato: la verifica ha usato uno stack separato (`aegis-uxv`, frontend `13100`, Brain del branch `18100`, Postgres `15644` clonato dai dati live, Redis `16579`) per esercitare anche `/telemetry/alerts/page` e `POST /telemetry/alerts/resolve-workflow`, assenti nel Brain vecchio dietro `13000`.
+
+Problemi reali trovati e corretti durante la verifica:
+
+- collisione di nome accessibile tra il filtro `Unresolved` e il pulsante bulk `Resolve all unresolved alerts` (strict mode E2E): il pulsante bulk ora si chiama `Resolve all open alerts`;
+- il Brain rifiuta il resolve di un alert con rischio attivo con `409` e chiede `confirm_risk=true` più una motivazione, ma la UI non permetteva di fornirli: aggiunta la modale di conferma con motivo obbligatorio (minimo 3 caratteri), invio di `confirm_risk=true` e `reason`, feedback in audit; nessun banner d'errore generico fuorviante quando la modale è aperta;
+- snapshot E2E del threat report preso prima del loop di auto-arricchimento: il test ora attende il report reale prima di aprire il dettaglio.
+
+Evidenze live (script Playwright di audit con login reale su dati clonati; nessuna azione distruttiva confermata dallo script, solo il PATCH 409 atteso per il rischio attivo):
+
+- `GET /telemetry/alerts/page` 200; contatore `Showing 1–50 of 985 matching alerts · Unresolved · All severities`, 50 elementi; `Queue totals (all filters)` 985 aperti / 74 critici; filtro `Resolved` 200 con totale 403; ricerca server-side `powershell` 200 con totale 92; pagina 2 (`skip=50`) `Showing 51–100 of 985 matching alerts`;
+- alert #1360 `freebuff.exe`: 19/19 campi Summary Header, pannello anomalia, tab `Investigation`/`Technical / raw evidence`, JSON grezzo presente, tooltip z-score visibile e 0 overflow dopo hover;
+- workflow reale: `POST /alerts/resolve-workflow` 200 `dry_run=true`, scope `safe`, `evaluated=200`, `eligible=82`, `resolved=0`, testo `Preview only: no state changed.`; modale `Apply workflow` aperta e annullata;
+- modali: Resolve All con conteggio open; Delete all con conferma bloccata finché non si digita esattamente `DELETE`; rischio attivo su #1360: primo PATCH 409, modale con motivo obbligatorio, annullata senza cambiare stato;
+- desktop 1440×900 e mobile 390×844: 0 overflow orizzontale, 0 errori console/pagina (1 log 409 atteso per la prova di rischio attivo), nessun `contract pending`/`[object Object]`/`undefined`.
+
+Test E2E eseguiti sullo stack isolato: 13 spec (Alert, Brain contract/approval, detection profile, keyboard, missing data honesty, smoke, a11y, pages, session, ui-states) → 61 passati, 4 saltati, 0 falliti; il test `roles: admin-required` ha richiesto un rilancio dopo il rate limit `enroll` (10/minuto) e è passato. Non eseguita la suite completa dei 90 test (inclusi spec Kraken/servizi esterni non presenti nello stack isolato).
+
+## Integrazione 5.0 — verifica 2027-01-02
+
+- **Nuove superfici**: pagina SOC Workbench (tab Correlation con regole/matches, dry-run/run e toggle; Scheduled Hunts con run manuale e run-due; Detection Proposals con transizioni lifecycle e backtest obbligatorio, nessuna attivazione `CustomRule`); pannello ingest health/SLO/history in Log Sources; dettaglio e badge dedup alert (`seen_count`, `dedup_key`) distinti dalla prevalenza di flotta.
+- **Fix UI**: chiave React delle righe flussi resa univoca con `flow.id`/agent/flow/timestamp/indice (nessun DOM residuo dopo i filtri); navigazione/shortcut `g i` per Workbench; brand `AegisMark` e template Kraken con token semantici, wording retired-lab sostituito con in-process simulation.
+- **E2E reale**: suite Playwright completa `69 passed, 9 skipped, 0 failed` (1.7m), inclusi `soc-workbench` (3), `flow-filters` (2), `keyboard`/`brain-contracts`/`brain-approval-gate` mirati (16 passed, 1 skipped). I 9 skip sono condizioni/env esistenti (`E2E_KRAKEN_DOWN`, `E2E_LIVE_POLICY`, `E2E_LIVE_SENTINELX`, `E2E_SSO`, standalone navigation con `E2E_KRAKEN=1`, SentinelX verdict vuoto), senza mock prodotto né `waitForTimeout` di sincronizzazione.
+- **Limiti**: nessuna revisione visiva manuale né screen reader reale in questa passata; stack standalone Aegis/Kraken non eseguiti; packaging locale non eseguito (toolchain non completa nel PATH host). I gate GA esterni restano aperti.

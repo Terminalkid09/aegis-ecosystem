@@ -1,0 +1,40 @@
+{
+  "checks": {
+    "agent_enrolled": true,
+    "agent_version": "5.0.0",
+    "dst_ip": "10.0.2.2",
+    "dst_port": 18124,
+    "flow_closed_api": true,
+    "flow_closed_postgres": true,
+    "flow_protocol": "tcp",
+    "flow_record_id": 1032,
+    "flow_sensor": "proc",
+    "flow_sensor_record": "proc",
+    "flow_source_health": "ok",
+    "flow_state": "closed",
+    "owner_process": "powershell.exe",
+    "r8_live_apply_verify_rollback": true,
+    "r8_rule_absent_after_rollback": true,
+    "src_ip": "10.0.2.15",
+    "src_port": 49910,
+    "windows_tcp_owner_table_live": true,
+    "windows_udp_owner_table_no_remote": true
+  },
+  "date": "2026-12-31",
+  "evidence": {
+    "agent_log": "win-agent-live.txt",
+    "agent_record": "win-agent-record.json",
+    "api_flows": "win-api-flows.json",
+    "flow_record": "win-flow-record.json",
+    "live_tests": "win-live-tests.txt",
+    "traffic": "win-traffic2.txt"
+  },
+  "limitations": [
+    "Full-agent live run used the default proc TCP owner-table poll; the ETW helper was absent on this VM.",
+    "Loopback flows were emitted as established updates; no loopback closed row was observed in that run.",
+    "No byte/packet counters exist in the proc TCP owner-table source.",
+    "Second-host packet drop and full-agent ETW E2E were not measured."
+  ],
+  "passed": true,
+  "vm": "disposable elevated QEMU Windows VM (Administrator, High Mandatory Level); host firewall untouched"
+}

@@ -20,7 +20,9 @@ KRAKEN_ROOT = Path(__file__).resolve().parents[2]
 PROFILES_DIR = KRAKEN_ROOT / "profiles"
 PROFILE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
-SERVICE_NAMES = ("ssh", "http", "ftp", "telnet", "smb", "rdp")
+SERVICE_NAMES = (
+    "ssh", "http", "ftp", "telnet", "smb", "rdp", "smtp", "mysql", "redis",
+)
 # Exact settings keys each service must declare.  Services with no settings
 # must carry an empty mapping (or omit the optional ``settings`` key).
 SERVICE_SETTINGS: dict[str, tuple[str, ...]] = {
@@ -30,6 +32,9 @@ SERVICE_SETTINGS: dict[str, tuple[str, ...]] = {
     "telnet": (),
     "smb": ("engine", "share_name", "server_name"),
     "rdp": (),
+    "smtp": (),
+    "mysql": (),
+    "redis": (),
 }
 
 
@@ -115,14 +120,20 @@ def _validate_settings(service: str, raw: Any, where: str) -> dict[str, Any]:
         engine = raw["engine"]
         if engine not in ("impacket", "raw"):
             raise ProfileError(f"{where}.engine: must be 'impacket' or 'raw'")
+        share_name = _require_str(
+            raw["share_name"], where=f"{where}.share_name", max_length=128
+        )
+        server_name = _require_str(
+            raw["server_name"], where=f"{where}.server_name", max_length=128
+        )
+        if share_name.lower() == "auto":
+            share_name = "auto"
+        if server_name.lower() == "auto":
+            server_name = "auto"
         return {
             "engine": engine,
-            "share_name": _require_str(
-                raw["share_name"], where=f"{where}.share_name", max_length=128
-            ),
-            "server_name": _require_str(
-                raw["server_name"], where=f"{where}.server_name", max_length=128
-            ),
+            "share_name": share_name,
+            "server_name": server_name,
         }
     return {}
 
@@ -218,5 +229,7 @@ def apply_profile_settings(profile: Profile) -> None:
             ]
         elif service.name == "smb":
             settings.SMB_SENSOR_ENGINE = service.settings["engine"]
-            settings.SMB_SHARE_NAME = service.settings["share_name"]
-            settings.SMB_SERVER_NAME = service.settings["server_name"]
+            if str(service.settings["share_name"]).lower() != "auto":
+                settings.SMB_SHARE_NAME = service.settings["share_name"]
+            if str(service.settings["server_name"]).lower() != "auto":
+                settings.SMB_SERVER_NAME = service.settings["server_name"]

@@ -171,6 +171,8 @@ async def test_detonation_adds_process_tree_and_dns_history(
 ):
     monkeypatch.setattr(settings, "FILE_ANALYSIS_STORAGE_DIR", str(tmp_path))
     monkeypatch.setattr(settings, "DETONATION_ENABLED", True)
+    monkeypatch.setattr(settings, "DETONATION_PROVIDER", "http")
+    monkeypatch.setattr(settings, "DETONATION_URL", "http://127.0.0.1:9/detonate")
     sample = tmp_path / "behaviour.bin"
     sample.write_bytes(b"c2.example.com")
     async with test_session_factory() as db:
@@ -216,6 +218,7 @@ async def test_worker_merges_a_live_http_detonation(
 ):
     monkeypatch.setattr(settings, "FILE_ANALYSIS_STORAGE_DIR", str(tmp_path))
     monkeypatch.setattr(settings, "DETONATION_ENABLED", True)
+    monkeypatch.setattr(settings, "DETONATION_PROVIDER", "http")
     payload = b"live integrated detonation"
     sha = hashlib.sha256(payload).hexdigest()
     sample = tmp_path / "integrated.bin"

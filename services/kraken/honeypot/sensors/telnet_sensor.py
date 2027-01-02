@@ -4,7 +4,7 @@ import uuid
 from loguru import logger
 
 from app.core.config import settings
-from honeypot import evidence, telemetry
+from honeypot import evidence, identity, telemetry
 from honeypot.shell import FakeShell
 from honeypot.sensors.ssh_sensor import (
     _post_ingest,
@@ -12,6 +12,11 @@ from honeypot.sensors.ssh_sensor import (
     _sandbox_destroy,
     _sandbox_exec_result,
 )
+
+MAX_LINE_BYTES = 4096
+MAX_COMMANDS = 120
+SESSION_TIMEOUT = 120.0
+READ_TIMEOUT = 30.0
 
 
 class TelnetSensor:
@@ -25,6 +30,9 @@ class TelnetSensor:
         self.port = settings.TELNET_SENSOR_PORT if port is None else port
         self.profile_name = profile_name
         self.login_timeout = 8.0
+        self.max_commands = MAX_COMMANDS
+        self.session_timeout = SESSION_TIMEOUT
+        self.read_timeout = READ_TIMEOUT
         self.bound_port: int | None = None
         self._clients: set[asyncio.StreamWriter] = set()
 
@@ -46,21 +54,41 @@ class TelnetSensor:
         stage = "banner"
         login_complete = False
         command_count = 0
+        estate = identity.current()
+        telnet_estate = estate["telnet"]
+        legacy_host = identity.short_hostname("telnet")
+        banner = f"{telnet_estate['banner']}\r\n{legacy_host} login: "
         log.add(
             evidence.response_simulated(
                 protocol="telnet",
-                banner="Ubuntu 22.04.3 LTS\\r\\nlocalhost login:",
+                banner=banner,
+                host=telnet_estate["hostname"],
                 mode="emulated",
             )
         )
 
+        loop = asyncio.get_running_loop()
+        session_deadline = loop.time() + self.session_timeout
+
+        def login_remaining() -> float:
+            remaining = session_deadline - loop.time()
+            if remaining <= 0:
+                raise asyncio.TimeoutError
+            return min(self.login_timeout, remaining)
+
         try:
-            writer.write(b"Ubuntu 22.04.3 LTS\r\nlocalhost login: ")
+            writer.write(banner.encode("utf-8"))
             await writer.drain()
             stage = "username"
-            line = await asyncio.wait_for(
-                reader.readline(), timeout=self.login_timeout
-            )
+            try:
+                line = await asyncio.wait_for(
+                    reader.readline(), timeout=login_remaining()
+                )
+            except ValueError:
+                log.add(
+                    evidence.input_missing("login_username_too_long", protocol="telnet")
+                )
+                raise ConnectionResetError("username line too long")
             if not line:
                 log.add(
                     evidence.input_missing(
@@ -79,9 +107,15 @@ class TelnetSensor:
             writer.write(b"Password: ")
             await writer.drain()
             stage = "password"
-            line = await asyncio.wait_for(
-                reader.readline(), timeout=self.login_timeout
-            )
+            try:
+                line = await asyncio.wait_for(
+                    reader.readline(), timeout=login_remaining()
+                )
+            except ValueError:
+                log.add(
+                    evidence.input_missing("login_password_too_long", protocol="telnet")
+                )
+                raise ConnectionResetError("password line too long")
             if not line:
                 log.add(
                     evidence.input_missing(
@@ -95,28 +129,54 @@ class TelnetSensor:
             log.add(evidence.auth_simulated("telnet", username))
             login_complete = True
 
-            writer.write(
-                b"\r\nWelcome to Ubuntu 22.04.3 LTS "
-                b"(GNU/Linux 5.15.0-generic x86_64)\r\n\r\n"
-            )
+            welcome = f"{estate['ssh']['welcome']}\n\n{telnet_estate['motd']}"
+            writer.write(f"\r\n{welcome}\n\r\n".encode("utf-8"))
             await writer.drain()
             log.add(
                 evidence.response_simulated(
                     protocol="telnet",
-                    banner="Welcome to Ubuntu 22.04.3 LTS (GNU/Linux 5.15.0-generic x86_64)",
+                    banner=welcome,
+                    host=telnet_estate["hostname"],
                     mode="emulated",
                 )
             )
 
             sandbox = await _sandbox_create(session_id)
-            shell = None if sandbox else FakeShell()
+            guest_user = username or "root"
+            shell = None if sandbox else FakeShell(hostname=legacy_host, user=guest_user)
             stage = "shell"
 
             while True:
-                writer.write((shell.prompt() if shell else "root@ubuntu:~# ").encode())
+                if command_count >= self.max_commands:
+                    log.add(
+                        evidence.input_missing("max_commands_reached", protocol="telnet")
+                    )
+                    break
+                writer.write(
+                    (
+                        shell.prompt() if shell
+                        else f"{guest_user}@{legacy_host}:~$ "
+                    ).encode()
+                )
                 await writer.drain()
 
-                line = await reader.readline()
+                remaining = session_deadline - loop.time()
+                if remaining <= 0:
+                    raise asyncio.TimeoutError
+                try:
+                    line = await asyncio.wait_for(
+                        reader.readline(), timeout=min(self.read_timeout, remaining)
+                    )
+                except ValueError:
+                    log.add(
+                        evidence.input_missing("command_too_long", protocol="telnet")
+                    )
+                    break
+                if len(line) > MAX_LINE_BYTES:
+                    log.add(
+                        evidence.input_missing("command_too_long", protocol="telnet")
+                    )
+                    break
                 if not line:
                     if command_count == 0:
                         log.add(
@@ -223,7 +283,9 @@ class TelnetSensor:
             })
 
     async def start(self):
-        server = await asyncio.start_server(self.handle, self.host, self.port)
+        server = await asyncio.start_server(
+            self.handle, self.host, self.port, limit=MAX_LINE_BYTES
+        )
         self.bound_port = server.sockets[0].getsockname()[1]
         if not self.port:
             self.port = self.bound_port

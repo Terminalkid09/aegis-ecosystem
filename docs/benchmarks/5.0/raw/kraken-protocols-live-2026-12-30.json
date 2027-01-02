@@ -1,0 +1,112 @@
+{
+  "started_at": "2026-12-30T14:55:52.712046+00:00",
+  "base_sha": null,
+  "resources": {
+    "network": "kraken-proto-8f079c4d-net",
+    "api": "kraken-proto-8f079c4d-api",
+    "sensors": "kraken-proto-8f079c4d-sensors",
+    "images": {
+      "app": "aegis-kraken:local",
+      "postgres": "postgres:16-alpine",
+      "redis": "redis:7-alpine"
+    }
+  },
+  "api_start_s": 2.608,
+  "sensor_ports": {
+    "ready": true,
+    "seconds": 1.588
+  },
+  "probe_stage": "redis",
+  "probes": {
+    "smtp": {
+      "protocol": "smtp",
+      "ok": true,
+      "seconds": 0.034
+    },
+    "mysql": {
+      "protocol": "mysql",
+      "ok": true,
+      "seconds": 0.025
+    },
+    "redis": {
+      "protocol": "redis",
+      "ok": true,
+      "seconds": 0.009
+    }
+  },
+  "event_count": 3,
+  "event_sensors": [
+    "mysql",
+    "redis",
+    "smtp"
+  ],
+  "event_summaries": [
+    {
+      "sensor": "smtp",
+      "sensor_port": 2525,
+      "usernames": "alice",
+      "commands_lines": 16,
+      "password_hash_present": true
+    },
+    {
+      "sensor": "mysql",
+      "sensor_port": 3306,
+      "usernames": "dbaudit",
+      "commands_lines": 14,
+      "password_hash_present": false
+    },
+    {
+      "sensor": "redis",
+      "sensor_port": 6379,
+      "usernames": "default",
+      "commands_lines": 18,
+      "password_hash_present": true
+    }
+  ],
+  "telemetry_nodes": [
+    {
+      "profile": "enterprise-decoy",
+      "enabled": [
+        "ftp",
+        "http",
+        "mysql",
+        "rdp",
+        "redis",
+        "smb",
+        "smtp",
+        "ssh",
+        "telnet"
+      ],
+      "sensors": {
+        "ftp": "listening",
+        "http": "listening",
+        "mysql": "listening",
+        "rdp": "listening",
+        "redis": "listening",
+        "smb": "listening",
+        "smtp": "listening",
+        "ssh": "listening",
+        "telnet": "listening"
+      }
+    }
+  ],
+  "shared_stack": {
+    "before": 20,
+    "after": 20,
+    "unchanged": true,
+    "added_outside": [],
+    "removed_outside": []
+  },
+  "cleanup": {
+    "leftovers": {
+      "containers": [],
+      "volumes": [],
+      "networks": []
+    },
+    "own_running": [],
+    "clean": true,
+    "own_images": []
+  },
+  "finished_at": "2026-12-30T14:56:16.403655+00:00",
+  "ok": true
+}

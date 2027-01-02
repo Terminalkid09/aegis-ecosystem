@@ -1,0 +1,3 @@
+Warning: Permanently added '[127.0.0.1]:2223' (ED25519) to the list of known hosts.
+FLOW2_STARTED src_port=49910 dst_port=18124 pid=2432
+FLOW2_CLOSED

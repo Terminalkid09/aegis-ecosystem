@@ -15,6 +15,7 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+from urllib.parse import urlparse
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,7 +35,11 @@ from app.services.osint_service import (
     has_valid_vt_counts,
     source_status as _osint_source_status,
 )
-from app.services.policy.constants import PolicyError
+from app.services.osint_extended import (
+    valid_otx_result,
+    valid_urlscan_result,
+)
+from app.services.policy.constants import ERR_DNS_ACTION_CONFLICT, PolicyError
 from app.services.policy.service import create_rule as policy_create_rule
 
 logger = get_logger(__name__)
@@ -42,6 +47,22 @@ logger = get_logger(__name__)
 RULES_SETTING_KEY = "sentinelx.rules"
 SENTINELX_ACTOR = "sentinelx"
 DEFAULT_COOLDOWN_S = 900
+
+# Durable enrichment jobs (Redis; no DB migration or new external service).
+JOB_QUEUE_KEY = "sentinelx:jobs:queue"
+JOB_DELAYED_KEY = "sentinelx:jobs:delayed"
+JOB_KEY_PREFIX = "sentinelx:jobs:job:"
+JOB_LOCK_PREFIX = "sentinelx:jobs:lock:"
+JOB_TTL_S = 7 * 24 * 3600
+JOB_LEASE_S = 90
+JOB_TIMEOUT_S = 45
+JOB_MAX_ATTEMPTS = 3
+JOB_BACKOFF_BASE_S = 60
+JOB_COMPLETED_DEDUPE_S = 300
+
+
+class SentinelXJobError(RuntimeError):
+    """Retryable job failure with a stable, token-free reason."""
 
 IP_RE = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])")
 DOMAIN_RE = re.compile(
@@ -60,6 +81,18 @@ _DOMAIN_EVIDENCE_KEYS = {
 _IP_EVIDENCE_KEYS = {
     "ip", "ip_address", "src_ip", "dst_ip", "remote_ip", "remote", "indicator",
 }
+_URL_EVIDENCE_KEYS = {
+    "url", "urls", "uri", "request_url", "http_url", "referrer", "referer",
+}
+_HASH_EVIDENCE_KEYS = {
+    "hash", "hashes", "file_hash", "sha256", "sha1", "md5", "imphash",
+}
+_URL_RE = re.compile(r"https?://[^\s<>'\"\]\[{}]+", re.IGNORECASE)
+_HASH_RE = re.compile(
+    r"(?<![A-Fa-f0-9])(?:[A-Fa-f0-9]{64}|[A-Fa-f0-9]{40}|[A-Fa-f0-9]{32})(?![A-Fa-f0-9])"
+)
+_MAX_INDICATOR_TEXT = 4096
+_MAX_SCAN_DEPTH = 6
 
 _EDITABLE_COMMON = ("enabled", "severity", "min_confidence", "auto_propose", "ttl_s")
 _VALID_SEVERITIES = {SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL}
@@ -217,59 +250,179 @@ def extract_ips(text: Any) -> List[str]:
     return found
 
 
-def extract_alert_indicators(alert: Alert) -> Tuple[List[str], List[str]]:
-    """Extract public IPs and domains from description, path and evidence."""
-    ips: List[str] = []
-    domains: List[str] = []
+def _clean_url(value: str) -> Optional[str]:
+    text = value.strip().rstrip(".,;:!?)")
+    if not text or len(text) > 2048:
+        return None
+    parsed = urlparse(text)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        return None
+    return text
 
-    def _add_ip(value: str) -> None:
-        if is_public_ip(value) and value not in ips:
-            ips.append(value)
 
-    def _add_domain(value: str) -> None:
+def extract_urls(text: Any) -> List[str]:
+    if not isinstance(text, str) or not text:
+        return []
+    found: List[str] = []
+    for raw in _URL_RE.findall(text):
+        url = _clean_url(raw)
+        if url and url not in found:
+            found.append(url)
+        if len(found) >= 20:
+            break
+    return found
+
+
+def extract_hashes(text: Any) -> List[str]:
+    if not isinstance(text, str) or not text:
+        return []
+    found: List[str] = []
+    for raw in _HASH_RE.findall(text):
+        value = raw.lower()
+        if value not in found:
+            found.append(value)
+        if len(found) >= 20:
+            break
+    return found
+
+
+def _source_command_line(evidence: Any) -> Optional[str]:
+    def _find(obj: Any, depth: int = 0) -> Optional[str]:
+        if depth > _MAX_SCAN_DEPTH or not isinstance(obj, dict):
+            return None
+        for key in ("command_line", "cmdline", "commandline"):
+            value = obj.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()[:1024]
+        for value in obj.values():
+            if isinstance(value, (dict, list, tuple)):
+                found = _find(value, depth + 1)
+                if found:
+                    return found
+        return None
+
+    return _find(evidence)
+
+
+def extract_alert_indicators_detailed(alert: Alert) -> Dict[str, Any]:
+    """Extract indicators from text and structured evidence with provenance.
+
+    Every indicator carries the alert field paths it was found in, so a
+    verdict/alert can state why OSINT ran. Hashes and URLs are collected as
+    context without inventing providers for them.
+    """
+    buckets: Dict[str, Dict[str, List[str]]] = {
+        "ips": {}, "domains": {}, "urls": {}, "hashes": {},
+    }
+    fields_scanned: List[str] = []
+
+    def _record(kind: str, value: str, field: str) -> None:
+        sources = buckets[kind].setdefault(value, [])
+        if field not in sources:
+            sources.append(field)
+        if field not in fields_scanned:
+            fields_scanned.append(field)
+
+    def _add_ip(value: str, field: str) -> None:
+        raw = str(value or "").strip().strip("[]")
+        if is_public_ip(raw):
+            _record("ips", raw, field)
+
+    def _add_domain(value: str, field: str) -> None:
         dom = normalize_domain(value)
-        if dom and dom not in domains:
-            domains.append(dom)
+        if dom:
+            _record("domains", dom, field)
 
-    base_texts = [
-        getattr(alert, "description", None) or "",
-        getattr(alert, "process_path", None) or "",
-    ]
-    for text in base_texts:
-        for ip in extract_ips(text):
-            _add_ip(ip)
-        for dom in extract_domains(text):
-            _add_domain(dom)
+    def _add_url(value: str, field: str) -> None:
+        url = _clean_url(value)
+        if not url:
+            return
+        _record("urls", url, field)
+        host = urlparse(url).hostname or ""
+        if host:
+            if is_public_ip(host):
+                _record("ips", host, field)
+            else:
+                _add_domain(host, field)
+
+    def _scan(text: Any, field: str, key: str = "") -> None:
+        if not isinstance(text, str):
+            return
+        value = text.strip()
+        if not value or len(value) > _MAX_INDICATOR_TEXT:
+            return
+        kl = key.lower()
+        for url in extract_urls(value):
+            _add_url(url, field)
+        if kl in _DOMAIN_EVIDENCE_KEYS or kl == "hostname":
+            _add_domain(value, field)
+        for dom in extract_domains(value):
+            _add_domain(dom, field)
+        for ip in extract_ips(value):
+            _add_ip(ip, field)
+        if kl in _IP_EVIDENCE_KEYS:
+            for ip in IP_RE.findall(value):
+                _add_ip(ip, field)
+        if kl in _HASH_EVIDENCE_KEYS or _HASH_RE.fullmatch(value):
+            for digest in extract_hashes(value):
+                _record("hashes", digest, field)
+
+    for base_field, attr in (
+        ("description", "description"),
+        ("process_name", "process_name"),
+        ("process_path", "process_path"),
+        ("event_type", "event_type"),
+    ):
+        _scan(getattr(alert, attr, None), base_field, attr)
 
     evidence = getattr(alert, "evidence", None)
-    if isinstance(evidence, dict):
-        def _walk(obj: Any, key: str = "") -> None:
-            if isinstance(obj, dict):
-                for k, v in obj.items():
-                    _walk(v, str(k))
-            elif isinstance(obj, (list, tuple)):
-                for v in obj:
-                    _walk(v, key)
-            elif isinstance(obj, str):
-                s = obj.strip()
-                if not s or len(s) > 4096:
-                    return
-                kl = key.lower()
-                if kl in _DOMAIN_EVIDENCE_KEYS or kl == "hostname":
-                    dom = normalize_domain(s)
-                    if dom:
-                        _add_domain(dom)
-                for dom in extract_domains(s):
-                    _add_domain(dom)
-                for ip in extract_ips(s):
-                    _add_ip(ip)
-                if kl in _IP_EVIDENCE_KEYS:
-                    for ip in IP_RE.findall(s):
-                        _add_ip(ip)
 
+    def _walk(obj: Any, path: str = "evidence", depth: int = 0) -> None:
+        if depth > _MAX_SCAN_DEPTH:
+            return
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                _walk(v, f"{path}.{k}", depth + 1)
+        elif isinstance(obj, (list, tuple)):
+            for idx, v in enumerate(obj[:50]):
+                _walk(v, f"{path}[{idx}]", depth + 1)
+        elif isinstance(obj, str):
+            key = path.rsplit(".", 1)[-1]
+            _scan(obj, path, key)
+
+    if isinstance(evidence, (dict, list, tuple)):
         _walk(evidence)
 
-    return ips, domains
+    ips = sorted(buckets["ips"])
+    domains = sorted(buckets["domains"])
+    urls = sorted(buckets["urls"])
+    hashes = sorted(buckets["hashes"])
+    field_sources = {
+        kind: {value: sorted(fields) for value, fields in sorted(bucket.items())}
+        for kind, bucket in buckets.items()
+    }
+    indicator_fields = sorted({
+        field
+        for bucket in buckets.values()
+        for fields in bucket.values()
+        for field in fields
+    })
+    return {
+        "ips": ips,
+        "domains": domains,
+        "urls": urls,
+        "hashes": hashes,
+        "field_sources": field_sources,
+        "indicator_fields": indicator_fields,
+        "fields_scanned": sorted(fields_scanned),
+        "source_command_line": _source_command_line(evidence),
+    }
+
+
+def extract_alert_indicators(alert: Alert) -> Tuple[List[str], List[str]]:
+    """Backward-compatible wrapper returning public IPs and domains."""
+    detailed = extract_alert_indicators_detailed(alert)
+    return list(detailed["ips"]), list(detailed["domains"])
 
 
 def extract_flow_indicators(data: Dict[str, Any]) -> List[Tuple[str, str, Optional[str]]]:
@@ -294,8 +447,24 @@ def extract_flow_indicators(data: Dict[str, Any]) -> List[Tuple[str, str, Option
     src_ip = str(data.get("src_ip") or "").strip()
     if is_public_ip(src_ip) and src_ip != dst_ip:
         _add("ip", src_ip, "src")
-    for raw in (data.get("dns_qname"), data.get("domain")):
-        dom = normalize_domain(raw)
+    domain_values: List[Any] = [data.get("dns_qname"), data.get("domain")]
+    for key in ("dns_answers", "dns_queries"):
+        values = data.get(key)
+        if isinstance(values, (list, tuple)):
+            domain_values.extend(values[:20])
+        elif isinstance(values, str):
+            domain_values.append(values)
+    for key in ("http_host", "sni", "url"):
+        raw = data.get(key)
+        if isinstance(raw, str) and raw.strip():
+            if key == "url":
+                host = urlparse(raw.strip()).hostname
+                if host:
+                    domain_values.append(host)
+            else:
+                domain_values.append(raw)
+    for raw in domain_values:
+        dom = normalize_domain(str(raw or "").strip())
         if dom:
             _add("domain", dom, None)
     return out
@@ -383,6 +552,93 @@ def _provenance(sources: Dict[str, Any], names: Iterable[str], freshness: Dict[s
     }
 
 
+_EXTENDED_SOURCE_NAMES = ("local_feeds", "urlscan", "otx", "spamhaus_dnsbl")
+
+
+def _extended_assessment(sources: Dict[str, Any]) -> Tuple[
+    Dict[str, str], bool, bool, Dict[str, Any], List[str]
+]:
+    """Normalize optional extended sources without inventing data."""
+    statuses: Dict[str, str] = {}
+    malicious = False
+    suspicious = False
+    context: Dict[str, Any] = {}
+    present: List[str] = []
+    local = sources.get("local_feeds")
+    if isinstance(local, dict):
+        present.append("local_feeds")
+        if local.get("error"):
+            statuses["local_feeds"] = str(local.get("error"))
+        else:
+            records = local.get("records") if isinstance(local.get("records"), list) else []
+            valid = bool(local.get("matched")) and bool(records) and all(
+                isinstance(item, dict) for item in records
+            )
+            statuses["local_feeds"] = "ok" if valid else "malformed_response"
+            if valid:
+                if any(item.get("malicious") is True for item in records):
+                    malicious = True
+                if any(item.get("suspicious") is True for item in records):
+                    suspicious = True
+                context["local_feeds"] = {
+                    "matched": True,
+                    "feeds": sorted({
+                        str(item.get("feed") or "") for item in records if item.get("feed")
+                    }),
+                    "records": len(records),
+                    "malicious": any(item.get("malicious") is True for item in records),
+                }
+    urlscan = sources.get("urlscan")
+    if isinstance(urlscan, dict):
+        present.append("urlscan")
+        if urlscan.get("error"):
+            statuses["urlscan"] = str(urlscan.get("error"))
+        elif valid_urlscan_result(urlscan):
+            statuses["urlscan"] = "ok"
+            if _as_int(urlscan.get("malicious")) > 0:
+                malicious = True
+            if _as_int(urlscan.get("suspicious")) > 0:
+                suspicious = True
+            context["urlscan"] = {
+                "total": _as_int(urlscan.get("total")),
+                "malicious": _as_int(urlscan.get("malicious")),
+                "suspicious": _as_int(urlscan.get("suspicious")),
+            }
+        else:
+            statuses["urlscan"] = "malformed_response"
+    otx = sources.get("otx")
+    if isinstance(otx, dict):
+        present.append("otx")
+        if otx.get("error"):
+            statuses["otx"] = str(otx.get("error"))
+        elif valid_otx_result(otx):
+            statuses["otx"] = "ok"
+            pulses = _as_int(otx.get("pulses"))
+            if pulses >= 5:
+                malicious = True
+            elif pulses >= 2:
+                suspicious = True
+            context["otx"] = {"pulses": pulses}
+        else:
+            statuses["otx"] = "malformed_response"
+    spamhaus = sources.get("spamhaus_dnsbl")
+    if isinstance(spamhaus, dict):
+        present.append("spamhaus_dnsbl")
+        if spamhaus.get("error"):
+            statuses["spamhaus_dnsbl"] = str(spamhaus.get("error"))
+        elif isinstance(spamhaus.get("listed"), bool):
+            statuses["spamhaus_dnsbl"] = "ok"
+            if spamhaus.get("listed") is True:
+                malicious = True
+            context["spamhaus_dnsbl"] = {
+                "listed": spamhaus.get("listed"),
+                "codes": spamhaus.get("codes") if isinstance(spamhaus.get("codes"), list) else [],
+            }
+        else:
+            statuses["spamhaus_dnsbl"] = "malformed_response"
+    return statuses, malicious, suspicious, context, present
+
+
 def evaluate_ip_report(ip: str, data: Any) -> Dict[str, Any]:
     sources = _sources(data)
     vt = sources.get("virustotal") if isinstance(sources.get("virustotal"), dict) else {}
@@ -410,6 +666,7 @@ def evaluate_ip_report(ip: str, data: Any) -> Dict[str, Any]:
     abuse_score = _as_float(abuse.get("abuseConfidenceScore")) if has_abuse else 0.0
     abuse_score = max(0.0, min(100.0, abuse_score))
     fresh = _freshness(data)
+    ext_statuses, ext_malicious, ext_suspicious, ext_context, ext_present = _extended_assessment(sources)
     provider_statuses = {
         "virustotal": _provider_status(
             vt, present=vt_present, valid=has_vt, validated=vt_present
@@ -421,8 +678,10 @@ def evaluate_ip_report(ip: str, data: Any) -> Dict[str, Any]:
             shodan, present=shodan_present, valid=has_shodan, validated=shodan_present
         ),
     }
+    provider_statuses.update(ext_statuses)
+    provenance_names = ("virustotal", "abuseipdb", "shodan") + tuple(ext_present)
     provenance = _provenance(
-        sources, ("virustotal", "abuseipdb", "shodan"), fresh,
+        sources, provenance_names, fresh,
         statuses=provider_statuses,
     )
     responded = [
@@ -440,8 +699,14 @@ def evaluate_ip_report(ip: str, data: Any) -> Dict[str, Any]:
         if abuse_signal and not vt_signal:
             conflicts.append("abuseipdb_signal_vs_virustotal_clean")
 
+    legacy_signal = False
     if not vt_usable and not abuse_usable:
-        label, confidence = "unknown", 0
+        if ext_malicious:
+            label, confidence = "malicious", 70
+        elif ext_suspicious:
+            label, confidence = "suspicious", 40
+        else:
+            label, confidence = "unknown", 0
     else:
         malicious = (vt_usable and (vt_malicious / vt_total) > 0.3) or (
             abuse_usable and abuse_score >= 50
@@ -449,6 +714,7 @@ def evaluate_ip_report(ip: str, data: Any) -> Dict[str, Any]:
         suspicious = (vt_usable and (vt_malicious / vt_total) > 0.1) or (
             abuse_usable and abuse_score >= 20
         )
+        legacy_signal = bool(malicious or suspicious)
         if malicious:
             label = "malicious"
         elif suspicious:
@@ -463,6 +729,14 @@ def evaluate_ip_report(ip: str, data: Any) -> Dict[str, Any]:
             label = "unknown"
         confidence = int(round(max(vt_pct, abuse_score))) if label not in ("known", "unknown") else 0
         confidence = max(0, min(100, confidence))
+        if ext_malicious and label != "malicious":
+            if label in ("known", "unknown"):
+                conflicts.append("extended_signal_vs_provider_clean")
+            label = "malicious"
+            confidence = max(confidence, 70)
+        elif ext_suspicious and not malicious and label in ("known", "unknown"):
+            label = "suspicious"
+            confidence = max(confidence, 40)
 
     degraded = (
         not complete
@@ -470,41 +744,82 @@ def evaluate_ip_report(ip: str, data: Any) -> Dict[str, Any]:
         or fresh["stale"]
         or any(status != "ok" for status in provenance["providers"].values())
     )
+    if label == "malicious":
+        assessment = "malicious_indicator"
+        rationale = (
+            "authoritative provider threshold indicates malicious activity"
+            if legacy_signal else "extended/local OSINT source indicates malicious activity"
+        )
+    elif label == "suspicious":
+        assessment = "suspicious_indicator"
+        rationale = (
+            "authoritative provider threshold indicates suspicious activity"
+            if legacy_signal else "extended/local OSINT source indicates suspicious activity"
+        )
+    elif label == "known":
+        assessment = "no_indicator_in_queried_sources"
+        rationale = "all queried authoritative providers returned usable data with no malicious indicator; this is not a benign guarantee"
+    elif responded:
+        assessment = "partial_information"
+        rationale = "at least one authoritative provider responded but coverage is incomplete or stale"
+    else:
+        assessment = "no_information"
+        rationale = "no queried authoritative provider returned usable data"
+    if has_vt or has_abuse or has_shodan:
+        source_name = "osint"
+    elif ext_malicious or ext_suspicious:
+        source_name = next(
+            (name for name in ext_present if name in ("local_feeds", "urlscan", "otx", "spamhaus_dnsbl")),
+            "local_feeds",
+        )
+    elif "local_feeds" in ext_present:
+        source_name = "local_feeds"
+    else:
+        source_name = "none"
+    evidence = {
+        "virustotal": (
+            {
+                "malicious": vt_malicious,
+                "suspicious": vt_suspicious,
+                "total": vt_total,
+            }
+            if has_vt
+            else None
+        ),
+        "abuseipdb": (
+            {"abuseConfidenceScore": int(round(abuse_score))} if has_abuse else None
+        ),
+        "shodan": (
+            {"country": shodan.get("country"), "org": shodan.get("org")}
+            if has_shodan
+            else None
+        ),
+    }
+    evidence.update(ext_context)
     return {
         "indicator": ip,
         "indicator_type": "ip",
         "label": label,
+        "assessment": assessment,
+        "rationale": rationale,
         "confidence": confidence,
-        "source": "osint" if (has_vt or has_abuse or has_shodan) else "none",
+        "source": source_name,
         "coverage": {
             "authoritative": ["virustotal", "abuseipdb"],
             "responded": responded,
             "missing": missing,
             "complete": complete,
+            "extended": {
+                "present": ext_present,
+                "malicious_signal": ext_malicious,
+                "suspicious_signal": ext_suspicious,
+            },
         },
         "provenance": provenance,
         "freshness": fresh,
         "degraded": degraded,
         "conflicts": conflicts,
-        "evidence": {
-            "virustotal": (
-                {
-                    "malicious": vt_malicious,
-                    "suspicious": vt_suspicious,
-                    "total": vt_total,
-                }
-                if has_vt
-                else None
-            ),
-            "abuseipdb": (
-                {"abuseConfidenceScore": int(round(abuse_score))} if has_abuse else None
-            ),
-            "shodan": (
-                {"country": shodan.get("country"), "org": shodan.get("org")}
-                if has_shodan
-                else None
-            ),
-        },
+        "evidence": evidence,
     }
 
 
@@ -523,61 +838,122 @@ def evaluate_domain_report(domain: str, data: Any) -> Dict[str, Any]:
     )
     vt_usable = has_vt and total > 0
     fresh = _freshness(data)
+    ext_statuses, ext_malicious, ext_suspicious, ext_context, ext_present = _extended_assessment(sources)
     provider_statuses = {
         "virustotal": _provider_status(
             vt, present=vt_present, valid=has_vt, validated=vt_present
         ),
         "dns": _osint_source_status(dns),
     }
+    provider_statuses.update(ext_statuses)
+    provenance_names = ("virustotal", "dns") + tuple(ext_present)
     provenance = _provenance(
-        sources, ("virustotal", "dns"), fresh, statuses=provider_statuses,
+        sources, provenance_names, fresh, statuses=provider_statuses,
     )
     complete = vt_usable
     missing = [] if complete else ["virustotal"]
+    legacy_signal = False
     if not vt_usable:
-        label, confidence = "unknown", 0
+        if ext_malicious:
+            label, confidence = "malicious", 70
+        elif ext_suspicious:
+            label, confidence = "suspicious", 40
+        else:
+            label, confidence = "unknown", 0
     else:
         confidence = max(0, min(100, mal * 20 + susp * 5))
         if mal >= 2 or (mal / total) >= 0.2:
             label = "malicious"
+            legacy_signal = True
         elif mal >= 1 or susp >= 1:
             label = "suspicious"
+            legacy_signal = True
         else:
             label = "known"
             confidence = 0
         if label == "known" and fresh["stale"]:
             label = "unknown"
             confidence = 0
+        if ext_malicious and label != "malicious":
+            label = "malicious"
+            confidence = max(confidence, 70)
+        elif ext_suspicious and not legacy_signal and label in ("known", "unknown"):
+            label = "suspicious"
+            confidence = max(confidence, 40)
     degraded = (
         not complete
         or not fresh["fetched_at"]
         or fresh["stale"]
         or provenance["providers"].get("virustotal") != "ok"
+        or any(ext_statuses.get(name) not in (None, "ok") for name in ext_present)
     )
+    if label == "malicious":
+        assessment = "malicious_indicator"
+        rationale = (
+            "VirusTotal reports malicious engine hits"
+            if legacy_signal else "extended/local OSINT source indicates malicious activity"
+        )
+    elif label == "suspicious":
+        assessment = "suspicious_indicator"
+        rationale = (
+            "VirusTotal reports suspicious engine hits"
+            if legacy_signal else "extended/local OSINT source indicates suspicious activity"
+        )
+    elif label == "known":
+        assessment = "no_indicator_in_queried_sources"
+        rationale = "VirusTotal returned usable data with no malicious indicator; this is not a benign guarantee"
+    elif vt_usable:
+        assessment = "partial_information"
+        rationale = "VirusTotal data is stale and cannot support a clean conclusion"
+    else:
+        assessment = "no_information"
+        rationale = "no authoritative reputation provider returned usable data"
+    if has_vt:
+        source_name = "osint"
+    elif ext_malicious or ext_suspicious:
+        source_name = next(
+            (name for name in ext_present if name in ("local_feeds", "urlscan", "otx")),
+            "local_feeds",
+        )
+    elif "local_feeds" in ext_present:
+        source_name = "local_feeds"
+    elif dns:
+        source_name = "dns"
+    else:
+        source_name = "none"
+    evidence = {
+        "virustotal": (
+            {"malicious": mal, "suspicious": susp, "total": total}
+            if has_vt
+            else None
+        ),
+        "dns": {"resolved_ip": dns.get("resolved_ip")} if dns else None,
+    }
+    evidence.update(ext_context)
     return {
         "indicator": domain,
         "indicator_type": "domain",
         "label": label,
+        "assessment": assessment,
+        "rationale": rationale,
         "confidence": confidence,
-        "source": "osint" if has_vt else ("dns" if dns else "none"),
+        "source": source_name,
         "coverage": {
             "authoritative": ["virustotal"],
             "responded": ["virustotal"] if vt_usable else [],
             "missing": missing,
             "complete": complete,
+            "extended": {
+                "present": ext_present,
+                "malicious_signal": ext_malicious,
+                "suspicious_signal": ext_suspicious,
+            },
         },
         "provenance": provenance,
         "freshness": fresh,
         "degraded": degraded,
         "conflicts": [],
-        "evidence": {
-            "virustotal": (
-                {"malicious": mal, "suspicious": susp, "total": total}
-                if has_vt
-                else None
-            ),
-            "dns": {"resolved_ip": dns.get("resolved_ip")} if dns else None,
-        },
+        "evidence": evidence,
     }
 
 
@@ -649,7 +1025,10 @@ async def _store_ip_reputation(db: AsyncSession, ip: str, report_data: Dict[str,
         rec.label = label if new_rank >= old_rank else rec.label
         rec.confidence = max(_as_int(rec.confidence), confidence)
         rec.source = "auto_osint"
-        if report_data and (new_rank > 0 or coverage_complete):
+        # Preserve existing proof on equal-rank partial/degraded observations;
+        # overwrite only for a stronger verdict or a complete, non-degraded one.
+        stronger = new_rank > old_rank
+        if report_data and (stronger or (coverage_complete and not degraded)):
             rec.details = report_data
         rec.updated_at = now
     else:
@@ -966,11 +1345,29 @@ async def provider_health(db: AsyncSession) -> Dict[str, Dict[str, Any]]:
             last_error = None
         else:
             status = latest_status
+        if status == "missing":
+            badge = "blocked"
+            note = "BLOCKED: provider API key not configured; live lookups are unavailable."
+        elif status == "unknown":
+            badge = "unverified"
+            note = "UNVERIFIED: configured but no recorded lookup yet; health is not proven."
+        elif status == "ok":
+            badge = "ok"
+            note = "OK: latest recorded provider response is usable."
+        else:
+            badge = "degraded"
+            note = (
+                f"DEGRADED: latest provider lookup reported '{status}'; "
+                "verdicts using this provider stay partial."
+            )
         health[name] = {
             "provider": name,
             "configured": is_configured,
             "requires_key": requires_key,
             "status": status,
+            "badge": badge,
+            "degraded": status != "ok",
+            "note": note,
             "last_checked_at": last_checked_at,
             "last_success_at": last_success_at,
             "last_error": last_error,
@@ -1044,13 +1441,13 @@ def _host_cidr(ip: str) -> str:
 
 async def _find_active_duplicate(
     db: AsyncSession, *, value: str, provider: str, target: Optional[str],
-    selector: Optional[str] = None,
+    selector: Optional[str] = None, action: str = "block",
 ) -> Optional[PolicyRule]:
     now = datetime.now(timezone.utc)
     stmt = select(PolicyRule).where(
         PolicyRule.value == value,
         PolicyRule.provider == provider,
-        PolicyRule.action == "block",
+        PolicyRule.action == action,
         PolicyRule.state.in_(_ACTIVE_POLICY_STATES),
         or_(PolicyRule.expires_at.is_(None), PolicyRule.expires_at > now),
     )
@@ -1058,6 +1455,21 @@ async def _find_active_duplicate(
         stmt = stmt.where(PolicyRule.target == target)
     if selector:
         stmt = stmt.where(PolicyRule.selector == selector)
+    return (await db.execute(stmt.order_by(PolicyRule.created_at.desc()))).scalars().first()
+
+
+async def _find_active_dns_conflict(
+    db: AsyncSession, *, value: str, action: str,
+) -> Optional[PolicyRule]:
+    now = datetime.now(timezone.utc)
+    stmt = select(PolicyRule).where(
+        PolicyRule.value == value,
+        PolicyRule.provider == "dns_sinkhole",
+        PolicyRule.selector == "domain",
+        PolicyRule.action != action,
+        PolicyRule.state.in_(_ACTIVE_POLICY_STATES),
+        or_(PolicyRule.expires_at.is_(None), PolicyRule.expires_at > now),
+    )
     return (await db.execute(stmt.order_by(PolicyRule.created_at.desc()))).scalars().first()
 
 
@@ -1109,10 +1521,17 @@ async def _propose_rule(
                 action = "block"
             existing = await _find_active_duplicate(
                 db, value=indicator, provider="dns_sinkhole", target=None,
-                selector="domain",
+                selector="domain", action=action,
             )
             if existing:
                 return existing, "duplicate", None
+            conflict = await _find_active_dns_conflict(
+                db, value=indicator, action=action,
+            )
+            if conflict:
+                return conflict, "conflict", ERR_DNS_ACTION_CONFLICT % (
+                    indicator, conflict.action,
+                )
             payload = {
                 "action": action,
                 "selector": "domain",
@@ -1182,6 +1601,8 @@ async def _create_verdict_alert(
         "indicator_type": indicator_type,
         "verdict": {
             "label": verdict.get("label"),
+            "assessment": verdict.get("assessment"),
+            "rationale": verdict.get("rationale"),
             "confidence": verdict.get("confidence"),
             "source": verdict.get("source"),
             "evidence": verdict.get("evidence") or {},
@@ -1274,7 +1695,7 @@ async def handle_alert_verdicts(
         logger.exception("SentinelX rules could not be loaded")
         return []
     created: List[Alert] = []
-    context = {
+    base_context = {
         "trigger": "alert_enrichment",
         "source_alert_id": alert.id,
         "source_event_type": alert.event_type,
@@ -1285,6 +1706,16 @@ async def handle_alert_verdicts(
         matched = _match_rules(rules, verdict)
         if not matched:
             continue
+        context = dict(base_context)
+        matched_fields = verdict.get("matched_fields")
+        if isinstance(matched_fields, (list, tuple)) and matched_fields:
+            context["indicator_fields"] = [str(item) for item in matched_fields][:20]
+        source_urls = verdict.get("source_urls")
+        if isinstance(source_urls, (list, tuple)) and source_urls:
+            context["source_urls"] = [str(item) for item in source_urls][:10]
+        source_command_line = verdict.get("source_command_line")
+        if isinstance(source_command_line, str) and source_command_line.strip():
+            context["source_command_line"] = source_command_line.strip()[:1024]
         for rule in matched:
             cooldown_key = (
                 f"alert:{rule['id']}:{verdict['indicator']}:{alert.agent_id}"
@@ -1401,34 +1832,279 @@ async def observe_flow(
     return created
 
 
-async def schedule_indicator_enrichment(
+def _job_key(indicator_type: str, indicator: str) -> str:
+    return f"{JOB_KEY_PREFIX}{indicator_type}:{indicator}"
+
+
+def _job_id(indicator_type: str, indicator: str) -> str:
+    return f"{indicator_type}:{indicator}"
+
+
+def _job_public(raw: Dict[str, Any]) -> Dict[str, Any]:
+    attempts = _as_int(raw.get("attempts"), 0)
+    return {
+        "job_id": raw.get("job_id"),
+        "indicator_type": raw.get("indicator_type"),
+        "indicator": raw.get("indicator"),
+        "state": raw.get("state"),
+        "attempts": attempts,
+        "max_attempts": JOB_MAX_ATTEMPTS,
+        "last_error": raw.get("last_error") or None,
+        "created_at": raw.get("created_at"),
+        "updated_at": raw.get("updated_at"),
+        "next_attempt_at": raw.get("next_attempt_at"),
+        "completed_at": raw.get("completed_at") or None,
+        "result_label": raw.get("result_label") or None,
+        "assessment": raw.get("assessment") or None,
+        "coverage_complete": raw.get("coverage_complete") == "1",
+        "degraded": raw.get("degraded") == "1",
+    }
+
+
+def _valid_job_indicator(indicator_type: str, indicator: str) -> bool:
+    if indicator_type == "ip":
+        try:
+            ipaddress.ip_address(str(indicator))
+            return True
+        except ValueError:
+            return False
+    if indicator_type == "domain":
+        return bool(DOMAIN_RE.fullmatch(str(indicator or "")))
+    return False
+
+
+async def enqueue_indicator_job(
     db: AsyncSession, indicator_type: str, indicator: str,
-) -> None:
-    """Fetch missing OSINT off the request path when a provider is configured."""
+) -> Dict[str, Any]:
+    """Durably enqueue one enrichment job with dedupe, lease and bounded retry.
+
+    State lives in Redis (no fire-and-forget tasks). A duplicate request while
+    queued/running/retry_wait returns the existing job; a completed job is
+    deduplicated for JOB_COMPLETED_DEDUPE_S; a dead-letter job is terminal.
+    """
+    indicator = str(indicator or "").strip().lower()
+    if not _valid_job_indicator(indicator_type, indicator):
+        return {"queued": False, "state": "rejected", "reason": "invalid_indicator"}
     try:
         providers = await provider_status(db)
-        if not any(providers.values()):
-            return
     except Exception:
-        return
-    if not await _claim_cooldown(f"enrich:{indicator_type}:{indicator}", 300):
-        return
+        return {"queued": False, "state": "rejected", "reason": "provider_status_unavailable"}
+    if not any(providers.values()):
+        return {"queued": False, "state": "disabled", "reason": "no_provider_configured"}
     try:
-        asyncio.create_task(_enrich_indicator_background(indicator_type, indicator))
-    except RuntimeError:
-        pass
+        client = await _redis_client()
+    except Exception:
+        return {"queued": False, "state": "unavailable", "reason": "queue_unavailable"}
+    key = _job_key(indicator_type, indicator)
+    lock_key = f"{JOB_LOCK_PREFIX}{indicator_type}:{indicator}"
+    now = time.time()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    lock_acquired = False
+    try:
+        lock_acquired = bool(await client.set(lock_key, "1", nx=True, ex=10))
+        if not lock_acquired:
+            return {"queued": False, "state": "in_progress", "reason": "dedupe_lock"}
+        existing = await client.hgetall(key) or {}
+        if existing:
+            state = existing.get("state")
+            attempts = _as_int(existing.get("attempts"), 0)
+            lease_until = _as_float(existing.get("lease_until"), 0.0)
+            completed_at = _as_float(existing.get("completed_at"), 0.0)
+            if state in ("queued", "retry_wait"):
+                return {**_job_public(existing), "queued": False, "reason": "duplicate"}
+            if state == "running" and lease_until > now:
+                return {**_job_public(existing), "queued": False, "reason": "duplicate"}
+            if state == "completed" and now - completed_at < JOB_COMPLETED_DEDUPE_S:
+                return {**_job_public(existing), "queued": False, "reason": "recently_completed"}
+            if state == "dead_letter" or (state == "failed" and attempts >= JOB_MAX_ATTEMPTS):
+                return {**_job_public(existing), "queued": False, "reason": "dead_letter"}
+            if state == "running":
+                # Lease expired: recover the job on a new attempt.
+                attempts = min(attempts, JOB_MAX_ATTEMPTS - 1)
+            elif state == "completed":
+                attempts = 0
+        else:
+            attempts = 0
+        fields = {
+            "job_id": _job_id(indicator_type, indicator),
+            "indicator_type": indicator_type,
+            "indicator": indicator,
+            "state": "queued",
+            "attempts": str(attempts),
+            "created_at": existing.get("created_at") or now_iso,
+            "updated_at": now_iso,
+            "next_attempt_at": now_iso,
+            "lease_until": "0",
+            "last_error": "",
+            "completed_at": "",
+        }
+        await client.hset(key, mapping=fields)
+        await client.expire(key, JOB_TTL_S)
+        await client.rpush(JOB_QUEUE_KEY, key)
+        await client.expire(JOB_QUEUE_KEY, JOB_TTL_S)
+        return {**_job_public(fields), "queued": True}
+    except Exception as exc:
+        logger.warning("SentinelX job enqueue failed for %s: %s", indicator, type(exc).__name__)
+        return {"queued": False, "state": "unavailable", "reason": "queue_unavailable"}
+    finally:
+        if lock_acquired:
+            try:
+                await client.delete(lock_key)
+            except Exception:
+                pass
 
 
-async def _enrich_indicator_background(indicator_type: str, indicator: str) -> None:
+async def schedule_indicator_enrichment(
+    db: AsyncSession, indicator_type: str, indicator: str,
+) -> Dict[str, Any]:
+    """Queue missing OSINT off the request path; no detached create_task."""
+    return await enqueue_indicator_job(db, indicator_type, indicator)
+
+
+async def _run_enrichment_job(indicator_type: str, indicator: str) -> Dict[str, Any]:
+    async with AsyncSessionLocal() as db:
+        if indicator_type == "ip":
+            verdict, _data = await enrich_ip(db, indicator, fetch_missing=True)
+        else:
+            verdict, _data = await enrich_domain(db, indicator, fetch_missing=True)
+        await db.commit()
+    if verdict.get("source") == "none":
+        raise SentinelXJobError("providers_unavailable")
+    return verdict
+
+
+async def process_pending_enrichment_jobs(limit: int = 5) -> Dict[str, Any]:
+    """Promote due retries, process queued jobs and persist every final state."""
+    limit = max(1, min(int(limit or 1), 50))
+    summary = {"processed": 0, "completed": 0, "retried": 0, "dead_letter": 0, "lost_state": 0}
     try:
-        async with AsyncSessionLocal() as db:
-            if indicator_type == "ip":
-                await enrich_ip(db, indicator, fetch_missing=True)
-            else:
-                await enrich_domain(db, indicator, fetch_missing=True)
-            await db.commit()
+        client = await _redis_client()
     except Exception:
-        logger.exception("SentinelX background enrichment failed for %s", indicator)
+        return {**summary, "queue_available": False}
+    now = time.time()
+    try:
+        due = await client.zrangebyscore(JOB_DELAYED_KEY, "-inf", now, start=0, num=limit)
+        for key in due or []:
+            removed = await client.zrem(JOB_DELAYED_KEY, key)
+            if removed:
+                # Retry-wait jobs become runnable again; a missing hash is
+                # still pushed so the loop records it as lost_state.
+                if await client.exists(key):
+                    await client.hset(key, mapping={
+                        "state": "queued",
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    })
+                await client.rpush(JOB_QUEUE_KEY, key)
+                await client.expire(JOB_QUEUE_KEY, JOB_TTL_S)
+        for _ in range(limit):
+            key = await client.lpop(JOB_QUEUE_KEY)
+            if not key:
+                break
+            raw = await client.hgetall(key) or {}
+            if not raw:
+                summary["lost_state"] += 1
+                logger.warning("SentinelX job state lost for queue entry %s", key)
+                continue
+            if raw.get("state") != "queued":
+                continue
+            next_at = _as_float(raw.get("next_attempt_at"), 0.0)
+            if next_at > now:
+                await client.zadd(JOB_DELAYED_KEY, {key: next_at})
+                continue
+            indicator_type = raw.get("indicator_type") or ""
+            indicator = raw.get("indicator") or ""
+            attempts = _as_int(raw.get("attempts"), 0) + 1
+            started_iso = datetime.now(timezone.utc).isoformat()
+            await client.hset(key, mapping={
+                "state": "running",
+                "attempts": str(attempts),
+                "lease_until": str(time.time() + JOB_LEASE_S),
+                "updated_at": started_iso,
+                "last_error": "",
+            })
+            summary["processed"] += 1
+            try:
+                verdict = await asyncio.wait_for(
+                    _run_enrichment_job(indicator_type, indicator), timeout=JOB_TIMEOUT_S,
+                )
+            except Exception as exc:
+                if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
+                    error_code = "timeout"
+                elif isinstance(exc, SentinelXJobError):
+                    error_code = str(exc)
+                else:
+                    error_code = f"job_error:{type(exc).__name__}"
+                failed_iso = datetime.now(timezone.utc).isoformat()
+                if attempts < JOB_MAX_ATTEMPTS:
+                    backoff = JOB_BACKOFF_BASE_S * (2 ** (attempts - 1))
+                    next_epoch = time.time() + backoff
+                    next_iso = datetime.fromtimestamp(next_epoch, timezone.utc).isoformat()
+                    await client.hset(key, mapping={
+                        "state": "retry_wait",
+                        "lease_until": "0",
+                        "last_error": error_code[:200],
+                        "updated_at": failed_iso,
+                        "next_attempt_at": next_iso,
+                    })
+                    await client.zadd(JOB_DELAYED_KEY, {key: next_epoch})
+                    await client.expire(JOB_DELAYED_KEY, JOB_TTL_S)
+                    summary["retried"] += 1
+                else:
+                    await client.hset(key, mapping={
+                        "state": "dead_letter",
+                        "lease_until": "0",
+                        "last_error": error_code[:200],
+                        "updated_at": failed_iso,
+                    })
+                    summary["dead_letter"] += 1
+                await client.expire(key, JOB_TTL_S)
+                logger.warning(
+                    "SentinelX enrichment job %s failed (attempt %s/%s): %s",
+                    key, attempts, JOB_MAX_ATTEMPTS, error_code,
+                )
+                continue
+            completed_iso = datetime.now(timezone.utc).isoformat()
+            coverage = verdict.get("coverage") or {}
+            await client.hset(key, mapping={
+                "state": "completed",
+                "lease_until": "0",
+                "last_error": "",
+                "updated_at": completed_iso,
+                "completed_at": str(time.time()),
+                "result_label": str(verdict.get("label") or "unknown"),
+                "assessment": str(verdict.get("assessment") or ""),
+                "coverage_complete": "1" if coverage.get("complete") else "0",
+                "degraded": "1" if verdict.get("degraded") else "0",
+            })
+            await client.expire(key, JOB_TTL_S)
+            summary["completed"] += 1
+            logger.info(
+                "SentinelX enrichment job completed for %s (%s)",
+                indicator, verdict.get("label"),
+            )
+    except Exception as exc:
+        logger.warning("SentinelX job worker failed: %s", type(exc).__name__)
+        return {**summary, "queue_available": False}
+    return {**summary, "queue_available": True}
+
+
+async def list_enrichment_jobs(limit: int = 50) -> Dict[str, Any]:
+    """Read-only job state for operators; never exposes provider secrets."""
+    limit = max(1, min(int(limit or 50), 200))
+    try:
+        client = await _redis_client()
+        keys = []
+        async for key in client.scan_iter(match=f"{JOB_KEY_PREFIX}*", count=100):
+            keys.append(key)
+        rows = []
+        for key in keys:
+            raw = await client.hgetall(key) or {}
+            if raw:
+                rows.append(_job_public(raw))
+    except Exception:
+        return {"queue_available": False, "items": []}
+    rows.sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
+    return {"queue_available": True, "items": rows[:limit]}
 
 
 async def list_recent_verdicts(db: AsyncSession, limit: int = 50) -> List[Dict[str, Any]]:

@@ -197,3 +197,49 @@ def test_retention_imports_without_sqlalchemy_for_broker():
         [sys.executable, "-c", code], capture_output=True, text=True
     )
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.asyncio
+async def test_audit_retention_bounds_old_rows_and_keeps_recent(db_session):
+    from app.models.models import AuditLog
+    from app.services.retention import enforce_audit_retention
+
+    now = datetime.now(timezone.utc)
+    old = AuditLog(
+        occurred_at=now - timedelta(days=400),
+        actor="ret-audit",
+        actor_role="admin",
+        action="test.old",
+        outcome="success",
+        detail={},
+    )
+    recent = AuditLog(
+        occurred_at=now - timedelta(days=5),
+        actor="ret-audit",
+        actor_role="admin",
+        action="test.recent",
+        outcome="success",
+        detail={},
+    )
+    db_session.add_all([old, recent])
+    await db_session.commit()
+
+    report = await enforce_audit_retention(
+        db_session, retention_days=365, now=now
+    )
+    await db_session.commit()
+    remaining = set(
+        (await db_session.scalars(select(AuditLog.action).where(AuditLog.actor == "ret-audit"))).all()
+    )
+    assert "test.old" not in remaining
+    assert "test.recent" in remaining
+    assert report["deleted_audit_rows"] == 1
+    assert report["retention_days"] == 365
+    marker = await db_session.scalar(
+        select(AuditLog.id).where(AuditLog.action == "retention.audit.delete").order_by(AuditLog.id.desc())
+    )
+    assert marker is not None
+    await db_session.execute(
+        delete(AuditLog).where(AuditLog.action.in_(["test.recent", "retention.audit.delete"]))
+    )
+    await db_session.commit()

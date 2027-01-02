@@ -1,0 +1,41 @@
+Before: pg=[primary replica] redis-master=[172.28.10.11:6379]
+>>> Trigger the external PostgreSQL/Redis failover now. Waiting up to 300s. <<<
+After trigger: pg=[unknown primary] redis-master=[172.28.10.12:6379]
+Multi-host failover evidence: /mnt/c/Users/ilysm/Desktop/GitHub/aegis-wt-kraken-analysis/dist/drills/multihost-20261231T175720Z.json
+PASS: external PG/Redis failover observed, all Brains ready, no lost-event increase.
+{
+  "schema": "aegis-multihost-failover-v1",
+  "timestamp_utc": "20261231T175720Z",
+  "brain_urls": 2,
+  "pg_members_configured": true,
+  "redis_sentinels_configured": true,
+  "pg_before": "primary replica",
+  "pg_after": "unknown primary",
+  "redis_master_before": "172.28.10.11:6379",
+  "redis_master_after": "172.28.10.12:6379",
+  "lost_before": 0,
+  "lost_after": 0,
+  "triggered_by": "external_operator",
+  "passed": true
+}
+=== post-failover 2026-12-31T17:57:20Z ===
+pg_vip_state=primary
+INSERT 0 1
+1:before-failover
+2:after-failover
+pg_probe_row1=before-failover
+redis_probe_vip=before-failover
+redis_probe_promoted=before-failover
+rpo_probe_loss=0
+redis_vip_set=OK
+redis_vip_get=ok
+redis_b_get=ok
+brain_a_ready_after={"status":"ready","checks":{"database":{"status":"healthy"},"redis":{"status":"healthy"},"ollama":{"status":"degraded"},"pipeline":{"status":"healthy"},"pki":{"status":"healthy"},"mtls":{"status":"healthy"}}}
+brain_b_ready_after={"status":"ready","checks":{"database":{"status":"healthy"},"redis":{"status":"healthy"},"ollama":{"status":"degraded"},"pipeline":{"status":"healthy"},"pki":{"status":"healthy"},"mtls":{"status":"healthy"}}}
+brain_a_lost_after=0
+brain_b_lost_after=0
+scripts/tests/wsl_multihost_failover_drill.sh: line 221: 121833 Killed                  ip netns exec "$NS_B" redis-server --port 6379 --bind 0.0.0.0 --protected-mode no --requirepass "$REDIS_PASS" --masterauth "$REDIS_PASS" --replicaof "$NET_A" 6379 --dir "$RUN_DIR/redis-b" --appendonly no --daemonize no --logfile "$RUN_DIR/redis-b.log" --pidfile "$RUN_DIR/redis-b.pid" > /dev/null 2>&1
+scripts/tests/wsl_multihost_failover_drill.sh: line 221: 121922 Killed                  ip netns exec "$ns" redis-server "$cfg" --sentinel > /dev/null 2>&1
+scripts/tests/wsl_multihost_failover_drill.sh: line 223: 121924 Killed                  ip netns exec "$ns" redis-server "$cfg" --sentinel > /dev/null 2>&1
+scripts/tests/wsl_multihost_failover_drill.sh: line 223: 121926 Killed                  ip netns exec "$ns" redis-server "$cfg" --sentinel > /dev/null 2>&1
+W3_WSL_MULTIHOST_DRILL_PASS evidence=/mnt/c/Users/ilysm/Desktop/GitHub/aegis-wt-kraken-analysis/docs/benchmarks/5.0/raw/ha-wsl-multihost-2026-12-31

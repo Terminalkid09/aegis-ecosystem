@@ -1,0 +1,3 @@
+NAME                   MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+aegis-aegis-brain      2               N/A               1                     22s
+aegis-aegis-frontend   2               N/A               1                     22s

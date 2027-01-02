@@ -4,7 +4,7 @@
 
 {% block content %}
 <div class="page-head">
-    <p class="page-desc">Campaigns, sensor nodes, topologies, shadow Lab runs and captured samples. File analysis is now a dedicated page in the workspace.</p>
+    <p class="page-desc">Campaigns, sensor nodes, topologies, historical Lab runs and captured samples. File analysis is now a dedicated page in the workspace.</p>
     <button id="ops-refresh" type="button" class="btn-secondary btn-sm">Refresh</button>
 </div>
 
@@ -12,11 +12,12 @@
     <button type="button" data-tab="campaigns" class="ops-tab active" role="tab" id="ops-tab-campaigns" aria-selected="true" aria-controls="ops-panel-campaigns" tabindex="0">Campaigns</button>
     <button type="button" data-tab="sensors" class="ops-tab" role="tab" id="ops-tab-sensors" aria-selected="false" aria-controls="ops-panel-sensors" tabindex="-1">Sensors</button>
     <button type="button" data-tab="topologies" class="ops-tab" role="tab" id="ops-tab-topologies" aria-selected="false" aria-controls="ops-panel-topologies" tabindex="-1">Topologies</button>
-    <button type="button" data-tab="lab" class="ops-tab" role="tab" id="ops-tab-lab" aria-selected="false" aria-controls="ops-panel-lab" tabindex="-1">Lab runs</button>
+    <button type="button" data-tab="lab" class="ops-tab" role="tab" id="ops-tab-lab" aria-selected="false" aria-controls="ops-panel-lab" tabindex="-1">Lab history</button>
     <button type="button" data-tab="samples" class="ops-tab" role="tab" id="ops-tab-samples" aria-selected="false" aria-controls="ops-panel-samples" tabindex="-1">Samples</button>
 </div>
 
 <div id="ops-error" class="notice error hidden mb-4" role="alert"></div>
+<div id="ops-backup-status" class="notice hidden mb-4" role="status" aria-live="polite">Loading backup status…</div>
 <div id="ops-key" class="notice warn hidden mb-4">
     <span><strong>Sensor key (shown once):</strong> <code id="ops-key-value" class="mono" style="word-break:break-all;"></code></span>
 </div>
@@ -91,14 +92,9 @@
 
 <section data-panel="lab" id="ops-panel-lab" role="tabpanel" aria-labelledby="ops-tab-lab" tabindex="0" class="hidden ops-section" hidden>
     <div id="ops-panel-lab-error" class="notice error hidden mb-4" role="alert"></div>
-    <div class="card ops-form-card">
-        <h2>Start shadow Lab run</h2>
-        <form id="lab-form" class="ops-grid-form">
-            <input name="scenario_id" required maxlength="64" placeholder="Scenario ID" aria-label="Scenario ID" class="input" />
-            <select name="topology_id" aria-label="Topology" class="input"><option value="">No topology</option></select>
-            <button class="btn-primary">Start shadow run</button>
-        </form>
-        <p class="field-hint">4.2 records evidence only in shadow mode. No destructive action can be launched from this page.</p>
+    <div class="card">
+        <h2>Historical Lab runs</h2>
+        <p class="field-hint">Read-only history of runs recorded before the native Lab backend was retired. The retired Lab cannot be started from Kraken; historical records are kept for compatibility.</p>
     </div>
     <div class="card flush">
         <div class="table-wrap">
@@ -117,7 +113,7 @@
             <input id="sample-sha" maxlength="64" placeholder="Filter SHA-256" aria-label="Filter SHA-256" class="input wide" />
             <select id="sample-sensor" aria-label="Sensor" class="input">
                 <option value="">All sensors</option>
-                <option>ssh</option><option>http</option><option>ftp</option><option>telnet</option><option>smb</option><option>rdp</option>
+                <option>ssh</option><option>http</option><option>ftp</option><option>telnet</option><option>smb</option><option>rdp</option><option>smtp</option><option>mysql</option><option>redis</option>
             </select>
             <button id="sample-filter" type="button" class="btn-primary btn-sm">Filter</button>
         </div>

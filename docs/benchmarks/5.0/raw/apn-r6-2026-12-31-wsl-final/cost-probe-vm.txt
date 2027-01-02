@@ -1,0 +1,8 @@
+=== RUN   TestLinuxFlowCostProbe
+    source_linux_cost_test.go:247: PROBE config: netns_hooks=true nf_conntrack_acct="1" gomaxprocs=2 numcpu=2 env=AEGIS_FLOW_COST_PROBE
+    source_linux_cost_test.go:258: PROBE conntrack_short: acct=1 flows=12 new_visibility[n=12 avg=0.397ms min=0.026ms p95=1.208ms max=1.208ms] close_latency[n=12 avg=0.048ms min=0.013ms p95=0.109ms max=0.109ms] wall_ms=6.354 cpu_ms=5.000 cpu_pct=78.69 rss_bytes=6852608 hwm_bytes=6864896 short_emitted=12 counters_absent=12 sampled=0 dropped=0 bad=0 source_health=ok
+    source_linux_cost_test.go:258: PROBE conntrack_update: acct=1 held_flows=32 updates=32 update_wall_ms=251.092 cpu_ms=4.000 cpu_pct=1.59 rss_delta_bytes=61440 source_health=ok
+    source_linux_cost_test.go:258: PROBE conntrack_refresh: acct=1 held_flows=32 refresh_wait_ms=5684.463 window_ms=5433.371 window_cpu_ms=34.000 window_cpu_pct=0.63 total_phase_cpu_ms=38.000 total_phase_cpu_pct=0.67 cpu_source=cgroup-v2:usage_usec rss_delta_bytes=176128 rss_bytes=7270400 hwm_bytes=7278592 refresh_interval=5s counters_mode=conntrack_dump_refresh kernel_conntrack_count=45
+    source_linux_cost_test.go:258: PROBE conntrack_close: acct=1 flows=32 close_latency[n=32 avg=0.031ms min=0.016ms p95=0.044ms max=0.253ms] close_loop_wall_ms=1.249 close_loop_cpu_ms=0.000 close_loop_cpu_pct=0.00 drain_cpu_ms=1.000 counters_present=32 counters_absent=0 duplicates=0 final_active=0 final_emitted=44 source_health=ok total_cpu_ms=48.000
+--- PASS: TestLinuxFlowCostProbe (6.36s)
+PASS

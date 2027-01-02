@@ -175,6 +175,32 @@ def test_feed_url_requires_https(feed_key):
         yara_feed.validate_feed_url("http://feeds.example/aegis.json")
 
 
+@pytest.mark.asyncio
+async def test_feed_fetch_error_redacts_query_tokens(monkeypatch):
+    class FailingClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, headers=None):
+            raise RuntimeError(f"connection failed for {url}")
+
+    monkeypatch.setattr(yara_feed.httpx, "AsyncClient", FailingClient)
+    with pytest.raises(yara_feed.FeedError) as exc:
+        await yara_feed.fetch_bundle(
+            "https://feeds.example/aegis.json?token=TOPSECRET"
+        )
+    message = str(exc.value)
+    assert "TOPSECRET" not in message
+    assert "feeds.example/aegis.json" in message
+    assert "RuntimeError" in message
+
+
 def test_detection_confidence_is_high_for_critical():
     files = [{"findings": [{"type": "yara_signature_match", "severity": "critical",
                             "detail": "critical signature", "score": 60}]}]

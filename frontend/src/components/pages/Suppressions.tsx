@@ -69,15 +69,30 @@ export default function Suppressions() {
       <div className="card p-5 space-y-3">
         <h2 className="font-semibold text-foreground">New suppression</h2>
         <div className="grid md:grid-cols-4 gap-3">
-          <input className="input" aria-label="Rule ID" placeholder="Rule ID" value={ruleId} onChange={(e) => setRuleId(e.target.value)} />
-          <input className="input" aria-label="Hostname scope" placeholder="Hostname (optional scope)" value={hostname} onChange={(e) => setHostname(e.target.value)} />
-          <input className="input" aria-label="Duration in hours" type="number" min={1} max={2160} value={hours} onChange={(e) => setHours(Number(e.target.value))} title="TTL hours" />
-          <button className="btn btn-primary" disabled={!ruleId.trim() || reason.trim().length < 8 || create.isPending} onClick={() => create.mutate()}>
-            {create.isPending ? <Loader2 className="animate-spin" size={14} /> : <CalendarClock size={14} />} Create
-          </button>
+          <label className="block">
+            <span className="field-label">Rule ID</span>
+            <input id="suppression-rule-id" className="input" aria-label="Rule ID" placeholder="e.g. AEGIS-S004" value={ruleId} onChange={(e) => setRuleId(e.target.value)} />
+          </label>
+          <label className="block">
+            <span className="field-label">Hostname scope</span>
+            <input id="suppression-hostname" className="input" aria-label="Hostname scope" placeholder="Optional" value={hostname} onChange={(e) => setHostname(e.target.value)} />
+          </label>
+          <label className="block">
+            <span className="field-label">Duration (hours)</span>
+            <input id="suppression-hours" className="input" aria-label="Duration in hours" type="number" min={1} max={2160} value={hours} onChange={(e) => setHours(Number(e.target.value))} title="TTL hours" />
+          </label>
+          <div className="flex items-end">
+            <button className="btn btn-primary w-full" disabled={!ruleId.trim() || reason.trim().length < 8 || create.isPending} onClick={() => create.mutate()}>
+              {create.isPending ? <Loader2 className="animate-spin" size={14} /> : <CalendarClock size={14} />} Create suppression
+            </button>
+          </div>
         </div>
-        <input className="input w-full" aria-label="Reason" placeholder="Reason (at least 8 characters)" value={reason} onChange={(e) => setReason(e.target.value)} />
-        {error && <p className="text-xs text-red-400">{error}</p>}
+        <label className="block">
+          <span className="field-label">Reason</span>
+          <input id="suppression-reason" className="input w-full" aria-label="Reason" placeholder="At least 8 characters; visible in the audit trail" value={reason} onChange={(e) => setReason(e.target.value)} />
+        </label>
+        <p className="field-hint">Maximum 90 days. The rule stays enabled and every hidden alert is counted.</p>
+        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
       </div>
 
       {selected && (
@@ -100,7 +115,10 @@ export default function Suppressions() {
         {isLoading ? <div className="p-10 text-center text-sm text-[hsl(var(--muted-foreground))]">Loading…</div> : isError ? (
           <div className="p-8 text-center text-sm text-red-300 flex items-center justify-center gap-2"><AlertTriangle size={16} /> Suppressions are unavailable.</div>
         ) : items.length === 0 ? (
-          <div className="p-10 text-center text-sm text-[hsl(var(--muted-foreground))] italic">No active suppressions.</div>
+          <div className="empty-panel m-4">
+            <p className="empty-panel-title">No active suppressions</p>
+            <p className="empty-panel-hint">Create a time-boxed suppression above. Hidden alerts stay counted.</p>
+          </div>
         ) : (
           <table className="w-full text-sm" data-testid="suppressions-table">
             <thead className="bg-[hsl(var(--secondary))] text-[10px] uppercase tracking-widest text-[hsl(var(--muted-foreground))]">

@@ -1,9 +1,12 @@
 # Sensor inventory — 5.0 (WS-S S1)
 
 Measured on 2026-12-12 from branch `5.0/ws-s-schema` at `67e77e3`, before any
-WS-S code change. Every number below comes from a run on the two hosts in
-§1.2, not from a previous document. Where a collector could not be exercised,
-the row says **not measured** and names the reason.
+WS-S code change. **Historical label:** `67e77e3` and the 2026-12-12 numbers
+below are the S1 historical baseline, not the current checkout; the current
+2026-12-29 flow/agent E2E evidence is in §12.12 and `flow-capture.md`.
+Every number below comes from a run on the two hosts in §1.2, not from a
+previous document. Where a collector could not be exercised, the row says
+**not measured** and names the reason.
 
 Scope: the eight packages owned by WS-S — `internal/telemetry`, `internal/kernel`,
 `internal/networkscan`, `internal/event`, `internal/guard/{etw,fim,monitor,yara}`.
@@ -1261,3 +1264,237 @@ heartbeat/fallback/failure tests), `ccb80d9` (flow-capture alignment).
   `/proc` and kernel live gates were not invoked. Temporary test files/dirs are
   removed by the Go test framework; no project files outside the commits were
   changed or staged.
+
+## 12.12 Agent flow E2E on disposable stack — 2026-12-29
+
+Branch `5.0/par-agents-network`, base
+`7383012b03d2890a0c34bf481402e1e21ed5d8aa`. This supersedes the stale S1
+baseline as current evidence; sections above that cite `67e77e3` are
+historical and are not re-labelled as current. Raw evidence:
+`docs/benchmarks/5.0/raw/flow-e2e-2026-12-29/` (summary + API/DB/UI/log files),
+repeater `scripts/flow_e2e.py` (`--output <dir>`), probe
+`scripts/flow_e2e_probe.py`, UI check `scripts/flow_e2e_ui.cjs`.
+
+- **Setup:** own disposable project `aegis-par-agents-network` on Compose
+  private network, own ports; images reused locally
+  (`fga2-aegis-brain:latest` `sha256:0cc81bdc...`, `fga2-aegis-frontend:latest`
+  `sha256:69320f72...`), Postgres 16, Redis; agent built from this tree for
+  `linux/amd64` with `-profile sensor`, build version `5.0.0-flow-e2e`
+  (sha256 `6f81644e...`). No host/WSL/VM changes; no live `aegis-w3` or
+  `aegis-gate` touched.
+- **Enrollment / heartbeat / Fleet states:** real agent enrollment against
+  Brain (no mock), record in Brain DB and `/api/v1/agents`:
+  `agent_version=5.0.0-flow-e2e`, `os_type=Linux`,
+  `capabilities.sensor_mode=fallback` (no eBPF/auditd in container),
+  `capabilities.mode=sensor`, `capabilities.profile=sensor`; initial
+  `last_event_type=METRICS_REPORT` (healthy host with zero flows); after the
+  real flow `last_event_type=NETWORK_FLOW`; status transitions observed:
+  `online` → `stale` (heartbeat paused) → `offline` (heartbeat resumed/expired)
+  → `online` (restored).
+- **Real flow:** `nf_conntrack_acct=1` and raw iptables CT rule inside the
+  disposable agent container; client/server loopback TCP
+  `127.0.0.1:57476 → 127.0.0.1:36805`; persisted `flow_records.id=1`,
+  `flow_id=eed032100ff7f70e`, `src_port=57476`, `dst_port=36805`, `tcp`,
+  `closed`, `flow_bytes=426`, `flow_packets=7`, `flow_sensor=conntrack`,
+  `direction=unknown` (loopback), `owner_process=null`, `dns_qname=null`,
+  `flow_truncated=false`. DB columns are metadata-only; `/api/v1/flows`
+  returns the same row (`count:1`). Log scan: no secret values, no flow
+  payload markers; raw logs redacted.
+- **UI without mock:** real frontend nginx + Playwright Chromium on the
+  Compose network; login and Firewall page, zero `page.route`; flow row
+  visible with `sensor: conntrack`, loopback badge, `tcp · closed`,
+  `426 B / 7 pkts`, unknown process; 0 page errors, 0 console errors;
+  screenshot `ui-flows.png`; note `records shown (limit 100)`.
+- **Contract limit:** `/api/v1/flows` response keys are only `count` and
+  `flows` (no `total`, `offset`, `next`); UI loads `limit: 100` and filters
+  locally. Declared as handoff to 05/06; `frontend/**` was not modified.
+- **Checks / cleanup:** 32/32 harness checks true, `cleanup_ok=true`;
+  containers, networks, volumes and images created by the project removed;
+  ports released; no residual load/UI containers.
+- **Limits (not claimed as measured here):** Linux AF_PACKET and `/proc`
+  fallbacks are unit-tested only in this session; Windows ETW / TCP poll and
+  real Windows host not executed (helper needs elevation; non-elevated token
+  exits 2); resolver-log DNS qname not live in the container; Brain does not
+  persist the nested heartbeat `sensor` object (flow source health/reason/
+  fallback/counters remain unverified on the Fleets API — handoff 05); R6
+  2 000 flows/s/10 000 flows/soak not measured; OpenWrt, K8s/HA, production
+  outside scope. See `consumption.md` for the 500-flow 60 s benchmark and
+  `flow-capture.md` for current source limits.
+
+
+## 12.13 Flow owner, DNS, latency, near-real-time and continuous ring E2E — 2026-12-29
+
+Follow-up on `5.0/par-agents-network` after `2d39ea3`. This extends §12.12 with
+separate real runs on the same disposable stack; every listed raw directory has
+`cleanup_ok=true` and all checks true.
+
+- **Linux owner resolution:** `internal/flow/owner_scan.go` scans
+  `/proc/net/{tcp,tcp6,udp,udp6}` inodes and `/proc/<pid>/fd` links every 2 s,
+  matching direct then reverse tuple and never replacing a conflicting owner.
+  `raw/flow-e2e-owner-2026-12-29/`: 33/33 checks, `owner_process="python"` on a
+  real loopback flow.
+- **Configurable resolver log / DNS:** `resolver_log` /
+  `AEGIS_RESOLVER_LOG` (default `/var/log/dnsmasq.log` on Linux, empty
+  elsewhere; `off|none|disabled` disables). `raw/flow-e2e-dns-2026-12-29/`:
+  43/43 checks, outbound flow correlates `dns_qname=flow-e2e-dns.example`,
+  owner `python`, DB/API/UI consistent.
+- **Close-to-API latency:** `raw/flow-e2e-latency-2026-12-29/`: 45/45 checks,
+  5 samples with 100 ms polling, min 19.634 ms, p50 86.54 ms, p95/max 126.065 ms.
+- **Near-real-time snapshots:** `flow_open_emit_seconds` default 5 s,
+  `flow_update_seconds` default 30 s (`-1`/`0` env disables; zero flow options
+  keep the legacy 300 s / +1 MiB / +100k rule).
+  `raw/flow-e2e-realtime-2026-12-29/`: 49/49 checks with 2 s/2 s, open
+  `established` visible in 2 156.639 ms, update before close, same `flow_id`.
+- **Continuous pcap ring:** opt-in `capture_continuous` (default off), local
+  `<agent home>/capture/continuous/ring-*.pcap`, bounded by segment count and
+  bytes, Linux AF_PACKET tap, no automatic upload.
+  `raw/flow-e2e-continuous-2026-12-29/`: 55/55 checks combined, 3 files /
+  4 614 bytes / magic `d4c3b2a1`, heartbeat `capture_continuous_state=running`
+  with 44 packets and 0 dropped. Brain/UI retrieval is handoff 06.
+- **Limits unchanged:** Windows ETW live/UAC, Windows resolver, R6
+  2 000 flows/s, 10 000 concurrent, soak 7 g, OpenWrt/K8s/HA and continuous
+  ring consumption are not measured; no native client sound available.
+
+## 12.14 Live capture, ring upload on-demand, fallback/ETW and benchmarks — 2026-12-30
+
+Branch `5.0/par-agents-network`, commits `ee921fb`, `fd0a293`, `b8066f5`,
+`2c4b78d`, `e576914`, `eddfdda`, `76137cf` (no push/merge/tag). Raw evidence
+directories are under `docs/benchmarks/5.0/raw/`. This section supersedes the
+"unit-only" and "handoff 05/06" statements in §12.12/§12.13.
+
+- **Hybrid capture model:** flow metadata stays the continuous producer; pcap
+  remains on-demand plus the opt-in local bounded ring. A ring session request
+  (`source=ring`, `iface=ring`, `duration_s=0`, `max_packets=0`) makes the agent
+  upload the newest local segment (`CAPTURE_RING_UPLOAD`; finished segment
+  preferred, active fallback) through the existing upload endpoint; the local
+  ring file is not deleted and nothing is uploaded automatically. Brain derives
+  `source` from `iface == "ring"`, returns additive `source`, writes
+  `capture.request`/`capture.upload`/`capture.download` audit rows with
+  `source`, refuses ring stop with 409, and maps failed `CAPTURE_*` ACKs to
+  `failed` via `session=<id>`; no DB migration.
+- **Live E2E capture + ring upload** (`raw/flow-e2e-capture-2026-12-30/`, 74/74
+  checks, `cleanup_ok=true`, no-mock UI, images rebuilt from this tree:
+  `apn-aegis-brain:latest` `sha256:bde5df0f...`, `apn-aegis-frontend:latest`
+  `sha256:4ce34746...`): live `lo` capture 52 300 B `source=live`; ring upload
+  34 584 B from `ring-20261230T104050.169741034Z-000010.pcap` `source=ring`;
+  both downloaded with matching bytes/sha256 and audit rows; local ring files
+  kept (3 files, 105 912 B); ring stop 409; UI Capture page renders live and
+  ring rows, RING badge, 33.8 KB, Download, no Stop; capabilities persisted in
+  Brain: `flow_sensor=conntrack`, `flow_source_health=ok`,
+  `flow_counters=conntrack_dump_refresh`. `flow-e2e-capture-2026-12-30` latency
+  5 samples min 57.98 / p50 96.216 / p95/max 128.565 ms.
+- **Fallback / conntrack live component tests**
+  (`raw/apn-flow-fallback-live-20261230/`): AF_PACKET all-interface UDP (loopback
+  + external) and live DNS correlation; conntrack liveness fallback to `/proc`
+  in clean netns; startup proc fallback as non-root (`uid 65534`); conntrack
+  live acct-on and acct-off (`unavailable_acct_off`); worker stop release; all
+  tests PASS in disposable containers.
+- **Windows ETW elevated** (`raw/etw-live-20261230/`): helper
+  (`aegis-etw.exe`, 77 306 B, sha256 `17b2bdee...`) ran elevated, captured
+  1 937 JSONL lines / 1 905 `NETWORK_DATA` across IDs 10/11/26/27/42/43/58/59
+  with loopback IPv4/IPv6, traffic 120/120 TCP4/TCP6 + 160/160 UDP4/UDP6
+  events; `TestETWLiveHelperFileMapping` exit 0 (1 905 mapped, 33 active
+  entries expired, 0 wrong direction, no invented counters); full Windows agent
+  host E2E/TCP owner poll live not executed.
+- **Ring consumption** (`raw/apn-ring-consumption-2026-12-30/`): see
+  `consumption.md`; agent PID 1 0.45% idle → 5.01% one-core load, RSS stable
+  (19.52 → 19.18 MiB peak sampled, growth -0.34 MiB), ring 3 files /
+  1 357 812 B / 23 084 packets / 0 dropped, magic `d4c3b2a1`.
+- **R6 load probe** (`raw/apn-load-probe-20261230/`): 2-vCPU container,
+  `GOMAXPROCS=2`, 1x 2 000 flows/s listener CPU **7.65%** (p99 0.727 ms,
+  0 errors/drops), 2x 4 000 flows/s **10.65%** (p99 0.929 ms), unthrottled
+  3 355 events/s with 35 source drops / 5 040 missing; ≤5% gate **NOT met**;
+  10 000 concurrent and 7-day soak unmeasured.
+- **Pagination:** current branch keeps `/api/v1/flows` `{count, flows}` and UI
+  limit 100; implementation/docs exist on branch `5.0/par-brain-api`
+  (`e253ab0`, `5c4cd20`), not duplicated here; reconcile at integration.
+- **Unchanged limits:** OpenWrt hardware, K8s/HA, multi-host, 7-day soak,
+  production/quiet host, native client sound not available; do not claim GA
+  scale sign-off.
+
+## 12.15 Sensor reliability, optimized flow E2E and R6 rerun — 2026-12-30
+
+Branch `5.0/par-agents-network`, base `7383012`, HEAD before this session
+`50c8c24`; code commits `436cdc6` (agent reliability), `2b23218` (flow
+hot-path), `30182c5` (R6 harness), `ddfd86b` (E2E probe token reuse). Raw
+evidence is under `docs/benchmarks/5.0/raw/`. This section supersedes the
+"not measured / unit-only" statements in §12.14 for the items below; open
+gates remain open.
+
+### Sensor reliability and cycle (Phase GA 2)
+
+- `internal/agent/agent.go`: heartbeat, telemetry and command loops now run
+  as three independent `runLoop` goroutines with cancellable context and
+  `WaitGroup`; `commandPollInterval` is a variable for tests. A failure in one
+  loop no longer stops the other loops; restart requests are serialized by
+  `restartMu` (`update_apply.go`).
+- Health is exposed without secrets or payload: `heartbeat_failures`,
+  `last_heartbeat_error`, `last_heartbeat_ok_unix`, `telemetry_failures`,
+  `last_telemetry_error`, `last_telemetry_ok_unix`, `sensor_start_failures`
+  and `last_error` are sanitized/redacted and bounded to 240 runes; flow
+  capabilities add `flow_active`, `flow_emitted`, `flow_admitted`,
+  `flow_dropped`, `flow_evicted`, `flow_sampled`, and `sensorState` adds
+  `flow_admitted`. A failed collector is not reported as a healthy host with
+  zero events: `sensor_mode=fallback`, source health/reason and last error
+  stay visible.
+- Regression tests in `internal/agent/sensor_reliability_test.go`:
+  `TestRunLoopsStayIndependentAndRecoverHeartbeat`,
+  `TestCapabilitiesExposeSanitizedSensorHealth`,
+  `TestSanitizeAgentTextBoundsAndRedacts` — PASS; `go test ./internal/agent
+  -count=1` PASS. Full Windows suite, vet and 8 cross-builds PASS (see
+  `STATUS.md`). No live Windows full-agent E2E or TCP owner poll was run;
+  elevated ETW helper evidence remains `raw/etw-live-20261230/`.
+
+### Flow hot-path, R6 and live checks
+
+- Optimized flow code (`436cdc6`/`2b23218`): iterative conntrack attribute
+  parser and direct-mapped IP cache, canonical pair-key table with entry pool
+  and cached validation, fast IPv4/local-IP helpers, `SO_RCVBUFFORCE` 8 MB
+  with `SO_RCVBUF` fallback, and `flow_admitted` accounting; regression tests
+  added in `flow_quality_test.go` and `flow_limits_test.go`.
+- R6 (`raw/apn-r6-2026-12-30/`, 2-vCPU/1 GiB privileged container,
+  `GOMAXPROCS=2`, shared WSL2 host; one-core CPU = listener CPU / wall time):
+  optimized 1x 2 000 flows/s **6.03%** mean (baseline 7.07%; repeats
+  6.00/6.00/6.10) and 2x 4 000 flows/s **7.93%** (baseline 9.57%), with 0
+  source drops and 0 table-unaccounted events (baseline had 3 source drops
+  and 69/80/140 missing in repeats). 10 000 concurrent: 10 000 held, 40 000
+  new flows, 0 missing, 0 table-unaccounted, 0 source drops, CPU 6.56%, RSS
+  20.4 MB. Unthrottled 10 s: 39 624 generated flows/s, 3 536 events/s,
+  0 source drops, 0 table-unaccounted, 1:32 sampling. **R6 ≤5% CPU gate: FAIL**
+  (threshold, workload and normalisation unchanged).
+- Live Linux flow tests on the optimized test binary in a disposable netns
+  container (`raw/apn-r6-2026-12-30/linux-flow-live-opt.txt`): conntrack live
+  loopback, short flow before refresh, stop releases workers, AF_PACKET filter
+  attach PASS; expected skips for tests needing separate netns/acct=0/
+  non-loopback interface.
+- Optimized E2E (`raw/apn-flow-e2e-opt-20261230/`, 74/74 checks,
+  `cleanup_ok=true`): live capture 52 660 B, ring upload 35 304 B, downloads
+  byte/hash equal, audit rows, local ring kept and stop 409, metadata-only
+  DB/API flow, owner process, DNS, online/stale/offline, continuous ring and
+  no-mock UI; screenshots visually inspected (Capture both COMPLETED rows with
+  Download; Flows table real conntrack loopback rows). Probe token caching
+  (`ddfd86b`) reduced logins to 2 and `429` responses to 0.
+- R7 nftables live rerun (`raw/apn-r7-nftables-20261230/`, disposable
+  privileged container, no host firewall change): exit 0, `PASS`, ruleset hash
+  `f0b1ae3536736b337e3dfdce1e9e8503`. R8 live Windows firewall apply remains
+  **BLOCKED** (requires disposable elevated Windows VM; host mutation is
+  forbidden).
+- 7-day soak: protocol/metrics/manifest prepared in `soak-7d.md`; status
+  **BLOCKED / NOT STARTED**; no short-run substitution. Pagination of
+  `/api/v1/flows` remains on `5.0/par-brain-api` (`e253ab0`, `5c4cd20`); UI
+  limit 100 is still a known limit.
+- Verification matrix: `gofmt -l .` empty; Windows/Linux `go vet ./...` exit
+  0; Windows `go test ./... -count=1 -timeout=180s` all packages ok; 8
+  cross-builds (linux amd64/arm64/armv7/mipsle, windows amd64/arm64, darwin
+  amd64/arm64) exit 0; eBPF contract `RESULT: ALL PASS`;
+  `scripts/ws_check.sh r` and `d` PASS; `git diff --check` clean; eBPF flake
+  `TestStreamEBPFStopsCollectorWhenScannerFails` 20/20 isolated and 20/20
+  under 4 parallel `go build -a` (all builds exit 0) — raw
+  `raw/apn-ebpf-flake-20261230.txt` (sha256 `a26e60db…`).
+- Cleanup: E2E stack removed by harness (`cleanup_ok=true`); throwaway images
+  `apn-aegis-brain:latest`, `apn-aegis-frontend:latest`, `apn-r6-probe:local`
+  removed; no `apn-*` container/network/volume/image remains.
+- Still outside scope / inputs missing: full Windows agent E2E and TCP owner
+  poll live, OpenWrt hardware, K8s/HA, multi-host, dedicated production-like
+  host, frozen RC and seven-day host for soak, R6 CPU mitigation, pagination
+  integration; native client sound is not available (no workaround).

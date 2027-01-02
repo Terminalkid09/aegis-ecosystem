@@ -116,7 +116,7 @@ export default function RulesManager() {
           <p className="text-sm text-[hsl(var(--muted-foreground))] mt-0.5">MITRE ATT&CK-powered threat detection with custom rules</p>
         </div>
         {tab === 'custom' && (
-          <button onClick={() => setShowForm(!showForm)} className={cn("btn btn-primary px-4", showForm ? "bg-[hsl(var(--secondary))] border-[hsl(var(--border))]" : "bg-cyan-600 hover:bg-cyan-500 border-cyan-500 shadow-cyan-500/20")}>
+          <button onClick={() => setShowForm(!showForm)} className={cn("btn btn-primary px-4", showForm && "bg-[hsl(var(--secondary))] border-[hsl(var(--border))]")}>
             {showForm ? <XCircle size={16}/> : <Plus size={16}/>}
             {showForm ? 'Cancel' : 'New Rule'}
           </button>
@@ -150,11 +150,11 @@ export default function RulesManager() {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div className="space-y-1.5">
                     <label className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Rule Name</label>
-                    <input required type="text" value={newRule.name} onChange={e => setNewRule({...newRule, name: e.target.value})} placeholder="e.g. Block Suspicious IP" className="input" />
+                    <input required type="text" value={newRule.name} onChange={e => setNewRule({...newRule, name: e.target.value})} placeholder="e.g. Block Suspicious IP" className="input" aria-label="Rule name" />
                   </div>
                   <div className="space-y-1.5">
                     <label className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Severity</label>
-                    <select value={newRule.severity} onChange={e => setNewRule({...newRule, severity: e.target.value})} className="input font-bold">
+                    <select value={newRule.severity} onChange={e => setNewRule({...newRule, severity: e.target.value})} className="input font-bold" aria-label="Rule severity">
                       <option value="LOW" className="text-emerald-400">LOW</option>
                       <option value="MEDIUM" className="text-yellow-400">MEDIUM</option>
                       <option value="HIGH" className="text-orange-400">HIGH</option>
@@ -163,13 +163,13 @@ export default function RulesManager() {
                   </div>
                   <div className="space-y-1.5">
                     <label className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Target Field</label>
-                    <select value={newRule.target_field} onChange={e => setNewRule({...newRule, target_field: e.target.value})} className="input font-mono text-xs">
+                    <select value={newRule.target_field} onChange={e => setNewRule({...newRule, target_field: e.target.value})} className="input font-mono text-xs" aria-label="Rule target field">
                       {TARGET_FIELDS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
                     </select>
                   </div>
                   <div className="space-y-1.5">
                     <label className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Regex Pattern</label>
-                    <input required type="text" value={newRule.pattern} onChange={e => setNewRule({...newRule, pattern: e.target.value})} placeholder="e.g. .*malware.*" className="input font-mono text-xs text-cyan-400" />
+                    <input required type="text" value={newRule.pattern} onChange={e => setNewRule({...newRule, pattern: e.target.value})} placeholder="e.g. .*malware.*" className="input font-mono text-xs text-cyan-400" aria-label="Regex pattern" />
                   </div>
                 </div>
 
@@ -226,12 +226,12 @@ export default function RulesManager() {
 
                 <div className="space-y-1.5">
                   <label className="text-[10px] font-bold text-[hsl(var(--muted-foreground))] uppercase tracking-widest">Description</label>
-                  <input type="text" value={newRule.description} onChange={e => setNewRule({...newRule, description: e.target.value})} placeholder="What does this rule detect?" className="input" />
+                  <input type="text" value={newRule.description} onChange={e => setNewRule({...newRule, description: e.target.value})} placeholder="What does this rule detect?" className="input" aria-label="Rule description" />
                 </div>
 
                 <div className="pt-2 flex justify-end">
                   <PermissionGate perms={['rules']}>
-                    <button type="submit" disabled={createMut.isPending} className="btn btn-primary bg-emerald-600 hover:bg-emerald-500 shadow-emerald-500/20 px-6 py-2">
+                    <button type="submit" disabled={createMut.isPending} className="btn btn-primary px-6 py-2">
                       {createMut.isPending ? <Loader2 size={18} className="animate-spin" /> : <CheckCircle size={18} />} 
                       Save Rule
                     </button>
@@ -418,7 +418,7 @@ export default function RulesManager() {
                 try { JSON.parse(testEvent); testMut.mutate(JSON.parse(testEvent)) } catch { alert("Invalid JSON") }
               }} 
               disabled={testMut.isPending}
-              className="btn btn-primary w-full mt-4 bg-purple-600 hover:bg-purple-500 border-purple-500 shadow-purple-500/20"
+              className="btn btn-primary w-full mt-4"
             >
               {testMut.isPending ? <Loader2 size={16} className="animate-spin" /> : <Beaker size={16} />}
               {testMut.isPending ? 'Testing...' : 'Run Against All Rules'}

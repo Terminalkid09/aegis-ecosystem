@@ -22,29 +22,30 @@ Vincoli: budget monetario zero; nessun acquisto o infrastruttura presunta; macOS
 | Cockpit Aegis | Vista Aegis read-only con correlazione e drill-through; triage e operazioni nella console Kraken. | Le mutation restano nel servizio Kraken e nella sua RBAC/audit; il cockpit non duplica il workflow. |
 | Backup/DR | Gate Kraken-specifico per DB, campioni/oggetti e configurazione, cifratura/retention e restore drill. Redis va classificato come ricostruibile o da includere. HA multi-host è gate separato. | Non ereditare il backup Aegis come prova Kraken; definire RPO/RTO misurati oppure non dichiararli. |
 
-### 1.1 Architettura del prodotto: tre aree, un workflow coerente
+### 1.1 Architettura del prodotto: due aree, un workflow coerente
 
-Kraken è un solo prodotto con tre aree attivabili e governabili separatamente, non tre prodotti scollegati né un contenitore indistinto di feature:
+Kraken è un solo prodotto con due aree attivabili e governabili separatamente, non due prodotti scollegati né un contenitore indistinto di feature (decisione di prodotto 2026-12-30):
 
-1. **Deception / Honeypot:** sensori e servizi esposti intenzionalmente per raccogliere interazioni. La direzione approvata è high-interaction: visibilità fedele della sessione e delle azioni osservate, con isolamento verificato; non si spaccia un banner/port trap per un host completo.
+1. **Deception / Honeypot:** sensori e servizi esposti intenzionalmente per raccogliere interazioni. Comprende emulatori di protocollo (SSH/HTTP/FTP/Telnet/SMB), container honespot isolati (incluso il desktop RDP) e, quando disponibile, il profilo VM high-interaction. La direzione approvata è high-interaction: visibilità fedele della sessione e delle azioni osservate, con isolamento verificato; non si spaccia un banner/port trap per un host completo né un container per una VM.
 2. **Analysis:** pipeline di triage statico e analisi dinamica di file/artefatti. “Sensori” raccolgono eventi; i motori/provider di analisi elaborano campioni. Il triage statico resta bounded e non è antivirus; la detonazione dinamica è un profilo opzionale, non dipende da Aegis e non parte senza policy/risorse.
-3. **Lab / cyber-range:** area approvata per scenari multi-host red/blue, esercitazioni, validazione di sensori/detection, ruoli/team, scoring e report. È un ambiente controllato, distinto dalla deception live e dalla detonazione dei campioni.
 
-Le tre aree condividono identità/RBAC, audit, provenienza, archiviazione e retention delle evidenze e un vocabolario investigativo coerente. Le viste e le prove restano specifiche per area; non duplicare le console né fondere i lifecycle. Ogni alert distingue severità motivata e confidenza, fatti/inferenze/ignoto e collega la spiegazione alle prove; i riepiloghi automatici sono ausili non autorevoli. L’integrazione Aegis è opzionale, usa contratti versionati/outbox/SSO e non crea un database condiviso.
+Il Lab/cyber-range **non** è una terza area di prodotto, non è un’area autonoma di navigazione e non è un claim GA. K4b (cyber-range multi-host, scenari red/blue, scoring) è fuori dallo scope GA: non viene sviluppato ulteriormente e l’ex simulazione in-process non va presentata come cyber-range professionale.
 
-**Controllo dello scope:** ogni feature deve migliorare almeno uno dei flussi Deception→indagine, Analysis→verdetto/provenienza, oppure Lab→scenario→telemetria→valutazione; deve riusare identità, evidenze e audit comuni. Non aggiungere capacità scollegate senza outcome, owner, acceptance e costo operativo misurabile. Il cyber-range ampio approvato è esplicito nello scope, ma viene realizzato per livelli con gate separati e senza degradare silenziosamente una modalità non supportata.
+Le due aree condividono identità/RBAC, audit, provenienza, archiviazione e retention delle evidenze e un vocabolario investigativo coerente. Le viste e le prove restano specifiche per area; non duplicare le console né fondere i lifecycle. Ogni alert distingue severità motivata e confidenza, fatti/inferenze/ignoto e collega la spiegazione alle prove; i riepiloghi automatici sono ausili non autorevoli. L’integrazione Aegis è opzionale, usa contratti versionati/outbox/SSO e non crea un database condiviso.
+
+**Controllo dello scope:** ogni feature deve migliorare almeno uno dei flussi Deception→indagine oppure Analysis→verdetto/provenienza; deve riusare identità, evidenze e audit comuni. Non aggiungere capacità scollegate senza outcome, owner, acceptance e costo operativo misurabile. Le primitive di runtime, provisioning e contenimento condivise tra Deception e Analysis sono infrastruttura interna Kraken, non un prodotto Lab: includono preflight VM (`vm_preflight.py`), policy sandbox (`sandbox_policy.py`), client broker (`docker_manager.py`), scenario dei sensori (`scenario.py`) e proxy Docker allowlist. Il runtime di detonazione file resta della corsia Analysis.
 
 ## 2. Baseline verificata e limiti da chiudere
 
 Ricognizione statica read-only sul branch locale `5.0/integration-w3-w4`, HEAD `532eda333aa5800a2814e0b395e6f74494ecaf3c`, il 2026-12-24. Non sono stati eseguiti test, stack, browser o chiamate di rete durante questa ricognizione. I risultati storici citati sotto sono contesto, non pass sul candidato GA.
 
 - **Confini e pacchetti:** [`ARCHITECTURE.md`](ARCHITECTURE.md), [`PACKAGING.md`](PACKAGING.md) e i README dei pacchetti descrivono `aegis`, `kraken` e `aegis-suite` separati. Kraken ha DB, Redis, sensori e broker propri. Il canale Kraken→Aegis è outbox HTTP firmato HMAC; l’accesso Aegis→Kraken è SSO/UI delegata. Il meccanismo di wiring suite esiste. Build dello stesso commit, join successivo e lifecycle integrato devono comunque essere provati sul candidato.
-- **Carico:** [`benchmarks/5.0/consumption.md`](benchmarks/5.0/consumption.md) registra campioni Kraken idle di circa 172 MiB e attivazione lab intorno a 444 MiB, misurati sul laptop di sviluppo. Il limite dichiarato per i sandbox arriva a 20 istanze, ma non è un risultato di throughput. Lo soak da 20 agenti aveva componenti Kraken opzionali spenti. Nessun benchmark di carico Kraken stabilisce eventi/s, sessioni, limiti di latenza o capacità sostenibile.
+- **Carico:** [`benchmarks/5.0/consumption.md`](benchmarks/5.0/consumption.md) registra campioni Kraken idle di circa 172 MiB e attivazione dei componenti opzionali (sensori/RDP/broker; etichetta storica `lab`) intorno a 444 MiB, misurati sul laptop di sviluppo. Il limite dichiarato per i sandbox arriva a 20 istanze, ma non è un risultato di throughput. Lo soak da 20 agenti aveva componenti Kraken opzionali spenti. Nessun benchmark di carico Kraken stabilisce eventi/s, sessioni, limiti di latenza o capacità sostenibile.
 - **Architettura di esecuzione:** Compose usa un core Kraken e un runner sensori; `KRAKEN_WORKERS` ha default 1. Il pool DB per worker è 10 connessioni più 20 overflow. API, analisi file, retention e outbox hanno processi/task in-process: prima di aggiungere repliche occorre definire ownership, leader/lease o job queue per evitare doppia esecuzione e migrazioni concorrenti.
 - **Retention e campioni:** il codice documenta retention di eventi e file in `MALWARE_DIR`. File analysis usa `FILE_ANALYSIS_STORAGE_DIR` o `DATA_DIR/samples`; il ciclo analizzato non dimostra eliminazione automatica per età/quota di `AnalysisJob` e degli oggetti file-analysis locali/S3. La policy approvata deve coprire entrambi i percorsi.
 - **Sicurezza e accesso:** la security review Kraken chiude i finding nel suo scope specifico e registra i controlli di esposizione loopback, escaping report, controller e broker. Non è una certificazione dell’intero servizio. Staticamente, jobs e reports risultano leggibili dagli utenti autenticati senza ownership per oggetto; modello ruoli/tenant è limitato. La revisione GA deve includere privilegi, SSO role mapping, cookie/CSRF, autorizzazioni object-level e storage dei campioni.
 - **Analisi:** il motore statico Kraken estrae indicatori e stringhe bounded; le Sigma prodotte sono candidate sperimentali. Non è un antivirus. CAPE è esterno. La prova live documentata del 20 dicembre è un test di laboratorio con Windows 11 e campioni benigni, non una prova di malware reale né di isolamento production.
-- **Lab:** il native lab è una simulazione locale bounded, con un solo run attivo per processo e massimo 500 eventi/run. L’evidenza resta in memoria fino allo stop amministrativo; un arresto brusco può perderla. Non equivale a un backend Docker-network-per-host né a un honeynet distribuito.
+- **Lab:** il native lab in-process è stato rimosso dal backend il 2026-12-30 (decisione di prodotto: due sole aree, Deception e Analysis; K4b fuori GA). Restano solo lo storico `LabRun` con gli endpoint `/api/v1/ops/lab-runs`, le primitive condivise di cui sopra e gli handoff per UI/core. La vecchia simulazione resta documentata come storia in [`KRAKEN_LAB.md`](KRAKEN_LAB.md), non come capacità GA.
 - **Sensori e UI:** il README dichiara non provata la raccolta end-to-end da un client RDP live. Il cockpit Aegis è read-only; la correlazione e il drill-through sono limitati. In Operations un errore `Promise.all` può oscurare quale pannello è fallito; i tabs hanno gap semantici/keyboard; i grafici non mostrano sempre un equivalente testuale.
 - **Packaging e operations:** Kraken ha pacchetto standalone Compose e integrazione suite; il chart Kubernetes documentato copre Aegis soltanto. Restore Kraken-specifico, install/upgrade pulito Windows/Linux, avvio offline su host isolato e HA reale Kraken non sono dimostrati dalle evidenze lette.
 
@@ -78,13 +79,13 @@ Definire RBAC, object authorization, gestione utenti standalone e SSO della suit
 
 ### Fase K2 — Retention, object storage e cancellazione
 
-Allineare policy fra `FILE_ANALYSIS_STORAGE_DIR`, `DATA_DIR/samples`, `MALWARE_DIR`, DB e S3. Applicare retention proposta 30 giorni campioni, 90 giorni eventi/job/report e quota iniziale 5 GiB configurabile, con metriche di quota e log audit. Proteggere l’evidenza richiesta dai run di lab; definire cosa succede a job in corso e upload parziali. Documentare che l’overwrite/unlink non garantisce cancellazione fisica su SSD/CoW; per S3 specificare lifecycle/versioning e limiti di delete.
+Allineare policy fra `FILE_ANALYSIS_STORAGE_DIR`, `DATA_DIR/samples`, `MALWARE_DIR`, DB e S3. Applicare retention proposta 30 giorni campioni, 90 giorni eventi/job/report e quota iniziale 5 GiB configurabile, con metriche di quota e log audit. Proteggere l’evidenza richiesta dai record storici dei run di lab (`/ops/lab-runs`) e dai job di analysis; definire cosa succede a job in corso e upload parziali. Documentare che l’overwrite/unlink non garantisce cancellazione fisica su SSD/CoW; per S3 specificare lifecycle/versioning e limiti di delete.
 
 **Acceptance:** test con dati appena sotto/sopra la soglia, job scaduti/non scaduti, locale/S3, quota piena, storage non disponibile, cancellazione idempotente, campione mancante e run che referenzia evidenza; la UI mostra data di scadenza e conferma cancellazione verificata; nessun sample resta fuori retention senza un errore/metriche visibili.
 
 ### Fase K3 — Affidabilità sensori, deception e pipeline eventi
 
-Inventariare e provare protocollo per protocollo enrollment, heartbeat, versione, profilo, ultimo evento, errori e lag di ingest per SSH/HTTP/FTP/Telnet/SMB/RDP nelle modalità effettivamente implementate. Per i profili high-interaction, rendere osservabile ciò che accade dentro la sessione con timeline ordinata, peer/session identity, comandi/azioni, output simulato o reale dichiarato, artefatti e timestamp; proteggere e redigere segreti senza cancellare la prova utile. Chiudere il test end-to-end RDP live quando un client e un target isolato sono disponibili. Validare sorgente IP per Linux e dichiarare i limiti Docker Desktop/proxy. Stato e motivo di profili spenti/non raggiungibili e drop di telemetria devono essere visibili. Il Lab multi-host è un workstream separato in K4b.
+Inventariare e provare protocollo per protocollo enrollment, heartbeat, versione, profilo, ultimo evento, errori e lag di ingest per SSH/HTTP/FTP/Telnet/SMB/RDP nelle modalità effettivamente implementate. Per i profili high-interaction, rendere osservabile ciò che accade dentro la sessione con timeline ordinata, peer/session identity, comandi/azioni, output simulato o reale dichiarato, artefatti e timestamp; proteggere e redigere segreti senza cancellare la prova utile. Chiudere il test end-to-end RDP live quando un client e un target isolato sono disponibili. Validare sorgente IP per Linux e dichiarare i limiti Docker Desktop/proxy. Stato e motivo di profili spenti/non raggiungibili e drop di telemetria devono essere visibili. Il cyber-range multi-host K4b è fuori dalla GA e non viene sviluppato in questa fase.
 
 **Acceptance:** eventi di ciascun protocollo dichiarato arrivano con peer/sessione e provenance; sessioni e artefatti sono ricostruibili; errori, drop e ritardo sono misurati; profili simulati distinti da quelli high-interaction; nessun payload ostile viene eseguito sul processo/API Kraken. Il profilo ad alta interazione è supportato solo sui target che superano i test di isolamento K3b.
 
@@ -104,17 +105,13 @@ L’analisi dinamica usa un provider isolato (CAPE opzionale) dietro il runtime 
 
 **Acceptance:** stato di analisi (`complete / partial / unsupported / error`) distinto dal giudizio tecnico (`indicatori osservati / nessun indicatore rilevato nei controlli dichiarati / inconclusivo`); analisi mai eseguita nel web process e sorgente mai compilato/eseguito per il triage; sample size/timeout/concorrenza bounded; risultato associato allo SHA256 corretto con tool/versione, coverage, fonti e righe/offset; errori/limiti visibili. Fixture benigno C++ calcolatrice, source malformato e casi con indicatori sintetici provano output leggibile e assenza di `unknown` opaco; test provider dinamico isolato con input benigno verifica wiring, boundary e cleanup con artifact documentati. Senza host/VM idoneo, il triage statico resta disponibile e il profilo dinamico è `not available`, senza dichiarare supporto.
 
-### Fase K4b — Lab cyber-range multi-host red/blue
+### Fase K4b — Lab cyber-range multi-host red/blue (FUORI GA, ritirato)
 
-Il Lab approvato è un cyber-range ampio per ambienti multi-host e scenari red/blue end-to-end, esercitazioni, validazione di sensori/detection, team/ruoli, scoring e report. Deve essere altamente configurabile senza diventare scripting arbitrario sul nodo Kraken: profili pronti, builder avanzato di topologia/scenari, schema/API versionati per esperti, catalogo riusabile e controlli di risorse/sicurezza. Ogni scenario dichiara prerequisiti, host/ruoli, reti, telemetria attesa, outcome, scoring, cleanup e report; import/export e versionamento rendono il run ripetibile.
-
-Il range è distinto dalla Deception live e dal malware detonation. Default: rete isolata e non routabile verso produzione/Internet, egress deny-by-default, target controllati e autorizzati, reset/cleanup deterministici, limiti CPU/RAM/storage/host/concorrenza/TTL e audit di chi ha creato/eseguito lo scenario. Gli strumenti e i contenuti sono selezionati per scenari autorizzati e contenuti; nessun task deve trasformarsi in accesso a sistemi di terzi. Integrazione Aegis è opzionale e limitata a dataset/eventi di test dichiarati e autorizzati, mai a un canale di comando implicito.
-
-**Acceptance:** almeno una topologia multi-host ripetibile per il livello di supporto dichiarato; editor e API rifiutano configurazioni invalide/pericolose; prova di isolamento/egress e impossibilità di raggiungere host esterni; team/ruoli, scoring e report riproducibili da evidenze; telemetria host e risultati detection tracciati per versione; cleanup dopo successo, errore, timeout e restart; capienza e consumo misurati; profilo low-resource on-demand e profilo esteso separati. Se non esistono risorse gratuite sufficienti per un gate multi-host, il blocco è esplicito e non si spaccia il native lab bounded attuale per cyber-range GA.
+**Decisione 2026-12-30:** K4b non è un obiettivo GA, non è un’area di prodotto né una voce di navigazione. Il backend native lab è stato rimosso (`/lab/*`, servizi `lab_*`, template topologici e test dedicati); restano solo il modello `LabRun` e `/api/v1/ops/lab-runs` come storico. Questa fase non si sviluppa ulteriormente e non ha acceptance GA; nessuna capacità di cyber-range multi-host, scoring red/blue o scenario multi-host viene dichiarata. La storia della decisione è in [`KRAKEN_LAB.md`](KRAKEN_LAB.md).
 
 ### Fase K5 — Workflow analyst e cockpit Aegis
 
-Mantenere la console Kraken come luogo operativo per campagne, sensori, Deception, Analysis, Lab cyber-range e gestione dati. Gli alert devono essere investigabili e non confusi: riassunto leggibile, severità motivata distinta dalla confidenza, asset/entità e impatto, timeline normalizzata/fuso, sensore e salute, provenienza, evidenze raw, fatti vs inferenze vs ignoto, regole/indicatori contributori, correlazioni/dedup con link alle prove, raccomandazione e stato/esito verificato delle azioni. I riepiloghi automatici non sostituiscono i dati sorgente. Per gli esiti file analysis la UI mostra tipo file/rilevamento, stato e coverage dell’analisi, hash, fonti e limiti; `unsupported`, `partial`, errore e “nessun indicatore rilevato” non sono presentati con la stessa etichetta o badge `clean`. Migliorare stati loading/empty/error/retry per ogni pannello, errori per singola richiesta, tab semantics/keyboard, timestamp e provenance. Aggiungere tabella/descrizione accessibile per chart e drill-through dal cockpit Aegis al contesto Kraken; nessuna mutation Kraken dal cockpit Aegis.
+Mantenere la console Kraken come luogo operativo per campagne, sensori, Deception, Analysis e gestione dati (due aree; il Lab/cyber-range non è una voce di navigazione). Gli alert devono essere investigabili e non confusi: riassunto leggibile, severità motivata distinta dalla confidenza, asset/entità e impatto, timeline normalizzata/fuso, sensore e salute, provenienza, evidenze raw, fatti vs inferenze vs ignoto, regole/indicatori contributori, correlazioni/dedup con link alle prove, raccomandazione e stato/esito verificato delle azioni. I riepiloghi automatici non sostituiscono i dati sorgente. Per gli esiti file analysis la UI mostra tipo file/rilevamento, stato e coverage dell’analisi, hash, fonti e limiti; `unsupported`, `partial`, errore e “nessun indicatore rilevato” non sono presentati con la stessa etichetta o badge `clean`. Migliorare stati loading/empty/error/retry per ogni pannello, errori per singola richiesta, tab semantics/keyboard, timestamp e provenance. Aggiungere tabella/descrizione accessibile per chart e drill-through dal cockpit Aegis al contesto Kraken; nessuna mutation Kraken dal cockpit Aegis.
 
 In standalone Kraken mantiene una console completa e riconoscibile. Nella suite usa la shell/navigazione integrata, SSO e deep link con contesto preservato, senza duplicare operazioni Kraken in Aegis né fondere i dati applicativi. Il down/403 di un servizio deve degradare soltanto la sua area: l’altro microservizio continua a funzionare e a mostrare stato/errore esplicito. Menu, ruoli, timestamp, stati vuoti/errore, grafici accessibili e design dei report sono coerenti, ma le viste restano specifiche per area.
 
@@ -130,7 +127,7 @@ Implementare backup/restore Kraken-specifici per DB, campioni/oggetti e configur
 
 ### Fase K7 — Benchmark, capacità e decisione Kubernetes
 
-Prima definire un workload realistico per i profili community/piccolo team e per il profilo più grande che si intende sostenere. Non trasferire a Kraken il target Aegis 100 host/5.000 eventi/s senza validazione. Misurare a livelli crescenti sensori/host, eventi/s e burst, connessioni/sessioni simultanee, deception high-interaction, VM dinamiche, scenari Lab multi-host, file analysis, volume sample, retention e query concorrenti. Ogni run registra commit, host, CPU/RAM/disk/rete, immagini, dataset, comandi, throughput, p50/p95/p99, errori, drop, CPU/memoria, DB pool, queue e crescita storage; separare idle, profili leggeri e profili VM/range per mantenere leggero il deployment base.
+Prima definire un workload realistico per i profili community/piccolo team e per il profilo più grande che si intende sostenere. Non trasferire a Kraken il target Aegis 100 host/5.000 eventi/s senza validazione. Misurare a livelli crescenti sensori/host, eventi/s e burst, connessioni/sessioni simultanee, deception high-interaction, VM dinamiche, file analysis, volume sample, retention e query concorrenti. Ogni run registra commit, host, CPU/RAM/disk/rete, immagini, dataset, comandi, throughput, p50/p95/p99, errori, drop, CPU/memoria, DB pool, queue e crescita storage; separare idle, profili leggeri e profili VM/range per mantenere leggero il deployment base.
 
 **Acceptance:** benchmark ripetibile su Compose con profilo idle, steady, burst e recovery; limiti e soglie formalizzati prima del gate; nessuna coda illimitata o perdita non misurata; almeno un benchmark Kraken-on che include sensori e analisi. Solo dopo si decide se Compose single-node soddisfa il target. K8s/HA Kraken richiede ulteriore chart, shared/external DB e object storage, replica-safe migrations e background jobs, readiness/liveness, PDB/affinity, backup/restore e failover multi-host reale. Se le risorse gratuite indipendenti non esistono, il gate resta blocker e non si dichiara HA production-ready.
 
@@ -152,7 +149,7 @@ Massimo quattro corsie attive **in totale** nel programma Aegis+Kraken, non quat
 | K2b — runtime VM e boundary | orchestration/provider/sandbox path assegnati dal coordinatore, senza sovrapporre CAPE e sensori | provisioning guidato, isolamento provato, limiti e reset; modalità opzionale | permessi/hypervisor host; threat model; benchmark risorse |
 | K3 — file analysis, retention, object store e outbox | `services/kraken/app/services/{file_analysis,object_store,retention,outbox,aegis_ingest}.py` e test dedicati | lifecycle sample, delivery, backup manifest | K1 su permessi; storage schema assegnato |
 | K4 — UI Kraken e cockpit | `services/kraken/app/templates/`, `app/static/js/`, `frontend/.../Kraken.tsx` assegnato dal owner frontend | workflow/accessibilità/troubleshooting | API contract frozen; path frontend coordinati |
-| K4b — cyber-range Lab | `services/kraken/app/services/lab_*`, modello scenario/API/UI/test assegnati; schema/migrazioni in ownership seriale | topology multi-host, scenario versionati, ruoli/scoring/report, isolamento/cleanup | K1 RBAC; K2b runtime; risorse/test target gratuiti disponibili |
+| K4b — cyber-range Lab (ritirato 2026-12-30) | nessun path attivo; storico `LabRun`/`/ops/lab-runs`; handoff UI/core | fuori GA: nessuno sviluppo; backend native lab rimosso | — |
 | K5 — packaging e deployment | `packaging/server/kraken/**`, Kraken README/runbook; Compose condivisi solo gatekeeper | stand-alone, suite wiring, join, backup/upgrade | K0 e K1; compose/env seriali |
 | K6 — capacity, benchmark ed evidence | `docs/benchmarks/5.0/` e harness Kraken dedicati | workload tier, raw metrics, decision record K8s | target workload definito; non modifica runtime owner |
 | K7 — security review indipendente | appraisal read-only; fix affidati ai path owner | review sul tree freeze, finding e regressioni | feature freeze; non modifica autonomamente i file degli altri |
@@ -172,10 +169,10 @@ Le modifiche a `docs/PLAN_5.0/STATUS.md` sono append-only. I file `docs/AUDIT_AE
 | File analysis | triage statico e provider opzionali | coverage bounded, falsi verdict, timeout, report provenance; no AV claim |
 | Sorgente C/C++ | coverage/risultato del motore statico da migliorare | fixture calcolatrice benign, malformata e indicatori sintetici; stato parser/verdetto/coverage separati, nessun `unknown` privo di motivazione |
 | CAPE sandbox | adapter e guida presenti; provider esterno | boundary/isolation e support profile; altrimenti opzionale non disponibile |
-| Native lab | prove locali di schema, listeners e action assertions | crash/restart persistence, load/drop; dichiarare esplicitamente ciò che resta simulato |
+| Native lab | rimosso dal backend il 2026-12-30; fuori GA | nessun claim; resta solo lo storico `/ops/lab-runs` |
 | Deception high-interaction | livelli di interazione da ricontrollare; RDP live incompleto | session fidelity, isolamento VM, egress block, telemetry/cleanup; nessun claim host-reale senza prova |
 | Dynamic analysis gestita | provider CAPE opzionale e infrastruttura non inclusa per assunzione | wizard/preflight, profili on-demand, boundary, resource cap, hash/provenance e cleanup; fallback solo verso static, mai `clean` |
-| Lab cyber-range multi-host | native lab attuale è bounded e locale, non il cyber-range approvato | topology multi-host, scenari ripetibili, ruoli/team, scoring/report, isolamento, capacità e recovery dimostrati |
+| Lab cyber-range multi-host | K4b escluso dalla GA il 2026-12-30 | nessun claim; non sviluppare né presentare la simulazione come cyber-range |
 | Alert/evidence quality | UI/correlazione da migliorare | campi spiegabili, fatti/inferenze/ignoto, fonti e prove linkate; test API/UI e cross-contract Aegis senza database condiviso |
 | UI analyst | cockpit read-only e console Kraken | E2E su build candidato, keyboard/a11y, stati error, chart equivalenti e drill-through |
 | Capacity | misure idle e breve attività | benchmark Kraken-on con workload, latency, error, resource e growth criteria |
@@ -197,6 +194,52 @@ Le modifiche a `docs/PLAN_5.0/STATUS.md` sono append-only. I file `docs/AUDIT_AE
 - [`AEGIS_5.0_ACTION_PLAN.md`](AEGIS_5.0_ACTION_PLAN.md) — piano Aegis, protocollo di lavoro indipendente e confini dei servizi.
 - [`PLAN_5.0.md`](PLAN_5.0.md) e [`PLAN_5.0/STATUS.md`](PLAN_5.0/STATUS.md) — decisioni storiche e ledger append-only.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md), [`PACKAGING.md`](PACKAGING.md), [`KUBERNETES_HA.md`](KUBERNETES_HA.md), [`OPERATIONS.md`](OPERATIONS.md) — contratti di servizio, pacchetti e runbook generali.
-- [`KRAKEN_DETONATION.md`](KRAKEN_DETONATION.md), [`KRAKEN_LAB.md`](KRAKEN_LAB.md), [`SECURITY_REVIEW_KRAKEN_5.0.md`](SECURITY_REVIEW_KRAKEN_5.0.md) — limiti e prove già documentate.
-- [`benchmarks/5.0/consumption.md`](benchmarks/5.0/consumption.md), [`benchmarks/5.0/kraken-lab.md`](benchmarks/5.0/kraken-lab.md) — misure di consumo e lab; non equivalgono a capacity benchmark Kraken.
+- [`KRAKEN_DETONATION.md`](KRAKEN_DETONATION.md), [`KRAKEN_LAB.md`](KRAKEN_LAB.md), [`SECURITY_REVIEW_KRAKEN_5.0.md`](SECURITY_REVIEW_KRAKEN_5.0.md) — limiti e prove già documentate; `KRAKEN_LAB.md` conserva la storia del Lab ritirato e le primitive condivise.
+- [`benchmarks/5.0/consumption.md`](benchmarks/5.0/consumption.md), [`benchmarks/5.0/kraken-lab.md`](benchmarks/5.0/kraken-lab.md) — misure di consumo e misura storica del Lab; non equivalgono a capacity benchmark Kraken.
 - `services/kraken/README.md`, `packaging/server/kraken/README.md`, `packaging/server/aegis-suite/README.md` — componenti e percorsi di installazione.
+
+## 9. Avanzamento 2026-12-30 — K3b/K4 runtime nativo Linux/KVM
+
+Corsia `5.0/par-kraken-analysis` (nessun push/merge/tag/deploy). Avanzamento
+verificato sul piano GA Kraken:
+
+- **K3b/K4 (parziale PASS):** runtime QEMU/KVM nativo, golden image Linux
+  pre-provisionata, overlay/campione/config read-only, `-nic none`, serial
+  evidence, cleanup verificato; gate reale WSL2/KVM **PASS** (7,74 s) e gate
+  provider reale `run_native_detonation` **PASS** (9,9 s). Evidenze in
+  `docs/benchmarks/5.0/raw/kraken-native-vm-gate-2026-12-30.json` e
+  `kraken-native-provider-gate-2026-12-30.json`.
+- **Default migrato:** `DETONATION_PROVIDER=native` in config, `.env.example`,
+  Compose root/server, packaging Kraken e CLI Linux/Windows; `http`/`cape`
+  restano opt-in. CAPE non è rimosso: restano i criteri 2–6 di
+  `KRAKEN_NATIVE_DETONATION_HANDOFF.md` §5.
+- **UI:** stati nativi/cleanup/isolation/artifacts in `analysis.js` e test
+  `test_ui_k5`; browser/E2E e screen reader non verificati.
+- **Aggiornamento serale 2026-12-30 (chiusure backend):** guest agent `/2` e
+  limiti (nobody, PIDs/file, overlay, boundary senza `loop*`/mount condivisi),
+  boundary gate reale 35/35 PASS (18,13 s, concorrenza 2 + terza rifiutata,
+  TTL/reset/cleanup, nessun socket/processo residuo), runtime gate v2 PASS e
+  guardia d'immagine con QEMU: provider gate reale in container con `/dev/kvm`
+  PASS (7,8 s); overlay Compose dev e packaging (`docker-compose.native-vm.yml`)
+  con config valida; outbox `raw.analysis_summary` opt-in
+  (`AEGIS_INGEST_ANALYSIS_SUMMARY_ENABLED=false` di default, test compatibility
+  Brain); SK-14 lato repo chiuso (servizio `aegis-kraken-backup`, pass-through
+  S3, mount status read-only `0640`/GID, passphrase `postinst`/Windows,
+  `Dockerfile.backup` compatibile classic builder, test statici); retention
+  audit (`AUDIT_RETENTION_DAYS=365`) con evidenza di cancellazione; audit
+  tamper-proof resta responsabilità Operatore/WORM esterno. Evidenze raw:
+  `kraken-native-boundary-gate-2026-12-30.json`,
+  `kraken-native-runtime-gate-v2-2026-12-30.json`,
+  `kraken-native-container-provider-gate-2026-12-30.json`,
+  `kraken-backup-status-permissions-2026-12-30.txt`.
+- **Gate ancora aperti per GA Kraken/K3b:** guest Windows (manca golden image +
+  agente), `high_interaction` (altra sessione), escape/stress e contatori
+  firewall/host su host fisico, `docker compose run` del gate (plugin Compose
+  assente in WSL), benchmark overhead, review indipendente, browser/E2E,
+  clean install/upgrade/join, pacchetti/firma/rollback, K8s/HA, corpus
+  etichettato, RPO produttivo misurato su host fisico.
+- **Prossimi passi eseguibili senza nuovi host:** completare browser/E2E e
+  screen reader quando disponibili, chiudere i gate documentali e usare
+  l'overlay Compose su host Linux/KVM dedicato per il test via Compose; i gate
+  live restano bloccati finché mancano host/guest/risorse dedicate e non vanno
+  dichiarati GA.

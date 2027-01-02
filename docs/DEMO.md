@@ -69,13 +69,18 @@ the plan without sending payloads or writing files.
 
 ![Aegis 5.0 live walkthrough](assets/demo/aegis-5.0-demo.gif)
 
-The GIF is the inline preview of the live walkthrough (19.3 s, 720x450, 5 fps)
-recorded against the running `aegis-w3` stack: login, dashboard, SentinelX,
-ATT&CK Coverage, Firewall, DNS, Kraken wrapper, Kraken native multi-host lab
-`redteam-range` start/stop, back to dashboard. Real login/SSO and live data; no
-route mocks and no synthetic numbers. The WebM source
-(`assets/demo/aegis-5.0-demo.webm`, 1440x900, 2.2 MB) is kept for local
-playback; GitHub does not play WebM inline.
+The GIF is the inline preview of the live walkthrough recorded against the
+running `aegis-w3` stack: dashboard, SentinelX, ATT&CK Coverage, Firewall,
+DNS, Log Search with all server-side filterable fields, Packet Capture with
+interface/preset and session filters, Syslog and Log Sources filters, Kraken
+wrapper, Kraken dashboard/events/analysis through the real SSO popup, back to
+the Aegis dashboard. The retired native lab is not shown. Real login/SSO and
+live data; no route mocks and no synthetic numbers. Recaptured on 2027-01-01
+after the merged Kraken UI commits and the Aegis/Kraken UX polish (live
+session check countdown, context badge in Events, chart empty overlays,
+consistent accents and labels). The WebM source
+(`assets/demo/aegis-5.0-demo.webm`, 1440x900) is kept for local playback;
+GitHub does not play WebM inline.
 
 ### Light theme
 
@@ -91,15 +96,26 @@ playback; GitHub does not play WebM inline.
 
 ![Mobile SentinelX](assets/demo/21c-mobile-sentinelx.png)
 
-### Kraken native multi-host lab
+### Filterable views and Kraken UI
 
-![Kraken native multi-host lab active](assets/demo/19-kraken-native-lab.png)
+The filter views are captured with real API data: Log Search exposes all
+24 server-side fields (severity/source/source type selects, protocol suggestions,
+numeric port/status inputs, active-filter chips and paging), Packet Capture
+selects interface, duration/bytes/packets presets and session filters, Syslog
+selects severity/hostname/page size, and Log Sources filters by type/state/text.
 
-The panel shows `redteam-range` active with two hosts and four loopback
-listeners; the lab is stopped before the capture ends. See
-[Kraken lab](KRAKEN_LAB.md) and
-[Kraken lab evidence](benchmarks/5.0/kraken-lab.md) (loopback-only listeners,
-admin start/stop, bounded events and evidence export).
+| Log Search filters | Packet Capture filters |
+|---|---|
+| ![Log Search filters](assets/demo/22-log-search-filters.png) | ![Packet Capture filters](assets/demo/23-packet-capture-filters.png) |
+
+| Syslog filters | Kraken events and analysis filters |
+|---|---|
+| ![Syslog filters](assets/demo/24-syslog-filters.png) | ![Kraken events](assets/demo/19b-kraken-events.png) |
+
+The Kraken native multi-host lab is retired (see
+[Kraken 5.0 action plan](KRAKEN_5.0_ACTION_PLAN.md)); historical context is in
+[Kraken lab](KRAKEN_LAB.md). The current demo shows the Kraken dashboard,
+events page size/totals and analysis job status/search filters.
 
 The full screenshot index is in [assets/demo/README.md](assets/demo/README.md).
 Recapture with `frontend/scripts/capture-demo-walkthrough.mjs`; token contrast is

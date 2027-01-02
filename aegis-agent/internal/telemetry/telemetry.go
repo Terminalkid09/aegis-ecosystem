@@ -11,6 +11,7 @@ type Process struct {
 	ParentPID     int     `json:"parent_pid,omitempty"`
 	Path          string  `json:"path,omitempty"`
 	User          string  `json:"user,omitempty"`
+	CommandLine   string  `json:"command_line,omitempty"`
 	CPUPercent    float64 `json:"cpu_percent"`
 	MemoryPercent float64 `json:"memory_percent"`
 }

@@ -1,0 +1,156 @@
+{
+  "started_at": "2026-12-30T15:55:25.234960+00:00",
+  "ok": true,
+  "environment": {
+    "base_image": "/var/lib/kraken-desktop-prov/desktop-rdp-base.qcow2",
+    "seed_iso": "/var/lib/kraken-desktop-prov/seed.iso",
+    "extra_ports": "3389",
+    "memory_mb": 2048,
+    "cpus": 2
+  },
+  "checks": {
+    "qemu_restrict_on": true,
+    "hostfwd": [
+      [
+        "127.0.0.1",
+        "44857",
+        "22"
+      ],
+      [
+        "127.0.0.1",
+        "53253",
+        "3389"
+      ]
+    ],
+    "hostfwd_only_loopback": true,
+    "ssh": {
+      "host_port": 44857,
+      "tcp_ready": true,
+      "banner": "SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u10",
+      "looks_like_openssh": true
+    },
+    "rdp": {
+      "host_port": 53253,
+      "tcp_ready": true,
+      "x224": {
+        "ok": true,
+        "response_hex": "030000130ed000001234000201080001000000"
+      }
+    },
+    "rdp_wrong_password": {
+      "available": true,
+      "returncode": null,
+      "timed_out": true,
+      "elapsed_seconds": 8.0,
+      "output_tail": [],
+      "guest_no_session_created": true
+    },
+    "guest_before_valid_login": {
+      "returncode": 0,
+      "count_zero": true,
+      "xfce_zero": true,
+      "login_failed_logged": true,
+      "tail": [
+        "[20261230-15:55:36] [WARN ] local keymap file for 0x00000409 found and doesn't match built in keymap, using local keymap file",
+        "[20261230-15:55:36] [INFO ] connecting to sesman on 127.0.0.1:3350",
+        "[20261230-15:55:36] [INFO ] xrdp_wm_log_msg: sesman connect ok",
+        "[20261230-15:55:36] [INFO ] sesman connect ok",
+        "[20261230-15:55:36] [INFO ] sending login info to session manager. Please wait...",
+        "[20261230-15:55:36] [ERROR] dynamic_monitor_open_response: error",
+        "[20261230-15:55:36] [ERROR] xrdp_rdp_recv: xrdp_channel_process failed",
+        "[20261230-15:55:38] [INFO ] xrdp_wm_log_msg: login failed for user kraken",
+        "[20261230-15:55:38] [INFO ] login failed for user kraken",
+        "Warning: Permanently added '[127.0.0.1]:44857' (ED25519) to the list of known hosts."
+      ]
+    },
+    "rdp_auth_only": {
+      "available": true,
+      "returncode": 0,
+      "timed_out": false,
+      "elapsed_seconds": 1.5,
+      "output_tail": [
+        "[16:55:46:326] [2614:2615] [ERROR][com.freerdp.core] - Authentication only, exit status 0",
+        "[16:55:46:326] [2614:2615] [ERROR][com.freerdp.client.x11] - Authentication only, exit status 0",
+        "[16:55:46:328] [2614:2614] [ERROR][com.freerdp.core] - freerdp_abort_connect:freerdp_set_last_error_ex ERRCONNECT_CONNECT_CANCELLED [0x0002000B]",
+        "[16:55:44:875] [2614:2615] [INFO][com.freerdp.client.x11] - Authentication only. Don't connect to X."
+      ]
+    },
+    "rdp_full_session_window": {
+      "available": true,
+      "returncode": null,
+      "timed_out": true,
+      "elapsed_seconds": 9.0,
+      "output_tail": [
+        "[16:55:47:106] [2662:2701] [WARN][com.freerdp.channels.rdpdr.client] - Checking ExtendedPDU::RDPDR_USER_LOGGEDON_PDU, client supported, server not found"
+      ]
+    },
+    "guest_session": {
+      "returncode": 0,
+      "xrdp_session_started": true,
+      "xfce4_session_running": true,
+      "output_tail": [
+        "[20261230-15:55:46] [ERROR] sesman_data_in: scp_process_msg failed",
+        "[20261230-15:55:46] [ERROR] sesman_main_loop: trans_check_wait_objs failed, removing trans",
+        "[20261230-15:55:46] [INFO ] Starting session reconnection script on display 10: /etc/xrdp/reconnectwm.sh",
+        "[20261230-15:55:46] [INFO ] Process 913 has exited",
+        "===PS",
+        "root     /usr/lib/xorg/Xorg :0 -seat seat0 -auth /var/run/lightdm/root/:0 -nolisten tcp vt7 -novtswitch",
+        "kraken   xfce4-session",
+        "kraken   /usr/lib/xorg/Xorg :10 -auth .Xauthority -config xrdp/xorg.conf -noreset -nolisten tcp -logfile .xorgxrdp.%s.log",
+        "kraken   /bin/dbus-launch --sh-syntax --exit-with-session xfce4-session",
+        "Warning: Permanently added '[127.0.0.1]:44857' (ED25519) to the list of known hosts."
+      ]
+    },
+    "listening_bindings": {
+      "53253": "0100007F",
+      "44857": "0100007F"
+    },
+    "all_forward_ports_loopback": true,
+    "qemu_rss_kb": 971100,
+    "elapsed_to_verify_seconds": 29.2,
+    "serial": {
+      "bytes": 57999,
+      "has_serial_ready_marker": true,
+      "has_login_prompt": true,
+      "tail": [
+        "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBIP3FBA5GD47Vz5y0B1ai5Uu6kTG0umLWBGc6o8is8nh3Dq5z2ckGziaLhAaVHAodr2kkCNu9zdLf39bv2ioDEo= root@kraken-decoy",
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKy1ymzEqe4GFo0dpvv0cb1lZ5AHaXwbZb9q4KpNTxAm root@kraken-decoy",
+        "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCKRTPhr5GFawXw4zDrpyoQzLlPYXQXsuJy7bB1UxllvsZBVoTG7fWT9R4Mh72F9DyUR9tLka8Ni17S6iGlKDfOCMeSXA/VQt4P9goY4zEnHr7eTuUvVJhRMNcH3L5mtrcFqieQe/24Coe7diD1iMECIZs5Ey/Eve62DjNimbSrdjqX1A4qQqipJpPfOZLnnPtHouA+i7+l2PnmGc+Kfto1xUTHU3sXMbTcBN2tLpVdw/2NWdviNsSBiA87YuPFYafNAKw7GNhaLZUByYSol+usl0+9j1dNv1YIDeynvGFr0DiEUjlkCLKBmXLSl6OUDx/OUFD600pw9frOKO2ezUSSSqCfaBX+GX8LWhD8Bs056cE5onOy9Y1X/a1UxB5zYzV6epgFD08m0ZaEVkEu/q55RlUkDmTh0nDLHcawA7IOv4hXCzxMcQPtn0Wi+83Di3H9ZiUIPX3rKRYkMcWyyY1nS/S2a/Zqo1sP5YqMlmwVI/kqNzNhilQzHN42oNZL3a8= root@kraken-decoy",
+        "-----END SSH HOST KEY KEYS-----",
+        "[    7.415552] cloud-init[618]: Cloud-init v. 22.4.2 finished at Wed, 30 Dec 2026 15:55:34 +0000. Datasource DataSourceNoCloud [seed=/dev/vdb][dsmode=net].  Up 7.41 seconds",
+        "Debian GNU/Linux 12 kraken-decoy ttyS0",
+        "kraken-decoy login: [   19.470264] show_signal: 4 callbacks suppressed",
+        "[   19.470269] traps: light-locker[829] trap int3 ip:7f25450b57b7 sp:7ffc9b4332a0 error:0 in libglib-2.0.so.0.7400.6[7f2545077000+8d000]"
+      ]
+    }
+  },
+  "instance": {
+    "vm_id": "vm-4d03f0c68c9d",
+    "forwards": [
+      {
+        "host": "127.0.0.1",
+        "port": 44857,
+        "guest_port": 22
+      },
+      {
+        "host": "127.0.0.1",
+        "port": 53253,
+        "guest_port": 3389
+      }
+    ],
+    "network_policy": "user restrict=on; hostfwd bound to 127.0.0.1 only (2 forward(s))",
+    "telemetry": "serial console log + QMP status; no guest command channel",
+    "status": "running"
+  },
+  "stopped_at": "2026-12-30T15:55:55.220366+00:00",
+  "stop": {
+    "stopped": true,
+    "vm_id": "vm-4d03f0c68c9d",
+    "reason": "api",
+    "clean": true
+  },
+  "final_status": {
+    "active": false,
+    "state_file_exists": false
+  }
+}

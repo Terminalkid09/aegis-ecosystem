@@ -233,6 +233,7 @@ Kraken options:
   --port PORT             Local 127.0.0.1 Kraken port (1-65535).
   --public-base-path PATH Suite path behind Caddy (default /kraken; empty for /).
   --ingest-url URL        Brain ingest URL used by Kraken signed ingest.
+  --native                Enable Kraken native QEMU/KVM detonation (default provider; a golden image must be provisioned on the host).
   --cape-url URL          Enable CAPEv2 detonation against this CAPE API URL.
   --cape-token-file FILE  Read the CAPE API token from a one-line file.
   --cape-machine NAME     CAPE VM/machine name (optional).
@@ -259,8 +260,9 @@ General:
 
 The command preserves existing secrets and unrelated settings. A busy Aegis port
 is a hard error unless the start-time fallback changes it. Kraken token values are
-never printed; changing a detonation URL without a new token file clears the old
-token. Monitoring: binding a non-loopback address exposes Grafana, Prometheus and
+never printed; the default provider is native QEMU/KVM and CAPEv2/HTTP are opt-in;
+changing a detonation URL without a new token file clears the old token. Monitoring:
+binding a non-loopback address exposes Grafana, Prometheus and
 Alertmanager on that interface; restrict access with VPN/firewall or a TLS
 authenticated proxy. The Go agents send telemetry to Aegis Brain, not Prometheus.
 '@
@@ -1275,6 +1277,7 @@ function Cmd-ConfigureKraken([string[]]$Options) {
     $detonationUrl = ""
     $detonationTokenFile = ""
     $timeout = ""
+    $native = $false
     $disable = $false
     $restart = $false
     $changed = $false
@@ -1321,6 +1324,7 @@ function Cmd-ConfigureKraken([string[]]$Options) {
                 if ($i + 1 -ge $Options.Count) { UsageError "--detonation-timeout requires seconds" }
                 $timeout = $Options[$i + 1]; $changed = $true; $i++
             }
+            "--native" { $native = $true; $changed = $true }
             "--disable-cape" { $disable = $true; $changed = $true }
             "--disable-detonation" { $disable = $true; $changed = $true }
             "--restart" { $restart = $true }
@@ -1336,7 +1340,7 @@ function Cmd-ConfigureKraken([string[]]$Options) {
     $curBase = EnvValuesValue $values "KRAKEN_PUBLIC_BASE_PATH" ""
     $curIngest = EnvValuesValue $values "KRAKEN_INGEST_URL" ""
     $curEnabled = EnvValuesValue $values "KRAKEN_DETONATION_ENABLED" "false"
-    $curProvider = EnvValuesValue $values "KRAKEN_DETONATION_PROVIDER" "http"
+    $curProvider = EnvValuesValue $values "KRAKEN_DETONATION_PROVIDER" "native"
     $curCapeUrl = EnvValuesValue $values "KRAKEN_CAPE_URL" ""
     $curCapeMachine = EnvValuesValue $values "KRAKEN_CAPE_MACHINE" ""
     $curDetUrl = EnvValuesValue $values "KRAKEN_DETONATION_URL" ""
@@ -1351,8 +1355,10 @@ function Cmd-ConfigureKraken([string[]]$Options) {
         if ($curEnabled -eq "true" -and $curProvider -eq "cape") {
             $machineSuffix = if ($curCapeMachine) { " machine $curCapeMachine" } else { "" }
             Write-Host "Detonation: CAPEv2 $curCapeUrl$machineSuffix"
-        } elseif ($curEnabled -eq "true") {
+        } elseif ($curEnabled -eq "true" -and $curProvider -eq "http") {
             Write-Host "Detonation: HTTP $curDetUrl"
+        } elseif ($curEnabled -eq "true") {
+            Write-Host "Detonation: Kraken native (QEMU/KVM)"
         } else {
             Write-Host "Detonation: disabled"
         }
@@ -1364,6 +1370,9 @@ function Cmd-ConfigureKraken([string[]]$Options) {
         UsageError "--disable-* cannot be combined with detonation endpoint options"
     }
     if ($capeUrl -and $detonationUrl) { UsageError "use --cape-url or --detonation-url, not both" }
+    if ($native -and ($disable -or $capeUrl -or $capeTokenFile -or $capeMachineSet -or $capePoll -or $detonationUrl -or $detonationTokenFile)) {
+        UsageError "use --native, --cape-url or --detonation-url, not together"
+    }
 
     Assert-Admin "aegisctl configure kraken"
     if (-not (Test-Path -LiteralPath $EnvFile)) {
@@ -1373,7 +1382,7 @@ function Cmd-ConfigureKraken([string[]]$Options) {
         $curBase = EnvValuesValue $values "KRAKEN_PUBLIC_BASE_PATH" ""
         $curIngest = EnvValuesValue $values "KRAKEN_INGEST_URL" ""
         $curEnabled = EnvValuesValue $values "KRAKEN_DETONATION_ENABLED" "false"
-        $curProvider = EnvValuesValue $values "KRAKEN_DETONATION_PROVIDER" "http"
+        $curProvider = EnvValuesValue $values "KRAKEN_DETONATION_PROVIDER" "native"
         $curCapeUrl = EnvValuesValue $values "KRAKEN_CAPE_URL" ""
         $curCapeMachine = EnvValuesValue $values "KRAKEN_CAPE_MACHINE" ""
         $curDetUrl = EnvValuesValue $values "KRAKEN_DETONATION_URL" ""
@@ -1411,6 +1420,7 @@ function Cmd-ConfigureKraken([string[]]$Options) {
 
     $mode = ""
     if ($disable) { $mode = "disable" }
+    elseif ($native) { $mode = "native" }
     elseif ($capeUrl -or $capeTokenFile -or $capeMachineSet -or $capePoll) { $mode = "cape" }
     elseif ($detonationUrl -or $detonationTokenFile) { $mode = "http" }
 
@@ -1439,7 +1449,11 @@ function Cmd-ConfigureKraken([string[]]$Options) {
     switch ($mode) {
         "disable" {
             $values["KRAKEN_DETONATION_ENABLED"] = "false"
-            $values["KRAKEN_DETONATION_PROVIDER"] = "http"
+            $values["KRAKEN_DETONATION_PROVIDER"] = "native"
+        }
+        "native" {
+            $values["KRAKEN_DETONATION_ENABLED"] = "true"
+            $values["KRAKEN_DETONATION_PROVIDER"] = "native"
         }
         "cape" {
             $effectiveCape = if ($capeUrl) { $capeUrl } else { $curCapeUrl }
@@ -1485,10 +1499,12 @@ function Cmd-ConfigureKraken([string[]]$Options) {
         $capeUrlNow = [string]$values["KRAKEN_CAPE_URL"]
         $capeTokenState = if ([string]$values["KRAKEN_CAPE_API_TOKEN"]) { "set" } else { "empty" }
         Write-Host "Detonation: CAPEv2 $capeUrlNow (token $capeTokenState)"
-    } elseif ($enabledNow -eq "true") {
+    } elseif ($enabledNow -eq "true" -and $providerNow -eq "http") {
         $detUrlNow = [string]$values["KRAKEN_DETONATION_URL"]
         $detTokenState = if ([string]$values["KRAKEN_DETONATION_TOKEN"]) { "set" } else { "empty" }
         Write-Host "Detonation: HTTP $detUrlNow (token $detTokenState)"
+    } elseif ($enabledNow -eq "true") {
+        Write-Host "Detonation: Kraken native (QEMU/KVM)"
     } else {
         Write-Host "Detonation: disabled"
     }

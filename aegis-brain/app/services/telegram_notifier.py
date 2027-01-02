@@ -47,6 +47,8 @@ logger = logging.getLogger("aegis.telegram")
 # Cooldown per (severity, event_type): una raffica di alert uguali non deve
 # trasformarsi in raffica di messaggi (Telegram limitera' comunque a ~1 msg/s).
 _COOLDOWN_SECONDS = 600
+_MAX_DELIVERY_ATTEMPTS = 2
+_RETRY_BASE_DELAY_S = 0.2
 _last_sent: Dict[str, float] = {}
 
 # Scala di severita' degli alert: la soglia minima configurabile (`telegram.
@@ -453,19 +455,27 @@ async def _send(token: str, chat_id: str, text: str,
                                "disable_web_page_preview": True}
     if parse_mode:
         payload["parse_mode"] = parse_mode
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
     async with httpx.AsyncClient(timeout=10) as client:
-        resp = await client.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                                 json=payload)
-        if resp.status_code != 200:
-            logger.error("telegram: sendMessage failed %s: %s",
-                         resp.status_code,
+        for attempt in range(1, _MAX_DELIVERY_ATTEMPTS + 1):
+            try:
+                resp = await client.post(url, json=payload)
+            except Exception:
+                if attempt >= _MAX_DELIVERY_ATTEMPTS:
+                    raise
+                await asyncio.sleep(_RETRY_BASE_DELAY_S * attempt)
+                continue
+            if resp.status_code == 200:
+                _record_success(outcome, resp)
+                return None
+            logger.error("telegram: sendMessage failed %s (attempt %s/%s): %s",
+                         resp.status_code, attempt, _MAX_DELIVERY_ATTEMPTS,
                          _redact_token(resp.text[:200], token))
             if parse_mode and resp.status_code == 400:
                 logger.warning("telegram: retry senza formattazione (testo semplice)")
                 retry = await client.post(
-                    f"https://api.telegram.org/bot{token}/sendMessage",
-                    json={"chat_id": chat_id, "text": text,
-                          "disable_web_page_preview": True})
+                    url, json={"chat_id": chat_id, "text": text,
+                               "disable_web_page_preview": True})
                 if retry.status_code == 200:
                     _record_success(outcome, retry)
                     return None
@@ -474,11 +484,13 @@ async def _send(token: str, chat_id: str, text: str,
                 return (f"telegram answered {retry.status_code}: "
                         f"{_redact_token(retry.text[:200], token)}")
             code, retryable = _failure_from_status(resp.status_code)
+            if retryable and attempt < _MAX_DELIVERY_ATTEMPTS:
+                await asyncio.sleep(_RETRY_BASE_DELAY_S * attempt)
+                continue
             _record_failure(outcome, code, retryable)
             return (f"telegram answered {resp.status_code}: "
                     f"{_redact_token(resp.text[:200], token)}")
-    _record_success(outcome, resp)
-    return None
+    return "telegram delivery attempts exhausted"
 
 
 async def send_test_message(db: AsyncSession) -> Dict[str, Any]:

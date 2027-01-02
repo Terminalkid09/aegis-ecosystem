@@ -1,0 +1,201 @@
+
+Running 91 tests using 4 workers
+
+[1/91] [setup] › e2e\global.setup.ts:18:1 › authenticate once and store the session
+[2/91] [chromium] › e2e\alert-case-remediation.spec.ts:77:3 › UI-E1 alert triage and evidence quality › alert detail separates severity, confidence, provenance, timestamp and honest unknowns
+[3/91] [chromium] › e2e\a11y-smoke.spec.ts:5:3 › UI-E6 accessibility smoke on SOC views › skip link, landmarks, keyboard focus and accessible names on Alerts and Fleet
+[4/91] [chromium] › e2e\brain-approval-gate.spec.ts:227:3 › Brain autonomy approval gate › playbook: recommended proposal, UI approve/reject, roles, idempotency, 409/404/422, completed not verified and resolve blocked
+[5/91] [chromium] › e2e\alert-resolution-workflow.spec.ts:65:3 › Alert resolution diagnosis and evidence-based workflow › detail shows read-only diagnosis; workflow preview changes nothing; unauthenticated preview is rejected
+[6/91] [chromium] › e2e\a11y-smoke.spec.ts:28:3 › UI-E6 accessibility smoke on SOC views › 390x844 mobile drawer opens with the keyboard, closes and exposes the same SOC navigation
+[7/91] [chromium] › e2e\alert-case-remediation.spec.ts:156:3 › UI-E1 alert triage and evidence quality › resolve is reversible with Undo and the sensor quality badge stays visible
+[8/91] [chromium] › e2e\brain-contracts.spec.ts:94:3 › Brain 5.0 alert contracts › disposition is triage classification only, audited, and does not resolve the alert
+[9/91] [chromium] › e2e\cpu-ram-mapping.spec.ts:28:3 › host telemetry CPU/RAM mapping › cpu payload feeds the CPU column and ram payload feeds the RAM column
+[10/91] [chromium] › e2e\detection-profile.spec.ts:65:3 › Brain server-authorized detection profile UI › detectionProfileInfo fails closed on missing or malformed payloads and sanitizes display fields
+[11/91] [chromium] › e2e\detection-profile.spec.ts:94:3 › Brain server-authorized detection profile UI › client marker ignored, viewer read-only/RBAC, admin UI PUT/reset persistence, dev alert adjustment and malformed DB seeds
+[12/91] [chromium] › e2e\brain-contracts.spec.ts:240:3 › Brain 5.0 alert contracts › execution ACK requires operator attestation before resolve; operator_attested (not verified) allows resolve
+  1) [chromium] › e2e\brain-approval-gate.spec.ts:227:3 › Brain autonomy approval gate › playbook: recommended proposal, UI approve/reject, roles, idempotency, 409/404/422, completed not verified and resolve blocked 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 409
+
+      404 |       const resolved = page.waitForResponse(r => r.url().endsWith(`/api/v1/telemetry/alerts/${first.alert.id}/resolve`) && r.request().method() === 'PATCH')
+      405 |       await page.getByRole('button', { name: `Resolve alert ${first.alert.id}` }).click()
+    > 406 |       expect((await resolved).status()).toBe(200)
+          |                                         ^
+      407 |       await expect(page.getByText(/Marked resolved/).first()).toBeVisible({ timeout: 10000 })
+      408 |       const closed = await apiCall(page, `/telemetry/alerts/${first.alert.id}`)
+      409 |       expect(closed.body.is_resolved).toBe(true)
+        at C:\Users\ilysm\Desktop\GitHub\aegis-wt-brain-detection\frontend\e2e\brain-approval-gate.spec.ts:406:41
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\brain-approval-gate-Brain--eb9e5-erified-and-resolve-blocked-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\brain-approval-gate-Brain--eb9e5-erified-and-resolve-blocked-chromium\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\brain-approval-gate-Brain--eb9e5-erified-and-resolve-blocked-chromium\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\brain-approval-gate-Brain--eb9e5-erified-and-resolve-blocked-chromium\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+  2) [chromium] › e2e\brain-contracts.spec.ts:240:3 › Brain 5.0 alert contracts › execution ACK requires operator attestation before resolve; operator_attested (not verified) allows resolve 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 409
+
+      358 |     ))
+      359 |     await page.getByRole('button', { name: `Resolve alert ${alert!.id}` }).click()
+    > 360 |     expect((await resolveResponse).status()).toBe(200)
+          |                                              ^
+      361 |     const feedback = page.getByRole('status').filter({ hasText: 'Marked resolved' })
+      362 |     await expect(feedback).toBeVisible({ timeout: 10000 })
+      363 |     await expect(feedback).toContainText('Triage state only — resolve is not a remediation outcome.')
+        at C:\Users\ilysm\Desktop\GitHub\aegis-wt-brain-detection\frontend\e2e\brain-contracts.spec.ts:360:46
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\brain-contracts-Brain-5-0--9cafd-not-verified-allows-resolve-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\brain-contracts-Brain-5-0--9cafd-not-verified-allows-resolve-chromium\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\brain-contracts-Brain-5-0--9cafd-not-verified-allows-resolve-chromium\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\brain-contracts-Brain-5-0--9cafd-not-verified-allows-resolve-chromium\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[13/91] [chromium] › e2e\brain-approval-gate.spec.ts:470:3 › Brain autonomy approval gate › remediation: auto rule pending_approval, UI approve/reject, roles, idempotency, resolve blocked until operator attestation
+  3) [chromium] › e2e\alert-case-remediation.spec.ts:156:3 › UI-E1 alert triage and evidence quality › resolve is reversible with Undo and the sensor quality badge stays visible 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('status').filter({ hasText: 'Marked resolved' })
+    Expected: visible
+    Timeout: 10000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByRole('status').filter({ hasText: 'Marked resolved' }) with timeout 10000ms
+      - waiting for getByRole('status').filter({ hasText: 'Marked resolved' })
+
+
+      167 |     await resolveButton.click()
+      168 |     const resolvedNotice = page.getByRole('status').filter({ hasText: 'Marked resolved' })
+    > 169 |     await expect(resolvedNotice).toBeVisible({ timeout: 10000 })
+          |                                  ^
+      170 |     await expect(resolvedNotice).toContainText('Triage state only — resolve is not a remediation outcome.')
+      171 |     await page.getByRole('button', { name: 'Undo' }).click()
+      172 |     await page.getByRole('button', { name: 'Unresolved' }).click()
+        at C:\Users\ilysm\Desktop\GitHub\aegis-wt-brain-detection\frontend\e2e\alert-case-remediation.spec.ts:169:34
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\alert-case-remediation-UI--f653b-quality-badge-stays-visible-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\alert-case-remediation-UI--f653b-quality-badge-stays-visible-chromium\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\alert-case-remediation-UI--f653b-quality-badge-stays-visible-chromium\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\alert-case-remediation-UI--f653b-quality-badge-stays-visible-chromium\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[14/91] [chromium] › e2e\brain-contracts.spec.ts:432:3 › Brain 5.0 alert contracts › unverified remediation is shown Not verified and blocks resolve with the real 409 detail
+[15/91] [chromium] › e2e\fleet-health.spec.ts:7:3 › UI-E4 fleet sensor state › fallback mode is degraded, not healthy; recovery to ebpf updates the row
+[16/91] [chromium] › e2e\brain-contracts.spec.ts:498:3 › Brain 5.0 SentinelX/OSINT real responses › OSINT lookup shows provider_status, cache state and unavailable sources honestly
+[17/91] [chromium] › e2e\flow-filters.spec.ts:30:3 › firewall flow filters › guided filters narrow flows and rules, and clear restores them
+[18/91] [chromium] › e2e\keyboard.spec.ts:57:3 › keyboard paths › fleet: / search, Enter selects first action, Enter isolates
+[19/91] [chromium] › e2e\brain-contracts.spec.ts:543:3 › Brain 5.0 SentinelX/OSINT real responses › SentinelX verdict renders real nested provenance/coverage/freshness and alert evidence
+[20/91] [chromium] › e2e\kraken-analysis.spec.ts:18:3 › kraken standalone file analysis UI › login, capabilities, static triage report separates status/verdict/risk/coverage/confidence/next-step and never marks sandbox ready
+[21/91] [chromium] › e2e\kraken-resilience.spec.ts:15:3 › Kraken service down: Aegis remains usable › Aegis pages load and Kraken reports unreachable instead of offering a dead SSO link
+[22/91] [chromium] › e2e\kraken.spec.ts:80:3 › kraken vertical › Aegis reads Kraken and opens its UI without external assets
+[23/91] [chromium] › e2e\kraken.spec.ts:158:3 › kraken vertical › event drill-through returns to the Kraken events page
+[24/91] [chromium] › e2e\live-kraken-lab.spec.ts:12:3 › live Kraken native multi-host lab › admin starts and stops the redteam-range lab from the Kraken dashboard
+[25/91] [chromium] › e2e\live-network-coverage.spec.ts:12:3 › live Firewall/DNS coverage cards › Firewall and DNS pages show live detection rules and capabilities
+[26/91] [chromium] › e2e\live-policy.spec.ts:84:3 › live policy stack › DNS sinkhole rule: propose, dry-run, approve, apply, live resolver, rollback
+[27/91] [chromium] › e2e\live-policy.spec.ts:153:3 › live policy stack › firewall page: endpoint targets use hostnames and dry-run is literal
+[28/91] [chromium] › e2e\live-policy.spec.ts:205:3 › live policy stack › packet capture: UI request, agent pcap upload and browser download
+[29/91] [chromium] › e2e\live-policy.spec.ts:264:3 › live policy stack › Users & Roles shows the documented permission matrix and audit limit
+[30/91] [chromium] › e2e\live-sentinelx.spec.ts:16:3 › live SentinelX automatic engine › automatic status, rule toggle persistence and verdicts/proposals render live
+[31/91] [chromium] › e2e\missing-data-honesty.spec.ts:28:3 › missing data honesty › dashboard shows Not available posture instead of Normal when alert counts are missing
+[32/91] [chromium] › e2e\brain-contracts.spec.ts:602:3 › Brain 5.0 /auth/me rate limit contract › 429 is transient: shows Retry-After, keeps the session and recovers without login
+[33/91] [chromium] › e2e\keyboard.spec.ts:114:3 › keyboard paths › timeline: arrows select, Enter reads details in place, Escape closes
+[34/91] [chromium] › e2e\missing-data-honesty.spec.ts:49:3 › missing data honesty › kraken cockpit shows unknown severity and dashes instead of INFO and zeros
+[35/91] [chromium] › e2e\pages.spec.ts:70:3 › page rendering › every page renders without the error boundary
+[36/91] [chromium] › e2e\keyboard.spec.ts:166:3 › keyboard paths › alerts: arrows select, Enter reads, R resolves, U undoes
+[37/91] [chromium] › e2e\keyboard.spec.ts:265:3 › keyboard paths › incidents: expand, assign and change status by keyboard, undo status
+[38/91] [chromium] › e2e\keyboard.spec.ts:327:3 › keyboard paths › dashboard: posture cards move with arrows and Enter opens Alerts
+[39/91] [chromium] › e2e\keyboard.spec.ts:340:3 › keyboard paths › discovery: arrows move across hosts, Enter builds the deployment plan
+[40/91] [chromium] › e2e\keyboard.spec.ts:384:3 › keyboard paths › search: Enter expands event JSON, Escape closes it
+[41/91] [chromium] › e2e\keyboard.spec.ts:423:3 › keyboard paths › syslog: arrows select a row, Enter reads the message, Escape closes
+[42/91] [chromium] › e2e\pages.spec.ts:108:3 › page rendering › YARA & FIM loads rules and the endpoint watchlist
+[43/91] [chromium] › e2e\brain-approval-gate.spec.ts:777:3 › Brain autonomy approval gate › roles: admin-required execution disabled for analyst/viewer, real 403 responses and real 403 shown in UI after role downgrade
+[44/91] [chromium] › e2e\pages.spec.ts:124:3 › page rendering › Settings shows the AI provider section with English labels
+[45/91] [chromium] › e2e\keyboard.spec.ts:445:3 › keyboard paths › log sources: rows and detail use keyboard; sources lead the page
+[46/91] [chromium] › e2e\session.spec.ts:35:3 › session › a reload keeps the session and does not ask for credentials again
+[47/91] [chromium] › e2e\keyboard.spec.ts:490:3 › keyboard paths › rules: tabs and rules move with arrows, Enter opens rule details
+[48/91] [chromium] › e2e\session.spec.ts:70:3 › session › logging out returns to the login and a reload does not restore it
+[49/91] [chromium] › e2e\keyboard.spec.ts:527:3 › keyboard paths › yara: arrows move across rules, Enter reads rule state
+[50/91] [chromium] › e2e\session.spec.ts:86:3 › stale persisted identity › persisted user state is not rendered before /auth/me verifies the session
+[51/91] [chromium] › e2e\keyboard.spec.ts:556:3 › keyboard paths › playbooks: executions lead the page and open with keyboard
+[52/91] [chromium] › e2e\smoke.spec.ts:22:3 › unauthenticated › login modal renders and empty submit stays on modal
+[53/91] [chromium] › e2e\smoke.spec.ts:32:3 › unauthenticated › wrong credentials show an error, not the dashboard
+[54/91] [chromium] › e2e\sso.spec.ts:14:3 › OIDC SSO › a real user logs in through Keycloak and lands in the dashboard
+[55/91] [chromium] › e2e\stale-pagination.spec.ts:9:3 › stale/offline, pagination and live region › offline browser shows the offline banner and keeps last known data visible
+[56/91] [chromium] › e2e\keyboard.spec.ts:587:3 › keyboard paths › deploy: jobs move with arrows, Enter reads targets, Escape closes
+[57/91] [chromium] › e2e\smoke.spec.ts:42:3 › unauthenticated › registration UI follows the server policy
+[58/91] [chromium] › e2e\stale-pagination.spec.ts:24:3 › stale/offline, pagination and live region › syslog pager uses skip pagination and never invents a total
+[59/91] [chromium] › e2e\smoke.spec.ts:56:3 › unauthenticated › self-service registration is refused without an admin
+[60/91] [chromium] › e2e\keyboard.spec.ts:625:3 › keyboard paths › users: arrows move across rows, Enter focuses the role select
+[61/91] [chromium] › e2e\smoke.spec.ts:83:3 › authenticated › pipeline strip shows five checks with real state
+[62/91] [chromium] › e2e\stale-pagination.spec.ts:44:3 › stale/offline, pagination and live region › audit pager is present with honest labels
+[63/91] [chromium] › e2e\smoke.spec.ts:92:1 › backend liveness is alive-only
+[64/91] [chromium] › e2e\suite-navigation.spec.ts:5:3 › UI-E7 Aegis standalone shell, Kraken boundary and deep links › Aegis works without Kraken and shows the standalone Kraken state
+[65/91] [chromium] › e2e\stale-pagination.spec.ts:56:3 › stale/offline, pagination and live region › timeline states the API limit honestly instead of paginating by invention
+[66/91] [chromium] › e2e\keyboard.spec.ts:650:3 › keyboard paths › settings: section tabs move with arrows and Enter jumps to the section
+[67/91] [chromium] › e2e\stale-pagination.spec.ts:64:3 › stale/offline, pagination and live region › critical-alert live region announces a new critical without stealing focus
+[68/91] [chromium] › e2e\keyboard.spec.ts:663:3 › keyboard paths › coverage: arrows move across techniques, Enter opens rules, Escape closes
+[69/91] [chromium] › e2e\suite-navigation.spec.ts:23:3 › UI-E7 Aegis standalone shell, Kraken boundary and deep links › deep links, reload and browser history preserve the Aegis page
+[70/91] [chromium] › e2e\stale-pagination.spec.ts:81:3 › stale/offline, pagination and live region › audit pager reaches page 2 on real data and reports no invented total
+[71/91] [chromium] › e2e\keyboard.spec.ts:692:3 › keyboard paths › suppressions: rows open expiry detail with Enter and close with Escape
+[72/91] [chromium] › e2e\telegram-settings.spec.ts:22:3 › UI-E5 Telegram settings › admin saves, reloads and sees test-send failure; token value is never shown
+[73/91] [chromium] › e2e\keyboard.spec.ts:716:3 › keyboard paths › firewall policy: rows open approval and device detail with Enter and close with Escape
+[74/91] [chromium] › e2e\time-machine.spec.ts:23:3 › time machine › replays a closed window and hands it to AI Chat
+[75/91] [chromium] › e2e\telegram-settings.spec.ts:65:3 › UI-E5 Telegram viewer › viewer sees permission denied and cannot send Telegram mutations
+[76/91] [chromium] › e2e\keyboard.spec.ts:762:3 › keyboard paths › dns policy: rows open detail with Enter and Escape, flow prefills a DNS rule
+[77/91] [chromium] › e2e\ui-states.spec.ts:15:3 › UI-E2 SOC states: loading, empty, error, stale and permission boundaries › empty states are described as empty and never as an outage
+[78/91] [chromium] › e2e\users.spec.ts:43:3 › users and roles › admin creates, disables, resets and re-enables an account
+[79/91] [chromium] › e2e\keyboard.spec.ts:800:3 › keyboard paths › audit log: rows open the full record with Enter and close with Escape
+[80/91] [chromium] › e2e\ui-states.spec.ts:46:3 › UI-E2 SOC states: loading, empty, error, stale and permission boundaries › sentinel verdicts/proposals show empty states, not loading forever
+[81/91] [chromium] › e2e\keyboard.spec.ts:822:3 › keyboard paths › kraken: events move with arrows, Enter opens the deception event, Escape closes
+[82/91] [chromium] › e2e\ui-states.spec.ts:69:3 › UI-E2 SOC states: loading, empty, error, stale and permission boundaries › unauthenticated visit is a real 401/login boundary, not an empty SOC view
+[83/91] [chromium] › e2e\users.spec.ts:91:3 › users and roles › a non-admin cannot see Users & Roles or call the admin API
+[84/91] [chromium] › e2e\ui-states.spec.ts:78:3 › UI-E2 SOC states: loading, empty, error, stale and permission boundaries › viewer gets a permission-denied state on mutations without hiding read data
+[85/91] [chromium] › e2e\keyboard.spec.ts:850:3 › keyboard paths › sentinelx: history rows load into the form with Enter
+[86/91] [chromium] › e2e\visual-data.spec.ts:6:3 › UI-E3 graphs, timeline and timestamps › dashboard chart exposes an accessible table and explicit timezone
+[87/91] [chromium] › e2e\keyboard.spec.ts:872:3 › keyboard paths › ai chat: threads move with arrows and Enter loads messages once
+[88/91] [chromium] › e2e\keyboard.spec.ts:908:3 › keyboard paths › keyboard reaches every kept screen without the error boundary
+[89/91] [chromium] › e2e\visual-data.spec.ts:51:3 › UI-E3 graphs, timeline and timestamps › timeline keeps detail inline and shows local time plus ISO offset
+[90/91] [chromium] › e2e\visual-data.spec.ts:67:3 › UI-E3 graphs, timeline and timestamps › timeline distinguishes empty from error and keeps filters usable
+[91/91] [chromium] › e2e\visual-data.spec.ts:77:3 › UI-E3 graphs, timeline and timestamps › dashboard handles a larger real telemetry dataset and keeps the table capped at 50
+  3 failed
+    [chromium] › e2e\alert-case-remediation.spec.ts:156:3 › UI-E1 alert triage and evidence quality › resolve is reversible with Undo and the sensor quality badge stays visible 
+    [chromium] › e2e\brain-approval-gate.spec.ts:227:3 › Brain autonomy approval gate › playbook: recommended proposal, UI approve/reject, roles, idempotency, 409/404/422, completed not verified and resolve blocked 
+    [chromium] › e2e\brain-contracts.spec.ts:240:3 › Brain 5.0 alert contracts › execution ACK requires operator attestation before resolve; operator_attested (not verified) allows resolve 
+  13 skipped
+  75 passed (2.0m)
+PLAYWRIGHT_EXIT=1

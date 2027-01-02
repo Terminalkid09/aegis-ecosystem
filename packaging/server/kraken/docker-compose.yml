@@ -66,6 +66,44 @@ services:
     volumes:
       - kraken_data:/data
 
+  # Narrow Docker API proxy. It is the only Kraken container that mounts the
+  # host Docker socket; control and broker reach only the allowlisted subset
+  # needed for activation and sandbox lifecycle, never exec/create on
+  # arbitrary containers or images/volumes/networks.
+  aegis-kraken-socket-proxy:
+    build:
+      context: ./services/kraken
+      dockerfile: Dockerfile.socket-proxy
+    image: aegis-kraken-socket-proxy:local
+    container_name: aegis-kraken-socket-proxy
+    restart: unless-stopped
+    mem_limit: ${AEGIS_KRAKEN_PROXY_MEM_LIMIT:-64m}
+    cpus: "${AEGIS_KRAKEN_PROXY_CPUS:-0.10}"
+    pids_limit: ${AEGIS_KRAKEN_PROXY_PIDS:-64}
+    group_add:
+      - "${DOCKER_GID:-0}"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      DOCKER_SOCKET: /var/run/docker.sock
+      SANDBOX_IMAGES: ${KRAKEN_SANDBOX_IMAGE:-kraken_sandbox}
+      ACTIVATION_CONTAINERS: ${KRAKEN_SENSORS_CONTAINER:-aegis-kraken-sensors},${KRAKEN_RDP_CONTAINER:-aegis-kraken-rdp},${KRAKEN_BROKER_CONTAINER:-aegis-kraken-broker}
+      LISTEN_HOST: 0.0.0.0
+      LISTEN_PORT: "2375"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - kraken_docker_proxy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:2375/_ping', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
   aegis-kraken-broker:
     image: aegis-kraken-broker:local
     build:
@@ -76,14 +114,13 @@ services:
     mem_limit: ${AEGIS_KRAKEN_BROKER_MEM_LIMIT:-512m}
     cpus: "${AEGIS_KRAKEN_BROKER_CPUS:-0.50}"
     pids_limit: ${AEGIS_KRAKEN_BROKER_PIDS:-200}
-    group_add:
-      - "${DOCKER_GID:-0}"
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
     environment:
       SANDBOX_BROKER_TOKEN: ${SANDBOX_BROKER_TOKEN:?SANDBOX_BROKER_TOKEN must be set}
+      DOCKER_HOST: tcp://aegis-kraken-socket-proxy:2375
       SANDBOX_IMAGE: kraken_sandbox
       MALWARE_DIR: /app/data/malware
       MALWARE_MAX_FILE_BYTES: ${MALWARE_MAX_FILE_BYTES:-67108864}
@@ -91,13 +128,15 @@ services:
       MALWARE_RETENTION_DAYS: ${MALWARE_RETENTION_DAYS:-30}
       MALWARE_MAX_TOTAL_BYTES: ${MALWARE_MAX_TOTAL_BYTES:-5368709120}
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
       - kraken_data:/app/data
     depends_on:
       aegis-kraken-init:
         condition: service_completed_successfully
+      aegis-kraken-socket-proxy:
+        condition: service_healthy
     networks:
       - kraken_internal
+      - kraken_docker_proxy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/health')"]
       interval: 30s
@@ -117,23 +156,24 @@ services:
     mem_limit: ${AEGIS_KRAKEN_CONTROL_MEM_LIMIT:-128m}
     cpus: "${AEGIS_KRAKEN_CONTROL_CPUS:-0.15}"
     pids_limit: ${AEGIS_KRAKEN_CONTROL_PIDS:-64}
-    group_add:
-      - "${DOCKER_GID:-0}"
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
     environment:
       INTERNAL_API_KEY: ${KRAKEN_INTERNAL_API_KEY:?KRAKEN_INTERNAL_API_KEY must be set}
+      DOCKER_HOST: tcp://aegis-kraken-socket-proxy:2375
       MALLOC_ARENA_MAX: ${AEGIS_MALLOC_ARENA_MAX:-2}
       KRAKEN_SANDBOX_MAX_CONCURRENT: ${SANDBOX_MAX_CONCURRENT:-20}
       KRAKEN_SENSORS_CONTAINER: ${KRAKEN_SENSORS_CONTAINER:-aegis-kraken-sensors}
       KRAKEN_RDP_CONTAINER: ${KRAKEN_RDP_CONTAINER:-aegis-kraken-rdp}
       KRAKEN_BROKER_CONTAINER: ${KRAKEN_BROKER_CONTAINER:-aegis-kraken-broker}
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      aegis-kraken-socket-proxy:
+        condition: service_healthy
     networks:
       - kraken_internal
+      - kraken_docker_proxy
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1',8200),2); s.sendall(b'GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n'); d=s.recv(64); s.close(); assert b' 200 ' in d"]
       interval: 30s
@@ -192,7 +232,7 @@ services:
       OBJECT_STORE_S3_REGION: ${KRAKEN_OBJECT_STORE_S3_REGION:-}
       OBJECT_STORE_S3_USE_SSL: ${KRAKEN_OBJECT_STORE_S3_USE_SSL:-true}
       DETONATION_ENABLED: ${KRAKEN_DETONATION_ENABLED:-false}
-      DETONATION_PROVIDER: ${KRAKEN_DETONATION_PROVIDER:-http}
+      DETONATION_PROVIDER: ${KRAKEN_DETONATION_PROVIDER:-native}
       DETONATION_URL: ${KRAKEN_DETONATION_URL:-}
       DETONATION_TOKEN: ${KRAKEN_DETONATION_TOKEN:-}
       DETONATION_TIMEOUT_S: ${KRAKEN_DETONATION_TIMEOUT_S:-120}
@@ -200,6 +240,21 @@ services:
       CAPE_API_TOKEN: ${KRAKEN_CAPE_API_TOKEN:-}
       CAPE_MACHINE: ${KRAKEN_CAPE_MACHINE:-}
       CAPE_POLL_INTERVAL_S: ${KRAKEN_CAPE_POLL_INTERVAL_S:-5}
+      KRAKEN_NATIVE_VM_WORK_DIR: ${KRAKEN_NATIVE_VM_WORK_DIR:-/var/lib/kraken/native-vm}
+      KRAKEN_NATIVE_VM_BASE_IMAGE: ${KRAKEN_NATIVE_VM_BASE_IMAGE:-}
+      KRAKEN_NATIVE_VM_MANIFEST: ${KRAKEN_NATIVE_VM_MANIFEST:-}
+      KRAKEN_NATIVE_VM_TIMEOUT_S: ${KRAKEN_NATIVE_VM_TIMEOUT_S:-300}
+      KRAKEN_NATIVE_VM_TTL_S: ${KRAKEN_NATIVE_VM_TTL_S:-900}
+      KRAKEN_NATIVE_VM_MAX_CONCURRENT: ${KRAKEN_NATIVE_VM_MAX_CONCURRENT:-1}
+      KRAKEN_NATIVE_VM_MEMORY_MB: ${KRAKEN_NATIVE_VM_MEMORY_MB:-1024}
+      KRAKEN_NATIVE_VM_CPUS: ${KRAKEN_NATIVE_VM_CPUS:-2}
+      KRAKEN_NATIVE_VM_MAX_SAMPLE_BYTES: ${KRAKEN_NATIVE_VM_MAX_SAMPLE_BYTES:-67108864}
+      KRAKEN_NATIVE_VM_MAX_OVERLAY_MB: ${KRAKEN_NATIVE_VM_MAX_OVERLAY_MB:-1024}
+      KRAKEN_NATIVE_VM_SAMPLE_MAX_PIDS: ${KRAKEN_NATIVE_VM_SAMPLE_MAX_PIDS:-64}
+      KRAKEN_NATIVE_VM_SAMPLE_MAX_FILE_MB: ${KRAKEN_NATIVE_VM_SAMPLE_MAX_FILE_MB:-64}
+      BACKUP_STATUS_FILE: /backups/kraken_backup_status.json
+      BACKUP_RPO_SECONDS: ${KRAKEN_BACKUP_RPO_SECONDS:-86400}
+      AUDIT_RETENTION_DAYS: ${KRAKEN_AUDIT_RETENTION_DAYS:-365}
       MALWARE_RETENTION_DAYS: ${MALWARE_RETENTION_DAYS:-30}
       MALWARE_MAX_TOTAL_BYTES: ${MALWARE_MAX_TOTAL_BYTES:-5368709120}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:${KRAKEN_PORT_EXTERNAL:-8001}}
@@ -208,8 +263,10 @@ services:
       AEGIS_INGEST_KEY: ${KRAKEN_INGEST_KEY:-}
       AEGIS_INGEST_SECRET: ${KRAKEN_INGEST_SECRET:-}
       AEGIS_INGEST_TIMEOUT_S: ${AEGIS_INGEST_TIMEOUT_S:-5}
+      AEGIS_INGEST_ANALYSIS_SUMMARY_ENABLED: ${KRAKEN_INGEST_ANALYSIS_SUMMARY_ENABLED:-false}
     volumes:
       - kraken_data:/app/data
+      - kraken_backup_data:/backups:ro
       - ./design-tokens.json:/app/design-tokens.json:ro
     depends_on:
       aegis-kraken-init:
@@ -230,6 +287,58 @@ services:
       timeout: 10s
       retries: 5
       start_period: 20s
+
+  aegis-kraken-backup:
+    build:
+      context: ./services/kraken
+      dockerfile: Dockerfile.backup
+    image: aegis-kraken-backup:local
+    container_name: aegis-kraken-backup
+    restart: unless-stopped
+    mem_limit: ${AEGIS_KRAKEN_BACKUP_MEM_LIMIT:-256m}
+    cpus: "${AEGIS_KRAKEN_BACKUP_CPUS:-0.50}"
+    pids_limit: ${AEGIS_KRAKEN_BACKUP_PIDS:-100}
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      REDIS_PASSWORD: ${KRAKEN_REDIS_PASSWORD:?KRAKEN_REDIS_PASSWORD must be set}
+      POSTGRES_PASSWORD: ${KRAKEN_DB_PASSWORD:?KRAKEN_DB_PASSWORD must be set}
+      DB_PASSWORD: ${KRAKEN_DB_PASSWORD:?KRAKEN_DB_PASSWORD must be set}
+      BACKUP_RETENTION_DAYS: ${KRAKEN_BACKUP_RETENTION_DAYS:-30}
+      BACKUP_RPO_SECONDS: ${KRAKEN_BACKUP_RPO_SECONDS:-86400}
+      BACKUP_SCHEDULE: ${KRAKEN_BACKUP_SCHEDULE:-0 2 * * *}
+      BACKUP_PASSPHRASE_FILE: /run/secrets/backup_passphrase
+      BACKUP_STATUS_FILE: /backups/kraken_backup_status.json
+      BACKUP_STATUS_FILE_MODE: "0640"
+      BACKUP_STATUS_GROUP_GID: ${AEGIS_KRAKEN_UID:-1000}
+      POSTGRES_HOST: aegis-kraken-db
+      DB_HOST: aegis-kraken-db
+      POSTGRES_USER: kraken
+      POSTGRES_DB: krakendb
+      DB_NAME: krakendb
+      REDIS_HOST: aegis-kraken-redis
+      APP_DIR: /app
+      OBJECT_STORE_BACKEND: ${KRAKEN_OBJECT_STORE_BACKEND:-local}
+      OBJECT_STORE_S3_BUCKET: ${KRAKEN_OBJECT_STORE_S3_BUCKET:-}
+      OBJECT_STORE_S3_PREFIX: ${KRAKEN_OBJECT_STORE_S3_PREFIX:-kraken-samples}
+      OBJECT_STORE_S3_ENDPOINT: ${KRAKEN_OBJECT_STORE_S3_ENDPOINT:-}
+      OBJECT_STORE_S3_ACCESS_KEY: ${KRAKEN_OBJECT_STORE_S3_ACCESS_KEY:-}
+      OBJECT_STORE_S3_SECRET_KEY: ${KRAKEN_OBJECT_STORE_S3_SECRET_KEY:-}
+      OBJECT_STORE_S3_REGION: ${KRAKEN_OBJECT_STORE_S3_REGION:-}
+      OBJECT_STORE_S3_USE_SSL: ${KRAKEN_OBJECT_STORE_S3_USE_SSL:-true}
+    volumes:
+      - kraken_data:/app/data:ro
+      - ./secrets/backup_passphrase:/run/secrets/backup_passphrase:ro
+      - kraken_backup_data:/backups
+    depends_on:
+      aegis-kraken-init:
+        condition: service_completed_successfully
+      aegis-kraken-db:
+        condition: service_healthy
+      aegis-kraken-redis:
+        condition: service_healthy
+    networks:
+      - kraken_internal
 
   aegis-kraken-rdp:
     build:
@@ -318,9 +427,13 @@ services:
 volumes:
   kraken_pgdata:
   kraken_data:
+  kraken_backup_data:
 
 networks:
   kraken_internal:
+    internal: true
+  # Only the Docker API socket proxy and its two clients (control, broker).
+  kraken_docker_proxy:
     internal: true
   # Cross-stack network; the aegis-suite metapackage is what wires the shared
   # SSO/ingest secrets. A standalone Kraken install still gets the network.

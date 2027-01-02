@@ -1,0 +1,18 @@
+checked_at_utc=2026-12-30T10:45:55.820655+00:00
+commit=76137cf774d369b5a22f0cf68b712ee827427619
+branch=5.0/par-agents-network
+host_platform=Windows-11-10.0.26300-SP0
+docker_server=29.10.2 linux/amd64
+docker_kernel=6.6.87.2-microsoft-standard-WSL2 | Docker Desktop
+docker_info=NCPU=14 MemTotal=12541685760
+warmup_seconds=10 baseline_seconds=20 load_seconds=60
+ring_rate=200.0 ring_size=512
+agent_binary={'size_bytes': 13690399, 'sha256': '99b8e0a0bf976264e1fa5b29a8f917e70e917bce5316c2977fc34478ac725f40', 'build_version': '5.0.0-flow-e2e', 'goos': 'linux', 'goarch': 'amd64'}
+passed=True cleanup_ok=True failure=None
+
+baseline elapsed=20.0s: {"clk_tck": 100, "cpu_host_relative_percent": 0.0321, "cpu_one_core_percent": 0.45, "cpu_ticks_delta": 9, "memory_hwm_end_kib": 19988, "memory_hwm_end_mib": 19.52, "memory_rss_end_kib": 19988, "memory_rss_end_mib": 19.52, "memory_rss_peak_sampled_kib": 19988, "memory_rss_peak_sampled_mib": 19.52, "memory_rss_start_kib": 16948, "memory_rss_start_mib": 16.551, "threads_end": 14, "threads_peak": 14, "threads_start": 13}
+load elapsed=61.093s: {"clk_tck": 100, "cpu_host_relative_percent": 0.3578, "cpu_one_core_percent": 5.0087, "cpu_ticks_delta": 306, "memory_hwm_end_kib": 20244, "memory_hwm_end_mib": 19.77, "memory_rss_end_kib": 18396, "memory_rss_end_mib": 17.965, "memory_rss_peak_sampled_kib": 19640, "memory_rss_peak_sampled_mib": 19.18, "memory_rss_start_kib": 19128, "memory_rss_start_mib": 18.68, "threads_end": 15, "threads_peak": 15, "threads_start": 14}
+load_traffic={"datagrams_received": 12000, "datagrams_sent": 12000, "dst_port": 42101, "duration_s": 60.196, "errors": [], "rate_per_s": 200.0, "size_bytes": 512}
+ring_capabilities={"capture_continuous": true, "capture_continuous_bytes": 993012, "capture_continuous_dropped": 0, "capture_continuous_packets": 23084, "capture_continuous_reason": "", "capture_continuous_segments": 3, "capture_continuous_state": "running"}
+ring_inspect={"count": 3, "dir": "/state/capture/continuous", "files": [{"magic": "d4c3b2a1", "name": "ring-20261230T104801.084601674Z-000033.pcap", "size": 456594}, {"magic": "d4c3b2a1", "name": "ring-20261230T104803.084996143Z-000034.pcap", "size": 456024}, {"magic": "d4c3b2a1", "name": "ring-20261230T104805.085114678Z-000035.pcap", "size": 445194}], "total_bytes": 1357812}
+checks={"baseline_agent_cpu_measured": true, "load_agent_memory_growth_within_target": true, "load_traffic_completed": true, "no_secrets_in_logs": true, "ring_files_bounded": true, "ring_files_present_and_magic_valid": true, "ring_packets_captured": true, "ring_state_running_after_load": true, "warmup_traffic_completed": true}

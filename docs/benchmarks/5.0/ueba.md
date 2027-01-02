@@ -119,3 +119,50 @@ all 51 accepted `ok`). Postgres `alerts` for that agent:
 This proves the report path reaches the UEBA engine and persists explainable
 alerts on the live stack. It is a synthetic lab probe, not a detection-rate
 claim; the operator corpus remains required for production evidence.
+
+## Session 04 — rate episode dedupe and live FP baseline (2026-12-29)
+
+Scope: `aegis-brain/app/services/ueba.py` (owned by Session 04); no threshold
+or global suppression was added. Existing gates remain: loopback, zero-payload,
+degraded/truncated/sampled flows are skipped before rate counting; cooldown,
+history floor (`min_scale`), long-gap/out-of-order and corrupt-state handling
+are unchanged.
+
+Change: a sustained TCP/DNS rate anomaly is now one alert episode instead of
+one alert per cooldown window. The bucket is still marked `flagged=1` on every
+anomalous sample (including samples suppressed by cooldown or by an already
+open episode), so the anomalous minute is never learned as baseline. The rate
+state carries `alerted=1` while the episode is open; rolling into a normal
+minute that closes without anomaly clears the episode and re-arms detection.
+Legacy state without the `alerted` field is handled conservatively
+(`flagged=1` implied an alert had fired).
+
+Evidence (offline/unit tests; no production claim):
+
+- `aegis-brain/tests/test_false_positive_gates.py::test_ueba_rate_excludes_loopback_zero_payload_and_degraded`
+- `aegis-brain/tests/test_false_positive_gates.py::test_ueba_rate_sustained_episode_suppressed_until_normal_minute`
+  (burst alerts once; simulated cooldown expiry still suppresses the repeat;
+  anomalous bucket not added to history; after one normal minute a new burst
+  alerts again)
+- existing `aegis-brain/tests/test_ueba.py` baseline/cooldown/out-of-order/
+  corrupt-state tests remain green.
+
+Status: all UEBA evidence here is **lab-only / LANL-only** (see above).
+The operator labelled corpus and customer-production claim remain **BLOCKED**;
+live w3 probe results above are synthetic lab probes, not a detection-rate
+claim.
+
+
+## Session 04 follow-up — legacy consumer parity and unknown labels (2026-12-30)
+
+No threshold or baseline change in this follow-up. UEBA alert explanations
+share the explicit missing-field contract: absent signature trust is represented
+as `unknown` (tri-state) instead of `TrustedSigned=False`; the same static alert
+reasoner is used by HTTP alerts. The legacy Redis consumer now applies the same
+policy gates as HTTP (signed known app paths, trusted noisy rules, agent helper,
+dev host) through `HeuristicEngine.analyze`, so a benign signed dev-workstation
+event does not alert only because it arrived through the legacy path; anomalous
+UEBA episodes still follow the episode/cooldown logic above. Evidence:
+`tests/test_heuristic_engine.py`, `tests/test_ueba.py`,
+`tests/test_false_positive_gates.py`. UEBA remains lab-only/LANL-only; the
+operator corpus is still BLOCKED.

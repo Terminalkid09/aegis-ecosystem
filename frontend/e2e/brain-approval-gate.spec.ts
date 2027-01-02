@@ -5,6 +5,7 @@ import { openPage, waitForAuthRecovery } from './nav'
 const ENROLL_KEY = process.env.E2E_ENROLL_KEY ?? ''
 const REDIS_CONTAINER = process.env.E2E_GATE_REDIS_CONTAINER ?? ''
 const REDIS_PASSWORD = process.env.E2E_GATE_REDIS_PASSWORD ?? ''
+const REDIS_USER = process.env.E2E_GATE_REDIS_USER ?? ''
 
 type ApiResult = { status: number; body: any }
 
@@ -157,10 +158,11 @@ async function pushTelemetryEvent(event: Record<string, unknown>) {
   if (!REDIS_CONTAINER || !REDIS_PASSWORD) {
     throw new Error('E2E_GATE_REDIS_CONTAINER/E2E_GATE_REDIS_PASSWORD are required for the real auto-remediation event path')
   }
-  execFileSync('docker', [
-    'exec', '-i', REDIS_CONTAINER, 'redis-cli', '-a', REDIS_PASSWORD, '--no-auth-warning',
-    'LPUSH', 'aegis:events', JSON.stringify(event),
-  ], { stdio: 'pipe' })
+  const redisArgs = ['exec', '-i', REDIS_CONTAINER, 'redis-cli'];
+  if (REDIS_USER) redisArgs.push('--user', REDIS_USER);
+  redisArgs.push('-a', REDIS_PASSWORD, '--no-auth-warning',
+    'LPUSH', 'aegis:events', JSON.stringify(event));
+  execFileSync('docker', redisArgs, { stdio: 'pipe' })
 }
 
 async function waitAlertByProcess(page: Page, processName: string, hostname: string) {
@@ -401,8 +403,16 @@ test.describe('Brain autonomy approval gate', () => {
       await expect(remPanel1b).not.toContainText('Verified outcome — analyst attestation recorded')
       await expect(remPanel1b).not.toContainText('Technically verified')
       await expect(alertDetail1b.getByTestId(`remediation-verify-controls-${rem1.id}`)).toHaveCount(0)
-      const resolved = page.waitForResponse(r => r.url().endsWith(`/api/v1/telemetry/alerts/${first.alert.id}/resolve`) && r.request().method() === 'PATCH')
+      // Active-risk alerts require explicit confirmation and a reason.
+      const riskCheck = page.waitForResponse(r => r.url().endsWith(`/api/v1/telemetry/alerts/${first.alert.id}/resolve`) && r.request().method() === 'PATCH')
       await page.getByRole('button', { name: `Resolve alert ${first.alert.id}` }).click()
+      expect((await riskCheck).status()).toBe(409)
+      const riskDialog = page.getByTestId('confirm-dialog')
+      await expect(riskDialog).toBeVisible()
+      await expect(riskDialog).toContainText('active risk signals')
+      await riskDialog.getByLabel('Reason for resolving active-risk alert (required)').fill('Remediation operator-attested; active risk accepted for isolated E2E alert')
+      const resolved = page.waitForResponse(r => r.url().endsWith(`/api/v1/telemetry/alerts/${first.alert.id}/resolve`) && r.request().method() === 'PATCH')
+      await riskDialog.getByTestId('confirm-dialog-confirm').click()
       expect((await resolved).status()).toBe(200)
       await expect(page.getByText(/Marked resolved/).first()).toBeVisible({ timeout: 10000 })
       const closed = await apiCall(page, `/telemetry/alerts/${first.alert.id}`)
@@ -784,6 +794,7 @@ test.describe('Brain autonomy approval gate', () => {
     let analystContext: Awaited<ReturnType<Browser['newContext']>> | null = null
     let viewerContext: Awaited<ReturnType<Browser['newContext']>> | null = null
     try {
+      const adminProcess = `e2e-gate-admin-${stamp}.exe`
       const adminPlaybook = await apiCall(page, '/soar/playbooks', {
         method: 'POST',
         body: {
@@ -791,13 +802,13 @@ test.describe('Brain autonomy approval gate', () => {
           description: 'admin-required unknown action',
           is_active: true,
           trigger_event_type: 'PROCESS_CREATED',
-          trigger_process_name: 'powershell.exe',
+          trigger_process_name: adminProcess,
           actions: [{ action_type: 'teleport_host', target: 'all', params: {}, order: 0 }],
         },
       })
       expect(adminPlaybook.status).toBe(200)
       adminPlaybookId = adminPlaybook.body.id
-      const adminAlert = await createFreshAlert(page, 'powershell.exe', 'role-admin')
+      const adminAlert = await createFreshAlert(page, adminProcess, 'role-admin')
       const adminExec = await waitExecution(page, adminPlaybookId, adminAlert.alert.id)
       expect(adminExec.status).toBe('pending_approval')
       expect(adminExec.approval).toMatchObject({ decision: 'pending', required_approver: 'admin' })
@@ -862,6 +873,7 @@ test.describe('Brain autonomy approval gate', () => {
 
       // Analyst-required pending execution: downgrade the analyst while the UI still shows the button;
       // clicking sends the real POST and Brain returns the real 403, rendered in the UI.
+      const killProcess = `e2e-gate-kill-${stamp}.exe`
       const killPlaybook = await apiCall(page, '/soar/playbooks', {
         method: 'POST',
         body: {
@@ -869,13 +881,13 @@ test.describe('Brain autonomy approval gate', () => {
           description: 'analyst-required action for stale role UI 403',
           is_active: true,
           trigger_event_type: 'PROCESS_CREATED',
-          trigger_process_name: 'powershell.exe',
+          trigger_process_name: killProcess,
           actions: [{ action_type: 'kill_process', target: 'all', params: {}, order: 0 }],
         },
       })
       expect(killPlaybook.status).toBe(200)
       killPlaybookId = killPlaybook.body.id
-      const killAlert = await createFreshAlert(page, 'powershell.exe', 'role-stale')
+      const killAlert = await createFreshAlert(page, killProcess, 'role-stale')
       const killExec = await waitExecution(page, killPlaybookId, killAlert.alert.id)
       expect(killExec.status).toBe('pending_approval')
       expect(killExec.approval).toMatchObject({ required_approver: 'analyst' })

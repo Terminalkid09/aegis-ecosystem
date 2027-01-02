@@ -14,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/capture"
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/config"
@@ -36,7 +38,7 @@ import (
 	"github.com/Terminalkid09/aegis-ecosystem/aegis-agent/internal/update"
 )
 
-const commandPollInterval = 5 * time.Second
+var commandPollInterval = 5 * time.Second
 
 type Agent struct {
 	cfg           config.Config
@@ -75,11 +77,24 @@ type Agent struct {
 	flowDNSState    flow.ResolverLogState
 	captureMu       sync.Mutex
 	captureMgr      *capture.Manager
+	captureRing     atomic.Pointer[capture.Ring]
 
 	updateBoot    update.BootResult
 	updateHealthy bool
+	restartMu     sync.Mutex
 	restartCh     chan struct{}
 	restartOnce   sync.Once
+
+	// delivery tracks the last heartbeat/telemetry outcome so a Brain outage
+	// is visible in the next heartbeat's capabilities instead of only in a
+	// local log line. Errors are sanitized and bounded before exposure.
+	deliveryMu          sync.Mutex
+	heartbeatFailures   int64
+	lastHeartbeatError  string
+	lastHeartbeatOKUnix int64
+	telemetryFailures   int64
+	lastTelemetryError  string
+	lastTelemetryOKUnix int64
 }
 
 func New(cfg config.Config, store *identity.Store, client *transport.Client, collector telemetry.Collector, logger *slog.Logger) *Agent {
@@ -356,7 +371,73 @@ func (a *Agent) RunOnce(ctx context.Context) error {
 	if a.cfg.Profile == config.ProfileEndpoint || a.cfg.Profile == config.ProfileUnified {
 		a.bootstrapSensors(ctx)
 	}
-	return errors.Join(a.sendHeartbeat(ctx), a.sendTelemetry(ctx))
+	return errors.Join(a.deliverHeartbeat(ctx), a.deliverTelemetry(ctx))
+}
+
+// deliverHeartbeat sends one heartbeat and records the outcome for the
+// capabilities payload. A success confirms a pending update health check,
+// matching the pre-existing restart contract.
+func (a *Agent) deliverHeartbeat(ctx context.Context) error {
+	err := a.sendHeartbeat(ctx)
+	a.noteHeartbeat(err)
+	if err == nil {
+		a.confirmUpdateHealth(ctx)
+	}
+	return err
+}
+
+// deliverTelemetry collects and enqueues one telemetry snapshot and records
+// the outcome. Delivery retries and spool counters stay in the outbox.
+func (a *Agent) deliverTelemetry(ctx context.Context) error {
+	err := a.sendTelemetry(ctx)
+	a.noteTelemetry(err)
+	return err
+}
+
+func positiveInterval(value, fallback time.Duration) time.Duration {
+	if value > 0 {
+		return value
+	}
+	return fallback
+}
+
+// runLoop executes fn immediately when requested and then on interval until
+// the context ends. Each loop is independent so a slow or unreachable Brain
+// cannot stall command polling or telemetry behind heartbeat retries.
+func (a *Agent) runLoop(ctx context.Context, wg *sync.WaitGroup, interval time.Duration, immediate bool,
+	warn string, restartOnUpdate bool, fn func(context.Context) error) {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		run := func() bool {
+			if err := fn(ctx); err != nil {
+				if errors.Is(err, update.ErrRestartRequired) {
+					if restartOnUpdate {
+						a.log.Info("restart required after update")
+						a.requestRestart()
+						return false
+					}
+				}
+				a.log.Warn(warn, "error", err)
+			}
+			return true
+		}
+		if immediate && !run() {
+			return
+		}
+		ticker := time.NewTicker(positiveInterval(interval, time.Second))
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if !run() {
+					return
+				}
+			}
+		}
+	}()
 }
 
 func (a *Agent) Run(ctx context.Context) error {
@@ -364,44 +445,102 @@ func (a *Agent) Run(ctx context.Context) error {
 		return err
 	}
 	a.bootstrapSensors(ctx)
-	if err := a.RunOnce(ctx); err != nil {
-		a.log.Warn("invio iniziale fallito", "error", err)
-	} else {
-		a.confirmUpdateHealth(ctx)
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var wg sync.WaitGroup
+	a.runLoop(runCtx, &wg, a.cfg.HeartbeatInterval, true, "heartbeat fallito", false,
+		func(ctx context.Context) error { return a.deliverHeartbeat(ctx) })
+	a.runLoop(runCtx, &wg, a.cfg.TelemetryInterval, true, "telemetria fallita", false,
+		func(ctx context.Context) error { return a.deliverTelemetry(ctx) })
+	a.runLoop(runCtx, &wg, commandPollInterval, false, "poll comandi fallito", true,
+		func(ctx context.Context) error { return a.PollCommands(ctx) })
+	select {
+	case <-runCtx.Done():
+	case <-a.restartSignal():
+		a.log.Info("restart required after update")
 	}
+	cancel()
+	wg.Wait()
+	return nil
+}
 
-	heartbeat := time.NewTicker(a.cfg.HeartbeatInterval)
-	telemetryTicker := time.NewTicker(a.cfg.TelemetryInterval)
-	commands := time.NewTicker(commandPollInterval)
-	defer heartbeat.Stop()
-	defer telemetryTicker.Stop()
-	defer commands.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-heartbeat.C:
-			if err := a.sendHeartbeat(ctx); err != nil {
-				a.log.Warn("heartbeat fallito", "error", err)
-			} else {
-				a.confirmUpdateHealth(ctx)
-			}
-		case <-telemetryTicker.C:
-			if err := a.sendTelemetry(ctx); err != nil {
-				a.log.Warn("telemetria fallita", "error", err)
-			}
-		case <-commands.C:
-			if err := a.PollCommands(ctx); err != nil {
-				if errors.Is(err, update.ErrRestartRequired) {
-					a.log.Info("restart required after update")
-					return nil
-				}
-				a.log.Warn("poll comandi fallito", "error", err)
-			}
-		case <-a.restartSignal():
-			return nil
+// sanitizeAgentText keeps an error summary single-line, bounded and free of
+// the agent token. It is used for fields that leave the host or are stored
+// in the Brain capabilities map.
+func sanitizeAgentText(text string, secrets ...string) string {
+	for _, secret := range secrets {
+		if len(secret) >= 8 {
+			text = strings.ReplaceAll(text, secret, "[redacted]")
 		}
+	}
+	var b strings.Builder
+	b.Grow(len(text))
+	space := false
+	for _, r := range text {
+		if r == '\n' || r == '\r' || r == '\t' || unicode.IsControl(r) || unicode.IsSpace(r) {
+			if !space && b.Len() > 0 {
+				b.WriteByte(' ')
+				space = true
+			}
+			continue
+		}
+		b.WriteRune(r)
+		space = false
+	}
+	out := strings.TrimSpace(b.String())
+	const maxRunes = 240
+	if utf8.RuneCountInString(out) > maxRunes {
+		runes := []rune(out)
+		out = strings.TrimSpace(string(runes[:maxRunes])) + "..."
+	}
+	return out
+}
+
+func (a *Agent) clientSecret() string {
+	if a.client == nil {
+		return ""
+	}
+	return a.client.Token
+}
+
+func (a *Agent) noteHeartbeat(err error) {
+	now := time.Now().UTC().Unix()
+	a.deliveryMu.Lock()
+	defer a.deliveryMu.Unlock()
+	if err != nil {
+		a.heartbeatFailures++
+		a.lastHeartbeatError = sanitizeAgentText(err.Error(), a.clientSecret())
+		return
+	}
+	a.lastHeartbeatOKUnix = now
+	a.lastHeartbeatError = ""
+}
+
+func (a *Agent) noteTelemetry(err error) {
+	now := time.Now().UTC().Unix()
+	a.deliveryMu.Lock()
+	defer a.deliveryMu.Unlock()
+	if err != nil {
+		a.telemetryFailures++
+		a.lastTelemetryError = sanitizeAgentText(err.Error(), a.clientSecret())
+		return
+	}
+	a.lastTelemetryOKUnix = now
+	a.lastTelemetryError = ""
+}
+
+// deliveryFields returns a copy of the delivery health for capabilities and
+// sensor state. It never includes credentials or payload bodies.
+func (a *Agent) deliveryFields() map[string]any {
+	a.deliveryMu.Lock()
+	defer a.deliveryMu.Unlock()
+	return map[string]any{
+		"heartbeat_failures":     a.heartbeatFailures,
+		"last_heartbeat_error":   a.lastHeartbeatError,
+		"last_heartbeat_ok_unix": a.lastHeartbeatOKUnix,
+		"telemetry_failures":     a.telemetryFailures,
+		"last_telemetry_error":   a.lastTelemetryError,
+		"last_telemetry_ok_unix": a.lastTelemetryOKUnix,
 	}
 }
 
@@ -472,10 +611,7 @@ func (a *Agent) flowTableRef() *flow.Table {
 // increment and an honest sensor_mode. A collector that died must never keep
 // the host looking like a healthy eBPF/ETW sensor with zero events.
 func (a *Agent) declareSensorFailure(sensor string, err error) {
-	detail := fmt.Sprintf("%s: %v", sensor, err)
-	if len(detail) > 240 {
-		detail = detail[:240]
-	}
+	detail := sanitizeAgentText(fmt.Sprintf("%s: %v", sensor, err), a.clientSecret())
 	a.sensorMu.Lock()
 	if a.sensorSummary == nil {
 		a.sensorSummary = map[string]any{}
@@ -541,6 +677,9 @@ func (a *Agent) bootstrapSensorStreams(ctx context.Context) {
 	// WS-R: the single NETWORK_FLOW producer. Started last so the
 	// sensor summary it annotates (flow_sensor) already exists.
 	a.startFlowProducer(ctx)
+	// Optional bounded continuous pcap ring (disabled by default; local
+	// forensic artifact, no automatic upload).
+	a.startContinuousCapture(ctx)
 }
 
 const kernelModulePollInterval = 30 * time.Second
@@ -646,10 +785,10 @@ func (a *Agent) execute(ctx context.Context, command transport.Command) error {
 			return err
 		}
 		return a.ack(ctx, command.Command, "ok", detail, command.DeliveryID)
-	case "CAPTURE_START", "CAPTURE_STOP":
+	case "CAPTURE_START", "CAPTURE_STOP", "CAPTURE_RING_UPLOAD":
 		detail, err := a.handleCaptureCommand(ctx, command)
 		if err != nil {
-			_ = a.ack(ctx, command.Command, "failed", err.Error(), command.DeliveryID)
+			_ = a.ack(ctx, command.Command, "failed", captureFailureDetail(command, err), command.DeliveryID)
 			return err
 		}
 		return a.ack(ctx, command.Command, "ok", detail, command.DeliveryID)
@@ -871,6 +1010,7 @@ func (a *Agent) sensorState() map[string]any {
 		out["flow_sensor"] = stats.Sensor
 		out["flow_active"] = stats.Active
 		out["flow_emitted"] = stats.Emitted
+		out["flow_admitted"] = stats.Admitted
 		out["flow_evicted"] = stats.Evicted
 		out["flow_sampled"] = stats.Sampled
 		out["flow_sample_factor"] = stats.SampleFactor
@@ -884,7 +1024,24 @@ func (a *Agent) sensorState() map[string]any {
 		out["flow_source_fallback"] = stats.SourceFallback
 		out["flow_counters"] = stats.Counters
 		out["flow_source_dropped"] = stats.SourceDropped
+		out["flow_owner_enriched"] = stats.OwnerEnriched
+		out["flow_open_emitted"] = stats.OpenEmitted
+		out["flow_update_emitted"] = stats.UpdateEmitted
 		out["flow_dropped"] = a.flowDropped.Load()
+	}
+	if a.cfg.CaptureContinuous {
+		out["capture_continuous"] = true
+		if ring := a.captureRing.Load(); ring != nil {
+			stats := ring.Stats()
+			out["capture_continuous_state"] = stats.State
+			out["capture_continuous_reason"] = stats.Reason
+			out["capture_continuous_segments"] = stats.Segments
+			out["capture_continuous_bytes"] = stats.Bytes
+			out["capture_continuous_packets"] = stats.Packets
+			out["capture_continuous_dropped"] = stats.Dropped
+		} else if _, ok := out["capture_continuous_state"]; !ok {
+			out["capture_continuous_state"] = "starting"
+		}
 	}
 	if consumer := a.flowETWConsumer.Load(); consumer != nil {
 		stats := consumer.Stats()
@@ -901,6 +1058,9 @@ func (a *Agent) sensorState() map[string]any {
 		out["outbox_dropped"] = stats.Dropped
 		out["outbox_corrupted"] = stats.Corrupted
 		out["outbox_failed"] = stats.Failed
+	}
+	for key, value := range a.deliveryFields() {
+		out[key] = value
 	}
 	return out
 }
@@ -1009,6 +1169,35 @@ func (a *Agent) capabilities() map[string]any {
 		caps["kernel_reason"] = sensor["kernel_reason"]
 		caps["auditd"] = sensor["auditd"]
 		caps["ebpf"] = sensor["ebpf"]
+		if table := a.flowTableRef(); table != nil {
+			stats := table.Stats()
+			caps["flow_sensor"] = stats.Sensor
+			caps["flow_source_health"] = stats.SourceHealth
+			caps["flow_source_reason"] = stats.SourceReason
+			caps["flow_source_fallback"] = stats.SourceFallback
+			caps["flow_counters"] = stats.Counters
+			caps["flow_source_dropped"] = stats.SourceDropped
+			caps["flow_active"] = stats.Active
+			caps["flow_emitted"] = stats.Emitted
+			caps["flow_admitted"] = stats.Admitted
+			caps["flow_dropped"] = a.flowDropped.Load()
+			caps["flow_evicted"] = stats.Evicted
+			caps["flow_sampled"] = stats.Sampled
+		}
+		if a.cfg.CaptureContinuous {
+			caps["capture_continuous"] = true
+			if ring := a.captureRing.Load(); ring != nil {
+				stats := ring.Stats()
+				caps["capture_continuous_state"] = stats.State
+				caps["capture_continuous_reason"] = stats.Reason
+				caps["capture_continuous_segments"] = stats.Segments
+				caps["capture_continuous_bytes"] = stats.Bytes
+				caps["capture_continuous_packets"] = stats.Packets
+				caps["capture_continuous_dropped"] = stats.Dropped
+			} else {
+				caps["capture_continuous_state"] = "starting"
+			}
+		}
 	} else {
 		caps["sensor_mode"] = kernel.SensorNone
 	}
@@ -1016,6 +1205,17 @@ func (a *Agent) capabilities() map[string]any {
 		caps["honeytoken"] = a.guardHoneytoken.Mechanism()
 	} else if _, ok := caps["honeytoken"]; !ok {
 		caps["honeytoken"] = "none"
+	}
+	if sensor := a.sensorSnapshot(); sensor != nil {
+		if failures, ok := sensor["sensor_start_failures"]; ok {
+			caps["sensor_start_failures"] = failures
+		}
+		if detail, ok := sensor["last_error"].(string); ok && detail != "" {
+			caps["last_error"] = sanitizeAgentText(detail, a.clientSecret())
+		}
+	}
+	for key, value := range a.deliveryFields() {
+		caps[key] = value
 	}
 	caps["update"] = a.cfg.ManifestPubKey != ""
 	a.updateCapabilities(caps)
@@ -1335,10 +1535,10 @@ func (a *Agent) executeGuard(ctx context.Context, command transport.Command) err
 			return err
 		}
 		return a.ackWithAlert(ctx, command.Command, "ok", detail, command.AlertID, command.DeliveryID)
-	case "CAPTURE_START", "CAPTURE_STOP":
+	case "CAPTURE_START", "CAPTURE_STOP", "CAPTURE_RING_UPLOAD":
 		detail, err := a.handleCaptureCommand(ctx, command)
 		if err != nil {
-			_ = a.ackWithAlert(ctx, command.Command, "failed", err.Error(), command.AlertID, command.DeliveryID)
+			_ = a.ackWithAlert(ctx, command.Command, "failed", captureFailureDetail(command, err), command.AlertID, command.DeliveryID)
 			return err
 		}
 		return a.ackWithAlert(ctx, command.Command, "ok", detail, command.AlertID, command.DeliveryID)

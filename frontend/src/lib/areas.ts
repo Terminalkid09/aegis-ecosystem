@@ -61,6 +61,7 @@ export const PAGE_AREA: Record<Page, AreaId> = {
   alerts: 'triage',
   incidents: 'triage',
   kraken: 'triage',
+  workbench: 'triage',
   honeytoken: 'triage',
   sentinel: 'investigate',
   search: 'investigate',

@@ -111,7 +111,7 @@ pass thresholds (enforced by `scripts/soak_7d.py` `evaluate`): `passed=true`, `f
 monitoring and logs: runner writes `/opt/aegis/soak-7d/soak-2026-12-28-7d-rc2.jsonl` (one sample per 300 s) and the final `/opt/aegis/soak-7d/soak-2026-12-28-7d-rc2.json`; additionally record VM serial log `/root/vm/gate-serial.log` and `docker ps`/health counters at start and during checks; copy raw JSONL/JSON into git only after completion.
 failure management: any sample with HTTP error, readiness failure, lost delta != 0, missing Docker RSS, or gap > 330 s fails the run; a VM stop, WSL suspend, host reboot or container restart is recorded as a failed attempt (never patched, truncated or averaged). A failed attempt is documented in this file with the observed gaps/counters and a new tag is used for a later run; the host laptop must stay powered on and awake for all seven days. No modification is made while the run is active except read-only checks; a planned restart ends the attempt.
 teardown (only after the run ends or is abandoned): stop the runner, copy the JSONL/JSON and logs out of the VM, stop the Compose stack created in the VM with `docker compose down` (preserve volumes only if evidence is needed, then remove the dedicated VM disk if cleanup is authorized), and shut down the VM. Never touch the live host stack at `127.0.0.1:13000`.
-status: **PREPARED / NOT STARTED (BLOCKED on environment)** — read-only host check on 2026-12-28 found the VM off and its base intact; for inspection the VM was booted with TCG only (`/dev/kvm` is absent in WSL2; no nested virtualization) and shut down again. Inside the VM the source is the 2026-12-20 snapshot (`aegis-aegis-brain:latest` image ID `308f4593420f`, no `.git`) and the soak scripts live in `/opt/aegis/soak/soak_7d.py`, so the frozen RC `f9e1d36` images are not present and the new run was not started. Prerequisites to start: restore KVM or accept slower TCG with the RC rebuilt/synced into the VM (`aegis-brain`, `frontend`, compose/scripts at `f9e1d36`), verify health and rerun `soak_7d.py` from `/opt/aegis/soak`, and leave the host laptop powered on/awake for 7 real days. No soak clock has started for `2026-12-28-7d-rc2`; there is no PASS claim.
+status: **PREPARED / NOT STARTED** — read-only check on 2026-12-31: `/dev/kvm` is now present in WSL2 Ubuntu (CPU `vmx`), `aegis-gate` is still off and unmodified, snapshot `pre-rc2-20261228` exists; prerequisites and the HA/K8s plan are in [`soak-ha-prerequisites.md`](soak-ha-prerequisites.md). The run is still not started: RC images are absent from the VM and the host must stay awake for 7 real days. Read-only host check on 2026-12-28 found the VM off and its base intact; for inspection the VM was booted with TCG only and shut down again. Inside the VM the source is the 2026-12-20 snapshot (`aegis-aegis-brain:latest` image ID `308f4593420f`, no `.git`) and the soak scripts live in `/opt/aegis/soak/soak_7d.py`, so the frozen RC `f9e1d36` images are not present and the new run was not started. Prerequisites to start: restore KVM or accept slower TCG with the RC rebuilt/synced into the VM (`aegis-brain`, `frontend`, compose/scripts at `f9e1d36`), verify health and rerun `soak_7d.py` from `/opt/aegis/soak`, and leave the host laptop powered on/awake for 7 real days. No soak clock has started for `2026-12-28-7d-rc2`; there is no PASS claim.
 
 ## Seven-day soak — RC release gate (historical template, not started at that time)
 
@@ -129,3 +129,100 @@ python scripts/soak_7d.py --agents <N> --duration 7d --sample-interval 300 \
 raw output: not produced at template time
 result: not executed at template time; see attempt `2026-12-20-7d-rc` above.
 does not prove: the template is kept for history; the active attempt above has no pass claim until 2026-12-28.
+
+## Seven-day soak — protocol and manifest for `5.0/par-agents-network` (prepared 2026-12-30; BLOCKED)
+
+Status: **BLOCKED / NOT STARTED**. No seven-day clock has started for this
+branch; none of the attempts above passed at seven days. This section is the
+handoff protocol and manifest, not a result. The soak is 604 800 s of real wall
+clock and cannot be compressed or replaced by a short run.
+
+### Tracks (same frozen candidate)
+
+1. **Stack/control soak (existing runner).** On the frozen candidate images and
+   commit, run `scripts/soak_7d.py --agents 20 --duration 7d --sample-interval
+   300 --base <brain-url> --out-dir <raw-dir> --containers <core containers>
+   --require-docker --tag <tag>` and keep its existing `evaluate` gates:
+   `passed=true`, `failures=[]`, `enroll_fail=0`, `reports>=1`, `accepted>=1`,
+   `heartbeat>=1`, `errors=0`, `lost_delta=0`, `health_failures=0`, no gap
+   `> max(2 * sample_interval, 330 s)` including the trailing gap, elapsed
+   within `604800 s -150/+600`, per-container RSS growth first→max `<=128 MiB`.
+2. **Agents/Network flow soak (this lane).** Same frozen stack plus one Linux
+   agent with conntrack source and opt-in local ring capture, driven at a
+   sustained 2 000 new flows/s for the same 604 800 s by a long-running
+   agent-side flow workload. The current load harness
+   (`source_linux_load_test.go`) is a short measurement probe (20 s phases),
+   not a seven-day daemon; a dedicated long-running driver/runner must be
+   supplied before this track starts. The track records stability and leaks
+   and never waives the separate R6 CPU gate (currently FAIL).
+
+### Metrics sampled every 300 s (plus start/end)
+
+- Agent: process and cgroup CPU one-core % (process CPU / wall time, same
+  normalisation as R6), RSS/HWM, `flow_active`, `flow_emitted`, `flow_admitted`,
+  `flow_dropped`, `flow_evicted`, `flow_sampled`, `source_dropped`,
+  `queue_dropped`, `table_dropped`, `table_unaccounted_events`, `missing_events`,
+  sample factor, source health/counters, heartbeat/telemetry failures and last
+  OK timestamps, close→`/api/v1/flows` visibility latency p50/p95/p99.
+- Capture ring: files, bytes, rotations, packets, dropped, pcap magic, free
+  disk; local retention/cleanup; nothing uploaded automatically.
+- Stack/Brain: readiness, HTTP errors, enrollment failures, heartbeats,
+  accepted reports, lost delta, Postgres/Redis health and size growth,
+  per-container RSS; no container restarts or host suspend during the window.
+- Host: UTC/NTP, CPU/RAM/disk, kernel, Docker and server versions.
+
+### Pass criteria (all, with no post-hoc averaging)
+
+- All `soak_7d.py` stack gates above; elapsed 604 800 s real wall clock with no
+  gap >330 s; a suspend, reboot or restart fails the attempt and requires a new
+  tagged run.
+- Flow track: `table_unaccounted_events=0`, `source_dropped=0`,
+  `queue_dropped=0`, `table_dropped=0` (small negative boundary skew documented
+  per sample, never hidden), no RSS leak beyond 128 MiB per container, ring
+  `dropped=0`, valid pcap magic, no unintended sensor/fallback regression, and
+  zero unexplained Brain API/DB errors.
+- CPU gate remains separate: ≤5% one-core at 2 000 flows/s, currently **FAIL**
+  (6.03% at 1x / 7.93% at 2x in `raw/apn-r6-2026-12-30/`); the soak reports the
+  measured CPU and cannot override it.
+
+### Manifest to archive (`docs/benchmarks/5.0/raw/soak-7d-<tag>/`)
+
+- Frozen candidate commit, branch, image IDs/digests, agent binary sha256,
+  exact commands and environment (no secrets).
+- Host identity, CPU/RAM/disk, kernel, Docker/server versions, start/end UTC,
+  `elapsed_s`, sample count, `soak-<tag>.jsonl` (all samples), final
+  `soak-<tag>.json`, runner/flow-track logs, agent capability snapshots,
+  container `ps`/health at start/mid/end, and `checksums.sha256`.
+- Any failure is recorded unedited; a retry uses a new tag. Do not delete a
+  failed run.
+
+### Blocking inputs
+
+- Dedicated host/VM that stays powered, awake and deployment-free for all seven
+  real days (the dev laptop is not acceptable).
+- Frozen candidate commit/images after integration (including the pagination
+  branch `5.0/par-brain-api` and packaging/CI handoffs).
+- A long-running flow workload driver for the flow track.
+- A fix/decision for the open R6 CPU gate.
+
+No raw output exists for this protocol; the seven-day soak remains unproven
+and must not be reported as passed.
+
+## Preflight 1 h — attempts `2026-12-31-preflight-rc3` (FAILED) and `2026-12-31-preflight-rc3b` (PASSED)
+
+date: attempt 1 2026-12-31T17:56:04Z→18:56:07Z (3602.2 s); attempt 2 2026-12-31T18:58:58Z→19:59:00Z (3601.8 s); both 1 h (3600 s) requested
+commit: RC tree from HEAD `1be772b` (includes `87470b2` assessment/ibrido, `575cfd7` packaging fix, `1af3b47`, `1be772b`); copied into the VM with `git archive HEAD`
+host: disposable copy VM `aegis-gate-rc3.qcow2` under QEMU/KVM in WSL2 Ubuntu 24.04 (6 vCPU, 4 GiB; guest Ubuntu 24.04.5 kernel `6.8.0-155-generic`, 3.8 GiB RAM, 89 GiB free); original `aegis-gate.qcow2` and its snapshot `pre-rc2-20261228` untouched
+stack: 6 containers rebuilt in the VM from the RC tree: `aegis-brain d69905532d1b` (228 MB), `aegis-frontend b43cf0ab5f1d` (31 MB), `aegis-dnsmasq a3b7a6bb7031` (3.83 MB), `postgres:16-alpine`, `redis:7-alpine`, `caddy:2-alpine`; old stack and volumes removed on the copy; `.env` and `docker-compose.gate.yml` preserved; compose override `AEGIS_BRAIN_CPUS=3 AEGIS_BRAIN_MEM_LIMIT=1g BRAIN_WORKERS=2` for the 4 GiB/6 vCPU guest; `/health/ready` → `status=ready`; Alembic `0034`
+command (inside the VM as root so `docker stats` works):
+```bash
+sudo -n python3 /opt/aegis/scripts/soak_7d.py --agents 20 --duration 1h \
+  --sample-interval 300 --base http://127.0.0.1:8000 \
+  --out-dir /opt/aegis/soak-7d \
+  --containers aegis-brain,aegis-postgres,aegis-redis,aegis-caddy,aegis-frontend,aegis-dnsmasq \
+  --require-docker --tag 2026-12-31-preflight-rc3
+```
+raw output: `raw/soak-preflight-2026-12-31/failed-rc3/` (attempt 1: JSONL, JSON, `preflight.out`, `preflight.exit`, `vm-state.txt`) and `raw/soak-preflight-2026-12-31/passed-rc3b/` (attempt 2: JSONL, JSON, `preflight.out`, `preflight.exit`, `vm-state.txt`); environment metadata in `raw/soak-preflight-2026-12-31/environment.txt`; index in `raw/soak-preflight-2026-12-31/README.md`
+result attempt 1 (`2026-12-31-preflight-rc3`): **FAILED** — 12 samples, elapsed 3602.2 s, continuity gaps [], lost 0, enroll_fail 0, accepted 24763/reports 24767, **errors 15**, **health_failures 1**; `failures=["HTTP errors: 15", "readiness failures: 1"]`, exit 1. Brain container `Restarts=0`/`OOMKilled=false`; no non-200 application responses after startup enroll 429 retries; the failed sample at 18:16:37 has no `/health/ready` access log and the 15 client errors occur between 18:21:49 and 18:26:52: transient client/network timeouts while the server stayed healthy, no lost events. RSS growth Brain 30.0 MB, Postgres 31.07 MB, Redis 4.01 MB, others ≤ 0.04 MB.
+result attempt 2 (`2026-12-31-preflight-rc3b`, same stack, new tag): **PASSED** — 12 samples, elapsed 3601.8 s, continuity gaps [], **health_failures 0, errors 0, enroll_fail 0, duplicates 0**, lost 0→0, accepted=reports=heartbeat=28062; RSS growth Brain 14.9 MB, Postgres 0.3 MB, Redis 4.14 MB, Caddy 0.02 MB, frontend 0, dnsmasq 0.69 MB; `passed=true`, `failures=[]`, exit 0; `Restarts=0`/`OOMKilled=false`, `/health/ready` ready after the run.
+does not prove: a 1 h preflight is not a seven-day soak and does not close the 7-day gate. The first attempt shows that a transient 10–15 s client timeout fails the strict preflight; the exact cause was not conclusively isolated (host/VM scheduling or client/network path) and the second identical run passed. The host laptop suspended after attempt 2 finished (resumed 2027-01-01T09:26Z), confirming that a 7-day soak requires a dedicated always-awake host. The 7-day run `2026-12-31-7d-rc3` has not started.

@@ -411,6 +411,45 @@ services:
   # Single small lifecycle controller for optional Kraken components. It is
   # core-only-by-default: sensors, RDP and broker are created but stay stopped
   # until an admin activates them from the Kraken UI/API.
+  # Narrow Docker API proxy. It is the only Kraken container that mounts the
+  # host Docker socket; control and broker reach only the allowlisted subset
+  # needed for activation and sandbox lifecycle, never exec/create on
+  # arbitrary containers or images/volumes/networks.
+  aegis-kraken-socket-proxy:
+    build:
+      context: ./services/kraken
+      dockerfile: Dockerfile.socket-proxy
+    image: aegis-kraken-socket-proxy:local
+    container_name: aegis-kraken-socket-proxy
+    restart: unless-stopped
+    profiles: ["kraken"]
+    mem_limit: ${AEGIS_KRAKEN_PROXY_MEM_LIMIT:-64m}
+    cpus: "${AEGIS_KRAKEN_PROXY_CPUS:-0.10}"
+    pids_limit: ${AEGIS_KRAKEN_PROXY_PIDS:-64}
+    group_add:
+      - "${DOCKER_GID:-0}"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      DOCKER_SOCKET: /var/run/docker.sock
+      SANDBOX_IMAGES: ${KRAKEN_SANDBOX_IMAGE:-kraken_sandbox}
+      ACTIVATION_CONTAINERS: ${KRAKEN_SENSORS_CONTAINER:-aegis-kraken-sensors},${KRAKEN_RDP_CONTAINER:-aegis-kraken-rdp},${KRAKEN_BROKER_CONTAINER:-aegis-kraken-broker}
+      LISTEN_HOST: 0.0.0.0
+      LISTEN_PORT: "2375"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - kraken_docker_proxy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:2375/_ping', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
   aegis-kraken-control:
     build:
       context: ./services/kraken
@@ -422,23 +461,24 @@ services:
     mem_limit: ${AEGIS_KRAKEN_CONTROL_MEM_LIMIT:-128m}
     cpus: "${AEGIS_KRAKEN_CONTROL_CPUS:-0.15}"
     pids_limit: ${AEGIS_KRAKEN_CONTROL_PIDS:-64}
-    group_add:
-      - "${DOCKER_GID:-0}"
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
     environment:
       INTERNAL_API_KEY: ${KRAKEN_INTERNAL_API_KEY:?KRAKEN_INTERNAL_API_KEY must be set for the kraken profile}
+      DOCKER_HOST: tcp://aegis-kraken-socket-proxy:2375
       MALLOC_ARENA_MAX: ${AEGIS_MALLOC_ARENA_MAX:-2}
       KRAKEN_SANDBOX_MAX_CONCURRENT: ${SANDBOX_MAX_CONCURRENT:-20}
       KRAKEN_SENSORS_CONTAINER: ${KRAKEN_SENSORS_CONTAINER:-aegis-kraken-sensors}
       KRAKEN_RDP_CONTAINER: ${KRAKEN_RDP_CONTAINER:-aegis-kraken-rdp}
       KRAKEN_BROKER_CONTAINER: ${KRAKEN_BROKER_CONTAINER:-aegis-kraken-broker}
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      aegis-kraken-socket-proxy:
+        condition: service_healthy
     networks:
       - kraken_internal
+      - kraken_docker_proxy
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1',8200),2); s.sendall(b'GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n'); d=s.recv(64); s.close(); assert b' 200 ' in d"]
       interval: 30s
@@ -457,14 +497,13 @@ services:
     mem_limit: ${AEGIS_KRAKEN_BROKER_MEM_LIMIT:-512m}
     cpus: "${AEGIS_KRAKEN_BROKER_CPUS:-0.50}"
     pids_limit: ${AEGIS_KRAKEN_BROKER_PIDS:-200}
-    group_add:
-      - "${DOCKER_GID:-0}"
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
     environment:
       SANDBOX_BROKER_TOKEN: ${SANDBOX_BROKER_TOKEN:?SANDBOX_BROKER_TOKEN must be set for the kraken profile}
+      DOCKER_HOST: tcp://aegis-kraken-socket-proxy:2375
       SANDBOX_IMAGE: kraken_sandbox
       MALWARE_DIR: /app/data/malware
       MALWARE_MAX_FILE_BYTES: ${MALWARE_MAX_FILE_BYTES:-67108864}
@@ -472,13 +511,15 @@ services:
       MALWARE_RETENTION_DAYS: ${MALWARE_RETENTION_DAYS:-30}
       MALWARE_MAX_TOTAL_BYTES: ${MALWARE_MAX_TOTAL_BYTES:-5368709120}
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
       - kraken_data:/app/data
     depends_on:
       aegis-kraken-init:
         condition: service_completed_successfully
+      aegis-kraken-socket-proxy:
+        condition: service_healthy
     networks:
       - kraken_internal
+      - kraken_docker_proxy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/health')"]
       interval: 30s
@@ -539,7 +580,7 @@ services:
       OBJECT_STORE_S3_REGION: ${KRAKEN_OBJECT_STORE_S3_REGION:-}
       OBJECT_STORE_S3_USE_SSL: ${KRAKEN_OBJECT_STORE_S3_USE_SSL:-true}
       DETONATION_ENABLED: ${KRAKEN_DETONATION_ENABLED:-false}
-      DETONATION_PROVIDER: ${KRAKEN_DETONATION_PROVIDER:-http}
+      DETONATION_PROVIDER: ${KRAKEN_DETONATION_PROVIDER:-native}
       DETONATION_URL: ${KRAKEN_DETONATION_URL:-}
       DETONATION_TOKEN: ${KRAKEN_DETONATION_TOKEN:-}
       DETONATION_TIMEOUT_S: ${KRAKEN_DETONATION_TIMEOUT_S:-120}
@@ -547,6 +588,15 @@ services:
       CAPE_API_TOKEN: ${KRAKEN_CAPE_API_TOKEN:-}
       CAPE_MACHINE: ${KRAKEN_CAPE_MACHINE:-}
       CAPE_POLL_INTERVAL_S: ${KRAKEN_CAPE_POLL_INTERVAL_S:-5}
+      KRAKEN_NATIVE_VM_WORK_DIR: ${KRAKEN_NATIVE_VM_WORK_DIR:-/var/lib/kraken/native-vm}
+      KRAKEN_NATIVE_VM_BASE_IMAGE: ${KRAKEN_NATIVE_VM_BASE_IMAGE:-}
+      KRAKEN_NATIVE_VM_MANIFEST: ${KRAKEN_NATIVE_VM_MANIFEST:-}
+      KRAKEN_NATIVE_VM_TIMEOUT_S: ${KRAKEN_NATIVE_VM_TIMEOUT_S:-300}
+      KRAKEN_NATIVE_VM_TTL_S: ${KRAKEN_NATIVE_VM_TTL_S:-900}
+      KRAKEN_NATIVE_VM_MAX_CONCURRENT: ${KRAKEN_NATIVE_VM_MAX_CONCURRENT:-1}
+      KRAKEN_NATIVE_VM_MEMORY_MB: ${KRAKEN_NATIVE_VM_MEMORY_MB:-1024}
+      KRAKEN_NATIVE_VM_CPUS: ${KRAKEN_NATIVE_VM_CPUS:-2}
+      KRAKEN_NATIVE_VM_MAX_SAMPLE_BYTES: ${KRAKEN_NATIVE_VM_MAX_SAMPLE_BYTES:-67108864}
       MALWARE_RETENTION_DAYS: ${MALWARE_RETENTION_DAYS:-30}
       MALWARE_MAX_TOTAL_BYTES: ${MALWARE_MAX_TOTAL_BYTES:-5368709120}
       CORS_ORIGINS: ${ALLOWED_ORIGINS:-https://${AEGIS_DOMAIN:-aegis.local},http://localhost:3000}
@@ -581,6 +631,7 @@ services:
     networks:
       - default
       - kraken_internal
+      - kraken_honeypot
       - aegis_shared
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
@@ -589,9 +640,9 @@ services:
       retries: 5
       start_period: 20s
 
-  # Real RDP endpoint (xrdp + XFCE). The Python listener remains available as
-  # a fallback, but the published 3389 maps here so an RDP client sees a real
-  # session, not just an X.224 banner.
+  # Real RDP endpoint (xrdp + XFCE) in a container, not a VM. It joins only
+  # the internal honeypot network (no gateway/egress, no DB/Redis/control
+  # reachability). The Python RDP listener remains an emulated banner sensor.
   aegis-kraken-rdp:
     build:
       context: ./services/kraken
@@ -614,11 +665,21 @@ services:
         condition: service_healthy
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # xrdp-sesman stays root to authenticate decoy users and launch their XFCE
+    # session. These are the only capabilities it needs.
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+      - SETGID
+      - SETUID
     expose:
       - "3389"
     networks:
-      - default
-      - kraken_internal
+      - kraken_honeypot
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/3389'"]
       interval: 30s
@@ -668,11 +729,11 @@ services:
     depends_on:
       aegis-kraken:
         condition: service_healthy
-    # Published honeypot ports need a non-internal network. The internal
-    # network alone keeps PortBindings configured but never activates them.
+    # Internal-only: no gateway, no egress, and no host port bindings. Docker
+    # does not activate published ports on internal networks; exposure needs
+    # an operator-side TCP forwarder outside these containers.
     networks:
-      - default
-      - kraken_internal
+      - kraken_honeypot
 
   aegis-backup:
     image: postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
@@ -709,9 +770,17 @@ services:
       - aegis-postgres
 
 networks:
-  # Kraken's DB/Redis/broker are reachable only on this internal network.
+  # Kraken's DB/Redis/control/broker are reachable only on this internal network.
   # The app also joins the default network so Caddy can route /kraken/* to it.
   kraken_internal:
+    internal: true
+  # Sensors and the RDP decoy have no route off this network: no gateway, no
+  # DNS egress and no path to DB/Redis/control/broker. Only the app joins it
+  # for ingest.
+  kraken_honeypot:
+    internal: true
+  # Only the Docker API socket proxy and its two clients (control, broker).
+  kraken_docker_proxy:
     internal: true
   # Stable cross-stack network used by the aegis-suite package. A standalone
   # Aegis or Kraken install gets the network too, but only the suite wires the

@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { detectionsAPI, flowsAPI, type FlowRecord, type PolicyDevice, type PolicyRule } from '@/services/api'
 import { PermissionGate } from '@/components/common/PermissionGate'
+import { Pager } from '@/components/common/PageState'
 import { useRovingList } from '@/hooks/useRovingList'
 import { DEVICE_BADGE, STATE_BADGE, errorDetail, matchSummary, targetLabel } from '@/lib/policy'
 import {
@@ -306,11 +307,14 @@ interface ObservedFlowsCardProps {
   onCapture?: (flow: FlowRecord) => void
 }
 
+const FLOW_PAGE_SIZE = 100
+
 export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardProps) {
   const [hours, setHours] = useState(24)
   const [src, setSrc] = useState('')
   const [dst, setDst] = useState('')
   const [domainFilter, setDomainFilter] = useState('')
+  const [page, setPage] = useState(0)
   // Guided filters (selectable known values + a process search) applied to
   // the records the API returned; the exact-IP server filters above stay as
   // the advanced mode. Missing values stay "unknown" and are not filtered
@@ -319,16 +323,44 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
   const guidedOn = flowFiltersActive(guided)
 
   const flowsQuery = useQuery({
-    queryKey: ['observed-flows', mode, hours, src, dst],
+    queryKey: ['observed-flows', mode, hours, src, dst, page],
     queryFn: () => flowsAPI.list({
       hours,
-      limit: 100,
+      limit: FLOW_PAGE_SIZE,
+      offset: page * FLOW_PAGE_SIZE,
       ...(src.trim() ? { src_ip: src.trim() } : {}),
       ...(dst.trim() ? { dst_ip: dst.trim() } : {}),
-    }).then(r => (Array.isArray(r.data?.flows) ? r.data.flows : []) as FlowRecord[]),
+    }).then(r => {
+      const pageFlows = (Array.isArray(r.data?.flows) ? r.data.flows : []) as FlowRecord[]
+      return {
+        flows: pageFlows,
+        total: typeof r.data?.total === 'number' ? r.data.total : pageFlows.length,
+      }
+    }),
     refetchInterval: 30000,
   })
-  const flows = useMemo(() => flowsQuery.data ?? [], [flowsQuery.data])
+  const flows = useMemo(() => flowsQuery.data?.flows ?? [], [flowsQuery.data])
+  const total = flowsQuery.data?.total ?? flows.length
+  const totalPages = Math.max(1, Math.ceil(total / FLOW_PAGE_SIZE))
+
+  // The window or result set can shrink between refreshes: never stay on an
+  // empty page past the end of the known total.
+  if (flowsQuery.data && page > 0 && page >= totalPages) {
+    setPage(totalPages - 1)
+  }
+
+  function updateGuided(patch: Partial<typeof EMPTY_FLOW_FILTERS>) {
+    setGuided(prev => ({ ...prev, ...patch }))
+    setPage(0)
+  }
+
+  function clearFlowFilters() {
+    setGuided(EMPTY_FLOW_FILTERS)
+    setSrc('')
+    setDst('')
+    setDomainFilter('')
+    setPage(0)
+  }
   const protoOptions = useMemo(() => uniqueOptions(flows.map(flow => flow.flow_proto)), [flows])
   const directionOptions = useMemo(() => uniqueOptions(flows.map(flow => flow.direction)), [flows])
   const sensorOptions = useMemo(() => uniqueOptions(flows.map(flow => flow.flow_sensor)), [flows])
@@ -364,13 +396,13 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <select className="input text-xs" aria-label="Flow window hours" value={hours} onChange={e => setHours(Number(e.target.value))}>
+          <select className="input text-xs" aria-label="Flow window hours" value={hours} onChange={e => { setHours(Number(e.target.value)); setPage(0) }}>
             {[1, 6, 24, 72, 168].map(value => <option key={value} value={value}>last {value}h</option>)}
           </select>
           {mode === 'firewall' ? (
             <>
-              <input className="input text-xs w-32" aria-label="Filter source IP" placeholder="src IP" value={src} onChange={e => setSrc(e.target.value)} />
-              <input className="input text-xs w-32" aria-label="Filter destination IP" placeholder="dst IP" value={dst} onChange={e => setDst(e.target.value)} />
+              <input className="input text-xs w-32" aria-label="Filter source IP" placeholder="src IP" value={src} onChange={e => { setSrc(e.target.value); setPage(0) }} />
+              <input className="input text-xs w-32" aria-label="Filter destination IP" placeholder="dst IP" value={dst} onChange={e => { setDst(e.target.value); setPage(0) }} />
             </>
           ) : (
             <input className="input text-xs w-44" aria-label="Filter DNS name" placeholder="filter domain" value={domainFilter} onChange={e => setDomainFilter(e.target.value)} />
@@ -385,7 +417,7 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
           className="input text-xs w-32"
           aria-label="Filter by protocol"
           value={guided.proto}
-          onChange={e => setGuided(prev => ({ ...prev, proto: e.target.value }))}
+          onChange={e => updateGuided({ proto: e.target.value })}
         >
           <option value="">Proto: all</option>
           {protoOptions.map(proto => <option key={proto} value={proto}>{proto}</option>)}
@@ -394,7 +426,7 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
           className="input text-xs w-36"
           aria-label="Filter by direction"
           value={guided.direction}
-          onChange={e => setGuided(prev => ({ ...prev, direction: e.target.value }))}
+          onChange={e => updateGuided({ direction: e.target.value })}
         >
           <option value="">Direction: all</option>
           {directionOptions.map(direction => <option key={direction} value={direction}>{direction}</option>)}
@@ -403,7 +435,7 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
           className="input text-xs w-36"
           aria-label="Filter by sensor"
           value={guided.sensor}
-          onChange={e => setGuided(prev => ({ ...prev, sensor: e.target.value }))}
+          onChange={e => updateGuided({ sensor: e.target.value })}
         >
           <option value="">Sensor: all</option>
           {sensorOptions.map(sensor => <option key={sensor} value={sensor}>{sensor}</option>)}
@@ -413,14 +445,14 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
           aria-label="Filter by owning process"
           placeholder="process contains"
           value={guided.processText}
-          onChange={e => setGuided(prev => ({ ...prev, processText: e.target.value }))}
+          onChange={e => updateGuided({ processText: e.target.value })}
         />
         <label className="text-xs text-muted-foreground flex items-center gap-1.5">
           <input
             type="checkbox"
             aria-label="Show loopback flows only"
             checked={guided.loopbackOnly}
-            onChange={e => setGuided(prev => ({ ...prev, loopbackOnly: e.target.checked }))}
+            onChange={e => updateGuided({ loopbackOnly: e.target.checked })}
           />
           Loopback only
         </label>
@@ -429,7 +461,7 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
             type="checkbox"
             aria-label="Show zero-traffic flows only"
             checked={guided.zeroOnly}
-            onChange={e => setGuided(prev => ({ ...prev, zeroOnly: e.target.checked }))}
+            onChange={e => updateGuided({ zeroOnly: e.target.checked })}
           />
           Zero traffic only
         </label>
@@ -439,7 +471,7 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
               type="checkbox"
               aria-label="Show flows with a DNS name only"
               checked={guided.hasDns}
-              onChange={e => setGuided(prev => ({ ...prev, hasDns: e.target.checked }))}
+              onChange={e => updateGuided({ hasDns: e.target.checked })}
             />
             With DNS name
           </label>
@@ -448,7 +480,7 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
           <button
             type="button"
             className="btn btn-ghost text-xs"
-            onClick={() => { setGuided(EMPTY_FLOW_FILTERS); setSrc(''); setDst(''); setDomainFilter('') }}
+            onClick={clearFlowFilters}
           >
             <X size={12} aria-hidden="true" /> Clear filters
           </button>
@@ -475,7 +507,7 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
           <button
             type="button"
             className="underline"
-            onClick={() => { setGuided(EMPTY_FLOW_FILTERS); setSrc(''); setDst(''); setDomainFilter('') }}
+            onClick={clearFlowFilters}
           >
             Clear filters to see all {flows.length} records.
           </button>
@@ -495,11 +527,11 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
               </tr>
             </thead>
             <tbody className="divide-y divide-[hsl(var(--border))]">
-              {visible.map(flow => {
+              {visible.map((flow, index) => {
                 const loopback = isLoopbackIp(flow.src_ip) || isLoopbackIp(flow.dst_ip)
                 const zero = isZeroTraffic(flow)
                 return (
-                <tr key={`${flow.agent_id}-${flow.flow_id ?? flow.id}-${flow.timestamp}`}>
+                <tr key={`${flow.id ?? ''}-${flow.agent_id}-${flow.flow_id ?? 'flow'}-${flow.timestamp ?? ''}-${index}`}>
                   <td className="p-3 text-muted-foreground" title={flow.timestamp ?? undefined}>
                     {flow.timestamp ? new Date(flow.timestamp).toLocaleString() : 'unknown time'}
                   </td>
@@ -556,8 +588,23 @@ export function ObservedFlowsCard({ mode, onUse, onCapture }: ObservedFlowsCardP
           </table>
         </div>
       )}
+      {!flowsQuery.isLoading && !flowsQuery.isError && flows.length > 0 && (
+        <div className="border-t border-[hsl(var(--border))]">
+          <Pager
+            page={page}
+            pageSize={FLOW_PAGE_SIZE}
+            itemCount={flows.length}
+            total={total}
+            onPage={setPage}
+            testId={mode === 'dns' ? 'dns-flows-pager' : 'flows-pager'}
+          />
+        </div>
+      )}
       <div className="border-t border-[hsl(var(--border))] px-3 py-2 text-[11px] text-muted-foreground">
-        {visible.length} records shown (limit 100). Flows are metadata only: no payload, no TLS content. A flow record is an observation, not a verdict: it does not mean the traffic is malicious. direction=unknown means loopback/ambiguous local endpoints or the source does not report direction (never guessed). DNS names come from resolver-log or exporter enrichment and can be heuristic; missing counters stay unknown, not zero.
+        {visible.length !== flows.length
+          ? `${visible.length} of ${flows.length} records on this page match the filters · `
+          : ''}
+        {flows.length} records on this page · page {page + 1} of {totalPages} · {total.toLocaleString()} total (limit {FLOW_PAGE_SIZE} per page). Flows are metadata only: no payload, no TLS content. A flow record is an observation, not a verdict: it does not mean the traffic is malicious. direction=unknown means loopback/ambiguous local endpoints or the source does not report direction (never guessed). DNS names come from resolver-log or exporter enrichment and can be heuristic; missing counters stay unknown, not zero.
       </div>
     </div>
   )

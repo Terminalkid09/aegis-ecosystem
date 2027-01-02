@@ -17,7 +17,7 @@ from honeypot.runner import (
 )
 from honeypot.sensors import ftp_sensor, http_sensor, rdp_sensor, ssh_sensor
 
-SENSORS = ("ssh", "http", "ftp", "telnet", "smb", "rdp")
+SENSORS = ("ssh", "http", "ftp", "telnet", "smb", "rdp", "smtp", "mysql", "redis")
 
 
 class _FakeResp:
@@ -70,6 +70,7 @@ def _use_client(monkeypatch, client):
 
 @pytest.mark.asyncio
 async def test_post_ingest_records_success_http_error_and_exception(monkeypatch):
+    monkeypatch.setattr(ssh_sensor, "INGEST_RETRY_DELAYS", (0.0, 0.0))
     ok_client = _FakeClient(201)
     _use_client(monkeypatch, ok_client)
     assert await ssh_sensor._post_ingest({"sensor_type": "http", "commands": ["GET /"]}) is True
@@ -101,6 +102,87 @@ async def test_post_ingest_records_success_http_error_and_exception(monkeypatch)
     assert await ssh_sensor._post_ingest({"sensor_type": "bogus"}) is True
     snap = {e["sensor"]: e for e in telemetry.snapshot()}
     assert snap["unknown"]["events_ingested"] == 1
+
+
+@pytest.mark.asyncio
+async def test_post_ingest_retries_transient_but_not_client_errors(monkeypatch):
+    monkeypatch.setattr(ssh_sensor, "INGEST_RETRY_DELAYS", (0.0, 0.0))
+
+    class _SequenceClient:
+        def __init__(self, statuses):
+            self.statuses = list(statuses)
+            self.calls = 0
+
+        async def post(self, url, json=None, headers=None):
+            self.calls += 1
+            return _FakeResp(self.statuses.pop(0))
+
+    retry_ok = _SequenceClient([503, 429, 201])
+    _use_client(monkeypatch, retry_ok)
+    assert await ssh_sensor._post_ingest({"sensor_type": "ssh"}) is True
+    assert retry_ok.calls == 3
+    snap = {e["sensor"]: e for e in telemetry.snapshot()}
+    assert snap["ssh"]["events_ingested"] == 1
+    assert snap["ssh"]["events_dropped"] == 0
+    assert snap["ssh"]["last_error"] is None
+
+    bad_request = _SequenceClient([422, 201])
+    _use_client(monkeypatch, bad_request)
+    assert await ssh_sensor._post_ingest({"sensor_type": "rdp"}) is False
+    assert bad_request.calls == 1
+    snap = {e["sensor"]: e for e in telemetry.snapshot()}
+    assert snap["rdp"]["events_dropped"] == 1
+    assert snap["rdp"]["last_error"] == "http_422"
+
+
+def test_schedule_ingest_keeps_strong_task_reference(monkeypatch):
+    import asyncio
+
+    async def _run():
+        release = asyncio.Event()
+
+        async def fake_ingest(payload):
+            await release.wait()
+            return True
+
+        monkeypatch.setattr(ssh_sensor, "_post_ingest", fake_ingest)
+        task = ssh_sensor._schedule_ingest({"sensor_type": "ssh"})
+        assert task in ssh_sensor._background_tasks
+        release.set()
+        await task
+        await asyncio.sleep(0)
+        assert task not in ssh_sensor._background_tasks
+
+    asyncio.run(_run())
+
+
+def test_schedule_ingest_caps_backlog_and_records_drop(monkeypatch):
+    async def _run():
+        release = asyncio.Event()
+        started = asyncio.Event()
+
+        async def fake_ingest(payload):
+            started.set()
+            await release.wait()
+            return True
+
+        monkeypatch.setattr(ssh_sensor, "_post_ingest", fake_ingest)
+        monkeypatch.setattr(ssh_sensor, "MAX_BACKGROUND_TASKS", 1)
+        first = ssh_sensor._schedule_ingest({"sensor_type": "ssh"})
+        assert first is not None
+        await started.wait()
+        dropped = ssh_sensor._schedule_ingest({"sensor_type": "ssh"})
+        assert dropped is None
+        assert len(ssh_sensor._background_tasks) == 1
+        snap = {e["sensor"]: e for e in telemetry.snapshot()}
+        assert snap["ssh"]["events_dropped"] == 1
+        assert snap["ssh"]["last_error"] == "ingest_backlog_full"
+        release.set()
+        await first
+        await asyncio.sleep(0)
+        assert not ssh_sensor._background_tasks
+
+    asyncio.run(_run())
 
 
 def test_listener_state_transitions_are_reported():
@@ -516,6 +598,33 @@ async def test_enabled_missing_sensor_disabled_listener_and_empty_profile_reset(
     assert {item["events_dropped"] for item in node["sensors"]} == {0}
     assert {item["last_error"] for item in node["sensors"]} == {None}
     assert _metric("kraken_sensor_listener_up", {"sensor": "http"}) == 0.0
+
+
+@pytest.mark.asyncio
+async def test_unreported_sensor_counters_are_null_not_zero(
+    client, viewer_auth_headers, db_session
+):
+    db_session.add(SensorTelemetry(
+        node_id="k3-partial-node", sensor="http", enabled=True, listener_up=True,
+        connections=2, events_ingested=1, events_dropped=0,
+        ingest_latency_seconds=0.01, max_ingest_latency_seconds=0.02,
+    ))
+    await db_session.commit()
+    resp = await client.get("/api/v1/ops/sensors/telemetry", headers=viewer_auth_headers)
+    assert resp.status_code == 200
+    node = next(n for n in resp.json()["nodes"] if n["node_id"] == "k3-partial-node")
+    by_name = {item["sensor"]: item for item in node["sensors"]}
+    assert by_name["http"]["status"] == "listening"
+    assert by_name["http"]["connections"] == 2
+    for name in ("ssh", "ftp", "telnet", "smb", "rdp"):
+        item = by_name[name]
+        assert item["status"] == "disabled"
+        assert item["reason"] == "not in profile"
+        assert item["connections"] is None
+        assert item["events_ingested"] is None
+        assert item["events_dropped"] is None
+        assert item["ingest_latency_seconds"] is None
+        assert item["max_ingest_latency_seconds"] is None
 
 
 def test_migration_0009_upgrade_and_downgrade_are_reversible(monkeypatch):

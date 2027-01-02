@@ -1,14 +1,14 @@
 # Kraken 5.0 — richiesta di modifica per il packaging condiviso (SK-14)
 
-Data: 2026-12-26. Branch: `feat/kraken`. Stato: **richiesta aperta; diff
-dell'integratore disponibile su `feat/packaging-ci` e rivisto, manca la
-verifica E2E sul pacchetto ricostruito; aggiunte richieste per il servizio
-`kraken_backup` (env S3) e per stato backup/RPO leggibile dall'API (mount
-status file/helper)**. Nessun file condiviso è stato modificato da questa
-corsia. I fix Kraken-owned `7b62874`, `5f1c309`, `26cf138`, `0454115`,
-`a148853`, `ca1965a`, `00cc4e8`, `4bc30f5`, `ab68c66`, `b57dca7`, `a2ab8a7`,
-`91feab6`, `f99df51` sono locali e verificati; il packaging resta di ownership
-dell'integratore.
+Data: 2026-12-26; aggiornato 2026-12-30. Branch: `5.0/par-kraken-analysis`.
+Stato: **richieste 1–4 applicate lato repository nella corsia Kraken**
+(compose confezionato con S3 app+backup, RDP `cap_drop: ALL`, servizio
+`aegis-kraken-backup`, passphrase `postinst`, mount status read-only `0640`/GID,
+`Dockerfile.backup` compatibile classic builder, finestra Windows standalone S3,
+test statici e `docker-compose config -q`); **restano gate esterni**: clean
+install/upgrade/uninstall su target pulito, round-trip S3/MinIO e login completo
+Xorg/XFCE sul pacchetto ricostruito. I fix Kraken-owned precedenti restano
+locali e verificati; il packaging resta di ownership condivisa per merge/release.
 
 ## File condivisi interessati
 
@@ -244,3 +244,36 @@ Azioni richieste all'integratore per chiudere SK-14:
    scripts/tests/test_server_packaging.py -q --no-cov`.
 5. Solo con queste prove verdi aggiornare SK-14 e la matrice claim; fino ad
    allora SK-14 resta aperto e Kraken non è GA-ready.
+
+## Aggiornamento 2026-12-30 — richieste applicate lato repository
+
+- **Richiesta 1 (S3 app):** `packaging/server/kraken/docker-compose.yml` passa
+  già le 7 variabili `KRAKEN_OBJECT_STORE_S3_*` → `OBJECT_STORE_S3_*`;
+  `kraken-env.sh` le genera; `configure-server.ps1` le scrive per Kraken
+  standalone Windows (`KRAKEN_OBJECT_STORE_BACKEND` incluso; la suite mantiene
+  il backend locale). `README.md` documenta il supporto Windows standalone.
+- **Richiesta 2 (S3 backup):** aggiunto il servizio `aegis-kraken-backup` con
+  le stesse 8 variabili `OBJECT_STORE_*`, `BACKUP_RETENTION_DAYS`,
+  `BACKUP_RPO_SECONDS`, `BACKUP_SCHEDULE`, passphrase read-only, volume
+  `kraken_backup_data`, dipendenze DB/Redis/init. Test di parità in
+  `scripts/tests/test_packaging_ci_contracts.py`.
+- **Richiesta 3 (RDP):** `cap_drop: ALL` + allowlist capacità già presente e
+  coperta da test statico; probe RDP live/Xorg completo resta gate esterno.
+- **Richiesta 4 (status backup/RPO):** `backup_status.py` supporta
+  `BACKUP_STATUS_FILE_MODE` (solo `0600`/`0640`, fallback `0600`) e
+  `BACKUP_STATUS_GROUP_GID`; il compose confezionato monta il volume backup
+  read-only in `aegis-kraken` a `/backups`, imposta `BACKUP_STATUS_FILE` e
+  `BACKUP_RPO_SECONDS` in API e backup, e `postinst` genera una passphrase
+  `0400` una tantum in `/opt/aegis/kraken/secrets/backup_passphrase`. Evidenza
+  reale container: file `640 0:1000`, letto dall'UID API `1000` in read-only
+  (`docs/benchmarks/5.0/raw/kraken-backup-status-permissions-2026-12-30.txt`).
+- **Dockerfile.backup:** rimosso l'heredoc `COPY <<'CRON'` (non supportato dal
+  classic builder senza BuildKit/buildx) e sostituito con `RUN printf` dello
+  stesso cron `0 2 * * *`; build classic verificata su WSL2.
+- **Verifica:** `pytest scripts/tests/test_packaging_ci_contracts.py -q` 9
+  passed; `docker-compose config -q` (base e overlay `native-vm`) valido con env
+  fittizie; `postinst` `bash -n` ok; compose dev aggiornato con mount status
+  read-only/GID; `Dockerfile.backup` costruito e provato in container.
+- **Ancora esterno:** clean install/upgrade/uninstall su host pulito,
+  round-trip S3/MinIO sul pacchetto, login Xorg/XFCE con RDP, firma/rollback e
+  RPO produttivo misurato. Questi restano in `KRAKEN_CLAIM_MATRIX.md` §7.

@@ -44,8 +44,10 @@ import zlib
 from bisect import bisect_right
 from typing import Any, Dict, List, Optional
 
+from app.services import static_formats_extra
+
 TOOL_NAME = "kraken-static"
-ENGINE_VERSION = "k4.2-bounded"
+ENGINE_VERSION = "k5.0-bounded"
 SOURCE_MAX_BYTES = 2 * 1024 * 1024
 SOURCE_MAX_LINES = 20000
 SOURCE_MAX_SECONDS = 2.0
@@ -72,11 +74,34 @@ BINARY_MAX_SECTIONS = 96
 BINARY_MAX_SEGMENTS = 64
 BINARY_MAX_IMPORTS = 300
 BINARY_MAX_DIRECTORIES = 16
-RISK_METHODOLOGY_ID = "kraken-static-evidence-v1"
-RISK_METHODOLOGY_VERSION = "1.0"
+RISK_METHODOLOGY_ID = "kraken-static-evidence-v2"
+RISK_METHODOLOGY_VERSION = "2.0"
 RISK_SEVERITY_WEIGHTS = {"critical": 40, "high": 25, "medium": 10, "low": 4}
+RISK_CATEGORY_SPREAD_WEIGHT = 5
+RISK_CATEGORY_SPREAD_CAP = 15
 RISK_NETWORK_WEIGHT = 2
 RISK_NETWORK_CAP = 10
+RISK_BANDS = (
+    {"id": "critical", "min": 75, "max": 100},
+    {"id": "high", "min": 50, "max": 74},
+    {"id": "moderate", "min": 25, "max": 49},
+    {"id": "low", "min": 1, "max": 24},
+)
+ARCHIVE_MEMBER_DEEP_MAX_BYTES = 256 * 1024
+ARCHIVE_MEMBER_DEEP_MAX_FILES = 8
+ARCHIVE_MAX_FOLDER_NODES = 150
+EICAR_MARKER = b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE"
+STRUCTURED_MAX_NODES = 10000
+STRUCTURED_MAX_DEPTH = 64
+STRUCTURED_MAX_ALIASES = 50
+PDF_MAX_BYTES = 8 * 1024 * 1024
+PDF_MAX_PAGES = 200
+OLE_MAX_BYTES = 16 * 1024 * 1024
+OLE_MAX_STREAMS = 200
+RAR_MAX_ENTRIES = 200
+MACHO_MAX_COMMANDS = 256
+MACHO_MAX_LIBRARIES = 200
+MACHO_MAX_SEGMENTS = 64
 
 SOURCE_EXTENSIONS = {
     ".c": "source_c",
@@ -151,9 +176,12 @@ LANGUAGE_SOURCE_TYPE = {
     "batch": "source_batch",
     "config": "source_config",
 }
+STRUCTURED_SOURCE_LANGUAGES = frozenset(
+    {"json", "yaml", "xml", "css", "sql", "batch", "config"}
+)
 SPECIFIC_SOURCE_LANGUAGES = frozenset(
     {"c", "cpp", "python", "javascript", "typescript", "shell", "powershell", "html"}
-)
+) | STRUCTURED_SOURCE_LANGUAGES
 GENERIC_SOURCE_TYPES = frozenset(
     source_type for source_type, lang in SOURCE_LANGUAGE_BY_TYPE.items()
     if lang not in SPECIFIC_SOURCE_LANGUAGES
@@ -210,6 +238,12 @@ _RISK_RULES: list[tuple[str, str, str, str, re.Pattern[str]]] = [
      re.compile(r"\b(?:IsDebuggerPresent|CheckRemoteDebuggerPresent|NtQueryInformationProcess|ptrace|OutputDebugStringA|OutputDebugStringW)\s*\(")),
     ("crypto_api", "obfuscation", "medium", "Encryption or encoding API",
      re.compile(r"\b(?:CryptEncrypt|CryptDecrypt|BCryptEncrypt|CryptGenKey|EVP_EncryptInit|EVP_DecryptInit|b64_decode|base64_decode)\s*\(")),
+    ("privilege_api", "defense_evasion", "medium", "Token, privilege or global hook API",
+     re.compile(r"\b(?:AdjustTokenPrivileges|OpenProcessToken|LookupPrivilegeValueA|LookupPrivilegeValueW|SetWindowsHookExA|SetWindowsHookExW|GetAsyncKeyState)\s*\(")),
+    ("process_enumeration", "discovery", "low", "Process, window or module enumeration API",
+     re.compile(r"\b(?:CreateToolhelp32Snapshot|Process32First|Process32Next|EnumProcesses|EnumWindows)\s*\(")),
+    ("credential_access", "credential_access", "high", "Credential or protected-secret access API",
+     re.compile(r"\b(?:CryptUnprotectData|LsaOpenPolicy|SamQueryInformationUser|CredEnumerateA|CredEnumerateW)\s*\(")),
 ]
 _SUSPICIOUS_LITERAL = re.compile(
     r"(?i)(?:\b(?:xmrig|minerd|cryptonight|stratum\+tcp|meterpreter|mimikatz|"
@@ -223,8 +257,99 @@ _LITERAL_FILE_EXTENSIONS = (
     ".py", ".js", ".ts", ".sh", ".ps1", ".html", ".json", ".xml", ".yml",
     ".yaml", ".tar", ".gz", ".bz2", ".xz", ".so", ".dylib", ".ko", ".sys",
     ".ocx", ".cpl", ".scr", ".elf", ".pdf", ".doc", ".xls", ".ppt", ".jar",
-    ".class", ".apk", ".deb", ".rpm",
+    ".class", ".apk", ".deb", ".rpm", ".pdb",
 )
+
+_RULE_EXPLANATIONS: Dict[str, str] = {
+    "command_exec": "Starts external commands or processes; review the invocation and its arguments.",
+    "process_injection": "Can allocate, write or execute code in another process; a common malware technique.",
+    "dynamic_loading": "Loads libraries or resolves symbols at runtime, which can hide imported behaviour.",
+    "memory_protection_change": "Changes memory protection (for example to executable); check whether the code needs it.",
+    "network_api": "Can open network connections or download content; check destinations and data sent.",
+    "persistence_api": "Writes autostart, registry, service or scheduled-task entries that survive reboot.",
+    "unsafe_string_api": "Uses unbounded C string/format functions; a memory-safety risk, not malware evidence by itself.",
+    "file_api": "Opens or writes files; review paths and data.",
+    "debugger_or_vm_check": "Queries debugger, timing or VM state; common in anti-analysis code but also in runtimes. In PE imports, low-specificity debugger/timing rules are reported only when corroborated by other import indicators or repeated imports.",
+    "crypto_api": "Uses encryption or encoding APIs; may hide or protect payloads.",
+    "dynamic_code_exec": "Compiles or executes code built at runtime (eval/exec/Function); obfuscated payloads can hide here.",
+    "obfuscation": "Decodes or deserializes data at runtime; review decoded content and source.",
+    "download": "Downloads content from a network location; review the URL and what happens to the file.",
+    "encoded_command": "Uses an encoded command-line switch that hides the real command text.",
+    "privilege_api": "Touches tokens, privileges or global hooks; review the requested privilege and target. In PE imports, token/privilege APIs are reported only when corroborated by other import indicators or repeated imports.",
+    "privilege_change": "Raises privileges or changes capabilities; review whether the task requires it.",
+    "process_enumeration": "Enumerates processes, windows or the file system; common in discovery and anti-analysis logic. In PE imports, this rule is reported only when corroborated by other import indicators or repeated imports.",
+    "process_discovery": "Lists processes or system objects; common in discovery and anti-analysis logic.",
+    "credential_access": "Reads or decrypts credentials or protected secrets; high-impact if unexpected in the sample.",
+    "input_capture": "Captures keyboard, mouse or clipboard input; privacy-sensitive collection capability.",
+    "screenshot_capture": "Captures screen content; privacy-sensitive collection capability.",
+    "clipboard_access": "Reads or writes the clipboard; privacy-sensitive collection capability.",
+    "registry_persistence": "Writes Windows registry keys; check whether it targets autostart locations.",
+    "destructive_file_operation": "Deletes files or directories; review target paths and safeguards.",
+    "destructive_command": "Uses destructive system commands (wipe, format, overwrite); review intent and scope.",
+    "defense_evasion": "Attempts to disable protections, clear logs or hide activity; review context.",
+    "html_injection": "Writes untrusted markup or script into the page/DOM; can enable script injection.",
+    "cookie_or_storage_access": "Reads or writes browser cookies or storage; privacy-sensitive data access.",
+    "activex_or_wscript": "Uses Windows script/ActiveX objects that can execute local commands.",
+    "html_meta_refresh": "Redirects the browser automatically; review the target URL.",
+    "html_obfuscated_code": "Builds or decodes script text at runtime; review the resulting content.",
+    "archive_path_traversal": "Archive member path can escape the extraction directory (path traversal).",
+    "archive_symlink": "Archive contains a symbolic/hard link that can point outside the extraction directory.",
+    "archive_special_file": "Archive contains a device, FIFO or other special file.",
+    "archive_compression_ratio": "Compression ratio exceeds the bounded limit (possible archive bomb).",
+    "ooxml_macro_present": "Office document contains a VBA macro project; macros can run code when the document opens.",
+    "ole_vba_project": "OLE document contains a VBA macro project storage/stream.",
+    "ole_embedded_object": "OLE document embeds an object that may contain files or scripts.",
+    "ole_suspicious_stream_name": "OLE stream is named like an executable or script.",
+    "pdf_javascript": "PDF contains JavaScript actions; they can run when a viewer opens or interacts with the document.",
+    "pdf_openaction": "PDF defines an action triggered automatically when the document opens.",
+    "pdf_launch_action": "PDF can launch an external program or file.",
+    "pdf_embedded_file": "PDF embeds another file that can be extracted.",
+    "pdf_xfa_form": "PDF uses XFA forms, which can contain scripts.",
+    "suspicious_literal": "String literal matches a known suspicious tool, command or payload marker.",
+    "eicar_test_string": "Standard EICAR antivirus test string (not malware); confirms that content scanning works.",
+    "high_entropy_section": "Section entropy is high, often from packing or encryption; verify with trusted tools.",
+    "elf_wx_segment": "ELF segment is writable and executable at the same time (W^X violation).",
+    "ld_preload_reference": "Binary references ld.so.preload, used for library injection on Linux.",
+    "macho_wx_segment": "Mach-O segment is writable and executable at the same time (W^X violation).",
+    "structured_command_value": "Serialized value contains a command or script interpreter invocation.",
+    "structured_execution_key": "Serialized key is associated with command/script execution.",
+    "yaml_python_tag": "YAML uses a language-specific tag that can construct arbitrary objects.",
+    "xml_xinclude": "XML uses XInclude to pull in external content.",
+    "css_expression": "Legacy CSS expression() can execute script.",
+    "css_javascript_url": "CSS url() references a javascript: URL.",
+    "css_import": "CSS imports a remote stylesheet; review the source.",
+    "css_behavior_binding": "Legacy CSS script binding (behavior/-moz-binding).",
+    "sql_xp_cmdshell": "SQL Server xp_cmdshell can run operating-system commands.",
+    "sql_os_command": "Database command can execute OS commands or files.",
+    "sql_file_access": "Database statement reads or writes files.",
+    "batch_powershell_encoded": "Batch script invokes PowerShell with an encoded command.",
+    "batch_download_execute": "Batch script downloads or decodes content with a built-in utility.",
+    "batch_lolbin": "Batch script references a living-off-the-land Windows utility.",
+    "batch_persistence": "Batch script creates scheduled tasks, Run keys or services.",
+    "batch_defense_evasion": "Batch script tampers with shadow copies, boot settings or event logs.",
+    "batch_account_change": "Batch script creates a local account.",
+    "batch_echo_pipe_shell": "Batch script pipes text into a script interpreter.",
+    "config_command_value": "Configuration value contains a command or script interpreter invocation.",
+    "config_execution_key": "Configuration key controls command/script startup.",
+}
+
+_CATEGORY_EXPLANATIONS: Dict[str, str] = {
+    "execution": "Execution-related indicator: the sample can start or run code or processes.",
+    "defense_evasion": "Defense-evasion indicator: the sample can inject, hide or alter protections.",
+    "persistence": "Persistence indicator: the sample can survive reboot or restart.",
+    "network": "Network indicator: the sample can communicate with or download from a remote host.",
+    "loading": "Loading indicator: the sample can load code or libraries dynamically.",
+    "obfuscation": "Obfuscation indicator: the sample can hide or decode content at runtime.",
+    "file_system": "File-system indicator: the sample can read, write or delete files.",
+    "memory_safety": "Memory-safety indicator: the code uses risky string or memory functions.",
+    "discovery": "Discovery indicator: the sample can inspect the host, processes or environment.",
+    "archive": "Archive indicator: the file can contain hidden, linked or escaping content.",
+    "collection": "Collection indicator: the sample can gather sensitive local data.",
+    "credential_access": "Credential indicator: the sample can read or decrypt secrets.",
+    "impact": "Impact indicator: the sample can destroy or alter data or system state.",
+    "test_artifact": "Known test artifact, not malware; used to verify that scanning works.",
+    "indicator": "Indicator observed by a declared static check.",
+}
 
 
 def _engine() -> Dict[str, str]:
@@ -592,11 +717,17 @@ def _finding(
     archive_path: str = "",
     member: Optional[str] = None,
 ) -> Dict[str, Any]:
+    explanation = (
+        _RULE_EXPLANATIONS.get(rule)
+        or _CATEGORY_EXPLANATIONS.get(category)
+        or "Indicator observed by a declared static check; review the evidence and its source."
+    )
     item: Dict[str, Any] = {
         "rule": rule,
         "category": category,
         "severity": severity,
         "description": description,
+        "explanation": explanation,
         "evidence": str(evidence or "")[:EVIDENCE_MAX_CHARS],
         "source": source,
         "provenance": provenance or {
@@ -625,6 +756,13 @@ def _finding(
     return item
 
 
+def _risk_band(score: int) -> str:
+    for band in RISK_BANDS:
+        if int(band["min"]) <= int(score) <= int(band["max"]):
+            return str(band["id"])
+    return "critical" if int(score) >= 100 else "low"
+
+
 def _risk_block(
     *,
     findings: List[Dict[str, Any]],
@@ -635,29 +773,47 @@ def _risk_block(
     ioc_count: int = 0,
     network_count: int = 0,
 ) -> Dict[str, Any]:
+    formula = (
+        "min(100, sum(weight_of_unique_finding_rule_by_highest_severity) "
+        "+ min(category_spread_cap, max(0, distinct_categories - 1) * category_spread_weight) "
+        "+ min(network_literal_cap, max(ioc_count, network_count) * network_literal_weight))"
+    )
     methodology = {
         "id": RISK_METHODOLOGY_ID,
         "version": RISK_METHODOLOGY_VERSION,
         "experimental": True,
         "labeled_corpus": False,
         "severity_weights": dict(RISK_SEVERITY_WEIGHTS),
+        "category_spread_weight": RISK_CATEGORY_SPREAD_WEIGHT,
+        "category_spread_cap": RISK_CATEGORY_SPREAD_CAP,
         "network_literal_weight": RISK_NETWORK_WEIGHT,
         "network_literal_cap": RISK_NETWORK_CAP,
+        "bands": [dict(item) for item in RISK_BANDS],
+        "formula": formula,
         "description": (
-            "Weighted sum of unique observed finding rules by highest severity "
-            "plus a bounded weight for network/IOC literal references, capped at 100. "
+            "Weighted sum of unique observed finding rules by highest severity, plus a "
+            "bounded multi-signal bonus for distinct finding categories, plus a bounded "
+            "weight for network/IOC literal references, capped at 100. Each rule contributes "
+            "once regardless of match count; a rule uses the highest severity observed for "
+            "that rule. Terms are listed in contributors with rule, severity, count and "
+            "weight, and the score maps to an experimental band (low/moderate/high/critical). "
             "Computed only when at least one observed indicator exists; absence of "
-            "indicators yields score=null (not_assessed). Experimental/lab-only: no "
-            "labeled corpus calibration; not an antivirus verdict."
+            "indicators yields score=null (not_assessed). Experimental/lab-only: no labeled "
+            "corpus calibration; not an antivirus verdict."
         ),
     }
     base = {
         "status": "not_assessed",
         "score": None,
+        "raw_score": None,
+        "capped": False,
+        "band": None,
+        "formula": formula,
         "scale": "0-100; higher means more observed risky indicators, not a probability",
         "methodology": methodology,
         "contributors": [],
         "reason": "",
+        "explanation": [],
         "experimental": True,
         "labeled_corpus": False,
         "not_antivirus_verdict": True,
@@ -667,6 +823,10 @@ def _risk_block(
             f"no risk score computed: analysis status is {status}; "
             "no evidence-based indicator score can be produced"
         )
+        base["explanation"] = [
+            f"No score: analysis status is {status}, so no evidence-based score exists.",
+            "This is not zero and not a safety verdict.",
+        ]
         return base
     by_rule: Dict[str, Dict[str, Any]] = {}
     for finding in findings:
@@ -684,21 +844,39 @@ def _risk_block(
             }
         else:
             existing["count"] = int(existing["count"]) + 1
-    contributors = sorted(
-        by_rule.values(), key=lambda item: (-int(item["weight"]), str(item["rule"]))
-    )[:20]
+    categories = sorted({str(item.get("category") or "indicator") for item in by_rule.values()})
+    spread_weight = min(
+        RISK_CATEGORY_SPREAD_CAP,
+        max(0, len(categories) - 1) * RISK_CATEGORY_SPREAD_WEIGHT,
+    )
     literal_count = max(int(ioc_count or 0), int(network_count or 0))
+    literal_term: Optional[Dict[str, Any]] = None
+    literal_weight = 0
     if literal_count > 0:
-        weight = min(RISK_NETWORK_CAP, literal_count * RISK_NETWORK_WEIGHT)
-        contributors.append({
+        literal_weight = min(RISK_NETWORK_CAP, literal_count * RISK_NETWORK_WEIGHT)
+        literal_term = {
             "rule": "network_or_ioc_literals",
             "category": "indicator",
             "severity": "low",
             "count": literal_count,
-            "weight": weight,
+            "weight": literal_weight,
             "note": "bounded network or IOC literal references",
+        }
+    contributors = sorted(
+        by_rule.values(), key=lambda item: (-int(item["weight"]), str(item["rule"]))
+    )[:20]
+    if spread_weight > 0:
+        contributors.append({
+            "rule": "category_spread_bonus",
+            "category": "indicator",
+            "severity": "low",
+            "count": len(categories),
+            "weight": spread_weight,
+            "note": f"multi-signal bonus for {len(categories)} distinct finding categories",
         })
-    raw_score = sum(int(item["weight"]) for item in contributors)
+    if literal_term is not None:
+        contributors.append(literal_term)
+    raw_score = sum(int(item["weight"]) for item in by_rule.values()) + spread_weight + literal_weight
     if raw_score <= 0 or verdict == "no_indicators_in_declared_checks" and not findings and literal_count == 0:
         ran = [check["name"] for check in checks if check.get("status") == "ran"]
         if status == "partial" or verdict == "inconclusive":
@@ -711,20 +889,56 @@ def _risk_block(
                 "no risk score computed: zero indicators observed in declared checks "
                 f"({', '.join(ran) or 'none'}); absence of indicators is not evidence of safety"
             )
+        base["explanation"] = [base["reason"], "No indicator was observed in the checks that ran; this is not a safety verdict."]
         return base
     score = min(100, raw_score)
+    band = _risk_band(score)
     reason = (
-        f"experimental score {score} from {len(findings)} finding(s) and "
-        f"{literal_count} network/IOC literal(s); weighted sum capped at 100; "
+        f"experimental score {score} = min(100, {raw_score}) from {len(findings)} finding(s) and "
+        f"{literal_count} network/IOC literal(s); {len(by_rule)} unique finding rule(s), "
+        f"{len(categories)} categor{'y' if len(categories) == 1 else 'ies'}, band {band}; "
         "no labeled corpus calibration; not an antivirus verdict"
     )
+    if raw_score > 100:
+        reason += f"; raw sum {raw_score} capped at 100"
     if status != "complete":
         reason += f"; analysis status {status} lowers confidence"
+    explanation = [
+        f"Score {score}/100 (band {band}) is an experimental weighted sum of observed indicators, "
+        "not a probability and not an antivirus verdict.",
+        f"Unique finding rules: {len(by_rule)} across {len(categories)} categor{'y' if len(categories) == 1 else 'ies'}; "
+        f"severity weights {dict(RISK_SEVERITY_WEIGHTS)}.",
+    ]
+    if spread_weight:
+        explanation.append(
+            f"Multi-signal bonus +{spread_weight} for {len(categories)} distinct categories "
+            f"(cap {RISK_CATEGORY_SPREAD_CAP})."
+        )
+    if literal_weight:
+        explanation.append(
+            f"Network/IOC literal term +{literal_weight} ({literal_count} reference(s), cap {RISK_NETWORK_CAP})."
+        )
+    top_terms = contributors[:5]
+    if top_terms:
+        explanation.append(
+            "Largest terms: " + ", ".join(
+                f"{item['rule']} (+{item['weight']})" for item in top_terms
+            ) + "."
+        )
+    if raw_score > 100:
+        explanation.append(f"Raw sum {raw_score} capped at 100.")
+    if status != "complete":
+        explanation.append(f"Analysis status '{status}' reduces confidence but does not erase observed evidence.")
+    explanation.append("Score bands are experimental bands, not severity verdicts or probabilities.")
     base.update({
         "status": "scored",
         "score": int(score),
+        "raw_score": int(raw_score),
+        "capped": bool(raw_score > 100),
+        "band": band,
         "contributors": contributors,
         "reason": reason,
+        "explanation": explanation[:8],
     })
     return base
 
@@ -770,6 +984,28 @@ def _build_result(
     network_count = sum(len(values) for values in literals.values())
     ioc_count = sum(len(values) for values in (iocs or {}).values()) if isinstance(iocs, dict) else 0
     reason_list = reasons or []
+    if findings and verdict == "indicators_observed" and "top findings:" not in verdict_reason:
+        ranked = sorted(
+            findings,
+            key=lambda item: (
+                -RISK_SEVERITY_WEIGHTS.get(str(item.get("severity") or "low").lower(), RISK_SEVERITY_WEIGHTS["low"]),
+                str(item.get("rule") or ""),
+            ),
+        )
+        seen_top: set[str] = set()
+        top_parts: List[str] = []
+        for item in ranked:
+            rule_name = str(item.get("rule") or "finding")
+            if rule_name in seen_top:
+                continue
+            seen_top.add(rule_name)
+            description = str(item.get("description") or rule_name)[:160]
+            location = f" [line {item['line']}]" if item.get("line") else ""
+            top_parts.append(f"{rule_name} ({item.get('severity') or 'low'}): {description}{location}")
+            if len(top_parts) >= 3:
+                break
+        if top_parts:
+            verdict_reason = (verdict_reason.rstrip(".") + "; top findings: " + "; ".join(top_parts))[:600]
     risk = _risk_block(
         findings=findings,
         status=status,
@@ -813,6 +1049,7 @@ def _build_result(
         "risk": risk,
         "risk_score": risk["score"],
         "risk_status": risk["status"],
+        "risk_band": risk.get("band"),
         "status_reason": "; ".join(str(item) for item in reason_list[:6])[:EVIDENCE_MAX_CHARS],
         "coverage": {
             "formats": [file_type],
@@ -874,7 +1111,7 @@ _IOC_FILE_SUFFIXES = (
     ".py", ".js", ".ts", ".sh", ".ps1", ".html", ".json", ".xml", ".yml",
     ".yaml", ".tar", ".gz", ".bz2", ".xz", ".so", ".dylib", ".ko", ".sys",
     ".ocx", ".cpl", ".scr", ".elf", ".pdf", ".doc", ".xls", ".ppt", ".jar",
-    ".class", ".apk", ".deb", ".rpm",
+    ".class", ".apk", ".deb", ".rpm", ".pdb",
 )
 
 
@@ -884,6 +1121,12 @@ def is_likely_file_domain(value: str) -> bool:
     if not lower:
         return True
     if lower.endswith(_IOC_FILE_SUFFIXES):
+        return True
+    original = str(value).strip()
+    last_label = original.rsplit(".", 1)[-1] if "." in original else ""
+    # CamelCase suffixes (e.g. PE manifest names such as
+    # ``Microsoft.Windows.Filesystem.WhoAmI``) are not real TLDs.
+    if any(ch.isupper() for ch in last_label[1:]):
         return True
     for suffix in _IOC_FILE_SUFFIXES:
         token = suffix
@@ -897,6 +1140,16 @@ def is_likely_file_domain(value: str) -> bool:
         if tail and tail.isalnum() and any(ch.isupper() for ch in original_tail):
             return True
     return False
+
+
+def _is_plausible_ip_literal(value: str) -> bool:
+    """Reject version-like quads (``5.1.0.0``) and non-host network addresses."""
+    parts = str(value or "").split(".")
+    if len(parts) != 4 or not all(part.isdigit() for part in parts):
+        return False
+    if int(parts[0]) == 0:
+        return False
+    return not (parts[2] == "0" and parts[3] == "0")
 
 
 def _add_ioc_value(store: Dict[str, set[str]], kind: str, value: str) -> bool:
@@ -1000,6 +1253,8 @@ def _scan_printable_strings(
                         refs_truncated = True
             for ip_match in _IP.finditer(text):
                 ip = ip_match.group(0)
+                if not _is_plausible_ip_literal(ip):
+                    continue
                 if ip not in seen_network["ips"] and len(network_literals["ips"]) < 50:
                     seen_network["ips"].add(ip)
                     network_literals["ips"].append(ip)
@@ -1533,6 +1788,18 @@ _SCRIPT_RISK_RULES: Dict[str, List[tuple[str, str, str, str, re.Pattern[str]]]] 
          re.compile(r"\b(?:base64\.(?:b64decode|decodebytes)|codecs\.decode|zlib\.decompress|pickle\.loads|marshal\.loads)\s*\(")),
         ("persistence_api", "persistence", "medium", "Autostart or scheduled-task command",
          re.compile(r"\b(?:crontab|systemctl\s+enable|schtasks)\b")),
+        ("process_discovery", "discovery", "low", "Process listing or system discovery API",
+         re.compile(r"\bpsutil\.(?:process_iter|pids|Process)\s*\(")),
+        ("input_capture", "collection", "medium", "Keyboard, mouse or clipboard capture API",
+         re.compile(r"\b(?:pynput|keyboard\.(?:Listener|on_press)|pyautogui|win32clipboard|pyperclip)\b")),
+        ("screenshot_capture", "collection", "medium", "Screen capture API",
+         re.compile(r"\b(?:ImageGrab|mss\.mss|pyautogui\.screenshot)\b")),
+        ("registry_persistence", "persistence", "medium", "Windows registry write API",
+         re.compile(r"\b(?:winreg\.(?:SetValueEx|CreateKeyEx|CreateKey|OpenKey)|_winreg\.(?:SetValueEx|CreateKey))\s*\(")),
+        ("credential_access", "credential_access", "high", "Credential or secret-store access library",
+         re.compile(r"\b(?:impacket|pypykatz|mimikatz|lsassy|keyring\.get_password)\b")),
+        ("destructive_file_operation", "impact", "low", "Recursive delete or file removal API",
+         re.compile(r"\b(?:shutil\.rmtree|os\.remove|os\.unlink|os\.rmdir)\s*\(")),
     ],
     "javascript": [
         ("command_exec", "execution", "high", "Child-process execution API",
@@ -1545,6 +1812,12 @@ _SCRIPT_RISK_RULES: Dict[str, List[tuple[str, str, str, str, re.Pattern[str]]]] 
          re.compile(r"\b(?:Buffer\.from|process\.binding)\s*\(")),
         ("crypto_api", "obfuscation", "medium", "Decoding or crypto API",
          re.compile(r"\b(?:atob|btoa|crypto\.subtle)\s*\(")),
+        ("html_injection", "execution", "medium", "Dynamic DOM or HTML write API",
+         re.compile(r"(?:\.innerHTML\s*=|\.outerHTML\s*=|document\.write\s*\(|insertAdjacentHTML\s*\()")),
+        ("cookie_or_storage_access", "credential_access", "medium", "Browser cookie or storage API",
+         re.compile(r"\b(?:document\.cookie|localStorage\.(?:getItem|setItem|removeItem)|sessionStorage\.(?:getItem|setItem))\b")),
+        ("activex_or_wscript", "execution", "high", "Windows ActiveX or script object execution",
+         re.compile(r"\b(?:ActiveXObject|WScript\.Shell)\b")),
     ],
     "typescript": [
         ("command_exec", "execution", "high", "Child-process execution API",
@@ -1555,6 +1828,12 @@ _SCRIPT_RISK_RULES: Dict[str, List[tuple[str, str, str, str, re.Pattern[str]]]] 
          re.compile(r"\b(?:fetch|XMLHttpRequest|WebSocket)\s*\(|\baxios\.(?:get|post|put|delete|request)\s*\(|\bhttps?\.(?:get|request)\s*\(")),
         ("crypto_api", "obfuscation", "medium", "Decoding or crypto API",
          re.compile(r"\b(?:atob|btoa|crypto\.subtle)\s*\(")),
+        ("html_injection", "execution", "medium", "Dynamic DOM or HTML write API",
+         re.compile(r"(?:\.innerHTML\s*=|\.outerHTML\s*=|document\.write\s*\(|insertAdjacentHTML\s*\()")),
+        ("cookie_or_storage_access", "credential_access", "medium", "Browser cookie or storage API",
+         re.compile(r"\b(?:document\.cookie|localStorage\.(?:getItem|setItem|removeItem)|sessionStorage\.(?:getItem|setItem))\b")),
+        ("activex_or_wscript", "execution", "high", "Windows ActiveX or script object execution",
+         re.compile(r"\b(?:ActiveXObject|WScript\.Shell)\b")),
     ],
     "shell": [
         ("command_exec", "execution", "high", "Download-pipe-execute or shell execution pattern",
@@ -1567,6 +1846,12 @@ _SCRIPT_RISK_RULES: Dict[str, List[tuple[str, str, str, str, re.Pattern[str]]]] 
          re.compile(r"(?i)\b(?:crontab|systemctl\s+enable|update-rc\.d)\b|/etc/rc\.local|(?:>>?|tee)\s+[^\n]*\.(?:bashrc|profile)\b")),
         ("obfuscation", "obfuscation", "medium", "Base64 or hex decoding command",
          re.compile(r"(?i)\b(?:base64\s+(?:-d|--decode)|xxd\s+-r)\b")),
+        ("destructive_command", "impact", "medium", "Destructive file-system command",
+         re.compile(r"(?i)\b(?:rm\s+-[a-z]*r[a-z]*f|dd\s+if=|mkfs(?:\.[a-z0-9]+)?|shred\s+)\b")),
+        ("defense_evasion", "defense_evasion", "medium", "Shell history or logging suppression",
+         re.compile(r"(?i)\b(?:history\s+-c|unset\s+HISTFILE|export\s+HISTFILE=/dev/null)\b")),
+        ("privilege_change", "defense_evasion", "medium", "Privilege escalation or capability change command",
+         re.compile(r"(?i)\b(?:sudo\s+|su\s+-|setcap\b|chmod\s+[0-7]*s[0-7]*\b)")),
     ],
     "powershell": [
         ("command_exec", "execution", "high", "PowerShell invocation or expression execution",
@@ -1575,12 +1860,16 @@ _SCRIPT_RISK_RULES: Dict[str, List[tuple[str, str, str, str, re.Pattern[str]]]] 
          re.compile(r"(?i)\s-(?:enc|encodedcommand)\b")),
         ("network_api", "network", "medium", "PowerShell network client",
          re.compile(r"(?i)\b(?:Net\.WebClient|System\.Net\.Http|Invoke-WebRequest|Invoke-RestMethod|DownloadString|DownloadFile)\b")),
-        ("persistence_api", "persistence", "medium", "Run key or scheduled task persistence",
-         re.compile(r"(?i)\b(?:New-ItemProperty|Set-ItemProperty)\b[^\n]*(?:Run|RunOnce)|\b(?:Register-ScheduledTask|schtasks)\b")),
+        ("persistence_api", "persistence", "medium", "Run key, service or scheduled task persistence",
+         re.compile(r"(?i)\b(?:New-ItemProperty|Set-ItemProperty)\b[^\n]*(?:Run|RunOnce)|\b(?:Register-ScheduledTask|schtasks|New-Service)\b")),
         ("dynamic_loading", "loading", "medium", "Dynamic .NET loading",
          re.compile(r"(?i)\b(?:Add-Type|Assembly\.Load|Assembly\.LoadFrom)\b")),
         ("obfuscation", "obfuscation", "medium", "Base64 decoding",
          re.compile(r"(?i)\bFromBase64String\b|\bConvert\]::FromBase64String")),
+        ("defense_evasion", "defense_evasion", "high", "Defender, execution-policy or log tampering command",
+         re.compile(r"(?i)\b(?:Set-MpPreference|Add-MpPreference)\b[^\n]{0,160}(?:Disable|Exclusion)|\bSet-ExecutionPolicy\b[^\n]{0,80}\b(?:Bypass|Unrestricted)\b|\s-WindowStyle\s+Hidden\b|\b(?:wevtutil\s+cl|Clear-EventLog|Remove-EventLog)\b")),
+        ("credential_access", "credential_access", "medium", "Credential or secret extraction command",
+         re.compile(r"(?i)\b(?:Get-Credential|ConvertTo-SecureString\s+-AsPlainText|mimikatz|Invoke-Mimikatz|reg\s+save\b[^\n]{0,80}\b(?:SAM|SYSTEM))\b")),
     ],
 }
 
@@ -1595,6 +1884,10 @@ _HTML_RISK_RULES: List[tuple[str, str, str, str, re.Pattern[str]]] = [
      re.compile(r"(?i)\b(?:fetch|XMLHttpRequest|WebSocket|document\.cookie|window\.location)\s*\(?|\.innerHTML\s*=")),
     ("html_embedded_frame", "network", "medium", "Embedded frame or external object",
      re.compile(r"(?i)<(?:iframe|object|embed|applet)\b")),
+    ("html_meta_refresh", "network", "low", "Meta refresh redirect in markup",
+     re.compile(r"(?i)<meta[^>]+http-equiv\s*=\s*[\"']?refresh\b")),
+    ("html_obfuscated_code", "obfuscation", "medium", "Script decoding or deobfuscation helper in markup",
+     re.compile(r"(?i)\b(?:String\.fromCharCode|unescape|decodeURIComponent)\s*\(")),
 ]
 
 
@@ -1896,6 +2189,8 @@ def _triage_language_source(raw: bytes, filename: str, file_type: str) -> Dict[s
                     network_truncated = True
         for ip_match in _IP.finditer(value):
             ip = ip_match.group(0)
+            if not _is_plausible_ip_literal(ip):
+                continue
             if ip not in seen_network["ips"] and len(network_literals["ips"]) < 50:
                 seen_network["ips"].add(ip)
                 network_literals["ips"].append(ip)
@@ -2207,6 +2502,11 @@ _PE_DIRECTORY_NAMES = [
     "debug", "architecture", "globalptr", "tls", "load_config",
     "bound_import", "iat", "delay_import", "clr_runtime", "reserved",
 ]
+# Low-specificity import rules need corroboration in PE files: a single generic
+# token/timing/enumeration API is common in legitimate Windows utilities.
+_PE_IMPORT_CORROBORATED_RULES = frozenset({
+    "privilege_api", "debugger_or_vm_check", "process_enumeration",
+})
 _PE_IMPORT_RISK = {
     "virtualallocex": ("process_injection", "defense_evasion", "high", "Cross-process memory allocation API"),
     "writeprocessmemory": ("process_injection", "defense_evasion", "high", "Cross-process memory write API"),
@@ -2256,12 +2556,23 @@ _PE_IMPORT_RISK = {
     "isdebuggerpresent": ("debugger_or_vm_check", "discovery", "low", "Debugger presence check API"),
     "checkremotedebuggerpresent": ("debugger_or_vm_check", "discovery", "low", "Debugger presence check API"),
     "ntqueryinformationprocess": ("debugger_or_vm_check", "discovery", "low", "Process information/debug query API"),
-    "gettickcount": ("debugger_or_vm_check", "discovery", "low", "Timing check API"),
-    "queryperformancecounter": ("debugger_or_vm_check", "discovery", "low", "Timing check API"),
     "cryptencrypt": ("crypto_api", "obfuscation", "medium", "Cryptographic encryption API"),
     "cryptdecrypt": ("crypto_api", "obfuscation", "medium", "Cryptographic decryption API"),
     "bcryptencrypt": ("crypto_api", "obfuscation", "medium", "Cryptographic encryption API"),
     "cryptgenkey": ("crypto_api", "obfuscation", "medium", "Cryptographic key generation API"),
+    "shellexecuteexa": ("command_exec", "execution", "high", "Shell command execution API"),
+    "shellexecuteexw": ("command_exec", "execution", "high", "Shell command execution API"),
+    "ntsuspendthread": ("process_injection", "defense_evasion", "medium", "Thread suspension API"),
+    "ntresumethread": ("process_injection", "defense_evasion", "medium", "Thread resume API"),
+    "adjusttokenprivileges": ("privilege_api", "defense_evasion", "medium", "Token privilege adjustment API"),
+    "opentoken": ("privilege_api", "defense_evasion", "low", "Process token access API"),
+    "opentokenex": ("privilege_api", "defense_evasion", "low", "Process token access API"),
+    "setwindowshookexa": ("input_capture", "collection", "medium", "Global hook API"),
+    "setwindowshookexw": ("input_capture", "collection", "medium", "Global hook API"),
+    "getasynckeystate": ("input_capture", "collection", "low", "Keystroke state API"),
+    "createtoolhelp32snapshot": ("process_enumeration", "discovery", "low", "Process enumeration API"),
+    "cryptunprotectdata": ("credential_access", "credential_access", "high", "Protected data decryption API"),
+    "internetreadfile": ("network_api", "network", "medium", "WinINet download read API"),
 }
 
 
@@ -2297,6 +2608,7 @@ def _triage_pe(raw: bytes, filename: str) -> Dict[str, Any]:
     malformed: List[str] = []
     limit_reasons: List[str] = []
     findings: List[Dict[str, Any]] = []
+    deferred_import_findings: List[Dict[str, Any]] = []
     seen_imports: set[tuple[str, str]] = set()
     metadata: Dict[str, Any] = {"format": "PE"}
     sections: List[Dict[str, Any]] = []
@@ -2512,9 +2824,9 @@ def _triage_pe(raw: bytes, filename: str) -> Dict[str, Any]:
                                 if risk and key not in seen_imports:
                                     seen_imports.add(key)
                                     rule, category, severity, description = risk
-                                    if len(findings) < MAX_FINDINGS:
+                                    if len(findings) + len(deferred_import_findings) < MAX_FINDINGS:
                                         thunk_pos = thunk_off + (api_index - 1) * thunk_size
-                                        findings.append(_finding(
+                                        finding_item = _finding(
                                             rule, category, severity, description,
                                             offset=thunk_pos, end_offset=thunk_pos + thunk_size,
                                             evidence=f"{dll}!{api_name}",
@@ -2524,7 +2836,11 @@ def _triage_pe(raw: bytes, filename: str) -> Dict[str, Any]:
                                                 "dll": dll, "api": api_name,
                                                 "thunk_offset": thunk_pos,
                                             },
-                                        ))
+                                        )
+                                        if rule in _PE_IMPORT_CORROBORATED_RULES:
+                                            deferred_import_findings.append(finding_item)
+                                        else:
+                                            findings.append(finding_item)
                             if imports_limited:
                                 break
                             cursor += 20
@@ -2532,6 +2848,21 @@ def _triage_pe(raw: bytes, filename: str) -> Dict[str, Any]:
                             limit_reasons.append("PE import descriptors capped at 64")
     except (ValueError, struct.error) as exc:
         malformed.append(f"struct error: {type(exc).__name__}: {exc}")
+
+    if deferred_import_findings:
+        strong_import_rules = {
+            str(item.get("rule") or "")
+            for item in findings if item.get("source") == "pe_import"
+        }
+        deferred_counts: Dict[str, int] = {}
+        for item in deferred_import_findings:
+            rule_name = str(item.get("rule") or "")
+            deferred_counts[rule_name] = deferred_counts.get(rule_name, 0) + 1
+        for item in deferred_import_findings:
+            rule_name = str(item.get("rule") or "")
+            if deferred_counts.get(rule_name, 0) >= 2 or strong_import_rules:
+                if len(findings) < MAX_FINDINGS:
+                    findings.append(item)
 
     if not sections:
         checks_section_status = "skipped" if malformed else "ran"
@@ -2990,6 +3321,8 @@ class _ArchiveBudget:
         self.truncated = False
         self.bomb_suspected = False
         self.malformed = False
+        self.member_deep_files = 0
+        self.member_deep_findings = 0
         self._once: set[str] = set()
 
     def add_reason(self, reason: str) -> None:
@@ -3141,6 +3474,73 @@ def _bounded_decompress(data: bytes, fmt: str, limit: int) -> Dict[str, Any]:
     }
 
 
+def _deep_member_triage(
+    content: bytes, member_name: str, member_type: str
+) -> Optional[tuple[Dict[str, Any], List[Dict[str, Any]]]]:
+    """Bounded format-specific triage for a small archive member.
+
+    Only source, structured, PE, ELF, Mach-O, PDF and OLE members are parsed;
+    archives are handled by the nested-archive path and generic binaries keep
+    the strings/IOC scan. Nothing is executed, rendered or written to disk.
+    """
+    if member_type in SOURCE_TYPES:
+        result = _triage_source(content, member_name, member_type, None)
+    elif member_type == "pe":
+        result = _triage_pe(content, member_name)
+    elif member_type == "elf":
+        result = _triage_elf(content, member_name)
+    elif member_type == "macho":
+        result = static_formats_extra.triage_macho(content, member_name)
+    elif member_type == "pdf":
+        result = static_formats_extra.triage_pdf(content, member_name)
+    elif member_type == "ole":
+        result = static_formats_extra.triage_ole(content, member_name)
+    else:
+        return None
+    if not isinstance(result, dict):
+        return None
+    findings = [item for item in (result.get("findings") or []) if isinstance(item, dict)]
+    risk = result.get("risk") if isinstance(result.get("risk"), dict) else {}
+    compact: List[Dict[str, Any]] = []
+    for item in findings[:10]:
+        compact.append({
+            "rule": item.get("rule"),
+            "category": item.get("category"),
+            "severity": item.get("severity"),
+            "description": item.get("description"),
+            "explanation": item.get("explanation"),
+            "line": item.get("line"),
+            "column": item.get("column"),
+            "offset": item.get("offset"),
+            "evidence": str(item.get("evidence") or "")[:EVIDENCE_MAX_CHARS],
+            "source": item.get("source"),
+        })
+    severity_rank = {"critical": 4, "high": 3, "medium": 2, "low": 1}
+    max_severity = max(
+        (str(item.get("severity") or "low").lower() for item in findings),
+        key=lambda value: severity_rank.get(value, 0),
+        default="",
+    )
+    parser = result.get("parser") if isinstance(result.get("parser"), dict) else {}
+    indicators = result.get("indicators") if isinstance(result.get("indicators"), dict) else {}
+    summary: Dict[str, Any] = {
+        "file_type": result.get("file_type") or member_type,
+        "language": result.get("language") or member_type,
+        "parser": parser.get("name"),
+        "status": result.get("status") or "partial",
+        "verdict": result.get("verdict") or "inconclusive",
+        "verdict_reason": str(result.get("verdict_reason") or "")[:240],
+        "score": risk.get("score"),
+        "band": risk.get("band"),
+        "severity": max_severity or None,
+        "rules": sorted({str(item.get("rule")) for item in findings if item.get("rule")}),
+        "findings_count": len(findings),
+        "findings": compact,
+        "iocs_counts": indicators.get("iocs_counts") if isinstance(indicators.get("iocs_counts"), dict) else {},
+    }
+    return summary, findings
+
+
 def _member_scan(
     budget: _ArchiveBudget,
     content: bytes,
@@ -3167,19 +3567,56 @@ def _member_scan(
             "deep_scan": "limited",
             "note": "nested archive depth/limit reached; raw member not string-scanned",
         }
+    member_type = detect_file_type(content, member_name) if content else "empty"
     if budget_timed_out(budget):
-        return {"member_type": detect_file_type(content, member_name), "deep_scan": "limited"}
+        return {"member_type": member_type, "deep_scan": "limited"}
     scan = _scan_printable_strings(
         content, deadline=budget.deadline, source_label=source_label,
         archive_path=archive_path, member=member_name,
     )
     budget.merge_scan(scan)
-    return {
-        "member_type": detect_file_type(content, member_name),
+    analysis: Dict[str, Any] = {
+        "member_type": member_type,
         "deep_scan": "bounded_strings_ioc",
         "string_count": scan["string_count"],
         "truncated": scan["truncated"],
     }
+    if (
+        content
+        and len(content) <= ARCHIVE_MEMBER_DEEP_MAX_BYTES
+        and budget.member_deep_files < ARCHIVE_MEMBER_DEEP_MAX_FILES
+        and time.monotonic() + 0.05 < budget.deadline
+        and len(budget.findings) < MAX_FINDINGS
+    ):
+        deep = _deep_member_triage(content, member_name, member_type)
+        if deep is not None:
+            summary, member_findings = deep
+            budget.member_deep_files += 1
+            analysis["deep_scan"] = "format_triage"
+            analysis["triage"] = summary
+            for finding in member_findings:
+                if len(budget.findings) >= MAX_FINDINGS:
+                    budget.truncated = True
+                    budget.add_reason(f"finding output capped at {MAX_FINDINGS}")
+                    break
+                enriched = dict(finding)
+                enriched["archive_path"] = archive_path
+                enriched["member"] = member_name
+                provenance = dict(enriched.get("provenance") or {"kind": "observed"})
+                provenance.update({
+                    "archive_path": archive_path,
+                    "member": member_name,
+                    "member_scan": "format_triage",
+                })
+                if enriched.get("offset") is not None:
+                    provenance["member_offset"] = enriched["offset"]
+                enriched["provenance"] = provenance
+                budget.findings.append(enriched)
+                budget.member_deep_findings += 1
+            if time.monotonic() > budget.deadline:
+                budget.truncated = True
+                budget.add_reason("archive scan exceeded 2.0 s time budget")
+    return analysis
 
 
 def budget_timed_out(budget: _ArchiveBudget) -> bool:
@@ -3219,6 +3656,38 @@ def _inspect_zip_content(
         if len(infos) > ARCHIVE_MAX_ENTRIES:
             budget.truncated = True
             budget.add_reason(f"archive entry count capped at {ARCHIVE_MAX_ENTRIES} of {len(infos)}")
+        raw_names = [str(item.filename or "") for item in infos]
+        lower_names = [item.replace("\\", "/").lower() for item in raw_names]
+        if "[content_types].xml" in lower_names:
+            document_type = ""
+            if "word/document.xml" in lower_names:
+                document_type = "docx"
+            elif "xl/workbook.xml" in lower_names:
+                document_type = "xlsx"
+            elif "ppt/presentation.xml" in lower_names:
+                document_type = "pptx"
+            if document_type:
+                macro_name = next((
+                    raw_names[index] for index, lowered in enumerate(lower_names)
+                    if lowered.endswith("vbaproject.bin")
+                ), "")
+                summary["ooxml"] = {
+                    "document_type": document_type,
+                    "macro_project": _sanitize_member_name(macro_name) if macro_name else "",
+                    "has_macros": bool(macro_name),
+                }
+                if macro_name and budget.once("ooxml_macro"):
+                    budget.add_finding(_finding(
+                        "ooxml_macro_present", "execution", "high",
+                        "OOXML document contains a VBA macro project (vbaProject.bin)",
+                        evidence=_sanitize_member_name(macro_name), source="archive_metadata",
+                        method="ooxml_member_check", archive_path=archive_path,
+                        member=_sanitize_member_name(macro_name),
+                        provenance={"kind": "observed", "method": "ooxml_member_check",
+                                    "archive_path": archive_path,
+                                    "member": _sanitize_member_name(macro_name),
+                                    "document_type": document_type},
+                    ))
         expanded_limit_hit = False
         for info in infos:
             if budget.entries_seen >= ARCHIVE_MAX_ENTRIES:
@@ -3585,16 +4054,151 @@ def _inspect_archive(
         else:
             budget.truncated = True
             budget.add_reason(f"archive entry count capped at {ARCHIVE_MAX_ENTRIES}")
-        budget.truncated = True
-        budget.add_reason(
-            f"{fmt} single-stream container: payload type {payload_type} analysed with bounded strings/IOC only"
-        )
         container.update({
             "payload_type": payload_type, "payload_sha256": entry["sha256"],
-            "status": "partial", "entries_listed": 1,
+            "status": "complete", "entries_listed": 1,
+            "note": "single-stream payload fully decompressed within bounds and scanned with bounded strings/IOC",
         })
         return container
     return {"format": fmt, "status": "unsupported"}
+
+
+def _build_archive_tree(
+    entries: List[Dict[str, Any]],
+    *,
+    archive_status: str,
+    archive_verdict: str,
+    findings_count: int,
+    ioc_count: int,
+    member_deep_files: int,
+) -> Dict[str, Any]:
+    folders: Dict[str, Dict[str, Any]] = {}
+    files: List[Dict[str, Any]] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        raw_path = str(entry.get("name") or "").replace("\\", "/").strip("/")
+        if not raw_path:
+            continue
+        parts = [part for part in raw_path.split("/") if part]
+        if not parts:
+            continue
+        is_dir = entry.get("type") == "dir"
+        entry_type = str(entry.get("type") or "file")
+        analysis = entry.get("analysis") if isinstance(entry.get("analysis"), dict) else {}
+        triage = analysis.get("triage") if isinstance(analysis.get("triage"), dict) else {}
+        assessed = bool(triage)
+        if triage:
+            verdict = str(triage.get("verdict") or "inconclusive")
+            score = triage.get("score") if isinstance(triage.get("score"), int) else None
+            rules = [str(rule) for rule in (triage.get("rules") or []) if rule][:8]
+            member_findings_count = int(triage.get("findings_count") or 0)
+            band = triage.get("band")
+            max_severity = triage.get("severity")
+            member_type = str(triage.get("file_type") or entry.get("member_type") or analysis.get("member_type") or "")
+        else:
+            if entry.get("skipped") or entry.get("error"):
+                verdict = "inconclusive"
+            else:
+                verdict = "not_assessed"
+            score = None
+            rules = []
+            member_findings_count = 0
+            band = None
+            max_severity = None
+            member_type = str(entry.get("member_type") or analysis.get("member_type") or "")
+        if not is_dir:
+            files.append({
+                "path": raw_path[:512],
+                "name": parts[-1][:255],
+                "type": entry_type,
+                "size": int(entry.get("size") or 0),
+                "member_type": member_type[:64],
+                "verdict": verdict,
+                "score": score,
+                "band": band,
+                "severity": max_severity,
+                "findings_count": member_findings_count,
+                "rules": rules,
+                "deep_scan": str(analysis.get("deep_scan") or ("skipped" if entry.get("skipped") else "none")),
+                "sha256": entry.get("sha256") if isinstance(entry.get("sha256"), str) else None,
+                "skipped": str(entry.get("skipped") or "") or None,
+                "archive_member_of": str(entry.get("archive_path") or "") or None,
+            })
+        prefix_parts = parts if is_dir else parts[:-1]
+        for index in range(1, len(prefix_parts) + 1):
+            folder_path = "/".join(prefix_parts[:index])
+            node = folders.get(folder_path)
+            if node is None:
+                node = {
+                    "path": folder_path[:512],
+                    "name": prefix_parts[index - 1][:255],
+                    "files": 0,
+                    "bytes": 0,
+                    "members_assessed": 0,
+                    "members_with_indicators": 0,
+                    "findings_count": 0,
+                    "max_member_score": None,
+                    "rules": [],
+                    "verdict": "not_assessed",
+                }
+                folders[folder_path] = node
+            if not is_dir:
+                node["files"] += 1
+                node["bytes"] += int(entry.get("size") or 0)
+                if assessed:
+                    node["members_assessed"] += 1
+                node["findings_count"] += member_findings_count
+                if score is not None:
+                    current = node["max_member_score"]
+                    node["max_member_score"] = score if current is None else max(int(current), int(score))
+                if verdict == "indicators_observed":
+                    node["members_with_indicators"] += 1
+                for rule in rules:
+                    if rule not in node["rules"] and len(node["rules"]) < 12:
+                        node["rules"].append(rule)
+    for node in folders.values():
+        if node["members_with_indicators"] or node["findings_count"]:
+            node["verdict"] = "indicators_observed"
+        elif archive_status == "partial":
+            node["verdict"] = "inconclusive"
+        elif node["members_assessed"] == 0:
+            node["verdict"] = "not_assessed"
+        else:
+            node["verdict"] = "no_indicators_in_declared_checks"
+    ordered_folders = sorted(folders.values(), key=lambda item: str(item["path"]))[:ARCHIVE_MAX_FOLDER_NODES]
+    max_member_score: Optional[int] = None
+    for item in files:
+        if isinstance(item.get("score"), int):
+            max_member_score = item["score"] if max_member_score is None else max(max_member_score, item["score"])
+    root = {
+        "path": "",
+        "name": "",
+        "files": len(files),
+        "bytes": sum(int(item.get("size") or 0) for item in files),
+        "members_assessed": sum(1 for item in files if item.get("deep_scan") == "format_triage"),
+        "members_deep_scanned": int(member_deep_files),
+        "members_with_indicators": sum(1 for item in files if item.get("verdict") == "indicators_observed"),
+        "findings_count": int(findings_count),
+        "iocs_count": int(ioc_count),
+        "max_member_score": max_member_score,
+        "verdict": archive_verdict,
+        "rules": sorted({rule for item in files for rule in (item.get("rules") or [])})[:20],
+    }
+    return {
+        "schema": "kraken.archive_tree.v1",
+        "root": root,
+        "folders": ordered_folders,
+        "files": files[:ARCHIVE_MAX_ENTRIES],
+        "members_deep_scanned": int(member_deep_files),
+        "members_limited": sum(1 for item in files if item.get("skipped")),
+        "limits": {
+            "max_folder_nodes": ARCHIVE_MAX_FOLDER_NODES,
+            "max_files": ARCHIVE_MAX_ENTRIES,
+            "member_deep_max_bytes": ARCHIVE_MEMBER_DEEP_MAX_BYTES,
+            "member_deep_max_files": ARCHIVE_MEMBER_DEEP_MAX_FILES,
+        },
+    }
 
 
 def _triage_archive_container(raw: bytes, filename: str, file_type: str) -> Dict[str, Any]:
@@ -3662,6 +4266,18 @@ def _triage_archive_container(raw: bytes, filename: str, file_type: str) -> Dict
                        "detail": f"inspected {budget.nested_archives} nested archive(s) up to depth {ARCHIVE_MAX_DEPTH}"})
     else:
         checks.append({"name": "nested_archive_scan", "status": "skipped", "detail": "no nested archive encountered"})
+    if budget.member_deep_files:
+        checks.append({
+            "name": "member_format_triage",
+            "status": "limit" if budget.truncated else "ran",
+            "detail": f"bounded format-specific triage on {budget.member_deep_files} small member(s)",
+        })
+    else:
+        checks.append({
+            "name": "member_format_triage",
+            "status": "skipped",
+            "detail": "no small source/document/binary member triaged by a format parser",
+        })
     if budget.malformed:
         checks.append({"name": "syntax_consistency", "status": "limit", "detail": "; ".join(reasons[:4])[:240]})
     if any("time budget" in item for item in reasons):
@@ -3682,9 +4298,23 @@ def _triage_archive_container(raw: bytes, filename: str, file_type: str) -> Dict
         "reasons": reasons[:12],
         "limits": _archive_limits(),
         "container": summary,
-        "member_scan": "bounded printable strings/IOC; nested archives inspected up to depth 2",
+        "member_scan": (
+            "bounded printable strings/IOC for all members; up to "
+            f"{ARCHIVE_MEMBER_DEEP_MAX_FILES} small members (<= {ARCHIVE_MEMBER_DEEP_MAX_BYTES} bytes) get "
+            "format-specific code/format triage; nested archives inspected up to depth 2"
+        ),
+        "member_deep_analyses": budget.member_deep_files,
         "iocs": iocs,
     }
+    archive["folder_tree"] = _build_archive_tree(
+        entries,
+        archive_status=status,
+        archive_verdict=verdict,
+        findings_count=len(budget.findings),
+        ioc_count=sum(len(values) for values in iocs.values()),
+        member_deep_files=budget.member_deep_files,
+    )
+    archive["max_member_score"] = archive["folder_tree"]["root"]["max_member_score"]
     structure = {
         "format": file_type,
         "container": summary,
@@ -3695,9 +4325,9 @@ def _triage_archive_container(raw: bytes, filename: str, file_type: str) -> Dict
     }
     unknowns = [
         "archive members are never extracted to disk or executed in the Kraken process",
-        "member contents are inspected with bounded printable strings/IOC scans; executable members are not parsed/disassembled",
+        "all members get bounded printable strings/IOC scans; only small source/document/binary members (capped count and size) get format-specific triage, and no member is disassembled or executed",
         "encrypted, malformed, over-limit or too-deeply nested content may not be fully inspected",
-        "decompressed single-stream payloads without a TAR/ZIP structure use strings/IOC checks only",
+        "decompressed single-stream payloads without a TAR/ZIP structure use the same bounded member checks",
     ]
     parser = _parser_info(
         file_type, specific=True, name=f"kraken-{file_type}-archive-parser",
@@ -3720,6 +4350,8 @@ def _triage_source(raw: bytes, filename: str, file_type: str, indicators: Option
     language = SOURCE_LANGUAGE_BY_TYPE.get(file_type, "text")
     if language in ("c", "cpp"):
         return _triage_c_source(raw, filename, file_type)
+    if language in STRUCTURED_SOURCE_LANGUAGES:
+        return static_formats_extra.triage_structured_source(raw, filename, file_type)
     if file_type in GENERIC_SOURCE_TYPES:
         return _triage_generic_source(raw, filename, file_type, indicators)
     return _triage_language_source(raw, filename, file_type)
@@ -3957,7 +4589,10 @@ def _triage_c_source(raw: bytes, filename: str, file_type: str) -> Dict[str, Any
                 continue
             add_network("domains", domain[:255], base + match.start(), base + match.end())
         for match in _IP.finditer(value):
-            add_network("ips", match.group(0), base + match.start(), base + match.end())
+            ip_value = match.group(0)
+            if not _is_plausible_ip_literal(ip_value):
+                continue
+            add_network("ips", ip_value, base + match.start(), base + match.end())
 
     reasons: List[str] = []
     if truncated_bytes:
@@ -4054,6 +4689,7 @@ def _triage_c_source(raw: bytes, filename: str, file_type: str) -> Dict[str, Any
         "risk": risk,
         "risk_score": risk["score"],
         "risk_status": risk["status"],
+        "risk_band": risk.get("band"),
         "status_reason": "; ".join(str(item) for item in reasons[:6])[:EVIDENCE_MAX_CHARS],
         "coverage": {
             "formats": [file_type],
@@ -4106,12 +4742,12 @@ def capability_summary() -> Dict[str, Any]:
     complete_formats = [
         "text", "source_c", "source_c_header", "source_cpp", "source_cpp_header",
         "source_python", "source_javascript", "source_typescript", "source_shell",
-        "source_powershell", "source_html", "pe", "elf", "zip", "tar",
+        "source_powershell", "source_html", "source_json", "source_yaml", "source_xml",
+        "source_css", "source_sql", "source_batch", "source_config",
+        "pe", "elf", "macho", "pdf", "ole", "zip", "tar", "gzip", "bzip2", "xz",
     ]
-    partial_formats = sorted(GENERIC_SOURCE_TYPES) + [
-        "7z", "binary", "bzip2", "gzip", "ole", "pdf", "rar", "xz",
-    ]
-    archive_checks = ["container_structure_scan", "archive_safety_checks", "nested_archive_scan", "strings_ioc_extract"]
+    partial_formats = ["7z", "binary", "rar"]
+    archive_checks = ["container_structure_scan", "archive_safety_checks", "nested_archive_scan", "strings_ioc_extract", "member_format_triage"]
     formats: List[Dict[str, Any]] = [
         {"format": "text", "status": "supported", "fields": ["iocs", "structure.line_count"],
          "checks": ["language_detection", "strings_ioc_extract"], "limits": ["max_source_bytes", "max_strings", "ioc_scan_bytes"],
@@ -4126,10 +4762,10 @@ def capability_summary() -> Dict[str, Any]:
          "checks": ["language_detection", "language_structure_scan", "risky_api_scan", "string_literal_scan"],
          "limits": ["max_source_bytes", "max_source_lines", "max_source_seconds", "max_string_literals_scanned"],
          "tests": ["tests/unit/test_static_formats.py"]},
-        {"format": ", ".join(sorted(GENERIC_SOURCE_TYPES)), "status": "partial",
-         "fields": ["language", "parser.kind=generic", "structure.line_count", "iocs"],
-         "checks": ["language_detection", "strings_ioc_extract", "language_specific_scan(skipped)"],
-         "limits": ["max_source_bytes", "max_source_lines", "ioc_scan_bytes"],
+        {"format": "source_json/yaml/xml/css/sql/batch/config", "status": "supported",
+         "fields": ["language", "parser.kind=specific", "structure", "findings", "network_literals", "risk"],
+         "checks": ["language_detection", "format_parse", "structured_rule_scan", "strings_ioc_extract"],
+         "limits": ["max_source_bytes", "max_source_lines", "max_source_seconds", "max_structured_nodes", "max_string_literals_scanned"],
          "tests": ["tests/unit/test_static_formats.py"]},
         {"format": "pe", "status": "supported",
          "fields": ["pe_format", "metadata", "sections", "directories", "imports", "strings", "findings", "risk"],
@@ -4141,26 +4777,50 @@ def capability_summary() -> Dict[str, Any]:
          "checks": ["elf_header_parse", "elf_segment_scan", "elf_section_scan", "elf_dynamic_scan", "strings_ioc_extract"],
          "limits": ["max_elf_segments", "max_elf_sections", "max_binary_seconds", "ioc_scan_bytes"],
          "tests": ["tests/unit/test_static_formats.py"]},
+        {"format": "macho", "status": "supported",
+         "fields": ["metadata", "segments", "libraries", "rpaths", "interpreter", "code_signature", "findings", "risk"],
+         "checks": ["macho_header_parse", "macho_load_command_scan", "macho_segment_scan", "strings_ioc_extract"],
+         "limits": ["max_macho_commands", "max_macho_libraries", "max_macho_segments", "max_binary_seconds", "ioc_scan_bytes"],
+         "tests": ["tests/unit/test_static_formats.py"]},
         {"format": "zip", "status": "supported",
-         "fields": ["archive.entries", "archive.encrypted_entries", "archive.bomb_suspected", "archive.nested_archives", "archive.iocs", "findings"],
+         "fields": ["archive.entries", "archive.folder_tree", "archive.member_deep_analyses", "archive.max_member_score", "archive.encrypted_entries", "archive.bomb_suspected", "archive.nested_archives", "archive.iocs", "findings"],
          "checks": archive_checks, "limits": ["max_archive_entries", "max_archive_depth", "max_archive_member_bytes", "max_archive_expanded_bytes", "max_archive_compression_ratio", "max_archive_seconds"],
          "tests": ["tests/unit/test_static_formats.py"]},
         {"format": "tar", "status": "supported",
-         "fields": ["archive.entries", "archive.nested_archives", "archive.iocs", "findings"],
+         "fields": ["archive.entries", "archive.folder_tree", "archive.member_deep_analyses", "archive.max_member_score", "archive.nested_archives", "archive.iocs", "findings"],
          "checks": archive_checks, "limits": ["max_archive_entries", "max_archive_depth", "max_archive_member_bytes", "max_archive_expanded_bytes", "max_archive_seconds"],
          "tests": ["tests/unit/test_static_formats.py"]},
-        {"format": "gzip/bzip2/xz", "status": "partial",
+        {"format": "gzip/bzip2/xz", "status": "supported",
          "fields": ["archive.container", "archive.entries", "archive.iocs"],
-         "checks": ["container_structure_scan", "strings_ioc_extract", "nested_archive_scan"],
+         "checks": ["container_structure_scan", "archive_safety_checks", "strings_ioc_extract", "nested_archive_scan"],
          "limits": ["max_archive_expanded_bytes", "max_archive_compression_ratio", "max_archive_member_bytes", "max_archive_seconds"],
          "tests": ["tests/unit/test_static_formats.py"]},
-        {"format": "pdf", "status": "partial",
-         "fields": ["findings(pdf tokens)", "iocs"],
-         "checks": ["pdf_token_scan", "strings_ioc_extract", "format_parser(skipped)"],
+        {"format": "ooxml (docx/xlsx/pptx)", "status": "supported",
+         "fields": ["archive.container.ooxml", "archive.entries", "findings", "risk"],
+         "checks": ["container_structure_scan", "ooxml_macro_scan", "strings_ioc_extract"],
+         "limits": ["max_archive_entries", "max_archive_member_bytes", "max_archive_expanded_bytes", "max_archive_seconds"],
+         "tests": ["tests/unit/test_static_formats.py"]},
+        {"format": "pdf", "status": "supported",
+         "fields": ["structure.pages", "structure.encrypted", "structure.javascript", "structure.open_action", "findings", "network_literals", "risk"],
+         "checks": ["pdf_structure_parse", "pdf_object_scan", "pdf_keyword_scan", "strings_ioc_extract"],
+         "limits": ["max_pdf_bytes", "max_pdf_pages", "max_strings", "ioc_scan_bytes"],
+         "tests": ["tests/unit/test_static_formats.py"]},
+        {"format": "ole", "status": "supported",
+         "fields": ["structure.streams", "structure.vba_project", "structure.embedded_objects", "findings", "network_literals", "risk"],
+         "checks": ["ole_structure_parse", "ole_stream_scan", "ole_vba_scan", "strings_ioc_extract"],
+         "limits": ["max_ole_bytes", "max_ole_streams", "max_strings", "ioc_scan_bytes"],
+         "tests": ["tests/unit/test_static_formats.py"]},
+        {"format": "7z", "status": "partial",
+         "fields": ["structure.header_valid", "structure.start_header_crc", "iocs", "findings"],
+         "checks": ["7z_header_verify", "strings_ioc_extract"],
          "limits": ["ioc_scan_bytes", "max_strings"], "tests": ["tests/unit/test_static_formats.py"]},
-        {"format": "7z/rar/ole/binary", "status": "partial",
+        {"format": "rar", "status": "partial",
+         "fields": ["archive.entries", "archive.encrypted_entries", "findings", "risk"],
+         "checks": ["rar_header_parse", "archive_safety_checks"],
+         "limits": ["max_archive_entries", "max_strings"], "tests": ["tests/unit/test_static_formats.py"]},
+        {"format": "binary", "status": "partial",
          "fields": ["iocs", "structure.format"],
-         "checks": ["format_detection", "strings_ioc_extract", "format_parser(skipped)"],
+         "checks": ["format_detection", "strings_ioc_extract"],
          "limits": ["ioc_scan_bytes", "max_strings"], "tests": ["tests/unit/test_static_formats.py"]},
         {"format": "empty", "status": "unsupported", "fields": [],
          "checks": ["format_detection"], "limits": [], "tests": ["tests/unit/test_static_cpp.py"]},
@@ -4182,6 +4842,20 @@ def capability_summary() -> Dict[str, Any]:
         "max_archive_compression_ratio": ARCHIVE_MAX_RATIO,
         "compression_ratio_min_bytes": ARCHIVE_RATIO_MIN_BYTES,
         "max_archive_seconds": ARCHIVE_MAX_SECONDS,
+        "max_archive_member_deep_bytes": ARCHIVE_MEMBER_DEEP_MAX_BYTES,
+        "max_archive_member_deep_files": ARCHIVE_MEMBER_DEEP_MAX_FILES,
+        "max_archive_folder_nodes": ARCHIVE_MAX_FOLDER_NODES,
+        "max_structured_nodes": STRUCTURED_MAX_NODES,
+        "max_structured_depth": STRUCTURED_MAX_DEPTH,
+        "max_structured_aliases": STRUCTURED_MAX_ALIASES,
+        "max_pdf_bytes": PDF_MAX_BYTES,
+        "max_pdf_pages": PDF_MAX_PAGES,
+        "max_ole_bytes": OLE_MAX_BYTES,
+        "max_ole_streams": OLE_MAX_STREAMS,
+        "max_rar_entries": RAR_MAX_ENTRIES,
+        "max_macho_commands": MACHO_MAX_COMMANDS,
+        "max_macho_libraries": MACHO_MAX_LIBRARIES,
+        "max_macho_segments": MACHO_MAX_SEGMENTS,
     })
     return {
         "engine": _engine(),
@@ -4192,14 +4866,21 @@ def capability_summary() -> Dict[str, Any]:
         "checks": [
             "format_detection", "language_detection", "c_structure_scan",
             "language_structure_scan", "risky_api_scan", "string_literal_scan",
+            "format_parse", "structured_rule_scan",
             "pe_header_parse", "pe_section_scan", "pe_import_scan",
             "elf_header_parse", "elf_segment_scan", "elf_section_scan", "elf_dynamic_scan",
+            "macho_header_parse", "macho_load_command_scan", "macho_segment_scan",
             "container_structure_scan", "archive_safety_checks", "nested_archive_scan",
-            "strings_ioc_extract", "pdf_token_scan", "language_specific_scan",
+            "ooxml_macro_scan", "rar_header_parse", "7z_header_verify",
+            "pdf_structure_parse", "pdf_object_scan", "pdf_keyword_scan",
+            "ole_structure_parse", "ole_stream_scan", "ole_vba_scan",
+            "member_format_triage", "eicar_test_string_scan",
+            "strings_ioc_extract", "language_specific_scan",
         ],
         "skipped": [
             "preprocessor_expansion", "compilation", "execution", "rendering",
-            "extraction", "format_parser", "disassembly", "sandbox_detonation",
+            "extraction", "disassembly", "sandbox_detonation",
+            "7z_entry_decompression", "rar_entry_decompression",
         ],
         "limits": limits,
         "formats": formats,
@@ -4207,8 +4888,16 @@ def capability_summary() -> Dict[str, Any]:
             "id": RISK_METHODOLOGY_ID, "version": RISK_METHODOLOGY_VERSION,
             "experimental": True, "labeled_corpus": False,
             "severity_weights": dict(RISK_SEVERITY_WEIGHTS),
+            "category_spread_weight": RISK_CATEGORY_SPREAD_WEIGHT,
+            "category_spread_cap": RISK_CATEGORY_SPREAD_CAP,
             "network_literal_weight": RISK_NETWORK_WEIGHT,
             "network_literal_cap": RISK_NETWORK_CAP,
+            "bands": [dict(item) for item in RISK_BANDS],
+            "formula": (
+                "min(100, sum(weight_of_unique_finding_rule_by_highest_severity) "
+                "+ min(category_spread_cap, max(0, distinct_categories - 1) * category_spread_weight) "
+                "+ min(network_literal_cap, max(ioc_count, network_count) * network_literal_weight))"
+            ),
             "not_assessed_when_no_indicators": True,
         },
         "statuses": ["complete", "partial", "unsupported", "error"],
@@ -4232,6 +4921,19 @@ def _sample_is_binaryish(raw: bytes) -> bool:
         return True
     printable = sum(1 for byte in sample if byte in (9, 10, 13) or 32 <= byte < 127)
     return printable / len(sample) < 0.85
+
+
+def _looks_like_fat_macho(raw: bytes) -> bool:
+    if len(raw) < 8:
+        return False
+    architectures = struct.unpack_from(">I", raw, 4)[0]
+    if not (1 <= architectures <= 16) or len(raw) < 8 + architectures * 20:
+        return False
+    for index in range(architectures):
+        _cputype, _subtype, offset, size, _align = struct.unpack_from(">IIIII", raw, 8 + index * 20)
+        if offset < 8 or size <= 0 or offset + size > len(raw):
+            return False
+    return True
 
 
 def detect_file_type(raw: bytes, filename: str) -> str:
@@ -4275,6 +4977,10 @@ def detect_file_type(raw: bytes, filename: str) -> str:
         return "pdf"
     if raw[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
         return "ole"
+    if raw[:4] in (b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf"):
+        return "macho"
+    if raw[:4] == b"\xca\xfe\xba\xbe" and _looks_like_fat_macho(raw):
+        return "macho"
     if _looks_like_tar(raw):
         return "tar"
     utf16_bom = raw[:2] in (b"\xff\xfe", b"\xfe\xff")
@@ -4306,6 +5012,8 @@ def detect_file_type(raw: bytes, filename: str) -> str:
         return "pe"
     if ext in (".elf",):
         return "elf"
+    if ext in (".dylib", ".macho", ".bundle"):
+        return "macho"
     if utf16_bom:
         return "binary"
     sample = raw[:4096]
@@ -4362,6 +5070,7 @@ def make_error_report(
         "risk": risk,
         "risk_score": risk["score"],
         "risk_status": risk["status"],
+        "risk_band": risk.get("band"),
         "status_reason": error_text,
         "coverage": {"formats": [file_type], "parser": parser, "checks": checks, "limits": limits,
                      "status_is_separate_from_verdict": True},
@@ -4547,6 +5256,69 @@ def _triage_other(
     )
 
 
+def _apply_eicar_finding(result: Dict[str, Any], data: bytes) -> Dict[str, Any]:
+    """Add a deterministic finding when the standard EICAR test string is present."""
+    if EICAR_MARKER not in data[:1024 * 1024]:
+        return result
+    findings = [item for item in (result.get("findings") or []) if isinstance(item, dict)]
+    if any(str(item.get("rule")) == "eicar_test_string" for item in findings):
+        return result
+    offset = data.find(EICAR_MARKER)
+    finding = _finding(
+        "eicar_test_string", "test_artifact", "medium",
+        "Standard EICAR antivirus test string detected in sample content",
+        offset=offset if offset >= 0 else None,
+        end_offset=(offset + len(EICAR_MARKER)) if offset >= 0 else None,
+        evidence=EICAR_MARKER.decode("ascii"), source="content_signature",
+        method="eicar_test_string_scan",
+        provenance={"kind": "observed", "method": "eicar_test_string_scan",
+                    "rule": "eicar_test_string", "test_file": True},
+    )
+    findings.insert(0, finding)
+    findings = findings[:MAX_FINDINGS]
+    coverage = result.get("coverage") if isinstance(result.get("coverage"), dict) else {}
+    checks = [item for item in (coverage.get("checks") or []) if isinstance(item, dict)]
+    if not any(item.get("name") == "eicar_test_string_scan" for item in checks):
+        checks.append({
+            "name": "eicar_test_string_scan", "status": "ran",
+            "detail": "standard EICAR test string matched in sample content",
+        })
+    coverage["checks"] = checks
+    result["coverage"] = coverage
+    status = str(result.get("status") or "partial")
+    literals = result.get("network_literals") if isinstance(result.get("network_literals"), dict) else {}
+    iocs = result.get("iocs") if isinstance(result.get("iocs"), dict) else {}
+    network_count = sum(len(values) for values in literals.values() if isinstance(values, list))
+    ioc_count = sum(len(values) for values in iocs.values() if isinstance(values, list))
+    verdict_reason = "EICAR standard antivirus test string matched (known test artifact, not malware)"
+    risk = _risk_block(
+        findings=findings, status=status, verdict="indicators_observed",
+        checks=checks, reasons=[verdict_reason],
+        ioc_count=ioc_count, network_count=network_count,
+    )
+    limits = result.get("limits") if isinstance(result.get("limits"), dict) else {}
+    result["findings"] = findings
+    result["verdict"] = "indicators_observed"
+    result["verdict_reason"] = verdict_reason
+    result["risk"] = risk
+    result["risk_score"] = risk["score"]
+    result["risk_status"] = risk["status"]
+    result["risk_band"] = risk.get("band")
+    result["summary"] = _summary_block(
+        checks=checks, verdict_reason=verdict_reason,
+        findings_count=len(findings), network_count=max(network_count, ioc_count),
+        limits=limits,
+    )
+    indicators = dict(result.get("indicators") or {})
+    indicators.update({
+        "findings_count": len(findings),
+        "rules": sorted({str(item.get("rule")) for item in findings if item.get("rule")}),
+        "network_literals_count": max(network_count, ioc_count),
+    })
+    result["indicators"] = indicators
+    return result
+
+
 def triage_sample(
     raw: bytes,
     filename: str,
@@ -4583,8 +5355,19 @@ def triage_sample(
             result = _triage_elf(data, filename)
         elif file_type in ("zip", "tar", "gzip", "bzip2", "xz"):
             result = _triage_archive_container(data, filename, file_type)
+        elif file_type == "pdf":
+            result = static_formats_extra.triage_pdf(data, filename)
+        elif file_type == "ole":
+            result = static_formats_extra.triage_ole(data, filename)
+        elif file_type == "7z":
+            result = static_formats_extra.triage_7z(data, filename)
+        elif file_type == "rar":
+            result = static_formats_extra.triage_rar(data, filename)
+        elif file_type == "macho":
+            result = static_formats_extra.triage_macho(data, filename)
         else:
             result = _triage_other(data, filename, file_type, indicators)
+        result = _apply_eicar_finding(result, data)
         result["sha256"] = digest
         result["size"] = total_size
         result["engine"] = _engine()

@@ -1,0 +1,48 @@
+Trivy renewal — 2026-12-31
+tool: aquasec/trivy:0.66.0 (vulnerability DB downloaded 2026-12-31)
+branch: 5.0/par-agents-network @ 5a37089 (images built from this tree)
+
+1) Sidecar base python:3.12-slim (Debian 13.8; flow E2E/bench)
+command: docker run --rm aquasec/trivy:0.66.0 image python:3.12-slim --format json --quiet
+exit: 0
+total findings (all severities): 152
+Python exception list before renewal: 22 advisories
+  still present, no fix upstream: 8
+    CVE-2025-69720  ncurses-bin 6.5+20250216-2      HIGH  fixed=<none>
+    CVE-2026-16742  libudev1 257.13-1~deb13u1       HIGH  fixed=<none>
+    CVE-2026-54369  libacl1 2.3.2-2+b1              HIGH  fixed=<none>
+    CVE-2026-76642  util-linux 2.41.5-0+deb13u1     HIGH  fixed=<none>
+    CVE-2026-78408  util-linux 2.41.5-0+deb13u1     HIGH  fixed=<none>
+    CVE-2026-78409  util-linux 2.41.5-0+deb13u1     HIGH  fixed=<none>
+    CVE-2026-78410  util-linux 2.41.5-0+deb13u1     HIGH  fixed=<none>
+    CVE-2026-9538   perl-base 5.40.1-6+deb13u1      HIGH  fixed=<none>
+  still present with a fixed version available: 0
+  no longer present in the current image: 14
+    CVE-2026-11822 CVE-2026-11824 CVE-2026-13221 CVE-2026-41992 CVE-2026-42496
+    CVE-2026-42497 CVE-2026-48962 CVE-2026-57432 CVE-2026-57433 CVE-2026-58471
+    CVE-2026-58472 CVE-2026-8376 CVE-2026-86145 CVE-2026-89161
+  removed group: wget (CVE-2026-58471, CVE-2026-58472)
+raw json sha256: aebadd14f3b5563266ee4be8aefea5f8ab364aebbba6e1bbc866fd972b69813e
+Python entries after renewal: 8 (util-linux 4, parsers 3, perl-base 1)
+.trivyignore entries after renewal: 24 (caddy 16 + python 8)
+
+2) Brain runtime base python:3.15-slim (Debian 13.8)
+command: docker run --rm aquasec/trivy:0.66.0 image python:3.15-slim --format json --quiet
+exit: 0
+total findings: 258 (Debian 13.8: 255; Python: 3)
+Debian HIGH/CRITICAL: 54, all without FixedVersion (0 fixable)
+Python: setuptools 70.3.0 CVE-2025-47273 HIGH fixed 78.1.1 (base-image wheel metadata; not in the built Brain image)
+raw json sha256: 1d1d693e49e1b73b6c850fd6f064ff76368ec51e7e2dbe3e9c7aa9faea9b4ecb
+
+3) Built images with the renewed ignorefile (CI gate command)
+brain: ga-20261231-brain:latest sha256:68e52edbfc2937f14eb22b75b33017616df4c3669ace5c9c332dc13b1c456865
+frontend: ga-20261231-frontend:latest sha256:8d0d1974225de7cf2278f16a05cb9b693d1a9d23a9c9b3e29f54038e7eb4cd6a
+command: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v <repo>/.trivyignore:/scan/.trivyignore:ro aquasec/trivy:0.66.0 image --format json --quiet --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /scan/.trivyignore --exit-code 1 <image>
+brain: exit 0; findings 0 (debian 13.8: 0, Python: 0)
+frontend: exit 0; findings 0 (alpine 3.21.3: 0)
+json artifacts: trivy-ga-brain-image-20261231.json sha256:737af08a21854f64baa9eee2927891f2ed75fb86f5351da8e4dcde9fdbb565e8
+                trivy-ga-frontend-image-20261231.json sha256:76e076a0a45df97b2f25dcf88756d5fbceb68b5595e891e5aef780f6c16cf884
+
+4) Test
+command: env -u AEGIS_ENROLL_TOKEN_FILE -u AEGIS_TOKEN_FILE .tmp/ga-venv/Scripts/python.exe -m pytest aegis-brain/tests/test_trivyignore.py -q
+exit: 0; 3 passed

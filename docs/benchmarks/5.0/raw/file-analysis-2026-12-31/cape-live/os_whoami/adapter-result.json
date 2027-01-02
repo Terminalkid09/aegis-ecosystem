@@ -1,0 +1,416 @@
+{
+  "status": "completed",
+  "adapter_status": "completed",
+  "provider": "capev2",
+  "sha256": "23240ef9f8b0a9a324110b1c2331de31dc1b0e08f5359cb707e51a939af56cd3",
+  "sample_sha256": "23240ef9f8b0a9a324110b1c2331de31dc1b0e08f5359cb707e51a939af56cd3",
+  "run_id": "9",
+  "lifecycle": [
+    {
+      "stage": "configure",
+      "status": "ok",
+      "at": "2026-12-31T09:32:22.244115+00:00",
+      "provider": "capev2",
+      "base_configured": true
+    },
+    {
+      "stage": "read_sample",
+      "status": "ok",
+      "at": "2026-12-31T09:32:22.244780+00:00",
+      "size": 98304,
+      "sample_sha256": "23240ef9f8b0a9a324110b1c2331de31dc1b0e08f5359cb707e51a939af56cd3"
+    },
+    {
+      "stage": "submit",
+      "status": "started",
+      "at": "2026-12-31T09:32:22.252597+00:00"
+    },
+    {
+      "stage": "submit",
+      "status": "ok",
+      "at": "2026-12-31T09:32:22.590711+00:00",
+      "run_id": "9"
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:32:22.602106+00:00",
+      "run_id": "9",
+      "state": "pending",
+      "poll": 1
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:32:25.619486+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 2
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:32:28.633358+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 3
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:32:31.651360+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 4
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:32:34.661400+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 5
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:32:37.688057+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 6
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:32:40.710477+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 7
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:32:43.722607+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 8
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:32:46.735352+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 9
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:32:49.762268+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 10
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:32:52.784393+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 11
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:32:55.794224+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 12
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:32:58.813241+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 13
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:33:01.837609+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 14
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:33:04.851614+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 15
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:33:07.871561+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 16
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:33:10.889616+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 17
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:33:13.909655+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 18
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:33:16.921083+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 19
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:33:19.933199+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 20
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:33:22.954952+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 21
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:33:25.977922+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 22
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:33:28.991205+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 23
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:33:32.016717+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 24
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T09:33:35.029055+00:00",
+      "run_id": "9",
+      "state": "running",
+      "poll": 25
+    },
+    {
+      "stage": "complete",
+      "status": "ok",
+      "at": "2026-12-31T09:34:47.437139+00:00",
+      "run_id": "9",
+      "provenance": "detonation:cape:9"
+    }
+  ],
+  "artifacts": [
+    {
+      "kind": "cape_task_submission",
+      "run_id": "9",
+      "sample_sha256": "23240ef9f8b0a9a324110b1c2331de31dc1b0e08f5359cb707e51a939af56cd3",
+      "source": "cape:/apiv2/tasks/create/file/",
+      "provenance": "detonation:cape:9",
+      "executed_in_web_process": false
+    },
+    {
+      "kind": "cape_report_json",
+      "run_id": "9",
+      "sample_sha256": "23240ef9f8b0a9a324110b1c2331de31dc1b0e08f5359cb707e51a939af56cd3",
+      "sha256": "6b679bad65843ef53ad3fa58bc2a891ede466717092ae261b202a4e618a0ecde",
+      "size": 219614,
+      "source": "cape:/apiv2/tasks/get/report/9/json/",
+      "provenance": "detonation:cape:9",
+      "bounded": true
+    }
+  ],
+  "adapter": {
+    "name": "kraken-capev2-adapter",
+    "version": "1.1",
+    "mode": "capev2_http_api",
+    "executes_sample_in_web_process": false,
+    "note": "Kraken only submits the sample to the configured CAPE API and retrieves reports; CAPE executes it in its isolated guest outside this process."
+  },
+  "reason": null,
+  "cancel_requested": false,
+  "last_state": "reported",
+  "process_tree": [
+    {
+      "pid": 1716,
+      "ppid": 4972,
+      "name": "whoami.exe",
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\whoami.exe"
+    }
+  ],
+  "dns_history": [],
+  "iocs": {
+    "ips": [],
+    "domains": [],
+    "urls": [],
+    "sha256": [
+      "23240ef9f8b0a9a324110b1c2331de31dc1b0e08f5359cb707e51a939af56cd3"
+    ],
+    "emails": []
+  },
+  "mitre": [],
+  "behavior": [
+    {
+      "action": "static_pe_pdbpath",
+      "description": "The PE file contains a PDB path",
+      "severity": "1",
+      "confidence": 80,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "antidebug_setunhandledexceptionfilter",
+      "description": "SetUnhandledExceptionFilter detected (possible anti-debug)",
+      "severity": "1",
+      "confidence": 40,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "language_check_registry",
+      "description": "Checks system language via registry key (possible geofencing)",
+      "severity": "1",
+      "confidence": 100,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "pe_tls_callbacks",
+      "description": "The PE file contains TLS callbacks which execute before the entry point and before debugger attachment, commonly used by packers for anti-analysis or pre-EP decryption",
+      "severity": "2",
+      "confidence": 50,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "packer_unknown_pe_section_name",
+      "description": "The binary contains an unknown PE section name indicative of packing",
+      "severity": "2",
+      "confidence": 100,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "invalid_authenticode_signature",
+      "description": "Authenticode signature is invalid",
+      "severity": "2",
+      "confidence": 30,
+      "weight": 1,
+      "alert": false
+    },
+    {
+      "action": "pe_compile_timestomping",
+      "description": "Binary compilation timestomping detected",
+      "severity": "3",
+      "confidence": 100,
+      "weight": 1,
+      "alert": false
+    }
+  ],
+  "verdict": "unknown",
+  "verdict_reason": "CAPEv2 malscore 2.7/10 maps to score 27/100 (unknown; thresholds: malicious>=7.0, suspicious>=3.0, unknown>0, benign=0); 7 signature(s), 1 process(es), 0 DNS record(s), 0 MITRE technique(s); CAPE guest machine status=stopping (CAPE-side timeout/failure, recorded as a limit)",
+  "explanation": [
+    "Dynamic evidence comes from the CAPEv2 guest report for task 9; Kraken did not execute the sample.",
+    "CAPEv2 score is its own malscore 0-10 mapped to 0-100; this is a lab detonation signal, not a Kraken antivirus verdict.",
+    "CAPE reports guest machine status 'stopping'; observed behaviour may be incomplete (bounded CAPE timeout)."
+  ],
+  "limits": [
+    "CAPEv2 verdict is derived by Kraken thresholds (malicious>=7.0, suspicious>=3.0, unknown>0, benign=0), not a Kraken antivirus verdict",
+    "a single guest run can be affected by sandbox awareness, a missing runtime or a CAPE machine timeout; absence of activity is not a safe verdict"
+  ],
+  "score": 27,
+  "score_available": true,
+  "malscore": 2.7,
+  "score_scale": "0-100 mapped from CAPEv2 malscore 0-10 (multiplied by 10)",
+  "score_methodology": {
+    "source": "capev2_malscore",
+    "malscore_scale": "0-10",
+    "conversion": "round(clamp(malscore, 0, 10) * 10)",
+    "thresholds": {
+      "malicious": 7.0,
+      "suspicious": 3.0,
+      "unknown_above": 0.0,
+      "benign": 0.0
+    },
+    "derived_by_kraken": true,
+    "not_antivirus_verdict": true
+  },
+  "signature_names": [
+    "static_pe_pdbpath",
+    "antidebug_setunhandledexceptionfilter",
+    "language_check_registry",
+    "pe_tls_callbacks",
+    "packer_unknown_pe_section_name",
+    "invalid_authenticode_signature",
+    "pe_compile_timestomping"
+  ],
+  "signature_count": 7,
+  "evidence_counts": {
+    "processes": 1,
+    "dns_records": 0,
+    "signatures": 7,
+    "mitre": 0,
+    "urls": 0,
+    "hosts": 0
+  },
+  "machine_status": "stopping",
+  "machine_name": "cuckoo1",
+  "duration_s": 134.0,
+  "not_safety_verdict": true,
+  "detonation_type": "capev2",
+  "provenance": "detonation:cape:9",
+  "report_summary": {
+    "verdict": "unknown",
+    "score": 27,
+    "process_tree_count": 1,
+    "dns_history_count": 0,
+    "behavior_count": 7,
+    "mitre_count": 0,
+    "signature_count": 7,
+    "malscore": 2.7,
+    "score_available": true,
+    "machine_status": "stopping",
+    "report_sha256": "6b679bad65843ef53ad3fa58bc2a891ede466717092ae261b202a4e618a0ecde",
+    "report_size": 219614,
+    "sample_sha256_in_report": true
+  }
+}

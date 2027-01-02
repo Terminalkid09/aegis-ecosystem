@@ -1,0 +1,1828 @@
+{
+  "schema": "aegis-detection-quality-corpus-v1",
+  "samples": 362,
+  "metrics": {
+    "tp": 120,
+    "fn": 0,
+    "fp": 0,
+    "tn": 242,
+    "recall": 1.0,
+    "false_negative_rate": 0.0,
+    "false_positive_rate": 0.0,
+    "precision": 1.0,
+    "specificity": 1.0,
+    "f1": 1.0,
+    "mcc": 1.0,
+    "benign_host_days": 108,
+    "false_positives_per_host_day": 0.0,
+    "false_negatives_per_host_day": 0.0,
+    "scenarios_total": 117,
+    "malicious_scenarios": 65,
+    "benign_scenarios": 52,
+    "scenarios_detected": 65,
+    "scenario_detection_rate": 1.0
+  },
+  "severity_breakdown": {
+    "CRITICAL": {
+      "tp": 32,
+      "fp": 0
+    },
+    "HIGH": {
+      "tp": 65,
+      "fp": 0
+    },
+    "MEDIUM": {
+      "tp": 23,
+      "fp": 0
+    }
+  },
+  "dimensions": {
+    "os": {
+      "linux": {
+        "samples": 104,
+        "tp": 30,
+        "fn": 0,
+        "fp": 0,
+        "tn": 74,
+        "recall": 1.0,
+        "precision": 1.0,
+        "false_positive_rate": 0.0
+      },
+      "network": {
+        "samples": 94,
+        "tp": 30,
+        "fn": 0,
+        "fp": 0,
+        "tn": 64,
+        "recall": 1.0,
+        "precision": 1.0,
+        "false_positive_rate": 0.0
+      },
+      "windows": {
+        "samples": 164,
+        "tp": 60,
+        "fn": 0,
+        "fp": 0,
+        "tn": 104,
+        "recall": 1.0,
+        "precision": 1.0,
+        "false_positive_rate": 0.0
+      }
+    },
+    "sensor_family": {
+      "linux": {
+        "samples": 96,
+        "tp": 30,
+        "fn": 0,
+        "fp": 0,
+        "tn": 66,
+        "recall": 1.0,
+        "precision": 1.0,
+        "false_positive_rate": 0.0
+      },
+      "network": {
+        "samples": 110,
+        "tp": 30,
+        "fn": 0,
+        "fp": 0,
+        "tn": 80,
+        "recall": 1.0,
+        "precision": 1.0,
+        "false_positive_rate": 0.0
+      },
+      "windows": {
+        "samples": 156,
+        "tp": 60,
+        "fn": 0,
+        "fp": 0,
+        "tn": 96,
+        "recall": 1.0,
+        "precision": 1.0,
+        "false_positive_rate": 0.0
+      }
+    },
+    "sensor_quality": {
+      "degraded_sensor": {
+        "samples": 12,
+        "tp": 0,
+        "fn": 0,
+        "fp": 0,
+        "tn": 12,
+        "recall": 0.0,
+        "precision": 0.0,
+        "false_positive_rate": 0.0
+      },
+      "incomplete_telemetry": {
+        "samples": 12,
+        "tp": 0,
+        "fn": 0,
+        "fp": 0,
+        "tn": 12,
+        "recall": 0.0,
+        "precision": 0.0,
+        "false_positive_rate": 0.0
+      },
+      "ok": {
+        "samples": 338,
+        "tp": 120,
+        "fn": 0,
+        "fp": 0,
+        "tn": 218,
+        "recall": 1.0,
+        "precision": 1.0,
+        "false_positive_rate": 0.0
+      }
+    }
+  },
+  "per_rule": {
+    "AEGIS-S001": {
+      "malicious_fired": 24,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.2,
+      "false_positive_rate_on_benign": 0.0
+    },
+    "AEGIS-S002": {
+      "malicious_fired": 20,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.1667,
+      "false_positive_rate_on_benign": 0.0
+    },
+    "AEGIS-S003": {
+      "malicious_fired": 8,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.0667,
+      "false_positive_rate_on_benign": 0.0
+    },
+    "AEGIS-S004": {
+      "malicious_fired": 49,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.4083,
+      "false_positive_rate_on_benign": 0.0
+    },
+    "AEGIS-S005": {
+      "malicious_fired": 8,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.0667,
+      "false_positive_rate_on_benign": 0.0
+    },
+    "AEGIS-S006": {
+      "malicious_fired": 8,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.0667,
+      "false_positive_rate_on_benign": 0.0
+    },
+    "AEGIS-S007": {
+      "malicious_fired": 8,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.0667,
+      "false_positive_rate_on_benign": 0.0
+    },
+    "AEGIS-S008": {
+      "malicious_fired": 14,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.1167,
+      "false_positive_rate_on_benign": 0.0
+    },
+    "AEGIS-S009": {
+      "malicious_fired": 16,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.1333,
+      "false_positive_rate_on_benign": 0.0
+    },
+    "AEGIS-S010": {
+      "malicious_fired": 3,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.025,
+      "false_positive_rate_on_benign": 0.0
+    },
+    "AEGIS-S011": {
+      "malicious_fired": 6,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.05,
+      "false_positive_rate_on_benign": 0.0
+    },
+    "AEGIS-S012": {
+      "malicious_fired": 17,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.1417,
+      "false_positive_rate_on_benign": 0.0
+    },
+    "AEGIS-S013": {
+      "malicious_fired": 14,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.1167,
+      "false_positive_rate_on_benign": 0.0
+    },
+    "AEGIS-S014": {
+      "malicious_fired": 27,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.225,
+      "false_positive_rate_on_benign": 0.0
+    },
+    "AEGIS-S015": {
+      "malicious_fired": 8,
+      "benign_fired": 0,
+      "precision": 1.0,
+      "true_positive_share": 0.0667,
+      "false_positive_rate_on_benign": 0.0
+    }
+  },
+  "per_rule_family": {
+    "static": {
+      "malicious_triggered": 230,
+      "benign_triggered": 0,
+      "precision": 1.0
+    }
+  },
+  "scenarios": {
+    "benign_linux_cpu_ram_burst": {
+      "label": "benign",
+      "rows": 6,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_linux_dev_tools": {
+      "label": "benign",
+      "rows": 8,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_linux_incomplete_telemetry": {
+      "label": "benign",
+      "rows": 4,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_linux_localhost_loopback": {
+      "label": "benign",
+      "rows": 8,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_linux_repeated_events": {
+      "label": "benign",
+      "rows": 6,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_linux_sensor_degraded": {
+      "label": "benign",
+      "rows": 4,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_linux_system_activity": {
+      "label": "benign",
+      "rows": 8,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_linux_template_0": {
+      "label": "benign",
+      "rows": 5,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_linux_template_1": {
+      "label": "benign",
+      "rows": 5,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_linux_template_2": {
+      "label": "benign",
+      "rows": 5,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_linux_template_3": {
+      "label": "benign",
+      "rows": 5,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_linux_template_4": {
+      "label": "benign",
+      "rows": 5,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_linux_template_5": {
+      "label": "benign",
+      "rows": 5,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_network_dns_resolver_test": {
+      "label": "benign",
+      "rows": 8,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_network_firewall_policy_test": {
+      "label": "benign",
+      "rows": 8,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_network_incomplete_telemetry": {
+      "label": "benign",
+      "rows": 4,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_network_localhost_loopback": {
+      "label": "benign",
+      "rows": 6,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_network_repeated_events": {
+      "label": "benign",
+      "rows": 4,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_network_sensor_degraded": {
+      "label": "benign",
+      "rows": 4,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_network_template_0": {
+      "label": "benign",
+      "rows": 6,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_network_template_1": {
+      "label": "benign",
+      "rows": 6,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_network_template_2": {
+      "label": "benign",
+      "rows": 6,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_network_template_3": {
+      "label": "benign",
+      "rows": 6,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_network_template_4": {
+      "label": "benign",
+      "rows": 6,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_cpu_ram_burst": {
+      "label": "benign",
+      "rows": 6,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_dev_tools": {
+      "label": "benign",
+      "rows": 8,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_incomplete_telemetry": {
+      "label": "benign",
+      "rows": 4,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_localhost_loopback": {
+      "label": "benign",
+      "rows": 8,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_repeated_events": {
+      "label": "benign",
+      "rows": 6,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_sensor_degraded": {
+      "label": "benign",
+      "rows": 4,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_system_activity": {
+      "label": "benign",
+      "rows": 8,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_0": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_1": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_10": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_11": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_12": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_13": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_14": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_15": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_16": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_17": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_18": {
+      "label": "benign",
+      "rows": 2,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_19": {
+      "label": "benign",
+      "rows": 2,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_2": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_20": {
+      "label": "benign",
+      "rows": 2,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_3": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_4": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_5": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_6": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_7": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_8": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "benign_windows_template_9": {
+      "label": "benign",
+      "rows": 3,
+      "detected_rows": 0,
+      "rules": []
+    },
+    "malicious_linux_template_0": {
+      "label": "malicious",
+      "rows": 6,
+      "detected_rows": 6,
+      "rules": [
+        "AEGIS-S013"
+      ]
+    },
+    "malicious_linux_template_1": {
+      "label": "malicious",
+      "rows": 6,
+      "detected_rows": 6,
+      "rules": [
+        "AEGIS-S008"
+      ]
+    },
+    "malicious_linux_template_2": {
+      "label": "malicious",
+      "rows": 6,
+      "detected_rows": 6,
+      "rules": [
+        "AEGIS-S001",
+        "AEGIS-S004"
+      ]
+    },
+    "malicious_linux_template_3": {
+      "label": "malicious",
+      "rows": 6,
+      "detected_rows": 6,
+      "rules": [
+        "AEGIS-S008"
+      ]
+    },
+    "malicious_linux_template_4": {
+      "label": "malicious",
+      "rows": 6,
+      "detected_rows": 6,
+      "rules": [
+        "AEGIS-S009",
+        "AEGIS-S013"
+      ]
+    },
+    "malicious_network_template_0": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S002",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_1": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S002",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_10": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S002",
+        "AEGIS-S004",
+        "AEGIS-S012",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_11": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S015"
+      ]
+    },
+    "malicious_network_template_12": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S013"
+      ]
+    },
+    "malicious_network_template_13": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S008"
+      ]
+    },
+    "malicious_network_template_14": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S001",
+        "AEGIS-S004",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_15": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S001",
+        "AEGIS-S004",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_16": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S002",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_17": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S001",
+        "AEGIS-S003",
+        "AEGIS-S004",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_18": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S004",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_19": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S005"
+      ]
+    },
+    "malicious_network_template_2": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S002",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_20": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S004",
+        "AEGIS-S006",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_21": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S007",
+        "AEGIS-S012",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_22": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S008"
+      ]
+    },
+    "malicious_network_template_23": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S004",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_24": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S004",
+        "AEGIS-S010",
+        "AEGIS-S012",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_25": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S004",
+        "AEGIS-S011",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_26": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S004",
+        "AEGIS-S012",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_27": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S013"
+      ]
+    },
+    "malicious_network_template_28": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S015"
+      ]
+    },
+    "malicious_network_template_29": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S001",
+        "AEGIS-S004",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_3": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S001",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_4": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S002",
+        "AEGIS-S004",
+        "AEGIS-S007",
+        "AEGIS-S012",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_5": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S006"
+      ]
+    },
+    "malicious_network_template_6": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S005"
+      ]
+    },
+    "malicious_network_template_7": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S001",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_8": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S003",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_network_template_9": {
+      "label": "malicious",
+      "rows": 1,
+      "detected_rows": 1,
+      "rules": [
+        "AEGIS-S004",
+        "AEGIS-S011",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_windows_template_0": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S001"
+      ]
+    },
+    "malicious_windows_template_1": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S002",
+        "AEGIS-S004",
+        "AEGIS-S007",
+        "AEGIS-S009",
+        "AEGIS-S012"
+      ]
+    },
+    "malicious_windows_template_10": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S001",
+        "AEGIS-S004"
+      ]
+    },
+    "malicious_windows_template_11": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S002"
+      ]
+    },
+    "malicious_windows_template_12": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S001",
+        "AEGIS-S003",
+        "AEGIS-S004"
+      ]
+    },
+    "malicious_windows_template_13": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S004"
+      ]
+    },
+    "malicious_windows_template_14": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S005"
+      ]
+    },
+    "malicious_windows_template_15": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S004",
+        "AEGIS-S006"
+      ]
+    },
+    "malicious_windows_template_16": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S007",
+        "AEGIS-S009",
+        "AEGIS-S012"
+      ]
+    },
+    "malicious_windows_template_17": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S004",
+        "AEGIS-S009"
+      ]
+    },
+    "malicious_windows_template_18": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S004",
+        "AEGIS-S010",
+        "AEGIS-S012"
+      ]
+    },
+    "malicious_windows_template_19": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S004",
+        "AEGIS-S011"
+      ]
+    },
+    "malicious_windows_template_2": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S006"
+      ]
+    },
+    "malicious_windows_template_20": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S004",
+        "AEGIS-S012"
+      ]
+    },
+    "malicious_windows_template_21": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S002",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_windows_template_22": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S015"
+      ]
+    },
+    "malicious_windows_template_23": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S001",
+        "AEGIS-S004"
+      ]
+    },
+    "malicious_windows_template_24": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S002",
+        "AEGIS-S004",
+        "AEGIS-S007",
+        "AEGIS-S009",
+        "AEGIS-S012"
+      ]
+    },
+    "malicious_windows_template_25": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S001",
+        "AEGIS-S003",
+        "AEGIS-S004"
+      ]
+    },
+    "malicious_windows_template_26": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S004",
+        "AEGIS-S006"
+      ]
+    },
+    "malicious_windows_template_27": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S005"
+      ]
+    },
+    "malicious_windows_template_28": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S015"
+      ]
+    },
+    "malicious_windows_template_29": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S002",
+        "AEGIS-S014"
+      ]
+    },
+    "malicious_windows_template_3": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S005"
+      ]
+    },
+    "malicious_windows_template_4": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S001"
+      ]
+    },
+    "malicious_windows_template_5": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S003"
+      ]
+    },
+    "malicious_windows_template_6": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S004",
+        "AEGIS-S011"
+      ]
+    },
+    "malicious_windows_template_7": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S002",
+        "AEGIS-S004",
+        "AEGIS-S009",
+        "AEGIS-S012"
+      ]
+    },
+    "malicious_windows_template_8": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S015"
+      ]
+    },
+    "malicious_windows_template_9": {
+      "label": "malicious",
+      "rows": 2,
+      "detected_rows": 2,
+      "rules": [
+        "AEGIS-S002",
+        "AEGIS-S014"
+      ]
+    }
+  },
+  "host_day": {
+    "lab2-r2-windows-03/2026-09-10": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 6
+    },
+    "lab-r2-windows-03/2026-09-11": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-windows-00/2026-09-07": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 6
+    },
+    "lab2-r2-linux-03/2026-09-10": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 6
+    },
+    "lab-r2-linux-03/2026-09-09": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-windows-03/2026-09-08": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-windows-repeat/2026-09-07": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-network-02/2026-09-09": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-network-00/2026-09-07": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-windows-05/2026-09-11": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-windows-02/2026-09-09": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 6
+    },
+    "lab-r2-windows-01/2026-09-10": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-linux-00/2026-09-07": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-windows-00/2026-09-11": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-windows-05/2026-09-08": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-windows-01/2026-09-08": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 6
+    },
+    "lab2-r2-windows-00/2026-09-08": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 3
+    },
+    "lab2-r2-linux-02/2026-09-09": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 6
+    },
+    "lab2-r2-windows-05/2026-09-07": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 4
+    },
+    "lab-r2-linux-02/2026-09-11": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab2-r2-windows-04/2026-09-11": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 4
+    },
+    "lab-r2-network-03/2026-09-08": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-windows-00/2026-09-09": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-network-01/2026-09-07": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-network-03/2026-09-10": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 5
+    },
+    "lab-r2-linux-00/2026-09-11": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-windows-03/2026-09-09": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-windows-01/2026-09-08": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-network-00/2026-09-11": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-linux-01/2026-09-09": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab2-r2-network-repeat/2026-09-10": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-linux-02/2026-09-09": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-network-03/2026-09-09": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-windows-repeat/2026-09-11": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-windows-02/2026-09-11": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-linux-03/2026-09-11": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab2-r2-network-02/2026-09-08": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-windows-01/2026-09-09": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-linux-01/2026-09-08": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 6
+    },
+    "lab2-r2-linux-00/2026-09-07": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 6
+    },
+    "lab2-r2-linux-03/2026-09-09": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 3
+    },
+    "lab2-r2-network-00/2026-09-07": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 5
+    },
+    "lab2-r2-linux-02/2026-09-08": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 3
+    },
+    "lab2-r2-network-00/2026-09-11": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 3
+    },
+    "lab-r2-windows-03/2026-09-07": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-windows-02/2026-09-07": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-windows-04/2026-09-10": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-windows-05/2026-09-09": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-network-01/2026-09-07": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 3
+    },
+    "lab-r2-network-00/2026-09-09": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab2-r2-network-01/2026-09-08": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 5
+    },
+    "lab2-r2-linux-00/2026-09-11": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 4
+    },
+    "lab2-r2-linux-repeat/2026-09-10": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-windows-04/2026-09-11": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-network-repeat/2026-09-09": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-windows-02/2026-09-09": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-linux-02/2026-09-08": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-windows-00/2026-09-07": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-windows-01/2026-09-09": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 3
+    },
+    "lab-r2-linux-01/2026-09-10": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab2-r2-windows-repeat/2026-09-08": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-linux-00/2026-09-08": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-windows-01/2026-09-11": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-linux-repeat/2026-09-07": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-linux-01/2026-09-07": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 4
+    },
+    "lab-r2-network-03/2026-09-10": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-linux-03/2026-09-07": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-linux-01/2026-09-08": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-windows-05/2026-09-07": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-windows-01/2026-09-07": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-linux-01/2026-09-11": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-windows-05/2026-09-10": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-linux-00/2026-09-10": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-windows-repeat/2026-09-09": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-windows-04/2026-09-07": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-network-00/2026-09-08": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab2-r2-linux-repeat/2026-09-08": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-windows-03/2026-09-10": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-network-repeat/2026-09-07": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-windows-04/2026-09-08": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-network-02/2026-09-07": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-windows-00/2026-09-08": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-linux-02/2026-09-10": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-windows-02/2026-09-10": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-linux-03/2026-09-10": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-network-01/2026-09-11": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-network-03/2026-09-07": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-linux-01/2026-09-07": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-linux-repeat/2026-09-11": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-network-02/2026-09-08": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-windows-04/2026-09-09": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-network-02/2026-09-09": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 5
+    },
+    "lab-r2-network-00/2026-09-10": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-network-01/2026-09-08": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-linux-repeat/2026-09-09": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-network-03/2026-09-09": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-network-03/2026-09-11": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-linux-00/2026-09-09": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-windows-00/2026-09-10": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab-r2-network-01/2026-09-09": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-linux-03/2026-09-08": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-windows-02/2026-09-08": {
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "tn": 2
+    },
+    "lab2-r2-network-repeat/2026-09-08": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-network-02/2026-09-10": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-network-02/2026-09-11": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab2-r2-windows-repeat/2026-09-10": {
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-linux-02/2026-09-07": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    },
+    "lab-r2-network-01/2026-09-10": {
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "tn": 1
+    }
+  },
+  "corpus_sha256": "6fde6cd0bef299ed6cc50e0fd3d98f66064a742c13e51a6f4224c9f5ef702b85",
+  "corpus_files": {
+    "benign.jsonl": {
+      "lines": 242,
+      "sha256": "1c475e3d488eb71f6ac50f0f3c648192e0222387bf3afac4c756fc502f589914",
+      "bytes": 116103
+    },
+    "suspicious.jsonl": {
+      "lines": 120,
+      "sha256": "07ae494c2abddce21cae5b9a9cbd9f52366d50a9e86f04eadbec1e007633fb2c",
+      "bytes": 59843
+    },
+    "malformed.jsonl": {
+      "lines": 24,
+      "sha256": "d52e1a6b21eea073e9b3f0f68249c4385ceff0169aee78492849ee83f1cb2875",
+      "bytes": 2382
+    }
+  },
+  "corpus": "docs\\benchmarks\\5.0\\corpus\\lab-v2\\regression",
+  "thresholds": {
+    "min_recall": 0.95,
+    "max_fpr": 0.05
+  }
+}

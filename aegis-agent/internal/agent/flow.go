@@ -38,6 +38,7 @@ func (a *Agent) startFlowProducer(ctx context.Context) {
 	table.SetSampler(flow.NewSampler(rate))
 	table.SetLocalIPs(flow.DiscoverLocalIPs())
 	table.SetTransitEnabled(a.cfg.Profile == config.ProfileRouter)
+	table.SetRealtime(realtimeOptionsFromConfig(a.cfg))
 	if a.guardETW != nil {
 		a.flowETWConsumer.Store(flow.NewETWLineConsumer(table))
 	}
@@ -46,6 +47,15 @@ func (a *Agent) startFlowProducer(ctx context.Context) {
 	a.flowMu.Unlock()
 	go a.runFlowSender(ctx)
 	go a.runFlowLoop(ctx)
+}
+
+// realtimeOptionsFromConfig maps operator settings to the flow table's
+// near-real-time snapshot cadence. Zero or negative values disable that part.
+func realtimeOptionsFromConfig(cfg config.Config) flow.RealtimeOptions {
+	return flow.RealtimeOptions{
+		OpenAfter:   cfg.FlowOpenEmitAfter,
+		UpdateEvery: cfg.FlowUpdateInterval,
+	}
 }
 
 // handleETWNetworkData is installed on the ETW source before the helper
@@ -119,6 +129,8 @@ func (a *Agent) runFlowLoop(ctx context.Context) {
 	defer tick.Stop()
 	poll := time.NewTicker(5 * time.Second)
 	defer poll.Stop()
+	ownerPoll := time.NewTicker(2 * time.Second)
+	defer ownerPoll.Stop()
 	lastLocalIPs := time.Now()
 	for {
 		select {
@@ -135,6 +147,10 @@ func (a *Agent) runFlowLoop(ctx context.Context) {
 			}
 		case now := <-poll.C:
 			a.pollFlows(now, pushStarted)
+		case <-ownerPoll.C:
+			if index := scanFlowSocketOwners(); len(index) > 0 {
+				table.EnrichOwners(index)
+			}
 		}
 	}
 }

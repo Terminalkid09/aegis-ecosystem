@@ -183,7 +183,7 @@ if ($isKraken) {
         throw "KRAKEN_PORT_EXTERNAL must be a TCP port (1-65535)"
     }
     $detonationEnabled = Get-EnvValue $values "KRAKEN_DETONATION_ENABLED" "false"
-    $detonationProvider = Get-EnvValue $values "KRAKEN_DETONATION_PROVIDER" "http"
+    $detonationProvider = Get-EnvValue $values "KRAKEN_DETONATION_PROVIDER" "native"
     $detonationUrl = Get-EnvValue $values "KRAKEN_DETONATION_URL" ""
     $detonationToken = Get-EnvValue $values "KRAKEN_DETONATION_TOKEN" ""
     $detonationTimeout = Get-EnvValue $values "KRAKEN_DETONATION_TIMEOUT_S" "120"
@@ -191,6 +191,16 @@ if ($isKraken) {
     $capeToken = Get-EnvValue $values "KRAKEN_CAPE_API_TOKEN" ""
     $capeMachine = Get-EnvValue $values "KRAKEN_CAPE_MACHINE" ""
     $capePoll = Get-EnvValue $values "KRAKEN_CAPE_POLL_INTERVAL_S" "5"
+    $s3Bucket = Get-EnvValue $values "KRAKEN_OBJECT_STORE_S3_BUCKET" ""
+    $s3Prefix = Get-EnvValue $values "KRAKEN_OBJECT_STORE_S3_PREFIX" "kraken-samples"
+    $s3Endpoint = Get-EnvValue $values "KRAKEN_OBJECT_STORE_S3_ENDPOINT" ""
+    $s3AccessKey = Get-EnvValue $values "KRAKEN_OBJECT_STORE_S3_ACCESS_KEY" ""
+    $s3SecretKey = Get-EnvValue $values "KRAKEN_OBJECT_STORE_S3_SECRET_KEY" ""
+    $s3Region = Get-EnvValue $values "KRAKEN_OBJECT_STORE_S3_REGION" ""
+    $s3UseSsl = Get-EnvValue $values "KRAKEN_OBJECT_STORE_S3_USE_SSL" "true"
+    $backupRetentionDays = Get-EnvValue $values "KRAKEN_BACKUP_RETENTION_DAYS" "30"
+    $backupRpoSeconds = Get-EnvValue $values "KRAKEN_BACKUP_RPO_SECONDS" "86400"
+    $auditRetentionDays = Get-EnvValue $values "KRAKEN_AUDIT_RETENTION_DAYS" "365"
 
     $env = [ordered]@{
         COMPOSE_PROJECT_NAME = "aegis-kraken"
@@ -202,6 +212,7 @@ if ($isKraken) {
         KRAKEN_SSO_SECRET = $ssoSecret
         KRAKEN_SSO_ENABLED = "false"
         KRAKEN_INGEST_ENABLED = "false"
+        KRAKEN_INGEST_ANALYSIS_SUMMARY_ENABLED = "false"
         KRAKEN_INGEST_KEY = ""
         KRAKEN_INGEST_SECRET = $ingestSecret
         KRAKEN_INGEST_URL = Get-EnvValue $values "KRAKEN_INGEST_URL" ""
@@ -214,6 +225,16 @@ if ($isKraken) {
         KRAKEN_SENSOR_PROTOCOLS = Get-EnvValue $values "KRAKEN_SENSOR_PROTOCOLS" "ssh,http,ftp,telnet,smb,rdp"
         KRAKEN_FILE_ANALYSIS_ENABLED = Get-EnvValue $values "KRAKEN_FILE_ANALYSIS_ENABLED" "true"
         KRAKEN_OBJECT_STORE_BACKEND = Get-EnvValue $values "KRAKEN_OBJECT_STORE_BACKEND" "local"
+        KRAKEN_OBJECT_STORE_S3_BUCKET = $s3Bucket
+        KRAKEN_OBJECT_STORE_S3_PREFIX = $s3Prefix
+        KRAKEN_OBJECT_STORE_S3_ENDPOINT = $s3Endpoint
+        KRAKEN_OBJECT_STORE_S3_ACCESS_KEY = $s3AccessKey
+        KRAKEN_OBJECT_STORE_S3_SECRET_KEY = $s3SecretKey
+        KRAKEN_OBJECT_STORE_S3_REGION = $s3Region
+        KRAKEN_OBJECT_STORE_S3_USE_SSL = $s3UseSsl
+        KRAKEN_BACKUP_RETENTION_DAYS = $backupRetentionDays
+        KRAKEN_BACKUP_RPO_SECONDS = $backupRpoSeconds
+        KRAKEN_AUDIT_RETENTION_DAYS = $auditRetentionDays
         KRAKEN_DETONATION_ENABLED = $detonationEnabled
         KRAKEN_DETONATION_PROVIDER = $detonationProvider
         KRAKEN_DETONATION_URL = $detonationUrl
@@ -342,7 +363,7 @@ if ($isKraken) {
     $krakenIngestUrl = if ($suite) { Get-EnvValue $values "KRAKEN_INGEST_URL" "http://aegis-brain:8000" } else { Get-EnvValue $values "KRAKEN_INGEST_URL" "" }
     $krakenBasePath = Get-EnvValue $values "KRAKEN_PUBLIC_BASE_PATH" $(if ($suite) { "/kraken" } else { "" })
     $detonationEnabled = Get-EnvValue $values "KRAKEN_DETONATION_ENABLED" "false"
-    $detonationProvider = Get-EnvValue $values "KRAKEN_DETONATION_PROVIDER" "http"
+    $detonationProvider = Get-EnvValue $values "KRAKEN_DETONATION_PROVIDER" "native"
     $detonationUrl = Get-EnvValue $values "KRAKEN_DETONATION_URL" ""
     $detonationToken = Get-EnvValue $values "KRAKEN_DETONATION_TOKEN" ""
     $detonationTimeout = Get-EnvValue $values "KRAKEN_DETONATION_TIMEOUT_S" "120"
@@ -387,6 +408,7 @@ if ($isKraken) {
         KRAKEN_SSO_SECRET = $ssoSecret
         KRAKEN_SSO_TTL_SECONDS = "60"
         KRAKEN_INGEST_ENABLED = if ($suite) { "true" } else { "false" }
+        KRAKEN_INGEST_ANALYSIS_SUMMARY_ENABLED = "false"
         KRAKEN_INGEST_KEY = if ($suite) { $apiKey } else { "" }
         KRAKEN_INGEST_SECRET = $ingestSecret
         KRAKEN_INGEST_URL = $krakenIngestUrl
@@ -438,7 +460,18 @@ foreach ($key in @(
     "KRAKEN_DETONATION_URL", "KRAKEN_DETONATION_TOKEN",
     "KRAKEN_DETONATION_TIMEOUT_S", "KRAKEN_CAPE_URL",
     "KRAKEN_CAPE_API_TOKEN", "KRAKEN_CAPE_MACHINE",
-    "KRAKEN_CAPE_POLL_INTERVAL_S"
+    "KRAKEN_CAPE_POLL_INTERVAL_S",
+    "KRAKEN_OBJECT_STORE_S3_BUCKET", "KRAKEN_OBJECT_STORE_S3_PREFIX",
+    "KRAKEN_OBJECT_STORE_S3_ENDPOINT", "KRAKEN_OBJECT_STORE_S3_ACCESS_KEY",
+    "KRAKEN_OBJECT_STORE_S3_SECRET_KEY", "KRAKEN_OBJECT_STORE_S3_REGION",
+    "KRAKEN_OBJECT_STORE_S3_USE_SSL",     "KRAKEN_BACKUP_RETENTION_DAYS", "KRAKEN_BACKUP_RPO_SECONDS",
+    "KRAKEN_AUDIT_RETENTION_DAYS",
+    "KRAKEN_NATIVE_VM_WORK_DIR", "KRAKEN_NATIVE_VM_BASE_IMAGE",
+    "KRAKEN_NATIVE_VM_MANIFEST", "KRAKEN_NATIVE_VM_TIMEOUT_S",
+    "KRAKEN_NATIVE_VM_TTL_S", "KRAKEN_NATIVE_VM_MAX_CONCURRENT",
+    "KRAKEN_NATIVE_VM_MEMORY_MB", "KRAKEN_NATIVE_VM_CPUS",
+    "KRAKEN_NATIVE_VM_MAX_SAMPLE_BYTES", "KRAKEN_NATIVE_VM_MAX_OVERLAY_MB",
+    "KRAKEN_NATIVE_VM_SAMPLE_MAX_PIDS", "KRAKEN_NATIVE_VM_SAMPLE_MAX_FILE_MB"
 )) {
     if ($values.Contains($key) -and $values[$key] -ne "") {
         $env[$key] = $values[$key]
@@ -450,6 +483,22 @@ if (-not (Test-Path -LiteralPath $DataDir)) {
 }
 if (-not (Test-Path -LiteralPath $secretsDir)) {
     New-Item -ItemType Directory -Path $secretsDir -Force | Out-Null
+}
+
+if ($isKraken) {
+    # The packaged Kraken compose mounts ./secrets/backup_passphrase into the
+    # backup container; keep it under the payload root and generate it once.
+    $krakenPayload = Join-Path $InstallRoot "kraken"
+    if (Test-Path -LiteralPath $krakenPayload) {
+        $krakenSecrets = Join-Path $krakenPayload "secrets"
+        if (-not (Test-Path -LiteralPath $krakenSecrets)) {
+            New-Item -ItemType Directory -Path $krakenSecrets -Force | Out-Null
+        }
+        $backupPassFile = Join-Path $krakenSecrets "backup_passphrase"
+        if (-not (Test-Path -LiteralPath $backupPassFile) -or (Get-Item -LiteralPath $backupPassFile).Length -eq 0) {
+            [IO.File]::WriteAllText($backupPassFile, (New-Hex 32), (New-Object System.Text.UTF8Encoding($false)))
+        }
+    }
 }
 
 $lines = foreach ($key in $env.Keys) { "$key=$($env[$key])" }

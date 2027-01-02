@@ -109,6 +109,15 @@ class CredentialAttempt(Base):
 
     event = relationship("AttackEvent", back_populates="credentials")
 
+    @property
+    def password_present(self) -> bool:
+        """Expose presence only; the stored column is always a keyed hash."""
+        return bool(self.password)
+
+    @property
+    def ntlm_hash_present(self) -> bool:
+        return bool(self.ntlm_hash)
+
 
 class Outbox(Base):
     """Eventi Kraken in attesa di consegna ad Aegis.

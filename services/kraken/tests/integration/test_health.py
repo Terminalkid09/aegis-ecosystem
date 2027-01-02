@@ -10,11 +10,14 @@ class TestHealth:
         assert response.status_code == 200
         assert response.json()["status"] == "ok"
 
-    async def test_health_detailed(self, client: AsyncClient):
+    async def test_health_detailed(self, client: AsyncClient, monkeypatch):
+        from app.services.docker_manager import docker_manager
+
+        monkeypatch.setattr(docker_manager, "list_active", AsyncMock(return_value=[]))
         response = await client.get("/api/v1/health/detailed")
         assert response.status_code == 200
         data = response.json()
-        assert data["status"] in ("healthy", "degraded")
+        assert data["status"] == "healthy"
         assert "checks" in data
 
     async def test_health_database_unhealthy(self, client: AsyncClient):

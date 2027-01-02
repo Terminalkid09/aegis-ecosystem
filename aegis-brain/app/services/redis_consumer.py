@@ -309,6 +309,14 @@ class RedisConsumer:
         created: List[Alert] = []
         profile = profile_from_agent(agent, {"capabilities": getattr(event, "capabilities", None)})
 
+        from app.services.system_processes import is_protected_event
+        if is_protected_event(event):
+            logger.debug(
+                "Security event ignored for verified benign OS process %s (%s)",
+                event.process_name, event.process_path,
+            )
+            return created
+
         try:
             analysis = await self._engine.analyze(event, db, detection_profile=profile)
         except TypeError:
@@ -397,6 +405,11 @@ class RedisConsumer:
                     "window": item.get("window"),
                     "host": item.get("host"),
                     "user": item.get("user"),
+                    "process_path": event.process_path,
+                    "parent_process_name": event.parent_process_name,
+                    "command_line": event.command_line,
+                    "signature": event.signature,
+                    "os": event.os,
                     "quality": item.get("quality") or event.quality,
                     "confidence": "low" if (item.get("quality") or event.quality) not in (None, "ok") else "medium",
                     "provenance": "ueba-engine",
@@ -445,8 +458,13 @@ class RedisConsumer:
         target = event.process_name or event.ip_address or 'unknown'
         logger.warning(f"[AUTO-REMEDIATION] Requested '{action}' for alert {alert.id} on agent {event.agent_id}")
         gate = evaluate_action_autonomy(action, "auto")
+        from app.services.system_processes import protected_action_block
+        protection_block = protected_action_block(alert, action)
 
-        if action != 'kill_process':
+        if protection_block:
+            status = 'blocked'
+            details = protection_block
+        elif action != 'kill_process':
             # Solo kill_process ha un'esecuzione supportata. Un valore
             # sconosciuto/configurato male non deve restare 'queued' per
             # sempre ne' inviare comandi arbitrari: si registra l'esito reale
@@ -515,11 +533,16 @@ class RedisConsumer:
                     "remediation_id": remediation.id,
                     "action": action,
                     "status": remediation.status,
-                    "decision": "pending_approval" if remediation.status == "pending_approval" else "auto_opt_in",
+                    "decision": (
+                        "blocked" if remediation.status == "blocked"
+                        else "pending_approval" if remediation.status == "pending_approval"
+                        else "auto_opt_in"
+                    ),
                     "risk": gate.get("risk"),
                     "reversible": gate.get("reversible"),
                     "approver": gate.get("approver"),
                     "reason": gate.get("reason"),
+                    "blocked_reason": protection_block,
                     "approval_required": remediation.status == "pending_approval",
                     "delivery_id": delivery_id,
                     "target": target,
@@ -576,19 +599,49 @@ class RedisConsumer:
                 )
             except TypeError:
                 anomalies = await anomaly_engine.analyze(event.agent_id, metrics)
+            from app.services.anomaly_policy import (
+                cap_capacity_severity,
+                is_capacity_only,
+                recent_corroborating_alerts,
+                suspicious_event_signals,
+                top_process_for_anomaly,
+            )
+            event_data = event.model_dump(exclude_none=True)
+            event_signals = suspicious_event_signals(event_data)
+            recent_signals = await recent_corroborating_alerts(
+                db, agent_id_uuid,
+                event_ts if isinstance(event_ts, datetime) else None,
+            )
+            corroboration = list(dict.fromkeys(event_signals + recent_signals))
             for anomaly in anomalies:
-                # Percorso Redis: nessuna attribuzione per-processo qui, quindi
-                # il picco resta un'osservazione LOW non corroborata.
+                capacity_only = is_capacity_only(anomaly)
+                if capacity_only and not corroboration:
+                    logger.debug(
+                        "Capacity-only Redis anomaly not alerted: metric=%s value=%s",
+                        anomaly.get("metric"), anomaly.get("value"),
+                    )
+                    continue
+                top_proc = "host-wide"
+                identity = {}
+                corroborated = False
+                try:
+                    top_proc, _raw, identity, corroborated = top_process_for_anomaly(
+                        anomaly, event.processes,
+                    )
+                    if not identity:
+                        top_proc = "host-wide"
+                except Exception:
+                    pass
                 evidence_anomaly = {
                     "source": "anomaly-engine",
                     "metric": anomaly.get("metric"),
                     "value": anomaly.get("value"),
                     "z_score": anomaly.get("z_score"),
                     "threshold": anomaly.get("threshold"),
-                    "process": "System",
-                    "confidence": "low",
-                    "corroborated": False,
-                    "context": "host-wide",
+                    "process": top_proc,
+                    "confidence": "medium" if corroborated else "low",
+                    "corroborated": corroborated,
+                    "context": "process-attributed" if corroborated else "host-wide",
                     "quality": event.quality,
                     "baseline": anomaly.get("baseline"),
                     "contributors": anomaly.get("contributors") or [],
@@ -598,10 +651,19 @@ class RedisConsumer:
                     "persistence": anomaly.get("persistence"),
                     "absolute_threshold": anomaly.get("absolute_threshold"),
                     "meets_absolute_threshold": anomaly.get("meets_absolute_threshold"),
+                    "capacity_only": capacity_only,
                 }
+                if identity:
+                    evidence_anomaly["process_identity"] = identity
+                    evidence_anomaly.setdefault("command_line", identity.get("command_line"))
+                    evidence_anomaly.setdefault("user", identity.get("user"))
+                if capacity_only and corroboration:
+                    evidence_anomaly["capacity_corroboration"] = corroboration
                 anomaly_severity, profile_adjustment = adjust_severity(
                     SEV_LOW, profile, context_sensitive=True,
                 )
+                if capacity_only:
+                    anomaly_severity = cap_capacity_severity(anomaly_severity)
                 if is_dev(profile):
                     evidence_anomaly["detection_profile"] = DEV_PROFILE
                     evidence_anomaly["profile_adjustment"] = profile_adjustment
@@ -624,16 +686,38 @@ class RedisConsumer:
                 alert = Alert(
                     agent_id=agent_id_uuid,
                     severity=anomaly_severity,
-                    process_name="System",
+                    pid=identity.get("pid"),
+                    parent_pid=identity.get("parent_pid"),
+                    parent_process_name=identity.get("parent_process_name"),
+                    process_path=identity.get("process_path"),
+                    process_name=top_proc,
                     event_type="statistical_anomaly",
                     description=(
                         f"Anomaly in {anomaly['metric']}: {anomaly['value']} "
-                        f"(z={anomaly['z_score']:.1f}) — host-wide observation without per-process corroboration"
+                        f"(z={anomaly['z_score']:.1f}) — "
+                        + (
+                            f"on process '{top_proc}' corroborated by process attribution"
+                            if corroborated else
+                            "host-wide observation without per-process corroboration"
+                        )
                     ),
                     evidence=evidence_anomaly,
                 )
-                db.add(alert)
-                created.append(alert)
+                from app.services.alert_dedup import (
+                    aggregate_alert,
+                    dedup_key_for,
+                )
+                dedup_key = dedup_key_for(
+                    "anomaly", str(event.agent_id), top_proc,
+                    metric=anomaly.get("metric"),
+                )
+                _existing, aggregated = await aggregate_alert(
+                    db, agent_id_uuid, alert, dedup_key,
+                    timestamp=event_ts if isinstance(event_ts, datetime) else None,
+                )
+                if not aggregated:
+                    db.add(alert)
+                    created.append(alert)
         return created
 
     async def _enrich_alert_async(self, alert_id: int):

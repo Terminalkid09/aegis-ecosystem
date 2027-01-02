@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Database, Loader2, RefreshCcw, Plus, ShieldCheck, Activity,
@@ -10,6 +10,7 @@ import { severityClass } from '@/lib/design-tokens'
 import { useRovingList } from '@/hooks/useRovingList'
 import { formatTimestampFull } from '@/lib/alertQuality'
 import { ErrorState, LoadingState } from '@/components/common/PageState'
+import { SocIngestHealthPanel } from '@/components/pages/SocIngestHealthPanel'
 
 interface SourceRow {
   id: number
@@ -52,6 +53,9 @@ export default function LogSources() {
   const [testResult, setTestResult] = useState<any>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [sourceSearch, setSourceSearch] = useState('')
+  const [sourceTypeFilter, setSourceTypeFilter] = useState('')
+  const [sourceStateFilter, setSourceStateFilter] = useState('')
 
   const { data: sources = [], isLoading, isError, refetch } = useQuery<SourceRow[]>({
     queryKey: ['siem-sources'],
@@ -102,15 +106,38 @@ export default function LogSources() {
     onError: (err: any) => setTestResult({ errors: [err?.response?.data?.detail?.toString() || err.message] }),
   })
 
+  const sourceTypeOptions = useMemo(
+    () => Array.from(new Set(sources.map(source => source.source_type || 'unknown'))).sort(),
+    [sources],
+  )
+  const filteredSources = useMemo(() => {
+    const query = sourceSearch.trim().toLowerCase()
+    return sources.filter(source => {
+      if (sourceTypeFilter && (source.source_type || 'unknown') !== sourceTypeFilter) return false
+      const state = sourceIngestionState(source)
+      if (sourceStateFilter === 'error' && state.key !== 'error') return false
+      if (sourceStateFilter === 'never_received' && state.key !== 'never_received') return false
+      if (sourceStateFilter === 'stale' && state.key !== 'stale') return false
+      if (sourceStateFilter === 'receiving' && state.key !== 'receiving') return false
+      if (sourceStateFilter === 'partial' && !(source.events_invalid > 0)) return false
+      if (query) {
+        const haystack = `${source.name} ${source.source_type} ${source.parser} ${source.description || ''} ${source.last_error || ''}`.toLowerCase()
+        if (!haystack.includes(query)) return false
+      }
+      return true
+    })
+  }, [sources, sourceSearch, sourceTypeFilter, sourceStateFilter])
+
   const { containerRef: sourcesRef, getItemProps: sourceItemProps } = useRovingList<HTMLTableSectionElement>({
-    count: sources.length,
+    count: filteredSources.length,
     onActivate: (index) => {
-      const source = sources[index]
+      const source = filteredSources[index]
       if (source) setSelectedId(current => current === source.id ? null : source.id)
     },
     onEscape: () => setSelectedId(null),
   })
   const selectedSource = sources.find(source => source.id === selectedId) ?? null
+  const hasSourceFilters = Boolean(sourceSearch.trim() || sourceTypeFilter || sourceStateFilter)
 
   const statsAvailable = !statsLoading && !statsError && stats != null
   const totalEvents = statsAvailable && typeof stats.total === 'number' ? stats.total : null
@@ -181,6 +208,66 @@ export default function LogSources() {
         </div>
       </div>
 
+      {sources.length > 0 && (
+        <div className="card p-4" role="search" aria-label="Filter log sources">
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-[10px] font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+              Type
+              <select
+                data-testid="logsource-filter-type"
+                aria-label="Filter log sources by type"
+                className="input mt-1 w-full min-w-36 normal-case tracking-normal font-normal text-xs"
+                value={sourceTypeFilter}
+                onChange={event => setSourceTypeFilter(event.target.value)}
+              >
+                <option value="">All types</option>
+                {sourceTypeOptions.map(option => <option key={option} value={option}>{option}</option>)}
+              </select>
+            </label>
+            <label className="text-[10px] font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+              Ingestion state
+              <select
+                data-testid="logsource-filter-state"
+                aria-label="Filter log sources by ingestion state"
+                className="input mt-1 w-full min-w-44 normal-case tracking-normal font-normal text-xs"
+                value={sourceStateFilter}
+                onChange={event => setSourceStateFilter(event.target.value)}
+              >
+                <option value="">All states</option>
+                <option value="receiving">Recent event received</option>
+                <option value="stale">Stale (&gt; 1 hour)</option>
+                <option value="never_received">Never received</option>
+                <option value="error">Error recorded</option>
+                <option value="partial">Unparsed events (&gt; 0)</option>
+              </select>
+            </label>
+            <label className="flex-1 min-w-52 text-[10px] font-semibold uppercase tracking-widest text-[hsl(var(--muted-foreground))]">
+              Search
+              <input
+                data-testid="logsource-filter-search"
+                aria-label="Search log sources"
+                className="input mt-1 w-full normal-case tracking-normal font-normal text-xs"
+                placeholder="name, parser, description, error…"
+                value={sourceSearch}
+                onChange={event => setSourceSearch(event.target.value)}
+              />
+            </label>
+            <span className="text-xs text-[hsl(var(--muted-foreground))]">
+              {filteredSources.length}{filteredSources.length !== sources.length ? ` of ${sources.length}` : ''} sources
+            </span>
+            {hasSourceFilters && (
+              <button
+                type="button"
+                className="btn btn-ghost py-1.5 px-3 text-xs border border-[hsl(var(--border))]"
+                onClick={() => { setSourceSearch(''); setSourceTypeFilter(''); setSourceStateFilter('') }}
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Sources table */}
       <div className="card overflow-hidden">
         {isLoading ? (
@@ -194,6 +281,10 @@ export default function LogSources() {
             <Database size={32} className="mx-auto mb-3 opacity-20 text-emerald-400" />
             No log sources yet. Point rsyslog, Filebeat or
             <code className="mx-1">scripts/winevent-collector.ps1</code> at the ingestion endpoint.
+          </div>
+        ) : filteredSources.length === 0 ? (
+          <div className="py-12 text-center text-sm text-[hsl(var(--muted-foreground))] italic border border-dashed border-[hsl(var(--border))] rounded-lg m-4">
+            No log sources match the filters.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -211,7 +302,7 @@ export default function LogSources() {
                 </tr>
               </thead>
               <tbody ref={sourcesRef} className="divide-y divide-[hsl(var(--border))]">
-                {sources.map((src, index) => (
+                {filteredSources.map((src, index) => (
                   <tr
                     key={src.id}
                     {...sourceItemProps(index)}
@@ -243,6 +334,8 @@ export default function LogSources() {
           </div>
         )}
 
+      <SocIngestHealthPanel />
+
       {/* Parser catalog and source form */}
       <div className="grid lg:grid-cols-2 gap-4">
         <div className="card p-5 space-y-3">
@@ -257,11 +350,13 @@ export default function LogSources() {
             <input
               className="input"
               placeholder="name (e.g. fw-hq-01)"
+              aria-label="New source name"
               value={newSource.name}
               onChange={e => setNewSource(s => ({ ...s, name: e.target.value }))}
             />
             <select
               className="input"
+              aria-label="New source parser"
               value={newSource.parser}
               onChange={e => setNewSource(s => ({ ...s, parser: e.target.value }))}
             >
@@ -274,6 +369,7 @@ export default function LogSources() {
           <input
             className="input"
             placeholder="description (optional)"
+            aria-label="New source description"
             value={newSource.description}
             onChange={e => setNewSource(s => ({ ...s, description: e.target.value }))}
           />
@@ -297,6 +393,7 @@ Nothing is stored: this only validates the format of a new source.
           </p>
           <select
             className="input"
+            aria-label="Parser to test"
             value={testPayload.parser}
             onChange={e => setTestPayload(s => ({ ...s, parser: e.target.value }))}
           >
@@ -308,6 +405,7 @@ Nothing is stored: this only validates the format of a new source.
           <textarea
             className="input font-mono text-xs h-24"
             placeholder={'<134>1 2026-09-15T12:00:01Z web-01 sshd - Failed password for root from 203.0.113.9 port 51234 ssh2'}
+            aria-label="Sample payload to test the parser"
             value={testPayload.payload}
             onChange={e => setTestPayload(s => ({ ...s, payload: e.target.value }))}
           />

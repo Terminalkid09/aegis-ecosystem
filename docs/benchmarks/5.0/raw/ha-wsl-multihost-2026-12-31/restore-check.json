@@ -1,0 +1,10 @@
+{
+  "schema": "aegis-wsl-multihost-restore-v1",
+  "timestamp_utc": "2026-12-31T17:57:26Z",
+  "addresses_restored": true,
+  "routes_restored": true,
+  "etc_files_restored": true,
+  "wslconfig_restored": true,
+  "namespaces_removed": true,
+  "temp_links_removed": true
+}

@@ -23,7 +23,7 @@ from pathlib import Path
 OUT = Path(__file__).resolve().parent.parent / "docs" / "diagrams"
 
 VERSION = "5.0.0"
-DATE = "2026-12-22"
+DATE = "2027-01-01"
 OWNER = "Aegis Platform"
 PAGE_W = 1600
 PAGE_H = 1000

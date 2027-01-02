@@ -1,0 +1,5 @@
+=== RUN   TestLinuxAFPacketLiveAllInterfaces
+--- PASS: TestLinuxAFPacketLiveAllInterfaces (0.23s)
+=== RUN   TestLinuxAFPacketLiveDNSCorrelation
+--- PASS: TestLinuxAFPacketLiveDNSCorrelation (0.22s)
+PASS

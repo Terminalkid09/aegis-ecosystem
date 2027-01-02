@@ -234,6 +234,9 @@ are configurable without editing env files:
 ```bash
 sudo aegisctl configure kraken --port 8101 --public-base-path /kraken
 sudo aegisctl configure kraken --ingest-url http://aegis-brain:8000
+# Native QEMU/KVM is the default detonation provider (Linux/KVM host required).
+sudo aegisctl configure kraken --native
+# Legacy CAPEv2 remains opt-in:
 sudo aegisctl configure kraken \
   --cape-url https://cape.lab.example \
   --cape-token-file /root/cape.token \
@@ -242,14 +245,20 @@ sudo aegisctl configure kraken --disable-cape
 sudo aegisctl restart kraken
 ```
 
-For a generic HTTP detonator use `--detonation-url URL` with
-`--detonation-token-file FILE`; `--disable-detonation` disables either provider.
-Token files contain one non-empty line and are never printed. Changing
-`--cape-url` or `--detonation-url` without a new token file clears the old
-token so it cannot be sent to a different endpoint. The command preserves
+The default `KRAKEN_DETONATION_PROVIDER` is `native`; `--native` selects it
+explicitly. On a Linux/KVM host the native runtime also needs the approved
+golden image/manifest and QEMU device/mounts documented in
+[KRAKEN_VM_RUNTIME.md](KRAKEN_VM_RUNTIME.md); without them preflight is
+fail-closed and the static triage stays available. For a generic HTTP detonator
+use `--detonation-url URL` with `--detonation-token-file FILE`; `--disable-cape`
+(alias `--disable-detonation`) disables detonation and keeps the provider at
+`native`. Token files contain one non-empty line and are never printed.
+Changing `--cape-url` or `--detonation-url` without a new token file clears the
+old token so it cannot be sent to a different endpoint. The command preserves
 unrelated settings and tokens not being rotated. The same options work on the
-Windows server packages; CAPEv2 itself remains a separate host/bundle. See
-[KRAKEN_DETONATION.md](KRAKEN_DETONATION.md).
+Windows server packages; CAPEv2 itself remains a separate opt-in host/bundle.
+See [KRAKEN_DETONATION.md](KRAKEN_DETONATION.md) and
+[KRAKEN_VM_RUNTIME.md](KRAKEN_VM_RUNTIME.md).
 
 ### Operator credentials
 
@@ -367,7 +376,9 @@ Offline server variants (`aegis-offline`, `kraken-offline`,
 archive. No extra command is required: `aegisctl start` (or the systemd unit on
 Linux) verifies the archive SHA-256 and image manifest, loads the images, and
 starts Compose with `--no-build --pull never`. On Linux the helper files are
-`/usr/local/lib/aegis/offline-runtime.sh` and the runtime archive lives under
+`/usr/local/lib/aegis/aegis-offline-runtime.sh` and
+`/usr/local/lib/aegis/kraken-offline-runtime.sh` (one per package, so both
+packages can be installed together) and the runtime archive lives under
 `/opt/aegis/server/offline` or `/opt/aegis/kraken/offline`; on Windows the
 archive is under `<install root>\offline`. A checksum mismatch or missing image
 fails closed. `aegisctl update` is an online path; update an air-gapped host by

@@ -153,6 +153,8 @@ kubectl -n "$NAMESPACE" create secret generic aegis-prod-secrets \
     --from-literal=MASTER_KEY_B64="$MASTER_KEY" \
     --from-literal=POSTGRES_PASSWORD=aegis-ha-demo-postgres \
     --from-literal=REDIS_PASSWORD=aegis-ha-demo-redis \
+    --from-literal=DATABASE_URL="postgresql+asyncpg://aegis:aegis-ha-demo-postgres@ext-postgres:5432/aegis" \
+    --from-literal=REDIS_URL="redis://:aegis-ha-demo-redis@ext-redis:6379/0" \
     --dry-run=client -o yaml | kubectl apply -f -
 
 run_log helm upgrade --install "$RELEASE" "$ROOT/charts/aegis" \

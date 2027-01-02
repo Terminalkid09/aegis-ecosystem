@@ -1,0 +1,25 @@
+=== topology 2026-12-31T17:56:44Z ===
+root_netns_inode=4026531840
+ns_a_inode=4026534019
+ns_b_inode=4026534341
+--- root ---
+w3br0            UP             172.28.10.1/24 
+--- w3host-a (172.28.10.11) ---
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+w3a0@if101       UP             172.28.10.11/24 fe80::49b:6dff:fe3d:52a6/64 
+default via 172.28.10.1 dev w3a0 
+172.28.10.0/24 dev w3a0 proto kernel scope link src 172.28.10.11 
+--- w3host-b (172.28.10.12) ---
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+w3b0@if103       UP             172.28.10.12/24 fe80::fc9d:96ff:fe01:5482/64 
+default via 172.28.10.1 dev w3b0 
+172.28.10.0/24 dev w3b0 proto kernel scope link src 172.28.10.12 
+--- ping w3host-a -> w3host-b ---
+PING 172.28.10.12 (172.28.10.12) 56(84) bytes of data.
+64 bytes from 172.28.10.12: icmp_seq=1 ttl=64 time=0.095 ms
+
+--- 172.28.10.12 ping statistics ---
+1 packets transmitted, 1 received, 0% packet loss, time 0ms
+rtt min/avg/max/mdev = 0.095/0.095/0.095/0.000 ms
+--- ping root -> VIPs before failover ---
+pg_vip=172.28.10.100 redis_vip=172.28.10.101

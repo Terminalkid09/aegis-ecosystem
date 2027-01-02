@@ -1,26 +1,315 @@
-# Kraken — detonazione file: opzioni gratuite e CAPEv2 self-hosted
+# Kraken — detonazione file: strategia CAPEv2 → provider nativo
 
-Data: 2026-12-19 (ricerca e adattatore); **aggiornamento 2026-12-20: verificato live**
-su CAPEv2 locale con guest Windows 11 e snapshot `cape_clean` (task batch:
-4 processi, 7 segnali, `provenance=detonation:cape:3`). Evidenza:
+Data: 2026-12-19 (ricerca e adattatore). Aggiornato: 2026-12-30 (runtime
+QEMU/KVM reale, golden image, gate Linux/KVM PASS, default `native`; nuova
+prova live CAPE con guest Windows 11 Evaluation e adapter Kraken).
+
+> **Verifica live CAPE 2026-12-30** (provider `cape` opt-in, guest Windows 11
+> Enterprise Evaluation 25H2 gratuito gia' presente nel lab, nessun pagamento):
+> task #5 `reported`, adapter `completed`, `provenance=detonation:cape:5`,
+> `verdict=suspicious`, `score=46` (`malscore` 4.6), 3 processi
+> (`cmd.exe` 8832 -> `cmd.exe` 6740 -> `HOSTNAME.EXE` 2840), 7 signature,
+> report SHA-bound. La VM ha poi colpito l'hard timeout CAPE di 320 s (agente
+> non responsivo) con `info.machine.status=failed`: il report esiste ed e'
+> stato normalizzato, ma resta un lab a VM singola e non una prova di detection
+> rate. Primo tentativo (task #4) fallito per spegnimento WSL2. Evidenza:
+> `docs/benchmarks/5.0/raw/cape-live-2026-12-30/README.md`. Il guest Windows
+> nativo QEMU/KVM resta **BLOCKED**; il guest Linux nativo resta coperto dai
+> gate Linux/KVM del 2026-12-30.
+
+> **Aggiornamento 2026-12-31 (assessment dinamico/ibrido).** Aggiunti
+> `kraken-dynamic-assessment-v1` e `kraken-hybrid-assessment-v1` (verdetto
+> rivisto fail-closed, `raw_verdict`/`adjusted`, confidence 0–100 con motivi,
+> separazione signature comportamentali/artifact-only, fusione statico+dinamico,
+> spiegazioni e limiti), normalizzazione CAPE arricchita (process tree/comandi/
+> API/dropped/MITRE/DNS), 3 nuovi campioni live in
+> `docs/benchmarks/5.0/raw/file-analysis-dynamic-2026-12-31/` e confronto
+> interpretato in `docs/benchmarks/5.0/kraken-file-analysis.md` §2.1 e
+> §3.1–3.4. Dettagli nella sezione "Assessment dinamico e verdetto ibrido".
+
+> **Nota di migrazione.** CAPEv2 è legacy transitorio e opt-in. Nel target
+> finale CAPE non è una dipendenza richiesta per installare o usare File
+> Analysis: Kraken possiede orchestrazione, policy, staging, raccolta evidenze,
+> report e cleanup tramite un provider nativo su runtime QEMU/KVM
+> (`app/services/qemu_vm_runtime.py`, gate Linux/KVM PASS il 2026-12-30). Le
+> sezioni storiche su CAPEv2 più sotto restano solo come riferimento di
+> compatibilità fino alla rimozione, subordinata ai criteri residui.
+
+## Strategia di migrazione CAPE → provider nativo Kraken (2026-12-29)
+
+### Target di prodotto
+
+Kraken gestisce nativamente l'intero ciclo dell'analisi dinamica: preflight,
+submit/start, staging del campione, timeout/cancel, polling, raccolta e
+normalizzazione delle evidenze, merge nel report, cleanup verificato e audit
+per `analysis_job_id` e SHA-256. Non serve un servizio CAPE/CAPEv2 o esterno di
+detonation. Il boundary di esecuzione resta un guest VM usa-e-getta con
+snapshot pulito, reset e egress negato per default; l'hypervisor compatibile
+(Linux/KVM) è un prerequisito locale dell'host e il runtime VM è implementato in
+`app/services/qemu_vm_runtime.py` (gate Linux/KVM PASS il 2026-12-30). Kraken
+non esegue né compila il campione nel processo web, nel
+container ordinario o sull'host. Aegis nel guest è un sensore opzionale per
+correlazione temporanea, mai un boundary di sicurezza.
+
+## Aggiornamento 2026-12-31 — normalizzazione arricchita, retry e benchmark (worktree `5.0/par-kraken-analysis`)
+
+- `normalize_cape_report` (`app/services/detonation.py`) produce anche:
+  `detonation_type=capev2`, `signature_names`/`signature_count`, `malscore`
+  normalizzato 0–10, `score_available`, `score_scale`, `score_methodology`
+  (sorgente `capev2_malscore`, conversione ×10, soglie 7.0/3.0/0),
+  `verdict_reason` (malscore → score → verdetto, conteggi evidenze, stato
+  macchina), `explanation`, `limits`, `evidence_counts`, `machine_status`,
+  `machine_name`, `duration_s`, `not_safety_verdict=true`. `process_tree`
+  include `command_line` da `behavior.processtree` quando presente; `behavior`
+  include `weight`/`alert` delle signature. Se `malscore` manca, il motivo dice
+  esplicitamente che `score=0`/`verdict=unknown` sono placeholder e non un
+  verdetto di sicurezza; se `info.machine.status` non è `completed`/`success`,
+  lo stato viene registrato in `verdict_reason`, `explanation` e nei limiti.
+- `cape_adapter.py` versione `1.1`: retry sui poll di stato con errori di
+  trasporto o HTTP 5xx (massimo 3 tentativi, pausa 0,05 s, eventi lifecycle
+  `status/retry`), poi errore esplicito; i nuovi campi normalizzati sono
+  propagati nel risultato adapter e in `report_summary`.
+- `file_analysis.py`: `_merge_detonation` include i nuovi campi nella
+  whitelist; `aegis_summary.risk` include `band`, `raw_score`, `capped`,
+  `explanation`; il report top-level include `risk_band`.
+- Test: `test_detonation_cape.py` 6 passed, `test_cape_adapter.py` 26 passed
+  (incluso retry di due HTTP 503 transitori); suite mirata dinamica verde.
+- Benchmark live 2026-12-31 (stessi criteri per Kraken e baseline CAPEv2,
+  guest Windows 11 Evaluation, 3 campioni): dettaglio, numeri e differenze in
+  `docs/benchmarks/5.0/kraken-file-analysis.md`; raw in
+  `docs/benchmarks/5.0/raw/file-analysis-2026-12-31/`.
+
+### Stato attuale (2026-12-30)
+
+- **Runtime QEMU/KVM reale:** `QemuKvmRuntime` in
+  `app/services/qemu_vm_runtime.py` (solo standard library) implementa
+  `ManagedVMRuntime`: overlay qcow2 per sessione da golden image read-only,
+  campione e config in dischi raw read-only, `-nic none`, serial evidence,
+  cleanup verificato. Dettagli e tecnica in `docs/KRAKEN_VM_RUNTIME.md`.
+- **Gate reale Linux/KVM: PASS.** WSL2 Ubuntu 24.04 con `/dev/kvm`, QEMU 8.2.2,
+  golden image Linux pre-provisionata e guest disposable: 7,74 s,
+  `sample_executed=true`, `guest_network_devices=["lo"]`, 4 probe egress
+  bloccati, `process_tree` osservato, `executed_in_web_process=false`,
+  `verdict=unknown`, cleanup verificato, golden image invariata, nessun residuo.
+  Evidenza: `docs/benchmarks/5.0/raw/kraken-native-vm-gate-2026-12-30.json`.
+  Fail-closed pre-attestazione verificato in gate; il manifest viene attestato
+  `egress_verified=true` solo dopo il successo.
+- **Default `native`:** config, `.env.example`, Compose root/server, packaging
+  Kraken, `aegisctl.sh/ps1` e `configure-server.ps1` usano
+  `DETONATION_PROVIDER=native`. `http` e `cape` restano opt-in; CAPE non è
+  rimosso.
+- **Stati espliciti:** `not_available`, `blocked`, `queued`, `running`,
+  `completed`, `partial`, `error` (alias runtime normalizzati; nessun verdetto
+  `clean`/`safe`; `clean`/`safe`/`benign` diventano `unknown` con motivo).
+- **UI:** `analysis.js`/`analysis.html` mostrano stati nativi, provider,
+  preflight, isolamento, cleanup verificato/residui, artifacts array, lifecycle
+  e `executed_in_web_process=false`; nessun badge verde per `clean`/`benign`
+  legacy o per stati non completati.
+- **Limiti ancora aperti:** guest Windows **BLOCKED** (manca golden image +
+  agente Windows), `high_interaction` **BLOCKED** (non implementato), escape/
+  stress/soak e contatori firewall/host **NOT PROVEN**; boundary/reset/TTL/
+  concorrenza **PASS** (35/35 su WSL2); l'immagine `aegis-kraken` include
+  `qemu-system-x86`/`qemu-utils` e il gate provider in container è **PASS**
+  (7,8 s); il Compose di default non monta `/dev/kvm` né golden image (preflight
+  fail-closed), l'overlay dedicato è documentato in `KRAKEN_VM_RUNTIME.md` §6;
+  host dedicato/worker di produzione, browser/E2E, screen reader e review
+  indipendente **NOT TESTED**. Il runtime nativo non è dichiarato GA.
+- **Verifica read-only del preflight (host Windows):**
+
+```bash
+cd services/kraken
+python -c "import json; from app.services.vm_preflight import run_vm_preflight; print(json.dumps(run_vm_preflight(), indent=2))"
+```
+
+Copertura locale: `tests/unit/test_qemu_vm_runtime.py` (10 test),
+`tests/unit/test_native_detonation.py` (20 test: bridge/preflight fail-closed,
+protocolli, ciclo completo con artifact e lifecycle, staging/egress bloccato,
+timeout/cancel, poll/preflight errori, SHA mismatch/missing, cleanup non
+verificato -> `partial`, normalizzazione limiti/verdict incluso rifiuto
+isolamento non valido, worker unavailable/completed, capabilities/upload senza
+CAPE, outbox `kraken-dynamic`, validate_secrets senza URL esterni),
+`test_vm_preflight_k3b.py` (6), `test_analysis_engines.py` (11),
+`test_ui_k5.py`; legacy `test_cape_adapter.py` (25) e `test_detonation_cape.py`
+(5) restano verdi per compatibilità. Il worker non trasforma mai provider
+assente/errore/timeout in verdict dinamico: `detonation.status` resta esplicito
+e `limitations` dichiara `static-only` quando manca evidenza dinamica.
+
+### Interfaccia con il runtime e preflight
+
+Vedi il contratto completo in `docs/KRAKEN_NATIVE_DETONATION_HANDOFF.md` e la
+tecnica in `docs/KRAKEN_VM_RUNTIME.md`. In sintesi: `QemuKvmRuntime` implementa
+`ManagedVMRuntime` (`preflight`, `create_session`, `stage_sample`, `start`,
+`poll`, `collect_evidence`, `cancel`, `cleanup`); `get_default_runtime()`
+restituisce il runtime QEMU/KVM; `vm_preflight.run_vm_preflight()` è un adapter
+read-only fail-closed usato da `analysis-capabilities` e `detonation_configured()`.
+Kraken fornisce job id, SHA-256, timeout e staging, e pretende cleanup verificato
+e audit. La UI è stata aggiornata (handoff §3); browser/E2E e screen reader
+restano non verificati.
+
+### Fasi
+
+1. **Fase 0 — Inventario e contratto (fatto):** classificazione di tutte le
+   occorrenze CAPE/HTTP/provider assente, contratto provider/runtime, test
+   fake/in-process e isolamento dell'adapter CAPE dal worker/report.
+2. **Fase 1 — Provider nativo (fatto):** implementazione, integrazione
+   worker/config/capabilities/outbox, test contratto. Nessun fallback
+   silenzioso a `clean`/static; job row `.completed` con report `static-only` è
+   uno stato del job, non un verdetto dinamico.
+3. **Fase 2 — Gate VM reale (PASS Linux/KVM; parziale):** runtime QEMU/KVM,
+   golden image Linux, overlay/campione/config read-only, `-nic none`, probe
+   egress bloccati, cleanup verificato; evidenza 2026-12-30. Restano aperti
+   guest Windows, `high_interaction`, escape/stress/concorrenza reali, contatori
+   firewall/host e runtime dentro immagine Compose.
+4. **Fase 3 — Switch default (fatto per Linux `dynamic_analysis`):**
+   `DETONATION_PROVIDER=native` default in config/Compose/packaging/CLI;
+   capabilities/upload usano il provider nativo con preflight fail-closed;
+   `http`/`cape` restano opt-in. Browser/E2E e screen reader non verificati.
+5. **Fase 4 — Rimozione legacy (non eseguita):** rimuovere adapter/client
+   CAPE, config `CAPE_*`, branch worker CAPE, test legacy, bundle/packaging
+   `aegis-cape`, script/workflow/CLI/Compose/docs obsoleti e valutare la
+   rimozione del provider HTTP esterno; mantenere lettura storica dei report
+   con `detonation:cape:*` senza codice CAPE. Subordinata ai criteri residui e
+   alla decisione sugli owner packaging/CI/Brain/docs.
+6. **Fase 5 — GA (non raggiunta):** dichiarazione solo con evidenza reale
+   registrata in `STATUS.md` e claim matrix aggiornata.
+
+### Inventario CAPE classificato (worktree della corsia)
+
+| Area / percorso | Uso CAPE | Classificazione | Azione di migrazione |
+| --- | --- | --- | --- |
+| `services/kraken/app/services/detonation.py` | client CAPE + normalizzazione report + HTTP legacy | opzionale/transitorio | rimuovere parte CAPE dopo fase 2/3; tenere lettura report storici generica |
+| `services/kraken/app/services/cape_adapter.py` (estratto da `file_analysis.py`) | adapter lifecycle CAPE (`run_cape_v2_adapter`) | opzionale/transitorio | disattivato se `provider!=cape`; eliminare dopo switch nativo |
+| `services/kraken/app/services/file_analysis.py` | dispatch worker `cape` + merge/report generico | branch CAPE transitorio | rimuovere branch e import alias dopo fase 3; orchestrazione/report restano provider-neutral |
+| `services/kraken/app/services/native_detonation.py` | nessuna dipendenza CAPE; provider/runtime nativo | target | mantenere; collegato a `QemuKvmRuntime` reale |
+| `services/kraken/app/core/config.py` | `CAPE_URL`, `CAPE_API_TOKEN`, `CAPE_MACHINE`, `CAPE_POLL_INTERVAL_S`, provider `cape` | opzionale/condizionale (`provider=cape` + enabled) | rimuovere campi/validazione CAPE dopo fase 3; `DETONATION_PROVIDER=native` default |
+| `services/kraken/app/api/v1/endpoints/ops.py` | reason/label/upload per provider legacy e nativo | contratto stabile; wording CAPE transitorio | mantenere chiavi; rimuovere wording CAPE dopo switch |
+| `services/kraken/app/services/aegis_ingest.py` | sensor `capev2` per provenance CAPE; `kraken-dynamic` per native | compatibilità storica | mantenere mapping storico; nessuna dipendenza runtime CAPE |
+| `services/kraken/tests/unit/test_cape_adapter.py`, `test_detonation_cape.py`, `test_detonation_http_live.py` | test legacy CAPE/HTTP | opzionale/transitorio | non richiesti dai test nativi; rimuovere/archiviare a rimozione adapter |
+| `services/kraken/tests/unit/test_native_detonation.py` | test contratto nativo | target | mantenere ed estendere al gate reale |
+| `services/kraken/.env.example`, `services/kraken/docker-compose.yml`, `docker-compose.yml` (root), `packaging/server/kraken/**` | variabili CAPE e pass-through, default `native` | default migrato in questa corsia; CAPE ancora opzionale | pass-through `KRAKEN_NATIVE_VM_*` aggiunto; rimuovere env CAPE/bundle legacy dopo i criteri residui |
+| `packaging/cape/**`, `scripts/build-cape-bundle.sh`, `.github/workflows/**`, `packaging/windows/server/*`, `scripts/tests/test_cape_bundle.py`, `scripts/tests/aegisctl_smoke.sh` | bundle/CLI/CI CAPE | bundle/CI ancora legacy; CLI default native | `aegisctl.sh/ps1`, `configure-server.ps1`, `attach-kraken.sh` e smoke test aggiornati a `native`; rimuovere bundle/CI legacy dopo i criteri residui |
+| `aegis-brain/app/rules/sigma/rules/deception_capev2_detonation.yml` | regola Sigma CAPEv2 | storica/compatibilità (owner Brain/Terra) | mantenere o migrare con owner; non è dipendenza Kraken |
+| `docs/ARCHITECTURE.md`, `docs/AEGISCTL_CLI.md`, `docs/DOCS_MAP.md`, `CHANGELOG.md`, `docs/benchmarks/5.0/raw/cape-live-2026-12-20/` | documentazione/evidenza storica | storica/documentale | aggiornare owner docs; evidenza 2026-12-20 immutabile come lab history |
+
+**Nessuna occorrenza CAPE è obbligatoria per installare o usare File Analysis**
+(statica o nativa); l'unica obbligatorietà condizionale è `CAPE_URL` (e token,
+se previsto) quando l'operatore sceglie esplicitamente `provider=cape` con
+detonation abilitata. `requirements` Kraken non richiede SDK CAPE.
+
+**Percorsi di stato/fallback controllati:** `detonation_configured()` non
+abilita mai il provider nativo senza preflight verificato; il bridge
+restituisce `not_available`/`blocked` con motivo; l'orchestrazione non produce
+verdict/score per stati non `completed`; cleanup non verificato degrada a
+`partial`; il worker conserva il triage statico con `limitations` esplicite e
+non emette `verdict: clean/safe`. I client esterni legacy possono ancora
+accettare verdict arbitrari dal worker HTTP (`normalize_report`) o mappare
+`malscore=0` a `benign` (`normalize_cape_report`) — comportamento legacy
+documentato, confinato ai provider opt-in: non è mai usato dal percorso nativo
+e va rimosso con gli adapter in fase 4. Il provider HTTP legacy resta opt-in e
+sarà rivalutato in fase 4.
+
+### Rischi e mitigazioni
+
+- **Host senza KVM / runtime non implementato:** stato `not_available` o
+  `blocked`, nessuna esecuzione; nessuna dichiarazione disponibilità/GA.
+- **Esecuzione di sample reali:** vietata su host/container; solo guest
+  disposable approvato con campione benigno autorizzato; nessun test distruttivo
+  su questo host condiviso.
+- **Evasione/egress/dirty snapshot:** egress deny-by-default verificato,
+  snapshot pulito, reset per job, quote e cleanup verificato obbligatori;
+  cleanup non verificato -> `partial` senza verdict/score.
+- **Sovrastima delle evidenze:** assenza di attività non è prova di sicurezza;
+  `limitations` esplicite; fatti statici separati da `observations` dinamiche;
+  verdict nativi solo `malicious`/`suspicious`/`unknown`.
+- **Compatibilità CAPE/HTTP:** default `native`; `http` e `cape` restano opt-in,
+  adapter isolato, test legacy verdi; rimozione CAPE solo dopo i criteri residui
+  e la migrazione coordinata di packaging/bundle/CI/owner per non rompere
+  installazioni esistenti.
+- **Licenza/media guest:** forniti dall'operatore, mai redistribuiti; prerequisito
+  documentato e verificato dal preflight Deception.
+
+### Prerequisiti host e licenza guest
+
+Host Linux con `/dev/kvm` utilizzabile, RAM/disco sufficienti (minimi preflight
+2 GiB/5 GiB; raccomandati 8 GiB/20 GiB), hypervisor e firewall hardened,
+rete isolata senza host/LAN/Internet/DNS, niente clipboard/cartelle condivise/
+USB/socket, snapshot pulito approvato e reset verificato, quote CPU/RAM/storage/
+PID/concorrenza/TTL, media guest e licenza forniti dall'operatore (nessuna
+redistribuzione), audit per `analysis_job_id` e SHA-256, cleanup verificabile.
+Aegis nel guest è opzionale e non è un boundary di sicurezza.
+
+### Criteri per rimuovere l'integrazione CAPE
+
+Tutti i criteri elencati in `docs/KRAKEN_NATIVE_DETONATION_HANDOFF.md` §5.
+Stato al 2026-12-30: criteri 1 e 3 soddisfatti per `dynamic_analysis` Linux
+(runtime reale, preflight `runtime_implemented=true`/`available=true`, egress
+verificato, default `native` senza URL esterni); criterio 2 **parziale** (gate
+reale con probe e cleanup, ma escape/stress/concorrenza e contatori
+firewall/host non eseguiti); criteri 4–6 **non eseguiti** (CAPE resta opt-in,
+packaging/CI/bundle legacy presenti, test legacy verdi, browser/E2E no).
+Quindi **CAPE non va rimosso adesso**: resta transitorio e la migrazione non è
+completa.
+
+## Stato corrente del gate VM — 2026-12-30 (worktree `5.0/par-kraken-analysis`)
+
+**Gate runtime nativo QEMU/KVM: PASS su guest Linux disposable in WSL2/KVM.**
+Host: WSL2 Linux 6.6.87.2, QEMU 8.2.2, `/dev/kvm`; golden image
+`kraken-ubuntu-24.04-golden.qcow2` (SHA-256
+`8beafd91bdfb42485e53681387ee71c48afeb508e26a7e368a6e12d2522735fd`), campione
+benigno autorizzato `benign_probe.sh` (SHA-256
+d270e8fcf990c5fbb03b4f93e4a128a143109b226fd624ba041298ecdebd7bf9). Esito:
+`result=pass`, 7,74 s, sessione `native-daeba32dedde4369`, `sample_executed=true`,
+`guest_network_devices=["lo"]`, 4 probe bloccati (`errno=101`),
+`process_tree` con 3 processi, `executed_in_web_process=false`, `verdict=unknown`,
+`cleanup.status=verified`, `residuals=[]`, golden image SHA invariata, sessione
+rimossa, nessun processo residuo, preflight finale `available=true`. Evidenza:
+`docs/benchmarks/5.0/raw/kraken-native-vm-gate-2026-12-30.json`.
+
+Su Windows (host di sviluppo) il preflight read-only resta
+`available=false`, `runtime_implemented=false`, motivo
+`"no provisioned KVM/VM host (Windows host is not a supported VM runtime)"`:
+nessun test distruttivo o campione reale è stato eseguito su Windows. Su Linux
+senza golden image/manifest attestato il preflight resta `blocked`/
+`not_available` e `create_session` viene rifiutata. Il guest Windows e
+`high_interaction` restano bloccati; il gate provider in container
+`aegis-kraken:local` con QEMU e `/dev/kvm` è **PASS** (7,8 s), mentre il
+Compose di default resta fail-closed senza mount KVM/golden e l'esecuzione su
+host dedicato/worker di produzione non è testata (vedi `KRAKEN_VM_RUNTIME.md`
+§6).
+
+Copertura locale legacy (mock/server HTTP locale, nessuna esecuzione del
+campione): `tests/unit/test_cape_adapter.py` (25 test) e
+`tests/unit/test_detonation_cape.py` (5 test) restano verdi; il worker registra
+`detonation.status=error`, `provenance` static-only e `limitations` esplicite,
+nessun verdetto `clean`/`safe`.
+
+## Evidenza storica 2026-12-20 (non rieseguita il 2026-12-29)
+
+Il 2026-12-20 fu verificato live un CAPEv2 locale con guest Windows 11 e
+snapshot `cape_clean` (task batch: 4 processi, 7 segnali,
+`provenance=detonation:cape:3`). Evidenza:
 `docs/benchmarks/5.0/raw/cape-live-2026-12-20/`. Resta un lab a VM singola,
-con campioni benefici; non e' una prova di produzione o di famiglie malware.
+con campioni benefici; non e' una prova di produzione o di famiglie malware
+ne' lo stato verificato corrente.
 
 ## Risposta breve
 
 Non c'è un servizio esterno pubblico che sia allo stesso tempo gratuito,
 adatto a campioni aziendali confidenziali e compatibile con il contratto
-`DETONATION_URL` senza sorprese. L'unica strada gratuita e privata è
-**CAPEv2 self-hosted**: il software è open source e gratuito, ma serve un host
-con virtualizzazione (KVM) e una VM Windows 10/11, quindi non è a costo zero
-di infrastruttura.
+`DETONATION_URL` senza sorprese. La strada gratuita e privata ora è il
+**provider nativo Kraken su QEMU/KVM** (default, gate Linux/KVM PASS il
+2026-12-30; richiede host Linux con `/dev/kvm` e golden image). La alternativa
+storica **CAPEv2 self-hosted** resta opt-in: software open source gratuito ma
+con host KVM e guest Windows 10/11 fornito dall'operatore, quindi non a costo
+zero di infrastruttura.
 
-Kraken ora ha due modalità:
+Kraken ora ha tre provider (default nativo):
 
 | `DETONATION_PROVIDER` | Cosa fa | Quando usarlo |
 |---|---|---|
-| `http` (default) | `POST` multipart a `DETONATION_URL` con `file` + `sha256`; importa il JSON restituito (process_tree, dns_history, iocs, mitre, behavior, verdict, score). | Bridge/worker interno già esistente, o provider esterno con un proprio traduttore. |
-| `cape` | Client nativo CAPEv2: invia il file, esegue polling dello stato, scarica il report JSON e lo normalizza nello stesso formato. | Laboratorio CAPEv2 self-hosted sulla rete dell'operatore. |
+| `native` (default) | Provider nativo QEMU/KVM: golden image/gate verificati sul host Linux/KVM; campione in guest disposable, nessun device di rete, evidenza serial bounded, cleanup verificato. Richiede host Linux/KVM, golden image/manifest e QEMU nel contesto del worker. | Installazioni con host Linux/KVM predisposto; altrimenti preflight fail-closed e triage statico disponibile. |
+| `http` (opt-in) | `POST` multipart a `DETONATION_URL` con `file` + `sha256`; importa il JSON restituito (process_tree, dns_history, iocs, mitre, behavior, verdict, score). | Provider esterno con un proprio traduttore. |
+| `cape` (opt-in) | Client nativo CAPEv2: invia il file, esegue polling dello stato, scarica il report JSON e lo normalizza nello stesso formato. | Laboratorio CAPEv2 self-hosted sulla rete dell'operatore. |
 
 ## Provider esterni valutati (2026-12-19)
 
@@ -104,8 +393,9 @@ sudo aegisctl restart kraken
   token, il vecchio token viene cancellato per non inviarlo a un endpoint
   diverso. Per ruotare il token si può usare `--cape-token-file` con lo stesso
   URL.
-- `--disable-cape` (alias `--disable-detonation`) disabilita la detonazione e
-  riporta il provider a `http`; i valori salvati restano nel file env.
+- `--native` seleziona il provider nativo QEMU/KVM; `--disable-cape` (alias
+  `--disable-detonation`) disabilita la detonazione e riporta il provider a
+  `native`; i valori salvati restano nel file env.
 - `--detonation-url URL --detonation-token-file FILE` configura il detonatore
   HTTP generico. `aegisctl configure kraken` senza opzioni stampa lo stato
   corrente (URL, provider, macchina CAPE, timeout) senza stampare token.
@@ -189,13 +479,59 @@ lo converte in punteggio 0–100 (`malscore * 10`) e deriva il verdetto:
 - `0 < malscore < 3.0` → `unknown`
 - `malscore == 0` → `benign`
 
-Campi mappati: `behavior.processes` → `process_tree`; `network.domains` →
-`dns_history` e IOC domini; `network.hosts` → IOC IP; `network.http` → IOC
-URL; `signatures` + `ttps` → `behavior` e `mitre`; SHA-256 verificato contro
-quello del campione. Tutto viene troncato e limitato (max 200 elementi,
-4096 byte per voce) prima di essere unito al report statico. La provenienza
-diventa `detonation:cape:<task_id>` e il report finale
+Campi mappati: `behavior.processes` → `process_tree` (con `command_line` da
+`behavior.processtree` se presente); `network.domains` → `dns_history` e IOC
+domini; `network.hosts` → IOC IP; `network.http` → IOC URL; `signatures` +
+`ttps` → `behavior` (con `weight`/`alert`) e `mitre`; SHA-256 verificato contro
+quello del campione. In aggiunta: `signature_names`/`signature_count`,
+`malscore`, `score_available`, `score_scale`, `score_methodology`,
+`verdict_reason`, `explanation`, `limits`, `evidence_counts`, `machine_status`,
+`machine_name`, `duration_s`, `not_safety_verdict`. Tutto viene troncato e
+limitato (max 200 elementi, 4096 byte per voce) prima di essere unito al report
+statico. La provenienza diventa `detonation:cape:<task_id>` e il report finale
 `static+detonation:cape:<task_id>`.
+
+### Assessment dinamico e verdetto ibrido (2026-12-31)
+
+`app/services/dynamic_assessment.py` aggiunge due livelli sopra il report
+normalizzato, senza modificare il verdetto grezzo del provider:
+
+- **Assessment dinamico** (`kraken-dynamic-assessment-v1` `1.0`): separa le
+  signature **comportamentali** da quelle **artifact-only** (prefissi
+  `static_pe_`/`pe_`, `invalid_authenticode_signature`), applica regole
+  fail-closed (macchina `failed`/nessuna esecuzione/score assente non diventano
+  `benign`), produce `verdict`, `raw_verdict`, `adjusted` (es.
+  `unknown->benign`, `benign->unknown`), `confidence` `high|medium|low`,
+  `confidence_score` 0–100, `confidence_reasons`, `execution`, `signatures`
+  (conteggi behavioral/artifact e categorie), `behavior`, `explanation` e
+  `limits`. Resta dichiarato `not_safety_verdict=true`.
+- **Assessment ibrido** (`kraken-hybrid-assessment-v1` `1.0`): fonde statico e
+  assessment dinamico in `malicious | suspicious | unknown | benign`, con
+  `confidence`, `confidence_score`, `signals`, `explanation`, `limits`;
+  `static`/`dynamic` sono inclusi come provenienza. Se lo statico è critico e
+  il dinamico è `unknown`, l'ibrido resta `suspicious` (il dinamico non
+  assolve); se lo statico è pulito e il dinamico è `benign`, l'ibrido è
+  `benign` con il limite esplicito che non è una garanzia di sicurezza.
+
+`normalize_cape_report` espone inoltre `processes` fusi da `processtree` e
+`behavior.processes`, `command_line`, `api_calls_count`/categorie/high-signal
+API, `behavior_summary`, `commands`, `dropped_files`, `ttps` annidati
+signature→MITRE e `dns` gerarchico (`domains`/`hosts`/`http`/`tcp`/`udp`).
+Il report finale (allowlist di `file_analysis.py`) contiene `assessment`,
+`confidence`, `confidence_score`, `raw_verdict`, `hybrid_assessment` e la copia
+additiva in `aegis_summary`; la UI `analysis.js` mostra badge/riga ibrida,
+confidenza, `raw_verdict` e dettagli con escaping HTML.
+
+Esempio verificato sui 3 report del 2026-12-31 (post-renormalizzazione):
+`os_whoami` raw `unknown` 27 → `benign` medium 55 (esecuzione osservata, solo
+signature behavioral/low); `suspicious_pe` raw `benign` 0 → `unknown` low 0
+(macchina failed, 0 processi, unica signature artifact-only) e ibrido
+`suspicious` medium 55 con lo statico critico; `suspicious_batch` raw
+`malicious` 100 confermato high 70. La nuova run live (3 campioni live-only)
+conferma `persistence_batch` `malicious` high 90 e mostra il limite: 2 fixture
+`benign` con utility Windows dual-use restano `suspicious` medium 69,
+ereditando i falsi positivi delle signature CAPEv2. Dettagli e tabelle in
+`docs/benchmarks/5.0/kraken-file-analysis.md` §2.1 e §3.2–3.3.
 
 ## CAPEv2 è professionale?
 
@@ -261,11 +597,21 @@ analysis).
   di analisi file registra `failed` con il motivo e mantiene il report statico.
 - Se `DETONATION_ENABLED=false` o il provider non è configurato, il report
   resta `static-only` e lo dichiara.
-- Le chiamate a CAPEv2 sono state testate con un server HTTP locale simulato
-  (`services/kraken/tests/unit/test_detonation_cape.py`, 4 test), con i test
-  esistenti di `file_analysis` (6 test) e il 2026-12-20 con un'istanza CAPEv2
-  live (Windows 11, snapshot `cape_clean`): `detonate_sample()` ha restituito
-  `status=completed`, `provenance=detonation:cape:3`, 4 processi e 7 segnali
-  su un batch di test. Evidenza in
-  `docs/benchmarks/5.0/raw/cape-live-2026-12-20/`. Resta una verifica di
-  laboratorio a VM singola con campioni benefici, non una prova di produzione.
+- Le chiamate a CAPEv2 sono testate localmente con server HTTP simulato
+  (`services/kraken/tests/unit/test_detonation_cape.py`, 7 test) e adapter/worker
+  (`services/kraken/tests/unit/test_cape_adapter.py`, 26 test, inclusi provider
+  down su porta chiusa e worker senza fallback silenzioso), oltre ai test di
+  `file_analysis` e ai 7 test di `test_dynamic_assessment.py`. Il 2026-12-31
+  sono state eseguite 6 analisi live in totale (3 report del mattino
+  ri-normalizzati + 3 nuovi campioni live-only, task #7–#12), con i limiti
+  dichiarati in `docs/benchmarks/5.0/kraken-file-analysis.md` §4 (VM singola,
+  fixture sintetici, 0 record DNS/TCP/UDP, falsi positivi dual-use ereditati).
+  Il 2026-12-20 un'istanza CAPEv2 storica (Windows 11,
+  snapshot `cape_clean`) aveva restituito `status=completed`,
+  `provenance=detonation:cape:3`, 4 processi e 7 segnali su un batch di test,
+  evidenza in `docs/benchmarks/5.0/raw/cape-live-2026-12-20/`: e' evidenza
+  storica di laboratorio, non rieseguita il 2026-12-29 e non una prova di
+  produzione. Il gate nativo Linux/KVM è **PASS** (2026-12-30, evidenza
+  `kraken-native-vm-gate-2026-12-30.json`); guest Windows, `high_interaction`,
+  escape/stress/concorrenza e Compose container restano aperti (vedi stato in
+  testa e `KRAKEN_VM_RUNTIME.md`).

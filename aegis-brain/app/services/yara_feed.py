@@ -282,7 +282,9 @@ async def fetch_bundle(url: str) -> FetchedFeed:
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
             response = await client.get(url, headers=headers)
     except Exception as exc:
-        raise FeedError(f"feed fetch failed: {exc}") from exc
+        # Do not echo the raw URL: configured feed URLs may carry query
+        # tokens that must not reach logs, feed state or the API.
+        raise FeedError(f"feed fetch failed for {redact_url(url)}: {type(exc).__name__}") from exc
     if response.status_code != 200:
         raise FeedError(f"feed returned HTTP {response.status_code}")
     declared = response.headers.get("content-length")

@@ -44,13 +44,17 @@ func TestStreamEBPFStopsCollectorWhenScannerFails(t *testing.T) {
 		a.streamEBPF(ctx)
 		close(done)
 	}()
+	// The stop path is the helper process being killed and reaped after the
+	// scanner rejects the oversized line. The old 1.5 s budget measured host
+	// scheduling under load, not the deadlock it was meant to detect; keep a
+	// bounded guard for a real hang while allowing slow CI/laptop scheduling.
 	select {
 	case <-done:
-	case <-time.After(1500 * time.Millisecond):
+	case <-time.After(20 * time.Second):
 		cancel()
 		select {
 		case <-done:
-		case <-time.After(2 * time.Second):
+		case <-time.After(5 * time.Second):
 		}
 		t.Fatal("streamEBPF deadlocked after the collector printed an oversized line")
 	}

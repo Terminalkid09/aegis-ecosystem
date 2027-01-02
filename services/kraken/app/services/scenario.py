@@ -254,6 +254,9 @@ def _sensor_classes() -> dict[str, type]:
     from honeypot.sensors.http_sensor import HTTPSensor
     from honeypot.sensors.rdp_sensor import RDPSensor
     from honeypot.sensors.smb_sensor import SMBSensor
+    from honeypot.sensors.mysql_sensor import MySQLSensor
+    from honeypot.sensors.redis_sensor import RedisSensor
+    from honeypot.sensors.smtp_sensor import SMTPSensor
     from honeypot.sensors.ssh_sensor import SSHSensor
     from honeypot.sensors.telnet_sensor import TelnetSensor
 
@@ -264,6 +267,9 @@ def _sensor_classes() -> dict[str, type]:
         "telnet": TelnetSensor,
         "smb": SMBSensor,
         "rdp": RDPSensor,
+        "smtp": SMTPSensor,
+        "mysql": MySQLSensor,
+        "redis": RedisSensor,
     }
 
 

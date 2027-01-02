@@ -275,6 +275,14 @@ class UEBAEngine:
                     return None
                 if minute > prev_minute:
                     old_count = _parse_count(await rc.hget(state_key, "count"))
+                    prev_flagged = _parse_count(await rc.hget(state_key, "flagged")) == 1
+                    prev_alerted_raw = await rc.hget(state_key, "alerted")
+                    prev_alerted = _parse_count(prev_alerted_raw) == 1
+                    if prev_alerted_raw is None and prev_flagged:
+                        # Legacy state: before episode tracking, flagged=1 was
+                        # only persisted when the alert had actually fired.
+                        prev_alerted = True
+                    next_alerted = False
                     if old_count is None:
                         logger.warning(
                             "UEBA rate count corrupt for %s/%s; resetting baseline",
@@ -283,30 +291,40 @@ class UEBAEngine:
                         await rc.delete(hist_key, events_key)
                     else:
                         gap = minute - prev_minute - 1
-                        flagged = _parse_count(await rc.hget(state_key, "flagged")) == 1
                         if gap > _RATE_MAX_GAP_MINUTES:
                             # Long silence is missing data, not a zero-traffic run:
                             # reset the baseline and require a fresh warm-up.
                             await rc.delete(hist_key, events_key)
-                        elif flagged:
+                        elif prev_flagged:
                             # The closed bucket was an anomaly: do not learn it
                             # as normal baseline. Keep previous history intact.
-                            pass
+                            # The alert episode stays open until a normal bucket
+                            # closes, so a sustained rate burst yields one alert.
+                            next_alerted = prev_alerted
                         else:
                             for _ in range(max(0, gap)):
                                 await rc.lpush(hist_key, 0)
                             await rc.lpush(hist_key, old_count)
                             await rc.ltrim(hist_key, 0, _RATE_WINDOW - 1)
                             await rc.expire(hist_key, 3600)
-                    await rc.hset(state_key, mapping={"minute": str(minute), "count": "0", "flagged": "0"})
+                            # A normal bucket closed the previous episode.
+                            next_alerted = False
+                    await rc.hset(state_key, mapping={
+                        "minute": str(minute), "count": "0", "flagged": "0",
+                        "alerted": "1" if next_alerted else "0",
+                    })
             else:
                 await rc.delete(hist_key, events_key)
-                await rc.hset(state_key, mapping={"minute": str(minute), "count": "0", "flagged": "0"})
+                await rc.hset(state_key, mapping={
+                    "minute": str(minute), "count": "0", "flagged": "0", "alerted": "0",
+                })
         else:
             # No active bucket: first event, or the state key expired after an
             # idle period. Old buckets are not a valid baseline anymore.
             await rc.delete(hist_key, events_key)
-            await rc.hset(state_key, mapping={"minute": str(minute), "count": "0", "flagged": "0"})
+            await rc.hset(state_key, mapping={
+                "minute": str(minute), "count": "0", "flagged": "0", "alerted": "0",
+            })
         try:
             current = _parse_count(await rc.hincrby(state_key, "count", 1))
             if current is None:
@@ -319,7 +337,9 @@ class UEBAEngine:
                 proto, host, type(exc).__name__,
             )
             await rc.delete(state_key, hist_key, events_key)
-            await rc.hset(state_key, mapping={"minute": str(minute), "count": "1", "flagged": "0"})
+            await rc.hset(state_key, mapping={
+                "minute": str(minute), "count": "1", "flagged": "0", "alerted": "0",
+            })
             await rc.expire(state_key, 3600)
             current = 1
         source_ref = str(getattr(event, "event_id", None) or f"{host}:{ts.isoformat()}")
@@ -336,6 +356,22 @@ class UEBAEngine:
         score, med, mad = robust_score(float(current), history, min_scale=_RATE_MIN_SCALE)
         if score <= self.threshold:
             return None
+        # Mark every anomalous bucket, even when its alert is suppressed by
+        # cooldown or by an open episode, so it is never learned as baseline.
+        try:
+            await rc.hset(state_key, mapping={"flagged": "1"})
+        except Exception:
+            pass
+        try:
+            episode_alerted = _parse_count(await rc.hget(state_key, "alerted")) == 1
+        except Exception:
+            episode_alerted = False
+        if episode_alerted:
+            logger.debug(
+                "UEBA rate episode already alerted for %s/%s; suppressing repeat",
+                proto, host,
+            )
+            return None
         if not await self._cooldown_ok(rc, f"ueba:cool:rate:{proto}:{host_part}"):
             return None
         try:
@@ -344,7 +380,7 @@ class UEBAEngine:
         except Exception:
             source_events = [source_ref]
         try:
-            await rc.hset(state_key, mapping={"flagged": "1"})
+            await rc.hset(state_key, mapping={"flagged": "1", "alerted": "1"})
         except Exception:
             pass
         return {

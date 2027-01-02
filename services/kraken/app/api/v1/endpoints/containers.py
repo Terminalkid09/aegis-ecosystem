@@ -3,7 +3,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.services.docker_manager import docker_manager
+from app.services.docker_manager import SandboxBrokerError, docker_manager
 from app.services.audit import record_audit
 from app.api.v1.endpoints.deps import require_permission
 from app.core.rbac import ROLE_ADMIN, role_of
@@ -71,8 +71,19 @@ def _actor_role(actor: str) -> str:
 
 @router.get("/active")
 async def list_active(_=Depends(require_permission("data:read"))):
-    """List all currently active sandbox containers."""
-    return await docker_manager.list_active()
+    """List all currently active sandbox containers.
+
+    A missing or unreachable sandbox broker is an explicit 503, never a
+    successful empty list: an unavailable service must not look like "no
+    active sandboxes".
+    """
+    try:
+        return await docker_manager.list_active()
+    except SandboxBrokerError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
 
 
 @router.post("/create")

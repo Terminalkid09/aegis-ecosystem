@@ -1,5 +1,6 @@
 """SIEM reliability: timestamp, troncamento, dedup/replay, failure mode, evidenze."""
 from datetime import datetime, timezone
+from pathlib import Path
 import uuid
 
 from app.core.config import settings
@@ -178,7 +179,7 @@ async def test_in_batch_dedup_works_when_redis_is_down(monkeypatch):
 
 # ── evidenze/provenienza alert ───────────────────────────────────────────────
 def test_siem_alert_evidence_has_provenance():
-    windows = open("tests/corpus/logs/windows_security.jsonl", encoding="utf-8").read()
+    windows = (Path(__file__).resolve().parent / "corpus" / "logs" / "windows_security.jsonl").read_text(encoding="utf-8")
     events = registry.parse("windows_event", windows, {"source": "win-dev01"}).events
     event = next(e for e in events if str(e.message_id) == "1102")
     matches = get_sigma_engine().evaluate(event)

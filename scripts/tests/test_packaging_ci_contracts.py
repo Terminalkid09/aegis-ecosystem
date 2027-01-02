@@ -251,3 +251,107 @@ def test_chunk_budget_script_passes_and_fails_closed(tmp_path: Path) -> None:
     )
     assert missing.returncode == 2
     assert "assets directory not found" in missing.stderr
+
+
+def test_kraken_packaged_backup_service_has_s3_parity_and_shared_status() -> None:
+    compose = _yaml("packaging/server/kraken/docker-compose.yml")
+    services = compose["services"]
+    api = services["aegis-kraken"]
+    backup = services["aegis-kraken-backup"]
+
+    expected = {
+        "OBJECT_STORE_S3_BUCKET": "${KRAKEN_OBJECT_STORE_S3_BUCKET:-}",
+        "OBJECT_STORE_S3_PREFIX": "${KRAKEN_OBJECT_STORE_S3_PREFIX:-kraken-samples}",
+        "OBJECT_STORE_S3_ENDPOINT": "${KRAKEN_OBJECT_STORE_S3_ENDPOINT:-}",
+        "OBJECT_STORE_S3_ACCESS_KEY": "${KRAKEN_OBJECT_STORE_S3_ACCESS_KEY:-}",
+        "OBJECT_STORE_S3_SECRET_KEY": "${KRAKEN_OBJECT_STORE_S3_SECRET_KEY:-}",
+        "OBJECT_STORE_S3_REGION": "${KRAKEN_OBJECT_STORE_S3_REGION:-}",
+        "OBJECT_STORE_S3_USE_SSL": "${KRAKEN_OBJECT_STORE_S3_USE_SSL:-true}",
+    }
+    backup_env = backup["environment"]
+    for key, value in expected.items():
+        assert backup_env[key] == value, key
+        assert api["environment"][key] == value, key
+    assert backup_env["OBJECT_STORE_BACKEND"] == "${KRAKEN_OBJECT_STORE_BACKEND:-local}"
+    assert backup_env["BACKUP_STATUS_FILE"] == "/backups/kraken_backup_status.json"
+    assert backup_env["BACKUP_STATUS_FILE_MODE"] == "0640"
+    assert backup_env["BACKUP_STATUS_GROUP_GID"] == "${AEGIS_KRAKEN_UID:-1000}"
+    assert backup_env["BACKUP_PASSPHRASE_FILE"] == "/run/secrets/backup_passphrase"
+    assert backup_env["BACKUP_RPO_SECONDS"] == "${KRAKEN_BACKUP_RPO_SECONDS:-86400}"
+    assert backup_env["BACKUP_RETENTION_DAYS"] == "${KRAKEN_BACKUP_RETENTION_DAYS:-30}"
+    assert "kraken_backup_data:/backups" in backup["volumes"]
+    assert "kraken_data:/app/data:ro" in backup["volumes"]
+    assert "./secrets/backup_passphrase:/run/secrets/backup_passphrase:ro" in backup["volumes"]
+    assert api["environment"]["BACKUP_STATUS_FILE"] == "/backups/kraken_backup_status.json"
+    assert api["environment"]["BACKUP_RPO_SECONDS"] == "${KRAKEN_BACKUP_RPO_SECONDS:-86400}"
+    assert "kraken_backup_data:/backups:ro" in api["volumes"]
+    assert "kraken_backup_data" in compose["volumes"]
+    assert "aegis-kraken-backup" not in api["depends_on"]
+
+    postinst = _text("packaging/server/kraken/postinst")
+    assert "/opt/aegis/kraken/secrets/backup_passphrase" in postinst
+    assert "chmod 0400 /opt/aegis/kraken/secrets/backup_passphrase" in postinst
+    env_script = _text("packaging/server/kraken/kraken-env.sh")
+    assert "KRAKEN_BACKUP_RETENTION_DAYS=30" in env_script
+    assert "KRAKEN_BACKUP_RPO_SECONDS=86400" in env_script
+    readme = _text("packaging/server/kraken/README.md")
+    for token in (
+        "aegis-kraken-backup",
+        "backup_passphrase",
+        "/backups/kraken_backup_status.json",
+        "BACKUP_RPO_SECONDS",
+    ):
+        assert token in readme, token
+
+
+def test_native_vm_compose_overlay_is_opt_in_and_least_privilege() -> None:
+    base = _yaml("packaging/server/kraken/docker-compose.yml")
+    dev_base = _yaml("services/kraken/docker-compose.yml")
+    for compose in (base, dev_base):
+        for service in compose["services"].values():
+            assert "devices" not in service
+            assert "/dev/kvm" not in str(service)
+
+    for overlay_path, app_service, gate_service in (
+        ("services/kraken/docker-compose.native-vm.yml", "kraken_app", "kraken_native_vm_gate"),
+        ("packaging/server/kraken/docker-compose.native-vm.yml", "aegis-kraken", "aegis-kraken-native-vm-gate"),
+    ):
+        overlay = _yaml(overlay_path)
+        app = overlay["services"][app_service]
+        gate = overlay["services"][gate_service]
+        assert any("/dev/kvm" in str(item) for item in app["devices"])
+        assert any("KRAKEN_KVM_GID" in str(item) for item in app["group_add"])
+        assert any(item.endswith(":/var/lib/kraken/native-vm-base:ro") for item in app["volumes"])
+        assert "kraken_native_vm_work:/var/lib/kraken/native-vm" in app["volumes"]
+        app_env = app["environment"]
+        if isinstance(app_env, list):
+            app_env = dict(str(item).split("=", 1) for item in app_env)
+        assert (
+            app_env["KRAKEN_NATIVE_VM_BASE_IMAGE"]
+            == "/var/lib/kraken/native-vm-base/kraken-ubuntu-24.04-golden.qcow2"
+        )
+        assert gate["profiles"] == ["native-vm-gate"]
+        assert any("/dev/kvm" in str(item) for item in gate["devices"])
+        assert any(":/var/lib/kraken/native-vm-base:ro" in str(item) for item in gate["volumes"])
+        assert gate["entrypoint"] == ["python"]
+        assert "scripts/native_vm_provider_gate.py" in gate["command"]
+        assert "privileged" not in str(overlay)
+        assert "kraken_native_vm_work" in overlay["volumes"]
+
+    deb_build = _text("scripts/build-server-deb.sh")
+    assert "packaging/server/kraken/docker-compose.native-vm.yml" in deb_build
+    msi_build = _text("scripts/build-server-msi.ps1")
+    assert "docker-compose.native-vm.yml" in msi_build
+
+    configure = _text("packaging/windows/server/configure-server.ps1")
+    for token in (
+        "KRAKEN_OBJECT_STORE_S3_BUCKET",
+        "KRAKEN_OBJECT_STORE_S3_USE_SSL",
+        "KRAKEN_BACKUP_RETENTION_DAYS",
+        "KRAKEN_BACKUP_RPO_SECONDS",
+        "backup_passphrase",
+        "KRAKEN_NATIVE_VM_MAX_OVERLAY_MB",
+        "KRAKEN_NATIVE_VM_SAMPLE_MAX_PIDS",
+        "KRAKEN_NATIVE_VM_SAMPLE_MAX_FILE_MB",
+    ):
+        assert token in configure, token

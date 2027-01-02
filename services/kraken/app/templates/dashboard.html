@@ -29,7 +29,7 @@
     <div class="stat-card">
         <div class="stat-label">Active Sandboxes</div>
         <div class="stat-value" id="stat-sandboxes">—</div>
-        <div class="stat-hint">running containers</div>
+        <div class="stat-hint" id="stat-sandboxes-hint">sandbox status loading</div>
     </div>
 </section>
 
@@ -56,6 +56,7 @@
         </div>
         <div class="chart-wrap">
             <canvas id="timelineChart" aria-label="Attacks over time chart"></canvas>
+            <div id="timeline-chart-empty" class="chart-empty" hidden>No attacks recorded in the last 30 days.</div>
         </div>
         <details class="chart-data text-xs">
             <summary>Text data for the attacks over time chart</summary>
@@ -73,6 +74,7 @@
         </div>
         <div class="chart-wrap chart-sm">
             <canvas id="countriesChart" aria-label="Top countries bar chart"></canvas>
+            <div id="countries-chart-empty" class="chart-empty" hidden>No geolocated attacker countries yet.</div>
         </div>
         <details class="chart-data text-xs">
             <summary>Text data for the top countries chart</summary>
@@ -86,6 +88,7 @@
         </div>
         <div class="chart-wrap chart-sm">
             <canvas id="sensorsChart" aria-label="Sensor distribution chart"></canvas>
+            <div id="sensors-chart-empty" class="chart-empty" hidden>No sensor events yet.</div>
         </div>
         <details class="chart-data text-xs">
             <summary>Text data for the sensor distribution chart</summary>
@@ -93,6 +96,64 @@
         </details>
     </section>
 </div>
+
+<!-- Attacker actions, consumption and camouflage visibility -->
+<div class="dash-row">
+    <section class="card flush">
+        <div class="panel-head">
+            <h2>Attacker Actions</h2>
+            <span class="badge badge-muted">Commands and credential attempts</span>
+        </div>
+        <div class="chart-wrap chart-sm">
+            <canvas id="actionsChart" aria-label="Attacker actions by sensor chart"></canvas>
+            <div id="actions-chart-empty" class="chart-empty" hidden>No attacker actions captured yet.</div>
+        </div>
+        <details class="chart-data text-xs">
+            <summary>Text data for the attacker actions chart</summary>
+            <div id="actions-chart-table"></div>
+        </details>
+        <div id="actions-list" class="text-xs muted" style="padding:0 1rem .9rem;">Loading attacker actions…</div>
+    </section>
+    <section class="card flush">
+        <div class="panel-head">
+            <h2>Consumption</h2>
+            <span class="badge badge-muted">Container sensors vs KVM VM</span>
+        </div>
+        <div id="consumption-panel" class="text-xs muted" style="padding:1rem;">Loading consumption…</div>
+    </section>
+</div>
+
+<section class="card" id="operator-view-panel">
+    <div class="panel-head" style="padding:0 0 .7rem;">
+        <h2>Operator View &amp; Checks</h2>
+        <button type="button" id="operator-view-reload" class="btn-secondary btn-sm">Reload</button>
+    </div>
+    <div id="operator-view-body" class="text-xs muted">Loading operator view…</div>
+</section>
+
+<section class="card" id="camouflage-panel">
+    <div class="panel-head" style="padding:0 0 .7rem;">
+        <h2>Camouflage &amp; Recognizability</h2>
+        <span class="badge badge-muted">Honest self-assessment</span>
+    </div>
+    <div id="camouflage-body" class="text-xs muted">Loading camouflage overview…</div>
+</section>
+
+<section class="card" id="attacker-view-panel">
+    <div class="panel-head" style="padding:0 0 .7rem;">
+        <h2>Attacker View</h2>
+        <span class="badge badge-muted">What the attacker sees and why</span>
+    </div>
+    <div id="attacker-view-body" class="text-xs muted">Loading attacker view…</div>
+</section>
+
+<section class="card" id="vm-telemetry-panel">
+    <div class="panel-head" style="padding:0 0 .7rem;">
+        <h2>High-interaction VM Telemetry</h2>
+        <button type="button" id="vm-telemetry-reload" class="btn-secondary btn-sm">Reload</button>
+    </div>
+    <div id="vm-telemetry-body" class="text-xs muted">Loading high-interaction VM telemetry…</div>
+</section>
 
 <!-- Optional component activation (off by default in packaged installs) -->
 <section id="activation-panel" class="card ops-panel">
@@ -106,53 +167,22 @@
         </div>
         <div class="ops-actions">
             <button id="activation-toggle" type="button" class="btn-primary" disabled>Start sensors</button>
-            <button id="activation-lab" type="button" class="btn-secondary" disabled>Start lab</button>
+            <button id="activation-lab" type="button" class="btn-secondary" disabled>Start sandbox broker</button>
         </div>
     </div>
     <dialog id="activation-lab-dialog" class="dialog-box">
-        <h3>Start Kraken lab?</h3>
+        <h3>Start sandbox broker?</h3>
         <p id="activation-lab-cost" class="ops-meta"></p>
-        <p class="ops-meta" style="margin-top:.5rem;">The lab starts the sandbox broker and lets you launch sandbox containers. Review the declared resource cost before continuing.</p>
+        <p class="ops-meta" style="margin-top:.5rem;">Starting the sandbox broker also starts sensors and RDP and lets you launch ephemeral sandbox containers. Review the declared resource cost before continuing.</p>
         <div class="dialog-actions">
             <button id="activation-lab-cancel" type="button" class="btn-secondary">Cancel</button>
-            <button id="activation-lab-confirm" type="button" class="btn-primary">Start lab</button>
+            <button id="activation-lab-confirm" type="button" class="btn-primary">Start sandbox broker</button>
         </div>
     </dialog>
-</section>
-
-<!-- Native multi-host lab (Wave 7): off by default, admin start/stop -->
-<section id="native-lab-panel" class="card ops-panel" data-testid="native-lab-panel">
-    <div class="ops-panel-head">
-        <div>
-            <div class="eyebrow">Deception</div>
-            <h2 style="margin:.15rem 0 0;font-size:.95rem;font-weight:600;">Native Multi-Host Lab</h2>
-            <p id="lab-status" class="ops-meta" style="margin-top:.3rem;">Loading lab state...</p>
-            <p id="lab-usage" class="ops-meta"></p>
-            <p id="lab-warning" class="ops-warning"></p>
-            <p id="lab-message" class="ops-message" role="status"></p>
-        </div>
-        <div class="ops-actions">
-            <label class="sr-only" for="lab-template">Lab topology template</label>
-            <select id="lab-template" class="input" style="width:auto;min-width:12rem;" disabled>
-                <option value="">Loading templates...</option>
-            </select>
-            <button id="lab-start" type="button" class="btn-primary" disabled>Start lab</button>
-            <button id="lab-stop" type="button" class="btn-secondary" disabled>Stop lab</button>
-        </div>
-    </div>
-    <div class="ops-panel-body">
-        <div id="lab-assertions" class="text-xs"></div>
-        <div id="lab-listeners" class="mt-3"></div>
-        <div class="mt-4">
-            <h3 class="section-label" style="margin-bottom:.45rem;">Captured attacker actions</h3>
-            <div id="lab-events" style="max-height:14rem;overflow-y:auto;"><p class="text-xs muted">No attacker actions captured yet.</p></div>
-        </div>
-    </div>
 </section>
 {% endblock %}
 
 {% block scripts %}
 <script src="static/js/dashboard.js"></script>
 <script src="static/js/activation.js"></script>
-<script src="static/js/lab.js"></script>
 {% endblock %}

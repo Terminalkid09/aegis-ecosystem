@@ -1,0 +1,672 @@
+{
+  "status": "completed",
+  "adapter_status": "completed",
+  "provider": "capev2",
+  "sha256": "d200de759a706ebf323bdaddd2dad7f04b59130f5f606253560cf646ee6c767c",
+  "sample_sha256": "d200de759a706ebf323bdaddd2dad7f04b59130f5f606253560cf646ee6c767c",
+  "run_id": "10",
+  "lifecycle": [
+    {
+      "stage": "configure",
+      "status": "ok",
+      "at": "2026-12-31T14:36:51.394746+00:00",
+      "provider": "capev2",
+      "base_configured": true
+    },
+    {
+      "stage": "read_sample",
+      "status": "ok",
+      "at": "2026-12-31T14:36:51.397702+00:00",
+      "size": 61,
+      "sample_sha256": "d200de759a706ebf323bdaddd2dad7f04b59130f5f606253560cf646ee6c767c"
+    },
+    {
+      "stage": "submit",
+      "status": "started",
+      "at": "2026-12-31T14:36:51.428989+00:00"
+    },
+    {
+      "stage": "submit",
+      "status": "ok",
+      "at": "2026-12-31T14:36:52.014009+00:00",
+      "run_id": "10"
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:36:52.030358+00:00",
+      "run_id": "10",
+      "state": "pending",
+      "poll": 1
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:36:55.047220+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 2
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:36:58.062906+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 3
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:01.078118+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 4
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:04.096736+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 5
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:07.118158+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 6
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:10.137453+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 7
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:13.147100+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 8
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:16.163536+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 9
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:19.181909+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 10
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:22.190703+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 11
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:25.213552+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 12
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:28.224787+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 13
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:31.243963+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 14
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:34.269166+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 15
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:37.278888+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 16
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:40.289286+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 17
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:43.298019+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 18
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:46.320271+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 19
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:49.346324+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 20
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:52.370583+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 21
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:55.390295+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 22
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:37:58.404133+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 23
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:38:01.426585+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 24
+    },
+    {
+      "stage": "status",
+      "status": "poll",
+      "at": "2026-12-31T14:38:04.449531+00:00",
+      "run_id": "10",
+      "state": "running",
+      "poll": 25
+    },
+    {
+      "stage": "complete",
+      "status": "ok",
+      "at": "2026-12-31T14:42:32.990622+00:00",
+      "run_id": "10",
+      "provenance": "detonation:cape:10"
+    }
+  ],
+  "artifacts": [
+    {
+      "kind": "cape_task_submission",
+      "run_id": "10",
+      "sample_sha256": "d200de759a706ebf323bdaddd2dad7f04b59130f5f606253560cf646ee6c767c",
+      "source": "cape:/apiv2/tasks/create/file/",
+      "provenance": "detonation:cape:10",
+      "executed_in_web_process": false
+    },
+    {
+      "kind": "cape_report_json",
+      "run_id": "10",
+      "sample_sha256": "d200de759a706ebf323bdaddd2dad7f04b59130f5f606253560cf646ee6c767c",
+      "sha256": "47e7cd84fbe83962893eb00b472d45e7593181d500827f42ac8beb22c2faf8d1",
+      "size": 1093069,
+      "source": "cape:/apiv2/tasks/get/report/10/json/",
+      "provenance": "detonation:cape:10",
+      "bounded": true
+    }
+  ],
+  "adapter": {
+    "name": "kraken-capev2-adapter",
+    "version": "1.1",
+    "mode": "capev2_http_api",
+    "executes_sample_in_web_process": false,
+    "note": "Kraken only submits the sample to the configured CAPE API and retrieves reports; CAPE executes it in its isolated guest outside this process."
+  },
+  "reason": null,
+  "cancel_requested": false,
+  "last_state": "reported",
+  "process_tree": [
+    {
+      "pid": 436,
+      "ppid": 4972,
+      "name": "cmd.exe",
+      "path": "C:\\Windows\\System32\\cmd.exe",
+      "first_seen": "2026-12-31 15:38:23,736",
+      "api_calls_count": 250
+    },
+    {
+      "pid": 4948,
+      "ppid": 436,
+      "name": "cmd.exe",
+      "path": "C:\\Windows\\System32\\cmd.exe",
+      "first_seen": "2026-12-31 15:38:27,385",
+      "api_calls_count": 527
+    },
+    {
+      "pid": 3232,
+      "ppid": 4948,
+      "name": "whoami.exe",
+      "path": "C:\\Windows\\System32\\whoami.exe",
+      "first_seen": "2026-12-31 15:38:27,975",
+      "api_calls_count": 125
+    }
+  ],
+  "dns_history": [],
+  "iocs": {
+    "ips": [],
+    "domains": [],
+    "urls": [],
+    "sha256": [
+      "d200de759a706ebf323bdaddd2dad7f04b59130f5f606253560cf646ee6c767c"
+    ],
+    "emails": []
+  },
+  "mitre": [
+    {
+      "technique": "T1106",
+      "name": "antidebug_setunhandledexceptionfilter"
+    },
+    {
+      "technique": "T1082",
+      "name": "hardware_id_profiling"
+    },
+    {
+      "technique": "T1033",
+      "name": "privilege_elevation_check"
+    },
+    {
+      "technique": "T1202",
+      "name": "uses_windows_utilities"
+    }
+  ],
+  "behavior": [
+    {
+      "action": "queries_locale_api",
+      "description": "Queries the computer locale (possible geofencing)",
+      "severity": 1,
+      "confidence": 100,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "location_discovery",
+        "geofence"
+      ],
+      "artifact_only": false
+    },
+    {
+      "action": "antidebug_setunhandledexceptionfilter",
+      "description": "SetUnhandledExceptionFilter detected (possible anti-debug)",
+      "severity": 1,
+      "confidence": 40,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "anti-debug"
+      ],
+      "artifact_only": false,
+      "techniques": [
+        "T1106"
+      ]
+    },
+    {
+      "action": "language_check_registry",
+      "description": "Checks system language via registry key (possible geofencing)",
+      "severity": 1,
+      "confidence": 100,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "location_discovery",
+        "geofence"
+      ],
+      "artifact_only": false
+    },
+    {
+      "action": "privilege_elevation_check",
+      "description": "Queries process token information to check for Administrator privileges or UAC elevation status",
+      "severity": 2,
+      "confidence": 80,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "discovery",
+        "privilege_escalation"
+      ],
+      "artifact_only": false,
+      "techniques": [
+        "T1033",
+        "T1082"
+      ]
+    },
+    {
+      "action": "uses_windows_utilities",
+      "description": "Uses Windows utilities for basic functionality",
+      "severity": 2,
+      "confidence": 80,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "command",
+        "lateral"
+      ],
+      "artifact_only": false,
+      "techniques": [
+        "T1202"
+      ]
+    },
+    {
+      "action": "hardware_id_profiling",
+      "description": "Queries the Volume Serial Number or Physical Hardware ID, possibly for anti-sandbox, victim profiling or environmental keying",
+      "severity": 3,
+      "confidence": 80,
+      "weight": 1,
+      "alert": false,
+      "categories": [
+        "evasion",
+        "recon",
+        "anti-sandbox"
+      ],
+      "artifact_only": false,
+      "techniques": [
+        "T1082"
+      ]
+    }
+  ],
+  "verdict": "suspicious",
+  "raw_verdict": "suspicious",
+  "confidence": "high",
+  "confidence_score": 90,
+  "assessment": {
+    "methodology": {
+      "id": "kraken-dynamic-assessment-v1",
+      "version": "1.0",
+      "source": "capev2",
+      "not_antivirus_verdict": true,
+      "adjustment": null
+    },
+    "verdict": "suspicious",
+    "raw_verdict": "suspicious",
+    "adjusted": null,
+    "score": 44,
+    "raw_malscore": 4.4,
+    "score_available": true,
+    "confidence": "high",
+    "confidence_score": 90,
+    "confidence_reasons": [
+      "numeric provider score available (+10)",
+      "3 process(es) observed in the guest (+20)",
+      "guest machine not reported failed (+10)",
+      "1 high-severity behavioral signature(s) (+30)",
+      "executed command line(s) observed (+5)",
+      "file/registry/service/mutex activity observed (+5)",
+      "902 API call(s) recorded (+5)",
+      "4 ATT&CK technique(s) mapped (+5)"
+    ],
+    "execution": {
+      "observed": true,
+      "process_count": 3,
+      "machine_status": "stopping",
+      "machine_failed": false
+    },
+    "signatures": {
+      "total": 6,
+      "behavioral": 6,
+      "behavioral_medium": 2,
+      "behavioral_high": 1,
+      "artifact_only": 0,
+      "categories": {
+        "anti-debug": 1,
+        "anti-sandbox": 1,
+        "command": 1,
+        "discovery": 1,
+        "evasion": 1,
+        "geofence": 2,
+        "lateral": 1,
+        "location_discovery": 2,
+        "privilege_escalation": 1,
+        "recon": 1
+      }
+    },
+    "behavior": {
+      "counts": {
+        "files_accessed": 18,
+        "files_written": 0,
+        "files_deleted": 0,
+        "registry_keys_accessed": 47,
+        "registry_keys_written": 0,
+        "registry_keys_deleted": 0,
+        "mutexes": 4,
+        "resolved_apis": 0,
+        "services_started": 0,
+        "services_created": 0,
+        "executed_commands": 2
+      },
+      "commands": 2,
+      "dns_records": 0,
+      "network_items": 0,
+      "mitre_techniques": 4,
+      "api_calls": 902
+    },
+    "explanation": [
+      "Signature split: 6 behavioral (2 medium, 1 high/or alert) and 0 static-artifact-only."
+    ],
+    "limits": [
+      "Kraken dynamic assessment is derived from provider evidence and explicit rules; it is not an antivirus or safety verdict",
+      "one guest run only; sandbox-aware samples can hide behaviour and no guest Aegis telemetry is connected"
+    ],
+    "not_safety_verdict": true
+  },
+  "verdict_reason": "CAPEv2 malscore 4.4/10 maps to score 44/100 (suspicious; thresholds: malicious>=7.0, suspicious>=3.0, unknown>0, benign=0); 6 signature(s), 3 process(es), 0 DNS record(s), 4 MITRE technique(s)",
+  "explanation": [
+    "Dynamic evidence comes from the CAPEv2 guest report for task 10; Kraken did not execute the sample.",
+    "CAPEv2 score is its own malscore 0-10 mapped to 0-100; this is a lab detonation signal, not a Kraken antivirus verdict.",
+    "Signature split: 6 behavioral (2 medium, 1 high/or alert) and 0 static-artifact-only."
+  ],
+  "limits": [
+    "CAPEv2 verdict is derived by Kraken thresholds (malicious>=7.0, suspicious>=3.0, unknown>0, benign=0), not a Kraken antivirus verdict",
+    "a single guest run can be affected by sandbox awareness, a missing runtime or a CAPE machine timeout; absence of activity is not a safe verdict",
+    "Kraken dynamic assessment is derived from provider evidence and explicit rules; it is not an antivirus or safety verdict",
+    "one guest run only; sandbox-aware samples can hide behaviour and no guest Aegis telemetry is connected"
+  ],
+  "score": 44,
+  "score_available": true,
+  "malscore": 4.4,
+  "score_scale": "0-100 mapped from CAPEv2 malscore 0-10 (multiplied by 10)",
+  "score_methodology": {
+    "source": "capev2_malscore",
+    "malscore_scale": "0-10",
+    "conversion": "round(clamp(malscore, 0, 10) * 10)",
+    "thresholds": {
+      "malicious": 7.0,
+      "suspicious": 3.0,
+      "unknown_above": 0.0,
+      "benign": 0.0
+    },
+    "derived_by_kraken": true,
+    "not_antivirus_verdict": true
+  },
+  "signature_names": [
+    "queries_locale_api",
+    "antidebug_setunhandledexceptionfilter",
+    "language_check_registry",
+    "privilege_elevation_check",
+    "uses_windows_utilities",
+    "hardware_id_profiling"
+  ],
+  "signature_count": 6,
+  "signature_categories": {
+    "anti-debug": 1,
+    "anti-sandbox": 1,
+    "command": 1,
+    "discovery": 1,
+    "evasion": 1,
+    "geofence": 2,
+    "lateral": 1,
+    "location_discovery": 2,
+    "privilege_escalation": 1,
+    "recon": 1
+  },
+  "commands": [
+    "C:\\WINDOWS\\system32\\cmd.exe  /K \"C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\benign_batch_run.bat\"",
+    "whoami"
+  ],
+  "behavior_summary": {
+    "files_accessed": 18,
+    "files_written": 0,
+    "files_deleted": 0,
+    "registry_keys_accessed": 47,
+    "registry_keys_written": 0,
+    "registry_keys_deleted": 0,
+    "mutexes": 4,
+    "resolved_apis": 0,
+    "services_started": 0,
+    "services_created": 0,
+    "executed_commands": 2,
+    "sample_files_accessed": [
+      "C:\\Windows\\System32\\wldp.dll",
+      "\\Device\\SrpDevice",
+      "C:\\Users\\Administrator\\AppData\\Local\\Temp",
+      "C:\\",
+      "C:\\Users\\",
+      "C:\\Users\\Administrator\\",
+      "C:\\Users\\Administrator\\AppData\\",
+      "C:\\Users\\Administrator\\AppData\\Local\\",
+      "C:\\Users\\Administrator\\AppData\\Local\\Temp\\benign_batch_run.bat",
+      "C:\\Windows\\System32\\cmdext.dll"
+    ],
+    "sample_files_written": [],
+    "sample_registry_keys_accessed": [
+      "HKEY_LOCAL_MACHINE\\System\\CurrentControlSet\\Control\\Session Manager",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySleepLoopWindowSize",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelaySpinCountThreshold",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayBaseYield",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtFactorYield",
+      "HKEY_LOCAL_MACHINE\\SYSTEM\\ControlSet001\\Control\\Session Manager\\SmtDelayMaxYield",
+      "HKEY_CURRENT_USER\\Software\\Policies\\Microsoft\\Windows\\System",
+      "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Command Processor",
+      "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Command Processor\\DisableUNCCheck",
+      "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Command Processor\\EnableExtensions"
+    ],
+    "sample_registry_keys_written": [],
+    "sample_mutexes": [
+      "Local\\SM0:436:304:WilStaging_02",
+      "Local\\SM0:436:120:WilError_03",
+      "Local\\SM0:4948:304:WilStaging_02",
+      "Local\\SM0:4948:120:WilError_03"
+    ],
+    "sample_services_started": [],
+    "sample_resolved_apis": []
+  },
+  "api_call_count": 902,
+  "api_categories": {
+    "device": 101,
+    "filesystem": 102,
+    "hooking": 3,
+    "misc": 32,
+    "process": 158,
+    "registry": 131,
+    "synchronization": 26,
+    "system": 235,
+    "threading": 42,
+    "trace": 72
+  },
+  "high_signal_apis": [
+    "IsDebuggerPresent"
+  ],
+  "dropped_files": [],
+  "evidence_counts": {
+    "processes": 3,
+    "dns_records": 0,
+    "signatures": 6,
+    "mitre": 4,
+    "urls": 0,
+    "hosts": 0,
+    "commands": 2,
+    "files_accessed": 18,
+    "files_written": 0,
+    "registry_keys_accessed": 47,
+    "registry_keys_written": 0,
+    "mutexes": 4,
+    "services_started": 0,
+    "api_calls": 902,
+    "behavioral_signatures": 6,
+    "artifact_signatures": 0,
+    "dropped_files": 0,
+    "tcp_connections": 0,
+    "udp_connections": 0
+  },
+  "machine_status": "stopping",
+  "machine_name": "cuckoo1",
+  "duration_s": 334.0,
+  "cape_timeout_s": null,
+  "not_safety_verdict": true,
+  "detonation_type": "capev2",
+  "provenance": "detonation:cape:10",
+  "report_summary": {
+    "verdict": "suspicious",
+    "raw_verdict": "suspicious",
+    "confidence": "high",
+    "confidence_score": 90,
+    "adjusted": null,
+    "score": 44,
+    "process_tree_count": 3,
+    "dns_history_count": 0,
+    "behavior_count": 6,
+    "mitre_count": 4,
+    "command_count": 2,
+    "api_call_count": 902,
+    "signature_count": 6,
+    "behavioral_signature_count": 6,
+    "artifact_signature_count": 0,
+    "malscore": 4.4,
+    "score_available": true,
+    "machine_status": "stopping",
+    "report_sha256": "47e7cd84fbe83962893eb00b472d45e7593181d500827f42ac8beb22c2faf8d1",
+    "report_size": 1093069,
+    "sample_sha256_in_report": true
+  }
+}

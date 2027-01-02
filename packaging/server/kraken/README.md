@@ -14,8 +14,10 @@ It does **not** install Aegis.
 - Kraken FastAPI app and UI with its own login, users, session scope and database.
 - Six sensor types (SSH, HTTP, FTP, Telnet, SMB, RDP) behind the selected
   `profiles/*.yaml`; sensors are **internal by default**.
-- Sandbox broker: the only component with the Docker socket, non-root and
-  capability-dropped, creating ephemeral isolated sandboxes.
+- Sandbox broker and lifecycle controller: they reach Docker only through the
+  narrow `aegis-kraken-socket-proxy` allowlisted API; the proxy is the only
+  component that mounts the host Docker socket, non-root, read-only and
+  capability-dropped. The broker creates ephemeral isolated sandboxes.
 - Private PostgreSQL and Redis; no published database ports.
 - `kraken.service` and `aegisctl` on the machine `PATH`.
 - The join helper (`kraken-join.sh`): if Aegis is present, `sudo aegisctl join`
@@ -38,9 +40,13 @@ It does **not** install Aegis.
 
 Kraken can keep file-analysis objects in a local directory (default) or in an
 S3-compatible bucket. Set these variables in `/etc/aegis/kraken.env`; the
-packaged Compose file passes them to `aegis-kraken` without storing values in
-the package. Keep access keys and the secret key only in the root-owned env
-file (mode `0600`), never in the repository or a Compose override.
+packaged Compose file passes them to `aegis-kraken` and `aegis-kraken-backup`
+without storing values in the package. On Windows standalone Kraken, set the
+same `KRAKEN_OBJECT_STORE_*` keys in `kraken.env` (created by
+`configure-server.ps1`); the suite edition keeps Kraken on the local backend.
+Keep access keys and the secret key only in the root-owned env file (mode
+`0600`) or the ACL-restricted Windows env file, never in the repository or a
+Compose override.
 
 | Variable in `/etc/aegis/kraken.env` | Default | Purpose |
 |---|---|---|
@@ -52,6 +58,39 @@ file (mode `0600`), never in the repository or a Compose override.
 | `KRAKEN_OBJECT_STORE_S3_SECRET_KEY` | empty | Secret key; never commit or print it |
 | `KRAKEN_OBJECT_STORE_S3_REGION` | empty | Region for signature v4 |
 | `KRAKEN_OBJECT_STORE_S3_USE_SSL` | `true` | TLS for the S3 endpoint |
+
+## Backup service and RPO status
+
+`aegis-kraken-backup` runs the daily encrypted backup (PostgreSQL, config,
+local storage and, when enabled, S3) and writes
+`/backups/kraken_backup_status.json`. The passphrase file is generated once at
+`/opt/aegis/kraken/secrets/backup_passphrase` (root `0400`) by `postinst`; keep
+it outside the backup bundle and back it up separately. The API mounts the
+backup volume read-only at `/backups` and reads the status file (`0640`, group
+`AEGIS_KRAKEN_UID`, default `1000`) through `GET /api/v1/ops/backup-status` and
+`BACKUP_RPO_SECONDS` (default `86400`). Tune retention and RPO with
+`KRAKEN_BACKUP_RETENTION_DAYS` and `KRAKEN_BACKUP_RPO_SECONDS` in
+`/etc/aegis/kraken.env`. The package does not measure a production RPO; verify
+the status endpoint after the first backup run on the target host.
+
+## Managed QEMU/KVM runtime overlay
+
+The base package compose keeps dynamic analysis fail-closed and does not
+expose `/dev/kvm`. On a Linux host with KVM, an approved golden image and
+manifest (see `docs/KRAKEN_VM_RUNTIME.md`), copy them to
+`/var/lib/kraken/native-vm-base/` and start with:
+
+```bash
+sudo KRAKEN_KVM_GID=$(stat -c %g /dev/kvm) docker compose \
+  --env-file /etc/aegis/kraken.env \
+  -f docker-compose.yml -f docker-compose.native-vm.yml up -d
+```
+
+The overlay adds only `/dev/kvm`, the matching KVM group, a read-only golden
+mount and a named work volume; the base compose remains unchanged without it.
+`docker compose ... --profile native-vm-gate run --rm aegis-kraken-native-vm-gate`
+runs the container-side provider gate and writes evidence to
+`/var/lib/kraken/native-vm-evidence/`.
 
 ## RDP endpoint isolation
 

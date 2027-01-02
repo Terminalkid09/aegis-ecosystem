@@ -1,0 +1,172 @@
+=== [Kraken CI] python-compileall ===
+=== [Kraken CI] js-syntax ===
+=== [Kraken CI] secret-scan ===
+secret_scan: scanned 198 files, findings 0
+=== [Kraken CI] ruff-lint ===
+All checks passed!
+=== [Kraken CI] unit-tests ===
+C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\.venv315\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts =============================
+platform win32 -- Python 3.15.2, pytest-9.2.0, pluggy-1.7.0
+rootdir: C:\Users\ilysm\Desktop\GitHub\aegis-wt-kraken-analysis\services\kraken
+configfile: pytest.ini
+plugins: anyio-4.16.0, locust-2.47.0, platformdirs-4.14.5, asyncio-1.5.0, cov-7.1.0, mock-3.17.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 557 items / 1 skipped
+
+tests\unit\test_activation.py ........                                   [  1%]
+tests\unit\test_aegis_ingest.py ...                                      [  1%]
+tests\unit\test_analysis_concurrency.py ....                             [  2%]
+tests\unit\test_analysis_engines.py ...........                          [  4%]
+tests\unit\test_analysis_race.py .                                       [  4%]
+tests\unit\test_attack_service.py ...................                    [  8%]
+tests\unit\test_backup_scripts.py ............                           [ 10%]
+tests\unit\test_backup_status.py ................                        [ 13%]
+tests\unit\test_cape_adapter.py ..........................               [ 17%]
+tests\unit\test_cleanup_evidence.py ...                                  [ 18%]
+tests\unit\test_compose_exposure.py ......                               [ 19%]
+tests\unit\test_deception_evidence.py ....................               [ 23%]
+tests\unit\test_design_tokens.py .....                                   [ 24%]
+tests\unit\test_detonation_cape.py .......                               [ 25%]
+tests\unit\test_docker_manager.py ...                                    [ 25%]
+tests\unit\test_file_analysis.py .......                                 [ 27%]
+tests\unit\test_ftp_sensor.py .                                          [ 27%]
+tests\unit\test_generate_sbom.py .......                                 [ 28%]
+tests\unit\test_http_sensor.py ...                                       [ 29%]
+tests\unit\test_k3_residuals.py ..........                               [ 30%]
+tests\unit\test_kraken_security_hardening.py ....                        [ 31%]
+tests\unit\test_lab_wave7.py ........................                    [ 35%]
+tests\unit\test_metrics_cardinality.py ...                               [ 36%]
+tests\unit\test_metrics_runtime_compat.py .                              [ 36%]
+tests\unit\test_migrations.py .....                                      [ 37%]
+tests\unit\test_native_detonation.py ....................                [ 41%]
+tests\unit\test_object_store_backup.py ...........                       [ 43%]
+tests\unit\test_ops_fleet.py ...                                         [ 43%]
+tests\unit\test_ops_upload_cleanup.py ..                                 [ 43%]
+tests\unit\test_outbox.py .........                                      [ 45%]
+tests\unit\test_pagination.py ..                                         [ 45%]
+tests\unit\test_plugin_security.py .....                                 [ 46%]
+tests\unit\test_profiles_and_scenarios.py ................               [ 49%]
+tests\unit\test_qemu_vm_runtime.py ...........                           [ 51%]
+tests\unit\test_rbac.py ..............                                   [ 54%]
+tests\unit\test_rdp_credential_success.py .                              [ 54%]
+tests\unit\test_rdp_log_shipper.py ............                          [ 56%]
+tests\unit\test_redis_fail_closed.py ..                                  [ 56%]
+tests\unit\test_report_pdf.py .....                                      [ 57%]
+tests\unit\test_report_pro_escaping.py ..                                [ 58%]
+tests\unit\test_retention.py ...                                         [ 58%]
+tests\unit\test_retention_job.py .....                                   [ 59%]
+tests\unit\test_retention_k2.py ..................                       [ 62%]
+tests\unit\test_runner_health.py ..                                      [ 63%]
+tests\unit\test_schemas.py .................................             [ 69%]
+tests\unit\test_security.py ...................                          [ 72%]
+tests\unit\test_sensor_pipeline_k3.py ......                             [ 73%]
+tests\unit\test_sensor_telemetry_k3.py ............                      [ 75%]
+tests\unit\test_shell.py ..                                              [ 76%]
+tests\unit\test_smb_rdp_sensors.py .....                                 [ 77%]
+tests\unit\test_source_ip_linux.py s                                     [ 77%]
+tests\unit\test_static_cpp.py .....................                      [ 80%]
+tests\unit\test_static_formats.py ...................................... [ 87%]
+...............................                                          [ 93%]
+tests\unit\test_ui_k5.py ...............                                 [ 96%]
+tests\unit\test_upload_cleanup.py .....                                  [ 96%]
+tests\unit\test_upload_limits.py ...........                             [ 98%]
+tests\unit\test_vm_preflight_k3b.py ......                               [100%]
+
+============================== warnings summary ===============================
+app\core\config.py:10
+  C:\Users\ilysm\Desktop\GitHub\aegis-wt-kraken-analysis\services\kraken\app\core\config.py:10: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class Settings(BaseSettings):
+
+..\..\..\aegis-ecosystem\.venv315\Lib\site-packages\slowapi\extension.py:720: 12 warnings
+  C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\.venv315\Lib\site-packages\slowapi\extension.py:720: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead
+    if asyncio.iscoroutinefunction(func):
+
+..\..\..\aegis-ecosystem\.venv315\Lib\site-packages\fastapi\testclient.py:1
+  C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\.venv315\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+tests/unit/test_k3_residuals.py::test_ingest_redacts_commands_and_timeline_orders_and_hides_secrets
+  <sys>:0: SAWarning: DELETE statement on table 'attack_commands' expected to delete 4 row(s); 0 were matched.  Please set confirm_deleted_rows=False within the mapper configuration to prevent this warning.
+
+tests/unit/test_k3_residuals.py::test_ingest_redacts_commands_and_timeline_orders_and_hides_secrets
+  <sys>:0: SAWarning: DELETE statement on table 'credential_attempts' expected to delete 1 row(s); 0 were matched.  Please set confirm_deleted_rows=False within the mapper configuration to prevent this warning.
+
+tests/unit/test_k3_residuals.py::test_ingest_redacts_commands_and_timeline_orders_and_hides_secrets
+  <sys>:0: SAWarning: DELETE statement on table 'malware_samples' expected to delete 1 row(s); 0 were matched.  Please set confirm_deleted_rows=False within the mapper configuration to prevent this warning.
+
+tests/unit/test_k3_residuals.py::test_timeline_redacts_legacy_unredacted_command_rows
+  <sys>:0: SAWarning: DELETE statement on table 'attack_commands' expected to delete 1 row(s); 0 were matched.  Please set confirm_deleted_rows=False within the mapper configuration to prevent this warning.
+
+tests/unit/test_profiles_and_scenarios.py::test_web_api_smoke_scenario_end_to_end
+  C:\Users\ilysm\Desktop\GitHub\aegis-wt-kraken-analysis\services\kraken\app\services\attack_service.py:42: SAWarning: Usage of the 'Session.add()' operation is not currently supported within the execution stage of the flush process. Results may not be consistent.  Consider using alternative event listeners or connection-level operations instead.
+    db.add(event)
+
+tests/unit/test_rbac.py::test_migration_0008_upgrade_backfills_and_downgrade_is_reversible
+tests/unit/test_rbac.py::test_migration_0008_upgrade_backfills_and_downgrade_is_reversible
+tests/unit/test_rbac.py::test_migration_0008_upgrade_backfills_and_downgrade_is_reversible
+tests/unit/test_rbac.py::test_migration_0008_upgrade_backfills_and_downgrade_is_reversible
+tests/unit/test_sensor_telemetry_k3.py::test_migration_0009_upgrade_and_downgrade_are_reversible
+tests/unit/test_sensor_telemetry_k3.py::test_migration_0009_upgrade_and_downgrade_are_reversible
+tests/unit/test_sensor_telemetry_k3.py::test_migration_0009_upgrade_and_downgrade_are_reversible
+  C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\.venv315\Lib\site-packages\alembic\config.py:604: DeprecationWarning: No path_separator found in configuration; falling back to legacy splitting on spaces, commas, and colons for prepend_sys_path.  Consider adding path_separator=os to Alembic config.
+    util.warn_deprecated(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+========== 556 passed, 2 skipped, 26 warnings in 1095.95s (0:18:15) ===========
+=== [Kraken CI] integration-tests ===
+C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\.venv315\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts =============================
+platform win32 -- Python 3.15.2, pytest-9.2.0, pluggy-1.7.0
+rootdir: C:\Users\ilysm\Desktop\GitHub\aegis-wt-kraken-analysis\services\kraken
+configfile: pytest.ini
+plugins: anyio-4.16.0, locust-2.47.0, platformdirs-4.14.5, asyncio-1.5.0, cov-7.1.0, mock-3.17.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 55 items
+
+tests\integration\test_api.py ...........                                [ 20%]
+tests\integration\test_auth_flow.py ................                     [ 49%]
+tests\integration\test_containers.py ..                                  [ 52%]
+tests\integration\test_events.py .......                                 [ 65%]
+tests\integration\test_export.py ....                                    [ 72%]
+tests\integration\test_health.py ....                                    [ 80%]
+tests\integration\test_sso.py ......                                     [ 90%]
+tests\integration\test_ui_mount.py .....                                 [100%]
+
+============================== warnings summary ===============================
+app\core\config.py:10
+  C:\Users\ilysm\Desktop\GitHub\aegis-wt-kraken-analysis\services\kraken\app\core\config.py:10: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    class Settings(BaseSettings):
+
+..\..\..\aegis-ecosystem\.venv315\Lib\site-packages\slowapi\extension.py:720: 12 warnings
+  C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\.venv315\Lib\site-packages\slowapi\extension.py:720: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead
+    if asyncio.iscoroutinefunction(func):
+
+tests/integration/test_auth_flow.py::TestAuthFlow::test_logout_revokes_refresh_cookie
+tests/integration/test_auth_flow.py::TestAuthFlow::test_refresh_accepts_http_only_cookie_without_body
+tests/integration/test_auth_flow.py::TestAuthFlow::test_refresh_accepts_http_only_cookie_without_body
+  C:\Users\ilysm\Desktop\GitHub\aegis-ecosystem\.venv315\Lib\site-packages\httpx\_client.py:1859: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return await self.request(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+====================== 55 passed, 16 warnings in 31.00s =======================
+=== [Kraken CI] compose-config ===
+=== [Kraken CI] sbom ===
+{"path": "build\\kraken-sbom.json", "bomFormat": "CycloneDX", "specVersion": "1.5", "components": 85, "dependency_entries": 86, "has_transitive_edges": true, "unresolved_metadata": ["aiofiles", "faker", "hiredis", "httptools", "impacket", "watchfiles", "websockets"], "missing_versions": []}
+=== [Kraken CI] summary ===
+PASS  python-compileall
+PASS  js-syntax
+PASS  secret-scan
+PASS  ruff-lint
+PASS  unit-tests
+PASS  integration-tests
+PASS  compose-config
+SKIP  pip-audit (SKIP_PIP_AUDIT=1)
+PASS  sbom
+CI_EXIT=0

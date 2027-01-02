@@ -4,7 +4,6 @@ import {
   ChevronRight,
   LogOut,
   Moon,
-  Shield,
   Sun,
   User,
   X,
@@ -15,6 +14,7 @@ import { authAPI } from '@/services/api'
 import { AREAS } from '@/lib/areas'
 import { formatBinding } from '@/lib/shortcuts'
 import { applyTheme, getPreferredTheme, persistTheme, toggleTheme, type Theme } from '@/lib/theme'
+import { AegisMark } from '@/components/common/AegisMark'
 
 export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: boolean; onMobileClose?: () => void }) {
   const {
@@ -77,20 +77,20 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
           {!sidebarCollapsed && (
             <div className="flex min-w-0 items-center gap-2.5">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--surface-2))] text-[hsl(var(--primary))]">
-                <Shield size={16} aria-hidden="true" />
+                <AegisMark size={18} />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="text-[13px] font-bold tracking-[0.14em] text-foreground">AEGIS</span>
                   {criticalCount > 0 && <span className="badge badge-critical">{criticalCount}</span>}
                 </div>
-                <p className="text-[9px] font-medium uppercase tracking-[0.14em] text-[hsl(var(--muted-foreground))]">Security Console</p>
+                <p className="text-[9px] font-medium uppercase tracking-[0.14em] text-[hsl(var(--muted-foreground))]" title="Aegis — the watchful owl of Athena">Watchful owl</p>
               </div>
             </div>
           )}
           {sidebarCollapsed && (
             <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--surface-2))] text-[hsl(var(--primary))]">
-              <Shield size={16} aria-hidden="true" />
+              <AegisMark size={18} />
             </div>
           )}
           {!sidebarCollapsed && (

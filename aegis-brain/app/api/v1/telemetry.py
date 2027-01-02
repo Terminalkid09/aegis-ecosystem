@@ -1,7 +1,7 @@
 from app.core.severity import SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 from typing import Any, Dict, List, Literal, Optional
@@ -12,9 +12,10 @@ from app.database.models import (
 )
 from app.core.deps import get_current_user, has_perm, require_perm
 from app.core.agent_deps import get_current_agent
-from app.api.schemas.common import AlertResponse, ResolveAlertResponse, AgentResponse, StatsResponse, EventSchema
+from app.api.schemas.common import AlertPageResponse, AlertResponse, ResolveAlertResponse, AgentResponse, StatsResponse, EventSchema
 from app.services import telemetry_service
 from app.services import alert_lifecycle
+from app.services import alert_resolution
 from app.services import event_dedup
 from app.core.audit import log_audit
 from app.core.logging import get_logger
@@ -39,6 +40,29 @@ async def _revoked_agent_ids(db: AsyncSession) -> set[str]:
 
 class ResolveRequest(BaseModel):
     resolved: bool = True
+    # Additivi e opzionali: i client esistenti possono inviare solo
+    # {"resolved": true/false}. Il motivo e l'evidenza vengono registrati
+    # nell'audit insieme alla diagnosi read-only.
+    reason: str = Field(default="", max_length=2000)
+    evidence: Optional[Dict[str, Any]] = None
+    confirm_risk: bool = False
+
+
+class ResolveWorkflowRequest(BaseModel):
+    """Batch evidence-based resolve: preview di default, nessuna mutazione."""
+    dry_run: bool = True
+    scope: Literal["safe", "stale", "duplicates", "spikes"] = "safe"
+    older_than_hours: int = Field(default=alert_resolution.STALE_AFTER_HOURS, ge=1, le=24 * 365)
+    duplicate_window_hours: int = Field(default=alert_resolution.DUPLICATE_WINDOW_HOURS, ge=1, le=24 * 30)
+    limit: int = Field(default=200, ge=1, le=500)
+    reason: str = Field(default="", max_length=2000)
+
+
+class ContainmentRequest(BaseModel):
+    """Explicit, approval-gated containment request; resolve never sends commands."""
+    actions: Optional[List[str]] = None
+    confirm: bool = False
+    reason: str = Field(..., min_length=3, max_length=500)
 
 
 class DetectionProfileUpdate(BaseModel):
@@ -76,34 +100,70 @@ class DispositionRequest(BaseModel):
     evidence: Optional[Dict[str, Any]] = None
     expected_revision: Optional[int] = Field(None, ge=0)
 
-@router.get("/alerts", response_model=List[AlertResponse])
-async def get_alerts(
-    db: AsyncSession = Depends(get_db), 
-    _user = Depends(get_current_user),
-    severity: Optional[str] = None,
-    # Senza filtro si vedono TUTTI gli alert: nascondere i risolti per default
-    # cancellava la storia del triage (audit UI: i resolved non apparivano mai).
-    # `resolved` resta accettato come alias: era il nome che la UI inviava e
-    # veniva silenziosamente ignorato.
-    is_resolved: Optional[bool] = Query(None),
-    resolved: Optional[bool] = Query(None, include_in_schema=False),
-    skip: int = Query(0, ge=0),
-    limit: int = Query(200, ge=1, le=1000)
-):
-    stmt = select(Alert)
+def _escape_like(value: str) -> str:
+    """Escape LIKE wildcards so user input is matched literally."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _effective_alert_search(q: Optional[str], search: Optional[str]) -> str:
+    term = (q if q is not None else search)
+    return (term or "").strip()
+
+
+def _alert_conditions(
+    severity: Optional[str],
+    effective_resolved: Optional[bool],
+    search_term: str,
+) -> list:
+    conditions = []
     if severity:
-        stmt = stmt.where(Alert.severity == severity)
-    effective_resolved = is_resolved if is_resolved is not None else resolved
+        conditions.append(Alert.severity == severity)
     if effective_resolved is not None:
         if effective_resolved:
-            stmt = stmt.where(Alert.is_resolved == True)
+            conditions.append(Alert.is_resolved == True)
         else:
-            stmt = stmt.where(or_(Alert.is_resolved == False, Alert.is_resolved == None))
-    
-    stmt = stmt.order_by(Alert.timestamp.desc()).offset(skip).limit(limit)
-    result = await db.execute(stmt)
-    alerts = result.scalars().all()
+            conditions.append(or_(Alert.is_resolved == False, Alert.is_resolved == None))
+    if search_term:
+        pattern = f"%{_escape_like(search_term)}%"
+        host_agent_ids = select(Agent.agent_id).where(
+            Agent.hostname.ilike(pattern, escape="\\")
+        )
+        conditions.append(or_(
+            Alert.process_name.ilike(pattern, escape="\\"),
+            Alert.process_path.ilike(pattern, escape="\\"),
+            Alert.parent_process_name.ilike(pattern, escape="\\"),
+            Alert.description.ilike(pattern, escape="\\"),
+            Alert.event_type.ilike(pattern, escape="\\"),
+            Alert.severity.ilike(pattern, escape="\\"),
+            Alert.mitre_tactic_id.ilike(pattern, escape="\\"),
+            Alert.mitre_technique_id.ilike(pattern, escape="\\"),
+            Alert.mitre_tactic_name.ilike(pattern, escape="\\"),
+            Alert.mitre_technique_name.ilike(pattern, escape="\\"),
+            Alert.agent_id.in_(host_agent_ids),
+        ))
+    return conditions
 
+
+async def _query_alerts(
+    db: AsyncSession,
+    conditions: list,
+    skip: int,
+    limit: int,
+) -> tuple[list, int]:
+    count_stmt = select(func.count(Alert.id)).where(*conditions)
+    total = int((await db.execute(count_stmt)).scalar_one())
+    stmt = (
+        select(Alert)
+        .where(*conditions)
+        .order_by(Alert.timestamp.desc(), Alert.id.desc())
+        .offset(skip)
+        .limit(limit)
+    )
+    alerts = (await db.execute(stmt)).scalars().all()
+    return list(alerts), total
+
+
+async def _serialize_alerts(db: AsyncSession, alerts: list) -> List[AlertResponse]:
     # Hostname in UNA query (non N+1): il triage deve vedere su quale macchina
     # e' scattato l'alert. La response_model scarta i campi non dichiarati,
     # quindi si costruisce esplicitamente l'oggetto di risposta.
@@ -124,6 +184,55 @@ async def get_alerts(
         )
         for a in alerts
     ]
+
+
+@router.get("/alerts", response_model=List[AlertResponse])
+async def get_alerts(
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    _user = Depends(get_current_user),
+    severity: Optional[str] = None,
+    # Senza filtro si vedono TUTTI gli alert: nascondere i risolti per default
+    # cancellava la storia del triage (audit UI: i resolved non apparivano mai).
+    # `resolved` resta accettato come alias: era il nome che la UI inviava e
+    # veniva silenziosamente ignorato.
+    is_resolved: Optional[bool] = Query(None),
+    resolved: Optional[bool] = Query(None, include_in_schema=False),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1, le=1000),
+    q: Optional[str] = Query(None, max_length=200, description="Case-insensitive server-side search across alert text fields and agent hostname"),
+    search: Optional[str] = Query(None, max_length=200, description="Alias of q"),
+):
+    effective_resolved = is_resolved if is_resolved is not None else resolved
+    search_term = _effective_alert_search(q, search)
+    conditions = _alert_conditions(severity, effective_resolved, search_term)
+    alerts, total = await _query_alerts(db, conditions, skip, limit)
+    # Body remains the legacy list; total is additive in headers for old clients.
+    response.headers["X-Total-Count"] = str(total)
+    response.headers["X-Limit"] = str(limit)
+    response.headers["X-Offset"] = str(skip)
+    return await _serialize_alerts(db, alerts)
+
+
+@router.get("/alerts/page", response_model=AlertPageResponse)
+async def get_alerts_page(
+    db: AsyncSession = Depends(get_db),
+    _user = Depends(get_current_user),
+    severity: Optional[str] = None,
+    is_resolved: Optional[bool] = Query(None),
+    resolved: Optional[bool] = Query(None, include_in_schema=False),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1, le=1000),
+    q: Optional[str] = Query(None, max_length=200, description="Case-insensitive server-side search across alert text fields and agent hostname"),
+    search: Optional[str] = Query(None, max_length=200, description="Alias of q"),
+):
+    effective_resolved = is_resolved if is_resolved is not None else resolved
+    search_term = _effective_alert_search(q, search)
+    conditions = _alert_conditions(severity, effective_resolved, search_term)
+    alerts, total = await _query_alerts(db, conditions, skip, limit)
+    items = await _serialize_alerts(db, alerts)
+    return AlertPageResponse(items=items, total=total, skip=skip, limit=limit)
+
 
 @router.get("/alerts/{alert_id}")
 async def get_alert_detail(
@@ -210,6 +319,10 @@ async def get_alert_detail(
         "event_type": alert.event_type,
         "description": alert.description,
         "evidence": safe_evidence,
+        "dedup_key": alert.dedup_key,
+        "seen_count": alert.seen_count or 1,
+        "first_seen": alert.first_seen.isoformat() if alert.first_seen else None,
+        "last_seen": alert.last_seen.isoformat() if alert.last_seen else None,
         "mitre_tactic_id": alert.mitre_tactic_id,
         "mitre_technique_id": alert.mitre_technique_id,
         "mitre_tactic_name": alert.mitre_tactic_name,
@@ -244,16 +357,28 @@ async def resolve_all_alerts(
     count = 0
     skipped: list[dict] = []
     decided_at = datetime.now(timezone.utc).isoformat()
+    diagnoses = await alert_resolution.diagnose_pool(db, alerts)
+    by_id = {item["alert_id"]: item for item in diagnoses}
+    resolved_sample: list[dict] = []
     for alert in alerts:
         blockers = alert_lifecycle.remediation_blockers(by_alert.get(alert.id, []))
         if blockers:
             skipped.append({
                 "alert_id": alert.id,
                 "remediation": blockers,
+                "recommendation": by_id.get(alert.id, {}).get("recommendation"),
+                "reasons": by_id.get(alert.id, {}).get("reasons") or [],
             })
             continue
         alert.is_resolved = True
         count += 1
+        if len(resolved_sample) < 25:
+            resolved_sample.append({
+                "alert_id": alert.id,
+                "recommendation": by_id.get(alert.id, {}).get("recommendation"),
+                "reasons": by_id.get(alert.id, {}).get("reasons") or [],
+                "age_hours": by_id.get(alert.id, {}).get("age_hours"),
+            })
     await db.commit()
     await log_audit(
         db, action="resolve_all_alerts", resource="alert",
@@ -262,6 +387,8 @@ async def resolve_all_alerts(
             "triage_muted": 0,
             "skipped_unverified_remediation": len(skipped),
             "skipped_sample": skipped[:25],
+            "resolved_sample": resolved_sample,
+            "resolution_mode": "legacy_bulk_with_diagnosis",
             "decided_at": decided_at,
         },
         user_id=_user.id, username=_user.username,
@@ -273,7 +400,132 @@ async def resolve_all_alerts(
         "triage_muted": 0,
         "detail": (
             f"Resolved {count} alerts; skipped {len(skipped)} with unverified "
-            "remediation; no automatic triage muting"
+            "remediation; no automatic triage muting; diagnosis evidence recorded"
+        ),
+    }
+
+
+@router.post("/alerts/resolve-workflow")
+async def resolve_workflow(
+    body: ResolveWorkflowRequest,
+    db: AsyncSession = Depends(get_db),
+    _user = Depends(require_perm("triage")),
+    request: Request = None,
+):
+    """Evidence-based batch resolution with preview and explicit apply.
+
+    `dry_run=true` is the default: it returns what would be closed and why,
+    without changing alert state. Only alerts classified `close_safe` by the
+    read-only diagnosis are eligible for the selected scope. Active risks,
+    unverified remediation and recent manual-review alerts stay open.
+    """
+    stmt = (
+        select(Alert)
+        .where(or_(Alert.is_resolved == False, Alert.is_resolved == None))  # noqa: E711
+        .order_by(Alert.timestamp.desc(), Alert.id.desc())
+        .limit(body.limit)
+    )
+    if not body.dry_run:
+        stmt = stmt.with_for_update()
+    alerts = list((await db.execute(stmt)).scalars().all())
+    # Diagnose against the evaluation set (bounded by `limit`) so duplicate and
+    # canonical decisions are consistent inside the response sample.
+    now = datetime.now(timezone.utc)
+    diagnoses = await alert_resolution.diagnose_pool(
+        db, alerts, now=now,
+        stale_after_hours=body.older_than_hours,
+        duplicate_window_hours=body.duplicate_window_hours,
+    )
+    eligible: list[tuple[Alert, dict]] = []
+    skipped: list[dict] = []
+    for alert, diagnosis in zip(alerts, diagnoses):
+        if alert_resolution.eligible_for_scope(diagnosis, body.scope):
+            eligible.append((alert, diagnosis))
+        else:
+            if len(skipped) < 50:
+                skipped.append({
+                    "alert_id": alert.id,
+                    "recommendation": diagnosis.get("recommendation"),
+                    "reasons": diagnosis.get("reasons") or [],
+                    "blockers": len(diagnosis.get("remediation_blockers") or []),
+                })
+
+    decided_at = now.isoformat()
+    ip_address = request.client.host if request else None
+    audit_details = {
+        "dry_run": bool(body.dry_run),
+        "scope": body.scope,
+        "older_than_hours": body.older_than_hours,
+        "evaluated": len(alerts),
+        "eligible": len(eligible),
+        "resolved": 0,
+        "skipped": len(alerts) - len(eligible),
+        "skipped_sample": skipped,
+        "eligible_sample": [
+            {
+                "alert_id": alert.id,
+                "recommendation": diagnosis["recommendation"],
+                "reasons": diagnosis["reasons"],
+                "age_hours": diagnosis["age_hours"],
+            }
+            for alert, diagnosis in eligible[:50]
+        ],
+        "triage_muted": 0,
+        "auto_remediation_attempted": False,
+        "operator_reason": body.reason.strip() or None,
+        "decided_at": decided_at,
+    }
+
+    if not body.dry_run:
+        for alert, diagnosis in eligible:
+            alert.is_resolved = True
+            await log_audit(
+                db, action="resolve_alert", resource="alert",
+                resource_id=str(alert.id),
+                details={
+                    "resolved": True,
+                    "previous_resolved": False,
+                    "agent_id": str(alert.agent_id),
+                    "outcome": "resolved_workflow",
+                    "reason": body.reason.strip() or "evidence-based resolve workflow",
+                    "remediation_evidence": diagnosis.get("remediation_evidence") or [],
+                    "resolution_evidence": alert_resolution.compact_evidence(
+                        diagnosis, reason=body.reason,
+                    ),
+                    "process_killed": False,
+                    "triage_muted_seconds": 0,
+                    "auto_remediation_attempted": False,
+                    "decided_at": decided_at,
+                },
+                user_id=_user.id, username=_user.username,
+                ip_address=ip_address,
+            )
+        audit_details["resolved"] = len(eligible)
+        await db.commit()
+
+    await log_audit(
+        db, action="resolve_workflow", resource="alert",
+        details=audit_details,
+        user_id=_user.id, username=_user.username,
+        ip_address=ip_address,
+    )
+    await db.commit()
+    return {
+        "dry_run": bool(body.dry_run),
+        "scope": body.scope,
+        "evaluated": len(alerts),
+        "eligible": len(eligible),
+        "resolved": 0 if body.dry_run else len(eligible),
+        "skipped": len(alerts) - len(eligible),
+        "eligible_sample": audit_details["eligible_sample"],
+        "skipped_sample": skipped,
+        "triage_muted": 0,
+        "auto_remediation_attempted": False,
+        "detail": (
+            f"Preview: {len(eligible)} of {len(alerts)} alerts are eligible ({body.scope}); "
+            "no state changed."
+            if body.dry_run
+            else f"Resolved {len(eligible)} of {len(alerts)} eligible alerts ({body.scope}) with audit evidence."
         ),
     }
 
@@ -363,14 +615,22 @@ async def resolve_alert(
     alert = result.scalars().first()
     if not alert:
         raise HTTPException(status_code=404, detail="Alert not found")
-
     was_resolved = bool(alert.is_resolved)
     decided_at = datetime.now(timezone.utc).isoformat()
     ip_address = request.client.host if request else None
     remediation_records: list[dict] = []
+    diagnosis = await alert_resolution.diagnose_alert(db, alert)
+    operator_evidence = None
+    if body.evidence is not None:
+        if not isinstance(body.evidence, dict):
+            raise HTTPException(status_code=422, detail="evidence must be an object")
+        operator_evidence = sanitize_event(body.evidence)
+        import json as _json
+        if len(_json.dumps(operator_evidence, ensure_ascii=False, default=str).encode("utf-8")) > 8192:
+            raise HTTPException(status_code=422, detail="evidence too large (max 8192 bytes)")
 
     if body.resolved and not was_resolved:
-        remediation_records = await alert_lifecycle.remediation_evidence(db, [alert.id])
+        remediation_records = diagnosis.get("remediation_evidence") or await alert_lifecycle.remediation_evidence(db, [alert.id])
         blockers = alert_lifecycle.remediation_blockers(remediation_records)
         if blockers:
             detail = (
@@ -386,6 +646,9 @@ async def resolve_alert(
                     "outcome": "refused_unverified_remediation",
                     "reason": detail,
                     "remediation_evidence": remediation_records[:20],
+                    "resolution_evidence": alert_resolution.compact_evidence(
+                        diagnosis, reason=body.reason, operator_evidence=operator_evidence,
+                    ),
                     "process_killed": False,
                     "triage_muted_seconds": 0,
                     "decided_at": decided_at,
@@ -395,6 +658,38 @@ async def resolve_alert(
             )
             await db.commit()
             raise HTTPException(status_code=409, detail=detail)
+        if diagnosis.get("requires_confirmation") and not body.confirm_risk:
+            detail = (
+                "Cannot resolve alert with active risk: "
+                + ", ".join(str(item) for item in diagnosis.get("active_signals") or [])
+                + ". Investigate the evidence or resubmit with confirm_risk=true and a reason."
+            )
+            await log_audit(
+                db, action="resolve_alert", resource="alert", resource_id=str(alert.id),
+                details={
+                    "resolved": False,
+                    "previous_resolved": was_resolved,
+                    "agent_id": str(alert.agent_id),
+                    "outcome": "refused_active_risk",
+                    "reason": detail,
+                    "active_signals": diagnosis.get("active_signals") or [],
+                    "resolution_evidence": alert_resolution.compact_evidence(
+                        diagnosis, reason=body.reason, operator_evidence=operator_evidence,
+                    ),
+                    "process_killed": False,
+                    "triage_muted_seconds": 0,
+                    "decided_at": decided_at,
+                },
+                user_id=_user.id, username=_user.username,
+                ip_address=ip_address,
+            )
+            await db.commit()
+            raise HTTPException(status_code=409, detail=detail)
+        if diagnosis.get("requires_confirmation") and not body.reason.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="reason is required when confirming resolution of an active-risk alert",
+            )
         alert.is_resolved = True
         outcome = "resolved"
     elif not body.resolved and was_resolved:
@@ -421,6 +716,13 @@ async def resolve_alert(
             await notify_alert_resolved(db, alert, reopened=not body.resolved)
         except Exception:
             pass
+
+    resolution_payload = {
+        "outcome": outcome,
+        "reason": body.reason.strip() or None,
+        "operator_evidence_present": operator_evidence is not None,
+        "diagnosis": diagnosis,
+    }
     await log_audit(
         db, action="resolve_alert", resource="alert", resource_id=str(alert.id),
         details={
@@ -428,7 +730,13 @@ async def resolve_alert(
             "previous_resolved": was_resolved,
             "agent_id": str(alert.agent_id),
             "outcome": outcome,
+            "reason": body.reason.strip() or None,
             "remediation_evidence": remediation_records[:20],
+            "resolution_evidence": alert_resolution.compact_evidence(
+                diagnosis, reason=body.reason, operator_evidence=operator_evidence,
+            ),
+            "operator_reason": body.reason.strip() or None,
+            "operator_evidence": operator_evidence,
             "process_killed": False,
             "triage_muted_seconds": 0,
             "auto_remediation_attempted": False,
@@ -442,7 +750,192 @@ async def resolve_alert(
     base = ResolveAlertResponse.model_validate(_alert_model_data(alert))
     # Campi legacy mantenuti per compatibilita' C1: il resolve non muta piu'
     # detection simili e non dichiara kill che non sono stati verificati.
-    return base.model_copy(update={"triage_muted_seconds": 0, "process_killed": False})
+    return base.model_copy(update={
+        "triage_muted_seconds": 0,
+        "process_killed": False,
+        "resolution": resolution_payload,
+    })
+
+
+@router.get("/alerts/{alert_id}/resolution-plan")
+async def get_alert_resolution_plan(
+    alert_id: int,
+    db: AsyncSession = Depends(get_db),
+    _user = Depends(get_current_user),
+):
+    """Read-only diagnosis and proposed actions for one alert (no mutation)."""
+    alert = await db.get(Alert, alert_id)
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    plan = await alert_resolution.diagnose_alert(db, alert)
+    plan["is_resolved"] = bool(alert.is_resolved)
+    return plan
+
+
+_CONTAINMENT_ACTIONS = frozenset({
+    "collect_ioc", "quarantine_binary", "kill_process_tree",
+    "remove_persistence", "isolate_host",
+})
+_PID_CONTAINMENT_ACTIONS = frozenset({
+    "collect_ioc", "quarantine_binary", "kill_process_tree",
+})
+
+
+@router.post("/alerts/{alert_id}/containment-request")
+async def request_alert_containment(
+    alert_id: int,
+    payload: ContainmentRequest,
+    db: AsyncSession = Depends(get_db),
+    _user = Depends(require_perm("triage")),
+    request: Request = None,
+):
+    """Create approval-gated containment remediations for malware/persistence.
+
+    Nothing is executed or queued here: each remediation starts as
+    ``pending_approval`` and needs an analyst/admin decision on the existing
+    approval endpoint. Verified OS processes are refused before any row is made.
+    """
+    result = await db.execute(
+        select(Alert).where(Alert.id == alert_id).with_for_update()
+    )
+    alert = result.scalars().first()
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    diagnosis = await alert_resolution.diagnose_alert(db, alert)
+    protection = diagnosis.get("system_process") or {}
+    containment = diagnosis.get("containment") or {}
+    ip_address = request.client.host if request else None
+
+    async def refuse(status_code: int, detail: str, reason_code: str) -> None:
+        await log_audit(
+            db, action="containment_request_refused", resource="alert",
+            resource_id=str(alert.id),
+            details={
+                "alert_id": alert.id, "reason": detail,
+                "reason_code": reason_code,
+                "system_process": protection,
+                "no_command_sent": True, "triage_muted_seconds": 0,
+            },
+            user_id=getattr(_user, "id", None),
+            username=getattr(_user, "username", "unknown"),
+            ip_address=ip_address,
+        )
+        await db.commit()
+        raise HTTPException(status_code=status_code, detail=detail)
+
+    if protection.get("protected"):
+        await refuse(
+            409,
+            "Containment refused: protected system process "
+            f"({protection.get('name')}: {protection.get('reason')}); "
+            "destructive actions are blocked",
+            "protected_system_process",
+        )
+    if not payload.confirm:
+        await refuse(
+            409,
+            "Containment requires explicit confirm=true and a reason; no command sent",
+            "confirmation_required",
+        )
+    if not containment.get("eligible"):
+        await refuse(
+            409,
+            "No approval-gated malware containment plan for this alert: "
+            f"{containment.get('blocked_reason') or 'not_eligible'}",
+            "containment_not_eligible",
+        )
+    plan_actions = [
+        str(item.get("action")) for item in (containment.get("actions") or [])
+        if isinstance(item, dict) and item.get("action")
+    ]
+    requested = [str(action).strip().lower() for action in (payload.actions or plan_actions)]
+    requested = list(dict.fromkeys(action for action in requested if action))
+    if not requested:
+        await refuse(409, "No containment actions requested", "no_actions")
+    invalid = [action for action in requested if action not in _CONTAINMENT_ACTIONS]
+    if invalid:
+        raise HTTPException(status_code=422, detail=f"Unsupported containment actions: {invalid}")
+    if not getattr(alert, "pid", None):
+        blocked_pid = [action for action in requested if action in _PID_CONTAINMENT_ACTIONS]
+        if blocked_pid:
+            await refuse(
+                409,
+                f"PID required for containment actions: {blocked_pid}",
+                "pid_required",
+            )
+
+    existing = list((await db.execute(
+        select(RemediationAction).where(
+            RemediationAction.alert_id == alert.id,
+            RemediationAction.status == "pending_approval",
+        )
+    )).scalars().all())
+    existing_by_action = {
+        (row.action or "").strip().lower(): row for row in existing
+    }
+    request_id = uuid.uuid4().hex
+    created: List[RemediationAction] = []
+    reused: List[int] = []
+    for action in requested:
+        if action in existing_by_action:
+            reused.append(existing_by_action[action].id)
+            continue
+        if action == "isolate_host":
+            target = str(alert.agent_id)
+        else:
+            target = str(alert.process_name or alert.process_path or alert.agent_id)
+        remediation = RemediationAction(
+            alert_id=alert.id,
+            agent_id=alert.agent_id,
+            action=action[:50],
+            target=target[:255],
+            status="pending_approval",
+            details=(
+                f"containment_request={request_id}; confirm=true; "
+                f"reason={payload.reason.strip()[:500]}; no command sent"
+            ),
+        )
+        db.add(remediation)
+        created.append(remediation)
+    await db.flush()
+    remediation_ids = reused + [row.id for row in created]
+    audit = await log_audit(
+        db, action="containment_request", resource="alert",
+        resource_id=str(alert.id),
+        details={
+            "alert_id": alert.id,
+            "request_id": request_id,
+            "agent_id": str(alert.agent_id),
+            "actions": requested,
+            "remediation_ids": remediation_ids,
+            "reused_remediation_ids": reused,
+            "confirm": True,
+            "reason": payload.reason.strip()[:500],
+            "system_process": protection,
+            "malware": diagnosis.get("malware") or {},
+            "containment": containment,
+            "no_command_sent": True,
+            "auto_remediation_attempted": False,
+            "triage_muted_seconds": 0,
+        },
+        user_id=getattr(_user, "id", None),
+        username=getattr(_user, "username", "unknown"),
+        ip_address=ip_address,
+    )
+    await db.commit()
+    return {
+        "alert_id": alert.id,
+        "request_id": request_id,
+        "status": "pending_approval",
+        "actions": requested,
+        "remediation_ids": remediation_ids,
+        "reused_remediation_ids": reused,
+        "system_process": protection,
+        "malware": diagnosis.get("malware") or {},
+        "no_command_sent": True,
+        "approval_required": True,
+        "audit_id": getattr(audit, "id", None),
+    }
 
 @router.get("/agents", response_model=List[AgentResponse])
 async def get_agents(
@@ -1056,6 +1549,13 @@ async def ack_agent_command(
         if (payload.command or "").upper().startswith("POLICY_"):
             from app.services.policy.service import handle_agent_ack
             await handle_agent_ack(db, agent.agent_id, payload.command, payload.status, payload.details)
+    except Exception:
+        pass
+    # WS-R: failed CAPTURE_* replies mark the capture session failed.
+    try:
+        if (payload.command or "").upper().startswith("CAPTURE_"):
+            from app.services.policy.service import handle_capture_ack
+            await handle_capture_ack(db, agent.agent_id, payload.command, payload.status, payload.details)
     except Exception:
         pass
     # WS-H: DECOY_* command replies reconcile registry/inventory (H1/H3).

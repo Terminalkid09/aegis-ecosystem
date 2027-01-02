@@ -1,0 +1,194 @@
+{
+  "live": {
+    "audit": [
+      {
+        "action": "capture.request",
+        "details": {
+          "agent_id": "2f3c6a9b-4867-42ee-b0f6-f858b4c737fb",
+          "duration_s": 3,
+          "iface": "lo",
+          "max_bytes": 262144,
+          "max_packets": 1000,
+          "reason": "flow e2e live capture",
+          "source": "live"
+        },
+        "username": "apn-flow-admin"
+      },
+      {
+        "action": "capture.upload",
+        "details": {
+          "agent_id": "2f3c6a9b-4867-42ee-b0f6-f858b4c737fb",
+          "file_bytes": 52584,
+          "file_sha256": "ebf98e2eea4f800137a2ed813716abbdbd3af6d6627f2b88c645c5cf73b981d4",
+          "source": "live"
+        },
+        "username": "agent:2f3c6a9b-4867-42ee-b0f6-f858b4c737fb"
+      },
+      {
+        "action": "capture.download",
+        "details": {
+          "agent_id": "2f3c6a9b-4867-42ee-b0f6-f858b4c737fb",
+          "file_bytes": 52584,
+          "file_sha256": "ebf98e2eea4f800137a2ed813716abbdbd3af6d6627f2b88c645c5cf73b981d4",
+          "source": "live"
+        },
+        "username": "apn-flow-admin"
+      }
+    ],
+    "completed": {
+      "actor": "apn-flow-admin",
+      "agent_id": "2f3c6a9b-4867-42ee-b0f6-f858b4c737fb",
+      "completed_at": "2026-12-31T09:08:27.110203+00:00",
+      "created_at": "2026-12-31T09:08:21.983342+00:00",
+      "created_by": "apn-flow-admin",
+      "detail": "uploaded as cap_99e4d2a3d4f44e3a8e22.pcap",
+      "duration_s": 3,
+      "file_bytes": 52584,
+      "file_sha256": "ebf98e2eea4f800137a2ed813716abbdbd3af6d6627f2b88c645c5cf73b981d4",
+      "id": "cap_99e4d2a3d4f44e3a8e22",
+      "iface": "lo",
+      "max_bytes": 262144,
+      "max_packets": 1000,
+      "reason": "flow e2e live capture",
+      "source": "live",
+      "state": "completed",
+      "updated_at": "2026-12-31T09:08:27.110209+00:00"
+    },
+    "download": {
+      "bytes": 52584,
+      "content_disposition": "attachment; filename=\"cap_99e4d2a3d4f44e3a8e22.pcap\"",
+      "content_type": "application/vnd.tcpdump.pcap",
+      "magic": "d4c3b2a1",
+      "session_bytes": 52584,
+      "session_sha256": "ebf98e2eea4f800137a2ed813716abbdbd3af6d6627f2b88c645c5cf73b981d4",
+      "session_source": "live",
+      "session_state": "completed",
+      "sha256": "ebf98e2eea4f800137a2ed813716abbdbd3af6d6627f2b88c645c5cf73b981d4",
+      "status": 200
+    },
+    "request": {
+      "actor": "apn-flow-admin",
+      "agent_id": "2f3c6a9b-4867-42ee-b0f6-f858b4c737fb",
+      "completed_at": null,
+      "created_at": "2026-12-31T09:08:21.983342+00:00",
+      "created_by": "apn-flow-admin",
+      "detail": null,
+      "duration_s": 3,
+      "file_bytes": null,
+      "file_sha256": null,
+      "id": "cap_99e4d2a3d4f44e3a8e22",
+      "iface": "lo",
+      "max_bytes": 262144,
+      "max_packets": 1000,
+      "reason": "flow e2e live capture",
+      "source": "live",
+      "state": "requested",
+      "updated_at": "2026-12-31T09:08:21.983346+00:00"
+    },
+    "traffic": {
+      "datagrams_sent": 594
+    }
+  },
+  "ring": {
+    "audit": [
+      {
+        "action": "capture.request",
+        "details": {
+          "agent_id": "2f3c6a9b-4867-42ee-b0f6-f858b4c737fb",
+          "duration_s": 0,
+          "iface": "ring",
+          "max_bytes": 4194304,
+          "max_packets": 0,
+          "reason": "flow e2e ring upload",
+          "source": "ring"
+        },
+        "username": "apn-flow-admin"
+      },
+      {
+        "action": "capture.upload",
+        "details": {
+          "agent_id": "2f3c6a9b-4867-42ee-b0f6-f858b4c737fb",
+          "file_bytes": 35664,
+          "file_sha256": "4c24c38ff9db1397c9c96ea3c32a0548dfc1be1d72904312f52eb319b058839d",
+          "source": "ring"
+        },
+        "username": "agent:2f3c6a9b-4867-42ee-b0f6-f858b4c737fb"
+      },
+      {
+        "action": "capture.download",
+        "details": {
+          "agent_id": "2f3c6a9b-4867-42ee-b0f6-f858b4c737fb",
+          "file_bytes": 35664,
+          "file_sha256": "4c24c38ff9db1397c9c96ea3c32a0548dfc1be1d72904312f52eb319b058839d",
+          "source": "ring"
+        },
+        "username": "apn-flow-admin"
+      }
+    ],
+    "completed": {
+      "actor": "apn-flow-admin",
+      "agent_id": "2f3c6a9b-4867-42ee-b0f6-f858b4c737fb",
+      "completed_at": "2026-12-31T09:08:43.107940+00:00",
+      "created_at": "2026-12-31T09:08:40.423345+00:00",
+      "created_by": "apn-flow-admin",
+      "detail": "uploaded as ring-20261231T090833.147667785Z-000012.pcap",
+      "duration_s": 0,
+      "file_bytes": 35664,
+      "file_sha256": "4c24c38ff9db1397c9c96ea3c32a0548dfc1be1d72904312f52eb319b058839d",
+      "id": "cap_c349877474124a0f9c14",
+      "iface": "ring",
+      "max_bytes": 4194304,
+      "max_packets": 0,
+      "reason": "flow e2e ring upload",
+      "source": "ring",
+      "state": "completed",
+      "updated_at": "2026-12-31T09:08:43.107946+00:00"
+    },
+    "download": {
+      "bytes": 35664,
+      "content_disposition": "attachment; filename=\"cap_c349877474124a0f9c14.pcap\"",
+      "content_type": "application/vnd.tcpdump.pcap",
+      "magic": "d4c3b2a1",
+      "session_bytes": 35664,
+      "session_sha256": "4c24c38ff9db1397c9c96ea3c32a0548dfc1be1d72904312f52eb319b058839d",
+      "session_source": "ring",
+      "session_state": "completed",
+      "sha256": "4c24c38ff9db1397c9c96ea3c32a0548dfc1be1d72904312f52eb319b058839d",
+      "status": 200
+    },
+    "local_files": {
+      "count": 3,
+      "names": [
+        "ring-20261231T090829.134371621Z-000010.pcap",
+        "ring-20261231T090831.135836085Z-000011.pcap",
+        "ring-20261231T090833.147667785Z-000012.pcap"
+      ],
+      "total_bytes": 106992
+    },
+    "request": {
+      "actor": "apn-flow-admin",
+      "agent_id": "2f3c6a9b-4867-42ee-b0f6-f858b4c737fb",
+      "completed_at": null,
+      "created_at": "2026-12-31T09:08:40.423345+00:00",
+      "created_by": "apn-flow-admin",
+      "detail": null,
+      "duration_s": 0,
+      "file_bytes": null,
+      "file_sha256": null,
+      "id": "cap_c349877474124a0f9c14",
+      "iface": "ring",
+      "max_bytes": 4194304,
+      "max_packets": 0,
+      "reason": "flow e2e ring upload",
+      "source": "ring",
+      "state": "requested",
+      "updated_at": "2026-12-31T09:08:40.423350+00:00"
+    },
+    "stop": {
+      "body": {
+        "detail": "ring capture sessions are uploaded on demand and cannot be stopped"
+      },
+      "status": 409
+    }
+  }
+}

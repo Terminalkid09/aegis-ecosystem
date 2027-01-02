@@ -401,3 +401,230 @@ signal (FPR 4.53%, precision 0.797, row recall 7.05%, scenario detection
   statement "measured on operator corpus `<version>` (sha256 `<digest>`)".
   Until then every metric in this file remains a fixture regression number,
   not a production claim.
+
+## Session 04 — AUD-29-13 gate status and live FP/duplicate hardening (2026-12-29)
+
+### Gate status: `BLOCKED` (input: labelled operational corpus)
+
+No labelled operator/pilot/production corpus with manifest provenance,
+checksum and split disjointness is present in this worktree or authorized for
+this session. Therefore:
+
+- all numbers below are **lab-only / regression-only**;
+- **no precision, recall or FPR claim is made for production traffic**;
+- AUD-29-13 remains `BLOCKED` on the labelled operational corpus; the external
+  historical replay in `detection-quality-real.md` (public goodware/OTRF
+  scenarios, FPR 4.53%, recall 7.05%) was not rerun because its input
+  `.tmp/real-corpus/real-v1.jsonl` is not present locally.
+
+### Gate runs executed 2026-12-29
+
+Exact command used per split (from this worktree root):
+
+```bash
+PYTHONPATH=aegis-brain ../aegis-ecosystem/.venv315/Scripts/python.exe \
+  scripts/detection_quality_corpus.py <corpus-dir> \
+  --enforce --min-recall 0.95 --max-fpr 0.05 --json-out <raw.json>
+```
+
+| Corpus | Split | Samples | TP | FP | FN | TN | Precision | Recall | FPR | Exit | Raw |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| corpus-v2 (`aegis-brain/tests/corpus`) | training | 24 | 12 | 0 | 0 | 12 | 1.0 | 1.0 | 0.0 | 0 | `raw/detection-quality-training-2026-12-29.json` |
+| corpus-v2 (`.../validation`) | validation | 25 | 16 | 0 | 0 | 9 | 1.0 | 1.0 | 0.0 | 0 | `raw/detection-quality-validation-2026-12-29.json` |
+| corpus-v2 (`.../regression`) | regression | 13 | 7 | 0 | 0 | 6 | 1.0 | 1.0 | 0.0 | 0 | `raw/detection-quality-regression-2026-12-29.json` |
+| lab-v1 (`docs/benchmarks/5.0/corpus/lab-v1/...`) | training | 240 | 120 | 0 | 0 | 120 | 1.0 | 1.0 | 0.0 | 0 | `raw/detection-quality-lab-training-2026-12-29.json` |
+| lab-v1 (`.../validation`) | validation | 240 | 120 | 0 | 0 | 120 | 1.0 | 1.0 | 0.0 | 0 | `raw/detection-quality-lab-validation-2026-12-29.json` |
+| lab-v1 (`.../regression`) | regression | 240 | 120 | 0 | 0 | 120 | 1.0 | 1.0 | 0.0 | 0 | `raw/detection-quality-lab-regression-2026-12-29.json` |
+
+These are synthetic fixture results, not a production claim. Per-rule
+traceability (MITRE, source/fields, severity/confidence, FP rationale, tests,
+OS coverage, zero-hit gaps) is in `detection-rules-matrix.md`.
+
+### Baseline before/after per affected rule/family/source/OS
+
+The audit snapshot (`docs/benchmarks/5.0/ui-audit.md`, 4.3.0 live) is a
+historical observation, not current ground truth. Base commit `7383012`
+already contained the loopback/zero-byte/degraded gates from earlier work;
+Session 04 verified them with positive/negative tests and added the remaining
+missing duplicate and uncertainty controls.
+
+| Rule / family | Source -> OS | Before (audit snapshot / base behavior) | After (this branch) | Evidence |
+|---|---|---|---|---|
+| `corr-port-sweep` / `corr-flow-port-sweep` | Syslog/flow sweeps -> all OS | 4.3.0 snapshot: alerts from `127.0.0.1` loopback; base already excluded loopback | Loopback/`localhost`/`::1` sweeps produce no alert; external sender still fires; no global suppression added | `test_false_positive_gates.py::test_port_sweep_correlation_excludes_loopback_but_fires_external` (covers both flow and firewall port-sweep rules) |
+| Live flow detections (Sigma/correlation adapter) | `NETWORK_FLOW` -> all OS | Snapshot: closed/0-byte/loopback flows produced alerts | Skip loopback-only, zero-payload, closed-without-payload, truncated/sampled, degraded-sensor flows; metadata-only (no payload/PCAP) | `test_detection_quality.py`, `test_false_positive_gates.py` (`flow_detection_skip_reason`, `evaluate_flow`) |
+| UEBA rate (`tcp_rate`/`dns_rate`) | `NETWORK_FLOW`/DNS -> all OS | Local/zero-payload/degraded excluded at base; sustained burst re-alerted after each cooldown window | One alert per sustained anomalous episode; repeated anomalous buckets still marked `flagged` (not learned); episode re-arms only after a normal minute closes; baseline/gap/out-of-order/corrupt handling unchanged | New `test_false_positive_gates.py::test_ueba_rate_sustained_episode_suppressed_until_normal_minute`; existing `test_ueba.py` |
+| Resource anomaly (`statistical_anomaly`) | Heartbeat CPU/RAM -> all OS (Windows/Linux) | Base: every consecutive anomalous sample emitted an anomaly; Redis consumer path had no alert-level dedupe; HTTP path had separate `_suppressed` | Engine-level episode: new episode emits (MEDIUM), escalation emits (HIGH), same/lower severity suppressed and episode TTL refreshed (bounded by `max_gap_s`), normal sample clears episode and re-arms; outliers never learned; host-wide alerts remain LOW/uncorroborated | New `test_false_positive_gates.py::test_anomaly_episode_suppresses_repeats_and_rearms_after_normal_sample`; existing `test_dev_workload_profile.py::test_anomaly_outlier_not_learned_and_persistence_reaches_high` |
+| Static/heuristic explanation (context) | Process alerts -> all OS | Process-only alert could lack explicit network-evidence and contributor-MITRE unknowns; single alert-level MITRE looked inconsistent with multi-rule summary | Explanation adds `network.evidence` unknown when no network fields; adds network facts when present; emits `mitre_mapping` inference listing every contributor rule and the highest-declared rule used for alert-level MITRE; degraded quality stays visible in confidence rationale | New `test_alert_explanation.py::test_static_explanation_marks_missing_network_and_reconciles_mitre_map` |
+
+### Residual limits / handoff
+
+- `telemetry_service.py`: resolved in the 2026-12-30 follow-up below. The
+  static alert reason now uses tri-state signature trust: a missing signature
+  is reported as `TrustedSigned=unknown` (or `signed_publisher_not_reported`),
+  not as `False`; untrusted/invalid signatures stay explicit.
+- CAPE/VM/host real evidence, 7-day soak, clean-host and production signature
+  checks are outside this session and remain not verified.
+
+
+### Session 04 follow-up — explicit gaps, trust tri-state, legacy consumer parity and badges (2026-12-30)
+
+Scope: complete Brain detection hardening without inventing thresholds or
+global suppressions. Status remains **lab-only**; no production claim.
+
+Changes:
+- Missing-field handling is explicit: `detection_context.evidence_gaps(event)`
+  returns `{field, reason, impact}` for PID, command line, parent, user, hostname,
+  signature and event-quality gaps. `build_evidence` adds `missing_fields`,
+  `identity.trust_state` and `provenance.drop_reason`; `cmdline` no longer falls
+  back to `process_path`; a missing `user` yields `role=None`. Alert
+  explanations list each unknown field with its impact and do not add negative
+  facts for absent fields.
+- Signature trust is tri-state: `signature_trust_state(event)` distinguishes
+  `not_reported`, `trusted`, `signed_publisher_not_reported`,
+  `signed_untrusted_publisher`, `unsigned_or_invalid` and `unverified`.
+  `trusted_signed_label(event)` returns `True`, `False` or `unknown`; the static
+  alert reason uses it, and `identity.trusted` stays boolean for compatibility.
+- Policy parity for the legacy Redis consumer path: `HeuristicEngine.analyze`
+  now applies the same `alert_policy`/`execution_trust` gates as the HTTP path
+  (canary log-only, known signed app paths, trusted noisy rules at low
+  confidence, agent helper PowerShell, dev-host activity). A signed known app in
+  a user-writable path no longer alerts through the legacy path; unsigned
+  variants still alert. No new rule, threshold or global suppression was added.
+- OSINT stays mock/offline but scans more fields and propagates provenance:
+  `sentinelx.extract_alert_indicators_detailed` scans description, process
+  name/path, event type and nested evidence (depth 6) for public IPs, domains,
+  URLs and sha256-style hashes, returning `field_sources`, `indicator_fields`,
+  `source_command_line` and `fields_scanned`; flow extraction also reads
+  `dns_answers`, `dns_queries`, `http_host`, `sni` and `url`.
+  `alert_enrichment` stores `_extraction` in the threat report, publishes bus
+  events and calls `telegram_notifier.notify_alert(db, item)` after commit for
+  each created SentinelX alert (separate try/except boundaries).
+- Explicit badges/notes: `provider_health` adds `badge`
+  (`blocked`/`unverified`/`ok`/`degraded`), `degraded` and `note`;
+  `/api/v1/sentinelx/rules` adds `osint_status` (`mode`, `badge`
+  `LAB-ONLY`/`DEGRADED`/`OK`, `degraded`, `blocked`, `degraded_providers`,
+  `unverified`, `note`). `/api/v1/detections/coverage` and
+  `/api/v1/detections/network-coverage` add an additive `validation` object:
+  `badge=BLOCKED`, `gate=AUD-29-13`, `scope=lab-only` and an explicit note that
+  runtime coverage is not a production precision/recall claim.
+- Frontend `SentinelX` shows the OSINT status badge/note and per-provider
+  health badge/note; the stale "configured yes/no only" note was replaced.
+  `npm run build` (`tsc -b && vite build`) passed from the worktree; the UI was
+  not visually inspected in a browser in this session.
+
+Verification (2026-12-30):
+- Brain full suite on disposable PostgreSQL 16 / Redis 7 (`REQUIRE_INTEGRATION=1`,
+  `pytest tests -q --import-mode=importlib -p no:cacheprovider --no-cov -rs`,
+  exit 0): **1365 passed, 8 skipped**. Skips: 4 YARA tests (`yara-python`
+  unavailable in the host venv) and 4 dnsmasq-binary tests (dnsmasq not installed
+  in the host venv). Raw log:
+  `docs/benchmarks/5.0/raw/brain-full-suite-2026-12-30-session04-followup.txt`.
+- `ruff check app tests --select E9,F63,F7,F82` -> `All checks passed!`;
+  `compileall -q app tests` -> exit 0; `git diff --check` -> exit 0.
+- Gate rerun on 2026-12-30 with the same `--enforce --min-recall 0.95
+  --max-fpr 0.05` command: all six splits exit 0. Raw files:
+  `raw/detection-quality-lab-{training,validation,regression}-2026-12-30.json`
+  (TP/FP/FN/TN 120/0/0/120 each) and
+  `raw/detection-quality-{training,validation,regression}-2026-12-30.json`
+  (12/0/0/12, 16/0/0/9, 7/0/0/6). These are synthetic lab fixtures only;
+  `production_claim=false`.
+- Pilot logs review: the only pilot soak artifact
+  (`raw/brain-soak-pilot-2026-12-27.txt`) is a 17-second, 2-agent summary
+  (16 reports/16 accepted, no event payload or labels). `raw/etw-burst-2026-12-19.jsonl`
+  has 301 real dev-host ETW rows but no labels, provenance manifest or split.
+  Neither is a labelled operational corpus with checksum/provenance, so
+  AUD-29-13 remains **BLOCKED** and no production precision/recall/FPR claim is
+  made.
+- Live OSINT providers (VirusTotal/AbuseIPDB/Shodan) and real Telegram delivery
+  remain **BLOCKED** (no credentials/quota); only offline/mocked paths are
+  tested. Native notification sound is not supported by the client and was not
+  simulated.
+
+## Session 05 — FP hardening from partial operational corpus (2026-12-31)
+
+Input: local partial build `build-partial-20261231` from the redacted Windows
+laptop 24h capture (raw not committed; corpus SHA-256
+`a6641ea78c39fe2fd16d16fd354427f80dafd74b310176b1676e71981519833a`,
+`capture_complete=false`, 19,597 benign rows + 3 malicious simulation rows).
+This is an interim, non-production measurement; the final 24h build is still
+being captured and AUD-29-13 remains blocked.
+
+Before (`raw/detection-quality-operational-partial-20261231-before-rule-hardening.json`):
+TP 3, FN 0, FP 437, TN 19,160, recall 1.0, FPR 2.23%, precision 0.0068,
+F1 0.0135, MCC 0.0816; 3/3 malicious scenarios detected. FP rules: S009 366,
+S004 99, S012 73, S007 4. All FP rows came from ETW process events with
+`quality=etw-no-command-line`.
+
+After rule versions `AEGIS-S007/S009/S012` 1.1
+(`raw/detection-quality-operational-partial-20261231-after-rule-hardening.json`):
+TP 3, FN 0, FP 105, TN 19,492, recall 1.0, FPR 0.54%, precision 0.0278,
+F1 0.0541, MCC 0.1662; 3/3 scenarios still detected. FP rules: S004 99,
+S009 34, S012 5, S007 3.
+
+Changes:
+- S007 (encoded command): scans `command_line` first; when absent, reads only
+  legacy arguments after an executable extension (or a path with no directory
+  separator) instead of matching `\x64` in a real Windows directory path.
+- S009/S012 (interpreters / LOLBins): recognize default standard install paths
+  (Microsoft Store PowerShell under `WindowsApps\Microsoft.PowerShell_*`,
+  per-user python.org `AppData\Local\Programs\Python\Python3xx`, Node.js under
+  `Program Files\nodejs\node.exe`). Suspicious command-line context or
+  user/temp paths still fire; no generic `Program Files` allowlist was added.
+- Tests: new regressions in `tests/test_detection_hardening.py`; the synthetic
+  dev fixture now expects the standard Node.js path to be silent in S009.
+
+Residual limits: 105 FP rows remain on this partial build — 99 hit S004
+(user-writable Desktop project trees, package installers and security-software
+ProgramData), 34 hit S009 on a project `.venv` Python, 5 hit S012 (Git for
+Windows `curl.exe`), 3 hit S007. The dev-workload execution-trust gate is not
+applied by the offline corpus replay; production filtering depends on it.
+
+Verification:
+- `pytest tests/test_detection_hardening.py tests/test_detection_rules.py
+  tests/test_dev_workload_profile.py tests/test_false_positive_gates.py
+  tests/test_execution_trust.py -q` -> **236 passed**.
+- `scripts/tests/test_lab_corpus_v2.py scripts/tests/test_build_operational_corpus.py`
+  -> **5 passed**.
+- `detection_quality_corpus.py --enforce --min-recall 0.95 --max-fpr 0.05` on
+  `corpus/lab-v2/{training,validation,regression}` -> all 3 exit 0, unchanged
+  TP 120 / FP 0 / FN 0 / TN 242, precision/recall 1.0 each.
+- `ruff check` on changed files -> All checks passed; `git diff --check` exit 0.
+## Session 06 — Final 24h operational corpus and gate (2026-12-31)
+
+Input: redacted operational corpus built after the local 24h capture completed
+(`capture_complete=true`; Event Log ended 2026-12-31T16:17Z, ETW ended
+2026-12-31T16:27Z). Corpus:
+`docs/benchmarks/5.0/corpus/operational/windows-laptop-20261230T161729Z`
+(75,305 rows: 75,302 benign, 3 malicious simulation rows; corpus SHA-256
+`ee256212c9a27b7e064304e8bbe4f75b08aa2c2f05f73c409c8021667f9caf74`).
+Raw capture files remain local under `.tmp` and are not committed; hashes,
+provenance and redaction counters are in `manifest.json`.
+
+Gate report: `raw/detection-quality-operational-24h-20261231.json`.
+- `PYTHONPATH=aegis-brain python scripts/ap127_evidence.py --corpus <dir>
+  --expected-sha256 ee256212c9a27b7e064304e8bbe4f75b08aa2c2f05f73c409c8021667f9caf74
+  --label-source local-windows-laptop-24h-capture-20261230T161729Z
+  --label-rule "Safe simulation descendant PID chain from simulation-labels.json; all other rows benign; ETW simulation window excluded"
+  --enforce` -> exit 0; the report records `production_claim=true` after
+  provenance/checksum validation (this confirms corpus provenance, not general
+  prevalence representativeness).
+- TP 3, FN 0, FP 1,086, TN 74,216; recall 1.0, FNR 0.0, FPR 1.44%, precision
+  0.0028, specificity 0.9856, F1 0.0055, MCC 0.0521; 3/3 malicious scenarios
+  detected (S016, S017, S018), benign scenario 0 detections.
+- Per-rule benign fired: S004 1,057, S009 675, S012 28, S007 3 (a row can
+  trigger multiple rules; unique FP rows 1,086).
+- Compared with the partial build after hardening (FP 105 on 19,492 benign,
+  FPR 0.54%), the full 24h background adds much more benign volume and a
+  higher absolute FP count; the ratio stays below the 5% gate threshold, but
+  precision is very low because only 3 malicious rows are present. FPs are
+  concentrated in S004 (user-writable Desktop/project, package installer and
+  ProgramData paths) and S009 (project `.venv` Python); the dev-workload gate
+  is not applied in offline replay.
+
+Limits and claim:
+- Single laptop, one 24h window, `PROCESS_CREATED` rows only; 3 simulated
+  malicious rows and 1 benign simulation; ETW rows lack command lines.
+- The local provenance/checksum gate is verified; a general production
+  precision/prevalence claim remains partial and requires a multi-host/pilot
+  labelled corpus. API/UI badges (`BLOCKED`/`lab-only`) were not changed in
+  this pass.

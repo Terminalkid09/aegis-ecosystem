@@ -1,0 +1,9 @@
+OK   docker-compose.yml
+OK   docker-compose.yml + docker-compose.prod.yml
+OK   docker-compose.yml + docker-compose.ha.yml
+OK   docker-compose.yml + docker-compose.mtls.yml
+OK   docker-compose.yml + docker-compose.observability.yml
+OK   docker-compose.yml + docker-compose.kraken-honeypot.yml
+
+compose overlay check PASS
+OVERLAYS_EXIT=0

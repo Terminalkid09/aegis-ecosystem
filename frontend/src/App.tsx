@@ -59,6 +59,7 @@ const TimeMachine    = lazy(() => import('@/components/pages/TimeMachine'))
 const AttackCoverage = lazy(() => import('@/components/pages/AttackCoverage'))
 const Suppressions   = lazy(() => import('@/components/pages/Suppressions'))
 const Kraken         = lazy(() => import('@/components/pages/Kraken'))
+const SocWorkbench   = lazy(() => import('@/components/pages/SocWorkbench'))
 const Honeytokens    = lazy(() => import('@/components/pages/Honeytokens'))
 const CaptureSessions = lazy(() => import('@/components/pages/CaptureSessions'))
 const OcsfExport     = lazy(() => import('@/components/pages/OcsfExport'))
@@ -325,31 +326,45 @@ function AppShell() {
   const attemptsRef = useRef(0)
   const probeRef = useRef<(automatic?: boolean) => void>(() => {})
   const [sessionProbing, setSessionProbing] = useState(true)
+  const [sessionProbeBusy, setSessionProbeBusy] = useState(true)
   const [sessionProbeError, setSessionProbeError] = useState<string | null>(null)
   const [sessionProbeStatus, setSessionProbeStatus] = useState<number | null>(null)
+  const [sessionProbeRetry, setSessionProbeRetry] = useState<{ attempt: number; retryAt: number } | null>(null)
+  const [sessionProbeRetrySeconds, setSessionProbeRetrySeconds] = useState<number | null>(null)
   const probeSession = useCallback((automatic = false) => {
     if (retryTimer.current) {
       clearTimeout(retryTimer.current)
       retryTimer.current = null
     }
-    if (!automatic) attemptsRef.current = 0
-    setSessionProbing(true)
-    setSessionProbeError(null)
-    setSessionProbeStatus(null)
+    if (!automatic) {
+      attemptsRef.current = 0
+      setSessionProbing(true)
+      setSessionProbeError(null)
+      setSessionProbeStatus(null)
+      setSessionProbeRetry(null)
+      setSessionProbeRetrySeconds(null)
+    }
+    setSessionProbeBusy(true)
     authAPI.me()
       .then(r => {
         attemptsRef.current = 0
         setSessionProbeStatus(null)
+        setSessionProbeRetry(null)
+        setSessionProbeRetrySeconds(null)
         login('cookie-session', r.data)
+        setSessionProbeBusy(false)
         setSessionProbing(false)
       })
       .catch((error: unknown) => {
         const response = (error as { response?: { status?: number; headers?: unknown } })?.response
         const status = response?.status
         setSessionProbeStatus(status ?? null)
+        setSessionProbeBusy(false)
         // Only 401 means the session is absent/expired; 403 is not a logout.
         if (status === 401) {
           useAppStore.getState().logout()
+          setSessionProbeRetry(null)
+          setSessionProbeRetrySeconds(null)
           setSessionProbing(false)
           return
         }
@@ -375,11 +390,15 @@ function AppShell() {
               ? `Session could not be verified (HTTP ${status}). The backend may be unreachable.`
               : 'Session could not be verified. The backend may be unreachable.'
         const autoWaiting = attempts <= 5
-        const autoText = autoWaiting ? ` Retrying automatically in ${Math.round(wait / 1000)}s (attempt ${attempts}).` : ''
-        setSessionProbeError(`${base}${autoText}`)
+        setSessionProbeError(base)
         setSessionProbing(false)
         if (autoWaiting) {
+          setSessionProbeRetry({ attempt: attempts, retryAt: Date.now() + wait })
+          setSessionProbeRetrySeconds(Math.max(1, Math.ceil(wait / 1000)))
           retryTimer.current = setTimeout(() => probeRef.current(true), wait)
+        } else {
+          setSessionProbeRetry(null)
+          setSessionProbeRetrySeconds(null)
         }
       })
   }, [login])
@@ -387,6 +406,21 @@ function AppShell() {
   useEffect(() => {
     probeRef.current = probeSession
   }, [probeSession])
+
+  // Live countdown for automatic session probes. The old message printed the
+  // initial wait once and never updated, so an outage looked frozen. The
+  // countdown now ticks every 250 ms and switches to "Checking session…" while
+  // the automatic attempt is in flight.
+  useEffect(() => {
+    if (!sessionProbeRetry) return
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((sessionProbeRetry.retryAt - Date.now()) / 1000))
+      setSessionProbeRetrySeconds(prev => (prev === remaining ? prev : remaining))
+    }
+    tick()
+    const id = window.setInterval(tick, 250)
+    return () => window.clearInterval(id)
+  }, [sessionProbeRetry])
 
   useEffect(() => {
     if (probed.current) return
@@ -411,19 +445,45 @@ function AppShell() {
   }
 
   if (sessionProbeError && !user) {
+    const retryingNow = sessionProbeBusy || sessionProbeRetrySeconds === 0
+    const countdownText = sessionProbeRetry
+      ? retryingNow
+        ? `Checking session… (attempt ${sessionProbeRetry.attempt} of 5).`
+        : `Retrying automatically in ${sessionProbeRetrySeconds ?? 0}s (attempt ${sessionProbeRetry.attempt} of 5).`
+      : null
     return (
-      <div role="alert" data-testid="session-probe-error" className="flex min-h-screen items-center justify-center p-6">
+      <div data-testid="session-probe-error" className="flex min-h-screen items-center justify-center p-6">
         <div className="card max-w-md space-y-4 p-6 text-center">
-          <h1 className="text-lg font-semibold text-foreground">Session check failed</h1>
-          <p className="text-sm text-muted-foreground">{sessionProbeError}</p>
+          <div role="alert">
+            <h1 className="text-lg font-semibold text-foreground">Session check failed</h1>
+            <p className="mt-2 text-sm text-muted-foreground">{sessionProbeError}</p>
+          </div>
+          {countdownText && (
+            <p className="text-xs font-medium text-[hsl(var(--primary))]" data-testid="session-probe-countdown">
+              {countdownText}
+            </p>
+          )}
+          {countdownText && (
+            <p className="sr-only" role="status" aria-live="polite">
+              {retryingNow ? 'Checking session now.' : 'Automatic session retry scheduled.'}
+            </p>
+          )}
           <div className="flex flex-wrap justify-center gap-2">
-            <button type="button" onClick={() => probeSession()} className="btn btn-primary">
-              Retry session check
+            <button
+              type="button"
+              onClick={() => probeSession()}
+              disabled={sessionProbeBusy}
+              aria-busy={sessionProbeBusy}
+              className="btn btn-primary disabled:opacity-60"
+            >
+              {sessionProbeBusy ? 'Checking session…' : 'Retry session check'}
             </button>
             <button
               type="button"
               onClick={() => {
                 setSessionProbeError(null)
+                setSessionProbeRetry(null)
+                setSessionProbeRetrySeconds(null)
                 useAppStore.getState().logout()
               }}
               className="btn btn-ghost"
@@ -477,6 +537,7 @@ function AppShell() {
     dns:        <DnsPolicy />,
     capture:    <CaptureSessions />,
     kraken:     <Kraken />,
+    workbench:  <SocWorkbench />,
     ocsf:       <OcsfExport />,
     yara:       <YaraManager />,
     settings:   <SettingsPage />,

@@ -532,9 +532,15 @@ async def _execute_action(
     # AEGIS-SEC-003 / D7: l'azione `script` e' stata rimossa. Il controllo
     # resta per le righe storiche scritte a mano nel DB, ma non esiste piu'
     # alcun percorso verso subprocess o shell sul server Brain.
-    if (action_type or "").lower() == "script":
+    normalized_action = (action_type or "").lower()
+    if normalized_action == "script":
         return {"status": "blocked",
                 "output": "script actions were removed in 4.1; use a named action"}
+
+    from app.services.system_processes import protected_action_block
+    protection_block = protected_action_block(alert, normalized_action)
+    if protection_block:
+        return {"status": "blocked", "output": protection_block}
 
     if action_type == "webhook":
         import httpx
@@ -851,6 +857,17 @@ async def _send_agent_command(agent_id, command: Dict[str, Any], *, delivery_id:
 
 _REMEDIATION_APPROVAL_MARKER = "[approval=approved"
 
+# Azioni eseguibili dopo approvazione: azione -> (comando agente, richiede PID)
+_REMEDIATION_COMMANDS = {
+    "kill_process": ("KILL_PROCESS", True),
+    "kill_process_tree": ("KILL_PROCESS_TREE", True),
+    "quarantine_binary": ("QUARANTINE_BINARY", True),
+    "remove_persistence": ("REMOVE_PERSISTENCE", False),
+    "collect_ioc": ("COLLECT_IOC", True),
+    "isolate_host": ("ISOLATE_HOST", False),
+    "verify": ("VERIFY", True),
+}
+
 
 def _remediation_approval_details(original: Optional[str], decision: str, actor_username: str, reason: Optional[str], extra: str = "") -> str:
     parts = [original or ""]
@@ -896,7 +913,7 @@ async def decide_rule_auto_remediation(
     if decision == "rejected" and remediation.status == "rejected":
         return remediation
     if decision == "approved" and _REMEDIATION_APPROVAL_MARKER in details and remediation.status in (
-        "queued", "failed", "ack_ok", "verified", "ok", "success",
+        "queued", "failed", "ack_ok", "verified", "ok", "success", "blocked",
     ):
         return remediation
     if remediation.status != "pending_approval":
@@ -927,18 +944,45 @@ async def decide_rule_auto_remediation(
         alert = await db.get(Alert, remediation.alert_id)
     if alert is None:
         raise LookupError("alert not found")
-    if (remediation.action or "").strip().lower() != "kill_process":
+    action_key = (remediation.action or "").strip().lower()
+    from app.services.system_processes import protected_action_block
+    protection_block = protected_action_block(alert, action_key)
+    if protection_block:
+        remediation.status = "blocked"
+        remediation.details = _remediation_approval_details(
+            details, "approved", actor_username, reason, protection_block,
+        )
+        await log_audit(
+            db, action="auto_remediation_approval", resource="alert",
+            resource_id=str(remediation.alert_id),
+            details={
+                "decision": "approved", "actor": actor,
+                "reason": (reason or "")[:500] or None,
+                "remediation_id": remediation.id, "alert_id": remediation.alert_id,
+                "action": remediation.action, "target": remediation.target,
+                "risk": gate.get("risk"), "reversible": gate.get("reversible"),
+                "required_approver": required, "result_status": remediation.status,
+                "delivery_id": None,
+                "error": "protected_system_process",
+            },
+            user_id=actor_id, username=actor_username,
+        )
+        await db.commit()
+        return remediation
+    spec = _REMEDIATION_COMMANDS.get(action_key)
+    if spec is None:
         raise PlaybookApprovalStateError(
             f"approved execution is not supported for action {remediation.action}"
         )
-    if not getattr(alert, "pid", None):
+    command, needs_pid = spec
+    if needs_pid and not getattr(alert, "pid", None):
         # Senza PID il comando non e' eseguibile dall'agente: accodarlo
         # lascerebbe la remediation in `queued` per sempre (e l'alert non
         # potrebbe mai essere chiuso). Si registra l'esito reale e non si invia.
         remediation.status = "failed"
         remediation.details = _remediation_approval_details(
             details, "approved", actor_username, reason,
-            "No PID available: KILL_PROCESS not queued",
+            f"No PID available: {command} not queued",
         )
         await log_audit(
             db, action="auto_remediation_approval", resource="alert",
@@ -962,15 +1006,18 @@ async def decide_rule_auto_remediation(
     from app.services import telemetry_service as _ts
     from app.services.command_queue import bind_delivery_remediation
 
+    command_payload = {"command": command, "alert_id": remediation.alert_id}
+    if action_key in ("kill_process", "kill_process_tree", "quarantine_binary", "collect_ioc", "verify"):
+        command_payload["pid"] = alert.pid
+        command_payload["process_name"] = alert.process_name
+    elif action_key == "remove_persistence":
+        command_payload["process_name"] = alert.process_name
     delivery_id = _uuid.uuid4().hex
     remediation.details = _remediation_approval_details(details, "approved", actor_username, reason)
     try:
-        await _ts.send_command_to_agent(str(remediation.agent_id), {
-            "command": "KILL_PROCESS",
-            "pid": alert.pid,
-            "process_name": alert.process_name,
-            "alert_id": remediation.alert_id,
-        }, delivery_id=delivery_id)
+        await _ts.send_command_to_agent(
+            str(remediation.agent_id), command_payload, delivery_id=delivery_id,
+        )
         remediation.status = "queued"
         try:
             await bind_delivery_remediation(
@@ -983,7 +1030,7 @@ async def decide_rule_auto_remediation(
             logger.warning("Impossibile associare delivery_id %s: %s", delivery_id, exc)
         remediation.details = _remediation_approval_details(
             details, "approved", actor_username, reason,
-            f"Command queued: KILL_PROCESS (delivery_id={delivery_id})",
+            f"Command queued: {command} (delivery_id={delivery_id})",
         )
     except Exception as exc:
         remediation.status = "failed"

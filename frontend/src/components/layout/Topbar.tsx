@@ -1,4 +1,5 @@
 import { AlertTriangle, Bug, Keyboard, Menu, Monitor, Search, ShieldAlert } from 'lucide-react'
+import { AegisMark } from '@/components/common/AegisMark'
 import { navItemForPage } from '@/lib/navigation'
 import { areaDef } from '@/lib/areas'
 import { formatBinding } from '@/lib/shortcuts'
@@ -40,6 +41,7 @@ export function Topbar({
           data-testid="service-identity-aegis"
           title="You are in the Aegis console. Kraken is a separate service."
         >
+          <AegisMark size={12} />
           Aegis
         </span>
         {showArea && (

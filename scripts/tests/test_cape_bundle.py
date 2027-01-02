@@ -14,13 +14,13 @@ def _text(rel: str) -> str:
 def test_kraken_composes_pass_cape_settings_to_the_container() -> None:
     for rel in ("docker-compose.yml", "packaging/server/kraken/docker-compose.yml"):
         text = _text(rel)
-        assert "DETONATION_PROVIDER: ${KRAKEN_DETONATION_PROVIDER:-http}" in text
+        assert "DETONATION_PROVIDER: ${KRAKEN_DETONATION_PROVIDER:-native}" in text
         assert "CAPE_URL: ${KRAKEN_CAPE_URL:-}" in text
         assert "CAPE_API_TOKEN: ${KRAKEN_CAPE_API_TOKEN:-}" in text
         assert "CAPE_MACHINE: ${KRAKEN_CAPE_MACHINE:-}" in text
         assert "CAPE_POLL_INTERVAL_S: ${KRAKEN_CAPE_POLL_INTERVAL_S:-5}" in text
     env_generator = _text("packaging/server/kraken/kraken-env.sh")
-    assert "KRAKEN_DETONATION_PROVIDER=http" in env_generator
+    assert "KRAKEN_DETONATION_PROVIDER=native" in env_generator
     assert "KRAKEN_CAPE_URL=" in env_generator
 
 
@@ -80,5 +80,5 @@ def test_attach_helper_updates_env_idempotently_and_can_disable(tmp_path) -> Non
     assert disabled.returncode == 0, disabled.stderr
     off = env_file.read_text(encoding="utf-8")
     assert "KRAKEN_DETONATION_ENABLED=false" in off
-    assert "KRAKEN_DETONATION_PROVIDER=http" in off
+    assert "KRAKEN_DETONATION_PROVIDER=native" in off
     assert "KRAKEN_CAPE_URL=http://cape.internal:8000" in off  # preserved

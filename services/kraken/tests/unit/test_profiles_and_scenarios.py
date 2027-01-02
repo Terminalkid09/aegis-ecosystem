@@ -203,10 +203,24 @@ def test_three_profiles_ship_and_are_closed():
     smb_ad = profiles["smb-ad"].services
     assert smb_ad["smb"].port == 4445
     assert smb_ad["rdp"].port == 33890
-    assert smb_ad["smb"].settings["share_name"] == "Finance$"
+    assert smb_ad["smb"].settings["share_name"] == "auto"
+    assert smb_ad["smb"].settings["server_name"] == "auto"
     office = profiles["office-appliance"].services
     assert office["ftp"].settings["pasv_min_port"] == 30000
     assert "smb" not in office and "rdp" not in office
+
+
+def test_enterprise_decoy_profile_builds_all_supported_sensors():
+    from app.services.profiles import SERVICE_NAMES
+
+    profile = load_profile("enterprise-decoy")
+    assert set(profile.services) == set(SERVICE_NAMES)
+    assert {"smtp", "mysql", "redis"} <= set(profile.services)
+    assert all(service.port > 1024 for service in profile.services.values())
+    for name in SERVICE_NAMES:
+        sensor = build_sensor(profile, name, host="127.0.0.1")
+        assert sensor.port == profile.services[name].port
+        assert sensor.profile_name is None or sensor.profile_name == profile.name
 
 
 def test_profile_loader_rejects_unknown_keys_and_missing_settings(tmp_path):

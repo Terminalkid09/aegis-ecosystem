@@ -5,11 +5,15 @@ no real malware, no external service and no sample execution are involved.
 """
 from __future__ import annotations
 
+import bz2
 import hashlib
 import io
 import json
+import lzma
 import struct
+import tarfile
 import zipfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -99,11 +103,18 @@ def test_capability_matrix_declares_fields_checks_limits_and_tests_for_every_for
     assert formats["zip"]["status"] == "supported"
     assert formats["tar"]["status"] == "supported"
     assert formats["empty"]["status"] == "unsupported"
-    assert "pdf" in formats and formats["pdf"]["status"] == "partial"
-    assert "gzip/bzip2/xz" in formats
+    assert formats["pdf"]["status"] == "supported"
+    assert formats["ole"]["status"] == "supported"
+    assert formats["macho"]["status"] == "supported"
+    assert formats["ooxml (docx/xlsx/pptx)"]["status"] == "supported"
+    assert formats["source_json/yaml/xml/css/sql/batch/config"]["status"] == "supported"
+    assert formats["gzip/bzip2/xz"]["status"] == "supported"
+    assert formats["7z"]["status"] == "partial"
+    assert formats["rar"]["status"] == "partial"
+    assert formats["binary"]["status"] == "partial"
     assert "source_c/source_cpp (incl. headers)" in formats
     assert "source_python/javascript/typescript/shell/powershell/html" in formats
-    for skipped in ("compilation", "execution", "extraction", "disassembly"):
+    for skipped in ("compilation", "execution", "extraction", "disassembly", "7z_entry_decompression", "rar_entry_decompression"):
         assert skipped in summary["skipped"]
     limits = summary["limits"]
     assert limits["max_archive_entries"] == static_triage.ARCHIVE_MAX_ENTRIES
@@ -111,12 +122,17 @@ def test_capability_matrix_declares_fields_checks_limits_and_tests_for_every_for
     assert limits["max_archive_expanded_bytes"] == static_triage.ARCHIVE_MAX_EXPANDED_BYTES
     assert limits["max_archive_seconds"] == static_triage.ARCHIVE_MAX_SECONDS
     assert limits["max_archive_compression_ratio"] == static_triage.ARCHIVE_MAX_RATIO
+    assert limits["max_pdf_bytes"] == static_triage.PDF_MAX_BYTES
+    assert limits["max_ole_streams"] == static_triage.OLE_MAX_STREAMS
+    assert limits["max_macho_commands"] == static_triage.MACHO_MAX_COMMANDS
+    assert limits["max_structured_nodes"] == static_triage.STRUCTURED_MAX_NODES
     methodology = summary["risk_methodology"]
-    assert methodology["id"] == "kraken-static-evidence-v1"
-    assert methodology["version"] == "1.0"
+    assert methodology["id"] == "kraken-static-evidence-v2"
+    assert methodology["version"] == "2.0"
     assert methodology["experimental"] is True
     assert methodology["labeled_corpus"] is False
     assert methodology["not_assessed_when_no_indicators"] is True
+    assert "min(100" in methodology["formula"]
     assert "not an antivirus" in summary["verdict_note"]
 
 
@@ -137,29 +153,31 @@ def test_content_first_detection_overrides_misleading_extensions(tmp_path):
         assert report["sha256"] == hashlib.sha256(fixture_bytes(fixture_name)).hexdigest()
 
 
-def test_content_first_detection_recognizes_generic_data_languages(tmp_path):
+def test_content_first_detection_recognizes_structured_data_languages(tmp_path):
     cases = [
-        (b'{"name": "demo", "enabled": true}\n', "source_json"),
-        (b'<?xml version="1.0"?><root><item>value</item></root>\n', "source_xml"),
-        (b"<root><item>value</item></root>\n", "source_xml"),
-        (b"name: demo\nitems:\n  - one\n", "source_yaml"),
-        (b"body { color: red; margin: 0; }\n", "source_css"),
-        (b"SELECT id FROM users WHERE active = 1;\n", "source_sql"),
-        (b"@echo off\necho hello\n", "source_batch"),
-        (b"[main]\nname=demo\n", "source_config"),
+        (b'{"name": "demo", "enabled": true}\n', "source_json", "kraken-json-parser"),
+        (b'<?xml version="1.0"?><root><item>value</item></root>\n', "source_xml", "kraken-xml-parser"),
+        (b"<root><item>value</item></root>\n", "source_xml", "kraken-xml-parser"),
+        (b"name: demo\nitems:\n  - one\n", "source_yaml", "kraken-yaml-parser"),
+        (b"body { color: red; margin: 0; }\n", "source_css", "kraken-css-lexical"),
+        (b"SELECT id FROM users WHERE active = 1;\n", "source_sql", "kraken-sql-lexical"),
+        (b"@echo off\necho hello\n", "source_batch", "kraken-batch-lexical"),
+        (b"[main]\nname=demo\n", "source_config", "kraken-config-parser"),
     ]
-    for index, (content, expected) in enumerate(cases):
+    for index, (content, expected, parser_name) in enumerate(cases):
         report = _analyze_bytes(tmp_path, content, f"payload-{index}.txt")
         assert report["file_type"] == expected, (index, report["file_type"])
         triage = report["static_triage"]
-        assert triage["status"] == "partial"
-        assert triage["verdict"] == "inconclusive"
-        assert triage["parser"]["kind"] == "generic"
+        assert triage["status"] == "complete"
+        assert triage["verdict"] == "no_indicators_in_declared_checks"
+        assert triage["parser"]["kind"] == "specific"
+        assert triage["parser"]["name"] == parser_name
         assert triage["risk"]["status"] == "not_assessed"
         assert triage["limits"] == triage["coverage"]["limits"]
         assert report["limits"] == triage["limits"]
         assert report["indicators"] == triage["indicators"]
         assert triage["indicators"]["iocs_counts"]
+        assert any(check["name"] == "format_parse" and check["status"] == "ran" for check in triage["coverage"]["checks"])
 
 
 def test_declared_source_language_keeps_typescript_and_malformed_cpp(tmp_path):
@@ -229,30 +247,48 @@ def test_source_structure_and_generic_parser_are_distinct(tmp_path):
     assert triage["structure"]["links"][0]["href"].startswith("javascript:")
 
     triage = _analyze(tmp_path, "benign_json")["static_triage"]
-    assert triage["parser"]["kind"] == "generic"
-    assert "generic" in triage["parser"]["note"].lower()
-    assert triage["status"] == "partial"
-    assert triage["verdict"] == "inconclusive"
+    assert triage["parser"]["kind"] == "specific"
+    assert triage["parser"]["name"] == "kraken-json-parser"
+    assert triage["status"] == "complete"
+    assert triage["verdict"] == "no_indicators_in_declared_checks"
     assert triage["risk"]["status"] == "not_assessed"
     assert triage["risk"]["score"] is None
-    checks = {row["name"]: row["status"] for row in triage["coverage"]["checks"]}
-    assert checks["language_specific_scan"] == "skipped"
-    assert checks["strings_ioc_extract"] == "ran"
+    assert triage["risk"]["raw_score"] is None
+    assert triage["risk"]["formula"]
+    asserts = {row["name"]: row["status"] for row in triage["coverage"]["checks"]}
+    assert asserts["format_parse"] == "ran"
+    assert asserts["structured_rule_scan"] == "ran"
+    assert asserts["strings_ioc_extract"] == "ran"
     assert triage["coverage"]["formats"] == ["source_json"]
 
 
-def test_generic_source_extracts_iocs_without_claiming_specific_checks(tmp_path):
+def test_structured_json_parses_findings_iocs_and_risk_formula(tmp_path):
     triage = _analyze(tmp_path, "suspicious_json")["static_triage"]
-    assert triage["parser"]["kind"] == "generic"
-    assert triage["status"] == "partial"
+    assert triage["parser"]["kind"] == "specific"
+    assert triage["status"] == "complete"
     assert triage["verdict"] == "indicators_observed"
-    assert triage["findings"] == []
+    rules = {row["rule"] for row in triage["findings"]}
+    assert {"structured_command_value", "structured_execution_key", "suspicious_literal"} <= rules
     assert "https://json.example.net/x" in triage["network_literals"]["urls"]
     assert "203.0.113.44" in triage["network_literals"]["ips"]
     assert triage["risk"]["status"] == "scored"
-    assert 1 <= triage["risk"]["score"] <= 100
-    assert triage["risk"]["methodology"]["experimental"] is True
-    assert triage["risk"]["contributors"]
+    risk = triage["risk"]
+    assert risk["score"] == min(100, sum(item["weight"] for item in risk["contributors"]))
+    assert risk["raw_score"] == 71
+    assert risk["capped"] is False
+    assert "min(100" in risk["formula"]
+    assert "category_spread_cap" in risk["formula"]
+    assert risk["methodology"]["formula"] == risk["formula"]
+    assert "min(100, 71)" in risk["reason"]
+    assert risk["band"] in {"low", "moderate", "high", "critical"}
+    assert risk["explanation"] and any("Multi-signal bonus" in item for item in risk["explanation"])
+    assert any(item["rule"] == "category_spread_bonus" and item["weight"] == 5 for item in risk["contributors"])
+    assert all(finding.get("explanation") for finding in triage["findings"])
+    assert risk["methodology"]["experimental"] is True
+    assert all({"rule", "count", "weight"} <= set(item) for item in risk["contributors"])
+    assert "top findings:" in triage["verdict_reason"]
+    assert any(finding["description"] in triage["verdict_reason"] for finding in triage["findings"])
+    assert triage["summary"]["statement"].startswith(triage["verdict_reason"])
 
 
 @pytest.mark.parametrize(
@@ -281,7 +317,9 @@ def test_suspicious_sources_produce_findings_and_experimental_risk(
     risk = triage["risk"]
     assert risk["experimental"] is True and risk["labeled_corpus"] is False
     assert risk["not_antivirus_verdict"] is True
-    assert risk["methodology"]["id"] == "kraken-static-evidence-v1"
+    assert risk["methodology"]["id"] == "kraken-static-evidence-v2"
+    assert risk["band"] in {"low", "moderate", "high", "critical"}
+    assert risk["explanation"]
     assert risk["reason"]
     assert risk["contributors"]
     assert "not an antivirus" in report["limitations"][-1].lower()
@@ -602,51 +640,68 @@ def test_encrypted_and_malformed_archives_are_partial_inconclusive(tmp_path):
         assert triage["next_step"], fixture_name
 
 
-def test_single_stream_containers_are_partial_but_extract_bounded_indicators(tmp_path):
+def test_single_stream_containers_complete_but_extract_bounded_indicators(tmp_path):
     gz = _analyze(tmp_path, "gzip_single_stream")["static_triage"]
-    assert gz["status"] == "partial"
+    assert gz["status"] == "complete"
     assert gz["verdict"] == "indicators_observed"
     assert "https://single.example.net/x" in gz["network_literals"]["urls"]
     assert gz["archive"]["container"]["payload_type"] == "text"
+    assert gz["archive"]["container"]["status"] == "complete"
     assert gz["archive"]["extracted_to_disk"] is False
 
     for fixture_name in ("bzip2_single_stream", "xz_single_stream"):
         triage = _analyze(tmp_path, fixture_name)["static_triage"]
-        assert triage["status"] == "partial"
-        assert triage["verdict"] == "inconclusive"
+        assert triage["status"] == "complete"
+        assert triage["verdict"] == "no_indicators_in_declared_checks"
         assert triage["risk"]["status"] == "not_assessed"
         assert triage["archive"]["container"]["format"] in ("bzip2", "xz")
-        assert "single-stream" in triage["verdict_reason"] or "single-stream" in " ".join(
-            triage["archive"]["reasons"]
-        )
+        assert triage["archive"]["container"]["status"] == "complete"
+        assert "strings/IOC" in triage["archive"]["container"]["note"]
 
 
-def test_pdf_and_unsupported_types_explain_limits_and_next_step(tmp_path):
+def test_pdf_and_partial_formats_explain_limits_and_next_step(tmp_path):
     benign_pdf = _analyze(tmp_path, "benign_pdf")["static_triage"]
-    assert benign_pdf["status"] == "partial"
-    assert benign_pdf["verdict"] == "inconclusive"
+    assert benign_pdf["status"] == "complete"
+    assert benign_pdf["verdict"] == "no_indicators_in_declared_checks"
+    assert benign_pdf["parser"]["kind"] == "specific"
+    assert benign_pdf["parser"]["name"] == "kraken-pdf-parser"
     assert benign_pdf["risk"]["status"] == "not_assessed"
-    assert any("format-specific" in item.lower() or "pdf" in item.lower()
-               for item in benign_pdf["verdict_reason"].split(";"))
+    assert benign_pdf["structure"]["parsed"] is True
+    assert benign_pdf["structure"]["pages"] == 1
+    assert benign_pdf["structure"]["encrypted"] is False
+    assert "not a benign verdict" in benign_pdf["verdict_reason"]
     assert benign_pdf["next_step"]
 
     suspicious_pdf = _analyze(tmp_path, "suspicious_pdf")["static_triage"]
-    assert suspicious_pdf["status"] == "partial"
+    assert suspicious_pdf["status"] == "complete"
     assert suspicious_pdf["verdict"] == "indicators_observed"
     assert {"pdf_javascript", "pdf_openaction"} <= {row["rule"] for row in suspicious_pdf["findings"]}
     assert suspicious_pdf["risk"]["status"] == "scored"
+    assert suspicious_pdf["structure"]["parsed"] is True
+    assert suspicious_pdf["structure"]["open_action"] is True
+    assert suspicious_pdf["structure"]["javascript"] is True
+    assert "top findings:" in suspicious_pdf["verdict_reason"]
 
-    for fixture_name, expected_type in (
-        ("seven_zip_magic", "7z"), ("rar_magic", "rar"),
-        ("ole_magic", "ole"), ("binary_blob", "binary"),
-    ):
+    partial_expectations = {
+        "seven_zip_magic": ("7z", "specific"),
+        "rar_magic": ("rar", "specific"),
+        "ole_magic": ("ole", "specific"),
+        "binary_blob": ("binary", "generic"),
+    }
+    for fixture_name, (expected_type, expected_kind) in partial_expectations.items():
         triage = _analyze(tmp_path, fixture_name)["static_triage"]
         assert triage["file_type"] == expected_type
         assert triage["status"] == "partial"
-        assert triage["parser"]["kind"] == "generic"
+        assert triage["parser"]["kind"] == expected_kind
         assert triage["next_step"]
         checks = {row["name"]: row["status"] for row in triage["coverage"]["checks"]}
         assert checks["execution"] == "skipped"
+        assert triage["verdict"] in ("indicators_observed", "inconclusive")
+        if fixture_name == "ole_magic":
+            assert "https://ole.example.net/x" in triage["network_literals"]["urls"]
+            assert triage["verdict"] == "indicators_observed"
+        else:
+            assert triage["verdict"] == "inconclusive"
 
     empty = _analyze(tmp_path, "empty_file")["static_triage"]
     assert empty["file_type"] == "empty"
@@ -667,6 +722,7 @@ def test_risk_status_score_confidence_and_coverage_are_distinct_across_all_fixtu
         triage = report["static_triage"]
         assert report["analysis_status"] == triage["status"] in allowed_statuses, name
         assert report["verdict"] == triage["verdict"] in allowed_verdicts, name
+        assert report["executed_in_web_process"] is False, name
         assert triage["verdict"] not in ("clean", "safe", "unknown", "benign"), name
         assert triage["error"] is None, name
         assert triage["confidence"] in ("low", "medium", "high"), name
@@ -681,8 +737,10 @@ def test_risk_status_score_confidence_and_coverage_are_distinct_across_all_fixtu
         assert risk["status"] in ("scored", "not_assessed"), name
         assert risk["experimental"] is True and risk["labeled_corpus"] is False, name
         assert risk["not_antivirus_verdict"] is True, name
-        assert risk["methodology"]["id"] == "kraken-static-evidence-v1", name
-        assert risk["methodology"]["version"] == "1.0", name
+        assert risk["methodology"]["id"] == "kraken-static-evidence-v2", name
+        assert risk["methodology"]["version"] == "2.0", name
+        assert triage["risk_band"] == risk.get("band"), name
+        assert risk["explanation"], name
         if risk["status"] == "scored":
             assert isinstance(risk["score"], int) and 1 <= risk["score"] <= 100, name
             assert triage["risk_score"] == risk["score"], name
@@ -872,3 +930,534 @@ def test_extreme_binary_and_archive_headers_are_bounded(tmp_path):
     assert deep_triage["findings"] == []
     assert deep_triage["network_literals"] == {"urls": [], "domains": [], "ips": []}
     assert deep_triage["archive"]["nested_archives"] <= static_triage.ARCHIVE_MAX_NESTED
+
+
+def test_bzip2_xz_malformed_and_bombs_are_bounded_without_clean_claim(tmp_path):
+    for filename, data, expected_type in (
+        ("malformed.bz2", b"BZh9" + b"\x00" * 32, "bzip2"),
+        ("malformed.xz", b"\xfd7zXZ\x00" + b"\x00" * 32, "xz"),
+    ):
+        report = _analyze_bytes(tmp_path, data, filename)
+        triage = report["static_triage"]
+        assert triage["file_type"] == expected_type, filename
+        assert triage["status"] == "partial", filename
+        assert triage["verdict"] == "inconclusive", filename
+        assert triage["verdict"] not in ("clean", "safe", "benign", "unknown"), filename
+        assert triage["archive"]["malformed"] is True, filename
+        assert triage["archive"]["extracted_to_disk"] is False, filename
+        assert triage["archive"]["reasons"], filename
+        assert triage["risk"]["status"] == "not_assessed", filename
+        assert triage["risk"]["score"] is None, filename
+        assert triage["verdict_reason"] and triage["next_step"], filename
+        checks = {row["name"]: row["status"] for row in triage["coverage"]["checks"]}
+        assert checks.get("execution") == "skipped", filename
+        assert report["executed_in_web_process"] is False, filename
+
+    for filename, data, expected_type in (
+        ("bomb.bz2", bz2.compress(b"A" * 2_000_000), "bzip2"),
+        ("bomb.xz", lzma.compress(b"A" * 2_000_000), "xz"),
+    ):
+        report = _analyze_bytes(tmp_path, data, filename)
+        triage = report["static_triage"]
+        assert triage["file_type"] == expected_type, filename
+        assert triage["status"] == "partial", filename
+        assert triage["verdict"] == "indicators_observed", filename
+        assert triage["archive"]["bomb_suspected"] is True, filename
+        assert "archive_compression_ratio" in {row["rule"] for row in triage["findings"]}, filename
+        assert triage["archive"]["extracted_to_disk"] is False, filename
+        assert triage["verdict"] not in ("clean", "safe", "benign", "unknown"), filename
+        assert any(
+            "limit" in reason.lower() or "ratio" in reason.lower()
+            for reason in triage["archive"]["reasons"]
+        ), filename
+        assert report["executed_in_web_process"] is False, filename
+
+
+def test_tar_entry_limit_malformed_and_member_limit_are_explicit(tmp_path, monkeypatch):
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+        for index in range(static_triage.ARCHIVE_MAX_ENTRIES + 5):
+            info = tarfile.TarInfo(name=f"f{index:03d}.txt")
+            info.size = 1
+            info.mtime = 0
+            archive.addfile(info, io.BytesIO(b"x"))
+    report = _analyze_bytes(tmp_path, buffer.getvalue(), "many.tar")
+    triage = report["static_triage"]
+    assert triage["file_type"] == "tar"
+    assert triage["status"] == "partial"
+    assert triage["verdict"] == "inconclusive"
+    assert triage["verdict"] not in ("clean", "safe", "benign", "unknown")
+    assert len(triage["archive"]["entries"]) <= static_triage.ARCHIVE_MAX_ENTRIES
+    assert triage["archive"]["entries_seen"] <= static_triage.ARCHIVE_MAX_ENTRIES
+    assert any("entry count" in reason.lower() for reason in triage["archive"]["reasons"])
+    assert triage["risk"]["status"] == "not_assessed"
+    assert report["executed_in_web_process"] is False
+
+    malformed = _analyze(tmp_path, "malformed_tar")["static_triage"]
+    assert malformed["status"] == "partial"
+    assert malformed["verdict"] == "inconclusive"
+    assert malformed["archive"]["malformed"] is True or malformed["archive"]["reasons"]
+    assert malformed["verdict"] not in ("clean", "safe", "benign", "unknown")
+
+    monkeypatch.setattr(static_triage, "ARCHIVE_MAX_MEMBER_BYTES", 8)
+    member = _analyze(tmp_path, "benign_tar")["static_triage"]
+    assert member["status"] == "partial"
+    assert member["verdict"] == "inconclusive"
+    assert member["risk"]["status"] == "not_assessed"
+    assert any("member" in reason.lower() for reason in member["archive"]["reasons"])
+    assert member["archive"]["extracted_to_disk"] is False
+    assert member["verdict"] not in ("clean", "safe", "benign", "unknown")
+
+
+def test_corrupt_and_nested_7z_rar_pdf_ole_have_explicit_limits(tmp_path):
+    corrupt_cases = (
+        ("corrupt.7z", b"7z\xbc\xaf'\x1c" + b"\x00" * 8, "7z"),
+        ("corrupt.rar", b"Rar!\x1a\x07\x00" + b"\x00" * 8, "rar"),
+        ("truncated.pdf", b"%PDF-1.7\n", "pdf"),
+        ("truncated.ole", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "ole"),
+    )
+    for filename, data, expected_type in corrupt_cases:
+        report = _analyze_bytes(tmp_path, data, filename)
+        triage = report["static_triage"]
+        assert triage["file_type"] == expected_type, filename
+        assert triage["status"] == "partial", filename
+        assert triage["verdict"] == "inconclusive", filename
+        assert triage["verdict"] not in ("clean", "safe", "benign", "unknown"), filename
+        assert triage["parser"]["kind"] == "specific", filename
+        assert triage["verdict_reason"] and triage["next_step"], filename
+        assert triage["risk"]["status"] == "not_assessed", filename
+        assert triage["risk"]["score"] is None, filename
+        assert triage["coverage"]["checks"], filename
+        checks = {row["name"]: row["status"] for row in triage["coverage"]["checks"]}
+        assert checks.get("execution") == "skipped", filename
+        assert report["executed_in_web_process"] is False, filename
+
+    nested_bytes = static_fixtures._zip_bytes([
+        ("inner.7z", b"7z\xbc\xaf'\x1c" + b"\x00" * 8),
+        ("inner.rar", b"Rar!\x1a\x07\x00" + b"\x00" * 8),
+        ("inner.pdf", b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"),
+        ("inner.ole", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 64),
+    ])
+    nested_report = _analyze_bytes(tmp_path, nested_bytes, "nested_formats.zip")
+    nested = nested_report["static_triage"]
+    assert nested["file_type"] == "zip"
+    assert nested["status"] in ("complete", "partial")
+    assert nested["verdict"] in (
+        "indicators_observed", "no_indicators_in_declared_checks", "inconclusive",
+    )
+    assert nested["verdict"] not in ("clean", "safe", "benign", "unknown")
+    assert nested["archive"]["extracted_to_disk"] is False
+    assert nested["archive"]["entries_seen"] == 4
+    entry_names = {entry["name"] for entry in nested["archive"]["entries"]}
+    assert {"inner.7z", "inner.rar", "inner.pdf", "inner.ole"} <= entry_names
+    assert nested["verdict_reason"] and nested["next_step"]
+    checks = {row["name"]: row["status"] for row in nested["coverage"]["checks"]}
+    assert checks.get("execution") == "skipped"
+    assert nested_report["executed_in_web_process"] is False
+
+
+@pytest.mark.parametrize(
+    ("fixture_name", "expected_type", "required_rules"),
+    [
+        ("suspicious_css", "source_css", {"css_javascript_url", "css_behavior_binding"}),
+        ("suspicious_sql", "source_sql", {"sql_xp_cmdshell"}),
+        ("suspicious_batch", "source_batch", {"batch_powershell_encoded", "batch_download_execute", "batch_lolbin", "suspicious_literal"}),
+        ("suspicious_config", "source_config", {"config_command_value", "config_execution_key", "suspicious_literal"}),
+        ("suspicious_yaml", "source_yaml", {"structured_command_value", "structured_execution_key", "suspicious_literal"}),
+        ("suspicious_xml", "source_xml", {"structured_command_value", "suspicious_literal"}),
+    ],
+)
+def test_structured_sources_have_specific_parsers_rules_and_descriptions(
+    tmp_path, fixture_name, expected_type, required_rules
+):
+    report = _analyze(tmp_path, fixture_name)
+    triage = report["static_triage"]
+    assert report["file_type"] == expected_type
+    assert triage["parser"]["kind"] == "specific"
+    assert triage["status"] == "complete"
+    assert triage["verdict"] == "indicators_observed"
+    assert required_rules <= {row["rule"] for row in triage["findings"]}
+    assert triage["risk"]["status"] == "scored"
+    assert "top findings:" in triage["verdict_reason"]
+    assert all(row["description"] and row["provenance"]["kind"] == "observed" for row in triage["findings"])
+    checks = {row["name"]: row["status"] for row in triage["coverage"]["checks"]}
+    assert checks["format_parse"] == "ran"
+    assert checks["structured_rule_scan"] == "ran"
+    assert checks["execution"] == "skipped"
+
+
+@pytest.mark.parametrize(
+    ("filename", "content"),
+    [
+        ("bad.json", b'{"a": }'),
+        ("bad.yaml", b"name: [one, two\n"),
+        ("bad.xml", b"<root><item></root>"),
+        ("bad.ini", b"name=value\n"),
+        ("bad.css", b"body { color: red;\n"),
+        ("bad.sql", b"SELECT 'unterminated FROM t;\n"),
+    ],
+)
+def test_malformed_structured_sources_are_partial_inconclusive(tmp_path, filename, content):
+    triage = _analyze_bytes(tmp_path, content, filename)["static_triage"]
+    assert triage["file_type"].startswith("source_")
+    assert triage["status"] == "partial"
+    assert triage["verdict"] == "inconclusive"
+    assert triage["risk"]["status"] == "not_assessed"
+    assert triage["parser"]["kind"] == "specific"
+    assert triage["verdict_reason"].startswith("analysis partial")
+    checks = {row["name"]: row["status"] for row in triage["coverage"]["checks"]}
+    assert checks["format_parse"] == "limit"
+
+
+def test_xml_doctype_entity_is_blocked_and_reported(tmp_path):
+    content = (
+        b'<?xml version="1.0"?><!DOCTYPE root [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
+        b"<root>&xxe;</root>"
+    )
+    triage = _analyze_bytes(tmp_path, content, "evil.xml")["static_triage"]
+    assert triage["file_type"] == "source_xml"
+    assert triage["status"] == "partial"
+    assert triage["verdict"] == "indicators_observed"
+    assert "xml_doctype_or_entity" in {row["rule"] for row in triage["findings"]}
+    assert triage["risk"]["status"] == "scored"
+    assert triage["risk"]["score"] >= static_triage.RISK_SEVERITY_WEIGHTS["high"]
+    assert "DOCTYPE" in (triage["summary"]["statement"] + triage["verdict_reason"])
+
+
+def test_macho_parser_headers_commands_segments_and_suspicious_paths(tmp_path):
+    report = _analyze(tmp_path, "benign_macho")
+    triage = report["static_triage"]
+    assert report["file_type"] == "macho"
+    assert triage["parser"]["kind"] == "specific"
+    assert triage["parser"]["name"] == "kraken-macho-parser"
+    assert triage["status"] == "complete"
+    assert triage["verdict"] == "no_indicators_in_declared_checks"
+    assert triage["findings"] == []
+    assert triage["risk"]["status"] == "not_assessed"
+    structure = triage["structure"]
+    assert structure["metadata"]["class"] == "Mach-O 64"
+    assert structure["metadata"]["cpu_name"] == "x86_64"
+    assert structure["metadata"]["file_type_name"] == "execute"
+    assert structure["libraries"] == ["/usr/lib/libSystem.B.dylib"]
+    assert structure["interpreter"] == "/usr/lib/dyld"
+    assert structure["segments"][0]["name"] == "__TEXT"
+    assert structure["code_signature"] is False
+    assert structure["malformed"] == []
+    checks = {row["name"]: row["status"] for row in triage["coverage"]["checks"]}
+    assert checks["macho_header_parse"] == "ran"
+    assert checks["macho_load_command_scan"] == "ran"
+    assert checks["macho_segment_scan"] == "ran"
+    assert checks["disassembly"] == "skipped"
+    assert checks["execution"] == "skipped"
+
+    suspicious = _analyze(tmp_path, "suspicious_macho")["static_triage"]
+    assert suspicious["status"] == "complete"
+    assert suspicious["verdict"] == "indicators_observed"
+    rules = {row["rule"] for row in suspicious["findings"]}
+    assert {"macho_wx_segment", "macho_suspicious_dylib_path", "macho_suspicious_rpath"} <= rules
+    assert suspicious["structure"]["code_signature"] is True
+    assert "http://macho.example.net/payload" in suspicious["network_literals"]["urls"]
+    assert suspicious["risk"]["status"] == "scored"
+    assert "top findings:" in suspicious["verdict_reason"]
+
+    truncated = _analyze_bytes(tmp_path, b"\xcf\xfa\xed\xfe", "truncated.macho")["static_triage"]
+    assert truncated["file_type"] == "macho"
+    assert truncated["status"] == "partial"
+    assert truncated["verdict"] == "inconclusive"
+    assert truncated["risk"]["status"] == "not_assessed"
+    assert truncated["structure"]["malformed"]
+
+
+def test_ooxml_macro_project_is_detected_inside_zip(tmp_path):
+    triage = _analyze(tmp_path, "ooxml_macro_docm")["static_triage"]
+    assert triage["file_type"] == "zip"
+    assert triage["status"] == "complete"
+    assert triage["verdict"] == "indicators_observed"
+    assert triage["archive"]["container"]["ooxml"]["document_type"] == "docx"
+    assert triage["archive"]["container"]["ooxml"]["has_macros"] is True
+    finding = next(row for row in triage["findings"] if row["rule"] == "ooxml_macro_present")
+    assert finding["severity"] == "high"
+    assert "vbaProject.bin" in finding["evidence"]
+    assert triage["risk"]["status"] == "scored"
+    assert triage["risk"]["score"] >= static_triage.RISK_SEVERITY_WEIGHTS["high"]
+    assert triage["archive"]["extracted_to_disk"] is False
+
+
+def test_7z_header_verify_and_rar_metadata_are_explicit(tmp_path):
+    valid = _analyze(tmp_path, "seven_zip_header_valid")["static_triage"]
+    assert valid["file_type"] == "7z"
+    assert valid["status"] == "partial"
+    assert valid["verdict"] == "inconclusive"
+    assert valid["parser"]["kind"] == "specific"
+    assert valid["parser"]["name"] == "kraken-7z-header-parser"
+    assert valid["structure"]["header_valid"] is True
+    assert valid["structure"]["start_header_crc_valid"] is True
+    assert valid["structure"]["malformed"] == []
+    assert any("entry table" in item.lower() for item in valid["verdict_reason"].split(";"))
+    checks = {row["name"]: row["status"] for row in valid["coverage"]["checks"]}
+    assert checks["7z_header_verify"] == "ran"
+    assert checks["7z_entry_decompression"] == "skipped"
+    assert checks["extraction"] == "skipped"
+
+    corrupt = _analyze(tmp_path, "seven_zip_magic")["static_triage"]
+    assert corrupt["structure"]["header_valid"] is False
+    assert corrupt["structure"]["malformed"]
+
+    rar = _analyze(tmp_path, "rar_magic")["static_triage"]
+    assert rar["file_type"] == "rar"
+    assert rar["status"] == "partial"
+    assert rar["verdict"] == "inconclusive"
+    assert rar["parser"]["kind"] == "specific"
+    assert rar["parser"]["name"] == "kraken-rar-header-parser"
+    assert rar["archive"]["format"] == "rar"
+    assert rar["archive"]["extracted_to_disk"] is False
+    assert any("member contents are not decompressed" in item for item in rar["archive"]["reasons"])
+    rar_checks = {row["name"]: row["status"] for row in rar["coverage"]["checks"]}
+    assert rar_checks["rar_entry_decompression"] == "skipped"
+    assert rar_checks["execution"] == "skipped"
+
+
+def test_risk_block_caps_raw_score_and_keeps_all_rule_terms():
+    findings = [
+        {"rule": f"rule_{index:02d}", "category": "test", "severity": "critical"}
+        for index in range(25)
+    ]
+    risk = static_triage._risk_block(
+        findings=findings, status="complete", verdict="indicators_observed",
+        checks=[], reasons=[], ioc_count=3, network_count=3,
+    )
+    assert risk["status"] == "scored"
+    assert risk["score"] == 100
+    assert risk["raw_score"] == 25 * 40 + 6
+    assert risk["capped"] is True
+    assert len(risk["contributors"]) == 21
+    assert risk["band"] == "critical"
+    assert "min(100, 1006)" in risk["reason"]
+    assert risk["methodology"]["formula"] == risk["formula"]
+
+    not_assessed = static_triage._risk_block(
+        findings=[], status="complete", verdict="no_indicators_in_declared_checks",
+        checks=[], reasons=[], ioc_count=0, network_count=0,
+    )
+    assert not_assessed["status"] == "not_assessed"
+    assert not_assessed["score"] is None
+    assert not_assessed["raw_score"] is None
+    assert not_assessed["band"] is None
+    assert not_assessed["contributors"] == []
+    assert not_assessed["explanation"]
+
+
+def _zip_with_files(files: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
+        for name, data in files.items():
+            info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+            info.external_attr = 0o100644 << 16
+            info.create_system = 3
+            archive.writestr(info, data)
+    return buffer.getvalue()
+
+
+def test_folder_tree_aggregates_directories_and_member_code_triage():
+    nested = _zip_with_files({
+        "docs/readme.txt": b"hello calculator\n",
+        "scripts/run.py": b"import os\nos.system('id')\neval('1+1')\n",
+        "scripts/sub/helper.js": b"function add(a, b) { return a + b; }\n",
+        "benign/notes.md": b"no indicators here\n",
+    })
+    triage = static_triage.triage_sample(nested, "folder.zip")
+    assert triage["status"] == "complete"
+    assert triage["verdict"] == "indicators_observed"
+    archive = triage["archive"]
+    tree = archive["folder_tree"]
+    assert tree["schema"] == "kraken.archive_tree.v1"
+    assert tree["root"]["files"] == 4
+    assert tree["root"]["members_deep_scanned"] >= 2
+    assert tree["members_deep_scanned"] >= 2
+    folder_paths = {folder["path"]: folder for folder in tree["folders"]}
+    assert {"docs", "scripts", "scripts/sub", "benign"} <= set(folder_paths)
+    assert folder_paths["scripts"]["files"] == 2
+    assert folder_paths["scripts/sub"]["files"] == 1
+    assert folder_paths["scripts"]["members_with_indicators"] == 1
+    assert folder_paths["scripts"]["verdict"] == "indicators_observed"
+    assert folder_paths["scripts"]["max_member_score"] > 0
+    assert "command_exec" in folder_paths["scripts"]["rules"]
+    files = {item["path"]: item for item in tree["files"]}
+    assert files["scripts/run.py"]["deep_scan"] == "format_triage"
+    assert files["scripts/run.py"]["verdict"] == "indicators_observed"
+    assert files["scripts/run.py"]["member_type"] == "source_python"
+    assert files["docs/readme.txt"]["deep_scan"] == "bounded_strings_ioc"
+    member_findings = [f for f in triage["findings"] if f.get("member") == "scripts/run.py"]
+    assert any(f["rule"] == "command_exec" for f in member_findings)
+    assert all(f["provenance"]["member"] == "scripts/run.py" for f in member_findings)
+    assert any(f.get("explanation") for f in member_findings)
+    assert any(
+        check["name"] == "member_format_triage" and check["status"] == "ran"
+        for check in triage["coverage"]["checks"]
+    )
+    assert triage["risk"]["status"] == "scored"
+    assert archive["max_member_score"] == folder_paths["scripts"]["max_member_score"]
+
+
+def test_tar_folder_tree_and_gzip_single_stream_member_triage():
+    tar_buffer = io.BytesIO()
+    with tarfile.open(fileobj=tar_buffer, mode="w") as archive:
+        payload = b"import subprocess\nsubprocess.Popen(['sh','-c','whoami'])\n"
+        info = tarfile.TarInfo("pkg/bin/worker.py")
+        info.size = len(payload)
+        info.mtime = 0
+        archive.addfile(info, io.BytesIO(payload))
+        note = tarfile.TarInfo("pkg/README.txt")
+        note_data = b"package notes\n"
+        note.size = len(note_data)
+        note.mtime = 0
+        archive.addfile(note, io.BytesIO(note_data))
+    triage = static_triage.triage_sample(tar_buffer.getvalue(), "bundle.tar")
+    tree = triage["archive"]["folder_tree"]
+    paths = {item["path"] for item in tree["folders"]}
+    assert {"pkg", "pkg/bin"} <= paths
+    files = {item["path"]: item for item in tree["files"]}
+    assert files["pkg/bin/worker.py"]["deep_scan"] == "format_triage"
+    assert files["pkg/bin/worker.py"]["verdict"] == "indicators_observed"
+    assert any(
+        f["rule"] == "command_exec" and f.get("member") == "pkg/bin/worker.py"
+        for f in triage["findings"]
+    )
+    gz = static_fixtures.benign_tar_gz()
+    gz_triage = static_triage.triage_sample(gz, "archive.tar.gz")
+    gz_tree = gz_triage["archive"]["folder_tree"]
+    assert gz_tree["root"]["files"] >= 1
+    assert gz_triage["archive"]["extracted_to_disk"] is False
+
+
+def test_eicar_test_string_is_detected_with_explanation_and_band():
+    eicar = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+    triage = static_triage.triage_sample(eicar, "eicar.com")
+    assert triage["file_type"] in {"text", "binary"}
+    assert triage["verdict"] == "indicators_observed"
+    finding = next(f for f in triage["findings"] if f["rule"] == "eicar_test_string")
+    assert finding["category"] == "test_artifact"
+    assert finding["explanation"]
+    assert triage["risk"]["status"] == "scored"
+    assert triage["risk"]["score"] == 10
+    assert triage["risk"]["band"] == "low"
+    assert "not malware" in triage["verdict_reason"]
+    assert any(
+        check["name"] == "eicar_test_string_scan" and check["status"] == "ran"
+        for check in triage["coverage"]["checks"]
+    )
+
+
+def test_additional_code_rules_cover_collection_persistence_and_evasion():
+    python_sample = (
+        b"import pynput\nfrom PIL import ImageGrab\nimport winreg\n"
+        b"pynput.keyboard.Listener(on_press=print)\n"
+        b"winreg.SetValueEx(key, 'x', 0, 1, 'y')\n"
+        b"import impacket\n"
+    )
+    triage = static_triage.triage_sample(python_sample, "collector.py")
+    rules = {f["rule"] for f in triage["findings"]}
+    assert {"input_capture", "screenshot_capture", "registry_persistence", "credential_access"} <= rules
+    assert all(f["explanation"] for f in triage["findings"])
+
+    powershell_sample = static_triage.triage_sample(
+        b"Set-MpPreference -DisableRealtimeMonitoring $true\n"
+        b"Set-ExecutionPolicy Bypass -Scope Process\n"
+        b"$c = Get-Credential\n",
+        "drop.ps1",
+    )
+    powershell_rules = {f["rule"] for f in powershell_sample["findings"]}
+    assert {"defense_evasion", "credential_access"} <= powershell_rules
+
+    shell_sample = static_triage.triage_sample(
+        b"#!/bin/sh\nrm -rf /tmp/x\nhistory -c\nsudo id\n", "clean.sh"
+    )
+    shell_rules = {f["rule"] for f in shell_sample["findings"]}
+    assert {"destructive_command", "defense_evasion", "privilege_change"} <= shell_rules
+
+    js_sample = static_triage.triage_sample(
+        b"document.body.innerHTML = x;\nvar c = document.cookie;\nnew ActiveXObject('WScript.Shell');\n",
+        "page.js",
+    )
+    js_rules = {f["rule"] for f in js_sample["findings"]}
+    assert {"html_injection", "cookie_or_storage_access", "activex_or_wscript"} <= js_rules
+
+    c_sample = static_triage.triage_sample(
+        b"#include <windows.h>\nint main(){ AdjustTokenPrivileges(0,0,0,0,0,0); "
+        b"CryptUnprotectData(0,0,0,0,0,0); GetAsyncKeyState(1); }\n",
+        "main.c",
+    )
+    c_rules = {f["rule"] for f in c_sample["findings"]}
+    assert {"privilege_api", "credential_access"} <= c_rules
+
+
+def _seven_zip_with_uncompressed_header(names: list[str]) -> bytes:
+    text = ("\x00".join(names) + "\x00").encode("utf-16-le")
+    header = bytes([0x01, 0x05, len(names), 0x11, 1 + len(text), 0x00]) + text + bytes([0x00, 0x00])
+    start_tail = struct.pack("<QQI", 0, len(header), zlib.crc32(header) & 0xFFFFFFFF)
+    start_crc = zlib.crc32(start_tail) & 0xFFFFFFFF
+    prefix = b"7z\xbc\xaf'\x1c" + bytes([0, 4]) + struct.pack("<I", start_crc) + start_tail
+    return prefix + header
+
+
+def test_7z_uncompressed_header_lists_entries_and_flags_traversal():
+    raw = _seven_zip_with_uncompressed_header(["dir/ok.txt", "../evil.txt"])
+    triage = static_triage.triage_sample(raw, "entries.7z")
+    assert triage["file_type"] == "7z"
+    assert triage["status"] == "partial"
+    assert triage["structure"]["header_valid"] is True
+    assert triage["structure"]["header_parsed"] is True
+    assert triage["archive"]["header_parsed"] is True
+    names = {entry["name"]: entry for entry in triage["archive"]["entries"]}
+    assert set(names) == {"dir/ok.txt", "../evil.txt"}
+    assert names["../evil.txt"]["traversal"] is True
+    assert any(
+        f["rule"] == "archive_path_traversal" and f.get("member") == "../evil.txt"
+        for f in triage["findings"]
+    )
+    assert triage["verdict"] == "indicators_observed"
+    checks = {row["name"]: row["status"] for row in triage["coverage"]["checks"]}
+    assert checks["7z_entry_table_parse"] == "ran"
+    assert checks["7z_entry_decompression"] == "skipped"
+    assert triage["archive"]["extracted_to_disk"] is False
+
+
+def test_pe_low_specificity_imports_need_corroboration(tmp_path):
+    utility = static_fixtures.build_pe32(imports={
+        "ADVAPI32.dll": ["AdjustTokenPrivileges", "OpenProcessToken"],
+        "KERNEL32.dll": ["GetTickCount", "QueryPerformanceCounter"],
+    })
+    triage = _analyze_bytes(tmp_path, utility, "utility.exe")["static_triage"]
+    assert triage["verdict"] == "no_indicators_in_declared_checks"
+    assert triage["findings"] == []
+
+    repeated = static_fixtures.build_pe32(imports={
+        "ADVAPI32.dll": ["AdjustTokenPrivileges", "OpenToken"],
+    })
+    repeated_triage = _analyze_bytes(tmp_path, repeated, "repeated.exe")["static_triage"]
+    assert any(f["rule"] == "privilege_api" for f in repeated_triage["findings"])
+
+    corroborated = static_fixtures.build_pe32(imports={
+        "KERNEL32.dll": ["IsDebuggerPresent", "CreateProcessA"],
+    })
+    corroborated_triage = _analyze_bytes(tmp_path, corroborated, "corroborated.exe")["static_triage"]
+    rules = {f["rule"] for f in corroborated_triage["findings"]}
+    assert {"command_exec", "debugger_or_vm_check"} <= rules
+
+
+def test_binary_scan_ignores_version_quad_pdb_and_manifest_domains(tmp_path):
+    raw = static_fixtures.build_pe32(
+        strings=b"whoami.pdb\x005.1.0.0\x00Microsoft.Windows.Filesystem.WhoAmI\x00"
+    )
+    triage = _analyze_bytes(tmp_path, raw, "utility.exe")["static_triage"]
+    assert triage["network_literals"] == {"urls": [], "domains": [], "ips": []}
+    assert triage["verdict"] == "no_indicators_in_declared_checks"
+    assert triage["risk"]["status"] == "not_assessed"
+
+    with_indicators = static_fixtures.build_pe32(
+        strings=b"http://c2.example.net/x\x00203.0.113.9\x00"
+    )
+    indicator_triage = _analyze_bytes(tmp_path, with_indicators, "network.exe")["static_triage"]
+    assert "c2.example.net" in indicator_triage["network_literals"]["domains"]
+    assert "203.0.113.9" in indicator_triage["network_literals"]["ips"]
+    assert indicator_triage["verdict"] == "indicators_observed"

@@ -199,6 +199,35 @@ def enqueue_detonation_event(db: AsyncSession, job: Any, report: dict) -> Outbox
     source_event_id = (f"kraken:detonation:{job_id}" if len(f"kraken:detonation:{job_id}") <= 64
                        else f"kraken:detonation:{hashlib.sha256(job_id.encode()).hexdigest()[:32]}")
     dt = report.get("detonation") or {}
+    detonation_provenance = str(dt.get("provenance") or "").lower()
+    detonation_sensor = (
+        "capev2" if "cape" in detonation_provenance
+        else "kraken-dynamic" if "native" in detonation_provenance
+        else "detonator"
+    )
+    raw = {
+        "sensor": detonation_sensor,
+        "session_id": f"detonation:{job_id}",
+        "context": "sensor",
+        "threat_level": verdict,
+        "sample_sha256": sha256,
+        "sample_filename": getattr(job, "filename", None),
+        "detonation": {
+            "status": dt.get("status"),
+            "verdict": verdict,
+            "score": dt.get("score"),
+            "provider": dt.get("provider"),
+            "provenance": dt.get("provenance"),
+        },
+        "mitre": report.get("mitre") or [],
+        "behavior": (report.get("behavior") or [])[:50],
+        "iocs": report.get("iocs") or {},
+        "report_provenance": report.get("provenance"),
+    }
+    if settings.AEGIS_INGEST_ANALYSIS_SUMMARY_ENABLED:
+        summary = report.get("aegis_summary")
+        if isinstance(summary, dict):
+            raw["analysis_summary"] = summary
     wire = {"events": [{
         "event_id": source_event_id,
         "occurred_at": _iso(getattr(job, "finished_at", None)),
@@ -211,24 +240,7 @@ def enqueue_detonation_event(db: AsyncSession, job: Any, report: dict) -> Outbox
         "file_hash": sha256,
         "message": (f"Detonation {verdict} for {getattr(job, 'filename', 'sample')} "
                     f"(score {dt.get('score')}, provider {dt.get('provenance')})")[:1000],
-        "raw": {
-            "sensor": "capev2" if "cape" in str(dt.get("provenance") or "").lower() else "detonator",
-            "session_id": f"detonation:{job_id}",
-            "context": "sensor",
-            "threat_level": verdict,
-            "sample_sha256": sha256,
-            "sample_filename": getattr(job, "filename", None),
-            "detonation": {
-                "status": dt.get("status"),
-                "verdict": verdict,
-                "score": dt.get("score"),
-                "provenance": dt.get("provenance"),
-            },
-            "mitre": report.get("mitre") or [],
-            "behavior": (report.get("behavior") or [])[:50],
-            "iocs": report.get("iocs") or {},
-            "report_provenance": report.get("provenance"),
-        },
+        "raw": raw,
         "tags": ["deception", "kraken", "detonation"],
     }]}
     entry = Outbox(

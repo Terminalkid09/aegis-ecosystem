@@ -44,7 +44,7 @@ and policy modules.
 
 **Question:** how does a sample move from upload to a static or detonated
 report without Aegis? **Deliberately not shown:** sensor protocols, campaign
-scheduling, the multi-host lab (design only), storage backend choices and
+scheduling, the retired multi-host lab, storage backend choices and
 retention timers.
 
 [Editable source](./02-kraken-standalone.drawio) · [SVG](./02-kraken-standalone.svg) ·

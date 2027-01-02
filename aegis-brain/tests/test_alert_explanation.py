@@ -343,3 +343,106 @@ def test_siem_explanation_lists_missing_event_fields_as_unknowns():
     assert "event.ip_pair" in _unknown_fields(explanation)
     assert "event.message_excerpt" in _fact_names(explanation)
     assert "high" in explanation["severity"]["rationale"]
+
+
+def test_static_explanation_marks_missing_network_and_reconciles_mitre_map():
+    rules = []
+    for rule_id, severity, confidence, mitre in (
+        ("AEGIS-S002", "HIGH", "high", "T1204"),
+        ("AEGIS-S009", "MEDIUM", "low", "T1218"),
+        ("AEGIS-S012", "MEDIUM", "medium", "T1059.001"),
+    ):
+        rule = _rule(rule_id, severity, confidence, f"rule {rule_id}")
+        rule.mitre_technique_id = mitre
+        rules.append(rule)
+    total, overall, best = score_static_rules(rules)
+    event = _event()  # Process-only event: no network fields reported.
+    explanation = build_static_explanation(event, rules, {}, overall, total, best)
+    assert "network.evidence" in _unknown_fields(explanation)
+    mitre_inferences = [
+        item for item in explanation["inferences"]
+        if item["type"] == "mitre_mapping"
+    ]
+    assert len(mitre_inferences) == 1
+    statement = mitre_inferences[0]["statement"]
+    assert "AEGIS-S002=T1204" in statement
+    assert "AEGIS-S009=T1218" in statement
+    assert "AEGIS-S012=T1059.001" in statement
+    assert "highest-declared contributor AEGIS-S002 (T1204)" in statement
+    # When network evidence is present it is a fact, not an unknown.
+    with_network = _event(network_connections=[{"remote": "198.51.100.9:443"}])
+    explained = build_static_explanation(
+        with_network, rules, {}, overall, total, best,
+    )
+    assert "network.connections" in _fact_names(explained)
+    assert "network.evidence" not in _unknown_fields(explained)
+    # Degraded sensor quality stays visible in the confidence rationale.
+    degraded = build_static_explanation(
+        _event(quality="degraded:etw-disabled"), rules, {}, overall, total, best,
+    )
+    assert "degraded:etw-disabled" in degraded["confidence"]["rationale"]
+    assert "not analyst confirmation" in degraded["confidence"]["rationale"]
+
+
+def test_missing_pid_and_signature_are_unknowns_not_negative_facts():
+    event = _event(pid=None, parent_pid=None, signature=None, quality=None,
+                   hostname=None, command_line=None)
+    rules = [_rule("AEGIS-S003", "HIGH", "high")]
+    total, overall, best = score_static_rules(rules)
+    explanation = build_static_explanation(
+        event, rules, {}, overall, total, best,
+    )
+    facts = _fact_names(explanation)
+    assert "process.pid" not in facts
+    assert "identity.signature" not in facts
+    unknowns = {
+        item["field"]: item["reason"] for item in explanation["unknowns"]
+    }
+    assert "process.pid" in unknowns
+    assert "not reported by sensor" in unknowns["process.pid"]
+    assert "cannot be confirmed" in unknowns["process.pid"]
+    assert "process.parent_pid" in unknowns
+    assert "identity.signature" in unknowns
+    assert "not verified" in unknowns["identity.signature"]
+    assert "event.hostname" in unknowns
+    assert "event.quality" in unknowns
+    # Present fields are not duplicated as unknowns.
+    assert "process.name" not in unknowns
+    assert "process.path" not in unknowns
+
+
+def test_static_alert_reason_does_not_label_missing_signature_false():
+    from app.api.schemas.common import EventSchema
+    from app.services.telemetry_service import _compose_static_alert_reason
+
+    res = SimpleNamespace(rule_id="AEGIS-S009", confidence="low")
+    ctx = {"prevalence": {"process": "powershell.exe", "seen_count": 1}}
+    unsigned = EventSchema(
+        agent_id="00000000-0000-0000-0000-000000000001",
+        timestamp="2026-12-18T16:02:40+00:00",
+        event_type="PROCESS_CREATED",
+        process_name="powershell.exe",
+    )
+    reason = _compose_static_alert_reason(res, {"identity": {"trusted": False}}, unsigned, ctx)
+    assert "TrustedSigned=unknown" in reason
+
+    untrusted = EventSchema(
+        agent_id="00000000-0000-0000-0000-000000000001",
+        timestamp="2026-12-18T16:02:40+00:00",
+        event_type="PROCESS_CREATED",
+        process_name="powershell.exe",
+        signature="unsigned:0x800b0100",
+    )
+    reason = _compose_static_alert_reason(res, {"identity": {"trusted": False}}, untrusted, ctx)
+    assert "TrustedSigned=False" in reason
+
+    trusted = EventSchema(
+        agent_id="00000000-0000-0000-0000-000000000001",
+        timestamp="2026-12-18T16:02:40+00:00",
+        event_type="PROCESS_CREATED",
+        process_name="powershell.exe",
+        signature="authenticode-trusted",
+        publisher="Microsoft Corporation",
+    )
+    reason = _compose_static_alert_reason(res, {"identity": {"trusted": True}}, trusted, ctx)
+    assert "TrustedSigned=True" in reason

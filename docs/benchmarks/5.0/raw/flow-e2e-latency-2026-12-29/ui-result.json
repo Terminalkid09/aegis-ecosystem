@@ -1,0 +1,27 @@
+{
+  "base_url": "http://aegis-frontend:3000",
+  "checks": {
+    "direction_unknown": true,
+    "dns_qname_visible": true,
+    "firewall_page": true,
+    "limit_100_note": true,
+    "login": true,
+    "loopback_badge": true,
+    "metadata_only_note": true,
+    "no_console_errors_after_login": true,
+    "no_page_errors": true,
+    "owner_process_visible": true,
+    "proto_closed": true,
+    "row_present": true,
+    "screenshot": true,
+    "sensor_conntrack": true,
+    "unknown_process": true
+  },
+  "console_errors_after_login": [],
+  "dst_port": 44229,
+  "hostname": "apn-flow-e2e-host",
+  "page_errors": [],
+  "passed": true,
+  "src_port": 52924,
+  "table_text": "TIME\tENDPOINT / SENSOR\tSOURCE \u2192 DESTINATION\tPROTO / STATE\tBYTES / PACKETS\tPROCESS / DNS OBSERVATION\tACTIONS\n12/29/2026, 5:43:33 PM\t\napn-flow-e2e-host\nsensor: conntrack \u00b7 direction: unknown (ambiguous or not reported \u2014 not a certainty)\n\t127.0.0.1:58163 \u2192 127.0.0.11:53\nLOOPBACK\n\tudp \u00b7 closed\t255 B / 4 pkts\t\nunknown\n\t\nDst\nSrc\nCapture\n\n12/29/2026, 5:43:27 PM\t\napn-flow-e2e-host\nsensor: conntrack \u00b7 direction: unknown (ambiguous or not reported \u2014 not a certainty)\n\t127.0.0.1:35852 \u2192 127.0.0.11:53\nLOOPBACK\n\tudp \u00b7 closed\t141 B / 2 pkts\t\nunknown\n\t\nDst\nSrc\nCapture\n\n12/29/2026, 5:43:06 PM\t\napn-flow-e2e-host\nsensor: conntrack \u00b7 direction: outbound\n\t172.22.0.6:39112 \u2192 172.22.0.4:8000\n\ttcp \u00b7 closed\t983 B / 11 pkts\t\npython\nflow-e2e-dns.exampleDNS observation (heuristic)\n\t\nDst\nSrc\nCapture\n\n12/29/2026, 5:42:52 PM\t\napn-flow-e2e-host\nsensor: conntrack \u00b7 direction: unknown (ambiguous or not reported \u2014 not a certainty)\n\t127.0.0.1:52924 \u2192 127.0.0.1:44229\nLOOPBACK\n\ttcp \u00b7 closed\t426 B / 7 pkts\t\npython\n\t\nDst\nSrc\nCapture"
+}

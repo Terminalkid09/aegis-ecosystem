@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,9 @@ func clearAgentEnv(t *testing.T) {
 		"AEGIS_UPDATE_URL", "AEGIS_HEARTBEAT_URL", "AEGIS_VERSION",
 		"AEGIS_EBPF", "AEGIS_AUDITD",
 		"AEGIS_ETW_PATH", "AEGIS_ETW_ENABLED", "AEGIS_ETW_ALLOW_UNSIGNED", "AEGIS_ETW_SHA256",
+		"AEGIS_RESOLVER_LOG", "AEGIS_FLOW_OPEN_EMIT_SECONDS", "AEGIS_FLOW_UPDATE_SECONDS",
+		"AEGIS_CAPTURE_CONTINUOUS", "AEGIS_CAPTURE_IFACE", "AEGIS_CAPTURE_SEGMENT_SECONDS",
+		"AEGIS_CAPTURE_SEGMENT_MB", "AEGIS_CAPTURE_TOTAL_MB", "AEGIS_CAPTURE_KEEP_SEGMENTS",
 	} {
 		t.Setenv(key, "")
 	}
@@ -322,5 +326,139 @@ func TestGuardURLsAcceptOriginAndAPIBase(t *testing.T) {
 				t.Fatalf("GuardCommandsURL = %q, want %q", cfg.GuardCommandsURL, wantCommands)
 			}
 		})
+	}
+}
+
+func TestLoadResolverLogDefaultsAndOverrides(t *testing.T) {
+	clearAgentEnv(t)
+	if got := defaultResolverLogForOS("linux"); got != "/var/log/dnsmasq.log" {
+		t.Fatalf("linux resolver log default = %q", got)
+	}
+	if got := defaultResolverLogForOS("windows"); got != "" {
+		t.Fatalf("windows resolver log default = %q, want empty", got)
+	}
+	if got := defaultResolverLogForOS("darwin"); got != "" {
+		t.Fatalf("darwin resolver log default = %q, want empty", got)
+	}
+
+	home := t.TempDir()
+	cfg, err := Load(Options{AgentHome: home})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := defaultResolverLogForOS(runtime.GOOS); cfg.ResolverLog != want {
+		t.Fatalf("default ResolverLog = %q, want %q", cfg.ResolverLog, want)
+	}
+
+	configPath := filepath.Join(home, "config.json")
+	if err := os.WriteFile(configPath, []byte(`{"resolver_log":"/tmp/router-dns.log"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(Options{AgentHome: home, ConfigFile: configPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ResolverLog != "/tmp/router-dns.log" {
+		t.Fatalf("file ResolverLog = %q", cfg.ResolverLog)
+	}
+
+	t.Setenv("AEGIS_RESOLVER_LOG", " /tmp/env-dns.log ")
+	cfg, err = Load(Options{AgentHome: home, ConfigFile: configPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ResolverLog != "/tmp/env-dns.log" {
+		t.Fatalf("env ResolverLog = %q", cfg.ResolverLog)
+	}
+
+	t.Setenv("AEGIS_RESOLVER_LOG", "off")
+	cfg, err = Load(Options{AgentHome: home, ConfigFile: configPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ResolverLog != "off" {
+		t.Fatalf("disabled ResolverLog = %q, want off", cfg.ResolverLog)
+	}
+}
+
+func TestLoadFlowRealtimeConfigDefaultsAndOverrides(t *testing.T) {
+	clearAgentEnv(t)
+	home := t.TempDir()
+	cfg, err := Load(Options{AgentHome: home})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.FlowOpenEmitAfter != 5*time.Second || cfg.FlowUpdateInterval != 30*time.Second {
+		t.Fatalf("realtime defaults = %v/%v, want 5s/30s", cfg.FlowOpenEmitAfter, cfg.FlowUpdateInterval)
+	}
+	configPath := filepath.Join(home, "config.json")
+	if err := os.WriteFile(configPath, []byte(`{"flow_open_emit_seconds":7,"flow_update_seconds":11}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(Options{AgentHome: home, ConfigFile: configPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.FlowOpenEmitAfter != 7*time.Second || cfg.FlowUpdateInterval != 11*time.Second {
+		t.Fatalf("file realtime = %v/%v, want 7s/11s", cfg.FlowOpenEmitAfter, cfg.FlowUpdateInterval)
+	}
+	t.Setenv("AEGIS_FLOW_OPEN_EMIT_SECONDS", "2")
+	t.Setenv("AEGIS_FLOW_UPDATE_SECONDS", "4")
+	cfg, err = Load(Options{AgentHome: home, ConfigFile: configPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.FlowOpenEmitAfter != 2*time.Second || cfg.FlowUpdateInterval != 4*time.Second {
+		t.Fatalf("env realtime = %v/%v, want 2s/4s", cfg.FlowOpenEmitAfter, cfg.FlowUpdateInterval)
+	}
+	t.Setenv("AEGIS_FLOW_OPEN_EMIT_SECONDS", "-1")
+	t.Setenv("AEGIS_FLOW_UPDATE_SECONDS", "0")
+	cfg, err = Load(Options{AgentHome: home, ConfigFile: configPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.FlowOpenEmitAfter >= 0 || cfg.FlowUpdateInterval != 0 {
+		t.Fatalf("disabled realtime = %v/%v, want negative/0", cfg.FlowOpenEmitAfter, cfg.FlowUpdateInterval)
+	}
+}
+
+func TestLoadCaptureContinuousDefaultsAndOverrides(t *testing.T) {
+	clearAgentEnv(t)
+	home := t.TempDir()
+	cfg, err := Load(Options{AgentHome: home})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CaptureContinuous || cfg.CaptureSegmentDuration != 60*time.Second ||
+		cfg.CaptureSegmentBytes != 16<<20 || cfg.CaptureMaxBytes != 128<<20 ||
+		cfg.CaptureKeepSegments != 8 {
+		t.Fatalf("capture defaults = %+v", cfg)
+	}
+	configPath := filepath.Join(home, "config.json")
+	data := `{"capture_continuous":true,"capture_iface":"eth0","capture_segment_seconds":30,"capture_segment_mb":4,"capture_total_mb":12,"capture_keep_segments":3}`
+	if err := os.WriteFile(configPath, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(Options{AgentHome: home, ConfigFile: configPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.CaptureContinuous || cfg.CaptureIface != "eth0" || cfg.CaptureSegmentDuration != 30*time.Second ||
+		cfg.CaptureSegmentBytes != 4<<20 || cfg.CaptureMaxBytes != 12<<20 || cfg.CaptureKeepSegments != 3 {
+		t.Fatalf("file capture config = %+v", cfg)
+	}
+	t.Setenv("AEGIS_CAPTURE_CONTINUOUS", "true")
+	t.Setenv("AEGIS_CAPTURE_IFACE", "lo")
+	t.Setenv("AEGIS_CAPTURE_SEGMENT_SECONDS", "2")
+	t.Setenv("AEGIS_CAPTURE_SEGMENT_MB", "1")
+	t.Setenv("AEGIS_CAPTURE_TOTAL_MB", "2")
+	t.Setenv("AEGIS_CAPTURE_KEEP_SEGMENTS", "2")
+	cfg, err = Load(Options{AgentHome: home, ConfigFile: configPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.CaptureContinuous || cfg.CaptureIface != "lo" || cfg.CaptureSegmentDuration != 2*time.Second ||
+		cfg.CaptureSegmentBytes != 1<<20 || cfg.CaptureMaxBytes != 2<<20 || cfg.CaptureKeepSegments != 2 {
+		t.Fatalf("env capture config = %+v", cfg)
 	}
 }

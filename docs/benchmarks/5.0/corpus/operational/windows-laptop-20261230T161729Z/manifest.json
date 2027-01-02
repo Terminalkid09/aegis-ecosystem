@@ -1,0 +1,138 @@
+{
+  "schema": "aegis.operational.corpus.manifest.v1",
+  "generated_utc": "2026-12-31T17:34:33.002404+00:00",
+  "capture_complete": true,
+  "partial_build_allowed": false,
+  "corpus": {
+    "directory": "docs\\benchmarks\\5.0\\corpus\\operational\\windows-laptop-20261230T161729Z",
+    "sha256": "ee256212c9a27b7e064304e8bbe4f75b08aa2c2f05f73c409c8021667f9caf74",
+    "samples": 75305,
+    "benign": 75302,
+    "malicious": 3,
+    "files": {
+      "benign.jsonl": {
+        "lines": 75302,
+        "sha256": "998cb2d975ccffbd553d6ebe63513679a3e4c1969f39b7f49bee1d65e176531e",
+        "bytes": 25785039
+      },
+      "suspicious.jsonl": {
+        "lines": 3,
+        "sha256": "8486f4ced9b8e09c6b44b6b09855068102cf69145a6ac4e2f1a4a74def2957fd",
+        "bytes": 1713
+      }
+    }
+  },
+  "provenance": {
+    "builder": "scripts/build_operational_corpus.py",
+    "builder_sha256": "b87cf913d5c6dd2b1a01cd7d220cd4148ff705ea876c781ec1d82202e691d6b7",
+    "host_redacted": "opcap-host",
+    "capture_eventlog": {
+      "capture_id": "windows-laptop-20261230T161729Z",
+      "schema": "aegis.operational.windows_event_log.v1",
+      "started_utc": "2026-12-30T16:17:29.1666068Z",
+      "planned_end_utc": "2026-12-31T16:17:29.1666068Z",
+      "status_running": false,
+      "raw_file_sha256": "f167133020811413a6790579dbdb27e274b0859412a9042b7a2c1083d5a76b11",
+      "raw_file_bytes": 17063329
+    },
+    "capture_etw": {
+      "capture_id": "windows-etw-20261230T162707Z",
+      "schema": "aegis.operational.etw.v2",
+      "started_utc": "2026-12-30T16:27:07.9428730Z",
+      "planned_end_utc": "2026-12-31T16:27:07.9428730Z",
+      "helper_sha256": "1d1151505ef28933259515daf985d093d24e8c7bae2901eead69f9dfec20da58",
+      "status_running": false,
+      "raw_file_sha256": "11e4ad292ec373688f71df9efc559ce091682999a5effc393c07d4055331b686",
+      "raw_file_bytes": 41855351
+    },
+    "simulation_labels": {
+      "schema": "aegis.operational.simulation_labels.v1",
+      "sha256": "22be993519ae4c386eb5c7979e92b5d073542c5050b76b5e5ff098716a4fb273",
+      "note": "Safe local simulations only: no malware, no network egress, no persistent changes."
+    }
+  },
+  "labels": {
+    "rule": "The PowerShell launcher row of each safe simulation script is the benign test harness. Only its descendant processes (attributed through the 4688 PID chain) are labelled from simulation-labels.json; all other captured processes are background benign. ETW rows inside the simulation window are excluded because ETW has no command line to attribute them safely.",
+    "scenarios": [
+      {
+        "scenario": "opcap_s018_discovery",
+        "label": "malicious",
+        "expected_rule": "AEGIS-S018",
+        "matched_rows": 1,
+        "malicious_rows": 1,
+        "benign_rows": 0,
+        "started_utc": "2026-12-30T16:33:21.214060+00:00",
+        "ended_utc": "2026-12-30T16:33:21.954475+00:00"
+      },
+      {
+        "scenario": "opcap_s016_autorun",
+        "label": "malicious",
+        "expected_rule": "AEGIS-S016",
+        "matched_rows": 1,
+        "malicious_rows": 1,
+        "benign_rows": 0,
+        "started_utc": "2026-12-30T16:33:21.955917+00:00",
+        "ended_utc": "2026-12-30T16:33:22.739684+00:00"
+      },
+      {
+        "scenario": "opcap_s017_scheduled_task",
+        "label": "malicious",
+        "expected_rule": "AEGIS-S017",
+        "matched_rows": 1,
+        "malicious_rows": 1,
+        "benign_rows": 0,
+        "started_utc": "2026-12-30T16:33:23.341014+00:00",
+        "ended_utc": "2026-12-30T16:33:24.183441+00:00"
+      },
+      {
+        "scenario": "opcap_benign_local_activity",
+        "label": "benign",
+        "expected_rule": null,
+        "matched_rows": 1,
+        "malicious_rows": 0,
+        "benign_rows": 1,
+        "started_utc": "2026-12-30T16:33:24.859418+00:00",
+        "ended_utc": "2026-12-30T16:33:27.552701+00:00"
+      }
+    ]
+  },
+  "redaction": {
+    "rules": [
+      "domain_user",
+      "email",
+      "sid",
+      "windows_user_path",
+      "username",
+      "hostname",
+      "ipv4"
+    ],
+    "counts": {
+      "domain_user": 37,
+      "hostname": 75380,
+      "ipv4": 30,
+      "windows_user_path": 6321
+    },
+    "raw_values_committed": false,
+    "self_check": "passed (no capture username/email/SID/profile path found in output)"
+  },
+  "processing": {
+    "eventlog_raw_lines": 20691,
+    "etw_raw_lines": 194344,
+    "malformed_raw_lines": {},
+    "stats": {
+      "etw_process_created": 75261,
+      "eventlog_4688": 44,
+      "excluded_simulation_window": 39,
+      "skipped_non_4688": 20647,
+      "skipped_non_process_created": 119044
+    },
+    "only_process_created_rows_emitted": true
+  },
+  "limits": [
+    "Redacted local Windows laptop capture; raw records remain local under .tmp and are not committed.",
+    "The corpus contains PROCESS_CREATED rows only; Windows Event Log 4688 was enabled briefly for the safe simulations, while ETW supplies background process creation without command lines.",
+    "ETW simulation-window rows are excluded because command-line attribution is impossible from ETW.",
+    "Safe simulations only (no malware execution, no network egress, no persistent changes); scenario labels are not production prevalence estimates.",
+    "Capture completeness is recorded in capture_complete; a partial build is not a 24h operational corpus."
+  ]
+}

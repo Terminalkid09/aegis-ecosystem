@@ -8,17 +8,41 @@ function showReportMessage(message, tone = 'error') {
   if (message) el.classList.remove('hidden');
 }
 
+function fmtTimestamp(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
+}
+
+function fmtCount(value) {
+  return value == null || value === '' || !Number.isFinite(Number(value)) ? '—' : Number(value).toLocaleString();
+}
+
+function fmtExpiry(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toISOString().slice(0, 10);
+}
+
 async function loadReports() {
   const list = document.getElementById('report-list');
+  list.setAttribute('aria-busy', 'true');
   list.innerHTML = '<div class="empty-state">Loading reports…</div>';
   try {
     const res = await apiFetch('api/v1/reports/');
     if (res.status === 401) { window.location.href = 'login'; return; }
     if (!res.ok) throw new Error(`request failed (${res.status})`);
     const reports = await res.json();
+    if (!Array.isArray(reports)) throw new Error('unexpected reports payload');
     renderReports(reports);
   } catch (e) {
-    list.innerHTML = `<div class="notice error">Failed to load reports: ${escapeHtml(e.message)}</div>`;
+    list.innerHTML = `<div class="notice error" role="alert">Failed to load reports: ${escapeHtml(e.message)} <button type="button" class="btn-secondary btn-sm" id="reports-retry">Retry</button></div>`;
+    const retry = document.getElementById('reports-retry');
+    if (retry) retry.addEventListener('click', loadReports);
+  } finally {
+    list.setAttribute('aria-busy', 'false');
   }
 }
 
@@ -40,11 +64,11 @@ function renderReports(reports) {
                 <span class="badge badge-info">${escapeHtml(r.template)}</span>
             </div>
             <div class="report-card-meta">
-                <span>${escapeHtml(r.created_at ? r.created_at.slice(0, 19).replace('T', ' ') : '')}</span>
-                <span>Expires ${escapeHtml(r.expires_at ? r.expires_at.slice(0, 10) : '—')}</span>
-                <span>${r.event_count || 0} events</span>
-                <span>${(r.total_attacks || 0).toLocaleString()} total attacks</span>
-                <span>${(r.unique_ips || 0).toLocaleString()} unique IPs</span>
+                <span>${escapeHtml(fmtTimestamp(r.created_at))}</span>
+                <span>Expires ${escapeHtml(fmtExpiry(r.expires_at))}</span>
+                <span>${escapeHtml(fmtCount(r.event_count))} events</span>
+                <span>${escapeHtml(fmtCount(r.total_attacks))} total attacks</span>
+                <span>${escapeHtml(fmtCount(r.unique_ips))} unique IPs</span>
             </div>
         </div>
         <div class="report-card-actions">
@@ -129,7 +153,7 @@ async function generateReport() {
       return;
     }
     closeGenerateModal();
-    showReportMessage(`Report generated successfully (${report.event_count || 0} events).`, 'ok');
+    showReportMessage(`Report generated successfully (${report.event_count == null ? 'event count not reported' : `${report.event_count} events`}).`, 'ok');
     loadReports();
   } catch (e) {
     status.className = 'notice error';
@@ -150,21 +174,29 @@ async function loadRetentionSummary() {
   if (!el) return;
   try {
     const res = await apiFetch('api/v1/ops/storage');
-    if (!res.ok) { el.classList.add('hidden'); return; }
+    if (!res.ok) {
+      el.className = 'notice warn';
+      el.textContent = `Retention status unavailable (HTTP ${res.status}).`;
+      el.classList.remove('hidden');
+      return;
+    }
     const s = await res.json();
     const p = s.policy || {};
     const fa = s.file_analysis || {};
     const cycle = s.last_cycle || {};
-    const gb = (n) => (n == null ? '?' : `${(n / (1024 ** 3)).toFixed(2)} GiB`);
+    const gb = (n) => (n == null ? 'not reported' : `${(n / (1024 ** 3)).toFixed(2)} GiB`);
+    const days = (n) => (n == null ? 'not reported' : `${n} days`);
     const errs = (cycle.errors || []).length
       + ((cycle.analysis || {}).errors || []).length
       + ((cycle.reports || {}).errors || []).length
       + ((cycle.partial_uploads || {}).errors || []).length;
     el.className = errs ? 'notice error' : 'notice';
-    el.textContent = `Retention: reports after ${p.report_retention_days} days, events after ${p.event_retention_days} days, samples after ${p.file_analysis_retention_days} days. File-analysis storage ${gb(fa.used_bytes)} of ${gb(fa.quota_bytes)}${fa.error ? ' (usage unavailable)' : ''}. Last cycle: ${cycle.run_at || 'not run yet'}${errs ? ` (${errs} retention error(s))` : ''}.`;
+    el.textContent = `Retention: reports after ${days(p.report_retention_days)}, events after ${days(p.event_retention_days)}, samples after ${days(p.file_analysis_retention_days)}. File-analysis storage ${gb(fa.used_bytes)} of ${gb(fa.quota_bytes)}${fa.error ? ' (usage unavailable)' : ''}. Last cycle: ${cycle.run_at || 'not run yet'}${errs ? ` (${errs} retention error(s))` : ''}.`;
     el.classList.remove('hidden');
   } catch {
-    el.classList.add('hidden');
+    el.className = 'notice warn';
+    el.textContent = 'Retention status could not be loaded.';
+    el.classList.remove('hidden');
   }
 }
 

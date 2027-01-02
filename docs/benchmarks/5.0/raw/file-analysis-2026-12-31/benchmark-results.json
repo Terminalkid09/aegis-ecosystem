@@ -1,0 +1,2555 @@
+{
+  "schema": "kraken.file_benchmark.results.v1",
+  "generated_at": "2026-12-31T09:34:47.498891+00:00",
+  "static": {
+    "summary": {
+      "samples": 28,
+      "elapsed_ms": {
+        "total": 219.145,
+        "mean": 7.827,
+        "median": 0.513,
+        "p95": 7.095,
+        "max": 177.776
+      },
+      "verdicts": {
+        "no_indicators_in_declared_checks": 9,
+        "indicators_observed": 16,
+        "inconclusive": 3
+      },
+      "risk_bands": {
+        "not_assessed": 12,
+        "critical": 5,
+        "moderate": 4,
+        "high": 5,
+        "low": 2
+      },
+      "checks_run_union": [
+        "7z_header_verify",
+        "archive_safety_checks",
+        "container_structure_scan",
+        "eicar_test_string_scan",
+        "elf_dynamic_scan",
+        "elf_header_parse",
+        "elf_section_scan",
+        "elf_segment_scan",
+        "format_detection",
+        "format_parse",
+        "language_detection",
+        "language_structure_scan",
+        "macho_header_parse",
+        "macho_load_command_scan",
+        "macho_segment_scan",
+        "member_format_triage",
+        "pdf_keyword_scan",
+        "pdf_object_scan",
+        "pdf_structure_parse",
+        "pe_header_parse",
+        "pe_import_scan",
+        "pe_section_scan",
+        "risky_api_scan",
+        "string_literal_scan",
+        "strings_ioc_extract",
+        "structured_rule_scan"
+      ],
+      "samples_with_checks_run": 28,
+      "labeled_counts": {
+        "suspicious": 14,
+        "benign": 9,
+        "artifact": 1
+      },
+      "confusion_self_labeled": {
+        "tp": 14,
+        "fn": 0,
+        "fp": 0,
+        "tn": 9
+      },
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "eicar_detected": true,
+      "findings_from_code": 30,
+      "samples_with_code_findings": 7,
+      "samples_with_any_findings": 15,
+      "samples_with_risk_score": 16,
+      "samples_with_explanations": 28,
+      "folder_tree_samples": 7,
+      "deep_scanned_members": 10,
+      "hash_lookup_performed": false,
+      "not_production_claim": true
+    },
+    "samples": [
+      {
+        "id": "benign_pe",
+        "filename": "benign_pe.exe",
+        "label": "benign",
+        "source": "synthetic_fixture",
+        "sha256": "57b113565ba0640e41a5c64ec83e5cb99cc717fe55b61e657b6a56a2b6d6e279",
+        "size": 1024,
+        "elapsed_ms": 0.464,
+        "file_type": "pe",
+        "language": "pe",
+        "status": "complete",
+        "verdict": "no_indicators_in_declared_checks",
+        "verdict_reason": "declared bounded PE checks found no suspicious import, section, literal or network indicator; this is not a benign verdict",
+        "risk_status": "not_assessed",
+        "risk_score": null,
+        "risk_band": null,
+        "risk_raw_score": null,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 2,
+        "risk_contributors": 0,
+        "checks_count": 4,
+        "checks_run": [
+          "format_detection",
+          "pe_header_parse",
+          "pe_section_scan",
+          "strings_ioc_extract"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "pe_import_scan",
+          "disassembly",
+          "execution"
+        ],
+        "statement": "declared bounded PE checks found no suspicious import, section, literal or network indicator; this is not a benign verdict. Declared checks run: format_detection, pe_header_parse, pe_section_scan, strings_ioc_extract; limited: none; not run: pe_import_scan, disassembly, execution. Limits: ioc_scan_bytes=8388608, max_binary_seconds=2.0, max_elf_segments=64, max_findings=100, max_imports=300, max_ne",
+        "ioc_counts": {
+          "ips": 0,
+          "domains": 0,
+          "urls": 0,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 0,
+          "domains": 0,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": false,
+        "findings_count": 0,
+        "distinct_rules": [],
+        "finding_sources": {},
+        "finding_provenance_kinds": {},
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "suspicious_pe",
+        "filename": "suspicious_pe.exe",
+        "label": "suspicious",
+        "source": "synthetic_fixture",
+        "sha256": "30fb10a6e4e696e2f199cc7021fcc4de5a5122b67733349f7202818a0bc245ae",
+        "size": 1024,
+        "elapsed_ms": 0.354,
+        "file_type": "pe",
+        "language": "pe",
+        "status": "complete",
+        "verdict": "indicators_observed",
+        "verdict_reason": "10 indicator(s) found in declared PE checks; top findings: command_exec (high): Process creation API; network_api (high): URL download to file API; process_injection (high): Cross-process memory allocation API",
+        "risk_status": "scored",
+        "risk_score": 100,
+        "risk_band": "critical",
+        "risk_raw_score": 133,
+        "risk_capped": true,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 7,
+        "risk_contributors": 8,
+        "checks_count": 5,
+        "checks_run": [
+          "format_detection",
+          "pe_header_parse",
+          "pe_section_scan",
+          "pe_import_scan",
+          "strings_ioc_extract"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "disassembly",
+          "execution"
+        ],
+        "statement": "10 indicator(s) found in declared PE checks; top findings: command_exec (high): Process creation API; network_api (high): URL download to file API; process_injection (high): Cross-process memory allocation API. Declared checks run: format_detection, pe_header_parse, pe_section_scan, pe_import_scan, strings_ioc_extract; limited: none; not run: disassembly, execution. Limits: ioc_scan_bytes=8388608,",
+        "ioc_counts": {
+          "ips": 0,
+          "domains": 1,
+          "urls": 1,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 1,
+          "domains": 1,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": true,
+        "findings_count": 8,
+        "distinct_rules": [
+          "process_injection",
+          "command_exec",
+          "dynamic_loading",
+          "network_api",
+          "debugger_or_vm_check",
+          "suspicious_literal"
+        ],
+        "finding_sources": {
+          "pe_import": 7,
+          "pe_binary_string": 1
+        },
+        "finding_provenance_kinds": {
+          "observed": 8
+        },
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "suspicious_elf",
+        "filename": "suspicious_elf.elf",
+        "label": "suspicious",
+        "source": "synthetic_fixture",
+        "sha256": "64a48b3fed2a6aec5a1d211e1c411ec20e70d926099c85665cdd0940f96ba212",
+        "size": 736,
+        "elapsed_ms": 0.202,
+        "file_type": "elf",
+        "language": "elf",
+        "status": "complete",
+        "verdict": "indicators_observed",
+        "verdict_reason": "5 indicator(s) found in declared ELF checks; top findings: ld_preload_reference (high): Reference to /etc/ld.so.preload in ELF content; elf_wx_segment (medium): ELF segment 0 is writable and executable (RWX)",
+        "risk_status": "scored",
+        "risk_score": 46,
+        "risk_band": "moderate",
+        "risk_raw_score": 46,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 6,
+        "risk_contributors": 4,
+        "checks_count": 6,
+        "checks_run": [
+          "format_detection",
+          "elf_header_parse",
+          "elf_segment_scan",
+          "elf_section_scan",
+          "elf_dynamic_scan",
+          "strings_ioc_extract"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "disassembly",
+          "execution"
+        ],
+        "statement": "5 indicator(s) found in declared ELF checks; top findings: ld_preload_reference (high): Reference to /etc/ld.so.preload in ELF content; elf_wx_segment (medium): ELF segment 0 is writable and executable (RWX). Declared checks run: format_detection, elf_header_parse, elf_segment_scan, elf_section_scan, elf_dynamic_scan, strings_ioc_extract; limited: none; not run: disassembly, execution. Limits: ioc",
+        "ioc_counts": {
+          "ips": 0,
+          "domains": 2,
+          "urls": 1,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 1,
+          "domains": 2,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": true,
+        "findings_count": 2,
+        "distinct_rules": [
+          "elf_wx_segment",
+          "ld_preload_reference"
+        ],
+        "finding_sources": {
+          "elf_segment": 1,
+          "elf_content": 1
+        },
+        "finding_provenance_kinds": {
+          "observed": 2
+        },
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "suspicious_macho",
+        "filename": "suspicious_macho.macho",
+        "label": "suspicious",
+        "source": "synthetic_fixture",
+        "sha256": "2b8f191b273545bdb0b73db193a764e13291afec69398a019c701280bbd7ff7b",
+        "size": 289,
+        "elapsed_ms": 0.15,
+        "file_type": "macho",
+        "language": "macho",
+        "status": "complete",
+        "verdict": "indicators_observed",
+        "verdict_reason": "5 indicator(s) found in declared bounded Mach-O checks; top findings: macho_wx_segment (high): Mach-O segment is both writable and executable (W^X violation); macho_suspicious_dylib_path (medium): Mach-O loads a dylib from a suspicious path; macho_suspicious_rpath (medium): Mach-O runtime search path points to a suspicious location",
+        "risk_status": "scored",
+        "risk_score": 54,
+        "risk_band": "high",
+        "risk_raw_score": 54,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 6,
+        "risk_contributors": 5,
+        "checks_count": 5,
+        "checks_run": [
+          "format_detection",
+          "macho_header_parse",
+          "macho_load_command_scan",
+          "macho_segment_scan",
+          "strings_ioc_extract"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "disassembly",
+          "execution"
+        ],
+        "statement": "5 indicator(s) found in declared bounded Mach-O checks; top findings: macho_wx_segment (high): Mach-O segment is both writable and executable (W^X violation); macho_suspicious_dylib_path (medium): Mach-O loads a dylib from a suspicious path; macho_suspicious_rpath (medium): Mach-O runtime search path points to a suspicious location. Declared checks run: format_detection, macho_header_parse, macho_",
+        "ioc_counts": {
+          "ips": 0,
+          "domains": 1,
+          "urls": 1,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 1,
+          "domains": 1,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": true,
+        "findings_count": 3,
+        "distinct_rules": [
+          "macho_wx_segment",
+          "macho_suspicious_dylib_path",
+          "macho_suspicious_rpath"
+        ],
+        "finding_sources": {
+          "macho_content": 3
+        },
+        "finding_provenance_kinds": {
+          "observed": 3
+        },
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "suspicious_python",
+        "filename": "suspicious_python.py",
+        "label": "suspicious",
+        "source": "synthetic_fixture",
+        "sha256": "37317fa2e1415612f2cb0d72fd4b40055bbb452f67d2fa3a33595bf6cb4c8b94",
+        "size": 255,
+        "elapsed_ms": 3.055,
+        "file_type": "source_python",
+        "language": "python",
+        "status": "complete",
+        "verdict": "indicators_observed",
+        "verdict_reason": "6 indicator(s) found in declared python checks; top findings: command_exec (high): Process or command execution API [line 6]; dynamic_code_exec (high): Dynamic code compilation or execution [line 9]; network_api (medium): Network socket, connection or HTTP client API [line 8]",
+        "risk_status": "scored",
+        "risk_score": 69,
+        "risk_band": "high",
+        "risk_raw_score": 69,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 6,
+        "risk_contributors": 5,
+        "checks_count": 5,
+        "checks_run": [
+          "format_detection",
+          "language_detection",
+          "language_structure_scan",
+          "risky_api_scan",
+          "string_literal_scan"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "compilation",
+          "execution"
+        ],
+        "statement": "6 indicator(s) found in declared python checks; top findings: command_exec (high): Process or command execution API [line 6]; dynamic_code_exec (high): Dynamic code compilation or execution [line 9]; network_api (medium): Network socket, connection or HTTP client API [line 8]. Declared checks run: format_detection, language_detection, language_structure_scan, risky_api_scan, string_literal_scan; l",
+        "ioc_counts": {},
+        "network_literal_counts": {
+          "urls": 1,
+          "domains": 1,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": true,
+        "findings_count": 4,
+        "distinct_rules": [
+          "command_exec",
+          "dynamic_code_exec",
+          "network_api"
+        ],
+        "finding_sources": {
+          "code": 4
+        },
+        "finding_provenance_kinds": {
+          "observed": 4
+        },
+        "code_findings": 4,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "suspicious_javascript",
+        "filename": "suspicious_javascript.js",
+        "label": "suspicious",
+        "source": "synthetic_fixture",
+        "sha256": "fb8700aee8f60adbd47375dd945374982db95185d0e994b394533171afd6a5a4",
+        "size": 163,
+        "elapsed_ms": 0.986,
+        "file_type": "source_javascript",
+        "language": "javascript",
+        "status": "complete",
+        "verdict": "indicators_observed",
+        "verdict_reason": "6 indicator(s) found in declared javascript checks; top findings: command_exec (high): Child-process execution API [line 3]; dynamic_code_exec (high): Dynamic code execution [line 4]; suspicious_literal (high): Suspicious token in string literal: child_process [line 1]",
+        "risk_status": "scored",
+        "risk_score": 99,
+        "risk_band": "critical",
+        "risk_raw_score": 99,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 6,
+        "risk_contributors": 6,
+        "checks_count": 5,
+        "checks_run": [
+          "format_detection",
+          "language_detection",
+          "language_structure_scan",
+          "risky_api_scan",
+          "string_literal_scan"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "compilation",
+          "execution"
+        ],
+        "statement": "6 indicator(s) found in declared javascript checks; top findings: command_exec (high): Child-process execution API [line 3]; dynamic_code_exec (high): Dynamic code execution [line 4]; suspicious_literal (high): Suspicious token in string literal: child_process [line 1]. Declared checks run: format_detection, language_detection, language_structure_scan, risky_api_scan, string_literal_scan; limited:",
+        "ioc_counts": {},
+        "network_literal_counts": {
+          "urls": 1,
+          "domains": 1,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": true,
+        "findings_count": 4,
+        "distinct_rules": [
+          "command_exec",
+          "dynamic_code_exec",
+          "network_api",
+          "suspicious_literal"
+        ],
+        "finding_sources": {
+          "code": 3,
+          "string_literal": 1
+        },
+        "finding_provenance_kinds": {
+          "observed": 4
+        },
+        "code_findings": 3,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "suspicious_shell",
+        "filename": "suspicious_shell.sh",
+        "label": "suspicious",
+        "source": "synthetic_fixture",
+        "sha256": "bd0af80224681e2a6bbd272a344d7bd6cbc946c2ec9ca92a7b78cc1a8d9a9379",
+        "size": 63,
+        "elapsed_ms": 0.394,
+        "file_type": "source_shell",
+        "language": "shell",
+        "status": "complete",
+        "verdict": "indicators_observed",
+        "verdict_reason": "3 indicator(s) found in declared shell checks; top findings: command_exec (high): Download-pipe-execute or shell execution pattern [line 2]; download (medium): Download utility invocation [line 2]; persistence_api (medium): Cron, init or shell-profile persistence [line 3]",
+        "risk_status": "scored",
+        "risk_score": 55,
+        "risk_band": "high",
+        "risk_raw_score": 55,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 5,
+        "risk_contributors": 4,
+        "checks_count": 5,
+        "checks_run": [
+          "format_detection",
+          "language_detection",
+          "language_structure_scan",
+          "risky_api_scan",
+          "string_literal_scan"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "compilation",
+          "execution"
+        ],
+        "statement": "3 indicator(s) found in declared shell checks; top findings: command_exec (high): Download-pipe-execute or shell execution pattern [line 2]; download (medium): Download utility invocation [line 2]; persistence_api (medium): Cron, init or shell-profile persistence [line 3]. Declared checks run: format_detection, language_detection, language_structure_scan, risky_api_scan, string_literal_scan; limit",
+        "ioc_counts": {},
+        "network_literal_counts": {
+          "urls": 0,
+          "domains": 0,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": true,
+        "findings_count": 3,
+        "distinct_rules": [
+          "command_exec",
+          "download",
+          "persistence_api"
+        ],
+        "finding_sources": {
+          "code": 3
+        },
+        "finding_provenance_kinds": {
+          "observed": 3
+        },
+        "code_findings": 3,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "suspicious_powershell",
+        "filename": "suspicious_powershell.ps1",
+        "label": "suspicious",
+        "source": "synthetic_fixture",
+        "sha256": "193c7a0ac8d208e0fff9b21a8b05131cc7be6faf94805444ce3780dd48708870",
+        "size": 196,
+        "elapsed_ms": 0.562,
+        "file_type": "source_powershell",
+        "language": "powershell",
+        "status": "complete",
+        "verdict": "indicators_observed",
+        "verdict_reason": "5 indicator(s) found in declared powershell checks; top findings: command_exec (high): PowerShell invocation or expression execution [line 1]; network_api (medium): PowerShell network client [line 1]; persistence_api (medium): Run key, service or scheduled task persistence [line 2]",
+        "risk_status": "scored",
+        "risk_score": 59,
+        "risk_band": "high",
+        "risk_raw_score": 59,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 6,
+        "risk_contributors": 5,
+        "checks_count": 5,
+        "checks_run": [
+          "format_detection",
+          "language_detection",
+          "language_structure_scan",
+          "risky_api_scan",
+          "string_literal_scan"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "compilation",
+          "execution"
+        ],
+        "statement": "5 indicator(s) found in declared powershell checks; top findings: command_exec (high): PowerShell invocation or expression execution [line 1]; network_api (medium): PowerShell network client [line 1]; persistence_api (medium): Run key, service or scheduled task persistence [line 2]. Declared checks run: format_detection, language_detection, language_structure_scan, risky_api_scan, string_literal_s",
+        "ioc_counts": {},
+        "network_literal_counts": {
+          "urls": 1,
+          "domains": 1,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": true,
+        "findings_count": 3,
+        "distinct_rules": [
+          "command_exec",
+          "network_api",
+          "persistence_api"
+        ],
+        "finding_sources": {
+          "code": 3
+        },
+        "finding_provenance_kinds": {
+          "observed": 3
+        },
+        "code_findings": 3,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "suspicious_batch",
+        "filename": "suspicious_batch.bat",
+        "label": "suspicious",
+        "source": "synthetic_fixture",
+        "sha256": "6e367a605e9cb26bbb0ecef2480a6abf2fdb7f217c9bc8cfbd06b5d94f05bfc7",
+        "size": 90,
+        "elapsed_ms": 0.153,
+        "file_type": "source_batch",
+        "language": "batch",
+        "status": "complete",
+        "verdict": "indicators_observed",
+        "verdict_reason": "6 indicator(s) found in declared bounded batch checks; top findings: batch_download_execute (high): Batch download/decode-and-execute utility chain [line 3]; batch_powershell_encoded (high): Encoded PowerShell invocation in batch script [line 2]; suspicious_literal (high): Suspicious token in serialized/text content: powershell -enc [line 2]",
+        "risk_status": "scored",
+        "risk_score": 94,
+        "risk_band": "critical",
+        "risk_raw_score": 94,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 6,
+        "risk_contributors": 6,
+        "checks_count": 5,
+        "checks_run": [
+          "format_detection",
+          "language_detection",
+          "format_parse",
+          "structured_rule_scan",
+          "strings_ioc_extract"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "execution"
+        ],
+        "statement": "6 indicator(s) found in declared bounded batch checks; top findings: batch_download_execute (high): Batch download/decode-and-execute utility chain [line 3]; batch_powershell_encoded (high): Encoded PowerShell invocation in batch script [line 2]; suspicious_literal (high): Suspicious token in serialized/text content: powershell -enc [line 2]. Declared checks run: format_detection, language_detecti",
+        "ioc_counts": {
+          "urls": 1,
+          "domains": 1,
+          "ips": 0,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 1,
+          "domains": 1,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": true,
+        "findings_count": 4,
+        "distinct_rules": [
+          "batch_powershell_encoded",
+          "batch_download_execute",
+          "batch_lolbin",
+          "suspicious_literal"
+        ],
+        "finding_sources": {
+          "code": 3,
+          "string_literal": 1
+        },
+        "finding_provenance_kinds": {
+          "observed": 4
+        },
+        "code_findings": 3,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "suspicious_pdf",
+        "filename": "suspicious_pdf.pdf",
+        "label": "suspicious",
+        "source": "synthetic_fixture",
+        "sha256": "ba3d451fabf2575f35be216934089e24e1a9b076a3ebbd3405054fd33e6b6ce8",
+        "size": 389,
+        "elapsed_ms": 177.776,
+        "file_type": "pdf",
+        "language": "pdf",
+        "status": "complete",
+        "verdict": "indicators_observed",
+        "verdict_reason": "3 indicator(s) found in declared bounded PDF checks; top findings: pdf_javascript (critical): PDF JavaScript action token; pdf_openaction (high): PDF auto-open action token",
+        "risk_status": "scored",
+        "risk_score": 67,
+        "risk_band": "high",
+        "risk_raw_score": 67,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 5,
+        "risk_contributors": 3,
+        "checks_count": 5,
+        "checks_run": [
+          "format_detection",
+          "pdf_structure_parse",
+          "pdf_object_scan",
+          "pdf_keyword_scan",
+          "strings_ioc_extract"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "rendering",
+          "execution"
+        ],
+        "statement": "3 indicator(s) found in declared bounded PDF checks; top findings: pdf_javascript (critical): PDF JavaScript action token; pdf_openaction (high): PDF auto-open action token. Declared checks run: format_detection, pdf_structure_parse, pdf_object_scan, pdf_keyword_scan, strings_ioc_extract; limited: none; not run: rendering, execution. Limits: ioc_scan_bytes=8388608, max_findings=100, max_network_re",
+        "ioc_counts": {
+          "ips": 0,
+          "domains": 1,
+          "urls": 0,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 0,
+          "domains": 1,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": true,
+        "findings_count": 2,
+        "distinct_rules": [
+          "pdf_javascript",
+          "pdf_openaction"
+        ],
+        "finding_sources": {
+          "pdf_token": 2
+        },
+        "finding_provenance_kinds": {
+          "observed": 2
+        },
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "benign_pdf",
+        "filename": "benign_pdf.pdf",
+        "label": "benign",
+        "source": "synthetic_fixture",
+        "sha256": "3519201aa7aa8a0545eded09749366e24409199d5c43f540ea14b6e223b830f0",
+        "size": 335,
+        "elapsed_ms": 1.827,
+        "file_type": "pdf",
+        "language": "pdf",
+        "status": "complete",
+        "verdict": "no_indicators_in_declared_checks",
+        "verdict_reason": "declared bounded PDF parser/keyword/string checks found no JavaScript, OpenAction, Launch, embedded-file, XFA or network indicator; this is not a benign verdict",
+        "risk_status": "not_assessed",
+        "risk_score": null,
+        "risk_band": null,
+        "risk_raw_score": null,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 2,
+        "risk_contributors": 0,
+        "checks_count": 5,
+        "checks_run": [
+          "format_detection",
+          "pdf_structure_parse",
+          "pdf_object_scan",
+          "pdf_keyword_scan",
+          "strings_ioc_extract"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "rendering",
+          "execution"
+        ],
+        "statement": "declared bounded PDF parser/keyword/string checks found no JavaScript, OpenAction, Launch, embedded-file, XFA or network indicator; this is not a benign verdict. Declared checks run: format_detection, pdf_structure_parse, pdf_object_scan, pdf_keyword_scan, strings_ioc_extract; limited: none; not run: rendering, execution. Limits: ioc_scan_bytes=8388608, max_findings=100, max_network_references=150",
+        "ioc_counts": {
+          "ips": 0,
+          "domains": 0,
+          "urls": 0,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 0,
+          "domains": 0,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": false,
+        "findings_count": 0,
+        "distinct_rules": [],
+        "finding_sources": {},
+        "finding_provenance_kinds": {},
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "ooxml_macro_docm",
+        "filename": "macro.docm",
+        "label": "suspicious",
+        "source": "synthetic_fixture",
+        "sha256": "9ba74d8b316fc76b10507117545186ea38d9636de337614e65ac322171e14789",
+        "size": 858,
+        "elapsed_ms": 13.571,
+        "file_type": "zip",
+        "language": "zip",
+        "status": "complete",
+        "verdict": "indicators_observed",
+        "verdict_reason": "5 indicator(s) found in declared zip archive checks; top findings: ooxml_macro_present (high): OOXML document contains a VBA macro project (vbaProject.bin)",
+        "risk_status": "scored",
+        "risk_score": 33,
+        "risk_band": "moderate",
+        "risk_raw_score": 33,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 5,
+        "risk_contributors": 2,
+        "checks_count": 5,
+        "checks_run": [
+          "format_detection",
+          "container_structure_scan",
+          "archive_safety_checks",
+          "strings_ioc_extract",
+          "member_format_triage"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "extraction",
+          "execution",
+          "nested_archive_scan"
+        ],
+        "statement": "5 indicator(s) found in declared zip archive checks; top findings: ooxml_macro_present (high): OOXML document contains a VBA macro project (vbaProject.bin). Declared checks run: format_detection, container_structure_scan, archive_safety_checks, strings_ioc_extract, member_format_triage; limited: none; not run: extraction, execution, nested_archive_scan. Limits: compression_ratio_min_bytes=16384, i",
+        "ioc_counts": {
+          "ips": 0,
+          "domains": 1,
+          "urls": 3,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 3,
+          "domains": 1,
+          "ips": 0
+        },
+        "archive": {
+          "kind": null,
+          "status": "complete",
+          "entries": 4,
+          "bomb_suspected": false,
+          "folder_tree_present": true,
+          "folder_verdict": "indicators_observed",
+          "folder_files": 4,
+          "folders_count": 2,
+          "members_deep_scanned": 3,
+          "max_member_score": null
+        },
+        "hash_lookup_performed": false,
+        "detected": true,
+        "findings_count": 1,
+        "distinct_rules": [
+          "ooxml_macro_present"
+        ],
+        "finding_sources": {
+          "archive_metadata": 1
+        },
+        "finding_provenance_kinds": {
+          "observed": 1
+        },
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null,
+        "folder_tree_files": [
+          {
+            "path": "[Content_Types].xml",
+            "member_type": "source_xml",
+            "verdict": "no_indicators_in_declared_checks",
+            "score": null,
+            "rules": [],
+            "deep_scan": "format_triage"
+          },
+          {
+            "path": "_rels/.rels",
+            "member_type": "source_xml",
+            "verdict": "no_indicators_in_declared_checks",
+            "score": null,
+            "rules": [],
+            "deep_scan": "format_triage"
+          },
+          {
+            "path": "word/document.xml",
+            "member_type": "source_xml",
+            "verdict": "no_indicators_in_declared_checks",
+            "score": null,
+            "rules": [],
+            "deep_scan": "format_triage"
+          },
+          {
+            "path": "word/vbaProject.bin",
+            "member_type": "text",
+            "verdict": "not_assessed",
+            "score": null,
+            "rules": [],
+            "deep_scan": "bounded_strings_ioc"
+          }
+        ]
+      },
+      {
+        "id": "malicious_zip_traversal_symlink",
+        "filename": "traversal_symlink.zip",
+        "label": "suspicious",
+        "source": "synthetic_fixture",
+        "sha256": "ebf5425fa5c2b0ed839f98621af47b29b13e7a0478f487bd991fdb89e36fe011",
+        "size": 358,
+        "elapsed_ms": 0.773,
+        "file_type": "zip",
+        "language": "zip",
+        "status": "complete",
+        "verdict": "indicators_observed",
+        "verdict_reason": "4 indicator(s) found in declared zip archive checks; top findings: archive_path_traversal (high): Archive member path is absolute or contains parent-directory traversal; archive_symlink (medium): Archive member is marked as a symbolic link",
+        "risk_status": "scored",
+        "risk_score": 39,
+        "risk_band": "moderate",
+        "risk_raw_score": 39,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 5,
+        "risk_contributors": 3,
+        "checks_count": 4,
+        "checks_run": [
+          "format_detection",
+          "container_structure_scan",
+          "archive_safety_checks",
+          "strings_ioc_extract"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "extraction",
+          "execution",
+          "nested_archive_scan",
+          "member_format_triage"
+        ],
+        "statement": "4 indicator(s) found in declared zip archive checks; top findings: archive_path_traversal (high): Archive member path is absolute or contains parent-directory traversal; archive_symlink (medium): Archive member is marked as a symbolic link. Declared checks run: format_detection, container_structure_scan, archive_safety_checks, strings_ioc_extract; limited: none; not run: extraction, execution, nes",
+        "ioc_counts": {
+          "ips": 1,
+          "domains": 0,
+          "urls": 1,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 1,
+          "domains": 0,
+          "ips": 1
+        },
+        "archive": {
+          "kind": null,
+          "status": "complete",
+          "entries": 3,
+          "bomb_suspected": false,
+          "folder_tree_present": true,
+          "folder_verdict": "indicators_observed",
+          "folder_files": 3,
+          "folders_count": 1,
+          "members_deep_scanned": 0,
+          "max_member_score": null
+        },
+        "hash_lookup_performed": false,
+        "detected": true,
+        "findings_count": 2,
+        "distinct_rules": [
+          "archive_path_traversal",
+          "archive_symlink"
+        ],
+        "finding_sources": {
+          "archive_metadata": 2
+        },
+        "finding_provenance_kinds": {
+          "observed": 2
+        },
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null,
+        "folder_tree_files": [
+          {
+            "path": "readme.txt",
+            "member_type": "text",
+            "verdict": "not_assessed",
+            "score": null,
+            "rules": [],
+            "deep_scan": "bounded_strings_ioc"
+          },
+          {
+            "path": "../escape.txt",
+            "member_type": "text",
+            "verdict": "not_assessed",
+            "score": null,
+            "rules": [],
+            "deep_scan": "bounded_strings_ioc"
+          },
+          {
+            "path": "link",
+            "member_type": "",
+            "verdict": "not_assessed",
+            "score": null,
+            "rules": [],
+            "deep_scan": "none"
+          }
+        ]
+      },
+      {
+        "id": "malicious_tar_gz",
+        "filename": "malicious.tar.gz",
+        "label": "suspicious",
+        "source": "synthetic_fixture",
+        "sha256": "1c2b69360314cfe06bdbdde0fd075e414b2412704c4ab09c094b2f064cb02134",
+        "size": 10263,
+        "elapsed_ms": 0.998,
+        "file_type": "gzip",
+        "language": "gzip",
+        "status": "complete",
+        "verdict": "indicators_observed",
+        "verdict_reason": "5 indicator(s) found in declared gzip archive checks; top findings: archive_path_traversal (high): TAR member path or link target is absolute or contains parent traversal; archive_symlink (medium): TAR member is a symbolic or hard link",
+        "risk_status": "scored",
+        "risk_score": 39,
+        "risk_band": "moderate",
+        "risk_raw_score": 39,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 5,
+        "risk_contributors": 3,
+        "checks_count": 4,
+        "checks_run": [
+          "format_detection",
+          "container_structure_scan",
+          "archive_safety_checks",
+          "strings_ioc_extract"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "extraction",
+          "execution",
+          "nested_archive_scan",
+          "member_format_triage"
+        ],
+        "statement": "5 indicator(s) found in declared gzip archive checks; top findings: archive_path_traversal (high): TAR member path or link target is absolute or contains parent traversal; archive_symlink (medium): TAR member is a symbolic or hard link. Declared checks run: format_detection, container_structure_scan, archive_safety_checks, strings_ioc_extract; limited: none; not run: extraction, execution, nested_",
+        "ioc_counts": {
+          "ips": 1,
+          "domains": 0,
+          "urls": 1,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 1,
+          "domains": 0,
+          "ips": 1
+        },
+        "archive": {
+          "kind": null,
+          "status": "complete",
+          "entries": 3,
+          "bomb_suspected": false,
+          "folder_tree_present": true,
+          "folder_verdict": "indicators_observed",
+          "folder_files": 3,
+          "folders_count": 1,
+          "members_deep_scanned": 0,
+          "max_member_score": null
+        },
+        "hash_lookup_performed": false,
+        "detected": true,
+        "findings_count": 3,
+        "distinct_rules": [
+          "archive_path_traversal",
+          "archive_symlink"
+        ],
+        "finding_sources": {
+          "archive_metadata": 3
+        },
+        "finding_provenance_kinds": {
+          "observed": 2,
+          "symlink": 1
+        },
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null,
+        "folder_tree_files": [
+          {
+            "path": "../escape.txt",
+            "member_type": "text",
+            "verdict": "not_assessed",
+            "score": null,
+            "rules": [],
+            "deep_scan": "bounded_strings_ioc"
+          },
+          {
+            "path": "safe.txt",
+            "member_type": "text",
+            "verdict": "not_assessed",
+            "score": null,
+            "rules": [],
+            "deep_scan": "bounded_strings_ioc"
+          },
+          {
+            "path": "link",
+            "member_type": "",
+            "verdict": "not_assessed",
+            "score": null,
+            "rules": [],
+            "deep_scan": "none"
+          }
+        ]
+      },
+      {
+        "id": "benign_zip",
+        "filename": "benign.zip",
+        "label": "benign",
+        "source": "synthetic_fixture",
+        "sha256": "701e2c41932dce9aa1bd136d84030ad86975be6c78721e5a929815bbd127fb6e",
+        "size": 132,
+        "elapsed_ms": 0.209,
+        "file_type": "zip",
+        "language": "zip",
+        "status": "complete",
+        "verdict": "no_indicators_in_declared_checks",
+        "verdict_reason": "declared bounded zip archive checks found no traversal, symlink, bomb, literal or network indicator; this is not a benign verdict",
+        "risk_status": "not_assessed",
+        "risk_score": null,
+        "risk_band": null,
+        "risk_raw_score": null,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 2,
+        "risk_contributors": 0,
+        "checks_count": 4,
+        "checks_run": [
+          "format_detection",
+          "container_structure_scan",
+          "archive_safety_checks",
+          "strings_ioc_extract"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "extraction",
+          "execution",
+          "nested_archive_scan",
+          "member_format_triage"
+        ],
+        "statement": "declared bounded zip archive checks found no traversal, symlink, bomb, literal or network indicator; this is not a benign verdict. Declared checks run: format_detection, container_structure_scan, archive_safety_checks, strings_ioc_extract; limited: none; not run: extraction, execution, nested_archive_scan, member_format_triage. Limits: compression_ratio_min_bytes=16384, ioc_scan_bytes=8388608, max",
+        "ioc_counts": {
+          "ips": 0,
+          "domains": 0,
+          "urls": 0,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 0,
+          "domains": 0,
+          "ips": 0
+        },
+        "archive": {
+          "kind": null,
+          "status": "complete",
+          "entries": 1,
+          "bomb_suspected": false,
+          "folder_tree_present": true,
+          "folder_verdict": "no_indicators_in_declared_checks",
+          "folder_files": 1,
+          "folders_count": 0,
+          "members_deep_scanned": 0,
+          "max_member_score": null
+        },
+        "hash_lookup_performed": false,
+        "detected": false,
+        "findings_count": 0,
+        "distinct_rules": [],
+        "finding_sources": {},
+        "finding_provenance_kinds": {},
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null,
+        "folder_tree_files": [
+          {
+            "path": "readme.txt",
+            "member_type": "text",
+            "verdict": "not_assessed",
+            "score": null,
+            "rules": [],
+            "deep_scan": "bounded_strings_ioc"
+          }
+        ]
+      },
+      {
+        "id": "seven_zip_header_valid",
+        "filename": "header_valid.7z",
+        "label": "borderline",
+        "source": "synthetic_fixture",
+        "sha256": "5bc3a0638e7c9286a5b28dd5f32cd096bf5dd9c56e2c45afbd5e27d5353ce4ba",
+        "size": 32,
+        "elapsed_ms": 0.098,
+        "file_type": "7z",
+        "language": "7z",
+        "status": "partial",
+        "verdict": "inconclusive",
+        "verdict_reason": "analysis partial: 7z entry table not decoded: empty 7z next header",
+        "risk_status": "not_assessed",
+        "risk_score": null,
+        "risk_band": null,
+        "risk_raw_score": null,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 2,
+        "risk_contributors": 0,
+        "checks_count": 3,
+        "checks_run": [
+          "format_detection",
+          "7z_header_verify",
+          "strings_ioc_extract"
+        ],
+        "checks_limited": [
+          "7z_entry_table_parse"
+        ],
+        "checks_skipped": [
+          "7z_entry_decompression",
+          "extraction",
+          "execution"
+        ],
+        "statement": "analysis partial: 7z entry table not decoded: empty 7z next header. Declared checks run: format_detection, 7z_header_verify, strings_ioc_extract; limited: 7z_entry_table_parse; not run: 7z_entry_decompression, extraction, execution. Limits: ioc_scan_bytes=8388608, max_archive_entries=200, max_archive_seconds=2.0, max_findings=100, max_network_references=150, max_source_bytes=2097152, max_source_li",
+        "ioc_counts": {
+          "ips": 0,
+          "domains": 0,
+          "urls": 0,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 0,
+          "domains": 0,
+          "ips": 0
+        },
+        "archive": {
+          "kind": null,
+          "status": "partial",
+          "entries": 0,
+          "bomb_suspected": null,
+          "folder_tree_present": false,
+          "folder_verdict": null,
+          "folder_files": null,
+          "folders_count": null,
+          "members_deep_scanned": null,
+          "max_member_score": null
+        },
+        "hash_lookup_performed": false,
+        "detected": false,
+        "findings_count": 0,
+        "distinct_rules": [],
+        "finding_sources": {},
+        "finding_provenance_kinds": {},
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "ole_magic",
+        "filename": "sample.doc",
+        "label": "unknown",
+        "source": "synthetic_fixture",
+        "sha256": "cac904a3421942d75023eea83c67b8c0534e15cf28b96eb8f94c380f31b117db",
+        "size": 97,
+        "elapsed_ms": 3.567,
+        "file_type": "ole",
+        "language": "ole",
+        "status": "partial",
+        "verdict": "indicators_observed",
+        "verdict_reason": "2 indicator(s) found in declared bounded OLE checks",
+        "risk_status": "scored",
+        "risk_score": 4,
+        "risk_band": "low",
+        "risk_raw_score": 4,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 6,
+        "risk_contributors": 1,
+        "checks_count": 2,
+        "checks_run": [
+          "format_detection",
+          "strings_ioc_extract"
+        ],
+        "checks_limited": [
+          "ole_structure_parse",
+          "syntax_consistency"
+        ],
+        "checks_skipped": [
+          "ole_stream_scan",
+          "ole_vba_scan",
+          "extraction",
+          "execution"
+        ],
+        "statement": "2 indicator(s) found in declared bounded OLE checks. Declared checks run: format_detection, strings_ioc_extract; limited: ole_structure_parse, syntax_consistency; not run: ole_stream_scan, ole_vba_scan, extraction, execution. Limits: ioc_scan_bytes=8388608, max_findings=100, max_network_references=150, max_ole_bytes=16777216, max_ole_streams=200, max_source_bytes=2097152, max_source_lines=20000, m",
+        "ioc_counts": {
+          "ips": 0,
+          "domains": 1,
+          "urls": 1,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 1,
+          "domains": 1,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": true,
+        "findings_count": 0,
+        "distinct_rules": [],
+        "finding_sources": {},
+        "finding_provenance_kinds": {},
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "binary_blob",
+        "filename": "blob.bin",
+        "label": "unknown",
+        "source": "synthetic_fixture",
+        "sha256": "74d323ee4f54da5227a143a017c568bc2eef82f5b5bb593406bf5c295dabf5de",
+        "size": 600,
+        "elapsed_ms": 0.611,
+        "file_type": "binary",
+        "language": "binary",
+        "status": "partial",
+        "verdict": "inconclusive",
+        "verdict_reason": "only bounded strings/IOC checks ran for binary; no format parser or sandbox completed",
+        "risk_status": "not_assessed",
+        "risk_score": null,
+        "risk_band": null,
+        "risk_raw_score": null,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 2,
+        "risk_contributors": 0,
+        "checks_count": 2,
+        "checks_run": [
+          "format_detection",
+          "strings_ioc_extract"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "format_parser",
+          "execution"
+        ],
+        "statement": "only bounded strings/IOC checks ran for binary; no format parser or sandbox completed. Declared checks run: format_detection, strings_ioc_extract; limited: none; not run: format_parser, execution. Limits: ioc_scan_bytes=8388608, max_findings=100, max_source_bytes=2097152, max_source_lines=20000, max_strings=20000. Not an antivirus verdict.",
+        "ioc_counts": {},
+        "network_literal_counts": {
+          "urls": 0,
+          "domains": 0,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": false,
+        "findings_count": 0,
+        "distinct_rules": [],
+        "finding_sources": {},
+        "finding_provenance_kinds": {},
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "benign_python",
+        "filename": "benign_python.py",
+        "label": "benign",
+        "source": "synthetic_fixture",
+        "sha256": "5927c298f88fa25008a3ca42b835f50b4cf849c46d50dd91e1567e1245d7ac5f",
+        "size": 153,
+        "elapsed_ms": 0.297,
+        "file_type": "source_python",
+        "language": "python",
+        "status": "complete",
+        "verdict": "no_indicators_in_declared_checks",
+        "verdict_reason": "declared bounded python static checks found no suspicious API, literal or network indicator; this is not a benign verdict",
+        "risk_status": "not_assessed",
+        "risk_score": null,
+        "risk_band": null,
+        "risk_raw_score": null,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 2,
+        "risk_contributors": 0,
+        "checks_count": 5,
+        "checks_run": [
+          "format_detection",
+          "language_detection",
+          "language_structure_scan",
+          "risky_api_scan",
+          "string_literal_scan"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "compilation",
+          "execution"
+        ],
+        "statement": "declared bounded python static checks found no suspicious API, literal or network indicator; this is not a benign verdict. Declared checks run: format_detection, language_detection, language_structure_scan, risky_api_scan, string_literal_scan; limited: none; not run: compilation, execution. Limits: max_findings=100, max_network_references=150, max_source_bytes=2097152, max_source_lines=20000, max_",
+        "ioc_counts": {},
+        "network_literal_counts": {
+          "urls": 0,
+          "domains": 0,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": false,
+        "findings_count": 0,
+        "distinct_rules": [],
+        "finding_sources": {},
+        "finding_provenance_kinds": {},
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "benign_shell",
+        "filename": "benign_shell.sh",
+        "label": "benign",
+        "source": "synthetic_fixture",
+        "sha256": "b094192a380c214f9b2e22e2afda5b3c998413cc13eef88d0d607f00b0c89e25",
+        "size": 29,
+        "elapsed_ms": 0.099,
+        "file_type": "source_shell",
+        "language": "shell",
+        "status": "complete",
+        "verdict": "no_indicators_in_declared_checks",
+        "verdict_reason": "declared bounded shell static checks found no suspicious API, literal or network indicator; this is not a benign verdict",
+        "risk_status": "not_assessed",
+        "risk_score": null,
+        "risk_band": null,
+        "risk_raw_score": null,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 2,
+        "risk_contributors": 0,
+        "checks_count": 5,
+        "checks_run": [
+          "format_detection",
+          "language_detection",
+          "language_structure_scan",
+          "risky_api_scan",
+          "string_literal_scan"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "compilation",
+          "execution"
+        ],
+        "statement": "declared bounded shell static checks found no suspicious API, literal or network indicator; this is not a benign verdict. Declared checks run: format_detection, language_detection, language_structure_scan, risky_api_scan, string_literal_scan; limited: none; not run: compilation, execution. Limits: max_findings=100, max_network_references=150, max_source_bytes=2097152, max_source_lines=20000, max_s",
+        "ioc_counts": {},
+        "network_literal_counts": {
+          "urls": 0,
+          "domains": 0,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": false,
+        "findings_count": 0,
+        "distinct_rules": [],
+        "finding_sources": {},
+        "finding_provenance_kinds": {},
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "benign_batch",
+        "filename": "benign_batch.bat",
+        "label": "benign",
+        "source": "synthetic_fixture",
+        "sha256": "90f4e934b0b2fc21cfd88a443ab5dd99c076c087f832dabd83b509940e5a39aa",
+        "size": 21,
+        "elapsed_ms": 0.115,
+        "file_type": "source_batch",
+        "language": "batch",
+        "status": "complete",
+        "verdict": "no_indicators_in_declared_checks",
+        "verdict_reason": "declared bounded batch checks found no suspicious pattern, literal or network indicator; this is not a benign verdict",
+        "risk_status": "not_assessed",
+        "risk_score": null,
+        "risk_band": null,
+        "risk_raw_score": null,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 2,
+        "risk_contributors": 0,
+        "checks_count": 5,
+        "checks_run": [
+          "format_detection",
+          "language_detection",
+          "format_parse",
+          "structured_rule_scan",
+          "strings_ioc_extract"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "execution"
+        ],
+        "statement": "declared bounded batch checks found no suspicious pattern, literal or network indicator; this is not a benign verdict. Declared checks run: format_detection, language_detection, format_parse, structured_rule_scan, strings_ioc_extract; limited: none; not run: execution. Limits: max_findings=100, max_network_references=150, max_source_bytes=2097152, max_source_lines=20000, max_source_seconds=2.0, ma",
+        "ioc_counts": {
+          "urls": 0,
+          "domains": 0,
+          "ips": 0,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 0,
+          "domains": 0,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": false,
+        "findings_count": 0,
+        "distinct_rules": [],
+        "finding_sources": {},
+        "finding_provenance_kinds": {},
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "eicar",
+        "filename": "eicar.com.txt",
+        "label": "artifact",
+        "source": "eicar_test_string",
+        "sha256": "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f",
+        "size": 68,
+        "elapsed_ms": 0.229,
+        "file_type": "text",
+        "language": "text",
+        "status": "complete",
+        "verdict": "indicators_observed",
+        "verdict_reason": "EICAR standard antivirus test string matched (known test artifact, not malware)",
+        "risk_status": "scored",
+        "risk_score": 10,
+        "risk_band": "low",
+        "risk_raw_score": 10,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 4,
+        "risk_contributors": 1,
+        "checks_count": 4,
+        "checks_run": [
+          "format_detection",
+          "language_detection",
+          "strings_ioc_extract",
+          "eicar_test_string_scan"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "language_specific_scan",
+          "execution"
+        ],
+        "statement": "EICAR standard antivirus test string matched (known test artifact, not malware). Declared checks run: format_detection, language_detection, strings_ioc_extract, eicar_test_string_scan; limited: none; not run: language_specific_scan, execution. Limits: ioc_scan_bytes=8388608, max_findings=100, max_source_bytes=2097152, max_source_lines=20000, max_strings=20000. Not an antivirus verdict.",
+        "ioc_counts": {},
+        "network_literal_counts": {
+          "urls": 0,
+          "domains": 0,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": true,
+        "findings_count": 1,
+        "distinct_rules": [
+          "eicar_test_string"
+        ],
+        "finding_sources": {
+          "content_signature": 1
+        },
+        "finding_provenance_kinds": {
+          "observed": 1
+        },
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "folder_bundle_zip",
+        "filename": "folder_bundle.zip",
+        "label": "suspicious",
+        "source": "synthetic_folder",
+        "sha256": "96860d51bf9fe9a57237fe73eb7674103c0ec7749a8697a2be78a14e5e2acb18",
+        "size": 966,
+        "elapsed_ms": 2.873,
+        "file_type": "zip",
+        "language": "zip",
+        "status": "complete",
+        "verdict": "indicators_observed",
+        "verdict_reason": "24 indicator(s) found in declared zip archive checks; top findings: command_exec (high): Download-pipe-execute or shell execution pattern [line 2]; dynamic_code_exec (high): Dynamic code compilation or execution [line 9]; network_api (high): URL download to file API",
+        "risk_status": "scored",
+        "risk_score": 100,
+        "risk_band": "critical",
+        "risk_raw_score": 169,
+        "risk_capped": true,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 7,
+        "risk_contributors": 11,
+        "checks_count": 5,
+        "checks_run": [
+          "format_detection",
+          "container_structure_scan",
+          "archive_safety_checks",
+          "strings_ioc_extract",
+          "member_format_triage"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "extraction",
+          "execution",
+          "nested_archive_scan"
+        ],
+        "statement": "24 indicator(s) found in declared zip archive checks; top findings: command_exec (high): Download-pipe-execute or shell execution pattern [line 2]; dynamic_code_exec (high): Dynamic code compilation or execution [line 9]; network_api (high): URL download to file API. Declared checks run: format_detection, container_structure_scan, archive_safety_checks, strings_ioc_extract, member_format_triage; l",
+        "ioc_counts": {
+          "ips": 1,
+          "domains": 4,
+          "urls": 3,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 3,
+          "domains": 4,
+          "ips": 1
+        },
+        "archive": {
+          "kind": null,
+          "status": "complete",
+          "entries": 4,
+          "bomb_suspected": false,
+          "folder_tree_present": true,
+          "folder_verdict": "indicators_observed",
+          "folder_files": 4,
+          "folders_count": 3,
+          "members_deep_scanned": 3,
+          "max_member_score": 100
+        },
+        "hash_lookup_performed": false,
+        "detected": true,
+        "findings_count": 16,
+        "distinct_rules": [
+          "command_exec",
+          "download",
+          "persistence_api",
+          "dynamic_code_exec",
+          "network_api",
+          "suspicious_literal",
+          "process_injection",
+          "dynamic_loading",
+          "debugger_or_vm_check"
+        ],
+        "finding_sources": {
+          "code": 7,
+          "archive_member_string": 1,
+          "pe_import": 7,
+          "pe_binary_string": 1
+        },
+        "finding_provenance_kinds": {
+          "observed": 16
+        },
+        "code_findings": 7,
+        "finding_explanations_present": true,
+        "error": null,
+        "folder_tree_files": [
+          {
+            "path": "bin/run.sh",
+            "member_type": "source_shell",
+            "verdict": "indicators_observed",
+            "score": 55,
+            "rules": [
+              "command_exec",
+              "download",
+              "persistence_api"
+            ],
+            "deep_scan": "format_triage"
+          },
+          {
+            "path": "src/loader.py",
+            "member_type": "source_python",
+            "verdict": "indicators_observed",
+            "score": 69,
+            "rules": [
+              "command_exec",
+              "dynamic_code_exec",
+              "network_api"
+            ],
+            "deep_scan": "format_triage"
+          },
+          {
+            "path": "docs/readme.txt",
+            "member_type": "text",
+            "verdict": "not_assessed",
+            "score": null,
+            "rules": [],
+            "deep_scan": "bounded_strings_ioc"
+          },
+          {
+            "path": "dropper.exe",
+            "member_type": "pe",
+            "verdict": "indicators_observed",
+            "score": 100,
+            "rules": [
+              "command_exec",
+              "debugger_or_vm_check",
+              "dynamic_loading",
+              "network_api",
+              "process_injection",
+              "suspicious_literal"
+            ],
+            "deep_scan": "format_triage"
+          }
+        ]
+      },
+      {
+        "id": "folder_bundle_targz",
+        "filename": "folder_bundle.tar.gz",
+        "label": "suspicious",
+        "source": "synthetic_folder",
+        "sha256": "9ae1b7fcdaa8d0684c224ea6be5b78add80f1a83483ee2a31e90d668c85e24af",
+        "size": 661,
+        "elapsed_ms": 1.917,
+        "file_type": "gzip",
+        "language": "gzip",
+        "status": "complete",
+        "verdict": "indicators_observed",
+        "verdict_reason": "24 indicator(s) found in declared gzip archive checks; top findings: command_exec (high): Download-pipe-execute or shell execution pattern [line 2]; dynamic_code_exec (high): Dynamic code compilation or execution [line 9]; network_api (high): URL download to file API",
+        "risk_status": "scored",
+        "risk_score": 100,
+        "risk_band": "critical",
+        "risk_raw_score": 169,
+        "risk_capped": true,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 7,
+        "risk_contributors": 11,
+        "checks_count": 5,
+        "checks_run": [
+          "format_detection",
+          "container_structure_scan",
+          "archive_safety_checks",
+          "strings_ioc_extract",
+          "member_format_triage"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "extraction",
+          "execution",
+          "nested_archive_scan"
+        ],
+        "statement": "24 indicator(s) found in declared gzip archive checks; top findings: command_exec (high): Download-pipe-execute or shell execution pattern [line 2]; dynamic_code_exec (high): Dynamic code compilation or execution [line 9]; network_api (high): URL download to file API. Declared checks run: format_detection, container_structure_scan, archive_safety_checks, strings_ioc_extract, member_format_triage; ",
+        "ioc_counts": {
+          "ips": 1,
+          "domains": 4,
+          "urls": 3,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 3,
+          "domains": 4,
+          "ips": 1
+        },
+        "archive": {
+          "kind": null,
+          "status": "complete",
+          "entries": 4,
+          "bomb_suspected": false,
+          "folder_tree_present": true,
+          "folder_verdict": "indicators_observed",
+          "folder_files": 4,
+          "folders_count": 3,
+          "members_deep_scanned": 3,
+          "max_member_score": 100
+        },
+        "hash_lookup_performed": false,
+        "detected": true,
+        "findings_count": 16,
+        "distinct_rules": [
+          "command_exec",
+          "download",
+          "persistence_api",
+          "dynamic_code_exec",
+          "network_api",
+          "suspicious_literal",
+          "process_injection",
+          "dynamic_loading",
+          "debugger_or_vm_check"
+        ],
+        "finding_sources": {
+          "code": 7,
+          "archive_member_string": 1,
+          "pe_import": 7,
+          "pe_binary_string": 1
+        },
+        "finding_provenance_kinds": {
+          "observed": 16
+        },
+        "code_findings": 7,
+        "finding_explanations_present": true,
+        "error": null,
+        "folder_tree_files": [
+          {
+            "path": "bin/run.sh",
+            "member_type": "source_shell",
+            "verdict": "indicators_observed",
+            "score": 55,
+            "rules": [
+              "command_exec",
+              "download",
+              "persistence_api"
+            ],
+            "deep_scan": "format_triage"
+          },
+          {
+            "path": "src/loader.py",
+            "member_type": "source_python",
+            "verdict": "indicators_observed",
+            "score": 69,
+            "rules": [
+              "command_exec",
+              "dynamic_code_exec",
+              "network_api"
+            ],
+            "deep_scan": "format_triage"
+          },
+          {
+            "path": "docs/readme.txt",
+            "member_type": "text",
+            "verdict": "not_assessed",
+            "score": null,
+            "rules": [],
+            "deep_scan": "bounded_strings_ioc"
+          },
+          {
+            "path": "dropper.exe",
+            "member_type": "pe",
+            "verdict": "indicators_observed",
+            "score": 100,
+            "rules": [
+              "command_exec",
+              "debugger_or_vm_check",
+              "dynamic_loading",
+              "network_api",
+              "process_injection",
+              "suspicious_literal"
+            ],
+            "deep_scan": "format_triage"
+          }
+        ]
+      },
+      {
+        "id": "folder_benign_zip",
+        "filename": "benign_folder.zip",
+        "label": "benign",
+        "source": "synthetic_folder",
+        "sha256": "58b3cf93e577955bab4dd1f162a1761586e793e6a13d0f877e984e17106d4ef1",
+        "size": 385,
+        "elapsed_ms": 0.632,
+        "file_type": "zip",
+        "language": "zip",
+        "status": "complete",
+        "verdict": "no_indicators_in_declared_checks",
+        "verdict_reason": "declared bounded zip archive checks found no traversal, symlink, bomb, literal or network indicator; this is not a benign verdict",
+        "risk_status": "not_assessed",
+        "risk_score": null,
+        "risk_band": null,
+        "risk_raw_score": null,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 2,
+        "risk_contributors": 0,
+        "checks_count": 5,
+        "checks_run": [
+          "format_detection",
+          "container_structure_scan",
+          "archive_safety_checks",
+          "strings_ioc_extract",
+          "member_format_triage"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "extraction",
+          "execution",
+          "nested_archive_scan"
+        ],
+        "statement": "declared bounded zip archive checks found no traversal, symlink, bomb, literal or network indicator; this is not a benign verdict. Declared checks run: format_detection, container_structure_scan, archive_safety_checks, strings_ioc_extract, member_format_triage; limited: none; not run: extraction, execution, nested_archive_scan. Limits: compression_ratio_min_bytes=16384, ioc_scan_bytes=8388608, max",
+        "ioc_counts": {
+          "ips": 0,
+          "domains": 0,
+          "urls": 0,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 0,
+          "domains": 0,
+          "ips": 0
+        },
+        "archive": {
+          "kind": null,
+          "status": "complete",
+          "entries": 2,
+          "bomb_suspected": false,
+          "folder_tree_present": true,
+          "folder_verdict": "no_indicators_in_declared_checks",
+          "folder_files": 2,
+          "folders_count": 2,
+          "members_deep_scanned": 1,
+          "max_member_score": null
+        },
+        "hash_lookup_performed": false,
+        "detected": false,
+        "findings_count": 0,
+        "distinct_rules": [],
+        "finding_sources": {},
+        "finding_provenance_kinds": {},
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null,
+        "folder_tree_files": [
+          {
+            "path": "scripts/hello.py",
+            "member_type": "source_python",
+            "verdict": "no_indicators_in_declared_checks",
+            "score": null,
+            "rules": [],
+            "deep_scan": "format_triage"
+          },
+          {
+            "path": "docs/readme.txt",
+            "member_type": "text",
+            "verdict": "not_assessed",
+            "score": null,
+            "rules": [],
+            "deep_scan": "bounded_strings_ioc"
+          }
+        ]
+      },
+      {
+        "id": "benign_text",
+        "filename": "notes.txt",
+        "label": "benign",
+        "source": "synthetic_fixture",
+        "sha256": "3e9d870fb6c2287040cbf755db97f06ce543470e82104a07d751eabb67b5dc47",
+        "size": 41,
+        "elapsed_ms": 0.11,
+        "file_type": "text",
+        "language": "text",
+        "status": "complete",
+        "verdict": "no_indicators_in_declared_checks",
+        "verdict_reason": "declared text IOC checks found no indicator; this is not a benign verdict",
+        "risk_status": "not_assessed",
+        "risk_score": null,
+        "risk_band": null,
+        "risk_raw_score": null,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 2,
+        "risk_contributors": 0,
+        "checks_count": 3,
+        "checks_run": [
+          "format_detection",
+          "language_detection",
+          "strings_ioc_extract"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "language_specific_scan",
+          "execution"
+        ],
+        "statement": "declared text IOC checks found no indicator; this is not a benign verdict. Declared checks run: format_detection, language_detection, strings_ioc_extract; limited: none; not run: language_specific_scan, execution. Limits: ioc_scan_bytes=8388608, max_findings=100, max_source_bytes=2097152, max_source_lines=20000, max_strings=20000. Not an antivirus verdict.",
+        "ioc_counts": {},
+        "network_literal_counts": {
+          "urls": 0,
+          "domains": 0,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": false,
+        "findings_count": 0,
+        "distinct_rules": [],
+        "finding_sources": {},
+        "finding_provenance_kinds": {},
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "empty_file",
+        "filename": "empty.bin",
+        "label": "unknown",
+        "source": "synthetic_fixture",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0,
+        "elapsed_ms": 0.028,
+        "file_type": "empty",
+        "language": "none",
+        "status": "unsupported",
+        "verdict": "inconclusive",
+        "verdict_reason": "empty file: no content to analyse",
+        "risk_status": "not_assessed",
+        "risk_score": null,
+        "risk_band": null,
+        "risk_raw_score": null,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 2,
+        "risk_contributors": 0,
+        "checks_count": 1,
+        "checks_run": [
+          "format_detection"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "content_checks",
+          "execution"
+        ],
+        "statement": "empty file: no content to analyse. Declared checks run: format_detection; limited: none; not run: content_checks, execution. Limits: ioc_scan_bytes=8388608, max_findings=100, max_source_bytes=2097152, max_source_lines=20000, max_strings=20000. Not an antivirus verdict.",
+        "ioc_counts": {},
+        "network_literal_counts": {
+          "urls": 0,
+          "domains": 0,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": false,
+        "findings_count": 0,
+        "distinct_rules": [],
+        "finding_sources": {},
+        "finding_provenance_kinds": {},
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null
+      },
+      {
+        "id": "os_whoami",
+        "filename": "whoami.exe",
+        "label": "benign",
+        "source": "os_sample",
+        "sha256": "23240ef9f8b0a9a324110b1c2331de31dc1b0e08f5359cb707e51a939af56cd3",
+        "size": 98304,
+        "elapsed_ms": 7.095,
+        "file_type": "pe",
+        "language": "pe",
+        "status": "complete",
+        "verdict": "no_indicators_in_declared_checks",
+        "verdict_reason": "declared bounded PE checks found no suspicious import, section, literal or network indicator; this is not a benign verdict",
+        "risk_status": "not_assessed",
+        "risk_score": null,
+        "risk_band": null,
+        "risk_raw_score": null,
+        "risk_capped": false,
+        "risk_methodology": "kraken-static-evidence-v2",
+        "risk_explanation_count": 2,
+        "risk_contributors": 0,
+        "checks_count": 5,
+        "checks_run": [
+          "format_detection",
+          "pe_header_parse",
+          "pe_section_scan",
+          "pe_import_scan",
+          "strings_ioc_extract"
+        ],
+        "checks_limited": [],
+        "checks_skipped": [
+          "disassembly",
+          "execution"
+        ],
+        "statement": "declared bounded PE checks found no suspicious import, section, literal or network indicator; this is not a benign verdict. Declared checks run: format_detection, pe_header_parse, pe_section_scan, pe_import_scan, strings_ioc_extract; limited: none; not run: disassembly, execution. Limits: ioc_scan_bytes=8388608, max_binary_seconds=2.0, max_elf_segments=64, max_findings=100, max_imports=300, max_ne",
+        "ioc_counts": {
+          "ips": 0,
+          "domains": 0,
+          "urls": 0,
+          "sha256": 0,
+          "emails": 0
+        },
+        "network_literal_counts": {
+          "urls": 0,
+          "domains": 0,
+          "ips": 0
+        },
+        "archive": null,
+        "hash_lookup_performed": false,
+        "detected": false,
+        "findings_count": 0,
+        "distinct_rules": [],
+        "finding_sources": {},
+        "finding_provenance_kinds": {},
+        "code_findings": 0,
+        "finding_explanations_present": true,
+        "error": null
+      }
+    ]
+  },
+  "cape_live": {
+    "summary": {
+      "requested": 3,
+      "completed": 3,
+      "statuses": {
+        "completed": 3
+      },
+      "elapsed_s_total": 692.605,
+      "score_available": 3,
+      "machine_statuses": {
+        "failed": 2,
+        "stopping": 1
+      },
+      "verdicts": {
+        "malicious": 1,
+        "benign": 1,
+        "unknown": 1
+      },
+      "signature_count_total": 34,
+      "process_tree_total": 11,
+      "dns_history_total": 0,
+      "behavior_total": 34,
+      "mitre_total": 0,
+      "verdict_reason_present": 3,
+      "explanation_present": 3,
+      "limits_present": 3,
+      "lifecycle_retries": 0,
+      "not_production_claim": true
+    },
+    "samples": [
+      {
+        "id": "suspicious_batch",
+        "filename": "suspicious_batch.bat",
+        "label": "suspicious",
+        "sha256": "6e367a605e9cb26bbb0ecef2480a6abf2fdb7f217c9bc8cfbd06b5d94f05bfc7",
+        "size": 90,
+        "adapter_status": "completed",
+        "adapter_reason": null,
+        "run_id": "7",
+        "elapsed_s": 412.086,
+        "timeout_s": 420.0,
+        "verdict": "malicious",
+        "score": 100,
+        "score_available": true,
+        "malscore": 10.0,
+        "verdict_reason": "CAPEv2 malscore 10.0/10 maps to score 100/100 (malicious; thresholds: malicious>=7.0, suspicious>=3.0, unknown>0, benign=0); 26 signature(s), 10 process(es), 0 DNS record(s), 0 MITRE technique(s); CAPE guest machine status=failed (CAPE-side timeout/failure, recorded as a limit)",
+        "explanation": [
+          "Dynamic evidence comes from the CAPEv2 guest report for task 7; Kraken did not execute the sample.",
+          "CAPEv2 score is its own malscore 0-10 mapped to 0-100; this is a lab detonation signal, not a Kraken antivirus verdict.",
+          "CAPE reports guest machine status 'failed'; observed behaviour may be incomplete (bounded CAPE timeout)."
+        ],
+        "limits": [
+          "CAPEv2 verdict is derived by Kraken thresholds (malicious>=7.0, suspicious>=3.0, unknown>0, benign=0), not a Kraken antivirus verdict",
+          "a single guest run can be affected by sandbox awareness, a missing runtime or a CAPE machine timeout; absence of activity is not a safe verdict"
+        ],
+        "signature_count": 26,
+        "signature_names": [
+          "antivm_checks_available_memory",
+          "queries_user_name",
+          "queries_locale_api",
+          "antidebug_setunhandledexceptionfilter",
+          "stealth_timeout",
+          "language_check_registry",
+          "privilege_elevation_check",
+          "query_fips_reconnaissance",
+          "registers_vectored_exception_handler",
+          "creates_suspended_process",
+          "resumethread_remote_process",
+          "terminates_remote_process",
+          "script_tool_executed",
+          "uses_windows_utilities",
+          "hardware_id_profiling",
+          "amsi_enumeration",
+          "unbacked_process_mitigation_alteration",
+          "unbacked_api_resolution",
+          "unbacked_library_load",
+          "unbacked_memory_protection_alteration",
+          "unbacked_mutex_creation",
+          "unbacked_com_instantiation",
+          "unbacked_crypto_operations",
+          "unbacked_delay_execution",
+          "unbacked_token_manipulation",
+          "powershell_command_suspicious"
+        ],
+        "process_tree_count": 10,
+        "dns_history_count": 0,
+        "behavior_count": 26,
+        "mitre_count": 0,
+        "behavior_actions": [
+          "antivm_checks_available_memory",
+          "queries_user_name",
+          "queries_locale_api",
+          "antidebug_setunhandledexceptionfilter",
+          "stealth_timeout",
+          "language_check_registry",
+          "privilege_elevation_check",
+          "query_fips_reconnaissance",
+          "registers_vectored_exception_handler",
+          "creates_suspended_process",
+          "resumethread_remote_process",
+          "terminates_remote_process",
+          "script_tool_executed",
+          "uses_windows_utilities",
+          "hardware_id_profiling",
+          "amsi_enumeration",
+          "unbacked_process_mitigation_alteration",
+          "unbacked_api_resolution",
+          "unbacked_library_load",
+          "unbacked_memory_protection_alteration"
+        ],
+        "iocs": {
+          "ips": 0,
+          "domains": 0,
+          "urls": 0,
+          "sha256": 1,
+          "emails": 0
+        },
+        "evidence_counts": {
+          "processes": 10,
+          "dns_records": 0,
+          "signatures": 26,
+          "mitre": 0,
+          "urls": 0,
+          "hosts": 0
+        },
+        "machine_status": "failed",
+        "score_methodology": {
+          "source": "capev2_malscore",
+          "malscore_scale": "0-10",
+          "conversion": "round(clamp(malscore, 0, 10) * 10)",
+          "thresholds": {
+            "malicious": 7.0,
+            "suspicious": 3.0,
+            "unknown_above": 0.0,
+            "benign": 0.0
+          },
+          "derived_by_kraken": true,
+          "not_antivirus_verdict": true
+        },
+        "report_summary": {
+          "verdict": "malicious",
+          "score": 100,
+          "process_tree_count": 10,
+          "dns_history_count": 0,
+          "behavior_count": 26,
+          "mitre_count": 0,
+          "signature_count": 26,
+          "malscore": 10.0,
+          "score_available": true,
+          "machine_status": "failed",
+          "report_sha256": "238b9f4803c51721ba5c6b7cbf0e99c64059b302bccfc7e4da0438693c202e11",
+          "report_size": 19237320,
+          "sample_sha256_in_report": true
+        },
+        "cape_native": {
+          "malscore": 10.0,
+          "signatures_count": 26,
+          "signature_names": [
+            "antivm_checks_available_memory",
+            "queries_user_name",
+            "queries_locale_api",
+            "antidebug_setunhandledexceptionfilter",
+            "stealth_timeout",
+            "language_check_registry",
+            "privilege_elevation_check",
+            "query_fips_reconnaissance",
+            "registers_vectored_exception_handler",
+            "creates_suspended_process",
+            "resumethread_remote_process",
+            "terminates_remote_process",
+            "script_tool_executed",
+            "uses_windows_utilities",
+            "hardware_id_profiling"
+          ],
+          "machine_status": "failed",
+          "machine_name": "cuckoo1",
+          "duration_s": 387,
+          "report_bytes": 19237320,
+          "report_keys": [
+            "CAPE",
+            "behavior",
+            "debug",
+            "dropped",
+            "info",
+            "malscore",
+            "malstatus",
+            "network",
+            "procmemory",
+            "signatures",
+            "statistics",
+            "target",
+            "ttps",
+            "url_analysis"
+          ]
+        },
+        "status_http": 200,
+        "report_http": 200,
+        "lifecycle_events": 30,
+        "lifecycle_retries": 0,
+        "artifacts": 2,
+        "static_compare": {
+          "static_verdict": "indicators_observed",
+          "static_detected": true,
+          "static_risk_score": 94,
+          "static_risk_band": "critical",
+          "cape_flagged": true,
+          "score_delta_cape_minus_static": 6
+        }
+      },
+      {
+        "id": "suspicious_pe",
+        "filename": "suspicious_pe.exe",
+        "label": "suspicious",
+        "sha256": "30fb10a6e4e696e2f199cc7021fcc4de5a5122b67733349f7202818a0bc245ae",
+        "size": 1024,
+        "adapter_status": "completed",
+        "adapter_reason": null,
+        "run_id": "8",
+        "elapsed_s": 135.325,
+        "timeout_s": 420.0,
+        "verdict": "benign",
+        "score": 0,
+        "score_available": true,
+        "malscore": 0.0,
+        "verdict_reason": "CAPEv2 malscore 0.0/10 maps to score 0/100 (benign; thresholds: malicious>=7.0, suspicious>=3.0, unknown>0, benign=0); 1 signature(s), 0 process(es), 0 DNS record(s), 0 MITRE technique(s); CAPE guest machine status=failed (CAPE-side timeout/failure, recorded as a limit)",
+        "explanation": [
+          "Dynamic evidence comes from the CAPEv2 guest report for task 8; Kraken did not execute the sample.",
+          "CAPEv2 score is its own malscore 0-10 mapped to 0-100; this is a lab detonation signal, not a Kraken antivirus verdict.",
+          "CAPE reports guest machine status 'failed'; observed behaviour may be incomplete (bounded CAPE timeout)."
+        ],
+        "limits": [
+          "CAPEv2 verdict is derived by Kraken thresholds (malicious>=7.0, suspicious>=3.0, unknown>0, benign=0), not a Kraken antivirus verdict",
+          "a single guest run can be affected by sandbox awareness, a missing runtime or a CAPE machine timeout; absence of activity is not a safe verdict"
+        ],
+        "signature_count": 1,
+        "signature_names": [
+          "invalid_authenticode_signature"
+        ],
+        "process_tree_count": 0,
+        "dns_history_count": 0,
+        "behavior_count": 1,
+        "mitre_count": 0,
+        "behavior_actions": [
+          "invalid_authenticode_signature"
+        ],
+        "iocs": {
+          "ips": 0,
+          "domains": 0,
+          "urls": 0,
+          "sha256": 1,
+          "emails": 0
+        },
+        "evidence_counts": {
+          "processes": 0,
+          "dns_records": 0,
+          "signatures": 1,
+          "mitre": 0,
+          "urls": 0,
+          "hosts": 0
+        },
+        "machine_status": "failed",
+        "score_methodology": {
+          "source": "capev2_malscore",
+          "malscore_scale": "0-10",
+          "conversion": "round(clamp(malscore, 0, 10) * 10)",
+          "thresholds": {
+            "malicious": 7.0,
+            "suspicious": 3.0,
+            "unknown_above": 0.0,
+            "benign": 0.0
+          },
+          "derived_by_kraken": true,
+          "not_antivirus_verdict": true
+        },
+        "report_summary": {
+          "verdict": "benign",
+          "score": 0,
+          "process_tree_count": 0,
+          "dns_history_count": 0,
+          "behavior_count": 1,
+          "mitre_count": 0,
+          "signature_count": 1,
+          "malscore": 0.0,
+          "score_available": true,
+          "machine_status": "failed",
+          "report_sha256": "1ce45070f65e599a57f8c7796bc1cdcf368310805fb7d28050eb4598d91a6227",
+          "report_size": 71795,
+          "sample_sha256_in_report": true
+        },
+        "cape_native": {
+          "malscore": 0,
+          "signatures_count": 1,
+          "signature_names": [
+            "invalid_authenticode_signature"
+          ],
+          "machine_status": "failed",
+          "machine_name": "cuckoo1",
+          "duration_s": 127,
+          "report_bytes": 71795,
+          "report_keys": [
+            "CAPE",
+            "behavior",
+            "debug",
+            "info",
+            "malscore",
+            "malstatus",
+            "network",
+            "procmemory",
+            "signatures",
+            "statistics",
+            "target",
+            "ttps",
+            "url_analysis"
+          ]
+        },
+        "status_http": 200,
+        "report_http": 200,
+        "lifecycle_events": 30,
+        "lifecycle_retries": 0,
+        "artifacts": 2,
+        "static_compare": {
+          "static_verdict": "indicators_observed",
+          "static_detected": true,
+          "static_risk_score": 100,
+          "static_risk_band": "critical",
+          "cape_flagged": false,
+          "score_delta_cape_minus_static": -100
+        }
+      },
+      {
+        "id": "os_whoami",
+        "filename": "whoami.exe",
+        "label": "benign",
+        "sha256": "23240ef9f8b0a9a324110b1c2331de31dc1b0e08f5359cb707e51a939af56cd3",
+        "size": 98304,
+        "adapter_status": "completed",
+        "adapter_reason": null,
+        "run_id": "9",
+        "elapsed_s": 145.194,
+        "timeout_s": 420.0,
+        "verdict": "unknown",
+        "score": 27,
+        "score_available": true,
+        "malscore": 2.7,
+        "verdict_reason": "CAPEv2 malscore 2.7/10 maps to score 27/100 (unknown; thresholds: malicious>=7.0, suspicious>=3.0, unknown>0, benign=0); 7 signature(s), 1 process(es), 0 DNS record(s), 0 MITRE technique(s); CAPE guest machine status=stopping (CAPE-side timeout/failure, recorded as a limit)",
+        "explanation": [
+          "Dynamic evidence comes from the CAPEv2 guest report for task 9; Kraken did not execute the sample.",
+          "CAPEv2 score is its own malscore 0-10 mapped to 0-100; this is a lab detonation signal, not a Kraken antivirus verdict.",
+          "CAPE reports guest machine status 'stopping'; observed behaviour may be incomplete (bounded CAPE timeout)."
+        ],
+        "limits": [
+          "CAPEv2 verdict is derived by Kraken thresholds (malicious>=7.0, suspicious>=3.0, unknown>0, benign=0), not a Kraken antivirus verdict",
+          "a single guest run can be affected by sandbox awareness, a missing runtime or a CAPE machine timeout; absence of activity is not a safe verdict"
+        ],
+        "signature_count": 7,
+        "signature_names": [
+          "static_pe_pdbpath",
+          "antidebug_setunhandledexceptionfilter",
+          "language_check_registry",
+          "pe_tls_callbacks",
+          "packer_unknown_pe_section_name",
+          "invalid_authenticode_signature",
+          "pe_compile_timestomping"
+        ],
+        "process_tree_count": 1,
+        "dns_history_count": 0,
+        "behavior_count": 7,
+        "mitre_count": 0,
+        "behavior_actions": [
+          "static_pe_pdbpath",
+          "antidebug_setunhandledexceptionfilter",
+          "language_check_registry",
+          "pe_tls_callbacks",
+          "packer_unknown_pe_section_name",
+          "invalid_authenticode_signature",
+          "pe_compile_timestomping"
+        ],
+        "iocs": {
+          "ips": 0,
+          "domains": 0,
+          "urls": 0,
+          "sha256": 1,
+          "emails": 0
+        },
+        "evidence_counts": {
+          "processes": 1,
+          "dns_records": 0,
+          "signatures": 7,
+          "mitre": 0,
+          "urls": 0,
+          "hosts": 0
+        },
+        "machine_status": "stopping",
+        "score_methodology": {
+          "source": "capev2_malscore",
+          "malscore_scale": "0-10",
+          "conversion": "round(clamp(malscore, 0, 10) * 10)",
+          "thresholds": {
+            "malicious": 7.0,
+            "suspicious": 3.0,
+            "unknown_above": 0.0,
+            "benign": 0.0
+          },
+          "derived_by_kraken": true,
+          "not_antivirus_verdict": true
+        },
+        "report_summary": {
+          "verdict": "unknown",
+          "score": 27,
+          "process_tree_count": 1,
+          "dns_history_count": 0,
+          "behavior_count": 7,
+          "mitre_count": 0,
+          "signature_count": 7,
+          "malscore": 2.7,
+          "score_available": true,
+          "machine_status": "stopping",
+          "report_sha256": "6b679bad65843ef53ad3fa58bc2a891ede466717092ae261b202a4e618a0ecde",
+          "report_size": 219614,
+          "sample_sha256_in_report": true
+        },
+        "cape_native": {
+          "malscore": 2.7,
+          "signatures_count": 7,
+          "signature_names": [
+            "static_pe_pdbpath",
+            "antidebug_setunhandledexceptionfilter",
+            "language_check_registry",
+            "pe_tls_callbacks",
+            "packer_unknown_pe_section_name",
+            "invalid_authenticode_signature",
+            "pe_compile_timestomping"
+          ],
+          "machine_status": "stopping",
+          "machine_name": "cuckoo1",
+          "duration_s": 134,
+          "report_bytes": 219614,
+          "report_keys": [
+            "CAPE",
+            "behavior",
+            "debug",
+            "info",
+            "malscore",
+            "malstatus",
+            "network",
+            "procmemory",
+            "signatures",
+            "statistics",
+            "target",
+            "ttps",
+            "url_analysis"
+          ]
+        },
+        "status_http": 200,
+        "report_http": 200,
+        "lifecycle_events": 30,
+        "lifecycle_retries": 0,
+        "artifacts": 2,
+        "static_compare": {
+          "static_verdict": "no_indicators_in_declared_checks",
+          "static_detected": false,
+          "static_risk_score": null,
+          "static_risk_band": null,
+          "cape_flagged": false,
+          "score_delta_cape_minus_static": null
+        }
+      }
+    ]
+  }
+}

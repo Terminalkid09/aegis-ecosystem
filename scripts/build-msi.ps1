@@ -12,7 +12,7 @@
   provisioned first (MDM/GPO/Intune or the manual oneliner).
 #>
 param(
-    [string]$Version = "4.3.0",
+    [string]$Version = "5.0.0",
     [string]$OutDir = "dist",
     [string]$AgentSource = "",
     [string]$EtwSource = "",

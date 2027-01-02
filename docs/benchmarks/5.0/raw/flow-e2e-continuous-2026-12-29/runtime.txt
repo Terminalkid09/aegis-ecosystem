@@ -1,0 +1,13 @@
+checked_at_utc=2026-12-29T18:09:58.236739+00:00
+commit=563d7adc29a3e9c5f50db90f23efeb71c6d3e3b6
+branch=5.0/par-agents-network
+host_platform=Windows-11-10.0.26300-SP0
+docker_server=29.10.2 linux/amd64
+docker_kernel=6.6.87.2-microsoft-standard-WSL2 | Docker Desktop
+python=3.15.2
+cpu_count=16
+project=aegis-par-agents-network
+brain_image={'tag': 'fga2-aegis-brain:latest', 'id': 'sha256:0cc81bdc50a6980eba2a4cc49118d2cc6be658fbd81d61fabe3aecf96f82f7b5', 'created': '2026-12-28T09:09:42.899309434Z', 'flows_py_sha256_local': '917f1e0af9c5a3764efe01150a8f4279f07c872b1fb651c6c32a6202ba3abc4e', 'flows_py_sha256_image': '917f1e0af9c5a3764efe01150a8f4279f07c872b1fb651c6c32a6202ba3abc4e'}
+frontend_image={'tag': 'fga2-aegis-frontend:latest', 'id': 'sha256:69320f725a941ca7f25b73a7cdb0fc6103e02d7282ef175d24f666bd30882e0c', 'created': '2026-12-28T09:29:24.228397973Z', 'flow_table_bundle': '/usr/share/nginx/html/assets/policyShared-BEoYZT0u.js'}
+agent_binary={'path': 'runtime/aegis-agent', 'size_bytes': 13676175, 'sha256': 'b88dd8bade4286425f863cf44f4bedc44d220c797329af59bef806201be217c7', 'build_version': '5.0.0-flow-e2e', 'goos': 'linux', 'goarch': 'amd64'}
+command=python scripts/flow_e2e.py --output C:\Users\ilysm\Desktop\GitHub\aegis-wt-agents-network\docs\benchmarks\5.0\raw\flow-e2e-continuous-2026-12-29

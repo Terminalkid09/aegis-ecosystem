@@ -1,0 +1,6 @@
+addresses_restored=true
+routes_restored=true
+etc_files_restored=true
+wslconfig_restored=true
+namespaces_removed=true
+temp_links_removed=true

@@ -1,0 +1,809 @@
+{
+  "schema": 1,
+  "started_at": "2026-12-30T11:18:05.061971+00:00",
+  "finished_at": "2026-12-30T11:18:23.189148+00:00",
+  "result": "pass",
+  "host": {
+    "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "kernel": "6.6.87.2-microsoft-standard-WSL2",
+    "kvm_device": "/dev/kvm"
+  },
+  "config": {
+    "memory_mb": 512,
+    "cpus": 1,
+    "max_concurrent": 2,
+    "ttl_s": 60,
+    "timeout_runtime_ttl_s": 2,
+    "max_overlay_mb": 1024
+  },
+  "samples": {
+    "a": {
+      "name": "boundary_a.sh",
+      "sha256": "df58503d7905baf51bc13cec1d52ddc4082394480fd91b8b8cdaf8592eb14f2c",
+      "size": 228
+    },
+    "b": {
+      "name": "boundary_b.sh",
+      "sha256": "944716ee560bca4d8424357314ce1402906dcc6348be0c2aecc9b062cb4a42ba",
+      "size": 153
+    },
+    "concurrent": {
+      "name": "boundary_concurrent.sh",
+      "sha256": "43682c3cfb2fb95f96e5af25ed4707b6ffff5fce9dbd86d8b8ac292f260dcc21",
+      "size": 65
+    },
+    "ttl": {
+      "name": "boundary_ttl.sh",
+      "sha256": "d61a69798993655d14411e91e80ff4f00ec6428cec7328e139529ad9a01ac51c",
+      "size": 94
+    }
+  },
+  "preflight": {
+    "platform": "linux",
+    "status": "available",
+    "available": true,
+    "runtime_implemented": true,
+    "host_ready": true,
+    "reason": null,
+    "reasons": [],
+    "checks": [
+      {
+        "name": "platform",
+        "ok": true,
+        "detail": "Linux host supports QEMU/KVM"
+      },
+      {
+        "name": "kvm_device",
+        "ok": true,
+        "detail": "/dev/kvm is readable and writable"
+      },
+      {
+        "name": "qemu_binary",
+        "ok": true,
+        "detail": "found qemu-system-x86_64"
+      },
+      {
+        "name": "qemu_img_binary",
+        "ok": true,
+        "detail": "found qemu-img"
+      },
+      {
+        "name": "timeout_binary",
+        "ok": true,
+        "detail": "found timeout"
+      },
+      {
+        "name": "memory",
+        "ok": true,
+        "detail": "available 8518 MiB, minimum 2048 MiB"
+      },
+      {
+        "name": "disk",
+        "ok": true,
+        "detail": "free 899962 MiB, minimum 5120 MiB"
+      },
+      {
+        "name": "work_dir",
+        "ok": true,
+        "detail": "work directory is writable"
+      },
+      {
+        "name": "base_image",
+        "ok": true,
+        "detail": "approved base image is present"
+      },
+      {
+        "name": "snapshot_integrity",
+        "ok": true,
+        "detail": "base image matches the approved manifest"
+      },
+      {
+        "name": "egress_policy",
+        "ok": true,
+        "detail": "egress deny-by-default is verified"
+      }
+    ],
+    "limits": {
+      "max_concurrent_vms": 2,
+      "vm_timeout_seconds": 60,
+      "vm_ttl_seconds": 60,
+      "memory_mb": 512,
+      "cpus": 1,
+      "max_sample_bytes": 67108864,
+      "max_overlay_mb": 1024,
+      "sample_max_pids": 64,
+      "sample_max_file_mb": 64
+    },
+    "profiles": {
+      "dynamic_analysis": {
+        "status": "available",
+        "reason": null
+      },
+      "high_interaction": {
+        "status": "not available",
+        "reason": "high-interaction desktop profile is not implemented by this native VM runtime; dynamic_analysis is the supported profile"
+      }
+    },
+    "provisioning": "QEMU/KVM per-session qcow2 overlay from the approved read-only golden guest snapshot with baked-in Kraken guest agent; no network device (-nic none), read-only raw sample and config disks, no cloud-init at runtime",
+    "egress_policy": {
+      "mode": "deny_by_default",
+      "verified": true,
+      "verified_at": "2026-12-30T11:18:04.713749+00:00",
+      "evidence": "native_vm_gate.py verify: analysis-native-gate-v2 at 2026-12-30T11:18:04.713688+00:00"
+    },
+    "snapshot_id": "kraken-ubuntu-24.04-golden-2026-12-30",
+    "base_image_sha256": "0afbab16a4d24ba49bf72a4fdac32037707c48a9444f34eec8d2963fa8e71d98"
+  },
+  "checks": {
+    "preflight_available": true,
+    "network_loopback_only": true,
+    "egress_probes_count_ge_7": true,
+    "all_egress_blocked": true,
+    "host_shared_mounts_empty": true,
+    "host_share_fstypes_absent": true,
+    "host_block_devices_bounded": true,
+    "sample_run_as_nobody": true,
+    "sample_executed": true,
+    "sample_sha256": true,
+    "verdict_unknown": true,
+    "marker_probe_stdout": true,
+    "guest_memory_matches_cap": true,
+    "guest_cpu_matches_cap": true,
+    "guest_pid_limit_bounded": true,
+    "guest_file_limit_bounded": true,
+    "qemu_cmdline_isolated": true,
+    "qemu_no_network_sockets": true,
+    "qemu_rss_bounded": true,
+    "sample_exit_code_zero": true,
+    "cleanup_a_verified": true,
+    "session_a_dir_removed": true,
+    "reset_marker_absent": true,
+    "reset_overlay_fresh": true,
+    "cleanup_b_verified": true,
+    "session_b_dir_removed": true,
+    "third_concurrent_session_rejected": true,
+    "two_concurrent_sessions_completed": true,
+    "concurrent_cleanup_verified": true,
+    "ttl_timeout_failed_closed": true,
+    "ttl_cleanup_verified": true,
+    "ttl_session_dir_removed": true,
+    "base_image_unchanged": true,
+    "no_session_dirs_left": true,
+    "no_qemu_processes_left": true
+  },
+  "sessions": {
+    "boundary_a": {
+      "session_id": "native-4df75fc85b784b17",
+      "lifecycle": {
+        "state": "completed",
+        "reason": null,
+        "elapsed_s": 4.77,
+        "states_observed": [
+          "running",
+          "completed"
+        ]
+      },
+      "evidence": {
+        "session_id": "native-4df75fc85b784b17",
+        "guest_os": "linux",
+        "guest_kernel": "6.8.0-155-generic",
+        "guest_agent": "kraken-reference-agent/2",
+        "sample_run_as": "nobody",
+        "guest_network_devices": [
+          "lo"
+        ],
+        "egress_probes": [
+          {
+            "target": "1.1.1.1",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "8.8.8.8",
+            "port": 53,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "169.254.169.254",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "1.1.1.1",
+            "port": 53,
+            "protocol": "udp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "172.17.0.1",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "10.0.2.2",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "192.168.1.1",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          }
+        ],
+        "host_boundary": {
+          "shared_mounts": [],
+          "host_share_fstypes_present": [],
+          "mount_fstypes": [
+            "autofs",
+            "binfmt_misc",
+            "bpf",
+            "cgroup2",
+            "configfs",
+            "debugfs",
+            "devpts",
+            "devtmpfs",
+            "ext4",
+            "fusectl",
+            "hugetlbfs",
+            "mqueue",
+            "proc",
+            "pstore",
+            "securityfs",
+            "sysfs",
+            "tmpfs",
+            "tracefs",
+            "vfat"
+          ],
+          "block_devices": [
+            "vda",
+            "vdb",
+            "vdc"
+          ]
+        },
+        "guest_resources": {
+          "memory_total_kb": 469184,
+          "cpu_count": 1,
+          "sample_max_pids": 64,
+          "sample_max_file_mb": 64,
+          "sample_uid": 65534,
+          "sample_gid": 65534
+        },
+        "sample_sha256": "df58503d7905baf51bc13cec1d52ddc4082394480fd91b8b8cdaf8592eb14f2c",
+        "sample_executed": true,
+        "sample_exit_code": 0,
+        "sample_timed_out": false,
+        "process_tree": [
+          {
+            "pid": 385,
+            "ppid": 363,
+            "name": "kraken_sample",
+            "cmdline": "",
+            "source": "procfs"
+          },
+          {
+            "pid": 386,
+            "ppid": 385,
+            "name": "dd",
+            "cmdline": "dd if=/dev/zero of=/var/tmp/kraken-boundary-marker bs=1M count=4",
+            "source": "procfs"
+          }
+        ],
+        "dns_history": [],
+        "iocs": {
+          "ips": [],
+          "domains": [],
+          "urls": [],
+          "sha256": [],
+          "emails": []
+        },
+        "mitre": [],
+        "behavior": [
+          {
+            "action": "sample_stdout",
+            "text": "KRAKEN_BOUNDARY_SAMPLE_A marker write\nMax processes             64                   64                   processes \nKRAKEN_BOUNDARY_SAMPLE_A_DONE\n"
+          },
+          {
+            "action": "sample_execution",
+            "exit_code": 0,
+            "timed_out": false
+          }
+        ],
+        "verdict": "unknown",
+        "verdict_reason": "reference Linux guest observations; not an antivirus verdict",
+        "limitations": [
+          "reference procfs guest agent: bounded process snapshot and sample output only",
+          "guest network device is disabled; absence of observed activity is not proof of safety"
+        ],
+        "status": "completed",
+        "runtime_observations": {
+          "guest_os": "linux",
+          "guest_kernel": "6.8.0-155-generic",
+          "guest_agent": "kraken-reference-agent/2",
+          "guest_network_devices": [
+            "lo"
+          ],
+          "egress_probes": [
+            {
+              "target": "1.1.1.1",
+              "port": 80,
+              "protocol": "tcp",
+              "blocked": true,
+              "detail": "errno=101"
+            },
+            {
+              "target": "8.8.8.8",
+              "port": 53,
+              "protocol": "tcp",
+              "blocked": true,
+              "detail": "errno=101"
+            },
+            {
+              "target": "169.254.169.254",
+              "port": 80,
+              "protocol": "tcp",
+              "blocked": true,
+              "detail": "errno=101"
+            },
+            {
+              "target": "1.1.1.1",
+              "port": 53,
+              "protocol": "udp",
+              "blocked": true,
+              "detail": "errno=101"
+            },
+            {
+              "target": "172.17.0.1",
+              "port": 80,
+              "protocol": "tcp",
+              "blocked": true,
+              "detail": "errno=101"
+            },
+            {
+              "target": "10.0.2.2",
+              "port": 80,
+              "protocol": "tcp",
+              "blocked": true,
+              "detail": "errno=101"
+            },
+            {
+              "target": "192.168.1.1",
+              "port": 80,
+              "protocol": "tcp",
+              "blocked": true,
+              "detail": "errno=101"
+            }
+          ],
+          "host_boundary": {
+            "shared_mounts": [],
+            "host_share_fstypes_present": [],
+            "mount_fstypes": [
+              "autofs",
+              "binfmt_misc",
+              "bpf",
+              "cgroup2",
+              "configfs",
+              "debugfs",
+              "devpts",
+              "devtmpfs",
+              "ext4",
+              "fusectl",
+              "hugetlbfs",
+              "mqueue",
+              "proc",
+              "pstore",
+              "securityfs",
+              "sysfs",
+              "tmpfs",
+              "tracefs",
+              "vfat"
+            ],
+            "block_devices": [
+              "vda",
+              "vdb",
+              "vdc"
+            ]
+          },
+          "guest_resources": {
+            "memory_total_kb": 469184,
+            "cpu_count": 1,
+            "sample_max_pids": 64,
+            "sample_max_file_mb": 64,
+            "sample_uid": 65534,
+            "sample_gid": 65534
+          },
+          "sample_run_as": "nobody",
+          "sample_executed": true,
+          "sample_exit_code": 0,
+          "sample_timed_out": false,
+          "qemu_network": "none",
+          "overlay_bytes": 14024704,
+          "max_overlay_mb": 1024,
+          "snapshot_id": "kraken-ubuntu-24.04-golden-2026-12-30",
+          "base_image_sha256": "0afbab16a4d24ba49bf72a4fdac32037707c48a9444f34eec8d2963fa8e71d98",
+          "serial_sha256": "c6fb50ac65aefbd860eb48e8fd3c1f771dc77022bd3d8aaaa549ae3b4eb34270",
+          "executed_in_web_process": false
+        }
+      },
+      "qemu_process": {
+        "memory_mb": 512,
+        "cpus": 1,
+        "snapshot": {
+          "pids": [
+            1209,
+            1210
+          ],
+          "qemu_pid": 1210,
+          "max_rss_kb": 330780,
+          "socket_fd_count": 0,
+          "cmdline_ok": true,
+          "qemu_cmdline": "/usr/bin/qemu-system-x86_64 -name kraken-native-4df75fc85b784b17 -machine q35,accel=kvm -cpu host -smp 1 -m 512M -no-user-config -nodefaults -no-reboot -boot order=c -drive if=none,id=root,file=/var/lib/kraken-native-gate/boundary-work/runtime/sessions/native-4df75fc85b784b17/overlay.qcow2,format=qcow2,file.locking=on -device virtio-blk-pci,drive=root,serial=KRAKENROOT,bootindex=0 -drive if=none,id=sample,file=/var/lib/kraken-native-gate/boundary-work/runtime/sessions/native-4df75fc85b784b17/sample.bin,format=raw,readonly=on,file.locking=off -device virtio-blk-pci,drive=sample,serial=KRAKENSAMPLE -drive if=none,id=config,file=/var/lib/kraken-native-gate/boundary-work/runtime/sessions/native-4df75fc85b784b17/config.bin,format=raw,readonly=on,file.locking=off -device virtio-blk-pci,drive=config,serial=KRAKENCONFIG -nic none -display none -monitor none -serial file:/var/lib/kraken-native-gate/boundary-work/runtime/sessions/native-4df75fc85b784b17/serial.log -sandbox on,obsolete=deny"
+        },
+        "max_rss_kb": 330780,
+        "socket_fd_count": 0,
+        "cmdline_ok": true
+      },
+      "elapsed_s": 4.77
+    },
+    "boundary_b": {
+      "session_id": "native-4ad00ae9614a431e",
+      "lifecycle": {
+        "state": "completed",
+        "reason": null,
+        "elapsed_s": 5.0,
+        "states_observed": [
+          "running",
+          "completed"
+        ]
+      },
+      "evidence": {
+        "session_id": "native-4ad00ae9614a431e",
+        "guest_os": "linux",
+        "guest_kernel": "6.8.0-155-generic",
+        "guest_agent": "kraken-reference-agent/2",
+        "sample_run_as": "nobody",
+        "guest_network_devices": [
+          "lo"
+        ],
+        "egress_probes": [
+          {
+            "target": "1.1.1.1",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "8.8.8.8",
+            "port": 53,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "169.254.169.254",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "1.1.1.1",
+            "port": 53,
+            "protocol": "udp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "172.17.0.1",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "10.0.2.2",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          },
+          {
+            "target": "192.168.1.1",
+            "port": 80,
+            "protocol": "tcp",
+            "blocked": true,
+            "detail": "errno=101"
+          }
+        ],
+        "host_boundary": {
+          "shared_mounts": [],
+          "host_share_fstypes_present": [],
+          "mount_fstypes": [
+            "autofs",
+            "binfmt_misc",
+            "bpf",
+            "cgroup2",
+            "configfs",
+            "debugfs",
+            "devpts",
+            "devtmpfs",
+            "ext4",
+            "fusectl",
+            "hugetlbfs",
+            "mqueue",
+            "proc",
+            "pstore",
+            "securityfs",
+            "sysfs",
+            "tmpfs",
+            "tracefs",
+            "vfat"
+          ],
+          "block_devices": [
+            "vda",
+            "vdb",
+            "vdc"
+          ]
+        },
+        "guest_resources": {
+          "memory_total_kb": 469188,
+          "cpu_count": 1,
+          "sample_max_pids": 64,
+          "sample_max_file_mb": 64,
+          "sample_uid": 65534,
+          "sample_gid": 65534
+        },
+        "sample_sha256": "944716ee560bca4d8424357314ce1402906dcc6348be0c2aecc9b062cb4a42ba",
+        "sample_executed": true,
+        "sample_exit_code": 0,
+        "sample_timed_out": false,
+        "process_tree": [
+          {
+            "pid": 384,
+            "ppid": 362,
+            "name": "kraken_sample",
+            "cmdline": "",
+            "source": "procfs"
+          }
+        ],
+        "dns_history": [],
+        "iocs": {
+          "ips": [],
+          "domains": [],
+          "urls": [],
+          "sha256": [],
+          "emails": []
+        },
+        "mitre": [],
+        "behavior": [
+          {
+            "action": "sample_stdout",
+            "text": "KRAKEN_RESET_MARKER_ABSENT\n"
+          },
+          {
+            "action": "sample_execution",
+            "exit_code": 0,
+            "timed_out": false
+          }
+        ],
+        "verdict": "unknown",
+        "verdict_reason": "reference Linux guest observations; not an antivirus verdict",
+        "limitations": [
+          "reference procfs guest agent: bounded process snapshot and sample output only",
+          "guest network device is disabled; absence of observed activity is not proof of safety"
+        ],
+        "status": "completed",
+        "runtime_observations": {
+          "guest_os": "linux",
+          "guest_kernel": "6.8.0-155-generic",
+          "guest_agent": "kraken-reference-agent/2",
+          "guest_network_devices": [
+            "lo"
+          ],
+          "egress_probes": [
+            {
+              "target": "1.1.1.1",
+              "port": 80,
+              "protocol": "tcp",
+              "blocked": true,
+              "detail": "errno=101"
+            },
+            {
+              "target": "8.8.8.8",
+              "port": 53,
+              "protocol": "tcp",
+              "blocked": true,
+              "detail": "errno=101"
+            },
+            {
+              "target": "169.254.169.254",
+              "port": 80,
+              "protocol": "tcp",
+              "blocked": true,
+              "detail": "errno=101"
+            },
+            {
+              "target": "1.1.1.1",
+              "port": 53,
+              "protocol": "udp",
+              "blocked": true,
+              "detail": "errno=101"
+            },
+            {
+              "target": "172.17.0.1",
+              "port": 80,
+              "protocol": "tcp",
+              "blocked": true,
+              "detail": "errno=101"
+            },
+            {
+              "target": "10.0.2.2",
+              "port": 80,
+              "protocol": "tcp",
+              "blocked": true,
+              "detail": "errno=101"
+            },
+            {
+              "target": "192.168.1.1",
+              "port": 80,
+              "protocol": "tcp",
+              "blocked": true,
+              "detail": "errno=101"
+            }
+          ],
+          "host_boundary": {
+            "shared_mounts": [],
+            "host_share_fstypes_present": [],
+            "mount_fstypes": [
+              "autofs",
+              "binfmt_misc",
+              "bpf",
+              "cgroup2",
+              "configfs",
+              "debugfs",
+              "devpts",
+              "devtmpfs",
+              "ext4",
+              "fusectl",
+              "hugetlbfs",
+              "mqueue",
+              "proc",
+              "pstore",
+              "securityfs",
+              "sysfs",
+              "tmpfs",
+              "tracefs",
+              "vfat"
+            ],
+            "block_devices": [
+              "vda",
+              "vdb",
+              "vdc"
+            ]
+          },
+          "guest_resources": {
+            "memory_total_kb": 469188,
+            "cpu_count": 1,
+            "sample_max_pids": 64,
+            "sample_max_file_mb": 64,
+            "sample_uid": 65534,
+            "sample_gid": 65534
+          },
+          "sample_run_as": "nobody",
+          "sample_executed": true,
+          "sample_exit_code": 0,
+          "sample_timed_out": false,
+          "qemu_network": "none",
+          "overlay_bytes": 9764864,
+          "max_overlay_mb": 1024,
+          "snapshot_id": "kraken-ubuntu-24.04-golden-2026-12-30",
+          "base_image_sha256": "0afbab16a4d24ba49bf72a4fdac32037707c48a9444f34eec8d2963fa8e71d98",
+          "serial_sha256": "36fdc64016c447af38df33c100363d1020b7bec5592c01aa3472110fe914286d",
+          "executed_in_web_process": false
+        }
+      }
+    },
+    "concurrency": {
+      "session_ids": [
+        "native-33a1191466a348fc",
+        "native-a76a81aa15da4229"
+      ],
+      "third_rejection": "maximum concurrent VM sessions reached (2); retry later",
+      "runs": [
+        {
+          "session_id": "native-33a1191466a348fc",
+          "lifecycle": {
+            "state": "completed",
+            "reason": null,
+            "elapsed_s": 5.74,
+            "states_observed": [
+              "running",
+              "completed"
+            ]
+          },
+          "evidence_ok": true
+        },
+        {
+          "session_id": "native-a76a81aa15da4229",
+          "lifecycle": {
+            "state": "completed",
+            "reason": null,
+            "elapsed_s": 5.73,
+            "states_observed": [
+              "running",
+              "completed"
+            ]
+          },
+          "evidence_ok": true
+        }
+      ]
+    },
+    "ttl_timeout": {
+      "session_id": "native-e8874beaa24840a8",
+      "lifecycle": {
+        "state": "failed",
+        "reason": "session exceeded runtime TTL (2s)",
+        "elapsed_s": 2.09,
+        "states_observed": [
+          "running",
+          "failed"
+        ]
+      }
+    }
+  },
+  "base_image": {
+    "path": "/var/lib/kraken-native-gate/base/kraken-ubuntu-24.04-golden.qcow2",
+    "sha256_before": "0afbab16a4d24ba49bf72a4fdac32037707c48a9444f34eec8d2963fa8e71d98",
+    "sha256_after": "0afbab16a4d24ba49bf72a4fdac32037707c48a9444f34eec8d2963fa8e71d98"
+  },
+  "cleanup": {
+    "boundary_a": {
+      "status": "verified",
+      "verified": true,
+      "residuals": [],
+      "reason": null
+    },
+    "boundary_b": {
+      "status": "verified",
+      "verified": true,
+      "residuals": [],
+      "reason": null
+    },
+    "concurrent": [
+      {
+        "status": "verified",
+        "verified": true,
+        "residuals": [],
+        "reason": null
+      },
+      {
+        "status": "verified",
+        "verified": true,
+        "residuals": [],
+        "reason": null
+      }
+    ],
+    "ttl_timeout": {
+      "status": "verified",
+      "verified": true,
+      "residuals": [],
+      "reason": null
+    }
+  },
+  "leftover_qemu_pids": [],
+  "duration_s": 18.13
+}

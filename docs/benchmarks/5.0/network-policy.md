@@ -79,9 +79,13 @@ returns those rows. Metrics: `aegis_policy_transitions_total`,
 - The expiry loop in `main.py` runs every 15 s (`expire_due_rules`): due rules are rolled
   back through their provider first. Provider success -> `expired` (device rows `expired`);
   provider failure or an offline agent -> `pending_rollback`, retried on the next run, never
-  reported as `expired` until the provider/device confirms. Agent ack for a rollback uses
-  `pending_target_state` so an expiry-confirmed rollback lands in `expired`, a manual
-  rollback in `rolled_back`.
+  reported as `expired` until the provider/device confirms. For `aegis_agent`, rows already
+  `pending_rollback` wait for a device ack and are not re-queued; only rows that failed
+  delivery (queue full/Redis down) are retried on the next run, preserving `failed` status.
+  Rollback acks are aggregated per rule: the rule stays `pending_rollback` until every device
+  row is `expired` (any `failed` row keeps it pending and records `last_error`); only then it
+  moves to `pending_target_state` (`expired` for expiry, `rolled_back` for a manual rollback).
+  A failed rollback ack also updates `last_error` while the rule is `pending_rollback`.
 - Rollback is one call with the stored token; it is valid after a failed apply (provider
   timeout -> state `failed`, token remains).
 
@@ -91,9 +95,12 @@ returns those rows. Metrics: `aegis_policy_transitions_total`,
   source ranges): any `block` rule whose selector IP/CIDR or explicit `match.src_cidr` /
   `match.dst_cidr` overlaps a protected range is rejected at validation, before state change.
 - `POLICY_SHARED_INFRA_CIDRS` (default `8.8.8.0/24,8.8.4.0/24,1.1.1.0/24,1.0.0.0/24,9.9.9.0/24,208.67.222.0/24,151.101.0.0/16,104.16.0.0/13,2606:4700::/32,2001:4860:4860::/48`):
-  a `block` CIDR/IP overlapping one of these is refused. A bare `asn` block is always
-  refused unless `force_shared_ip=true`. The override is stored on the rule and therefore
-  audited. `allow` and `sinkhole` rules are not subject to the shared refusal.
+  a `block` CIDR/IP overlapping one of these is refused; `force_shared_ip=true` overrides
+  only the shared-range refusal for IP/CIDR and is stored on the rule (audited). `allow` and
+  `sinkhole` rules are not subject to the shared refusal. A bare `asn` selector is refused
+  for every action and even with `force_shared_ip=true`: no provider in 5.0 resolves an ASN to
+  a CIDR, so accepting it would render an empty-match rule. Firewall providers and the C11
+  builder also refuse an empty match defensively (legacy rows).
 
 ### 1.5 Provider behaviour
 
@@ -112,7 +119,8 @@ returns those rows. Metrics: `aegis_policy_transitions_total`,
 - **aws_sg (N3)**: EC2 Query API `2016-11-15` with SigV4 computed in-process (`POST`
   `AuthorizeSecurityGroupIngress|Egress`; rollback `RevokeSecurityGroupIngress|Egress`).
   Credentials stay in headers/body, never in logs; error text is redacted. `allow` only.
-  Timeout -> `failed`, token `aws:<id>` valid. Requires `POLICY_AWS_REGION`,
+  IPv6 CIDRs use `Ipv6Ranges.N.CidrIpv6` (and `icmpv6` for protocol `icmp`), IPv4 uses
+  `IpRanges.N.CidrIp`. Timeout -> `failed`, token `aws:<id>` valid. Requires `POLICY_AWS_REGION`,
   `POLICY_AWS_ACCESS_KEY_ID`, `POLICY_AWS_SECRET_ACCESS_KEY`, `POLICY_AWS_SG_ID`;
   optional `POLICY_AWS_ENDPOINT` for a local fixture.
 - **dns_sinkhole (N4)**: one file per rule `aegis-<id>.conf` in `POLICY_DNSMASQ_DIR`
@@ -133,9 +141,13 @@ returns those rows. Metrics: `aegis_policy_transitions_total`,
   `nonce`), never SSH or an inbound port. `match.process` is refused; Windows accepts
   `scope=ingress` only (outbound refused per device as failed). Ack parsing reads
   `policy_id=`, `state=`, `ruleset_hash=`; the Brain computes the expected sha256[:32] over
-  the exact script/argv for the device OS and a mismatch marks the device and rule `failed`.
-  Offline/no ack keeps the rule `delivering`/`pending`, expiry moves it to
-  `pending_rollback`, and the device is never counted applied without a matching ack.
+  the exact script/argv for a known Linux/Windows device OS and a mismatch marks the device
+  and rule `failed`. A missing or unsupported device OS fails closed (`ruleset hash cannot be
+  verified`): the ack is never accepted without an expected hash. Offline/no ack keeps the
+  rule `delivering`/`pending`, expiry moves it to `pending_rollback`, and the device is never
+  counted applied without a matching ack. A partial apply failure (one row `failed`, another
+  `pending`) moves the rule to `failed` immediately with the device detail; rollback retries
+  skip rows already `expired` and close immediately when every row is already `expired`.
 
 ### 1.6 Rejections and literal error messages
 
@@ -158,6 +170,7 @@ Validation (`PolicyError`, HTTP 422; validation happens before any state change 
 | process match | `match.process is not supported by any provider in 5.0` |
 | protected range | `rule would block the control plane address or operator range (<value>)` |
 | shared ASN | `shared infrastructure refusal: bare asn selector requires force_shared_ip=true` |
+| ASN selector | `selector asn cannot be resolved to a CIDR by any provider in 5.0; use an ip or cidr rule` |
 | shared CIDR | `shared infrastructure refusal: <value> overlaps shared/CDN range <range>; set force_shared_ip=true to override` |
 | provider selector mismatch | `provider <name> requires selector ip, cidr or asn` |
 | sinkhole routing | `sinkhole action requires selector domain|domain_suffix and provider dns_sinkhole` |
@@ -177,10 +190,12 @@ Provider and service rejections:
   `cannot rollback rule in state <state>`.
 - nftables: `nftables provider accepts only action block or allow`,
   `nftables match cannot mix IPv4 and IPv6 fields in one rule`,
+  `nftables rule has no match fields; refusing an empty-match rule`,
   `nft binary not found: <bin>`, `cannot write nft script: <err>`, `nft -c failed: <out>`,
   `nft -f failed: <out>`, `nft list failed: <out>`, `nft delete failed: <out>`.
 - pfsense: `pfsense provider accepts only action block or allow`,
   `pfsense provider requires scope ingress or egress`,
+  `pfsense rule has no source or destination; refusing an empty-match rule`,
   `pfsense provider is not configured (POLICY_PFSENSE_URL/POLICY_PFSENSE_API_KEY)`,
   `pfsense request timed out; rollback token remains valid`, `pfsense request failed: <err>`,
   `pfsense HTTP <code>: <body>`, `pfsense lookup HTTP <code>`, `pfsense delete HTTP <code>`,
@@ -202,10 +217,12 @@ Provider and service rejections:
   `dnsmasq reload command failed: <out>`.
 - aegis_agent: `action <action> needs a target this applier does not build`,
   `action <action> cannot be expressed in advfirewall (sinkhole needs a redirect advfirewall does not have)`,
+  `C11 apply request has no src_cidr or dst_cidr; refusing an empty-match rule`,
   `Windows advfirewall provider applies inbound rules only; use scope ingress`,
   `command queue unavailable: <err>`, `command queue full (<depth>/<limit>)`,
   `delivery failed for every target device`, `rollback delivery failed for every target device`,
-  `ruleset hash mismatch: expected <h>, device reported <h>`.
+  `ruleset hash mismatch: expected <h>, device reported <h>`,
+  `ruleset hash cannot be verified: unsupported or unknown device OS <repr>`.
 - capture sessions: `agent_id must be a valid agent UUID`, `unknown agent for capture session`,
   `reason is required (min 8 characters)`, `capture limits must be integers`,
   `duration_s must be between 1 and 300`, `max_bytes outside allowed bounds`,
@@ -350,6 +367,23 @@ without `-a`, so no handle was printed and rollback returned "not present" while
 block stayed live; and delete omitted the `handle` keyword. Brain provider, Brain hash
 mirror and Go agent `policyapply` were fixed together (`enforce` chain, `nft -a list`,
 `delete rule ... handle N`) and Go/Brain tests updated.
+
+Rerun 2026-12-30 on branch `5.0/par-agents-network` (disposable privileged
+container `apn-aegis-brain:latest`, same kernel `6.6.87.2-microsoft-standard-WSL2`,
+no host firewall change): exit 0, same `ruleset_hash:
+f0b1ae3536736b337e3dfdce1e9e8503`; raw output and command in
+`raw/apn-r7-nftables-20261230/` (output sha256 `6daf15e68436…`). R8 live
+`aegis_agent` Windows firewall apply was executed on 2026-12-31 inside a
+disposable elevated QEMU Windows VM (Administrator, High Mandatory Level),
+never on the host firewall:
+`policyapply-win.test.exe -test.v -test.run TestWindowsLiveApplyRollback` ->
+PASS (apply/verify/delete, 8.96 s); after the test
+`netsh advfirewall firewall show rule name=Aegis-r8livetest` returned "No
+rules match the specified criteria" (exit 1). Evidence:
+[`raw/win-r8-live-20261231/win-live-tests.txt`](raw/win-r8-live-20261231/win-live-tests.txt).
+Full-agent live flow E2E on the same VM (proc TCP owner-table poll) is in
+[`raw/win-r8-live-20261231/`](raw/win-r8-live-20261231/). Second-host packet
+drop and full-agent ETW E2E were not measured.
 
 ### 2.3 N3 — pfsense and aws_sg: MOCKED contract tests only
 
@@ -540,3 +574,15 @@ Checks run:
 - Live API: `/api/v1/detections/network-coverage` anonymous 401, authenticated 200 with **8 firewall rules / 9 DNS rules / 10 capabilities (all true)**; `/api/v1/sentinelx/rules` 401 anonymous, 200 authenticated with 4 rules and providers disabled. Enrolled Linux agent `live-sentinelx-agent` (`c91dd947-f221-4a70-a952-17d089e61ace`, token from disposable test enrollment) posted real `/telemetry/report` `NETWORK_FLOW` events. Postgres `alerts` rows 97–101 with `evidence->>'source'='flow-detection'`: sigma flow port 4444 -> `T1571 Non-Standard Port`; sigma flow long-label DNS -> `T1071.004 DNS`; correlation `corr-flow-port-sweep` on real agent traffic; correlation `corr-flow-dns-tunnel-burst` (5 events/60 s). Earlier real `PROCESS_CREATED`/`NETWORK_FLOW` posts produced SentinelX verdicts and 4 draft proposals (no approval/apply performed).
 - Frontend `npm run build` exit 0; live Playwright `e2e/live-network-coverage.spec.ts` (no route mocks) with real brain/Postgres/Redis -> 2 passed (setup + test); `e2e/pages.spec.ts` -> 4 passed. Live SentinelX Playwright `e2e/live-sentinelx.spec.ts` -> 2 passed (panel, provider status, toggle persistence across reload, verdicts/proposals, Open Firewall navigation).
 - Limits: live flow probes were metadata events posted with the enrolled agent token (`flow_sensor=live-coverage-probe`); firewall pfsense/aws_sg endpoints and live Windows/Linux firewall applies remain the previously named external/host blocks. Live w3 contains verification data (proposals/verdicts/alerts), not mocks.
+
+### 2.11 Input hardening for flows and capture API (2026-12-31)
+
+Corsia `5.0/par-agents-network`. Revisione con test reali (PostgreSQL 16 + Redis 7 disposable) ha trovato e corretto:
+- `GET /api/v1/flows`: `offset` oltre il limite BIGINT (2^63-1) causava un overflow asyncpg non gestito (500); ora `Query(le=2**63-1)` risponde 422. I filtri `src_ip`, `dst_ip`, `exporter`, `flow_sensor` rifiutano NUL/caratteri di controllo con 422 (prima `%00` abortiva la transazione PostgreSQL con 500). I metacharacter SQL restano dati letterali nei parametri (test negativo).
+- `POST /api/v1/capture/sessions`: `iface`/`reason` con NUL e `reason` > 2000 caratteri vengono rifiutati con 422 prima dell'accodamento del comando; `duration_s`, `max_bytes`, `max_packets` espliciti a 0 non vengono piu' sostituiti silenziosamente col default (`or` su valore falsy) ma falliscono il bounds check (422).
+- `POST /api/v1/capture/sessions/{id}/upload`: filename > 128 caratteri dopo sanitizzazione rifiutato con 422 (prima OSError/ENAMETOOLONG -> 500); path traversal neutralizzato dal sanitizer e verificato che il file resti in `POLICY_CAPTURE_DIR`.
+- `GET /api/v1/capture/sessions`: filtri `agent_id`/`state` e `session_id` con NUL/pattern invalido -> 422. `handle_capture_ack`: NUL rimossi da `details` prima di salvare `detail`.
+- `GET /api/v1/{firewall,dns,policy}/rules` e `GET /api/v1/*/rules/{rule_id}*`: filtri `state`/`provider` e `rule_id` con NUL/caratteri di controllo o oltre 128 caratteri -> 422 (prima errore asyncpg/500).
+- Frontend `CaptureSessions.tsx`: `maxLength=2000` sul campo reason, coerente col limite backend.
+- Test di regressione: `tests/test_flows_pagination_contract.py::test_flows_offset_bound_and_control_chars_rejected` e `tests/test_policy_api.py::test_capture_input_hardening_and_bounds`.
+- Checks: pytest mirato con PostgreSQL 16 + Redis 7 disposable -> 39 passed, 4 skipped; suite Brain completa -> 1357 passed, 8 skipped; `ruff check` sui file toccati -> All checks passed; `cd frontend && npm run lint && npm run build` -> exit 0; `go test -race ./internal/flow/... -count=1` -> exit 0 e fuzz 5 s su 4 parser (`FuzzParseConntrackMessage`, `FuzzParseTCPTables`, `FuzzDNSParsers`, `FuzzRecordValid`) -> pass (nessuna modifica Go in questo pass).
