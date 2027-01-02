@@ -5,7 +5,7 @@ import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronUp,
 import { alertsAPI, type AlertDispositionPayload } from '@/services/api'
 import { PermissionGate } from '@/components/common/PermissionGate'
 import { EmptyState, ErrorState, LoadingState, Pager, PermissionDeniedState, StaleBanner } from '@/components/common/PageState'
-import { alertHost, alertMitreTag, alertUser, analystDisposition, anomalyInfo, canDecideApproval, canVerifyRemediation, correlationInfo, dispositionLabel, dispositionOf, evidenceQuality, fieldAvailability, formatTimestampFull, isStatisticalAnomaly, prevalenceInfo, rawEvidenceInfo, recommendationInfo, remediationOutcome, remediationRequiredApprover, remediationStatusInfo, remediationVerificationFields, sensorHealth, sentinelVerdictInfo, sentinelVerdictLines, signatureState, staleDetail, timestampSeparationInfo } from '@/lib/alertQuality'
+import { alertHost, alertMitreTag, alertUser, analystDisposition, anomalyInfo, canDecideApproval, canVerifyRemediation, correlationInfo, dedupInfo, dispositionLabel, dispositionOf, evidenceQuality, fieldAvailability, formatTimestampFull, isStatisticalAnomaly, prevalenceInfo, rawEvidenceInfo, recommendationInfo, remediationOutcome, remediationRequiredApprover, remediationStatusInfo, remediationVerificationFields, sensorHealth, sentinelVerdictInfo, sentinelVerdictLines, signatureState, staleDetail, timestampSeparationInfo } from '@/lib/alertQuality'
 import { apiErrorMessage } from '@/lib/apiError'
 import { hasAnyPerm } from '@/lib/permissions'
 import { cn, severityBadge, timeAgo } from '@/lib/utils'
@@ -1041,6 +1041,7 @@ function AlertDetailBody({
   const disposition = dispositionOf(viewAlert)
   const explanation = explanationLines(viewAlert)
   const evidenceRows = buildEvidenceRows(viewAlert)
+  const dedup = dedupInfo(viewAlert)
   const firstSeen = ev.first_seen
   const lastSeen = ev.last_seen
   const sensor = sensorHealth({
@@ -1293,6 +1294,34 @@ function AlertDetailBody({
               <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-0.5">Collection quality</p>
               <p className="text-foreground break-words">{sensor.label} — {sensor.note}</p>
             </div>
+          </div>
+
+          <div data-testid="alert-dedup-detail" className="rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Alert deduplication (aggregation window)</p>
+              <span className="badge severity-badge-low font-mono" title={dedup.note}>{dedup.label}</span>
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Counts how many matching events were grouped into this alert. This is separate from fleet prevalence (evidence.prevalence).
+            </p>
+            <dl className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="min-w-0">
+                <dt className="text-[10px] uppercase tracking-wider text-muted-foreground">Seen count (aggregated)</dt>
+                <dd className="font-mono text-foreground">{dedup.seenCount === undefined ? 'Not reported' : dedup.seenCount.toLocaleString()}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[10px] uppercase tracking-wider text-muted-foreground">Deduplication key</dt>
+                <dd className="font-mono text-foreground break-all [overflow-wrap:anywhere]">{dedup.key ?? 'Not reported'}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[10px] uppercase tracking-wider text-muted-foreground">First seen (aggregation)</dt>
+                <dd className="font-mono text-foreground">{dedup.firstSeen ? formatTimestampFull(dedup.firstSeen) : 'Not reported'}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[10px] uppercase tracking-wider text-muted-foreground">Last seen (aggregation)</dt>
+                <dd className="font-mono text-foreground">{dedup.lastSeen ? formatTimestampFull(dedup.lastSeen) : 'Not reported'}</dd>
+              </div>
+            </dl>
           </div>
 
           <DispositionPanel alert={viewAlert} canTriage={hasTriagePermission} />
@@ -2015,13 +2044,28 @@ export default function AlertsTable() {
                       </span>
                     )}
 
-                    {/* Prevalence count / dedup hint (not a dedup count) */}
+                    {/* Prevalence count (fleet baseline, not a dedup count) */}
                     {(() => {
                       const prevalence = prevalenceInfo(alert)
                       if (prevalence.count === undefined) return null
                       return (
                         <span className="badge shrink-0 hidden xl:inline-flex severity-badge-low font-mono" title={prevalence.note}>
                           {prevalence.label}
+                        </span>
+                      )
+                    })()}
+
+                    {/* Dedup aggregation count (API 0040) — clearly distinct from prevalence */}
+                    {(() => {
+                      const dedup = dedupInfo(alert)
+                      if (dedup.seenCount === undefined) return null
+                      return (
+                        <span
+                          className="badge shrink-0 hidden lg:inline-flex badge-info font-mono"
+                          title={dedup.note}
+                          data-testid={`alert-dedup-${alert.id}`}
+                        >
+                          {dedup.label}
                         </span>
                       )
                     })()}

@@ -556,6 +556,51 @@ export type PrevalenceInfo = {
   note: string
 }
 
+export type DedupInfo = {
+  key?: string
+  seenCount?: number
+  firstSeen?: string
+  lastSeen?: string
+  label: string
+  note: string
+}
+
+/** Alert dedup aggregation (API 0040). Distinct from fleet prevalence (evidence.prevalence):
+ *  top-level seen_count/first_seen/last_seen/dedup_key describe how many matching
+ *  events were grouped into this alert, never a prevalence baseline count. */
+export function dedupInfo(alert: unknown): DedupInfo {
+  const a = asRecord(alert)
+  const rawCount = a.seen_count
+  const seenCount = typeof rawCount === 'number'
+    ? rawCount
+    : typeof rawCount === 'string' && rawCount.trim() !== '' && !Number.isNaN(Number(rawCount))
+      ? Number(rawCount)
+      : undefined
+  const keyRaw = a.dedup_key
+  const key = typeof keyRaw === 'string' && keyRaw.trim() ? keyRaw.trim() : undefined
+  const firstRaw = a.first_seen
+  const lastRaw = a.last_seen
+  const firstSeen = typeof firstRaw === 'string' && firstRaw.trim() ? firstRaw : undefined
+  const lastSeen = typeof lastRaw === 'string' && lastRaw.trim() ? lastRaw : undefined
+  if (seenCount === undefined) {
+    return {
+      key,
+      firstSeen,
+      lastSeen,
+      label: 'dedup —',
+      note: 'Aggregation count (seen_count) not reported by the API. This is deduplication, not fleet prevalence.',
+    }
+  }
+  return {
+    key,
+    seenCount,
+    firstSeen,
+    lastSeen,
+    label: `dedup ×${seenCount.toLocaleString()}`,
+    note: `Alert aggregation: ${seenCount.toLocaleString()} matching event(s) were grouped into this alert between first_seen and last_seen. This is deduplication, not fleet prevalence.`,
+  }
+}
+
 export function prevalenceInfo(alert: unknown): PrevalenceInfo {
   const a = asRecord(alert)
   const ev = asRecord(a.evidence)
